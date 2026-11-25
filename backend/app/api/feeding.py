@@ -11,6 +11,7 @@ from sqlalchemy.orm import selectinload
 
 from ..deps import CurrentFarm, CurrentUser, DbSession, require_perm
 from ..models import FeedFinishedStock, FeedingRecord, FeedInventory, FeedRecipe
+from ..schemas.animals import BucketStr
 from ..schemas.common import COMMON_ERROR_RESPONSES, MAX_INT32_ID, MAX_PAGE_OFFSET
 from ..schemas.feeding import (
     BucketAllocationOut,
@@ -34,6 +35,7 @@ from ..services import (
     RequiredIdempotencyKey,
     add_feed_stock,
     bucket_allocation_reference,
+    clear_daily_kg_per_head,
     execute_idempotent,
     feeding_plan,
     mix_feed_batch,
@@ -122,10 +124,40 @@ async def feeding_today(db: DbSession, farm: CurrentFarm, perms: FeedingView) ->
 
 @router.post("/settings", status_code=204)
 async def save_setting(
-    payload: FeedSettingIn, db: DbSession, farm: CurrentFarm, perms: FeedingManage
+    payload: FeedSettingIn,
+    db: DbSession,
+    user: CurrentUser,
+    farm: CurrentFarm,
+    perms: FeedingManage,
 ) -> None:
-    """Override the per-head daily ration (kg) for one bucket."""
-    await set_daily_kg_per_head(db, farm.id, payload.bucket, payload.daily_kg_per_head)
+    """Fix the daily ration (kg as fed per head) of one bucket's adult animals.
+
+    The amount replaces the automatic (dry-matter, weight-based) ration on
+    every adult plan line of the bucket — segments ALL and FEMALE, weighed
+    or not. Breeding bucks get it plus their supplement; kid creep feed
+    keeps following the age ramp. The change is attributed to the caller and
+    recorded in the bucket's ration history; re-saving the current value
+    changes nothing. ``DELETE /api/feeding/settings/{bucket}`` returns the
+    bucket to the automatic ration.
+    """
+    await set_daily_kg_per_head(
+        db, farm.id, payload.bucket, payload.daily_kg_per_head, actor_id=user.id
+    )
+    await db.commit()
+
+
+@router.delete("/settings/{bucket}", status_code=204)
+async def reset_setting(
+    bucket: BucketStr,
+    db: DbSession,
+    user: CurrentUser,
+    farm: CurrentFarm,
+    perms: FeedingManage,
+) -> None:
+    """Return one bucket to the automatic ration (attributed, recorded in the
+    ration history). 404 when the bucket has no fixed farm ration."""
+    if not await clear_daily_kg_per_head(db, farm.id, bucket, actor_id=user.id):
+        raise HTTPException(status_code=404, detail="No fixed ration is set for this bucket")
     await db.commit()
 
 

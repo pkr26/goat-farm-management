@@ -101,17 +101,28 @@ refuse, fail-closed) until a vet records a referenced clearance. The dashboard's
   lactation 4.0) gives kg of dry matter, converted to kg as fed with the recipe's DM
   content (green fodder 25%, dry fodder 88%, concentrate 90%, so the TMRs are 60–70% DM).
   The result is clamped to 0.5–2× the seeded default only to catch implausible weights.
-  Unweighed lines use the farm's setting, else the seeded default (sized the same way at
-  a reference weight, e.g. 1.50 kg of 75:25 for a 30 kg breeding doe), carrying equal dry
-  matter on a bucket's other recipe (quarantine days 1–3: 0.85 kg dry stover). Every plan
-  line shows the dry matter it carries; breeding bucks carry a +0.5 kg supplement line. RESTING switches MAINTENANCE_75_25 →
-  FLUSH_70_30 at day 10; MALE_KIDS switch LACTATING_60_40 → FATTENING_50_50 at day 91;
-  creep feed ramps 0.1/0.2/0.3 kg by age band from day 14. Kids with their dam in
-  RECOVERY are creep-fed until they actually leave RECOVERY (bounded at the 12-month
-  first-service age, so a young mother is never read as a kid): past day 60 (weaning
-  duty late, or weak kids held back) they stay on the 0.3 kg "61+ d" band, flagged
-  "weaning overdue", never on the doe's lactating TMR, and a kid's weight never enters
-  the doe line's mean (that line is priced on the does alone).
+  Unweighed lines use the seeded default (sized the same way at a reference weight, e.g.
+  1.50 kg of 75:25 for a 30 kg breeding doe), carrying equal dry matter on a bucket's
+  other recipe (quarantine days 1–3: 0.85 kg dry stover). Every plan line shows the dry
+  matter it carries; breeding bucks carry a +0.5 kg supplement line. RESTING switches
+  MAINTENANCE_75_25 → FLUSH_70_30 at day 10; MALE_KIDS switch LACTATING_60_40 →
+  FATTENING_50_50 at day 91; creep feed ramps 0.1/0.2/0.3 kg by age band from day 14.
+  Kids with their dam in RECOVERY are creep-fed until they actually leave RECOVERY
+  (bounded at the 12-month first-service age, so a young mother is never read as a
+  kid): past day 60 (weaning duty late, or weak kids held back) they stay on the 0.3 kg
+  "61+ d" band, flagged "weaning overdue", never on the doe's lactating TMR, and a kid's
+  weight never enters the doe line's mean (that line is priced on the does alone).
+- Farm ration: a manager can fix one per-head amount (kg as fed) per bucket from the
+  bucket card's "Daily ration" dialog. It replaces the automatic amount on every adult
+  line of that bucket, weighed or not; breeding bucks get it plus their +0.5 kg
+  supplement (once); kid creep lines never change — they follow the age ramp. Plan lines
+  are not editable one by one. A fixed line is badged "Fixed by farm" and warned when it
+  supplies under 85% of its dry-matter need (the weighed line's intake target, else the
+  automatic amount's dry matter). Every real change is attributed and kept in
+  bucket_feed_setting_history (SET / RESET); "Reset to automatic" deletes the setting.
+  Settings saved before this release (through the old per-line Edit, which could post a
+  creep allowance or the buck line's base + supplement as the bucket rate) were archived
+  as LEGACY_RESET and cleared; the dialog offers the archived value back.
 - Core vaccines: FMD (6-monthly, Sep/Mar), PPR (annual app default; confirm the local
   veterinary/public-health programme before deployment), ET (annual, pre-monsoon), HS
   (first dose 6 months), Goat Pox, TT, plus pre-kidding ET+TT 4–6 weeks before due date.

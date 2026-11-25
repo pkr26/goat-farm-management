@@ -532,7 +532,7 @@ describe("FeedingPage errors and RBAC", () => {
     expect(await screen.findByText("Lactating 60/40")).toBeInTheDocument();
 
     expect(screen.queryByRole("button", { name: "Record dispensing" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Daily ration/ })).not.toBeInTheDocument();
     // Recipes are only fetched for managers (dispense dialog select).
     expect(recipesCalls).toBe(0);
   });
@@ -966,6 +966,8 @@ describe("FeedingPage dispense dialog", () => {
   });
 });
 
+// feeding-02: the editor is the bucket card's "Daily ration" action (one per
+// bucket), no longer an Edit on each plan line.
 describe("FeedingPage kg/head override dialog", () => {
   let settingsBody: Record<string, unknown> | null;
 
@@ -986,7 +988,7 @@ describe("FeedingPage kg/head override dialog", () => {
     const user = userEvent.setup();
     await renderLoaded();
 
-    await user.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+    await user.click(screen.getByRole("button", { name: "Daily ration — Breeding" }));
     const dialog = await screen.findByRole("dialog");
     const input = within(dialog).getByLabelText(/kg per head per day/);
     await user.clear(input);
@@ -1001,7 +1003,7 @@ describe("FeedingPage kg/head override dialog", () => {
     const user = userEvent.setup();
     await renderLoaded();
 
-    await user.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+    await user.click(screen.getByRole("button", { name: "Daily ration — Breeding" }));
     const dialog = await screen.findByRole("dialog");
     const input = within(dialog).getByLabelText(/kg per head per day/);
     await user.clear(input);
@@ -1014,11 +1016,11 @@ describe("FeedingPage kg/head override dialog", () => {
     expect(settingsBody).toBeNull();
   });
 
-  it("saves the new ration for the row's bucket", async () => {
+  it("saves the new ration for the card's bucket", async () => {
     const user = userEvent.setup();
     await renderLoaded();
 
-    await user.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+    await user.click(screen.getByRole("button", { name: "Daily ration — Breeding" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Daily ration — Breeding")).toBeInTheDocument();
 
@@ -1040,7 +1042,7 @@ describe("FeedingPage kg/head override dialog", () => {
     );
     const user = userEvent.setup();
     await renderLoaded();
-    await user.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+    await user.click(screen.getByRole("button", { name: "Daily ration — Breeding" }));
     const dialog = await screen.findByRole("dialog");
     const input = within(dialog).getByLabelText(/kg per head per day/);
     await user.clear(input);
@@ -1073,7 +1075,7 @@ describe("FeedingPage kg/head override dialog", () => {
     const user = userEvent.setup();
     await renderLoaded();
 
-    await user.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+    await user.click(screen.getByRole("button", { name: "Daily ration — Breeding" }));
     let dialog = await screen.findByRole("dialog");
     const input = within(dialog).getByLabelText(/kg per head per day/);
     await user.clear(input);
@@ -1082,7 +1084,7 @@ describe("FeedingPage kg/head override dialog", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await waitFor(() => expect(currentKg).toBe(1.8));
 
-    await user.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+    await user.click(screen.getByRole("button", { name: "Daily ration — Breeding" }));
     dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByLabelText(/kg per head per day/)).toHaveValue(1.8);
   });
@@ -1106,7 +1108,7 @@ describe("FeedingPage kg/head override dialog", () => {
     const { queryClient } = renderWithProviders(<FeedingPage />);
     await screen.findByText("Lactating 60/40");
 
-    await user.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+    await user.click(screen.getByRole("button", { name: "Daily ration — Breeding" }));
     let dialog = await screen.findByRole("dialog");
     const input = within(dialog).getByLabelText(/kg per head per day/);
     await user.clear(input);
@@ -1122,7 +1124,7 @@ describe("FeedingPage kg/head override dialog", () => {
     expect(input).toHaveValue(1.8);
 
     await user.keyboard("{Escape}");
-    await user.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+    await user.click(screen.getByRole("button", { name: "Daily ration — Breeding" }));
     dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByLabelText(/kg per head per day/)).toHaveValue(2.2);
   });
@@ -1142,7 +1144,7 @@ describe("FeedingPage kg/head override dialog", () => {
     );
     const user = userEvent.setup();
     await renderLoaded();
-    await user.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+    await user.click(screen.getByRole("button", { name: "Daily ration — Breeding" }));
     const dialog = await screen.findByRole("dialog");
     const input = within(dialog).getByLabelText(/kg per head per day/);
     await user.clear(input);
@@ -1153,7 +1155,7 @@ describe("FeedingPage kg/head override dialog", () => {
 
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    const trigger = screen.getAllByRole("button", { name: "Edit" })[0];
+    const trigger = screen.getByRole("button", { name: "Daily ration — Breeding" });
     expect(trigger).toBeDisabled();
     await user.click(trigger);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

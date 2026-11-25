@@ -136,6 +136,7 @@ async def buckets_board(
                 exit_rule=d.exit_rule or "",
                 # effective per-farm setting (BucketFeedSetting override wins)
                 daily_kg_per_head=kg_overrides.get(d.code, d.daily_kg_per_head),
+                ration_fixed=d.code in kg_overrides,
                 animals=by_bucket.get(d.code, []),
                 animals_total=totals.get(d.code, 0),
                 animals_limit=BUCKET_ANIMAL_PREVIEW_LIMIT,

@@ -1,7 +1,9 @@
 /**
  * REGRESSION — the kg/head confirmation echoed the raw typed value while the
  * API quantises feed quantities to 0.001 kg with ROUND_HALF_UP, so the toast
- * reported a ration that was never stored.
+ * reported a ration that was never stored. (feeding-02: the editor is the
+ * bucket card's "Daily ration" action and the toast names the adult animals
+ * whose ration changed.)
  */
 
 import { screen, waitFor, within } from "@testing-library/react";
@@ -76,7 +78,7 @@ describe("FeedingPage kg/head confirmation", () => {
     renderWithProviders(<FeedingPage />);
     await screen.findByText("Lactating 60/40");
 
-    await user.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+    await user.click(screen.getByRole("button", { name: "Daily ration — Breeding" }));
     const dialog = await screen.findByRole("dialog");
     const input = within(dialog).getByLabelText(/kg per head per day/);
     await user.clear(input);
@@ -89,7 +91,7 @@ describe("FeedingPage kg/head confirmation", () => {
     await saveRation("1.2345");
     expect(savedKg).toBe(1.2345);
     await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith("Saved 1.235 kg/head for Breeding."),
+      expect(toast.success).toHaveBeenCalledWith("Saved: adult animals in Breeding (20 head) now get 1.235 kg/head."),
     );
   });
 
@@ -98,21 +100,21 @@ describe("FeedingPage kg/head confirmation", () => {
     // while Decimal("1.0005") rounds half up to 1.001.
     await saveRation("1.0005");
     await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith("Saved 1.001 kg/head for Breeding."),
+      expect(toast.success).toHaveBeenCalledWith("Saved: adult animals in Breeding (20 head) now get 1.001 kg/head."),
     );
   });
 
   it("rounds down when the first discarded digit is below five", async () => {
     await saveRation("1.2344");
     await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith("Saved 1.234 kg/head for Breeding."),
+      expect(toast.success).toHaveBeenCalledWith("Saved: adult animals in Breeding (20 head) now get 1.234 kg/head."),
     );
   });
 
   it("leaves a value already at storage precision untouched", async () => {
     await saveRation("1.8");
     await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith("Saved 1.8 kg/head for Breeding."),
+      expect(toast.success).toHaveBeenCalledWith("Saved: adult animals in Breeding (20 head) now get 1.8 kg/head."),
     );
   });
 });

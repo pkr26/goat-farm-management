@@ -223,8 +223,9 @@ async def test_forty_weighed_breeding_does_get_their_full_dry_matter(
 
 async def test_a_farm_override_never_moves_the_weighed_clamp(client: httpx.AsyncClient) -> None:
     """The [0.5x, 2x] clamp guards against a bad scale reading and is anchored
-    on the seeded default. A farm setting (for instance a creep allowance
-    saved from a kid's row) must not cap or floor a weighed pen."""
+    on the seeded default: a farm setting never caps or floors the AUTOMATIC
+    weighed amount. Since feeding-02 the setting itself is an explicit fixed
+    amount for the pen (kg_per_head), reported next to that automatic one."""
     headers = await owner_with_farm(client)
     animal = await make_animal(
         client, headers, "DM-OVR", bucket="RESTING", dob_days=800, weight_kg=30.0
@@ -238,8 +239,9 @@ async def test_a_farm_override_never_moves_the_weighed_clamp(client: httpx.Async
         )
         assert resp.status_code == 204, resp.text
         line = (await get_plan(client, headers))["lines"][0]
-        assert line["basis"] == "weight"
-        assert line["kg_per_head"] == pytest.approx(1.5), override
+        assert line["kg_per_head"] == pytest.approx(override)
+        assert line["automatic_kg_per_head"] == pytest.approx(1.5), override
+        assert line["dmi_target_kg_per_head"] == pytest.approx(0.9)
 
 
 @pytest.mark.parametrize(

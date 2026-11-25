@@ -2720,11 +2720,14 @@ async def test_buckets_board_returns_all_ten_in_spec_order(client: httpx.AsyncCl
             "who",
             "exit_rule",
             "daily_kg_per_head",
+            # feeding-02: whether daily_kg_per_head is the farm's fixed ration.
+            "ration_fixed",
             "animals",
             "animals_total",
             "animals_limit",
             "animals_page_path",
         }
+        assert row["ration_fixed"] is False  # a new farm has no fixed ration
         assert row["animals_limit"] == 100
         assert row["animals_page_path"] == f"/animals?bucket={row['bucket']}&status=ACTIVE"
 

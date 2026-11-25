@@ -6,7 +6,14 @@ importers keep working unchanged.
 """
 
 from ..db import Base
-from .animals import Animal, BucketDefinition, BucketFeedSetting, BucketMove, WeightRecord
+from .animals import (
+    Animal,
+    BucketDefinition,
+    BucketFeedSetting,
+    BucketFeedSettingHistory,
+    BucketMove,
+    WeightRecord,
+)
 from .breeding import BreedingRecord, KiddingRecord, KidEntry
 from .constants import (
     BREEDING_READY_BUCKETS,
@@ -55,6 +62,7 @@ from .enums import (
     BreedingMethod,
     BreedingOutcome,
     Bucket,
+    BucketRationChange,
     CoatColor,
     DisposalMethod,
     FeedingShift,
@@ -170,7 +178,9 @@ __all__ = [
     "Bucket",
     "BucketDefinition",
     "BucketFeedSetting",
+    "BucketFeedSettingHistory",
     "BucketMove",
+    "BucketRationChange",
     "CoatColor",
     "ConsumedMfaChallenge",
     "DisposalMethod",

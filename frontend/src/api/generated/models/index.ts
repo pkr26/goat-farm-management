@@ -254,6 +254,7 @@ export * from './planEvaluation';
 export * from './planLineOut';
 export * from './planLineOutBasis';
 export * from './planLineOutSegment';
+export * from './planLineOutSettingSource';
 export * from './planLineOutShiftsItem';
 export * from './plannerAction';
 export * from './plannerActionKind';

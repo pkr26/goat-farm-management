@@ -155,22 +155,22 @@ describe("FeedingPage mutation hardening", () => {
     );
     await renderLoaded();
 
-    await user.click(within(planRow()).getByRole("button", { name: "Edit" }));
+    await user.click(screen.getByRole("button", { name: "Daily ration — Breeding" }));
     const field = await screen.findByLabelText(/kg per head per day/i);
     await user.clear(field);
     await user.type(field, "1.2345");
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith("Saved 1.235 kg/head for Breeding."),
+      expect(toast.success).toHaveBeenCalledWith("Saved: adult animals in Breeding (20 head) now get 1.235 kg/head."),
     );
 
-    await user.click(within(planRow()).getByRole("button", { name: "Edit" }));
+    await user.click(screen.getByRole("button", { name: "Daily ration — Breeding" }));
     const again = await screen.findByLabelText(/kg per head per day/i);
     await user.clear(again);
     await user.type(again, "1.2344");
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith("Saved 1.234 kg/head for Breeding."),
+      expect(toast.success).toHaveBeenCalledWith("Saved: adult animals in Breeding (20 head) now get 1.234 kg/head."),
     );
   });
 
@@ -242,9 +242,3 @@ describe("FeedingPage mutation hardening", () => {
     expect(link).toHaveAttribute("href", "/animals/new");
   });
 });
-
-function planRow(): HTMLElement {
-  const row = screen.getByText("Lactating 60/40").closest("tr");
-  expect(row).not.toBeNull();
-  return row as HTMLElement;
-}

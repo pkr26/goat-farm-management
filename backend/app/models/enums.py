@@ -37,6 +37,16 @@ class Bucket(str, enum.Enum):
     FEMALE_KIDS = "FEMALE_KIDS"
 
 
+class BucketRationChange(str, enum.Enum):
+    """Why a farm's bucket ration setting changed (bucket_feed_setting_history)."""
+
+    SET = "SET"  # fixed (or re-fixed) through POST /api/feeding/settings
+    RESET = "RESET"  # back to automatic through DELETE /api/feeding/settings/{bucket}
+    # Archived by migration c5e7a9b1d3f4: saved under the old per-line Edit
+    # meaning, cleared so it never reads as a fixed amount.
+    LEGACY_RESET = "LEGACY_RESET"
+
+
 class AnimalStatus(str, enum.Enum):
     ACTIVE = "ACTIVE"
     SOLD = "SOLD"

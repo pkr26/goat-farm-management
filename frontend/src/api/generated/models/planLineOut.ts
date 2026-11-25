@@ -6,6 +6,7 @@
  */
 import type { PlanLineOutBasis } from './planLineOutBasis';
 import type { PlanLineOutSegment } from './planLineOutSegment';
+import type { PlanLineOutSettingSource } from './planLineOutSettingSource';
 import type { PlanLineOutShiftsItem } from './planLineOutShiftsItem';
 
 export interface PlanLineOut {
@@ -27,4 +28,12 @@ export interface PlanLineOut {
   recipe_dm_pct?: number | null;
   dmi_target_kg_per_head?: number | null;
   weaning_overdue?: boolean;
+  editable?: boolean;
+  setting_source?: PlanLineOutSettingSource;
+  setting_kg_per_head?: number | null;
+  setting_updated_at?: string | null;
+  automatic_kg_per_head?: number | null;
+  supplement_kg?: number | null;
+  archived_setting_kg_per_head?: number | null;
+  archived_setting_at?: string | null;
 }

@@ -593,17 +593,19 @@ describe("FeedingPage URL and history contracts", () => {
       expect(screen.queryByText(/ · Done/)).toBeNull();
     });
 
-    it("renders the mobile edit action only alongside the desktop one for managers", async () => {
+    it("renders one bucket ration action, at every width, for managers", async () => {
       await renderLoaded();
-      // One plan line → exactly two Edit triggers: the desktop cell and the
-      // mobile card.
-      expect(screen.getAllByRole("button", { name: "Edit" })).toHaveLength(2);
+      // feeding-02: the ration is edited per bucket from the bucket card
+      // (rendered on phones and desktops alike), never per plan line — so
+      // neither the desktop row nor the mobile card carries an Edit.
+      expect(screen.getAllByRole("button", { name: "Daily ration — Breeding" })).toHaveLength(1);
+      expect(screen.queryAllByRole("button", { name: "Edit" })).toHaveLength(0);
     });
 
-    it("renders no edit action at all for a view-only user", async () => {
+    it("renders no ration action at all for a view-only user", async () => {
       server.use(permissionsHandler(["feeding.view"]));
       await renderLoaded();
-      expect(screen.queryAllByRole("button", { name: "Edit" })).toHaveLength(0);
+      expect(screen.queryAllByRole("button", { name: /^Daily ration/ })).toHaveLength(0);
     });
   });
 
@@ -615,7 +617,7 @@ describe("FeedingPage URL and history contracts", () => {
       );
       await renderLoaded();
 
-      await user.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+      await user.click(screen.getByRole("button", { name: "Daily ration — Breeding" }));
       const dialog = await screen.findByRole("dialog");
       const input = within(dialog).getByLabelText(/kg per head per day/);
       await user.clear(input);
@@ -623,7 +625,7 @@ describe("FeedingPage URL and history contracts", () => {
       await user.click(within(dialog).getByRole("button", { name: "Save" }));
 
       await waitFor(() =>
-        expect(toast.success).toHaveBeenCalledWith("Saved 12.001 kg/head for Breeding."),
+        expect(toast.success).toHaveBeenCalledWith("Saved: adult animals in Breeding (20 head) now get 12.001 kg/head."),
       );
     });
   });

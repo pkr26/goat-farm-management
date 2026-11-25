@@ -31,6 +31,7 @@ from .enums import (
     BirthType,
     BreedingOutcome,
     Bucket,
+    BucketRationChange,
     CoatColor,
     DisposalMethod,
     MortalityCause,
@@ -51,6 +52,13 @@ _ANIMAL_STATUS_VALUES = sql_in_values(AnimalStatus)
 _MORTALITY_CAUSE_VALUES = sql_in_values(MortalityCause)
 _DISPOSAL_METHOD_VALUES = sql_in_values(DisposalMethod)
 _COAT_COLOR_VALUES = sql_in_values(CoatColor)
+_BUCKET_RATION_CHANGE_VALUES = sql_in_values(BucketRationChange)
+# A ration quantity as stored (kg as fed per head per day): positive, finite,
+# bounded like every other feed quantity.
+_RATION_KG_SQL = (
+    "{column} > 0 AND {column} <= 1000000 AND "
+    "{column}::text NOT IN ('NaN', 'Infinity', '-Infinity')"
+)
 
 
 class Animal(Base):
@@ -625,7 +633,14 @@ class BucketDefinition(Base):
 
 
 class BucketFeedSetting(Base):
-    """Per-farm override of BucketDefinition.daily_kg_per_head."""
+    """A farm's fixed per-head daily ration (kg AS FED) for one bucket.
+
+    It replaces the automatic amount on the bucket's ADULT plan lines
+    (segments ALL and FEMALE), weighed or not; the BREEDING buck line is this
+    amount plus its supplement. Creep lines never read it (they follow the
+    age ramp). Without a row the bucket is automatic. Every real change is
+    attributed here and appended to ``BucketFeedSettingHistory``.
+    """
 
     __tablename__ = "bucket_feed_settings"
     __table_args__ = (
@@ -645,10 +660,70 @@ class BucketFeedSetting(Base):
     farm_id: Mapped[int] = mapped_column(ForeignKey("farms.id"), index=True)
     bucket: Mapped[str] = mapped_column(String(20))
     daily_kg_per_head: Mapped[float] = mapped_column(Numeric(15, 3, asdecimal=False))
+    # Who made the last real change, and when (the trigger
+    # enforce_farm_actor_attribution keeps the actor affiliated with the farm).
+    updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    updated_at: Mapped[datetime] = mapped_column(
+        default=utcnow, server_default=text("timezone('UTC', now())")
+    )
+
+
+class BucketFeedSettingHistory(Base):
+    """Append-only audit of a farm's bucket ration settings.
+
+    SET carries the new amount (and the previous one, if any); RESET and
+    LEGACY_RESET carry the amount that was cleared. Written by the service on
+    every real change only (re-posting the same value is not a change).
+    """
+
+    __tablename__ = "bucket_feed_setting_history"
+    __table_args__ = (
+        CheckConstraint(
+            f"bucket IN ({_BUCKET_VALUES})",
+            name="ck_bucket_feed_setting_history_bucket",
+        ),
+        CheckConstraint(
+            f"reason IN ({_BUCKET_RATION_CHANGE_VALUES})",
+            name="ck_bucket_feed_setting_history_reason",
+        ),
+        CheckConstraint(
+            "previous_kg IS NULL OR (" + _RATION_KG_SQL.format(column="previous_kg") + ")",
+            name="ck_bucket_feed_setting_history_previous_kg",
+        ),
+        CheckConstraint(
+            "new_kg IS NULL OR (" + _RATION_KG_SQL.format(column="new_kg") + ")",
+            name="ck_bucket_feed_setting_history_new_kg",
+        ),
+        CheckConstraint(
+            "(reason = 'SET' AND new_kg IS NOT NULL) OR "
+            "(reason IN ('RESET', 'LEGACY_RESET') AND previous_kg IS NOT NULL AND new_kg IS NULL)",
+            name="ck_bucket_feed_setting_history_shape",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farms.id"))
+    bucket: Mapped[str] = mapped_column(String(20))
+    previous_kg: Mapped[float | None] = mapped_column(Numeric(15, 3, asdecimal=False))
+    new_kg: Mapped[float | None] = mapped_column(Numeric(15, 3, asdecimal=False))
+    reason: Mapped[str] = mapped_column(String(20))
+    changed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    changed_at: Mapped[datetime] = mapped_column(
+        default=utcnow, server_default=text("timezone('UTC', now())")
+    )
 
 
 # Read-heavy herd views use bounded latest-row probes.  These composite
 # indexes keep those probes index-only/ordered even after years of history.
+# The plan reads each bucket's latest change (legacy-archive offer); the audit
+# reads a bucket's changes newest first.
+Index(
+    "ix_bucket_feed_setting_history_farm_bucket_changed",
+    BucketFeedSettingHistory.farm_id,
+    BucketFeedSettingHistory.bucket,
+    BucketFeedSettingHistory.changed_at.desc(),
+    BucketFeedSettingHistory.id.desc(),
+)
 Index(
     "ix_bucket_moves_animal_moved_id_desc",
     BucketMove.animal_id,

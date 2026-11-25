@@ -501,8 +501,19 @@ async def test_plan_response_shape(client: httpx.AsyncClient) -> None:
         "recipe_dm_pct",
         "dmi_target_kg_per_head",
         "weaning_overdue",
+        # feeding-02: the bucket ration contract.
+        "editable",
+        "setting_source",
+        "setting_kg_per_head",
+        "setting_updated_at",
+        "automatic_kg_per_head",
+        "supplement_kg",
+        "archived_setting_kg_per_head",
+        "archived_setting_at",
     }
     assert line["weaning_overdue"] is False
+    assert (line["editable"], line["setting_source"]) == (True, "default")
+    assert line["automatic_kg_per_head"] == line["kg_per_head"]
     shift = line["shifts"][0]
     assert set(shift) == {"shift", "pct", "kg", "time"}
 
@@ -991,19 +1002,20 @@ async def test_plan_without_weighings_keeps_flat_default(client: httpx.AsyncClie
     assert line["note"] is None
 
 
-async def test_plan_override_never_moves_the_weighed_clamp(
+async def test_plan_override_fixes_adult_lines_on_weighed_bucket(
     client: httpx.AsyncClient,
 ) -> None:
-    """The weighed clamp guards against an implausible scale reading and is
-    anchored on the seeded default, never on the farm's BucketFeedSetting
-    (feeding-01): a setting saved from another row — a kid's creep
-    allowance, say — must not cap or floor a weighed pen's dry matter."""
+    """feeding-02: a farm setting is an explicit FIXED amount for the bucket's
+    adult lines, weighed or not (before, on a weighed pen it was a silent
+    no-op behind a 'Saved' toast). The weighed clamp still guards only the
+    automatic amount and stays anchored on the seeded default, never on the
+    farm's BucketFeedSetting."""
     headers = await owner_with_farm(client)
     await make_animal(client, headers, "W-OVR", bucket="RESTING", dob_days=800, weight_kg=10.0)
     # 10 kg: 0.483 kg as fed is below the seeded floor (0.726 kg) → 0.75 …
     line = (await get_plan(client, headers))["lines"][0]
-    assert line["kg_per_head"] == pytest.approx(0.75)
-    # … and it stays there whatever the farm setting says.
+    assert (line["basis"], line["kg_per_head"]) == ("weight", 0.75)
+    # … a setting pins the amount, while the automatic one stays at 0.75.
     for override in (0.5, 2.0):
         resp = await client.post(
             "/api/feeding/settings",
@@ -1012,8 +1024,9 @@ async def test_plan_override_never_moves_the_weighed_clamp(
         )
         assert resp.status_code == 204, resp.text
         line = (await get_plan(client, headers))["lines"][0]
-        assert line["basis"] == "weight"
-        assert line["kg_per_head"] == pytest.approx(0.75), override
+        assert (line["basis"], line["setting_source"]) == ("flat", "override")
+        assert line["kg_per_head"] == pytest.approx(override)
+        assert line["automatic_kg_per_head"] == pytest.approx(0.75), override
 
 
 # ---------------------------------------------------------------------------

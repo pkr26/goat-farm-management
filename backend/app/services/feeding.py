@@ -6,7 +6,7 @@ from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
 from typing import Any
 
 from sqlalchemy import Date as SqlDate
-from sqlalchemy import Numeric, and_, case, cast, exists, func, or_, select, true
+from sqlalchemy import Numeric, and_, case, cast, delete, exists, func, or_, select, true
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, selectinload
@@ -18,7 +18,9 @@ from ..models import (
     Bucket,
     BucketDefinition,
     BucketFeedSetting,
+    BucketFeedSettingHistory,
     BucketMove,
+    BucketRationChange,
     Farm,
     FeedFinishedStock,
     FeedingRecord,
@@ -54,7 +56,7 @@ from ..models.feed_rules import (
     recipe_for_context,
 )
 from ..models.species import GOAT_PROFILE
-from ..utils import DEFAULT_BUSINESS_TIMEZONE, MONEY_QUANTUM, money, today
+from ..utils import DEFAULT_BUSINESS_TIMEZONE, MONEY_QUANTUM, money, today, utcnow
 
 KG_QUANTUM = Decimal("0.001")
 MAX_LEDGER_AMOUNT = Decimal("1000000000.00")
@@ -204,23 +206,118 @@ async def get_daily_kg_per_head(db: AsyncSession, farm_id: int, bucket_code: str
     return definition.daily_kg_per_head if definition else 1.2
 
 
+# A concurrent writer can win the first insert or remove the row between the
+# probe and the write; each retry re-reads the committed row under lock.
+_SETTING_WRITE_ATTEMPTS = 3
+
+
+def _setting_kg(kg: float) -> Decimal:
+    """A ration as stored: whole grams (NUMERIC(15, 3), half up)."""
+    return Decimal(str(kg)).quantize(KG_QUANTUM, rounding=ROUND_HALF_UP)
+
+
 async def set_daily_kg_per_head(
-    db: AsyncSession, farm_id: int, bucket_code: str, kg: float
-) -> None:
-    # INSERT ... ON CONFLICT (not check-then-insert): two concurrent
-    # first-time saves of the same bucket serialize inside the statement —
-    # the loser updates the winner's row instead of crashing on
-    # uq_feed_setting_per_bucket with an unhandled IntegrityError (500).
-    stmt = pg_insert(BucketFeedSetting).values(
-        farm_id=farm_id, bucket=bucket_code, daily_kg_per_head=kg
-    )
-    await db.execute(
-        stmt.on_conflict_do_update(
-            constraint="uq_feed_setting_per_bucket",
-            set_={"daily_kg_per_head": kg},
+    db: AsyncSession,
+    farm_id: int,
+    bucket_code: str,
+    kg: float,
+    *,
+    actor_id: int | None = None,
+) -> bool:
+    """Fix the bucket's per-head daily ration (kg as fed) for its adult lines.
+
+    Attributed to ``actor_id``. A real change also appends a SET history row;
+    re-saving the stored value changes nothing (no history row, and the
+    attribution of the last real change is kept). Returns whether the stored
+    value changed.
+
+    Concurrency: the existing row is locked (FOR UPDATE) so the history's
+    ``previous_kg`` is the value actually replaced. A first save inserts
+    with ON CONFLICT DO NOTHING — never an IntegrityError 500 on
+    uq_feed_setting_per_bucket. If a concurrent first save won, that insert
+    waited for the winner to commit and the retry updates the winner's row
+    under lock, recording its value as the previous one.
+    """
+    new_kg = _setting_kg(kg)
+    scope = (BucketFeedSetting.farm_id == farm_id, BucketFeedSetting.bucket == bucket_code)
+    for _attempt in range(_SETTING_WRITE_ATTEMPTS):
+        current = (
+            await db.execute(
+                select(BucketFeedSetting)
+                .where(*scope)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        ).scalar_one_or_none()
+        previous_kg: Decimal | None = None
+        if current is not None:
+            previous_kg = _setting_kg(current.daily_kg_per_head)
+            if previous_kg == new_kg:
+                return False
+            current.daily_kg_per_head = float(new_kg)
+            current.updated_by_id = actor_id
+            current.updated_at = utcnow()
+        else:
+            inserted = (
+                await db.execute(
+                    pg_insert(BucketFeedSetting)
+                    .values(
+                        farm_id=farm_id,
+                        bucket=bucket_code,
+                        daily_kg_per_head=float(new_kg),
+                        updated_by_id=actor_id,
+                        updated_at=utcnow(),
+                    )
+                    .on_conflict_do_nothing(constraint="uq_feed_setting_per_bucket")
+                    .returning(BucketFeedSetting.id)
+                )
+            ).scalar_one_or_none()
+            if inserted is None:
+                continue
+        db.add(
+            BucketFeedSettingHistory(
+                farm_id=farm_id,
+                bucket=bucket_code,
+                previous_kg=None if previous_kg is None else float(previous_kg),
+                new_kg=float(new_kg),
+                reason=BucketRationChange.SET.value,
+                changed_by_id=actor_id,
+            )
+        )
+        await db.flush()
+        return True
+    raise RuntimeError(f"Could not save the {bucket_code} ration: concurrent writers kept racing")
+
+
+async def clear_daily_kg_per_head(
+    db: AsyncSession, farm_id: int, bucket_code: str, *, actor_id: int | None = None
+) -> bool:
+    """Return the bucket to the automatic ration (RESET, attributed).
+
+    One DELETE ... RETURNING both locks and removes the row, so two concurrent
+    resets record one RESET: the loser finds nothing. Returns False when the
+    bucket had no farm setting."""
+    cleared = (
+        await db.execute(
+            delete(BucketFeedSetting)
+            .where(BucketFeedSetting.farm_id == farm_id, BucketFeedSetting.bucket == bucket_code)
+            .returning(BucketFeedSetting.daily_kg_per_head)
+        )
+    ).scalar_one_or_none()
+    if cleared is None:
+        return False
+    db.add(
+        BucketFeedSettingHistory(
+            farm_id=farm_id,
+            bucket=bucket_code,
+            previous_kg=float(_setting_kg(cleared)),
+            new_kg=None,
+            reason=BucketRationChange.RESET.value,
+            changed_by_id=actor_id,
         )
     )
     await db.flush()
+    return True
 
 
 async def feeding_plan(
@@ -229,14 +326,22 @@ async def feeding_plan(
     """Today's plan: one line per (bucket, recipe, creep band, breeding sex)
     with headcount, per-head kg as fed and the 40/20/40 shift split.
 
-    Rations are planned on a dry-matter basis. When any animal on a line is
-    weighed, the line's mean latest weight x the bucket's DMI% gives kg of
-    dry matter per head, divided by the line recipe's DM fraction to give kg
-    as fed, clamped to [0.5x, 2x] the seeded default purely as a guard
-    against implausible weights. An unweighed line gets the farm's setting
-    for the bucket, else the seeded default converted to the line's recipe
-    at equal dry matter. Every line reports its dry matter per head, its
-    recipe's DM % and, when weighed, its dry-matter target."""
+    The AUTOMATIC ration is planned on a dry-matter basis. When any animal on
+    a line is weighed, the line's mean latest weight x the bucket's DMI%
+    gives kg of dry matter per head, divided by the line recipe's DM
+    fraction to give kg as fed, clamped to [0.5x, 2x] the seeded default
+    purely as a guard against implausible weights. An unweighed line gets
+    the seeded default converted to the line's recipe at equal dry matter.
+
+    A farm setting for the bucket FIXES the per-head amount (kg as fed) of
+    its adult lines — segments ALL and FEMALE, weighed or not — and the
+    BREEDING buck line is that amount plus its supplement, added once.
+    Creep lines never read it: they follow the age ramp. Every line reports
+    whether it is editable (ALL/FEMALE only), where its amount came from,
+    the automatic amount, its dry matter per head, its recipe's DM % and,
+    when weighed, its dry-matter target. A bucket whose setting was archived
+    by the feeding-02 migration, and not acted on since, offers the archived
+    value for restore."""
     ref = ref or today(farm.timezone)
     # A correlated LATERAL LIMIT 1 reads at most the latest movement per active
     # animal. The previous selectinload hydrated every historical BucketMove,
@@ -435,8 +540,32 @@ async def feeding_plan(
     settings_result = await db.execute(
         select(BucketFeedSetting).where(BucketFeedSetting.farm_id == farm.id)
     )
-    setting_kg_by_bucket = {
-        setting.bucket: setting.daily_kg_per_head for setting in settings_result.scalars()
+    setting_by_bucket = {setting.bucket: setting for setting in settings_result.scalars()}
+    # Each bucket's latest ration change, in insertion (id) order: the
+    # migration's archive rows are stamped by the database clock and later
+    # changes by the app's, so the timestamps alone could misorder them. A
+    # LEGACY_RESET that is still the latest (the farm has neither re-fixed nor
+    # reset that bucket since the feeding-02 migration archived it) is
+    # offered back for restore.
+    latest_changes = (
+        await db.execute(
+            select(
+                BucketFeedSettingHistory.bucket,
+                BucketFeedSettingHistory.reason,
+                BucketFeedSettingHistory.previous_kg,
+                BucketFeedSettingHistory.changed_at,
+            )
+            .where(BucketFeedSettingHistory.farm_id == farm.id)
+            .distinct(BucketFeedSettingHistory.bucket)
+            .order_by(BucketFeedSettingHistory.bucket, BucketFeedSettingHistory.id.desc())
+        )
+    ).all()
+    archived_by_bucket = {
+        change_bucket: (previous_kg, changed_at)
+        for change_bucket, reason, previous_kg, changed_at in latest_changes
+        if reason == BucketRationChange.LEGACY_RESET.value
+        and previous_kg is not None
+        and change_bucket not in setting_by_bucket
     }
     lines = []
     for bucket_code, recipe_code, band, sex, heads, line_mean in sorted(
@@ -448,6 +577,11 @@ async def feeding_plan(
         mean_weight_kg: float | None = None
         dmi_target: Decimal | None = None
         line_dm = dm_by_recipe.get(recipe_code)
+        is_buck_line = bucket_code == Bucket.BREEDING.value and sex == Sex.M.value
+        # Only bucket-rate (adult) lines follow a farm setting; the buck line
+        # follows it too, with its supplement on top.
+        setting = setting_by_bucket.get(bucket_code) if recipe_code != "CREEP" else None
+        archived = archived_by_bucket.get(bucket_code) if recipe_code != "CREEP" else None
         if recipe_code == "CREEP":
             # Creep is a per-kid allowance stepped up by age band (the pure
             # creep_daily_kg twin reads the same table), not a bucket rate,
@@ -476,24 +610,31 @@ async def feeding_plan(
                 # At least one animal on the line is weighed: dry matter from
                 # its mean weight, converted to this recipe's kg as fed. The
                 # clamp is anchored on the seeded default, never on a farm
-                # setting, so a value saved from another row (a creep
-                # allowance, the buck line) cannot cap or floor the pen.
+                # setting: it only guards the automatic amount against an
+                # implausible scale reading.
                 mean_weight_kg = float(line_mean)
                 kg_per_head = dm_scaled_as_fed_kg(mean_weight_kg, dmi_pct, line_dm, seeded_anchor)
                 dmi_target = Decimal(str(mean_weight_kg)) * Decimal(str(dmi_pct)) / Decimal(100)
                 basis = "weight"
-            elif bucket_code in setting_kg_by_bucket:
-                kg_per_head = setting_kg_by_bucket[bucket_code]
-                basis = "flat"
             else:
                 kg_per_head = seeded_line_kg
                 basis = "flat"
-        if bucket_code == Bucket.BREEDING.value and sex == Sex.M.value:
+        automatic_kg_per_head = kg_per_head
+        if setting is not None:
+            # The farm fixed this bucket's adult amount, as typed (kg as fed
+            # of whichever recipe the line is on). The weighed facts above
+            # stay reported, so a fixed amount below the line's dry-matter
+            # need can be flagged.
+            kg_per_head = setting.daily_kg_per_head
+            basis = "flat"
+        supplement_kg: float | None = None
+        if is_buck_line:
             # Breeding-season condition supplement for the bucks, on top of
-            # whatever the bucket resolved to (flat or scaled).
-            kg_per_head = float(
-                Decimal(str(kg_per_head)) + Decimal(str(BUCK_BREEDING_SUPPLEMENT_KG))
-            )
+            # whatever the bucket resolved to (automatic or fixed) — once.
+            supplement_kg = BUCK_BREEDING_SUPPLEMENT_KG
+            supplement = Decimal(str(BUCK_BREEDING_SUPPLEMENT_KG))
+            kg_per_head = float(Decimal(str(kg_per_head)) + supplement)
+            automatic_kg_per_head = float(Decimal(str(automatic_kg_per_head)) + supplement)
             note = f"includes {BUCK_BREEDING_SUPPLEMENT_KG:g} kg breeding-season supplement"
         daily_kg = float(
             (Decimal(heads) * Decimal(str(kg_per_head))).quantize(
@@ -504,7 +645,7 @@ async def feeding_plan(
         if bucket_code == Bucket.BREEDING.value and sex == Sex.F.value:
             segment = "FEMALE"
             segment_identity = "sex:F"
-        elif bucket_code == Bucket.BREEDING.value and sex == Sex.M.value:
+        elif is_buck_line:
             segment = "MALE"
             segment_identity = "sex:M"
         elif recipe_code == "CREEP":
@@ -548,6 +689,17 @@ async def feeding_plan(
                 ),
                 "dmi_target_kg_per_head": _grams(dmi_target) if dmi_target is not None else None,
                 "weaning_overdue": weaning_overdue,
+                # Only a bucket-rate line can be edited: a creep line shows the
+                # age-ramp allowance and the buck line the base + supplement,
+                # neither of which is the bucket's setting.
+                "editable": segment in ("ALL", "FEMALE"),
+                "setting_source": "override" if setting is not None else "default",
+                "setting_kg_per_head": (setting.daily_kg_per_head if setting is not None else None),
+                "setting_updated_at": setting.updated_at if setting is not None else None,
+                "automatic_kg_per_head": automatic_kg_per_head,
+                "supplement_kg": supplement_kg,
+                "archived_setting_kg_per_head": archived[0] if archived is not None else None,
+                "archived_setting_at": archived[1] if archived is not None else None,
             }
         )
     return lines

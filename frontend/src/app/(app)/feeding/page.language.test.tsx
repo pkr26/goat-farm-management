@@ -9,6 +9,7 @@ import { HttpResponse, http } from "msw";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { enumLabel } from "@/lib/enum-labels";
 import { LanguageProvider, LANGUAGE_STORAGE_KEY, translate } from "@/lib/i18n";
 import { MIN_PERSISTED_KG_MESSAGE } from "@/lib/persisted-numbers";
 import { renderWithProviders } from "@/test/render";
@@ -237,6 +238,122 @@ describe("FeedingPage language wiring", () => {
     );
     expect((await screen.findAllByText("server note")).length).toBeGreaterThan(0);
     expect(screen.queryByText(/weaning overdue/)).not.toBeInTheDocument();
+  });
+
+  // feeding-02: the bucket ration surfaces — the fixed badge, the below-need
+  // warning, the creep ramp hint, the localized buck supplement and the
+  // bucket "Daily ration" dialog — in English and Telugu.
+  const FIXED_STARVED_DOES = {
+    ...WEIGHED_BREEDING_LINE,
+    heads: 20,
+    kg_per_head: 0.6,
+    daily_kg: 12,
+    basis: "flat",
+    dm_kg_per_head: 0.361,
+    editable: true,
+    setting_source: "override",
+    setting_kg_per_head: 0.6,
+    setting_updated_at: "2026-11-24T05:30:00",
+    automatic_kg_per_head: 1.5,
+  };
+  const FIXED_BUCKS = {
+    ...FIXED_STARVED_DOES,
+    line_id: "BREEDING:MAINTENANCE_75_25:sex:M",
+    segment: "MALE",
+    heads: 2,
+    kg_per_head: 1.1,
+    daily_kg: 2.2,
+    mean_weight_kg: 40,
+    dm_kg_per_head: 0.662,
+    dmi_target_kg_per_head: 1.2,
+    editable: false,
+    automatic_kg_per_head: 2.5,
+    supplement_kg: 0.5,
+    note: "includes 0.5 kg breeding-season supplement",
+  };
+  const CREEP_LINE = { ...OVERDUE_CREEP_LINE, weaning_overdue: false, creep_band: "31–45 d" };
+
+  it("renders the fixed-ration flags on plan lines in English", async () => {
+    server.use(planHandler([FIXED_STARVED_DOES, FIXED_BUCKS, CREEP_LINE]));
+    renderWithProviders(
+      <LanguageProvider>
+        <FeedingPage />
+      </LanguageProvider>,
+    );
+    expect((await screen.findAllByText("Fixed by farm")).length).toBe(4);
+    // 0.6 kg x 60.15% = 0.361 kg DM against 0.9 kg: 40% of the need.
+    expect(
+      screen.getAllByText("Fixed amount gives 40% of the dry-matter need — check the ration"),
+    ).toHaveLength(2);
+    expect(screen.getAllByText("follows the age ramp")).toHaveLength(2);
+    expect(
+      screen.getAllByText("includes 0.5 kg breeding-season supplement").length,
+    ).toBeGreaterThan(0);
+  });
+
+  it("renders the fixed-ration flags on plan lines in Telugu", async () => {
+    localStorage.setItem(LANGUAGE_STORAGE_KEY, "te");
+    server.use(planHandler([FIXED_STARVED_DOES, FIXED_BUCKS, CREEP_LINE]));
+    renderWithProviders(
+      <LanguageProvider>
+        <FeedingPage />
+      </LanguageProvider>,
+    );
+    expect((await screen.findAllByText("ఫారం నిర్ణయించింది")).length).toBe(4);
+    expect(
+      screen.getAllByText(
+        "నిర్ణయించిన మోతాదు పొడి పదార్థం అవసరంలో 40% మాత్రమే — మేత సరిచూడండి",
+      ),
+    ).toHaveLength(2);
+    expect(screen.getAllByText("వయసు ప్రకారం పెరుగుతుంది")).toHaveLength(2);
+    expect(
+      screen.getAllByText("సంభోగ కాలం అదనపు 0.5 కిలో దాణా కలిపి").length,
+    ).toBeGreaterThan(0);
+    // No English leaks from the server note or the flags.
+    expect(screen.queryByText(/breeding-season supplement/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Fixed by farm")).not.toBeInTheDocument();
+  });
+
+  it("renders the bucket ration dialog, reset and toast in Telugu", async () => {
+    localStorage.setItem(LANGUAGE_STORAGE_KEY, "te");
+    let deleted: string | null = null;
+    server.use(
+      planHandler([FIXED_STARVED_DOES, FIXED_BUCKS]),
+      http.delete("/api/feeding/settings/:bucket", ({ params }) => {
+        deleted = String(params.bucket);
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(
+      <LanguageProvider>
+        <FeedingPage />
+      </LanguageProvider>,
+    );
+    const breeding = enumLabel("bucket", "BREEDING", "te");
+    await user.click(
+      await screen.findByRole("button", { name: `రోజువారీ పశుగ్రాసం — ${breeding}` }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(
+      `${breeding}లో ఉన్న ప్రతి పెద్ద మేకకు రోజూ ఇదే మోతాదులో మేత పెడతారు.`,
+    );
+    expect(dialog).toHaveTextContent(
+      "మేకపోతులకు సంభోగ కాలం అదనపు 0.5 కిలో దాణా దీని మీదే కలుస్తుంది.",
+    );
+    expect(dialog).toHaveTextContent("ఇప్పుడు ఫారం నిర్ణయించిన మోతాదు: మేకకు 0.6 కిలో");
+    expect(within(dialog).getByLabelText("రోజుకు ఒక్క మేకకు కిలోలు *")).toHaveValue(0.6);
+    expect(within(dialog).getByTestId("ration-preview")).toHaveTextContent(
+      "పొడి పదార్థం అవసరం కంటే తక్కువ",
+    );
+    expect(dialog).not.toHaveTextContent(/[A-Za-z]{4,} [a-z]{3,}/);
+    await user.click(within(dialog).getByRole("button", { name: "ఆటోమేటిక్‌కు మార్చండి" }));
+    await waitFor(() => expect(deleted).toBe("BREEDING"));
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        `${breeding} మళ్లీ ఆటోమేటిక్ మేతకు మారింది (22 మేకలు).`,
+      ),
+    );
   });
 
   it("keeps the catalog kg floor identical to the shared persisted-kg constant", () => {

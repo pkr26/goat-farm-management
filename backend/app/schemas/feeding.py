@@ -80,7 +80,19 @@ class FeedSettingIn(StrictInputModel):
     # real ration overrides sit far below 50 kg per head per day; the generic
     # 1e6 kg quantity ceiling only turned fat-fingered input into absurd plan
     # totals.
-    daily_kg_per_head: Annotated[float, Field(gt=0, le=50), AfterValidator(_quantity_kg_precision)]
+    daily_kg_per_head: Annotated[
+        float,
+        Field(
+            gt=0,
+            le=50,
+            description=(
+                "Fixed daily ration, kg as fed per head, for every adult animal of the bucket "
+                "(plan segments ALL and FEMALE, weighed or not). Breeding bucks get this plus "
+                "their supplement; kid creep feed is never changed."
+            ),
+        ),
+        AfterValidator(_quantity_kg_precision),
+    ]
 
 
 class FeedInventoryOut(BaseModel):
@@ -174,9 +186,9 @@ class PlanLineOut(BaseModel):
     # means it is sized from this line's own mean latest weight
     # (``mean_weight_kg``, over the line's weighed animals only) x the
     # bucket's dry-matter intake %, divided by the recipe's DM content; basis
-    # "flat" means the farm's setting or the seeded default (converted to the
-    # line's recipe at equal dry matter). The buck BREEDING line notes its
-    # mating-season supplement.
+    # "flat" means the farm's fixed setting or the seeded default (converted
+    # to the line's recipe at equal dry matter). The buck BREEDING line notes
+    # its mating-season supplement.
     creep_band: str | None = None
     basis: Literal["weight", "flat"] = "flat"
     mean_weight_kg: float | None = None
@@ -191,6 +203,28 @@ class PlanLineOut(BaseModel):
     # their dam in RECOVERY, so the weaning duty is late. ``note`` carries the
     # English text; clients localize from this flag.
     weaning_overdue: bool = False
+    # The farm ration (feeding-02). A bucket setting FIXES the per-head kg of
+    # the bucket's adult lines (segments ALL and FEMALE, weighed or not); the
+    # MALE buck line is that amount plus ``supplement_kg``; CREEP_BAND lines
+    # never follow it. ``editable`` is true only on ALL/FEMALE lines — the
+    # only lines whose own kg/head is the bucket's setting. On a line that
+    # follows a setting ``setting_source`` is "override" and ``basis`` is
+    # "flat"; ``mean_weight_kg`` and ``dmi_target_kg_per_head`` are still
+    # reported when the line is weighed, so a fixed amount below the line's
+    # dry-matter need can be flagged. ``automatic_kg_per_head`` is what the
+    # plan gives without the farm setting (supplement included on the buck
+    # line).
+    editable: bool = False
+    setting_source: Literal["default", "override"] = "default"
+    setting_kg_per_head: float | None = None
+    setting_updated_at: datetime | None = None
+    automatic_kg_per_head: float | None = None
+    supplement_kg: float | None = None
+    # A setting saved through the old per-line Edit, archived (not applied)
+    # by the feeding-02 migration, offered for restore until the farm fixes
+    # or resets this bucket.
+    archived_setting_kg_per_head: float | None = None
+    archived_setting_at: datetime | None = None
 
 
 class DispensingAggregateOut(BaseModel):

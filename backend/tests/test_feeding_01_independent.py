@@ -145,6 +145,8 @@ SECONDARY_RECIPES = {
 STEP = Fraction(5, 100)
 PRE_DM_MIGRATION_REVISION = "ff6a7b8c9d01"
 DM_MIGRATION_REVISION = "a2d4f6b8c0e1"
+# feeding-02's bucket ration revision chains after DM_MIGRATION_REVISION.
+HEAD_REVISION = "c5e7a9b1d3f4"
 
 
 def _seed_recipe_dm() -> dict[str, Fraction]:
@@ -358,7 +360,8 @@ async def test_purchase_with_individual_arrival_weights_plans_dm_from_their_mean
     """be-feeding-purchases-1 with per-head arrival weights (22-28 kg, mean
     25): the stover days plan 0.85 kg (0.75 kg DM) and day 3 on the 75:25 TMR
     plans 1.25 kg, never the old 0.75 kg as fed. A farm setting typed for the
-    bucket does not cap or floor a weighed batch."""
+    bucket does not cap or floor the automatic amount of a weighed batch (since
+    feeding-02 it fixes the pen's amount explicitly instead)."""
     headers = await owner_with_farm(client)
     resp = await client.post(
         "/api/purchases/new",
@@ -383,11 +386,15 @@ async def test_purchase_with_individual_arrival_weights_plans_dm_from_their_mean
     assert stover["dm_kg_per_head"] == pytest.approx(0.748, abs=0.001)
     assert stover["recipe_dm_pct"] == pytest.approx(88.0)
 
+    # feeding-02: a farm setting is an explicit fixed amount for the pen; the
+    # automatic (DM) amount it replaces is never capped or floored by it.
     for setting in (0.4, 0.6, 5.0):
         await _save_setting(client, headers, "QUARANTINE", setting)
         again = _line(await _plan_lines(client, headers), "QUARANTINE", DRY_ROUGHAGE)
-        assert again["kg_per_head"] == pytest.approx(0.85), setting
-        assert again["basis"] == "weight"
+        assert again["kg_per_head"] == pytest.approx(setting)
+        assert again["automatic_kg_per_head"] == pytest.approx(0.85), setting
+    resp = await client.delete("/api/feeding/settings/QUARANTINE", headers=headers)
+    assert resp.status_code == 204, resp.text
 
     # Back-date the arrival three days: the TMR line, same mean.
     async with get_sessionmaker()() as db:
@@ -700,16 +707,23 @@ async def test_the_clamp_is_anchored_on_the_seeded_default_whatever_the_farm_set
         if setting is not None:
             await _save_setting(client, headers, bucket, setting)
         line = _line(await _plan_lines(client, headers), bucket, recipe)
-        assert line["basis"] == "weight"
-        assert line["kg_per_head"] == pytest.approx(expected), setting
+        # feeding-02: the setting is the fixed amount; the automatic amount
+        # (the clamped DM one) is never moved by it.
+        assert line["automatic_kg_per_head"] == pytest.approx(expected), setting
+        if setting is None:
+            assert (line["basis"], line["kg_per_head"]) == ("weight", expected)
+        else:
+            assert (line["basis"], line["kg_per_head"]) == ("flat", setting)
 
 
 async def test_an_unweighed_line_uses_the_farm_setting_and_a_weighed_one_ignores_it(
     client: httpx.AsyncClient,
 ) -> None:
     """Without a scale reading the farm's setting is the ration (as fed, DM
-    reported from it); a weighed pen of the same farm ignores its own
-    bucket's setting entirely."""
+    reported from it). feeding-02: a weighed pen's setting is likewise its
+    fixed ration, reported next to the automatic DM amount and the line's
+    DMI target (here 0.3 kg as fed carries 0.198 kg DM against a 0.49 kg
+    target: the below-need case the feeding page warns about)."""
     headers = await owner_with_farm(client)
     await make_animal(client, headers, "SET-MK", sex="M", bucket="MALE_KIDS", dob_days=200)
     await make_animal(client, headers, "SET-FK", bucket="FEMALE_KIDS", dob_days=200, weight_kg=14.0)
@@ -722,7 +736,10 @@ async def test_an_unweighed_line_uses_the_farm_setting_and_a_weighed_one_ignores
     assert males["dmi_target_kg_per_head"] is None
     females = _line(lines, "FEMALE_KIDS", "LACTATING_60_40")
     # 14 kg x 3.5% = 0.49 kg DM / 0.6612 = 0.741 -> 0.75 kg (the seeded rate).
-    assert (females["basis"], females["kg_per_head"]) == ("weight", 0.75)
+    assert (females["basis"], females["kg_per_head"]) == ("flat", 0.3)
+    assert females["automatic_kg_per_head"] == pytest.approx(0.75)
+    assert females["dmi_target_kg_per_head"] == pytest.approx(0.49)
+    assert females["dm_kg_per_head"] == pytest.approx(0.3 * 0.6612, abs=0.001)
 
 
 async def test_the_plan_reads_the_configured_recipe_composition_for_dry_matter(
@@ -836,8 +853,10 @@ async def test_tenancy_weights_and_settings_never_cross_farms(client: httpx.Asyn
     await _save_setting(client, farm_a, "FOUNDATION", 0.3)
 
     a_line = _line(await _plan_lines(client, farm_a), "FOUNDATION", "LACTATING_60_40")
-    # 30 kg x 3.5% = 1.05 kg DM / 0.6612 = 1.588 -> 1.60 kg.
-    assert (a_line["heads"], a_line["mean_weight_kg"], a_line["kg_per_head"]) == (2, 30.0, 1.6)
+    # 30 kg x 3.5% = 1.05 kg DM / 0.6612 = 1.588 -> 1.60 kg automatic; farm
+    # A's own 0.3 kg setting fixes its pen (feeding-02).
+    assert (a_line["heads"], a_line["mean_weight_kg"], a_line["kg_per_head"]) == (2, 30.0, 0.3)
+    assert a_line["automatic_kg_per_head"] == pytest.approx(1.6)
     b_lines = await _plan_lines(client, farm_b)
     b_found = _line(b_lines, "FOUNDATION", "LACTATING_60_40")
     # 16 kg x 3.5% = 0.56 kg DM / 0.6612 = 0.847 -> 0.85 kg.
@@ -1070,7 +1089,12 @@ async def test_dm_migration_round_trips_a_deployed_database_through_alembic(
     real dispensing record, and global rows hand-tuned to values that collide
     with other buckets' old or new seeded rates. Only rows still at their
     OWN old (upgrade) or new (downgrade) seeded value move; everything else,
-    farm settings and feeding records included, is untouched."""
+    farm settings and feeding records included, is untouched.
+
+    The database starts at feeding-02's head (HEAD_REVISION), whose own
+    revision archives legacy farm settings; the round trip therefore
+    upgrades to DM_MIGRATION_REVISION itself, and only the final step to the
+    head shows feeding-02 archiving the (now pre-release) settings."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     await make_animal(client, headers, "MIG-MK", sex="M", bucket="MALE_KIDS", dob_days=200)
@@ -1082,7 +1106,7 @@ async def test_dm_migration_round_trips_a_deployed_database_through_alembic(
     settings_before = {"BREEDING": 1.2, "FEMALE_KIDS": 0.75}
 
     version, definitions, settings, records = await _snapshot(farm_id)
-    assert version == DM_MIGRATION_REVISION
+    assert version == HEAD_REVISION
     assert definitions == {k: float(v) for k, v in PLAN_DEFAULT_KG.items()}
     assert settings == settings_before
     assert records == [4.4]
@@ -1102,7 +1126,7 @@ async def test_dm_migration_round_trips_a_deployed_database_through_alembic(
         # QUARANTINE's NEW value, BREEDING's OLD value and an off-seed gram.
         tuned = {"FOUNDATION": 1.25, "MALE_KIDS": 1.2, "RESTING": 1.201}
         await _set_definitions(tuned)
-        await _alembic("upgrade", "head")
+        await _alembic("upgrade", DM_MIGRATION_REVISION)
         version, definitions, settings, records = await _snapshot(farm_id)
         assert version == DM_MIGRATION_REVISION
         upgraded = {k: float(v) for k, v in PLAN_DEFAULT_KG.items()} | tuned | {"FEMALE_KIDS": 0.8}
@@ -1114,7 +1138,7 @@ async def test_dm_migration_round_trips_a_deployed_database_through_alembic(
         await _alembic("downgrade", PRE_DM_MIGRATION_REVISION)
         version, definitions, _settings, _records = await _snapshot(farm_id)
         assert definitions == OLD_SEEDED_KG | tuned | {"FEMALE_KIDS": 0.8}
-        await _alembic("upgrade", "head")
+        await _alembic("upgrade", DM_MIGRATION_REVISION)
         version, definitions, settings, records = await _snapshot(farm_id)
         assert (version, definitions, settings, records) == (
             DM_MIGRATION_REVISION,
@@ -1122,6 +1146,12 @@ async def test_dm_migration_round_trips_a_deployed_database_through_alembic(
             settings_before,
             [4.4],
         )
+
+        # feeding-02's revision then archives the settings (they predate it
+        # now) and leaves the global rates and feeding records alone.
+        await _alembic("upgrade", "head")
+        version, definitions, settings, records = await _snapshot(farm_id)
+        assert (version, definitions, settings, records) == (HEAD_REVISION, upgraded, {}, [4.4])
     finally:
         await _alembic("upgrade", "head")
         await get_engine().dispose()

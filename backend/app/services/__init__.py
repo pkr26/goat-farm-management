@@ -112,6 +112,7 @@ from .dashboard import ready_to_move_suggestions
 from .feeding import (
     InsufficientFeedError,
     add_feed_stock,
+    clear_daily_kg_per_head,
     feeding_plan,
     get_daily_kg_per_head,
     mix_feed_batch,
@@ -229,6 +230,7 @@ __all__ = [
     "bucket_transition_error",
     "canonical_target_for_task",
     "claim_insurance_policy",
+    "clear_daily_kg_per_head",
     "complete_task",
     "create_breeding_record",
     "create_manual_task",

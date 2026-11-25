@@ -316,12 +316,35 @@ const te: Partial<Record<MessageKey, string>> = {
   "feeding.record": "నమోదు చేయండి",
   "feeding.recording": "నమోదు చేస్తోంది…",
   "feeding.dispensedToast": "మేత నమోదు అయింది.",
-  "feeding.edit": "సవరించు",
   "feeding.save": "సేవ్ చేయండి",
   "feeding.saving": "సేవ్ చేస్తోంది…",
   "feeding.dailyRation": "రోజువారీ పశుగ్రాసం — {bucket}",
   "feeding.kgPerHead": "రోజుకు ఒక్క మేకకు కిలోలు *",
-  "feeding.savedToast": "{bucket} కోసం ఒక్కో మేకకు {kg} కిలో సేవ్ చేయబడింది.",
+  // ---------- bucket ration dialog (feeding-02) ----------
+  "feeding.ration.open": "రోజువారీ మేత",
+  "feeding.ration.scope": "{bucket}లో ఉన్న ప్రతి పెద్ద మేకకు రోజూ ఇదే మోతాదులో మేత పెడతారు.",
+  "feeding.ration.scopeCreep": "పిల్లల క్రీప్ దాణా మారదు: అది వయసు ప్రకారమే పెరుగుతుంది.",
+  "feeding.ration.scopeBuck": "మేకపోతులకు సంభోగ కాలం అదనపు {kg} కిలో దాణా దీని మీదే కలుస్తుంది.",
+  "feeding.ration.statusAutomatic":
+    "ఇప్పుడు ఆటోమేటిక్: మేక బరువు ప్రకారం పొడి పదార్థం లెక్కతో మేత వేస్తున్నాం.",
+  "feeding.ration.statusFixed": "ఇప్పుడు ఫారం నిర్ణయించిన మోతాదు: మేకకు {kg} కిలో ({date} నుండి).",
+  "feeding.ration.automaticTitle": "ఆటోమేటిక్ మోతాదు",
+  "feeding.ration.automaticLine": "{label}: మేకకు {kg} కిలో (సుమారు {dm} కిలో పొడి పదార్థం)",
+  "feeding.ration.automaticLineWeighed":
+    "{label}: మేకకు {kg} కిలో (సగటు బరువు {weight} కిలోకి సుమారు {dm} కిలో పొడి పదార్థం)",
+  "feeding.ration.archived":
+    "ఈ అప్‌డేట్‌కు ముందు ఇక్కడ మేకకు {kg} కిలో నిర్ణయించి ఉంది. అది పాత వరుస 'సవరించు' బటన్‌తో పెట్టింది, కాబట్టి పిల్లల క్రీప్ దాణా లేదా మేకపోతు మోతాదు అయి ఉండొచ్చు — మళ్లీ వాడే ముందు సరిచూడండి.",
+  "feeding.ration.useArchived": "మళ్లీ {kg} కిలో వాడండి",
+  "feeding.ration.previewTitle": "సేవ్ చేస్తే మార్పు",
+  "feeding.ration.previewLine": "{label}: {heads} మేకలు × {from} → {to} కిలో",
+  "feeding.ration.previewTotal": "{bucket} మొత్తం: రోజుకు {delta} కిలో",
+  "feeding.ration.belowNeedMark": "పొడి పదార్థం అవసరం కంటే తక్కువ",
+  "feeding.ration.reset": "ఆటోమేటిక్‌కు మార్చండి",
+  "feeding.ration.resetting": "మారుస్తోంది…",
+  "feeding.ration.savedToast":
+    "సేవ్ అయింది: {bucket}లోని పెద్ద మేకలకు ({count}) ఇకపై మేకకు {kg} కిలో.",
+  "feeding.ration.resetToast": "{bucket} మళ్లీ ఆటోమేటిక్ మేతకు మారింది ({count} మేకలు).",
+  "feeding.ration.alreadyAutomatic": "{bucket} ఇప్పటికే ఆటోమేటిక్ మేతలోనే ఉంది.",
 
   // ---------- login ----------
   "login.totpPrompt":
@@ -1738,6 +1761,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "buckets.col.weight": "బరువు",
   "buckets.col.daysInBucket": "బకెట్‌లో రోజులు",
   "buckets.exitRule": "నిష్క్రమణ: {rule}",
+  "buckets.rationFixed": "ఫారం నిర్ణయించిన మేత",
   "buckets.showingOf": "మొత్తం {total} మేకలలో {shown} చూపుతున్నాం.",
   "buckets.viewFullRegister": "పూర్తి బకెట్ రిజిస్టర్ చూడండి",
   "buckets.fullRegisterNoAccess": "పూర్తి రిజిస్టర్ చూడడానికి మేకల యాక్సెస్ అవసరం.",
@@ -2814,6 +2838,11 @@ const te: Partial<Record<MessageKey, string>> = {
   "feeding.plan.dryMatter": "సుమారు {kg} కి.గ్రా పొడి పదార్థం",
   "feeding.plan.dryMatterPctBw": "సుమారు {kg} కి.గ్రా పొడి పదార్థం, దేహ బరువులో {pct}%",
   "feeding.plan.weaningOverdue": "పాలు మాన్పించడం ఆలస్యమైంది — పిల్లలకు పాలు తొలగించే పని పూర్తి చేయండి",
+  "feeding.plan.buckSupplement": "సంభోగ కాలం అదనపు {kg} కిలో దాణా కలిపి",
+  "feeding.plan.fixedBadge": "ఫారం నిర్ణయించింది",
+  "feeding.plan.belowNeed":
+    "నిర్ణయించిన మోతాదు పొడి పదార్థం అవసరంలో {pct}% మాత్రమే — మేత సరిచూడండి",
+  "feeding.plan.creepRamp": "వయసు ప్రకారం పెరుగుతుంది",
   "feeding.plan.recordedLine": "నమోదైంది {dispensed} / {daily} కి.గ్రా",
   "feeding.plan.recordedAllocation": "ఉమ్మడి కేటాయింపులో నమోదైంది {dispensed} / {daily} కి.గ్రా",
   "feeding.plan.sharedSegments": "{count} విభాగాలకు ఉమ్మడిగా",

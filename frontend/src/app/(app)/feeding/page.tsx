@@ -16,12 +16,15 @@ import {
   useFeedingHistoryApiFeedingRecordsGet,
   useFeedingTodayApiFeedingPlanGet,
   useListRecipesApiFeedingRecipesGet,
+  useResetSettingApiFeedingSettingsBucketDelete,
   useSaveSettingApiFeedingSettingsPost,
 } from "@/api/generated/endpoints";
 import {
   DispenseInBucket,
   DispenseInShift,
   PlanLineOutBasis,
+  PlanLineOutSegment,
+  PlanLineOutSettingSource,
   type FeedSettingInBucket,
   type PlanLineOut,
 } from "@/api/generated/models";
@@ -37,6 +40,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -120,6 +124,119 @@ function meetsPlannedQuantity(actual: number, planned: number): boolean {
   return actual + 0.0005 >= planned;
 }
 
+/** Below this share of a line's dry-matter need a FIXED farm amount is
+ *  flagged: the fixed amount does not follow growth or a heavier pen. */
+const BELOW_NEED_SHARE_PCT = 85;
+
+/** Kid creep lines follow the age ramp; they never read the bucket's farm
+ *  ration, so they are neither edited nor changed by it. */
+function followsBucketRation(line: PlanLineOut): boolean {
+  return line.segment !== PlanLineOutSegment.CREEP_BAND && line.recipe_code !== "CREEP";
+}
+
+/** Only a bucket-rate line's own kg/head IS the bucket's ration (the API's
+ *  `editable`): a creep line shows the age-ramp allowance and the buck line
+ *  base + supplement. A payload without the flag gets the same segment rule. */
+function isEditableLine(line: PlanLineOut): boolean {
+  return line.editable ?? (followsBucketRation(line) && line.segment !== PlanLineOutSegment.MALE);
+}
+
+function isFixedLine(line: PlanLineOut): boolean {
+  return line.setting_source === PlanLineOutSettingSource.override;
+}
+
+function positive(value: number | null | undefined): value is number {
+  return value != null && Number.isFinite(value) && value > 0;
+}
+
+/** Round to whole grams, the precision every ration is stored at. */
+function grams(value: number): number {
+  return Math.round(value * 1000) / 1000;
+}
+
+/** kg of dry matter a head on this line needs per day: the weighed line's
+ *  intake target, otherwise the dry matter of the automatic amount (sized for
+ *  the bucket's typical animal). The buck supplement is excluded. */
+function dryMatterNeedKg(line: PlanLineOut): number | null {
+  if (positive(line.dmi_target_kg_per_head)) return line.dmi_target_kg_per_head;
+  const automatic = line.automatic_kg_per_head;
+  if (!positive(line.recipe_dm_pct) || automatic == null) return null;
+  const base = automatic - (line.supplement_kg ?? 0);
+  return base > 0 ? (base * line.recipe_dm_pct) / 100 : null;
+}
+
+/** % of the line's dry-matter need that `baseKg` as fed (supplement
+ *  excluded) supplies, or null when the need is unknown. */
+function dryMatterSharePct(line: PlanLineOut, baseKg: number): number | null {
+  const need = dryMatterNeedKg(line);
+  if (need == null || !positive(line.recipe_dm_pct)) return null;
+  return ((baseKg * line.recipe_dm_pct) / 100 / need) * 100;
+}
+
+/** On a line the farm fixed: the % of the dry-matter need it supplies when
+ *  that is under BELOW_NEED_SHARE_PCT, else null. */
+function fixedBelowNeedPct(line: PlanLineOut): number | null {
+  if (!isFixedLine(line)) return null;
+  const base = line.setting_kg_per_head ?? line.kg_per_head - (line.supplement_kg ?? 0);
+  const pct = dryMatterSharePct(line, base);
+  return pct != null && pct < BELOW_NEED_SHARE_PCT ? pct : null;
+}
+
+/** Everything the bucket's "Daily ration" editor needs, from its plan lines. */
+type BucketRation = {
+  bucket: string;
+  /** Lines whose amount follows the bucket ration (adults and bucks). */
+  lines: PlanLineOut[];
+  heads: number;
+  /** A bucket-rate line exists — or the bucket is fixed and must stay resettable. */
+  editable: boolean;
+  hasCreep: boolean;
+  supplementKg: number | null;
+  fixedKg: number | null;
+  fixedSince: string | null;
+  archivedKg: number | null;
+  /** The fixed amount, else the adult amount of the bucket's largest
+   *  editable line — never a creep allowance or the buck's supplemented kg. */
+  prefillKg: number;
+};
+
+function bucketRations(lines: PlanLineOut[]): Map<string, BucketRation> {
+  const byBucket = new Map<string, PlanLineOut[]>();
+  for (const line of lines) {
+    byBucket.set(line.bucket, [...(byBucket.get(line.bucket) ?? []), line]);
+  }
+  const rations = new Map<string, BucketRation>();
+  for (const [bucket, bucketLines] of byBucket) {
+    const following = bucketLines.filter(followsBucketRation);
+    if (following.length === 0) continue;
+    const fixedLine = following.find(isFixedLine);
+    const fixedKg = fixedLine
+      ? (fixedLine.setting_kg_per_head ??
+        grams(fixedLine.kg_per_head - (fixedLine.supplement_kg ?? 0)))
+      : null;
+    const editableLines = following.filter(isEditableLine);
+    const largest = [...editableLines].sort((a, b) => b.heads - a.heads)[0];
+    const buck = following.find((line) => line.segment === PlanLineOutSegment.MALE);
+    const adultKg = largest
+      ? largest.kg_per_head
+      : grams(following[0].kg_per_head - (following[0].supplement_kg ?? 0));
+    const archived = following.find((line) => positive(line.archived_setting_kg_per_head));
+    rations.set(bucket, {
+      bucket,
+      lines: following,
+      heads: following.reduce((sum, line) => sum + line.heads, 0),
+      editable: editableLines.length > 0 || fixedLine !== undefined,
+      hasCreep: bucketLines.some((line) => !followsBucketRation(line)),
+      supplementKg: positive(buck?.supplement_kg) ? buck.supplement_kg : null,
+      fixedKg,
+      fixedSince: fixedLine?.setting_updated_at ?? null,
+      archivedKg: fixedLine ? null : (archived?.archived_setting_kg_per_head ?? null),
+      prefillKg: fixedKg ?? adultKg,
+    });
+  }
+  return rations;
+}
+
 /** What the API will actually store for a typed kg value.
  *
  * `POST /api/feeding/settings` answers 204, so a confirmation can only be
@@ -157,7 +274,9 @@ function dryMatterNote(line: PlanLineOut, t: TFn): string | null {
   const dmKg = line.dm_kg_per_head;
   if (dmKg == null || !Number.isFinite(dmKg) || dmKg <= 0) return null;
   const kg = formatNumber(dmKg, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const meanKg = line.basis === PlanLineOutBasis.weight ? line.mean_weight_kg : null;
+  // A weighed line the farm fixed still reports its mean weight: the share
+  // of body weight is exactly what shows a fixed amount falling short.
+  const meanKg = line.mean_weight_kg;
   if (meanKg != null && Number.isFinite(meanKg) && meanKg > 0) {
     const pct = formatNumber((dmKg / meanKg) * 100, {
       minimumFractionDigits: 1,
@@ -181,8 +300,45 @@ function planLineNotes(line: PlanLineOut, t: TFn): string[] {
       ? t("feeding.plan.scaledFromMean", { kg: formatPersistedKg(line.mean_weight_kg) })
       : null,
     dryMatterNote(line, t),
-    line.weaning_overdue ? t("feeding.plan.weaningOverdue") : (line.note ?? null),
+    line.weaning_overdue
+      ? t("feeding.plan.weaningOverdue")
+      : positive(line.supplement_kg)
+        ? t("feeding.plan.buckSupplement", { kg: formatNumber(line.supplement_kg) })
+        : (line.note ?? null),
   ].filter((note): note is string => note !== null && note.trim() !== "");
+}
+
+/** "Fixed by farm" — the line's amount is the farm's fixed bucket ration. */
+function RationFixedBadge({ t }: { t: TFn }) {
+  return (
+    <Badge variant="info" className="ml-2" data-fixed="true" data-testid="ration-fixed">
+      {t("feeding.plan.fixedBadge")}
+    </Badge>
+  );
+}
+
+/** A fixed amount under BELOW_NEED_SHARE_PCT of the line's dry-matter need. */
+function RationBelowNeed({ line, t }: { line: PlanLineOut; t: TFn }) {
+  const pct = fixedBelowNeedPct(line);
+  if (pct == null) return null;
+  return (
+    <span
+      data-testid="ration-below-need"
+      data-tone="warning"
+      className="mt-1 block text-xs font-medium text-warning-tint-foreground"
+    >
+      {t("feeding.plan.belowNeed", { pct: formatNumber(Math.round(pct)) })}
+    </span>
+  );
+}
+
+/** A creep row has no editor: its allowance follows the age ramp. */
+function RationCreepRamp({ t }: { t: TFn }) {
+  return (
+    <span data-testid="ration-creep-ramp" className="block text-xs text-muted-foreground">
+      {t("feeding.plan.creepRamp")}
+    </span>
+  );
 }
 
 
@@ -200,52 +356,70 @@ const buildSettingSchema = (t: TFn) =>
 type SettingInput = z.input<ReturnType<typeof buildSettingSchema>>;
 type SettingValues = z.output<ReturnType<typeof buildSettingSchema>>;
 
-/** Per-bucket kg/head override (feeding.manage). */
-function KgPerHeadDialog({ line }: { line: PlanLineOut }) {
+function rationLineLabel(line: PlanLineOut, language: "en" | "te", t: TFn): string {
+  return `${line.recipe_name} (${segmentLabel(line, language, t)})`;
+}
+
+/** The bucket's farm ration (feeding.manage): fix one per-head amount for
+ *  every adult animal of the bucket, or reset it to automatic. Lives on the
+ *  bucket card, never on a plan line — a line's own kg/head is not the
+ *  bucket's ration on creep or buck lines. */
+function BucketRationDialog({ ration }: { ration: BucketRation }) {
   const mutationErrorMessage = useMutationError();
   const [open, setOpen] = useState(false);
   const queryClient = useQueryClient();
   const t = useT();
   const { language } = useLanguage();
-  const mut = useSaveSettingApiFeedingSettingsPost();
-  const settingFlight = useSingleFlight();
-  const bucketLabel = enumLabel("bucket", line.bucket, language);
+  const saveMutation = useSaveSettingApiFeedingSettingsPost();
+  const resetMutation = useResetSettingApiFeedingSettingsBucketDelete();
+  const rationFlight = useSingleFlight();
+  const bucketLabel = enumLabel("bucket", ration.bucket, language);
   const settingSchema = useMemo(() => buildSettingSchema(t), [t]);
+  const prefillKg = ration.prefillKg;
   const {
     register,
     handleSubmit,
     reset,
+    setValue,
+    control,
     formState: { errors, isSubmitting },
   } = useForm<SettingInput, unknown, SettingValues>({
     resolver: zodResolver(settingSchema),
-    defaultValues: { daily_kg_per_head: line.kg_per_head },
+    defaultValues: { daily_kg_per_head: prefillKg },
   });
+  const draft = useWatch({ control, name: "daily_kg_per_head" });
 
   useEffect(() => {
     // A background plan refetch may carry another operator's new value. Keep
     // the live draft authoritative while this dialog is open. The close
     // handler below adopts the latest server value for the next open.
-    if (!open) reset({ daily_kg_per_head: line.kg_per_head });
+    if (!open) reset({ daily_kg_per_head: prefillKg });
     // `open` is deliberately not a dependency: a successful save resets to
-    // the confirmed value and then closes while `line` still contains the old
-    // pre-invalidation payload. Re-running solely because open became false
-    // would immediately restore that stale value.
+    // the confirmed value and then closes while the plan still contains the
+    // old pre-invalidation payload. Re-running solely because open became
+    // false would immediately restore that stale value.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [line.kg_per_head, reset]);
+  }, [prefillKg, reset]);
 
   async function onSubmit(values: SettingValues) {
-    await settingFlight.run(async () => {
+    await rationFlight.run(async () => {
       const farmScope = captureFarmScope();
       try {
-        await mut.mutateAsync({
+        await saveMutation.mutateAsync({
           data: {
-            bucket: line.bucket as FeedSettingInBucket,
+            bucket: ration.bucket as FeedSettingInBucket,
             daily_kg_per_head: values.daily_kg_per_head,
           },
         });
         if (!farmScope()) return;
         const stored = quantizePersistedKg(values.daily_kg_per_head);
-        toast.success(t("feeding.savedToast", { kg: formatPersistedKg(stored), bucket: bucketLabel }));
+        toast.success(
+          t("feeding.ration.savedToast", {
+            kg: formatPersistedKg(stored),
+            bucket: bucketLabel,
+            count: ration.heads,
+          }),
+        );
         reset({ daily_kg_per_head: stored });
         invalidateFarmData(queryClient);
         setOpen(false);
@@ -256,12 +430,57 @@ function KgPerHeadDialog({ line }: { line: PlanLineOut }) {
     });
   }
 
+  async function onReset() {
+    await rationFlight.run(async () => {
+      const farmScope = captureFarmScope();
+      try {
+        await resetMutation.mutateAsync({ bucket: ration.bucket as FeedSettingInBucket });
+        if (!farmScope()) return;
+        toast.success(
+          t("feeding.ration.resetToast", { bucket: bucketLabel, count: ration.heads }),
+        );
+      } catch (err) {
+        if (!farmScope()) return;
+        // Another operator reset it first: the bucket is where this one
+        // wanted it, so refresh instead of reporting a failure.
+        if (!(err instanceof ApiError && err.status === 404)) {
+          toast.error(mutationErrorMessage(err, t("common.somethingWentWrong")));
+          return;
+        }
+        toast.success(t("feeding.ration.alreadyAutomatic", { bucket: bucketLabel }));
+      }
+      invalidateFarmData(queryClient);
+      setOpen(false);
+    });
+  }
+
+  const typedKg = Number(draft);
+  const previewKg = Number.isFinite(typedKg) && typedKg > 0 ? quantizePersistedKg(typedKg) : null;
+  let previewDelta = 0;
+  const preview =
+    previewKg == null
+      ? []
+      : ration.lines.map((line) => {
+          const toKg = grams(previewKg + (line.supplement_kg ?? 0));
+          previewDelta += line.heads * (toKg - line.kg_per_head);
+          const share = dryMatterSharePct(line, previewKg);
+          return {
+            line,
+            toKg,
+            belowNeed: share != null && share < BELOW_NEED_SHARE_PCT,
+          };
+        });
+  const delta = grams(previewDelta);
+  const deltaText = `${delta > 0 ? "+" : delta < 0 ? "−" : "±"}${formatPersistedKg(Math.abs(delta))}`;
+  const fixed = ration.fixedKg != null;
+  const busy = isSubmitting || rationFlight.pending;
+
   return (
     <Dialog
       open={open}
       onOpenChange={(nextOpen) => {
-        if (!nextOpen && !settingFlight.pending) {
-          reset({ daily_kg_per_head: line.kg_per_head });
+        if (!nextOpen && !rationFlight.pending) {
+          reset({ daily_kg_per_head: prefillKg });
         }
         setOpen(nextOpen);
       }}
@@ -269,35 +488,110 @@ function KgPerHeadDialog({ line }: { line: PlanLineOut }) {
       <Button
         size="sm"
         variant="outline"
-        className="ml-2"
-        disabled={settingFlight.pending}
+        aria-label={t("feeding.dailyRation", { bucket: bucketLabel })}
+        data-testid={`ration-edit-${ration.bucket}`}
+        disabled={rationFlight.pending}
         onClick={() => setOpen(true)}
       >
-        {t("feeding.edit")}
+        {t("feeding.ration.open")}
       </Button>
-      <DialogContent className="sm:max-w-sm">
+      <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{t("feeding.dailyRation", { bucket: bucketLabel })}</DialogTitle>
+          <DialogDescription>
+            {[
+              t("feeding.ration.scope", { bucket: bucketLabel }),
+              ration.hasCreep ? t("feeding.ration.scopeCreep") : null,
+              ration.supplementKg != null
+                ? t("feeding.ration.scopeBuck", { kg: formatNumber(ration.supplementKg) })
+                : null,
+            ]
+              .filter((sentence): sentence is string => sentence !== null)
+              .join(" ")}
+          </DialogDescription>
         </DialogHeader>
+        <p
+          className="text-sm"
+          data-testid="ration-status"
+          data-fixed={fixed ? "true" : "false"}
+        >
+          {fixed
+            ? t("feeding.ration.statusFixed", {
+                kg: formatPersistedKg(ration.fixedKg ?? 0),
+                date: formatDate(ration.fixedSince, language),
+              })
+            : t("feeding.ration.statusAutomatic")}
+        </p>
+        <div className="space-y-1 text-xs text-muted-foreground tabular-nums">
+          <p className="font-medium text-foreground">{t("feeding.ration.automaticTitle")}</p>
+          {ration.lines.map((line) => {
+            const automaticKg = line.automatic_kg_per_head ?? line.kg_per_head;
+            const dmKg = positive(line.recipe_dm_pct)
+              ? formatNumber((automaticKg * line.recipe_dm_pct) / 100, {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })
+              : "—";
+            const vars = {
+              label: rationLineLabel(line, language, t),
+              kg: formatPersistedKg(automaticKg),
+              dm: dmKg,
+            };
+            return (
+              <p key={planLineId(line)}>
+                {positive(line.mean_weight_kg)
+                  ? t("feeding.ration.automaticLineWeighed", {
+                      ...vars,
+                      weight: formatPersistedKg(line.mean_weight_kg),
+                    })
+                  : t("feeding.ration.automaticLine", vars)}
+              </p>
+            );
+          })}
+        </div>
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
-          <fieldset disabled={isSubmitting || settingFlight.pending} className="contents">
+          <fieldset disabled={busy} className="contents">
+          {ration.archivedKg != null && (
+            <div
+              data-testid="ration-archived"
+              data-tone="warning"
+              className="space-y-2 rounded-lg border border-warning/40 bg-warning-tint/50 p-3 text-sm text-warning-tint-foreground"
+            >
+              <p>
+                {t("feeding.ration.archived", { kg: formatPersistedKg(ration.archivedKg) })}
+              </p>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  setValue("daily_kg_per_head", ration.archivedKg ?? prefillKg, {
+                    shouldValidate: true,
+                    shouldDirty: true,
+                  })
+                }
+              >
+                {t("feeding.ration.useArchived", { kg: formatPersistedKg(ration.archivedKg) })}
+              </Button>
+            </div>
+          )}
           <div className="space-y-1.5">
-            <Label htmlFor={`kg-${line.bucket}`}>{t("feeding.kgPerHead")}</Label>
+            <Label htmlFor={`kg-${ration.bucket}`}>{t("feeding.kgPerHead")}</Label>
             <Input
-              id={`kg-${line.bucket}`}
+              id={`kg-${ration.bucket}`}
               type="number"
-              step="0.1"
-              min="0.1"
+              step="0.05"
+              min="0.05"
               max="50"
               aria-invalid={Boolean(errors.daily_kg_per_head) || undefined}
               aria-describedby={
-                errors.daily_kg_per_head ? `kg-${line.bucket}-error` : undefined
+                errors.daily_kg_per_head ? `kg-${ration.bucket}-error` : undefined
               }
               {...register("daily_kg_per_head")}
             />
             {errors.daily_kg_per_head && (
               <p
-                id={`kg-${line.bucket}-error`}
+                id={`kg-${ration.bucket}-error`}
                 role="alert"
                 className="text-sm text-destructive"
               >
@@ -305,9 +599,41 @@ function KgPerHeadDialog({ line }: { line: PlanLineOut }) {
               </p>
             )}
           </div>
+          {preview.length > 0 && (
+            <div
+              data-testid="ration-preview"
+              className="space-y-1 rounded-lg bg-muted/60 p-3 text-xs tabular-nums"
+            >
+              <p className="font-medium">{t("feeding.ration.previewTitle")}</p>
+              {preview.map(({ line, toKg, belowNeed }) => (
+                <p key={planLineId(line)} data-tone={belowNeed ? "warning" : undefined}>
+                  {t("feeding.ration.previewLine", {
+                    label: rationLineLabel(line, language, t),
+                    heads: line.heads,
+                    from: formatPersistedKg(line.kg_per_head),
+                    to: formatPersistedKg(toKg),
+                  })}
+                  {belowNeed && (
+                    <span className="font-medium text-warning-tint-foreground">
+                      {" — "}
+                      {t("feeding.ration.belowNeedMark")}
+                    </span>
+                  )}
+                </p>
+              ))}
+              <p className="font-medium">
+                {t("feeding.ration.previewTotal", { bucket: bucketLabel, delta: deltaText })}
+              </p>
+            </div>
+          )}
           <DialogFooter>
-            <Button type="submit" disabled={isSubmitting || settingFlight.pending}>
-              {isSubmitting || settingFlight.pending ? t("feeding.saving") : t("feeding.save")}
+            {fixed && (
+              <Button type="button" variant="outline" disabled={busy} onClick={() => void onReset()}>
+                {resetMutation.isPending ? t("feeding.ration.resetting") : t("feeding.ration.reset")}
+              </Button>
+            )}
+            <Button type="submit" disabled={busy}>
+              {isSubmitting || saveMutation.isPending ? t("feeding.saving") : t("feeding.save")}
             </Button>
           </DialogFooter>
           </fieldset>
@@ -611,6 +937,7 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
       plannedByAllocationShift.set(key, (plannedByAllocationShift.get(key) ?? 0) + shift.kg);
     }
   }
+  const rationsByBucket = bucketRations(payload.lines);
   const bucketAllocationState = new Map<string, { complete: number; total: number }>();
   const countedAllocations = new Set<string>();
   for (const l of payload.lines) {
@@ -725,6 +1052,7 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                   };
                   const complete =
                     allocation.total > 0 && allocation.complete === allocation.total;
+                  const ration = rationsByBucket.get(bucketName);
                   return (
                     <div
                       key={bucketName}
@@ -749,6 +1077,15 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                           planned: formatPersistedKg(planned),
                         })}
                       </p>
+                      {/* The bucket's ration is edited here, per bucket — a
+                       * plan line's own kg/head is not the bucket's ration on
+                       * creep or buck lines. Works on phones too: the cards
+                       * render at every width. */}
+                      {canManage && ration?.editable && (
+                        <div className="mt-2">
+                          <BucketRationDialog ration={ration} />
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -791,7 +1128,10 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                         kgPerHead: line.kg_per_head,
                         dailyKg: formatPersistedKg(line.daily_kg),
                       })}
+                      {isFixedLine(line) && <RationFixedBadge t={t} />}
                     </p>
+                    {!followsBucketRation(line) && <RationCreepRamp t={t} />}
+                    <RationBelowNeed line={line} t={t} />
                     {planLineNotes(line, t).map((note) => (
                       <p key={note} className="mt-1 text-xs text-muted-foreground tabular-nums">
                         {note}
@@ -807,14 +1147,6 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                         : ""}
                       {allocationComplete ? t("feeding.plan.doneSuffix") : ""}
                     </p>
-                    {/* kg/head is the phone-side management action too — a
-                     * feeding.manage user must not need a desktop to adjust
-                     * rations. */}
-                    {canManage && (
-                      <div className="mt-2">
-                        <KgPerHeadDialog line={line} />
-                      </div>
-                    )}
                   </div>
                 );
               })}
@@ -877,11 +1209,13 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                           {note}
                         </span>
                       ))}
+                      <RationBelowNeed line={line} t={t} />
                     </TableCell>
                     <TableCell className="text-right tabular-nums">{line.heads}</TableCell>
                     <TableCell className="text-right tabular-nums">
                       {line.kg_per_head}
-                      {canManage && <KgPerHeadDialog line={line} />}
+                      {isFixedLine(line) && <RationFixedBadge t={t} />}
+                      {!followsBucketRation(line) && <RationCreepRamp t={t} />}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">{line.daily_kg}</TableCell>
                     {shiftProgress.map((s, index) => (

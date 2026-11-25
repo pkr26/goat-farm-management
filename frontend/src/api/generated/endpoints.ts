@@ -9614,7 +9614,15 @@ export const getSaveSettingApiFeedingSettingsPostUrl = () => {
 }
 
 /**
- * Override the per-head daily ration (kg) for one bucket.
+ * Fix the daily ration (kg as fed per head) of one bucket's adult animals.
+ *
+ * The amount replaces the automatic (dry-matter, weight-based) ration on
+ * every adult plan line of the bucket — segments ALL and FEMALE, weighed
+ * or not. Breeding bucks get it plus their supplement; kid creep feed
+ * keeps following the age ramp. The change is attributed to the caller and
+ * recorded in the bucket's ration history; re-saving the current value
+ * changes nothing. ``DELETE /api/feeding/settings/{bucket}`` returns the
+ * bucket to the automatic ration.
  * @summary Save Setting
  */
 export const saveSettingApiFeedingSettingsPost = async (feedSettingIn: FeedSettingIn, options?: Parameters<typeof customInstance>[1]): Promise<saveSettingApiFeedingSettingsPostResponse> => {
@@ -9675,6 +9683,148 @@ export const useSaveSettingApiFeedingSettingsPost = <TError = ErrorType<ErrorOut
         TContext
       > => {
       return useMutation(getSaveSettingApiFeedingSettingsPostMutationOptions(options), queryClient);
+    }
+
+export type resetSettingApiFeedingSettingsBucketDeleteResponse204 = {
+  data: void
+  status: 204
+}
+
+export type resetSettingApiFeedingSettingsBucketDeleteResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type resetSettingApiFeedingSettingsBucketDeleteResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type resetSettingApiFeedingSettingsBucketDeleteResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type resetSettingApiFeedingSettingsBucketDeleteResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type resetSettingApiFeedingSettingsBucketDeleteResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type resetSettingApiFeedingSettingsBucketDeleteResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type resetSettingApiFeedingSettingsBucketDeleteResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type resetSettingApiFeedingSettingsBucketDeleteResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type resetSettingApiFeedingSettingsBucketDeleteResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type resetSettingApiFeedingSettingsBucketDeleteResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type resetSettingApiFeedingSettingsBucketDeleteResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type resetSettingApiFeedingSettingsBucketDeleteResponseSuccess = (resetSettingApiFeedingSettingsBucketDeleteResponse204) & {
+  headers: Headers;
+};
+export type resetSettingApiFeedingSettingsBucketDeleteResponseError = (resetSettingApiFeedingSettingsBucketDeleteResponse400 | resetSettingApiFeedingSettingsBucketDeleteResponse401 | resetSettingApiFeedingSettingsBucketDeleteResponse403 | resetSettingApiFeedingSettingsBucketDeleteResponse404 | resetSettingApiFeedingSettingsBucketDeleteResponse409 | resetSettingApiFeedingSettingsBucketDeleteResponse413 | resetSettingApiFeedingSettingsBucketDeleteResponse414 | resetSettingApiFeedingSettingsBucketDeleteResponse422 | resetSettingApiFeedingSettingsBucketDeleteResponse429 | resetSettingApiFeedingSettingsBucketDeleteResponse500 | resetSettingApiFeedingSettingsBucketDeleteResponse503) & {
+  headers: Headers;
+};
+
+export type resetSettingApiFeedingSettingsBucketDeleteResponse = (resetSettingApiFeedingSettingsBucketDeleteResponseSuccess | resetSettingApiFeedingSettingsBucketDeleteResponseError)
+
+export const getResetSettingApiFeedingSettingsBucketDeleteUrl = (bucket: 'QUARANTINE' | 'FOUNDATION' | 'BREEDING' | 'PREGNANCY_EARLY' | 'PREGNANCY_LATE' | 'DELIVERY' | 'RECOVERY' | 'RESTING' | 'MALE_KIDS' | 'FEMALE_KIDS',) => {
+
+
+
+
+  return `/api/feeding/settings/${bucket}`
+}
+
+/**
+ * Return one bucket to the automatic ration (attributed, recorded in the
+ * ration history). 404 when the bucket has no fixed farm ration.
+ * @summary Reset Setting
+ */
+export const resetSettingApiFeedingSettingsBucketDelete = async (bucket: 'QUARANTINE' | 'FOUNDATION' | 'BREEDING' | 'PREGNANCY_EARLY' | 'PREGNANCY_LATE' | 'DELIVERY' | 'RECOVERY' | 'RESTING' | 'MALE_KIDS' | 'FEMALE_KIDS', options?: Parameters<typeof customInstance>[1]): Promise<resetSettingApiFeedingSettingsBucketDeleteResponse> => {
+
+  return customInstance<resetSettingApiFeedingSettingsBucketDeleteResponse>(getResetSettingApiFeedingSettingsBucketDeleteUrl(bucket),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getResetSettingApiFeedingSettingsBucketDeleteMutationOptions = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resetSettingApiFeedingSettingsBucketDelete>>, TError,{bucket: 'QUARANTINE' | 'FOUNDATION' | 'BREEDING' | 'PREGNANCY_EARLY' | 'PREGNANCY_LATE' | 'DELIVERY' | 'RECOVERY' | 'RESTING' | 'MALE_KIDS' | 'FEMALE_KIDS'}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof resetSettingApiFeedingSettingsBucketDelete>>, TError,{bucket: 'QUARANTINE' | 'FOUNDATION' | 'BREEDING' | 'PREGNANCY_EARLY' | 'PREGNANCY_LATE' | 'DELIVERY' | 'RECOVERY' | 'RESTING' | 'MALE_KIDS' | 'FEMALE_KIDS'}, TContext> => {
+
+const mutationKey = ['resetSettingApiFeedingSettingsBucketDelete'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof resetSettingApiFeedingSettingsBucketDelete>>, {bucket: 'QUARANTINE' | 'FOUNDATION' | 'BREEDING' | 'PREGNANCY_EARLY' | 'PREGNANCY_LATE' | 'DELIVERY' | 'RECOVERY' | 'RESTING' | 'MALE_KIDS' | 'FEMALE_KIDS'}> = (props) => {
+          const {bucket} = props ?? {};
+
+          return  resetSettingApiFeedingSettingsBucketDelete(bucket,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ResetSettingApiFeedingSettingsBucketDeleteMutationResult = NonNullable<Awaited<ReturnType<typeof resetSettingApiFeedingSettingsBucketDelete>>>
+
+    export type ResetSettingApiFeedingSettingsBucketDeleteMutationError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+    /**
+ * @summary Reset Setting
+ */
+export const useResetSettingApiFeedingSettingsBucketDelete = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resetSettingApiFeedingSettingsBucketDelete>>, TError,{bucket: 'QUARANTINE' | 'FOUNDATION' | 'BREEDING' | 'PREGNANCY_EARLY' | 'PREGNANCY_LATE' | 'DELIVERY' | 'RECOVERY' | 'RESTING' | 'MALE_KIDS' | 'FEMALE_KIDS'}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof resetSettingApiFeedingSettingsBucketDelete>>,
+        TError,
+        {bucket: 'QUARANTINE' | 'FOUNDATION' | 'BREEDING' | 'PREGNANCY_EARLY' | 'PREGNANCY_LATE' | 'DELIVERY' | 'RECOVERY' | 'RESTING' | 'MALE_KIDS' | 'FEMALE_KIDS'},
+        TContext
+      > => {
+      return useMutation(getResetSettingApiFeedingSettingsBucketDeleteMutationOptions(options), queryClient);
     }
 
 export type dispenseApiFeedingDispensePostResponse201 = {
