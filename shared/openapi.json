@@ -32147,6 +32147,39 @@
               }
             ],
             "title": "Note"
+          },
+          "dm_kg_per_head": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dm Kg Per Head"
+          },
+          "recipe_dm_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipe Dm Pct"
+          },
+          "dmi_target_kg_per_head": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dmi Target Kg Per Head"
           }
         },
         "type": "object",

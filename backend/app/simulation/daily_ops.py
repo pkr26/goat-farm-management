@@ -16,8 +16,11 @@ restated:
   (gestation 150d, scan +32d, pregnancy-late day 100, prepartum lead 15d,
   weaning day 60, postpartum recovery 14d, 2 failed services → cull)
 * feed recipes per bucket       → ``models.feed_rules.recipe_for_context``
-* per-head rations + buildings  → ``models.feed_rules.GOAT_BUCKET_KG_PER_HEAD``
-  / ``GOAT_BUILDING_NAMES`` (mirroring the seeded goat BucketDefinitions)
+* per-head rations + buildings  → ``models.feed_rules.seeded_flat_kg`` /
+  ``GOAT_BUILDING_NAMES``: the seeded goat BucketDefinition rate (kg as fed,
+  sized on dry matter at the bucket's reference weight), re-expressed at
+  equal dry matter for a bucket's secondary recipe — exactly what the
+  operational plan orders for an unweighed pen
 * shift split 40/20/40          → ``models.constants.SHIFT_SPLIT``
 * quarantine protocol days      → ``models.helpers.QUARANTINE_PROTOCOL``
 * task → crew routing           → ``permissions.TASK_CATEGORY_ROLE_MAP``
@@ -71,6 +74,7 @@ from ..models.feed_rules import (
     creep_band_label,
     creep_daily_kg,
     recipe_for_context,
+    seeded_flat_kg,
 )
 from ..models.helpers import QUARANTINE_PROTOCOL
 from ..models.lifecycle import LEGAL_BUCKET_TRANSITIONS
@@ -79,7 +83,10 @@ from ..permissions import TASK_CATEGORY_ROLE_MAP
 from .feed import DAYS_PER_MONTH
 from .results import MetricExplanation
 
-DAILY_OPS_MODEL_VERSION = "1.1.0"
+# 1.2.0: per-head rations are sized on dry matter (feeding-01) — the seeded
+# bucket rates changed and a bucket's secondary recipe (quarantine stover,
+# the RESTING flush, frame-builder kids) carries the primary recipe's DM.
+DAILY_OPS_MODEL_VERSION = "1.2.0"
 
 _PROFILE = GOAT_PROFILE
 
@@ -814,7 +821,7 @@ class _DailyOpsRun:
                 display = f"{display} ({band})"
                 assert kg_per_head > 0, "banded creep group with a zero ration"  # noqa: S101 — deliberate simulation invariant, not user input
             else:
-                kg_per_head = GOAT_BUCKET_KG_PER_HEAD[building]
+                kg_per_head = seeded_flat_kg(building, recipe)
             daily = len(members) * kg_per_head
             kg = round(daily * SHIFT_SPLIT[shift], 3)
             # Separate rates/bands retain exact attribution if creep group's
@@ -1785,9 +1792,16 @@ def _build_explanations(result: DailyOpsResult, run: _DailyOpsRun) -> list[Metri
                 "then delivered to actual occupied buildings in the 40/20/40 shift split "
                 "(6:30 AM / 1:30 PM / 7:30 PM). Moves, births and exits are applied before "
                 "later shifts; recipe top-ups and unused quantities reconcile to prepared feed. "
-                "Per-head rates are the seeded bucket defaults (kids 1.0 kg, "
-                "does 1.2 kg, late pregnancy 1.4 kg, delivery/recovery 1.5 kg, quarantine "
-                "1.1 kg); unweaned kids in RECOVERY are fed the creep line at 0.3 kg, "
+                "Per-head rates are the seeded bucket defaults in kg as fed, sized on dry "
+                "matter at each bucket's reference weight (breeding does "
+                f"{GOAT_BUCKET_KG_PER_HEAD[Bucket.BREEDING.value]:g} kg, late pregnancy "
+                f"{GOAT_BUCKET_KG_PER_HEAD[Bucket.PREGNANCY_LATE.value]:g} kg, recovery "
+                f"{GOAT_BUCKET_KG_PER_HEAD[Bucket.RECOVERY.value]:g} kg, quarantine "
+                f"{GOAT_BUCKET_KG_PER_HEAD[Bucket.QUARANTINE.value]:g} kg, male kids "
+                f"{GOAT_BUCKET_KG_PER_HEAD[Bucket.MALE_KIDS.value]:g} kg); a bucket's other "
+                "recipe carries the same dry matter (quarantine days 1-3: "
+                f"{seeded_flat_kg(Bucket.QUARANTINE.value, DRY_ROUGHAGE):g} kg of dry stover). "
+                "Unweaned kids in RECOVERY are fed the creep line on its age ramp, "
                 "never the doe's lactating TMR."
             ),
             figures=dict(totals.feed_kg_by_recipe),

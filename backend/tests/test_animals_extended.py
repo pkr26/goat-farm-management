@@ -2767,17 +2767,19 @@ async def test_buckets_board_default_feed_rates(client: httpx.AsyncClient) -> No
     owner = await owner_with_farm(client)
     resp = await client.get("/api/buckets", headers=owner)
     rates = {r["bucket"]: r["daily_kg_per_head"] for r in resp.json()}
+    # kg as fed of each bucket's primary recipe, sized on dry matter at its
+    # reference weight (feeding-01), e.g. BREEDING 30 kg × 3.0% / 0.6015.
     assert rates == {
-        "QUARANTINE": 1.1,
-        "FOUNDATION": 1.2,
-        "BREEDING": 1.2,
-        "PREGNANCY_EARLY": 1.2,
-        "PREGNANCY_LATE": 1.4,
-        "DELIVERY": 1.5,
-        "RECOVERY": 1.5,
-        "RESTING": 1.2,
-        "MALE_KIDS": 1.0,
-        "FEMALE_KIDS": 1.0,
+        "QUARANTINE": 1.25,
+        "FOUNDATION": 1.05,
+        "BREEDING": 1.5,
+        "PREGNANCY_EARLY": 1.6,
+        "PREGNANCY_LATE": 1.8,
+        "DELIVERY": 1.85,
+        "RECOVERY": 1.9,
+        "RESTING": 1.5,
+        "MALE_KIDS": 0.85,
+        "FEMALE_KIDS": 0.75,
     }
 
 

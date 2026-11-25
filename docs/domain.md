@@ -95,9 +95,16 @@ refuse, fail-closed) until a vet records a referenced clearance. The dashboard's
   disposal method and necropsy findings; sales capture weight-at-sale, ₹/kg (price
   derivable from weight × rate) and buyer.
 - Feeding: TMR per bucket, 3 shifts split **40% (6:30 AM, sweep bunks) / 20% (1:30 PM) /
-  40% (7:30 PM)**. Per-head amounts scale from the bucket's mean recorded weight (3–4%
-  by class, clamped to 0.5–2× the flat default; flat fallback when no weights exist);
-  breeding bucks carry a +0.5 kg supplement line. RESTING switches MAINTENANCE_75_25 →
+  40% (7:30 PM)**. Per-head amounts are planned on a **dry-matter** basis and dispensed
+  as fed: each plan line's own mean recorded weight × the bucket's dry-matter intake
+  (2.5–4% of body weight by class: maintenance 3.0, growers and late pregnancy 3.5,
+  lactation 4.0) gives kg of dry matter, converted to kg as fed with the recipe's DM
+  content (green fodder 25%, dry fodder 88%, concentrate 90%, so the TMRs are 60–70% DM).
+  The result is clamped to 0.5–2× the seeded default only to catch implausible weights.
+  Unweighed lines use the farm's setting, else the seeded default (sized the same way at
+  a reference weight, e.g. 1.50 kg of 75:25 for a 30 kg breeding doe), carrying equal dry
+  matter on a bucket's other recipe (quarantine days 1–3: 0.85 kg dry stover). Every plan
+  line shows the dry matter it carries; breeding bucks carry a +0.5 kg supplement line. RESTING switches MAINTENANCE_75_25 →
   FLUSH_70_30 at day 10; MALE_KIDS switch LACTATING_60_40 → FATTENING_50_50 at day 91;
   creep feed ramps 0.1/0.2/0.3 kg by age band from day 14.
 - Core vaccines: FMD (6-monthly, Sep/Mar), PPR (annual app default; confirm the local

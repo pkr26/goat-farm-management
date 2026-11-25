@@ -27,6 +27,7 @@ from .models import (
     TaskStatus,
     VaccineTemplate,
 )
+from .models.feed_rules import GOAT_BUCKET_KG_PER_HEAD
 from .models.species import GOAT_PROFILE
 from .permissions import (
     ROLE_PRESETS,
@@ -49,7 +50,11 @@ _MIN_BREEDING_WEIGHT_KG = f"{GOAT_PROFILE.min_breeding_weight_kg:g}"
 _LAST_GROWER_AGE_MONTHS = _MIN_BREEDING_AGE_MONTHS - 1
 
 # ---------------------------------------------------------------------------
-# Bucket definitions — one row per lifecycle stage code.
+# Bucket definitions — one row per lifecycle stage code. The last field is
+# the per-head daily ration in kg AS FED of the bucket's primary recipe,
+# sized on dry matter: reference body weight x dry-matter intake % / the
+# recipe's dry-matter fraction (models.feed_rules). Existing databases get
+# changed values only through an explicit, guarded data migration.
 # ---------------------------------------------------------------------------
 BUCKET_DEFINITIONS: list[tuple[Bucket, str, str, str, float]] = [
     (
@@ -57,73 +62,85 @@ BUCKET_DEFINITIONS: list[tuple[Bucket, str, str, str, float]] = [
         "Quarantine Ward",
         "Newly purchased animals",
         "45-day protocol complete → FOUNDATION",
-        # ~3% BW DM maintenance for a 30 kg adult of the 75:25 mix — below
+        # kg AS FED of the 75:25 mix sized on dry matter: a 25 kg arrival x
+        # 3.0% BW DMI = 0.75 kg DM / 0.6015 (the mix's DM) = 1.25 kg. Below
         # this, newly transported animals under-eat through the immunity-
-        # critical 45 days.
-        1.1,
+        # critical 45 days. Days 1-3 (dry stover only) get the same dry
+        # matter as 0.85 kg of stover. Every rate below follows the same
+        # formula (models.feed_rules.GOAT_BUCKET_KG_PER_HEAD).
+        GOAT_BUCKET_KG_PER_HEAD[Bucket.QUARANTINE.value],
     ),
     (
         Bucket.FOUNDATION,
         "Foundation / Grow-out",
         f"Purchased doelings 6–7 mo; own female kids 2–{_LAST_GROWER_AGE_MONTHS} mo",
         f"Breeding-ready (≥{_MIN_BREEDING_AGE_MONTHS} mo, ≥{_MIN_BREEDING_WEIGHT_KG} kg) → BREEDING",
-        1.2,
+        # 20 kg grower x 3.5% / 0.6612 (60:40 DM)
+        GOAT_BUCKET_KG_PER_HEAD[Bucket.FOUNDATION.value],
     ),
     (
         Bucket.BREEDING,
         "Breeding Bucket",
         "Does ready to conceive; 1 buck per 20 does (enforced: a sire is refused his 21st open service)",
         "Ultrasound-confirmed pregnant (day 30–35) → PREGNANCY_EARLY",
-        1.2,
+        # 30 kg doe x 3.0% / 0.6015 (75:25 DM)
+        GOAT_BUCKET_KG_PER_HEAD[Bucket.BREEDING.value],
     ),
     (
         Bucket.PREGNANCY_EARLY,
         "Pregnancy A (day 35–100)",
         "Confirmed pregnant does; maintenance feed, do NOT overfeed",
         "Day 100 → PREGNANCY_LATE",
-        1.2,
+        # 32 kg x 3.0% / 0.6015
+        GOAT_BUCKET_KG_PER_HEAD[Bucket.PREGNANCY_EARLY.value],
     ),
     (
         Bucket.PREGNANCY_LATE,
         "Pregnancy B (day 100–135)",
         "Late gestation; 60/40 feed",
         "Day ~135 (2 weeks before due) → DELIVERY",
-        1.4,
+        # 34 kg x 3.5% / 0.6612
+        GOAT_BUCKET_KG_PER_HEAD[Bucket.PREGNANCY_LATE.value],
     ),
     (
         Bucket.DELIVERY,
         "Delivery Ward",
         "Final ~2 weeks of pregnancy (move generated at day ~135)",
         "Kidding recorded → RECOVERY (same day)",
-        1.5,
+        # 35 kg x 3.5% / 0.6612 (still pregnancy, not yet lactation)
+        GOAT_BUCKET_KG_PER_HEAD[Bucket.DELIVERY.value],
     ),
     (
         Bucket.RECOVERY,
         "Recovery Ward",
         "Doe + kids together, 2 months (until weaning day 60); the per-head rate is per doe — unweaned kids are planned on the CREEP line",
         "Kids weaned day 60 → doe RESTING; kids to MALE/FEMALE_KIDS",
-        1.5,
+        # 31 kg doe x 4.0% (lactation) / 0.6612
+        GOAT_BUCKET_KG_PER_HEAD[Bucket.RECOVERY.value],
     ),
     (
         Bucket.RESTING,
         "Resting / Dry-off + Flush",
         "Post-weaning does, ~30 days (dry-off then flush)",
         "After ~30 days → BREEDING",
-        1.2,
+        # 30 kg x 3.0% / 0.6015; the day-10+ flush gets the same DM (1.45 kg)
+        GOAT_BUCKET_KG_PER_HEAD[Bucket.RESTING.value],
     ),
     (
         Bucket.MALE_KIDS,
         "Male Kids Growing",
         "Male kids 2–8/9 months (frame-builder then fattening)",
         "Sold at 8–9 months, 24–28 kg",
-        1.0,
+        # 17 kg x 3.5% / 0.7010 (50:50 DM); days 61-90 on 60:40 get 0.90 kg
+        GOAT_BUCKET_KG_PER_HEAD[Bucket.MALE_KIDS.value],
     ),
     (
         Bucket.FEMALE_KIDS,
         "Female Kids Growing",
         f"Female kids 2–{_LAST_GROWER_AGE_MONTHS} months; 60/40 mix steady",
         f"Breeding-ready (≥{_MIN_BREEDING_AGE_MONTHS} mo, ≥{_MIN_BREEDING_WEIGHT_KG} kg) → BREEDING",
-        1.0,
+        # 14 kg x 3.5% / 0.6612
+        GOAT_BUCKET_KG_PER_HEAD[Bucket.FEMALE_KIDS.value],
     ),
 ]
 

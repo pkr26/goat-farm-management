@@ -1,7 +1,7 @@
 """Feeding."""
 
 import math
-from datetime import date, timedelta
+from datetime import date
 from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
 from typing import Any
 
@@ -25,6 +25,7 @@ from ..models import (
     FeedingShift,
     FeedInventory,
     FeedRecipe,
+    FeedRecipeLine,
     Sex,
     Transaction,
     TransactionCategory,
@@ -33,20 +34,26 @@ from ..models import (
 )
 from ..models.feed_rules import (
     BUCK_BREEDING_SUPPLEMENT_KG,
-    BUCKET_CLASS_PCT,
+    BUCKET_DMI_PCT_BW,
+    BUCKET_PRIMARY_RECIPE,
     CREEP_BANDS,
     DRY_ROUGHAGE,
+    DRY_ROUGHAGE_DM_FRACTION,
     DRY_ROUGHAGE_INGREDIENT,
+    GOAT_BUCKET_KG_PER_HEAD,
     RECIPE_DISPLAY,
+    SEEDED_RECIPE_DM_FRACTION,
     SHIFT_TIMES,
+    as_fed_at_equal_dm,
     creep_band_label,
+    dm_scaled_as_fed_kg,
+    recipe_dm_fraction,
     recipe_for_context,
 )
 from ..models.species import GOAT_PROFILE
 from ..utils import DEFAULT_BUSINESS_TIMEZONE, MONEY_QUANTUM, money, today
 
 KG_QUANTUM = Decimal("0.001")
-RATION_QUANTUM = Decimal("0.05")
 MAX_LEDGER_AMOUNT = Decimal("1000000000.00")
 
 
@@ -174,21 +181,8 @@ def recipe_for_animal(
     )
 
 
-def _scaled_ration(mean_weight: float, class_pct: float, flat_default: float) -> float:
-    """Weight-scaled per-head ration on 0.05 kg steps.
-
-    ``mean_weight x class_pct`` (as-fed % of live weight) clamped to
-    [0.5x, 2.0x] the flat per-head default — the seeded BucketDefinition rate
-    or the farm's BucketFeedSetting override, which therefore still bounds the
-    scaled ration's range. Decimal throughout: the clamp bounds and the 0.05
-    kg rounding are exact, never float artifacts.
-    """
-    scaled = Decimal(str(mean_weight)) * Decimal(str(class_pct)) / Decimal(100)
-    floor = Decimal("0.5") * Decimal(str(flat_default))
-    cap = Decimal(2) * Decimal(str(flat_default))
-    clamped = min(max(scaled, floor), cap)
-    steps = (clamped / RATION_QUANTUM).to_integral_value(rounding=ROUND_HALF_UP)
-    return float(steps * RATION_QUANTUM)
+def _grams(value: Decimal) -> float:
+    return float(value.quantize(KG_QUANTUM, rounding=ROUND_HALF_UP))
 
 
 async def get_daily_kg_per_head(db: AsyncSession, farm_id: int, bucket_code: str) -> float:
@@ -230,9 +224,16 @@ async def feeding_plan(
     db: AsyncSession, farm: Farm, ref: date | None = None
 ) -> list[dict[str, Any]]:
     """Today's plan: one line per (bucket, recipe, creep band, breeding sex)
-    with headcount, per-head kg — the bucket's mean latest weight scaled by
-    the class percentage and clamped around the flat default when any animal
-    is weighed, the flat default otherwise — and the 40/20/40 shift split."""
+    with headcount, per-head kg as fed and the 40/20/40 shift split.
+
+    Rations are planned on a dry-matter basis. When any animal on a line is
+    weighed, the line's mean latest weight x the bucket's DMI% gives kg of
+    dry matter per head, divided by the line recipe's DM fraction to give kg
+    as fed, clamped to [0.5x, 2x] the seeded default purely as a guard
+    against implausible weights. An unweighed line gets the farm's setting
+    for the bucket, else the seeded default converted to the line's recipe
+    at equal dry matter. Every line reports its dry matter per head, its
+    recipe's DM % and, when weighed, its dry-matter target."""
     ref = ref or today(farm.timezone)
     # A correlated LATERAL LIMIT 1 reads at most the latest movement per active
     # animal. The previous selectinload hydrated every historical BucketMove,
@@ -248,7 +249,7 @@ async def feeding_plan(
     # Date-bounded latest weighing, same LATERAL LIMIT 1 idiom the buckets
     # board and breeding candidates use. The birth-weight fallback is
     # deliberately NOT applied: only real scale readings scale a ration, and
-    # animals without one simply drop out of the bucket's mean.
+    # animals without one simply drop out of their plan line's mean.
     latest_weight = (
         select(WeightRecord.weight_kg)
         .where(WeightRecord.animal_id == Animal.id, WeightRecord.date <= ref)
@@ -366,6 +367,14 @@ async def feeding_plan(
                 contexts.c.creep_band,
                 contexts.c.breeding_sex,
                 func.count().label("heads"),
+                # The line's OWN mean latest weight, over the animals that
+                # have a weighing (avg skips NULLs; NULL when none is
+                # weighed). It is grouped by exactly the classification that
+                # puts an animal on the line, so a creep kid never prices
+                # its dam's TMR and the BREEDING bucks never price the does.
+                # Computed here rather than by a second bucket-wide query so
+                # the movement LATERAL stays in exactly one statement.
+                func.avg(contexts.c.weight_kg).label("mean_weight"),
             )
             # A dependent kid younger than the creep start is milk-fed: its
             # CREEP row carries no band and must not surface as a line (nor
@@ -380,70 +389,51 @@ async def feeding_plan(
             .order_by(contexts.c.bucket, contexts.c.recipe_code)
         )
     ).all()
-    # Bucket-level mean latest weight over the animals that HAVE a weighing
-    # (avg skips NULLs; a bucket with no weighing stays absent from the dict).
-    # A separate lightweight source over Animal + the weight LATERAL — not
-    # the feeding_contexts subquery — so the movement LATERAL is still
-    # rendered by exactly one statement per plan.
-    #
-    # Pre-weaning animals are excluded from the mean: in RECOVERY a weighed
-    # dependent kid would otherwise drag the lactating doe's ration toward
-    # the kid's weight (doe 40 kg + three 8 kg kids ⇒ mean 16 kg ⇒ a ration
-    # floored at half the flat default). Kids never consume the adult TMR —
-    # they get the creep line — so they must not price it. Unknown-DOB
-    # animals (no coalesced DOB) stay in: presumptive adults, exactly how
-    # the recipe classification treats them.
-    weight_source = (
-        select(
-            Animal.current_bucket.label("bucket"),
-            latest_weight.c.weight_kg.label("weight_kg"),
-        )
-        .outerjoin(latest_weight, true())
-        .where(
-            Animal.farm_id == farm.id,
-            Animal.status == AnimalStatus.ACTIVE.value,
-            or_(
-                func.coalesce(Animal.date_of_birth, Animal.estimated_dob).is_(None),
-                func.coalesce(Animal.date_of_birth, Animal.estimated_dob)
-                <= ref - timedelta(days=GOAT_PROFILE.weaning_days),
-            ),
-        )
-        .subquery("feeding_weights")
-    )
-    mean_weight_by_bucket = {
-        bucket_code: float(mean)
-        for bucket_code, mean in (
-            await db.execute(
-                select(
-                    weight_source.c.bucket,
-                    func.avg(weight_source.c.weight_kg).label("mean_weight"),
-                ).group_by(weight_source.c.bucket)
-            )
-        ).all()
-        if mean is not None
-    }
     # Creep line kg per band label, from the same table the SQL CASE used.
     creep_kg_by_band = {
         creep_band_label(band_start): kg for band_start, _band_end, kg in CREEP_BANDS
     }
 
-    # Bulk queries above (groups, bucket means), then the seeded definitions
-    # and overrides — joined in Python, no per-bucket awaits.
+    # Each configured recipe's dry-matter fraction, from its as-fed lines in
+    # one query. The virtual quarantine ration is the dry stover alone; a
+    # recipe missing from the catalog falls back to its seeded composition.
+    recipe_line_rows = (
+        await db.execute(
+            select(FeedRecipe.code, FeedRecipeLine.kg_per_100kg, FeedRecipeLine.category).join(
+                FeedRecipeLine, FeedRecipeLine.recipe_id == FeedRecipe.id
+            )
+        )
+    ).all()
+    lines_by_recipe: dict[str, list[tuple[float, str]]] = {}
+    for code, kg_per_100kg, category in recipe_line_rows:
+        lines_by_recipe.setdefault(code, []).append((kg_per_100kg, category))
+    dm_by_recipe: dict[str, Decimal] = dict(SEEDED_RECIPE_DM_FRACTION)
+    dm_by_recipe.update(
+        {code: recipe_dm_fraction(recipe_lines) for code, recipe_lines in lines_by_recipe.items()}
+    )
+    dm_by_recipe[DRY_ROUGHAGE] = DRY_ROUGHAGE_DM_FRACTION
+
+    # Bulk queries above, then the seeded definitions and the farm's
+    # settings — joined in Python, no per-bucket awaits.
     definitions = list((await db.execute(select(BucketDefinition))).scalars())
     order = {d.code: d.sort_order for d in definitions}
-    kg_per_head_by_bucket = {d.code: d.daily_kg_per_head for d in definitions}
+    seeded_kg_by_bucket: dict[str, float] = dict(GOAT_BUCKET_KG_PER_HEAD)
+    seeded_kg_by_bucket.update({d.code: d.daily_kg_per_head for d in definitions})
     settings_result = await db.execute(
         select(BucketFeedSetting).where(BucketFeedSetting.farm_id == farm.id)
     )
-    for setting in settings_result.scalars():
-        kg_per_head_by_bucket[setting.bucket] = setting.daily_kg_per_head
+    setting_kg_by_bucket = {
+        setting.bucket: setting.daily_kg_per_head for setting in settings_result.scalars()
+    }
     lines = []
-    for bucket_code, recipe_code, band, sex, heads in sorted(
+    for bucket_code, recipe_code, band, sex, heads, line_mean in sorted(
         groups,
         key=lambda row: (order.get(row[0], 99), row[1], row[3] or ""),
     ):
         note: str | None = None
         mean_weight_kg: float | None = None
+        dmi_target: Decimal | None = None
+        line_dm = dm_by_recipe.get(recipe_code)
         if recipe_code == "CREEP":
             # Creep is a per-kid allowance stepped up by age band (the pure
             # creep_daily_kg twin reads the same table), not a bucket rate,
@@ -451,18 +441,33 @@ async def feeding_plan(
             kg_per_head = creep_kg_by_band[band]
             basis = "flat"
         else:
-            flat_default = kg_per_head_by_bucket.get(bucket_code, 1.2)
-            mean_weight = mean_weight_by_bucket.get(bucket_code)
-            class_pct = BUCKET_CLASS_PCT.get(bucket_code)
-            if mean_weight is not None and class_pct is not None:
-                # At least one animal in the bucket is weighed: scale the
-                # mean by the class percentage, clamped around the flat
-                # default (which the farm's override defines operationally).
-                kg_per_head = _scaled_ration(mean_weight, class_pct, flat_default)
+            # The seeded default is kg as fed of the bucket's primary
+            # recipe; another recipe the bucket is fed (quarantine stover,
+            # the RESTING flush, the frame-builder kids' 60:40) carries the
+            # same dry matter, so it is re-expressed in that recipe's kg.
+            seeded_kg = seeded_kg_by_bucket.get(bucket_code, 1.2)
+            primary_dm = dm_by_recipe.get(BUCKET_PRIMARY_RECIPE.get(bucket_code, recipe_code))
+            seeded_anchor: Decimal = Decimal(str(seeded_kg))
+            seeded_line_kg = seeded_kg
+            if line_dm is not None and primary_dm is not None and primary_dm != line_dm:
+                seeded_anchor = seeded_anchor * primary_dm / line_dm
+                seeded_line_kg = as_fed_at_equal_dm(seeded_kg, primary_dm, line_dm)
+            dmi_pct = BUCKET_DMI_PCT_BW.get(bucket_code)
+            if line_mean is not None and dmi_pct is not None and line_dm is not None:
+                # At least one animal on the line is weighed: dry matter from
+                # its mean weight, converted to this recipe's kg as fed. The
+                # clamp is anchored on the seeded default, never on a farm
+                # setting, so a value saved from another row (a creep
+                # allowance, the buck line) cannot cap or floor the pen.
+                mean_weight_kg = float(line_mean)
+                kg_per_head = dm_scaled_as_fed_kg(mean_weight_kg, dmi_pct, line_dm, seeded_anchor)
+                dmi_target = Decimal(str(mean_weight_kg)) * Decimal(str(dmi_pct)) / Decimal(100)
                 basis = "weight"
-                mean_weight_kg = mean_weight
+            elif bucket_code in setting_kg_by_bucket:
+                kg_per_head = setting_kg_by_bucket[bucket_code]
+                basis = "flat"
             else:
-                kg_per_head = flat_default
+                kg_per_head = seeded_line_kg
                 basis = "flat"
         if bucket_code == Bucket.BREEDING.value and sex == Sex.M.value:
             # Breeding-season condition supplement for the bucks, on top of
@@ -514,6 +519,15 @@ async def feeding_plan(
                 "basis": basis,
                 "mean_weight_kg": mean_weight_kg,
                 "note": note,
+                "dm_kg_per_head": (
+                    _grams(Decimal(str(kg_per_head)) * line_dm) if line_dm is not None else None
+                ),
+                "recipe_dm_pct": (
+                    float((line_dm * 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+                    if line_dm is not None
+                    else None
+                ),
+                "dmi_target_kg_per_head": _grams(dmi_target) if dmi_target is not None else None,
             }
         )
     return lines

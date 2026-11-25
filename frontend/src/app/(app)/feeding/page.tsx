@@ -61,7 +61,7 @@ import {
 import { ApiError } from "@/lib/api-client";
 import { useMutationError } from "@/lib/mutations";
 import { captureFarmScope } from "@/lib/farm-scope-guard";
-import { farmToday, formatDate } from "@/lib/format";
+import { farmToday, formatDate, formatNumber } from "@/lib/format";
 import { useLanguage, useT, type TFn } from "@/lib/i18n";
 import { mapServerError } from "@/lib/server-error-phrases";
 import { invalidateFarmData } from "@/lib/query-invalidation";
@@ -149,15 +149,36 @@ function toShiftCell(raw: unknown): ShiftCell {
   };
 }
 
+/** The dry matter a line's as-fed ration carries ("approx. 0.90 kg dry
+ *  matter, 3.0% of body weight"). Rations are planned on dry matter: the wet
+ *  TMR's kg alone hides how much of it is water. The share of body weight is
+ *  shown only when the line has a recorded mean weight. */
+function dryMatterNote(line: PlanLineOut, t: TFn): string | null {
+  const dmKg = line.dm_kg_per_head;
+  if (dmKg == null || !Number.isFinite(dmKg) || dmKg <= 0) return null;
+  const kg = formatNumber(dmKg, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const meanKg = line.basis === PlanLineOutBasis.weight ? line.mean_weight_kg : null;
+  if (meanKg != null && Number.isFinite(meanKg) && meanKg > 0) {
+    const pct = formatNumber((dmKg / meanKg) * 100, {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    });
+    return t("feeding.plan.dryMatterPctBw", { kg, pct });
+  }
+  return t("feeding.plan.dryMatter", { kg });
+}
+
 /** Sub-label notes of a plan line: a "scaled from mean" hint when the ration
- *  is weight-based, and the plan note when present. Only captured facts
- *  render — a flat line with no note stays as terse as before. The creep
- *  band joins the recipe label itself (see the label render sites). */
+ *  is weight-based, the dry matter it carries, and the plan note when
+ *  present. Only captured facts render — a line without them stays as terse
+ *  as before. The creep band joins the recipe label itself (see the label
+ *  render sites). */
 function planLineNotes(line: PlanLineOut, t: TFn): string[] {
   return [
     line.basis === PlanLineOutBasis.weight && line.mean_weight_kg != null
       ? t("feeding.plan.scaledFromMean", { kg: formatPersistedKg(line.mean_weight_kg) })
       : null,
+    dryMatterNote(line, t),
     line.note ?? null,
   ].filter((note): note is string => note !== null && note.trim() !== "");
 }

@@ -2811,6 +2811,8 @@ const te: Partial<Record<MessageKey, string>> = {
   "feeding.plan.bucketRecorded": "{recorded} / {planned} కి.గ్రా నమోదైంది",
   "feeding.plan.lineMeta": "{heads} మేకలు · {kgPerHead} కి.గ్రా/మేక · {dailyKg} కి.గ్రా/రోజు",
   "feeding.plan.scaledFromMean": "సగటు {kg} కి.గ్రా నుండి స్కేల్ చేయబడింది",
+  "feeding.plan.dryMatter": "సుమారు {kg} కి.గ్రా పొడి పదార్థం",
+  "feeding.plan.dryMatterPctBw": "సుమారు {kg} కి.గ్రా పొడి పదార్థం, దేహ బరువులో {pct}%",
   "feeding.plan.recordedLine": "నమోదైంది {dispensed} / {daily} కి.గ్రా",
   "feeding.plan.recordedAllocation": "ఉమ్మడి కేటాయింపులో నమోదైంది {dispensed} / {daily} కి.గ్రా",
   "feeding.plan.sharedSegments": "{count} విభాగాలకు ఉమ్మడిగా",

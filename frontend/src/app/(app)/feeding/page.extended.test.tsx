@@ -234,6 +234,50 @@ describe("FeedingPage plan table", () => {
     expect(within(row).getByText("Bunk-sweep before the night shift.")).toBeInTheDocument();
   });
 
+  it("shows the dry matter each ration carries and its share of body weight", async () => {
+    server.use(
+      planHandler({
+        lines: [
+          {
+            ...LINE_BREEDING,
+            line_id: "BREEDING:MAINTENANCE_75_25:sex:F",
+            recipe_code: "MAINTENANCE_75_25",
+            recipe_name: "Maintenance 75:25",
+            kg_per_head: 1.5,
+            basis: "weight",
+            mean_weight_kg: 30,
+            dm_kg_per_head: 0.902,
+            recipe_dm_pct: 60.15,
+            dmi_target_kg_per_head: 0.9,
+          },
+          {
+            ...LINE_MALE_KIDS,
+            line_id: "MALE_KIDS:FATTENING_50_50:all",
+            kg_per_head: 0.85,
+            basis: "flat",
+            mean_weight_kg: null,
+            dm_kg_per_head: 0.596,
+            recipe_dm_pct: 70.1,
+            dmi_target_kg_per_head: null,
+          },
+        ],
+        records: [],
+      }),
+      recipesHandler(),
+    );
+    renderWithProviders(<FeedingPage />);
+
+    const weighed = (await screen.findByText("Maintenance 75:25")).closest("tr") as HTMLElement;
+    // 0.902 kg of dry matter over a 30 kg mean is 3.0% of body weight.
+    expect(
+      within(weighed).getByText("approx. 0.90 kg dry matter, 3.0% of body weight"),
+    ).toBeInTheDocument();
+    // An unweighed line has no weight to relate it to: dry matter only.
+    const flat = rowOf("Fattening 50/50");
+    expect(within(flat).getByText("approx. 0.60 kg dry matter")).toBeInTheDocument();
+    expect(within(flat).queryByText(/of body weight/)).not.toBeInTheDocument();
+  });
+
   it("keeps a flat unnoted line as terse as before", async () => {
     server.use(
       planHandler({
@@ -248,6 +292,7 @@ describe("FeedingPage plan table", () => {
 
     const row = (await screen.findByText("Lactating 60/40")).closest("tr") as HTMLElement;
     expect(within(row).queryByText(/scaled from mean/)).not.toBeInTheDocument();
+    expect(within(row).queryByText(/dry matter/)).not.toBeInTheDocument();
     expect(within(row).getAllByRole("cell")[1]).toHaveTextContent("Lactating 60/40");
   });
 

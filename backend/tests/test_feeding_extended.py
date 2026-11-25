@@ -92,18 +92,20 @@ BUCKET_RECIPE_API = {
     "FEMALE_KIDS": "LACTATING_60_40",
 }
 
-# Seeded BucketDefinition daily_kg_per_head defaults (seed.BUCKET_DEFINITIONS).
+# Seeded BucketDefinition daily_kg_per_head defaults (seed.BUCKET_DEFINITIONS):
+# kg as fed of each bucket's primary recipe, sized on dry matter at the
+# bucket's reference weight (feeding-01), e.g. BREEDING 30 kg x 3.0% / 0.6015.
 BUCKET_DEFAULT_KG = {
-    "QUARANTINE": 1.1,
-    "FOUNDATION": 1.2,
-    "BREEDING": 1.2,
-    "PREGNANCY_EARLY": 1.2,
-    "PREGNANCY_LATE": 1.4,
-    "DELIVERY": 1.5,
-    "RECOVERY": 1.5,
-    "RESTING": 1.2,
-    "MALE_KIDS": 1.0,
-    "FEMALE_KIDS": 1.0,
+    "QUARANTINE": 1.25,
+    "FOUNDATION": 1.05,
+    "BREEDING": 1.5,
+    "PREGNANCY_EARLY": 1.6,
+    "PREGNANCY_LATE": 1.8,
+    "DELIVERY": 1.85,
+    "RECOVERY": 1.9,
+    "RESTING": 1.5,
+    "MALE_KIDS": 0.85,
+    "FEMALE_KIDS": 0.75,
 }
 
 # Seeded per-farm ingredients in (category, ingredient) sort order.
@@ -494,6 +496,9 @@ async def test_plan_response_shape(client: httpx.AsyncClient) -> None:
         "basis",
         "mean_weight_kg",
         "note",
+        "dm_kg_per_head",
+        "recipe_dm_pct",
+        "dmi_target_kg_per_head",
     }
     shift = line["shifts"][0]
     assert set(shift) == {"shift", "pct", "kg", "time"}
@@ -510,12 +515,16 @@ async def test_plan_single_bucket_headcount_and_kg_math(client: httpx.AsyncClien
     assert line["recipe_code"] == "MAINTENANCE_75_25"
     assert line["recipe_name"] == "Maintenance 75:25"
     assert line["heads"] == 3
-    # Weight-scaled: BREEDING imports carry a 30 kg entry weight → 30 kg ×
-    # 3.0% = 0.9 kg, inside the [0.6, 2.4] clamp around the 1.2 flat default.
+    # Weight-scaled on dry matter: BREEDING imports carry a 30 kg entry
+    # weight → 30 kg × 3.0% = 0.90 kg DM / 0.6015 (75:25 DM) = 1.50 kg as fed,
+    # inside the [0.75, 3.0] clamp around the 1.5 seeded default.
     assert line["basis"] == "weight"
     assert line["mean_weight_kg"] == pytest.approx(30.0)
-    assert line["kg_per_head"] == pytest.approx(0.9)
-    assert line["daily_kg"] == pytest.approx(2.7)
+    assert line["kg_per_head"] == pytest.approx(1.5)
+    assert line["daily_kg"] == pytest.approx(4.5)
+    assert line["dm_kg_per_head"] == pytest.approx(0.902)
+    assert line["recipe_dm_pct"] == pytest.approx(60.15)
+    assert line["dmi_target_kg_per_head"] == pytest.approx(0.9)
 
 
 async def test_plan_shift_split_is_hard_40_20_40(client: httpx.AsyncClient) -> None:
@@ -543,11 +552,12 @@ async def test_plan_shift_kg_sums_back_to_daily_total(client: httpx.AsyncClient)
     for i in range(4):
         await make_animal(client, headers, f"D-{i}")
     line = (await get_plan(client, headers))["lines"][0]
-    assert line["daily_kg"] == pytest.approx(3.6)  # 4 × 0.9 kg (weight-scaled)
+    # 4 × 1.50 kg (30 kg × 3.0% DM / 0.6015, weight-scaled on dry matter)
+    assert line["daily_kg"] == pytest.approx(6.0)
     by_shift = {s["shift"]: s["kg"] for s in line["shifts"]}
-    assert by_shift["MORNING"] == pytest.approx(1.44)
-    assert by_shift["AFTERNOON"] == pytest.approx(0.72)
-    assert by_shift["NIGHT"] == pytest.approx(1.44)
+    assert by_shift["MORNING"] == pytest.approx(2.4)
+    assert by_shift["AFTERNOON"] == pytest.approx(1.2)
+    assert by_shift["NIGHT"] == pytest.approx(2.4)
     assert sum(by_shift.values()) == pytest.approx(line["daily_kg"])
 
 
@@ -613,7 +623,8 @@ async def test_plan_quarantine_day0_gets_dry_roughage_only(client: httpx.AsyncCl
     line = (await get_plan(client, headers))["lines"][0]
     assert line["recipe_code"] == DRY_ROUGHAGE
     assert line["recipe_name"].startswith("Dry roughage only")
-    assert line["kg_per_head"] == 1.1  # quarantine ration default
+    # The 1.25 kg 75:25 default's dry matter, as 88%-DM stover.
+    assert line["kg_per_head"] == 0.85
 
 
 async def test_plan_foundation_gets_lactating(client: httpx.AsyncClient) -> None:
@@ -640,9 +651,9 @@ async def test_plan_pregnancy_late_gets_lactating(client: httpx.AsyncClient) -> 
     await make_animal(client, headers, "PL-1", bucket="PREGNANCY_LATE")
     line = (await get_plan(client, headers))["lines"][0]
     assert line["recipe_code"] == "LACTATING_60_40"
-    # 30 kg entry weight × 3.5% = 1.05 kg (in [0.7, 2.8] around the 1.4 flat).
+    # 30 kg entry weight × 3.5% = 1.05 kg DM / 0.6612 = 1.588 → 1.60 kg.
     assert line["basis"] == "weight"
-    assert line["kg_per_head"] == pytest.approx(1.05)
+    assert line["kg_per_head"] == pytest.approx(1.6)
 
 
 async def test_plan_delivery_gets_lactating(client: httpx.AsyncClient) -> None:
@@ -650,9 +661,9 @@ async def test_plan_delivery_gets_lactating(client: httpx.AsyncClient) -> None:
     await make_animal(client, headers, "DL-1", bucket="DELIVERY")
     line = (await get_plan(client, headers))["lines"][0]
     assert line["recipe_code"] == "LACTATING_60_40"
-    # 30 kg entry weight × 4.0% = 1.2 kg (in [0.75, 3.0] around the 1.5 flat).
+    # Still pregnancy: 30 kg × 3.5% = 1.05 kg DM / 0.6612 = 1.588 → 1.60 kg.
     assert line["basis"] == "weight"
-    assert line["kg_per_head"] == pytest.approx(1.2)
+    assert line["kg_per_head"] == pytest.approx(1.6)
 
 
 async def test_plan_recovery_gets_lactating(client: httpx.AsyncClient) -> None:
@@ -660,9 +671,9 @@ async def test_plan_recovery_gets_lactating(client: httpx.AsyncClient) -> None:
     await make_animal(client, headers, "RC-1", bucket="RECOVERY")
     line = (await get_plan(client, headers))["lines"][0]
     assert line["recipe_code"] == "LACTATING_60_40"
-    # 30 kg entry weight × 4.0% = 1.2 kg (in [0.75, 3.0] around the 1.5 flat).
+    # Lactation: 30 kg × 4.0% = 1.20 kg DM / 0.6612 = 1.815 → 1.80 kg.
     assert line["basis"] == "weight"
-    assert line["kg_per_head"] == pytest.approx(1.2)
+    assert line["kg_per_head"] == pytest.approx(1.8)
 
 
 async def test_plan_resting_day0_gets_maintenance(client: httpx.AsyncClient) -> None:
@@ -671,7 +682,7 @@ async def test_plan_resting_day0_gets_maintenance(client: httpx.AsyncClient) -> 
     await make_animal(client, headers, "R-1", bucket="RESTING")
     line = (await get_plan(client, headers))["lines"][0]
     assert line["recipe_code"] == "MAINTENANCE_75_25"
-    assert line["kg_per_head"] == 1.2
+    assert line["kg_per_head"] == 1.5
 
 
 @pytest.mark.parametrize(
@@ -708,7 +719,7 @@ async def test_plan_female_kids_gets_lactating(client: httpx.AsyncClient) -> Non
     await make_animal(client, headers, "FK-1", bucket="FEMALE_KIDS", dob_days=200)
     line = (await get_plan(client, headers))["lines"][0]
     assert line["recipe_code"] == "LACTATING_60_40"
-    assert line["kg_per_head"] == 1.0
+    assert line["kg_per_head"] == 0.75
 
 
 async def test_plan_male_kids_frame_builder_gets_lactating(client: httpx.AsyncClient) -> None:
@@ -717,7 +728,8 @@ async def test_plan_male_kids_frame_builder_gets_lactating(client: httpx.AsyncCl
     await make_animal(client, headers, "MK-1", sex="M", bucket="MALE_KIDS", dob_days=75)
     line = (await get_plan(client, headers))["lines"][0]
     assert line["recipe_code"] == "LACTATING_60_40"
-    assert line["kg_per_head"] == 1.0
+    # The 0.85 kg 50:50 default's dry matter, as 60:40: 0.85 × 0.7010 / 0.6612.
+    assert line["kg_per_head"] == 0.9
 
 
 async def test_plan_male_kids_day90_still_lactating(client: httpx.AsyncClient) -> None:
@@ -764,20 +776,20 @@ async def test_plan_full_bucket_table_matches_spec(client: httpx.AsyncClient) ->
     ]
     # (kg_per_head, basis) per bucket: BREEDING and the reproductive buckets
     # arrive via the candidate workflow with a 30 kg entry weight, so their
-    # ration is weight-scaled (30 kg × class %, clamped around the flat
-    # default); the plain historical imports carry no weighing and keep the
-    # flat default.
+    # ration is weight-scaled on dry matter (30 kg × DMI% / recipe DM); the
+    # plain historical imports carry no weighing and get the seeded default,
+    # converted at equal dry matter for a secondary recipe.
     expected_kg = {
-        "QUARANTINE": (1.1, "flat"),
-        "FOUNDATION": (1.2, "flat"),
-        "BREEDING": (0.9, "weight"),  # × 3.0%
-        "PREGNANCY_EARLY": (0.9, "weight"),  # × 3.0%
-        "PREGNANCY_LATE": (1.05, "weight"),  # × 3.5%
-        "DELIVERY": (1.2, "weight"),  # × 4.0%
-        "RECOVERY": (1.2, "weight"),  # × 4.0%
-        "RESTING": (1.2, "flat"),
-        "MALE_KIDS": (1.0, "flat"),
-        "FEMALE_KIDS": (1.0, "flat"),
+        "QUARANTINE": (0.85, "flat"),  # days 1–3 stover: 1.25 kg 75:25's DM
+        "FOUNDATION": (1.05, "flat"),
+        "BREEDING": (1.5, "weight"),  # 0.90 kg DM / 0.6015
+        "PREGNANCY_EARLY": (1.5, "weight"),  # 0.90 kg DM / 0.6015
+        "PREGNANCY_LATE": (1.6, "weight"),  # 1.05 kg DM / 0.6612
+        "DELIVERY": (1.6, "weight"),  # 1.05 kg DM / 0.6612
+        "RECOVERY": (1.8, "weight"),  # 1.20 kg DM / 0.6612
+        "RESTING": (1.5, "flat"),
+        "MALE_KIDS": (0.85, "flat"),
+        "FEMALE_KIDS": (0.75, "flat"),
     }
     for line in lines:
         expected = (
@@ -902,17 +914,23 @@ async def test_plan_creep_lines_split_by_age_band(client: httpx.AsyncClient) -> 
 # ---------------------------------------------------------------------------
 # GET /api/feeding/plan — weight-scaled per-head amounts
 # ---------------------------------------------------------------------------
-async def test_plan_weight_scaled_in_range_uses_class_percentage(
+# These RESTING imports are dated from birth (day 800 in the bucket), so they
+# are on the FLUSH_70_30 phase (62.14% DM). The clamp anchor is the 1.5 kg
+# 75:25 seeded default at equal dry matter: 1.5 × 0.6015 / 0.6214 = 1.452 kg,
+# so the clamp is [0.726, 2.904] kg as fed.
+async def test_plan_weight_scaled_in_range_uses_dry_matter_intake(
     client: httpx.AsyncClient,
 ) -> None:
     headers = await owner_with_farm(client)
     await make_animal(client, headers, "W-30", bucket="RESTING", dob_days=800, weight_kg=30.0)
     line = (await get_plan(client, headers))["lines"][0]
     assert line["bucket"] == "RESTING"
+    assert line["recipe_code"] == "FLUSH_70_30"
     assert line["basis"] == "weight"
     assert line["mean_weight_kg"] == pytest.approx(30.0)
-    assert line["kg_per_head"] == pytest.approx(0.9)  # 30 kg × 3.0%
-    assert line["daily_kg"] == pytest.approx(0.9)
+    # 30 kg × 3.0% = 0.90 kg DM / 0.6214 = 1.448 → 1.45 kg as fed
+    assert line["kg_per_head"] == pytest.approx(1.45)
+    assert line["daily_kg"] == pytest.approx(1.45)
 
 
 async def test_plan_weight_scaled_under_floor_clamped_to_half_default(
@@ -921,9 +939,10 @@ async def test_plan_weight_scaled_under_floor_clamped_to_half_default(
     headers = await owner_with_farm(client)
     await make_animal(client, headers, "W-10", bucket="RESTING", dob_days=800, weight_kg=10.0)
     line = (await get_plan(client, headers))["lines"][0]
-    # 10 kg × 3.0% = 0.3 kg, below the 0.6 kg floor (0.5 × the 1.2 flat default)
+    # 10 kg × 3.0% = 0.30 kg DM / 0.6214 = 0.483 kg, below the 0.726 kg floor
+    # (0.5 × the seeded default in flush kg) → 0.75 on the 0.05 kg grid
     assert line["basis"] == "weight"
-    assert line["kg_per_head"] == pytest.approx(0.6)
+    assert line["kg_per_head"] == pytest.approx(0.75)
 
 
 async def test_plan_weight_scaled_over_cap_clamped_to_double_default(
@@ -934,20 +953,22 @@ async def test_plan_weight_scaled_over_cap_clamped_to_double_default(
     # an unweighed pen-mate: counted in heads, excluded from the mean
     await make_animal(client, headers, "W-NONE", bucket="RESTING", dob_days=800)
     line = (await get_plan(client, headers))["lines"][0]
-    # 100 kg × 3.0% = 3.0 kg, capped at 2.4 kg (2.0 × the 1.2 flat default)
+    # 100 kg × 3.0% = 3.0 kg DM / 0.6214 = 4.83 kg, capped at 2.904 kg
+    # (2.0 × the seeded default in flush kg) → 2.90 on the 0.05 kg grid
     assert line["basis"] == "weight"
     assert line["mean_weight_kg"] == pytest.approx(100.0)
     assert line["heads"] == 2
-    assert line["kg_per_head"] == pytest.approx(2.4)
-    assert line["daily_kg"] == pytest.approx(4.8)
+    assert line["kg_per_head"] == pytest.approx(2.9)
+    assert line["daily_kg"] == pytest.approx(5.8)
 
 
 async def test_plan_weight_scaled_rounds_to_005_steps(client: httpx.AsyncClient) -> None:
     headers = await owner_with_farm(client)
     await make_animal(client, headers, "W-254", bucket="RESTING", dob_days=800, weight_kg=25.4)
     line = (await get_plan(client, headers))["lines"][0]
-    # 25.4 kg × 3.0% = 0.762 kg → 0.75 kg on the 0.05 kg ration grid
-    assert line["kg_per_head"] == pytest.approx(0.75)
+    # 25.4 kg × 3.0% = 0.762 kg DM / 0.6214 = 1.226 kg → 1.25 kg on the
+    # 0.05 kg ration grid
+    assert line["kg_per_head"] == pytest.approx(1.25)
 
 
 async def test_plan_without_weighings_keeps_flat_default(client: httpx.AsyncClient) -> None:
@@ -960,34 +981,29 @@ async def test_plan_without_weighings_keeps_flat_default(client: httpx.AsyncClie
     assert line["note"] is None
 
 
-async def test_plan_override_defines_the_scaled_clamp_range(
+async def test_plan_override_never_moves_the_weighed_clamp(
     client: httpx.AsyncClient,
 ) -> None:
-    """The BucketFeedSetting override is the flat default, so it still bounds
-    the weight-scaled ration — it does not pin the amount verbatim."""
+    """The weighed clamp guards against an implausible scale reading and is
+    anchored on the seeded default, never on the farm's BucketFeedSetting
+    (feeding-01): a setting saved from another row — a kid's creep
+    allowance, say — must not cap or floor a weighed pen's dry matter."""
     headers = await owner_with_farm(client)
     await make_animal(client, headers, "W-OVR", bucket="RESTING", dob_days=800, weight_kg=10.0)
-    # 10 kg × 3.0% = 0.3 kg: below the default 1.2's floor (0.6) …
+    # 10 kg: 0.483 kg as fed is below the seeded floor (0.726 kg) → 0.75 …
     line = (await get_plan(client, headers))["lines"][0]
-    assert line["kg_per_head"] == pytest.approx(0.6)
-    # … in range once the flat default is overridden to 0.5 ([0.25, 1.0]) …
-    resp = await client.post(
-        "/api/feeding/settings",
-        json={"bucket": "RESTING", "daily_kg_per_head": 0.5},
-        headers=headers,
-    )
-    assert resp.status_code == 204, resp.text
-    line = (await get_plan(client, headers))["lines"][0]
-    assert line["kg_per_head"] == pytest.approx(0.3)
-    # … and floored at 1.0 once it is overridden to 2.0 ([1.0, 4.0]).
-    resp = await client.post(
-        "/api/feeding/settings",
-        json={"bucket": "RESTING", "daily_kg_per_head": 2.0},
-        headers=headers,
-    )
-    assert resp.status_code == 204, resp.text
-    line = (await get_plan(client, headers))["lines"][0]
-    assert line["kg_per_head"] == pytest.approx(1.0)
+    assert line["kg_per_head"] == pytest.approx(0.75)
+    # … and it stays there whatever the farm setting says.
+    for override in (0.5, 2.0):
+        resp = await client.post(
+            "/api/feeding/settings",
+            json={"bucket": "RESTING", "daily_kg_per_head": override},
+            headers=headers,
+        )
+        assert resp.status_code == 204, resp.text
+        line = (await get_plan(client, headers))["lines"][0]
+        assert line["basis"] == "weight"
+        assert line["kg_per_head"] == pytest.approx(0.75), override
 
 
 # ---------------------------------------------------------------------------
@@ -1009,13 +1025,17 @@ async def test_plan_breeding_sex_split_buck_gets_supplement(client: httpx.AsyncC
     assert doe_line["line_id"] != buck_line["line_id"]
     assert doe_line["allocation_id"] == buck_line["allocation_id"]
     assert {doe_line["segment"], buck_line["segment"]} == {"FEMALE", "MALE"}
-    # bucket-level mean (30+40)/2 = 35 kg × 3.0% = 1.05 kg for both lines
+    # Each line is priced on its own mean: the does' 30 kg × 3.0% = 0.90 kg
+    # DM / 0.6015 = 1.50 kg; the bucks' 40 kg → 1.20 kg DM / 0.6015 = 1.995
+    # → 2.00 kg, plus the 0.5 kg supplement.
     assert doe_line["basis"] == "weight"
     assert buck_line["basis"] == "weight"
-    assert doe_line["mean_weight_kg"] == pytest.approx(35.0)
-    assert buck_line["mean_weight_kg"] == pytest.approx(35.0)
-    assert doe_line["kg_per_head"] == pytest.approx(1.05)
-    assert buck_line["kg_per_head"] == pytest.approx(1.55)  # + 0.5 kg supplement
+    assert doe_line["mean_weight_kg"] == pytest.approx(30.0)
+    assert buck_line["mean_weight_kg"] == pytest.approx(40.0)
+    assert doe_line["kg_per_head"] == pytest.approx(1.5)
+    assert buck_line["kg_per_head"] == pytest.approx(2.5)  # 2.0 + 0.5 kg supplement
+    assert doe_line["dmi_target_kg_per_head"] == pytest.approx(0.9)
+    assert buck_line["dmi_target_kg_per_head"] == pytest.approx(1.2)
     assert doe_line["heads"] == 1
     assert buck_line["heads"] == 1
 
@@ -1041,9 +1061,9 @@ async def test_plan_breeding_flat_sex_split_buck_gets_supplement(
     doe_line = by_note[None]
     buck_line = by_note["includes 0.5 kg breeding-season supplement"]
     assert doe_line["basis"] == "flat"
-    assert doe_line["kg_per_head"] == 1.2
+    assert doe_line["kg_per_head"] == 1.5
     assert buck_line["basis"] == "flat"
-    assert buck_line["kg_per_head"] == pytest.approx(1.7)  # 1.2 + 0.5
+    assert buck_line["kg_per_head"] == pytest.approx(2.0)  # 1.5 + 0.5
     assert doe_line["mean_weight_kg"] is None
     assert buck_line["mean_weight_kg"] is None
 
@@ -1242,7 +1262,7 @@ async def test_settings_override_is_per_bucket(client: httpx.AsyncClient) -> Non
     assert resp.status_code == 204, resp.text
     lines = {line["bucket"]: line for line in (await get_plan(client, headers))["lines"]}
     assert lines["RESTING"]["kg_per_head"] == 3.0
-    assert lines["FOUNDATION"]["kg_per_head"] == 1.2  # untouched default
+    assert lines["FOUNDATION"]["kg_per_head"] == 1.05  # untouched default
 
 
 async def test_settings_override_is_per_farm(client: httpx.AsyncClient) -> None:
@@ -1259,7 +1279,7 @@ async def test_settings_override_is_per_farm(client: httpx.AsyncClient) -> None:
     line_a = (await get_plan(client, owner_a))["lines"][0]
     line_b = (await get_plan(client, owner_b))["lines"][0]
     assert line_a["kg_per_head"] == 4.0
-    assert line_b["kg_per_head"] == 1.2  # no cross-farm leak
+    assert line_b["kg_per_head"] == 1.5  # no cross-farm leak
 
 
 async def test_settings_zero_and_negative_rejected(client: httpx.AsyncClient) -> None:
@@ -1296,8 +1316,8 @@ async def test_get_daily_kg_per_head_resolves_default_override_and_unknown_bucke
     farm_id = int(owner["X-Farm-Id"])
     other_farm_id = int(other["X-Farm-Id"])
     async with get_sessionmaker()() as db:
-        assert await get_daily_kg_per_head(db, farm_id, "FOUNDATION") == 1.2
-        assert await get_daily_kg_per_head(db, farm_id, "QUARANTINE") == 1.1
+        assert await get_daily_kg_per_head(db, farm_id, "FOUNDATION") == 1.05
+        assert await get_daily_kg_per_head(db, farm_id, "QUARANTINE") == 1.25
         assert await get_daily_kg_per_head(db, farm_id, "NOT_A_BUCKET") == 1.2  # documented default
 
     resp = await client.post(
@@ -1308,9 +1328,9 @@ async def test_get_daily_kg_per_head_resolves_default_override_and_unknown_bucke
     assert resp.status_code == 204, resp.text
     async with get_sessionmaker()() as db:
         assert await get_daily_kg_per_head(db, farm_id, "QUARANTINE") == 2.5
-        assert await get_daily_kg_per_head(db, farm_id, "FOUNDATION") == 1.2  # untouched bucket
+        assert await get_daily_kg_per_head(db, farm_id, "FOUNDATION") == 1.05  # untouched bucket
         # The override belongs to one farm only.
-        assert await get_daily_kg_per_head(db, other_farm_id, "QUARANTINE") == 1.1
+        assert await get_daily_kg_per_head(db, other_farm_id, "QUARANTINE") == 1.25
 
 
 async def test_settings_garbage_types_rejected(client: httpx.AsyncClient) -> None:
@@ -3137,10 +3157,11 @@ async def test_plan_recovery_mean_excludes_pre_weaning_kids(
     adult_recovery = next(
         line for line in lines if line["bucket"] == "RECOVERY" and line["recipe_code"] != "CREEP"
     )
-    # The mean prices only the doe: 40 kg × 4.0% (lactation class).
+    # The mean prices only the doe: 40 kg × 4.0% (lactation class) = 1.60 kg
+    # DM / 0.6612 = 2.420 → 2.40 kg as fed.
     assert adult_recovery["basis"] == "weight"
     assert adult_recovery["mean_weight_kg"] == pytest.approx(40.0)
-    assert adult_recovery["kg_per_head"] == pytest.approx(1.6)
+    assert adult_recovery["kg_per_head"] == pytest.approx(2.4)
     assert adult_recovery["heads"] == 1
     # The kids still get their creep line, flat and unclamped.
     creep = next(line for line in lines if line["recipe_code"] == "CREEP")

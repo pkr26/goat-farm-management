@@ -2,17 +2,27 @@
 
 Single source of truth for which recipe applies to which bucket on a given
 day, the SPEC allocation reference tables, shift times, the per-bucket
-per-head ration defaults, the creep-ration age ramp and the weight-scaling
-class percentages. ``services.feeding`` consumes it for the live daily
-plan; ``app.simulation.daily_ops`` consumes it so the simulated feed manifest
-matches what the operational feeding plan would order, bucket for bucket.
+per-head ration defaults, the creep-ration age ramp and the dry-matter
+ration rules. ``services.feeding`` consumes it for the live daily plan;
+``app.simulation.daily_ops`` consumes it so the simulated feed manifest
+matches what the operational feeding plan would order for an unweighed herd,
+bucket for bucket and recipe for recipe; ``app.simulation.assumptions``
+takes its dry-matter defaults from here.
+
+Rations are planned on a DRY-MATTER (DM) basis and dispensed AS FED. A goat's
+appetite and requirement are dry-matter intake (DMI) as a percentage of body
+weight, but every TMR here is 30-45% fresh Super Napier by as-fed weight, so
+a recipe is only 60-70% DM. The kg a worker puts in the bunk is therefore
+``body weight x DMI% / recipe DM fraction``, never ``body weight x DMI%``.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
 
-from .enums import Bucket, FeedingShift
+from .enums import Bucket, FeedingShift, IngredientCategory
 from .species import GOAT_PROFILE
 
 DRY_ROUGHAGE = "DRY_ROUGHAGE_ONLY"
@@ -136,42 +146,175 @@ def recipe_for_context(
     return "MAINTENANCE_75_25"
 
 
-# Default per-head daily rations (kg) per bucket, mirrored from the seeded
-# BucketDefinition rows (seed.BUCKET_DEFINITIONS). A farm's BucketFeedSetting
-# rows override these operationally; the daily simulation uses the defaults so
-# a run is reproducible everywhere.
-GOAT_BUCKET_KG_PER_HEAD: dict[str, float] = {
-    Bucket.QUARANTINE.value: 1.1,
-    Bucket.FOUNDATION.value: 1.2,
-    Bucket.BREEDING.value: 1.2,
-    Bucket.PREGNANCY_EARLY.value: 1.2,
-    Bucket.PREGNANCY_LATE.value: 1.4,
-    Bucket.DELIVERY.value: 1.5,
-    Bucket.RECOVERY.value: 1.5,
-    Bucket.RESTING.value: 1.2,
-    Bucket.MALE_KIDS.value: 1.0,
-    Bucket.FEMALE_KIDS.value: 1.0,
+# ---------------------------------------------------------------------------
+# Dry matter
+# ---------------------------------------------------------------------------
+# Dry-matter fraction of as-fed mass per ingredient category (book values;
+# the planning engine's FeedAssumptions green/dry/concentrate DM defaults are
+# these same numbers). Fresh Super Napier is taken at 25% DM; field-cut
+# Napier is often 15-20%, which would make the true as-fed need higher still,
+# so a measured per-farm DM is a follow-up, not a reason to plan lower.
+INGREDIENT_CATEGORY_DM_FRACTION: dict[str, Decimal] = {
+    IngredientCategory.ROUGHAGE_WET.value: Decimal("0.25"),
+    IngredientCategory.ROUGHAGE_DRY.value: Decimal("0.88"),
+    IngredientCategory.CONCENTRATE.value: Decimal("0.90"),
+}
+# The quarantine days-1-3 ration is the dry stover alone, fed unmixed.
+DRY_ROUGHAGE_DM_FRACTION = INGREDIENT_CATEGORY_DM_FRACTION[IngredientCategory.ROUGHAGE_DRY.value]
+# Rations are dispensed on a 0.05 kg per-head grid.
+RATION_STEP_KG = Decimal("0.05")
+_GRAM = Decimal("0.001")
+
+
+def recipe_dm_fraction(lines: Iterable[tuple[float | Decimal, str]]) -> Decimal:
+    """DM fraction of an as-fed recipe from its ``(kg_per_100kg, category)``
+    lines: sum(kg x category DM) / sum(kg). Normalised by the recipe's own
+    total, so a recipe is valued correctly even before mixing enforces its
+    100 kg batch."""
+    total = Decimal(0)
+    dry_matter = Decimal(0)
+    for kg_per_100kg, category in lines:
+        quantity = Decimal(str(kg_per_100kg))
+        total += quantity
+        dry_matter += quantity * INGREDIENT_CATEGORY_DM_FRACTION[category]
+    if total <= 0:
+        raise ValueError("A recipe needs at least one positive ingredient line")
+    return dry_matter / total
+
+
+# DM fraction of each SEEDED recipe (seed.FEED_RECIPES), for the pure daily
+# simulation, which has no database. The live plan reads the configured
+# recipe lines instead; tests pin this table to the seed composition.
+SEEDED_RECIPE_DM_FRACTION: dict[str, Decimal] = {
+    "MAINTENANCE_75_25": Decimal("0.6015"),  # 45 green, 30 dry, 25 concentrate
+    "FLUSH_70_30": Decimal("0.6214"),  # 42 / 28 / 30
+    "LACTATING_60_40": Decimal("0.6612"),  # 36 / 24 / 40
+    "FATTENING_50_50": Decimal("0.7010"),  # 30 / 20 / 50
+    "CREEP": Decimal("0.90"),  # concentrate only
+    DRY_ROUGHAGE: DRY_ROUGHAGE_DM_FRACTION,
 }
 
-# As-fed daily ration as a percentage of live body weight per bucket
-# (husbandry-standards reference). The daily plan scales the bucket's mean
-# latest weight by this factor, clamped to [0.5×, 2.0×] the flat per-head
-# default above (or the farm's BucketFeedSetting override, which defines the
-# flat default operationally); buckets with no weighing at all keep the flat
-# default. Creep is excluded: a kid's allowance is the age-band ramp, and the
-# breeding-buck supplement is additive, not a percentage.
-BUCKET_CLASS_PCT: dict[str, float] = {
+# Dry-matter intake (DMI), % of body weight per day, by bucket class (ICAR
+# ranges: maintenance about 3.0%, growing kids and late pregnancy 3.5%,
+# lactation 4.0-4.5%). DELIVERY is still pregnancy (the last ~2 weeks), so
+# it takes the late-pregnancy figure, not lactation. Creep is excluded: a
+# kid's creep allowance is the age-band ramp on top of milk, and the
+# breeding-buck supplement is additive. Values await nutritionist sign-off.
+BUCKET_DMI_PCT_BW: dict[str, float] = {
     Bucket.QUARANTINE.value: 3.0,
-    Bucket.FOUNDATION.value: 3.25,
+    Bucket.FOUNDATION.value: 3.5,
     Bucket.BREEDING.value: 3.0,
     Bucket.PREGNANCY_EARLY.value: 3.0,
     Bucket.PREGNANCY_LATE.value: 3.5,
-    Bucket.DELIVERY.value: 4.0,
+    Bucket.DELIVERY.value: 3.5,
     Bucket.RECOVERY.value: 4.0,
     Bucket.RESTING.value: 3.0,
-    Bucket.MALE_KIDS.value: 3.25,
-    Bucket.FEMALE_KIDS.value: 3.25,
+    Bucket.MALE_KIDS.value: 3.5,
+    Bucket.FEMALE_KIDS.value: 3.5,
 }
+
+# The recipe a bucket's per-head default is expressed in: the one it is fed
+# for most of its stay (QUARANTINE from day 3, RESTING's dry-off phase,
+# MALE_KIDS from day 91). Any other recipe the bucket is fed gets the same
+# dry matter (``as_fed_at_equal_dm``).
+BUCKET_PRIMARY_RECIPE: dict[str, str] = {
+    Bucket.QUARANTINE.value: "MAINTENANCE_75_25",
+    Bucket.FOUNDATION.value: "LACTATING_60_40",
+    Bucket.BREEDING.value: "MAINTENANCE_75_25",
+    Bucket.PREGNANCY_EARLY.value: "MAINTENANCE_75_25",
+    Bucket.PREGNANCY_LATE.value: "LACTATING_60_40",
+    Bucket.DELIVERY.value: "LACTATING_60_40",
+    Bucket.RECOVERY.value: "LACTATING_60_40",
+    Bucket.RESTING.value: "MAINTENANCE_75_25",
+    Bucket.MALE_KIDS.value: "FATTENING_50_50",
+    Bucket.FEMALE_KIDS.value: "LACTATING_60_40",
+}
+
+# Typical Osmanabadi body weight (kg) of a bucket's occupant, the reference
+# the seeded per-head defaults are sized for: purchased doelings ~25 kg,
+# growers ~20 kg, adult does 30-35 kg through gestation, male kids ~17 kg
+# and female kids ~14 kg over their stay. Awaits nutritionist sign-off.
+BUCKET_REFERENCE_WEIGHT_KG: dict[str, float] = {
+    Bucket.QUARANTINE.value: 25.0,
+    Bucket.FOUNDATION.value: 20.0,
+    Bucket.BREEDING.value: 30.0,
+    Bucket.PREGNANCY_EARLY.value: 32.0,
+    Bucket.PREGNANCY_LATE.value: 34.0,
+    Bucket.DELIVERY.value: 35.0,
+    Bucket.RECOVERY.value: 31.0,
+    Bucket.RESTING.value: 30.0,
+    Bucket.MALE_KIDS.value: 17.0,
+    Bucket.FEMALE_KIDS.value: 14.0,
+}
+
+# Default per-head daily rations (kg AS FED of the bucket's primary recipe),
+# mirrored by the seeded BucketDefinition rows (seed.BUCKET_DEFINITIONS):
+# reference weight x DMI% / primary-recipe DM, on the 0.05 kg grid
+# (BREEDING: 30 kg x 3.0% = 0.90 kg DM / 0.6015 = 1.50 kg). They are what an
+# unweighed pen is fed and the anchor of the weighed clamp. The daily
+# simulation uses them so a run is reproducible everywhere.
+GOAT_BUCKET_KG_PER_HEAD: dict[str, float] = {
+    Bucket.QUARANTINE.value: 1.25,
+    Bucket.FOUNDATION.value: 1.05,
+    Bucket.BREEDING.value: 1.5,
+    Bucket.PREGNANCY_EARLY.value: 1.6,
+    Bucket.PREGNANCY_LATE.value: 1.8,
+    Bucket.DELIVERY.value: 1.85,
+    Bucket.RECOVERY.value: 1.9,
+    Bucket.RESTING.value: 1.5,
+    Bucket.MALE_KIDS.value: 0.85,
+    Bucket.FEMALE_KIDS.value: 0.75,
+}
+
+
+def _on_ration_grid(kg: Decimal) -> float:
+    """Round a positive ration to the 0.05 kg grid (half up). A ration below
+    one grid step keeps gram precision instead of rounding to nothing."""
+    steps = (kg / RATION_STEP_KG).to_integral_value(rounding=ROUND_HALF_UP)
+    if steps > 0:
+        return float(steps * RATION_STEP_KG)
+    return float(max(kg.quantize(_GRAM, rounding=ROUND_HALF_UP), _GRAM))
+
+
+def as_fed_at_equal_dm(kg: float | Decimal, from_dm: Decimal, to_dm: Decimal) -> float:
+    """``kg`` as fed of a from_dm recipe, re-expressed as the as-fed kg of a
+    to_dm recipe carrying the same dry matter, on the 0.05 kg grid."""
+    return _on_ration_grid(Decimal(str(kg)) * from_dm / to_dm)
+
+
+def dm_scaled_as_fed_kg(
+    mean_weight: float,
+    dmi_pct: float,
+    dm_fraction: Decimal,
+    seeded_default: float | Decimal,
+) -> float:
+    """Weight-based per-head ration, kg as fed, on the 0.05 kg grid.
+
+    DM = mean_weight x dmi_pct / 100, then as fed = DM / dm_fraction. The
+    result is clamped to [0.5x, 2.0x] ``seeded_default`` (the seeded
+    per-head default in this recipe's as-fed kg) purely as a guard against an
+    implausible weight; it is never anchored on a farm override. Decimal
+    throughout, so the bounds and the rounding are exact."""
+    dry_matter = Decimal(str(mean_weight)) * Decimal(str(dmi_pct)) / Decimal(100)
+    as_fed = dry_matter / dm_fraction
+    anchor = Decimal(str(seeded_default))
+    clamped = min(max(as_fed, anchor / 2), anchor * 2)
+    return _on_ration_grid(clamped)
+
+
+def seeded_flat_kg(bucket: str, recipe_code: str) -> float:
+    """Seeded unweighed per-head ration (kg as fed) for ``bucket`` fed
+    ``recipe_code``: the bucket default, converted at equal dry matter when
+    the recipe is not the bucket's primary one (QUARANTINE days 1-3 get
+    0.85 kg of dry stover, not 1.25 kg)."""
+    default = GOAT_BUCKET_KG_PER_HEAD[bucket]
+    primary = BUCKET_PRIMARY_RECIPE[bucket]
+    if recipe_code == primary:
+        return default
+    return as_fed_at_equal_dm(
+        default, SEEDED_RECIPE_DM_FRACTION[primary], SEEDED_RECIPE_DM_FRACTION[recipe_code]
+    )
+
 
 # One building per bucket (the daily simulation's physical layout): the
 # display names mirror the seeded BucketDefinition labels.

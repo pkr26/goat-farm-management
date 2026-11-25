@@ -1467,6 +1467,17 @@ async def test_feeding_plan_query_count_and_rows_stay_bounded_by_history(
     assert not any(
         "WHERE bucket_moves.animal_id IN" in statement for statement in expanded_statements
     )
+    # Each line's mean weight is averaged inside that same grouped statement
+    # (no second bucket-wide weighing query), and recipe dry matter comes
+    # from one bulk read of the recipe lines.
+    weight_queries = [
+        statement for statement in expanded_statements if "weight_records" in statement
+    ]
+    assert weight_queries == move_queries
+    recipe_line_queries = [
+        statement for statement in expanded_statements if "feed_recipe_lines" in statement
+    ]
+    assert len(recipe_line_queries) == 1
     record_count_queries = [
         statement
         for statement in expanded_statements

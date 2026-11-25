@@ -23,4 +23,7 @@ export interface PlanLineOut {
   basis?: PlanLineOutBasis;
   mean_weight_kg?: number | null;
   note?: string | null;
+  dm_kg_per_head?: number | null;
+  recipe_dm_pct?: number | null;
+  dmi_target_kg_per_head?: number | null;
 }

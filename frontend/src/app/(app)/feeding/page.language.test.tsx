@@ -25,10 +25,10 @@ vi.mock("next/navigation", () => ({
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-function planHandler() {
+function planHandler(lines: Record<string, unknown>[] = []) {
   return http.get("/api/feeding/plan", () =>
     HttpResponse.json({
-      lines: [],
+      lines,
       records: [],
       records_total: 0,
       records_limit: 200,
@@ -36,6 +36,30 @@ function planHandler() {
     }),
   );
 }
+
+const WEIGHED_BREEDING_LINE = {
+  line_id: "BREEDING:MAINTENANCE_75_25:sex:F",
+  allocation_id: "BREEDING:MAINTENANCE_75_25",
+  segment: "FEMALE",
+  bucket: "BREEDING",
+  recipe_code: "MAINTENANCE_75_25",
+  recipe_name: "Maintenance 75:25",
+  heads: 1,
+  kg_per_head: 1.5,
+  daily_kg: 1.5,
+  shifts: [
+    { shift: "MORNING", pct: 40, kg: 0.6, time: "6:30 AM" },
+    { shift: "AFTERNOON", pct: 20, kg: 0.3, time: "1:30 PM" },
+    { shift: "NIGHT", pct: 40, kg: 0.6, time: "7:30 PM" },
+  ],
+  creep_band: null,
+  basis: "weight",
+  mean_weight_kg: 30,
+  note: null,
+  dm_kg_per_head: 0.902,
+  recipe_dm_pct: 60.15,
+  dmi_target_kg_per_head: 0.9,
+};
 
 describe("FeedingPage language wiring", () => {
   beforeEach(() => {
@@ -112,6 +136,30 @@ describe("FeedingPage language wiring", () => {
         selector: "p[role='alert']",
       }),
     ).toBeInTheDocument();
+  });
+
+  it("renders a plan line's dry-matter note in English and Telugu", async () => {
+    server.use(planHandler([WEIGHED_BREEDING_LINE]));
+    const { unmount } = renderWithProviders(
+      <LanguageProvider>
+        <FeedingPage />
+      </LanguageProvider>,
+    );
+    expect(
+      (await screen.findAllByText("approx. 0.90 kg dry matter, 3.0% of body weight")).length,
+    ).toBeGreaterThan(0);
+    unmount();
+
+    localStorage.setItem(LANGUAGE_STORAGE_KEY, "te");
+    renderWithProviders(
+      <LanguageProvider>
+        <FeedingPage />
+      </LanguageProvider>,
+    );
+    expect(
+      (await screen.findAllByText("సుమారు 0.90 కి.గ్రా పొడి పదార్థం, దేహ బరువులో 3.0%")).length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText(/dry matter/)).not.toBeInTheDocument();
   });
 
   it("keeps the catalog kg floor identical to the shared persisted-kg constant", () => {

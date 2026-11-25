@@ -42,8 +42,10 @@ async def test_historical_plan_preserves_one_head_and_the_latest_as_of_scale_rea
         assert len(lines) == 1 and lines[0]["heads"] == 1
         assert lines[0]["basis"] == "weight"
         assert lines[0]["mean_weight_kg"] == 40.0
-        assert lines[0]["kg_per_head"] == pytest.approx(1.3)
-        assert lines[0]["daily_kg"] == pytest.approx(1.3)
+        # 40 kg × 3.5% = 1.40 kg DM / 0.6612 = 2.117 kg, capped at 2 × the
+        # 1.05 kg FOUNDATION default; the 80 kg reading after ref is ignored.
+        assert lines[0]["kg_per_head"] == pytest.approx(2.1)
+        assert lines[0]["daily_kg"] == pytest.approx(2.1)
 
 
 @pytest.mark.parametrize(
@@ -129,7 +131,8 @@ async def test_an_already_weaned_day_sixty_grower_keeps_its_actual_weight_basis(
         lines = await feeding_plan(db, farm, today())
         assert len(lines) == 1 and lines[0]["heads"] == 1
         assert lines[0]["basis"] == "weight" and lines[0]["mean_weight_kg"] == 10.0
-        assert lines[0]["kg_per_head"] == 0.5
+        # 10 kg × 3.5% = 0.35 kg DM / 0.6612 = 0.529 → 0.55 kg as fed
+        assert lines[0]["kg_per_head"] == 0.55
 
 
 async def test_breeding_plan_orders_female_then_male_and_supplements_only_bucks(
@@ -151,7 +154,7 @@ async def test_breeding_plan_orders_female_then_male_and_supplements_only_bucks(
         lines = await feeding_plan(db, farm, today())
         assert [line["segment"] for line in lines] == ["FEMALE", "MALE"]
         assert [line["heads"] for line in lines] == [3, 1]
-        assert [line["kg_per_head"] for line in lines] == [1.2, 1.7]
+        assert [line["kg_per_head"] for line in lines] == [1.5, 2.0]
         assert lines[0]["note"] is None
         assert lines[1]["note"] == "includes 0.5 kg breeding-season supplement"
         assert [shift["pct"] for shift in lines[0]["shifts"]] == [40, 20, 40]

@@ -168,14 +168,24 @@ class PlanLineOut(BaseModel):
     daily_kg: float
     shifts: list[dict[str, object]]
     # Husbandry standards (wave-1G). Creep lines carry their age band
-    # ("14–30 d" / "31–45 d" / "46–60 d"); per-head amounts are either scaled
-    # from the bucket's mean latest weight (basis "weight", mean reported) or
-    # the flat per-head default (basis "flat"). The buck BREEDING line notes
-    # its mating-season supplement.
+    # ("14–30 d" / "31–45 d" / "46–60 d"). ``kg_per_head`` is always kg AS
+    # FED of the line's recipe, planned on a dry-matter basis: basis "weight"
+    # means it is sized from this line's own mean latest weight
+    # (``mean_weight_kg``, over the line's weighed animals only) x the
+    # bucket's dry-matter intake %, divided by the recipe's DM content; basis
+    # "flat" means the farm's setting or the seeded default (converted to the
+    # line's recipe at equal dry matter). The buck BREEDING line notes its
+    # mating-season supplement.
     creep_band: str | None = None
     basis: Literal["weight", "flat"] = "flat"
     mean_weight_kg: float | None = None
     note: str | None = None
+    # Dry matter in ``kg_per_head`` (kg/head/day, the supplement included),
+    # the line recipe's dry-matter content (% of as-fed mass), and, on a
+    # weighed line, the dry-matter intake target (mean weight x DMI%).
+    dm_kg_per_head: float | None = None
+    recipe_dm_pct: float | None = None
+    dmi_target_kg_per_head: float | None = None
 
 
 class DispensingAggregateOut(BaseModel):

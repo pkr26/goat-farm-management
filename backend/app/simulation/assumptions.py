@@ -31,6 +31,9 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from ..models.enums import IngredientCategory
+from ..models.feed_rules import INGREDIENT_CATEGORY_DM_FRACTION
+
 # Every numeric assumption must be finite and preserve its JSON type: NaN/inf
 # would propagate through a
 # run and crash JSON serialization of the result (500) — reject at 422 time.
@@ -602,6 +605,13 @@ class SalesAssumptions(_Group):
         return self
 
 
+_GREEN_DM_DEFAULT = float(INGREDIENT_CATEGORY_DM_FRACTION[IngredientCategory.ROUGHAGE_WET.value])
+_DRY_DM_DEFAULT = float(INGREDIENT_CATEGORY_DM_FRACTION[IngredientCategory.ROUGHAGE_DRY.value])
+_CONCENTRATE_DM_DEFAULT = float(
+    INGREDIENT_CATEGORY_DM_FRACTION[IngredientCategory.CONCENTRATE.value]
+)
+
+
 class FeedAssumptions(_Group):
     """Dry-matter intake, ration split, feed prices and fodder production."""
 
@@ -611,9 +621,11 @@ class FeedAssumptions(_Group):
     dmi_grower: FiniteFloat = Field(default=0.035, gt=0.0, le=0.10)
     dmi_doe_maintenance: FiniteFloat = Field(default=0.03, gt=0.0, le=0.10)
     dmi_doe_pregnant: FiniteFloat = Field(default=0.035, gt=0.0, le=0.10)
-    # Lactating-doe DMI reconciled with the operational feeding module
-    # (ICAR/TNAU zone 3.5-4.5% BW; the daily plan dispenses ~3% of BW as the
-    # 60:40 mix, and 3.8% DM sits between that and the zone's upper bound).
+    # Lactating-doe DMI, dry-matter basis (ICAR/TNAU zone 3.5-4.5% BW). The
+    # operational feeding plan sizes the RECOVERY ration on 4.0% BW of dry
+    # matter (models.feed_rules.BUCKET_DMI_PCT_BW), converted to kg as fed of
+    # the 60:40 mix through its ~66% DM; 3.8% is this herd-average model's
+    # whole-lactation mean.
     dmi_doe_lactating: FiniteFloat = Field(default=0.038, gt=0.0, le=0.10)
     dmi_buck: FiniteFloat = Field(default=0.035, gt=0.0, le=0.10)
     # Per-class concentrate share of DM (ICAR feeding standards / TNAU rations);
@@ -627,10 +639,11 @@ class FeedAssumptions(_Group):
     concentrate_share_doe_pregnant: FiniteFloat = Field(default=0.15, ge=0.0, le=1.0)
     concentrate_share_doe_lactating: FiniteFloat = Field(default=0.20, ge=0.0, le=1.0)
     concentrate_share_buck: FiniteFloat = Field(default=0.15, ge=0.0, le=1.0)
-    # DM content of each feed, as-fed basis.
-    green_dm_pct: FiniteFloat = Field(default=0.25, gt=0.0, le=1.0)
-    dry_dm_pct: FiniteFloat = Field(default=0.88, gt=0.0, le=1.0)
-    concentrate_dm_pct: FiniteFloat = Field(default=0.90, gt=0.0, le=1.0)
+    # DM content of each feed, as-fed basis. The defaults are the operational
+    # feeding plan's own per-category DM constants (one source).
+    green_dm_pct: FiniteFloat = Field(default=_GREEN_DM_DEFAULT, gt=0.0, le=1.0)
+    dry_dm_pct: FiniteFloat = Field(default=_DRY_DM_DEFAULT, gt=0.0, le=1.0)
+    concentrate_dm_pct: FiniteFloat = Field(default=_CONCENTRATE_DM_DEFAULT, gt=0.0, le=1.0)
     # Prices per kg as-fed (₹). ``green_price_per_kg`` is the home-grown
     # production cost; a physical shortfall is purchased at the separate market
     # price. Keeping them separate fixes the old model's economically impossible
