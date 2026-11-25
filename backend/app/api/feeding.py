@@ -3,7 +3,7 @@ reference, feed inventory (add stock / mix batch)."""
 
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Annotated
+from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import func, select
@@ -11,11 +11,18 @@ from sqlalchemy.orm import selectinload
 
 from ..deps import CurrentFarm, CurrentUser, DbSession, require_perm
 from ..models import FeedFinishedStock, FeedingRecord, FeedInventory, FeedRecipe
-from ..models.feed_rules import recipe_dm_fraction, recipe_minerals, recipe_salt_kg_per_100kg
+from ..models.feed_rules import (
+    PREGNANT_OR_LACTATING_DOE_BUCKETS,
+    recipe_dm_fraction,
+    recipe_has_urinary_acidifier,
+    recipe_minerals,
+    recipe_salt_kg_per_100kg,
+)
 from ..schemas.animals import BucketStr
 from ..schemas.common import COMMON_ERROR_RESPONSES, MAX_INT32_ID, MAX_PAGE_OFFSET
 from ..schemas.feeding import (
     BucketAllocationOut,
+    BucketRationSettingOut,
     DispenseIn,
     DispensingAggregateOut,
     FeedingHistoryOut,
@@ -32,13 +39,14 @@ from ..schemas.feeding import (
 )
 from ..services import (
     DRY_ROUGHAGE,
+    AcidifierForDoesError,
     InsufficientFeedError,
     RequiredIdempotencyKey,
     add_feed_stock,
     bucket_allocation_reference,
     clear_daily_kg_per_head,
     execute_idempotent,
-    feeding_plan,
+    feeding_plan_with_rations,
     mix_feed_batch,
     record_dispensing,
     require_farm_not_future,
@@ -59,9 +67,11 @@ async def feeding_today(db: DbSession, farm: CurrentFarm, perms: FeedingView) ->
 
     ``records_total`` remains the truthful full-day count. Clients needing
     older rows use the paginated ``GET /api/feeding/records`` endpoint.
+    ``ration_settings`` lists every bucket with a fixed farm ration or an
+    archived value to restore, including buckets with no animals today.
     """
     plan_date = today(farm.timezone)
-    plan = await feeding_plan(db, farm, plan_date)
+    plan, rations = await feeding_plan_with_rations(db, farm, plan_date)
     record_scope = (
         FeedingRecord.farm_id == farm.id,
         FeedingRecord.date == plan_date,
@@ -120,6 +130,7 @@ async def feeding_today(db: DbSession, farm: CurrentFarm, perms: FeedingView) ->
             )
             for bucket, recipe_code, shift, qty_kg in aggregate_rows
         ],
+        ration_settings=[BucketRationSettingOut.model_validate(row) for row in rations],
     )
 
 
@@ -175,7 +186,14 @@ async def dispense(
     # replay defense against a double stock debit.
     idempotency_key: RequiredIdempotencyKey,
 ) -> FeedingRecordOut:
-    """Record feed actually dispensed to a bucket on a shift."""
+    """Record feed actually dispensed to a bucket on a shift.
+
+    A ration whose recipe lines carry a urinary acidifier (ammonium chloride,
+    the male finisher's) is refused with 422 for any bucket that may hold a
+    pregnant or lactating doe, unless ``acidifier_acknowledged`` is true: the
+    record must still be able to say what was really fed, after a deliberate
+    confirmation.
+    """
 
     async def mutate() -> FeedingRecordOut:
         record_date = payload.date or today(farm.timezone)
@@ -211,7 +229,10 @@ async def dispense(
                 payload.qty_kg,
                 record_date,
                 created_by_id=user.id,
+                acidifier_acknowledged=payload.acidifier_acknowledged,
             )
+        except AcidifierForDoesError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
         except (InsufficientFeedError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from None
         return FeedingRecordOut.model_validate(record)
@@ -270,7 +291,8 @@ _PCT_QUANTUM = Decimal("0.01")
 
 def _recipe_out(recipe: FeedRecipe) -> FeedRecipeOut:
     """A recipe with its book-value dry matter, Ca:P and salt (feeding-03),
-    computed from its configured lines."""
+    and whether it carries a urinary acidifier, computed from its configured
+    lines."""
     out = FeedRecipeOut.model_validate(recipe)
     if not recipe.lines:
         return out
@@ -288,14 +310,18 @@ def _recipe_out(recipe: FeedRecipe) -> FeedRecipeOut:
             "salt_pct": float(
                 recipe_salt_kg_per_100kg(amounts).quantize(_PCT_QUANTUM, rounding=ROUND_HALF_UP)
             ),
+            "urinary_acidifier": recipe_has_urinary_acidifier(
+                line.ingredient for line in recipe.lines
+            ),
         }
     )
 
 
 @router.get("/recipes")
 async def list_recipes(db: DbSession, farm: CurrentFarm, perms: FeedingView) -> RecipeListOut:
-    """All feed recipes (with lines and their book-value dry matter, Ca:P and
-    salt) + the bucket allocation reference table."""
+    """All feed recipes (with lines, their book-value dry matter, Ca:P and
+    salt, and the urinary-acidifier flag) + the bucket allocation reference
+    table + the buckets an acidifier recipe needs an acknowledgement for."""
     result = await db.execute(
         select(FeedRecipe).options(selectinload(FeedRecipe.lines)).order_by(FeedRecipe.id)
     )
@@ -304,6 +330,10 @@ async def list_recipes(db: DbSession, farm: CurrentFarm, perms: FeedingView) -> 
         allocation=[
             BucketAllocationOut(bucket=bucket, allocation=allocation)
             for bucket, allocation in bucket_allocation_reference()
+        ],
+        # Every member is a Bucket value (feed_rules builds it from the enum).
+        acidifier_caution_buckets=[
+            cast(BucketStr, bucket) for bucket in sorted(PREGNANT_OR_LACTATING_DOE_BUCKETS)
         ],
     )
 

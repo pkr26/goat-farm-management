@@ -3,7 +3,7 @@
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool
 
 from ..models.feed_rules import DRY_ROUGHAGE  # single source of truth for the sentinel
 from .animals import BucketStr
@@ -60,6 +60,19 @@ class DispenseIn(StrictInputModel):
     ]
     qty_kg: QuantityKgFloat
     date: PastOrTodayDate | None = None  # defaults to today
+    # Additive, optional, default false. Left false it is not part of the
+    # dumped body, so the idempotency fingerprint of a request that omits it
+    # is exactly what it was before the field existed.
+    acidifier_acknowledged: StrictBool = Field(
+        default=False,
+        exclude_if=lambda acknowledged: acknowledged is False,
+        description=(
+            "Explicit confirmation that a ration carrying a urinary acidifier (ammonium "
+            "chloride in its recipe lines) was really fed to a bucket that may hold pregnant "
+            "or lactating does. Without it that dispense is refused with 422; with it the "
+            "record states what was actually given."
+        ),
+    )
 
 
 class MixIn(StrictInputModel):
@@ -86,9 +99,10 @@ class FeedSettingIn(StrictInputModel):
             gt=0,
             le=50,
             description=(
-                "Fixed daily ration, kg as fed per head, for every adult animal of the bucket "
-                "(plan segments ALL and FEMALE, weighed or not). Breeding bucks get this plus "
-                "their supplement; kid creep feed is never changed."
+                "Fixed daily ration, kg as fed per head, for every animal of the bucket that is "
+                "not on creep feed (plan segments ALL and FEMALE, weighed or not; in MALE_KIDS "
+                "and FEMALE_KIDS that is every weaned kid). Breeding bucks get this plus their "
+                "supplement; kid creep feed is never changed."
             ),
         ),
         AfterValidator(_quantity_kg_precision),
@@ -145,12 +159,20 @@ class FeedRecipeOut(BaseModel):
         description=(
             "Calcium:phosphorus ratio (x:1) from typical book values on a dry-matter basis, "
             "with a conservative Ca 20 / P 12 mineral mixture; null when an ingredient has "
-            "no book value. Male rations need at least 2:1 against urinary stones."
+            "no book value. Against urinary stones the male finisher (fed from day 91) needs "
+            "at least 2:1; the 61-90-day male grower ration awaits a vet decision."
         ),
     )
     salt_pct: float | None = Field(
         default=None,
         description="Salt, kg per 100 kg as fed.",
+    )
+    urinary_acidifier: bool = Field(
+        default=False,
+        description=(
+            "The recipe's lines carry a urinary acidifier (ammonium chloride): a male-finisher "
+            "ration that must not be fed to pregnant or lactating does."
+        ),
     )
 
 
@@ -183,6 +205,13 @@ class BucketAllocationOut(BaseModel):
 class RecipeListOut(BaseModel):
     recipes: list[FeedRecipeOut]
     allocation: list[BucketAllocationOut]  # services.BUCKET_ALLOCATION_REFERENCE
+    acidifier_caution_buckets: list[BucketStr] = Field(
+        default_factory=list,
+        description=(
+            "Buckets that may hold a pregnant or lactating doe: dispensing a urinary-acidifier "
+            "recipe to one needs acidifier_acknowledged."
+        ),
+    )
 
 
 class PlanLineOut(BaseModel):
@@ -205,8 +234,10 @@ class PlanLineOut(BaseModel):
     # their dam in RECOVERY past weaning age). ``kg_per_head`` is always kg AS
     # FED of the line's recipe, planned on a dry-matter basis: basis "weight"
     # means it is sized from this line's own mean latest weight
-    # (``mean_weight_kg``, over the line's weighed animals only) x the
-    # bucket's dry-matter intake %, divided by the recipe's DM content; basis
+    # (``mean_weight_kg``, over the line's weighed animals at least
+    # weaning_days old or of unknown age: a younger kid on an adult line is a
+    # head, not a price) x the bucket's dry-matter intake %, divided by the
+    # recipe's DM content; basis
     # "flat" means the farm's fixed setting or the seeded default (converted
     # to the line's recipe at equal dry matter). The buck BREEDING line notes
     # its mating-season supplement.
@@ -248,6 +279,23 @@ class PlanLineOut(BaseModel):
     archived_setting_at: datetime | None = None
 
 
+class BucketRationSettingOut(BaseModel):
+    """A bucket's farm ration state (feeding-02), listed whether or not the
+    bucket has animals today, so a fixed or archived ration stays reachable
+    for reset or restore when no plan line carries it."""
+
+    bucket: BucketStr
+    setting_kg_per_head: float | None = None
+    setting_updated_at: datetime | None = None
+    archived_setting_kg_per_head: float | None = None
+    archived_setting_at: datetime | None = None
+    # What an unweighed head of the bucket gets on the automatic ration: the
+    # seeded per-head default, kg as fed of the bucket's primary recipe.
+    default_kg_per_head: float
+    # BREEDING bucks get the bucket amount plus this supplement.
+    supplement_kg: float | None = None
+
+
 class DispensingAggregateOut(BaseModel):
     """Exact full-day quantity for one plan allocation and shift."""
 
@@ -267,3 +315,6 @@ class FeedingPlanOut(BaseModel):
     # Server-computed from the complete day ledger, never the bounded record
     # preview, so progress/completion remains truthful beyond 200 entries.
     dispensed_totals: list[DispensingAggregateOut]
+    # Every bucket with a fixed farm ration or an archived value to restore,
+    # in board order, with or without animals today.
+    ration_settings: list[BucketRationSettingOut] = Field(default_factory=list)

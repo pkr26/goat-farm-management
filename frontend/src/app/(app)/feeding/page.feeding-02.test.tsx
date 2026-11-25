@@ -219,22 +219,27 @@ describe("feeding-02 bucket ration editor", () => {
     expect(within(dialog).getByText("Daily ration — Recovery")).toBeInTheDocument();
     const input = within(dialog).getByLabelText(/kg per head per day/);
     expect(input).toHaveValue(1.95);
-    expect(dialog).toHaveTextContent("Fixes the daily ration for every adult animal in Recovery.");
-    expect(dialog).toHaveTextContent("Kid creep feed is not changed");
+    expect(dialog).toHaveTextContent("Fixes one daily amount for every animal in Recovery.");
+    expect(dialog).toHaveTextContent("Kids still with their mothers are not included");
+    // follow-up: the untouched pre-fill is not a choice — Save stays off
+    // until the amount changes, so opening the dialog never fixes the bucket.
+    expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
+    await user.clear(input);
+    await user.type(input, "2");
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() =>
-      expect(settingsBodies).toEqual([{ bucket: "RECOVERY", daily_kg_per_head: 1.95 }]),
+      expect(settingsBodies).toEqual([{ bucket: "RECOVERY", daily_kg_per_head: 2 }]),
     );
-    expect(toast.success).toHaveBeenCalledWith(
-      "Saved: adult animals in Recovery (1 head) now get 1.95 kg/head.",
-    );
+    expect(toast.success).toHaveBeenCalledWith("Saved: Recovery is fixed at 2.0 kg/head (1 head).");
   });
 
   it("pre-fills Breeding from the does, not the buck line with its supplement", async () => {
     const user = await renderPlan([BREEDING_DOES, BREEDING_BUCKS]);
     const dialog = await openRation(user, "Breeding");
     expect(within(dialog).getByLabelText(/kg per head per day/)).toHaveValue(1.5);
-    expect(dialog).toHaveTextContent("Bucks keep their +0.5 kg breeding-season supplement on top.");
+    expect(dialog).toHaveTextContent(
+      "Bucks get this amount plus their 0.5 kg breeding-season supplement.",
+    );
   });
 
   it("pre-fills from the farm's fixed amount, not the line", async () => {

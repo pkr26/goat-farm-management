@@ -45,10 +45,12 @@ from ..models.feed_rules import (
     DRY_ROUGHAGE_INGREDIENT,
     GOAT_BUCKET_KG_PER_HEAD,
     OVERDUE_CREEP_BAND,
+    PREGNANT_OR_LACTATING_DOE_BUCKETS,
     RECIPE_DISPLAY,
     SEEDED_RECIPE_DM_FRACTION,
     SHIFT_TIMES,
     WEANING_OVERDUE_NOTE,
+    acidifier_acknowledgement_required,
     as_fed_at_equal_dm,
     creep_band_label,
     dm_scaled_as_fed_kg,
@@ -323,15 +325,29 @@ async def clear_daily_kg_per_head(
 async def feeding_plan(
     db: AsyncSession, farm: Farm, ref: date | None = None
 ) -> list[dict[str, Any]]:
+    """Today's plan lines (see ``feeding_plan_with_rations``)."""
+    lines, _rations = await feeding_plan_with_rations(db, farm, ref)
+    return lines
+
+
+async def feeding_plan_with_rations(
+    db: AsyncSession, farm: Farm, ref: date | None = None
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Today's plan: one line per (bucket, recipe, creep band, breeding sex)
-    with headcount, per-head kg as fed and the 40/20/40 shift split.
+    with headcount, per-head kg as fed and the 40/20/40 shift split; and the
+    farm's ration settings, one row per bucket that has a fixed setting or an
+    archived value to restore, whether or not it has animals today (a bucket
+    with no animals has no line, yet its setting must stay resettable).
 
     The AUTOMATIC ration is planned on a dry-matter basis. When any animal on
-    a line is weighed, the line's mean latest weight x the bucket's DMI%
-    gives kg of dry matter per head, divided by the line recipe's DM
-    fraction to give kg as fed, clamped to [0.5x, 2x] the seeded default
-    purely as a guard against implausible weights. An unweighed line gets
-    the seeded default converted to the line's recipe at equal dry matter.
+    a line at least weaning_days old (or of unknown age) is weighed, the
+    line's mean latest weight over those animals x the bucket's DMI% gives kg
+    of dry matter per head, divided by the line recipe's DM fraction to give
+    kg as fed, clamped to [0.5x, 2x] the seeded default purely as a guard
+    against implausible weights. A younger kid on an adult line (an orphan,
+    or one whose dam has left RECOVERY) is billed as a head but does not
+    price the line, as before feeding-01. An unweighed line gets the seeded
+    default converted to the line's recipe at equal dry matter.
 
     A farm setting for the bucket FIXES the per-head amount (kg as fed) of
     its adult lines — segments ALL and FEMALE, weighed or not — and the
@@ -467,6 +483,7 @@ async def feeding_plan(
             creep_band.label("creep_band"),
             breeding_sex.label("breeding_sex"),
             latest_weight.c.weight_kg.label("weight_kg"),
+            age_days.label("age_days"),
         )
         # select_from pins the join chain's left side: with two correlated
         # LATERALs SQLAlchemy cannot infer which FROM each join attaches to.
@@ -489,9 +506,18 @@ async def feeding_plan(
                 # weighed). It is grouped by exactly the classification that
                 # puts an animal on the line, so a creep kid never prices
                 # its dam's TMR and the BREEDING bucks never price the does.
-                # Computed here rather than by a second bucket-wide query so
-                # the movement LATERAL stays in exactly one statement.
-                func.avg(contexts.c.weight_kg).label("mean_weight"),
+                # A kid younger than weaning age that is NOT on a creep line
+                # (an orphan, or one whose dam has left RECOVERY) eats from
+                # an adult line and is billed as a head there, but its
+                # weight must not drag the line's ration down: the FILTER
+                # keeps the pre-feeding-01 rule, animals at least
+                # weaning_days old (unknown age reads 999, a presumptive
+                # adult). Computed here rather than by a second bucket-wide
+                # query so the movement LATERAL stays in exactly one
+                # statement.
+                func.avg(contexts.c.weight_kg)
+                .filter(contexts.c.age_days >= weaning_days)
+                .label("mean_weight"),
             )
             # A dependent kid younger than the creep start is milk-fed: its
             # CREEP row carries no band and must not surface as a line (nor
@@ -702,13 +728,88 @@ async def feeding_plan(
                 "archived_setting_at": archived[1] if archived is not None else None,
             }
         )
-    return lines
+    # Every bucket the farm has fixed, or whose archived legacy value is still
+    # on offer — with or without animals today, in board order — so a fixed
+    # ration of an empty bucket (or of a buck-only one) can still be reset or
+    # restored. ``default_kg_per_head`` is what an unweighed head of the
+    # bucket gets on the automatic ration (kg as fed of its primary recipe).
+    rations = [
+        {
+            "bucket": bucket_code,
+            "setting_kg_per_head": (
+                setting_by_bucket[bucket_code].daily_kg_per_head
+                if bucket_code in setting_by_bucket
+                else None
+            ),
+            "setting_updated_at": (
+                setting_by_bucket[bucket_code].updated_at
+                if bucket_code in setting_by_bucket
+                else None
+            ),
+            "archived_setting_kg_per_head": (
+                archived_by_bucket[bucket_code][0] if bucket_code in archived_by_bucket else None
+            ),
+            "archived_setting_at": (
+                archived_by_bucket[bucket_code][1] if bucket_code in archived_by_bucket else None
+            ),
+            "default_kg_per_head": seeded_kg_by_bucket[bucket_code],
+            "supplement_kg": (
+                BUCK_BREEDING_SUPPLEMENT_KG if bucket_code == Bucket.BREEDING.value else None
+            ),
+        }
+        for bucket_code in sorted(
+            {*setting_by_bucket, *archived_by_bucket},
+            key=lambda code: (order.get(code, 99), code),
+        )
+    ]
+    return lines, rations
 
 
 class InsufficientFeedError(Exception):
     def __init__(self, shortages: list[str]):
         self.shortages = shortages
         super().__init__("; ".join(shortages))
+
+
+# One fixed sentence (no interpolation) so clients can localize it byte-exact.
+ACIDIFIER_FOR_DOES_DETAIL = (
+    "This ration contains ammonium chloride (a urine acidifier for male kids) and this "
+    "bucket can hold pregnant or lactating does, who must not be fed it. If it was really "
+    "fed, record it again with acidifier_acknowledged set to true."
+)
+
+
+class AcidifierForDoesError(Exception):
+    """A urinary-acidifier recipe recorded for a bucket that may hold a
+    pregnant or lactating doe, without the explicit acknowledgement."""
+
+    def __init__(self) -> None:
+        super().__init__(ACIDIFIER_FOR_DOES_DETAIL)
+
+
+async def require_acidifier_acknowledgement(
+    db: AsyncSession, bucket: str, recipe_code: str | None, *, acknowledged: bool
+) -> None:
+    """Refuse (AcidifierForDoesError) recording ``recipe_code`` as fed to
+    ``bucket`` when its configured lines carry a urinary acidifier and the
+    bucket may hold a pregnant or lactating doe, unless ``acknowledged``.
+
+    The rule (models.feed_rules.acidifier_acknowledgement_required) reads
+    the recipe's lines, never its code. Only a doe bucket costs the lines
+    query; the virtual dry-roughage ration has no lines."""
+    if acknowledged or not recipe_code or recipe_code == DRY_ROUGHAGE:
+        return
+    if bucket not in PREGNANT_OR_LACTATING_DOE_BUCKETS:
+        return
+    ingredients = (
+        await db.execute(
+            select(FeedRecipeLine.ingredient)
+            .join(FeedRecipe, FeedRecipe.id == FeedRecipeLine.recipe_id)
+            .where(FeedRecipe.code == recipe_code)
+        )
+    ).scalars()
+    if acidifier_acknowledgement_required(bucket, ingredients):
+        raise AcidifierForDoesError()
 
 
 async def mix_feed_batch(
@@ -873,9 +974,21 @@ async def record_dispensing(
     qty_kg: float,
     dispense_date: date,
     created_by_id: int | None = None,
+    *,
+    acidifier_acknowledged: bool = False,
 ) -> FeedingRecord:
+    """Record feed actually given to a bucket on a shift, debiting its stock.
+
+    A urinary-acidifier recipe (ammonium chloride in its lines) for a bucket
+    that may hold a pregnant or lactating doe is refused with
+    AcidifierForDoesError before any write, unless ``acidifier_acknowledged``:
+    the record must still be able to say what was really given, but only
+    after a deliberate confirmation."""
     qty_kg = _positive_kg(qty_kg, "Quantity")
     requested = Decimal(str(qty_kg))
+    await require_acidifier_acknowledgement(
+        db, bucket, recipe_code, acknowledged=acidifier_acknowledged
+    )
     # The quarantine roughage instruction is direct-fed rather than mixed,
     # but it is still real stock. Lock and debit the canonical seeded dry
     # stover row in the same transaction as the dispensing record.

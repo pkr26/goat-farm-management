@@ -8,9 +8,13 @@ of truth (not from the implementation):
 * Seed/protocol: quarantine protocol steps land on days 1 (×2)/4/5/10/13/20/
   30 (×2)/40/45 of the stay, release to FOUNDATION on day 45; pre-kidding
   ET+TT vaccine at EKD−40 and booster at EKD−25 (EKD = service + 150).
-* Feed: 40/20/40 shift split; per-head rates 1.0 (kids) … 1.5 (recovery);
-  creep ramp 0.1/0.2/0.3 kg by age band from day 14 for unweaned kids;
-  quarantine dry roughage for the first three days in the bucket.
+* Feed: 40/20/40 shift split; per-head rates are the seeded defaults sized on
+  dry matter (GOAT_BUCKET_KG_PER_HEAD, kg as fed of each bucket's primary
+  recipe: 0.75 female kids … 1.9 recovery), re-expressed at equal dry matter
+  on a bucket's other recipe (quarantine days 1-3: 0.85 kg dry stover;
+  male kids days 61-90: 0.90 kg of 60:40); creep ramp 0.1/0.2/0.3 kg by age
+  band from day 14 for unweaned kids; quarantine dry roughage for the first
+  three days in the bucket.
 * Policy: failed scan re-serves on the next heat (21 days); two consecutive
   failures cull; male kids sell entering the 8-month window.
 

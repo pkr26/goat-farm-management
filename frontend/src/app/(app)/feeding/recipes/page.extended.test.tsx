@@ -225,7 +225,7 @@ describe("RecipesPage composition (feeding-03)", () => {
     ).toBeInTheDocument();
     expect(
       within(fattening).getByText(
-        "Book values — confirm with a feed test. Male kids need Ca:P of at least 2:1 against urinary stones.",
+        "Book values — confirm with a feed test. Against urinary stones, the finisher male kids eat from day 91 needs Ca:P of at least 2:1; the ration for male kids aged 61–90 days awaits a vet decision.",
       ),
     ).toBeInTheDocument();
 
@@ -251,18 +251,18 @@ describe("RecipesPage composition (feeding-03)", () => {
     expect(document.documentElement.lang).toBe("te");
     expect(
       within(fattening).getByText(
-        "పొడి పదార్థం 70.1% · కాల్షియం:ఫాస్ఫరస్ 2.2:1 · 100 కిలోల మేతలో ఉప్పు 1 కిలోలు",
+        "పొడి పదార్థం 70.1% · కాల్షియం:ఫాస్ఫరస్ 2.2:1 · 100 కిలోల మేతలో ఉప్పు 1 కిలో",
       ),
     ).toBeInTheDocument();
     expect(
       within(fattening).getByText(
-        "ఇవి పుస్తకాల్లోని సగటు లెక్కలు — మేతను ల్యాబ్‌లో పరీక్ష చేయించి నిర్ధారించుకోండి. మగ పిల్లలకు మూత్రంలో రాళ్లు రాకుండా కాల్షియం:ఫాస్ఫరస్ కనీసం 2:1 ఉండాలి.",
+        "ఇవి పుస్తకాల్లోని సగటు లెక్కలు — మేతను ల్యాబ్‌లో పరీక్ష చేయించి నిర్ధారించుకోండి. మూత్రంలో రాళ్లు రాకుండా, 91వ రోజు నుండి మగ పిల్లలు తినే ఫ్యాటెనింగ్ మేతలో కాల్షియం:ఫాస్ఫరస్ కనీసం 2:1 ఉండాలి; 61–90 రోజుల మగ పిల్లల మేతపై పశువైద్యుడి నిర్ణయం ఇంకా రావాలి.",
       ),
     ).toBeInTheDocument();
     const local = screen.getByTestId("recipe-composition-LOCAL_MIX");
     expect(
       within(local).getByText(
-        "పొడి పదార్థం 90% · కాల్షియం:ఫాస్ఫరస్ తెలియదు · 100 కిలోల మేతలో ఉప్పు 0.5 కిలోలు",
+        "పొడి పదార్థం 90% · కాల్షియం:ఫాస్ఫరస్ తెలియదు · 100 కిలోల మేతలో ఉప్పు 0.5 కిలో",
       ),
     ).toBeInTheDocument();
   });

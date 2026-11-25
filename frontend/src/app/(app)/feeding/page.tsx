@@ -4,10 +4,10 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
-import { Check, Wheat } from "lucide-react";
+import { Check, TriangleAlert, Wheat } from "lucide-react";
 import Link from "next/link";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 
@@ -25,6 +25,7 @@ import {
   PlanLineOutBasis,
   PlanLineOutSegment,
   PlanLineOutSettingSource,
+  type BucketRationSettingOut,
   type FeedSettingInBucket,
   type PlanLineOut,
 } from "@/api/generated/models";
@@ -37,6 +38,7 @@ import { PaginationControls, sanitizeOffset } from "@/components/pagination-cont
 import { InlineLoading, PageSkeleton } from "@/components/skeletons";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -182,15 +184,22 @@ function fixedBelowNeedPct(line: PlanLineOut): number | null {
   return pct != null && pct < BELOW_NEED_SHARE_PCT ? pct : null;
 }
 
-/** Everything the bucket's "Daily ration" editor needs, from its plan lines. */
+/** Everything the bucket's "Daily ration" editor needs, from its plan lines
+ *  (or, for a bucket with no animals today, from its ration setting). */
 type BucketRation = {
   bucket: string;
   /** Lines whose amount follows the bucket ration (adults and bucks). */
   lines: PlanLineOut[];
+  /** Heads on those lines, bucks included. */
   heads: number;
-  /** A bucket-rate line exists — or the bucket is fixed and must stay resettable. */
+  /** Heads on the BREEDING buck line (they get the amount + supplement). */
+  buckHeads: number;
+  /** A bucket-rate line exists — or the bucket is fixed, or has an archived
+   *  value, and must stay resettable / restorable (a buck-only bucket too). */
   editable: boolean;
   hasCreep: boolean;
+  /** Some line's automatic amount follows a recorded mean weight. */
+  weighed: boolean;
   supplementKg: number | null;
   fixedKg: number | null;
   fixedSince: string | null;
@@ -198,6 +207,8 @@ type BucketRation = {
   /** The fixed amount, else the adult amount of the bucket's largest
    *  editable line — never a creep allowance or the buck's supplemented kg. */
   prefillKg: number;
+  /** The adult automatic amount: what the editor re-opens on after a reset. */
+  automaticKg: number;
 };
 
 function bucketRations(lines: PlanLineOut[]): Map<string, BucketRation> {
@@ -220,21 +231,55 @@ function bucketRations(lines: PlanLineOut[]): Map<string, BucketRation> {
     const adultKg = largest
       ? largest.kg_per_head
       : grams(following[0].kg_per_head - (following[0].supplement_kg ?? 0));
+    const automaticKg = largest
+      ? (largest.automatic_kg_per_head ?? largest.kg_per_head)
+      : grams(
+          (following[0].automatic_kg_per_head ?? following[0].kg_per_head) -
+            (following[0].supplement_kg ?? 0),
+        );
     const archived = following.find((line) => positive(line.archived_setting_kg_per_head));
+    const archivedKg = fixedLine ? null : (archived?.archived_setting_kg_per_head ?? null);
     rations.set(bucket, {
       bucket,
       lines: following,
       heads: following.reduce((sum, line) => sum + line.heads, 0),
-      editable: editableLines.length > 0 || fixedLine !== undefined,
+      buckHeads: buck?.heads ?? 0,
+      editable: editableLines.length > 0 || fixedLine !== undefined || archivedKg != null,
       hasCreep: bucketLines.some((line) => !followsBucketRation(line)),
+      weighed: following.some((line) => positive(line.mean_weight_kg)),
       supplementKg: positive(buck?.supplement_kg) ? buck.supplement_kg : null,
       fixedKg,
       fixedSince: fixedLine?.setting_updated_at ?? null,
-      archivedKg: fixedLine ? null : (archived?.archived_setting_kg_per_head ?? null),
+      archivedKg,
       prefillKg: fixedKg ?? adultKg,
+      automaticKg: fixedKg == null ? adultKg : automaticKg,
     });
   }
   return rations;
+}
+
+/** The editor for a bucket that has a fixed or archived ration but no
+ *  animals on today's plan: built from the plan's `ration_settings`. */
+function idleBucketRation(row: BucketRationSettingOut): BucketRation {
+  const fixedKg = positive(row.setting_kg_per_head) ? row.setting_kg_per_head : null;
+  return {
+    bucket: row.bucket,
+    lines: [],
+    heads: 0,
+    buckHeads: 0,
+    editable: true,
+    hasCreep: false,
+    weighed: false,
+    supplementKg: positive(row.supplement_kg) ? row.supplement_kg : null,
+    fixedKg,
+    fixedSince: fixedKg != null ? (row.setting_updated_at ?? null) : null,
+    archivedKg:
+      fixedKg == null && positive(row.archived_setting_kg_per_head)
+        ? row.archived_setting_kg_per_head
+        : null,
+    prefillKg: fixedKg ?? row.default_kg_per_head,
+    automaticKg: row.default_kg_per_head,
+  };
 }
 
 /** What the API will actually store for a typed kg value.
@@ -361,12 +406,19 @@ function rationLineLabel(line: PlanLineOut, language: "en" | "te", t: TFn): stri
 }
 
 /** The bucket's farm ration (feeding.manage): fix one per-head amount for
- *  every adult animal of the bucket, or reset it to automatic. Lives on the
- *  bucket card, never on a plan line — a line's own kg/head is not the
- *  bucket's ration on creep or buck lines. */
+ *  every animal of the bucket that is not on creep feed, or reset it to
+ *  automatic. Lives on the bucket card, never on a plan line — a line's own
+ *  kg/head is not the bucket's ration on creep or buck lines.
+ *
+ *  Saving is only possible once the amount differs from the current one (or
+ *  the archived value was chosen): the input is pre-filled, so opening the
+ *  dialog and pressing Save must never silently fix an automatic bucket. */
 function BucketRationDialog({ ration }: { ration: BucketRation }) {
   const mutationErrorMessage = useMutationError();
   const [open, setOpen] = useState(false);
+  // The archived legacy value was chosen on purpose: saving it is a real
+  // choice even when it happens to equal today's automatic amount.
+  const [restoreChosen, setRestoreChosen] = useState(false);
   const queryClient = useQueryClient();
   const t = useT();
   const { language } = useLanguage();
@@ -401,7 +453,23 @@ function BucketRationDialog({ ration }: { ration: BucketRation }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prefillKg, reset]);
 
+  const typedKg = Number(draft);
+  const previewKg = Number.isFinite(typedKg) && typedKg > 0 ? quantizePersistedKg(typedKg) : null;
+  const fixed = ration.fixedKg != null;
+  // What saving would change: a typed amount other than the current one, or
+  // the archived value deliberately restored. An entry that is not a valid
+  // amount still counts, so Save can surface its validation message.
+  const draftText = String(draft ?? "").trim();
+  const changed =
+    draftText !== "" &&
+    (previewKg == null ||
+      previewKg !== quantizePersistedKg(prefillKg) ||
+      (restoreChosen &&
+        ration.archivedKg != null &&
+        previewKg === quantizePersistedKg(ration.archivedKg)));
+
   async function onSubmit(values: SettingValues) {
+    if (!changed) return;
     await rationFlight.run(async () => {
       const farmScope = captureFarmScope();
       try {
@@ -413,14 +481,29 @@ function BucketRationDialog({ ration }: { ration: BucketRation }) {
         });
         if (!farmScope()) return;
         const stored = quantizePersistedKg(values.daily_kg_per_head);
-        toast.success(
-          t("feeding.ration.savedToast", {
-            kg: formatPersistedKg(stored),
-            bucket: bucketLabel,
-            count: ration.heads,
-          }),
-        );
+        const herdHeads = ration.heads - ration.buckHeads;
+        const saved =
+          herdHeads > 0
+            ? t("feeding.ration.savedToast", {
+                kg: formatPersistedKg(stored),
+                bucket: bucketLabel,
+                count: herdHeads,
+              })
+            : t("feeding.ration.savedToastEmpty", {
+                kg: formatPersistedKg(stored),
+                bucket: bucketLabel,
+              });
+        // Bucks get the typed amount PLUS their supplement: say what they eat.
+        const bucks =
+          ration.buckHeads > 0 && ration.supplementKg != null
+            ? t("feeding.ration.toastBucks", {
+                count: ration.buckHeads,
+                kg: formatPersistedKg(grams(stored + ration.supplementKg)),
+              })
+            : null;
+        toast.success(bucks ? `${saved} ${bucks}` : saved);
         reset({ daily_kg_per_head: stored });
+        setRestoreChosen(false);
         invalidateFarmData(queryClient);
         setOpen(false);
       } catch (err) {
@@ -437,7 +520,9 @@ function BucketRationDialog({ ration }: { ration: BucketRation }) {
         await resetMutation.mutateAsync({ bucket: ration.bucket as FeedSettingInBucket });
         if (!farmScope()) return;
         toast.success(
-          t("feeding.ration.resetToast", { bucket: bucketLabel, count: ration.heads }),
+          ration.heads > 0
+            ? t("feeding.ration.resetToast", { bucket: bucketLabel, count: ration.heads })
+            : t("feeding.ration.resetToastEmpty", { bucket: bucketLabel }),
         );
       } catch (err) {
         if (!farmScope()) return;
@@ -449,13 +534,15 @@ function BucketRationDialog({ ration }: { ration: BucketRation }) {
         }
         toast.success(t("feeding.ration.alreadyAutomatic", { bucket: bucketLabel }));
       }
+      // The bucket is automatic now: drop any typed draft, so the next open
+      // shows the automatic amount even if the refetch leaves it unchanged.
+      reset({ daily_kg_per_head: ration.automaticKg });
+      setRestoreChosen(false);
       invalidateFarmData(queryClient);
       setOpen(false);
     });
   }
 
-  const typedKg = Number(draft);
-  const previewKg = Number.isFinite(typedKg) && typedKg > 0 ? quantizePersistedKg(typedKg) : null;
   let previewDelta = 0;
   const preview =
     previewKg == null
@@ -464,16 +551,22 @@ function BucketRationDialog({ ration }: { ration: BucketRation }) {
           const toKg = grams(previewKg + (line.supplement_kg ?? 0));
           previewDelta += line.heads * (toKg - line.kg_per_head);
           const share = dryMatterSharePct(line, previewKg);
+          const change =
+            toKg > line.kg_per_head ? "increase" : toKg < line.kg_per_head ? "decrease" : "none";
           return {
             line,
             toKg,
+            change,
             belowNeed: share != null && share < BELOW_NEED_SHARE_PCT,
           };
         });
   const delta = grams(previewDelta);
   const deltaText = `${delta > 0 ? "+" : delta < 0 ? "−" : "±"}${formatPersistedKg(Math.abs(delta))}`;
-  const fixed = ration.fixedKg != null;
+  // One kg as fed goes to every recipe of the bucket (quarantine stover and
+  // TMR, the RESTING flush, the male kids' two mixes): say so when it does.
+  const mixedRecipes = new Set(ration.lines.map((line) => line.recipe_code)).size > 1;
   const busy = isSubmitting || rationFlight.pending;
+  const showsCreepScope = ration.hasCreep || ration.bucket === "RECOVERY";
 
   return (
     <Dialog
@@ -481,6 +574,7 @@ function BucketRationDialog({ ration }: { ration: BucketRation }) {
       onOpenChange={(nextOpen) => {
         if (!nextOpen && !rationFlight.pending) {
           reset({ daily_kg_per_head: prefillKg });
+          setRestoreChosen(false);
         }
         setOpen(nextOpen);
       }}
@@ -501,7 +595,7 @@ function BucketRationDialog({ ration }: { ration: BucketRation }) {
           <DialogDescription>
             {[
               t("feeding.ration.scope", { bucket: bucketLabel }),
-              ration.hasCreep ? t("feeding.ration.scopeCreep") : null,
+              showsCreepScope ? t("feeding.ration.scopeCreep") : null,
               ration.supplementKg != null
                 ? t("feeding.ration.scopeBuck", { kg: formatNumber(ration.supplementKg) })
                 : null,
@@ -520,35 +614,39 @@ function BucketRationDialog({ ration }: { ration: BucketRation }) {
                 kg: formatPersistedKg(ration.fixedKg ?? 0),
                 date: formatDate(ration.fixedSince, language),
               })
-            : t("feeding.ration.statusAutomatic")}
+            : ration.weighed
+              ? t("feeding.ration.statusAutomaticWeighed")
+              : t("feeding.ration.statusAutomatic")}
         </p>
-        <div className="space-y-1 text-xs text-muted-foreground tabular-nums">
-          <p className="font-medium text-foreground">{t("feeding.ration.automaticTitle")}</p>
-          {ration.lines.map((line) => {
-            const automaticKg = line.automatic_kg_per_head ?? line.kg_per_head;
-            const dmKg = positive(line.recipe_dm_pct)
-              ? formatNumber((automaticKg * line.recipe_dm_pct) / 100, {
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 2,
-                })
-              : "—";
-            const vars = {
-              label: rationLineLabel(line, language, t),
-              kg: formatPersistedKg(automaticKg),
-              dm: dmKg,
-            };
-            return (
-              <p key={planLineId(line)}>
-                {positive(line.mean_weight_kg)
-                  ? t("feeding.ration.automaticLineWeighed", {
-                      ...vars,
-                      weight: formatPersistedKg(line.mean_weight_kg),
-                    })
-                  : t("feeding.ration.automaticLine", vars)}
-              </p>
-            );
-          })}
-        </div>
+        {ration.lines.length > 0 && (
+          <div className="space-y-1 text-xs text-muted-foreground tabular-nums">
+            <p className="font-medium text-foreground">{t("feeding.ration.automaticTitle")}</p>
+            {ration.lines.map((line) => {
+              const automaticKg = line.automatic_kg_per_head ?? line.kg_per_head;
+              const dmKg = positive(line.recipe_dm_pct)
+                ? formatNumber((automaticKg * line.recipe_dm_pct) / 100, {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })
+                : "—";
+              const vars = {
+                label: rationLineLabel(line, language, t),
+                kg: formatPersistedKg(automaticKg),
+                dm: dmKg,
+              };
+              return (
+                <p key={planLineId(line)}>
+                  {positive(line.mean_weight_kg)
+                    ? t("feeding.ration.automaticLineWeighed", {
+                        ...vars,
+                        weight: formatPersistedKg(line.mean_weight_kg),
+                      })
+                    : t("feeding.ration.automaticLine", vars)}
+                </p>
+              );
+            })}
+          </div>
+        )}
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
           <fieldset disabled={busy} className="contents">
           {ration.archivedKg != null && (
@@ -564,12 +662,13 @@ function BucketRationDialog({ ration }: { ration: BucketRation }) {
                 type="button"
                 size="sm"
                 variant="outline"
-                onClick={() =>
+                onClick={() => {
                   setValue("daily_kg_per_head", ration.archivedKg ?? prefillKg, {
                     shouldValidate: true,
                     shouldDirty: true,
-                  })
-                }
+                  });
+                  setRestoreChosen(true);
+                }}
               >
                 {t("feeding.ration.useArchived", { kg: formatPersistedKg(ration.archivedKg) })}
               </Button>
@@ -585,7 +684,11 @@ function BucketRationDialog({ ration }: { ration: BucketRation }) {
               max="50"
               aria-invalid={Boolean(errors.daily_kg_per_head) || undefined}
               aria-describedby={
-                errors.daily_kg_per_head ? `kg-${ration.bucket}-error` : undefined
+                errors.daily_kg_per_head
+                  ? `kg-${ration.bucket}-error`
+                  : !changed
+                    ? `kg-${ration.bucket}-unchanged`
+                    : undefined
               }
               {...register("daily_kg_per_head")}
             />
@@ -598,32 +701,65 @@ function BucketRationDialog({ ration }: { ration: BucketRation }) {
                 {errors.daily_kg_per_head.message}
               </p>
             )}
+            {!changed && !errors.daily_kg_per_head && (
+              <p
+                id={`kg-${ration.bucket}-unchanged`}
+                data-testid="ration-unchanged"
+                className="text-xs text-muted-foreground"
+              >
+                {fixed
+                  ? t("feeding.ration.unchangedFixed")
+                  : t("feeding.ration.unchangedAutomatic")}
+              </p>
+            )}
           </div>
-          {preview.length > 0 && (
+          {changed && previewKg != null && (
             <div
               data-testid="ration-preview"
               className="space-y-1 rounded-lg bg-muted/60 p-3 text-xs tabular-nums"
             >
               <p className="font-medium">{t("feeding.ration.previewTitle")}</p>
-              {preview.map(({ line, toKg, belowNeed }) => (
-                <p key={planLineId(line)} data-tone={belowNeed ? "warning" : undefined}>
-                  {t("feeding.ration.previewLine", {
-                    label: rationLineLabel(line, language, t),
-                    heads: line.heads,
-                    from: formatPersistedKg(line.kg_per_head),
-                    to: formatPersistedKg(toKg),
-                  })}
-                  {belowNeed && (
-                    <span className="font-medium text-warning-tint-foreground">
-                      {" — "}
-                      {t("feeding.ration.belowNeedMark")}
-                    </span>
-                  )}
+              {!fixed && <p>{t("feeding.ration.previewFixes")}</p>}
+              {mixedRecipes && (
+                <p data-testid="ration-preview-same-kg" className="font-medium">
+                  {t("feeding.ration.previewSameKg")}
                 </p>
-              ))}
-              <p className="font-medium">
-                {t("feeding.ration.previewTotal", { bucket: bucketLabel, delta: deltaText })}
-              </p>
+              )}
+              {preview.length === 0 && (
+                <p>{t("feeding.ration.previewNoAnimals", { bucket: bucketLabel })}</p>
+              )}
+              {preview.map(({ line, toKg, change, belowNeed }) => {
+                const vars = {
+                  label: rationLineLabel(line, language, t),
+                  heads: line.heads,
+                  from: formatPersistedKg(line.kg_per_head),
+                  to: formatPersistedKg(toKg),
+                };
+                return (
+                  <p
+                    key={planLineId(line)}
+                    data-testid="ration-preview-line"
+                    data-change={change}
+                    data-tone={belowNeed ? "warning" : undefined}
+                    className={change === "none" ? "text-muted-foreground" : "font-medium"}
+                  >
+                    {change === "none"
+                      ? t("feeding.ration.previewLineUnchanged", vars)
+                      : t("feeding.ration.previewLine", vars)}
+                    {belowNeed && (
+                      <span className="font-medium text-warning-tint-foreground">
+                        {" — "}
+                        {t("feeding.ration.belowNeedMark")}
+                      </span>
+                    )}
+                  </p>
+                );
+              })}
+              {preview.length > 0 && (
+                <p className="font-medium">
+                  {t("feeding.ration.previewTotal", { bucket: bucketLabel, delta: deltaText })}
+                </p>
+              )}
             </div>
           )}
           <DialogFooter>
@@ -632,7 +768,7 @@ function BucketRationDialog({ ration }: { ration: BucketRation }) {
                 {resetMutation.isPending ? t("feeding.ration.resetting") : t("feeding.ration.reset")}
               </Button>
             )}
-            <Button type="submit" disabled={busy}>
+            <Button type="submit" disabled={busy || !changed}>
               {isSubmitting || saveMutation.isPending ? t("feeding.saving") : t("feeding.save")}
             </Button>
           </DialogFooter>
@@ -676,6 +812,9 @@ const buildDispenseSchema = (t: TFn) =>
       .string()
       .min(1, t("feeding.validation.dateRequired"))
       .refine((s) => s <= farmToday(), t("feeding.validation.dateFuture")),
+    // Required only for an ammonium-chloride ration in a doe bucket; the
+    // submit handler enforces it (the schema does not know the catalog).
+    acidifier_acknowledged: z.boolean().optional(),
   });
 type DispenseInput = z.input<ReturnType<typeof buildDispenseSchema>>;
 type DispenseValues = z.output<ReturnType<typeof buildDispenseSchema>>;
@@ -810,8 +949,17 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
   }, [history, historyOffset, changeHistoryOffset]);
 
   const recipesQuery = useListRecipesApiFeedingRecipesGet({ query: { enabled: canManage } });
-  const recipes = recipesQuery.data?.status === 200 ? recipesQuery.data.data.recipes : [];
+  const recipeCatalog = recipesQuery.data?.status === 200 ? recipesQuery.data.data : undefined;
+  const recipes = recipeCatalog?.recipes ?? [];
   const recipeOptions = new Map(recipes.map((recipe) => [recipe.code, recipe.name]));
+  // Ammonium-chloride (urinary acidifier) rations and the buckets that may
+  // hold a pregnant or lactating doe, both from the API (derived there from
+  // the recipe lines and the bucket model). The API refuses such a dispense
+  // without the acknowledgement either way.
+  const acidifierCodes = new Set(
+    recipes.filter((recipe) => recipe.urinary_acidifier === true).map((recipe) => recipe.code),
+  );
+  const acidifierCautionBuckets = new Set<string>(recipeCatalog?.acidifier_caution_buckets ?? []);
   for (const line of payload?.lines ?? []) {
     recipeOptions.set(line.recipe_code, line.recipe_name);
   }
@@ -819,9 +967,6 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
   // catalog never returns it, yet the API accepts it on any past date — offer
   // it unconditionally so a backdated dry-roughage ration can be recorded.
   recipeOptions.set(DRY_ROUGHAGE, t("feeding.dispense.dryRoughage"));
-  /** value → label map for the root `items` prop: without it, Base UI's
-   * Select.Value renders the raw value in the closed trigger. */
-  const recipeItems: Record<string, string> = Object.fromEntries(recipeOptions);
 
   const dispenseMutation = useDispenseApiFeedingDispensePost();
   // The submit button's only guard was react-hook-form's `isSubmitting`, which
@@ -837,16 +982,52 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
     reset,
     control,
     setValue,
+    setError,
+    clearErrors,
     formState: { errors, isSubmitting },
   } = useForm<DispenseInput, unknown, DispenseValues>({
     resolver: zodResolver(dispenseSchema),
-    defaultValues: { bucket: "QUARANTINE", shift: "MORNING", recipe_code: "", date: farmToday() },
+    defaultValues: {
+      bucket: "QUARANTINE",
+      shift: "MORNING",
+      recipe_code: "",
+      date: farmToday(),
+      acidifier_acknowledged: false,
+    },
   });
   const wBucket = useWatch({ control, name: "bucket" });
   const wRecipeCode = useWatch({ control, name: "recipe_code" });
   const wShift = useWatch({ control, name: "shift" });
+  const needsAcidifierAck = (bucket: string, recipeCode: string) =>
+    acidifierCautionBuckets.has(bucket) && acidifierCodes.has(recipeCode);
+  // For a bucket that may hold pregnant or lactating does, the acidifier
+  // rations go last and carry a warning in their label.
+  const cautionBucket = acidifierCautionBuckets.has(wBucket);
+  const orderedRecipeOptions = [...recipeOptions].sort(
+    ([a], [b]) =>
+      Number(cautionBucket && acidifierCodes.has(a)) -
+      Number(cautionBucket && acidifierCodes.has(b)),
+  );
+  const recipeOptionLabel = (code: string, name: string) =>
+    cautionBucket && acidifierCodes.has(code)
+      ? `${name} — ${t("feeding.dispense.acidifierTag")}`
+      : name;
+  /** value → label map for the root `items` prop: without it, Base UI's
+   * Select.Value renders the raw value in the closed trigger. */
+  const recipeItems: Record<string, string> = Object.fromEntries(
+    orderedRecipeOptions.map(([code, name]) => [code, recipeOptionLabel(code, name)]),
+  );
+  const acidifierAckNeeded = needsAcidifierAck(wBucket, wRecipeCode);
 
   async function onDispense(values: DispenseValues) {
+    const acknowledgementNeeded = needsAcidifierAck(values.bucket, values.recipe_code);
+    if (acknowledgementNeeded && values.acidifier_acknowledged !== true) {
+      setError("acidifier_acknowledged", {
+        type: "required",
+        message: t("feeding.dispense.acidifierAckRequired"),
+      });
+      return;
+    }
     await dispenseFlight.run(async () => {
       const farmScope = captureFarmScope();
       try {
@@ -857,6 +1038,9 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
             recipe_code: values.recipe_code,
             qty_kg: values.qty_kg,
             date: values.date || null,
+            // Sent only when it applies: every other request body stays
+            // exactly what it was before the field existed.
+            ...(acknowledgementNeeded ? { acidifier_acknowledged: true } : {}),
           },
         });
         if (!farmScope()) return;
@@ -938,6 +1122,13 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
     }
   }
   const rationsByBucket = bucketRations(payload.lines);
+  // A bucket the farm fixed (or whose archived value awaits restore) but with
+  // no animals on today's plan has no card above: list it on its own so its
+  // ration can still be checked, reset or restored before animals arrive.
+  const idleRations = (payload.ration_settings ?? [])
+    .filter((row) => !rationsByBucket.has(row.bucket))
+    .map(idleBucketRation)
+    .filter((ration) => ration.fixedKg != null || ration.archivedKg != null);
   const bucketAllocationState = new Map<string, { complete: number; total: number }>();
   const countedAllocations = new Set<string>();
   for (const l of payload.lines) {
@@ -985,6 +1176,7 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                   recipe_code: firstRecipe,
                   qty_kg: undefined,
                   date: farmToday(),
+                  acidifier_acknowledged: false,
                 });
                 setDispenseOpen(true);
               }}
@@ -1244,6 +1436,44 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
             </div>
           </div>
         )}
+        {idleRations.length > 0 && (
+          <section
+            data-testid="ration-idle"
+            aria-labelledby="ration-idle-title"
+            className="mt-4 space-y-2"
+          >
+            <h3 id="ration-idle-title" className="text-sm font-medium">
+              {t("feeding.ration.idleTitle")}
+            </h3>
+            <p className="text-xs text-muted-foreground">{t("feeding.ration.idleDescription")}</p>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {idleRations.map((ration) => (
+                <div
+                  key={ration.bucket}
+                  data-testid={`ration-idle-${ration.bucket}`}
+                  className="rounded-xl bg-card p-4 shadow-xs ring-1 ring-foreground/[0.07]"
+                >
+                  <span className="font-medium">
+                    {enumLabel("bucket", ration.bucket, language)}
+                  </span>
+                  <p className="mt-1 text-sm tabular-nums">
+                    {ration.fixedKg != null
+                      ? t("feeding.ration.idleFixed", { kg: formatPersistedKg(ration.fixedKg) })
+                      : t("feeding.ration.idleArchived", {
+                          kg: formatPersistedKg(ration.archivedKg ?? 0),
+                        })}
+                    {ration.fixedKg != null && <RationFixedBadge t={t} />}
+                  </p>
+                  {canManage && (
+                    <div className="mt-2">
+                      <BucketRationDialog ration={ration} />
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
         <p className="mt-3 text-sm text-muted-foreground">
           {t("feeding.shiftsLine", {
             morning: enumLabel("shift", "MORNING", language),
@@ -1464,6 +1694,9 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                     setValue("recipe_code", plannedRecipes.size === 1 ? plannedRecipe : "", {
                       shouldValidate: true,
                     });
+                    // An acknowledgement covers one bucket and ration only.
+                    setValue("acidifier_acknowledged", false);
+                    clearErrors("acidifier_acknowledged");
                   }}
                 >
                   <SelectTrigger id="dispense-bucket" className="w-full">
@@ -1503,16 +1736,26 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                 <Label htmlFor="dispense-recipe">{t("feeding.dispense.recipeLabel")}</Label>
                 <Select
                   value={wRecipeCode}
-                  onValueChange={(v) => setValue("recipe_code", v, { shouldValidate: true })}
+                  onValueChange={(v) => {
+                    setValue("recipe_code", v, { shouldValidate: true });
+                    setValue("acidifier_acknowledged", false);
+                    clearErrors("acidifier_acknowledged");
+                  }}
                   items={recipeItems}
                 >
                   <SelectTrigger id="dispense-recipe" className="w-full">
                     <SelectValue placeholder={t("feeding.dispense.recipePlaceholder")} />
                   </SelectTrigger>
                   <SelectContent>
-                    {[...recipeOptions].map(([code, name]) => (
-                      <SelectItem key={code} value={code}>
-                        {name}
+                    {orderedRecipeOptions.map(([code, name]) => (
+                      <SelectItem
+                        key={code}
+                        value={code}
+                        data-acidifier={
+                          cautionBucket && acidifierCodes.has(code) ? "true" : undefined
+                        }
+                      >
+                        {recipeOptionLabel(code, name)}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -1523,6 +1766,62 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                   </p>
                 )}
               </div>
+              {acidifierAckNeeded && (
+                <div
+                  role="alert"
+                  data-testid="dispense-acidifier-warning"
+                  data-tone="destructive"
+                  className="space-y-3 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm sm:col-span-2"
+                >
+                  <p className="flex gap-2 font-medium text-destructive">
+                    <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                    <span>
+                      {t("feeding.dispense.acidifierWarning", {
+                        recipe: recipeOptions.get(wRecipeCode) ?? wRecipeCode,
+                        bucket: enumLabel("bucket", wBucket, language),
+                      })}
+                    </span>
+                  </p>
+                  <div className="flex items-start gap-2">
+                    <Controller
+                      control={control}
+                      name="acidifier_acknowledged"
+                      render={({ field }) => (
+                        <Checkbox
+                          id="dispense-acidifier-ack"
+                          data-testid="dispense-acidifier-ack"
+                          checked={field.value === true}
+                          required
+                          aria-invalid={Boolean(errors.acidifier_acknowledged) || undefined}
+                          aria-describedby={
+                            errors.acidifier_acknowledged
+                              ? "dispense-acidifier-ack-error"
+                              : undefined
+                          }
+                          onCheckedChange={(checked) => {
+                            field.onChange(checked === true);
+                            if (checked === true) clearErrors("acidifier_acknowledged");
+                          }}
+                        />
+                      )}
+                    />
+                    <Label htmlFor="dispense-acidifier-ack" className="font-normal">
+                      {t("feeding.dispense.acidifierAck", {
+                        bucket: enumLabel("bucket", wBucket, language),
+                      })}
+                    </Label>
+                  </div>
+                  {errors.acidifier_acknowledged && (
+                    <p
+                      id="dispense-acidifier-ack-error"
+                      role="alert"
+                      className="text-sm font-medium text-destructive"
+                    >
+                      {errors.acidifier_acknowledged.message}
+                    </p>
+                  )}
+                </div>
+              )}
               <div className="space-y-1.5">
                 <Label htmlFor="qty_kg">{t("feeding.dispense.qtyLabel")}</Label>
                 <Input

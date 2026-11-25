@@ -46,6 +46,12 @@ const PHRASES: Record<string, Parameters<TFn>[0]> = {
   // convention; the byte-exact detail has no tag interpolation, so a pinned phrase
   // covers it.
   "Kidding requires a confirmed pregnancy": "serverErrors.kiddingNeedsPregnancy",
+  // 422 from POST /api/feeding/dispense (services/feeding.py
+  // ACIDIFIER_FOR_DOES_DETAIL): an ammonium-chloride ration for a doe bucket
+  // without the acknowledgement. Fixed wording, so a byte-exact pin beats the
+  // generic VALIDATION_ERROR sentence and the Telugu crew reads why.
+  "This ration contains ammonium chloride (a urine acidifier for male kids) and this bucket can hold pregnant or lactating does, who must not be fed it. If it was really fed, record it again with acidifier_acknowledged set to true.":
+    "serverErrors.acidifierForDoes",
 };
 
 // Status-shaped rules where the exact string is less stable than the shape. The backend

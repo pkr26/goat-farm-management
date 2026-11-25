@@ -331,18 +331,26 @@ describe("FeedingPage language wiring", () => {
       </LanguageProvider>,
     );
     const breeding = enumLabel("bucket", "BREEDING", "te");
-    await user.click(
-      await screen.findByRole("button", { name: `రోజువారీ పశుగ్రాసం — ${breeding}` }),
-    );
+    // The button's accessible name contains its visible label (WCAG 2.5.3).
+    const open = await screen.findByRole("button", { name: `రోజువారీ మేత — ${breeding}` });
+    expect(open).toHaveTextContent("రోజువారీ మేత");
+    await user.click(open);
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent(
-      `${breeding}లో ఉన్న ప్రతి పెద్ద మేకకు రోజూ ఇదే మోతాదులో మేత పెడతారు.`,
+      `${breeding} బకెట్‌లో ఉన్న ప్రతి మేకకు రోజూ ఒకే మోతాదులో మేత పెడతారు.`,
     );
     expect(dialog).toHaveTextContent(
-      "మేకపోతులకు సంభోగ కాలం అదనపు 0.5 కిలో దాణా దీని మీదే కలుస్తుంది.",
+      "మేకపోతులకు ఈ మోతాదు మీద సంభోగ కాలం అదనపు 0.5 కిలో దాణా కలుపుతారు.",
     );
     expect(dialog).toHaveTextContent("ఇప్పుడు ఫారం నిర్ణయించిన మోతాదు: మేకకు 0.6 కిలో");
-    expect(within(dialog).getByLabelText("రోజుకు ఒక్క మేకకు కిలోలు *")).toHaveValue(0.6);
+    const input = within(dialog).getByLabelText("రోజుకు ఒక్క మేకకు కిలోలు *");
+    expect(input).toHaveValue(0.6);
+    // Unchanged: nothing to save yet, and the dialog says how to change it.
+    expect(within(dialog).getByTestId("ration-unchanged")).toHaveTextContent(
+      "నిర్ణయించిన మోతాదు మార్చాలంటే కొత్త మోతాదు రాయండి, లేదా ఆటోమేటిక్‌కు మార్చండి.",
+    );
+    await user.clear(input);
+    await user.type(input, "0.5");
     expect(within(dialog).getByTestId("ration-preview")).toHaveTextContent(
       "పొడి పదార్థం అవసరం కంటే తక్కువ",
     );
@@ -351,7 +359,7 @@ describe("FeedingPage language wiring", () => {
     await waitFor(() => expect(deleted).toBe("BREEDING"));
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith(
-        `${breeding} మళ్లీ ఆటోమేటిక్ మేతకు మారింది (22 మేకలు).`,
+        `${breeding} బకెట్ మళ్లీ ఆటోమేటిక్ మేతకు మారింది (మేకల సంఖ్య 22).`,
       ),
     );
   });

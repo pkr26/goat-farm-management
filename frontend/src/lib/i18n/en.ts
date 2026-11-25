@@ -228,11 +228,15 @@ const en = {
   "feeding.kgPerHead": "kg per head per day *",
   // ---------- bucket ration dialog (feeding-02) ----------
   "feeding.ration.open": "Daily ration",
-  "feeding.ration.scope": "Fixes the daily ration for every adult animal in {bucket}.",
-  "feeding.ration.scopeCreep": "Kid creep feed is not changed: it keeps following the age ramp.",
-  "feeding.ration.scopeBuck": "Bucks keep their +{kg} kg breeding-season supplement on top.",
+  "feeding.ration.scope": "Fixes one daily amount for every animal in {bucket}.",
+  "feeding.ration.scopeCreep":
+    "Kids still with their mothers are not included: their creep feed keeps following the age ramp.",
+  "feeding.ration.scopeBuck":
+    "Bucks get this amount plus their {kg} kg breeding-season supplement.",
   "feeding.ration.statusAutomatic":
-    "Now automatic: planned from body weight on a dry-matter basis.",
+    "Now automatic: the standard amount for this bucket, on a dry-matter basis. No animal here has a recorded weight.",
+  "feeding.ration.statusAutomaticWeighed":
+    "Now automatic, on a dry-matter basis: lines with weighed animals follow their mean body weight; any other line gets the standard amount for this bucket.",
   "feeding.ration.statusFixed": "Now fixed by the farm at {kg} kg/head since {date}.",
   "feeding.ration.automaticTitle": "Automatic amount",
   "feeding.ration.automaticLine": "{label}: {kg} kg/head (approx. {dm} kg dry matter)",
@@ -242,14 +246,41 @@ const en = {
     "Before this update the farm had {kg} kg/head fixed here. It was saved through the old per-row Edit, so it may be a kid creep or buck amount — check it before using it again.",
   "feeding.ration.useArchived": "Use {kg} kg again",
   "feeding.ration.previewTitle": "If you save",
+  "feeding.ration.previewFixes":
+    "Saving fixes this bucket's ration at the amount you typed: these lines stop following the automatic ration until you reset it.",
+  "feeding.ration.previewSameKg":
+    "Every line below gets the same kg as fed, whichever mix it eats.",
   "feeding.ration.previewLine": "{label}: {heads} head × {from} → {to} kg",
+  "feeding.ration.previewLineUnchanged": "{label}: {heads} head × {from} kg — no change",
+  "feeding.ration.previewNoAnimals":
+    "No animals in {bucket} today: the amount applies to the animals that arrive.",
   "feeding.ration.previewTotal": "{bucket} total: {delta} kg/day",
+  "feeding.ration.unchangedAutomatic":
+    "Type a new amount to fix this bucket's ration. Until then it stays automatic.",
+  "feeding.ration.unchangedFixed":
+    "Type a new amount to change the fixed ration, or reset it to automatic.",
   "feeding.ration.belowNeedMark": "below the dry-matter need",
   "feeding.ration.reset": "Reset to automatic",
   "feeding.ration.resetting": "Resetting…",
-  "feeding.ration.savedToast": "Saved: adult animals in {bucket} ({count} head) now get {kg} kg/head.",
+  "feeding.ration.savedToast": "Saved: {bucket} is fixed at {kg} kg/head ({count} head).",
+  "feeding.ration.savedToastEmpty": "Saved: {bucket} is fixed at {kg} kg/head.",
+  "feeding.ration.toastBucks":
+    "Bucks ({count}) get {kg} kg/head with their breeding-season supplement.",
   "feeding.ration.resetToast": "{bucket} is back on the automatic ration ({count} head).",
+  "feeding.ration.resetToastEmpty": "{bucket} is back on the automatic ration.",
   "feeding.ration.alreadyAutomatic": "{bucket} was already on the automatic ration.",
+  "feeding.ration.idleTitle": "Rations set for buckets with no animals today",
+  "feeding.ration.idleDescription":
+    "These buckets are not on today's plan, but a fixed or archived ration is waiting for the animals that arrive. Check it, reset it or restore it here.",
+  "feeding.ration.idleFixed": "Fixed at {kg} kg/head",
+  "feeding.ration.idleArchived": "Archived {kg} kg/head (not applied)",
+  // ---------- dispensing: ammonium-chloride finisher vs does ----------
+  "feeding.dispense.acidifierTag": "contains ammonium chloride, not for does",
+  "feeding.dispense.acidifierWarning":
+    "{recipe} contains ammonium chloride, a urine acidifier meant for male kids. {bucket} can hold pregnant or nursing does, and they must not eat it. Give this bucket its planned ration.",
+  "feeding.dispense.acidifierAck":
+    "It was really fed to {bucket}: record it anyway.",
+  "feeding.dispense.acidifierAckRequired": "Tick the confirmation to record this feed.",
 
   // ---------- login ----------
   "login.totpPrompt":
@@ -1553,6 +1584,8 @@ const en = {
   "serverErrors.invalidPin": "That PIN is wrong.",
   "serverErrors.tooManyAttempts": "Too many attempts — wait a few minutes and try again.",
   "serverErrors.kiddingNeedsPregnancy": "Kidding needs a confirmed pregnancy record.",
+  "serverErrors.acidifierForDoes":
+    "Not recorded: this feed contains ammonium chloride, and this bucket can hold pregnant or nursing does. If it was really fed, tick the confirmation and record it again.",
   "serverErrors.lifecycleConflict": "This action no longer matches the current state — refresh and try again.",
   "serverErrors.quotaExceeded": "A limit for this farm is full — finish or clear existing items first.",
   "serverErrors.staleState": "This changed elsewhere — reload the latest version and try again.",
@@ -1884,7 +1917,7 @@ const en = {
   "feedingRecipes.composition.caPUnknown": "Ca:P not known",
   "feedingRecipes.composition.salt": "Salt {kg} kg per 100 kg",
   "feedingRecipes.composition.note":
-    "Book values — confirm with a feed test. Male kids need Ca:P of at least 2:1 against urinary stones.",
+    "Book values — confirm with a feed test. Against urinary stones, the finisher male kids eat from day 91 needs Ca:P of at least 2:1; the ration for male kids aged 61–90 days awaits a vet decision.",
 
   // ---------- finance: insurance register ----------
   "finance.nav.ledger": "Ledger",

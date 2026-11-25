@@ -6,8 +6,11 @@
  */
 import type { BucketAllocationOut } from './bucketAllocationOut';
 import type { FeedRecipeOut } from './feedRecipeOut';
+import type { RecipeListOutAcidifierCautionBucketsItem } from './recipeListOutAcidifierCautionBucketsItem';
 
 export interface RecipeListOut {
   recipes: FeedRecipeOut[];
   allocation: BucketAllocationOut[];
+  /** Buckets that may hold a pregnant or lactating doe: dispensing a urinary-acidifier recipe to one needs acidifier_acknowledged. */
+  acidifier_caution_buckets?: RecipeListOutAcidifierCautionBucketsItem[];
 }

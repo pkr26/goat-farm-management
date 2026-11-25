@@ -583,7 +583,7 @@ describe("FeedingPage ration editor branches", () => {
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
 
     await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith("Saved: adult animals in Breeding (20 head) now get 3.0 kg/head."),
+      expect(toast.success).toHaveBeenCalledWith("Saved: Breeding is fixed at 3.0 kg/head (20 head)."),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 

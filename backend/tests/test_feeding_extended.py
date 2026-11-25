@@ -491,6 +491,9 @@ async def test_plan_response_shape(client: httpx.AsyncClient) -> None:
         "records_total",
         "records_limit",
         "dispensed_totals",
+        # feeding follow-up: fixed or archived rations of every bucket,
+        # including buckets with no animals today.
+        "ration_settings",
     }
     line = plan["lines"][0]
     assert set(line) == {
@@ -1669,7 +1672,14 @@ async def test_dispense_every_seeded_recipe_accepted(client: httpx.AsyncClient) 
             headers=headers,
         )
         assert mixed.status_code == 200, mixed.text
-        resp = await dispense(client, headers, recipe_code=code)
+        acknowledgement: dict[str, object] = {}
+        if code == "FATTENING_50_50":
+            # The ammonium-chloride finisher is refused for a doe bucket
+            # unless the feeder confirms it was really fed.
+            refused = await dispense(client, headers, recipe_code=code)
+            assert refused.status_code == 422, refused.text
+            acknowledgement = {"acidifier_acknowledged": True}
+        resp = await dispense(client, headers, recipe_code=code, **acknowledgement)
         assert resp.status_code == 201, code
         assert resp.json()["recipe_code"] == code
 
@@ -1822,7 +1832,10 @@ async def test_dispense_does_not_decrement_inventory(client: httpx.AsyncClient) 
     )
     assert mixed.status_code == 200, mixed.text
     before = {i["id"]: i["qty_on_hand"] for i in await get_inventory(client, headers)}
-    resp = await dispense(client, headers, recipe_code="FATTENING_50_50", qty_kg=50.0)
+    # The finisher's own pen: no ammonium-chloride acknowledgement involved.
+    resp = await dispense(
+        client, headers, bucket="MALE_KIDS", recipe_code="FATTENING_50_50", qty_kg=50.0
+    )
     assert resp.status_code == 201, resp.text
     after = {i["id"]: i["qty_on_hand"] for i in await get_inventory(client, headers)}
     assert after == before
@@ -1872,6 +1885,7 @@ async def test_dispense_exact_fit_after_fractional_mix_accumulation(
     dispensed = await dispense(
         client,
         headers,
+        bucket="MALE_KIDS",
         recipe_code="FATTENING_50_50",
         qty_kg=0.300,
     )
@@ -1996,7 +2010,7 @@ async def test_recipes_returns_five_seeded_recipes(client: httpx.AsyncClient) ->
     resp = await client.get("/api/feeding/recipes", headers=headers)
     assert resp.status_code == 200, resp.text
     body = resp.json()
-    assert set(body) == {"recipes", "allocation"}
+    assert set(body) == {"recipes", "allocation", "acidifier_caution_buckets"}
     assert [r["code"] for r in body["recipes"]] == ALL_RECIPE_CODES  # id order
 
 
@@ -2013,6 +2027,7 @@ async def test_recipes_response_shape(client: httpx.AsyncClient) -> None:
         "dm_pct",
         "ca_p_ratio",
         "salt_pct",
+        "urinary_acidifier",
     }
     line = recipe["lines"][0]
     assert set(line) == {"ingredient", "kg_per_100kg", "category"}

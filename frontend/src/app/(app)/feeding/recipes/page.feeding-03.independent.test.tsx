@@ -149,24 +149,24 @@ const SEEDED_PAYLOAD = {
 
 const EN_LINES: Record<string, string> = {
   FATTENING_50_50: "Dry matter 70.1% · Ca:P 2.2:1 · Salt 1 kg per 100 kg",
-  LACTATING_60_40: "Dry matter 66.1% · Ca:P 1.8:1 · Salt 1 kg per 100 kg",
-  MAINTENANCE_75_25: "Dry matter 60.2% · Ca:P 1.2:1 · Salt 1 kg per 100 kg",
-  FLUSH_70_30: "Dry matter 62.1% · Ca:P 1.5:1 · Salt 1 kg per 100 kg",
-  CREEP: "Dry matter 90% · Ca:P 1.6:1 · Salt 0.5 kg per 100 kg",
+  LACTATING_60_40: "Dry matter 66.1% · Ca:P 1.82:1 · Salt 1 kg per 100 kg",
+  MAINTENANCE_75_25: "Dry matter 60.2% · Ca:P 1.22:1 · Salt 1 kg per 100 kg",
+  FLUSH_70_30: "Dry matter 62.1% · Ca:P 1.52:1 · Salt 1 kg per 100 kg",
+  CREEP: "Dry matter 90% · Ca:P 1.61:1 · Salt 0.5 kg per 100 kg",
 };
 const EN_NOTE =
-  "Book values — confirm with a feed test. Male kids need Ca:P of at least 2:1 against urinary stones.";
+  "Book values — confirm with a feed test. Against urinary stones, the finisher male kids eat from day 91 needs Ca:P of at least 2:1; the ration for male kids aged 61–90 days awaits a vet decision.";
 
 const TE_LINES: Record<string, string> = {
-  FATTENING_50_50: "పొడి పదార్థం 70.1% · కాల్షియం:ఫాస్ఫరస్ 2.2:1 · 100 కిలోల మేతలో ఉప్పు 1 కిలోలు",
-  LACTATING_60_40: "పొడి పదార్థం 66.1% · కాల్షియం:ఫాస్ఫరస్ 1.8:1 · 100 కిలోల మేతలో ఉప్పు 1 కిలోలు",
+  FATTENING_50_50: "పొడి పదార్థం 70.1% · కాల్షియం:ఫాస్ఫరస్ 2.2:1 · 100 కిలోల మేతలో ఉప్పు 1 కిలో",
+  LACTATING_60_40: "పొడి పదార్థం 66.1% · కాల్షియం:ఫాస్ఫరస్ 1.82:1 · 100 కిలోల మేతలో ఉప్పు 1 కిలో",
   MAINTENANCE_75_25:
-    "పొడి పదార్థం 60.2% · కాల్షియం:ఫాస్ఫరస్ 1.2:1 · 100 కిలోల మేతలో ఉప్పు 1 కిలోలు",
-  FLUSH_70_30: "పొడి పదార్థం 62.1% · కాల్షియం:ఫాస్ఫరస్ 1.5:1 · 100 కిలోల మేతలో ఉప్పు 1 కిలోలు",
-  CREEP: "పొడి పదార్థం 90% · కాల్షియం:ఫాస్ఫరస్ 1.6:1 · 100 కిలోల మేతలో ఉప్పు 0.5 కిలోలు",
+    "పొడి పదార్థం 60.2% · కాల్షియం:ఫాస్ఫరస్ 1.22:1 · 100 కిలోల మేతలో ఉప్పు 1 కిలో",
+  FLUSH_70_30: "పొడి పదార్థం 62.1% · కాల్షియం:ఫాస్ఫరస్ 1.52:1 · 100 కిలోల మేతలో ఉప్పు 1 కిలో",
+  CREEP: "పొడి పదార్థం 90% · కాల్షియం:ఫాస్ఫరస్ 1.61:1 · 100 కిలోల మేతలో ఉప్పు 0.5 కిలో",
 };
 const TE_NOTE =
-  "ఇవి పుస్తకాల్లోని సగటు లెక్కలు — మేతను ల్యాబ్‌లో పరీక్ష చేయించి నిర్ధారించుకోండి. మగ పిల్లలకు మూత్రంలో రాళ్లు రాకుండా కాల్షియం:ఫాస్ఫరస్ కనీసం 2:1 ఉండాలి.";
+  "ఇవి పుస్తకాల్లోని సగటు లెక్కలు — మేతను ల్యాబ్‌లో పరీక్ష చేయించి నిర్ధారించుకోండి. మూత్రంలో రాళ్లు రాకుండా, 91వ రోజు నుండి మగ పిల్లలు తినే ఫ్యాటెనింగ్ మేతలో కాల్షియం:ఫాస్ఫరస్ కనీసం 2:1 ఉండాలి; 61–90 రోజుల మగ పిల్లల మేతపై పశువైద్యుడి నిర్ణయం ఇంకా రావాలి.";
 
 function renderPage() {
   return renderWithProviders(
@@ -285,7 +285,7 @@ describe("RecipesPage feeding-03 composition (independent)", () => {
       renderPage();
       const old = await screen.findByTestId("recipe-composition-FATTENING_50_50");
       expect(
-        within(old).getByText("Dry matter 70.1% · Ca:P 0.9:1 · Salt 0 kg per 100 kg"),
+        within(old).getByText("Dry matter 70.1% · Ca:P 0.86:1 · Salt 0 kg per 100 kg"),
       ).toBeInTheDocument();
       const local = screen.getByTestId("recipe-composition-LOCAL_MIX");
       expect(within(local).getByText("Dry matter 90% · Ca:P not known")).toBeInTheDocument();

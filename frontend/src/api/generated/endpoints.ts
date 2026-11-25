@@ -9444,6 +9444,8 @@ export const getFeedingTodayApiFeedingPlanGetUrl = () => {
  *
  * ``records_total`` remains the truthful full-day count. Clients needing
  * older rows use the paginated ``GET /api/feeding/records`` endpoint.
+ * ``ration_settings`` lists every bucket with a fixed farm ration or an
+ * archived value to restore, including buckets with no animals today.
  * @summary Feeding Today
  */
 export const feedingTodayApiFeedingPlanGet = async ( options?: Parameters<typeof customInstance>[1]): Promise<feedingTodayApiFeedingPlanGetResponse> => {
@@ -9906,6 +9908,12 @@ export const getDispenseApiFeedingDispensePostUrl = () => {
 
 /**
  * Record feed actually dispensed to a bucket on a shift.
+ *
+ * A ration whose recipe lines carry a urinary acidifier (ammonium chloride,
+ * the male finisher's) is refused with 422 for any bucket that may hold a
+ * pregnant or lactating doe, unless ``acidifier_acknowledged`` is true: the
+ * record must still be able to say what was really fed, after a deliberate
+ * confirmation.
  * @summary Dispense
  */
 export const dispenseApiFeedingDispensePost = async (dispenseIn: DispenseIn, options?: Parameters<typeof customInstance>[1]): Promise<dispenseApiFeedingDispensePostResponse> => {
@@ -10224,8 +10232,9 @@ export const getListRecipesApiFeedingRecipesGetUrl = () => {
 }
 
 /**
- * All feed recipes (with lines and their book-value dry matter, Ca:P and
- * salt) + the bucket allocation reference table.
+ * All feed recipes (with lines, their book-value dry matter, Ca:P and
+ * salt, and the urinary-acidifier flag) + the bucket allocation reference
+ * table + the buckets an acidifier recipe needs an acknowledgement for.
  * @summary List Recipes
  */
 export const listRecipesApiFeedingRecipesGet = async ( options?: Parameters<typeof customInstance>[1]): Promise<listRecipesApiFeedingRecipesGetResponse> => {

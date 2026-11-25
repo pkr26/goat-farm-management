@@ -110,10 +110,13 @@ from .chronology import (
 )
 from .dashboard import ready_to_move_suggestions
 from .feeding import (
+    ACIDIFIER_FOR_DOES_DETAIL,
+    AcidifierForDoesError,
     InsufficientFeedError,
     add_feed_stock,
     clear_daily_kg_per_head,
     feeding_plan,
+    feeding_plan_with_rations,
     get_daily_kg_per_head,
     mix_feed_batch,
     recipe_for_animal,
@@ -166,6 +169,7 @@ from .tasks import (
 )
 
 __all__ = [
+    "ACIDIFIER_FOR_DOES_DETAIL",
     "BUCKET_ALLOCATION_REFERENCE",
     "DRY_ROUGHAGE",
     "GESTATION_DAYS",
@@ -180,6 +184,7 @@ __all__ = [
     "SHIFT_TIMES",
     "TAG_ALPHABET",
     "WEANING_DAYS",
+    "AcidifierForDoesError",
     "Animal",
     "AnimalSource",
     "AnimalStatus",
@@ -239,6 +244,7 @@ __all__ = [
     "execute_idempotent",
     "expected_kidding_date",
     "feeding_plan",
+    "feeding_plan_with_rations",
     "find_live_recurring_successor",
     "generate_unique_tag",
     "get_daily_kg_per_head",

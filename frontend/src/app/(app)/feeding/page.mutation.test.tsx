@@ -161,7 +161,7 @@ describe("FeedingPage mutation hardening", () => {
     await user.type(field, "1.2345");
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith("Saved: adult animals in Breeding (20 head) now get 1.235 kg/head."),
+      expect(toast.success).toHaveBeenCalledWith("Saved: Breeding is fixed at 1.235 kg/head (20 head)."),
     );
 
     await user.click(screen.getByRole("button", { name: "Daily ration — Breeding" }));
@@ -170,7 +170,7 @@ describe("FeedingPage mutation hardening", () => {
     await user.type(again, "1.2344");
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith("Saved: adult animals in Breeding (20 head) now get 1.234 kg/head."),
+      expect(toast.success).toHaveBeenCalledWith("Saved: Breeding is fixed at 1.234 kg/head (20 head)."),
     );
   });
 

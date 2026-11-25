@@ -38,6 +38,13 @@ type TFn = ReturnType<typeof useT>;
 const ONE_DECIMAL: Intl.NumberFormatOptions = { maximumFractionDigits: 1 };
 const TWO_DECIMALS: Intl.NumberFormatOptions = { maximumFractionDigits: 2 };
 
+/** Ca:P shown to two decimals and never rounded UP: the page states a 2:1
+ * floor for the male finisher, so 1.95 (or 1.999) must not read as "2:1".
+ * The small epsilon absorbs binary noise (1.95 * 100 = 194.999…). */
+function caPDisplay(ratio: number): string {
+  return formatNumber(Math.floor(ratio * 100 + 1e-9) / 100, TWO_DECIMALS);
+}
+
 /** Book-value dry matter, Ca:P and salt of one recipe (feeding-03). The
  * figures are estimates from typical composition tables, so the line always
  * carries the "confirm with a feed test" note. A recipe the API could not
@@ -51,7 +58,7 @@ function RecipeComposition({ recipe, t }: { recipe: FeedRecipeOut; t: TFn }) {
   const parts = [
     dm !== null ? t("feedingRecipes.composition.dm", { pct: formatNumber(dm, ONE_DECIMAL) }) : null,
     caP !== null
-      ? t("feedingRecipes.composition.caP", { ratio: formatNumber(caP, ONE_DECIMAL) })
+      ? t("feedingRecipes.composition.caP", { ratio: caPDisplay(caP) })
       : t("feedingRecipes.composition.caPUnknown"),
     salt !== null
       ? t("feedingRecipes.composition.salt", { kg: formatNumber(salt, TWO_DECIMALS) })

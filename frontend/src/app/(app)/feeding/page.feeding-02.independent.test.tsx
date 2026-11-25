@@ -249,19 +249,22 @@ describe("feeding-02 independent: the finding's Recovery scenario", () => {
     );
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(posts).toEqual([{ bucket: "RECOVERY", daily_kg_per_head: 0.15 }]));
-    expect(toast.success).toHaveBeenCalledWith(
-      "Saved: adult animals in Recovery (1 head) now get 0.15 kg/head.",
-    );
+    expect(toast.success).toHaveBeenCalledWith("Saved: Recovery is fixed at 0.15 kg/head (1 head).");
   });
 
-  it("saving the pre-fill unchanged posts the doe's amount exactly once", async () => {
+  // Re-baselined (follow-up): an unchanged Save used to fix the automatic
+  // bucket at today's amount. The untouched pre-fill is no longer savable.
+  it("the unchanged pre-fill cannot be saved: no preview, Save off, nothing posted", async () => {
     const user = await renderPlan([RECOVERY_DOE, RECOVERY_CREEP]);
     const dialog = await openDialog(user, "Recovery");
-    expect(within(dialog).getByTestId("ration-preview")).toHaveTextContent(
-      "Recovery total: ±0.0 kg/day",
+    expect(within(dialog).queryByTestId("ration-preview")).toBeNull();
+    expect(within(dialog).getByTestId("ration-unchanged")).toHaveTextContent(
+      "Type a new amount to fix this bucket's ration. Until then it stays automatic.",
     );
-    await user.click(within(dialog).getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(posts).toEqual([{ bucket: "RECOVERY", daily_kg_per_head: 1.5 }]));
+    const save = within(dialog).getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+    await user.click(save);
+    expect(posts).toEqual([]);
   });
 });
 
@@ -309,8 +312,8 @@ describe("feeding-02 independent: buckets with several adult lines", () => {
     expect(preview).toHaveTextContent("Maintenance 75:25 (all animals): 5 head × 1.25 → 1.0 kg");
     // 3 × 0.15 + 5 × (−0.25) = −0.8 kg/day
     expect(preview).toHaveTextContent("Quarantine total: −0.8 kg/day");
-    expect(quarantine).not.toHaveTextContent("Kid creep feed");
-    expect(quarantine).not.toHaveTextContent("Bucks keep");
+    expect(quarantine).not.toHaveTextContent("Kids still with their mothers");
+    expect(quarantine).not.toHaveTextContent("Bucks get");
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
@@ -375,8 +378,9 @@ describe("feeding-02 independent: the fix and reset round trip", () => {
     );
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // Bucks are counted apart: they get the amount plus their supplement.
     expect(toast.success).toHaveBeenCalledWith(
-      "Saved: adult animals in Breeding (12 head) now get 1.8 kg/head.",
+      "Saved: Breeding is fixed at 1.8 kg/head (10 head). Bucks (2) get 2.3 kg/head with their breeding-season supplement.",
     );
     // The refetched plan carries the fixed amount on both lines.
     await waitFor(() => expect(screen.getAllByTestId("ration-fixed")).toHaveLength(4));
@@ -453,12 +457,25 @@ describe("feeding-02 independent: failure paths never claim success", () => {
     expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Reset to automatic" })).toBeEnabled();
   });
 
-  it.each(["0", "51", ""])("refuses %j without posting", async (typed) => {
+  it.each(["0", "51"])("refuses %j without posting", async (typed) => {
     const user = await renderPlan([does]);
     const dialog = await openDialog(user, "Resting");
     await typeKg(user, dialog, typed);
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
     expect(await within(dialog).findByRole("alert")).toBeInTheDocument();
+    expect(posts).toEqual([]);
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  // Re-baselined (follow-up): an emptied field is not a change, so Save is
+  // off rather than an error after the click.
+  it('refuses "" without posting', async () => {
+    const user = await renderPlan([does]);
+    const dialog = await openDialog(user, "Resting");
+    await typeKg(user, dialog, "");
+    const save = within(dialog).getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+    await user.click(save);
     expect(posts).toEqual([]);
     expect(toast.success).not.toHaveBeenCalled();
   });
@@ -613,13 +630,15 @@ describe("feeding-02 independent: Telugu", () => {
     );
     const recovery = enumLabel("bucket", "RECOVERY", "te");
     await user.click(
-      await screen.findByRole("button", { name: `రోజువారీ పశుగ్రాసం — ${recovery}` }),
+      await screen.findByRole("button", { name: `రోజువారీ మేత — ${recovery}` }),
     );
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent(
-      `${recovery}లో ఉన్న ప్రతి పెద్ద మేకకు రోజూ ఇదే మోతాదులో మేత పెడతారు.`,
+      `${recovery} బకెట్‌లో ఉన్న ప్రతి మేకకు రోజూ ఒకే మోతాదులో మేత పెడతారు.`,
     );
-    expect(dialog).toHaveTextContent("పిల్లల క్రీప్ దాణా మారదు: అది వయసు ప్రకారమే పెరుగుతుంది.");
+    expect(dialog).toHaveTextContent(
+      "తల్లి దగ్గర ఉన్న పిల్లలకు ఇది వర్తించదు: వాటి క్రీప్ దాణా వయసు ప్రకారమే పెరుగుతుంది.",
+    );
     expect(dialog).toHaveTextContent("ఇప్పుడు ఆటోమేటిక్");
     expect(within(dialog).getByTestId("ration-archived")).toHaveTextContent(
       "ఈ అప్‌డేట్‌కు ముందు ఇక్కడ మేకకు 0.25 కిలో నిర్ణయించి ఉంది.",
@@ -630,18 +649,18 @@ describe("feeding-02 independent: Telugu", () => {
     expect(input).toHaveValue(0.25);
     const preview = within(dialog).getByTestId("ration-preview");
     expect(preview).toHaveTextContent("సేవ్ చేస్తే మార్పు");
-    expect(preview).toHaveTextContent("× 1.95 → 0.25 కిలో");
-    expect(preview).toHaveTextContent(`${recovery} మొత్తం: రోజుకు −1.7 కిలో`);
+    expect(preview).toHaveTextContent("ఒక్కో మేకకు 1.95 → 0.25 కిలో (మేకల సంఖ్య 1)");
+    expect(preview).toHaveTextContent(`${recovery} బకెట్ మొత్తం: రోజుకు −1.7 కిలో`);
     expect(preview).toHaveTextContent("పొడి పదార్థం అవసరం కంటే తక్కువ");
     // No English copy leaks into the Telugu dialog.
-    for (const english of ["Fixes the daily ration", "If you save", "Use 0.25", "Before this update"]) {
+    for (const english of ["Fixes one daily amount", "If you save", "Use 0.25", "Before this update"]) {
       expect(dialog).not.toHaveTextContent(english);
     }
     expect(posts).toEqual([]);
     await user.click(within(dialog).getByRole("button", { name: "సేవ్ చేయండి" }));
     await waitFor(() => expect(posts).toEqual([{ bucket: "RECOVERY", daily_kg_per_head: 0.25 }]));
     expect(toast.success).toHaveBeenCalledWith(
-      `సేవ్ అయింది: ${recovery}లోని పెద్ద మేకలకు (1) ఇకపై మేకకు 0.25 కిలో.`,
+      `సేవ్ అయింది: ఇకపై ${recovery} బకెట్‌లో ఒక్కో మేకకు రోజుకు 0.25 కిలో (మేకల సంఖ్య 1).`,
     );
   });
 });

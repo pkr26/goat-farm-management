@@ -625,7 +625,7 @@ describe("FeedingPage URL and history contracts", () => {
       await user.click(within(dialog).getByRole("button", { name: "Save" }));
 
       await waitFor(() =>
-        expect(toast.success).toHaveBeenCalledWith("Saved: adult animals in Breeding (20 head) now get 12.001 kg/head."),
+        expect(toast.success).toHaveBeenCalledWith("Saved: Breeding is fixed at 12.001 kg/head (20 head)."),
       );
     });
   });

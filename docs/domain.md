@@ -96,10 +96,13 @@ refuse, fail-closed) until a vet records a referenced clearance. The dashboard's
   derivable from weight × rate) and buyer.
 - Feeding: TMR per bucket, 3 shifts split **40% (6:30 AM, sweep bunks) / 20% (1:30 PM) /
   40% (7:30 PM)**. Per-head amounts are planned on a **dry-matter** basis and dispensed
-  as fed: each plan line's own mean recorded weight × the bucket's dry-matter intake
-  (2.5–4% of body weight by class: maintenance 3.0, growers and late pregnancy 3.5,
-  lactation 4.0) gives kg of dry matter, converted to kg as fed with the recipe's DM
-  content (green fodder 25%, dry fodder 88%, concentrate 90%, so the TMRs are 60–70% DM).
+  as fed: each plan line's own mean recorded weight (over its animals at least 60 days
+  old or of unknown age — an orphan kid, or one whose dam has left RECOVERY, eats from
+  an adult line and counts as a head there but never prices it) × the bucket's
+  dry-matter intake (2.5–4% of body weight by class: maintenance 3.0, growers and late
+  pregnancy 3.5, lactation 4.0) gives kg of dry matter, converted to kg as fed with the
+  recipe's DM content (green fodder 25%, dry fodder 88%, concentrate 90%, so the TMRs
+  are 60–70% DM).
   The result is clamped to 0.5–2× the seeded default only to catch implausible weights.
   Unweighed lines use the seeded default (sized the same way at a reference weight, e.g.
   1.50 kg of 75:25 for a 30 kg breeding doe), carrying equal dry matter on a bucket's
@@ -115,27 +118,43 @@ refuse, fail-closed) until a vet records a referenced clearance. The dashboard's
 - Rations and urinary stones: intact male kids eat LACTATING_60_40 (day 61–90) and
   FATTENING_50_50 (day 91 to sale), whose maize, DDGS, mustard cake and rice bran are
   phosphorus-rich. Every TMR therefore carries salt (at least 0.5 kg per 100 kg; 1 kg in
-  the adult TMRs, 0.5 kg in creep) and feed-grade limestone, and the male finisher also
-  carries 0.5 kg ammonium chloride (a urine acidifier, about 250 mg/kg body weight a day)
-  with no rice bran and DDGS cut to 5 kg. Ammonium chloride is never in a ration a
-  pregnant or nursing doe eats (LACTATING_60_40 has none). Book-value calcium:phosphorus,
-  with a conservative Ca 20 / P 12 mineral mixture: FATTENING about 2.2:1 (CI floor 2.0),
-  LACTATING 1.8, FLUSH 1.5, CREEP 1.6 (floor 1.5); MAINTENANCE_75_25 is about 1.2 and
-  awaits the vet's call on limestone. The recipes page shows each recipe's dry matter,
-  Ca:P and salt as book values to confirm with a feed test. Farms get the limestone and
-  ammonium chloride inventory rows at 0 kg, and mixing a recipe that needs them refuses
-  until they are bought.
+  the adult TMRs, 0.5 kg in creep); FATTENING_50_50, LACTATING_60_40, FLUSH_70_30 and
+  the creep feed also carry feed-grade limestone (MAINTENANCE_75_25 has none yet), and
+  the male finisher also carries 0.5 kg ammonium chloride (a urine acidifier, about
+  250 mg/kg body weight a day) with no rice bran and DDGS cut to 5 kg. Ammonium chloride
+  is never in a ration a pregnant or nursing doe eats (LACTATING_60_40 has none), and a
+  recipe whose lines carry it cannot be recorded as dispensed to a bucket that may hold
+  a pregnant or lactating doe — QUARANTINE and FOUNDATION (does bought in kid),
+  BREEDING (served, not yet scanned), PREGNANCY_EARLY/LATE, DELIVERY, RECOVERY and
+  RESTING (drying off) — unless the feeder ticks an explicit confirmation that it was
+  really fed (`acidifier_acknowledged`; the API refuses it with 422 otherwise). The
+  dispense dialog lists such recipes last for those buckets, with a warning. Only
+  MALE_KIDS and FEMALE_KIDS take it without that confirmation. Book-value
+  calcium:phosphorus, with a conservative Ca 20 / P 12 mineral mixture: FATTENING about
+  2.2:1 (CI floor 2.0), LACTATING 1.8, FLUSH 1.5, CREEP 1.6 (floor 1.5);
+  MAINTENANCE_75_25 is about 1.2 and awaits the vet's call on limestone; the 61–90-day male grower ration (LACTATING, about
+  1.8:1) awaits the vet's decision too. The recipes page shows each recipe's dry matter,
+  Ca:P (to two decimals, never rounded up on the page, so 1.95 does not read as 2:1) and
+  salt as book values to confirm with a feed test. Farms get the limestone and ammonium
+  chloride inventory rows at 0 kg, and mixing a recipe that needs them refuses until
+  they are bought.
 - Farm ration: a manager can fix one per-head amount (kg as fed) per bucket from the
-  bucket card's "Daily ration" dialog. It replaces the automatic amount on every adult
-  line of that bucket, weighed or not; breeding bucks get it plus their +0.5 kg
-  supplement (once); kid creep lines never change — they follow the age ramp. Plan lines
-  are not editable one by one. A fixed line is badged "Fixed by farm" and warned when it
+  bucket card's "Daily ration" dialog. It replaces the automatic amount on every line of
+  that bucket that is not creep feed, weighed or not (in MALE_KIDS and FEMALE_KIDS that is
+  every weaned kid), the same kg on each of the bucket's recipes; breeding bucks get it
+  plus their +0.5 kg supplement (once); kid creep lines never change — they follow the
+  age ramp. Plan lines are not editable one by one. A fixed line is badged "Fixed by farm" and warned when it
   supplies under 85% of its dry-matter need (the weighed line's intake target, else the
   automatic amount's dry matter). Every real change is attributed and kept in
   bucket_feed_setting_history (SET / RESET); "Reset to automatic" deletes the setting.
   Settings saved before this release (through the old per-line Edit, which could post a
   creep allowance or the buck line's base + supplement as the bucket rate) were archived
-  as LEGACY_RESET and cleared; the dialog offers the archived value back.
+  as LEGACY_RESET and cleared; the dialog offers the archived value back. The dialog only
+  saves once the amount is changed (or the archived value is chosen), so opening it and
+  pressing Save never fixes an automatic bucket by accident, and its preview marks which
+  lines change. A bucket with a fixed or archived ration but no animals on today's plan
+  (or only bucks) is still listed on the feeding page with the dialog, so it can be reset
+  or restored.
 - Core vaccines: FMD (6-monthly, Sep/Mar), PPR (annual app default; confirm the local
   veterinary/public-health programme before deployment), ET (annual, pre-monsoon), HS
   (first dose 6 months), Goat Pox, TT, plus pre-kidding ET+TT 4–6 weeks before due date.

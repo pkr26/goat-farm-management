@@ -153,7 +153,9 @@ BUCKET_DEFINITIONS: list[tuple[Bucket, str, str, str, float]] = [
 # (code, name, description, lines=[(ingredient, kg_per_100kg, category)])
 # Urinary-stone (calculi) safety (feeding-03): maize, DDGS, mustard cake and
 # rice bran are rich in phosphorus and poor in calcium, so every TMR carries
-# salt and feed-grade limestone, and the male finisher ammonium chloride.
+# salt; FATTENING, LACTATING, FLUSH and the creep feed also carry feed-grade
+# limestone (MAINTENANCE_75_25 has none yet: its limestone awaits the vet's
+# sign-off), and only the male finisher carries ammonium chloride.
 # Book-value Ca:P with the conservative Ca 20 / P 12 mineral mix
 # (models.feed_rules.recipe_minerals; floors in RECIPE_MIN_CA_P): FATTENING
 # 2.2, LACTATING 1.8, FLUSH 1.5, CREEP 1.6. Ammonium chloride stays out of

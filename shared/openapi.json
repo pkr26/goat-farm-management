@@ -10423,7 +10423,7 @@
           "feeding"
         ],
         "summary": "Feeding Today",
-        "description": "Today's plan plus the latest 200 dispensing records for today.\n\n``records_total`` remains the truthful full-day count. Clients needing\nolder rows use the paginated ``GET /api/feeding/records`` endpoint.",
+        "description": "Today's plan plus the latest 200 dispensing records for today.\n\n``records_total`` remains the truthful full-day count. Clients needing\nolder rows use the paginated ``GET /api/feeding/records`` endpoint.\n``ration_settings`` lists every bucket with a fixed farm ration or an\narchived value to restore, including buckets with no animals today.",
         "operationId": "feeding_today_api_feeding_plan_get",
         "security": [
           {
@@ -10932,7 +10932,7 @@
           "feeding"
         ],
         "summary": "Dispense",
-        "description": "Record feed actually dispensed to a bucket on a shift.",
+        "description": "Record feed actually dispensed to a bucket on a shift.\n\nA ration whose recipe lines carry a urinary acidifier (ammonium chloride,\nthe male finisher's) is refused with 422 for any bucket that may hold a\npregnant or lactating doe, unless ``acidifier_acknowledged`` is true: the\nrecord must still be able to say what was really fed, after a deliberate\nconfirmation.",
         "operationId": "dispense_api_feeding_dispense_post",
         "security": [
           {
@@ -11339,7 +11339,7 @@
           "feeding"
         ],
         "summary": "List Recipes",
-        "description": "All feed recipes (with lines and their book-value dry matter, Ca:P and\nsalt) + the bucket allocation reference table.",
+        "description": "All feed recipes (with lines, their book-value dry matter, Ca:P and\nsalt, and the urinary-acidifier flag) + the bucket allocation reference\ntable + the buckets an acidifier recipe needs an acknowledgement for.",
         "operationId": "list_recipes_api_feeding_recipes_get",
         "security": [
           {
@@ -25183,6 +25183,94 @@
         ],
         "title": "BucketMoveOut"
       },
+      "BucketRationSettingOut": {
+        "properties": {
+          "bucket": {
+            "type": "string",
+            "enum": [
+              "QUARANTINE",
+              "FOUNDATION",
+              "BREEDING",
+              "PREGNANCY_EARLY",
+              "PREGNANCY_LATE",
+              "DELIVERY",
+              "RECOVERY",
+              "RESTING",
+              "MALE_KIDS",
+              "FEMALE_KIDS"
+            ],
+            "title": "Bucket"
+          },
+          "setting_kg_per_head": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Setting Kg Per Head"
+          },
+          "setting_updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Setting Updated At"
+          },
+          "archived_setting_kg_per_head": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived Setting Kg Per Head"
+          },
+          "archived_setting_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived Setting At"
+          },
+          "default_kg_per_head": {
+            "type": "number",
+            "title": "Default Kg Per Head"
+          },
+          "supplement_kg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplement Kg"
+          }
+        },
+        "type": "object",
+        "required": [
+          "bucket",
+          "default_kg_per_head"
+        ],
+        "title": "BucketRationSettingOut",
+        "description": "A bucket's farm ration state (feeding-02), listed whether or not the\nbucket has animals today, so a fixed or archived ration stays reachable\nfor reset or restore when no plan line carries it."
+      },
       "BucketReportRow": {
         "properties": {
           "name": {
@@ -26345,6 +26433,12 @@
               }
             ],
             "title": "Date"
+          },
+          "acidifier_acknowledged": {
+            "type": "boolean",
+            "title": "Acidifier Acknowledged",
+            "description": "Explicit confirmation that a ration carrying a urinary acidifier (ammonium chloride in its recipe lines) was really fed to a bucket that may hold pregnant or lactating does. Without it that dispense is refused with 422; with it the record states what was actually given.",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -27139,7 +27233,7 @@
               }
             ],
             "title": "Ca P Ratio",
-            "description": "Calcium:phosphorus ratio (x:1) from typical book values on a dry-matter basis, with a conservative Ca 20 / P 12 mineral mixture; null when an ingredient has no book value. Male rations need at least 2:1 against urinary stones."
+            "description": "Calcium:phosphorus ratio (x:1) from typical book values on a dry-matter basis, with a conservative Ca 20 / P 12 mineral mixture; null when an ingredient has no book value. Against urinary stones the male finisher (fed from day 91) needs at least 2:1; the 61-90-day male grower ration awaits a vet decision."
           },
           "salt_pct": {
             "anyOf": [
@@ -27152,6 +27246,12 @@
             ],
             "title": "Salt Pct",
             "description": "Salt, kg per 100 kg as fed."
+          },
+          "urinary_acidifier": {
+            "type": "boolean",
+            "title": "Urinary Acidifier",
+            "description": "The recipe's lines carry a urinary acidifier (ammonium chloride): a male-finisher ration that must not be fed to pregnant or lactating does.",
+            "default": false
           }
         },
         "type": "object",
@@ -27186,7 +27286,7 @@
             "maximum": 50.0,
             "exclusiveMinimum": 0.0,
             "title": "Daily Kg Per Head",
-            "description": "Fixed daily ration, kg as fed per head, for every adult animal of the bucket (plan segments ALL and FEMALE, weighed or not). Breeding bucks get this plus their supplement; kid creep feed is never changed."
+            "description": "Fixed daily ration, kg as fed per head, for every animal of the bucket that is not on creep feed (plan segments ALL and FEMALE, weighed or not; in MALE_KIDS and FEMALE_KIDS that is every weaned kid). Breeding bucks get this plus their supplement; kid creep feed is never changed."
           }
         },
         "additionalProperties": false,
@@ -27351,6 +27451,13 @@
             },
             "type": "array",
             "title": "Dispensed Totals"
+          },
+          "ration_settings": {
+            "items": {
+              "$ref": "#/components/schemas/BucketRationSettingOut"
+            },
+            "type": "array",
+            "title": "Ration Settings"
           }
         },
         "type": "object",
@@ -33732,6 +33839,26 @@
             },
             "type": "array",
             "title": "Allocation"
+          },
+          "acidifier_caution_buckets": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "QUARANTINE",
+                "FOUNDATION",
+                "BREEDING",
+                "PREGNANCY_EARLY",
+                "PREGNANCY_LATE",
+                "DELIVERY",
+                "RECOVERY",
+                "RESTING",
+                "MALE_KIDS",
+                "FEMALE_KIDS"
+              ]
+            },
+            "type": "array",
+            "title": "Acidifier Caution Buckets",
+            "description": "Buckets that may hold a pregnant or lactating doe: dispensing a urinary-acidifier recipe to one needs acidifier_acknowledged."
           }
         },
         "type": "object",

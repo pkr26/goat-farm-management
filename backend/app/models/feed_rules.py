@@ -346,9 +346,13 @@ def seeded_flat_kg(bucket: str, recipe_code: str) -> float:
 # phosphorus, poor in calcium) form phosphatic urinary stones unless the
 # ration's calcium:phosphorus is at least about 2:1, it carries salt (more
 # water drunk, more dilute urine) and, for males only, a urine acidifier.
-# The seeded recipes carry feed-grade limestone and salt for that, and the
-# male finisher ammonium chloride. Ammonium chloride is never put in a ration
-# a pregnant or lactating doe eats.
+# Every seeded TMR carries salt; FATTENING_50_50, LACTATING_60_40,
+# FLUSH_70_30 and the creep feed also carry feed-grade limestone
+# (MAINTENANCE_75_25 has none yet: its limestone awaits the vet's sign-off),
+# and only the male finisher carries ammonium chloride. Ammonium chloride is
+# never put in a ration a pregnant or lactating doe eats, and a recipe that
+# carries it cannot be recorded as fed to a doe bucket without an explicit
+# acknowledgement (see "Urinary acidifier" below).
 MINERAL_MIX_INGREDIENT = "Mineral mix"
 SALT_INGREDIENT = "Salt"
 LIMESTONE_INGREDIENT = "Limestone (feed-grade calcite)"
@@ -464,6 +468,71 @@ def recipe_salt_kg_per_100kg(lines: Iterable[tuple[str, float | Decimal]]) -> De
     if total <= 0:
         return Decimal(0)
     return salt * 100 / total
+
+
+# ---------------------------------------------------------------------------
+# Urinary acidifier: never for pregnant or lactating does
+# ---------------------------------------------------------------------------
+# Ammonium chloride acidifies urine so phosphatic stones stay dissolved in
+# intact males on concentrate. A pregnant or lactating doe has no use for
+# it and it can cut her feed intake when she needs it most, so the farm's
+# rule (feeding-03, with the vet) keeps it out of anything she eats: a
+# recipe carrying it belongs to the male finisher only. Which recipes are
+# acidifier recipes is read from their configured LINES, never from a recipe
+# code: a finisher configured without it is an ordinary ration, and any other
+# recipe configured with it is an acidifier recipe.
+_URINARY_ACIDIFIER_NAME = "ammonium chloride"
+
+
+def is_urinary_acidifier_ingredient(ingredient: str) -> bool:
+    """Whether an ingredient name is a urinary acidifier (ammonium chloride
+    under any spelling of the seeded ``AMMONIUM_CHLORIDE_INGREDIENT``:
+    case and whitespace are ignored, a grade suffix is allowed)."""
+    return _URINARY_ACIDIFIER_NAME in " ".join(ingredient.casefold().split())
+
+
+def recipe_has_urinary_acidifier(ingredients: Iterable[str]) -> bool:
+    """Whether a recipe, given its lines' ingredient names, carries a
+    urinary acidifier."""
+    return any(is_urinary_acidifier_ingredient(ingredient) for ingredient in ingredients)
+
+
+# Buckets that may hold a pregnant or lactating doe, from the bucket model
+# (seed.BUCKET_DEFINITIONS) and the lifecycle rules (LEGAL_BUCKET_TRANSITIONS,
+# bucket_transition_error):
+# - PREGNANCY_EARLY, PREGNANCY_LATE, DELIVERY: confirmed pregnant does.
+# - RECOVERY: does nursing their kids.
+# - BREEDING: recording a service moves the doe here, and she stays until
+#   the day 30-35 scan, so a served doe is pregnant here before anyone knows.
+# - RESTING: entered at weaning (the doe is still in milk through the
+#   ~10-day dry-off), on the postpartum exit when her kids died (in full
+#   milk) and after an abortion (a late one can bring her into milk).
+# - QUARANTINE and FOUNDATION: every purchased animal passes QUARANTINE and
+#   is released to FOUNDATION, and the purchase records no pregnancy, so a
+#   doe bought in kid (common at Telangana markets) carries it through both.
+# Not included: MALE_KIDS holds males only (bucket_transition_error refuses
+# a female) and is the finisher's own pen; FEMALE_KIDS holds weaned females
+# that were never served (a service first moves a doe to BREEDING) and have
+# no kidding exit, so none is pregnant or in milk there.
+PREGNANT_OR_LACTATING_DOE_BUCKETS: frozenset[str] = frozenset(
+    {
+        Bucket.QUARANTINE.value,
+        Bucket.FOUNDATION.value,
+        Bucket.BREEDING.value,
+        Bucket.PREGNANCY_EARLY.value,
+        Bucket.PREGNANCY_LATE.value,
+        Bucket.DELIVERY.value,
+        Bucket.RECOVERY.value,
+        Bucket.RESTING.value,
+    }
+)
+
+
+def acidifier_acknowledgement_required(bucket: str, ingredients: Iterable[str]) -> bool:
+    """Whether recording a recipe (its lines' ingredient names) as fed to
+    ``bucket`` needs the explicit acknowledgement: a urinary-acidifier recipe
+    given to a bucket that may hold a pregnant or lactating doe."""
+    return bucket in PREGNANT_OR_LACTATING_DOE_BUCKETS and recipe_has_urinary_acidifier(ingredients)
 
 
 # One building per bucket (the daily simulation's physical layout): the

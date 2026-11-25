@@ -318,15 +318,19 @@ const te: Partial<Record<MessageKey, string>> = {
   "feeding.dispensedToast": "మేత నమోదు అయింది.",
   "feeding.save": "సేవ్ చేయండి",
   "feeding.saving": "సేవ్ చేస్తోంది…",
-  "feeding.dailyRation": "రోజువారీ పశుగ్రాసం — {bucket}",
+  "feeding.dailyRation": "రోజువారీ మేత — {bucket}",
   "feeding.kgPerHead": "రోజుకు ఒక్క మేకకు కిలోలు *",
   // ---------- bucket ration dialog (feeding-02) ----------
   "feeding.ration.open": "రోజువారీ మేత",
-  "feeding.ration.scope": "{bucket}లో ఉన్న ప్రతి పెద్ద మేకకు రోజూ ఇదే మోతాదులో మేత పెడతారు.",
-  "feeding.ration.scopeCreep": "పిల్లల క్రీప్ దాణా మారదు: అది వయసు ప్రకారమే పెరుగుతుంది.",
-  "feeding.ration.scopeBuck": "మేకపోతులకు సంభోగ కాలం అదనపు {kg} కిలో దాణా దీని మీదే కలుస్తుంది.",
+  "feeding.ration.scope": "{bucket} బకెట్‌లో ఉన్న ప్రతి మేకకు రోజూ ఒకే మోతాదులో మేత పెడతారు.",
+  "feeding.ration.scopeCreep":
+    "తల్లి దగ్గర ఉన్న పిల్లలకు ఇది వర్తించదు: వాటి క్రీప్ దాణా వయసు ప్రకారమే పెరుగుతుంది.",
+  "feeding.ration.scopeBuck":
+    "మేకపోతులకు ఈ మోతాదు మీద సంభోగ కాలం అదనపు {kg} కిలో దాణా కలుపుతారు.",
   "feeding.ration.statusAutomatic":
-    "ఇప్పుడు ఆటోమేటిక్: మేక బరువు ప్రకారం పొడి పదార్థం లెక్కతో మేత వేస్తున్నాం.",
+    "ఇప్పుడు ఆటోమేటిక్: ఈ బకెట్‌కు ఉన్న మామూలు మోతాదు, పొడి పదార్థం లెక్కతో. ఇక్కడ ఏ మేకకూ బరువు నమోదు కాలేదు.",
+  "feeding.ration.statusAutomaticWeighed":
+    "ఇప్పుడు ఆటోమేటిక్, పొడి పదార్థం లెక్కతో: బరువు చూసిన మేకల వరుసలకు వాటి సగటు బరువు ప్రకారం, మిగతా వరుసలకు ఈ బకెట్ మామూలు మోతాదు.",
   "feeding.ration.statusFixed": "ఇప్పుడు ఫారం నిర్ణయించిన మోతాదు: మేకకు {kg} కిలో ({date} నుండి).",
   "feeding.ration.automaticTitle": "ఆటోమేటిక్ మోతాదు",
   "feeding.ration.automaticLine": "{label}: మేకకు {kg} కిలో (సుమారు {dm} కిలో పొడి పదార్థం)",
@@ -336,15 +340,42 @@ const te: Partial<Record<MessageKey, string>> = {
     "ఈ అప్‌డేట్‌కు ముందు ఇక్కడ మేకకు {kg} కిలో నిర్ణయించి ఉంది. అది పాత వరుస 'సవరించు' బటన్‌తో పెట్టింది, కాబట్టి పిల్లల క్రీప్ దాణా లేదా మేకపోతు మోతాదు అయి ఉండొచ్చు — మళ్లీ వాడే ముందు సరిచూడండి.",
   "feeding.ration.useArchived": "మళ్లీ {kg} కిలో వాడండి",
   "feeding.ration.previewTitle": "సేవ్ చేస్తే మార్పు",
-  "feeding.ration.previewLine": "{label}: {heads} మేకలు × {from} → {to} కిలో",
-  "feeding.ration.previewTotal": "{bucket} మొత్తం: రోజుకు {delta} కిలో",
+  "feeding.ration.previewFixes":
+    "సేవ్ చేస్తే ఈ బకెట్ మేత మీరు రాసిన మోతాదుకు స్థిరం అవుతుంది: మళ్లీ ఆటోమేటిక్‌కు మార్చే వరకు ఈ వరుసలు ఆటోమేటిక్ మేతను అనుసరించవు.",
+  "feeding.ration.previewSameKg":
+    "కింద ఉన్న ప్రతి వరుసకు, అది ఏ మేత తిన్నా, ఒక్కో మేకకు ఒకే కిలోల మోతాదు పెడతారు.",
+  "feeding.ration.previewLine": "{label}: ఒక్కో మేకకు {from} → {to} కిలో (మేకల సంఖ్య {heads})",
+  "feeding.ration.previewLineUnchanged":
+    "{label}: ఒక్కో మేకకు {from} కిలో — మార్పు లేదు (మేకల సంఖ్య {heads})",
+  "feeding.ration.previewNoAnimals":
+    "ఈ రోజు {bucket} బకెట్‌లో మేకలు లేవు: కొత్తగా వచ్చే మేకలకు ఈ మోతాదు వర్తిస్తుంది.",
+  "feeding.ration.previewTotal": "{bucket} బకెట్ మొత్తం: రోజుకు {delta} కిలో",
+  "feeding.ration.unchangedAutomatic":
+    "ఈ బకెట్ మేత స్థిరం చేయాలంటే కొత్త మోతాదు రాయండి. అప్పటి వరకు ఇది ఆటోమేటిక్‌గానే ఉంటుంది.",
+  "feeding.ration.unchangedFixed":
+    "నిర్ణయించిన మోతాదు మార్చాలంటే కొత్త మోతాదు రాయండి, లేదా ఆటోమేటిక్‌కు మార్చండి.",
   "feeding.ration.belowNeedMark": "పొడి పదార్థం అవసరం కంటే తక్కువ",
   "feeding.ration.reset": "ఆటోమేటిక్‌కు మార్చండి",
   "feeding.ration.resetting": "మారుస్తోంది…",
   "feeding.ration.savedToast":
-    "సేవ్ అయింది: {bucket}లోని పెద్ద మేకలకు ({count}) ఇకపై మేకకు {kg} కిలో.",
-  "feeding.ration.resetToast": "{bucket} మళ్లీ ఆటోమేటిక్ మేతకు మారింది ({count} మేకలు).",
-  "feeding.ration.alreadyAutomatic": "{bucket} ఇప్పటికే ఆటోమేటిక్ మేతలోనే ఉంది.",
+    "సేవ్ అయింది: ఇకపై {bucket} బకెట్‌లో ఒక్కో మేకకు రోజుకు {kg} కిలో (మేకల సంఖ్య {count}).",
+  "feeding.ration.savedToastEmpty": "సేవ్ అయింది: ఇకపై {bucket} బకెట్‌లో ఒక్కో మేకకు రోజుకు {kg} కిలో.",
+  "feeding.ration.toastBucks":
+    "మేకపోతులకు (సంఖ్య {count}) సంభోగ కాలం అదనపు దాణాతో కలిపి ఒక్కోదానికి {kg} కిలో.",
+  "feeding.ration.resetToast": "{bucket} బకెట్ మళ్లీ ఆటోమేటిక్ మేతకు మారింది (మేకల సంఖ్య {count}).",
+  "feeding.ration.resetToastEmpty": "{bucket} బకెట్ మళ్లీ ఆటోమేటిక్ మేతకు మారింది.",
+  "feeding.ration.alreadyAutomatic": "{bucket} బకెట్ ఇప్పటికే ఆటోమేటిక్ మేతలోనే ఉంది.",
+  "feeding.ration.idleTitle": "ఈ రోజు మేకలు లేని బకెట్ల మేత మోతాదులు",
+  "feeding.ration.idleDescription":
+    "ఈ బకెట్లు ఈ రోజు ప్లాన్‌లో లేవు, కానీ కొత్తగా వచ్చే మేకల కోసం నిర్ణయించిన లేదా పాత మోతాదు ఉంది. ఇక్కడే సరిచూసి, ఆటోమేటిక్‌కు మార్చండి లేదా మళ్లీ వాడండి.",
+  "feeding.ration.idleFixed": "ఒక్కో మేకకు {kg} కిలో నిర్ణయించారు",
+  "feeding.ration.idleArchived": "పాత మోతాదు ఒక్కో మేకకు {kg} కిలో (ఇప్పుడు వర్తించదు)",
+  // ---------- మేత నమోదు: అమ్మోనియం క్లోరైడ్ మేత, చూడి/పాలిచ్చే మేకలు ----------
+  "feeding.dispense.acidifierTag": "అమ్మోనియం క్లోరైడ్ ఉంది, చూడి లేదా పాలిచ్చే మేకలకు కాదు",
+  "feeding.dispense.acidifierWarning":
+    "జాగ్రత్త: {recipe} మేతలో అమ్మోనియం క్లోరైడ్ ఉంది — ఇది మగ పిల్లల్లో మూత్రంలో రాళ్లు రాకుండా వేసేది. {bucket} బకెట్‌లో చూడి మేకలు లేదా పాలిచ్చే మేకలు ఉండొచ్చు; వాటికి ఈ మేత పెట్టకూడదు. ఈ బకెట్‌కు ప్లాన్‌లో ఉన్న మేతనే పెట్టండి.",
+  "feeding.dispense.acidifierAck": "ఇది నిజంగానే {bucket} బకెట్‌కు పెట్టాం: అయినా నమోదు చేయండి.",
+  "feeding.dispense.acidifierAckRequired": "ఈ మేత నమోదు చేయాలంటే నిర్ధారణ పెట్టెను టిక్ చేయండి.",
 
   // ---------- login ----------
   "login.totpPrompt":
@@ -1514,6 +1545,8 @@ const te: Partial<Record<MessageKey, string>> = {
   "serverErrors.invalidPin": "ఆ పిన్ తప్పు.",
   "serverErrors.tooManyAttempts": "చాలా ప్రయత్నాలు — కొన్ని నిమిషాలు ఆగి మళ్లీ ప్రయత్నించండి.",
   "serverErrors.kiddingNeedsPregnancy": "కిడ్డింగ్ కోసం ధ్రువీకరించిన గర్భధారణ రికార్డు అవసరం.",
+  "serverErrors.acidifierForDoes":
+    "నమోదు కాలేదు: ఈ మేతలో అమ్మోనియం క్లోరైడ్ ఉంది, ఈ బకెట్‌లో చూడి మేకలు లేదా పాలిచ్చే మేకలు ఉండొచ్చు. నిజంగానే పెట్టి ఉంటే, నిర్ధారణ పెట్టెను టిక్ చేసి మళ్లీ నమోదు చేయండి.",
   "serverErrors.lifecycleConflict": "ఈ చర్య ప్రస్తుత స్థితికి సరిపోదు — రిఫ్రెష్ చేసి మళ్లీ ప్రయత్నించండి.",
   "serverErrors.quotaExceeded": "ఈ ఫారం యొక్క పరిమితి నిండింది — ముందు ఉన్న అంశాలను పూర్తి చేయండి లేదా తొలగించండి.",
   "serverErrors.staleState": "ఇది ఇతర చోట మారింది — తాజా వెర్షన్‌ను రీలోడ్ చేసి మళ్లీ ప్రయత్నించండి.",
@@ -1842,9 +1875,9 @@ const te: Partial<Record<MessageKey, string>> = {
   "feedingRecipes.composition.dm": "పొడి పదార్థం {pct}%",
   "feedingRecipes.composition.caP": "కాల్షియం:ఫాస్ఫరస్ {ratio}:1",
   "feedingRecipes.composition.caPUnknown": "కాల్షియం:ఫాస్ఫరస్ తెలియదు",
-  "feedingRecipes.composition.salt": "100 కిలోల మేతలో ఉప్పు {kg} కిలోలు",
+  "feedingRecipes.composition.salt": "100 కిలోల మేతలో ఉప్పు {kg} కిలో",
   "feedingRecipes.composition.note":
-    "ఇవి పుస్తకాల్లోని సగటు లెక్కలు — మేతను ల్యాబ్‌లో పరీక్ష చేయించి నిర్ధారించుకోండి. మగ పిల్లలకు మూత్రంలో రాళ్లు రాకుండా కాల్షియం:ఫాస్ఫరస్ కనీసం 2:1 ఉండాలి.",
+    "ఇవి పుస్తకాల్లోని సగటు లెక్కలు — మేతను ల్యాబ్‌లో పరీక్ష చేయించి నిర్ధారించుకోండి. మూత్రంలో రాళ్లు రాకుండా, 91వ రోజు నుండి మగ పిల్లలు తినే ఫ్యాటెనింగ్ మేతలో కాల్షియం:ఫాస్ఫరస్ కనీసం 2:1 ఉండాలి; 61–90 రోజుల మగ పిల్లల మేతపై పశువైద్యుడి నిర్ణయం ఇంకా రావాలి.",
 
   // ---------- ఆర్థికం: భీమా రిజిస్టర్ ----------
   "finance.nav.ledger": "లెడ్జర్",
