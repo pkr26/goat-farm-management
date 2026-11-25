@@ -5,10 +5,97 @@
 Production requires `GOATFARM_RETENTION_SWEEP_ENABLED=true`. Each pass is
 farm-keyset-paged and transaction-bounded. Defaults retain screening image chains for
 180 days, empty screening-batch anchors for 365 days, daily provider budgets/call
-receipts for 90 days, completed notification outbox/log evidence for 400 days, and
-terminal tasks for 365 days. Adjust these only against the deployment's retry, audit,
-clinical, and privacy obligations. The append-only security-event ledger and long-term
-weight/feeding facts are deliberately outside this purge policy.
+receipts for 90 days, completed notification outbox/log evidence for 400 days,
+terminal tasks for 400 days, and herd vaccination/deworming rounds with their round
+evidence for 1,200 days. Adjust these only against the deployment's retry, audit,
+clinical, and privacy obligations; the two task horizons also have husbandry floors
+(see [Terminal duties and the husbandry cadence](#terminal-duties-and-the-husbandry-cadence)).
+The append-only security-event ledger and long-term weight/feeding facts are
+deliberately outside this purge policy.
+
+## Terminal duties and the husbandry cadence
+
+The cadence sweep (`backend/app/services/cadence.py`) has no separate ledger. It
+decides whether a round already happened only from task rows, in any status:
+
+| Series | What it reads | Longest lookback |
+| --- | --- | --- |
+| Calendar rounds: FMD (Mar, Sep), ET+HS (May), Goat Pox (Nov), CCPP (Jan), deworming (Jan, Jun) | The herd-level row for the series' latest occurrence | One calendar year: 366 days across 29 February |
+| Annual PPR round | The latest PPR round | 12 calendar months, with no lower bound |
+| Buck rotation | Any rotation duty per buck | 365 days |
+| Hoof trimming, spraying, disinfection, weighing, FAMACHA | Any duty of the category | 182 days |
+
+Terminal duties (DONE, SKIPPED, VERIFIED) are purged
+`GOATFARM_RETENTION_TERMINAL_TASK_DAYS` after the transition that made them terminal.
+If that is shorter than a series' lookback, the next sweep finds no history and issues
+the round again. Workers following the board then vaccinate or deworm the herd twice,
+and the duplicates inflate overdue alerts. The old 365-day default had a gap even
+without any change: a span containing 29 February deleted a round completed on the 1st
+of its month one day before its anniversary. For example, the September 2027 FMD round
+completed at 10:00 IST on 1 September 2027 was deleted by the sweep on 31 August 2028.
+The cadence sweep that day re-issued it, about 11 months overdue.
+
+Two settings now protect this history. Both are validated at boot:
+
+- **`GOATFARM_RETENTION_TERMINAL_TASK_DAYS`**: default 400, minimum 400. This covers
+  the longest lookback (366 days) plus the leap day and the IST/UTC offset, with margin.
+  A deployment that sets a lower value now **refuses to boot**. Release note: raise it
+  to at least 400 before upgrading.
+- **`GOATFARM_RETENTION_CADENCE_ROUND_DAYS`**: default 1,200, minimum 400, and never
+  less than the terminal setting. Herd-level rows (no animal, no purchase batch) whose
+  `title_key` is a herd round series are kept until this horizon. The series are
+  `fmd_vaccination_round`, `et_hs_premonsoon_round`, `goat_pox_round`, `ccpp_round`,
+  `deworming_round` and `ppr_vaccination_round` (`CADENCE_HERD_ROUND_KEYS` in
+  `cadence.py`). Health-round targets, coverage and attributed exclusions are deleted
+  with their task by a foreign-key cascade. Keeping the round therefore also keeps the
+  record of which animals were dosed or excluded, and why, for more than three years.
+  That is long enough for a 3-yearly PPR programme if the farm's veterinarian adopts
+  one.
+
+These rounds add 8 duties per farm per year: 7 calendar rounds and 1 PPR round. Each
+round adds one target row per animal it covered, plus coverage and exclusion rows. They
+hold animal ids, vaccine or dewormer components, linked health events, free-text
+exclusion reasons and the user id of whoever recorded an exclusion. That attribution is
+retained for farm integrity, as described under
+[Account identity and retained attribution](#account-identity-and-retained-attribution).
+Per-animal and per-batch duties, such as pre-kidding vaccines and quarantine steps,
+keep the ordinary terminal horizon. So do legacy herd rows created before title keys
+existed.
+
+Before lowering either value, check it still covers the longest cadence cycle in use.
+Never set the cadence horizon below the length of the longest programme interval the
+farm's veterinarian has approved.
+
+### Herd round identity and the pre-deploy diagnostic
+
+A herd round is identified by its series, not by its title: the same category, a
+herd-level row, the same `title_key`, and `title_args` naming the occurrence's year
+and month, due inside that month. Any status counts, so a skipped round is not issued
+again. Legacy herd-level rows without a `title_key` keep the old rule (same category,
+due in the month, title contains the year).
+
+The old rule matched any duty of the same category due that month whose title
+contained the year. A doe's tag in a pre-kidding duty (`NZB-2026-014`), a quarantine
+batch prefix (`[Batch #2026]`) or the herd's own PPR round could therefore silently
+suppress a whole-herd FMD, ET+HS, Goat Pox, CCPP or deworming round. Rounds suppressed
+this way that are still the latest occurrence of their series will be created by the
+first sweep after this release: due today if their month is the current month,
+otherwise overdue.
+
+Before deploying, list them with the read-only diagnostic and tell the owner which
+rounds will appear. Run it against a replica or restored copy where possible:
+
+```sh
+PGOPTIONS='-c default_transaction_read_only=on' \
+  psql "<libpq connection URL>" -X -v ON_ERROR_STOP=1 \
+  -f backend/scripts/diagnose_suppressed_herd_rounds.sql
+```
+
+For each listed round, the owner should record the doses already given off the app, or
+exclude those animals with a reason, rather than dose them twice. Rounds that a short
+retention setting already re-created look the same as genuine late rounds, so they are
+not listed. Review overdue herd rounds by hand after the upgrade and skip any phantom
+copy with a reason.
 
 ## Screening deletion protocol
 

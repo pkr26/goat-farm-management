@@ -33,7 +33,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_sessionmaker
-from app.models import Animal, Farm, FeedInventory, HealthRound, Task, TaskStatus
+from app.models import Animal, Farm, FeedInventory, HealthRound, PurchaseBatch, Task, TaskStatus
 from app.services.cadence import ensure_cadence_tasks
 from app.utils import utcnow
 
@@ -122,6 +122,8 @@ async def seed_history_task(
     status: str = TaskStatus.DONE.value,
     animal_id: int | None = None,
     title_key: str | None = None,
+    purchase_batch_id: int | None = None,
+    title_args: dict[str, Any] | None = None,
 ) -> None:
     """A pre-existing duty standing in for history created by earlier rounds."""
     async with get_sessionmaker()() as db:
@@ -133,7 +135,9 @@ async def seed_history_task(
                 category=category,
                 status=status,
                 animal_id=animal_id,
+                purchase_batch_id=purchase_batch_id,
                 title_key=title_key,
+                title_args=dict(title_args) if title_args is not None else {},
                 auto_generated=True,
                 completed_at=utcnow() if status == TaskStatus.DONE.value else None,
                 skipped_at=utcnow() if status == TaskStatus.SKIPPED.value else None,
@@ -306,6 +310,178 @@ async def test_calendar_round_dedupe_is_scoped_to_month_and_year(
     assert len(fmd_2026) == 1  # only the seeded history row
     assert fmd_2026[0].due_date == date(2026, 9, 1)
     assert frozen == date(2026, 9, 14)  # the frozen date drove the month/year decision
+
+
+async def seed_purchase_batch(farm_id: int, batch_date: date) -> int:
+    """A bare purchase batch row: only its id anchors batch-scoped duties."""
+    async with get_sessionmaker()() as db:
+        batch = PurchaseBatch(farm_id=farm_id, date=batch_date, count=1, sex="F")
+        db.add(batch)
+        await db.commit()
+        return batch.id
+
+
+async def herd_rounds(farm_id: int, title_key: str) -> list[Task]:
+    """Herd-level engine rounds of one series (no animal, no batch)."""
+    return [
+        task
+        for task in await farm_tasks(farm_id)
+        if task.title_key == title_key and task.animal_id is None and task.purchase_batch_id is None
+    ]
+
+
+async def test_calendar_round_ignores_year_in_animal_and_batch_titles(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """health-01: a doe's tag or a batch id that carries the year never
+    stands in for the whole herd's round.
+
+    The pre-kidding ET+TT duty appends the doe's tag and quarantine duties are
+    prefixed '[Batch #<id>]'. The old dedupe matched ANY same-category duty
+    due that month whose title contained the year, so 'NZB-2026-014' removed
+    the September 2026 FMD round and '[Batch #2026]' the June deworming round,
+    silently and permanently (the late backfill re-ran the same probe)."""
+    headers = await owner_with_farm(client)
+    doe = await make_animal(client, headers, "NZB-2026-014")
+    farm_id = int(headers["X-Farm-Id"])
+    freeze_business_date(monkeypatch, date(2026, 9, 1))
+    await age_farm_creation(farm_id, date(2025, 1, 1))
+    await age_animal_introduction(farm_id, date(2026, 1, 1))
+    batch_id = await seed_purchase_batch(farm_id, date(2026, 6, 1))
+    await seed_history_task(
+        farm_id,
+        category="VACCINE",
+        title="Pre-kidding ET+TT vaccine: NZB-2026-014",
+        due_date=date(2026, 9, 20),
+        status=TaskStatus.PENDING.value,
+        animal_id=json_int(doe["id"]),
+        title_key="pre_kidding_vaccine",
+        title_args={"tag": "NZB-2026-014", "due_date": "2026-09-20"},
+    )
+    # A pre-title_key legacy copy (title_key NULL) of the doe's booster: the
+    # legacy substring fallback is limited to herd-level rows, so it cannot
+    # match either.
+    await seed_history_task(
+        farm_id,
+        category="VACCINE",
+        title="Pre-kidding ET+TT vaccine booster: NZB-2026-014",
+        due_date=date(2026, 9, 28),
+        status=TaskStatus.PENDING.value,
+        animal_id=json_int(doe["id"]),
+    )
+    await seed_history_task(
+        farm_id,
+        category="DEWORMING",
+        title="[Batch #2026] Day 4: deworm — Albendazole/Closantel oral + Ivermectin SC",
+        due_date=date(2026, 6, 4),
+        purchase_batch_id=batch_id,
+        title_key="quarantine_deworm",
+        title_args={"batch_id": 2026, "day": 4, "due_date": "2026-06-04"},
+    )
+
+    await run_ensure(farm_id)
+
+    fmd = await herd_rounds(farm_id, "fmd_vaccination_round")
+    september = [t for t in fmd if t.title_args.get("month") == "September"]
+    assert [(t.due_date, t.title) for t in september] == [
+        (date(2026, 9, 1), FMD_TITLE_TEMPLATE.format(month="September", year=2026))
+    ]
+    deworm = await herd_rounds(farm_id, "deworming_round")
+    june = [t for t in deworm if t.title_args.get("month") == "June"]
+    assert [(t.due_date, t.title) for t in june] == [
+        (date(2026, 6, 30), DEWORM_TITLE_TEMPLATE.format(month="June", year=2026))
+    ]
+    for task in (*september, *june):
+        async with get_sessionmaker()() as db:
+            assert await db.get(HealthRound, task.id) is not None
+
+    # The rounds now exist under their own identity: a re-sweep adds nothing.
+    before = len(await farm_tasks(farm_id))
+    await run_ensure(farm_id)
+    assert len(await farm_tasks(farm_id)) == before
+
+
+async def test_ppr_round_in_same_month_never_masks_calendar_round(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The herd's own PPR round carries the year in its title and is a
+    VACCINE duty, so under the old substring dedupe a PPR round due in March
+    hid the March FMD round from the late backfill (and a November PPR the
+    Goat Pox round). PPR has its own programme key; it is not an FMD round."""
+    headers = await owner_with_farm(client)
+    await make_animal(client, headers, "PPR-MASK-1")
+    farm_id = int(headers["X-Farm-Id"])
+    freeze_business_date(monkeypatch, date(2026, 12, 3))
+    await age_farm_creation(farm_id, date(2025, 1, 1))
+    await age_animal_introduction(farm_id, date(2025, 1, 1))
+    for due in (date(2026, 3, 10), date(2026, 11, 20)):
+        await seed_history_task(
+            farm_id,
+            category="VACCINE",
+            title=PPR_TITLE_TEMPLATE.format(year=2026),
+            due_date=due,
+            title_key="ppr_vaccination_round",
+            title_args={"year": 2026, "due_date": due.isoformat()},
+        )
+
+    await run_ensure(farm_id)
+
+    march = [
+        t
+        for t in await herd_rounds(farm_id, "fmd_vaccination_round")
+        if t.title_args.get("month") == "March"
+    ]
+    assert [(t.due_date, t.status) for t in march] == [(date(2026, 3, 31), "PENDING")]
+    goat_pox = await herd_rounds(farm_id, "goat_pox_round")
+    assert [(t.due_date, t.title) for t in goat_pox] == [
+        (date(2026, 11, 30), "Goat Pox round (2026)")
+    ]
+    # The November PPR row is the latest PPR: no fresh PPR before its anniversary.
+    assert len(await herd_rounds(farm_id, "ppr_vaccination_round")) == 2
+
+
+async def test_skipped_engine_round_still_dedupes_its_occurrence(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Identity, not title text, is the dedupe key, and any status counts: a
+    round the owner skipped (or one whose English fallback title differs)
+    still stands for its (series, month, year) occurrence, while the same
+    series' identity for another year never does."""
+    headers = await owner_with_farm(client)
+    await make_animal(client, headers, "SKIP-1")
+    farm_id = int(headers["X-Farm-Id"])
+    freeze_business_date(monkeypatch, date(2026, 9, 14))
+    await age_farm_creation(farm_id, date(2026, 6, 1))
+    await age_animal_introduction(farm_id, date(2026, 6, 1))
+    await seed_history_task(
+        farm_id,
+        category="VACCINE",
+        # Title deliberately free of the year: only the identity can match.
+        title="FMD round — skipped by owner (vaccine out of stock)",
+        due_date=date(2026, 9, 2),
+        status=TaskStatus.SKIPPED.value,
+        title_key="fmd_vaccination_round",
+        title_args={"month": "September", "year": 2026, "due_date": "2026-09-02"},
+    )
+    await seed_history_task(
+        farm_id,
+        category="DEWORMING",
+        title="Deworming round — done",
+        due_date=date(2026, 6, 30),
+        title_key="deworming_round",
+        # Last year's June identity cannot stand for this year's June round.
+        title_args={"month": "June", "year": 2025, "due_date": "2026-06-30"},
+    )
+
+    await run_ensure(farm_id)
+
+    fmd = await herd_rounds(farm_id, "fmd_vaccination_round")
+    assert [(t.status, t.due_date) for t in fmd] == [("SKIPPED", date(2026, 9, 2))]
+    deworm = await herd_rounds(farm_id, "deworming_round")
+    assert sorted((t.title_args["year"], t.due_date) for t in deworm) == [
+        (2025, date(2026, 6, 30)),
+        (2026, date(2026, 6, 30)),
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -858,6 +1034,33 @@ async def test_backfill_never_precedes_the_first_animal(
         FMD_TITLE_TEMPLATE.format(month="September", year=2026),
         PPR_TITLE_TEMPLATE.format(year=2026),
     }
+
+
+async def test_backfill_floor_uses_farm_local_dates(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """health-11: created_at is naive UTC, but the floor is a farm-calendar
+    fact. A farm and its first goat registered at 01:30 IST on 1 April
+    (2026-03-31 20:00 UTC) arrived in April: the first sweep must not hand
+    the new herd March's FMD round as an overdue duty."""
+    headers = await owner_with_farm(client)
+    await make_animal(client, headers, "IST-001")
+    farm_id = int(headers["X-Farm-Id"])
+    freeze_business_date(monkeypatch, date(2026, 4, 1))
+    registered = datetime(2026, 3, 31, 20, 0)
+    async with get_sessionmaker()() as db:
+        await db.execute(update(Farm).where(Farm.id == farm_id).values(created_at=registered))
+        await db.execute(
+            update(Animal).where(Animal.farm_id == farm_id).values(created_at=registered)
+        )
+        await db.commit()
+
+    await run_ensure(farm_id)
+
+    rounds = [t for t in await farm_tasks(farm_id) if t.category in ("VACCINE", "DEWORMING")]
+    assert [(t.title_key, t.due_date) for t in rounds] == [
+        ("ppr_vaccination_round", date(2026, 4, 1))
+    ]
 
 
 async def test_interval_round_forward_window_suppresses_operator_scheduled_round(

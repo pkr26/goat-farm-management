@@ -54,10 +54,14 @@ refuse, fail-closed) until a vet records a referenced clearance. The dashboard's
   CCPP Jan), deworming rounds (Jun/Jan), hoof trimming and ectoparasite spraying
   (6-monthly), shed disinfection (quarterly), the monthly weighing round, the daily
   morning water/bunk routine, feed-reorder alerts when stock drops under an ingredient's
-  reorder level, and buck-rotation reminders at 36 months. Herd-level VACCINE/DEWORMING
-  rounds declare their target animals and required components. Recording a health event
-  starts a round; completion requires coverage for every required animal/component or an
-  attributed exclusion. One bucket or one vaccine cannot close an incomplete
+  reorder level, and buck-rotation reminders at 36 months. Each herd round is identified
+  by its programme, month and year, never by title text, so a per-animal duty naming a
+  doe's tag or a quarantine batch number cannot stand in for the whole herd's round, and
+  a skipped round is not issued again. Herd round history outlives the terminal-task
+  purge (see [Data retention](data-retention.md#terminal-duties-and-the-husbandry-cadence)).
+  Herd-level VACCINE/DEWORMING rounds declare their target animals and required
+  components. Recording a health event starts a round; completion requires coverage for
+  every required animal/component or an attributed exclusion. One bucket or one vaccine cannot close an incomplete
   multi-bucket round.
 - **Restart-safe maintenance**: cadence and hourly alert scans advance bounded keyset
   pages using PostgreSQL checkpoints. A separate transaction excludes concurrent

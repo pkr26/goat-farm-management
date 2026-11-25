@@ -14,7 +14,7 @@ import calendar
 import logging
 from datetime import date, timedelta
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -30,7 +30,7 @@ from ..models import (
     TaskCategory,
     TaskStatus,
 )
-from ..utils import add_months, today
+from ..utils import DEFAULT_BUSINESS_TIMEZONE, add_months, business_date, today
 from ._common import _add_task
 from .health_rounds import ensure_round_snapshot
 from .tasks import lock_manual_task_queue
@@ -70,10 +70,12 @@ _MONTH_NAMES = (
 )
 
 # (calendar month, task category, title key, title template). Herd-level
-# rounds: the calendar title carries the year (and, for the multi-occurrence
-# rounds, the month) because the exact title is the year-over-year dedupe
-# key. The title key + args let clients localize the duty while ``title``
-# stays the English fallback.
+# rounds. A round's identity is server-owned: its title key plus the
+# occurrence's ``year`` and ``month`` in title_args (see
+# _herd_round_occurrence_exists). The English title also names the year
+# (and, for the twice-yearly rounds, the month) for readers, but it is
+# display text only — never the dedupe key. The title key + args let clients
+# localize the duty while ``title`` stays the English fallback.
 _CalendarRound = tuple[int, TaskCategory, str, str]
 _CALENDAR_ROUNDS: tuple[_CalendarRound, ...] = (
     (
@@ -152,6 +154,17 @@ _INTERVAL_ROUNDS: tuple[_IntervalRound, ...] = (
     ),
 )
 
+# Programme identities of the herd-level vaccination/deworming rounds this
+# module issues. Retention keeps herd-level rows with these keys (and their
+# health-round target/coverage/exclusion evidence) past the ordinary
+# terminal-task purge, until ``retention_cadence_round_days``: they are the
+# only record that an occurrence already happened, so purging one re-issues
+# a round the herd already received. Every new herd round series must be
+# registered here (health-03 adds the young-stock course keys).
+CADENCE_HERD_ROUND_KEYS: frozenset[str] = frozenset(
+    {title_key for _month, _category, title_key, _template in _CALENDAR_ROUNDS} | {_PPR_TITLE_KEY}
+)
+
 _DAILY_MORNING_FEED_TITLE_KEY = "morning_feed_routine"
 _DAILY_MORNING_FEED_TITLE = (
     "Morning routine: sweep bunks before the 6:30 AM feeding; check and refill water troughs"
@@ -200,16 +213,22 @@ async def _farm_has_active_animals(db: AsyncSession, farm_id: int) -> bool:
     return probe is not None
 
 
-async def _farm_earliest_introduction(db: AsyncSession, farm_id: int) -> date | None:
-    """Earliest date the farm provably held animals, or ``None`` if it never did.
+async def _farm_earliest_introduction(
+    db: AsyncSession, farm_id: int, timezone_name: str = DEFAULT_BUSINESS_TIMEZONE
+) -> date | None:
+    """Earliest farm-local date the farm provably held animals, or ``None``.
 
     One statement, two indexed scalar subqueries (the same sweep pass, no
     per-round probing): ``min(Animal.created_at)`` over every historical
     status — a since-sold or dead animal still proves stock stood — and
     ``min(PurchaseBatch.date)``, because a recorded batch can predate its
     animal rows when the animals are written asynchronously after the
-    purchase. ``created_at`` is UTC while the sweep decides in the farm's
-    business date; at month-round granularity that sub-day skew is noise.
+    purchase. ``created_at`` is a naive-UTC instant while the sweep decides
+    in the farm's business calendar, so it is converted with
+    ``business_date`` in ``timezone_name`` (the farm's zone): an animal
+    registered at 01:30 IST on 1 April is UTC 31 March, and taking the plain
+    UTC date put the farm's first stock in March, handing the new herd
+    March's round as an overdue duty. The batch date is already a farm date.
     """
     first_animal_at, first_batch_on = (
         await db.execute(
@@ -225,9 +244,87 @@ async def _farm_earliest_introduction(db: AsyncSession, farm_id: int) -> date | 
             )
         )
     ).one()
-    first_animal_on = first_animal_at.date() if first_animal_at is not None else None
+    first_animal_on = (
+        business_date(first_animal_at, timezone_name) if first_animal_at is not None else None
+    )
     candidates = [day for day in (first_animal_on, first_batch_on) if day is not None]
     return min(candidates) if candidates else None
+
+
+async def _herd_round_occurrence_exists(
+    db: AsyncSession,
+    farm_id: int,
+    *,
+    category: TaskCategory,
+    title_key: str,
+    occurrence: date,
+) -> bool:
+    """Whether the farm already holds this herd round occurrence, in any status.
+
+    The identity is server-owned, never free text: a herd-level row (no
+    animal, no purchase batch) of the same category and programme
+    ``title_key`` whose title_args name the occurrence's year and month, due
+    inside that month. The args are compared as text (``->>``), never cast,
+    so a malformed legacy value cannot fail the sweep. Any status counts: a
+    round the farm SKIPPED still stands for its occurrence and is not
+    re-issued.
+
+    Legacy fallback: herd-level rows from before title keys existed
+    (``title_key IS NULL``) keep the historical rule — same category, due in
+    the month, title containing the year — which preserves pre-key history
+    and restored operator rows. Per-animal duties (the pre-kidding ET+TT
+    duty names the doe's tag, e.g. 'NZB-2026-014'), purchase-batch duties
+    ('[Batch #2026] …') and other keyed programmes (the herd's own PPR round
+    carries the year in its title) can therefore never stand in for a herd
+    round: under the old substring rule any of them silently removed the
+    whole herd's FMD, ET+HS, Goat Pox, CCPP or deworming round, and the late
+    backfill re-ran the same probe so the round never came back.
+    """
+    month_start, month_end = _month_bounds(occurrence)
+    return await _task_exists(
+        db,
+        farm_id,
+        Task.category == category.value,
+        Task.animal_id.is_(None),
+        Task.purchase_batch_id.is_(None),
+        Task.due_date >= month_start,
+        Task.due_date <= month_end,
+        or_(
+            and_(
+                Task.title_key == title_key,
+                Task.title_args["year"].as_string() == str(occurrence.year),
+                Task.title_args["month"].as_string() == _MONTH_NAMES[occurrence.month - 1],
+            ),
+            and_(
+                Task.title_key.is_(None),
+                Task.title.contains(str(occurrence.year), autoescape=True),
+            ),
+        ),
+    )
+
+
+async def _materialize_herd_round(
+    db: AsyncSession,
+    farm_id: int,
+    title: str,
+    due: date,
+    category: TaskCategory,
+    *,
+    title_key: str,
+    title_args: dict[str, object],
+) -> Task:
+    """Add one herd-level round duty and snapshot the animals it covers.
+
+    The single creation path for every cadence herd round (calendar and
+    PPR): the declared target snapshot is taken under the caller's per-farm
+    sweep lock in the same transaction as the duty itself.
+    """
+    task = await _add_task(
+        db, farm_id, title, due, category, title_key=title_key, title_args=title_args
+    )
+    await db.flush()
+    await ensure_round_snapshot(db, task)
+    return task
 
 
 async def _ensure_calendar_rounds(
@@ -235,10 +332,11 @@ async def _ensure_calendar_rounds(
 ) -> bool:
     """Seasonal vaccination/deworming rounds due in ``reference``'s month.
 
-    Dedupe: any task of the round's category whose due date falls in the same
-    calendar month and whose title carries the year suppresses creation, so a
-    round appears once per (category, month, year) even across many board
-    loads, and last year's differently-titled round never blocks this one.
+    Dedupe is the round's server-owned identity (see
+    _herd_round_occurrence_exists): one herd-level row per (programme
+    title_key, month, year), in any status, so a round appears once per
+    occurrence across every sweep, last year's round never blocks this one,
+    and no per-animal, per-batch or other-programme duty can stand in for it.
 
     A round whose month passed without a sweep visit is not silently dropped:
     the series' latest occurrence is materialized late (due at that month's
@@ -246,7 +344,9 @@ async def _ensure_calendar_rounds(
     window and the farm already had animals. Rounds older than that — or from
     before the farm's first animal was introduced — stay history; one late
     round per series is ever pending, because the probe finds the late copy
-    on the next load.
+    on the next load. The probe reads only task rows, so these rows must
+    outlive their cycle: retention keeps CADENCE_HERD_ROUND_KEYS herd rows
+    until ``retention_cadence_round_days`` (docs/data-retention.md).
     """
     created = False
     for round_month, category, title_key, title_template in _CALENDAR_ROUNDS:
@@ -255,24 +355,17 @@ async def _ensure_calendar_rounds(
             reference.year,
             reference.month,
         )
-        month_start, month_end = _month_bounds(occurrence)
+        _month_start, month_end = _month_bounds(occurrence)
         if not is_current_month and month_end < backfill_floor:
             continue
-        month_name = _MONTH_NAMES[occurrence.month - 1]
-        year_text = str(occurrence.year)
-        title = title_template.format(month=month_name, year=year_text)
-        already = await _task_exists(
-            db,
-            farm_id,
-            Task.category == category.value,
-            Task.due_date >= month_start,
-            Task.due_date <= month_end,
-            Task.title.contains(year_text, autoescape=True),
-        )
-        if already:
+        if await _herd_round_occurrence_exists(
+            db, farm_id, category=category, title_key=title_key, occurrence=occurrence
+        ):
             continue
+        month_name = _MONTH_NAMES[occurrence.month - 1]
+        title = title_template.format(month=month_name, year=occurrence.year)
         due = reference if is_current_month else month_end
-        task = await _add_task(
+        await _materialize_herd_round(
             db,
             farm_id,
             title,
@@ -281,9 +374,6 @@ async def _ensure_calendar_rounds(
             title_key=title_key,
             title_args={"month": month_name, "year": occurrence.year, "due_date": due.isoformat()},
         )
-        if category in (TaskCategory.VACCINE, TaskCategory.DEWORMING):
-            await db.flush()
-            await ensure_round_snapshot(db, task)
         created = True
     return created
 
@@ -352,7 +442,7 @@ async def _ensure_ppr_round(db: AsyncSession, farm_id: int, reference: date) -> 
     # ``add_months(previous_due, 12)`` specifies, with no 365-day drift.
     if latest_due is not None and add_months(latest_due, 12) > reference:
         return False
-    task = await _add_task(
+    await _materialize_herd_round(
         db,
         farm_id,
         _PPR_TITLE_TEMPLATE.format(year=reference.year),
@@ -361,8 +451,6 @@ async def _ensure_ppr_round(db: AsyncSession, farm_id: int, reference: date) -> 
         title_key=_PPR_TITLE_KEY,
         title_args={"year": reference.year, "due_date": reference.isoformat()},
     )
-    await db.flush()
-    await ensure_round_snapshot(db, task)
     return True
 
 
@@ -593,9 +681,16 @@ async def ensure_cadence_tasks(db: AsyncSession, farm: Farm) -> None:
     # registered months before its first goat arrived otherwise materialized
     # every round since registration as "overdue", dosing a herd that never
     # stood. A farm with no introduction fact at all falls back to creation
-    # (the active-animal gate above makes that path defensive only).
-    creation_day = farm.created_at.date() if farm.created_at is not None else business_today
-    earliest_stock = await _farm_earliest_introduction(db, farm.id)
+    # (the active-animal gate above makes that path defensive only). Both
+    # facts are farm-local calendar dates: created_at is naive UTC, and a
+    # registration between 00:00 and 05:30 IST on the 1st is still that
+    # month on the farm, not the previous one.
+    creation_day = (
+        business_date(farm.created_at, farm.timezone)
+        if farm.created_at is not None
+        else business_today
+    )
+    earliest_stock = await _farm_earliest_introduction(db, farm.id, farm.timezone)
     backfill_floor = max(
         business_today - timedelta(days=_BACKFALL_MAX_AGE_DAYS),
         creation_day,
