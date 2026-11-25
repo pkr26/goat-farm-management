@@ -113,6 +113,10 @@ class HealthRoundTargetOut(BaseModel):
     animal_status: str
     current_bucket: str
     covered_components: list[str]
+    # Components covered by a dose recorded before this animal joined the
+    # round (pre-credited at the snapshot: a quarantine protocol, camp or
+    # earlier off-round dose), as opposed to a dose recorded against it.
+    earlier_dose_components: list[str] = Field(default_factory=list)
     exclusion_reason: str | None
     excluded_by_id: int | None
     excluded_at: dt.datetime | None
@@ -130,7 +134,11 @@ class HealthRoundOut(BaseModel):
     excluded_targets: int
     covered_targets: int
     remaining_units: int
+    # Active non-members a snapshot would declare (the round eligibility rule).
     available_additions: int
+    # Active non-members still in a purchase batch's quarantine: their batch
+    # protocol schedules their doses, so the round leaves them out (health-02).
+    quarantine_animals: int = 0
     targets: list[HealthRoundTargetOut]
     limit: int
     offset: int

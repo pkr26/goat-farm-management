@@ -385,3 +385,65 @@ async def test_snapshot_remains_available_during_a_native_nonkey_prepartum_move(
         ).scalar_one()
         assert move.created_by_id == completion_audit[0]
         assert move.reason == "~2 weeks before due date"
+
+
+async def test_cadence_snapshot_locks_animals_in_id_order_not_tag_order(
+    client: httpx.AsyncClient,
+) -> None:
+    """health-13 / x-concurrency-2: the background snapshot shares the
+    lifecycle writers' canonical ANIMAL(id) lock order.
+
+    A (lower id, tag 'Z…') and B (higher id, tag 'A…'). A lifecycle writer
+    holds A FOR UPDATE; the snapshot must wait on A without having taken B,
+    so the writer's next id-ordered lock on B proceeds instead of deadlocking
+    against a snapshot that walked the (bucket, tag) index first."""
+    owner = await owner_with_farm(client)
+    farm_id = int(owner["X-Farm-Id"])
+    first = await make_animal(client, owner, "Z-LOCK-ORDER")
+    second = await make_animal(client, owner, "A-LOCK-ORDER")
+    assert first["id"] < second["id"]
+    task_id = await _herd_duty(farm_id)
+
+    async def cadence_snapshot() -> None:
+        async with get_sessionmaker()() as db:
+            # Production-sized herds read the bucket/tag covering index; make
+            # the small test table plan the same way.
+            await db.execute(text("SET LOCAL enable_seqscan = off"))
+            await db.execute(text("SET LOCAL enable_bitmapscan = off"))
+            task = (
+                await db.execute(select(Task).where(Task.id == task_id).with_for_update())
+            ).scalar_one()
+            await ensure_round_snapshot(db, task)
+            await db.commit()
+
+    snapshot: asyncio.Task[None] | None = None
+    async with get_sessionmaker()() as writer:
+        await writer.execute(select(Animal.id).where(Animal.id == first["id"]).with_for_update())
+        writer_pid = await writer.scalar(text("SELECT pg_backend_pid()"))
+        assert isinstance(writer_pid, int)
+        try:
+            snapshot = asyncio.create_task(cadence_snapshot())
+            await _wait_for_writer_dependency(writer_pid)
+            await writer.execute(text("SET LOCAL lock_timeout = '3s'"))
+            await writer.execute(
+                select(Animal.id).where(Animal.id == second["id"]).with_for_update()
+            )
+            await writer.commit()
+        finally:
+            await writer.rollback()
+            if snapshot is not None and not snapshot.done():
+                try:
+                    await asyncio.wait_for(asyncio.shield(snapshot), timeout=15)
+                except TimeoutError:
+                    snapshot.cancel()
+    assert snapshot is not None
+    await asyncio.wait_for(snapshot, timeout=15)
+    async with get_sessionmaker()() as db:
+        targets = (
+            await db.execute(
+                select(HealthRoundTarget.animal_id)
+                .where(HealthRoundTarget.task_id == task_id)
+                .order_by(HealthRoundTarget.animal_id)
+            )
+        ).scalars()
+        assert list(targets) == [first["id"], second["id"]]

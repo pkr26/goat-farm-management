@@ -32,8 +32,12 @@ from ..models import (
 )
 from ..utils import DEFAULT_BUSINESS_TIMEZONE, add_months, business_date, today
 from ._common import _add_task
-from .health_rounds import ensure_round_snapshot
-from .tasks import lock_manual_task_queue
+from .health_rounds import (
+    ensure_round_snapshot,
+    farm_has_round_eligible_animals,
+    round_is_complete,
+)
+from .tasks import complete_task, lock_manual_task_queue
 
 _logger = logging.getLogger("goatfarm.cadence")
 
@@ -312,25 +316,55 @@ async def _materialize_herd_round(
     *,
     title_key: str,
     title_args: dict[str, object],
+    snapshot_day: date,
 ) -> Task:
     """Add one herd-level round duty and snapshot the animals it covers.
 
     The single creation path for every cadence herd round (calendar and
     PPR): the declared target snapshot is taken under the caller's per-farm
-    sweep lock in the same transaction as the duty itself.
+    sweep lock in the same transaction as the duty itself. The caller has
+    already probed that at least one animal is eligible (health-02).
+
+    Recent qualifying doses are pre-credited at the snapshot. A round every
+    target of which is already covered — a batch released after its
+    protocol PPR or deworming dose, say — is closed at once, attributed to
+    nobody: it anchors its occurrence (and the PPR anniversary) without
+    asking the crew to dose the same animals again, and its coverage rows
+    point at the real events that satisfied it. A lone priming dose of a
+    booster programme (the protocol's FMD, ET+TT or Goat Pox) is credited
+    only while its booster date is still ahead; from that date the round's
+    dose is that animal's booster. A vet-set next-due date on the animal's
+    latest dose likewise ends its credit on that date, as on the schedule
+    (see precredit_recent_coverage).
     """
     task = await _add_task(
         db, farm_id, title, due, category, title_key=title_key, title_args=title_args
     )
     await db.flush()
-    await ensure_round_snapshot(db, task)
+    round_ = await ensure_round_snapshot(db, task, snapshot_day=snapshot_day)
+    if await round_is_complete(db, round_):
+        await complete_task(db, task, None)
     return task
 
 
 async def _ensure_calendar_rounds(
-    db: AsyncSession, farm_id: int, reference: date, backfill_floor: date
+    db: AsyncSession,
+    farm_id: int,
+    reference: date,
+    backfill_floor: date,
+    *,
+    round_eligible: bool = True,
 ) -> bool:
     """Seasonal vaccination/deworming rounds due in ``reference``'s month.
+
+    Nothing is created while the farm has no round-eligible animal (its only
+    stock is a purchase batch still in quarantine, which the batch protocol
+    covers): such a round could never be completed. The occurrence is not
+    lost — once animals leave quarantine, the late-backfill path below
+    materializes it and pre-credits the protocol doses that complete a
+    course (PPR, deworming), and a booster programme's lone protocol dose
+    while its booster date is still ahead; a round declared on or after
+    that date gives the released animals their booster instead.
 
     Dedupe is the round's server-owned identity (see
     _herd_round_occurrence_exists): one herd-level row per (programme
@@ -348,6 +382,8 @@ async def _ensure_calendar_rounds(
     outlive their cycle: retention keeps CADENCE_HERD_ROUND_KEYS herd rows
     until ``retention_cadence_round_days`` (docs/data-retention.md).
     """
+    if not round_eligible:
+        return False
     created = False
     for round_month, category, title_key, title_template in _CALENDAR_ROUNDS:
         occurrence = _latest_occurrence(round_month, reference)
@@ -373,6 +409,7 @@ async def _ensure_calendar_rounds(
             category,
             title_key=title_key,
             title_args={"month": month_name, "year": occurrence.year, "due_date": due.isoformat()},
+            snapshot_day=reference,
         )
         created = True
     return created
@@ -414,7 +451,9 @@ async def _ensure_interval_rounds(db: AsyncSession, farm_id: int, reference: dat
     return created
 
 
-async def _ensure_ppr_round(db: AsyncSession, farm_id: int, reference: date) -> bool:
+async def _ensure_ppr_round(
+    db: AsyncSession, farm_id: int, reference: date, *, round_eligible: bool = True
+) -> bool:
     """Materialize the app's annual PPR default independently of other vaccines.
 
     Vaccine-category dedupe is unsafe here because an FMD/ET/HS duty must not
@@ -422,7 +461,13 @@ async def _ensure_ppr_round(db: AsyncSession, farm_id: int, reference: date) -> 
     history within the annual window and an operator-scheduled copy in the
     next 30 days suppress a duplicate. Deployments still need a qualified
     local veterinary/public-health owner to approve this default cadence.
+
+    Deferred while no animal is round-eligible: a new farm stocked only by a
+    purchase batch in quarantine gets its first PPR round on the first sweep
+    after release, already credited with the batch's day-10 protocol dose.
     """
+    if not round_eligible:
+        return False
     latest_due = (
         await db.execute(
             select(Task.due_date)
@@ -450,6 +495,7 @@ async def _ensure_ppr_round(db: AsyncSession, farm_id: int, reference: date) -> 
         TaskCategory.VACCINE,
         title_key=_PPR_TITLE_KEY,
         title_args={"year": reference.year, "due_date": reference.isoformat()},
+        snapshot_day=reference,
     )
     return True
 
@@ -586,7 +632,9 @@ async def _ensure_buck_rotations(db: AsyncSession, farm_id: int, reference: date
 
     One duty per buck per 365 days (any status inside the lookback counts);
     bucks are scanned oldest-first so the bounded scan always reaches the
-    rotation-relevant animals first.
+    rotation-relevant animals first. Each duty's FK check takes KEY SHARE on
+    its buck at flush, so the duties are added in ascending animal id — the
+    canonical ANIMAL(id) lock order of the lifecycle writers (health-13).
     """
     rotation_floor = reference - timedelta(days=_BUCK_ROTATION_LOOKBACK_DAYS)
     rotated_rows = (
@@ -626,13 +674,16 @@ async def _ensure_buck_rotations(db: AsyncSession, farm_id: int, reference: date
         .scalars()
         .all()
     )
-    created = False
+    due_bucks: list[tuple[Animal, int]] = []
     for buck in bucks:
         age_months = buck.age_months_on(reference)
         if age_months is None or age_months < GOAT_PROFILE.buck_rotation_age_months:
             continue
         if buck.id in rotated_ids:
             continue
+        due_bucks.append((buck, age_months))
+    created = False
+    for buck, age_months in sorted(due_bucks, key=lambda item: item[0].id):
         await _add_task(
             db,
             farm_id,
@@ -696,9 +747,16 @@ async def ensure_cadence_tasks(db: AsyncSession, farm: Farm) -> None:
         creation_day,
         earliest_stock if earliest_stock is not None else creation_day,
     )
+    # One eligibility probe per sweep (health-02): a farm whose only stock is
+    # a purchase batch in quarantine gets no herd vaccination/deworming
+    # round yet — the batch protocol schedules those doses, and a round with
+    # no eligible member could never be completed.
+    round_eligible = await farm_has_round_eligible_animals(db, farm.id)
     created = False
-    created |= await _ensure_calendar_rounds(db, farm.id, business_today, backfill_floor)
-    created |= await _ensure_ppr_round(db, farm.id, business_today)
+    created |= await _ensure_calendar_rounds(
+        db, farm.id, business_today, backfill_floor, round_eligible=round_eligible
+    )
+    created |= await _ensure_ppr_round(db, farm.id, business_today, round_eligible=round_eligible)
     created |= await _ensure_interval_rounds(db, farm.id, business_today)
     created |= await _ensure_daily_feed_routine(db, farm.id, business_today)
     created |= await _ensure_daily_water_check(db, farm.id, business_today)

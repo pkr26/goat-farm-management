@@ -11,6 +11,7 @@ export interface HealthRoundTargetOut {
   animal_status: string;
   current_bucket: string;
   covered_components: string[];
+  earlier_dose_components?: string[];
   exclusion_reason: string | null;
   excluded_by_id: number | null;
   excluded_at: string | null;

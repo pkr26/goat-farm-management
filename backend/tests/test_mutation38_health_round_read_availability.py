@@ -9,6 +9,7 @@ from app.db import get_sessionmaker
 from app.models import Task
 
 from .conftest import owner_with_farm
+from .test_health_extended import make_animal
 from .test_health_safety import _seed_herd_round_task
 
 
@@ -16,6 +17,9 @@ async def test_public_round_progress_does_not_wait_for_the_owned_task_write_mute
     client: httpx.AsyncClient,
 ) -> None:
     headers = await owner_with_farm(client)
+    # health-02: a cohort with no eligible animal is never declared, so the
+    # owned round needs one real member.
+    await make_animal(client, headers, tag="READ-AVAILABILITY")
     task_id = await _seed_herd_round_task(headers, "PPR vaccination round — all animals")
     async with get_sessionmaker()() as pin:
         task = (

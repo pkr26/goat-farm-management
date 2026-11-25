@@ -63,6 +63,79 @@ refuse, fail-closed) until a vet records a referenced clearance. The dashboard's
   components. Recording a health event starts a round; completion requires coverage for
   every required animal/component or an attributed exclusion. One bucket or one vaccine cannot close an incomplete
   multi-bucket round.
+- **Who a herd round targets**: every ACTIVE animal except a purchase batch's animals
+  still in QUARANTINE. Those follow their batch's 45-day protocol (day-4 deworming,
+  day-10 PPR, day-20 ET+TT, day-30 Goat Pox, day-40 FMD), so a round never asks for a
+  second live-vaccine or deworming course on top of it. An animal imported straight into
+  QUARANTINE without a batch has no protocol and stays a round member. Targets are
+  KEY SHARE-locked in animal-id order, the same order every lifecycle writer uses. The
+  round panel shows each target's bucket and how many batch animals were left to their
+  protocol; an operator can still add any active animal with a reason, and the added
+  animal gets the same credit for recent doses as the original cohort. Animals released
+  while a round is open are not added to it automatically (planned). Until then, add them
+  by hand while the round is still open when they need a vaccine their protocol does not
+  give (CCPP, HS); once the round is done they wait for the next cycle. Their protocol's
+  single FMD, ET+TT or Goat Pox dose needs a booster on the date the animal's schedule
+  page shows (the dose plus the template's booster interval, 3.5 weeks as seeded: about
+  day 45 of quarantine for ET+TT, day 55 for Goat Pox, day 65 for FMD). Until that date
+  a round counts the quarantine dose and asks nothing for that programme, so never give
+  the booster earlier. A round only gives the booster to an animal that joins it on or
+  after that date; otherwise give it on its date and record it on the animal (planned:
+  health-03's booster rounds put it on the duty board).
+- **Credit for recent doses**: when a round's cohort is declared, each target that already
+  has a dose of a required component dated within half that programme's repeat interval
+  is marked covered by that dose: 3 months for FMD and deworming, 6 months for PPR, ET,
+  HS, Goat Pox and CCPP. The dose may be a quarantine protocol dose, a department-camp
+  dose or an earlier off-round dose. The coverage points at the real health event, and
+  the panel marks it "covered by an earlier dose". A programme with a booster interval
+  (FMD, ET, HS and Goat Pox as seeded) needs two doses to be primed, the second on the
+  booster date the animal's schedule page shows (first dose plus the booster interval).
+  A dose that follows an earlier dose of the same programme completes the course and is
+  credited. A lone first dose, such as the quarantine protocol's single ET+TT, Goat Pox
+  or FMD dose or a first camp dose, is credited only while its booster date is still
+  ahead of the day the cohort is declared: the animal owes nothing before that date, and
+  a second dose days after the first is no booster, yet the schedule would then count
+  the course complete and never ask for the real one. From the booster date on, the lone
+  dose is not credited and the round's dose is the booster, on its date or overdue (the
+  schedule page then shows OVERDUE). So a round never asks for a booster programme's
+  dose before the animal's booster date. PPR, CCPP and deworming have no booster, and one
+  recent dose is credited, so a released batch is never asked for a second live PPR
+  dose. Only the animal's latest dose of the programme counts, as on its schedule page.
+  When the farm vet set a next-due date on that dose (the health form's "Next-due
+  authority"), the vet's date decides, as it does on the schedule page: the dose is
+  credited only while that date is still ahead, and from that date on the round asks for
+  the dose (for example a 6-month ET booster for males held for Bakrid, or a repeat drench
+  3 to 6 weeks after a heavy worm burden). On a lone first dose the vet's date replaces
+  the booster date. An earlier dose never stands in for the vet-ordered one, and a vet's
+  date never extends the credit past the half-interval window. An ET+TT
+  dose can only credit ET, so the pre-monsoon ET+HS round always asks for HS. A
+  pre-kidding ET+TT course is a separate programme and is not credited. A round whose
+  every target is already covered closes at once without anyone's name on it, so it still
+  counts for its month and for the PPR anniversary. Two clinical defaults await the farm
+  vet's confirmation: the half-interval window, and whether live Goat Pox needs a booster
+  at all. If the vet says it does not, clear the Goat Pox template's booster interval;
+  the schedule page and the rounds then both credit a single Goat Pox dose.
+- **Deferral while only quarantine stock exists**: if a farm's only animals are a purchase
+  batch in quarantine, the sweep creates no vaccination or deworming round, because such
+  a round could never be completed. After release, the next sweep creates the deferred
+  PPR round and any missed round of the current cycle (due at its month end). Each is
+  credited with the protocol doses that complete a course (PPR, deworming), and with a
+  single FMD, ET+TT or Goat Pox protocol dose whose booster date is still ahead (a round
+  every released animal is credited for closes at once). A round declared on or after
+  that booster date gives the booster instead. A first purchase batch is therefore never
+  asked for PPR or Goat Pox on arrival day, nor for a booster days after its protocol
+  dose. Rounds opened before this rule may still list quarantine arrivals. With the
+  owner's consent, settle them with the
+  dry-run-first `backend/scripts/repair_round_quarantine_targets.py` (`--farm-id N`, or
+  `--all-farms`, then `--apply`). Exclusions are permanent, so it acts only on a round
+  the protocol fully settles (PPR or deworming): it records owner-attributed exclusions
+  for the arrivals the snapshot listed, or skips a round whose whole cohort is in
+  quarantine. Arrivals an operator added by hand are never touched. Every other round
+  (CCPP, ET+HS, FMD, Goat Pox) is left unchanged and reported as `manual`: the owner
+  either excludes those arrivals by hand with a reason, or doses them through the round
+  after release (an FMD, ET or Goat Pox booster only on or after the booster date on the
+  animal's schedule page: such a round was declared before the protocol dose existed, so
+  it credits nothing for those arrivals).
 - **Restart-safe maintenance**: cadence and hourly alert scans advance bounded keyset
   pages using PostgreSQL checkpoints. A separate transaction excludes concurrent
   schedulers while farm work commits independently. Only a finished page advances the

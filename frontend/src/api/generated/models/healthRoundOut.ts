@@ -17,6 +17,7 @@ export interface HealthRoundOut {
   covered_targets: number;
   remaining_units: number;
   available_additions: number;
+  quarantine_animals?: number;
   targets: HealthRoundTargetOut[];
   limit: number;
   offset: number;

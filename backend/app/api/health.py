@@ -86,10 +86,13 @@ from ..services import (
 from ..services.health_rounds import (
     add_round_coverage,
     ensure_round_snapshot,
+    in_batch_quarantine_clause,
     is_herd_round,
+    precredit_recent_coverage,
     recorded_components,
     require_round_targets,
     round_counts,
+    round_eligibility_clause,
     round_is_complete,
 )
 from ..utils import today, utcnow
@@ -128,9 +131,15 @@ async def _round_out(
     total, excluded, covered, remaining = (
         await round_counts(db, round_) if round_ is not None else (0, 0, 0, 0)
     )
-    available = (
+    # Non-members split by the snapshot's own eligibility rule (health-02):
+    # an eligible animal is a possible addition; a purchase-batch animal in
+    # quarantine is left to its batch protocol and only reported.
+    available, quarantine_animals = (
         await db.execute(
-            select(func.count())
+            select(
+                func.count().filter(round_eligibility_clause(task.farm_id)),
+                func.count().filter(in_batch_quarantine_clause()),
+            )
             .select_from(Animal)
             .where(
                 Animal.farm_id == task.farm_id,
@@ -140,7 +149,7 @@ async def _round_out(
                 ),
             )
         )
-    ).scalar_one()
+    ).one()
     targets: list[HealthRoundTargetOut] = []
     if round_ is not None:
         rows = (
@@ -159,16 +168,37 @@ async def _round_out(
             )
         ).all()
         coverage: dict[int, list[str]] = {}
+        earlier: dict[int, list[str]] = {}
         if rows:
-            for animal_id, component in (
+            for animal_id, component, before_joining in (
                 await db.execute(
-                    select(HealthRoundCoverage.animal_id, HealthRoundCoverage.component).where(
+                    select(
+                        HealthRoundCoverage.animal_id,
+                        HealthRoundCoverage.component,
+                        # A dose recorded before the animal joined the round
+                        # can only be pre-credited evidence: round-linked
+                        # events need the round (and its target) to exist.
+                        HealthEvent.created_at < HealthRoundTarget.added_at,
+                    )
+                    .join(
+                        HealthEvent,
+                        (HealthEvent.id == HealthRoundCoverage.health_event_id)
+                        & (HealthEvent.farm_id == HealthRoundCoverage.farm_id),
+                    )
+                    .join(
+                        HealthRoundTarget,
+                        (HealthRoundTarget.task_id == HealthRoundCoverage.task_id)
+                        & (HealthRoundTarget.animal_id == HealthRoundCoverage.animal_id),
+                    )
+                    .where(
                         HealthRoundCoverage.task_id == task.id,
                         HealthRoundCoverage.animal_id.in_([row[0].animal_id for row in rows]),
                     )
                 )
             ).all():
                 coverage.setdefault(animal_id, []).append(component)
+                if before_joining:
+                    earlier.setdefault(animal_id, []).append(component)
         for target, animal, exclusion in rows:
             targets.append(
                 HealthRoundTargetOut(
@@ -177,6 +207,7 @@ async def _round_out(
                     animal_status=animal.status,
                     current_bucket=animal.current_bucket,
                     covered_components=sorted(coverage.get(animal.id, [])),
+                    earlier_dose_components=sorted(earlier.get(animal.id, [])),
                     exclusion_reason=exclusion.reason if exclusion is not None else None,
                     excluded_by_id=exclusion.recorded_by_id if exclusion is not None else None,
                     excluded_at=exclusion.recorded_at if exclusion is not None else None,
@@ -195,6 +226,7 @@ async def _round_out(
         covered_targets=covered,
         remaining_units=remaining,
         available_additions=available,
+        quarantine_animals=quarantine_animals,
         targets=targets,
         limit=limit,
         offset=offset,
@@ -250,9 +282,14 @@ async def start_health_round(
     )
     task = await _writable_round_task(db, farm, task_id, user, membership)
     try:
-        await ensure_round_snapshot(db, task)
+        # Pre-credit is measured from the farm's business date (the default).
+        round_ = await ensure_round_snapshot(db, task)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
+    if await round_is_complete(db, round_):
+        # Every member already holds a qualifying recent dose (health-02):
+        # the pre-credited evidence closes the duty; nobody dosed anyone.
+        await complete_task(db, task, None)
     await db.commit()
     return await _round_out(db, task)
 
@@ -292,6 +329,7 @@ async def _change_round_targets(
         raise lifecycle_conflict(detail="This linked health duty is not due yet")
     if round_ is None:
         raise stale_state_conflict(detail="Start the herd round before changing targets")
+    added_ids: list[int] = []
     for animal in animals:
         target = await db.get(HealthRoundTarget, (task.id, animal.id))
         if exclude:
@@ -327,7 +365,23 @@ async def _change_round_targets(
                     added_by_id=user.id,
                 )
             )
+            added_ids.append(animal.id)
     await db.flush()
+    if added_ids:
+        # An explicit addition is credited exactly like a snapshot member
+        # (health-02), as of the addition day: a released batch animal's
+        # protocol PPR dose covers a PPR round; its lone protocol ET+TT, FMD
+        # or Goat Pox dose covers that programme only until the dose's
+        # booster date, after which the round's dose is the booster. HS and
+        # CCPP, which the protocol never gives, are always still asked.
+        await precredit_recent_coverage(
+            db,
+            round_,
+            task.category,
+            today(farm.timezone),
+            credited_at=utcnow(),
+            animal_ids=added_ids,
+        )
     if exclude and await round_is_complete(db, round_):
         await complete_task(db, task, user)
     await db.commit()

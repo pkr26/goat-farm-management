@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useT } from "@/lib/i18n";
+import { useEnumLabel } from "@/lib/enum-labels";
 import { formatDate } from "@/lib/format";
 import { ApiError } from "@/lib/api-client";
 import { captureFarmScope } from "@/lib/farm-scope-guard";
@@ -29,6 +30,7 @@ export function HealthRoundProgress({ taskId, component, onComponentChange, onCo
   onCohortChange: () => void;
 }) {
   const t = useT();
+  const enumLabel = useEnumLabel();
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const queryClient = useQueryClient();
@@ -81,10 +83,17 @@ export function HealthRoundProgress({ taskId, component, onComponentChange, onCo
       ) : round ? <>
         <p>{t("health.round.progress", { covered: round.covered_targets, total: round.total_targets,
           excluded: round.excluded_targets, remaining: round.remaining_units })}</p>
-        {!round.initialized ? (
-          <Button type="button" disabled={busy || round.task_status !== "PENDING"}
+        {(round.quarantine_animals ?? 0) > 0 ? (
+          <p data-testid="round-quarantine-note" className="text-muted-foreground">
+            {t("health.round.quarantineNote", { count: round.quarantine_animals ?? 0 })}</p>
+        ) : null}
+        {!round.initialized ? <>
+          <Button type="button" disabled={busy || round.task_status !== "PENDING" || round.available_additions === 0}
             onClick={() => void change("start")}>{t("health.round.start")}</Button>
-        ) : <>
+          {round.task_status === "PENDING" && round.available_additions === 0 ? (
+            <p data-testid="round-nothing-to-start" className="text-muted-foreground">{t("health.round.nothingToStart")}</p>
+          ) : null}
+        </> : <>
           <p className="text-xs text-muted-foreground">{t("health.round.snapshot", { date: formatDate(round.snapshot_at) })}</p>
           <Label htmlFor={`round-component-${taskId}`}>{t("health.round.component")}</Label>
           <select id={`round-component-${taskId}`} value={round.required_components.includes(component) ? component : ""}
@@ -101,8 +110,14 @@ export function HealthRoundProgress({ taskId, component, onComponentChange, onCo
                   checked={selected.includes(target.animal_id)} onChange={(event) => setSelected((ids) =>
                     event.target.checked ? [...ids, target.animal_id] : ids.filter((id) => id !== target.animal_id))} />
                 <span className="font-medium">{target.animal_tag}</span>
+                <span data-testid={`round-target-bucket-${target.animal_id}`} className="text-muted-foreground">
+                  {t("health.round.bucket", { bucket: enumLabel("bucket", target.current_bucket) })}</span>
               </label>
               <p>{t("health.round.coverage")}: {target.covered_components.join(", ") || "—"}</p>
+              {target.earlier_dose_components?.length ? (
+                <p data-testid={`round-target-earlier-${target.animal_id}`} className="text-muted-foreground">
+                  {t("health.round.coveredEarlier", { components: target.earlier_dose_components.join(", ") })}</p>
+              ) : null}
               {target.exclusion_reason ? <p>{t("health.round.exclusion")}: {target.exclusion_reason}</p> : null}
             </li>)}
           </ul>

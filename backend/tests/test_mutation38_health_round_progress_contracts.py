@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.health import _round_out
 from app.db import get_sessionmaker
-from app.models import Farm, Task
+from app.models import Animal, Farm, HealthRound, Task
 from app.schemas.health import HealthRoundOut
 from app.utils import today, utcnow
 
@@ -155,3 +155,84 @@ async def test_round_lookup_obeys_positive_int4_boundary_for_real_retained_rows(
     if task_id != 0:
         assert read.json()["task_id"] == 2_147_483_647
         assert read.json()["initialized"] is False
+
+
+async def _batch_animal_ids(batch_id: int) -> list[int]:
+    async with get_sessionmaker()() as db:
+        return list(
+            (
+                await db.execute(
+                    select(Animal.id)
+                    .where(Animal.purchase_batch_id == batch_id)
+                    .order_by(Animal.id)
+                )
+            ).scalars()
+        )
+
+
+async def test_round_progress_counts_batch_quarantine_apart_from_available_additions(
+    client: httpx.AsyncClient,
+) -> None:
+    """health-02: available additions use the snapshot's own eligibility rule.
+
+    Purchase-batch animals in quarantine follow their batch protocol and are
+    reported separately; an animal imported straight into QUARANTINE (no
+    batch, no protocol) is still an ordinary eligible addition."""
+    headers = await owner_with_farm(client)
+    member = await make_animal(client, headers, tag="ELIGIBLE-MEMBER")
+    legacy = await _seed_herd_round_task(
+        headers, "PPR vaccination round — all animals", initialize=False
+    )
+    task_id = await _seed_herd_round_task(headers, "PPR vaccination round — all animals")
+    entrant = await make_animal(client, headers, tag="ELIGIBLE-ENTRANT")
+    orphan = await make_animal(client, headers, tag="MIDQ-IMPORT", bucket="QUARANTINE")
+    batch = await make_batch(client, headers, count=2, create_animals=True)
+    batch_ids = await _batch_animal_ids(batch["id"])
+    assert len(batch_ids) == 2
+
+    read = await client.get(f"/api/health/rounds/{task_id}", headers=headers)
+    assert read.status_code == 200, read.text
+    body = read.json()
+    assert [row["animal_id"] for row in body["targets"]] == [member["id"]]
+    assert body["available_additions"] == 2
+    assert body["quarantine_animals"] == 2
+
+    # An uninitialized legacy duty reports what a start would declare.
+    pending = await client.get(f"/api/health/rounds/{legacy}", headers=headers)
+    assert pending.status_code == 200, pending.text
+    assert pending.json()["available_additions"] == 3
+    assert pending.json()["quarantine_animals"] == 2
+
+    # An operator can still add one quarantine animal explicitly, with a reason.
+    added = await client.post(
+        f"/api/health/rounds/{task_id}/targets",
+        headers=headers,
+        json={"animal_ids": [batch_ids[0]], "reason": "Vet asked to include this arrival"},
+    )
+    assert added.status_code == 200, added.text
+    assert added.json()["quarantine_animals"] == 1
+    assert added.json()["available_additions"] == 2
+    added_row = next(row for row in added.json()["targets"] if row["animal_id"] == batch_ids[0])
+    assert added_row["current_bucket"] == "QUARANTINE"
+    assert entrant["id"] != orphan["id"]
+
+
+async def test_round_start_refuses_a_cohort_made_only_of_batch_quarantine(
+    client: httpx.AsyncClient,
+) -> None:
+    headers = await owner_with_farm(client)
+    await make_batch(client, headers, count=3, create_animals=True)
+    task_id = await _seed_herd_round_task(
+        headers, "PPR vaccination round — all animals", initialize=False
+    )
+    before = await client.get(f"/api/health/rounds/{task_id}", headers=headers)
+    assert before.status_code == 200, before.text
+    assert before.json()["available_additions"] == 0
+    assert before.json()["quarantine_animals"] == 3
+    started = await client.post(f"/api/health/rounds/{task_id}/start", headers=headers)
+    assert started.status_code == 422, started.text
+    assert "outside batch quarantine" in started.json()["detail"]
+    async with get_sessionmaker()() as db:
+        assert await db.get(HealthRound, task_id) is None
+        task = await db.get(Task, task_id)
+        assert task is not None and task.status == "PENDING"

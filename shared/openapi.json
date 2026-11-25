@@ -29011,6 +29011,11 @@
             "type": "integer",
             "title": "Available Additions"
           },
+          "quarantine_animals": {
+            "type": "integer",
+            "title": "Quarantine Animals",
+            "default": 0
+          },
           "targets": {
             "items": {
               "$ref": "#/components/schemas/HealthRoundTargetOut"
@@ -29097,6 +29102,13 @@
             },
             "type": "array",
             "title": "Covered Components"
+          },
+          "earlier_dose_components": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Earlier Dose Components"
           },
           "exclusion_reason": {
             "anyOf": [
