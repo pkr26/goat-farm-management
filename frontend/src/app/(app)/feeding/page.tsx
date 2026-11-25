@@ -172,14 +172,16 @@ function dryMatterNote(line: PlanLineOut, t: TFn): string | null {
  *  is weight-based, the dry matter it carries, and the plan note when
  *  present. Only captured facts render — a line without them stays as terse
  *  as before. The creep band joins the recipe label itself (see the label
- *  render sites). */
+ *  render sites). The overdue-weaning creep line is flagged by the API and
+ *  localized here: its English `note` would be unreadable to a Telugu
+ *  feeding crew, and the note is what sends them to the late weaning duty. */
 function planLineNotes(line: PlanLineOut, t: TFn): string[] {
   return [
     line.basis === PlanLineOutBasis.weight && line.mean_weight_kg != null
       ? t("feeding.plan.scaledFromMean", { kg: formatPersistedKg(line.mean_weight_kg) })
       : null,
     dryMatterNote(line, t),
-    line.note ?? null,
+    line.weaning_overdue ? t("feeding.plan.weaningOverdue") : (line.note ?? null),
   ].filter((note): note is string => note !== null && note.trim() !== "");
 }
 

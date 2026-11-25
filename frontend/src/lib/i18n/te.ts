@@ -2813,6 +2813,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "feeding.plan.scaledFromMean": "సగటు {kg} కి.గ్రా నుండి స్కేల్ చేయబడింది",
   "feeding.plan.dryMatter": "సుమారు {kg} కి.గ్రా పొడి పదార్థం",
   "feeding.plan.dryMatterPctBw": "సుమారు {kg} కి.గ్రా పొడి పదార్థం, దేహ బరువులో {pct}%",
+  "feeding.plan.weaningOverdue": "పాలు మాన్పించడం ఆలస్యమైంది — పిల్లలకు పాలు తొలగించే పని పూర్తి చేయండి",
   "feeding.plan.recordedLine": "నమోదైంది {dispensed} / {daily} కి.గ్రా",
   "feeding.plan.recordedAllocation": "ఉమ్మడి కేటాయింపులో నమోదైంది {dispensed} / {daily} కి.గ్రా",
   "feeding.plan.sharedSegments": "{count} విభాగాలకు ఉమ్మడిగా",

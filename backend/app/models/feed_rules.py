@@ -32,15 +32,31 @@ DRY_ROUGHAGE = "DRY_ROUGHAGE_ONLY"
 CREEP_KG_PER_HEAD = 0.3
 # Creep ration ramp for unweaned kids with their dam in RECOVERY (goat farms).
 # Creep concentrate starts at the species' creep_start_days and steps up to the
-# terminal allowance; past weaning the kid eats from the grown pens, not the
-# creep trough, so the last band is weaning-bounded. Rows are
-# (start_day, end_day, kg_per_head); the plan's SQL CASE and this module's
-# pure helpers are generated from the same table so the twins cannot drift.
+# terminal allowance at weaning (day 60; the weaning day itself is still a
+# creep day). Rows are (start_day, end_day, kg_per_head); the plan's SQL CASE
+# and this module's pure helpers are generated from the same table so the
+# twins cannot drift.
 CREEP_BANDS: tuple[tuple[int, int, float], ...] = (
     (GOAT_PROFILE.creep_start_days, 30, 0.1),
     (31, 45, 0.2),
     (46, GOAT_PROFILE.weaning_days, CREEP_KG_PER_HEAD),
 )
+# A kid is its dam's dependant (creep-fed, kept out of her ration) while it is
+# still in RECOVERY with its ACTIVE dam and younger than this bound, not
+# merely until weaning age: a kid whose weaning duty is late, or a weak kid
+# held back, is still a suckling kid in the doe's pen. The bound is the doe
+# first-service age (12 months x 30 = 360 days), far below any farm-born
+# mother: served at >= 12 calendar months and kidding >= min_gestation_days
+# later, she is at least ~15 months old in RECOVERY, so a young doe whose own
+# dam is concurrently in RECOVERY is never mistaken for a kid.
+DEPENDENT_KID_MAX_AGE_DAYS = GOAT_PROFILE.min_breeding_age_months * 30
+# Terminal creep band for a kid still with its dam past weaning age (weaning
+# overdue): it holds the 0.3 kg terminal allowance until the kid actually
+# leaves RECOVERY, instead of falling onto the doe's lactating TMR. Its plan
+# line carries WEANING_OVERDUE_NOTE so the late weaning duty stays visible.
+OVERDUE_CREEP_BAND_START = GOAT_PROFILE.weaning_days + 1
+OVERDUE_CREEP_BAND: tuple[str, float] = (f"{OVERDUE_CREEP_BAND_START}+ d", CREEP_KG_PER_HEAD)
+WEANING_OVERDUE_NOTE = "weaning overdue \u2014 complete the weaning duty"
 # Bucks in the BREEDING bucket carry a mating-season condition supplement on
 # top of whatever per-head amount the bucket resolves to (flat or scaled).
 BUCK_BREEDING_SUPPLEMENT_KG = 0.5
@@ -65,7 +81,7 @@ BUCKET_ALLOCATION_REFERENCE = [
     ("PREGNANCY_EARLY", "MAINTENANCE_75_25"),
     ("PREGNANCY_LATE", "LACTATING_60_40"),
     ("DELIVERY", "LACTATING_60_40"),
-    ("RECOVERY", "LACTATING_60_40 (lactating)"),
+    ("RECOVERY", "LACTATING_60_40 (does); CREEP for kids until they leave Recovery"),
     ("RESTING", "Days 1–10 MAINTENANCE_75_25, days 10–30 FLUSH_70_30"),
     ("MALE_KIDS", "Day ≤90 LACTATING_60_40 (frame-builder), day 91+ FATTENING_50_50"),
     ("FEMALE_KIDS", "LACTATING_60_40"),
@@ -87,29 +103,34 @@ def recipe_age_days(effective_dob: date | None, ref: date) -> int:
     return (ref - effective_dob).days if effective_dob else 999  # unknown → grown
 
 
-def creep_band_for(age_days: int) -> tuple[str, float] | None:
+def creep_band_for(age_days: int, *, with_dam: bool = False) -> tuple[str, float] | None:
     """(label, kg_per_head) of the creep band covering ``age_days``.
 
-    ``None`` outside the creep window: below creep_start_days the kid is
-    milk-fed (no creep line at all), and past weaning it eats from the grown
-    pens. The SQL twin inside ``services.feeding.feeding_plan`` derives its
-    CASE bands from the same ``CREEP_BANDS`` table.
+    ``None`` below creep_start_days: the kid is milk-fed (no creep line at
+    all). Past weaning age a weaned kid eats from the grown pens (``None``),
+    but a kid still ``with_dam`` in RECOVERY (weaning overdue) stays on the
+    terminal ``OVERDUE_CREEP_BAND`` until it reaches the dependent-kid bound.
+    The SQL twin inside ``services.feeding.feeding_plan`` derives its CASE
+    bands from the same ``CREEP_BANDS`` table and the same overdue band (every
+    CREEP row there is a kid with its dam).
     """
     for start_day, end_day, kg_per_head in CREEP_BANDS:
         if start_day <= age_days <= end_day:
             return f"{start_day}\u2013{end_day} d", kg_per_head
+    if with_dam and OVERDUE_CREEP_BAND_START <= age_days < DEPENDENT_KID_MAX_AGE_DAYS:
+        return OVERDUE_CREEP_BAND
     return None
 
 
-def creep_daily_kg(age_days: int) -> float:
+def creep_daily_kg(age_days: int, *, with_dam: bool = False) -> float:
     """Per-kid daily creep allowance at ``age_days`` (kg, as-fed)."""
-    band = creep_band_for(age_days)
+    band = creep_band_for(age_days, with_dam=with_dam)
     return band[1] if band is not None else 0.0
 
 
-def creep_band_label(age_days: int) -> str | None:
+def creep_band_label(age_days: int, *, with_dam: bool = False) -> str | None:
     """Display label of the creep band covering ``age_days`` ("14–30 d")."""
-    band = creep_band_for(age_days)
+    band = creep_band_for(age_days, with_dam=with_dam)
     return band[0] if band is not None else None
 
 
@@ -125,8 +146,9 @@ def recipe_for_context(
     if bucket == Bucket.QUARANTINE.value:
         return DRY_ROUGHAGE if bucket_days < 3 else "MAINTENANCE_75_25"
     if bucket == Bucket.RECOVERY.value and is_dependent_kid:
-        # An unweaned kid with its dam gets the creep line, never the doe's
-        # full lactating TMR (~4-5x a kid's intake).
+        # A kid still with its dam gets the creep line, never the doe's full
+        # lactating TMR (~4-5x a kid's intake) — weaning overdue included
+        # (see DEPENDENT_KID_MAX_AGE_DAYS).
         return "CREEP"
     if bucket in (
         Bucket.FOUNDATION.value,

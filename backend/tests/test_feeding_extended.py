@@ -50,6 +50,7 @@ from app.models import (
 from app.models.enums import IngredientCategory
 from app.models.feed_rules import (
     CREEP_KG_PER_HEAD,
+    DEPENDENT_KID_MAX_AGE_DAYS,
     creep_band_label,
     creep_daily_kg,
     recipe_for_context,
@@ -499,7 +500,9 @@ async def test_plan_response_shape(client: httpx.AsyncClient) -> None:
         "dm_kg_per_head",
         "recipe_dm_pct",
         "dmi_target_kg_per_head",
+        "weaning_overdue",
     }
+    assert line["weaning_overdue"] is False
     shift = line["shifts"][0]
     assert set(shift) == {"shift", "pct", "kg", "time"}
 
@@ -811,22 +814,29 @@ async def test_plan_full_bucket_table_matches_spec(client: httpx.AsyncClient) ->
 # Creep ration ramp — pure twin (models.feed_rules.crep_daily_kg)
 # ---------------------------------------------------------------------------
 @pytest.mark.parametrize(
-    ("age_days", "kg", "band"),
+    ("age_days", "kg", "band", "with_dam_kg", "with_dam_band"),
     [
-        (0, 0.0, None),  # milk-fed: creep has not started
-        (13, 0.0, None),  # day before the creep start
-        (14, 0.1, "14–30 d"),  # first creep day
-        (30, 0.1, "14–30 d"),  # last day of the first band
-        (31, 0.2, "31–45 d"),
-        (45, 0.2, "31–45 d"),
-        (46, 0.3, "46–60 d"),
-        (60, 0.3, "46–60 d"),  # last day before weaning
-        (61, 0.0, None),  # weaned: grown-pen ration, not creep
+        (0, 0.0, None, 0.0, None),  # milk-fed: creep has not started
+        (13, 0.0, None, 0.0, None),  # day before the creep start
+        (14, 0.1, "14–30 d", 0.1, "14–30 d"),  # first creep day
+        (30, 0.1, "14–30 d", 0.1, "14–30 d"),  # last day of the first band
+        (31, 0.2, "31–45 d", 0.2, "31–45 d"),
+        (45, 0.2, "31–45 d", 0.2, "31–45 d"),
+        (46, 0.3, "46–60 d", 0.3, "46–60 d"),
+        (60, 0.3, "46–60 d", 0.3, "46–60 d"),  # weaning day: still a creep day
+        # Past day 60 a weaned kid eats from the grown pens, but a kid still
+        # with its dam in RECOVERY (weaning overdue) stays on the terminal
+        # 0.3 kg creep band, never the doe's lactating TMR.
+        (61, 0.0, None, 0.3, "61+ d"),
     ],
 )
-def test_creep_daily_kg_ramp(age_days: int, kg: float, band: str | None) -> None:
+def test_creep_daily_kg_ramp(
+    age_days: int, kg: float, band: str | None, with_dam_kg: float, with_dam_band: str | None
+) -> None:
     assert creep_daily_kg(age_days) == kg
     assert creep_band_label(age_days) == band
+    assert creep_daily_kg(age_days, with_dam=True) == with_dam_kg
+    assert creep_band_label(age_days, with_dam=True) == with_dam_band
 
 
 def test_creep_terminal_band_is_the_constant_allowance() -> None:
@@ -1076,8 +1086,9 @@ async def test_plan_groups_match_pure_recipe_and_creep_twins(
 ) -> None:
     """The SQL CASE inside feeding_plan and the pure twins in
     models.feed_rules must agree on every line of a herd spanning all rules
-    (bucket recipes, dependent-kid creep with the age ramp, the BREEDING sex
-    split, and the milk-fed kid that produces no line at all)."""
+    (bucket recipes, dependent-kid creep with the age ramp and the overdue
+    terminal band, the BREEDING sex split, and the milk-fed kid that produces
+    no line at all)."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     herd: list[tuple[str, str, str, int, str | None]] = [
@@ -1095,6 +1106,8 @@ async def test_plan_groups_match_pure_recipe_and_creep_twins(
         ("P-K20", "F", "RECOVERY", 20, "P-RC-DOE"),
         ("P-K40", "M", "RECOVERY", 40, "P-RC-DOE"),
         ("P-K55", "F", "RECOVERY", 55, "P-RC-DOE"),
+        # weaning overdue: still with its dam in RECOVERY past day 60
+        ("P-K65", "M", "RECOVERY", 65, "P-RC-DOE"),
     ]
     async with get_sessionmaker()() as db:
         doe = _orm_animal(farm_id, "P-RC-DOE", sex="F", bucket="RECOVERY", dob_days=700)
@@ -1118,15 +1131,15 @@ async def test_plan_groups_match_pure_recipe_and_creep_twins(
     expected: dict[tuple[str, str, str | None], tuple[int, float | None]] = {}
     for _tag, _sex, bucket_code, dob_days, dam_tag in herd:
         dob = ref - timedelta(days=dob_days)
-        dependent_kid = dam_tag is not None and dob_days <= 60
+        dependent_kid = dam_tag is not None and dob_days < DEPENDENT_KID_MAX_AGE_DAYS
         recipe = recipe_for_context(bucket_code, dob, ref, 0, is_dependent_kid=dependent_kid)
-        if recipe == "CREEP" and creep_daily_kg(dob_days) == 0.0:
+        if recipe == "CREEP" and creep_daily_kg(dob_days, with_dam=True) == 0.0:
             continue  # milk-fed kid: the plan must emit no line for it
-        band = creep_band_label(dob_days) if recipe == "CREEP" else None
+        band = creep_band_label(dob_days, with_dam=True) if recipe == "CREEP" else None
         heads, _kg = expected.get((bucket_code, recipe, band), (0, None))
         expected[(bucket_code, recipe, band)] = (
             heads + 1,
-            creep_daily_kg(dob_days) if recipe == "CREEP" else None,
+            creep_daily_kg(dob_days, with_dam=True) if recipe == "CREEP" else None,
         )
 
     plan = await get_plan(client, headers)
@@ -1139,6 +1152,8 @@ async def test_plan_groups_match_pure_recipe_and_creep_twins(
             line["kg_per_head"] if line["recipe_code"] == "CREEP" else None,
         )
     assert actual == expected
+    # Only the overdue band is flagged for the weaning duty.
+    assert {line["creep_band"] for line in plan["lines"] if line["weaning_overdue"]} == {"61+ d"}
 
 
 # ---------------------------------------------------------------------------
@@ -2028,6 +2043,11 @@ async def test_recipes_allocation_text_matches_spec(client: httpx.AsyncClient) -
     assert "LACTATING_60_40" in by_bucket["MALE_KIDS"]
     assert by_bucket["FOUNDATION"] == "LACTATING_60_40"
     assert "dry roughage" in by_bucket["QUARANTINE"].lower()
+    # Kids in RECOVERY are creep-fed until they actually leave it, even when
+    # weaning is overdue; only the does eat the lactating TMR.
+    assert by_bucket["RECOVERY"] == (
+        "LACTATING_60_40 (does); CREEP for kids until they leave Recovery"
+    )
 
 
 # ---------------------------------------------------------------------------

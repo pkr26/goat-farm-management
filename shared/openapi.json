@@ -32180,6 +32180,11 @@
               }
             ],
             "title": "Dmi Target Kg Per Head"
+          },
+          "weaning_overdue": {
+            "type": "boolean",
+            "title": "Weaning Overdue",
+            "default": false
           }
         },
         "type": "object",

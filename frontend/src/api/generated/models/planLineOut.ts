@@ -26,4 +26,5 @@ export interface PlanLineOut {
   dm_kg_per_head?: number | null;
   recipe_dm_pct?: number | null;
   dmi_target_kg_per_head?: number | null;
+  weaning_overdue?: boolean;
 }

@@ -168,7 +168,8 @@ class PlanLineOut(BaseModel):
     daily_kg: float
     shifts: list[dict[str, object]]
     # Husbandry standards (wave-1G). Creep lines carry their age band
-    # ("14–30 d" / "31–45 d" / "46–60 d"). ``kg_per_head`` is always kg AS
+    # ("14–30 d" / "31–45 d" / "46–60 d", and "61+ d" for kids still with
+    # their dam in RECOVERY past weaning age). ``kg_per_head`` is always kg AS
     # FED of the line's recipe, planned on a dry-matter basis: basis "weight"
     # means it is sized from this line's own mean latest weight
     # (``mean_weight_kg``, over the line's weighed animals only) x the
@@ -186,6 +187,10 @@ class PlanLineOut(BaseModel):
     dm_kg_per_head: float | None = None
     recipe_dm_pct: float | None = None
     dmi_target_kg_per_head: float | None = None
+    # True on the "61+ d" creep line: kids past weaning age are still with
+    # their dam in RECOVERY, so the weaning duty is late. ``note`` carries the
+    # English text; clients localize from this flag.
+    weaning_overdue: bool = False
 
 
 class DispensingAggregateOut(BaseModel):

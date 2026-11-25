@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from app.db import get_sessionmaker
 from app.models import BucketDefinition, Farm, WeightRecord
+from app.models.feed_rules import DEPENDENT_KID_MAX_AGE_DAYS
 from app.services.feeding import feeding_plan
 from app.services.retention import _delete_batch
 from app.utils import today
@@ -116,6 +117,144 @@ async def test_creep_includes_day_sixty_and_requires_the_actual_active_recovery_
         assert len(after) == 1 and after[0]["heads"] == 2
         assert after[0]["recipe_code"] == "LACTATING_60_40"
         assert after[0]["segment"] == "ALL"
+
+
+async def _weighed_recovery_pen(farm_id: int, kid_ages: list[int], tag: str) -> None:
+    """A 40 kg doe in RECOVERY with her kids, every animal weighed today
+    (the kids at 12 kg): the x-time-money-units-3 probe pen."""
+    async with get_sessionmaker()() as db:
+        dam = _orm_animal(farm_id, f"{tag}-DAM", sex="F", bucket="RECOVERY", dob_days=800)
+        db.add(dam)
+        await db.flush()
+        kids = [
+            _orm_animal(
+                farm_id,
+                f"{tag}-KID-{n}",
+                sex="M" if n % 2 else "F",
+                bucket="RECOVERY",
+                dob_days=age,
+                dam_id=dam.id,
+            )
+            for n, age in enumerate(kid_ages)
+        ]
+        db.add_all(kids)
+        await db.flush()
+        db.add(WeightRecord(farm_id=farm_id, animal_id=dam.id, date=today(), weight_kg=40.0))
+        db.add_all(
+            WeightRecord(farm_id=farm_id, animal_id=kid.id, date=today(), weight_kg=12.0)
+            for kid in kids
+        )
+        await db.commit()
+
+
+def _doe_line(lines: list[dict[str, Any]]) -> dict[str, Any]:
+    doe_lines = [
+        line
+        for line in lines
+        if line["bucket"] == "RECOVERY" and line["recipe_code"] == "LACTATING_60_40"
+    ]
+    assert len(doe_lines) == 1, lines
+    return doe_lines[0]
+
+
+@pytest.mark.parametrize("kid_age", [59, 60])
+async def test_weaning_day_kid_weights_never_price_the_doe_line(
+    client: httpx.AsyncClient, kid_age: int
+) -> None:
+    """Weaning day (kidding + 60) is still a creep day for the kids, and
+    their light weights must not drag their mother's lactation ration down
+    (x-time-money-units-3: 2 x 12 kg kids used to price the 40 kg doe at a
+    21.3 kg mean)."""
+    owner = await owner_with_farm(client, email=f"feeding-weaning-day-{kid_age}@farm.in")
+    farm_id = int(owner["X-Farm-Id"])
+    await _weighed_recovery_pen(farm_id, [kid_age, kid_age], f"WD{kid_age}")
+    async with get_sessionmaker()() as db:
+        farm = await db.get(Farm, farm_id)
+        assert farm is not None
+        lines = await feeding_plan(db, farm, today())
+    doe = _doe_line(lines)
+    assert doe["heads"] == 1
+    assert doe["basis"] == "weight" and doe["mean_weight_kg"] == 40.0
+    # 40 kg x 4.0% = 1.60 kg DM / 0.6612 = 2.420 -> 2.40 kg as fed
+    assert doe["dmi_target_kg_per_head"] == pytest.approx(1.6)
+    assert doe["kg_per_head"] == pytest.approx(2.4)
+    creep = [line for line in lines if line["recipe_code"] == "CREEP"]
+    assert len(creep) == 1, lines
+    assert creep[0]["creep_band"] == "46–60 d"
+    assert creep[0]["heads"] == 2 and creep[0]["kg_per_head"] == 0.3
+    assert creep[0]["basis"] == "flat" and creep[0]["mean_weight_kg"] is None
+    assert creep[0]["note"] is None and creep[0]["weaning_overdue"] is False
+    assert sum(line["heads"] for line in lines) == 3
+
+
+async def test_overdue_weaning_kids_stay_on_terminal_creep(
+    client: httpx.AsyncClient,
+) -> None:
+    """Kids still in RECOVERY with their ACTIVE dam after day 60 (the weaning
+    duty is late, or weak kids are held back) stay on the terminal 0.3 kg
+    creep band, flagged, instead of each eating the doe's 60:40 TMR and
+    dragging her ration down."""
+    owner = await owner_with_farm(client, email="feeding-weaning-overdue@farm.in")
+    farm_id = int(owner["X-Farm-Id"])
+    await _weighed_recovery_pen(farm_id, [61, 65], "WO")
+    async with get_sessionmaker()() as db:
+        farm = await db.get(Farm, farm_id)
+        assert farm is not None
+        lines = await feeding_plan(db, farm, today())
+    doe = _doe_line(lines)
+    assert doe["heads"] == 1
+    assert doe["basis"] == "weight" and doe["mean_weight_kg"] == 40.0
+    assert doe["kg_per_head"] == pytest.approx(2.4)
+    assert doe["note"] is None and doe["weaning_overdue"] is False
+    creep = [line for line in lines if line["recipe_code"] == "CREEP"]
+    assert len(creep) == 1, lines
+    overdue = creep[0]
+    assert overdue["creep_band"] == "61+ d"
+    assert overdue["segment"] == "CREEP_BAND"
+    assert overdue["line_id"] == "RECOVERY:CREEP:creep:61+ d"
+    assert overdue["heads"] == 2
+    assert overdue["kg_per_head"] == 0.3 and overdue["daily_kg"] == pytest.approx(0.6)
+    assert overdue["basis"] == "flat" and overdue["mean_weight_kg"] is None
+    assert overdue["note"] == "weaning overdue — complete the weaning duty"
+    assert overdue["weaning_overdue"] is True
+    assert sum(line["heads"] for line in lines) == 3
+
+
+@pytest.mark.parametrize(
+    ("age", "recipe", "band"),
+    [
+        (DEPENDENT_KID_MAX_AGE_DAYS - 1, "CREEP", "61+ d"),
+        # At the bound the animal is an adult: a farm-born doe kids at
+        # ~17 months at the earliest, so a RECOVERY animal this old whose own
+        # dam is concurrently in RECOVERY is a mother, never a creep kid.
+        (DEPENDENT_KID_MAX_AGE_DAYS, "LACTATING_60_40", None),
+    ],
+)
+async def test_dependent_kid_age_bound_separates_an_overdue_kid_from_a_farm_born_dam(
+    client: httpx.AsyncClient, age: int, recipe: str, band: str | None
+) -> None:
+    owner = await owner_with_farm(client, email=f"feeding-dependent-bound-{age}@farm.in")
+    farm_id = int(owner["X-Farm-Id"])
+    async with get_sessionmaker()() as db:
+        dam = _orm_animal(farm_id, "BOUND-DAM", sex="F", bucket="RECOVERY", dob_days=1500)
+        db.add(dam)
+        await db.flush()
+        db.add(
+            _orm_animal(
+                farm_id, "BOUND-CHILD", sex="F", bucket="RECOVERY", dob_days=age, dam_id=dam.id
+            )
+        )
+        await db.commit()
+        farm = await db.get(Farm, farm_id)
+        assert farm is not None
+        lines = await feeding_plan(db, farm, today())
+    by_recipe = {line["recipe_code"]: line for line in lines}
+    if recipe == "CREEP":
+        assert by_recipe["CREEP"]["heads"] == 1 and by_recipe["CREEP"]["creep_band"] == band
+        assert by_recipe["LACTATING_60_40"]["heads"] == 1
+    else:
+        assert set(by_recipe) == {"LACTATING_60_40"}
+        assert by_recipe["LACTATING_60_40"]["heads"] == 2
 
 
 async def test_an_already_weaned_day_sixty_grower_keeps_its_actual_weight_basis(

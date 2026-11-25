@@ -37,13 +37,16 @@ from ..models.feed_rules import (
     BUCKET_DMI_PCT_BW,
     BUCKET_PRIMARY_RECIPE,
     CREEP_BANDS,
+    DEPENDENT_KID_MAX_AGE_DAYS,
     DRY_ROUGHAGE,
     DRY_ROUGHAGE_DM_FRACTION,
     DRY_ROUGHAGE_INGREDIENT,
     GOAT_BUCKET_KG_PER_HEAD,
+    OVERDUE_CREEP_BAND,
     RECIPE_DISPLAY,
     SEEDED_RECIPE_DM_FRACTION,
     SHIFT_TIMES,
+    WEANING_OVERDUE_NOTE,
     as_fed_at_equal_dm,
     creep_band_label,
     dm_scaled_as_fed_kg,
@@ -267,18 +270,22 @@ async def feeding_plan(
     effective_dob = func.coalesce(Animal.date_of_birth, Animal.estimated_dob)
     age_days = func.coalesce(ref - effective_dob, 999)
     bucket = Animal.current_bucket
-    # A dependent kid (goat farms): unweaned (age provably within the
-    # species' weaning window — goats wean at day 60), still with its dam,
-    # and the dam is herself in RECOVERY in this same plan. Everything else
-    # in RECOVERY — the doe, an imported adult placed there, or a farm-born
-    # yearling who kidded while her own dam is concurrently in RECOVERY —
+    # A dependent kid (goat farms): still with its dam — the dam is ACTIVE
+    # and herself in RECOVERY in this same plan — and provably younger than
+    # DEPENDENT_KID_MAX_AGE_DAYS (the doe first-service age). The bound is
+    # NOT the day-60 weaning age: a kid whose weaning duty is late, or a weak
+    # kid held back, is still with its dam and stays on creep (the overdue
+    # band below) until it actually leaves RECOVERY, instead of being billed
+    # the doe's lactating TMR. Everything else in RECOVERY — the doe, an
+    # imported adult placed there, or a farm-born doe who kidded while her
+    # own dam is concurrently in RECOVERY (she is at least ~15 months old) —
     # is billed as an adult: a lactating dam must never get the kid's creep
     # line. Unknown DOB (age 999) reads as an adult.
     weaning_days = GOAT_PROFILE.weaning_days
     dam_animal = aliased(Animal)
     is_dependent_kid = and_(
         Animal.dam_id.is_not(None),
-        age_days <= weaning_days,
+        age_days < DEPENDENT_KID_MAX_AGE_DAYS,
         exists(
             select(1).where(
                 dam_animal.id == Animal.dam_id,
@@ -328,14 +335,19 @@ async def feeding_plan(
     )
     # Creep age band, generated from the same CREEP_BANDS table as the pure
     # creep_daily_kg twin in models.feed_rules (creep_band_label(lo) returns
-    # exactly the label of the band starting at lo). NULL on every non-CREEP
-    # row so ordinary buckets never split by age, and NULL on a CREEP row
-    # below creep_start_days — a milk-fed kid produces no creep line at all.
+    # exactly the label of the band starting at lo). Past weaning age a CREEP
+    # row (always a kid with its dam, below the dependent-kid bound) takes the
+    # terminal overdue band, the twin's creep_band_for(age, with_dam=True).
+    # NULL on every non-CREEP row so ordinary buckets never split by age, and
+    # NULL on a CREEP row below creep_start_days — a milk-fed kid produces no
+    # creep line at all.
+    overdue_band_label, overdue_band_kg = OVERDUE_CREEP_BAND
     band_by_age = case(
         *[
             (age_days.between(band_start, band_end), creep_band_label(band_start))
             for band_start, band_end, _kg in CREEP_BANDS
         ],
+        (age_days > weaning_days, overdue_band_label),
         else_=None,
     )
     creep_band = case((recipe_code == "CREEP", band_by_age), else_=None)
@@ -393,6 +405,7 @@ async def feeding_plan(
     creep_kg_by_band = {
         creep_band_label(band_start): kg for band_start, _band_end, kg in CREEP_BANDS
     }
+    creep_kg_by_band[overdue_band_label] = overdue_band_kg
 
     # Each configured recipe's dry-matter fraction, from its as-fed lines in
     # one query. The virtual quarantine ration is the dry stover alone; a
@@ -431,6 +444,7 @@ async def feeding_plan(
         key=lambda row: (order.get(row[0], 99), row[1], row[3] or ""),
     ):
         note: str | None = None
+        weaning_overdue = False
         mean_weight_kg: float | None = None
         dmi_target: Decimal | None = None
         line_dm = dm_by_recipe.get(recipe_code)
@@ -440,6 +454,11 @@ async def feeding_plan(
             # and is never weight-scaled.
             kg_per_head = creep_kg_by_band[band]
             basis = "flat"
+            if band == overdue_band_label:
+                # Kids past weaning age still with their dam: the weaning duty
+                # is late (or weak kids are held back). Say so on the line.
+                weaning_overdue = True
+                note = WEANING_OVERDUE_NOTE
         else:
             # The seeded default is kg as fed of the bucket's primary
             # recipe; another recipe the bucket is fed (quarantine stover,
@@ -528,6 +547,7 @@ async def feeding_plan(
                     else None
                 ),
                 "dmi_target_kg_per_head": _grams(dmi_target) if dmi_target is not None else None,
+                "weaning_overdue": weaning_overdue,
             }
         )
     return lines

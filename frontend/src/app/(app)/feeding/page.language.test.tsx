@@ -61,6 +61,33 @@ const WEIGHED_BREEDING_LINE = {
   dmi_target_kg_per_head: 0.9,
 };
 
+// feeding-04: kids still with their dam in RECOVERY past day 60 stay on the
+// terminal creep band; the API flags the line so the note is localized.
+const OVERDUE_CREEP_LINE = {
+  line_id: "RECOVERY:CREEP:creep:61+ d",
+  allocation_id: "RECOVERY:CREEP",
+  segment: "CREEP_BAND",
+  bucket: "RECOVERY",
+  recipe_code: "CREEP",
+  recipe_name: "Creep feed",
+  heads: 2,
+  kg_per_head: 0.3,
+  daily_kg: 0.6,
+  shifts: [
+    { shift: "MORNING", pct: 40, kg: 0.24, time: "6:30 AM" },
+    { shift: "AFTERNOON", pct: 20, kg: 0.12, time: "1:30 PM" },
+    { shift: "NIGHT", pct: 40, kg: 0.24, time: "7:30 PM" },
+  ],
+  creep_band: "61+ d",
+  basis: "flat",
+  mean_weight_kg: null,
+  note: "weaning overdue — complete the weaning duty",
+  dm_kg_per_head: 0.27,
+  recipe_dm_pct: 90,
+  dmi_target_kg_per_head: null,
+  weaning_overdue: true,
+};
+
 describe("FeedingPage language wiring", () => {
   beforeEach(() => {
     server.use(
@@ -160,6 +187,56 @@ describe("FeedingPage language wiring", () => {
       (await screen.findAllByText("సుమారు 0.90 కి.గ్రా పొడి పదార్థం, దేహ బరువులో 3.0%")).length,
     ).toBeGreaterThan(0);
     expect(screen.queryByText(/dry matter/)).not.toBeInTheDocument();
+  });
+
+  it("localizes the overdue-weaning creep note from the API flag", async () => {
+    server.use(planHandler([OVERDUE_CREEP_LINE]));
+    const { unmount } = renderWithProviders(
+      <LanguageProvider>
+        <FeedingPage />
+      </LanguageProvider>,
+    );
+    expect(
+      (await screen.findAllByText("weaning overdue — complete the weaning duty")).length,
+    ).toBeGreaterThan(0);
+    unmount();
+
+    localStorage.setItem(LANGUAGE_STORAGE_KEY, "te");
+    renderWithProviders(
+      <LanguageProvider>
+        <FeedingPage />
+      </LanguageProvider>,
+    );
+    expect(
+      (
+        await screen.findAllByText(
+          "పాలు మాన్పించడం ఆలస్యమైంది — పిల్లలకు పాలు తొలగించే పని పూర్తి చేయండి",
+        )
+      ).length,
+    ).toBeGreaterThan(0);
+    // The server's English note is replaced, never shown alongside.
+    expect(screen.queryByText(/weaning overdue/)).not.toBeInTheDocument();
+  });
+
+  it("still renders an unflagged server note verbatim", async () => {
+    server.use(
+      planHandler([
+        {
+          ...OVERDUE_CREEP_LINE,
+          line_id: "RECOVERY:CREEP:creep:46–60 d",
+          creep_band: "46–60 d",
+          note: "server note",
+          weaning_overdue: false,
+        },
+      ]),
+    );
+    renderWithProviders(
+      <LanguageProvider>
+        <FeedingPage />
+      </LanguageProvider>,
+    );
+    expect((await screen.findAllByText("server note")).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/weaning overdue/)).not.toBeInTheDocument();
   });
 
   it("keeps the catalog kg floor identical to the shared persisted-kg constant", () => {

@@ -2852,6 +2852,7 @@ const en = {
   "feeding.plan.scaledFromMean": "scaled from mean {kg} kg",
   "feeding.plan.dryMatter": "approx. {kg} kg dry matter",
   "feeding.plan.dryMatterPctBw": "approx. {kg} kg dry matter, {pct}% of body weight",
+  "feeding.plan.weaningOverdue": "weaning overdue — complete the weaning duty",
   "feeding.plan.recordedLine": "Recorded {dispensed} / {daily} kg",
   "feeding.plan.recordedAllocation": "Shared allocation recorded {dispensed} / {daily} kg",
   "feeding.plan.sharedSegments": "shared across {count} segments",

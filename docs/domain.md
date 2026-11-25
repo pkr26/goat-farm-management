@@ -106,7 +106,12 @@ refuse, fail-closed) until a vet records a referenced clearance. The dashboard's
   matter on a bucket's other recipe (quarantine days 1–3: 0.85 kg dry stover). Every plan
   line shows the dry matter it carries; breeding bucks carry a +0.5 kg supplement line. RESTING switches MAINTENANCE_75_25 →
   FLUSH_70_30 at day 10; MALE_KIDS switch LACTATING_60_40 → FATTENING_50_50 at day 91;
-  creep feed ramps 0.1/0.2/0.3 kg by age band from day 14.
+  creep feed ramps 0.1/0.2/0.3 kg by age band from day 14. Kids with their dam in
+  RECOVERY are creep-fed until they actually leave RECOVERY (bounded at the 12-month
+  first-service age, so a young mother is never read as a kid): past day 60 (weaning
+  duty late, or weak kids held back) they stay on the 0.3 kg "61+ d" band, flagged
+  "weaning overdue", never on the doe's lactating TMR, and a kid's weight never enters
+  the doe line's mean (that line is priced on the does alone).
 - Core vaccines: FMD (6-monthly, Sep/Mar), PPR (annual app default; confirm the local
   veterinary/public-health programme before deployment), ET (annual, pre-monsoon), HS
   (first dose 6 months), Goat Pox, TT, plus pre-kidding ET+TT 4–6 weeks before due date.
