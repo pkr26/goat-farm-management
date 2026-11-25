@@ -1839,6 +1839,12 @@ const te: Partial<Record<MessageKey, string>> = {
   "feedingRecipes.allocationTitle": "బకెట్ → రెసిపీ కేటాయింపు (సూచన)",
   "feedingRecipes.col.bucket": "బకెట్",
   "feedingRecipes.col.feed": "మేత",
+  "feedingRecipes.composition.dm": "పొడి పదార్థం {pct}%",
+  "feedingRecipes.composition.caP": "కాల్షియం:ఫాస్ఫరస్ {ratio}:1",
+  "feedingRecipes.composition.caPUnknown": "కాల్షియం:ఫాస్ఫరస్ తెలియదు",
+  "feedingRecipes.composition.salt": "100 కిలోల మేతలో ఉప్పు {kg} కిలోలు",
+  "feedingRecipes.composition.note":
+    "ఇవి పుస్తకాల్లోని సగటు లెక్కలు — మేతను ల్యాబ్‌లో పరీక్ష చేయించి నిర్ధారించుకోండి. మగ పిల్లలకు మూత్రంలో రాళ్లు రాకుండా కాల్షియం:ఫాస్ఫరస్ కనీసం 2:1 ఉండాలి.",
 
   // ---------- ఆర్థికం: భీమా రిజిస్టర్ ----------
   "finance.nav.ledger": "లెడ్జర్",

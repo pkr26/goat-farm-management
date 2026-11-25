@@ -11339,7 +11339,7 @@
           "feeding"
         ],
         "summary": "List Recipes",
-        "description": "All feed recipes (with lines) + the bucket allocation reference table.",
+        "description": "All feed recipes (with lines and their book-value dry matter, Ca:P and\nsalt) + the bucket allocation reference table.",
         "operationId": "list_recipes_api_feeding_recipes_get",
         "security": [
           {
@@ -27116,6 +27116,42 @@
             "type": "array",
             "title": "Lines",
             "default": []
+          },
+          "dm_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dm Pct",
+            "description": "Dry matter, % of the as-fed mass: the figure the feeding plan converts dry-matter rations with (green fodder 25%, dry fodder 88%, concentrate 90%)."
+          },
+          "ca_p_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ca P Ratio",
+            "description": "Calcium:phosphorus ratio (x:1) from typical book values on a dry-matter basis, with a conservative Ca 20 / P 12 mineral mixture; null when an ingredient has no book value. Male rations need at least 2:1 against urinary stones."
+          },
+          "salt_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Salt Pct",
+            "description": "Salt, kg per 100 kg as fed."
           }
         },
         "type": "object",

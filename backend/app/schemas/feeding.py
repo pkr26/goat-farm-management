@@ -131,6 +131,27 @@ class FeedRecipeOut(BaseModel):
     name: str
     description: str | None
     lines: list[FeedRecipeLineOut] = []
+    # Composition from book values (feeding-03), filled from the lines by the
+    # API; an estimate to confirm with a feed test, not an analysis.
+    dm_pct: float | None = Field(
+        default=None,
+        description=(
+            "Dry matter, % of the as-fed mass: the figure the feeding plan converts "
+            "dry-matter rations with (green fodder 25%, dry fodder 88%, concentrate 90%)."
+        ),
+    )
+    ca_p_ratio: float | None = Field(
+        default=None,
+        description=(
+            "Calcium:phosphorus ratio (x:1) from typical book values on a dry-matter basis, "
+            "with a conservative Ca 20 / P 12 mineral mixture; null when an ingredient has "
+            "no book value. Male rations need at least 2:1 against urinary stones."
+        ),
+    )
+    salt_pct: float | None = Field(
+        default=None,
+        description="Salt, kg per 100 kg as fed.",
+    )
 
 
 class FeedingRecordOut(BaseModel):

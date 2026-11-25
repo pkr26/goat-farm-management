@@ -1879,6 +1879,12 @@ const en = {
   "feedingRecipes.allocationTitle": "Bucket → recipe allocation (reference)",
   "feedingRecipes.col.bucket": "Bucket",
   "feedingRecipes.col.feed": "Feed",
+  "feedingRecipes.composition.dm": "Dry matter {pct}%",
+  "feedingRecipes.composition.caP": "Ca:P {ratio}:1",
+  "feedingRecipes.composition.caPUnknown": "Ca:P not known",
+  "feedingRecipes.composition.salt": "Salt {kg} kg per 100 kg",
+  "feedingRecipes.composition.note":
+    "Book values — confirm with a feed test. Male kids need Ca:P of at least 2:1 against urinary stones.",
 
   // ---------- finance: insurance register ----------
   "finance.nav.ledger": "Ledger",

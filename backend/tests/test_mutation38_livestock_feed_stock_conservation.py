@@ -28,11 +28,14 @@ async def test_two_fractional_real_mixes_conserve_each_ingredient_and_finished_f
         item["ingredient"]: Decimal(str(item["qty_on_hand"]))
         for item in await get_inventory(client, owner)
     }
-    # Literal60/30/9/1 recipe, exact Hamilton grams602/301/90/10 per1003g.
-    assert inventory["Crushed maize"] == Decimal("998.796")
+    # Literal 59/30/8/1/1.5/0.5 recipe (feeding-03), exact Hamilton grams
+    # 592/301/80/10/15/5 per 1003 g.
+    assert inventory["Crushed maize"] == Decimal("998.816")
     assert inventory["Soya DOC"] == Decimal("999.398")
-    assert inventory["Maize DDGS"] == Decimal("999.820")
+    assert inventory["Maize DDGS"] == Decimal("999.840")
     assert inventory["Mineral mix"] == Decimal("999.980")
+    assert inventory["Limestone (feed-grade calcite)"] == Decimal("999.970")
+    assert inventory["Salt"] == Decimal("999.990")
     stock = await client.get("/api/feeding/finished-stock", headers=owner)
     assert stock.status_code == 200, stock.text
     assert len(stock.json()) == 1 and stock.json()[0]["qty_on_hand"] == 2.006
@@ -132,7 +135,7 @@ async def test_native_mix_accepts_a_single_six_decimal_reference_quantum_at_mass
         ).scalar_one()
         assert farm is not None and db.autoflush is False
         maize = next(line for line in recipe.lines if line.ingredient == "Crushed maize")
-        maize.kg_per_100kg = 60.000001
+        maize.kg_per_100kg = 59.000001  # the seeded 59 kg plus one reference quantum
         try:
             try:
                 mixed = await mix_feed_batch(db, farm, recipe.code, 1)

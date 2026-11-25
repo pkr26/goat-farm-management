@@ -49,8 +49,10 @@ from app.models import (
 )
 from app.models.enums import IngredientCategory
 from app.models.feed_rules import (
+    AMMONIUM_CHLORIDE_INGREDIENT,
     CREEP_KG_PER_HEAD,
     DEPENDENT_KID_MAX_AGE_DAYS,
+    LIMESTONE_INGREDIENT,
     creep_band_label,
     creep_daily_kg,
     recipe_for_context,
@@ -71,6 +73,8 @@ WORKER_PW = "workerpass123"
 GREEN = "Super Napier green fodder"
 STOVER = "Dry jowar stover"
 MINERAL = "Mineral mix"
+LIMESTONE = LIMESTONE_INGREDIENT
+AMMONIUM_CHLORIDE = AMMONIUM_CHLORIDE_INGREDIENT
 ALL_RECIPE_CODES = [
     "FATTENING_50_50",
     "LACTATING_60_40",
@@ -109,10 +113,13 @@ BUCKET_DEFAULT_KG = {
     "FEMALE_KIDS": 0.75,
 }
 
-# Seeded per-farm ingredients in (category, ingredient) sort order.
+# Seeded per-farm ingredients in (category, ingredient) sort order
+# (feeding-03 added limestone and ammonium chloride: 12 rows).
 EXPECTED_INVENTORY_ORDER = [
+    "Ammonium chloride (feed grade)",
     "Crushed maize",
     "DORB",
+    "Limestone (feed-grade calcite)",
     "Maize DDGS",
     "Mineral mix",
     "Mustard DOC",
@@ -123,16 +130,20 @@ EXPECTED_INVENTORY_ORDER = [
     "Super Napier green fodder",
 ]
 
-# SPEC recipe 1: FATTENING_50_50 lines (kg per 100 kg batch).
+# SPEC recipe 1: FATTENING_50_50 lines (kg per 100 kg batch), urinary-stone
+# safe since feeding-03: DORB out, DDGS 10 -> 5, maize 17.5 -> 23, soya
+# 7.5 -> 10, plus limestone, salt and ammonium chloride (Ca:P ~2.2:1).
 FATTENING_LINES = {
     GREEN: 30.0,
     STOVER: 20.0,
-    "Crushed maize": 17.5,
-    "Maize DDGS": 10.0,
-    "Soya DOC": 7.5,
+    "Crushed maize": 23.0,
+    "Maize DDGS": 5.0,
+    "Soya DOC": 10.0,
     "Mustard DOC": 7.5,
-    "DORB": 6.0,
     MINERAL: 1.5,
+    LIMESTONE: 1.5,
+    "Salt": 1.0,
+    AMMONIUM_CHLORIDE: 0.5,
 }
 
 
@@ -1927,7 +1938,7 @@ async def test_dispense_sql_injection_recipe_rejected_safely(client: httpx.Async
     assert payload not in resp.text  # validation responses do not reflect input
     # nothing recorded, tables intact
     assert (await get_plan(client, headers))["records"] == []
-    assert len(await get_inventory(client, headers)) == 10
+    assert len(await get_inventory(client, headers)) == 12
 
 
 async def test_dispense_very_long_recipe_code_rejected_safely(client: httpx.AsyncClient) -> None:
@@ -1993,7 +2004,16 @@ async def test_recipes_response_shape(client: httpx.AsyncClient) -> None:
     headers = await owner_with_farm(client)
     body = (await client.get("/api/feeding/recipes", headers=headers)).json()
     recipe = body["recipes"][0]
-    assert set(recipe) == {"id", "code", "name", "description", "lines"}
+    assert set(recipe) == {
+        "id",
+        "code",
+        "name",
+        "description",
+        "lines",
+        "dm_pct",
+        "ca_p_ratio",
+        "salt_pct",
+    }
     line = recipe["lines"][0]
     assert set(line) == {"ingredient", "kg_per_100kg", "category"}
 
@@ -2017,8 +2037,9 @@ async def test_recipes_line_categories_are_valid(client: httpx.AsyncClient) -> N
 
 
 async def test_recipes_fattening_lines_match_spec(client: httpx.AsyncClient) -> None:
-    """SPEC recipe 1: FATTENING_50_50 — Green 30, Dry 20, Maize 17.5, DDGS 10,
-    Soya DOC 7.5, Mustard DOC 7.5, DORB 6, Mineral 1.5."""
+    """SPEC recipe 1: FATTENING_50_50 — Green 30, Dry 20, Maize 23, DDGS 5,
+    Soya DOC 10, Mustard DOC 7.5, Mineral 1.5, Limestone 1.5, Salt 1,
+    Ammonium chloride 0.5 (feeding-03, urinary-stone safe)."""
     headers = await owner_with_farm(client)
     body = (await client.get("/api/feeding/recipes", headers=headers)).json()
     recipe = next(r for r in body["recipes"] if r["code"] == "FATTENING_50_50")
@@ -2028,14 +2049,22 @@ async def test_recipes_fattening_lines_match_spec(client: httpx.AsyncClient) -> 
 
 
 async def test_recipes_creep_is_dry_concentrate_only(client: httpx.AsyncClient) -> None:
-    """SPEC recipe 5: CREEP ≈ 60/30/10 + mineral, dry concentrate only."""
+    """SPEC recipe 5: CREEP ≈ 60/30/10 + mineral, dry concentrate only; since
+    feeding-03 maize 59 and DDGS 8 make room for limestone 1.5 and salt 0.5,
+    both concentrates, so the creep stays all-concentrate."""
     headers = await owner_with_farm(client)
     body = (await client.get("/api/feeding/recipes", headers=headers)).json()
     recipe = next(r for r in body["recipes"] if r["code"] == "CREEP")
     assert all(line["category"] == "CONCENTRATE" for line in recipe["lines"])
     lines = {line["ingredient"]: line["kg_per_100kg"] for line in recipe["lines"]}
-    assert lines["Crushed maize"] == 60.0
-    assert lines["Soya DOC"] == 30.0
+    assert lines == {
+        "Crushed maize": 59.0,
+        "Soya DOC": 30.0,
+        "Maize DDGS": 8.0,
+        MINERAL: 1.0,
+        LIMESTONE: 1.5,
+        "Salt": 0.5,
+    }
 
 
 async def test_recipes_allocation_table_covers_all_ten_buckets(client: httpx.AsyncClient) -> None:
@@ -2095,7 +2124,7 @@ async def test_mix_returns_the_recipe_payload(client: httpx.AsyncClient) -> None
     body = resp.json()
     assert body["code"] == "CREEP"
     assert body["name"] == "Creep feed"
-    assert len(body["lines"]) == 4
+    assert len(body["lines"]) == 6  # feeding-03: + limestone and salt
 
 
 async def test_mix_unknown_recipe_400(client: httpx.AsyncClient) -> None:
@@ -2358,7 +2387,10 @@ async def test_mix_one_kg_batch_rounding(client: httpx.AsyncClient) -> None:
 async def test_mix_largest_remainder_conserves_exact_batch_grams(
     client: httpx.AsyncClient,
 ) -> None:
-    """Independent HALF_UP line rounding consumed 102 g for this 100 g mix."""
+    """Independent HALF_UP line rounding would consume 103 g for this 100 g
+    mix (four 0.5 g lines rounded up). Largest remainder gives the two spare
+    grams to the zero-floor ammonium chloride first, then limestone (the
+    first of the three remaining 0.5 g ties by ingredient order)."""
     headers = await owner_with_farm(client)
     await stock_all(client, headers, 1.0)
     before = {
@@ -2379,14 +2411,16 @@ async def test_mix_largest_remainder_conserves_exact_batch_grams(
     }
     debits = {ingredient: before[ingredient] - after[ingredient] for ingredient in FATTENING_LINES}
     assert debits == {
-        "Crushed maize": Decimal("0.018"),
-        "DORB": Decimal("0.006"),
+        AMMONIUM_CHLORIDE: Decimal("0.001"),
+        "Crushed maize": Decimal("0.023"),
         STOVER: Decimal("0.020"),
-        GREEN: Decimal("0.030"),
-        "Maize DDGS": Decimal("0.010"),
-        MINERAL: Decimal("0.002"),
+        LIMESTONE: Decimal("0.002"),
+        "Maize DDGS": Decimal("0.005"),
+        MINERAL: Decimal("0.001"),
         "Mustard DOC": Decimal("0.007"),
-        "Soya DOC": Decimal("0.007"),
+        "Salt": Decimal("0.001"),
+        "Soya DOC": Decimal("0.010"),
+        GREEN: Decimal("0.030"),
     }
     assert sum(debits.values(), Decimal(0)) == Decimal("0.100")
     finished = await client.get("/api/feeding/finished-stock", headers=headers)
@@ -2397,7 +2431,9 @@ async def test_mix_largest_remainder_conserves_exact_batch_grams(
 async def test_mix_largest_remainder_tie_keeps_smallest_ingredient_positive(
     client: httpx.AsyncClient,
 ) -> None:
-    """At 50 g, CREEP's 0.5 g tie goes to zero-floor mineral, not 4.5 g DDGS."""
+    """At 100 g, CREEP's one spare gram ties at 0.5 g between 1.5 g limestone
+    (sorts first) and 0.5 g salt; it goes to the zero-floor salt, so the
+    batch mixes instead of being refused for a 0 g salt line."""
     headers = await owner_with_farm(client)
     await stock_all(client, headers, 1.0)
     before = {
@@ -2406,7 +2442,7 @@ async def test_mix_largest_remainder_tie_keeps_smallest_ingredient_positive(
     }
     resp = await client.post(
         "/api/feeding/mix",
-        json={"recipe_code": "CREEP", "batch_kg": 0.050},
+        json={"recipe_code": "CREEP", "batch_kg": 0.100},
         headers=headers,
     )
     assert resp.status_code == 200, resp.text
@@ -2418,15 +2454,19 @@ async def test_mix_largest_remainder_tie_keeps_smallest_ingredient_positive(
         ingredient: before[ingredient] - after[ingredient]
         for ingredient in (
             "Crushed maize",
+            LIMESTONE,
             "Maize DDGS",
             MINERAL,
+            "Salt",
             "Soya DOC",
         )
     } == {
-        "Crushed maize": Decimal("0.030"),
-        "Maize DDGS": Decimal("0.004"),
+        "Crushed maize": Decimal("0.059"),
+        LIMESTONE: Decimal("0.001"),
+        "Maize DDGS": Decimal("0.008"),
         MINERAL: Decimal("0.001"),
-        "Soya DOC": Decimal("0.015"),
+        "Salt": Decimal("0.001"),
+        "Soya DOC": Decimal("0.030"),
     }
 
 
@@ -2446,12 +2486,14 @@ async def test_mix_tiny_batch_rounds_need_to_zero(client: httpx.AsyncClient) -> 
 async def test_mix_rejects_when_hamilton_would_leave_a_positive_line_at_zero(
     client: httpx.AsyncClient,
 ) -> None:
-    """Enough total grams for eight lines is not enough for this formulation."""
+    """Enough total grams for ten lines is not enough for this formulation:
+    10 g leaves the ammonium chloride, limestone, mineral and salt lines at
+    0 g, so the mix is refused rather than distorted."""
     headers = await owner_with_farm(client)
     await stock_all(client, headers, 1.0)
     resp = await client.post(
         "/api/feeding/mix",
-        json={"recipe_code": "FATTENING_50_50", "batch_kg": 0.008},
+        json={"recipe_code": "FATTENING_50_50", "batch_kg": 0.010},
         headers=headers,
     )
     assert resp.status_code == 400, resp.text
@@ -2462,7 +2504,7 @@ async def test_mix_rejects_when_hamilton_would_leave_a_positive_line_at_zero(
     assert finished.json() == []
 
 
-async def test_mix_creep_only_touches_its_four_ingredients(client: httpx.AsyncClient) -> None:
+async def test_mix_creep_only_touches_its_six_ingredients(client: httpx.AsyncClient) -> None:
     headers = await owner_with_farm(client)
     await stock_all(client, headers, 500.0)
     resp = await client.post(
@@ -2474,12 +2516,17 @@ async def test_mix_creep_only_touches_its_four_ingredients(client: httpx.AsyncCl
     by_ingredient = {
         i["ingredient"]: i["qty_on_hand"] for i in await get_inventory(client, headers)
     }
-    assert by_ingredient["Crushed maize"] == pytest.approx(440.0)
+    assert by_ingredient["Crushed maize"] == pytest.approx(441.0)
     assert by_ingredient["Soya DOC"] == pytest.approx(470.0)
-    assert by_ingredient["Maize DDGS"] == pytest.approx(491.0)
+    assert by_ingredient["Maize DDGS"] == pytest.approx(492.0)
     assert by_ingredient[MINERAL] == pytest.approx(499.0)
+    assert by_ingredient[LIMESTONE] == pytest.approx(498.5)
+    assert by_ingredient["Salt"] == pytest.approx(499.5)
     assert by_ingredient[GREEN] == 500.0  # roughage untouched by a concentrate-only mix
     assert by_ingredient[STOVER] == 500.0
+    # No acidifier in a kid ration, and no rice bran in the creep.
+    assert by_ingredient[AMMONIUM_CHLORIDE] == 500.0
+    assert by_ingredient["DORB"] == 500.0
 
 
 async def test_mix_sequential_batches_accumulate(client: httpx.AsyncClient) -> None:
@@ -2560,11 +2607,12 @@ async def test_mix_unknown_extra_field_rejected(client: httpx.AsyncClient) -> No
 # ---------------------------------------------------------------------------
 # GET /api/feeding/inventory
 # ---------------------------------------------------------------------------
-async def test_inventory_seeded_with_ten_zero_stock_rows(client: httpx.AsyncClient) -> None:
-    """SPEC seed data: the 10 canonical ingredients, zero stock, reorder level 100."""
+async def test_inventory_seeded_with_twelve_zero_stock_rows(client: httpx.AsyncClient) -> None:
+    """SPEC seed data: the 12 canonical ingredients (feeding-03 added limestone
+    and ammonium chloride), zero stock, reorder level 100."""
     headers = await owner_with_farm(client)
     inventory = await get_inventory(client, headers)
-    assert len(inventory) == 10
+    assert len(inventory) == 12
     for item in inventory:
         assert item["qty_on_hand"] == 0.0
         assert item["unit"] == "kg"
@@ -2588,6 +2636,8 @@ async def test_inventory_categories_match_seed(client: httpx.AsyncClient) -> Non
     assert by_ingredient["Groundnut haulms"] == "ROUGHAGE_DRY"
     assert by_ingredient["Crushed maize"] == "CONCENTRATE"
     assert by_ingredient[MINERAL] == "CONCENTRATE"
+    assert by_ingredient[LIMESTONE] == "CONCENTRATE"
+    assert by_ingredient[AMMONIUM_CHLORIDE] == "CONCENTRATE"
 
 
 async def test_inventory_response_shape(client: httpx.AsyncClient) -> None:

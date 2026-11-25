@@ -8,6 +8,7 @@ import { Wheat } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 
 import { useListRecipesApiFeedingRecipesGet } from "@/api/generated/endpoints";
+import type { FeedRecipeOut } from "@/api/generated/models";
 import { DataTableCard } from "@/components/data-table-card";
 import { PageHeader } from "@/components/page-header";
 import { PermissionGate } from "@/components/permission-gate";
@@ -27,9 +28,45 @@ import {
 import { ApiError } from "@/lib/api-client";
 import { FEEDING_TABS, SectionNav } from "@/components/section-nav";
 import { useEnumLabel } from "@/lib/enum-labels";
+import { formatNumber } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { mapServerError } from "@/lib/server-error-phrases";
 import { usePermissions, type PermissionsState } from "@/lib/use-permissions";
+
+type TFn = ReturnType<typeof useT>;
+
+const ONE_DECIMAL: Intl.NumberFormatOptions = { maximumFractionDigits: 1 };
+const TWO_DECIMALS: Intl.NumberFormatOptions = { maximumFractionDigits: 2 };
+
+/** Book-value dry matter, Ca:P and salt of one recipe (feeding-03). The
+ * figures are estimates from typical composition tables, so the line always
+ * carries the "confirm with a feed test" note. A recipe the API could not
+ * value (no lines) shows nothing; an unknown Ca:P says so instead of
+ * guessing. */
+function RecipeComposition({ recipe, t }: { recipe: FeedRecipeOut; t: TFn }) {
+  const dm = recipe.dm_pct ?? null;
+  const caP = recipe.ca_p_ratio ?? null;
+  const salt = recipe.salt_pct ?? null;
+  if (dm === null && caP === null && salt === null) return null;
+  const parts = [
+    dm !== null ? t("feedingRecipes.composition.dm", { pct: formatNumber(dm, ONE_DECIMAL) }) : null,
+    caP !== null
+      ? t("feedingRecipes.composition.caP", { ratio: formatNumber(caP, ONE_DECIMAL) })
+      : t("feedingRecipes.composition.caPUnknown"),
+    salt !== null
+      ? t("feedingRecipes.composition.salt", { kg: formatNumber(salt, TWO_DECIMALS) })
+      : null,
+  ].filter((part): part is string => part !== null);
+  return (
+    <div
+      className="rounded-md border bg-muted/40 px-3 py-2 text-sm"
+      data-testid={`recipe-composition-${recipe.code}`}
+    >
+      <p className="font-medium tabular-nums">{parts.join(" · ")}</p>
+      <p className="text-xs text-muted-foreground">{t("feedingRecipes.composition.note")}</p>
+    </div>
+  );
+}
 
 export default function RecipesPage() {
   const perms = usePermissions();
@@ -116,7 +153,8 @@ function RecipesPageContent({ perms }: { perms: PermissionsState }) {
                 <p className="text-sm text-muted-foreground">{recipe.description}</p>
               )}
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-3">
+              <RecipeComposition recipe={recipe} t={t} />
               <Table>
                 <TableHeader>
                   <TableRow>

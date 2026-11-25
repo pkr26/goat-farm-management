@@ -19,6 +19,7 @@ a recipe is only 60-70% DM. The kg a worker puts in the bunk is therefore
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -336,6 +337,133 @@ def seeded_flat_kg(bucket: str, recipe_code: str) -> float:
     return as_fed_at_equal_dm(
         default, SEEDED_RECIPE_DM_FRACTION[primary], SEEDED_RECIPE_DM_FRACTION[recipe_code]
     )
+
+
+# ---------------------------------------------------------------------------
+# Minerals: urinary-stone (calculi) safety and salt
+# ---------------------------------------------------------------------------
+# Intact male kids on maize, DDGS, mustard cake and rice bran (all rich in
+# phosphorus, poor in calcium) form phosphatic urinary stones unless the
+# ration's calcium:phosphorus is at least about 2:1, it carries salt (more
+# water drunk, more dilute urine) and, for males only, a urine acidifier.
+# The seeded recipes carry feed-grade limestone and salt for that, and the
+# male finisher ammonium chloride. Ammonium chloride is never put in a ration
+# a pregnant or lactating doe eats.
+MINERAL_MIX_INGREDIENT = "Mineral mix"
+SALT_INGREDIENT = "Salt"
+LIMESTONE_INGREDIENT = "Limestone (feed-grade calcite)"
+AMMONIUM_CHLORIDE_INGREDIENT = "Ammonium chloride (feed grade)"
+
+
+@dataclass(frozen=True)
+class IngredientBookValues:
+    """Typical composition of one ingredient: dry matter as % of the as-fed
+    mass; calcium, phosphorus and crude protein as % of dry matter."""
+
+    dm_pct: Decimal
+    ca_pct: Decimal
+    p_pct: Decimal
+    cp_pct: Decimal
+
+
+def _book(dm: str, ca: str, p: str, cp: str) -> IngredientBookValues:
+    return IngredientBookValues(Decimal(dm), Decimal(ca), Decimal(p), Decimal(cp))
+
+
+# Book values for every seeded farm ingredient (typical Indian composition
+# tables, ICAR / NRC / Feedipedia ranges). The feeds take the same DM as the
+# category figure the feeding plan sizes rations on; only the near-pure
+# additives are drier. The mineral mixture is taken as the conservative BIS
+# type with Ca 20 / P 12 (a high-calcium Ca 32 / P 6 mix only raises Ca:P).
+# These are estimates for a CI floor, not an analysis: confirm the rations
+# with a feed-lab Ca + P test and the farm's vet or nutritionist.
+INGREDIENT_BOOK_VALUES: dict[str, IngredientBookValues] = {
+    "Super Napier green fodder": _book("25", "0.45", "0.30", "9.0"),
+    DRY_ROUGHAGE_INGREDIENT: _book("88", "0.35", "0.12", "4.5"),
+    "Groundnut haulms": _book("90", "1.30", "0.15", "11.0"),
+    "Crushed maize": _book("90", "0.03", "0.30", "9.0"),
+    "Maize DDGS": _book("90", "0.10", "0.85", "28.0"),
+    "Soya DOC": _book("90", "0.35", "0.70", "48.0"),
+    "Mustard DOC": _book("90", "0.70", "1.15", "36.0"),
+    "DORB": _book("90", "0.15", "1.60", "15.0"),
+    MINERAL_MIX_INGREDIENT: _book("95", "20.0", "12.0", "0"),
+    LIMESTONE_INGREDIENT: _book("99", "36.0", "0.02", "0"),
+    SALT_INGREDIENT: _book("100", "0", "0", "0"),
+    # Non-protein nitrogen; not counted as ration protein.
+    AMMONIUM_CHLORIDE_INGREDIENT: _book("100", "0", "0", "0"),
+}
+
+# CI floors (tests/test_feed_minerals.py). A ration fed to intact males on
+# concentrate needs Ca:P of at least 2:1; the others fed to kids and does at
+# least 1.5:1. Every TMR carries salt of at least 0.5 kg per 100 kg as fed.
+MIN_CA_P_MALE_RATION = Decimal("2.0")
+MIN_CA_P_RATION = Decimal("1.5")
+MIN_SALT_KG_PER_100KG = Decimal("0.5")
+# The Ca:P floor of each seeded recipe it applies to. MAINTENANCE_75_25 has
+# no floor yet: it is ~1.2:1 with the conservative mineral mix (~2.3:1 with
+# a high-calcium one) and its limestone awaits the vet's sign-off.
+RECIPE_MIN_CA_P: dict[str, Decimal] = {
+    "FATTENING_50_50": MIN_CA_P_MALE_RATION,
+    "LACTATING_60_40": MIN_CA_P_RATION,
+    "FLUSH_70_30": MIN_CA_P_RATION,
+    "CREEP": MIN_CA_P_RATION,
+}
+
+
+@dataclass(frozen=True)
+class RecipeMinerals:
+    """Book-value calcium, phosphorus and crude protein of a recipe, % of its
+    dry matter, and its calcium:phosphorus ratio."""
+
+    ca_pct: Decimal
+    p_pct: Decimal
+    cp_pct: Decimal
+    ca_p_ratio: Decimal
+
+
+def recipe_minerals(lines: Iterable[tuple[str, float | Decimal]]) -> RecipeMinerals | None:
+    """Book-value minerals of a recipe from its ``(ingredient, kg_per_100kg)``
+    lines, on a dry-matter basis (each line weighted by its kg x book DM).
+
+    ``None`` when any line's ingredient has no book value (a figure that
+    silently ignored a line would be worse than none), or when the recipe
+    has no dry matter or no phosphorus to divide by."""
+    dry_matter = Decimal(0)
+    calcium = Decimal(0)
+    phosphorus = Decimal(0)
+    protein = Decimal(0)
+    for ingredient, kg_per_100kg in lines:
+        book = INGREDIENT_BOOK_VALUES.get(ingredient)
+        if book is None:
+            return None
+        line_dm = Decimal(str(kg_per_100kg)) * book.dm_pct / 100
+        dry_matter += line_dm
+        calcium += line_dm * book.ca_pct
+        phosphorus += line_dm * book.p_pct
+        protein += line_dm * book.cp_pct
+    if dry_matter <= 0 or phosphorus <= 0:
+        return None
+    return RecipeMinerals(
+        ca_pct=calcium / dry_matter,
+        p_pct=phosphorus / dry_matter,
+        cp_pct=protein / dry_matter,
+        ca_p_ratio=calcium / phosphorus,
+    )
+
+
+def recipe_salt_kg_per_100kg(lines: Iterable[tuple[str, float | Decimal]]) -> Decimal:
+    """Salt in a recipe, kg per 100 kg as fed, normalised by the recipe's
+    own total (``Decimal(0)`` for an empty recipe)."""
+    total = Decimal(0)
+    salt = Decimal(0)
+    for ingredient, kg_per_100kg in lines:
+        quantity = Decimal(str(kg_per_100kg))
+        total += quantity
+        if ingredient == SALT_INGREDIENT:
+            salt += quantity
+    if total <= 0:
+        return Decimal(0)
+    return salt * 100 / total
 
 
 # One building per bucket (the daily simulation's physical layout): the

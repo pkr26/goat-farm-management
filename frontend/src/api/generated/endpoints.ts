@@ -10224,7 +10224,8 @@ export const getListRecipesApiFeedingRecipesGetUrl = () => {
 }
 
 /**
- * All feed recipes (with lines) + the bucket allocation reference table.
+ * All feed recipes (with lines and their book-value dry matter, Ca:P and
+ * salt) + the bucket allocation reference table.
  * @summary List Recipes
  */
 export const listRecipesApiFeedingRecipesGet = async ( options?: Parameters<typeof customInstance>[1]): Promise<listRecipesApiFeedingRecipesGetResponse> => {

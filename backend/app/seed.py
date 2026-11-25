@@ -27,7 +27,13 @@ from .models import (
     TaskStatus,
     VaccineTemplate,
 )
-from .models.feed_rules import GOAT_BUCKET_KG_PER_HEAD
+from .models.feed_rules import (
+    AMMONIUM_CHLORIDE_INGREDIENT,
+    GOAT_BUCKET_KG_PER_HEAD,
+    LIMESTONE_INGREDIENT,
+    MINERAL_MIX_INGREDIENT,
+    SALT_INGREDIENT,
+)
 from .models.species import GOAT_PROFILE
 from .permissions import (
     ROLE_PRESETS,
@@ -145,6 +151,17 @@ BUCKET_DEFINITIONS: list[tuple[Bucket, str, str, str, float]] = [
 ]
 
 # (code, name, description, lines=[(ingredient, kg_per_100kg, category)])
+# Urinary-stone (calculi) safety (feeding-03): maize, DDGS, mustard cake and
+# rice bran are rich in phosphorus and poor in calcium, so every TMR carries
+# salt and feed-grade limestone, and the male finisher ammonium chloride.
+# Book-value Ca:P with the conservative Ca 20 / P 12 mineral mix
+# (models.feed_rules.recipe_minerals; floors in RECIPE_MIN_CA_P): FATTENING
+# 2.2, LACTATING 1.8, FLUSH 1.5, CREEP 1.6. Ammonium chloride stays out of
+# LACTATING (late-pregnant and nursing does) and every other doe or kid
+# ration. The additives replace concentrate kg for kg, so each recipe keeps
+# its roughage:concentrate split and dry matter. Pending vet sign-off and a
+# feed-lab Ca + P test. Existing databases change only through the guarded
+# data migration d3f5a7c9e1b2.
 FEED_RECIPES: list[tuple[str, str, str, list[tuple[str, float, str]]]] = [
     (
         "FATTENING_50_50",
@@ -153,12 +170,15 @@ FEED_RECIPES: list[tuple[str, str, str, list[tuple[str, float, str]]]] = [
         [
             (GREEN, 30, WET),
             (DRY_STOVER, 20, DRY),
-            ("Crushed maize", 17.5, CONC),
-            ("Maize DDGS", 10, CONC),
-            ("Soya DOC", 7.5, CONC),
+            ("Crushed maize", 23, CONC),
+            ("Maize DDGS", 5, CONC),
+            ("Soya DOC", 10, CONC),
             ("Mustard DOC", 7.5, CONC),
-            ("DORB", 6, CONC),
-            ("Mineral mix", 1.5, CONC),
+            (MINERAL_MIX_INGREDIENT, 1.5, CONC),
+            (LIMESTONE_INGREDIENT, 1.5, CONC),
+            (SALT_INGREDIENT, 1.0, CONC),
+            # About 250 mg/kg body weight a day at the planned intake; males only.
+            (AMMONIUM_CHLORIDE_INGREDIENT, 0.5, CONC),
         ],
     ),
     (
@@ -172,8 +192,10 @@ FEED_RECIPES: list[tuple[str, str, str, list[tuple[str, float, str]]]] = [
             ("Maize DDGS", 4.8, CONC),
             ("Soya DOC", 6, CONC),
             ("Mustard DOC", 10, CONC),
-            ("DORB", 4, CONC),
-            ("Mineral mix", 1.2, CONC),
+            ("DORB", 2, CONC),
+            (MINERAL_MIX_INGREDIENT, 1.2, CONC),
+            (LIMESTONE_INGREDIENT, 1.0, CONC),
+            (SALT_INGREDIENT, 1.0, CONC),
         ],
     ),
     (
@@ -188,8 +210,8 @@ FEED_RECIPES: list[tuple[str, str, str, list[tuple[str, float, str]]]] = [
             ("Soya DOC", 3, CONC),
             ("Mustard DOC", 3.75, CONC),
             ("DORB", 5.25, CONC),
-            ("Mineral mix", 2.0, CONC),
-            ("Salt", 1.0, CONC),
+            (MINERAL_MIX_INGREDIENT, 2.0, CONC),
+            (SALT_INGREDIENT, 1.0, CONC),
         ],
     ),
     (
@@ -203,8 +225,10 @@ FEED_RECIPES: list[tuple[str, str, str, list[tuple[str, float, str]]]] = [
             ("Maize DDGS", 4.5, CONC),
             ("Soya DOC", 4.5, CONC),
             ("Mustard DOC", 4.5, CONC),
-            ("DORB", 5.1, CONC),
-            ("Mineral mix", 0.9, CONC),
+            ("DORB", 3.6, CONC),
+            (MINERAL_MIX_INGREDIENT, 0.9, CONC),
+            (LIMESTONE_INGREDIENT, 0.5, CONC),
+            (SALT_INGREDIENT, 1.0, CONC),
         ],
     ),
     (
@@ -212,10 +236,12 @@ FEED_RECIPES: list[tuple[str, str, str, list[tuple[str, float, str]]]] = [
         "Creep feed",
         "Kids weeks 2–8, dry concentrate only (approx 60/30/10 + mineral)",
         [
-            ("Crushed maize", 60, CONC),
+            ("Crushed maize", 59, CONC),
             ("Soya DOC", 30, CONC),
-            ("Maize DDGS", 9, CONC),
-            ("Mineral mix", 1, CONC),
+            ("Maize DDGS", 8, CONC),
+            (MINERAL_MIX_INGREDIENT, 1, CONC),
+            (LIMESTONE_INGREDIENT, 1.5, CONC),
+            (SALT_INGREDIENT, 0.5, CONC),
         ],
     ),
 ]
@@ -300,8 +326,13 @@ FARM_INGREDIENTS: list[tuple[str, str]] = [
     ("Soya DOC", CONC),
     ("Mustard DOC", CONC),
     ("DORB", CONC),
-    ("Mineral mix", CONC),
-    ("Salt", CONC),
+    (MINERAL_MIX_INGREDIENT, CONC),
+    (SALT_INGREDIENT, CONC),
+    # feeding-03 additives. A farm created before them gets both rows from
+    # the post-readiness legacy repair at 0 kg, so mixing a recipe that
+    # needs them refuses with a shortage until they are bought.
+    (LIMESTONE_INGREDIENT, CONC),
+    (AMMONIUM_CHLORIDE_INGREDIENT, CONC),
 ]
 
 

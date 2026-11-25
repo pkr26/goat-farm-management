@@ -145,8 +145,9 @@ SECONDARY_RECIPES = {
 STEP = Fraction(5, 100)
 PRE_DM_MIGRATION_REVISION = "ff6a7b8c9d01"
 DM_MIGRATION_REVISION = "a2d4f6b8c0e1"
-# feeding-02's bucket ration revision chains after DM_MIGRATION_REVISION.
-HEAD_REVISION = "c5e7a9b1d3f4"
+# feeding-02's bucket ration revision (c5e7a9b1d3f4) chains after
+# DM_MIGRATION_REVISION, and feeding-03's recipe revision after it: the head.
+HEAD_REVISION = "d3f5a7c9e1b2"
 
 
 def _seed_recipe_dm() -> dict[str, Fraction]:
@@ -1091,8 +1092,8 @@ async def test_dm_migration_round_trips_a_deployed_database_through_alembic(
     OWN old (upgrade) or new (downgrade) seeded value move; everything else,
     farm settings and feeding records included, is untouched.
 
-    The database starts at feeding-02's head (HEAD_REVISION), whose own
-    revision archives legacy farm settings; the round trip therefore
+    The database starts at the head (HEAD_REVISION), past feeding-02's
+    revision, which archives legacy farm settings; the round trip therefore
     upgrades to DM_MIGRATION_REVISION itself, and only the final step to the
     head shows feeding-02 archiving the (now pre-release) settings."""
     headers = await owner_with_farm(client)

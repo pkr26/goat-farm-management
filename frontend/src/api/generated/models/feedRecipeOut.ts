@@ -12,4 +12,10 @@ export interface FeedRecipeOut {
   name: string;
   description: string | null;
   lines?: FeedRecipeLineOut[];
+  /** Dry matter, % of the as-fed mass: the figure the feeding plan converts dry-matter rations with (green fodder 25%, dry fodder 88%, concentrate 90%). */
+  dm_pct?: number | null;
+  /** Calcium:phosphorus ratio (x:1) from typical book values on a dry-matter basis, with a conservative Ca 20 / P 12 mineral mixture; null when an ingredient has no book value. Male rations need at least 2:1 against urinary stones. */
+  ca_p_ratio?: number | null;
+  /** Salt, kg per 100 kg as fed. */
+  salt_pct?: number | null;
 }

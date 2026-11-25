@@ -112,6 +112,19 @@ refuse, fail-closed) until a vet records a referenced clearance. The dashboard's
   kid): past day 60 (weaning duty late, or weak kids held back) they stay on the 0.3 kg
   "61+ d" band, flagged "weaning overdue", never on the doe's lactating TMR, and a kid's
   weight never enters the doe line's mean (that line is priced on the does alone).
+- Rations and urinary stones: intact male kids eat LACTATING_60_40 (day 61–90) and
+  FATTENING_50_50 (day 91 to sale), whose maize, DDGS, mustard cake and rice bran are
+  phosphorus-rich. Every TMR therefore carries salt (at least 0.5 kg per 100 kg; 1 kg in
+  the adult TMRs, 0.5 kg in creep) and feed-grade limestone, and the male finisher also
+  carries 0.5 kg ammonium chloride (a urine acidifier, about 250 mg/kg body weight a day)
+  with no rice bran and DDGS cut to 5 kg. Ammonium chloride is never in a ration a
+  pregnant or nursing doe eats (LACTATING_60_40 has none). Book-value calcium:phosphorus,
+  with a conservative Ca 20 / P 12 mineral mixture: FATTENING about 2.2:1 (CI floor 2.0),
+  LACTATING 1.8, FLUSH 1.5, CREEP 1.6 (floor 1.5); MAINTENANCE_75_25 is about 1.2 and
+  awaits the vet's call on limestone. The recipes page shows each recipe's dry matter,
+  Ca:P and salt as book values to confirm with a feed test. Farms get the limestone and
+  ammonium chloride inventory rows at 0 kg, and mixing a recipe that needs them refuses
+  until they are bought.
 - Farm ration: a manager can fix one per-head amount (kg as fed) per bucket from the
   bucket card's "Daily ration" dialog. It replaces the automatic amount on every adult
   line of that bucket, weighed or not; breeding bucks get it plus their +0.5 kg

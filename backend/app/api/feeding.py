@@ -11,6 +11,7 @@ from sqlalchemy.orm import selectinload
 
 from ..deps import CurrentFarm, CurrentUser, DbSession, require_perm
 from ..models import FeedFinishedStock, FeedingRecord, FeedInventory, FeedRecipe
+from ..models.feed_rules import recipe_dm_fraction, recipe_minerals, recipe_salt_kg_per_100kg
 from ..schemas.animals import BucketStr
 from ..schemas.common import COMMON_ERROR_RESPONSES, MAX_INT32_ID, MAX_PAGE_OFFSET
 from ..schemas.feeding import (
@@ -264,14 +265,42 @@ async def feeding_history(
     )
 
 
+_PCT_QUANTUM = Decimal("0.01")
+
+
+def _recipe_out(recipe: FeedRecipe) -> FeedRecipeOut:
+    """A recipe with its book-value dry matter, Ca:P and salt (feeding-03),
+    computed from its configured lines."""
+    out = FeedRecipeOut.model_validate(recipe)
+    if not recipe.lines:
+        return out
+    dm = recipe_dm_fraction([(line.kg_per_100kg, line.category) for line in recipe.lines])
+    amounts = [(line.ingredient, line.kg_per_100kg) for line in recipe.lines]
+    minerals = recipe_minerals(amounts)
+    return out.model_copy(
+        update={
+            "dm_pct": float((dm * 100).quantize(_PCT_QUANTUM, rounding=ROUND_HALF_UP)),
+            "ca_p_ratio": (
+                float(minerals.ca_p_ratio.quantize(_PCT_QUANTUM, rounding=ROUND_HALF_UP))
+                if minerals is not None
+                else None
+            ),
+            "salt_pct": float(
+                recipe_salt_kg_per_100kg(amounts).quantize(_PCT_QUANTUM, rounding=ROUND_HALF_UP)
+            ),
+        }
+    )
+
+
 @router.get("/recipes")
 async def list_recipes(db: DbSession, farm: CurrentFarm, perms: FeedingView) -> RecipeListOut:
-    """All feed recipes (with lines) + the bucket allocation reference table."""
+    """All feed recipes (with lines and their book-value dry matter, Ca:P and
+    salt) + the bucket allocation reference table."""
     result = await db.execute(
         select(FeedRecipe).options(selectinload(FeedRecipe.lines)).order_by(FeedRecipe.id)
     )
     return RecipeListOut(
-        recipes=[FeedRecipeOut.model_validate(recipe) for recipe in result.scalars().all()],
+        recipes=[_recipe_out(recipe) for recipe in result.scalars().all()],
         allocation=[
             BucketAllocationOut(bucket=bucket, allocation=allocation)
             for bucket, allocation in bucket_allocation_reference()
@@ -319,7 +348,7 @@ async def mix_batch(
             raise HTTPException(status_code=400, detail="; ".join(exc.shortages)) from None
         except ValueError as exc:  # unknown recipe (batch_kg bounds are schema-level)
             raise HTTPException(status_code=400, detail=str(exc)) from None
-        return FeedRecipeOut.model_validate(recipe)
+        return _recipe_out(recipe)
 
     return await execute_idempotent(
         db,
