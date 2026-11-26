@@ -182,10 +182,11 @@ describe("FeedingPage overdue-weaning creep line (feeding-04)", () => {
     expect(TE_NOTE).not.toBe(EN_NOTE);
     expect(TE_NOTE).toMatch(/[ఀ-౿]/);
     expect(TE_NOTE).not.toMatch(/[A-Za-z]/);
-    // The duty board labels WEANING "పాలు తొలగింపు"; the note must point at
-    // that same duty, not a differently worded one.
-    expect(enumLabel("taskCategory", "WEANING", "te")).toBe("పాలు తొలగింపు");
-    expect(TE_NOTE).toContain("పాలు తొలగి");
+    // The duty board labels WEANING "పాలు మాన్పించడం" (frontend-01: the old
+    // "పాలు తొలగింపు" read as 'remove the milk'); the note must point at that
+    // same duty, not a differently worded one.
+    expect(enumLabel("taskCategory", "WEANING", "te")).toBe("పాలు మాన్పించడం");
+    expect(TE_NOTE).toContain("పాలు మాన్పించే పని");
   });
 
   it("shows the note only on the overdue line, once per surface, in English", async () => {

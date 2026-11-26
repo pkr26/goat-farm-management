@@ -346,15 +346,18 @@ const en = {
   // services); a missing or unknown key falls back to the payload's own
   // English `title`. `{month}` args arrive as English month names and resolve
   // through the taskGen.month.* keys; `*_date` args are ISO and render
-  // through the locale-aware formatDate.
+  // through the locale-aware formatDate. `{bucket}` is a pen code that renders
+  // through enumLabel (frontend-01: no raw pen codes in titles); the duties
+  // that name a fixed destination pen get it from the renderer when the
+  // payload carries none (lib/task-title.ts DESTINATION_BUCKETS).
   "taskGen.pregnancy_check": "Pregnancy check: {tag} (bred {breeding_date})",
   "taskGen.return_to_heat_watch":
     "Return-to-heat watch: {tag} — days 18–21 post-service; a standing heat means the service failed; record the observation early",
   "taskGen.pre_kidding_vaccine": "Pre-kidding ET+TT vaccine: {tag}",
   "taskGen.pre_kidding_vaccine_booster": "Pre-kidding ET+TT vaccine booster: {tag}",
-  "taskGen.move_to_delivery": "Move {tag} to DELIVERY (kidding in ~2 weeks)",
+  "taskGen.move_to_delivery": "Move {tag} to {bucket} (kidding in ~2 weeks)",
   "taskGen.move_to_pregnancy_late":
-    "Move {tag} to PREGNANCY_LATE (gestation day 100 — ration step-up)",
+    "Move {tag} to {bucket} (gestation day 100 — ration step-up)",
   "taskGen.birthing_kit_check":
     "Birthing kit check: {tag} due {kidding_date} — 7% iodine+cup, towels, disinfected scissors, lubricant, gloves, lamp, thermometer, tube+syringe, colostrum+electrolytes, weigh sling, ear tags+applicator",
   "taskGen.kidding_watch":
@@ -362,8 +365,8 @@ const en = {
   "taskGen.kidding_watch_due":
     "Kidding watch: {tag} (due {kidding_date}) — labor watch through the night; assist after 30 min straining w/o progress; call vet if 15–20 min unresolved",
   "taskGen.kidding_due": "Kidding due: {tag}",
-  "taskGen.wean_kids": "Wean kids of {tag}; doe → RESTING",
-  "taskGen.move_to_resting": "Move {tag} to RESTING after postpartum recovery",
+  "taskGen.wean_kids": "Wean kids of {tag}; doe → {bucket}",
+  "taskGen.move_to_resting": "Move {tag} to {bucket} after postpartum recovery",
   "taskGen.post_kidding_dam_check":
     "Post-kidding dam check: {tag} — placenta passed? udder/mastitis check, warm water, light feed, clean hindquarters",
   "taskGen.kidding_stall_cleanout":
@@ -415,12 +418,12 @@ const en = {
   "taskGen.quarantine_liver_tonic": "Days 5–9: liver tonic in water + Vitamin AD3E injection",
   "taskGen.quarantine_ppr_vaccine": "Day 10: vaccinate PPR (live viral, SC)",
   "taskGen.quarantine_fecal_exam":
-    "Day 13: fecal/dung sample exam — confirm day-4 deworm efficacy (record result as a FECAL_EXAM health event)",
+    "Day 13: fecal/dung sample exam — confirm day-4 deworm efficacy (record the result as a 'Fecal exam' health event)",
   "taskGen.quarantine_et_tetanus_vaccine": "Day 20: vaccinate ET + Tetanus (toxoid, SC)",
   "taskGen.quarantine_goat_pox_vaccine": "Day 30: vaccinate Goat Pox (live viral, SC)",
   "taskGen.quarantine_prerelease_review": "Day 30: fecal recheck + clinical review before release",
   "taskGen.quarantine_fmd_vaccine": "Day 40: vaccinate FMD (killed, SC)",
-  "taskGen.quarantine_release": "Day 45: 10% zinc sulfate footbath → release to FOUNDATION",
+  "taskGen.quarantine_release": "Day 45: 10% zinc sulfate footbath → release to {bucket}",
   // Localized month names for calendar-round titles ({month} args 1–12).
   "taskGen.month.1": "January",
   "taskGen.month.2": "February",

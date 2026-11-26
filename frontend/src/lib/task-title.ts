@@ -20,8 +20,13 @@
  *   vaccine template names; each renders through taskGen.programme.* and
  *   the list is joined in the active language. An unknown name renders as
  *   sent, so a new backend programme never blanks the title.
+ * - `{bucket}` is a pen code; it renders through enumLabel("bucket") in
+ *   both languages, never as "MALE_KIDS". The duties whose text names a
+ *   fixed destination pen (DESTINATION_BUCKETS) render that pen's label
+ *   when the payload carries no `bucket` of its own.
  */
 
+import { enumLabel } from "@/lib/enum-labels";
 import { formatDate } from "@/lib/format";
 import en, { type MessageKey } from "@/lib/i18n/en";
 import { translate, type Language } from "@/lib/i18n";
@@ -69,13 +74,34 @@ export function programmeLabel(name: string, language: Language): string {
     : name;
 }
 
+/** Duty keys whose catalog text names one fixed destination pen. Their
+ * `{bucket}` renders that pen's label when the payload carries no `bucket`
+ * of its own; a payload's own pen (say, a release that sends males to
+ * MALE_KIDS) always wins. */
+const DESTINATION_BUCKETS: Readonly<Record<string, string>> = {
+  move_to_delivery: "DELIVERY",
+  move_to_pregnancy_late: "PREGNANCY_LATE",
+  move_to_resting: "RESTING",
+  wean_kids: "RESTING",
+  quarantine_release: "FOUNDATION",
+};
+
+function destinationBucket(titleKey: string | null | undefined): string | undefined {
+  return titleKey && Object.hasOwn(DESTINATION_BUCKETS, titleKey)
+    ? DESTINATION_BUCKETS[titleKey]
+    : undefined;
+}
+
 /** Month args (English name per the contract, numeric defensively) resolve
- * through the localized taskGen.month.* keys. */
+ * through the localized taskGen.month.* keys; pen codes through enumLabel. */
 function localizedArg(
   name: string,
   value: unknown,
   language: Language,
 ): string {
+  if (name === "bucket" && typeof value === "string" && value.trim() !== "") {
+    return enumLabel("bucket", value.trim(), language);
+  }
   if (name === "components" && Array.isArray(value)) {
     return value
       .map((item: unknown) => (typeof item === "string" ? programmeLabel(item, language) : String(item)))
@@ -111,6 +137,10 @@ export function resolveTaskTitle(task: TaskTitleSource, language: Language): str
     for (const [name, value] of Object.entries(task.title_args ?? {})) {
       if (value === null || value === undefined) continue;
       args[name] = localizedArg(name, value, language);
+    }
+    const destination = destinationBucket(task.title_key);
+    if (destination !== undefined && String(args.bucket ?? "").trim() === "") {
+      args.bucket = enumLabel("bucket", destination, language);
     }
     return translate(language, key as MessageKey, args);
   } catch {

@@ -6,6 +6,14 @@
  * button labels use the respectful imperative register the glossary itself
  * uses for Save (సేవ్ చేయండి) — "పూర్తయింది" on a button would read as a
  * statement, not an action.
+ *
+ * Livestock words workers act on are pinned by glossary.test.ts (frontend-01):
+ * udder పొదుగు (జొన్న is sorghum), tail-head తోక మొదలు, bedding గడ్డి పరుపు
+ * (గడ్డపార is a crowbar), feed bunks దాణా తొట్లు, weigh sling బరువు తూచే జోలె,
+ * colostrum జున్ను పాలు, placenta మాయ, mastitis పొదుగు వాపు, weaning పాలు
+ * మాన్పించడం, hoof గిట్ట, concentrate దాణా, subcutaneous చర్మం కింద,
+ * tablet టాబ్లెట్ and PIN పిన్. Pen, herd, heat, withdrawal and duty are
+ * frontend-03's glossary.
  */
 
 import type { MessageKey } from "./en";
@@ -438,35 +446,35 @@ const te: Partial<Record<MessageKey, string>> = {
     "తప్తు పునఃగమన గమనింపు: {tag} — జత అయిన 18–21 రోజులు; మళ్లీ తప్తులోకి వస్తే జత విఫలమైంది; పరిశీలనను వెంటనే నమోదు చేయండి",
   "taskGen.pre_kidding_vaccine": "ప్రసూతికి ముందు ET+TT టీకా: {tag}",
   "taskGen.pre_kidding_vaccine_booster": "ప్రసూతికి ముందు ET+TT టీకా బూస్టర్: {tag}",
-  "taskGen.move_to_delivery": "{tag} ను డెలివరీ పెంటకు మార్చండి (సుమారు 2 వారాల్లో ప్రసవం)",
+  "taskGen.move_to_delivery": "{tag} ను {bucket} పెంటకు మార్చండి (సుమారు 2 వారాల్లో ప్రసవం)",
   "taskGen.move_to_pregnancy_late":
-    "{tag} ను గర్భం B పెంటకు మార్చండి (గర్భం 100వ రోజు — పశుగ్రాసం పెంపు)",
+    "{tag} ను {bucket} పెంటకు మార్చండి (గర్భం 100వ రోజు — పశుగ్రాసం పెంపు)",
   "taskGen.birthing_kit_check":
-    "జనన కిట్ సరిచూడటం: {tag} — {kidding_date} నాటికి — 7% అయోడిన్+కప్పు, తువ్వాళ్లు, శుభ్రం చేసిన కత్తెర, లూబ్రికెంట్, గ్లోవ్జ్, లాంప్, థర్మామీటర్, ట్యూబ్+సిరింజి, కొలోస్ట్రమ్+ఎలక్ట్రోలైట్లు, బరువు వేలు, చెవి ట్యాగ్లు+యాప్లికేటర్",
+    "జనన కిట్ సరిచూడటం: {tag} — {kidding_date} నాటికి — 7% అయోడిన్+కప్పు, తువ్వాళ్లు, శుభ్రం చేసిన కత్తెర, లూబ్రికెంట్, గ్లౌజులు, లాంప్, థర్మామీటర్, ట్యూబ్+సిరంజి, జున్ను పాలు+ఎలక్ట్రోలైట్లు, బరువు తూచే జోలె, చెవి ట్యాగులు+అప్లికేటర్",
   "taskGen.kidding_watch":
-    "పిల్లల గమనింపు: {tag} ({kidding_date} నాటికి) — జొన్న నింపు, తొక దగ్గర లిగమెంట్లు, యోని స్రావం చూడండి",
+    "పిల్లల గమనింపు: {tag} ({kidding_date} నాటికి) — పొదుగు నిండిందా, తోక మొదలు దగ్గర కండరాలు (లిగమెంట్లు) వదులయ్యాయా, యోని నుంచి స్రావం వస్తుందా చూడండి",
   "taskGen.kidding_watch_due":
     "పిల్లల గమనింపు: {tag} ({kidding_date} నాటికి) — రాత్రంతా ప్రసవ గమనింపు; 30 నిమిషాలు శ్రమించి పురోగతి లేకపోతే సహాయం చేయండి; 15–20 నిమిషాల్లో సరికాకపోతే వెట్ కు కాల్ చేయండి",
   "taskGen.kidding_due": "ప్రసవం రానుంది: {tag}",
-  "taskGen.wean_kids": "{tag} పిల్లలకు పాలు తొలగించండి; ఆడ మేక → విశ్రాంతి",
-  "taskGen.move_to_resting": "ప్రసవానంతర కోలుకోవడం తర్వాత {tag} ను విశ్రాంతి పెంటకు మార్చండి",
+  "taskGen.wean_kids": "{tag} పిల్లలకు పాలు మాన్పించండి; తల్లి మేక → {bucket}",
+  "taskGen.move_to_resting": "ప్రసవానంతర కోలుకోవడం తర్వాత {tag} ను {bucket} పెంటకు మార్చండి",
   "taskGen.post_kidding_dam_check":
-    "ప్రసవానంతర తల్లి పరీక్ష: {tag} — ప్లాసెంటా బయటపడిందా? జొన్న/మాస్టైటిస్ పరీక్ష, గోరువెచ్చని నీరు, తేలికపాటి మేత, వెనుక భాగం శుభ్రం",
+    "ప్రసవం తర్వాత తల్లి పరీక్ష: {tag} — మాయ పడిందా? పొదుగు పరీక్ష (పొదుగు వాపు/మాస్టైటిస్), గోరువెచ్చని నీళ్లు, తేలిక మేత, వెనుక భాగం శుభ్రం చేయండి",
   "taskGen.kidding_stall_cleanout":
-    "ప్రసూతి గది శుభ్రం & వ్యాధినివారణ: {tag} — మురికి గడ్డపార తీసేయండి, వ్యాధి నివారణ మందు చల్లండి, పొడి గడ్డపార వేయండి",
-  "taskGen.kid_support": "పిల్లల సహాయం: {tag} పిల్లలకు బాటిల్ పాలు / కొలోస్ట్రమ్ రీప్లేసర్",
+    "ప్రసూతి గది శుభ్రం & క్రిమిసంహారం: {tag} — మురికైన గడ్డి పరుపు తీసేయండి, క్రిమిసంహారక మందు చల్లండి, పొడి గడ్డి పరుపు వేయండి",
+  "taskGen.kid_support": "పిల్లల సహాయం: {tag} పిల్లలకు బాటిల్ పాలు / జున్ను పాలకు బదులు ఇచ్చే పొడి (రీప్లేసర్)",
   "taskGen.kid_coccidiosis_check":
     "పిల్లల రక్త విరేచనాల (కాక్సిడియోసిస్) పరీక్ష: {tag} పిల్లలకు 4 వారాలు — పిల్లలకు విరేచనాలు ఉన్నాయేమో చూడండి, దొడ్డిలో పేడ నమూనా తీసి పరీక్ష చేయించండి; కాక్సిడియోసిస్ మందు వెట్ చెప్పినట్లే ఇవ్వండి",
   "taskGen.kid_weaning_parasite_check":
     "పాలు మాన్పించే రోజు పురుగుల పరీక్ష: {tag} పిల్లలు — ఫామాచా కనురెప్ప రంగు స్కోరు, అన్ని పిల్లల పేడ కలిపి గుడ్ల లెక్క; పరీక్ష ఫలితం లేదా వెట్ చెప్పిన పిల్లలకే పురుగుల మందు వేయండి",
-  "taskGen.rebreed": "{tag} ను తిరిగి జత చేయండి (విశ్రాంతి పూర్తి — ఫ్లష్ కిటకీ ముగిసింది)",
+  "taskGen.rebreed": "{tag} ను తిరిగి జత చేయండి (విశ్రాంతి పూర్తి — ఫ్లషింగ్ సమయం ముగిసింది)",
   "taskGen.fmd_vaccination_round":
     "FMD టీకా రౌండ్ ({month} {year}) — లిస్టులో ఉన్న మేకలకు మాత్రమే (చిన్న పిల్లలకు మేక పిల్లల టీకా రౌండ్లలో వేస్తారు); పెంట/బ్యాచ్ టీకా ఆరోగ్య నమోదుతో మూసివేయండి",
   "taskGen.ppr_vaccination_round":
     "PPR వార్షిక టీకా రౌండ్ ({year}) — లిస్టులో ఉన్న మేకలకు మాత్రమే (చిన్న పిల్లలకు మేక పిల్లల టీకా రౌండ్లలో వేస్తారు)",
   "taskGen.et_hs_premonsoon_round":
     "ET + HS వర్షాకాలపు ముందు రౌండ్ ({year}) — లిస్టులో ఉన్న మేకలకు మాత్రమే (ET వయసు రాని పిల్లలకు మేక పిల్లల టీకా రౌండ్లలో వేస్తారు)",
-  "taskGen.goat_pox_round": "మేక మచ్చల (గోట్ పాక్స్) రౌండ్ ({year})",
+  "taskGen.goat_pox_round": "మేకల మశూచి (గోట్ పాక్స్) రౌండ్ ({year})",
   "taskGen.ccpp_round": "CCPP రౌండ్ ({year})",
   "taskGen.young_stock_first_dose_round":
     "మేక పిల్లలకు {age_months} నెలల మొదటి టీకాలు ({month} {year}): {components} — లిస్టులో ఉన్న పిల్లలకు మాత్రమే (ఇంకా వయసు రాని పిల్లలకు తర్వాతి నెల రౌండ్‌లో వేస్తారు)",
@@ -475,35 +483,35 @@ const te: Partial<Record<MessageKey, string>> = {
   "taskGen.deworming_round":
     "పురుగుల మందు రౌండ్ ({month} {year}) — పెద్ద మేకలు; 1–6 నెలల పిల్లలకు ప్రతి 3 నెలలకు",
   "taskGen.hoof_trimming_round":
-    "గిట్టు కత్తిరింపు రౌండ్ (6 నెలలకు ఒకసారి) — అన్ని వయసుల మేకలకు, మడమ నుండి ముందు వరకు",
+    "గిట్టల కత్తిరింపు రౌండ్ (6 నెలలకు ఒకసారి) — అన్ని వయసుల మేకలకు, మడమ నుండి ముందు వరకు",
   "taskGen.ectoparasite_spray_round":
     "బాహ్య పరాన్నజీవి స్ప్రే/డిప్ రౌండ్ (బ్యుటాక్స్/డెల్టామెత్రిన్) — బరువుగా గర్భం ఉన్న ఆడ మేకలకు అస్సలు వద్దు",
   "taskGen.shed_disinfection_round":
-    "గోరు శెడ్ వ్యాధి నివారణ రౌండ్ — వ్యాధి నివారణ మందు + సున్నం; ప్రసూతి గదులపై ప్రత్యేక శ్రద్ధ",
+    "షెడ్ క్రిమిసంహారక రౌండ్ — క్రిమిసంహారక మందు + సున్నం; ప్రసూతి గదులపై ప్రత్యేక శ్రద్ధ",
   "taskGen.monthly_weighing_round": "నెలవారీ బరువు రౌండ్ — బరువులు నమోదు చేయండి; పెరుగుదల పెంటలు ముందు",
-  "taskGen.famacha_round": "ఫామాచా స్కోరింగ్ రౌండ్ — కళ్ళ కనురెప్పల రంగు చూసి రక్తహీనత తనిఖీ చేయండి; 4-5 స్కోరులకు చికిత్స ఇవ్వండి",
+  "taskGen.famacha_round": "ఫామాచా స్కోరింగ్ రౌండ్ — కింది కనురెప్ప లోపలి రంగు చూసి రక్తహీనత తనిఖీ చేయండి; 4-5 స్కోరు వచ్చిన మేకలకు చికిత్స ఇవ్వండి",
   "taskGen.morning_feed_routine":
-    "ఉదయం దినచర్య: ఉదయం 6:30 మేతకు ముందు దుబ్బులు ఊడ్చండి",
+    "ఉదయం దినచర్య: ఉదయం 6:30 మేతకు ముందు దాణా తొట్లు ఊడ్చండి",
   "taskGen.daily_water_check": "నీరు చూడటం: అన్ని నీటి తొట్లు చూసి నింపండి",
   "taskGen.feed_reorder":
-    "{ingredient} తిరిగి కొనండి: {qty_on_hand} కిలో మిగిలుంది (రీఆర్డర్ స్థాయి {reorder_level} కిలో)",
+    "{ingredient} తిరిగి కొనండి: {qty_on_hand} కిలో మిగిలింది (రీఆర్డర్ స్థాయి {reorder_level} కిలో)",
   "taskGen.buck_rotation":
     "మగ మేక {tag} మార్చండి/భర్తీ చేయండి — {age_months} నెలల వయసు (అంతఃసంతాన నిర్వహణ)",
   "taskGen.insurance_renewal": "భీమా నవీకరణ గడువు: పాలసీ {policy_number}",
   "taskGen.quarantine_arrival_inspection":
-    "రోజు 0–1: రాక పరీక్ష — నీరు తగ్గడం (చర్మం/చిగుళ్లు), గాయాలు, కుంటి నడక, జ్వరం; అనారోగ్య మేకలను వెంటనే విడదీయండి; క్వారంటైన్ మేకలను చివరగా నడపండి (ప్రత్యేక బూట్లు/పరికరాలు)",
+    "రోజు 0–1: రాక పరీక్ష — నీరు తగ్గడం (చర్మం/చిగుళ్లు), గాయాలు, కుంటి నడక, జ్వరం; అనారోగ్య మేకలను వెంటనే విడదీయండి; క్వారంటైన్ మేకల పనులు మిగతా అన్ని మేకల తర్వాత చివర్లో చేయండి (వాటికే వేరు బూట్లు/పనిముట్లు)",
   "taskGen.quarantine_rest":
-    "రోజులు 1–3: విశ్రాంతి, ఎలక్ట్రోలైట్/బెల్లం నీరు, పొడి మేత మాత్రమే, దృఢమేత అస్సలు వద్దు",
-  "taskGen.quarantine_deworm": "రోజు 4: పురుగుల మందు — ఆల్బెండజోల్/క్లోసాంటెల్ నోటి ద్వారా + ఇవెర్మెక్టిన్ SC",
+    "రోజులు 1–3: విశ్రాంతి, ఎలక్ట్రోలైట్/బెల్లం నీళ్లు, ఎండు మేత మాత్రమే — దాణా/ధాన్యం అస్సలు పెట్టకండి",
+  "taskGen.quarantine_deworm": "రోజు 4: పురుగుల మందు — ఆల్బెండజోల్/క్లోసాంటెల్ నోటి ద్వారా + ఇవెర్మెక్టిన్ ఇంజెక్షన్ చర్మం కింద",
   "taskGen.quarantine_liver_tonic": "రోజులు 5–9: నీటిలో లివర్ టానిక్ + విటమిన్ AD3E ఇంజెక్షన్",
-  "taskGen.quarantine_ppr_vaccine": "రోజు 10: PPR టీకా (లైవ్ వైరల్, SC)",
+  "taskGen.quarantine_ppr_vaccine": "రోజు 10: PPR టీకా (లైవ్ వైరల్, చర్మం కింద)",
   "taskGen.quarantine_fecal_exam":
-    "రోజు 13: మల/పేడ నమూనా పరీక్ష — రోజు 4 పురుగుల మందు పనిచేసిందా ధృవీకరించండి (ఫలితాన్ని FECAL_EXAM ఆరోగ్య నమోదుగా రాయండి)",
-  "taskGen.quarantine_et_tetanus_vaccine": "రోజు 20: ET + ధనుర్వాతం (టాక్సాయిడ్, SC) టీకా",
-  "taskGen.quarantine_goat_pox_vaccine": "రోజు 30: మేక మచ్చల (గోట్ పాక్స్) టీకా (లైవ్ వైరల్, SC)",
-  "taskGen.quarantine_prerelease_review": "రోజు 30: విడుదలకు ముందు మల మళ్లీ పరీక్ష + క్లినికల్ సమీక్ష",
-  "taskGen.quarantine_fmd_vaccine": "రోజు 40: FMD టీకా (కిల్డ్, SC)",
-  "taskGen.quarantine_release": "రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → ఫౌండేషన్ కు విడుదల",
+    "రోజు 13: మల/పేడ నమూనా పరీక్ష — రోజు 4 పురుగుల మందు పనిచేసిందా ధృవీకరించండి (ఫలితాన్ని 'మల పరీక్ష' ఆరోగ్య నమోదుగా రాయండి)",
+  "taskGen.quarantine_et_tetanus_vaccine": "రోజు 20: ET + ధనుర్వాతం (టాక్సాయిడ్, చర్మం కింద) టీకా",
+  "taskGen.quarantine_goat_pox_vaccine": "రోజు 30: మేకల మశూచి (గోట్ పాక్స్) టీకా (లైవ్ వైరల్, చర్మం కింద)",
+  "taskGen.quarantine_prerelease_review": "రోజు 30: విడుదలకు ముందు మళ్లీ మల పరీక్ష + క్లినికల్ సమీక్ష",
+  "taskGen.quarantine_fmd_vaccine": "రోజు 40: FMD టీకా (నిష్క్రియ రకం, చర్మం కింద)",
+  "taskGen.quarantine_release": "రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → {bucket} కు విడుదల",
   "taskGen.month.1": "జనవరి",
   "taskGen.month.2": "ఫిబ్రవరి",
   "taskGen.month.3": "మార్చి",
@@ -788,7 +796,7 @@ const te: Partial<Record<MessageKey, string>> = {
 
   // ---------- feeding page static guidance ----------
   "feeding.shiftsLine":
-    "షిఫ్టులు: {morning} ఉదయం 6:30 (ముందు దుబ్బులు ఊడ్చండి) · {afternoon} మధ్యాహ్నం 1:30 · {night} రాత్రి 7:30.",
+    "షిఫ్టులు: {morning} 6:30 (ముందు దాణా తొట్లు ఊడ్చండి) · {afternoon} 1:30 · {night} 7:30.",
   "feeding.phase.maintenance": "మెయింటెనెన్స్",
   "feeding.phase.flush": "ఫ్లష్",
   "feeding.frameBuilder": "ఫ్రేమ్-బిల్డర్",
@@ -1499,13 +1507,13 @@ const te: Partial<Record<MessageKey, string>> = {
   "worker.offlineRejected_one": "సేవ్ చేసిన {count} విధిని సర్వర్ తిరస్కరించింది — బోర్డును తనిఖీ చేయండి.",
   "worker.offlineRejected_many": "సేవ్ చేసిన {count} విధులను సర్వర్ తిరస్కరించింది — బోర్డును తనిఖీ చేయండి.",
   "worker.login.title": "ఎవరు పని చేస్తున్నారు?",
-  "worker.login.description": "మీ పేరు నొక్కండి, తర్వాత PIN నమోదు చేయండి.",
+  "worker.login.description": "మీ పేరు నొక్కండి, తర్వాత పిన్ నమోదు చేయండి.",
   "worker.login.pinLabel": "పిన్",
   "worker.login.signIn": "సైన్ ఇన్",
   "worker.login.backToFarms": "ఫారం మార్చు",
-  "worker.login.unpinTitle": "ఈ ట్యాబ్లెట్ ఫారం మార్చాలా?",
+  "worker.login.unpinTitle": "ఈ టాబ్లెట్ ఫారం మార్చాలా?",
   "worker.login.unpinBody":
-    "మేనేజర్ ఈ ట్యాబ్లెట్‌ను మళ్లీ సెటప్ చేసే వరకు వర్కర్లు సైన్ ఇన్ చేయలేరు.",
+    "మేనేజర్ ఈ టాబ్లెట్‌ను మళ్లీ సెటప్ చేసే వరకు వర్కర్లు సైన్ ఇన్ చేయలేరు.",
   "worker.login.unpinConfirm": "అవును, ఫారం మార్చండి",
   "worker.login.deleteDigit": "అంకె తొలగించండి",
   "worker.login.wrongPin": "పిన్ తప్పు — మళ్లీ ప్రయత్నించండి.",
@@ -1515,8 +1523,8 @@ const te: Partial<Record<MessageKey, string>> = {
   "worker.login.retry": "మళ్లీ ప్రయత్నించు",
   "worker.needFarm.title": "ఈ టాబ్లెట్‌లో ఫారం లేదు",
   "worker.needFarm.description": "ఈ టాబ్లెట్ ఫారంను మేనేజర్ ఒకసారి సెట్ చేయాలి.",
-  "worker.setup.title": "ఈ టాబ్లెట్‌ను సెటప్ చేయం",
-  "worker.setup.description": "ఒక్కసారి మాత్రమే: మేనేజర్ లేదా యజమాని సైన్ ఇన్ అయి ఈ టాబ్లెట్ ఫారంను ఎంచుకుంటారు. తర్వాత కార్మికులు రోజూ తమ PIN‌తోనే సైన్ ఇన్ అవుతారు.",
+  "worker.setup.title": "ఈ టాబ్లెట్‌ను సెటప్ చేయండి",
+  "worker.setup.description": "ఒక్కసారి మాత్రమే: మేనేజర్ లేదా యజమాని సైన్ ఇన్ అయి ఈ టాబ్లెట్ ఫారంను ఎంచుకుంటారు. తర్వాత కార్మికులు రోజూ తమ పిన్‌తోనే సైన్ ఇన్ అవుతారు.",
   "worker.setup.email": "ఇమెయిల్",
   "worker.setup.password": "పాస్‌వర్డ్",
   "worker.setup.code": "వెరిఫికేషన్ కోడ్",
@@ -2892,7 +2900,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "feeding.plan.scaledFromMean": "సగటు {kg} కి.గ్రా నుండి స్కేల్ చేయబడింది",
   "feeding.plan.dryMatter": "సుమారు {kg} కి.గ్రా పొడి పదార్థం",
   "feeding.plan.dryMatterPctBw": "సుమారు {kg} కి.గ్రా పొడి పదార్థం, దేహ బరువులో {pct}%",
-  "feeding.plan.weaningOverdue": "పాలు మాన్పించడం ఆలస్యమైంది — పిల్లలకు పాలు తొలగించే పని పూర్తి చేయండి",
+  "feeding.plan.weaningOverdue": "పాలు మాన్పించడం ఆలస్యమైంది — పిల్లలకు పాలు మాన్పించే పని పూర్తి చేయండి",
   "feeding.plan.buckSupplement": "సంభోగ కాలం అదనపు {kg} కిలో దాణా కలిపి",
   "feeding.plan.fixedBadge": "ఫారం నిర్ణయించింది",
   "feeding.plan.belowNeed":
@@ -3241,18 +3249,18 @@ const te: Partial<Record<MessageKey, string>> = {
   "kidding.history.tableDate": "తేదీ",
   "kidding.history.paginationLabel": "{parturition} నమోదులు",
   "kidding.history.parityFact": "పారిటీ {value}",
-  "kidding.history.placentaYes": "జరాయు బయటపడింది",
-  "kidding.history.placentaNo": "జరాయు బయటపడలేదు",
-  "kidding.history.mastitisFact": "మాస్టైటిస్ అనుమానం",
-  "kidding.history.colostrumYes": "కొలస్ట్రమ్ అవును",
-  "kidding.history.colostrumNo": "కొలస్ట్రమ్ కాదు",
+  "kidding.history.placentaYes": "మాయ పడింది",
+  "kidding.history.placentaNo": "మాయ పడలేదు",
+  "kidding.history.mastitisFact": "పొదుగు వాపు (మాస్టైటిస్) అనుమానం",
+  "kidding.history.colostrumYes": "జున్ను పాలు తాగింది",
+  "kidding.history.colostrumNo": "జున్ను పాలు తాగలేదు",
   "kidding.history.navelYes": "నాభి డిప్ అవును",
   "kidding.history.navelNo": "నాభి డిప్ కాదు",
   "kidding.history.damRejected": "తల్లి తిరస్కరించింది",
   "kidding.form.ease": "ప్రసవ సుగమత",
-  "kidding.form.placenta": "జరాయు బయటపడింది",
+  "kidding.form.placenta": "మాయ పడింది",
   "kidding.form.notRecorded": "నమోదు కాలేదు",
-  "kidding.form.mastitis": "మాస్టైటిస్ అనుమానం",
+  "kidding.form.mastitis": "పొదుగు వాపు (మాస్టైటిస్) అనుమానం",
   "kidding.form.notes": "గమనికలు",
   "kidding.form.saving": "సేవ్ చేస్తోంది…",
   "kidding.dialog.description": "{female} {doeTag} · {date} నాటికి రావాలి",
@@ -3265,7 +3273,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "kidding.dialog.youngWeightLabel": "{young} {index} బరువు (కి.గ్రా)",
   "kidding.dialog.youngStatusLabel": "{young} {index} స్థితి",
   "kidding.dialog.removeYoung": "{young} {index} తొలగించండి",
-  "kidding.dialog.colostrumLabel": "{young} {index} 2 గంటల్లో కొలస్ట్రమ్",
+  "kidding.dialog.colostrumLabel": "{young} {index} 2 గంటల్లో జున్ను పాలు",
   "kidding.dialog.navelLabel": "{young} {index} నాభి డిప్ (7% అయోడిన్)",
   "kidding.dialog.damRejectedLabel": "{young} {index} తల్లి తిరస్కరించింది",
   "kidding.dialog.mortalityLabel": "{young} {index} మరణ తేదీ *",
@@ -3273,9 +3281,9 @@ const te: Partial<Record<MessageKey, string>> = {
   "kidding.dialog.detectedMismatch":
     " — అల్ట్రాసౌండ్ {count} గుర్తించింది. తేడాను సరిపోల్చండి లేదా కారణం గమనించండి.",
   "kidding.dialog.outcomeNoteWithDam":
-    "బతికున్న {youngPlural} స్వయంచాలకంగా మేకలుగా సృష్టించబడతాయి (మూలం BORN, తల్లి/తండ్రి లింక్, RECOVERY బకెట్‌లో తల్లితో పాటు పెరుగుతాయి). {parturition} తేదీ + {days} రోజులకు పాలు తొలగింపు పని స్వయంచాలకంగా సృష్టించబడుతుంది.",
+    "బతికున్న {youngPlural} స్వయంచాలకంగా మేకలుగా సృష్టించబడతాయి (మూలం BORN, తల్లి/తండ్రి లింక్, RECOVERY బకెట్‌లో తల్లితో పాటు పెరుగుతాయి). {parturition} తేదీ + {days} రోజులకు పాలు మాన్పించే పని స్వయంచాలకంగా సృష్టించబడుతుంది.",
   "kidding.dialog.outcomeNotePens":
-    "బతికున్న {youngPlural} స్వయంచాలకంగా మేకలుగా సృష్టించబడతాయి (మూలం BORN, తల్లి/తండ్రి లింక్, వాటి లింగ విభజన యువ పెంపక పెన్‌లలో పెరుగుతాయి). {parturition} తేదీ + {days} రోజులకు పాలు తొలగింపు పని స్వయంచాలకంగా సృష్టించబడుతుంది.",
+    "బతికున్న {youngPlural} స్వయంచాలకంగా మేకలుగా సృష్టించబడతాయి (మూలం BORN, తల్లి/తండ్రి లింక్, వాటి లింగ విభజన యువ పెంపక పెన్‌లలో పెరుగుతాయి). {parturition} తేదీ + {days} రోజులకు పాలు మాన్పించే పని స్వయంచాలకంగా సృష్టించబడుతుంది.",
   "kidding.dialog.retrySubmit": "{parturition} సేవ్ మళ్లీ ప్రయత్నించండి",
   "kidding.dialog.submit": "{parturition} సేవ్ చేయండి",
   "kidding.toast.recorded": "ప్రసవం నమోదు అయింది.",

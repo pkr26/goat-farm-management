@@ -211,7 +211,7 @@ describe("FeedingPage language wiring", () => {
     expect(
       (
         await screen.findAllByText(
-          "పాలు మాన్పించడం ఆలస్యమైంది — పిల్లలకు పాలు తొలగించే పని పూర్తి చేయండి",
+          "పాలు మాన్పించడం ఆలస్యమైంది — పిల్లలకు పాలు మాన్పించే పని పూర్తి చేయండి",
         )
       ).length,
     ).toBeGreaterThan(0);

@@ -113,7 +113,8 @@ describe("enumLabel", () => {
   it("translates the worker-facing duty categories to Telugu", () => {
     expect(enumLabel("taskCategory", "KIDDING_WATCH", "te")).toBe("పిల్లల కోసం గమనింపు");
     expect(enumLabel("taskCategory", "BIRTHING_KIT", "te")).toBe("జనన కిట్ సరిచూడటం");
-    expect(enumLabel("taskCategory", "HOOF_TRIMMING", "te")).toBe("గిట్టు కత్తిరింపు");
+    // frontend-01: hoof is గిట్ట (plural గిట్టల); గిట్టు was a misspelling.
+    expect(enumLabel("taskCategory", "HOOF_TRIMMING", "te")).toBe("గిట్టల కత్తిరింపు");
     expect(enumLabel("taskCategory", "WEIGHING", "te")).toBe("బరువు చూడటం");
     expect(enumLabel("taskCategory", "INSURANCE", "te")).toBe("భీమా");
     // Every kind now carries a Telugu map; unknown codes still humanize.
