@@ -140,11 +140,19 @@ ROLE_PRESETS: list[RolePreset] = [
     {
         "code": "MOVER",
         "name": "Animal Mover",
-        "description": "Moves animals between buckets; completes bucket-move duties.",
+        "description": (
+            "Moves animals between buckets; completes bucket-move duties and records "
+            "weights on weigh days."
+        ),
+        # The monthly WEIGHING round routes here (TASK_CATEGORY_ROLE_MAP):
+        # the stock crew handles the animals anyway, and the Feeder must not
+        # set the weights his rations are sized from. Existing farms got
+        # animals.weight through migration 7c3a5e9b1d24.
         "permissions": [
             "dashboard.view",
             "animals.view",
             "animals.move",
+            "animals.weight",
             "buckets.view",
             "tasks.view",
             "tasks.complete",
@@ -154,13 +162,20 @@ ROLE_PRESETS: list[RolePreset] = [
         "code": "VET",
         "name": "Veterinarian",
         "description": (
-            "Examines animals, records health events, ultrasounds, vaccinations and kiddings."
+            "Examines animals, records health events, ultrasounds, vaccinations and "
+            "kiddings, and runs the quarantine health protocol for purchase batches."
         ),
         # Kidding is part of the job, not an extra: the vet attends the
         # difficult deliveries and KIDDING_DUE duties are auto-assigned here
         # (TASK_CATEGORY_ROLE_MAP). Those duties refuse the bare complete
         # button, so without kidding.view/kidding.manage the assignee could
-        # neither open the kidding form nor record the kidding.
+        # neither open the kidding form nor record the kidding. Likewise the
+        # 45-day QUARANTINE protocol routes here, and its duties belong to a
+        # purchase batch the vet must be able to open (purchases.view; read
+        # only, creating batches stays procurement's job). purchases.view also
+        # shows procurement facts (purchase price, supplier, purchase date;
+        # api._shared.animal_out). Existing farms got purchases.view through
+        # migration 7c3a5e9b1d24.
         "permissions": [
             "dashboard.view",
             "animals.view",
@@ -172,6 +187,7 @@ ROLE_PRESETS: list[RolePreset] = [
             "kidding.manage",
             "health.view",
             "health.manage",
+            "purchases.view",
             "tasks.view",
             "tasks.complete",
         ],
@@ -316,10 +332,20 @@ def task_role_codes(category: str) -> tuple[str, ...]:
     return (base,) if base is not None else ()
 
 
-# What an assignee must be able to DO with each auto-assigned category, on top
-# of the tasks.view / tasks.complete every duty-facing preset role holds
-# (the read-only VIEWER receives no duties by design; the ACCOUNTANT receives
-# only office duties — INSURANCE — and holds the pair for them).
+# Function-level authorization rules for generated duties (OWASP ASVS 5.0
+# 8.1.1 / 8.2.1): the two maps below are the documented contract between a
+# duty category and the role it routes to. Every TaskCategory value is listed
+# in BOTH maps, routed or not (OTHER is the manual catch-all), so a new
+# category cannot ship without declaring its needs; the invariant tests in
+# tests/test_tasks_extended.py hold every candidate role in
+# task_role_codes(category) to the union of both, on top of the
+# tasks.view / tasks.complete every duty-facing preset role holds (the
+# read-only VIEWER receives no duties by design; the ACCOUNTANT receives only
+# office duties — INSURANCE — and holds the pair for them). Module view
+# permissions are implied through PERMISSION_DEPENDENCIES and are not
+# repeated here.
+#
+# TASK_CATEGORY_ACTION_PERMISSIONS: what an assignee must be able to DO.
 #
 # A form-linked duty (api._shared.task_action_url) refuses the bare complete
 # button: completing it means recording data, so it can only be closed by
@@ -332,13 +358,19 @@ def task_role_codes(category: str) -> tuple[str, ...]:
 #   KIDDING_DUE -> POST /api/kidding                   (kidding.manage)
 #
 # — otherwise the duty lands on a role that structurally cannot close it.
-# The remaining categories are closed by the generic complete endpoint; their
-# side effects (quarantine release, bucket moves, weaning) run server-side
-# under tasks.complete alone. Module view permissions are implied through
-# PERMISSION_DEPENDENCIES and are not repeated here.
-# The husbandry-standards categories are all generic-completed for now; each
-# grows its action permission when the domain form that records it lands (the
-# invariant tests then hold the map and the form in lockstep).
+# A generic-completed duty whose title asks the assignee to record data needs
+# that record's permission too, even though the complete button does not
+# enforce it:
+#
+#   WEIGHING    -> POST /api/animals/{id}/weight       (animals.weight)
+#
+# ("Monthly weighing round — record weights"; without it the round was ticked
+# done with no weight saved.) The remaining categories are closed by the
+# generic complete endpoint; their side effects (quarantine release, bucket
+# moves, weaning) run server-side under tasks.complete alone. Each
+# husbandry-standards category grows its action permission when the domain
+# form that records it lands (the invariant tests then hold the map and the
+# form in lockstep).
 TASK_CATEGORY_ACTION_PERMISSIONS: dict[str, frozenset[str]] = {
     "ULTRASOUND": frozenset({"breeding.manage"}),
     "VACCINE": frozenset({"health.manage"}),
@@ -349,9 +381,48 @@ TASK_CATEGORY_ACTION_PERMISSIONS: dict[str, frozenset[str]] = {
     "WEANING": frozenset(),
     "FEED": frozenset(),
     "CLEANING": frozenset(),
+    "OTHER": frozenset(),
     "KIDDING_WATCH": frozenset(),
     "BIRTHING_KIT": frozenset(),
     "HEALTH_CHECK": frozenset(),
+    "HEAT_WATCH": frozenset(),
+    "HOOF_TRIMMING": frozenset(),
+    "SPRAYING": frozenset(),
+    "DISINFECTION": frozenset(),
+    "WEIGHING": frozenset({"animals.weight"}),
+    "REBREED": frozenset(),
+    "BUCK_ROTATION": frozenset(),
+    "INSURANCE": frozenset(),
+    "WATER": frozenset(),
+    "FAMACHA": frozenset(),
+}
+
+# TASK_CATEGORY_CONTEXT_PERMISSIONS: what an assignee must be able to OPEN to
+# understand the duty — the record it belongs to, when that record lives
+# behind a module the duty's own form does not cover.
+#
+#   QUARANTINE  -> GET /api/purchases/{batch_id}       (purchases.view)
+#
+# The 45-day protocol's inspections are batch-scoped (Task.purchase_batch_id);
+# the vet running them must be able to open the batch, its animals and its
+# protocol schedule.
+TASK_CATEGORY_CONTEXT_PERMISSIONS: dict[str, frozenset[str]] = {
+    "ULTRASOUND": frozenset(),
+    "VACCINE": frozenset(),
+    "DEWORMING": frozenset(),
+    "QUARANTINE": frozenset({"purchases.view"}),
+    "KIDDING_DUE": frozenset(),
+    "BUCKET_MOVE": frozenset(),
+    "WEANING": frozenset(),
+    "FEED": frozenset(),
+    "CLEANING": frozenset(),
+    "OTHER": frozenset(),
+    "KIDDING_WATCH": frozenset(),
+    "BIRTHING_KIT": frozenset(),
+    "HEALTH_CHECK": frozenset(),
+    # Routed to the CLEANER, who holds no breeding view: the observation-duty
+    # redesign (UI-055) decides what a heat watcher sees and records, so this
+    # stays empty until then rather than granting the Cleaner breeding.view.
     "HEAT_WATCH": frozenset(),
     "HOOF_TRIMMING": frozenset(),
     "SPRAYING": frozenset(),

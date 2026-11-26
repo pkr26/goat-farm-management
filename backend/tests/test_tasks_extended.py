@@ -30,14 +30,25 @@ import app.api.animals as animals_api
 from app.api._shared import task_action_url
 from app.db import get_sessionmaker
 from app.main import create_app
-from app.models import Farm, FarmMembership, Task, TaskStatus, User
+from app.models import (
+    Farm,
+    FarmMembership,
+    Task,
+    TaskCategory,
+    TaskStatus,
+    User,
+    WeightRecord,
+)
 from app.permissions import (
     ALL_PERMISSIONS,
     PERMISSION_DEPENDENCIES,
     ROLE_PRESETS,
     TASK_CATEGORY_ACTION_PERMISSIONS,
+    TASK_CATEGORY_CONTEXT_PERMISSIONS,
     TASK_CATEGORY_ROLE_MAP,
+    task_role_codes,
 )
+from app.services.cadence import ensure_cadence_tasks
 from app.services.tasks import task_scope
 from app.utils import today
 
@@ -2742,18 +2753,30 @@ async def test_vet_sees_ultrasound_duty_mover_does_not(client: httpx.AsyncClient
 # assignee can do the work. VET's preset carried no kidding permission at all,
 # so KIDDING_DUE duties landed on a role that could neither open the kidding
 # form nor record the kidding — and the duty refuses the bare complete button,
-# so nobody holding it could ever close one.
+# so nobody holding it could ever close one. The same gap recurred for
+# WEIGHING → MOVER (no animals.weight: the monthly round was ticked done with
+# no weight saved) and QUARANTINE → VET (no purchases.view: the vet could not
+# open the batch her 45-day protocol duty belongs to), because the map only
+# declared FORM permissions. It now also declares what the assignee must be
+# able to OPEN to understand the duty (TASK_CATEGORY_CONTEXT_PERMISSIONS).
 @pytest.mark.parametrize(
     ("category", "role_code"),
-    sorted(TASK_CATEGORY_ROLE_MAP.items()),
-    ids=sorted(TASK_CATEGORY_ROLE_MAP),
+    sorted(
+        (category, role_code)
+        for category in TASK_CATEGORY_ROLE_MAP
+        for role_code in task_role_codes(category)
+    ),
 )
 def test_auto_assigned_role_holds_the_permissions_that_category_needs(
     category: str, role_code: str
 ) -> None:
     preset = next(p for p in ROLE_PRESETS if p["code"] == role_code)
     held = set(preset["permissions"])
-    required = {"tasks.view", "tasks.complete"} | TASK_CATEGORY_ACTION_PERMISSIONS[category]
+    required = (
+        {"tasks.view", "tasks.complete"}
+        | TASK_CATEGORY_ACTION_PERMISSIONS[category]
+        | TASK_CATEGORY_CONTEXT_PERMISSIONS[category]
+    )
     # An action permission is unusable without its module view (api/team.py
     # enforces the same dependency when a role is edited).
     required |= {
@@ -2765,9 +2788,26 @@ def test_auto_assigned_role_holds_the_permissions_that_category_needs(
     )
 
 
-def test_every_auto_assigned_category_declares_its_action_permissions() -> None:
-    assert set(TASK_CATEGORY_ACTION_PERMISSIONS) == set(TASK_CATEGORY_ROLE_MAP)
-    for codes in TASK_CATEGORY_ACTION_PERMISSIONS.values():
+def test_routed_duty_needs_pin_the_weighing_and_quarantine_gaps() -> None:
+    """The two needs whose absence let a routed duty land on a role that could
+    not do it: WEIGHING records weights, QUARANTINE opens its purchase batch."""
+    assert TASK_CATEGORY_ACTION_PERMISSIONS["WEIGHING"] == frozenset({"animals.weight"})
+    assert TASK_CATEGORY_CONTEXT_PERMISSIONS["QUARANTINE"] == frozenset({"purchases.view"})
+
+
+def test_every_task_category_declares_its_action_and_context_permissions() -> None:
+    """Exhaustive over the TaskCategory vocabulary, not just today's routing
+    map: a new category (e.g. FEED_REORDER) cannot ship without saying what
+    its assignee must be able to do and to open, even before it is routed."""
+    categories = {category.value for category in TaskCategory}
+    assert set(TASK_CATEGORY_ACTION_PERMISSIONS) == categories
+    assert set(TASK_CATEGORY_CONTEXT_PERMISSIONS) == categories
+    assert set(TASK_CATEGORY_ROLE_MAP) <= categories
+    for codes in (
+        *TASK_CATEGORY_ACTION_PERMISSIONS.values(),
+        *TASK_CATEGORY_CONTEXT_PERMISSIONS.values(),
+    ):
+        assert isinstance(codes, frozenset)
         assert codes <= ALL_PERMISSIONS
 
 
@@ -2818,6 +2858,91 @@ async def test_vet_can_record_the_kidding_its_own_duty_demands(
     closed = find_task(await get_tabs(client, owner), duty["id"])
     assert closed["status"] == "DONE"
     assert closed["completed_by_id"] == vet_id
+
+
+async def test_mover_records_the_weights_his_weighing_round_asks_for(
+    client: httpx.AsyncClient,
+) -> None:
+    """be-team-owner-2, end to end: the monthly weighing round lands on the
+    Animal Mover, and the mover can record the weights it asks for (this was
+    a 403, so the round was ticked done with no weight saved)."""
+    owner = await owner_with_farm(client)
+    mover, mover_id = await worker_headers(client, owner, "MOVER", "mover@farm.in")
+    animal_id = await make_animal(client, owner)
+    async with get_sessionmaker()() as db:
+        farm = await db.get(Farm, int(owner["X-Farm-Id"]))
+        assert farm is not None
+        await ensure_cadence_tasks(db, farm)
+        await db.commit()
+
+    duty = next(t for t in all_tasks(await get_tabs(client, mover)) if t["category"] == "WEIGHING")
+    assert duty["assigned_role_name"] == "Animal Mover"
+
+    resp = await client.post(
+        f"/api/animals/{animal_id}/weight", json={"weight_kg": 24.5}, headers=mover
+    )
+    assert resp.status_code == 201, resp.text
+    async with get_sessionmaker()() as db:
+        record = await db.get(WeightRecord, json_int(resp.json()["id"]))
+        assert record is not None
+        assert (record.animal_id, record.weight_kg, record.created_by_id) == (
+            animal_id,
+            24.5,
+            mover_id,
+        )
+    animal = await client.get(f"/api/animals/{animal_id}", headers=owner)
+    assert animal.status_code == 200, animal.text
+    assert animal.json()["animal"]["latest_weight_kg"] == 24.5
+
+    done = await complete_duty(client, mover, duty["id"])
+    assert done.status_code == 200, done.text
+    assert done.json()["completed_by_id"] == mover_id
+
+
+async def test_vet_opens_the_purchase_batch_her_quarantine_duty_belongs_to(
+    client: httpx.AsyncClient,
+) -> None:
+    """The 45-day quarantine protocol routes to the vet; she must be able to
+    open the batch (its animals and protocol schedule) the duty is about.
+    purchases.view was missing, so this was a 403. Creating batches stays
+    procurement's job."""
+    owner = await owner_with_farm(client)
+    vet, _vet_id = await worker_headers(client, owner, "VET", "vet@farm.in")
+    batch_id = await make_batch(client, owner)
+
+    duties = [
+        t
+        for t in all_tasks(await get_tabs(client, vet))
+        if t["category"] == "QUARANTINE" and t["purchase_batch_id"] == batch_id
+    ]
+    assert duties, "the vet's board carries the batch's quarantine duties"
+
+    detail = await client.get(f"/api/purchases/{batch_id}", headers=vet)
+    assert detail.status_code == 200, detail.text
+    body = detail.json()
+    assert body["batch"]["id"] == batch_id
+    assert body["animals_total"] == 2
+    assert {t["id"] for t in duties} <= {t["id"] for t in body["tasks"]}
+    listing = await client.get("/api/purchases", headers=vet)
+    assert listing.status_code == 200, listing.text
+    assert batch_id in {b["id"] for b in listing.json()["batches"]}
+
+    create = await client.post(
+        "/api/purchases/new",
+        json={
+            "date": iso(today()),
+            "supplier": "Kurnool Traders",
+            "count": 1,
+            "avg_age_months": 7,
+            "avg_weight_kg": 15.0,
+            "total_price": 10000.0,
+            "notes": "",
+            "create_animals": True,
+        },
+        headers=vet,
+    )
+    assert create.status_code == 403
+    assert create.json()["detail"] == "Missing permission: purchases.manage"
 
 
 # ---------------------------------------------------------------------------

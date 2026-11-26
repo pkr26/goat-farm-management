@@ -42,16 +42,21 @@ COOKIE = get_settings().refresh_cookie_name
 # app/permissions.py, frozen here as the contract under test). The test farm
 # is a default farm, so this is its full preset vocabulary.
 PRESET_PERMS: dict[str, set[str]] = {
+    # The monthly WEIGHING round routes here (duties-08), so the Mover
+    # records the weights it asks for.
     "MOVER": {
         "dashboard.view",
         "animals.view",
         "animals.move",
+        "animals.weight",
         "buckets.view",
         "tasks.view",
         "tasks.complete",
     },
     # A vet attends difficult deliveries, and KIDDING_DUE duties are routed to
     # this role — so it must hold the kidding permissions its own duties need.
+    # The 45-day QUARANTINE protocol routes here too, so the vet can open the
+    # purchase batch it belongs to (purchases.view, duties-08).
     "VET": {
         "dashboard.view",
         "animals.view",
@@ -63,6 +68,7 @@ PRESET_PERMS: dict[str, set[str]] = {
         "kidding.manage",
         "health.view",
         "health.manage",
+        "purchases.view",
         "tasks.view",
         "tasks.complete",
     },
@@ -412,6 +418,13 @@ async def test_mover_allowed_and_forbidden_writes(client: httpx.AsyncClient) -> 
     resp = await client.post(f"/api/tasks/{duty['id']}/complete", headers=mover)
     assert resp.status_code == 200, resp.text
 
+    # his job: record weights on the monthly weighing round, which routes to
+    # his role (duties-08)
+    resp = await client.post(
+        f"/api/animals/{animal_id}/weight", json={"weight_kg": 12.5}, headers=mover
+    )
+    assert resp.status_code == 201, resp.text
+
     forbidden = [
         (
             "POST",
@@ -424,7 +437,6 @@ async def test_mover_allowed_and_forbidden_writes(client: httpx.AsyncClient) -> 
             },
             "animals.create",
         ),
-        ("POST", f"/api/animals/{animal_id}/weight", {"weight_kg": 12.5}, "animals.weight"),
         ("POST", f"/api/animals/{animal_id}/status", {"status": "DEAD"}, "animals.status"),
         (
             "POST",

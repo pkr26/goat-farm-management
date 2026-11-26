@@ -49,6 +49,20 @@ Manager, Accountant, Auditor — all editable, plus custom roles). `GET
 /api/auth/permissions` returns the caller's effective set for the active farm; the nav
 and buttons mirror it.
 
+Generated duties route to a preset role by category (`TASK_CATEGORY_ROLE_MAP` in
+`backend/app/permissions.py`). Two maps beside it are the function-level authorization
+rules for those duties: `TASK_CATEGORY_ACTION_PERMISSIONS` says what the assignee must
+be able to do (for example, the form a duty is closed through) and
+`TASK_CATEGORY_CONTEXT_PERMISSIONS` says what the assignee must be able to open to
+understand it. Every task category appears in both maps, and a test holds each routed
+preset to their union plus `tasks.view` / `tasks.complete`. So the Animal Mover, who
+gets the monthly weighing round, records weights (`animals.weight`). The Veterinarian,
+who runs the 45-day quarantine protocol, can open purchase batches (`purchases.view`,
+read-only). That also shows her the purchase price, supplier and purchase date on
+animal records. Farms seeded before these grants received them through Alembic revision
+`7c3a5e9b1d24`, which applied to every live Mover and Veterinarian role, customised
+ones included.
+
 ## Legacy password imports
 
 Legacy `pbkdf2_sha256$iterations$salt_hex$digest_hex` password hashes (pre-migration

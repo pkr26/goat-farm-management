@@ -25,6 +25,7 @@ from typing import Any
 import asyncpg
 import httpx
 import pytest
+from alembic.script import ScriptDirectory
 from sqlalchemy import delete, select
 
 from app.db import get_engine, get_sessionmaker
@@ -146,8 +147,12 @@ STEP = Fraction(5, 100)
 PRE_DM_MIGRATION_REVISION = "ff6a7b8c9d01"
 DM_MIGRATION_REVISION = "a2d4f6b8c0e1"
 # feeding-02's bucket ration revision (c5e7a9b1d3f4) chains after
-# DM_MIGRATION_REVISION, and feeding-03's recipe revision after it: the head.
-HEAD_REVISION = "d3f5a7c9e1b2"
+# DM_MIGRATION_REVISION, feeding-03's recipe revision (d3f5a7c9e1b2) after it,
+# and later clusters' revisions after that. Resolved from the script
+# directory, not hand-pinned, so a later revision does not stale this test.
+_HEADS = ScriptDirectory(str(BACKEND_DIR / "alembic")).get_heads()
+assert len(_HEADS) == 1, f"migration chain has multiple heads: {_HEADS}"
+HEAD_REVISION = _HEADS[0]
 
 
 def _seed_recipe_dm() -> dict[str, Fraction]:
