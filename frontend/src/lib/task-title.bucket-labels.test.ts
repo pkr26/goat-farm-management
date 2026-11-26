@@ -49,13 +49,14 @@ describe("bucket args in generated duty titles", () => {
         "en",
       ),
     ).toBe("Day 45: 10% zinc sulfate footbath → release to Male kids");
-    // The default destination keeps today's Telugu wording byte for byte.
+    // The default destination keeps today's Telugu wording byte for byte,
+    // behind the batch label (frontend-04).
     expect(
       resolveTaskTitle(
         { title: "fallback", title_key: "quarantine_release", title_args: { batch_id: 7 } },
         "te",
       ),
-    ).toBe("రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → ఫౌండేషన్ కు విడుదల");
+    ).toBe("[బ్యాచ్ #7] రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → ఫౌండేషన్ కు విడుదల");
   });
 
   it("labels every pen code a bucket arg can carry", () => {

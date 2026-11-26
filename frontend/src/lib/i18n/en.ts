@@ -410,6 +410,11 @@ const en = {
   "taskGen.buck_rotation":
     "Rotate/replace buck {tag} — {age_months} months old (inbreeding management)",
   "taskGen.insurance_renewal": "Insurance renewal due: policy {policy_number}",
+  // Every purchase batch gets the same eleven quarantine duties below, so each
+  // renders behind its batch label (lib/task-title.ts BATCH_DUTY_KEYS): two
+  // batches in the ward at once must not look alike. Same prefix as the
+  // backend's English title.
+  "tasks.batchDutyTitle": "[Batch #{batch_id}] {title}",
   "taskGen.quarantine_arrival_inspection":
     "Day 0–1: arrival inspection — dehydration (skin tent/gums), injuries, lameness, temperature; isolate sick immediately; handle quarantine animals LAST (dedicated boots/tools)",
   "taskGen.quarantine_rest":

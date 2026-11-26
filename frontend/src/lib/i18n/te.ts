@@ -498,6 +498,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "taskGen.buck_rotation":
     "మగ మేక {tag} మార్చండి/భర్తీ చేయండి — {age_months} నెలల వయసు (అంతఃసంతాన నిర్వహణ)",
   "taskGen.insurance_renewal": "భీమా నవీకరణ గడువు: పాలసీ {policy_number}",
+  "tasks.batchDutyTitle": "[బ్యాచ్ #{batch_id}] {title}",
   "taskGen.quarantine_arrival_inspection":
     "రోజు 0–1: రాక పరీక్ష — నీరు తగ్గడం (చర్మం/చిగుళ్లు), గాయాలు, కుంటి నడక, జ్వరం; అనారోగ్య మేకలను వెంటనే విడదీయండి; క్వారంటైన్ మేకల పనులు మిగతా అన్ని మేకల తర్వాత చివర్లో చేయండి (వాటికే వేరు బూట్లు/పనిముట్లు)",
   "taskGen.quarantine_rest":

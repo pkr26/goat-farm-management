@@ -24,6 +24,12 @@
  *   both languages, never as "MALE_KIDS". The duties whose text names a
  *   fixed destination pen (DESTINATION_BUCKETS) render that pen's label
  *   when the payload carries no `bucket` of its own.
+ * - `batch_id` names the purchase batch of the eleven quarantine protocol
+ *   duties (BATCH_DUTY_KEYS). Two batches in the ward share each day's text,
+ *   so the title leads with the batch label (tasks.batchDutyTitle,
+ *   "[Batch #12] Day 4: …", the same prefix as the backend's English title).
+ *   A payload without the arg uses the duty's `purchase_batch_id`; with
+ *   neither, the protocol text renders alone, as it did before.
  */
 
 import { enumLabel } from "@/lib/enum-labels";
@@ -37,6 +43,9 @@ export interface TaskTitleSource {
   title: string;
   title_key?: string | null;
   title_args?: Record<string, unknown> | null;
+  /** TaskOut's batch link; names a quarantine duty's batch when its
+   * title_args do not (QuarantineScheduleTaskOut omits it). */
+  purchase_batch_id?: number | null;
 }
 
 const TASKGEN_PREFIX = "taskGen.";
@@ -92,6 +101,34 @@ function destinationBucket(titleKey: string | null | undefined): string | undefi
     : undefined;
 }
 
+/** The purchase-batch quarantine protocol (models/helpers.py
+ * _QUARANTINE_PROTOCOL). Every batch gets the same eleven duties, so their
+ * text alone cannot say which group in the quarantine ward is on which day;
+ * each renders behind its batch label. */
+export const BATCH_DUTY_KEYS: ReadonlySet<string> = new Set([
+  "quarantine_arrival_inspection",
+  "quarantine_rest",
+  "quarantine_deworm",
+  "quarantine_liver_tonic",
+  "quarantine_ppr_vaccine",
+  "quarantine_fecal_exam",
+  "quarantine_et_tetanus_vaccine",
+  "quarantine_goat_pox_vaccine",
+  "quarantine_prerelease_review",
+  "quarantine_fmd_vaccine",
+  "quarantine_release",
+]);
+
+/** A batch id as text, or undefined unless it is a positive whole id
+ * (a JSON number, or its digits as a string). */
+function batchIdText(value: unknown): string | undefined {
+  if (typeof value === "number") {
+    return Number.isSafeInteger(value) && value > 0 ? String(value) : undefined;
+  }
+  if (typeof value === "string" && /^[1-9]\d*$/.test(value.trim())) return value.trim();
+  return undefined;
+}
+
 /** Month args (English name per the contract, numeric defensively) resolve
  * through the localized taskGen.month.* keys; pen codes through enumLabel. */
 function localizedArg(
@@ -142,7 +179,14 @@ export function resolveTaskTitle(task: TaskTitleSource, language: Language): str
     if (destination !== undefined && String(args.bucket ?? "").trim() === "") {
       args.bucket = enumLabel("bucket", destination, language);
     }
-    return translate(language, key as MessageKey, args);
+    const rendered = translate(language, key as MessageKey, args);
+    if (!task.title_key || !BATCH_DUTY_KEYS.has(task.title_key)) return rendered;
+    // The args name the batch the backend titled the duty with; older
+    // payloads without the arg fall back to the duty's own batch link.
+    const batchId = batchIdText(task.title_args?.batch_id) ?? batchIdText(task.purchase_batch_id);
+    return batchId === undefined
+      ? rendered
+      : translate(language, "tasks.batchDutyTitle", { batch_id: batchId, title: rendered });
   } catch {
     // Unknown JSON arguments can shadow toString with a non-callable value.
     // Keep the payload's usable duty label when they cannot become text.

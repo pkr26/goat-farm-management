@@ -322,7 +322,8 @@ describe("worker tablet duty cards (frontend-01, independent round 1)", () => {
     expect(ppr).toContain("చర్మం కింద");
     expect(ppr).not.toMatch(/\bSC\b/);
 
-    expect(await cardText(43)).toBe("రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → ఫౌండేషన్ కు విడుదల");
+    // frontend-04: batch duties lead with their batch label.
+    expect(await cardText(43)).toBe("[బ్యాచ్ #9] రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → ఫౌండేషన్ కు విడుదల");
 
     for (const id of [31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43]) {
       expect(await cardText(id), String(id)).not.toMatch(RAW_CODE);
@@ -335,15 +336,17 @@ describe("worker tablet duty cards (frontend-01, independent round 1)", () => {
 
     expect(await cardText(35)).toBe(`Move ${TAG} to Delivery (kidding in ~2 weeks)`);
     expect(await cardText(36)).toBe(`Wean kids of ${TAG}; doe → Resting`);
-    expect(await cardText(43)).toBe("Day 45: 10% zinc sulfate footbath → release to Foundation");
+    // frontend-04: batch duties lead with their batch label, the same prefix
+    // the backend's own English titles carry.
+    expect(await cardText(43)).toBe("[Batch #9] Day 45: 10% zinc sulfate footbath → release to Foundation");
     expect(await cardText(41)).toBe(
-      "Day 13: fecal/dung sample exam — confirm day-4 deworm efficacy (record the result as a 'Fecal exam' health event)",
+      "[Batch #9] Day 13: fecal/dung sample exam — confirm day-4 deworm efficacy (record the result as a 'Fecal exam' health event)",
     );
     // The untouched English duties still read exactly as before.
     expect(await cardText(38)).toBe(EN_TITLES.shed);
-    expect(await cardText(39)).toBe(EN_TITLES.rest);
-    expect(await cardText(40)).toBe(EN_TITLES.inspection);
-    expect(await cardText(42)).toBe(EN_TITLES.ppr);
+    expect(await cardText(39)).toBe(`[Batch #9] ${EN_TITLES.rest}`);
+    expect(await cardText(40)).toBe(`[Batch #9] ${EN_TITLES.inspection}`);
+    expect(await cardText(42)).toBe(`[Batch #9] ${EN_TITLES.ppr}`);
     expect(await cardText(33)).toBe(EN_TITLES.stall);
     expect(await cardText(32)).toBe(EN_TITLES.damCheck);
     for (const id of [31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43]) {

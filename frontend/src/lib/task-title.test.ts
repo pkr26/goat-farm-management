@@ -5,7 +5,10 @@
 
 import { describe, expect, it } from "vitest";
 
-import { resolveTaskTitle } from "./task-title";
+import { translate } from "@/lib/i18n";
+import en from "@/lib/i18n/en";
+
+import { BATCH_DUTY_KEYS, resolveTaskTitle } from "./task-title";
 
 describe("resolveTaskTitle", () => {
   it("renders a known key through the English catalog with arg interpolation", () => {
@@ -264,3 +267,172 @@ describe("famacha_round (2026-09-23 fix)", () => {
     expect(resolveTaskTitle(source, "te")).not.toContain("English fallback");
   });
 });
+
+/** frontend-04 (fe-i18n-telugu-1): the eleven purchase-batch quarantine
+ *  protocol duties share one text per day, so the batch is the only thing
+ *  that tells two groups in the quarantine ward apart. The backend titles
+ *  every one "[Batch #<id>] …" and sends `batch_id` in title_args; the
+ *  catalog render must keep that identity in both languages. */
+describe("quarantine duties name their purchase batch (frontend-04)", () => {
+  // models/helpers.py _QUARANTINE_PROTOCOL: (day offset, key, English text).
+  const PROTOCOL: [number, string, string][] = [
+    [
+      1,
+      "quarantine_arrival_inspection",
+      "Day 0–1: arrival inspection — dehydration (skin tent/gums), injuries, lameness, temperature; isolate sick immediately; handle quarantine animals LAST (dedicated boots/tools)",
+    ],
+    [1, "quarantine_rest", "Days 1–3: rest, electrolyte/jaggery water, dry roughage only, zero grain"],
+    [4, "quarantine_deworm", "Day 4: deworm — Albendazole/Closantel oral + Ivermectin SC"],
+    [5, "quarantine_liver_tonic", "Days 5–9: liver tonic in water + Vitamin AD3E injection"],
+    [10, "quarantine_ppr_vaccine", "Day 10: vaccinate PPR (live viral, SC)"],
+    [
+      13,
+      "quarantine_fecal_exam",
+      "Day 13: fecal/dung sample exam — confirm day-4 deworm efficacy (record result as a FECAL_EXAM health event)",
+    ],
+    [20, "quarantine_et_tetanus_vaccine", "Day 20: vaccinate ET + Tetanus (toxoid, SC)"],
+    [30, "quarantine_goat_pox_vaccine", "Day 30: vaccinate Goat Pox (live viral, SC)"],
+    [30, "quarantine_prerelease_review", "Day 30: fecal recheck + clinical review before release"],
+    [40, "quarantine_fmd_vaccine", "Day 40: vaccinate FMD (killed, SC)"],
+    [45, "quarantine_release", "Day 45: 10% zinc sulfate footbath → release to FOUNDATION"],
+  ];
+  const PREFIX = { en: (id: number) => `[Batch #${id}] `, te: (id: number) => `[బ్యాచ్ #${id}] ` };
+
+  function dueOn(arrival: string, day: number): string {
+    const date = new Date(`${arrival}T00:00:00Z`);
+    date.setUTCDate(date.getUTCDate() + day - 1);
+    return date.toISOString().slice(0, 10);
+  }
+
+  /** The duty exactly as GET /api/tasks sends it (services/purchases.py). */
+  function backendDuty(batchId: number, arrival: string, [day, key, english]: [number, string, string]) {
+    return {
+      title: `[Batch #${batchId}] ${english}`,
+      title_key: key,
+      title_args: { batch_id: batchId, day, due_date: dueOn(arrival, day) },
+      purchase_batch_id: batchId,
+    };
+  }
+
+  it("labels exactly the eleven protocol keys, and every quarantine template", () => {
+    expect(PROTOCOL).toHaveLength(11);
+    expect([...BATCH_DUTY_KEYS].sort()).toEqual(PROTOCOL.map(([, key]) => key).sort());
+    // A new quarantine template in the catalog must join the labelled set.
+    const catalogKeys = Object.keys(en)
+      .filter((key) => key.startsWith("taskGen.quarantine_"))
+      .map((key) => key.slice("taskGen.".length));
+    expect(catalogKeys.sort()).toEqual([...BATCH_DUTY_KEYS].sort());
+  });
+
+  it.each(PROTOCOL)("day %i %s leads with its batch in English and Telugu", (...entry) => {
+    for (const language of ["en", "te"] as const) {
+      const rendered = resolveTaskTitle(backendDuty(12, "2026-11-20", entry), language);
+      expect(rendered, language).toMatch(new RegExp(`^${escapeRegExp(PREFIX[language](12))}\\S`));
+      // The protocol instruction itself follows, unchanged and never raw.
+      expect(rendered, language).not.toMatch(/\{\w+\}/);
+      expect(rendered.slice(PREFIX[language](12).length), language).toBe(
+        resolveTaskTitle({ ...backendDuty(12, "2026-11-20", entry), title_args: {}, purchase_batch_id: null }, language),
+      );
+    }
+  });
+
+  it("labels the batch the way the purchase batch page and batch picker do", () => {
+    const duty = backendDuty(12, "2026-11-20", PROTOCOL[2]);
+    for (const language of ["en", "te"] as const) {
+      const rendered = resolveTaskTitle(duty, language);
+      expect(rendered).toContain(translate(language, "purchases.detail.title", { id: 12 }));
+      expect(translate(language, "picker.batch.optionLabel", { id: 12, count: 3 })).toContain(
+        translate(language, "purchases.detail.title", { id: 12 }),
+      );
+    }
+  });
+
+  it("keeps the English render byte-identical to the backend's batch-prefixed title", () => {
+    // The fecal exam and release lines carry intentional label fixes
+    // (FECAL_EXAM, FOUNDATION); every other line is the backend's own text.
+    for (const entry of PROTOCOL.filter(([, key]) => key !== "quarantine_fecal_exam" && key !== "quarantine_release")) {
+      const duty = backendDuty(12, "2026-11-20", entry);
+      expect(resolveTaskTitle(duty, "en")).toBe(duty.title);
+    }
+  });
+
+  it("tells batch #12 (bought 20 Nov) from batch #13 (bought 26 Nov) on 29 Nov", () => {
+    // The finding's scenario: both groups share the quarantine ward and both
+    // duties fall due on 29 Nov — day 10 for #12, day 4 for #13.
+    const ppr12 = backendDuty(12, "2026-11-20", PROTOCOL[4]);
+    const deworm13 = backendDuty(13, "2026-11-26", PROTOCOL[2]);
+    expect(ppr12.title_args.due_date).toBe("2026-11-29");
+    expect(deworm13.title_args.due_date).toBe("2026-11-29");
+
+    expect(resolveTaskTitle(ppr12, "en")).toBe("[Batch #12] Day 10: vaccinate PPR (live viral, SC)");
+    expect(resolveTaskTitle(deworm13, "en")).toBe(
+      "[Batch #13] Day 4: deworm — Albendazole/Closantel oral + Ivermectin SC",
+    );
+    expect(resolveTaskTitle(ppr12, "te")).toMatch(/^\[బ్యాచ్ #12\] రోజు 10: PPR టీకా/);
+    expect(resolveTaskTitle(deworm13, "te")).toMatch(/^\[బ్యాచ్ #13\] రోజు 4: /);
+  });
+
+  it("gives two batches that arrive the same day 22 distinct duty titles", () => {
+    for (const language of ["en", "te"] as const) {
+      const titles = [12, 13].flatMap((batchId) =>
+        PROTOCOL.map((entry) => resolveTaskTitle(backendDuty(batchId, "2026-11-20", entry), language)),
+      );
+      expect(new Set(titles).size, language).toBe(22);
+      PROTOCOL.forEach((_, index) => {
+        expect(titles[index], language).toContain(`#12]`);
+        expect(titles[index + PROTOCOL.length], language).toContain(`#13]`);
+      });
+    }
+  });
+
+  it("derives the batch from purchase_batch_id when the args do not carry it", () => {
+    for (const title_args of [{ day: 4, due_date: "2026-11-29" }, {}, null, undefined, { batch_id: null }]) {
+      const duty = { title: "fallback", title_key: "quarantine_deworm", title_args, purchase_batch_id: 13 };
+      expect(resolveTaskTitle(duty, "en"), JSON.stringify(title_args)).toBe(
+        "[Batch #13] Day 4: deworm — Albendazole/Closantel oral + Ivermectin SC",
+      );
+      expect(resolveTaskTitle(duty, "te"), JSON.stringify(title_args)).toMatch(/^\[బ్యాచ్ #13\] రోజు 4: /);
+    }
+  });
+
+  it("ignores a batch_id that is not a positive whole id", () => {
+    for (const batch_id of [0, -3, 1.5, "", "  ", "abc", "12abc", "012", true, {}, []]) {
+      const label = JSON.stringify(batch_id);
+      const derived = { title: "fallback", title_key: "quarantine_ppr_vaccine", title_args: { batch_id }, purchase_batch_id: 9 };
+      expect(resolveTaskTitle(derived, "en"), label).toBe("[Batch #9] Day 10: vaccinate PPR (live viral, SC)");
+      const unknown = { ...derived, purchase_batch_id: null };
+      expect(resolveTaskTitle(unknown, "en"), label).toBe("Day 10: vaccinate PPR (live viral, SC)");
+    }
+    // A numeric string id (JSON from another writer) still names the batch.
+    expect(
+      resolveTaskTitle({ title: "fallback", title_key: "quarantine_ppr_vaccine", title_args: { batch_id: " 21 " } }, "en"),
+    ).toBe("[Batch #21] Day 10: vaccinate PPR (live viral, SC)");
+  });
+
+  it("renders as before, in the worker's language, when no batch id exists at all", () => {
+    const duty = { title: "[Batch #5] Day 4: deworm — fallback", title_key: "quarantine_deworm", title_args: { day: 4 } };
+    expect(resolveTaskTitle(duty, "en")).toBe("Day 4: deworm — Albendazole/Closantel oral + Ivermectin SC");
+    const telugu = resolveTaskTitle(duty, "te");
+    expect(telugu).toMatch(/^రోజు 4: /);
+    expect(telugu).not.toMatch(/\{\w+\}|Batch|\[/);
+  });
+
+  it("never adds a batch label to duties outside the quarantine protocol", () => {
+    expect(
+      resolveTaskTitle(
+        { title: "fallback", title_key: "kidding_due", title_args: { tag: "G-1", batch_id: 12 }, purchase_batch_id: 12 },
+        "en",
+      ),
+    ).toBe("Kidding due: G-1");
+    expect(
+      resolveTaskTitle({ title: "Weigh new goats", title_key: null, title_args: {}, purchase_batch_id: 12 }, "te"),
+    ).toBe("Weigh new goats");
+    expect(
+      resolveTaskTitle({ title: "New batch duty", title_key: "quarantine_brand_new", title_args: { batch_id: 12 } }, "te"),
+    ).toBe("New batch duty");
+  });
+});
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}

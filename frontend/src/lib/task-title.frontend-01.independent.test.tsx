@@ -56,7 +56,8 @@ describe("destination-pen duties from real backend payloads (no bucket arg)", ()
     [PREGNANCY_LATE_DUTY, `Move ${TAG} to Pregnancy B (gestation day 100 — ration step-up)`],
     [WEAN_DUTY, `Wean kids of ${TAG}; doe → Resting`],
     [RESTING_DUTY, `Move ${TAG} to Resting after postpartum recovery`],
-    [RELEASE_DUTY, "Day 45: 10% zinc sulfate footbath → release to Foundation"],
+    // frontend-04: the batch duty leads with its batch label.
+    [RELEASE_DUTY, "[Batch #7] Day 45: 10% zinc sulfate footbath → release to Foundation"],
   ])("renders %j in English with the pen's label", (duty, english) => {
     expect(resolveTaskTitle(duty, "en")).toBe(english);
   });
@@ -67,7 +68,7 @@ describe("destination-pen duties from real backend payloads (no bucket arg)", ()
     // already Telugu, and the renderer's default must reproduce it exactly.
     [PREGNANCY_LATE_DUTY, `${TAG} ను గర్భం B పెంటకు మార్చండి (గర్భం 100వ రోజు — పశుగ్రాసం పెంపు)`],
     [RESTING_DUTY, `ప్రసవానంతర కోలుకోవడం తర్వాత ${TAG} ను విశ్రాంతి పెంటకు మార్చండి`],
-    [RELEASE_DUTY, "రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → ఫౌండేషన్ కు విడుదల"],
+    [RELEASE_DUTY, "[బ్యాచ్ #7] రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → ఫౌండేషన్ కు విడుదల"],
     // Weaning now says మాన్పించండి (not 'remove the milk') and the dam is the
     // kids' mother; the destination pen word is unchanged.
     [WEAN_DUTY, `${TAG} పిల్లలకు పాలు మాన్పించండి; తల్లి మేక → విశ్రాంతి`],
@@ -135,7 +136,7 @@ describe("bucket args the payload carries itself", () => {
       // enumLabel's English bucket map is keyed by the upper-case wire code;
       // another casing humanizes ("Male Kids"), which is still words.
       expect(resolveTaskTitle(duty, "en"), bucket).toMatch(
-        /^Day 45: 10% zinc sulfate footbath → release to Male kids$/i,
+        /^\[Batch #7\] Day 45: 10% zinc sulfate footbath → release to Male kids$/i,
       );
       expect(resolveTaskTitle(duty, "en"), bucket).not.toMatch(/male_kids/i);
       expect(resolveTaskTitle(duty, "te"), bucket).toContain("మగ పిల్లలు");
