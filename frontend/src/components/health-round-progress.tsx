@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
@@ -22,12 +22,33 @@ import { captureFarmScope } from "@/lib/farm-scope-guard";
 import { mapServerError } from "@/lib/server-error-phrases";
 import { invalidateFarmData } from "@/lib/query-invalidation";
 
-/** The round certifies the declared cohort, with every component visible. */
-export function HealthRoundProgress({ taskId, component, onComponentChange, onCohortChange }: {
+/** The arrival picker's "none" choice: the only way to withdraw a chosen
+ *  arrival, so a pending edit can always be cleared. */
+const NO_ARRIVAL = "__none__";
+
+/** A ticked target, a chosen arrival or a reason is a cohort change the
+ *  operator has started but not saved. Whitespace cannot change the cohort. */
+function cohortEditPending(selected: number[], arrival: string, reason: string): boolean {
+  return selected.length > 0 || arrival !== "" || reason.trim() !== "";
+}
+
+/** The round certifies the declared cohort, with every component visible.
+ *
+ *  Render it OUTSIDE the health-event <form>: Enter in its reason field must
+ *  never submit an immutable record write (fe-health-screening-1).
+ *  `onPendingChange` reports every cohort edit with whether one is still
+ *  unsaved (and `false` on save or unmount), so the record write can drop a
+ *  reviewed snapshot and wait for it. `disabled` freezes the panel while that
+ *  write is in flight. */
+export function HealthRoundProgress({
+  taskId, component, onComponentChange, onCohortChange, onPendingChange, disabled = false,
+}: {
   taskId: number;
   component: string;
   onComponentChange: (value: string) => void;
   onCohortChange: () => void;
+  onPendingChange?: (pending: boolean) => void;
+  disabled?: boolean;
 }) {
   const t = useT();
   const enumLabel = useEnumLabel();
@@ -39,12 +60,28 @@ export function HealthRoundProgress({ taskId, component, onComponentChange, onCo
   const [arrival, setArrival] = useState("");
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
+  /** Whether the last report told the parent an edit is pending; an unmount
+   *  with one outstanding must withdraw it. */
+  const pendingReported = useRef(false);
+  const onPendingChangeRef = useRef(onPendingChange);
+  useEffect(() => { onPendingChangeRef.current = onPendingChange; });
+  useEffect(() => () => {
+    if (pendingReported.current) onPendingChangeRef.current?.(false);
+  }, []);
+  function reportEdit(next: { selected?: number[]; arrival?: string; reason?: string }) {
+    const pending = cohortEditPending(next.selected ?? selected, next.arrival ?? arrival,
+      next.reason ?? reason);
+    pendingReported.current = pending;
+    onPendingChangeRef.current?.(pending);
+  }
   const query = useHealthRoundProgressApiHealthRoundsTaskIdGet(taskId, { limit: 50, offset });
   const round = query.data?.status === 200 ? query.data.data : undefined;
   const start = useStartHealthRoundApiHealthRoundsTaskIdStartPost();
   const add = useAddHealthRoundTargetsApiHealthRoundsTaskIdTargetsPost();
   const exclude = useExcludeHealthRoundTargetsApiHealthRoundsTaskIdExclusionsPost();
-  const busy = start.isPending || add.isPending || exclude.isPending;
+  const busy = disabled || start.isPending || add.isPending || exclude.isPending;
+  const canAdd = Boolean(arrival) && Boolean(reason.trim());
+  const canExclude = selected.length > 0 && Boolean(reason.trim());
   async function change(kind: "start" | "add" | "exclude") {
     if (busy) return;
     const stillOwnsFarm = captureFarmScope();
@@ -62,6 +99,7 @@ export function HealthRoundProgress({ taskId, component, onComponentChange, onCo
       setSelected([]);
       setArrival("");
       setReason("");
+      reportEdit({ selected: [], arrival: "", reason: "" });
       onCohortChange();
       await query.refetch();
       if (!mounted.current || !stillOwnsFarm()) return;
@@ -72,13 +110,26 @@ export function HealthRoundProgress({ taskId, component, onComponentChange, onCo
         : t("common.somethingWentWrong"));
     }
   }
+  /** Enter in the shared reason field runs the one action it can mean, and
+   *  nothing when both or neither are ready. It never falls through to a form
+   *  submit: the record write is immutable. */
+  function onReasonKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key !== "Enter") return;
+    // The Enter that commits an input-method composition (Telugu keyboards)
+    // only finishes the word; Safari reports it as keyCode 229.
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+    event.preventDefault();
+    if (event.repeat || busy || canAdd === canExclude) return;
+    void change(canAdd ? "add" : "exclude");
+  }
   return (
     <section aria-label={t("health.round.title")} className="space-y-3 rounded-lg border p-3 text-sm">
       <h3 className="font-medium">{t("health.round.title")}</h3>
       <p className="text-muted-foreground">{t("health.round.explainer")}</p>
       {query.isPending ? <p role="status">{t("common.loading")}</p> : query.isError ? (
         <div role="alert"><p>{t("common.somethingWentWrong")}</p>
-          <Button type="button" variant="outline" onClick={() => void query.refetch()}>{t("common.retry")}</Button>
+          <Button type="button" variant="outline" disabled={disabled}
+            onClick={() => void query.refetch()}>{t("common.retry")}</Button>
         </div>
       ) : round ? <>
         <p>{t("health.round.progress", { covered: round.covered_targets, total: round.total_targets,
@@ -110,9 +161,15 @@ export function HealthRoundProgress({ taskId, component, onComponentChange, onCo
             {round.targets.map((target) => <li key={target.animal_id} className="rounded border p-2">
               <label className="flex items-center gap-2">
                 <input type="checkbox" aria-label={t("health.round.selectTarget", { tag: target.animal_tag })}
+                  data-testid={`round-target-${target.animal_id}`}
                   disabled={busy || Boolean(target.exclusion_reason) || round.task_status !== "PENDING"}
-                  checked={selected.includes(target.animal_id)} onChange={(event) => setSelected((ids) =>
-                    event.target.checked ? [...ids, target.animal_id] : ids.filter((id) => id !== target.animal_id))} />
+                  checked={selected.includes(target.animal_id)} onChange={(event) => {
+                    const next = event.target.checked
+                      ? [...selected, target.animal_id]
+                      : selected.filter((id) => id !== target.animal_id);
+                    setSelected(next);
+                    reportEdit({ selected: next });
+                  }} />
                 <span className="font-medium">{target.animal_tag}</span>
                 <span data-testid={`round-target-bucket-${target.animal_id}`} className="text-muted-foreground">
                   {t("health.round.bucket", { bucket: enumLabel("bucket", target.current_bucket) })}</span>
@@ -126,18 +183,24 @@ export function HealthRoundProgress({ taskId, component, onComponentChange, onCo
             </li>)}
           </ul>
           <PaginationControls total={round.total_targets} limit={round.limit} offset={round.offset}
-            onOffsetChange={setOffset} label={t("health.form.reviewedListLabel")} />
+            onOffsetChange={setOffset} label={t("health.form.reviewedListLabel")} disabled={disabled} />
           {round.task_status === "PENDING" ? <>
             <Label htmlFor={`round-arrival-${taskId}`}>{t("health.round.addAnimal")}</Label>
             <HealthAnimalPicker id={`round-arrival-${taskId}`} value={arrival} disabled={busy}
-              onValueChange={setArrival} />
+              staticOptions={[{ value: NO_ARRIVAL, label: t("common.none") }]}
+              onValueChange={(value) => {
+                const next = value === NO_ARRIVAL ? "" : value;
+                setArrival(next);
+                reportEdit({ arrival: next });
+              }} />
             <Label htmlFor={`round-reason-${taskId}`}>{t("health.round.reason")}</Label>
-            <Input id={`round-reason-${taskId}`} value={reason} maxLength={2000} disabled={busy}
-              onChange={(event) => setReason(event.target.value)} />
+            <Input id={`round-reason-${taskId}`} data-testid="round-reason" value={reason} maxLength={2000}
+              disabled={busy} onKeyDown={onReasonKeyDown}
+              onChange={(event) => { setReason(event.target.value); reportEdit({ reason: event.target.value }); }} />
             <div className="flex flex-wrap gap-2">
-              <Button type="button" variant="outline" disabled={busy || !arrival || !reason.trim()}
+              <Button type="button" variant="outline" data-testid="round-add" disabled={busy || !canAdd}
                 onClick={() => void change("add")}>{t("health.round.add")}</Button>
-              <Button type="button" variant="outline" disabled={busy || !selected.length || !reason.trim()}
+              <Button type="button" variant="outline" data-testid="round-exclude" disabled={busy || !canExclude}
                 onClick={() => void change("exclude")}>{t("health.round.exclude")}</Button>
             </div>
           </> : null}

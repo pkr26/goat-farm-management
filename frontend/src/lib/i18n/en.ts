@@ -3472,6 +3472,7 @@ const en = {
   "health.round.nothingToStart": "No animal can join this round yet: animals in purchase-batch quarantine follow their batch's schedule, and young kids follow the kids' vaccination rounds.",
   "health.round.bucket": "Bucket: {bucket}",
   "health.round.coveredEarlier": "Covered by an earlier dose: {components}",
+  "health.round.finishPendingChange": "Finish or clear the change to the round list before recording.",
   "worker.offlineShift.title": "Saved shift — offline",
   "worker.offlineShift.description": "This is the last checked board for your current shift, available for up to 12 hours. New duties and permission changes require connection. Actions are saved as drafts; the same worker must sign in, review, and confirm each one before it can be sent.",
   "worker.offlineShift.checked": "Last checked: {date}",

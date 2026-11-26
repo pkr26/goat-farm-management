@@ -66,6 +66,12 @@ Farm-born kids get their own duties; they no longer wait for the next whole-herd
   close themselves if no kid of the litter is left.
 - Vaccine rounds close only through the health form. On the worker tablet, ask a manager
   to record them; do not tap Complete.
+- **Leaving a goat out of a round** (sick, too young): tick it in the round panel, type
+  the reason and tap "Exclude selected targets" (Enter in the reason box does the same
+  when only one action fits). The record button waits while a ticked goat, a chosen
+  arrival or a typed reason is not saved: save it, or clear it (untick, delete the
+  reason, set the arrival to none), then review the pen again. A recorded dose cannot
+  be edited, so check the list before recording.
 
 ## Worker tablet app
 

@@ -572,6 +572,14 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
   const eventSubmission = useSingleFlight();
   const [recordError, setRecordError] = useState<string | null>(null);
   const [bulkPreview, setBulkPreview] = useState<HealthBulkTargetPreviewOut | null>(null);
+  /** The herd-round panel holds a cohort edit (ticked target, chosen arrival
+   *  or reason) that is not saved yet. Recording now would write the dose for
+   *  the cohort as it was, including a goat the operator is excluding, and a
+   *  health event cannot be edited afterwards (fe-health-screening-1). */
+  const [roundEditPending, setRoundEditPending] = useState(false);
+  /** Mirror read when a submit actually runs: handleSubmit validates
+   *  asynchronously, so the render that started it may predate the edit. */
+  const roundEditPendingRef = useRef(false);
   const scheduleAnimalParam = searchParams.get("schedule_animal_id");
   const requestedScheduleAnimalId = positiveIdString(scheduleAnimalParam) ?? "";
   const [scheduleAnimalId, setScheduleAnimalId] = useState(
@@ -635,6 +643,8 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     const task = linkableHealthTasks.find((t) => String(t.id) === wTaskId);
     return Boolean(task && !task.animal_id && !task.purchase_batch_id);
   })();
+  const roundPanelShown = herdRoundDutyLinked && Boolean(wTaskId) && wTaskId !== NONE;
+  const roundEditBlocking = roundPanelShown && roundEditPending;
   const wType = useWatch({ control, name: "type" });
   const scope = useWatch({ control, name: "scope" });
   // VACCINE/DEWORMING events accept ONLY an exact seeded programme name
@@ -935,6 +945,9 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
   ]);
 
   async function submitEvent(values: EventValues) {
+    // The record button is disabled while a round edit is pending; this
+    // also refuses a programmatic or racing submit of the stale cohort.
+    if (roundPanelShown && roundEditPendingRef.current) return;
     let reviewedAnimalIds: number[] | undefined;
     if (values.scope !== "animal") {
       const selectedBatchId = values.purchase_batch_id
@@ -1442,6 +1455,29 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
           <DialogHeader>
             <DialogTitle>{t("health.form.title")}</DialogTitle>
           </DialogHeader>
+          {/* The round panel is a sibling of the record form, never inside
+              it: Enter in its reason field submitted the form and recorded the
+              dose for a goat being excluded (fe-health-screening-1). Nested
+              forms are invalid, so it takes the write lock as a prop instead
+              of from the fieldset below. */}
+          {roundPanelShown ? (
+            <HealthRoundProgress key={wTaskId} taskId={Number(wTaskId)} component={wDiseaseTarget || ""}
+              disabled={recordMutation.isPending}
+              onComponentChange={(component) => {
+                setBulkPreview(null);
+                setValue("disease_target", component, { shouldValidate: true });
+                setValue("schedule_template_name", component);
+              }}
+              onPendingChange={(pending) => {
+                // Every cohort edit invalidates the reviewed snapshot, and a
+                // preview still in flight would describe the cohort before it.
+                submissionEpoch.current += 1;
+                setBulkPreview(null);
+                roundEditPendingRef.current = pending;
+                setRoundEditPending(pending);
+              }}
+              onCohortChange={() => setBulkPreview(null)} />
+          ) : null}
           <form
             onSubmit={handleSubmit(onSubmit, revealCollapsedErrors)}
             noValidate
@@ -1450,15 +1486,6 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                 epoch/selection check. Freeze only the durable record write,
                 whose payload must match the values the operator still sees. */}
             <fieldset disabled={recordMutation.isPending} className="space-y-4">
-            {herdRoundDutyLinked && wTaskId && wTaskId !== NONE ? (
-              <HealthRoundProgress key={wTaskId} taskId={Number(wTaskId)} component={wDiseaseTarget || ""}
-                onComponentChange={(component) => {
-                  setBulkPreview(null);
-                  setValue("disease_target", component, { shouldValidate: true });
-                  setValue("schedule_template_name", component);
-                }}
-                onCohortChange={() => setBulkPreview(null)} />
-            ) : null}
             <fieldset className="space-y-2">
               <legend className="text-sm font-medium">{t("health.form.applyTo")}</legend>
               <Controller
@@ -2080,12 +2107,22 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                 {recordError} {t("health.form.errorSuffix")}
               </p>
             )}
+            {roundEditBlocking ? (
+              <p id="round-pending-hint" data-testid="round-pending-hint"
+                className="text-sm text-muted-foreground">
+                {t("health.round.finishPendingChange")}
+              </p>
+            ) : null}
             <DialogFooter>
               <Button
                 type="submit"
                 disabled={
-                  isSubmitting || eventSubmission.pending || previewMutation.isPending
+                  isSubmitting ||
+                  eventSubmission.pending ||
+                  previewMutation.isPending ||
+                  roundEditBlocking
                 }
+                aria-describedby={roundEditBlocking ? "round-pending-hint" : undefined}
               >
                 {/* Branch on the mutation actually in flight: a single-animal
                     event never previews, so keying this off bulkPreview

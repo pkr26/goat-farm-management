@@ -51,13 +51,18 @@ export function HealthAnimalPicker({
   value,
   onValueChange,
   selectedOption,
+  staticOptions,
   placeholder,
   dialogTitle,
   disabled,
   className,
   "aria-invalid": ariaInvalid,
   "aria-describedby": ariaDescribedBy,
-}: HealthTargetPickerProps) {
+}: HealthTargetPickerProps & {
+  /** Fixed options listed above the results, e.g. a "none" choice that
+   *  lets the operator withdraw a selection. */
+  staticOptions?: RemotePickerOption[];
+}) {
   const t = useT();
   const [chosenOption, setChosenOption] = useState<RemotePickerOption | null>(null);
   const selectedId = /^\d+$/.test(value) ? Number(value) : null;
@@ -109,6 +114,7 @@ export function HealthAnimalPicker({
       onValueChange={onValueChange}
       onOptionChange={setChosenOption}
       selectedOption={selected}
+      staticOptions={staticOptions}
       placeholder={placeholder ?? t("picker.animal.placeholder")}
       dialogTitle={dialogTitle ?? t("picker.animal.dialogTitle")}
       dialogDescription={t("picker.healthAnimal.dialogDescription")}
