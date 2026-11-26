@@ -134,11 +134,17 @@ class HealthRoundOut(BaseModel):
     excluded_targets: int
     covered_targets: int
     remaining_units: int
-    # Active non-members a snapshot would declare (the round eligibility rule).
+    # Active non-members a snapshot would declare today (the round's own
+    # cohort rule).
     available_additions: int
     # Active non-members still in a purchase batch's quarantine: their batch
     # protocol schedules their doses, so the round leaves them out (health-02).
     quarantine_animals: int = 0
+    # Active, eligible non-members a whole-herd round leaves to the
+    # young-stock course today: kids below its first-dose age, and animals
+    # due that first dose or booster in a kids' or booster round this month
+    # or next (health-03). Always 0 for a young-stock, CCPP or deworming round.
+    young_stock_animals: int = 0
     targets: list[HealthRoundTargetOut]
     limit: int
     offset: int

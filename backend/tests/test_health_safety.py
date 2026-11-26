@@ -25,7 +25,9 @@ from app.services.health import (
     _legacy_event_matches,
     canonical_target_for_task,
     preferred_template_for_target,
+    programme_components_for_task,
     protocol_phrase_of,
+    target_matches_programme,
     target_matches_task,
     target_matches_template,
     template_name_for_task,
@@ -1902,6 +1904,88 @@ async def _seed_herd_round_task(headers: Headers, title: str, *, initialize: boo
             await ensure_round_snapshot(db, task)
         await db.commit()
         return task.id
+
+
+def test_young_stock_round_components_come_from_its_server_owned_args() -> None:
+    """health-03: a young-stock cohort round names its programmes in
+    title_args. The legacy title scan stops at the first alias it knows
+    (PPR here), so it would have refused the FMD and Goat Pox records."""
+    first_dose = Task(
+        farm_id=1,
+        title="Kids' first vaccines at 3 months (December 2025): FMD, PPR, Goat Pox",
+        category="VACCINE",
+        title_key="young_stock_first_dose_round",
+        title_args={
+            "components": ["FMD", "PPR", "Goat Pox"],
+            "age_months": 3,
+            "month": "December",
+            "year": 2025,
+            "due_date": "2025-12-01",
+        },
+    )
+    assert template_names_for_task(first_dose.title, first_dose.category) == ("PPR",)
+    assert programme_components_for_task(first_dose) == ("FMD", "PPR", "Goat Pox")
+    # A multi-component cohort round accepts one named component per event.
+    assert target_matches_programme("PPR", first_dose)
+    assert target_matches_programme("FMD", first_dose)
+    assert target_matches_programme("Goat Pox", first_dose)
+    assert target_matches_programme("", first_dose)
+    assert not target_matches_programme("CCPP", first_dose)
+    assert not target_matches_programme("ET", first_dose)
+
+    booster = Task(
+        farm_id=1,
+        title="Booster round (January 2026): Enterotoxaemia (ET)",
+        category="VACCINE",
+        title_key="young_stock_booster_round",
+        title_args={"components": ["Enterotoxaemia (ET)"], "month": "January", "year": 2026},
+    )
+    assert programme_components_for_task(booster) == ("Enterotoxaemia (ET)",)
+    assert target_matches_programme("ET", booster)
+    assert target_matches_programme("ET + TT", booster)
+    assert not target_matches_programme("HS", booster)
+
+    # Malformed server args never fall back to guessing from the title.
+    broken_args: list[dict[str, object]] = [
+        {},
+        {"components": "FMD"},
+        {"components": []},
+        {"components": [3]},
+    ]
+    for broken in broken_args:
+        malformed = Task(
+            farm_id=1,
+            title=first_dose.title,
+            category="VACCINE",
+            title_key="young_stock_first_dose_round",
+            title_args=broken,
+        )
+        assert programme_components_for_task(malformed) == ()
+
+    # Every other duty keeps the title rule: the combined pre-kidding ET+TT
+    # product still needs both components named, and ET + HS either one.
+    pre_kidding = Task(
+        farm_id=1,
+        title="Pre-kidding ET+TT vaccine: G-1",
+        category="VACCINE",
+        title_key="pre_kidding_vaccine",
+        animal_id=7,
+    )
+    assert programme_components_for_task(pre_kidding) == ("ET + TT pre-kidding",)
+    assert not target_matches_programme("ET", pre_kidding)
+    assert target_matches_programme("ET + TT", pre_kidding)
+    et_hs = Task(
+        farm_id=1,
+        title="ET + HS pre-monsoon round (2026) — all animals",
+        category="VACCINE",
+        title_key="et_hs_premonsoon_round",
+    )
+    assert programme_components_for_task(et_hs) == (
+        "Enterotoxaemia (ET)",
+        "Haemorrhagic Septicaemia (HS)",
+    )
+    assert target_matches_programme("HS", et_hs)
+    assert not target_matches_programme("PPR", et_hs)
 
 
 async def test_combined_round_rejects_foreign_templates_and_accepts_either_component(

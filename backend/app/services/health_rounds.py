@@ -11,9 +11,47 @@ them for a herd round as well scheduled a second live-vaccine or anthelmintic
 course within days. An animal entered straight into QUARANTINE without a
 batch owns no protocol, so it stays an ordinary round member. An operator
 can still add any active animal explicitly, with a reason.
+
+Young stock (health-03). The young-stock cohorts are defined in
+services/young_stock.py; this module decides who each round asks, programme
+by programme, so that no animal loses a dose to another round:
+
+* Age gate. A whole-herd round leaves out an animal with a known birth date
+  younger than the largest first-dose age among the round's *course*
+  programmes (FMD, PPR, Goat Pox at 3 months; ET at 4): the course doses it
+  at that age. A programme outside the course (HS, CCPP, deworming) adds no
+  gate, because nothing else would ever give the kid that dose: the ET + HS
+  round is gated at 4 months (ET's age), the CCPP and deworming rounds keep
+  every age, as before health-03.
+* Leaving an animal out. A round leaves out an animal only when *every*
+  programme it would ask the animal for is already taken care of, and only
+  while next month's young-stock round could still take the animal for it
+  (young_stock.next_month_round_takes): the round it is left to may be
+  skipped, or the animal excluded from it, after this snapshot, and next
+  month's round, declared fresh, then asks. Taken care of means: for a
+  young-stock round, owed by another open round of any kind and age (see
+  owed_by_another_round_clause); for a whole-herd round, a first dose in
+  next month's young-stock window (this month's round, declared after the
+  whole-herd rounds, or an open one asks it first), or a booster this or
+  last month's open booster round asks for (OWING_ROUND_HORIZON_MONTHS: an
+  older open course round is an overdue duty and keeps nobody off the
+  herd's pen list). An animal in the last month of its catch-up has no
+  second chance, so it is listed by every round that would ask (verification
+  round 3: a kid left out of the PPR round for a kids' round the manager
+  then skipped went a year without PPR). An animal a round would ask for
+  even one programme nobody else asks for joins the round, so a
+  multi-programme round never drops the animal's other programmes. Overlaps
+  between whole-herd rounds (last season's round still open) are as before.
+* Overlaps that remain (an animal a round must take for one programme while
+  another open round already asks it for a second) are reconciled by the
+  evidence: every dose recorded for an animal is credited, by each open
+  round's own rule, to every other open round that lists the animal
+  (credit_open_rounds), so the second round stops asking for it and closes
+  when nothing is left.
 """
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import date, datetime
 
 from sqlalchemy import and_, exists, func, insert, literal, or_, select, tuple_
@@ -32,10 +70,27 @@ from ..models import (
     HealthRoundExclusion,
     HealthRoundTarget,
     Task,
+    TaskStatus,
     VaccineTemplate,
 )
 from ..utils import add_months, today, utcnow
-from .health import _booster_interval, target_matches_template, template_names_for_task
+from .health import (
+    YOUNG_STOCK_ROUND_KEYS,
+    _booster_interval,
+    is_young_stock_round,
+    programme_components_for_task,
+    target_matches_template,
+)
+from .young_stock import (
+    CourseProgramme,
+    YoungStockRound,
+    below_first_dose_age,
+    load_course,
+    next_month_round_takes,
+    precredit_course_coverage,
+    step_member_clause,
+    young_stock_round_of,
+)
 
 # A dose recorded within this fraction of its programme's repeat interval
 # before a round's snapshot already covers that round (FMD and deworming
@@ -46,6 +101,27 @@ from .health import _booster_interval, target_matches_template, template_names_f
 # precredit_recent_coverage. Clinical default pending the farm vet's
 # confirmation (docs/domain.md).
 PRECREDIT_REPEAT_FRACTION = 0.5
+
+# A whole-herd round leaves an animal out for an open young-stock round's
+# sake only while that round is the current or the previous month's: due on
+# or after the 1st of the month before the snapshot (owing_round_horizon).
+# An older open course round is an overdue duty, not the course giving the
+# dose: a May FMD booster round nobody worked must not keep a kid off the
+# pen list of September's FMD round, or of any later one while it stays open
+# (health-03 verification round 2). Before health-03 every eligible animal
+# was on that list. The double listing that results is reconciled by the
+# evidence: a dose recorded in either round is credited to the other
+# (credit_open_rounds), which closes when nothing is left. A young-stock
+# round still defers to an open round of any age that asks the dose, while
+# next month's round could take the animal back: the animal already has
+# that duty on the board, and re-issuing the same course step every other
+# month would only list the same dose again.
+OWING_ROUND_HORIZON_MONTHS = 1
+
+
+def owing_round_horizon(snapshot_day: date) -> date:
+    """The earliest due date of a young-stock round a whole-herd round defers to."""
+    return add_months(snapshot_day.replace(day=1), -OWING_ROUND_HORIZON_MONTHS)
 
 
 def is_herd_round(task: Task) -> bool:
@@ -87,6 +163,231 @@ async def farm_has_round_eligible_animals(db: AsyncSession, farm_id: int) -> boo
         await db.execute(select(Animal.id).where(round_eligibility_clause(farm_id)).limit(1))
     ).scalar_one_or_none()
     return probe is not None
+
+
+def owed_by_another_round_clause(
+    component: str,
+    *,
+    exclude_task_id: int | None,
+    young_stock_only: bool,
+    since: date | None,
+) -> ColumnElement[bool]:
+    """Another open round still asks the animal for ``component``.
+
+    Another PENDING, snapshotted herd-level round lists the animal as a
+    target, has not excluded it, declares the component and holds no
+    coverage of it for the animal yet. Coverage is kept current by the
+    evidence (credit_open_rounds credits every recorded dose to each open
+    round that lists the animal), so "owed" means the dose is really still
+    to be given. ``young_stock_only`` limits the other rounds to the
+    young-stock course's, and ``since`` to rounds due on or after that day
+    (owing_round_horizon).
+    """
+    target = aliased(HealthRoundTarget)
+    other_round = aliased(HealthRound)
+    other_task = aliased(Task)
+    conditions: list[ColumnElement[bool]] = [
+        target.animal_id == Animal.id,
+        target.farm_id == Animal.farm_id,
+        other_round.task_id == target.task_id,
+        other_round.farm_id == target.farm_id,
+        other_task.id == target.task_id,
+        other_task.farm_id == target.farm_id,
+        other_task.status == TaskStatus.PENDING.value,
+        other_task.animal_id.is_(None),
+        other_task.purchase_batch_id.is_(None),
+        other_round.required_components.contains([component]),
+        ~exists().where(
+            HealthRoundExclusion.task_id == target.task_id,
+            HealthRoundExclusion.animal_id == target.animal_id,
+        ),
+        ~exists().where(
+            HealthRoundCoverage.task_id == target.task_id,
+            HealthRoundCoverage.animal_id == target.animal_id,
+            HealthRoundCoverage.component == component,
+        ),
+    ]
+    if exclude_task_id is not None:
+        conditions.append(target.task_id != exclude_task_id)
+    if since is not None:
+        conditions.append(other_task.due_date >= since)
+    if young_stock_only:
+        conditions.append(other_task.title_key.in_(sorted(YOUNG_STOCK_ROUND_KEYS)))
+    return exists().where(*conditions)
+
+
+@dataclass(frozen=True)
+class RoundCohort:
+    """Who a herd-level round declares as its targets, and how it credits them.
+
+    Built from the duty's own server-owned identity (round_cohort_for_task),
+    so the cadence's pre-creation probe, the creation snapshot and a later
+    POST /rounds/{id}/start all apply one rule.
+
+    ``course_programmes`` lists a whole-herd round's programmes when every
+    one of them is a course programme, and is empty when the round has a
+    programme outside the course (that programme is asked of every animal
+    the age gate admits, so no one is left out for the course's sake).
+    """
+
+    farm_id: int
+    components: tuple[str, ...]
+    young_stock: YoungStockRound | None
+    min_age_months: int | None
+    course_programmes: tuple[CourseProgramme, ...]
+
+    def member_clause(self, snapshot_day: date, *, task_id: int | None) -> ColumnElement[bool]:
+        conditions: list[ColumnElement[bool]] = [round_eligibility_clause(self.farm_id)]
+        if self.young_stock is not None:
+            step = self.young_stock.step
+            # Join unless every dose this round would ask for is already
+            # asked by another open round (of any kind and age) and next
+            # month's round of this step could still take the animal, were
+            # that other round skipped or the animal excluded from it.
+            conditions.append(
+                step_member_clause(
+                    step,
+                    self.young_stock.anchor,
+                    snapshot_day,
+                    still_needed=lambda programme: (
+                        ~and_(
+                            owed_by_another_round_clause(
+                                programme.name,
+                                exclude_task_id=task_id,
+                                young_stock_only=False,
+                                since=None,
+                            ),
+                            next_month_round_takes(programme, step.kind, snapshot_day),
+                        )
+                    ),
+                )
+            )
+            return and_(*conditions)
+        if self.min_age_months:
+            conditions.append(~below_first_dose_age(self.min_age_months, snapshot_day))
+        if self.course_programmes:
+            # Join unless the course takes care of every programme of the
+            # round, and only while next month's young-stock round could
+            # still take the animal: its first dose falls in next month's
+            # cohort window (this month's round, declared after the
+            # whole-herd rounds, or an open one asks it first), or this or
+            # last month's open booster round asks for its booster and next
+            # month's booster round would too. An animal in the last month
+            # of its catch-up stays on the herd's pen list, so a skipped
+            # kids' round never leaves it with no round asking.
+            since = owing_round_horizon(snapshot_day)
+            conditions.append(
+                or_(
+                    *(
+                        ~or_(
+                            next_month_round_takes(programme, "first_dose", snapshot_day),
+                            and_(
+                                owed_by_another_round_clause(
+                                    programme.name,
+                                    exclude_task_id=task_id,
+                                    young_stock_only=True,
+                                    since=since,
+                                ),
+                                next_month_round_takes(programme, "booster", snapshot_day),
+                            ),
+                        )
+                        for programme in self.course_programmes
+                    )
+                )
+            )
+        return and_(*conditions)
+
+    def left_to_course_clause(
+        self, snapshot_day: date, *, task_id: int | None
+    ) -> ColumnElement[bool] | None:
+        """An eligible animal this whole-herd round leaves to the young-stock course.
+
+        Kids below the round's first-dose age and animals the course takes
+        care of for every programme of the round, as the round's own rule
+        decides them on ``snapshot_day``. ``None`` when the rule never leaves
+        anyone to the course: a young-stock round, or a whole-herd round
+        with no course programme (CCPP, deworming). The round panel reports
+        their number so nobody doses them from a shared pen (health-03).
+        """
+        if self.young_stock is not None or not self.components:
+            return None
+        if not (self.min_age_months or self.course_programmes):
+            return None
+        return and_(
+            round_eligibility_clause(self.farm_id),
+            ~self.member_clause(snapshot_day, task_id=task_id),
+        )
+
+
+async def round_cohort_for_task(db: AsyncSession, task: Task) -> RoundCohort:
+    """The cohort rule of a herd-level VACCINE/DEWORMING duty.
+
+    A young-stock round's cohort is its course step's (services/young_stock).
+    Every other herd round targets the eligible herd minus the young stock
+    the course is responsible for: animals younger than the largest
+    first-dose age among its course programmes and, when every programme is
+    a course programme, animals the course takes care of for each of them.
+    A young-stock duty whose args no longer name a course step gets no
+    components, so it can never be snapshotted by a guessed rule.
+    """
+    components = programme_components_for_task(task)
+    if not components:
+        return RoundCohort(task.farm_id, (), None, None, ())
+    course = await load_course(db)
+    if is_young_stock_round(task):
+        young_stock = young_stock_round_of(course, task.title_key, task.title_args)
+        if young_stock is None:
+            return RoundCohort(task.farm_id, (), None, None, ())
+        return RoundCohort(task.farm_id, components, young_stock, None, ())
+    by_name = {programme.name: programme for programme in course}
+    in_course = tuple(by_name[name] for name in components if name in by_name)
+    # Only a course programme gates: a kid too young for HS or CCPP has no
+    # course round to get it from, so those rounds keep it (as before).
+    min_age = max((programme.first_dose_age_months for programme in in_course), default=None)
+    course_programmes = in_course if len(in_course) == len(components) else ()
+    return RoundCohort(task.farm_id, components, None, min_age or None, course_programmes)
+
+
+async def round_cohort_has_members(
+    db: AsyncSession, cohort: RoundCohort, snapshot_day: date
+) -> bool:
+    """Bounded existence probe: would this round snapshot anyone today?"""
+    if not cohort.components:
+        return False
+    probe = (
+        await db.execute(
+            select(Animal.id).where(cohort.member_clause(snapshot_day, task_id=None)).limit(1)
+        )
+    ).scalar_one_or_none()
+    return probe is not None
+
+
+async def precredit_round_coverage(
+    db: AsyncSession,
+    cohort: RoundCohort,
+    round_: HealthRound,
+    category: str,
+    snapshot_day: date,
+    *,
+    credited_at: datetime,
+    animal_ids: Sequence[int] | None = None,
+) -> None:
+    """Pre-credit by the round's own rule: the course's for a young-stock
+    round, the recent-dose window (precredit_recent_coverage) otherwise."""
+    if cohort.young_stock is not None:
+        await precredit_course_coverage(
+            db,
+            round_,
+            cohort.young_stock.step,
+            snapshot_day,
+            category=category,
+            credited_at=credited_at,
+            animal_ids=animal_ids,
+        )
+        return
+    await precredit_recent_coverage(
+        db, round_, category, snapshot_day, credited_at=credited_at, animal_ids=animal_ids
+    )
 
 
 async def precredit_recent_coverage(
@@ -131,10 +432,10 @@ async def precredit_recent_coverage(
     the booster, hiding the real one. A vet-set next-due date on the lone
     dose replaces the computed booster date, as on the schedule (which then
     never reports the booster missed). That booster is given on its own date
-    (the schedule shows it; health-03's booster rounds are planned to put it
-    on the duty board). From the booster date on, the lone dose is not
-    credited and the round's dose is the booster, due (on that day) or
-    overdue (after it, when the schedule shows OVERDUE). So a round never
+    (the schedule shows it; health-03's booster rounds put it on the duty
+    board, see services/young_stock.py). From the booster date on, the lone
+    dose is not credited and the round's dose is the booster, due (on that
+    day) or overdue (after it, when the schedule shows OVERDUE). So a round never
     asks for a booster programme's dose before the animal's own booster
     date, unless a vet-set date reaches past the window. PPR, CCPP and
     deworming have no booster and credit a lone dose.
@@ -257,25 +558,33 @@ async def ensure_round_snapshot(
     pre-credited against ``snapshot_day`` (the farm's business date when the
     caller does not pass one). A cohort with no eligible animal could never
     be completed, so none is minted: the caller defers or reports it.
+
+    The cohort is the round's own rule (round_cohort_for_task): the
+    young-stock course step for a young-stock round; otherwise the eligible
+    herd minus the young stock the course takes care of, measured on
+    ``snapshot_day``. Either way an animal is left out only when every dose
+    the round would ask it for is asked elsewhere (see the module docstring).
     """
     current = await db.get(HealthRound, task.id)
     if current is not None:
         return current
     if not is_herd_round(task) or task.status != "PENDING":
         raise ValueError("Only a pending herd health duty can start a round")
-    components = template_names_for_task(task.title, task.category)
+    cohort = await round_cohort_for_task(db, task)
+    components = cohort.components
     if not components:
         raise ValueError("Declare a recognized vaccine/deworming programme before starting a round")
     if snapshot_day is None:
         farm = await db.get(Farm, task.farm_id)
         snapshot_day = today(farm.timezone) if farm is not None else today()
+    members = cohort.member_clause(snapshot_day, task_id=task.id)
     locked_ids = (
         (
             await db.execute(
                 select(Animal.id)
-                .where(round_eligibility_clause(task.farm_id))
+                .where(members)
                 .order_by(Animal.id)
-                .with_for_update(read=True, key_share=True)
+                .with_for_update(read=True, key_share=True, of=Animal)
             )
         )
         .scalars()
@@ -284,7 +593,8 @@ async def ensure_round_snapshot(
     if not locked_ids:
         raise ValueError(
             "No active animal outside batch quarantine can join this round; "
-            "batch quarantine animals follow their quarantine protocol"
+            "batch quarantine animals follow their quarantine protocol, and kids "
+            "below a course programme's first-dose age follow the young-stock course"
         )
     snapshot_at = utcnow()
     current = HealthRound(
@@ -300,7 +610,7 @@ async def ensure_round_snapshot(
         insert(HealthRoundTarget).from_select(
             ["task_id", "animal_id", "farm_id", "added_at"],
             select(literal(task.id), Animal.id, Animal.farm_id, literal(snapshot_at))
-            .where(round_eligibility_clause(task.farm_id))
+            .where(members)
             .order_by(Animal.id),
             include_defaults=False,
         )
@@ -316,8 +626,8 @@ async def ensure_round_snapshot(
         # The eligible set emptied between the lock and the insert; the
         # caller's transaction must roll the declaration back.
         raise ValueError("No active animal outside batch quarantine can join this round")
-    await precredit_recent_coverage(
-        db, current, task.category, snapshot_day, credited_at=snapshot_at
+    await precredit_round_coverage(
+        db, cohort, current, task.category, snapshot_day, credited_at=snapshot_at
     )
     return current
 
@@ -390,6 +700,98 @@ async def add_round_coverage(
                 )
             )
     await db.flush()
+
+
+async def open_round_task_ids(
+    db: AsyncSession, farm_id: int, animal_ids: Sequence[int], category: str
+) -> list[int]:
+    """Pending, snapshotted herd-level rounds of ``category`` that ask any of
+    ``animal_ids`` (as a target they have not excluded), in ascending id.
+
+    These are the rounds a dose recorded for those animals may also count
+    for (credit_open_rounds). The caller already holds the animals' row
+    locks, which every snapshot and target change touching those animals
+    also needs, so the set cannot grow before the caller locks these tasks
+    (in ascending id, together with any task the event is linked to).
+    """
+    if not animal_ids:
+        return []
+    rows = await db.execute(
+        select(HealthRoundTarget.task_id)
+        .join(
+            Task,
+            and_(Task.id == HealthRoundTarget.task_id, Task.farm_id == HealthRoundTarget.farm_id),
+        )
+        .where(
+            HealthRoundTarget.farm_id == farm_id,
+            HealthRoundTarget.animal_id.in_(list(animal_ids)),
+            Task.status == TaskStatus.PENDING.value,
+            Task.category == category,
+            Task.animal_id.is_(None),
+            Task.purchase_batch_id.is_(None),
+            ~exists().where(
+                HealthRoundExclusion.task_id == HealthRoundTarget.task_id,
+                HealthRoundExclusion.animal_id == HealthRoundTarget.animal_id,
+            ),
+        )
+        .distinct()
+        .order_by(HealthRoundTarget.task_id)
+    )
+    return list(rows.scalars())
+
+
+async def credit_open_rounds(
+    db: AsyncSession,
+    tasks: Sequence[Task],
+    animal_ids: Sequence[int],
+    dose_day: date,
+    *,
+    credited_at: datetime,
+) -> list[Task]:
+    """Credit newly recorded doses to the other open rounds that ask for them.
+
+    However a dose is recorded — through another round (an ET booster round
+    and the ET + HS round both listing a kid), per animal at a department
+    camp, or as a batch's protocol dose — each open herd-level round in
+    ``tasks`` that lists the animal re-applies its own pre-credit rule
+    (precredit_round_coverage) to ``animal_ids``: the course's rule for a
+    young-stock round, the recent-dose rule otherwise, exactly as at its
+    snapshot. The rule is applied as of the later of the dose's date
+    (``dose_day``) and the round's due date: a dose given since the round
+    was declared is the dose it asks for, while one dated before it (entered
+    late) counts only as the snapshot would have counted it, so a dose from
+    last season never closes this season's round. The coverage points at the
+    real event, so the round stops asking for a dose the animal has had, and
+    an animal one round left out because another round asks it really is
+    covered once that dose is given. Returns the rounds that are now
+    complete; the caller closes them, attributed to nobody (the evidence
+    closed them, as a fully pre-credited round is closed at its snapshot).
+
+    The caller holds the rows of every task in ``tasks`` locked.
+    """
+    completed: list[Task] = []
+    for task in tasks:
+        if task.status != TaskStatus.PENDING.value or not is_herd_round(task):
+            continue
+        round_ = await db.get(HealthRound, task.id)
+        if round_ is None:
+            continue
+        cohort = await round_cohort_for_task(db, task)
+        if not cohort.components:
+            # A malformed young-stock round has no rule to credit by.
+            continue
+        await precredit_round_coverage(
+            db,
+            cohort,
+            round_,
+            task.category,
+            max(dose_day, task.due_date),
+            credited_at=credited_at,
+            animal_ids=animal_ids,
+        )
+        if await round_is_complete(db, round_):
+            completed.append(task)
+    return completed
 
 
 async def round_counts(db: AsyncSession, round_: HealthRound) -> tuple[int, int, int, int]:

@@ -16,6 +16,10 @@
  *   the localized taskGen.month.* keys.
  * - `kidding_watch` carries `days_before`; 0 is the due-day labor watch with
  *   the dystocia escalation rule, rendered by the kidding_watch_due variant.
+ * - `{components}` (young-stock vaccination rounds) is a list of seeded
+ *   vaccine template names; each renders through taskGen.programme.* and
+ *   the list is joined in the active language. An unknown name renders as
+ *   sent, so a new backend programme never blanks the title.
  */
 
 import { formatDate } from "@/lib/format";
@@ -48,6 +52,23 @@ const ENGLISH_MONTHS: Record<string, number> = {
   december: 12,
 };
 
+/** Seeded vaccine template name → its localized programme label. */
+const PROGRAMME_LABEL_KEYS: Readonly<Record<string, MessageKey>> = {
+  FMD: "taskGen.programme.fmd",
+  PPR: "taskGen.programme.ppr",
+  "Goat Pox": "taskGen.programme.goat_pox",
+  "Enterotoxaemia (ET)": "taskGen.programme.et",
+  "Haemorrhagic Septicaemia (HS)": "taskGen.programme.hs",
+  CCPP: "taskGen.programme.ccpp",
+};
+
+/** A seeded programme name in the worker's language (unknown names as sent). */
+export function programmeLabel(name: string, language: Language): string {
+  return Object.hasOwn(PROGRAMME_LABEL_KEYS, name)
+    ? translate(language, PROGRAMME_LABEL_KEYS[name])
+    : name;
+}
+
 /** Month args (English name per the contract, numeric defensively) resolve
  * through the localized taskGen.month.* keys. */
 function localizedArg(
@@ -55,6 +76,11 @@ function localizedArg(
   value: unknown,
   language: Language,
 ): string {
+  if (name === "components" && Array.isArray(value)) {
+    return value
+      .map((item: unknown) => (typeof item === "string" ? programmeLabel(item, language) : String(item)))
+      .join(", ");
+  }
   if (name === "month") {
     const month =
       typeof value === "string" && /^\d+$/.test(value)

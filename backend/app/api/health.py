@@ -7,7 +7,7 @@ from datetime import date
 from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from sqlalchemy import exists, false, func, or_, select
+from sqlalchemy import exists, false, func, literal, or_, select
 from sqlalchemy.orm import selectinload
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -74,23 +74,26 @@ from ..services import (
     inferred_schedule_template,
     lock_manual_task_queue,
     preferred_template_for_target,
+    programme_components_for_task,
     record_health_event,
     require_animal_event_chronology,
     require_farm_not_future,
-    target_matches_task,
+    target_matches_programme,
     target_matches_template,
-    template_names_for_task,
     vaccination_schedule_for_animal,
     validated_template,
 )
 from ..services.health_rounds import (
     add_round_coverage,
+    credit_open_rounds,
     ensure_round_snapshot,
     in_batch_quarantine_clause,
     is_herd_round,
-    precredit_recent_coverage,
+    open_round_task_ids,
+    precredit_round_coverage,
     recorded_components,
     require_round_targets,
+    round_cohort_for_task,
     round_counts,
     round_eligibility_clause,
     round_is_complete,
@@ -126,19 +129,33 @@ async def _round_out(
     components = (
         round_.required_components
         if round_ is not None
-        else list(template_names_for_task(task.title, task.category))
+        else list(programme_components_for_task(task))
     )
     total, excluded, covered, remaining = (
         await round_counts(db, round_) if round_ is not None else (0, 0, 0, 0)
     )
-    # Non-members split by the snapshot's own eligibility rule (health-02):
-    # an eligible animal is a possible addition; a purchase-batch animal in
-    # quarantine is left to its batch protocol and only reported.
-    available, quarantine_animals = (
+    # Non-members split by the round's own cohort rule, as of the farm's
+    # business date: an animal the rule would declare today is a possible
+    # addition; a purchase-batch animal in quarantine is left to its batch
+    # protocol (health-02), and an eligible one the rule leaves to the
+    # young-stock course (health-03: a kid below the round's first-dose age,
+    # or due that dose in a kids' or booster round this month or next), and
+    # both are only reported, so nobody doses them from a shared pen.
+    farm = await db.get(Farm, task.farm_id)
+    business_day = today(farm.timezone) if farm is not None else today()
+    cohort = await round_cohort_for_task(db, task)
+    left_to_course = cohort.left_to_course_clause(business_day, task_id=task.id)
+    joins = (
+        cohort.member_clause(business_day, task_id=task.id)
+        if cohort.components
+        else round_eligibility_clause(task.farm_id)
+    )
+    available, quarantine_animals, young_stock_animals = (
         await db.execute(
             select(
-                func.count().filter(round_eligibility_clause(task.farm_id)),
+                func.count().filter(joins),
                 func.count().filter(in_batch_quarantine_clause()),
+                func.count().filter(left_to_course) if left_to_course is not None else literal(0),
             )
             .select_from(Animal)
             .where(
@@ -227,6 +244,7 @@ async def _round_out(
         remaining_units=remaining,
         available_additions=available,
         quarantine_animals=quarantine_animals,
+        young_stock_animals=young_stock_animals,
         targets=targets,
         limit=limit,
         offset=offset,
@@ -373,9 +391,15 @@ async def _change_round_targets(
         # protocol PPR dose covers a PPR round; its lone protocol ET+TT, FMD
         # or Goat Pox dose covers that programme only until the dose's
         # booster date, after which the round's dose is the booster. HS and
-        # CCPP, which the protocol never gives, are always still asked.
-        await precredit_recent_coverage(
+        # CCPP, which the protocol never gives, are always still asked. A
+        # young-stock round credits by the course's own rule (health-03):
+        # any valid first dose in a first-dose round; in a booster round a
+        # second valid dose, or a lone one whose booster date is more than
+        # the round's one-week lead away (a booster round never asks
+        # earlier than its own cohort would).
+        await precredit_round_coverage(
             db,
+            await round_cohort_for_task(db, task),
             round_,
             task.category,
             today(farm.timezone),
@@ -1139,14 +1163,38 @@ async def _record_event_mutation(
     task: Task | None = None
     round_: HealthRound | None = None
     round_components: list[str] = []
-    if payload.task_id is not None and payload.task_id <= MAX_INT32_ID:
-        task = (
-            await db.execute(
-                select(Task)
-                .where(Task.id == payload.task_id, Task.farm_id == farm.id)
-                .with_for_update()
-            )
-        ).scalar_one_or_none()
+    linked_task_id = (
+        payload.task_id if payload.task_id is not None and payload.task_id <= MAX_INT32_ID else None
+    )
+    # Open herd rounds that also ask these animals (health-03): the dose is
+    # credited to them too (credit_open_rounds). Lock them with the linked
+    # task in one ascending-id pass, after the animals, so two events
+    # recorded through two overlapping rounds take their task locks in the
+    # same order.
+    crediting_ids: list[int] = []
+    if payload.type in (HealthEventType.VACCINE.value, HealthEventType.DEWORMING.value):
+        crediting_ids = await open_round_task_ids(
+            db, farm.id, [animal.id for animal in animals], payload.type
+        )
+    lock_ids = sorted(
+        set(crediting_ids) | ({linked_task_id} if linked_task_id is not None else set())
+    )
+    locked_tasks: dict[int, Task] = {}
+    if lock_ids:
+        locked_tasks = {
+            locked.id: locked
+            for locked in (
+                await db.execute(
+                    select(Task)
+                    .where(Task.farm_id == farm.id, Task.id.in_(lock_ids))
+                    .order_by(Task.id)
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                )
+            ).scalars()
+        }
+    if linked_task_id is not None:
+        task = locked_tasks.get(linked_task_id)
 
     event_date = payload.date or today(farm.timezone)
     try:
@@ -1275,13 +1323,15 @@ async def _record_event_mutation(
                     status_code=422,
                     detail=("A herd-level round closes via a bucket- or batch-scoped health event"),
                 )
-        expected_templates = template_names_for_task(task.title, task.category)
+        # Task-aware (health-03): a young-stock round's programmes are its
+        # server-owned components, every other duty's come from its title.
+        expected_templates = programme_components_for_task(task)
         if expected_templates:
             if template_name is not None and template_name not in expected_templates:
                 raise HTTPException(
                     status_code=422, detail="Health template does not match the linked task"
                 )
-            if not target_matches_task(disease_target, task.title, task.category):
+            if not target_matches_programme(disease_target, task):
                 raise HTTPException(
                     status_code=422, detail="Disease target does not match the linked task"
                 )
@@ -1360,6 +1410,20 @@ async def _record_event_mutation(
         await add_round_coverage(db, round_, events, round_components)
     if task is not None and (round_ is None or await round_is_complete(db, round_)):
         await complete_task(db, task, user)
+    other_rounds = [
+        locked_tasks[task_id]
+        for task_id in crediting_ids
+        if task_id in locked_tasks and task_id != linked_task_id
+    ]
+    if other_rounds and events:
+        for finished in await credit_open_rounds(
+            db,
+            other_rounds,
+            sorted({event.animal_id for event in events if event.animal_id is not None}),
+            event_date,
+            credited_at=utcnow(),
+        ):
+            await complete_task(db, finished, None)
     outs = []
     for event in events:
         out = HealthEventOut.model_validate(event)

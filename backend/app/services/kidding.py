@@ -37,6 +37,19 @@ from ._common import (
 )
 from .animals import _tag_exists, move_animal
 
+# Per-litter early-life parasite checks (health-03). Plain HEALTH_CHECK
+# duties linked to the pregnancy, not to the dam: the dam's death or sale
+# early-weans her kids and cancels her own duties, but an orphaned litter
+# still needs both checks. skip_litter_checks_without_survivors closes them
+# once no kid of the litter is left in the herd.
+KID_COCCIDIOSIS_CHECK_KEY = "kid_coccidiosis_check"
+KID_WEANING_PARASITE_CHECK_KEY = "kid_weaning_parasite_check"
+KID_LITTER_CHECK_KEYS = (KID_COCCIDIOSIS_CHECK_KEY, KID_WEANING_PARASITE_CHECK_KEY)
+# Coccidiosis peaks at 5-8 weeks of age (oocyst pressure builds in the
+# kidding pen from about 3 weeks): the template catalogue's anti-coccidial
+# drench is due at 1 month. The check precedes the peak.
+KID_COCCIDIOSIS_CHECK_DAY = 28
+
 
 class InputShapeError(ValueError):
     """A request whose own dates or counts cannot describe a real kidding.
@@ -84,7 +97,8 @@ async def record_kidding(
     dam/sire linked, bucket=RECOVERY). Doe → RECOVERY; WEANING task at +60d,
     postpartum dam check + stall cleanout at +1d (GOAT_PROFILE
     .postpartum_care_lead_days), plus a kid-support duty for a litter that
-    missed colostrum or was rejected by the dam.
+    missed colostrum or was rejected by the dam. A live litter also gets its
+    4-week coccidiosis check and its weaning-day parasite check (health-03).
 
     Only a confirmed, not-yet-delivered pregnancy of an ACTIVE doe can deliver:
     a sold/dead doe must not "deliver" new stock onto the farm. The kidding
@@ -426,8 +440,119 @@ async def record_kidding(
             title_key="kid_support",
             title_args={"tag": doe.tag_number, "due_date": postpartum_due.isoformat()},
         )
+    if alive_count:
+        # Early-life parasite checks for the litter (health-03). Diagnosis
+        # first: the coccidiostat and the drench follow the vet plan and the
+        # sample results, never a calendar dose.
+        coccidiosis_due = kidding_date + timedelta(days=KID_COCCIDIOSIS_CHECK_DAY)
+        await _add_task(
+            db,
+            farm.id,
+            f"Kid coccidiosis check: {doe.tag_number}'s litter at 4 weeks — look for scours, "
+            "take a pen dung sample for oocysts; coccidiostat only as the vet plan says",
+            coccidiosis_due,
+            TaskCategory.HEALTH_CHECK,
+            breeding_record_id=br.id,
+            title_key=KID_COCCIDIOSIS_CHECK_KEY,
+            title_args={"tag": doe.tag_number, "due_date": coccidiosis_due.isoformat()},
+        )
+        weaning_due = kidding_date + timedelta(days=profile.weaning_days)
+        await _add_task(
+            db,
+            farm.id,
+            f"Weaning parasite check: {doe.tag_number}'s kids — FAMACHA eyelid score and a "
+            "pooled dung egg count; deworm only the kids the results or the vet call for",
+            weaning_due,
+            TaskCategory.HEALTH_CHECK,
+            breeding_record_id=br.id,
+            title_key=KID_WEANING_PARASITE_CHECK_KEY,
+            title_args={"tag": doe.tag_number, "due_date": weaning_due.isoformat()},
+        )
     await db.flush()
     return record
+
+
+async def skip_litter_checks_without_survivors(db: AsyncSession, farm: Farm, animal: Animal) -> int:
+    """Skip a litter's pending early-life checks once its last kid leaves.
+
+    Called when ``animal`` leaves the herd (death, sale or cull; the caller
+    holds its row lock). A farm-born animal keeps its birth KidEntry for
+    life, so this is a cheap no-op for adults: only a litter that still has
+    a pending check is examined. The litter's kidding record is locked (the
+    same sibling mutex replan_dam_after_last_kid_death takes) before asking
+    whether any other kid of the litter is still ACTIVE, so two simultaneous
+    final departures cannot each see the other kid and leave the checks.
+    """
+    breeding_record_id = (
+        await db.execute(
+            select(KiddingRecord.breeding_record_id)
+            .join(KidEntry, KidEntry.kidding_record_id == KiddingRecord.id)
+            .where(
+                KidEntry.farm_id == farm.id,
+                KidEntry.animal_id == animal.id,
+                KiddingRecord.farm_id == farm.id,
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if breeding_record_id is None:
+        return 0
+
+    litter_checks = (
+        Task.farm_id == farm.id,
+        Task.breeding_record_id == breeding_record_id,
+        Task.status == TaskStatus.PENDING.value,
+        Task.title_key.in_(KID_LITTER_CHECK_KEYS),
+        Task.animal_id.is_(None),
+    )
+    if (await db.execute(select(Task.id).where(*litter_checks).limit(1))).first() is None:
+        return 0
+    kidding_id = (
+        await db.execute(
+            select(KiddingRecord.id)
+            .where(
+                KiddingRecord.farm_id == farm.id,
+                KiddingRecord.breeding_record_id == breeding_record_id,
+            )
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+    if kidding_id is None:
+        return 0
+    survivor = (
+        await db.execute(
+            select(Animal.id)
+            .join(KidEntry, KidEntry.animal_id == Animal.id)
+            .where(
+                KidEntry.farm_id == farm.id,
+                KidEntry.kidding_record_id == kidding_id,
+                Animal.farm_id == farm.id,
+                Animal.id != animal.id,
+                Animal.status == AnimalStatus.ACTIVE.value,
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if survivor is not None:
+        return 0
+    skipped = 0
+    # Locked + re-checked like the kidding leftover skip: a concurrently
+    # committed completion must survive.
+    for check in (
+        (await db.execute(select(Task).where(*litter_checks).order_by(Task.id).with_for_update()))
+        .scalars()
+        .all()
+    ):
+        if check.status != TaskStatus.PENDING.value:
+            continue
+        check.status = TaskStatus.SKIPPED.value
+        check.skipped_by_id = None
+        check.skipped_at = utcnow()
+        check.skip_reason = "No kid of this litter is left in the herd"
+        _clear_task_rejection(check)
+        skipped += 1
+    await db.flush()
+    return skipped
 
 
 async def replan_dam_after_last_kid_death(

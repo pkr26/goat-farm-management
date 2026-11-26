@@ -26,6 +26,47 @@ delivery is not guaranteed exactly once. Recipient phones and per-class opt-ins 
 managed by the farm owner via `GET/PUT /api/team/workers/{id}/notifications` —
 notifications are never an account-recovery channel.
 
+## Kids' vaccinations and parasite checks
+
+Farm-born kids get their own duties; they no longer wait for the next whole-herd round
+(the rules are in [Domain model](domain.md#young-stock-course)):
+
+- **Every month** the board may show "Kids' first vaccinations at 3 months" (FMD, PPR,
+  Goat Pox), "… at 4 months" (ET), and one "Booster round" per vaccine for animals that
+  have had only one dose, including bought animals after quarantine. Each lists exactly
+  the animals due, and its duty says so ("listed kids only", "listed animals only"):
+  the kids' round and the booster rounds of a month share the kids' pens, so a kid
+  dosed by the kids' round this week has had one dose but is not due its booster for
+  about 3.5 weeks. Dose only the animals on the round's list, never the whole pen. A
+  booster round asks for a booster from a week before its date; an
+  animal added to it by hand whose date is further off is shown "covered by an earlier
+  dose", and a later month's booster round asks for it. Open it from the duty, pick one
+  vaccine, review the pen, record; do the next vaccine the same way. The vaccines may be
+  given on different days if the vet wants them spaced. A kid that cannot be vaccinated
+  (sick, too weak) is excluded with a reason and comes back in next month's round while
+  it is still in the catch-up window.
+- **Whole-herd rounds** (FMD, PPR, Goat Pox, ET + HS) leave out kids too young for them
+  and kids the kids' rounds are giving those vaccines this month or next. Their duties
+  say "listed animals only", and the round panel says how many animals were left to the
+  kids' and booster rounds: dose only the animals on the round's list, even when they
+  share a pen with others. A kid near the end of its catch-up is on both lists, so
+  skipping a kids' round never leaves it unvaccinated; give it once and record it in
+  either round. A kids' round left open past last month no longer keeps a kid off the
+  herd round's pen list. The ET + HS round takes kids from 4 months, and the CCPP and
+  deworming rounds take every age, because no kids' round gives HS or CCPP.
+- **A dose counts in every round.** If one animal is listed in two open rounds for the
+  same vaccine (an old booster round still open when the May ET + HS round comes), give
+  it once and record it in either round: the other round drops it from its pen list and
+  closes itself if that was its last dose. A camp dose recorded on the animal counts the
+  same way. Never give a second dose because a round still shows the animal; check the
+  pen list first.
+- **After each kidding** the vet's list gets two litter checks: at 4 weeks a coccidiosis
+  check (scours, pen dung sample; coccidiostat only as the vet plan says) and on weaning
+  day a parasite check (FAMACHA and a pooled egg count; deworm only by the result). Both
+  close themselves if no kid of the litter is left.
+- Vaccine rounds close only through the health form. On the worker tablet, ask a manager
+  to record them; do not tap Complete.
+
 ## Worker tablet app
 
 `/worker` provides the field-worker workflow: a Telugu-first PWA (installable on the

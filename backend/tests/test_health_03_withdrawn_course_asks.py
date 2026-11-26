@@ -1,0 +1,275 @@
+"""health-03 remediation round 3: a round leaves an animal to another round only safely.
+
+Verification round 3 found that a kid a whole-herd round left to the
+young-stock course could end up with no round asking it at all: the 1 Sep
+PPR and FMD herd rounds left out an unvaccinated 7-month kid because the
+3-month kids' round, declared next in the same sweep, would dose it; the
+manager skipped that kids' round, the kid's 120-day catch-up had passed by
+October, and the next PPR ask was a year away.
+
+The same hole had other doors: a herd round leaving a kid to last month's
+still-open kids' round or booster round, and a kids' round leaving a kid to
+an older open kids' round of the same step, each skipped afterwards. The
+rule is now one (services/young_stock.py, next_month_round_takes): a round
+leaves an animal out for a dose another open round asks for, or that a
+young-stock round still to be declared will give, only while next month's
+young-stock round could still take the animal. An animal in the last month
+of its catch-up is listed by every round that would ask for the dose, and
+the dose recorded in one is credited to the others.
+
+The whole-herd round panel also reports how many animals it leaves to the
+kids' and booster rounds (young_stock_animals), so nobody doses them from a
+shared pen.
+
+Business dates are frozen in the past (2025) so health events can be
+recorded through the API without postdating the farm's real date.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+
+import httpx
+import pytest
+
+from app.models import Task
+
+from .test_cadence import (
+    freeze_business_date,
+    herd_rounds,
+    make_animal,
+    round_target_ids,
+    run_ensure,
+)
+from .test_health_03_independent import new_farm, rounds_asking
+from .test_young_stock_course import (
+    BOOSTER,
+    ET,
+    FIRST_DOSE,
+    components_of,
+    make_kid,
+    record_round_component,
+    seed_dose,
+    task_by_id,
+    young_stock_rounds,
+)
+from .type_helpers import Headers, json_int
+
+
+async def course_round(farm_id: int, title_key: str, components: list[str], month: str) -> Task:
+    rounds = [
+        task
+        for task in await young_stock_rounds(farm_id, title_key)
+        if components_of(task) == components and task.title_args.get("month") == month
+    ]
+    assert len(rounds) == 1, [task.title for task in await young_stock_rounds(farm_id, title_key)]
+    return rounds[0]
+
+
+async def herd_round(farm_id: int, title_key: str, month: str | None = None) -> Task:
+    rounds = [
+        task
+        for task in await herd_rounds(farm_id, title_key)
+        if month is None or task.title_args.get("month") == month
+    ]
+    assert len(rounds) == 1, [task.title for task in rounds]
+    return rounds[0]
+
+
+async def skip(client: httpx.AsyncClient, headers: Headers, task_id: int) -> None:
+    skipped = await client.post(
+        f"/api/tasks/{task_id}/skip",
+        json={"reason": "Overdue; the herd rounds cover it"},
+        headers=headers,
+    )
+    assert skipped.status_code == 200, skipped.text
+    assert (await task_by_id(task_id)).status == "SKIPPED"
+
+
+async def test_a_herd_round_lists_a_kid_last_months_open_kids_round_asks_at_its_catch_up_end(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A kid 3 months on 10 Apr is in August's 3-month round (its window
+    reaches back to 3 Apr) but past September's (4 May). On 1 Sep the
+    August round is still open. The September FMD herd round must still
+    list the kid: next month's round cannot take it, so if the August round
+    is skipped (as it was, in September), nothing else would ask the kid for
+    FMD until March."""
+    headers, farm_id = await new_farm(client)
+    adult = await make_animal(client, headers, "ADULT")
+    kid = json_int(
+        (await make_kid(client, headers, "KID-APR", sex="M", born=date(2025, 1, 10)))["id"]
+    )
+    # A department-camp PPR dose: only FMD and Goat Pox are still missing.
+    await seed_dose(farm_id, kid, "PPR", date(2025, 4, 20))
+
+    freeze_business_date(monkeypatch, date(2025, 8, 1))
+    await run_ensure(farm_id)
+    august = await course_round(farm_id, FIRST_DOSE, ["FMD", "PPR", "Goat Pox"], "August")
+    assert await round_target_ids(august.id) == [kid]
+
+    freeze_business_date(monkeypatch, date(2025, 9, 1))
+    await run_ensure(farm_id)
+    september_fmd = await herd_round(farm_id, "fmd_vaccination_round", "September")
+    assert await round_target_ids(september_fmd.id) == sorted([adult["id"], kid])
+
+    await skip(client, headers, august.id)
+    assert [task.id for task in await rounds_asking(farm_id, kid, "FMD", pending_only=True)] == [
+        september_fmd.id
+    ]
+
+
+async def test_a_kids_round_lists_a_kid_an_older_open_kids_round_asks_at_its_catch_up_end(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ET is first given at 4 months. A kid 4 months on 20 May is in the
+    August and September ET rounds' windows but not October's (3 Jun). The
+    August round, never worked, is still open on 1 Sep: September's ET round
+    must list the kid anyway, or skipping the August round would leave it
+    with no ET ask until next May's ET + HS round, through its fattening
+    months, when ET kills most."""
+    headers, farm_id = await new_farm(client)
+    await make_animal(client, headers, "ADULT")
+    kid = json_int(
+        (await make_kid(client, headers, "KID-JAN", sex="F", born=date(2025, 1, 20)))["id"]
+    )
+    # Its 3-month course is complete, so only ET is still owed.
+    for name in ("FMD", "PPR", "Goat Pox"):
+        await seed_dose(farm_id, kid, name, date(2025, 4, 25))
+    for name in ("FMD", "Goat Pox"):
+        await seed_dose(farm_id, kid, name, date(2025, 5, 20))
+
+    freeze_business_date(monkeypatch, date(2025, 8, 1))
+    await run_ensure(farm_id)
+    august = await course_round(farm_id, FIRST_DOSE, [ET], "August")
+    assert await round_target_ids(august.id) == [kid]
+
+    freeze_business_date(monkeypatch, date(2025, 9, 1))
+    await run_ensure(farm_id)
+    september = await course_round(farm_id, FIRST_DOSE, [ET], "September")
+    assert await round_target_ids(september.id) == [kid]
+
+    await skip(client, headers, august.id)
+    asking = await rounds_asking(farm_id, kid, ET, pending_only=True)
+    assert [task.id for task in asking] == [september.id]
+
+    # The dose recorded in September's round is the kid's first ET dose.
+    recorded = await record_round_component(
+        client, headers, september.id, bucket="FEMALE_KIDS", component=ET, on=date(2025, 9, 2)
+    )
+    assert recorded.status_code == 201, recorded.text
+    assert (await task_by_id(september.id)).status == "DONE"
+
+
+async def test_a_herd_round_lists_a_booster_last_months_booster_round_asks_at_its_catch_up_end(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A kid's lone FMD dose of 1 May puts its booster on 26 May: inside the
+    August and September booster windows, not October's. On 1 Sep the
+    August FMD booster round is still open. The September FMD herd round
+    lists the kid (the October booster round could not take it back), so
+    skipping the August round still leaves the booster asked; the booster
+    recorded in the herd round satisfies every round that lists the kid."""
+    headers, farm_id = await new_farm(client)
+    adult = await make_animal(client, headers, "ADULT")
+    kid = json_int(
+        (await make_kid(client, headers, "KID-JAN", sex="M", born=date(2025, 1, 15)))["id"]
+    )
+    for name in ("FMD", "PPR", "Goat Pox"):
+        await seed_dose(farm_id, kid, name, date(2025, 5, 1))
+    await seed_dose(farm_id, kid, "Goat Pox", date(2025, 5, 27))
+
+    freeze_business_date(monkeypatch, date(2025, 8, 1))
+    await run_ensure(farm_id)
+    august = await course_round(farm_id, BOOSTER, ["FMD"], "August")
+    assert await round_target_ids(august.id) == [kid]
+
+    freeze_business_date(monkeypatch, date(2025, 9, 1))
+    await run_ensure(farm_id)
+    september_fmd = await herd_round(farm_id, "fmd_vaccination_round", "September")
+    assert await round_target_ids(september_fmd.id) == sorted([adult["id"], kid])
+
+    await skip(client, headers, august.id)
+    asking = await rounds_asking(farm_id, kid, "FMD", pending_only=True)
+    assert september_fmd.id in [task.id for task in asking]
+
+    recorded = await record_round_component(
+        client, headers, september_fmd.id, bucket="MALE_KIDS", component="FMD", on=date(2025, 9, 2)
+    )
+    assert recorded.status_code == 201, recorded.text
+    assert await rounds_asking(farm_id, kid, "FMD", pending_only=True) == []
+
+
+async def test_kids_excluded_from_the_kids_round_are_still_asked(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both kids of the round-3 scenario are excluded from September's
+    3-month round ("scouring, vaccinate when recovered"). The kid in its
+    last catch-up month is still on the PPR and FMD herd pen lists; the
+    younger one, which the herd rounds left to the course, is in October's
+    round."""
+    headers, farm_id = await new_farm(client)
+    adult = await make_animal(client, headers, "ADULT")
+    older = json_int(
+        (await make_kid(client, headers, "KID-MAY", sex="M", born=date(2025, 2, 15)))["id"]
+    )
+    younger = json_int(
+        (await make_kid(client, headers, "KID-AUG", sex="M", born=date(2025, 5, 20)))["id"]
+    )
+
+    freeze_business_date(monkeypatch, date(2025, 9, 1))
+    await run_ensure(farm_id)
+    september = await course_round(farm_id, FIRST_DOSE, ["FMD", "PPR", "Goat Pox"], "September")
+    assert await round_target_ids(september.id) == sorted([older, younger])
+    ppr = await herd_round(farm_id, "ppr_vaccination_round")
+    fmd = await herd_round(farm_id, "fmd_vaccination_round", "September")
+    for herd in (ppr, fmd):
+        assert await round_target_ids(herd.id) == sorted([adult["id"], older])
+
+    excluded = await client.post(
+        f"/api/health/rounds/{september.id}/exclusions",
+        json={"animal_ids": [older, younger], "reason": "Scouring, vaccinate when recovered"},
+        headers=headers,
+    )
+    assert excluded.status_code == 200, excluded.text
+    for component, herd in (("PPR", ppr), ("FMD", fmd)):
+        asking = await rounds_asking(farm_id, older, component, pending_only=True)
+        assert [task.id for task in asking] == [herd.id]
+        assert await rounds_asking(farm_id, younger, component, pending_only=True) == []
+
+    freeze_business_date(monkeypatch, date(2025, 10, 1))
+    await run_ensure(farm_id)
+    october = await course_round(farm_id, FIRST_DOSE, ["FMD", "PPR", "Goat Pox"], "October")
+    assert await round_target_ids(october.id) == [younger]
+
+
+async def test_the_herd_round_panel_counts_the_animals_it_leaves_to_the_kids_rounds(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The September PPR round leaves out a 2-month kid (too young) and a
+    kid 3 months on 20 Aug (October's 3-month round can still take it): the
+    panel reports both as left to the kids' rounds, and neither as a
+    possible addition. The kids' round itself reports nobody."""
+    headers, farm_id = await new_farm(client)
+    adult = await make_animal(client, headers, "ADULT")
+    older = json_int(
+        (await make_kid(client, headers, "KID-MAY", sex="M", born=date(2025, 2, 15)))["id"]
+    )
+    await make_kid(client, headers, "KID-AUG", sex="M", born=date(2025, 5, 20))
+    await make_kid(client, headers, "KID-JUL", sex="F", born=date(2025, 7, 1))
+
+    freeze_business_date(monkeypatch, date(2025, 9, 1))
+    # The panel reads the farm's business date too.
+    monkeypatch.setattr("app.api.health.today", lambda _timezone=None: date(2025, 9, 1))
+    await run_ensure(farm_id)
+    ppr = await herd_round(farm_id, "ppr_vaccination_round")
+    assert await round_target_ids(ppr.id) == sorted([adult["id"], older])
+    progress = await client.get(f"/api/health/rounds/{ppr.id}", headers=headers)
+    assert progress.status_code == 200, progress.text
+    body = progress.json()
+    assert (body["young_stock_animals"], body["available_additions"]) == (2, 0)
+
+    september = await course_round(farm_id, FIRST_DOSE, ["FMD", "PPR", "Goat Pox"], "September")
+    kids_round = await client.get(f"/api/health/rounds/{september.id}", headers=headers)
+    assert kids_round.status_code == 200, kids_round.text
+    assert kids_round.json()["young_stock_animals"] == 0

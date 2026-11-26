@@ -52,8 +52,11 @@ from app.services.screening.s3 import ScreeningStorage
 from .conftest import owner_with_farm, register
 from .type_helpers import Headers, JsonObject, json_int, json_object, json_objects
 
+# The cadence's English fallback title (health-03 retitled the whole-herd
+# vaccination rounds: they leave young kids to the kids' rounds).
 FMD_TITLE = (
-    "FMD vaccination round ({month} {year}) — all animals; "
+    "FMD vaccination round ({month} {year}) — listed animals only "
+    "(young kids get it in the kids' rounds); "
     "close via a bucket/batch vaccine health event"
 )
 DEWORM_TITLE = "Deworming round ({month} {year}) — adults; kids 1–6 months every 3 months"

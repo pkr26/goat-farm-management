@@ -87,6 +87,10 @@ export function HealthRoundProgress({ taskId, component, onComponentChange, onCo
           <p data-testid="round-quarantine-note" className="text-muted-foreground">
             {t("health.round.quarantineNote", { count: round.quarantine_animals ?? 0 })}</p>
         ) : null}
+        {(round.young_stock_animals ?? 0) > 0 ? (
+          <p data-testid="round-young-stock-note" className="text-muted-foreground">
+            {t("health.round.youngStockNote", { count: round.young_stock_animals ?? 0 })}</p>
+        ) : null}
         {!round.initialized ? <>
           <Button type="button" disabled={busy || round.task_status !== "PENDING" || round.available_additions === 0}
             onClick={() => void change("start")}>{t("health.round.start")}</Button>

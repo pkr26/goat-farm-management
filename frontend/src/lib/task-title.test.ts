@@ -70,7 +70,7 @@ describe("resolveTaskTitle", () => {
   });
 
   it("renders every final contract key from the catalog", () => {
-    // The 41-key contract: no key may fall back.
+    // The 45-key contract: no key may fall back.
     const keys = [
       "pregnancy_check",
       "return_to_heat_watch",
@@ -113,8 +113,13 @@ describe("resolveTaskTitle", () => {
       "quarantine_prerelease_review",
       "quarantine_fmd_vaccine",
       "quarantine_release",
+      // health-03: the young-stock course and the litter's parasite checks.
+      "young_stock_first_dose_round",
+      "young_stock_booster_round",
+      "kid_coccidiosis_check",
+      "kid_weaning_parasite_check",
     ];
-    expect(keys).toHaveLength(41);
+    expect(keys).toHaveLength(45);
     for (const key of keys) {
       for (const language of ["en", "te"] as const) {
         const rendered = resolveTaskTitle(
@@ -175,7 +180,7 @@ describe("resolveTaskTitle month and date arg contracts", () => {
         "en",
       );
       expect(rendered, name).toBe(
-        `FMD vaccination round (${name} 2026) — all animals; close via a bucket/batch vaccine health event`,
+        `FMD vaccination round (${name} 2026) — listed animals only (young kids get it in the kids' rounds); close via a bucket/batch vaccine health event`,
       );
     });
   });

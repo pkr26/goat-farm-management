@@ -76,6 +76,7 @@ from ..services import (
     require_purchase_before_recorded_facts,
     require_status_after_recorded_facts,
     schedule_quarantine_tasks,
+    skip_litter_checks_without_survivors,
     skip_pending_tasks_for_animal,
 )
 
@@ -1444,6 +1445,9 @@ async def _change_status_mutation(
                 reference_date=status_date,
             )
 
+    # A litter's early-life checks are not the dam's duties (health-03): they
+    # close only when this animal was the litter's last kid in the herd.
+    await skip_litter_checks_without_survivors(db, farm, animal)
     await skip_pending_tasks_for_animal(db, farm.id, animal.id)
     if animal.purchase_batch_id is not None:
         # The batch's 45-day protocol duties carry no animal_id, so the sweep

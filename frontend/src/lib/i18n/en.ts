@@ -369,13 +369,28 @@ const en = {
   "taskGen.kidding_stall_cleanout":
     "Clean & disinfect kidding stall: {tag} — remove soiled bedding, disinfect, re-bed dry",
   "taskGen.kid_support": "Kid support: bottle-feed / colostrum replacer for {tag}'s litter",
+  "taskGen.kid_coccidiosis_check":
+    "Kid coccidiosis check: {tag}'s litter at 4 weeks — look for scours, take a pen dung sample for oocysts; coccidiostat only as the vet plan says",
+  "taskGen.kid_weaning_parasite_check":
+    "Weaning parasite check: {tag}'s kids — FAMACHA eyelid score and a pooled dung egg count; deworm only the kids the results or the vet call for",
   "taskGen.rebreed": "Re-breed {tag} (resting complete — flush window done)",
+  // The whole-herd vaccination rounds leave young kids to the kids' rounds
+  // (health-03), so their titles say to dose the listed animals only.
   "taskGen.fmd_vaccination_round":
-    "FMD vaccination round ({month} {year}) — all animals; close via a bucket/batch vaccine health event",
-  "taskGen.ppr_vaccination_round": "PPR annual vaccination round ({year}) — all animals",
-  "taskGen.et_hs_premonsoon_round": "ET + HS pre-monsoon round ({year}) — all animals",
+    "FMD vaccination round ({month} {year}) — listed animals only (young kids get it in the kids' rounds); close via a bucket/batch vaccine health event",
+  "taskGen.ppr_vaccination_round":
+    "PPR annual vaccination round ({year}) — listed animals only (young kids get it in the kids' rounds)",
+  "taskGen.et_hs_premonsoon_round":
+    "ET + HS pre-monsoon round ({year}) — listed animals only (kids too young for ET get it in the kids' rounds)",
   "taskGen.goat_pox_round": "Goat Pox round ({year})",
   "taskGen.ccpp_round": "CCPP round ({year})",
+  // The kids' and booster rounds of one month share the kids' pens (a kid
+  // dosed by the kids' round has "had one" dose the next day), so they also
+  // name who to dose.
+  "taskGen.young_stock_first_dose_round":
+    "Kids' first vaccinations at {age_months} months ({month} {year}): {components} — listed kids only (younger kids get theirs in a later month's round)",
+  "taskGen.young_stock_booster_round":
+    "Booster round ({month} {year}): {components} — listed animals only (their second dose is due; animals first dosed in the last few weeks are not due yet)",
   "taskGen.deworming_round":
     "Deworming round ({month} {year}) — adults; kids 1–6 months every 3 months",
   "taskGen.hoof_trimming_round": "Hoof trimming round (6-monthly) — trim all ages, heel to toe",
@@ -419,6 +434,14 @@ const en = {
   "taskGen.month.10": "October",
   "taskGen.month.11": "November",
   "taskGen.month.12": "December",
+  // Programme names in a duty's {components} list (young-stock rounds),
+  // keyed by the seeded vaccine template.
+  "taskGen.programme.fmd": "FMD",
+  "taskGen.programme.ppr": "PPR",
+  "taskGen.programme.goat_pox": "Goat Pox",
+  "taskGen.programme.et": "Enterotoxaemia (ET)",
+  "taskGen.programme.hs": "Haemorrhagic Septicaemia (HS)",
+  "taskGen.programme.ccpp": "CCPP",
 
   // ---------- auth (login / register / brand panel) ----------
   "auth.welcomeBack": "Welcome back",
@@ -3444,8 +3467,9 @@ const en = {
   "health.round.reason": "Reason for cohort change",
   "health.round.selectTarget": "Select {tag} for exclusion",
   "health.round.changed": "Round cohort updated",
-  "health.round.quarantineNote": "{count} animals still in purchase-batch quarantine are not in this round; they stay on their batch's 45-day quarantine schedule. After release, add them here while the round is open. Their quarantine PPR and deworming doses count automatically; CCPP and HS are not given in quarantine, so a CCPP or HS round doses them. Their single quarantine dose of FMD, ET or Goat Pox needs a booster on the date shown on the animal's vaccination schedule. Never give it earlier: until that date the round counts the quarantine dose and does not ask for it. If the round does not ask for the booster, give it on its date and record it on the animal.",
-  "health.round.nothingToStart": "No animal outside purchase-batch quarantine can join this round yet.",
+  "health.round.quarantineNote": "{count} animals still in purchase-batch quarantine are not in this round; they stay on their batch's 45-day quarantine schedule. After release, add them here while the round is open. Their quarantine PPR and deworming doses count automatically; CCPP and HS are not given in quarantine, so a CCPP or HS round doses them. Their single quarantine dose of FMD, ET or Goat Pox needs a booster on the date shown on the animal's vaccination schedule; a booster round asks for it from a week before that date. Never give it earlier than a round asks for it: until then the round counts the quarantine dose. If this round does not ask for the booster, a later monthly booster round will; if no round asks, give it on its date and record it on the animal.",
+  "health.round.youngStockNote": "{count} animals are not on this round's list because the kids' and booster rounds vaccinate them: kids too young for this round, and animals due this vaccine in a kids' or booster round this month or next. Do not vaccinate them in this round, even if they share a pen with listed animals; vaccinate them when their own round lists them.",
+  "health.round.nothingToStart": "No animal can join this round yet: animals in purchase-batch quarantine follow their batch's schedule, and young kids follow the kids' vaccination rounds.",
   "health.round.bucket": "Bucket: {bucket}",
   "health.round.coveredEarlier": "Covered by an earlier dose: {components}",
   "worker.offlineShift.title": "Saved shift — offline",

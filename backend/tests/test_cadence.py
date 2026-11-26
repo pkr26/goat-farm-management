@@ -53,7 +53,8 @@ from .conftest import owner_with_farm
 from .type_helpers import Headers, json_int, json_object, json_objects
 
 FMD_TITLE_TEMPLATE = (
-    "FMD vaccination round ({month} {year}) — all animals; "
+    "FMD vaccination round ({month} {year}) — listed animals only "
+    "(young kids get it in the kids' rounds); "
     "close via a bucket/batch vaccine health event"
 )
 DEWORM_TITLE_TEMPLATE = "Deworming round ({month} {year}) — adults; kids 1–6 months every 3 months"
@@ -64,7 +65,14 @@ WEIGHING_TITLE = "Monthly weighing round — record weights; grow-out buckets fi
 ROUTINE_TITLE = (
     "Morning routine: sweep bunks before the 6:30 AM feeding; check and refill water troughs"
 )
-PPR_TITLE_TEMPLATE = "PPR annual vaccination round ({year}) — all animals"
+PPR_TITLE_TEMPLATE = (
+    "PPR annual vaccination round ({year}) — listed animals only "
+    "(young kids get it in the kids' rounds)"
+)
+ET_HS_TITLE_TEMPLATE = (
+    "ET + HS pre-monsoon round ({year}) — listed animals only "
+    "(kids too young for ET get it in the kids' rounds)"
+)
 
 
 def freeze_business_date(monkeypatch: pytest.MonkeyPatch, frozen: date) -> date:
@@ -184,7 +192,7 @@ async def set_inventory(farm_id: int, ingredient: str, qty: float) -> None:
             "VACCINE",
             FMD_TITLE_TEMPLATE.format(month="September", year=2026),
         ),
-        (date(2026, 5, 2), "VACCINE", "ET + HS pre-monsoon round (2026) — all animals"),
+        (date(2026, 5, 2), "VACCINE", ET_HS_TITLE_TEMPLATE.format(year=2026)),
         (date(2026, 11, 7), "VACCINE", "Goat Pox round (2026)"),
         (date(2027, 1, 12), "VACCINE", "CCPP round (2027)"),
         (
@@ -976,7 +984,7 @@ async def test_missed_seasonal_round_is_backfilled_late(
             date(2026, 6, 30),
         ),
         ("VACCINE", "CCPP round (2026)", date(2026, 1, 31)),
-        ("VACCINE", "ET + HS pre-monsoon round (2026) — all animals", date(2026, 5, 31)),
+        ("VACCINE", ET_HS_TITLE_TEMPLATE.format(year=2026), date(2026, 5, 31)),
         (
             "VACCINE",
             FMD_TITLE_TEMPLATE.format(month="March", year=2026),
@@ -1379,7 +1387,15 @@ async def test_first_purchase_batch_defers_herd_rounds_until_animals_leave_quara
         "goat_pox_round",
         "ccpp_round",
         "deworming_round",
+        # health-03: the day-20 ET+TT dose (29 Nov) is a lone priming dose
+        # whose booster fell due on 24 Dec; the young-stock course's ET
+        # booster round asks the released animals for it.
+        "young_stock_booster_round",
     }
+    et_booster = rounds["young_stock_booster_round"]
+    assert et_booster.title_args["components"] == ["Enterotoxaemia (ET)"]
+    assert et_booster.status == "PENDING"
+    assert await round_counts_for(et_booster.id) == (3, 0, 0, 3)
     ppr = rounds["ppr_vaccination_round"]
     assert (ppr.due_date, ppr.status, ppr.completed_by_id) == (date(2026, 1, 5), "DONE", None)
     assert ppr.completed_at is not None
@@ -1426,15 +1442,44 @@ async def test_first_purchase_batch_defers_herd_rounds_until_animals_leave_quara
     assert await round_coverage(march[0].id) == []
     assert await round_counts_for(march[0].id) == (3, 0, 0, 3)
 
-    # The May ET+HS round asks for both: the day-20 ET+TT dose (29 Nov) is a
-    # lone priming dose whose booster fell due on 24 Dec, so the round's ET is
-    # the overdue booster, and HS is not in the protocol at all.
+    # health-03: the ET booster went on the board in January as its own
+    # round (before health-03 the May ET+HS round was the overdue booster).
+    # The farm gives it there; the May round then credits that booster and
+    # asks only for HS, which is not in the protocol at all.
+    reviewed = await client.post(
+        "/api/health/events/preview",
+        json={
+            "scope": "bucket",
+            "bucket": "FOUNDATION",
+            "task_id": et_booster.id,
+            "round_component": "Enterotoxaemia (ET)",
+        },
+        headers=headers,
+    )
+    assert reviewed.status_code == 200, reviewed.text
+    boosted = await client.post(
+        "/api/health/events",
+        json={
+            "scope": "bucket",
+            "bucket": "FOUNDATION",
+            "expected_animal_ids": reviewed.json()["target_animal_ids"],
+            "type": "VACCINE",
+            "disease_target": "Enterotoxaemia (ET)",
+            "schedule_template_name": "Enterotoxaemia (ET)",
+            "task_id": et_booster.id,
+            "date": "2026-01-06",
+        },
+        headers=headers,
+    )
+    assert boosted.status_code == 201, boosted.text
+    booster_events = {json_int(row["id"]) for row in json_objects(boosted.json())}
     freeze_business_date(monkeypatch, date(2026, 5, 4))
     await run_ensure(farm_id)
     (et_hs,) = await herd_rounds(farm_id, "et_hs_premonsoon_round")
     assert et_hs.status == "PENDING"
-    assert await round_coverage(et_hs.id) == []
-    assert await round_counts_for(et_hs.id) == (3, 0, 0, 6)
+    assert {row.health_event_id for row in await round_coverage(et_hs.id)} == booster_events
+    assert {row.component for row in await round_coverage(et_hs.id)} == {"Enterotoxaemia (ET)"}
+    assert await round_counts_for(et_hs.id) == (3, 0, 0, 3)
 
 
 async def test_owner_timeline_deferred_goat_pox_round_closes_from_the_unboosted_protocol_dose(

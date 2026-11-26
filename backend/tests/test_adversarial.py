@@ -720,12 +720,18 @@ async def test_kidding_closes_leftover_pregnancy_tasks(client: httpx.AsyncClient
     ]
     # Kidding closes the pregnancy duties but deliberately schedules the next
     # lifecycle work for the same breeding/litter: the next-day postpartum
-    # care pair (dam check + stall cleanout) and the weaning milestone.
+    # care pair (dam check + stall cleanout), the weaning milestone and
+    # (health-03) the live litter's coccidiosis and weaning parasite checks.
     assert sorted(task["category"] for task in linked_pending) == [
         "CLEANING",
         "HEALTH_CHECK",
+        "HEALTH_CHECK",
+        "HEALTH_CHECK",
         "WEANING",
     ]
+    assert sorted(
+        task["title_key"] for task in linked_pending if task["category"] == "HEALTH_CHECK"
+    ) == ["kid_coccidiosis_check", "kid_weaning_parasite_check", "post_kidding_dam_check"]
 
 
 async def test_deworming_appears_in_vaccination_schedule(client: httpx.AsyncClient) -> None:

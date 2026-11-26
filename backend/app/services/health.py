@@ -14,6 +14,7 @@ from ..models import (
     HealthEvent,
     HealthEventType,
     MovementRestrictionAction,
+    Task,
     Transaction,
     TransactionCategory,
     TransactionType,
@@ -41,6 +42,16 @@ _HEALTH_TYPE_TO_TX_CATEGORY: dict[str, str] = {
 # phrase protocol_phrase_of/template_name_for_task recognise; the doe's tag is
 # appended as ": {tag_number}" display text and carries no programme meaning.
 PRE_KIDDING_VACCINE_TITLE = "Pre-kidding ET+TT vaccine"
+
+# Herd-level VACCINE rounds whose programme items are server-owned data, not
+# title text (health-03). A young-stock cohort round names its components in
+# ``title_args["components"]`` (exact VaccineTemplate names, in course order);
+# its English title is display text only and is never scanned for aliases.
+YOUNG_STOCK_FIRST_DOSE_ROUND_KEY = "young_stock_first_dose_round"
+YOUNG_STOCK_BOOSTER_ROUND_KEY = "young_stock_booster_round"
+YOUNG_STOCK_ROUND_KEYS: frozenset[str] = frozenset(
+    {YOUNG_STOCK_FIRST_DOSE_ROUND_KEY, YOUNG_STOCK_BOOSTER_ROUND_KEY}
+)
 
 
 def _words(text: str) -> tuple[str, ...]:
@@ -128,6 +139,62 @@ def template_name_for_task(title: str, category: str) -> str | None:
     """Canonical (primary) template inferred from an auto-generated health task."""
     names = template_names_for_task(title, category)
     return names[0] if names else None
+
+
+def is_young_stock_round(task: Task) -> bool:
+    """A herd-level young-stock cohort round (health-03)."""
+    return (
+        task.title_key in YOUNG_STOCK_ROUND_KEYS
+        and task.category == HealthEventType.VACCINE.value
+        and task.animal_id is None
+        and task.purchase_batch_id is None
+    )
+
+
+def server_owned_components(title_args: object) -> tuple[str, ...]:
+    """``title_args["components"]`` when it is a non-empty list of names, else ()."""
+    components = title_args.get("components") if isinstance(title_args, dict) else None
+    if (
+        not isinstance(components, list)
+        or not components
+        or not all(isinstance(item, str) and item.strip() for item in components)
+    ):
+        return ()
+    return tuple(components)
+
+
+def programme_components_for_task(task: Task) -> tuple[str, ...]:
+    """Seeded programme items a health duty may be recorded against.
+
+    Task-aware wrapper of template_names_for_task: a young-stock cohort round
+    carries its components as server-owned args, because one round can name
+    several first doses (FMD, PPR and Goat Pox at 3 months) and the title
+    alias scan stops at the first programme it recognizes. Malformed args
+    yield no programme instead of a guess from the display title. Every
+    other duty keeps the protocol-phrase title rule.
+    """
+    if is_young_stock_round(task):
+        return server_owned_components(task.title_args)
+    return template_names_for_task(task.title, task.category)
+
+
+def target_matches_programme(target: str, task: Task) -> bool:
+    """Validate an explicitly supplied disease target against the whole duty.
+
+    A multi-component young-stock round is recorded one component per event,
+    like the combined ET + HS round: a target naming any one of its
+    components is a faithful record of part of it, and the coverage ledger
+    decides when the round is complete. Combined products keep their rule
+    through target_matches_task (an ET + TT duty needs both named).
+    """
+    if not is_young_stock_round(task):
+        return target_matches_task(target, task.title, task.category)
+    if not _words(target):
+        return True
+    return any(
+        target_matches_template(target, component)
+        for component in programme_components_for_task(task)
+    )
 
 
 def preferred_template_for_target(target: str, template_names: tuple[str, ...]) -> str:

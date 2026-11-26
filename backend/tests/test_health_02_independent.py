@@ -1591,7 +1591,11 @@ async def test_r3_owner_timeline_sweeps_through_quarantine_and_release_issue_eac
     * nothing from before the farm's stock (Sept FMD, May ET+HS) is backfilled;
     * the 1 March FMD round asks the arrivals for FMD: their lone day-40 dose
       (2 Jan) had its booster on 27 Jan, which the schedule now shows OVERDUE,
-      so the round's dose is that (late) booster, never credited away."""
+      so the round's dose is that (late) booster, never credited away.
+
+    health-03 re-baseline: each lone protocol dose (ET+TT, Goat Pox, FMD) now
+    gets its own booster round once, and the March FMD round leaves the
+    arrivals to the still-open FMD booster round instead of asking twice."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     await age_farm_creation(farm_id, date(2025, 11, 20))
@@ -1628,6 +1632,23 @@ async def test_r3_owner_timeline_sweeps_through_quarantine_and_release_issue_eac
     by_key: dict[str | None, list[Task]] = {}
     for task in await herd_health_rounds(farm_id):
         by_key.setdefault(task.title_key, []).append(task)
+    # health-03: each lone protocol dose gets its booster round once, in the
+    # month its booster date (dose + 25 days) falls into (up to the 1st + 7
+    # days): ET+TT 14 Dec -> 8 Jan (January), Goat Pox 24 Dec -> 18 Jan and
+    # FMD 2 Jan -> 27 Jan (February). Repeated sweeps add no second copy.
+    boosters = {
+        (tuple(task.title_args["components"]), task.title_args["month"]): task
+        for task in by_key.pop("young_stock_booster_round")
+    }
+    assert set(boosters) == {
+        (("Enterotoxaemia (ET)",), "January"),
+        (("Goat Pox",), "February"),
+        (("FMD",), "February"),
+    }
+    for booster in boosters.values():
+        assert booster.status == "PENDING"
+        assert await _targets(booster.id) == arrivals
+        assert await _counts(booster.id) == (3, 0, 0, 3)
     assert sorted(key or "" for key in by_key) == [
         "ccpp_round",
         "deworming_round",
@@ -1654,11 +1675,14 @@ async def test_r3_owner_timeline_sweeps_through_quarantine_and_release_issue_eac
     for sweep_day in (date(2026, 3, 1), date(2026, 3, 1), date(2026, 3, 2)):
         freeze_business_date(monkeypatch, sweep_day)
         await run_ensure(farm_id)
-    (fmd,) = await herd_rounds(farm_id, "fmd_vaccination_round")
-    assert (fmd.status, fmd.due_date) == ("PENDING", date(2026, 3, 1))
-    assert await _targets(fmd.id) == arrivals
-    assert await _coverage(fmd.id) == {}
-    assert await _counts(fmd.id) == (3, 0, 0, 3)
+    # health-03: the arrivals' (late) FMD booster is already asked by the
+    # open February FMD booster round, so the 1 March FMD round leaves them
+    # out rather than ask them a second time; with nobody else on the farm
+    # it is deferred until that booster is recorded (it then credits it).
+    assert await herd_rounds(farm_id, "fmd_vaccination_round") == []
+    fmd_booster = boosters[(("FMD",), "February")]
+    assert await _targets(fmd_booster.id) == arrivals
+    assert await _coverage(fmd_booster.id) == {}
     _freeze_schedule_day(monkeypatch, date(2026, 3, 1))
     row = await _schedule_row(client, headers, arrivals[0], "FMD")
     assert (row["last_done"], row["booster_due"], row["status"]) == (
@@ -1666,7 +1690,7 @@ async def test_r3_owner_timeline_sweeps_through_quarantine_and_release_issue_eac
         "2026-01-27",
         "OVERDUE",
     )
-    assert len(await herd_health_rounds(farm_id)) == 5
+    assert len(await herd_health_rounds(farm_id)) == 7
 
 
 async def test_r3_eligibility_probe_is_per_farm(

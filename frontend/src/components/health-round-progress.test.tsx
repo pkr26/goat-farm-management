@@ -91,7 +91,7 @@ describe("HealthRoundProgress", () => {
     renderWithProviders(<HealthRoundProgress taskId={42} component="" onComponentChange={vi.fn()} onCohortChange={vi.fn()} />);
     expect(await screen.findByRole("button", { name: "Start herd round" })).toBeDisabled();
     expect(screen.getByTestId("round-nothing-to-start")).toHaveTextContent(
-      "No animal outside purchase-batch quarantine can join this round yet.");
+      "No animal can join this round yet: animals in purchase-batch quarantine follow their batch's schedule");
     expect(screen.getByTestId("round-quarantine-note")).toBeInTheDocument();
   });
 });

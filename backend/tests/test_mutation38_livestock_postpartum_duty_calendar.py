@@ -65,13 +65,27 @@ async def test_public_postpartum_duties_follow_real_litter_outcomes_and_localize
         )
     if litter == "needs-support":
         expected["kid_support"] = ("HEALTH_CHECK", care_date)
+    # health-03: a live litter also gets its early-life parasite checks. They
+    # are litter duties (no animal link), so the dam's death or sale does not
+    # cancel an orphaned litter's checks.
+    litter_duties: set[str] = set()
+    if litter in {"alive", "needs-support"}:
+        expected["kid_coccidiosis_check"] = (
+            "HEALTH_CHECK",
+            (delivery_date + timedelta(days=28)).isoformat(),
+        )
+        expected["kid_weaning_parasite_check"] = (
+            "HEALTH_CHECK",
+            (delivery_date + timedelta(days=60)).isoformat(),
+        )
+        litter_duties = {"kid_coccidiosis_check", "kid_weaning_parasite_check"}
     assert len(pending) == len(expected)
     assert {task["title_key"] for task in pending} == expected.keys()
     for key, (category, due_date) in expected.items():
         duties = [task for task in pending if task["title_key"] == key]
         assert len(duties) == 1, key
         duty = duties[0]
-        assert duty["animal_id"] == doe["id"]
+        assert duty["animal_id"] == (None if key in litter_duties else doe["id"]), key
         assert duty["category"] == category
         assert duty["due_date"] == due_date, key
         assert duty["title_args"] == {"tag": "POSTPARTUM-DOE", "due_date": due_date}, key

@@ -415,7 +415,14 @@ async def test_postpartum_dam_check_and_stall_cleanout_duties(
     tasks = await breeding_tasks(int(headers["X-Farm-Id"]), br["id"])
     due = kidding_date + timedelta(days=GOAT_PROFILE.postpartum_care_lead_days)
 
-    dam_checks = [t for t in tasks if t.category == TaskCategory.HEALTH_CHECK.value]
+    # health-03 adds the litter's two parasite checks (HEALTH_CHECK too);
+    # they are pinned in test_kidding_schedules_litter_coccidiosis_and_weaning_parasite_checks.
+    dam_checks = [
+        t
+        for t in tasks
+        if t.category == TaskCategory.HEALTH_CHECK.value
+        and t.title_key not in {"kid_coccidiosis_check", "kid_weaning_parasite_check"}
+    ]
     assert len(dam_checks) == 1
     dam_check = dam_checks[0]
     assert dam_check.title == (
@@ -499,3 +506,138 @@ async def test_kid_support_duty_ignores_non_alive_kids(client: httpx.AsyncClient
     assert resp.status_code == 201, resp.text
     tasks = await breeding_tasks(int(headers["X-Farm-Id"]), br["id"])
     assert not any(t.title.startswith("Kid support:") for t in tasks)
+
+
+# ---------------------------------------------------------------------------
+# health-03: per-litter early-life parasite checks
+# ---------------------------------------------------------------------------
+
+
+async def change_status(
+    client: httpx.AsyncClient, headers: dict[str, str], animal_id: int, status: str
+) -> None:
+    resp = await client.post(
+        f"/api/animals/{animal_id}/status",
+        json={"new_status": status, "date": iso(today())},
+        headers=headers,
+    )
+    assert resp.status_code == 200, resp.text
+
+
+def litter_checks(tasks: list[Task]) -> dict[str, Task]:
+    return {
+        str(task.title_key): task
+        for task in tasks
+        if task.title_key in {"kid_coccidiosis_check", "kid_weaning_parasite_check"}
+    }
+
+
+async def test_kidding_schedules_litter_coccidiosis_and_weaning_parasite_checks(
+    client: httpx.AsyncClient,
+) -> None:
+    """domain-osmanabadi-telangana-3: a live litter gets a 4-week coccidiosis
+    check (scours, pen dung sample, coccidiostat per the vet plan) and a
+    weaning-day parasite check (FAMACHA + pooled egg count, drench by result).
+    Both are litter duties linked to the pregnancy, not to the dam."""
+    headers = await owner_with_farm(client)
+    doe, _buck, br = await confirmed_pregnancy(client, headers, tag="HUSP-10", bred_days_ago=160)
+    kidding_date = date.fromisoformat(br["expected_kidding_date"])
+    resp = await post_kidding(
+        client, headers, br["id"], br["expected_kidding_date"], kids=[{"sex": "M"}, {"sex": "F"}]
+    )
+    assert resp.status_code == 201, resp.text
+
+    checks = litter_checks(await breeding_tasks(int(headers["X-Farm-Id"]), br["id"]))
+    assert set(checks) == {"kid_coccidiosis_check", "kid_weaning_parasite_check"}
+    tag = doe["tag_number"]
+    expected = {
+        "kid_coccidiosis_check": (
+            kidding_date + timedelta(days=28),
+            f"Kid coccidiosis check: {tag}'s litter at 4 weeks — look for scours, "
+            "take a pen dung sample for oocysts; coccidiostat only as the vet plan says",
+        ),
+        "kid_weaning_parasite_check": (
+            kidding_date + timedelta(days=GOAT_PROFILE.weaning_days),
+            f"Weaning parasite check: {tag}'s kids — FAMACHA eyelid score and a pooled "
+            "dung egg count; deworm only the kids the results or the vet call for",
+        ),
+    }
+    for key, (due, title) in expected.items():
+        duty = checks[key]
+        assert duty.category == TaskCategory.HEALTH_CHECK.value, key
+        assert duty.status == TaskStatus.PENDING.value, key
+        assert duty.due_date == due, key
+        assert duty.title == title, key
+        assert duty.title_args == {"tag": tag, "due_date": due.isoformat()}, key
+        assert duty.breeding_record_id == br["id"], key
+        # A litter duty: the dam's death or sale (which early-weans the kids)
+        # must not cancel the kids' checks.
+        assert duty.animal_id is None, key
+        assert duty.purchase_batch_id is None, key
+        assert duty.auto_generated is True, key
+
+
+async def test_stillborn_litter_gets_no_litter_checks(client: httpx.AsyncClient) -> None:
+    headers = await owner_with_farm(client)
+    _doe, _buck, br = await confirmed_pregnancy(client, headers, tag="HUSP-11", bred_days_ago=160)
+    resp = await post_kidding(
+        client,
+        headers,
+        br["id"],
+        br["expected_kidding_date"],
+        kids=[{"sex": "F", "status": "STILLBORN"}],
+    )
+    assert resp.status_code == 201, resp.text
+    assert litter_checks(await breeding_tasks(int(headers["X-Farm-Id"]), br["id"])) == {}
+
+
+async def test_litter_checks_are_skipped_when_no_kid_of_the_litter_is_left(
+    client: httpx.AsyncClient,
+) -> None:
+    """The first kid's death leaves the checks for its sibling; the last kid's
+    death (replan_dam_after_last_kid_death's case) skips both."""
+    headers = await owner_with_farm(client)
+    farm_id = int(headers["X-Farm-Id"])
+    kidding_day = today() - timedelta(days=10)
+    _doe, _buck, br = await confirmed_pregnancy(client, headers, tag="HUSP-12", bred_days_ago=160)
+    resp = await post_kidding(
+        client, headers, br["id"], iso(kidding_day), kids=[{"sex": "M"}, {"sex": "F"}]
+    )
+    assert resp.status_code == 201, resp.text
+    kid_ids = [int(kid["animal_id"]) for kid in resp.json()["kids"]]
+
+    await change_status(client, headers, kid_ids[0], "DEAD")
+    checks = litter_checks(await breeding_tasks(farm_id, br["id"]))
+    assert {task.status for task in checks.values()} == {TaskStatus.PENDING.value}
+
+    await change_status(client, headers, kid_ids[1], "DEAD")
+    checks = litter_checks(await breeding_tasks(farm_id, br["id"]))
+    assert len(checks) == 2
+    for task in checks.values():
+        assert task.status == TaskStatus.SKIPPED.value
+        assert task.skip_reason == "No kid of this litter is left in the herd"
+        assert task.skipped_by_id is None
+    # The weaning plan was replaced as before (no survivor to wean).
+    weaning = [
+        task for task in await breeding_tasks(farm_id, br["id"]) if task.title_key == "wean_kids"
+    ]
+    assert [task.status for task in weaning] == [TaskStatus.SKIPPED.value]
+
+
+async def test_litter_checks_survive_the_dams_death(client: httpx.AsyncClient) -> None:
+    """An orphaned litter still needs its coccidiosis and weaning checks (the
+    dam's own pending duties are cancelled and her kids are early-weaned)."""
+    headers = await owner_with_farm(client)
+    farm_id = int(headers["X-Farm-Id"])
+    kidding_day = today() - timedelta(days=10)
+    doe, _buck, br = await confirmed_pregnancy(client, headers, tag="HUSP-13", bred_days_ago=160)
+    resp = await post_kidding(client, headers, br["id"], iso(kidding_day), kids=[{"sex": "F"}])
+    assert resp.status_code == 201, resp.text
+
+    await change_status(client, headers, doe["id"], "DEAD")
+    tasks = await breeding_tasks(farm_id, br["id"])
+    checks = litter_checks(tasks)
+    assert {task.status for task in checks.values()} == {TaskStatus.PENDING.value}
+    assert len(checks) == 2
+    dam_check = [task for task in tasks if task.title_key == "post_kidding_dam_check"]
+    assert [task.status for task in dam_check] == [TaskStatus.SKIPPED.value]

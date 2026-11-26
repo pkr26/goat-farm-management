@@ -29016,6 +29016,11 @@
             "title": "Quarantine Animals",
             "default": 0
           },
+          "young_stock_animals": {
+            "type": "integer",
+            "title": "Young Stock Animals",
+            "default": 0
+          },
           "targets": {
             "items": {
               "$ref": "#/components/schemas/HealthRoundTargetOut"

@@ -8,6 +8,11 @@ is farm-level operational work. This module turns that calendar into actual
 duties the morning of the day they are due, idempotently, from a
 short-interval background sweep (``cadence_materialization_*`` settings) —
 never from a request path: GET /api/tasks is read-only.
+
+The young-stock course (health-03, services/young_stock.py) is the one part
+of the template schedule put on the board: each month the sweep issues the
+kids' first-dose rounds and the booster rounds as herd-level cohort rounds,
+after the whole-herd rounds of the same sweep (see ensure_cadence_tasks).
 """
 
 import calendar
@@ -32,12 +37,22 @@ from ..models import (
 )
 from ..utils import DEFAULT_BUSINESS_TIMEZONE, add_months, business_date, today
 from ._common import _add_task
+from .health import YOUNG_STOCK_ROUND_KEYS
 from .health_rounds import (
     ensure_round_snapshot,
     farm_has_round_eligible_animals,
+    round_cohort_for_task,
+    round_cohort_has_members,
     round_is_complete,
 )
 from .tasks import complete_task, lock_manual_task_queue
+from .young_stock import (
+    CourseStep,
+    course_steps,
+    load_course,
+    month_anchor,
+    young_stock_round_identity,
+)
 
 _logger = logging.getLogger("goatfarm.cadence")
 
@@ -56,7 +71,25 @@ _BACKFALL_MAX_AGE_DAYS = 365
 # suppress today's auto round, or the board grows a duplicate pair.
 _INTERVAL_FORWARD_DEDUPE_DAYS = 30
 _PPR_TITLE_KEY = "ppr_vaccination_round"
-_PPR_TITLE_TEMPLATE = "PPR annual vaccination round ({year}) — all animals"
+# The whole-herd vaccination rounds leave kids to the young-stock course
+# (health-03: below the first-dose age, or due that dose in a kids' round),
+# so their titles name who to dose: the listed animals, never a whole pen.
+_PPR_TITLE_TEMPLATE = (
+    "PPR annual vaccination round ({year}) — listed animals only "
+    "(young kids get it in the kids' rounds)"
+)
+# The young-stock rounds share the kids' pens with each other and with kids
+# just under the age: a kids' round and a booster round are declared on the
+# same 1st, so a kid the kids' round doses has "had one" dose the next day
+# though its booster is weeks off. Their titles name who to dose too.
+_YOUNG_STOCK_FIRST_DOSE_TITLE = (
+    "Kids' first vaccinations at {age_months} months ({month} {year}): {components}"
+    " — listed kids only (younger kids get theirs in a later month's round)"
+)
+_YOUNG_STOCK_BOOSTER_TITLE = (
+    "Booster round ({month} {year}): {components} — listed animals only "
+    "(their second dose is due; animals first dosed in the last few weeks are not due yet)"
+)
 
 _MONTH_NAMES = (
     "January",
@@ -86,21 +119,24 @@ _CALENDAR_ROUNDS: tuple[_CalendarRound, ...] = (
         3,
         TaskCategory.VACCINE,
         "fmd_vaccination_round",
-        "FMD vaccination round ({month} {year}) — all animals; "
+        "FMD vaccination round ({month} {year}) — listed animals only "
+        "(young kids get it in the kids' rounds); "
         "close via a bucket/batch vaccine health event",
     ),
     (
         9,
         TaskCategory.VACCINE,
         "fmd_vaccination_round",
-        "FMD vaccination round ({month} {year}) — all animals; "
+        "FMD vaccination round ({month} {year}) — listed animals only "
+        "(young kids get it in the kids' rounds); "
         "close via a bucket/batch vaccine health event",
     ),
     (
         5,
         TaskCategory.VACCINE,
         "et_hs_premonsoon_round",
-        "ET + HS pre-monsoon round ({year}) — all animals",
+        "ET + HS pre-monsoon round ({year}) — listed animals only "
+        "(kids too young for ET get it in the kids' rounds)",
     ),
     (11, TaskCategory.VACCINE, "goat_pox_round", "Goat Pox round ({year})"),
     (1, TaskCategory.VACCINE, "ccpp_round", "CCPP round ({year})"),
@@ -164,9 +200,12 @@ _INTERVAL_ROUNDS: tuple[_IntervalRound, ...] = (
 # terminal-task purge, until ``retention_cadence_round_days``: they are the
 # only record that an occurrence already happened, so purging one re-issues
 # a round the herd already received. Every new herd round series must be
-# registered here (health-03 adds the young-stock course keys).
+# registered here, including the young-stock course rounds (health-03): they
+# are the kids' vaccination evidence (targets, coverage, exclusion reasons).
 CADENCE_HERD_ROUND_KEYS: frozenset[str] = frozenset(
-    {title_key for _month, _category, title_key, _template in _CALENDAR_ROUNDS} | {_PPR_TITLE_KEY}
+    {title_key for _month, _category, title_key, _template in _CALENDAR_ROUNDS}
+    | {_PPR_TITLE_KEY}
+    | YOUNG_STOCK_ROUND_KEYS
 )
 
 _DAILY_MORNING_FEED_TITLE_KEY = "morning_feed_routine"
@@ -317,13 +356,18 @@ async def _materialize_herd_round(
     title_key: str,
     title_args: dict[str, object],
     snapshot_day: date,
-) -> Task:
+) -> Task | None:
     """Add one herd-level round duty and snapshot the animals it covers.
 
-    The single creation path for every cadence herd round (calendar and
-    PPR): the declared target snapshot is taken under the caller's per-farm
-    sweep lock in the same transaction as the duty itself. The caller has
-    already probed that at least one animal is eligible (health-02).
+    The single creation path for every cadence herd round (calendar, PPR
+    and the young-stock course): the declared target snapshot is taken under
+    the caller's per-farm sweep lock in the same transaction as the duty
+    itself. Nothing is created (``None``) while the round's own cohort is
+    empty — no animal outside batch quarantine (health-02), or only kids
+    below its course programmes' first-dose age and animals the young-stock
+    course takes care of (health-03): such a round could never be completed. A
+    calendar occurrence is then picked up by the late backfill, PPR by a
+    later sweep, and a young-stock step by next month's window.
 
     Recent qualifying doses are pre-credited at the snapshot. A round every
     target of which is already covered — a batch released after its
@@ -337,6 +381,20 @@ async def _materialize_herd_round(
     latest dose likewise ends its credit on that date, as on the schedule
     (see precredit_recent_coverage).
     """
+    # The cohort rule reads only the duty's server-owned identity, so an
+    # unsaved row describes it exactly (the same rule the snapshot applies).
+    planned = Task(
+        farm_id=farm_id,
+        title=title,
+        due_date=due,
+        category=category.value,
+        title_key=title_key,
+        title_args=dict(title_args),
+    )
+    if not await round_cohort_has_members(
+        db, await round_cohort_for_task(db, planned), snapshot_day
+    ):
+        return None
     task = await _add_task(
         db, farm_id, title, due, category, title_key=title_key, title_args=title_args
     )
@@ -364,7 +422,11 @@ async def _ensure_calendar_rounds(
     materializes it and pre-credits the protocol doses that complete a
     course (PPR, deworming), and a booster programme's lone protocol dose
     while its booster date is still ahead; a round declared on or after
-    that date gives the released animals their booster instead.
+    that date gives the released animals their booster instead. Likewise a
+    round whose own cohort is empty (health-03: only kids below its course
+    programmes' first-dose age, or animals the young-stock course takes care
+    of) is not created yet; the late backfill issues it once someone can
+    join it.
 
     Dedupe is the round's server-owned identity (see
     _herd_round_occurrence_exists): one herd-level row per (programme
@@ -401,7 +463,7 @@ async def _ensure_calendar_rounds(
         month_name = _MONTH_NAMES[occurrence.month - 1]
         title = title_template.format(month=month_name, year=occurrence.year)
         due = reference if is_current_month else month_end
-        await _materialize_herd_round(
+        materialized = await _materialize_herd_round(
             db,
             farm_id,
             title,
@@ -411,7 +473,7 @@ async def _ensure_calendar_rounds(
             title_args={"month": month_name, "year": occurrence.year, "due_date": due.isoformat()},
             snapshot_day=reference,
         )
-        created = True
+        created |= materialized is not None
     return created
 
 
@@ -487,7 +549,7 @@ async def _ensure_ppr_round(
     # ``add_months(previous_due, 12)`` specifies, with no 365-day drift.
     if latest_due is not None and add_months(latest_due, 12) > reference:
         return False
-    await _materialize_herd_round(
+    materialized = await _materialize_herd_round(
         db,
         farm_id,
         _PPR_TITLE_TEMPLATE.format(year=reference.year),
@@ -497,7 +559,82 @@ async def _ensure_ppr_round(
         title_args={"year": reference.year, "due_date": reference.isoformat()},
         snapshot_day=reference,
     )
-    return True
+    return materialized is not None
+
+
+async def _young_stock_occurrence_exists(
+    db: AsyncSession, farm_id: int, step: CourseStep, anchor: date
+) -> bool:
+    """Whether this month's round of one course step exists, in any status.
+
+    The identity is server-owned, like the calendar rounds': a herd-level
+    VACCINE row with the step's title_key, the month and year in title_args
+    (compared as text) and exactly the step's component list (JSONB
+    equality), due inside the month. A skipped round still stands for its
+    month and is not re-issued.
+    """
+    return await _task_exists(db, farm_id, *young_stock_round_identity(step, anchor))
+
+
+async def _ensure_young_stock_rounds(
+    db: AsyncSession, farm_id: int, reference: date, *, round_eligible: bool = True
+) -> bool:
+    """This month's young-stock course rounds (services/young_stock.py).
+
+    One round per course step and month: the first doses due at each
+    first-dose age, then one booster round per boosted programme. Only the
+    current month is issued, never backfilled: the cohort window already
+    reaches COHORT_CATCH_UP_DAYS back, and a round is declared only when its
+    cohort has a member (a step with nobody due this month creates nothing).
+    Runs after the whole-herd rounds of the same sweep, so an animal a
+    whole-herd round already asks for every dose a young-stock round would
+    — an older kid due its ET booster in the May ET + HS round, say — is
+    left out of the young-stock round instead of being asked twice; the
+    whole-herd round in turn leaves out kids whose first doses fall in next
+    month's young-stock window, which this month's round gives first. Either
+    way only while next month's round could still take the animal back, so
+    a skipped round or an exclusion never leaves it unasked
+    (health_rounds.RoundCohort).
+    """
+    if not round_eligible:
+        return False
+    anchor = month_anchor(reference)
+    month_name = _MONTH_NAMES[anchor.month - 1]
+    created = False
+    for step in course_steps(await load_course(db)):
+        if await _young_stock_occurrence_exists(db, farm_id, step, anchor):
+            continue
+        components = list(step.components)
+        title_args: dict[str, object] = {
+            "components": components,
+            "month": month_name,
+            "year": anchor.year,
+            "due_date": reference.isoformat(),
+        }
+        if step.kind == "first_dose":
+            title_args["age_months"] = step.age_months
+            title = _YOUNG_STOCK_FIRST_DOSE_TITLE.format(
+                age_months=step.age_months,
+                month=month_name,
+                year=anchor.year,
+                components=", ".join(components),
+            )
+        else:
+            title = _YOUNG_STOCK_BOOSTER_TITLE.format(
+                month=month_name, year=anchor.year, components=", ".join(components)
+            )
+        materialized = await _materialize_herd_round(
+            db,
+            farm_id,
+            title,
+            reference,
+            TaskCategory.VACCINE,
+            title_key=step.title_key,
+            title_args=title_args,
+            snapshot_day=reference,
+        )
+        created |= materialized is not None
+    return created
 
 
 async def _ensure_daily_feed_routine(db: AsyncSession, farm_id: int, reference: date) -> bool:
@@ -757,6 +894,10 @@ async def ensure_cadence_tasks(db: AsyncSession, farm: Farm) -> None:
         db, farm.id, business_today, backfill_floor, round_eligible=round_eligible
     )
     created |= await _ensure_ppr_round(db, farm.id, business_today, round_eligible=round_eligible)
+    # After the whole-herd rounds: see _ensure_young_stock_rounds.
+    created |= await _ensure_young_stock_rounds(
+        db, farm.id, business_today, round_eligible=round_eligible
+    )
     created |= await _ensure_interval_rounds(db, farm.id, business_today)
     created |= await _ensure_daily_feed_routine(db, farm.id, business_today)
     created |= await _ensure_daily_water_check(db, farm.id, business_today)

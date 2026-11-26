@@ -134,7 +134,9 @@ from .health import (
     inferred_schedule_template,
     place_movement_restriction,
     preferred_template_for_target,
+    programme_components_for_task,
     record_health_event,
+    target_matches_programme,
     target_matches_task,
     target_matches_template,
     template_name_for_task,
@@ -149,6 +151,7 @@ from .kidding import (
     LitterSizeError,
     record_kidding,
     replan_dam_after_last_kid_death,
+    skip_litter_checks_without_survivors,
 )
 from .purchases import create_purchase_batch, schedule_quarantine_tasks
 from .retention import RetentionSummary, run_retention_sweep
@@ -262,6 +265,7 @@ __all__ = [
     "place_movement_restriction",
     "planned_ultrasound_date",
     "preferred_template_for_target",
+    "programme_components_for_task",
     "quarantine_schedule",
     "ready_to_move_suggestions",
     "recipe_for_animal",
@@ -281,9 +285,11 @@ __all__ = [
     "schedule_quarantine_tasks",
     "set_daily_kg_per_head",
     "skip_inactive_animal_tasks_batch",
+    "skip_litter_checks_without_survivors",
     "skip_pending_tasks_for_animal",
     "skip_task",
     "spawn_next_occurrence",
+    "target_matches_programme",
     "target_matches_task",
     "target_matches_template",
     "task_scope",
