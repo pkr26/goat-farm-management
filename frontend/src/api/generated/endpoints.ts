@@ -8067,6 +8067,10 @@ export const getPreviewBulkEventTargetsApiHealthEventsPreviewPostUrl = () => {
 
 /**
  * Return the exact, bounded active-animal snapshot a bulk write must present.
+ *
+ * With allow_partial, a started herd round's preview returns the first
+ * set of the animals still needing the component, in animal-id order, and
+ * has_more when more remain after it (health-05).
  * @summary Preview Bulk Event Targets
  */
 export const previewBulkEventTargetsApiHealthEventsPreviewPost = async (healthBulkTargetIn: HealthBulkTargetIn, options?: Parameters<typeof customInstance>[1]): Promise<previewBulkEventTargetsApiHealthEventsPreviewPostResponse> => {

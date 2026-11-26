@@ -4,7 +4,7 @@ batch), per-animal vaccination schedule from seeded templates.
 Port of v1 app/routers/health.py."""
 
 from datetime import date
-from typing import Annotated, cast
+from typing import Annotated, NamedTuple, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import exists, false, func, literal, or_, select
@@ -108,6 +108,10 @@ MANAGE = Annotated[set[str], Depends(require_perm("health.manage"))]
 
 HEALTH_LOOKUP_DEFAULT_LIMIT = 50
 HEALTH_LOOKUP_MAX_LIMIT = 100
+# health-05: how many matching animals an allow_partial herd-round preview
+# counts for its "N of M still need it" label. A bound, not a cap on the
+# round: past it the total is reported unknown and each set still records.
+MAX_PARTIAL_PREVIEW_MATCH_COUNT = 10_000
 
 
 async def _round_task(
@@ -828,6 +832,15 @@ async def list_events(
     )
 
 
+class _BulkTargetSnapshot(NamedTuple):
+    ids: list[int]
+    identities: list[AnimalIdentityOut]
+    ages: list[int | None]
+    # health-05: only an allow_partial herd-round preview sets these.
+    has_more: bool
+    matching_count: int | None
+
+
 async def _bulk_target_snapshot(
     db: DbSession,
     farm_id: int,
@@ -837,8 +850,10 @@ async def _bulk_target_snapshot(
     # farm's business calendar — the same fix bucket_transition_error's reference_date got. The only
     # caller passes today(farm.timezone).
     reference_date: date,
-) -> tuple[list[int], list[AnimalIdentityOut], list[int | None]]:
+) -> _BulkTargetSnapshot:
     target_limit = MAX_BULK_BUCKET_TARGETS if target.scope == "bucket" else MAX_BULK_HEALTH_TARGETS
+    # health-05: a started herd round's preview may return its pen in sets.
+    partial = False
     filters: list[ColumnElement[bool]] = [
         Animal.farm_id == farm_id,
         Animal.status == AnimalStatus.ACTIVE.value,
@@ -900,12 +915,23 @@ async def _bulk_target_snapshot(
                     ),
                 ]
             )
+            # Every set is a valid reviewed subset: the writer accepts any
+            # non-excluded, uncovered round targets (require_round_targets),
+            # and the animals it records drop out of the next preview.
+            partial = target.allow_partial
         elif target.scope != "batch" or task.purchase_batch_id != target.purchase_batch_id:
             raise HTTPException(
                 status_code=422, detail="Health preview scope must match the linked batch"
             )
         elif target.round_component is not None:
             raise HTTPException(status_code=422, detail="Round component requires a herd duty")
+        elif target.allow_partial:
+            # A batch protocol duty covers its whole quarantine set at once
+            # (_lock_event_targets compares the exact ids), so a part of it
+            # could never be recorded.
+            raise HTTPException(
+                status_code=422, detail="Partial review applies only to a herd round"
+            )
     # Full entities (the age computation needs effective_dob): scalars(), or
     # each row is a one-column Row whose attribute access raises KeyError.
     rows = list(
@@ -917,22 +943,48 @@ async def _bulk_target_snapshot(
     )
     if not rows:
         raise HTTPException(status_code=400, detail="No active animals match the given scope")
-    if len(rows) > target_limit:
+    has_more = len(rows) > target_limit
+    if has_more and not partial:
         raise standing_quota(
             detail=(
                 f"Bulk health scope exceeds {target_limit} animals; "
                 "split it into smaller reviewed sets"
             ),
         )
+    rows = rows[:target_limit]
+    matching_count: int | None = None
+    if partial:
+        matching_count = len(rows)
+        if has_more:
+            # Bounded: past the bound the total is unknown (None), not wrong.
+            counted = (
+                await db.execute(
+                    select(func.count()).select_from(
+                        select(Animal.id)
+                        .where(*filters)
+                        .limit(MAX_PARTIAL_PREVIEW_MATCH_COUNT + 1)
+                        .subquery()
+                    )
+                )
+            ).scalar_one()
+            # A separate statement may see doses committed since the rows
+            # were read; the set returned here is still more than one set.
+            matching_count = (
+                max(int(counted), len(rows) + 1)
+                if counted <= MAX_PARTIAL_PREVIEW_MATCH_COUNT
+                else None
+            )
     ids = [int(row.id) for row in rows]
     ages = [animal.age_months_on(reference_date) for animal in rows]
-    return (
-        ids,
-        [
+    return _BulkTargetSnapshot(
+        ids=ids,
+        identities=[
             AnimalIdentityOut(id=animal.id, tag_number=animal.tag_number, name=animal.name)
             for animal in rows
         ],
-        ages,
+        ages=ages,
+        has_more=has_more,
+        matching_count=matching_count,
     )
 
 
@@ -943,8 +995,13 @@ async def preview_bulk_event_targets(
     farm: CurrentFarm,
     _perms: MANAGE,
 ) -> HealthBulkTargetPreviewOut:
-    """Return the exact, bounded active-animal snapshot a bulk write must present."""
-    ids, identities, ages = await _bulk_target_snapshot(
+    """Return the exact, bounded active-animal snapshot a bulk write must present.
+
+    With allow_partial, a started herd round's preview returns the first
+    set of the animals still needing the component, in animal-id order, and
+    has_more when more remain after it (health-05).
+    """
+    snapshot = await _bulk_target_snapshot(
         db, farm.id, payload, reference_date=today(farm.timezone)
     )
     return HealthBulkTargetPreviewOut(
@@ -953,13 +1010,15 @@ async def preview_bulk_event_targets(
         purchase_batch_id=payload.purchase_batch_id,
         task_id=payload.task_id,
         round_component=payload.round_component,
-        target_animal_ids=ids,
-        target_animals=identities,
-        target_animal_ages_months=ages,
-        target_count=len(ids),
+        target_animal_ids=snapshot.ids,
+        target_animals=snapshot.identities,
+        target_animal_ages_months=snapshot.ages,
+        target_count=len(snapshot.ids),
         max_targets=(
             MAX_BULK_BUCKET_TARGETS if payload.scope == "bucket" else MAX_BULK_HEALTH_TARGETS
         ),
+        has_more=snapshot.has_more,
+        matching_count=snapshot.matching_count,
     )
 
 

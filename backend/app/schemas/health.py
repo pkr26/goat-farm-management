@@ -207,6 +207,14 @@ class HealthBulkTargetIn(StrictInputModel):
     # Herd-round preview selects one programme component at a time, so
     # previously dosed/excluded animals never reappear in the reviewed set.
     round_component: PostgresText | None = Field(default=None, max_length=120)
+    # health-05: a herd round's pen may hold more uncovered animals than one
+    # reviewed set may carry (MAX_BULK_BUCKET_TARGETS). With allow_partial a
+    # started herd round's preview returns the first set of them in animal-id
+    # order, with has_more, instead of refusing the pen. Coverage is
+    # cumulative, so the next preview is the next set; no cursor is needed.
+    # Any other duty, and an unlinked review, keeps the exact whole-scope
+    # snapshot (and its 409 above the cap).
+    allow_partial: StrictBool = False
 
     @model_validator(mode="after")
     def _one_target(self) -> "HealthBulkTargetIn":
@@ -222,6 +230,8 @@ class HealthBulkTargetIn(StrictInputModel):
                 raise ValueError("bucket only applies to bucket scope")
         if self.round_component is not None and self.task_id is None:
             raise ValueError("round_component requires a linked herd duty")
+        if self.allow_partial and self.task_id is None:
+            raise ValueError("allow_partial requires a linked herd duty")
         return self
 
 
@@ -239,6 +249,13 @@ class HealthBulkTargetPreviewOut(BaseModel):
     target_animal_ages_months: list[int | None] = []
     target_count: int
     max_targets: int = MAX_BULK_HEALTH_TARGETS
+    # health-05, set by an allow_partial herd-round preview only: whether more
+    # animals in this scope still need the component after this set, and how
+    # many need it in all (this set included). matching_count is None for a
+    # whole-scope preview, and when more animals match than the preview counts
+    # (MAX_PARTIAL_PREVIEW_MATCH_COUNT): an unknown total, never a wrong one.
+    has_more: bool = False
+    matching_count: int | None = None
 
 
 class MovementRestrictionActionOut(BaseModel):

@@ -640,6 +640,14 @@ const te: Partial<Record<MessageKey, string>> = {
   "health.form.reviewIdsEmptyTitle": "సక్రియ మేక IDలు ఏవీ రాలేదు.",
   "health.form.reviewIdsEmptyDescription":
     "సమీక్షిత స్నాప్‌షాట్ ఖాళీగా ఉంది — పైన వేరే లక్ష్యాన్ని ఎంచుకోండి.",
+  "health.form.chunkProgress":
+    "ఈ రౌండ్ లిస్టులో {bucket} పెంటలో ఇంకా {component} ఇవ్వాల్సిన మేకలు {total}; ఈ విడతలో వాటిలో {count} మేకలు ఉన్నాయి. ఈ విడతను నమోదు చేసి, తర్వాత మిగతా మేకలను సమీక్షించండి.",
+  "health.form.chunkProgressOpen":
+    "ఈ రౌండ్ లిస్టులో {bucket} పెంటలో ఇంకా {component} ఇవ్వాల్సిన మేకల్లో {count} మేకలు ఈ విడతలో ఉన్నాయి; ఇవి కాకుండా ఇంకా మేకలు మిగిలి ఉన్నాయి. ఈ విడతను నమోదు చేసి, తర్వాత మిగతా మేకలను సమీక్షించండి.",
+  "health.form.chunkRecordedNote":
+    "{count} మేకలకు నమోదు సేవ్ అయింది. ఈ రౌండ్ లిస్టులో {bucket} పెంటలో ఇంకా కొన్ని మేకలకు {component} ఇవ్వాలి: తర్వాతి విడతను సమీక్షించండి.",
+  "health.form.chunkCostCleared":
+    "ఖర్చు స్థలాన్ని ఖాళీ చేశాం: తర్వాతి విడతకు అయిన ఖర్చు మాత్రమే రాయండి; లేకపోతే ఇప్పటికే సేవ్ అయిన ఖర్చు రెండుసార్లు లెక్కలో పడుతుంది.",
   "health.form.dateLabel": "తేదీ (ఖాళీ ఉంటే ఈ రోజు)",
   "health.form.typeLabel": "రకం",
   "health.form.productNameLabel": "మందు పేరు",
@@ -693,6 +701,8 @@ const te: Partial<Record<MessageKey, string>> = {
   "health.toast.recorded": "ఆరోగ్య నమోదు సేవ్ అయింది.",
   "health.toast.recordedForOne": "{count} మేక కోసం ఆరోగ్య నమోదు సేవ్ అయింది.",
   "health.toast.recordedForMany": "{count} మేకల కోసం ఆరోగ్య నమోదు సేవ్ అయింది.",
+  "health.toast.chunkRecorded":
+    "{count} మేకల కోసం ఆరోగ్య నమోదు సేవ్ అయింది. ఈ పెంటలో లిస్టులోని ఇంకా కొన్ని మేకలకు ఇవ్వాల్సి ఉంది.",
   "health.toast.saveFailed": "ఆరోగ్య నమోదు సేవ్ కాలేదు.",
   "health.validation.costNonnegative": "ఖర్చు 0 లేదా అంతకంటే ఎక్కువ సంఖ్య అయి ఉండాలి",
   "health.validation.moneyMin": "మొత్తం ₹0 లేదా కనీసం ₹0.005 ఉండాలి",

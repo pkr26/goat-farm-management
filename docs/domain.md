@@ -63,7 +63,12 @@ refuse, fail-closed) until a vet records a referenced clearance. The dashboard's
   Herd-level VACCINE/DEWORMING rounds declare their target animals and required
   components. Recording a health event starts a round; completion requires coverage for
   every required animal/component or an attributed exclusion. One bucket or one vaccine cannot close an incomplete
-  multi-bucket round.
+  multi-bucket round. One reviewed bulk record carries at most 250 animals of a bucket. A
+  round's review (`POST /api/health/events/preview` with `allow_partial`) therefore
+  returns a bucket's animals still needing the component in sets of 250 in animal-id
+  order, with `has_more` and the number still needing it (`matching_count`, counted up to
+  10,000), instead of refusing the bucket; each recorded set drops out of the next
+  review. An unlinked or batch-protocol review stays one exact whole-scope snapshot.
 - **Who a herd round targets**: every ACTIVE animal except a purchase batch's animals
   still in QUARANTINE. Those follow their batch's 45-day protocol (day-4 deworming,
   day-10 PPR, day-20 ET+TT, day-30 Goat Pox, day-40 FMD), so a round never asks for a

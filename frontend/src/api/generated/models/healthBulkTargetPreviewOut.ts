@@ -19,4 +19,6 @@ export interface HealthBulkTargetPreviewOut {
   target_animal_ages_months?: (number | null)[];
   target_count: number;
   max_targets?: number;
+  has_more?: boolean;
+  matching_count?: number | null;
 }

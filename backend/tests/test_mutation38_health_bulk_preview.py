@@ -3,6 +3,7 @@
 from datetime import timedelta
 
 import httpx
+import pytest
 from sqlalchemy import text
 
 from app.db import get_sessionmaker
@@ -226,3 +227,183 @@ async def test_preview_rejects_nonrequired_round_components_and_mismatched_batch
     )
     assert nonherd_component.status_code == 422, nonherd_component.text
     assert nonherd_component.json()["detail"] == "Round component requires a herd duty"
+
+
+# health-05 (be-health-cadence-7, x-performance-1): a herd round's pen may hold
+# more uncovered animals than one reviewed set carries (MAX_BULK_BUCKET_TARGETS).
+# The whole-pen preview refused it with a 409 that told the operator to split the
+# pen, with no way to split it, so the round could never be completed.
+
+
+async def _seed_pen(farm_id: int, count: int, *, prefix: str) -> list[int]:
+    async with get_sessionmaker()() as db:
+        animals = [
+            Animal(
+                farm_id=farm_id,
+                tag_number=f"{prefix}-{number:03d}",
+                breed="Osmanabadi",
+                sex="F",
+                source="PURCHASED",
+                current_bucket="FOUNDATION",
+                status="ACTIVE",
+            )
+            for number in range(count)
+        ]
+        db.add_all(animals)
+        await db.commit()
+        return [animal.id for animal in animals]
+
+
+def _round_preview(task_id: int, **extra: object) -> dict[str, object]:
+    return {
+        "scope": "bucket",
+        "bucket": "FOUNDATION",
+        "task_id": task_id,
+        "round_component": "PPR",
+        **extra,
+    }
+
+
+def _round_record(task_id: int, animal_ids: list[int]) -> dict[str, object]:
+    return {
+        "scope": "bucket",
+        "bucket": "FOUNDATION",
+        "task_id": task_id,
+        "expected_animal_ids": animal_ids,
+        "type": "VACCINE",
+        "disease_target": "PPR",
+    }
+
+
+async def test_herd_round_partial_preview_completes_a_pen_above_the_cap_in_chunks(
+    client: httpx.AsyncClient,
+) -> None:
+    owner = await owner_with_farm(client, email="bulk-round-chunks@farm.in")
+    pen = await _seed_pen(int(owner["X-Farm-Id"]), 260, prefix="CHUNK")
+    task_id = await _seed_herd_round_task(owner, "PPR round")
+
+    # Without the opt-in the whole-pen review keeps its cap.
+    whole = await client.post(
+        "/api/health/events/preview", headers=owner, json=_round_preview(task_id)
+    )
+    assert whole.status_code == 409, whole.text
+    assert "exceeds 250 animals" in whole.json()["detail"]
+
+    first = await client.post(
+        "/api/health/events/preview",
+        headers=owner,
+        json=_round_preview(task_id, allow_partial=True),
+    )
+    assert first.status_code == 200, first.text
+    chunk = first.json()
+    assert chunk["target_animal_ids"] == pen[:250]
+    assert chunk["target_count"] == chunk["max_targets"] == 250
+    assert chunk["has_more"] is True
+    assert chunk["matching_count"] == 260
+    assert [animal["id"] for animal in chunk["target_animals"]] == pen[:250]
+    assert len(chunk["target_animal_ages_months"]) == 250
+    recorded = await client.post(
+        "/api/health/events", headers=owner, json=_round_record(task_id, chunk["target_animal_ids"])
+    )
+    assert recorded.status_code == 201, recorded.text
+    assert len(recorded.json()) == 250
+    async with get_sessionmaker()() as db:
+        task = await db.get(Task, task_id)
+        assert task is not None and task.status == "PENDING"
+
+    # Coverage is cumulative: the next review is the rest of the pen.
+    second = await client.post(
+        "/api/health/events/preview",
+        headers=owner,
+        json=_round_preview(task_id, allow_partial=True),
+    )
+    assert second.status_code == 200, second.text
+    rest = second.json()
+    assert rest["target_animal_ids"] == pen[250:]
+    assert rest["target_count"] == 10
+    assert rest["has_more"] is False
+    assert rest["matching_count"] == 10
+    finished = await client.post(
+        "/api/health/events", headers=owner, json=_round_record(task_id, rest["target_animal_ids"])
+    )
+    assert finished.status_code == 201, finished.text
+    async with get_sessionmaker()() as db:
+        task = await db.get(Task, task_id)
+        assert task is not None and task.status == "DONE"
+    progress = await client.get(f"/api/health/rounds/{task_id}", headers=owner)
+    assert progress.status_code == 200, progress.text
+    assert progress.json()["covered_targets"] == 260
+    assert progress.json()["remaining_units"] == 0
+
+
+async def test_partial_preview_count_is_bounded(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.api import health as health_api
+
+    owner = await owner_with_farm(client, email="bulk-round-count-bound@farm.in")
+    await _seed_pen(int(owner["X-Farm-Id"]), 260, prefix="BOUND")
+    task_id = await _seed_herd_round_task(owner, "PPR round")
+    payload = _round_preview(task_id, allow_partial=True)
+
+    monkeypatch.setattr(health_api, "MAX_PARTIAL_PREVIEW_MATCH_COUNT", 260)
+    exact = await client.post("/api/health/events/preview", headers=owner, json=payload)
+    assert exact.status_code == 200, exact.text
+    assert exact.json()["has_more"] is True and exact.json()["matching_count"] == 260
+
+    # Past the bound the count is unknown, never a wrong figure.
+    monkeypatch.setattr(health_api, "MAX_PARTIAL_PREVIEW_MATCH_COUNT", 259)
+    beyond = await client.post("/api/health/events/preview", headers=owner, json=payload)
+    assert beyond.status_code == 200, beyond.text
+    assert beyond.json()["has_more"] is True
+    assert beyond.json()["matching_count"] is None
+    assert beyond.json()["target_count"] == 250
+
+
+async def test_allow_partial_is_refused_outside_a_started_herd_round(
+    client: httpx.AsyncClient,
+) -> None:
+    owner = await owner_with_farm(client, email="bulk-round-partial-scope@farm.in")
+    await _seed_pen(int(owner["X-Farm-Id"]), 3, prefix="SCOPE")
+
+    # An unlinked (ad-hoc) bucket review keeps its exact 250 snapshot.
+    unlinked = await client.post(
+        "/api/health/events/preview",
+        headers=owner,
+        json={"scope": "bucket", "bucket": "FOUNDATION", "allow_partial": True},
+    )
+    assert unlinked.status_code == 422, unlinked.text
+
+    batch = await make_batch(client, owner, count=2)
+    detail = await get_batch(client, owner, batch["id"])
+    protocol_id = next(task["id"] for task in detail["tasks"] if task["category"] == "VACCINE")
+    protocol = await client.post(
+        "/api/health/events/preview",
+        headers=owner,
+        json={
+            "scope": "batch",
+            "purchase_batch_id": batch["id"],
+            "task_id": protocol_id,
+            "allow_partial": True,
+        },
+    )
+    assert protocol.status_code == 422, protocol.text
+    assert protocol.json()["detail"] == "Partial review applies only to a herd round"
+
+    unstarted_id = await _seed_herd_round_task(owner, "PPR round", initialize=False)
+    unstarted = await client.post(
+        "/api/health/events/preview",
+        headers=owner,
+        json=_round_preview(unstarted_id, allow_partial=True),
+    )
+    assert unstarted.status_code == 409, unstarted.text
+    assert unstarted.json()["detail"] == "Start the herd round before reviewing targets"
+
+    # A plain preview reports no chunking.
+    started_id = await _seed_herd_round_task(owner, "PPR round")
+    plain = await client.post(
+        "/api/health/events/preview", headers=owner, json=_round_preview(started_id)
+    )
+    assert plain.status_code == 200, plain.text
+    assert plain.json()["has_more"] is False
+    assert plain.json()["matching_count"] is None

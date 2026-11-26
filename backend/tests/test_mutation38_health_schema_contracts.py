@@ -64,6 +64,19 @@ def test_bulk_round_component_accepts_its_wire_limit_and_rejects_one_more() -> N
     assert any(error["loc"] == ("round_component",) for error in rejected.value.errors())
 
 
+def test_bulk_partial_review_is_a_strict_opt_in_for_a_linked_duty() -> None:
+    """health-05: allow_partial chunks a herd round's pen; it needs the duty."""
+    payload = {"scope": "bucket", "bucket": "FOUNDATION"}
+    assert HealthBulkTargetIn.model_validate(payload).allow_partial is False
+    linked = HealthBulkTargetIn.model_validate({**payload, "task_id": 1, "allow_partial": True})
+    assert linked.allow_partial is True
+    with pytest.raises(ValidationError, match="allow_partial requires a linked herd duty"):
+        HealthBulkTargetIn.model_validate({**payload, "allow_partial": True})
+    with pytest.raises(ValidationError) as coerced:
+        HealthBulkTargetIn.model_validate({**payload, "task_id": 1, "allow_partial": "true"})
+    assert any(error["loc"] == ("allow_partial",) for error in coerced.value.errors())
+
+
 @pytest.mark.parametrize(
     "payload",
     [

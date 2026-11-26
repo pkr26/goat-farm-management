@@ -567,6 +567,17 @@ const en = {
   "health.form.reviewIdsEmptyTitle": "No active animal IDs were returned.",
   "health.form.reviewIdsEmptyDescription":
     "The reviewed snapshot is empty — choose a different target above.",
+  // A herd round's pen reviewed and recorded set by set (health-05): one
+  // review carries at most 250 animals. {component} is the round component,
+  // {bucket} the pen's label.
+  "health.form.chunkProgress":
+    "Reviewing {count} of the {total} animals on this round's list in {bucket} that still need {component}. Record this set, then review the next one.",
+  "health.form.chunkProgressOpen":
+    "Reviewing {count} of the animals on this round's list in {bucket} that still need {component}; more remain after this set. Record this set, then review the next one.",
+  "health.form.chunkRecordedNote":
+    "Saved for {count} animals. More animals on this round's list in {bucket} still need {component}: review the next set.",
+  "health.form.chunkCostCleared":
+    "The cost box is empty again: enter only the next set's cost, so the cost already saved is not booked twice.",
   "health.form.dateLabel": "Date (defaults to today)",
   "health.form.typeLabel": "Type",
   "health.form.productNameLabel": "Product name",
@@ -623,6 +634,8 @@ const en = {
   "health.toast.recorded": "Health event recorded.",
   "health.toast.recordedForOne": "Health event recorded for {count} animal.",
   "health.toast.recordedForMany": "Health event recorded for {count} animals.",
+  "health.toast.chunkRecorded":
+    "Health event recorded for {count} animals. More listed animals in this pen still need it.",
   "health.toast.saveFailed": "Could not save the health event.",
   // Client-side (zod) validation messages — byte-identical to the strings the
   // schema-level tests pin; the money floor mirrors MIN_PERSISTED_MONEY_MESSAGE.

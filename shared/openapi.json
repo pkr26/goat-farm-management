@@ -8659,7 +8659,7 @@
           "health"
         ],
         "summary": "Preview Bulk Event Targets",
-        "description": "Return the exact, bounded active-animal snapshot a bulk write must present.",
+        "description": "Return the exact, bounded active-animal snapshot a bulk write must present.\n\nWith allow_partial, a started herd round's preview returns the first\nset of the animals still needing the component, in animal-id order, and\nhas_more when more remain after it (health-05).",
         "operationId": "preview_bulk_event_targets_api_health_events_preview_post",
         "security": [
           {
@@ -28030,6 +28030,11 @@
               }
             ],
             "title": "Round Component"
+          },
+          "allow_partial": {
+            "type": "boolean",
+            "title": "Allow Partial",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -28143,6 +28148,22 @@
             "type": "integer",
             "title": "Max Targets",
             "default": 1000
+          },
+          "has_more": {
+            "type": "boolean",
+            "title": "Has More",
+            "default": false
+          },
+          "matching_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matching Count"
           }
         },
         "type": "object",

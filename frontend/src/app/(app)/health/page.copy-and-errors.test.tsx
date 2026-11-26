@@ -521,7 +521,11 @@ describe("HealthPage copy and error wiring", () => {
     );
 
     await waitFor(() => expect(postBody).not.toBeNull());
-    expect(previewBodies).toEqual([{ scope: "bucket", bucket: "BREEDING", task_id: 12, round_component: "PPR" }]);
+    // health-05: a linked herd round asks for a partial review, so a pen with
+    // more than 250 animals still needing the dose is reviewed set by set.
+    expect(previewBodies).toEqual([{
+      scope: "bucket", bucket: "BREEDING", task_id: 12, round_component: "PPR", allow_partial: true,
+    }]);
     expect(postBody).toMatchObject({ scope: "bucket", bucket: "BREEDING", task_id: 12 });
   });
 

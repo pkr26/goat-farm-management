@@ -72,6 +72,15 @@ Farm-born kids get their own duties; they no longer wait for the next whole-herd
   arrival or a typed reason is not saved: save it, or clear it (untick, delete the
   reason, set the arrival to none), then review the pen again. A recorded dose cannot
   be edited, so check the list before recording.
+- **A pen with more than 250 animals still needing the dose** (300 does in Foundation,
+  400 male kids) is recorded in sets. The review lists the first 250 of them, in the
+  order they were entered, and says how many still need it ("Reviewing 250 of the 310
+  animals on this round's list in Foundation that still need PPR"). Record the set
+  once the listed animals are dosed; the dialog stays open with the same details, and
+  the next review lists the animals still left. The cost box is emptied after each
+  set, because each record books its own expense: enter only that set's cost. After
+  the pen's last set the dialog closes as usual. An event not linked to a round still
+  covers at most 250 animals of a pen at once.
 
 ## Worker tablet app
 

@@ -572,6 +572,17 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
   const eventSubmission = useSingleFlight();
   const [recordError, setRecordError] = useState<string | null>(null);
   const [bulkPreview, setBulkPreview] = useState<HealthBulkTargetPreviewOut | null>(null);
+  /** A reviewed set of a herd round's pen was recorded while more of the pen
+   *  still needs the dose (health-05): the dialog stays open, says so, and
+   *  the next review is the next set. Shown only while the same duty, pen and
+   *  component stay selected and no newer review has replaced it. */
+  const [savedChunk, setSavedChunk] = useState<{
+    count: number;
+    taskId: string;
+    bucket: string;
+    component: string;
+    costCleared: boolean;
+  } | null>(null);
   /** The herd-round panel holds a cohort edit (ticked target, chosen arrival
    *  or reason) that is not saved yet. Recording now would write the dose for
    *  the cohort as it was, including a goat the operator is excluding, and a
@@ -722,6 +733,8 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     // previous dialog. Left standing it re-appears on every later event and
     // claims that one is failing to close a duty it never referenced.
     setUnresolvedPrefillTask(null);
+    // The next-set note belongs to this session's herd-round pen.
+    setSavedChunk(null);
     reset(eventDefaults());
   }
 
@@ -949,6 +962,8 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     // also refuses a programmatic or racing submit of the stale cohort.
     if (roundPanelShown && roundEditPendingRef.current) return;
     let reviewedAnimalIds: number[] | undefined;
+    /** The reviewed set is one part of a herd round's pen (health-05). */
+    let moreToReview = false;
     if (values.scope !== "animal") {
       const selectedBatchId = values.purchase_batch_id
         ? Number(values.purchase_batch_id)
@@ -969,7 +984,13 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                 scope: "bucket",
                 bucket: values.bucket as HealthBulkTargetIn["bucket"],
                 ...(selectedTaskId !== null ? { task_id: selectedTaskId } : {}),
-                ...(herdRoundDutyLinked ? { round_component: values.disease_target } : {}),
+                // A herd round's pen can hold more animals still needing the
+                // dose than one reviewed set carries (250). The round then
+                // reviews and records the pen set by set (health-05); every
+                // other bulk review stays one exact whole-scope snapshot.
+                ...(herdRoundDutyLinked
+                  ? { round_component: values.disease_target, allow_partial: true }
+                  : {}),
               }
             : {
                 scope: "batch",
@@ -1007,7 +1028,10 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
             (target.scope === "bucket"
               ? getValues("bucket") === target.bucket
               : Number(getValues("purchase_batch_id")) === target.purchase_batch_id);
-          if (stillCurrent) setBulkPreview(response.data);
+          if (stillCurrent) {
+            setBulkPreview(response.data);
+            setSavedChunk(null);
+          }
         } catch (err) {
           if (
             !mounted.current ||
@@ -1025,6 +1049,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
         return;
       }
       reviewedAnimalIds = bulkPreview.target_animal_ids;
+      moreToReview = herdRoundDutyLinked && bulkPreview.has_more === true;
     }
     const payload: HealthEventIn = {
       scope: values.scope,
@@ -1081,11 +1106,13 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
       // The write happened, so confirm it and refresh the farm views
       // even if this dialog session is already over on the SAME farm.
       toast.success(
-        values.scope === "animal"
-          ? t("health.toast.recorded")
-          : recordedCount === 1
-            ? t("health.toast.recordedForOne", { count: recordedCount })
-            : t("health.toast.recordedForMany", { count: recordedCount }),
+        moreToReview
+          ? t("health.toast.chunkRecorded", { count: recordedCount })
+          : values.scope === "animal"
+            ? t("health.toast.recorded")
+            : recordedCount === 1
+              ? t("health.toast.recordedForOne", { count: recordedCount })
+              : t("health.toast.recordedForMany", { count: recordedCount }),
       );
       invalidateFarmData(queryClient);
       // Beyond this point everything mutates dialog state. If the operator
@@ -1093,6 +1120,26 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
       // would wipe what they have since typed, and the navigation below would
       // be a second one on top of the dismissal's own.
       if (!mounted.current || submissionEpoch.current !== epoch) return;
+      if (moreToReview) {
+        // More of this pen still needs the dose (health-05). Keep the dialog
+        // with its duty, pen, component and event details (product, lot,
+        // withdrawal, next due) for the next set: the animals just recorded
+        // drop out of the next review, which the operator checks before
+        // confirming it like any other. The cost is the one exception: each
+        // record books its total as one expense, so carrying it into the
+        // next set would book the same money twice without anyone typing it.
+        const costCleared = Boolean(values.cost?.trim());
+        if (costCleared) setValue("cost", "");
+        setBulkPreview(null);
+        setSavedChunk({
+          count: recordedCount,
+          taskId: values.task_id ?? "",
+          bucket: values.bucket ?? "",
+          component: values.disease_target ?? "",
+          costCleared,
+        });
+        return;
+      }
       setOpen(false);
       setBulkPreview(null);
       resetEventForm();
@@ -1183,6 +1230,13 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
   // is live; the hoist keeps that reachability explicit (an eager read with
   // optional chaining would mask a null dereference instead of pinning it).
   const previewCount = scope !== "animal" && bulkPreview !== null ? bulkPreview.target_count : 0;
+  const savedChunkShown =
+    savedChunk !== null &&
+    bulkPreview === null &&
+    scope === "bucket" &&
+    savedChunk.taskId === (wTaskId ?? "") &&
+    savedChunk.bucket === (wBucket ?? "") &&
+    savedChunk.component === (wDiseaseTarget ?? "");
   const events = eventPayload.events;
 
   return (
@@ -1607,6 +1661,20 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
               )}
             </fieldset>
 
+            {savedChunkShown && savedChunk ? (
+              <p
+                role="status"
+                data-testid="health-chunk-next"
+                className="rounded-lg border border-success/40 bg-success-tint/50 p-3 text-sm text-success-tint-foreground"
+              >
+                {t("health.form.chunkRecordedNote", {
+                  count: savedChunk.count,
+                  component: savedChunk.component,
+                  bucket: enumLabel("bucket", savedChunk.bucket, language),
+                })}
+                {savedChunk.costCleared ? ` ${t("health.form.chunkCostCleared")}` : null}
+              </p>
+            ) : null}
             {scope !== "animal" && bulkPreview && (
               <div
                 role="status"
@@ -1617,6 +1685,22 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                     ? t("health.form.reviewedSnapshotOne", { count: bulkPreview.target_count })
                     : t("health.form.reviewedSnapshotMany", { count: bulkPreview.target_count })}
                 </p>
+                {bulkPreview.has_more ? (
+                  <p data-testid="health-chunk-progress" className="mt-1 font-medium">
+                    {bulkPreview.matching_count != null
+                      ? t("health.form.chunkProgress", {
+                          count: bulkPreview.target_count,
+                          total: bulkPreview.matching_count,
+                          component: bulkPreview.round_component ?? "",
+                          bucket: enumLabel("bucket", bulkPreview.bucket, language),
+                        })
+                      : t("health.form.chunkProgressOpen", {
+                          count: bulkPreview.target_count,
+                          component: bulkPreview.round_component ?? "",
+                          bucket: enumLabel("bucket", bulkPreview.bucket, language),
+                        })}
+                  </p>
+                ) : null}
                 <p className="mt-1 text-xs">
                   {t("health.form.reviewedExplainer")}
                 </p>
