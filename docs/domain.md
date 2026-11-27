@@ -133,12 +133,14 @@ refuse, fail-closed) until a vet records a referenced clearance. The dashboard's
   credited only while that date is still ahead, and from that date on the round asks for
   the dose (for example a 6-month ET booster for males held for Bakrid, or a repeat drench
   3 to 6 weeks after a heavy worm burden). On a lone first dose the vet's date replaces
-  the booster date. An earlier dose never stands in for the vet-ordered one, and a vet's
-  date never extends the credit past the half-interval window. An ET+TT
-  dose can only credit ET, so the pre-monsoon ET+HS round always asks for HS. A
-  pre-kidding ET+TT course is a separate programme and is not credited. A round whose
-  every target is already covered closes at once without anyone's name on it, so it still
-  counts for its month and for the PPR anniversary. Two clinical defaults await the farm
+  the booster date, here and in the young-stock booster rounds (see
+  [Young-stock course](#young-stock-course)). An earlier dose never stands in for the
+  vet-ordered one, and a vet's date never extends the credit past the half-interval
+  window. An ET+TT dose can only credit ET, so the pre-monsoon ET+HS round always asks
+  for HS. A pre-kidding ET+TT course is a separate programme and is not credited. A
+  round whose every target is already covered closes at once without anyone's name on
+  it, so it still counts for its month and for the PPR anniversary. Two clinical
+  defaults await the farm
   vet's confirmation: the half-interval window, and whether live Goat Pox needs a booster
   at all ([Clinical sign-off](clinical-signoff.md) Q1 and Q3). If the vet says it does not, clear the Goat Pox template's booster interval;
   the schedule page and the rounds then both credit a single Goat Pox dose.
@@ -203,13 +205,14 @@ and PPR, Goat Pox and FMD at about 4 months, so expect the vet to change them.
 |---|---|---|
 | First vaccinations at 3 months | FMD, PPR, Goat Pox | Animals whose birth date plus 3 months falls no later than the 1st + 7 days and at most 120 days before the 1st, still missing one of the three |
 | First vaccinations at 4 months | ET | The same window at 4 months, still missing ET |
-| Booster round | FMD, Goat Pox or ET (one round each) | Animals with exactly one valid dose whose booster date (dose + 3.5 weeks, shown on the schedule page) falls in the same window |
+| Booster round | FMD, Goat Pox or ET (one round each) | Animals with exactly one valid dose whose booster date falls in the same window: the vet-set next-due date when the dose has one, otherwise dose + 3.5 weeks (the schedule page shows it as next due either way) |
 
 - **Timing.** A round declared on the 1st takes animals due up to a week ahead, so a
   first dose can be given up to 7 days before its age and a booster up to 7 days early
-  (18 days after a dose rather than 25). An animal due after the 8th waits for the next
-  month's round, up to about 3 weeks late. The 120-day catch-up picks up kids already
-  past their age; older animals without a valid dose fall to the next whole-herd round.
+  (18 days after a dose rather than 25, or up to 7 days before the vet's date). An
+  animal due after the 8th waits for the next month's round, up to about 3 weeks late.
+  The 120-day catch-up picks up kids already past their age; older animals without a
+  valid dose fall to the next whole-herd round.
 - **Valid dose.** A dose counts for the course only if it was given no earlier than 14
   days before the programme's first-dose age; a 2-month FMD dose is not a first dose. An
   animal with no recorded birth date has no age to check, so any dose counts. The
@@ -218,7 +221,7 @@ and PPR, Goat Pox and FMD at about 4 months, so expect the vet to change them.
 - **Credit.** A first-vaccinations round credits each programme the animal already has a
   valid dose of (a department-camp PPR dose, say) and asks only for the rest; the
   booster is the booster round's job. A booster round credits an animal already
-  boosted, and a lone dose whose booster date (or vet-set next-due date) is more than a
+  boosted, and a lone dose whose booster date (the vet's date when set) is more than a
   week after the day it is credited: an animal added to the round by hand (a released
   arrival a few days after its quarantine dose) is then not asked for its booster weeks
   early, and the booster round of a later month asks for it. A booster round thus asks
@@ -232,8 +235,20 @@ and PPR, Goat Pox and FMD at about 4 months, so expect the vet to change them.
   each. After release, each lone dose gets its booster round in the month its booster
   date falls if that is by the 8th, otherwise the next month. Released animals added by
   hand to an open booster round are asked for the booster only from a week before its
-  date (see Credit). A lone dose with a vet-set next-due date is left to the vet's date
-  and the schedule page.
+  date (see Credit).
+- **The vet's date.** When the farm vet set a next-due date on an animal's only dose
+  (the health form's "Next-due authority"), that date is its booster date on the duty
+  board, as on the schedule page: the booster round of the month it falls in (by the
+  8th, otherwise the next month) lists the animal, and the herd rounds credit the dose
+  until that date. A kid's first FMD dose on 5 November with the vet's date of
+  3 December is in December's FMD booster round; with 20 December, in January's. Before
+  hfu-03 no booster round listed such a dose, and the first ask was the next whole-herd
+  round after the vet's date (the March FMD round for that kid). The other rules apply
+  unchanged: the deferral between rounds below, and a booster round asking from a week
+  before the date. A vet's date on an animal that has had two or more doses still gets
+  no duty of its own; the next whole-herd round of the programme asks for it
+  ([Clinical sign-off](clinical-signoff.md#known-gap-a-vet-set-next-due-date-on-an-already-primed-animal),
+  known gap).
 - **Age gate.** A whole-herd round leaves out an animal with a known birth date that is
   younger than the largest first-dose age among the round's *course* programmes: the
   FMD, PPR and Goat Pox rounds at 3 months, the ET + HS round at 4 months (ET's age).

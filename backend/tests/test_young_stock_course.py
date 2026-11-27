@@ -27,10 +27,13 @@ from sqlalchemy import select
 
 from app.db import get_sessionmaker
 from app.models import HealthEvent, HealthRound, Task, VaccineTemplate
+from app.services.health_rounds import ensure_round_snapshot
+from app.services.young_stock import MONTH_NAMES
 from app.utils import today
 
 from .conftest import owner_with_farm
 from .test_cadence import (
+    FMD_TITLE_TEMPLATE,
     age_farm_creation,
     farm_tasks,
     freeze_business_date,
@@ -475,11 +478,14 @@ async def test_a_kid_due_its_et_booster_gets_it_in_the_premonsoon_round_with_hs(
     ] == []
 
 
-async def test_vet_set_next_due_date_keeps_a_lone_dose_out_of_the_booster_round(
+async def test_vet_set_next_due_date_replaces_the_computed_booster_date(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A vet-set next-due date on the lone dose is authoritative (as on the
-    schedule page): the computed booster round does not override it."""
+    schedule page): the computed booster date (5 Dec) does not put the kid
+    in December's FMD booster round, and the vet's date (10 May) puts it in
+    the booster round of the month that takes it (June's: May's window ends
+    on 8 May). Before hfu-03 no booster round ever listed it."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     await age_farm_creation(farm_id, date(2025, 1, 1))
@@ -495,6 +501,227 @@ async def test_vet_set_next_due_date_keeps_a_lone_dose_out_of_the_booster_round(
         components_of(task)[0]: task for task in await young_stock_rounds(farm_id, BOOSTER)
     }
     assert set(components) == {"Goat Pox"}
+
+    freeze_business_date(monkeypatch, date(2026, 5, 1))
+    await run_ensure(farm_id)
+    assert await fmd_booster_round(farm_id, "May", 2026) is None
+    freeze_business_date(monkeypatch, date(2026, 6, 1))
+    await run_ensure(farm_id)
+    june = await fmd_booster_round(farm_id, "June", 2026)
+    assert june is not None
+    assert await round_target_ids(june.id) == [kid["id"]]
+    assert await round_coverage(june.id) == []
+
+
+# ---------------------------------------------------------------------------
+# hfu-03: the vet's next-due date on a lone dose is its booster date
+# ---------------------------------------------------------------------------
+async def fmd_booster_round(farm_id: int, month: str, year: int) -> Task | None:
+    rounds = [
+        task
+        for task in await young_stock_rounds(farm_id, BOOSTER)
+        if components_of(task) == ["FMD"]
+        and task.title_args.get("month") == month
+        and task.title_args.get("year") == year
+    ]
+    assert len(rounds) <= 1, [task.title for task in rounds]
+    return rounds[0] if rounds else None
+
+
+async def kid_with_lone_fmd_dose(
+    client: httpx.AsyncClient,
+    headers: Headers,
+    tag: str,
+    *,
+    born: date,
+    dosed: date,
+    vet_next_due: date | None,
+) -> int:
+    """A kid with its 3-month PPR and Goat Pox doses and one valid FMD dose."""
+    farm_id = int(headers["X-Farm-Id"])
+    kid = json_int((await make_kid(client, headers, tag, sex="F", born=born))["id"])
+    for name in ("PPR", "Goat Pox"):
+        await seed_dose(farm_id, kid, name, dosed)
+    await seed_dose(farm_id, kid, "FMD", dosed, next_due=vet_next_due)
+    return kid
+
+
+async def declare_herd_fmd_round(farm_id: int, snapshot_day: date) -> int:
+    """A PENDING whole-herd FMD round snapshotted on ``snapshot_day``, by the
+    same rule the cadence sweep applies (round_cohort_for_task)."""
+    month = MONTH_NAMES[snapshot_day.month - 1]
+    async with get_sessionmaker()() as db:
+        task = Task(
+            farm_id=farm_id,
+            title=FMD_TITLE_TEMPLATE.format(month=month, year=snapshot_day.year),
+            title_key="fmd_vaccination_round",
+            title_args={
+                "year": snapshot_day.year,
+                "month": month,
+                "due_date": snapshot_day.isoformat(),
+            },
+            due_date=snapshot_day,
+            category="VACCINE",
+            status="PENDING",
+            auto_generated=True,
+        )
+        db.add(task)
+        await db.flush()
+        await ensure_round_snapshot(db, task, snapshot_day=snapshot_day)
+        await db.commit()
+        return task.id
+
+
+async def test_a_vet_dated_lone_fmd_dose_joins_the_booster_round_of_the_vets_month(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A kid's first FMD dose on 5 Nov 2026 carries the vet's next-due date
+    of 3 Dec. The booster rounds take the vet's date in place of the
+    computed one: not November's round (its window ends on 8 Nov), but
+    December's. Before hfu-03 no booster round listed a vet-dated lone dose,
+    and the herd rounds credited it until the vet's date, so the first ask
+    was the March 2027 FMD herd round. Lone doses without a vet date keep
+    their computed date: 5 Oct (booster 30 Oct) in November's round, 5 Nov
+    (booster 30 Nov) in December's."""
+    headers = await owner_with_farm(client)
+    farm_id = int(headers["X-Farm-Id"])
+    await age_farm_creation(farm_id, date(2025, 1, 1))
+    october = await kid_with_lone_fmd_dose(
+        client,
+        headers,
+        "KID-OCT",
+        born=date(2026, 7, 1),
+        dosed=date(2026, 10, 5),
+        vet_next_due=None,
+    )
+    vet = await kid_with_lone_fmd_dose(
+        client,
+        headers,
+        "KID-VET-3DEC",
+        born=date(2026, 8, 1),
+        dosed=date(2026, 11, 5),
+        vet_next_due=date(2026, 12, 3),
+    )
+    plain = await kid_with_lone_fmd_dose(
+        client,
+        headers,
+        "KID-PLAIN",
+        born=date(2026, 8, 1),
+        dosed=date(2026, 11, 5),
+        vet_next_due=None,
+    )
+
+    freeze_business_date(monkeypatch, date(2026, 11, 6))
+    await run_ensure(farm_id)
+    november = await fmd_booster_round(farm_id, "November", 2026)
+    assert november is not None
+    assert await round_target_ids(november.id) == [october]
+
+    freeze_business_date(monkeypatch, date(2026, 12, 1))
+    await run_ensure(farm_id)
+    december = await fmd_booster_round(farm_id, "December", 2026)
+    assert december is not None
+    # The October kid stays with November's open round (January's could
+    # still take it, were that round skipped).
+    assert await round_target_ids(december.id) == sorted([vet, plain])
+    # Asked, never credited by the lone dose: the vet's date is two days off.
+    assert await round_coverage(december.id) == []
+
+
+async def test_a_vet_date_past_the_windows_lead_waits_for_the_next_months_booster_round(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The vet's next-due date of 20 Dec falls after December's window
+    (the 1st plus 7 days, 8 Dec), so December's FMD booster round leaves the
+    kid out and January 2027's lists it. Before hfu-03 neither did."""
+    headers = await owner_with_farm(client)
+    farm_id = int(headers["X-Farm-Id"])
+    await age_farm_creation(farm_id, date(2025, 1, 1))
+    vet = await kid_with_lone_fmd_dose(
+        client,
+        headers,
+        "KID-VET-20DEC",
+        born=date(2026, 8, 1),
+        dosed=date(2026, 11, 5),
+        vet_next_due=date(2026, 12, 20),
+    )
+    plain = await kid_with_lone_fmd_dose(
+        client,
+        headers,
+        "KID-PLAIN",
+        born=date(2026, 8, 1),
+        dosed=date(2026, 11, 5),
+        vet_next_due=None,
+    )
+
+    freeze_business_date(monkeypatch, date(2026, 12, 1))
+    await run_ensure(farm_id)
+    december = await fmd_booster_round(farm_id, "December", 2026)
+    assert december is not None
+    assert await round_target_ids(december.id) == [plain]
+
+    freeze_business_date(monkeypatch, date(2027, 1, 1))
+    await run_ensure(farm_id)
+    january = await fmd_booster_round(farm_id, "January", 2027)
+    assert january is not None
+    # The plain kid stays with December's open round.
+    assert await round_target_ids(january.id) == [vet]
+    assert await round_coverage(january.id) == []
+
+
+async def test_a_herd_fmd_round_leaves_a_vet_dated_booster_only_while_next_months_round_takes_it(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On 1 Dec 2026 December's FMD booster round asks two vet-dated lone
+    doses: the vet's date of 3 Dec, and one of 20 Aug at the end of its
+    120-day catch-up (January's window opens on 3 Sep). An FMD herd round
+    snapshotted that day leaves out the 3-Dec kid, which January's booster
+    round could still take, and lists the other, which nothing else would
+    ask if December's round were skipped. Skipping December's round then
+    puts the 3-Dec kid in January's."""
+    headers = await owner_with_farm(client)
+    farm_id = int(headers["X-Farm-Id"])
+    await age_farm_creation(farm_id, date(2025, 1, 1))
+    adult = json_int((await make_animal(client, headers, "ADULT-FMD"))["id"])
+    vet = await kid_with_lone_fmd_dose(
+        client,
+        headers,
+        "KID-VET-3DEC",
+        born=date(2026, 8, 1),
+        dosed=date(2026, 11, 5),
+        vet_next_due=date(2026, 12, 3),
+    )
+    catch_up_end = await kid_with_lone_fmd_dose(
+        client,
+        headers,
+        "KID-VET-20AUG",
+        born=date(2026, 4, 1),
+        dosed=date(2026, 7, 20),
+        vet_next_due=date(2026, 8, 20),
+    )
+
+    freeze_business_date(monkeypatch, date(2026, 12, 1))
+    await run_ensure(farm_id)
+    december = await fmd_booster_round(farm_id, "December", 2026)
+    assert december is not None
+    assert await round_target_ids(december.id) == sorted([vet, catch_up_end])
+
+    herd = await declare_herd_fmd_round(farm_id, date(2026, 12, 1))
+    assert await round_target_ids(herd) == sorted([adult, catch_up_end])
+    # The 20-Aug kid's vet date has passed: the herd round asks it too.
+    assert await round_coverage(herd) == []
+
+    skipped = await client.post(
+        f"/api/tasks/{december.id}/skip",
+        json={"reason": "Vaccine out of stock this month"},
+        headers=headers,
+    )
+    assert skipped.status_code == 200, skipped.text
+    freeze_business_date(monkeypatch, date(2027, 1, 1))
+    await run_ensure(farm_id)
+    january = await fmd_booster_round(farm_id, "January", 2027)
+    assert january is not None
+    assert await round_target_ids(january.id) == [vet]
 
 
 async def test_kidding_feeds_the_course_end_to_end(

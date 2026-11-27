@@ -40,11 +40,14 @@ Farm-born kids get their own duties; they no longer wait for the next whole-herd
   about 3.5 weeks. Dose only the animals on the round's list, never the whole pen. A
   booster round asks for a booster from a week before its date; an
   animal added to it by hand whose date is further off is shown "covered by an earlier
-  dose", and a later month's booster round asks for it. Open it from the duty, pick one
-  vaccine, review the pen, record; do the next vaccine the same way. The vaccines may be
-  given on different days if the vet wants them spaced. A kid that cannot be vaccinated
-  (sick, too weak) is excluded with a reason and comes back in next month's round while
-  it is still in the catch-up window.
+  dose", and a later month's booster round asks for it. When the vet wrote a next-due
+  date on an animal's first dose, that date is its booster date: the animal comes in
+  the booster round of the vet's month (the next month's if the date is after the 8th),
+  not 3.5 weeks after the dose, and its schedule page shows the same date. Open a
+  round from its duty, pick one vaccine, review the pen, record; do the next vaccine the
+  same way. The vaccines may be given on different days if the vet wants them spaced. A
+  kid that cannot be vaccinated (sick, too weak) is excluded with a reason and comes
+  back in next month's round while it is still in the catch-up window.
 - **Whole-herd rounds** (FMD, PPR, Goat Pox, ET + HS) leave out kids too young for them
   and kids the kids' rounds are giving those vaccines this month or next. Their duties
   say "listed animals only", and the round panel says how many animals were left to the

@@ -192,9 +192,9 @@ summary table).
 ### Q2. Boosters for animals whose only recorded dose is their first in the app
 
 **Current behaviour.** A young-stock booster round (FMD, Goat Pox or ET) lists every
-round-eligible animal that has exactly one valid recorded dose, with no vet-set next-due
-date, whose booster date (the dose plus 25 days) falls in the month's window: the 1st less
-`COHORT_CATCH_UP_DAYS` (120)
+round-eligible animal that has exactly one valid recorded dose whose booster date (the
+dose plus 25 days, or the vet-set next-due date when the dose has one) falls in the
+month's window: the 1st less `COHORT_CATCH_UP_DAYS` (120)
 to the 1st plus `COHORT_LEAD_DAYS` (7) (`_booster_due` in
 `backend/app/services/young_stock.py`). A dose is valid when it is given no earlier than
 `VALID_DOSE_EARLY_DAYS` (14) before the first-dose age (`_valid_dose` in
@@ -494,7 +494,8 @@ with a vet next-due date 6 months later; no duty appears in November. The schedu
 shows the dose due, then OVERDUE. Whole-herd rounds stop crediting the dose from the vet's
 date (`precredit_recent_coverage` in `backend/app/services/health_rounds.py`), so the next
 round of the programme asks for it: for ET, the following May. A lone first dose with a
-vet-set date is a separate, planned fix (hfu-03 puts it in the booster rounds).
+vet-set date is not in this gap: the booster round of the month the vet's date falls in
+lists it (hfu-03).
 
 **Options.**
 

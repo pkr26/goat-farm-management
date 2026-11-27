@@ -18,10 +18,12 @@ per calendar month (the current month only, never backfilled):
   programmes. Doses it already has are credited at the snapshot.
 * a **booster round** per programme with a booster interval (seeded: FMD,
   Goat Pox and ET, 3.5 weeks). Its cohort is every round-eligible animal with
-  exactly one valid dose of the programme whose booster date (dose plus
-  ``_booster_interval``, the date the schedule page shows) falls in the same
-  window. That includes purchased stock after its lone quarantine dose. A lone
-  dose that carries a vet-set next-due date is left to the vet's date.
+  exactly one valid dose of the programme whose booster date falls in the
+  same window, purchased stock after its lone quarantine dose included. The
+  booster date is the date the schedule page shows as next due: the lone
+  dose's vet-set next-due date when it carries one, otherwise the dose plus
+  ``_booster_interval``. Before hfu-03 a vet-dated lone dose entered no
+  booster round, and nothing else put its booster on the board.
 
 A dose is *valid* for the course when it was given no earlier than
 ``VALID_DOSE_EARLY_DAYS`` before the programme's first-dose age (a dose at two
@@ -30,12 +32,11 @@ age to check, so any dose counts.
 
 The programme list is the constant ``YOUNG_STOCK_COURSE_PROGRAMMES`` until
 health-07 adds programme tiers and age windows to the templates (the planned
-phase 2 reads the course from them, and feeds vet-set next-due dates into the
-booster cohort). The ages themselves are the seeded template values and need
-the farm vet's sign-off (docs/domain.md). HS and CCPP are not course
-programmes, so they never age-gate a whole-herd round: a kid still gets them
-from the ET + HS round (from 4 months, ET's gate) and the CCPP round, as
-before health-03 (services/health_rounds.py).
+phase 2 reads the course from them). The ages themselves are the seeded
+template values and need the farm vet's sign-off (docs/domain.md). HS and
+CCPP are not course programmes, so they never age-gate a whole-herd round: a
+kid still gets them from the ET + HS round (from 4 months, ET's gate) and the
+CCPP round, as before health-03 (services/health_rounds.py).
 
 This module owns the course definition and its set-based SQL; the cadence
 sweep (services/cadence.py) decides when rounds are issued and
@@ -51,7 +52,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Literal
 
-from sqlalchemy import Date, and_, cast, exists, func, insert, literal, or_, select, tuple_
+from sqlalchemy import Date, and_, cast, exists, false, func, insert, literal, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 from sqlalchemy.sql.elements import ColumnElement
@@ -331,19 +332,30 @@ def _first_dose_due(age_months: int, anchor: date) -> ColumnElement[bool]:
 def _booster_due(
     programme: CourseProgramme, anchor: date, snapshot_day: date
 ) -> ColumnElement[bool]:
+    """The animal's only valid dose of ``programme`` has its booster date in
+    ``anchor``'s cohort window.
+
+    The booster date is the dose's vet-set next-due date when it has one (the
+    schema requires a next-due authority with it), as on the schedule page,
+    which then shows that date as next due; otherwise the dose plus the
+    programme's booster interval. A programme without a booster interval
+    (PPR) has no booster round, so no booster is ever due.
+    """
+    if not programme.booster_days:
+        return false()
     window_start, window_end = cohort_window(anchor)
     lone = aliased(HealthEvent)
     other = aliased(HealthEvent)
-    interval = timedelta(days=programme.booster_days or 0)
+    booster_date = func.coalesce(
+        lone.next_due_date,
+        cast(lone.date + func.make_interval(0, 0, 0, programme.booster_days), Date),
+    )
     return (
         exists()
         .where(
             _valid_dose(lone, programme, snapshot_day),
-            # The vet's date replaces the computed booster date, as on the
-            # schedule page; phase 2 puts vet-dated doses on the board.
-            lone.next_due_date.is_(None),
-            lone.date >= window_start - interval,
-            lone.date <= window_end - interval,
+            booster_date >= window_start,
+            booster_date <= window_end,
             ~exists()
             .where(_valid_dose(other, programme, snapshot_day), other.id != lone.id)
             .correlate_except(other),
@@ -360,7 +372,8 @@ def next_month_round_takes(
     Next month is the month after ``snapshot_day``'s. ``kind`` is the dose
     in question: a first dose (the animal lacks a valid dose and its
     first-dose date falls in next month's cohort window) or a booster (its
-    lone valid dose's booster date falls there, see _booster_due).
+    lone valid dose's booster date, the vet-set next-due date when the dose
+    carries one, falls there, see _booster_due).
 
     This is what makes leaving an animal out of a round for the course's
     sake safe (services/health_rounds.py, RoundCohort): a round leaves an
@@ -444,10 +457,11 @@ async def precredit_course_coverage(
     would then count as the booster, hiding the real one. The booster round
     of a later month asks for it instead (covered means not owed). A
     vet-set next-due date on the lone dose replaces the computed booster
-    date, as on the schedule page. A snapshot member is never credited this
-    way: its booster date falls no later than the 1st plus the lead, and the
-    round is snapshotted (and later credited, see credit_open_rounds) as of
-    a day of its month on or after the 1st.
+    date, as on the schedule page and in the booster cohort (_booster_due),
+    so the credit and the cohort read one booster date. A snapshot member is
+    never credited this way: its booster date falls no later than the 1st
+    plus the lead, and the round is snapshotted (and later credited, see
+    credit_open_rounds) as of a day of its month on or after the 1st.
 
     Coverage points at the real event. Set based, one INSERT ... SELECT per
     component.

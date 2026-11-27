@@ -157,7 +157,8 @@ async def test_animals_added_to_a_booster_round_are_asked_only_from_a_week_befor
     * already boosted: credited by its second dose, as before.
 
     The 1 Jan sweep's booster round then asks the 18-Dec animal for its
-    booster; the vet-dated dose stays with the vet's date."""
+    booster; the vet-dated doses follow the vet's dates (hfu-03): 15 Dec
+    stays with December's round, and 15 Jan is February's."""
     headers, farm_id = await new_farm(client)
     kid = json_int(
         (await make_kid(client, headers, "KID-DEC", sex="M", born=date(2025, 8, 1)))["id"]
@@ -203,11 +204,20 @@ async def test_animals_added_to_a_booster_round_are_asked_only_from_a_week_befor
     await run_ensure(farm_id)
     january = await fmd_booster_round(farm_id, "January", 2026)
     assert january is not None
-    # The kid and the two animals December still asks stay with it; the
-    # credited 18-Dec booster is January's; the vet-dated and the boosted
-    # animals are no booster round's.
+    # The kid and the two animals December still asks (the 17-Dec booster
+    # and the vet's 15 Dec) stay with it; the credited 18-Dec booster is
+    # January's; the boosted animal is no booster round's.
     assert await round_target_ids(january.id) == [ids["BEYOND-LEAD"]]
     assert await coverage_of(january.id) == {}
+
+    # hfu-03: the vet's 15 Jan is the credited VET-LATE dose's booster date,
+    # after January's window (8 Jan), so February's round asks for it.
+    freeze_business_date(monkeypatch, date(2026, 2, 1))
+    await run_ensure(farm_id)
+    february = await fmd_booster_round(farm_id, "February", 2026)
+    assert february is not None
+    assert await round_target_ids(february.id) == [ids["VET-LATE"]]
+    assert await coverage_of(february.id) == {}
 
 
 async def test_a_dose_recorded_for_a_booster_round_member_never_credits_its_lone_dose(
