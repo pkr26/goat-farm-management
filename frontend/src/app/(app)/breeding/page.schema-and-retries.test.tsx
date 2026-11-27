@@ -21,7 +21,7 @@ import { settle } from "@/test/settle";
 const enT: TFn = (key, vars) => translate("en", key, vars);
 
 const toastMocks = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
-vi.mock("sonner", () => ({ toast: toastMocks }));
+vi.mock("@/lib/toast", () => ({ toast: toastMocks }));
 
 const navState = vi.hoisted(() => ({ search: "", pathname: "/breeding" }));
 

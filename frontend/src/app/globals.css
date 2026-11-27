@@ -202,6 +202,60 @@
   }
 }
 
+/*
+ * Toasts (UI-068). sonner injects its stylesheet unlayered, at runtime and
+ * after this file, so these rules stay OUT of every @layer and out-rank its
+ * selectors on specificity: its toast rule is [data-sonner-toast]
+ * [data-styled=true] (0,2,0, 13px text) and its close button rule adds
+ * [data-close-button] (0,3,0, 20px). Colours come from the per-type
+ * variables the Toaster sets (components/ui/sonner.tsx).
+ */
+html [data-sonner-toaster] {
+  /* sonner's own system-font stack skips Noto Sans Telugu. */
+  font-family: inherit;
+}
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
+  font-size: 0.875rem;
+}
+html:lang(te) [data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
+  font-size: 1rem;
+  line-height: 1.5;
+}
+html:lang(te) [data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-description] {
+  line-height: 1.5;
+}
+/* The close button sits inside the toast's inline-end edge, not across its
+ * corner, at the 24px target minimum (WCAG 2.2 SC 2.5.8), and 44px on the
+ * worker tablet. Content keeps clear of it. */
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-close-button] {
+  width: 1.5rem;
+  height: 1.5rem;
+  top: 50%;
+  inset-inline-start: auto;
+  inset-inline-end: 0.5rem;
+  transform: translateY(-50%);
+}
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"][data-type="error"] {
+  padding-inline-end: 2.5rem;
+}
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"]:has(> [data-close-button]) {
+  padding-inline-end: 2.5rem;
+}
+html[data-surface="worker"] [data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-close-button] {
+  width: 2.75rem;
+  height: 2.75rem;
+}
+html[data-surface="worker"] [data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-close-button] svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+html[data-surface="worker"] [data-sonner-toaster] [data-sonner-toast][data-styled="true"][data-type="error"] {
+  padding-inline-end: 3.75rem;
+}
+html[data-surface="worker"] [data-sonner-toaster] [data-sonner-toast][data-styled="true"]:has(> [data-close-button]) {
+  padding-inline-end: 3.75rem;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

@@ -1555,6 +1555,9 @@ const en = {
   "worker.moreDuties_many": "{count} more duties not shown — ask a manager for the full board.",
   "worker.empty.title": "No duties right now",
   "worker.empty.description": "Nothing is due today or overdue for you. Good work!",
+  // UI-069: the board failed to load. It names the Retry button it sits above.
+  "worker.loadFailed.title": "Duties could not load",
+  "worker.loadFailed.description": "This is not an empty list. Check the signal and tap Retry.",
   "worker.complete": "Done",
   "worker.skip": "Skip",
   "worker.openForm": "Open form",

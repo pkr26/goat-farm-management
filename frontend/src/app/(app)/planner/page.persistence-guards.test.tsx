@@ -13,7 +13,7 @@ import PlannerPage, { NumberField } from "./page";
 import { settle } from "@/test/settle";
 
 const toastMocks = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
-vi.mock("sonner", () => ({ toast: toastMocks }));
+vi.mock("@/lib/toast", () => ({ toast: toastMocks }));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),

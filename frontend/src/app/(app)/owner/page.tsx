@@ -18,6 +18,7 @@ import {
 } from "@/api/generated/endpoints";
 import { DataTableCard } from "@/components/data-table-card";
 import { EmptyState } from "@/components/empty-state";
+import { ErrorState } from "@/components/error-state";
 import { PageHeader } from "@/components/page-header";
 import { TableSkeleton } from "@/components/skeletons";
 import { StatusBadge } from "@/components/status-badge";
@@ -95,19 +96,11 @@ export default function OwnerPage() {
             <TableSkeleton rows={4} columns={8} />
           </div>
         ) : !overview ? (
-          <EmptyState
-            icon={BarChart3}
+          <ErrorState
             title={t("common.somethingWentWrong")}
             description={t("owner.overview.loadFailed")}
-          >
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => void overviewQuery.refetch()}
-            >
-              {t("common.retry")}
-            </Button>
-          </EmptyState>
+            onRetry={() => void overviewQuery.refetch()}
+          />
         ) : farmsRanked.length === 0 ? (
           <EmptyState
             icon={BarChart3}
@@ -209,10 +202,11 @@ export default function OwnerPage() {
             <TableSkeleton rows={3} columns={7} />
           </div>
         ) : !benchmarks ? (
-          <EmptyState icon={BarChart3} title={t("common.somethingWentWrong")}
-            description={t("owner.benchmarks.loadFailed")}>
-            <Button variant="outline" onClick={() => void benchmarksQuery.refetch()}>{t("common.retry")}</Button>
-          </EmptyState>
+          <ErrorState
+            title={t("common.somethingWentWrong")}
+            description={t("owner.benchmarks.loadFailed")}
+            onRetry={() => void benchmarksQuery.refetch()}
+          />
         ) : benchmarks.farms.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t("owner.benchmarks.empty")}</p>
         ) : (

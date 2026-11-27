@@ -15,14 +15,14 @@ import { HttpResponse, http } from "msw";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AnimalOut, HealthEventOut, TaskOut } from "@/api/generated/models";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
 import { addDays, farmToday } from "@/lib/format";
 
 import HealthPage from "./page";
 
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const pushMock = vi.fn();
 const replaceMock = vi.fn();

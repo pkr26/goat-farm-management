@@ -8,7 +8,7 @@ import { Check, TriangleAlert, Wheat } from "lucide-react";
 import Link from "next/link";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { z } from "zod";
 
 import {
@@ -31,6 +31,7 @@ import {
 } from "@/api/generated/models";
 import { DataTableCard } from "@/components/data-table-card";
 import { EmptyState } from "@/components/empty-state";
+import { ErrorState } from "@/components/error-state";
 import { PageHeader } from "@/components/page-header";
 import { PermissionGate } from "@/components/permission-gate";
 import { StaleDataNotice } from "@/components/stale-data-notice";
@@ -1055,33 +1056,32 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
   }
 
   if (query.isLoading || !payload) {
-    if (query.isError) {
-      return (
-        <div
-          role="alert"
-          className="space-y-3 rounded-lg border border-destructive/40 bg-destructive/5 p-4"
-        >
-          <p className="text-sm text-destructive">
-            {query.error instanceof ApiError
-              ? mapServerError(t, query.error.detail, query.error.status, query.error.code)
-              : t("feeding.plan.loadFailed")}
-          </p>
-          <Button type="button" variant="outline" onClick={() => void query.refetch()}>
-            {t("feeding.plan.retry")}
-          </Button>
-        </div>
-      );
-    }
+    // Loading and failure keep the header and the section tabs (UI-069): a
+    // feeder whose plan fails can still reach Recipes and Inventory.
     return (
       <div className="space-y-6">
         <PageHeader
           title={t("feeding.plan.title")}
           description={t("feeding.plan.description")}
         />
-        <div role="status" aria-live="polite">
-          <span className="sr-only">{t("feeding.plan.loading")}</span>
-          <PageSkeleton cards={2} />
-        </div>
+        <SectionNav tabs={FEEDING_TABS} active="plan" ariaLabelKey="feeding.nav.aria" />
+        {query.isError ? (
+          <ErrorState
+            title={t("common.somethingWentWrong")}
+            description={
+              query.error instanceof ApiError
+                ? mapServerError(t, query.error.detail, query.error.status, query.error.code)
+                : t("feeding.plan.loadFailed")
+            }
+            onRetry={() => void query.refetch()}
+            retryLabel={t("feeding.plan.retry")}
+          />
+        ) : (
+          <div role="status" aria-live="polite">
+            <span className="sr-only">{t("feeding.plan.loading")}</span>
+            <PageSkeleton cards={2} />
+          </div>
+        )}
       </div>
     );
   }

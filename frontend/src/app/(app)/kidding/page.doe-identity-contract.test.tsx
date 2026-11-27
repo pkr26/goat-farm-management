@@ -13,7 +13,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
   usePathname: () => "/kidding", useSearchParams: () => new URLSearchParams(), useParams: () => ({}),
 }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 function breeding(id: number, doe: number, tag: string | null | undefined, expected: string): BreedingRecordOut {
   const today = farmToday();

@@ -11,7 +11,7 @@ import { permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
 
 const toastMocks = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
-vi.mock("sonner", () => ({ toast: toastMocks }));
+vi.mock("@/lib/toast", () => ({ toast: toastMocks }));
 
 import FinancePage from "./page";
 import PurchasesPage from "@/app/(app)/purchases/page";

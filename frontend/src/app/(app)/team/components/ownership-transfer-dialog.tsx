@@ -3,7 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 
 import { getPermissionsApiAuthPermissionsGetQueryKey, useTransferFarmOwnershipApiAuthFarmsFarmIdTransferOwnershipPost } from "@/api/generated/endpoints";
 import type { MembershipOut } from "@/api/generated/models";

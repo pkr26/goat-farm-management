@@ -1511,6 +1511,8 @@ const te: Partial<Record<MessageKey, string>> = {
   "worker.moreDuties_many": "ఇంకా {count} పనులు చూపబడలేదు — పూర్తి జాబితా కోసం మేనేజర్‌ను అడగండి.",
   "worker.empty.title": "ప్రస్తుతం పనులు లేవు",
   "worker.empty.description": "ఈ రోజు మీ కోసం ఏమీ పెండింగ్ లేదు. మంచి పని!",
+  "worker.loadFailed.title": "పనులు లోడ్ కాలేదు",
+  "worker.loadFailed.description": "ఇది ఖాళీ జాబితా కాదు. సిగ్నల్ చూసి మళ్ళీ ప్రయత్నించు నొక్కండి.",
   "worker.complete": "పూర్తయింది",
   "worker.skip": "వదిలేయి",
   "worker.openForm": "వివరాలు నమోదు చేయండి",

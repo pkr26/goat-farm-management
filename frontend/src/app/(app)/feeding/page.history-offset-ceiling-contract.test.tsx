@@ -11,7 +11,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: nav.replace, prefetch: vi.fn() }),
   usePathname: () => "/feeding", useSearchParams: () => new URLSearchParams(nav.search), useParams: () => ({}),
 }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 it("keeps a large history ledger at the inclusive server offset ceiling while showing its real total", async () => {
   const offsets: number[] = [];

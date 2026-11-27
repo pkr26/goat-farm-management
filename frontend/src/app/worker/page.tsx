@@ -9,15 +9,16 @@
  * duties deep-link to their form with ?returnTo=/worker.
  */
 
-import { AlertTriangle, Check, ClipboardList, ExternalLink, KeyRound, X } from "lucide-react";
+import { AlertTriangle, Check, ClipboardList, ExternalLink, KeyRound, WifiOff, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 
 import { useListTasksApiTasksGet } from "@/api/generated/endpoints";
 import type { ListTasksApiTasksGetParams, TaskOut } from "@/api/generated/models";
 import { EmptyState } from "@/components/empty-state";
+import { ErrorState } from "@/components/error-state";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
@@ -304,15 +305,15 @@ function WorkerBoardContent({ perms }: { perms: PermissionsState }) {
           {t("common.loading")}
         </p>
       ) : !payload ? (
-        <EmptyState
-          icon={ClipboardList}
-          title={t("common.somethingWentWrong")}
-          description={t("worker.genericError")}
-        >
-          <Button variant="outline" onClick={() => void query.refetch()}>
-            {t("common.retry")}
-          </Button>
-        </EmptyState>
+        // A failed board must never pass for "no duties" (UI-069): its own
+        // title, a no-signal icon and the tablet's large Retry.
+        <ErrorState
+          icon={WifiOff}
+          title={t("worker.loadFailed.title")}
+          description={t("worker.loadFailed.description")}
+          onRetry={() => void query.refetch()}
+          retrySize="large"
+        />
       ) : overdue.length + today.length === 0 ? (
         <EmptyState
           icon={ClipboardList}

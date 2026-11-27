@@ -10,7 +10,7 @@ import { ShieldCheck, Plus } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
 import { useForm, useWatch, type DefaultValues } from "react-hook-form";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { z } from "zod";
 
 import {
@@ -29,6 +29,7 @@ import { AnimalPicker } from "@/components/animal-picker";
 import { FINANCE_TABS, SectionNav } from "@/components/section-nav";
 import { DataTableCard } from "@/components/data-table-card";
 import { EmptyState } from "@/components/empty-state";
+import { ErrorState } from "@/components/error-state";
 import { PageHeader } from "@/components/page-header";
 import { PaginationControls } from "@/components/pagination-controls";
 import { PermissionGate } from "@/components/permission-gate";
@@ -815,30 +816,31 @@ function InsurancePageContent({ perms }: { perms: PermissionsState }) {
   }
 
   if (query.isLoading || !payload) {
-    if (query.isError) {
-      return (
-        <div role="alert" className="space-y-3">
-          <p className="text-sm text-destructive">
-            {query.error instanceof ApiError
-              ? mapServerError(t, query.error.detail, query.error.status, query.error.code)
-              : t("insurance.loadFailed")}
-          </p>
-          <Button type="button" variant="outline" onClick={() => void query.refetch()}>
-            {t("insurance.retry")}
-          </Button>
-        </div>
-      );
-    }
+    // Loading and failure keep the header and the section tabs (UI-069).
     return (
       <div className="space-y-6">
         <PageHeader
           title={t("insurance.title")}
           description={t("insurance.description")}
         />
-        <div role="status" aria-live="polite">
-          <span className="sr-only">{t("insurance.loading")}</span>
-          <PageSkeleton cards={1} />
-        </div>
+        <SectionNav tabs={FINANCE_TABS} active="insurance" ariaLabelKey="finance.nav.aria" />
+        {query.isError ? (
+          <ErrorState
+            title={t("common.somethingWentWrong")}
+            description={
+              query.error instanceof ApiError
+                ? mapServerError(t, query.error.detail, query.error.status, query.error.code)
+                : t("insurance.loadFailed")
+            }
+            onRetry={() => void query.refetch()}
+            retryLabel={t("insurance.retry")}
+          />
+        ) : (
+          <div role="status" aria-live="polite">
+            <span className="sr-only">{t("insurance.loading")}</span>
+            <PageSkeleton cards={1} />
+          </div>
+        )}
       </div>
     );
   }

@@ -9,7 +9,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { z } from "zod";
 
 import {
@@ -25,6 +25,7 @@ import {
 import { AnimalPicker } from "@/components/animal-picker";
 import { DataTableCard } from "@/components/data-table-card";
 import { EmptyState } from "@/components/empty-state";
+import { ErrorState } from "@/components/error-state";
 import { PageHeader } from "@/components/page-header";
 import { PermissionGate } from "@/components/permission-gate";
 import { StaleDataNotice } from "@/components/stale-data-notice";
@@ -864,27 +865,28 @@ function TasksPageContent({ perms }: { perms: PermissionsState }) {
   }
 
   if (query.isLoading || !payload) {
-    if (query.isError) {
-      return (
-        <div role="alert" className="space-y-3 rounded-lg border border-destructive/40 p-4">
-          <p className="text-sm text-destructive">
-            {query.error instanceof ApiError
-              ? mapServerError(t, query.error.detail, query.error.status, query.error.code)
-              : t("tasks.loadFailed")}
-          </p>
-          <Button type="button" variant="outline" onClick={() => void query.refetch()}>
-            {t("tasks.retryTasks")}
-          </Button>
-        </div>
-      );
-    }
+    // A failed board is an error state under the page header (UI-069),
+    // never a bare line in place of the page.
     return (
       <div className="space-y-6">
         <PageHeader title={t("tasks.title")} description={t("tasks.description")} />
-        <div role="status" aria-live="polite">
-          <span className="sr-only">{t("tasks.loadingTasks")}</span>
-          <PageSkeleton cards={2} />
-        </div>
+        {query.isError ? (
+          <ErrorState
+            title={t("common.somethingWentWrong")}
+            description={
+              query.error instanceof ApiError
+                ? mapServerError(t, query.error.detail, query.error.status, query.error.code)
+                : t("tasks.loadFailed")
+            }
+            onRetry={() => void query.refetch()}
+            retryLabel={t("tasks.retryTasks")}
+          />
+        ) : (
+          <div role="status" aria-live="polite">
+            <span className="sr-only">{t("tasks.loadingTasks")}</span>
+            <PageSkeleton cards={2} />
+          </div>
+        )}
       </div>
     );
   }

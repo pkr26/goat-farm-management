@@ -6,6 +6,7 @@
 import { Wheat } from "lucide-react";
 
 import { EmptyState } from "@/components/empty-state";
+import { ErrorState } from "@/components/error-state";
 
 import { useListRecipesApiFeedingRecipesGet } from "@/api/generated/endpoints";
 import type { FeedRecipeOut } from "@/api/generated/models";
@@ -15,7 +16,6 @@ import { PermissionGate } from "@/components/permission-gate";
 import { StaleDataNotice } from "@/components/stale-data-notice";
 import { PageSkeleton } from "@/components/skeletons";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Table,
@@ -101,30 +101,31 @@ function RecipesPageContent({ perms }: { perms: PermissionsState }) {
   const payload = query.data?.status === 200 ? query.data.data : undefined;
 
   if (query.isLoading || !payload) {
-    if (query.isError) {
-      return (
-        <div role="alert" className="space-y-3">
-          <p className="text-sm text-destructive">
-            {query.error instanceof ApiError
-              ? mapServerError(t, query.error.detail, query.error.status, query.error.code)
-              : t("feedingRecipes.loadFailed")}
-          </p>
-          <Button type="button" variant="outline" onClick={() => void query.refetch()}>
-            {t("feedingRecipes.retry")}
-          </Button>
-        </div>
-      );
-    }
+    // Loading and failure keep the header and the section tabs (UI-069).
     return (
       <div className="space-y-6">
         <PageHeader
           title={t("feedingRecipes.title")}
           description={t("feedingRecipes.description")}
         />
-        <div role="status" aria-live="polite">
-          <span className="sr-only">{t("feedingRecipes.loading")}</span>
-          <PageSkeleton cards={2} />
-        </div>
+        <SectionNav tabs={FEEDING_TABS} active="recipes" ariaLabelKey="feeding.nav.aria" />
+        {query.isError ? (
+          <ErrorState
+            title={t("common.somethingWentWrong")}
+            description={
+              query.error instanceof ApiError
+                ? mapServerError(t, query.error.detail, query.error.status, query.error.code)
+                : t("feedingRecipes.loadFailed")
+            }
+            onRetry={() => void query.refetch()}
+            retryLabel={t("feedingRecipes.retry")}
+          />
+        ) : (
+          <div role="status" aria-live="polite">
+            <span className="sr-only">{t("feedingRecipes.loading")}</span>
+            <PageSkeleton cards={2} />
+          </div>
+        )}
       </div>
     );
   }

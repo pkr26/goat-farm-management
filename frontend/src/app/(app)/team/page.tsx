@@ -7,7 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Bell, Lock, ShieldCheck, Users } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { z } from "zod";
 
 import {

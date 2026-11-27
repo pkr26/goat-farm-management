@@ -13,9 +13,10 @@
 import { LogOut, WifiOff } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 
 import { AccountDialog } from "@/components/account-dialog";
+import { ErrorState } from "@/components/error-state";
 import { LanguageToggle } from "@/components/language-toggle";
 import { Button } from "@/components/ui/button";
 import {
@@ -125,6 +126,17 @@ export function WorkerShell({ children }: { children: ReactNode }) {
       /* blocked storage: the default language simply stays */
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Mark the document as the touch surface while this shell is mounted. The
+  // root Toaster renders outside this tree, so globals.css keys the tablet's
+  // 44px toast close button off this attribute (UI-068).
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.surface = "worker";
+    return () => {
+      delete root.dataset.surface;
+    };
   }, []);
 
   // Register the service worker (PWA shell + static cache; /api is always
@@ -460,9 +472,12 @@ export function WorkerShell({ children }: { children: ReactNode }) {
           </div>
         </div>
         {!perms.loading && perms.isError && (
-          <p role="alert" className="mt-2 text-sm text-destructive">
-            {t("common.somethingWentWrong")}
-          </p>
+          <ErrorState
+            variant="inline"
+            className="mt-2"
+            title={t("common.somethingWentWrong")}
+            onRetry={() => void perms.refetch()}
+          />
         )}
       </header>
       <main id="main-content" className="mx-auto max-w-3xl space-y-6 p-4">

@@ -25,7 +25,7 @@ import { HealthRoundProgress } from "./health-round-progress";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
   usePathname: () => "/health", useSearchParams: () => new URLSearchParams() }));
 
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 function target(id: number, tag: string) {
   return {

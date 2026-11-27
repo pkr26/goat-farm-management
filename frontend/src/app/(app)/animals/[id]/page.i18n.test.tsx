@@ -26,7 +26,7 @@ vi.mock("next/navigation", () => ({
   useParams: () => ({ id: "1" }),
 }));
 
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 beforeAll(() => {
   Element.prototype.scrollIntoView = vi.fn();

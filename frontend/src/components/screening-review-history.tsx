@@ -2,9 +2,9 @@
 
 import { useState } from "react";
 import { useFindingReviewHistoryApiScreeningFindingsFindingIdReviewsGet } from "@/api/generated/endpoints";
+import { ErrorState } from "@/components/error-state";
 import { PaginationControls } from "@/components/pagination-controls";
 import { StatusBadge } from "@/components/status-badge";
-import { Button } from "@/components/ui/button";
 import { useT } from "@/lib/i18n";
 import { formatFarmDateTime } from "@/lib/format";
 import { useEnumLabel } from "@/lib/enum-labels";
@@ -21,10 +21,8 @@ export function ScreeningReviewHistory({ findingId }: { findingId: number }) {
   return <details className="mt-2" onToggle={(event) => setOpen(event.currentTarget.open)}>
     <summary className="cursor-pointer font-medium">{t("screening.review.history")}</summary>
     {open && query.isPending ? <p role="status">{t("common.loading")}</p> : null}
-    {open && query.isError ? <div role="alert">
-      <p>{t("common.somethingWentWrong")}</p>
-      <Button type="button" variant="outline" onClick={() => void query.refetch()}>{t("common.retry")}</Button>
-    </div> : null}
+    {open && query.isError ? <ErrorState variant="inline" className="mt-2"
+      title={t("common.somethingWentWrong")} onRetry={() => void query.refetch()} /> : null}
     {open && history ? <>
       {history.legacy_review ? <p>{t("screening.review.legacy")}</p> : null}
       {!history.total ? <p>{t("screening.review.noHistory")}</p> : null}

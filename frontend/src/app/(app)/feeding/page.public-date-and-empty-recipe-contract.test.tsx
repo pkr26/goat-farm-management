@@ -12,7 +12,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
   usePathname: () => "/feeding", useSearchParams: () => new URLSearchParams(), useParams: () => ({}),
 }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const record: FeedingRecordOut = { id: 1, date: "2026-08-01", shift: "MORNING", bucket: "BREEDING",
   recipe_code: "", qty_kg: 1, created_at: "2026-08-01T06:30:00Z" };

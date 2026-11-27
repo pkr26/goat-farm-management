@@ -9,7 +9,7 @@ import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { z } from "zod";
 
 import {
@@ -31,6 +31,7 @@ import {
 } from "@/api/generated/models";
 import { DataTableCard } from "@/components/data-table-card";
 import { EmptyState } from "@/components/empty-state";
+import { ErrorState } from "@/components/error-state";
 import { PageHeader } from "@/components/page-header";
 import { PermissionGate } from "@/components/permission-gate";
 import { PageSkeleton, InlineLoading } from "@/components/skeletons";
@@ -1562,21 +1563,17 @@ function LifetimePnlCard({
       {query.isLoading ? (
         <InlineLoading>{t("animalDetail.pnl.loading")}</InlineLoading>
       ) : query.isError ? (
-        <div role="alert" className="flex flex-wrap items-center gap-3">
-          <p className="text-sm text-destructive">
-            {query.error instanceof ApiError
+        <ErrorState
+          variant="inline"
+          title={t("common.somethingWentWrong")}
+          description={
+            query.error instanceof ApiError
               ? mapServerError(t, query.error.detail, query.error.status, query.error.code)
-              : t("animalDetail.pnl.loadFailed")}
-          </p>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() => void query.refetch()}
-          >
-            {t("animalDetail.pnl.retry")}
-          </Button>
-        </div>
+              : t("animalDetail.pnl.loadFailed")
+          }
+          onRetry={() => void query.refetch()}
+          retryLabel={t("animalDetail.pnl.retry")}
+        />
       ) : pnl ? (
         <>
           <Table>
@@ -1800,21 +1797,17 @@ function ProfileBody({
             {restrictionHistoryQuery.isLoading ? (
               <InlineLoading>{t("animalDetail.restrictionAudit.loading")}</InlineLoading>
             ) : restrictionHistoryQuery.isError ? (
-              <div role="alert" className="flex flex-wrap items-center gap-3">
-                <p className="text-sm text-destructive">
-                  {restrictionHistoryQuery.error instanceof ApiError
+              <ErrorState
+                variant="inline"
+                title={t("common.somethingWentWrong")}
+                description={
+                  restrictionHistoryQuery.error instanceof ApiError
                     ? mapServerError(t, restrictionHistoryQuery.error.detail, restrictionHistoryQuery.error.status, restrictionHistoryQuery.error.code)
-                    : t("animalDetail.restrictionAudit.loadFailed")}
-                </p>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => void restrictionHistoryQuery.refetch()}
-                >
-                  {t("animalDetail.restrictionAudit.retry")}
-                </Button>
-              </div>
+                    : t("animalDetail.restrictionAudit.loadFailed")
+                }
+                onRetry={() => void restrictionHistoryQuery.refetch()}
+                retryLabel={t("animalDetail.restrictionAudit.retry")}
+              />
             ) : (
               <div>
                 <Table>
@@ -2321,19 +2314,24 @@ function AnimalProfilePageContent({ perms }: { perms: PermissionsState }) {
   const fatalProfileError =
     query.error instanceof ApiError &&
     (query.error.status === 404 || query.error.status === 403 || query.error.status === 401);
+  // The failure keeps the page header (UI-069) and offers the way back.
   const profileErrorBox = (
-    <div role="alert" className="space-y-3 rounded-lg border border-destructive/40 p-4">
-      <p className="text-sm text-destructive">
-        {query.error instanceof ApiError
-          ? mapServerError(t, query.error.detail, query.error.status, query.error.code)
-          : t("animalDetail.loadFailed")}
-      </p>
-      <Button type="button" variant="outline" onClick={() => void query.refetch()}>
-        {t("animalDetail.retryProfile")}
-      </Button>
-      <Link href={backHref} className="block text-sm text-primary underline">
-        {backLabel}
-      </Link>
+    <div className="space-y-6">
+      <PageHeader title={t("animalDetail.page.title")} description={t("animalDetail.page.description")} />
+      <ErrorState
+        title={t("common.somethingWentWrong")}
+        description={
+          query.error instanceof ApiError
+            ? mapServerError(t, query.error.detail, query.error.status, query.error.code)
+            : t("animalDetail.loadFailed")
+        }
+        onRetry={() => void query.refetch()}
+        retryLabel={t("animalDetail.retryProfile")}
+      >
+        <Link href={backHref} className="inline-flex min-h-11 items-center px-2 text-sm text-primary underline">
+          {backLabel}
+        </Link>
+      </ErrorState>
     </div>
   );
   // Gate on data presence, not on isError: a background refetch that fails

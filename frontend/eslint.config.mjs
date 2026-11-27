@@ -20,6 +20,25 @@ const eslintConfig = defineConfig([
     "src/api/generated/**",
     "test-results/**",
   ]),
+  {
+    // UI-068: error toasts must stay until closed, which only the app's
+    // wrapper guarantees. sonner itself is imported by the wrapper and the
+    // Toaster alone.
+    ignores: ["src/lib/toast.ts", "src/components/ui/sonner.tsx"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "sonner",
+              message: "Import { toast } from \"@/lib/toast\": its error toasts stay until closed.",
+            },
+          ],
+        },
+      ],
+    },
+  },
 ]);
 
 export default eslintConfig;

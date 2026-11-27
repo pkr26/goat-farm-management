@@ -12,7 +12,7 @@ import { server } from "@/test/msw-server";
 import { WorkerShell } from "./layout";
 
 const { success, error } = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
-vi.mock("sonner", () => ({ toast: { success, error } }));
+vi.mock("@/lib/toast", () => ({ toast: { success, error } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), push: vi.fn() }), usePathname: () => "/worker" }));
 
 it.each(["confirm", "discard", "retry", "dismiss"] as const)("settles a native double %s of a saved receipt once without a false failure", async (action) => {

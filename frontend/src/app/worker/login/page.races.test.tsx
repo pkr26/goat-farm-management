@@ -22,7 +22,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => router,
   usePathname: () => "/worker/login", useSearchParams: () => new URLSearchParams(),
 }));
-vi.mock("sonner", () => ({ toast: { success: toastSuccess, error: vi.fn(), info: vi.fn() } }));
+vi.mock("@/lib/toast", () => ({ toast: { success: toastSuccess, error: vi.fn(), info: vi.fn() } }));
 vi.mock("@/lib/api-client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api-client")>();
   return {

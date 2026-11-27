@@ -27,8 +27,11 @@ function recipesHandler(payload: Record<string, unknown>) {
 
 async function renderLoaded() {
   renderWithProviders(<RecipesPage />);
-  // The feeding tab strip only renders once the page has data.
+  // The header and the feeding tab strip render while the catalog is still
+  // loading (and when it fails, ui-bug-02), so the tabs no longer mean "has
+  // data": wait for the loading status to clear instead.
   await screen.findByRole("navigation");
+  await waitFor(() => expect(screen.queryByText("Loading recipes…")).not.toBeInTheDocument());
 }
 
 describe("RecipesPage — catalog rendering", () => {

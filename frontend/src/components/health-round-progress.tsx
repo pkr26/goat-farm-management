@@ -2,13 +2,14 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import {
   useHealthRoundProgressApiHealthRoundsTaskIdGet,
   useStartHealthRoundApiHealthRoundsTaskIdStartPost,
   useAddHealthRoundTargetsApiHealthRoundsTaskIdTargetsPost,
   useExcludeHealthRoundTargetsApiHealthRoundsTaskIdExclusionsPost,
 } from "@/api/generated/endpoints";
+import { ErrorState } from "@/components/error-state";
 import { HealthAnimalPicker, type HealthAnimalChoice } from "@/components/health-target-pickers";
 import { PaginationControls } from "@/components/pagination-controls";
 import { Button } from "@/components/ui/button";
@@ -211,10 +212,8 @@ export function HealthRoundProgress({
       <h3 className="font-medium">{t("health.round.title")}</h3>
       <p className="text-muted-foreground">{t("health.round.explainer")}</p>
       {query.isPending ? <p role="status">{t("common.loading")}</p> : query.isError ? (
-        <div role="alert"><p>{t("common.somethingWentWrong")}</p>
-          <Button type="button" variant="outline" disabled={disabled}
-            onClick={() => void query.refetch()}>{t("common.retry")}</Button>
-        </div>
+        <ErrorState variant="inline" title={t("common.somethingWentWrong")}
+          onRetry={() => void query.refetch()} retryDisabled={disabled} />
       ) : round ? <>
         <p>{t("health.round.progress", { covered: round.covered_targets, total: round.total_targets,
           excluded: round.excluded_targets, remaining: round.remaining_units })}</p>
