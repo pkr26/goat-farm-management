@@ -161,18 +161,43 @@ refuse, fail-closed) until a vet records a referenced clearance. The dashboard's
   asked for PPR or Goat Pox on arrival day, nor for a booster days after its protocol
   dose. On a farm with an established herd the rounds are not deferred: the release
   lists the batch in those still open and catches up the CCPP or HS of those that closed
-  during the quarantine (see "Who a herd round targets" above). Rounds opened before this rule may still list quarantine arrivals. With the
-  owner's consent, settle them with the
+  during the quarantine (see "Who a herd round targets" above). Rounds opened before
+  this rule are settled by the repair in the next item.
+- **Rounds opened before these rules**: a round declared before this rule and the
+  young-stock age gate keeps its old snapshot (every animal that was ACTIVE that day),
+  because a round is never re-declared, and nothing credited the doses recorded before
+  the upgrade. It may ask a batch released after its protocol PPR dose for a second live
+  dose, list kids too young for its live vaccine (the kids' course then doses them again
+  at the first-dose age), list arrivals still in quarantine, and stay open for a target
+  that has died or been sold. With the owner's consent, settle every open one with the
   dry-run-first `backend/scripts/repair_round_quarantine_targets.py` (`--farm-id N`, or
-  `--all-farms`, then `--apply`). Exclusions are permanent, so it acts only on a round
-  the protocol fully settles (PPR or deworming): it records owner-attributed exclusions
-  for the arrivals the snapshot listed, or skips a round whose whole cohort is in
-  quarantine. Arrivals an operator added by hand are never touched. Every other round
-  (CCPP, ET+HS, FMD, Goat Pox) is left unchanged and reported as `manual`: the owner
-  either excludes those arrivals by hand with a reason, or doses them through the round
-  after release (an FMD, ET or Goat Pox booster only on or after the booster date on the
-  animal's schedule page: such a round was declared before the protocol dose existed, so
-  it credits nothing for those arrivals).
+  `--all-farms`, then `--apply`; see
+  [Deployment](deployment.md#herd-rounds-opened-before-the-upgrade)). In one transaction
+  per round it:
+  1. excludes a target that has left the herd (dead, sold or culled) and still lacks a
+     dose; a dose recorded before it left stays recorded;
+  2. credits the doses already recorded, by the round's own rule on today's date, as an
+     added animal is credited: a released batch's protocol PPR and deworming doses, and
+     a lone FMD, ET+TT or Goat Pox dose while its booster date is still ahead (from that
+     date the round's dose is the booster);
+  3. settles batch quarantine arrivals. Exclusions are permanent, so it acts only on a
+     round the protocol fully settles (PPR or deworming): owner-attributed exclusions for
+     the arrivals still in quarantine, or a skip when the round's whole cohort is in
+     quarantine. Every other round (CCPP, ET+HS, FMD, Goat Pox) keeps them and is
+     reported as `manual`: the owner either excludes those arrivals by hand with a reason,
+     or doses them through the round after release (an FMD, ET or Goat Pox booster only on
+     or after the booster date on the animal's schedule page);
+  4. excludes kids with a known birth date below the round's first-dose age (FMD, PPR and
+     Goat Pox 3 months, ET + HS 4 months, as the fixed snapshot leaves them out). The
+     kids' first-dose round of that age lists them. The CCPP and deworming rounds keep
+     every age;
+  5. completes a round with nothing left to record.
+
+  Every exclusion, skip and completion is attributed to the owner. A target an operator
+  added by hand with a reason is never excluded; one that has since left the herd is
+  reported so the owner can exclude it on the round panel. A round not due yet is left
+  unchanged: run the repair again on or after its due date. Closed rounds stay history,
+  and a second run changes nothing.
 - **Young-stock course and the herd-round age gate**: see
   [Young-stock course](#young-stock-course). In short, a whole-herd round leaves out kids
   younger than its course programmes' first-dose age and kids the course takes care of

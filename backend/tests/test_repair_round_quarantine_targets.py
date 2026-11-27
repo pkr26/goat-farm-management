@@ -1,4 +1,4 @@
-"""backend/scripts/repair_round_quarantine_targets.py (health-02 data repair).
+"""backend/scripts/repair_round_quarantine_targets.py: its batch quarantine pass.
 
 Open herd rounds snapshotted before health-02 may target a purchase batch's
 animals still in quarantine. Round evidence is append-only, so the script
@@ -6,6 +6,8 @@ settles them with owner-attributed exclusions (or a skip when the whole
 cohort is batch quarantine), but only for a round the protocol settles: one
 whose every component the protocol gives as a complete course (PPR,
 deworming). It must be dry-run by default and exact about whom it touches.
+The script's other passes (hfu-05: credit, targets that left the herd, the
+first-dose age gate) are pinned in test_repair_prefix_herd_rounds.py.
 """
 
 import runpy
@@ -140,8 +142,8 @@ async def test_dry_run_reports_and_apply_excludes_only_batch_quarantine_targets(
     assert (dry.rounds_scanned, dry.rounds_with_exclusions, dry.animals_excluded) == (1, 1, 2)
     assert dry.rounds_skipped == 0 and dry.rounds_completed == 0
     assert lines == [
-        f"farm={farm_id} task={task_id} action=exclude quarantine_targets=2 "
-        "open_targets=4 completed=False"
+        f"farm={farm_id} task={task_id} credited=0 departed_excluded=0 quarantine=exclude "
+        "quarantine_targets=2 quarantine_excluded=2 age_gate_excluded=0 completes=False"
     ]
     assert await _exclusions(task_id) == []
     assert (await _task(task_id)).status == "PENDING"
@@ -245,8 +247,9 @@ async def test_farm_filter_and_due_date_fence_leave_other_rounds_untouched(
 
     assert (totals.rounds_scanned, totals.rounds_not_due, totals.animals_excluded) == (1, 1, 0)
     assert lines == [
-        f"farm={farm_id} task={future} action=not-due quarantine_targets=1 "
-        "open_targets=2 completed=False"
+        f"farm={farm_id} task={future} credited=0 departed_excluded=0 quarantine=not-due "
+        "quarantine_targets=1 quarantine_excluded=0 age_gate_excluded=0 completes=False "
+        "not_due=True"
     ]
     assert await _exclusions(future) == []
     assert (await _task(future)).status == "PENDING"
@@ -303,7 +306,9 @@ def test_main_is_a_dry_run_unless_apply_is_given(
 ) -> None:
     script = _load()
     seen: dict[str, object] = {}
-    totals = script["RepairTotals"](rounds_scanned=2, rounds_with_exclusions=1, animals_excluded=3)
+    totals = script["RepairTotals"](
+        rounds_scanned=2, rounds_changed=1, rounds_with_exclusions=1, animals_excluded=3
+    )
 
     def fake_run(coroutine: Any) -> object:
         frame = coroutine.cr_frame
@@ -317,13 +322,13 @@ def test_main_is_a_dry_run_unless_apply_is_given(
     assert script["main"](["--farm-id", "7"]) == 0
     assert seen["apply"] is False and seen["farm_ids"] == [7]
     captured = capsys.readouterr()
-    assert "Round quarantine repair dry-run: rounds_scanned=2" in captured.out
-    assert "animals_excluded=3" in captured.out
+    assert "Herd round repair dry-run: rounds_scanned=2 changed=1" in captured.out
+    assert "quarantine_excluded=3" in captured.out
     assert "--apply" in captured.err
 
     assert script["main"](["--all-farms", "--apply"]) == 0
     assert seen["apply"] is True and seen["farm_ids"] is None
-    assert "Round quarantine repair applied" in capsys.readouterr().out
+    assert "Herd round repair applied" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(
@@ -411,10 +416,10 @@ async def test_a_round_the_protocol_does_not_settle_is_left_for_a_manual_decisio
     )
     reason = "; ".join(unsettled)
     assert lines == [
-        f"farm={farm_id} task={mixed} action=manual quarantine_targets=2 "
-        f'open_targets=3 completed=False not_settled_by_protocol="{reason}"',
-        f"farm={farm_id} task={quarantine_only} action=manual quarantine_targets=2 "
-        f'open_targets=2 completed=False not_settled_by_protocol="{reason}"',
+        f"farm={farm_id} task={task_id} credited=0 departed_excluded=0 quarantine=manual "
+        "quarantine_targets=2 quarantine_excluded=0 age_gate_excluded=0 completes=False "
+        f'not_settled_by_protocol="{reason}"'
+        for task_id in (mixed, quarantine_only)
     ]
     for task_id in (mixed, quarantine_only):
         assert await _exclusions(task_id) == []

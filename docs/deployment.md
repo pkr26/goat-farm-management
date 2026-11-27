@@ -206,6 +206,44 @@ production manifest constructs `repository@sha256:...`, while local/staging exam
 below may use a release tag for convenience. Review [Database migrations](migrations.md)
 before any upgrade or downgrade.
 
+## Upgrade notes
+
+One-off steps a particular release needs after its migrations and rollout, before the
+farm works the records they concern.
+
+### Herd rounds opened before the upgrade
+
+The release that brings the herd-round fixes (batch quarantine arrivals left to their
+protocol, recent doses credited, kids below a vaccine's first-dose age left to the kids'
+course) applies them only to rounds declared from then on. A herd vaccination or
+deworming round that was already open keeps its old list: it can ask a released batch
+for a second live PPR dose, list kids aged 0-3 months for a live vaccine, and stay open
+for animals that have died or been sold (see [Domain model](domain.md), "Rounds opened
+before these rules"). Before anyone works such a round:
+
+1. Run the dry-run for the farm. It writes nothing. In the production topology, borrow
+   the one-shot `migrate` service:
+
+   ```bash
+   docker compose --env-file /secure/goatfarm.production.env \
+     -f docker-compose.production.yml run --rm --no-deps migrate \
+     python scripts/repair_round_quarantine_targets.py --farm-id 7
+   ```
+
+2. Go through the report with the farm owner. Each line is one round and says what the
+   repair would record: `credited=` (recorded doses it would credit),
+   `departed_excluded=`, `quarantine_excluded=`, `age_gate_excluded=` and `completes=`
+   (whether the round then closes). A line with `quarantine=manual`, `not_due=True` or
+   `departed_added_by_hand=` is a round the owner decides by hand; the messages after
+   the summary explain each.
+3. With the owner's consent, run the same command with `--apply`. Every exclusion, skip
+   and completion is recorded as the owner's. Running it again changes nothing.
+4. For a round reported `not_due=True`, repeat steps 1 to 3 on or after its due date,
+   before the crew works it.
+
+Name the farm with `--farm-id` (repeatable). Use `--all-farms` only when the owner of
+every farm on the database has agreed.
+
 ## Proxy trust
 
 Run exactly one API process (see [Configuration](configuration.md)) behind a
