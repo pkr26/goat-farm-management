@@ -313,6 +313,8 @@ export * from './roleChangeIn';
 export * from './roleIn';
 export * from './roleOut';
 export * from './roleUpdateIn';
+export * from './roundAskOut';
+export * from './roundAskOutTitleArgs';
 export * from './runIn';
 export * from './runScenarioApiSimulationScenariosScenarioIdRunPostParams';
 export * from './salesAssumptions';

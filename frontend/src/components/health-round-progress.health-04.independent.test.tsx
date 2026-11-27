@@ -141,7 +141,7 @@ describe("HealthRoundProgress Enter and pending edits, independent (health-04)",
     // Both ready would be ambiguous: swallowed, nothing runs.
     fireEvent.click(await tick(3));
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "New arrival" }));
+    await user.click(screen.getByRole("button", { name: "Animal to add" }));
     await user.click(await screen.findByRole("option", { name: /NEW-31/ }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(fireEvent.keyDown(reasonBox(), { key: "Enter" })).toBe(false);
@@ -211,7 +211,7 @@ describe("HealthRoundProgress Enter and pending edits, independent (health-04)",
     const user = userEvent.setup();
     renderPanel({ onPendingChange: pending });
     await tick(3);
-    await user.click(screen.getByRole("button", { name: "New arrival" }));
+    await user.click(screen.getByRole("button", { name: "Animal to add" }));
     const options = await screen.findAllByRole("option");
     // The withdraw choice is offered first, ahead of the herd.
     expect(options[0]).toHaveTextContent("— none —");
@@ -222,7 +222,7 @@ describe("HealthRoundProgress Enter and pending edits, independent (health-04)",
     await waitFor(() =>
       expect(additions).toEqual([{ animal_ids: [31], reason: "Bought at Armoor shandy" }]));
     await waitFor(() => expect(pending).toHaveBeenLastCalledWith(false));
-    expect(screen.getByRole("button", { name: "New arrival" })).toHaveTextContent("Pick an animal");
+    expect(screen.getByRole("button", { name: "Animal to add" })).toHaveTextContent("Pick an animal");
     expect(screen.getByTestId("round-add")).toBeDisabled();
   });
 
@@ -232,7 +232,7 @@ describe("HealthRoundProgress Enter and pending edits, independent (health-04)",
     const user = userEvent.setup();
     const { unmount } = renderPanel({ onPendingChange: pending });
     await tick(3);
-    await user.click(screen.getByRole("button", { name: "New arrival" }));
+    await user.click(screen.getByRole("button", { name: "Animal to add" }));
     await user.click(await screen.findByRole("option", { name: "— none —" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(pending).toHaveBeenLastCalledWith(false);

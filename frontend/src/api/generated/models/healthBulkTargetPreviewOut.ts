@@ -7,6 +7,7 @@
 import type { AnimalIdentityOut } from './animalIdentityOut';
 import type { HealthBulkTargetPreviewOutBucket } from './healthBulkTargetPreviewOutBucket';
 import type { HealthBulkTargetPreviewOutScope } from './healthBulkTargetPreviewOutScope';
+import type { RoundAskOut } from './roundAskOut';
 
 export interface HealthBulkTargetPreviewOut {
   scope: HealthBulkTargetPreviewOutScope;
@@ -21,4 +22,5 @@ export interface HealthBulkTargetPreviewOut {
   max_targets?: number;
   has_more?: boolean;
   matching_count?: number | null;
+  target_animal_also_asked_by?: RoundAskOut[][];
 }

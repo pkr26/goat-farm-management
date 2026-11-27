@@ -2,7 +2,7 @@
  * health-04 independent verification (fe-health-screening-1), page level.
  *
  * The herd-round cohort editor shares one "Reason for cohort change" field
- * between "Add a new arrival" and "Exclude selected targets". It used to sit
+ * between "Add an animal to this round" and "Exclude selected targets". It used to sit
  * inside the record <form>, so Enter there recorded the dose for every
  * reviewed goat, including the one being excluded. Health events cannot be
  * edited or deleted. These cases drive the real HealthPage against MSW and
@@ -214,7 +214,7 @@ describe("HealthPage herd-round cohort edits, independent (health-04)", () => {
     within(dialog).getByRole("button", { name: /Review target animals|Confirm for|Reviewing targets/ });
 
   async function pickArrival(user: User, dialog: HTMLElement, name: string | RegExp) {
-    await user.click(within(dialog).getByRole("button", { name: "New arrival" }));
+    await user.click(within(dialog).getByRole("button", { name: "Animal to add" }));
     await user.click(await screen.findByRole("option", { name }));
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "Choose an animal" })).toBeNull());

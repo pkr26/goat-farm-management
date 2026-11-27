@@ -111,8 +111,10 @@ describe("HealthRoundProgress (health-02 independent)", () => {
       ),
     );
     expect(bucket).toHaveTextContent("ఫౌండేషన్");
+    // hfu-04 re-baseline: the component renders by its Telugu programme
+    // label (taskGen.programme.et), no longer as the raw template name.
     expect(screen.getByTestId("round-target-earlier-8")).toHaveTextContent(
-      fill(te["health.round.coveredEarlier"] ?? "", { components: "Enterotoxaemia (ET)" }),
+      fill(te["health.round.coveredEarlier"] ?? "", { components: te["taskGen.programme.et"] ?? "" }),
     );
     expect(screen.getByTestId("round-quarantine-note")).toHaveTextContent(
       fill(te["health.round.quarantineNote"] ?? "", { count: 4 }),
@@ -157,7 +159,7 @@ describe("HealthRoundProgress (health-02 independent)", () => {
     // The server closed the round from earlier doses: no cohort controls remain.
     expect(await screen.findByTestId("round-target-earlier-8")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Exclude selected targets" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Add a new arrival" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add an animal to this round" })).not.toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "Select GOAT-8 for exclusion" })).toBeDisabled();
   });
 

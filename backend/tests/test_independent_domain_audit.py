@@ -15,6 +15,7 @@ from app.models import (
     ScreeningRun,
     Task,
 )
+from app.services.health_rounds import ensure_round_snapshot
 from app.services.screening.budget import ScreeningBudgetExhausted, reserve_provider_attempt
 from app.simulation.finance import assess_irr, irr, npv
 from app.utils import today, utcnow
@@ -211,8 +212,17 @@ async def test_exclusions_cannot_complete_a_future_health_duty(client: httpx.Asy
         db.add(task)
         await db.commit()
         task_id = task.id
+    # hfu-04 re-baseline: the start route now refuses a round due later (the
+    # same due-date fence as exclusions), so the cohort is declared the way
+    # the cadence declares it, and the exclusion fence is still what is tested.
     started = await client.post(f"/api/health/rounds/{task_id}/start", headers=owner)
-    assert started.status_code == 200, started.text
+    assert started.status_code == 409, started.text
+    assert started.json()["detail"] == "This linked health duty is not due yet"
+    async with get_sessionmaker()() as db:
+        planned = await db.get(Task, task_id)
+        assert planned is not None
+        await ensure_round_snapshot(db, planned)
+        await db.commit()
     response = await client.post(
         f"/api/health/rounds/{task_id}/exclusions",
         headers=owner,

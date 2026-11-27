@@ -230,7 +230,7 @@ describe("HealthPage herd-round cohort edits (health-04)", () => {
     expect(within(dialog).queryByText(HINT)).not.toBeInTheDocument();
 
     // A chosen arrival is a pending edit too.
-    await user.click(within(dialog).getByRole("button", { name: "New arrival" }));
+    await user.click(within(dialog).getByRole("button", { name: "Animal to add" }));
     await user.click(await screen.findByRole("option", { name: /NEW-31/ }));
     await waitFor(() =>
       expect(within(dialog).getByRole("button", { name: "Review target animals" })).toBeDisabled());
@@ -245,7 +245,7 @@ describe("HealthPage herd-round cohort edits (health-04)", () => {
     expect(recordBodies).toEqual([]);
 
     // The arrival can be withdrawn, which releases the record for a review.
-    await user.click(within(dialog).getByRole("button", { name: "New arrival" }));
+    await user.click(within(dialog).getByRole("button", { name: "Animal to add" }));
     await user.click(await screen.findByRole("option", { name: "— none —" }));
     await waitFor(() =>
       expect(within(dialog).getByRole("button", { name: "Review target animals" })).toBeEnabled());
@@ -270,7 +270,7 @@ describe("HealthPage herd-round cohort edits (health-04)", () => {
     expect(reasonBox(dialog)).toBeDisabled();
     expect(await tickBox(dialog, "G-004")).toBeDisabled();
     expect(within(dialog).getByRole("combobox", { name: "Component being recorded" })).toBeDisabled();
-    expect(within(dialog).getByRole("button", { name: "New arrival" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Animal to add" })).toBeDisabled();
     gate.resolve();
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "Add health event" })).not.toBeInTheDocument());

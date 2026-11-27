@@ -207,7 +207,12 @@ async def test_round_progress_counts_batch_quarantine_apart_from_available_addit
     added = await client.post(
         f"/api/health/rounds/{task_id}/targets",
         headers=headers,
-        json={"animal_ids": [batch_ids[0]], "reason": "Vet asked to include this arrival"},
+        # hfu-04: a batch animal still in quarantine needs the vet's order.
+        json={
+            "animal_ids": [batch_ids[0]],
+            "reason": "Vet asked to include this arrival",
+            "quarantine_acknowledged": True,
+        },
     )
     assert added.status_code == 200, added.text
     assert added.json()["quarantine_animals"] == 1

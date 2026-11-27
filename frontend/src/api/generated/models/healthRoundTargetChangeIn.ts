@@ -18,4 +18,5 @@ export interface HealthRoundTargetChangeIn {
      * @maxLength 4000
      */
   reason: string;
+  quarantine_acknowledged?: boolean;
 }

@@ -79,7 +79,13 @@ refuse, fail-closed) until a vet records a referenced clearance. The dashboard's
   KEY SHARE-locked in animal-id order, the same order every lifecycle writer uses. The
   round panel shows each target's bucket and how many batch animals were left to their
   protocol; an operator can still add any active animal with a reason, and the added
-  animal gets the same credit for recent doses as the original cohort. The batch's
+  animal gets the same credit for recent doses as the original cohort. Adding a batch
+  animal still in quarantine also needs the box "The vet ordered this dose during
+  quarantine" (`quarantine_acknowledged`; without it the addition is refused with 409):
+  its batch schedule gives deworming, PPR, ET + Tetanus, Goat Pox and FMD, so a dose
+  added by hand is a second one within days unless the vet orders one the schedule
+  does not give. An animal entered straight into QUARANTINE without a batch is added
+  like any other. The batch's
   release gives its animals back to the herd's rounds (`add_released_animals_to_open_rounds`
   in `health_rounds.py`, called by `complete_task` after the moves). Every open
   whole-herd round lists each released animal its own rule admits that day, with the
@@ -302,8 +308,16 @@ and PPR, Goat Pox and FMD at about 4 months, so expect the vet to change them.
   either round removes it from the other's pen review, and a round whose last dose is
   given this way closes itself, attributed to nobody. A dose dated long before the
   round (entered late) counts only as the round's own snapshot would have counted it.
+  Until one of them records it, both rounds ask: the round panel's target row and each
+  row of the pen review name the other round ("Also on … for PPR: give it once, record
+  it in either round"; `also_asked_by` on the progress read,
+  `target_animal_also_asked_by` on a herd-round review). So a dose given from one
+  round's list in the morning and entered at night is not given again from the other
+  round's pen review in the afternoon.
 - **Known gaps.** HS and CCPP are not in the kid course. A kid younger than 4 months
-  at the May round gets its first HS at the next May round, and the CCPP round gives a
+  at the May round gets its first HS at the next May round (the ET + HS round panel
+  says so: the kids' rounds give the kids it leaves out ET, and HS waits for next
+  year's round unless the vet adds them), and the CCPP round gives a
   kid of any age its dose, even one too young for it to work well, as before health-03.
   The research reviewed for this app advises HS and CCPP only on district advice; the
   vet can add them to the course when health-07 adds programme tiers.

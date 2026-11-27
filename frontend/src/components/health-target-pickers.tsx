@@ -33,7 +33,18 @@ interface HealthTargetPickerProps {
   "aria-describedby"?: string;
 }
 
-function healthAnimalOption(animal: HealthAnimalOptionOut, t: TFn): RemotePickerOption {
+/** A picked health animal: its picker option plus what a caller needs to
+ *  warn before acting on it (hfu-04: the round panel's add control). */
+export interface HealthAnimalChoice extends RemotePickerOption {
+  tagNumber: string;
+  currentBucket: string;
+  /** A purchase batch's animal still in QUARANTINE (its batch protocol gives
+   *  its deworming and vaccines). An older server that does not say falls
+   *  back to the bucket. */
+  inBatchQuarantine: boolean;
+}
+
+function healthAnimalOption(animal: HealthAnimalOptionOut, t: TFn): HealthAnimalChoice {
   return {
     value: String(animal.id),
     label:
@@ -41,7 +52,14 @@ function healthAnimalOption(animal: HealthAnimalOptionOut, t: TFn): RemotePicker
       // A restricted animal stays selectable (the write is not forbidden),
       // but the operator must see the hold before choosing it (L16).
       (animal.movement_restricted ? t("picker.healthAnimal.restrictedSuffix") : ""),
+    tagNumber: animal.tag_number,
+    currentBucket: animal.current_bucket,
+    inBatchQuarantine: animal.in_batch_quarantine ?? animal.current_bucket === "QUARANTINE",
   };
+}
+
+function isHealthAnimalChoice(option: RemotePickerOption): option is HealthAnimalChoice {
+  return "currentBucket" in option && "tagNumber" in option;
 }
 
 /** Active-animal lookup authorized by health.view, including exact #id
@@ -56,12 +74,17 @@ export function HealthAnimalPicker({
   dialogTitle,
   disabled,
   className,
+  onAnimalChange,
   "aria-invalid": ariaInvalid,
   "aria-describedby": ariaDescribedBy,
 }: HealthTargetPickerProps & {
   /** Fixed options listed above the results, e.g. a "none" choice that
    *  lets the operator withdraw a selection. */
   staticOptions?: RemotePickerOption[];
+  /** The animal the operator picked from the list, or null for a static
+   *  option (hfu-04: the round panel warns before adding a batch animal
+   *  still in quarantine). */
+  onAnimalChange?: (animal: HealthAnimalChoice | null) => void;
 }) {
   const t = useT();
   const [chosenOption, setChosenOption] = useState<RemotePickerOption | null>(null);
@@ -112,7 +135,10 @@ export function HealthAnimalPicker({
       id={id}
       value={value}
       onValueChange={onValueChange}
-      onOptionChange={setChosenOption}
+      onOptionChange={(option) => {
+        setChosenOption(option);
+        onAnimalChange?.(isHealthAnimalChoice(option) ? option : null);
+      }}
       selectedOption={selected}
       staticOptions={staticOptions}
       placeholder={placeholder ?? t("picker.animal.placeholder")}

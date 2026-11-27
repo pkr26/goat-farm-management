@@ -447,7 +447,12 @@ async def test_an_operators_deliberate_addition_is_never_excluded(
     response = await client.post(
         f"/api/health/rounds/{task_id}/targets",
         headers=headers,
-        json={"animal_ids": [added], "reason": "Vet asked to vaccinate this arrival now"},
+        # hfu-04: a batch animal still in quarantine needs the vet's order.
+        json={
+            "animal_ids": [added],
+            "reason": "Vet asked to vaccinate this arrival now",
+            "quarantine_acknowledged": True,
+        },
     )
     assert response.status_code == 200, response.text
 

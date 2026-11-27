@@ -27946,6 +27946,11 @@
           "restriction_version": {
             "type": "integer",
             "title": "Restriction Version"
+          },
+          "in_batch_quarantine": {
+            "type": "boolean",
+            "title": "In Batch Quarantine",
+            "default": false
           }
         },
         "type": "object",
@@ -28164,6 +28169,17 @@
               }
             ],
             "title": "Matching Count"
+          },
+          "target_animal_also_asked_by": {
+            "items": {
+              "items": {
+                "$ref": "#/components/schemas/RoundAskOut"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Target Animal Also Asked By",
+            "default": []
           }
         },
         "type": "object",
@@ -29047,6 +29063,24 @@
             "title": "Young Stock Animals",
             "default": 0
           },
+          "young_stock_gap_components": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Young Stock Gap Components"
+          },
+          "young_stock_min_age_months": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Young Stock Min Age Months"
+          },
           "targets": {
             "items": {
               "$ref": "#/components/schemas/HealthRoundTargetOut"
@@ -29099,6 +29133,11 @@
             "maxLength": 4000,
             "minLength": 1,
             "title": "Reason"
+          },
+          "quarantine_acknowledged": {
+            "type": "boolean",
+            "title": "Quarantine Acknowledged",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -29190,6 +29229,13 @@
             "type": "string",
             "format": "date-time",
             "title": "Added At"
+          },
+          "also_asked_by": {
+            "items": {
+              "$ref": "#/components/schemas/RoundAskOut"
+            },
+            "type": "array",
+            "title": "Also Asked By"
           }
         },
         "type": "object",
@@ -34588,6 +34634,48 @@
         ],
         "title": "RoleUpdateIn",
         "description": "Full replacement guarded against stale role-editor submissions."
+      },
+      "RoundAskOut": {
+        "properties": {
+          "task_id": {
+            "type": "integer",
+            "title": "Task Id"
+          },
+          "title_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title Key"
+          },
+          "title_args": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Title Args"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "component": {
+            "type": "string",
+            "title": "Component"
+          }
+        },
+        "type": "object",
+        "required": [
+          "task_id",
+          "title_key",
+          "title_args",
+          "title",
+          "component"
+        ],
+        "title": "RoundAskOut",
+        "description": "Another open herd round that still asks an animal for one component (hfu-04).\n\nThe round is identified like a duty on the board (title_key and\ntitle_args render its localized title; title is the English fallback),\nso the crew can find it and record the dose in either round, once."
       },
       "RunIn": {
         "properties": {

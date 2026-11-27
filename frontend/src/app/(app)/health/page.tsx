@@ -38,7 +38,7 @@ import {
   type TaskOut,
 } from "@/api/generated/models";
 import { DataTableCard } from "@/components/data-table-card";
-import { HealthRoundProgress } from "@/components/health-round-progress";
+import { alsoAskedByText, HealthRoundProgress } from "@/components/health-round-progress";
 import { EmptyState } from "@/components/empty-state";
 import {
   HealthAnimalPicker,
@@ -1714,6 +1714,9 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                       // age-sensitive rules (first-dose windows, withdrawal floors) are
                       // reviewable per animal, not invisible.
                       const age = bulkPreview.target_animal_ages_months?.[index];
+                      // hfu-04: another open round asks this animal for the
+                      // same vaccine until either records it: give it once.
+                      const alsoAsked = bulkPreview.target_animal_also_asked_by?.[index] ?? [];
                       return (
                         <li key={animal.id}>
                           <span className="font-medium">{animal.tag_number}</span>
@@ -1721,6 +1724,19 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                           {age != null
                             ? ` · ${t("health.form.reviewedAgeMonths", { count: age })}`
                             : ""}
+                          {alsoAsked.length > 0 ? (
+                            <span
+                              data-testid={`reviewed-also-asked-${animal.id}`}
+                              data-tone="warning"
+                              className="block font-medium"
+                            >
+                              {alsoAsked.map((ask) => (
+                                <span key={`${ask.task_id}-${ask.component}`} className="block">
+                                  {alsoAskedByText(ask, t, language)}
+                                </span>
+                              ))}
+                            </span>
+                          ) : null}
                         </li>
                       );
                     })}

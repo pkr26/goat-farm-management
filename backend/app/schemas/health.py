@@ -1,7 +1,7 @@
 """Pydantic schemas for the health module."""
 
 import datetime as dt
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, RootModel, model_validator
 
@@ -107,6 +107,21 @@ class HealthEventListOut(BaseModel):
     offset: int
 
 
+class RoundAskOut(BaseModel):
+    """Another open herd round that still asks an animal for one component (hfu-04).
+
+    The round is identified like a duty on the board (title_key and
+    title_args render its localized title; title is the English fallback),
+    so the crew can find it and record the dose in either round, once.
+    """
+
+    task_id: int
+    title_key: str | None
+    title_args: dict[str, Any]
+    title: str
+    component: str
+
+
 class HealthRoundTargetOut(BaseModel):
     animal_id: int
     animal_tag: str
@@ -122,6 +137,12 @@ class HealthRoundTargetOut(BaseModel):
     excluded_at: dt.datetime | None
     inclusion_reason: str | None
     added_at: dt.datetime
+    # hfu-04: other PENDING herd rounds that list this animal (not excluded
+    # there), declare a component this round still asks it for, and hold no
+    # coverage of it yet. The same vaccine is asked twice until one of them
+    # records it (credit_open_rounds then covers the other): give it once.
+    # Empty for an excluded target and on a closed (DONE/SKIPPED) round.
+    also_asked_by: list[RoundAskOut] = Field(default_factory=list)
 
 
 class HealthRoundOut(BaseModel):
@@ -153,6 +174,17 @@ class HealthRoundOut(BaseModel):
     # due that first dose or booster in a kids' or booster round this month
     # or next (health-03). Always 0 for a young-stock, CCPP or deworming round.
     young_stock_animals: int = 0
+    # hfu-04: what the kids' rounds do NOT give the kids counted above. A
+    # whole-herd round gated by a course programme's first-dose age leaves
+    # out the kids below it; the young-stock course doses them for its own
+    # programmes only. The round's other components (HS in the ET + HS
+    # round) wait for next year's round unless the vet adds the kid. Empty
+    # when the round has no age gate, every component is a course programme
+    # (FMD, PPR, Goat Pox), or the round is a young-stock or catch-up round.
+    young_stock_gap_components: list[str] = Field(default_factory=list)
+    # The age gate behind young_stock_animals (months), or None when the
+    # round leaves nobody to the course for their age.
+    young_stock_min_age_months: int | None = None
     targets: list[HealthRoundTargetOut]
     limit: int
     offset: int
@@ -165,6 +197,10 @@ class HealthRoundTargetChangeIn(StrictInputModel):
         min_length=1, max_length=MAX_BULK_BUCKET_TARGETS
     )
     reason: PostgresText = Field(min_length=1, max_length=MAX_FREE_TEXT_LENGTH)
+    # hfu-04, read by the addition route only: the vet ordered a dose for a
+    # purchase-batch animal still in quarantine (its batch protocol gives its
+    # deworming and vaccines). Without it such an addition is refused (409).
+    quarantine_acknowledged: StrictBool = False
 
     @model_validator(mode="after")
     def _unique_targets(self) -> "HealthRoundTargetChangeIn":
@@ -182,6 +218,11 @@ class HealthAnimalOptionOut(BaseModel):
     current_bucket: BucketStr
     movement_restricted: bool
     restriction_version: int
+    # hfu-04: a purchase batch's animal still in QUARANTINE, whose batch
+    # protocol gives its deworming and vaccines. Adding it to a herd round
+    # needs quarantine_acknowledged (an animal entered straight into
+    # QUARANTINE without a batch has no protocol and is false here).
+    in_batch_quarantine: bool = False
 
 
 class HealthAnimalOptionListOut(BaseModel):
@@ -264,6 +305,10 @@ class HealthBulkTargetPreviewOut(BaseModel):
     # (MAX_PARTIAL_PREVIEW_MATCH_COUNT): an unknown total, never a wrong one.
     has_more: bool = False
     matching_count: int | None = None
+    # hfu-04, set by a herd-round preview only (whole-scope or a set): for
+    # each target animal, index-aligned with target_animals, the other open
+    # rounds that still ask it for round_component. Empty for any other review.
+    target_animal_also_asked_by: list[list[RoundAskOut]] = []
 
 
 class MovementRestrictionActionOut(BaseModel):

@@ -150,11 +150,11 @@ describe("HealthRoundProgress Enter key and pending edits (health-04)", () => {
   // they fail for the behaviour itself; one test pins the test ids.
   const tick = (tag: string) => screen.findByRole("checkbox", { name: `Select ${tag} for exclusion` });
   const reasonBox = () => screen.getByRole("textbox", { name: "Reason for cohort change" });
-  const addButton = () => screen.getByRole("button", { name: "Add a new arrival" });
+  const addButton = () => screen.getByRole("button", { name: "Add an animal to this round" });
   const excludeButton = () => screen.getByRole("button", { name: "Exclude selected targets" });
 
   async function pickArrival(user: ReturnType<typeof userEvent.setup>) {
-    await user.click(screen.getByRole("button", { name: "New arrival" }));
+    await user.click(screen.getByRole("button", { name: "Animal to add" }));
     await user.click(await screen.findByRole("option", { name: /NEW-31/ }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   }
@@ -168,7 +168,7 @@ describe("HealthRoundProgress Enter key and pending edits (health-04)", () => {
       screen.getByRole("checkbox", { name: "Select GOAT-9 for exclusion" }));
     expect(screen.getByTestId("round-reason")).toBe(
       screen.getByRole("textbox", { name: "Reason for cohort change" }));
-    expect(screen.getByTestId("round-add")).toBe(screen.getByRole("button", { name: "Add a new arrival" }));
+    expect(screen.getByTestId("round-add")).toBe(screen.getByRole("button", { name: "Add an animal to this round" }));
     expect(screen.getByTestId("round-exclude")).toBe(
       screen.getByRole("button", { name: "Exclude selected targets" }));
   });
@@ -274,13 +274,13 @@ describe("HealthRoundProgress Enter key and pending edits (health-04)", () => {
     await tick("GOAT-8");
     await pickArrival(user);
     expect(pending).toHaveBeenLastCalledWith(true);
-    expect(screen.getByRole("button", { name: "New arrival" })).toHaveTextContent("NEW-31");
+    expect(screen.getByRole("button", { name: "Animal to add" })).toHaveTextContent("NEW-31");
 
-    await user.click(screen.getByRole("button", { name: "New arrival" }));
+    await user.click(screen.getByRole("button", { name: "Animal to add" }));
     await user.click(await screen.findByRole("option", { name: "— none —" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(pending).toHaveBeenLastCalledWith(false);
-    expect(screen.getByRole("button", { name: "New arrival" })).toHaveTextContent("Pick an animal");
+    expect(screen.getByRole("button", { name: "Animal to add" })).toHaveTextContent("Pick an animal");
     await user.type(reasonBox(), "Bought at Bodhan{Enter}");
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(additions).toEqual([]);
@@ -313,7 +313,7 @@ describe("HealthRoundProgress Enter key and pending edits (health-04)", () => {
     expect(excludeButton()).toBeDisabled();
     expect(addButton()).toBeDisabled();
     expect(screen.getByRole("combobox", { name: "Component being recorded" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "New arrival" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Animal to add" })).toBeDisabled();
     fireEvent.keyDown(reasonBox(), { key: "Enter" });
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(exclusions).toEqual([]);

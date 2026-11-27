@@ -610,7 +610,13 @@ describe("health target picker branches", () => {
     );
     const args = loadArgs("H-1");
     await expect(captured().loadPage(args)).resolves.toEqual({
-      options: [{ value: "1", label: "H-1 — QUARANTINE" }],
+      // hfu-04 re-baseline: each option also carries what the round panel's
+      // add control warns on (an older payload without in_batch_quarantine
+      // falls back to the QUARANTINE bucket).
+      options: [{
+        value: "1", label: "H-1 — QUARANTINE",
+        tagNumber: "H-1", currentBucket: "QUARANTINE", inBatchQuarantine: true,
+      }],
       total: 1,
       nextOffset: 21,
     });

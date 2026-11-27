@@ -16,4 +16,5 @@ export interface HealthAnimalOptionOut {
   current_bucket: HealthAnimalOptionOutCurrentBucket;
   movement_restricted: boolean;
   restriction_version: number;
+  in_batch_quarantine?: boolean;
 }

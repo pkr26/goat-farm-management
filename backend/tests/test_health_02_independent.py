@@ -589,7 +589,12 @@ async def test_explicitly_added_quarantine_arrival_is_credited_from_its_protocol
     added = await client.post(
         f"/api/health/rounds/{task_id}/targets",
         headers=headers,
-        json={"animal_ids": [arrivals[0]], "reason": "Vet wants this arrival on the round sheet"},
+        # hfu-04: a batch animal still in quarantine needs the vet's order.
+        json={
+            "animal_ids": [arrivals[0]],
+            "reason": "Vet wants this arrival on the round sheet",
+            "quarantine_acknowledged": True,
+        },
     )
     assert added.status_code == 200, added.text
     body = json_object(added.json())
@@ -917,7 +922,12 @@ async def test_repair_keeps_an_operators_deliberate_ccpp_addition_of_an_arrival(
     added = await client.post(
         f"/api/health/rounds/{task_id}/targets",
         headers=headers,
-        json={"animal_ids": [arrival], "reason": "Quarantine protocol has no CCPP; dose now"},
+        # hfu-04: a batch animal still in quarantine needs the vet's order.
+        json={
+            "animal_ids": [arrival],
+            "reason": "Quarantine protocol has no CCPP; dose now",
+            "quarantine_acknowledged": True,
+        },
     )
     assert added.status_code == 200, added.text
 
@@ -1743,7 +1753,12 @@ async def test_r3_arrival_added_to_a_ccpp_round_in_quarantine_is_dosed_through_i
     added = await client.post(
         f"/api/health/rounds/{task_id}/targets",
         headers=headers,
-        json={"animal_ids": [arrival], "reason": "Quarantine protocol has no CCPP"},
+        # hfu-04: a batch animal still in quarantine needs the vet's order.
+        json={
+            "animal_ids": [arrival],
+            "reason": "Quarantine protocol has no CCPP",
+            "quarantine_acknowledged": True,
+        },
     )
     assert added.status_code == 200, added.text
     body = json_object(added.json())

@@ -20,6 +20,8 @@ export interface HealthRoundOut {
   quarantine_animals?: number;
   quarantine_joins_on_release?: boolean;
   young_stock_animals?: number;
+  young_stock_gap_components?: string[];
+  young_stock_min_age_months?: number | null;
   targets: HealthRoundTargetOut[];
   limit: number;
   offset: number;

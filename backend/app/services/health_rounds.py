@@ -10,7 +10,9 @@ FMD), and its release refuses to run until those duties are done; claiming
 them for a herd round as well scheduled a second live-vaccine or anthelmintic
 course within days. An animal entered straight into QUARANTINE without a
 batch owns no protocol, so it stays an ordinary round member. An operator
-can still add any active animal explicitly, with a reason.
+can still add any active animal explicitly, with a reason; a batch animal
+still in quarantine only with the vet's order acknowledged (hfu-04,
+api/health.py QUARANTINE_ROUND_ADDITION_DETAIL).
 
 The release (hfu-02, add_released_animals_to_open_rounds) gives the batch
 back to the herd's rounds. Every open whole-herd round lists the released
@@ -61,14 +63,30 @@ by programme, so that no animal loses a dose to another round:
   evidence: every dose recorded for an animal is credited, by each open
   round's own rule, to every other open round that lists the animal
   (credit_open_rounds), so the second round stops asking for it and closes
-  when nothing is left.
+  when nothing is left. Until that dose is recorded both rounds ask, so the
+  progress read and the herd-round pen review name the other round on each
+  such animal's row (other_rounds_asking, hfu-04): a dose given from one
+  round's list is not given again from the other's.
 """
 
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
+from typing import Any
 
-from sqlalchemy import Integer, Text, and_, exists, func, insert, literal, or_, select, tuple_
+from sqlalchemy import (
+    Integer,
+    Text,
+    and_,
+    exists,
+    func,
+    insert,
+    literal,
+    or_,
+    select,
+    tuple_,
+    union_all,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 from sqlalchemy.sql.elements import ColumnElement
@@ -139,6 +157,15 @@ PRECREDIT_REPEAT_FRACTION = 0.5
 # that duty on the board, and re-issuing the same course step every other
 # month would only list the same dose again.
 OWING_ROUND_HORIZON_MONTHS = 1
+
+# Why a herd round cannot be declared: nobody its rule admits is on the farm
+# today. Byte-pinned by the client (server-error-phrases.ts), which shows the
+# round panel's own nothing-to-start sentence in the worker's language.
+ROUND_HAS_NO_MEMBERS_DETAIL = (
+    "No active animal outside batch quarantine can join this round; "
+    "batch quarantine animals follow their quarantine protocol, and kids "
+    "below a course programme's first-dose age follow the young-stock course"
+)
 
 
 def owing_round_horizon(snapshot_day: date) -> date:
@@ -234,6 +261,36 @@ async def farm_has_round_eligible_animals(db: AsyncSession, farm_id: int) -> boo
     return probe is not None
 
 
+def _round_still_asks(
+    component: str,
+    target: type[HealthRoundTarget],
+    round_: type[HealthRound],
+    task: type[Task],
+) -> list[ColumnElement[bool]]:
+    """``target``'s round is a PENDING, snapshotted herd-level round that has
+    not excluded its animal, declares ``component`` and holds no coverage of
+    it for the animal yet: it still asks the animal for that dose."""
+    return [
+        round_.task_id == target.task_id,
+        round_.farm_id == target.farm_id,
+        task.id == target.task_id,
+        task.farm_id == target.farm_id,
+        task.status == TaskStatus.PENDING.value,
+        task.animal_id.is_(None),
+        task.purchase_batch_id.is_(None),
+        round_.required_components.contains([component]),
+        ~exists().where(
+            HealthRoundExclusion.task_id == target.task_id,
+            HealthRoundExclusion.animal_id == target.animal_id,
+        ),
+        ~exists().where(
+            HealthRoundCoverage.task_id == target.task_id,
+            HealthRoundCoverage.animal_id == target.animal_id,
+            HealthRoundCoverage.component == component,
+        ),
+    ]
+
+
 def owed_by_another_round_clause(
     component: str,
     *,
@@ -258,23 +315,7 @@ def owed_by_another_round_clause(
     conditions: list[ColumnElement[bool]] = [
         target.animal_id == Animal.id,
         target.farm_id == Animal.farm_id,
-        other_round.task_id == target.task_id,
-        other_round.farm_id == target.farm_id,
-        other_task.id == target.task_id,
-        other_task.farm_id == target.farm_id,
-        other_task.status == TaskStatus.PENDING.value,
-        other_task.animal_id.is_(None),
-        other_task.purchase_batch_id.is_(None),
-        other_round.required_components.contains([component]),
-        ~exists().where(
-            HealthRoundExclusion.task_id == target.task_id,
-            HealthRoundExclusion.animal_id == target.animal_id,
-        ),
-        ~exists().where(
-            HealthRoundCoverage.task_id == target.task_id,
-            HealthRoundCoverage.animal_id == target.animal_id,
-            HealthRoundCoverage.component == component,
-        ),
+        *_round_still_asks(component, target, other_round, other_task),
     ]
     if exclude_task_id is not None:
         conditions.append(target.task_id != exclude_task_id)
@@ -283,6 +324,100 @@ def owed_by_another_round_clause(
     if young_stock_only:
         conditions.append(other_task.title_key.in_(sorted(YOUNG_STOCK_ROUND_KEYS)))
     return exists().where(*conditions)
+
+
+@dataclass(frozen=True)
+class RoundAsk:
+    """Another open round that still asks one animal for one component."""
+
+    task_id: int
+    title_key: str | None
+    title_args: dict[str, Any]
+    title: str
+    component: str
+
+
+async def other_rounds_asking(
+    db: AsyncSession,
+    round_: HealthRound,
+    animal_ids: Sequence[int],
+    components: Sequence[str] | None = None,
+) -> dict[int, list[RoundAsk]]:
+    """The other open rounds that ask these targets for a dose this round asks too (hfu-04).
+
+    For each animal in ``animal_ids`` (targets of ``round_``) and each of the
+    round's components it still lacks here (``components`` narrows them; the
+    animal is not excluded here and holds no coverage of the component
+    here), every other round that still asks the animal for that component,
+    by the conditions of owed_by_another_round_clause: a PENDING herd-level
+    round that lists it, has not excluded it, declares the component and
+    holds no coverage of it. Until either round records the dose
+    (credit_open_rounds then covers the other), the same vaccine is asked
+    twice: the panel and the pen review say so, so it is given once.
+
+    One set-based statement for the whole page (a UNION ALL branch per
+    component), ordered by animal, this round's component order, then the
+    other round's due date and id.
+    """
+    wanted = [
+        name for name in round_.required_components if components is None or name in components
+    ]
+    ids = sorted(set(animal_ids))
+    if not ids or not wanted:
+        return {}
+    branches = []
+    for position, component in enumerate(wanted):
+        target = aliased(HealthRoundTarget)
+        other_round = aliased(HealthRound)
+        other_task = aliased(Task)
+        branches.append(
+            select(
+                target.animal_id.label("animal_id"),
+                literal(position, Integer).label("position"),
+                literal(component, Text).label("component"),
+                other_task.id.label("task_id"),
+            ).where(
+                target.farm_id == round_.farm_id,
+                target.animal_id.in_(ids),
+                target.task_id != round_.task_id,
+                *_round_still_asks(component, target, other_round, other_task),
+                # Still lacking here: not excluded, not yet covered.
+                ~exists().where(
+                    HealthRoundExclusion.task_id == round_.task_id,
+                    HealthRoundExclusion.animal_id == target.animal_id,
+                ),
+                ~exists().where(
+                    HealthRoundCoverage.task_id == round_.task_id,
+                    HealthRoundCoverage.animal_id == target.animal_id,
+                    HealthRoundCoverage.component == component,
+                ),
+            )
+        )
+    asks = (branches[0] if len(branches) == 1 else union_all(*branches)).subquery("asks")
+    rows = await db.execute(
+        select(
+            asks.c.animal_id,
+            asks.c.component,
+            Task.id,
+            Task.title_key,
+            Task.title_args,
+            Task.title,
+        )
+        .join(Task, Task.id == asks.c.task_id)
+        .order_by(asks.c.animal_id, asks.c.position, Task.due_date, Task.id)
+    )
+    found: dict[int, list[RoundAsk]] = {}
+    for animal_id, component, task_id, title_key, title_args, title in rows.all():
+        found.setdefault(animal_id, []).append(
+            RoundAsk(
+                task_id=task_id,
+                title_key=title_key,
+                title_args=dict(title_args or {}),
+                title=title,
+                component=component,
+            )
+        )
+    return found
 
 
 @dataclass(frozen=True)
@@ -314,6 +449,11 @@ class RoundCohort:
     course_programmes: tuple[CourseProgramme, ...]
     # A quarantine catch-up round (hfu-02): it asks only its batch's animals.
     catch_up: QuarantineCatchUp | None = None
+    # hfu-04: a whole-herd round's components outside the course while a
+    # course programme gates it by age (HS in the ET + HS round). The kids it
+    # leaves out for their age get the course programmes from the kids'
+    # rounds, and these not before the round's next cycle.
+    young_stock_gap: tuple[str, ...] = ()
 
     def member_clause(self, snapshot_day: date, *, task_id: int | None) -> ColumnElement[bool]:
         conditions: list[ColumnElement[bool]] = [round_eligibility_clause(self.farm_id)]
@@ -484,7 +624,10 @@ async def round_cohort_for_task(db: AsyncSession, task: Task) -> RoundCohort:
     # course round to get it from, so those rounds keep it (as before).
     min_age = max((programme.first_dose_age_months for programme in in_course), default=None)
     course_programmes = in_course if len(in_course) == len(components) else ()
-    return RoundCohort(task.farm_id, components, None, min_age or None, course_programmes)
+    gap = tuple(name for name in components if name not in by_name) if min_age else ()
+    return RoundCohort(
+        task.farm_id, components, None, min_age or None, course_programmes, young_stock_gap=gap
+    )
 
 
 async def round_cohort_has_members(
@@ -730,11 +873,7 @@ async def ensure_round_snapshot(
         .all()
     )
     if not locked_ids:
-        raise ValueError(
-            "No active animal outside batch quarantine can join this round; "
-            "batch quarantine animals follow their quarantine protocol, and kids "
-            "below a course programme's first-dose age follow the young-stock course"
-        )
+        raise ValueError(ROUND_HAS_NO_MEMBERS_DETAIL)
     snapshot_at = utcnow()
     current = HealthRound(
         farm_id=task.farm_id,
@@ -764,7 +903,7 @@ async def ensure_round_snapshot(
     if total == 0:
         # The eligible set emptied between the lock and the insert; the
         # caller's transaction must roll the declaration back.
-        raise ValueError("No active animal outside batch quarantine can join this round")
+        raise ValueError(ROUND_HAS_NO_MEMBERS_DETAIL)
     await precredit_round_coverage(
         db, cohort, current, task.category, snapshot_day, credited_at=snapshot_at
     )

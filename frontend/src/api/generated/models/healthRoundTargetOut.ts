@@ -4,6 +4,7 @@
  * Goat Farm Management API
  * OpenAPI spec version: 2.0.0
  */
+import type { RoundAskOut } from './roundAskOut';
 
 export interface HealthRoundTargetOut {
   animal_id: number;
@@ -17,4 +18,5 @@ export interface HealthRoundTargetOut {
   excluded_at: string | null;
   inclusion_reason: string | null;
   added_at: string;
+  also_asked_by?: RoundAskOut[];
 }

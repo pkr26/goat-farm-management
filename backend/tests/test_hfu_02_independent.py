@@ -548,7 +548,12 @@ async def test_batch_animals_a_closed_round_already_listed_are_not_caught_up(
     )
     added = await client.post(
         f"/api/health/rounds/{ccpp}/targets",
-        json={"animal_ids": arrivals[:hand_listed], "reason": "Vet gave CCPP in the shed"},
+        # hfu-04: a batch animal still in quarantine needs the vet's order.
+        json={
+            "animal_ids": arrivals[:hand_listed],
+            "reason": "Vet gave CCPP in the shed",
+            "quarantine_acknowledged": True,
+        },
         headers=headers,
     )
     assert added.status_code == 200, added.text
@@ -589,7 +594,12 @@ async def test_open_rounds_apply_their_own_rule_keep_an_operator_entry_and_unsta
     )
     by_hand = await client.post(
         f"/api/health/rounds/{ccpp}/targets",
-        json={"animal_ids": [arrivals[0]], "reason": "Vet asked for it early"},
+        # hfu-04: a batch animal still in quarantine needs the vet's order.
+        json={
+            "animal_ids": [arrivals[0]],
+            "reason": "Vet asked for it early",
+            "quarantine_acknowledged": True,
+        },
         headers=headers,
     )
     assert by_hand.status_code == 200, by_hand.text

@@ -9,20 +9,21 @@ import {
   useAddHealthRoundTargetsApiHealthRoundsTaskIdTargetsPost,
   useExcludeHealthRoundTargetsApiHealthRoundsTaskIdExclusionsPost,
 } from "@/api/generated/endpoints";
-import { HealthAnimalPicker } from "@/components/health-target-pickers";
+import { HealthAnimalPicker, type HealthAnimalChoice } from "@/components/health-target-pickers";
 import { PaginationControls } from "@/components/pagination-controls";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useT } from "@/lib/i18n";
+import { useLanguage, type TFn, type Language } from "@/lib/i18n";
 import type { MessageKey } from "@/lib/i18n/en";
-import type { HealthRoundOut } from "@/api/generated/models";
+import type { HealthRoundOut, RoundAskOut } from "@/api/generated/models";
 import { useEnumLabel } from "@/lib/enum-labels";
 import { formatDate } from "@/lib/format";
 import { ApiError } from "@/lib/api-client";
 import { captureFarmScope } from "@/lib/farm-scope-guard";
-import { mapServerError } from "@/lib/server-error-phrases";
+import { mapServerError, QUARANTINE_ROUND_ADDITION_DETAIL } from "@/lib/server-error-phrases";
 import { invalidateFarmData } from "@/lib/query-invalidation";
+import { programmeLabel, resolveTaskTitle } from "@/lib/task-title";
 
 /** The arrival picker's "none" choice: the only way to withdraw a chosen
  *  arrival, so a pending edit can always be cleared. */
@@ -48,6 +49,33 @@ const QUARANTINE_NOTE_KEYS: Readonly<Record<QuarantineNoteKind, readonly [Messag
   later: ["health.round.quarantineNoteLater", "health.round.quarantineNoteLaterOne"],
 };
 
+/** The young-stock note (health-03, hfu-04). A round gated by a course
+ *  programme's age whose other components the kids' rounds do not give (HS
+ *  in the ET + HS round) says what the kids it leaves out miss until next
+ *  year; every other round keeps the general note. */
+function youngStockNote(round: HealthRoundOut, t: TFn, language: Language): { kind: "gap" | "course"; text: string } {
+  const count = round.young_stock_animals ?? 0;
+  const gap = round.young_stock_gap_components ?? [];
+  const age = round.young_stock_min_age_months;
+  if (gap.length > 0 && age != null) {
+    const label = (items: string[]) => items.map((item) => programmeLabel(item, language)).join(", ");
+    const course = round.required_components.filter((item) => !gap.includes(item));
+    return { kind: "gap", text: t(count === 1 ? "health.round.youngStockNoteGapOne" : "health.round.youngStockNoteGap",
+      { count, age, course: label(course), gap: label(gap) }) };
+  }
+  return { kind: "course", text: t(count === 1 ? "health.round.youngStockNoteOne" : "health.round.youngStockNote",
+    { count }) };
+}
+
+/** "Also on <round> for <component>" (hfu-04): another open round still asks
+ *  the animal for the same vaccine until one of them records it. */
+export function alsoAskedByText(ask: RoundAskOut, t: TFn, language: Language): string {
+  return t("health.round.alsoAskedBy", {
+    round: resolveTaskTitle(ask, language),
+    component: programmeLabel(ask.component, language),
+  });
+}
+
 /** A ticked target, a chosen arrival or a reason is a cohort change the
  *  operator has started but not saved. Whitespace cannot change the cohort. */
 function cohortEditPending(selected: number[], arrival: string, reason: string): boolean {
@@ -72,7 +100,7 @@ export function HealthRoundProgress({
   onPendingChange?: (pending: boolean) => void;
   disabled?: boolean;
 }) {
-  const t = useT();
+  const { t, language } = useLanguage();
   const enumLabel = useEnumLabel();
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -80,6 +108,11 @@ export function HealthRoundProgress({
   const [offset, setOffset] = useState(0);
   const [selected, setSelected] = useState<number[]>([]);
   const [arrival, setArrival] = useState("");
+  /** The picked animal, when the picker knows it (hfu-04). */
+  const [arrivalChoice, setArrivalChoice] = useState<HealthAnimalChoice | null>(null);
+  /** The server refused the addition as a batch-quarantine animal (409). */
+  const [quarantineRefused, setQuarantineRefused] = useState(false);
+  const [quarantineAck, setQuarantineAck] = useState(false);
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   /** Whether the last report told the parent an edit is pending; an unmount
@@ -102,7 +135,14 @@ export function HealthRoundProgress({
   const add = useAddHealthRoundTargetsApiHealthRoundsTaskIdTargetsPost();
   const exclude = useExcludeHealthRoundTargetsApiHealthRoundsTaskIdExclusionsPost();
   const busy = disabled || start.isPending || add.isPending || exclude.isPending;
-  const canAdd = Boolean(arrival) && Boolean(reason.trim());
+  // A purchase-batch animal in quarantine gets its doses from its batch
+  // schedule: adding it needs the vet's order, ticked (hfu-04).
+  const pickedInQuarantine = arrivalChoice !== null && arrivalChoice.value === arrival && arrivalChoice.inBatchQuarantine;
+  const quarantineAdd = Boolean(arrival) && (pickedInQuarantine || quarantineRefused);
+  /** An animal and a reason are in place: the user is preparing an addition,
+   *  whether or not it still waits for the vet's box. */
+  const addPrepared = Boolean(arrival) && Boolean(reason.trim());
+  const canAdd = addPrepared && (!quarantineAdd || quarantineAck);
   const canExclude = selected.length > 0 && Boolean(reason.trim());
   async function change(kind: "start" | "add" | "exclude") {
     if (busy) return;
@@ -111,7 +151,11 @@ export function HealthRoundProgress({
     try {
       if (kind === "start") await start.mutateAsync({ taskId });
       else {
-        const data = { animal_ids: kind === "add" ? [Number(arrival)] : selected, reason: reason.trim() };
+        const data = {
+          animal_ids: kind === "add" ? [Number(arrival)] : selected,
+          reason: reason.trim(),
+          ...(kind === "add" && quarantineAdd && quarantineAck ? { quarantine_acknowledged: true } : {}),
+        };
         if (kind === "add") await add.mutateAsync({ taskId, data });
         else await exclude.mutateAsync({ taskId, data });
       }
@@ -120,6 +164,9 @@ export function HealthRoundProgress({
       if (!mounted.current) return;
       setSelected([]);
       setArrival("");
+      setArrivalChoice(null);
+      setQuarantineRefused(false);
+      setQuarantineAck(false);
       setReason("");
       reportEdit({ selected: [], arrival: "", reason: "" });
       onCohortChange();
@@ -127,22 +174,37 @@ export function HealthRoundProgress({
       if (!mounted.current || !stillOwnsFarm()) return;
       toast.success(t("health.round.changed"));
     } catch (err) {
-      if (stillOwnsFarm() && mounted.current) setError(err instanceof ApiError
+      if (!stillOwnsFarm() || !mounted.current) return;
+      // The picked animal and the reason stay: tick the box and add again.
+      if (kind === "add" && err instanceof ApiError && err.status === 409
+        && err.detail === QUARANTINE_ROUND_ADDITION_DETAIL) {
+        setQuarantineRefused(true);
+        setQuarantineAck(false);
+      }
+      setError(err instanceof ApiError
         ? mapServerError(t, err.detail, err.status, err.code)
         : t("common.somethingWentWrong"));
     }
   }
+  const nothingToStart = round !== undefined && round.task_status === "PENDING" && round.available_additions === 0;
   /** Enter in the shared reason field runs the one action it can mean, and
-   *  nothing when both or neither are ready. It never falls through to a form
-   *  submit: the record write is immutable. */
+   *  nothing when both or neither are being prepared. It is decided by what is
+   *  prepared, not by what is ready: an addition still waiting for the vet's
+   *  box blocks Enter rather than letting it fall through to an exclusion with
+   *  the reason typed for the addition (hfu-04). It never falls through to a
+   *  form submit: the record write is immutable. */
   function onReasonKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key !== "Enter") return;
     // The Enter that commits an input-method composition (Telugu keyboards)
     // only finishes the word; Safari reports it as keyCode 229.
     if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
     event.preventDefault();
-    if (event.repeat || busy || canAdd === canExclude) return;
-    void change(canAdd ? "add" : "exclude");
+    if (event.repeat || busy || addPrepared === canExclude) return;
+    if (addPrepared) {
+      if (canAdd) void change("add");
+      return;
+    }
+    void change("exclude");
   }
   return (
     <section aria-label={t("health.round.title")} className="space-y-3 rounded-lg border p-3 text-sm">
@@ -162,15 +224,18 @@ export function HealthRoundProgress({
             {t(QUARANTINE_NOTE_KEYS[quarantineNoteKind(round)][round.quarantine_animals === 1 ? 1 : 0],
               { count: round.quarantine_animals ?? 0 })}</p>
         ) : null}
-        {(round.young_stock_animals ?? 0) > 0 ? (
-          <p data-testid="round-young-stock-note" className="text-muted-foreground">
-            {t("health.round.youngStockNote", { count: round.young_stock_animals ?? 0 })}</p>
-        ) : null}
+        {(round.young_stock_animals ?? 0) > 0 ? (() => {
+          const note = youngStockNote(round, t, language);
+          return <p data-testid="round-young-stock-note" data-note={note.kind}
+            className="text-muted-foreground">{note.text}</p>;
+        })() : null}
         {!round.initialized ? <>
           <Button type="button" disabled={busy || round.task_status !== "PENDING" || round.available_additions === 0}
+            aria-describedby={nothingToStart ? `round-nothing-to-start-${taskId}` : undefined}
             onClick={() => void change("start")}>{t("health.round.start")}</Button>
-          {round.task_status === "PENDING" && round.available_additions === 0 ? (
-            <p data-testid="round-nothing-to-start" className="text-muted-foreground">{t("health.round.nothingToStart")}</p>
+          {nothingToStart ? (
+            <p id={`round-nothing-to-start-${taskId}`} data-testid="round-nothing-to-start"
+              className="text-muted-foreground">{t("health.round.nothingToStart")}</p>
           ) : null}
         </> : <>
           <p className="text-xs text-muted-foreground">{t("health.round.snapshot", { date: formatDate(round.snapshot_at) })}</p>
@@ -179,7 +244,7 @@ export function HealthRoundProgress({
             disabled={busy} onChange={(event) => onComponentChange(event.target.value)}
             className="h-10 w-full rounded-md border bg-background px-3">
             <option value="">{t("health.round.pickComponent")}</option>
-            {round.required_components.map((item) => <option key={item} value={item}>{item}</option>)}
+            {round.required_components.map((item) => <option key={item} value={item}>{programmeLabel(item, language)}</option>)}
           </select>
           <ul className="max-h-52 space-y-2 overflow-y-auto">
             {round.targets.map((target) => <li key={target.animal_id} className="rounded border p-2">
@@ -198,10 +263,20 @@ export function HealthRoundProgress({
                 <span data-testid={`round-target-bucket-${target.animal_id}`} className="text-muted-foreground">
                   {t("health.round.bucket", { bucket: enumLabel("bucket", target.current_bucket) })}</span>
               </label>
-              <p>{t("health.round.coverage")}: {target.covered_components.join(", ") || "—"}</p>
+              <p>{t("health.round.coverage")}: {target.covered_components
+                .map((item) => programmeLabel(item, language)).join(", ") || "—"}</p>
               {target.earlier_dose_components?.length ? (
                 <p data-testid={`round-target-earlier-${target.animal_id}`} className="text-muted-foreground">
-                  {t("health.round.coveredEarlier", { components: target.earlier_dose_components.join(", ") })}</p>
+                  {t("health.round.coveredEarlier", { components: target.earlier_dose_components
+                    .map((item) => programmeLabel(item, language)).join(", ") })}</p>
+              ) : null}
+              {target.also_asked_by?.length ? (
+                <div data-testid={`round-target-also-asked-${target.animal_id}`} data-tone="warning"
+                  className="space-y-1 font-medium text-warning-tint-foreground">
+                  {target.also_asked_by.map((ask) => (
+                    <p key={`${ask.task_id}-${ask.component}`}>{alsoAskedByText(ask, t, language)}</p>
+                  ))}
+                </div>
               ) : null}
               {target.exclusion_reason ? <p>{t("health.round.exclusion")}: {target.exclusion_reason}</p> : null}
             </li>)}
@@ -212,11 +287,32 @@ export function HealthRoundProgress({
             <Label htmlFor={`round-arrival-${taskId}`}>{t("health.round.addAnimal")}</Label>
             <HealthAnimalPicker id={`round-arrival-${taskId}`} value={arrival} disabled={busy}
               staticOptions={[{ value: NO_ARRIVAL, label: t("common.none") }]}
+              onAnimalChange={(choice) => {
+                // A new pick is judged afresh: its own warning, an unticked box.
+                setArrivalChoice(choice);
+                setQuarantineRefused(false);
+                setQuarantineAck(false);
+              }}
               onValueChange={(value) => {
                 const next = value === NO_ARRIVAL ? "" : value;
                 setArrival(next);
+                if (next === "") setArrivalChoice(null);
                 reportEdit({ arrival: next });
               }} />
+            {quarantineAdd ? (
+              <div data-testid="round-quarantine-add" data-tone="warning"
+                className="space-y-2 rounded-md border border-warning/50 bg-warning-tint p-2 text-warning-tint-foreground dark:border-warning/40">
+                <p data-testid="round-quarantine-add-warning">
+                  {t(round.quarantine_joins_on_release === true
+                    ? "health.round.quarantineAddWarning" : "health.round.quarantineAddWarningLater",
+                  { tag: arrivalChoice?.value === arrival ? arrivalChoice.tagNumber : `#${arrival}` })}</p>
+                <label className="flex items-center gap-2 font-medium">
+                  <input type="checkbox" data-testid="round-quarantine-add-confirm" checked={quarantineAck}
+                    disabled={busy} onChange={(event) => setQuarantineAck(event.target.checked)} />
+                  {t("health.round.quarantineAddConfirm")}
+                </label>
+              </div>
+            ) : null}
             <Label htmlFor={`round-reason-${taskId}`}>{t("health.round.reason")}</Label>
             <Input id={`round-reason-${taskId}`} data-testid="round-reason" value={reason} maxLength={2000}
               disabled={busy} onKeyDown={onReasonKeyDown}

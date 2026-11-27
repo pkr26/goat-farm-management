@@ -17,6 +17,18 @@
 
 import type { TFn } from "@/lib/i18n";
 
+/** 409 from POST /api/health/rounds/{id}/targets (backend api/health.py
+ *  QUARANTINE_ROUND_ADDITION_DETAIL, hfu-04): the picked animal is a purchase
+ *  batch's animal still in quarantine, and the addition did not carry
+ *  quarantine_acknowledged. The round panel shows its confirmation box on it. */
+export const QUARANTINE_ROUND_ADDITION_DETAIL =
+  "A selected animal is in purchase-batch quarantine and its batch schedule gives its vaccines and deworming; add it only if the vet ordered this dose during quarantine (quarantine_acknowledged)";
+
+/** 422 from POST /api/health/rounds/{id}/start (backend services/health_rounds.py
+ *  ROUND_HAS_NO_MEMBERS_DETAIL): nobody the round's rule admits is on the farm. */
+const ROUND_HAS_NO_MEMBERS_DETAIL =
+  "No active animal outside batch quarantine can join this round; batch quarantine animals follow their quarantine protocol, and kids below a course programme's first-dose age follow the young-stock course";
+
 // Backend error code → catalog key. Codes come from the backend's ERROR_CODES_BY_STATUS
 // (401/403/422/429) and the RFC 9457-style 409 conflict families, all stable across
 // detail-wording changes.
@@ -39,6 +51,8 @@ const PHRASES: Record<string, Parameters<TFn>[0]> = {
   "Task is not pending": "serverErrors.taskNotPending",
   "Use the linked form to complete this duty": "serverErrors.useLinkedForm",
   "This duty is not due yet": "serverErrors.notDueYet",
+  // 409 from a herd round's start, exclusion or linked record before its due date.
+  "This linked health duty is not due yet": "serverErrors.notDueYet",
   "Current password is incorrect.": "serverErrors.currentPasswordIncorrect",
   "Idempotency-Key was already used with a different request":
     "serverErrors.idempotencyConflict",
@@ -52,6 +66,9 @@ const PHRASES: Record<string, Parameters<TFn>[0]> = {
   // generic VALIDATION_ERROR sentence and the Telugu crew reads why.
   "This ration contains ammonium chloride (a urine acidifier for male kids) and this bucket can hold pregnant or lactating does, who must not be fed it. If it was really fed, record it again with acidifier_acknowledged set to true.":
     "serverErrors.acidifierForDoes",
+  // hfu-04: the round panel's own sentences, in the worker's language.
+  [QUARANTINE_ROUND_ADDITION_DETAIL]: "serverErrors.quarantineRoundAddition",
+  [ROUND_HAS_NO_MEMBERS_DETAIL]: "health.round.nothingToStart",
 };
 
 // Status-shaped rules where the exact string is less stable than the shape. The backend

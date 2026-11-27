@@ -60,6 +60,7 @@ from ..schemas.health import (
     MovementRestrictionActionOut,
     MovementRestrictionClearIn,
     MovementRestrictionHistoryOut,
+    RoundAskOut,
     ScheduleOut,
     ScheduleRowOut,
     ScheduleTemplateListOut,
@@ -84,6 +85,7 @@ from ..services import (
     validated_template,
 )
 from ..services.health_rounds import (
+    RoundAsk,
     add_round_coverage,
     credit_open_rounds,
     ensure_round_snapshot,
@@ -91,6 +93,7 @@ from ..services.health_rounds import (
     is_herd_round,
     joins_released_batches,
     open_round_task_ids,
+    other_rounds_asking,
     precredit_round_coverage,
     recorded_components,
     require_round_targets,
@@ -114,6 +117,18 @@ HEALTH_LOOKUP_MAX_LIMIT = 100
 # round: past it the total is reported unknown and each set still records.
 MAX_PARTIAL_PREVIEW_MATCH_COUNT = 10_000
 
+# hfu-04: an explicit round addition of a purchase-batch animal still in
+# quarantine (in_batch_quarantine_clause) needs quarantine_acknowledged. Its
+# batch protocol gives deworming, PPR, ET+TT, Goat Pox and FMD, and the
+# batch's release lists it in the open whole-herd rounds, so adding it by
+# hand asks for a second live dose within days. Byte-pinned by the client,
+# which then shows the confirmation box.
+QUARANTINE_ROUND_ADDITION_DETAIL = (
+    "A selected animal is in purchase-batch quarantine and its batch schedule gives its "
+    "vaccines and deworming; add it only if the vet ordered this dose during quarantine "
+    "(quarantine_acknowledged)"
+)
+
 
 async def _round_task(
     db: DbSession, farm: CurrentFarm, task_id: int, *, lock: bool = False
@@ -125,6 +140,16 @@ async def _round_task(
     if task is None or not is_herd_round(task):
         raise HTTPException(status_code=404, detail="Herd health duty not found")
     return task
+
+
+def _round_ask_out(ask: RoundAsk) -> RoundAskOut:
+    return RoundAskOut(
+        task_id=ask.task_id,
+        title_key=ask.title_key,
+        title_args=ask.title_args,
+        title=ask.title,
+        component=ask.component,
+    )
 
 
 async def _round_out(
@@ -236,6 +261,13 @@ async def _round_out(
                 coverage.setdefault(animal_id, []).append(component)
                 if before_joining:
                     earlier.setdefault(animal_id, []).append(component)
+        # hfu-04: one statement for the page, never one per target. A closed
+        # round asks nothing more, so only an open one marks its overlaps.
+        asks = (
+            await other_rounds_asking(db, round_, [row[0].animal_id for row in rows])
+            if rows and task.status == TaskStatus.PENDING.value
+            else {}
+        )
         for target, animal, exclusion in rows:
             targets.append(
                 HealthRoundTargetOut(
@@ -250,6 +282,7 @@ async def _round_out(
                     excluded_at=exclusion.recorded_at if exclusion is not None else None,
                     inclusion_reason=target.inclusion_reason,
                     added_at=target.added_at,
+                    also_asked_by=[_round_ask_out(ask) for ask in asks.get(animal.id, [])],
                 )
             )
     return HealthRoundOut(
@@ -269,6 +302,12 @@ async def _round_out(
         quarantine_joins_on_release=joins_released_batches(task)
         and (task.status == TaskStatus.PENDING.value or round_ is not None),
         young_stock_animals=young_stock_animals,
+        # The kids this round leaves to the course for their age get only the
+        # course's programmes there (hfu-04: no HS before next May's round).
+        young_stock_gap_components=(
+            list(cohort.young_stock_gap) if left_to_course is not None else []
+        ),
+        young_stock_min_age_months=(cohort.min_age_months if left_to_course is not None else None),
         targets=targets,
         limit=limit,
         offset=offset,
@@ -323,6 +362,11 @@ async def start_health_round(
         .with_for_update(read=True, key_share=True)
     )
     task = await _writable_round_task(db, farm, task_id, user, membership)
+    if task.due_date > today(farm.timezone):
+        # A snapshot declares today's cohort and pre-credits today's doses: a
+        # round due later would declare it early. The same due-date fence as
+        # an exclusion and linked treatment evidence (hfu-04).
+        raise lifecycle_conflict(detail="This linked health duty is not due yet")
     try:
         # Pre-credit is measured from the farm's business date (the default).
         round_ = await ensure_round_snapshot(db, task)
@@ -371,6 +415,22 @@ async def _change_round_targets(
         raise lifecycle_conflict(detail="This linked health duty is not due yet")
     if round_ is None:
         raise stale_state_conflict(detail="Start the herd round before changing targets")
+    if not exclude and not payload.quarantine_acknowledged:
+        # hfu-04: a purchase-batch animal still in quarantine (the locked
+        # rows' twin of in_batch_quarantine_clause) gets deworming, PPR,
+        # ET+TT, Goat Pox and FMD from its batch protocol, and the release
+        # lists it in the open whole-herd rounds. Adding one by hand asks for
+        # a second live dose within days, so it needs the vet's order. Checked
+        # before any insert; an animal already listed is a replay, and an
+        # inactive one gets its own refusal below.
+        for animal in animals:
+            if (
+                animal.status == AnimalStatus.ACTIVE.value
+                and animal.current_bucket == Bucket.QUARANTINE.value
+                and animal.purchase_batch_id is not None
+                and await db.get(HealthRoundTarget, (task.id, animal.id)) is None
+            ):
+                raise lifecycle_conflict(detail=QUARANTINE_ROUND_ADDITION_DETAIL)
     added_ids: list[int] = []
     for animal in animals:
         target = await db.get(HealthRoundTarget, (task.id, animal.id))
@@ -566,6 +626,11 @@ async def health_animal_options(
                     animal.movement_restricted or animal.suspected_scheduled_disease
                 ),
                 restriction_version=animal.restriction_version,
+                # The python twin of in_batch_quarantine_clause (hfu-04).
+                in_batch_quarantine=(
+                    animal.current_bucket == Bucket.QUARANTINE.value
+                    and animal.purchase_batch_id is not None
+                ),
             )
             for animal in result.scalars()
         ],
@@ -859,6 +924,9 @@ class _BulkTargetSnapshot(NamedTuple):
     # health-05: only an allow_partial herd-round preview sets these.
     has_more: bool
     matching_count: int | None
+    # hfu-04: a herd-round preview's other open rounds per target (aligned
+    # with ids); empty for any other review.
+    also_asked_by: list[list[RoundAskOut]]
 
 
 async def _bulk_target_snapshot(
@@ -874,6 +942,8 @@ async def _bulk_target_snapshot(
     target_limit = MAX_BULK_BUCKET_TARGETS if target.scope == "bucket" else MAX_BULK_HEALTH_TARGETS
     # health-05: a started herd round's preview may return its pen in sets.
     partial = False
+    # hfu-04: the herd round under review, whose overlaps each row reports.
+    herd_round: HealthRound | None = None
     filters: list[ColumnElement[bool]] = [
         Animal.farm_id == farm_id,
         Animal.status == AnimalStatus.ACTIVE.value,
@@ -939,6 +1009,7 @@ async def _bulk_target_snapshot(
             # non-excluded, uncovered round targets (require_round_targets),
             # and the animals it records drop out of the next preview.
             partial = target.allow_partial
+            herd_round = round_
         elif target.scope != "batch" or task.purchase_batch_id != target.purchase_batch_id:
             raise HTTPException(
                 status_code=422, detail="Health preview scope must match the linked batch"
@@ -996,6 +1067,12 @@ async def _bulk_target_snapshot(
             )
     ids = [int(row.id) for row in rows]
     ages = [animal.age_months_on(reference_date) for animal in rows]
+    also_asked_by: list[list[RoundAskOut]] = []
+    if herd_round is not None and target.round_component is not None:
+        # Another open round asking the same animal for the same vaccine:
+        # the crew must give it once (one statement for the whole set).
+        asks = await other_rounds_asking(db, herd_round, ids, [target.round_component])
+        also_asked_by = [[_round_ask_out(ask) for ask in asks.get(id_, [])] for id_ in ids]
     return _BulkTargetSnapshot(
         ids=ids,
         identities=[
@@ -1005,6 +1082,7 @@ async def _bulk_target_snapshot(
         ages=ages,
         has_more=has_more,
         matching_count=matching_count,
+        also_asked_by=also_asked_by,
     )
 
 
@@ -1039,6 +1117,7 @@ async def preview_bulk_event_targets(
         ),
         has_more=snapshot.has_more,
         matching_count=snapshot.matching_count,
+        target_animal_also_asked_by=snapshot.also_asked_by,
     )
 
 
