@@ -56,6 +56,7 @@ COPY backend/scripts/compose_env_guard.py ./scripts/compose_env_guard.py
 COPY backend/scripts/rekey_totp_secrets.py ./scripts/rekey_totp_secrets.py
 COPY backend/scripts/totp_breakglass.py ./scripts/totp_breakglass.py
 COPY backend/scripts/repair_round_quarantine_targets.py ./scripts/repair_round_quarantine_targets.py
+COPY backend/scripts/report_vaccination_gaps.py ./scripts/report_vaccination_gaps.py
 
 # pip and uv are build-time tools: the runtime executes only /app/.venv.
 # pip vendors its own dependency copies (msgpack, setuptools, requests, …)

@@ -37,6 +37,7 @@ backend/scripts/*
 !backend/scripts/rekey_totp_secrets.py
 !backend/scripts/totp_breakglass.py
 !backend/scripts/repair_round_quarantine_targets.py
+!backend/scripts/report_vaccination_gaps.py
 **/__pycache__
 .dockerignore
 docker-compose.yml

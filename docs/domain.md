@@ -64,13 +64,14 @@ refuse, fail-closed) until a vet records a referenced clearance. The dashboard's
   purge (see [Data retention](data-retention.md#terminal-duties-and-the-husbandry-cadence)).
   Herd-level VACCINE/DEWORMING rounds declare their target animals and required
   components. Recording a health event starts a round; completion requires coverage for
-  every required animal/component or an attributed exclusion. One bucket or one vaccine cannot close an incomplete
-  multi-bucket round. One reviewed bulk record carries at most 250 animals of a bucket. A
-  round's review (`POST /api/health/events/preview` with `allow_partial`) therefore
-  returns a bucket's animals still needing the component in sets of 250 in animal-id
-  order, with `has_more` and the number still needing it (`matching_count`, counted up to
-  10,000), instead of refusing the bucket; each recorded set drops out of the next
-  review. An unlinked or batch-protocol review stays one exact whole-scope snapshot.
+  every required animal/component or an attributed exclusion. One bucket or one vaccine
+  cannot close an incomplete multi-bucket round. One reviewed bulk record carries at most
+  250 animals of a bucket. A round's review (`POST /api/health/events/preview` with
+  `allow_partial`) therefore returns a bucket's animals still needing the component in
+  sets of 250 in animal-id order, with `has_more` and the number still needing it
+  (`matching_count`, counted up to 10,000), instead of refusing the bucket; each recorded
+  set drops out of the next review. An unlinked or batch-protocol review stays one exact
+  whole-scope snapshot.
 - **Who a herd round targets**: every ACTIVE animal except a purchase batch's animals
   still in QUARANTINE. Those follow their batch's 45-day protocol (day-4 deworming,
   day-10 PPR, day-20 ET+TT, day-30 Goat Pox, day-40 FMD), so a round never asks for a
@@ -243,7 +244,14 @@ and PPR, Goat Pox and FMD at about 4 months, so expect the vet to change them.
   (18 days after a dose rather than 25, or up to 7 days before the vet's date). An
   animal due after the 8th waits for the next month's round, up to about 3 weeks late.
   The 120-day catch-up picks up kids already past their age; older animals without a
-  valid dose fall to the next whole-herd round.
+  valid dose fall to the next whole-herd round. A round keeps the list it was declared
+  with: an animal registered, or a lone dose recorded, after the month's round was
+  declared is not on it, and no kids' or booster round asks for that dose when next
+  month's window does not reach it. At go-live,
+  `backend/scripts/report_vaccination_gaps.py` lists both kinds of gap, with the next
+  whole-herd round and the open round to add the animal to, and the round that asks
+  for each other dose due this or next month (see
+  [Field workflows](field-workflows.md#going-live-with-health-records)).
 - **Valid dose.** A dose counts for the course only if it was given no earlier than 14
   days before the programme's first-dose age; a 2-month FMD dose is not a first dose. An
   animal with no recorded birth date has no age to check, so any dose counts. The

@@ -30,6 +30,21 @@
 -- masking_task_ids / masking_titles are the rows the old rule matched.
 -- Phantom rounds that a short retention setting already re-created cannot be
 -- told apart from genuine late rounds by this query; review those by hand.
+--
+-- What it does not predict:
+-- * Farms west of UTC may get one extra overdue round that is not listed
+--   here: the release takes the backfill floor's creation and first-animal
+--   dates on the farm-local calendar (health-11), which for such a farm can
+--   be the evening before the UTC date, so a month the old UTC floor skipped
+--   is backfilled. No old rule masked it, so this query cannot see it. Check
+--   for off-app doses before dosing any overdue round after the upgrade.
+-- * Rounds for farms whose only stock is a purchase batch still in
+--   quarantine are listed here but deferred: the sweep creates no herd round
+--   until the batch is released (health-02), and the late backfill then
+--   creates the round pre-credited with the batch's protocol doses.
+-- * The kids' first-dose and booster rounds the first sweep also issues
+--   (health-03) are not herd rounds of this calendar: list them with
+--   backend/scripts/report_vaccination_gaps.py after the upgrade.
 WITH params AS (
     SELECT now() AS as_of
 ),

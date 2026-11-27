@@ -208,8 +208,68 @@ before any upgrade or downgrade.
 
 ## Upgrade notes
 
-One-off steps a particular release needs after its migrations and rollout, before the
-farm works the records they concern.
+One-off steps a particular release needs before or after its migrations and rollout,
+before the farm works the records they concern.
+
+### Retention settings
+
+This release checks the two task-retention horizons when it starts (see
+[Data retention](data-retention.md#terminal-duties-and-the-husbandry-cadence)). Check the
+production env file before rolling out:
+
+- `GOATFARM_RETENTION_TERMINAL_TASK_DAYS` must be at least 400 (the new default). A
+  lower value refuses to boot.
+- `GOATFARM_RETENTION_CADENCE_ROUND_DAYS` is new (default 1,200) and must be at least
+  the terminal setting. If `GOATFARM_RETENTION_TERMINAL_TASK_DAYS` is set above 1,200,
+  also set `GOATFARM_RETENTION_CADENCE_ROUND_DAYS` to at least that value, or the app
+  refuses to boot.
+
+### Vaccination records at go-live
+
+This release also brings the herd-round fixes and the kids' vaccination course. Its
+one-off steps run in this order; the farm side is the
+[go-live checklist](field-workflows.md#going-live-with-health-records):
+
+1. Before rolling out, run the read-only diagnostic
+   `backend/scripts/diagnose_suppressed_herd_rounds.sql` (see
+   [Data retention](data-retention.md#herd-round-identity-and-the-pre-deploy-diagnostic))
+   and go through it with the owner. Its header says what it does not predict: a farm
+   west of UTC may get one more overdue round, and a farm whose only stock is a batch in
+   quarantine gets its listed rounds only after the release, pre-credited. Then the owner
+   records the doses already given off the app (step 1 of the checklist), while the old
+   release is still serving.
+2. Roll out. The first cadence sweep runs
+   `GOATFARM_CADENCE_MATERIALIZATION_INTERVAL_SECONDS` (300 by default) after the API
+   starts. Besides the rounds the diagnostic listed, it creates this month's kids'
+   first-vaccination and booster rounds with the 120-day catch-up. They list every
+   grower whose first-dose date falls between 120 days before this month's 1st and the
+   8th (growers up to about 7 months old) and that still lacks a recorded valid dose, and
+   every animal, adults included, whose only recorded FMD, ET or Goat Pox dose has its
+   booster date in that window. A grower further past its first-dose date is in no kids'
+   round: its first ask is the next whole-herd round of the vaccine.
+3. Run the repair, `scripts/repair_round_quarantine_targets.py`, as described in
+   [Herd rounds opened before the upgrade](#herd-rounds-opened-before-the-upgrade):
+   dry-run first, then `--apply` with the owner's consent.
+4. Run the vaccination gap report once the first sweep has run, and go through it with the
+   owner (step 3 of the checklist). It writes nothing (every transaction is read-only):
+
+   ```bash
+   docker compose --env-file /secure/goatfarm.production.env \
+     -f docker-compose.production.yml run --rm --no-deps migrate \
+     python scripts/report_vaccination_gaps.py --farm-id 7
+   ```
+
+   It lists, per farm on its own date: first doses no round asks for and no kids' round
+   will (growers past the catch-up, and kids due this month that this month's kids'
+   round, already issued, does not list), with the next herd round that gives the
+   vaccine; the first doses due this or next month, with the round that asks or will
+   ask for each; and the lone doses whose booster is due this or next month, with that
+   round (`round=none` when no round will, `adult` when older than 12 months). A round
+   on the board keeps the list the sweep gave it, so an animal registered or a dose
+   recorded after the sweep is not in it: the report then names the open round to add
+   it to (`add_to=`). Name the farm with `--farm-id` (repeatable), or use
+   `--all-farms`. Run it again after the owner has recorded or added what it listed,
+   and act on any new line.
 
 ### Herd rounds opened before the upgrade
 

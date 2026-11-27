@@ -32,8 +32,9 @@ the round again. Workers following the board then vaccinate or deworm the herd t
 and the duplicates inflate overdue alerts. The old 365-day default had a gap even
 without any change: a span containing 29 February deleted a round completed on the 1st
 of its month one day before its anniversary. For example, the September 2027 FMD round
-completed at 10:00 IST on 1 September 2027 was deleted by the sweep on 31 August 2028.
-The cadence sweep that day re-issued it, about 11 months overdue.
+completed at 10:00 IST on 1 September 2027 would have been deleted under the old 365-day
+default by the sweep on 31 August 2028, and the cadence sweep that day would have
+re-issued it, about 11 months overdue.
 
 Two settings now protect this history. Both are validated at boot:
 
@@ -42,18 +43,20 @@ Two settings now protect this history. Both are validated at boot:
   A deployment that sets a lower value now **refuses to boot**. Release note: raise it
   to at least 400 before upgrading.
 - **`GOATFARM_RETENTION_CADENCE_ROUND_DAYS`**: default 1,200, minimum 400, and never
-  less than the terminal setting. Herd-level rows (no animal, no purchase batch) whose
-  `title_key` is a herd round series are kept until this horizon. The series are
-  `fmd_vaccination_round`, `et_hs_premonsoon_round`, `goat_pox_round`, `ccpp_round`,
-  `deworming_round`, `ppr_vaccination_round`, the young-stock course's
+  less than the terminal setting: a deployment that sets
+  `GOATFARM_RETENTION_TERMINAL_TASK_DAYS` above 1,200 must raise this one to at least
+  the same value, or it **refuses to boot**. Herd-level rows (no animal, no purchase
+  batch) whose `title_key` is a herd round series are kept until this horizon. The
+  series are `fmd_vaccination_round`, `et_hs_premonsoon_round`, `goat_pox_round`,
+  `ccpp_round`, `deworming_round`, `ppr_vaccination_round`, the young-stock course's
   `young_stock_first_dose_round` and `young_stock_booster_round`, and the
   `quarantine_release_catch_up_round` a purchase batch's release issues for the CCPP or
   HS the herd had while the batch was in quarantine (`CADENCE_HERD_ROUND_KEYS` in
-  `cadence.py`). Health-round targets, coverage and
-  attributed exclusions are deleted with their task by a foreign-key cascade. Keeping
-  the round therefore also keeps the record of which animals were dosed or excluded,
-  and why, for more than three years. That is long enough for a 3-yearly PPR
-  programme if the farm's veterinarian adopts one.
+  `cadence.py`). Health-round targets, coverage and attributed exclusions are deleted
+  with their task by a foreign-key cascade. Keeping the round therefore also keeps the
+  record of which animals were dosed or excluded, and why, for more than three years.
+  That is long enough for a 3-yearly PPR programme if the farm's veterinarian adopts
+  one.
 
 These rounds add 8 duties per farm per year: 7 calendar rounds and 1 PPR round. The
 young-stock course adds up to 5 a month (two first-vaccination rounds and three booster

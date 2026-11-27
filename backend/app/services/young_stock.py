@@ -329,33 +329,41 @@ def _first_dose_due(age_months: int, anchor: date) -> ColumnElement[bool]:
     return and_(_dob().is_not(None), milestone >= window_start, milestone <= window_end)
 
 
+def booster_date(event: type[HealthEvent], programme: CourseProgramme) -> ColumnElement[date]:
+    """The booster date ``event``, a lone dose of ``programme``, gives.
+
+    The dose's vet-set next-due date when it has one (the schema requires a
+    next-due authority with it), as on the schedule page, which then shows
+    that date as next due; otherwise the dose plus the programme's booster
+    interval. Only meaningful for a programme with a booster interval.
+    """
+    return func.coalesce(
+        event.next_due_date,
+        cast(event.date + func.make_interval(0, 0, 0, programme.booster_days or 0), Date),
+    )
+
+
 def _booster_due(
     programme: CourseProgramme, anchor: date, snapshot_day: date
 ) -> ColumnElement[bool]:
-    """The animal's only valid dose of ``programme`` has its booster date in
-    ``anchor``'s cohort window.
+    """The animal's only valid dose of ``programme`` has its booster date
+    (booster_date) in ``anchor``'s cohort window.
 
-    The booster date is the dose's vet-set next-due date when it has one (the
-    schema requires a next-due authority with it), as on the schedule page,
-    which then shows that date as next due; otherwise the dose plus the
-    programme's booster interval. A programme without a booster interval
-    (PPR) has no booster round, so no booster is ever due.
+    A programme without a booster interval (PPR) has no booster round, so no
+    booster is ever due.
     """
     if not programme.booster_days:
         return false()
     window_start, window_end = cohort_window(anchor)
     lone = aliased(HealthEvent)
     other = aliased(HealthEvent)
-    booster_date = func.coalesce(
-        lone.next_due_date,
-        cast(lone.date + func.make_interval(0, 0, 0, programme.booster_days), Date),
-    )
+    lone_booster_date = booster_date(lone, programme)
     return (
         exists()
         .where(
             _valid_dose(lone, programme, snapshot_day),
-            booster_date >= window_start,
-            booster_date <= window_end,
+            lone_booster_date >= window_start,
+            lone_booster_date <= window_end,
             ~exists()
             .where(_valid_dose(other, programme, snapshot_day), other.id != lone.id)
             .correlate_except(other),

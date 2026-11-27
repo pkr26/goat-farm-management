@@ -85,6 +85,111 @@ Farm-born kids get their own duties; they no longer wait for the next whole-herd
   the pen's last set the dialog closes as usual. An event not linked to a round still
   covers at most 250 animals of a pen at once.
 
+## Going live with health records
+
+The kids' and booster rounds decide whom to list from the doses recorded in the app. On a
+farm that has only just started recording, the first rounds after the upgrade can
+therefore miss some growers and ask again for doses others already had. Work through
+these steps with the farm owner once, when the release goes live (the server side, and
+its order, is in [Deployment](deployment.md#vaccination-records-at-go-live)):
+
+1. **Before the first sweep after the upgrade, record the doses already given.** For each
+   animal, record every earlier FMD, PPR, ET, Goat Pox, CCPP, HS and deworming dose you
+   know of, with the date it was really given: on the health form pick the animal, the
+   type (Vaccine or Deworming) and the vaccine in "Schedule/template name". Do it before
+   the upgrade, on the release still serving: the new release's first sweep runs a few
+   minutes after it starts and puts this month's kids' and booster rounds on the board. A
+   dose recorded later still counts, by each round's own rule, in the open rounds that
+   list the animal, but until it is recorded they ask for it. Record the booster as well
+   as the first dose: an animal with only one recorded FMD, ET or Goat Pox dose, adults
+   included, is listed by a booster round when that dose is recent (its booster date is
+   less than about four months before this month's 1st).
+2. **Settle the rounds opened before the upgrade.** Run the repair as a dry-run, go
+   through its report with the owner (see
+   [Deployment](deployment.md#herd-rounds-opened-before-the-upgrade)), and run it with
+   `--apply` only once the owner agrees:
+
+   ```bash
+   docker compose --env-file /secure/goatfarm.production.env \
+     -f docker-compose.production.yml run --rm --no-deps migrate \
+     python scripts/repair_round_quarantine_targets.py --farm-id 7
+   docker compose --env-file /secure/goatfarm.production.env \
+     -f docker-compose.production.yml run --rm --no-deps migrate \
+     python scripts/repair_round_quarantine_targets.py --farm-id 7 --apply
+   ```
+
+3. **Run the gap report** once the first sweep has put this month's rounds on the board.
+   It writes nothing:
+
+   ```bash
+   docker compose --env-file /secure/goatfarm.production.env \
+     -f docker-compose.production.yml run --rm --no-deps migrate \
+     python scripts/report_vaccination_gaps.py --farm-id 7
+   ```
+
+   It prints three lists for the farm, each line one animal and one vaccine. A round on
+   the board keeps the list it was given when the sweep put it there: an animal
+   registered, or a dose recorded, after that is not added to it, and the report says
+   so rather than name a round that does not list the animal.
+
+   - **Missed by the kids' course**: animals with no recorded valid dose of the vaccine
+     that no open round asks for and no kids' round will list. These are growers past
+     the kids' rounds' 120-day catch-up, and kids due this month whom this month's
+     kids' round, already on the board, does not list: registered after the sweep,
+     excluded from it, or left in a round that was skipped or closed. `next_herd_round=`
+     is the first round that will ask (for ET the 1 May ET + HS round), often months
+     away. `add_to=` names this month's kids' first vaccinations round of that age when
+     it is open and the animal is not on its list. A line marked `adult` is an animal
+     over 12 months old: it most likely had the vaccine before the app. For each line,
+     do one of these:
+     - record the dose the animal already had, with its real date (as in step 1);
+     - open the round `add_to=` names (the kids' first vaccinations round of that age:
+       3 months for FMD, PPR and Goat Pox, 4 months for ET as seeded) and, in its round
+       panel, use "Add an animal to this round" with a reason. Its recorded doses are
+       credited and the round asks only for what is missing; its booster round follows
+       in a later month. A line with no `add_to=` has no such round to add it to (no kid
+       was due, the round is closed, or the animal is on its list but excluded): use one
+       of the other two;
+     - or vaccinate it as the vet advises and record the dose on the animal.
+
+     A single earlier dose of FMD, ET or Goat Pox, once recorded, needs its booster, and
+     a booster round already on the board does not list the animal: run the report again
+     at once and act on its line in the booster list below. If its booster date is older
+     than about four months, no booster round lists it and the next whole-herd round
+     gives the booster: ask the vet whether to give it sooner.
+   - **The next sweep's kids' rounds will list**: kids with no dose recorded whose first
+     dose is due this or next month, and the round that asks for it (`round=`): the
+     open round that lists the kid now (its month; `series=` when it is not a kids'
+     round, such as the PPR round), or this month's kids' round when the sweep has not
+     put it on the board yet, or next month's. If any of them was vaccinated before
+     the app, record that dose with its real date before the crew works the round, or
+     the kid is vaccinated again.
+   - **Booster rounds this month or next**: animals with exactly one recorded valid dose
+     of FMD, ET or Goat Pox whose booster date falls in this or next month's booster
+     round, and the round that asks for the booster (`round=`, as above). `round=none`
+     means no round will: the booster date falls in this month's booster round only, and
+     that round, already on the board, does not ask for it (the dose was recorded after
+     the sweep, or the animal was excluded). Open the booster round `add_to=` names and
+     use "Add an animal to this round" with a reason, or give the booster as the vet
+     advises and record it; otherwise `next_herd_round=` is its first ask. A line marked
+     `adult` is an animal over 12 months old: its one recorded dose is most likely only
+     its first in the app. Record its earlier dose with the real date, or the booster
+     round asks for a second dose. Whether adults of unknown history get that booster
+     anyway is the vet's call
+     ([Clinical sign-off](clinical-signoff.md#q2-boosters-for-animals-whose-only-recorded-dose-is-their-first-in-the-app)).
+
+   Run the report again after recording or adding, and act on any new line: a dose
+   recorded now can leave its booster with no round (`round=none`). A line dealt with
+   is gone, or now names the round that asks for the dose (`round=`).
+4. **Keep the kids' rounds off the live tablets** until the tablet release that replaces
+   "Done" with "Open form" on vaccine duties (duties-05) ships. Until then a kids' or
+   booster round card on the farm tablet still shows "Done", which the server always
+   refuses; offline it even shows "Saved", but nothing is recorded. The kids would then
+   be vaccinated with no record, and the next month's round would ask for the same dose
+   again. A manager or the vet works and records these rounds on the web app's health
+   form, one vaccine at a time, as described above; tell the crew not to tap "Done" on
+   them.
+
 ## Worker tablet app
 
 `/worker` provides the field-worker workflow: a Telugu-first PWA (installable on the
