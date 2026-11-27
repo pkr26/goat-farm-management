@@ -182,7 +182,7 @@ describe("PurchasesPage list request and states", () => {
 
     // The header stays up and a skeleton fills the data region — the page no
     // longer collapses to a bare "Loading…" line while the probe is out.
-    expect(screen.getByRole("heading", { name: "Purchase batches" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Purchases" })).toBeInTheDocument();
     expect(container.querySelector('[data-slot="skeleton"]')).not.toBeNull();
     expect(screen.queryByText("You don't have access to this page.")).not.toBeInTheDocument();
 
@@ -203,7 +203,7 @@ describe("PurchasesPage list request and states", () => {
     renderWithProviders(<PurchasesPage />);
     await waitFor(() => expect(listCalls).toBe(1));
 
-    expect(screen.getByRole("heading", { name: "Purchase batches" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Purchases" })).toBeInTheDocument();
     expect(screen.getByText("Loading purchase batches…")).toBeInTheDocument();
     expect(screen.queryByText("Could not load purchase batches.")).not.toBeInTheDocument();
 

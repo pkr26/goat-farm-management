@@ -108,7 +108,7 @@ describe("AnimalsPage create dialog — Telugu", () => {
     // The source defaults to a purchase, so the quarantine explainer shows.
     expect(
       within(dialog).getByText(
-        "కొనుగోలు చేసిన మేకలు క్వారంటైన్‌లోకి వెళ్లాలి. ఈ మేకను ఉత్పాదక పెంటలోకి తరలించే ముందు క్వారంటైన్ ప్రోటోకాల్ పూర్తి చేయండి.",
+        "కొనుగోలు చేసిన మేకలు క్వారంటైన్‌లోకి వెళ్లాలి. ఈ మేకను ఉత్పాదక మందలోకి తరలించే ముందు క్వారంటైన్ ప్రోటోకాల్ పూర్తి చేయండి.",
       ),
     ).toBeInTheDocument();
     expect(within(dialog).getByText("* గుర్తించిన ఫీల్డ్‌లు తప్పనిసరి.")).toBeInTheDocument();

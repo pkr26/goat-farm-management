@@ -5,9 +5,13 @@
  * come back. Each rule keys on the English source text, so a new string that
  * mentions the term is held to the same word.
  *
- * Not covered here: the core-term glossary for pen, herd, heat, withdrawal
- * and duty (frontend-03).
+ * The core-term glossary (frontend-03) is the second half of this file: pen,
+ * herd, heat, withdrawal, duty and dip each have one farm word, chosen once in
+ * te-glossary.ts, and ఫారం means the farm, never a form.
  */
+
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -15,6 +19,7 @@ import { enumLabel } from "@/lib/enum-labels";
 
 import en, { type MessageKey } from "./en";
 import te from "./te";
+import { TE_CORE_TERMS, TE_PEN, TE_PEN_REJECTED } from "./te-glossary";
 
 const EN = en as Readonly<Record<MessageKey, string>>;
 const TE = te as Readonly<Partial<Record<MessageKey, string>>>;
@@ -168,8 +173,9 @@ describe("Telugu livestock glossary", () => {
   });
 
   it("spells out the corrected shed, tablet-setup and quarantine instructions", () => {
+    // frontend-03: the kidding pens are దొడ్లు, the one pen word (was గదులు, rooms).
     expect(TE["taskGen.shed_disinfection_round"]).toBe(
-      "షెడ్ క్రిమిసంహారక రౌండ్ — క్రిమిసంహారక మందు + సున్నం; ప్రసూతి గదులపై ప్రత్యేక శ్రద్ధ",
+      `షెడ్ క్రిమిసంహారక రౌండ్ — క్రిమిసంహారక మందు + సున్నం; ప్రసూతి ${TE_PEN.onMany} ప్రత్యేక శ్రద్ధ`,
     );
     expect(TE["worker.setup.title"]).toBe("ఈ టాబ్లెట్‌ను సెటప్ చేయండి");
     expect(TE["taskGen.quarantine_rest"]).toContain(
@@ -187,5 +193,214 @@ describe("Telugu livestock glossary", () => {
     expect(TE["feeding.plan.weaningOverdue"]).toContain("పాలు మాన్పించ");
     expect(TE["taskGen.wean_kids"]).toContain("పాలు మాన్పించండి");
     expect(enumLabel("taskCategory", "HOOF_TRIMMING", "te")).toBe("గిట్టల కత్తిరింపు");
+  });
+});
+
+// ---------- frontend-03: the core-term glossary ----------
+
+/** Telugu vowel signs, virama and length marks: a word that continues with
+ * one of these is a different word (మంద 'herd' vs మందు 'medicine', మందం
+ * 'thickness'; ఎద 'heat' vs ఎదిగే 'growing', ఎదురు 'opposite'). */
+const NO_SIGN_AFTER = "(?![\\u0C02\\u0C03\\u0C3E-\\u0C56])";
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function anyOf(words: readonly string[]): RegExp {
+  return new RegExp(words.map(escapeRegExp).join("|"), "u");
+}
+
+const PEN_FORMS: readonly string[] = Object.values(TE_PEN);
+const PEN_WORD = anyOf(PEN_FORMS);
+const PEN_REJECTED = anyOf(TE_PEN_REJECTED);
+
+/** The English source with its {placeholders} removed: "{bucket} total"
+ * names no pen of its own. */
+function englishText(key: MessageKey): string {
+  return EN[key].replace(/\{\w+\}/g, "");
+}
+
+interface CoreRule {
+  /** The English term, for failure messages. */
+  term: string;
+  /** Matches an English value (placeholders removed) that names the term. */
+  source: RegExp;
+  /** The canonical Telugu word; every such value must contain it. */
+  canonical: RegExp;
+  /** The rejected renderings; no Telugu value or enum label may contain them. */
+  banned: RegExp;
+  /** Keys whose English names the term in another sense, or whose Telugu
+   * paraphrase does not need the word, with the reason. */
+  exempt?: Readonly<Partial<Record<MessageKey, string>>>;
+}
+
+const { herd, heat, withdrawal, duty, dip } = TE_CORE_TERMS;
+
+const CORE_RULES: readonly CoreRule[] = [
+  {
+    term: "pen (bucket)",
+    source: /\b(?:buckets?|pens?)\b/i,
+    canonical: PEN_WORD,
+    banned: PEN_REJECTED,
+    exempt: {
+      "screening.empty.description":
+        "the cloud-storage bucket for photos, not a pen (UI decision 8)",
+    },
+  },
+  {
+    term: "herd",
+    source: /\bherds?\b/i,
+    canonical: new RegExp(`${herd.word}${NO_SIGN_AFTER}`, "u"),
+    // మందం is 'thickness', మందాన్ని its object form.
+    banned: /మందం|మందాన్ని/u,
+    exempt: {
+      "simulation.help.field.growth.growth_regime": "planning help: 'managed-herd curve' paraphrased",
+      "simulation.help.field.sales.festival_hold_months": "planning help: the herd clause is not rendered",
+      "simulation.help.field.feed.fodder_yield_t_dm_per_acre_year": "planning help: paraphrased",
+      "simulation.help.field.costs.labour_per_head_threshold": "planning help: paraphrased",
+    },
+  },
+  {
+    term: "heat (oestrus)",
+    // Heat stress is the weather, never ఎద.
+    source: /\bheat\b(?![-\s]?(?:stress|wave|load))/i,
+    canonical: new RegExp(`${heat.word}${NO_SIGN_AFTER}`, "u"),
+    banned: /తప్తు/u,
+  },
+  {
+    term: "withdrawal",
+    source: /\bwithdrawal\b/i,
+    canonical: anyOf([withdrawal.word]),
+    banned: /విత్‌?డ్రా/u,
+  },
+  {
+    term: "duty",
+    source: /\bdut(?:y|ies)\b/i,
+    canonical: anyOf([duty.word, duty.oblique]),
+    // విధించ ('imposed', the restriction log) and విధిగా ('compulsorily')
+    // are other words; విధి and విధులు for a duty are banned.
+    banned: /విధి(?![ంగ])|విధుల|టాస్క్/u,
+  },
+  {
+    term: "dip",
+    source: /\bdip(?:s|ped|ping)?\b/i,
+    canonical: anyOf([dip.word]),
+    banned: /డిప్/u,
+  },
+];
+
+const ENUM_LABELS_SOURCE = readFileSync(join(import.meta.dirname, "..", "enum-labels.ts"), "utf8");
+/** The Telugu enum maps: everything from TE_LABELS to the kind union. */
+const TE_ENUM_SOURCE = ENUM_LABELS_SOURCE.slice(
+  ENUM_LABELS_SOURCE.indexOf("const TE_LABELS"),
+  ENUM_LABELS_SOURCE.indexOf("export type EnumKind"),
+);
+
+describe("Telugu core-term glossary (frontend-03)", () => {
+  for (const rule of CORE_RULES) {
+    it(`renders '${rule.term}' with its one farm word`, () => {
+      const sources = KEYS.filter((key) => rule.source.test(englishText(key)));
+      expect(sources.length, rule.term).toBeGreaterThan(0);
+      const problems: string[] = [];
+      for (const key of sources) {
+        if (rule.exempt?.[key] !== undefined) continue;
+        const value = TE[key];
+        if (value === undefined) {
+          problems.push(`${key}: no Telugu translation`);
+        } else if (!rule.canonical.test(value)) {
+          problems.push(`${key}: missing ${String(rule.canonical)} — ${value}`);
+        }
+      }
+      expect(problems).toEqual([]);
+    });
+
+    it(`keeps the rejected renderings of '${rule.term}' out of every Telugu value and enum label`, () => {
+      const problems = TE_ENTRIES.filter(([, value]) => rule.banned.test(value)).map(
+        ([key, value]) => `${key}: ${value}`,
+      );
+      for (const line of TE_ENUM_SOURCE.split("\n")) {
+        if (rule.banned.test(line)) problems.push(`enum-labels.ts: ${line.trim()}`);
+      }
+      expect(problems).toEqual([]);
+    });
+  }
+
+  it("keeps every exemption live: each exempt key still names its term in English", () => {
+    for (const rule of CORE_RULES) {
+      for (const key of Object.keys(rule.exempt ?? {}) as MessageKey[]) {
+        expect(rule.source.test(englishText(key)), `${rule.term}: ${key}`).toBe(true);
+      }
+    }
+  });
+
+  it("writes the pen only in the forms te-glossary.ts lists, so a swap is search-and-replace", () => {
+    // The stem every form shares (దొడ్ for దొడ్డి / దొడ్లు).
+    let stem = PEN_FORMS[0]!;
+    for (const form of PEN_FORMS) {
+      while (!form.startsWith(stem)) stem = stem.slice(0, -1);
+    }
+    expect(stem.length).toBeGreaterThan(1);
+    const word = new RegExp(`${escapeRegExp(stem)}[\\u0C00-\\u0C7F]*`, "gu");
+    const strays: string[] = [];
+    for (const [key, value] of TE_ENTRIES) {
+      for (const match of value.matchAll(word)) {
+        if (!PEN_FORMS.includes(match[0])) strays.push(`${key}: ${match[0]}`);
+      }
+    }
+    expect(strays).toEqual([]);
+  });
+
+  it("names the pen and the herd the same way in the nav, the page titles and the enum labels", () => {
+    expect(TE["nav.buckets"]).toBe(TE_PEN.many);
+    expect(TE["buckets.title"]).toBe(TE_PEN.many);
+    expect(TE["doc.title.buckets"]).toBe(TE_PEN.many);
+    expect(TE["animals.filter.allBuckets"]).toBe(`అన్ని ${TE_PEN.many}`);
+    expect(TE["animalDetail.actions.moveBucket"]).toBe(`${TE_PEN.one} మార్చండి`);
+    expect(TE["health.form.scopeBucket"]).toBe(`మొత్తం ${TE_PEN.one}`);
+    expect(enumLabel("taskCategory", "BUCKET_MOVE", "te")).toBe(`${TE_PEN.one} మార్పు`);
+    expect(TE["nav.group.herd"]).toBe(herd.word);
+    expect(TE["animals.list.title"]).toBe(herd.word);
+    expect(TE["dashboard.buckets.title"]).toBe(`${TE_PEN.ofMany} వారీ ${herd.word}`);
+  });
+
+  it("says heat, withdrawal, duty and dip in the farm words on the screens that act on them", () => {
+    expect(enumLabel("taskCategory", "HEAT_WATCH", "te")).toBe(`${heat.word} గమనింపు`);
+    expect(TE["taskGen.return_to_heat_watch"]).toContain(`మళ్లీ ${heat.word}కు`);
+    expect(TE["health.form.withdrawalLabel"]).toBe(`${withdrawal.word} ముగిసే తేదీ`);
+    expect(TE["animalDetail.healthEvents.traceWithdrawal"]).toBe(`${withdrawal.word} {date} వరకు`);
+    expect(TE["worker.title"]).toBe(`నా ${duty.many}`);
+    expect(TE["worker.empty.title"]).toBe(`ప్రస్తుతం ${duty.many} లేవు`);
+    expect(TE["health.form.linkedDutyLabel"]).toBe(`సంబంధిత ${duty.word}`);
+    expect(TE["kidding.dialog.navelLabel"]).toContain(`బొడ్డు తాడును 7% అయోడిన్‌లో ${dip.word}`);
+  });
+});
+
+describe("ఫారం means the farm, never a form (frontend-03)", () => {
+  const FARM_WORD = /ఫార[ంమ]/u;
+
+  it("uses no ఫారం in any Telugu value whose English is about a form", () => {
+    const sources = KEYS.filter((key) => /\bforms?\b/i.test(EN[key]));
+    expect(sources.length).toBeGreaterThan(0);
+    const problems = sources
+      .filter((key) => TE[key] !== undefined && FARM_WORD.test(TE[key]))
+      .map((key) => `${key}: ${TE[key]}`);
+    expect(problems).toEqual([]);
+  });
+
+  it("gives 'Open form' an action that cannot be read as 'Open farm'", () => {
+    const { recordDetails, farm } = TE_CORE_TERMS;
+    expect(TE["worker.openForm"]).toBe(recordDetails.word);
+    expect(TE["tasks.openForm"]).toBe(recordDetails.word);
+    expect(TE["owner.overview.open"]).toContain(farm.word);
+    expect(TE["worker.openForm"]).not.toBe(TE["owner.overview.open"]);
+  });
+
+  it("spells the farm one way in the singular (ఫారం, not ఫారమ్)", () => {
+    // The written plurals ఫారమ్‌లు and ఫారమ్‌లను (ZWNJ, then ల) stay.
+    const problems = TE_ENTRIES.filter(([, value]) => /ఫారమ్(?!\u200Cల)/u.test(value)).map(
+      ([key, value]) => `${key}: ${value}`,
+    );
+    expect(problems).toEqual([]);
   });
 });

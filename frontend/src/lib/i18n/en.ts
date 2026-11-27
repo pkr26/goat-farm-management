@@ -511,7 +511,7 @@ const en = {
   "doc.title.ultrasound": "Ultrasound",
   "doc.title.breeding": "Breeding",
   "doc.title.recordBirth": "Record birth",
-  "doc.title.births": "Births",
+  "doc.title.births": "Kidding",
   "doc.title.addHealthEvent": "Add health event",
   "doc.title.vaccinationSchedule": "Vaccination schedule",
   "doc.title.health": "Health",
@@ -2563,7 +2563,7 @@ const en = {
     "Opened “{name}” — press Plan to re-run it against today's biology.",
 
   // ---------- purchases page (batch intake + quarantine kickoff) ----------
-  "purchases.page.title": "Purchase batches",
+  "purchases.page.title": "Purchases",
   "purchases.page.description":
     "Incoming groups of {species} — each batch auto-creates its 45-day quarantine protocol.",
   "purchases.page.loading": "Loading purchase batches…",

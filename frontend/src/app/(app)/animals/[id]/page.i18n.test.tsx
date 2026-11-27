@@ -13,6 +13,7 @@ import { HttpResponse, http } from "msw";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LANGUAGE_STORAGE_KEY, LanguageProvider, translate } from "@/lib/i18n";
+import { TE_PEN } from "@/lib/i18n/te-glossary";
 import { server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
 
@@ -173,11 +174,11 @@ describe("AnimalProfilePage record-weight dialog — Telugu", () => {
   it("keeps the Telugu catalog at parity for the page keys", () => {
     // Spot-check key translations resolve to Telugu, never the raw key or
     // the English fallback.
-    expect(translate("te", "animalDetail.actions.moveBucket")).toBe("పెంట మార్చండి");
+    expect(translate("te", "animalDetail.actions.moveBucket")).toBe(`${TE_PEN.one} మార్చండి`);
     expect(translate("te", "animalDetail.weights.title", { count: 2 })).toBe("బరువు చరిత్ర (2)");
     expect(
       translate("te", "animalDetail.validation.weightTooLargeSpecies", { max: 150 }),
-    ).toBe("ఈ ఫారమ్ జాతికి బరువు గరిష్ఠంగా 150 కిలోలు ఉండాలి");
+    ).toBe("ఈ ఫారం జాతికి బరువు గరిష్ఠంగా 150 కిలోలు ఉండాలి");
     expect(translate("te", "animalDetail.detail.ageMonths", { count: 14 })).toBe("14 నెలలు");
   });
 

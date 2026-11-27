@@ -13,6 +13,7 @@
 import { describe, expect, it } from "vitest";
 
 import { enumLabel } from "@/lib/enum-labels";
+import { TE_PEN } from "@/lib/i18n/te-glossary";
 
 import { resolveTaskTitle, type TaskTitleSource } from "./task-title";
 
@@ -63,11 +64,11 @@ describe("destination-pen duties from real backend payloads (no bucket arg)", ()
   });
 
   it.each([
-    [DELIVERY_DUTY, `${TAG} ను ప్రసూతి పెంటకు మార్చండి (సుమారు 2 వారాల్లో ప్రసవం)`],
+    [DELIVERY_DUTY, `${TAG} ను ప్రసూతి ${TE_PEN.to} మార్చండి (సుమారు 2 వారాల్లో ప్రసవం)`],
     // Byte-identical to the Telugu titles before frontend-01: the pen word was
     // already Telugu, and the renderer's default must reproduce it exactly.
-    [PREGNANCY_LATE_DUTY, `${TAG} ను గర్భం B పెంటకు మార్చండి (గర్భం 100వ రోజు — పశుగ్రాసం పెంపు)`],
-    [RESTING_DUTY, `ప్రసవానంతర కోలుకోవడం తర్వాత ${TAG} ను విశ్రాంతి పెంటకు మార్చండి`],
+    [PREGNANCY_LATE_DUTY, `${TAG} ను గర్భం B ${TE_PEN.to} మార్చండి (గర్భం 100వ రోజు — పశుగ్రాసం పెంపు)`],
+    [RESTING_DUTY, `ప్రసవానంతర కోలుకోవడం తర్వాత ${TAG} ను విశ్రాంతి ${TE_PEN.to} మార్చండి`],
     [RELEASE_DUTY, "[బ్యాచ్ #7] రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → ఫౌండేషన్ కు విడుదల"],
     // Weaning now says మాన్పించండి (not 'remove the milk') and the dam is the
     // kids' mother; the destination pen word is unchanged.
@@ -116,8 +117,12 @@ describe("destination-pen duties from real backend payloads (no bucket arg)", ()
           { title: "fallback", title_key: key, title_args: { tag: TAG, bucket: code } },
           "te",
         );
-        expect(rendered, `${key} ${code}`).toContain(`${enumLabel("bucket", code, "te")} పెంటకు`);
-        expect(rendered, `${key} ${code}`).not.toMatch(/పెంట\S*\s+పెంట/);
+        expect(rendered, `${key} ${code}`).toContain(`${enumLabel("bucket", code, "te")} ${TE_PEN.to}`);
+        // One pen word per title (frontend-03: the glossary's pen forms).
+        const penWords = rendered
+          .split(/\s+/)
+          .filter((word) => Object.values(TE_PEN).some((form) => word.startsWith(form)));
+        expect(penWords, `${key} ${code}`).toHaveLength(1);
       }
     }
   });
@@ -127,7 +132,7 @@ describe("bucket args the payload carries itself", () => {
   it("lets a payload's own pen win over the duty's default", () => {
     const duty = { ...DELIVERY_DUTY, title_args: { ...DELIVERY_DUTY.title_args, bucket: "RECOVERY" } };
     expect(resolveTaskTitle(duty, "en")).toBe(`Move ${TAG} to Recovery (kidding in ~2 weeks)`);
-    expect(resolveTaskTitle(duty, "te")).toContain("కోలుకునే దశ పెంటకు");
+    expect(resolveTaskTitle(duty, "te")).toContain(`కోలుకునే దశ ${TE_PEN.to}`);
   });
 
   it("labels a lower-case or padded pen code instead of echoing it", () => {
@@ -240,7 +245,7 @@ describe("routine and quarantine duties", () => {
 
   it("disinfects the shed without the stray 'nail' word", () => {
     expect(render("shed_disinfection_round", "te")).toBe(
-      "షెడ్ క్రిమిసంహారక రౌండ్ — క్రిమిసంహారక మందు + సున్నం; ప్రసూతి గదులపై ప్రత్యేక శ్రద్ధ",
+      `షెడ్ క్రిమిసంహారక రౌండ్ — క్రిమిసంహారక మందు + సున్నం; ప్రసూతి ${TE_PEN.onMany} ప్రత్యేక శ్రద్ధ`,
     );
     expect(render("shed_disinfection_round", "en")).toBe(
       "Shed disinfection round — disinfect + lime; extra attention to kidding pens",

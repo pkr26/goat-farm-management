@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { enumLabel } from "@/lib/enum-labels";
 import { LanguageProvider, LANGUAGE_STORAGE_KEY, translate } from "@/lib/i18n";
+import { TE_PEN } from "@/lib/i18n/te-glossary";
 import { MIN_PERSISTED_KG_MESSAGE } from "@/lib/persisted-numbers";
 import { renderWithProviders } from "@/test/render";
 import { server } from "@/test/msw-server";
@@ -337,7 +338,7 @@ describe("FeedingPage language wiring", () => {
     await user.click(open);
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent(
-      `${breeding} బకెట్‌లో ఉన్న ప్రతి మేకకు రోజూ ఒకే మోతాదులో మేత పెడతారు.`,
+      `${breeding} ${TE_PEN.in} ఉన్న ప్రతి మేకకు రోజూ ఒకే మోతాదులో మేత పెడతారు.`,
     );
     expect(dialog).toHaveTextContent(
       "మేకపోతులకు ఈ మోతాదు మీద సంభోగ కాలం అదనపు 0.5 కిలో దాణా కలుపుతారు.",
@@ -359,7 +360,7 @@ describe("FeedingPage language wiring", () => {
     await waitFor(() => expect(deleted).toBe("BREEDING"));
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith(
-        `${breeding} బకెట్ మళ్లీ ఆటోమేటిక్ మేతకు మారింది (మేకల సంఖ్య 22).`,
+        `${breeding} ${TE_PEN.one} మళ్లీ ఆటోమేటిక్ మేతకు మారింది (మేకల సంఖ్య 22).`,
       ),
     );
   });

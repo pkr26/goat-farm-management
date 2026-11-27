@@ -25,6 +25,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 import { enumLabel } from "@/lib/enum-labels";
 import { LanguageProvider, LANGUAGE_STORAGE_KEY } from "@/lib/i18n";
+import { TE_PEN } from "@/lib/i18n/te-glossary";
 import { server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
 
@@ -369,7 +370,7 @@ describe("A. the ammonium-chloride finisher and does", () => {
     await pick(user, dialog, 2, /^Fattening 50:50/);
     const warning = within(dialog).getByTestId("dispense-acidifier-warning");
     expect(warning).toHaveTextContent(
-      `జాగ్రత్త: Fattening 50:50 మేతలో అమ్మోనియం క్లోరైడ్ ఉంది — ఇది మగ పిల్లల్లో మూత్రంలో రాళ్లు రాకుండా వేసేది. ${lateLabel} బకెట్‌లో చూడి మేకలు లేదా పాలిచ్చే మేకలు ఉండొచ్చు`,
+      `జాగ్రత్త: Fattening 50:50 మేతలో అమ్మోనియం క్లోరైడ్ ఉంది — ఇది మగ పిల్లల్లో మూత్రంలో రాళ్లు రాకుండా వేసేది. ${lateLabel} ${TE_PEN.in} చూడి మేకలు లేదా పాలిచ్చే మేకలు ఉండొచ్చు`,
     );
     expect(warning).not.toHaveTextContent(/ammonium|pregnant|does/);
     await user.click(within(dialog).getByRole("checkbox"));
@@ -377,7 +378,7 @@ describe("A. the ammonium-chloride finisher and does", () => {
     await user.click(within(dialog).getByRole("button", { name: "నమోదు చేయండి" }));
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
-        "నమోదు కాలేదు: ఈ మేతలో అమ్మోనియం క్లోరైడ్ ఉంది, ఈ బకెట్‌లో చూడి మేకలు లేదా పాలిచ్చే మేకలు ఉండొచ్చు. నిజంగానే పెట్టి ఉంటే, నిర్ధారణ పెట్టెను టిక్ చేసి మళ్లీ నమోదు చేయండి.",
+        `నమోదు కాలేదు: ఈ మేతలో అమ్మోనియం క్లోరైడ్ ఉంది, ఈ ${TE_PEN.in} చూడి మేకలు లేదా పాలిచ్చే మేకలు ఉండొచ్చు. నిజంగానే పెట్టి ఉంటే, నిర్ధారణ పెట్టెను టిక్ చేసి మళ్లీ నమోదు చేయండి.`,
       ),
     );
   });
@@ -573,7 +574,7 @@ describe("D. accurate scope and status copy", () => {
     await user.click(open);
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent(
-      `${maleKids} బకెట్‌లో ఉన్న ప్రతి మేకకు రోజూ ఒకే మోతాదులో మేత పెడతారు.`,
+      `${maleKids} ${TE_PEN.in} ఉన్న ప్రతి మేకకు రోజూ ఒకే మోతాదులో మేత పెడతారు.`,
     );
     // No locative glued onto the plural bucket name ("మగ పిల్లలులో").
     expect(dialog).not.toHaveTextContent(`${maleKids}లో`);
@@ -587,7 +588,7 @@ describe("D. accurate scope and status copy", () => {
     await user.click(within(dialog).getByRole("button", { name: "సేవ్ చేయండి" }));
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith(
-        `సేవ్ అయింది: ఇకపై ${maleKids} బకెట్‌లో ఒక్కో మేకకు రోజుకు 1.0 కిలో (మేకల సంఖ్య 1).`,
+        `సేవ్ అయింది: ఇకపై ${maleKids} ${TE_PEN.in} ఒక్కో మేకకు రోజుకు 1.0 కిలో (మేకల సంఖ్య 1).`,
       ),
     );
   });

@@ -20,6 +20,7 @@ import { permissionsHandler, server } from "@/test/msw-server";
 import { createTestQueryClient, renderWithProviders } from "@/test/render";
 import { setAccessToken, setCurrentFarmId } from "@/lib/api-client";
 import { LANGUAGE_STORAGE_KEY, LanguageProvider } from "@/lib/i18n";
+import { TE_PEN } from "@/lib/i18n/te-glossary";
 
 import WorkerBoardPage from "./page";
 
@@ -285,7 +286,7 @@ describe("worker tablet duty cards (frontend-01, independent round 1)", () => {
     expect(kit).toContain("బరువు తూచే జోలె");
     expect(kit).not.toContain("బరువు వేలు");
 
-    expect(await cardText(35)).toBe(`${TAG} ను ప్రసూతి పెంటకు మార్చండి (సుమారు 2 వారాల్లో ప్రసవం)`);
+    expect(await cardText(35)).toBe(`${TAG} ను ప్రసూతి ${TE_PEN.to} మార్చండి (సుమారు 2 వారాల్లో ప్రసవం)`);
     expect(await cardText(36)).toBe(`${TAG} పిల్లలకు పాలు మాన్పించండి; తల్లి మేక → విశ్రాంతి`);
 
     // None of the cards falls back to the backend's English title.
@@ -303,7 +304,7 @@ describe("worker tablet duty cards (frontend-01, independent round 1)", () => {
     expect(morning).not.toContain("దుబ్బులు");
 
     expect(await cardText(38)).toBe(
-      "షెడ్ క్రిమిసంహారక రౌండ్ — క్రిమిసంహారక మందు + సున్నం; ప్రసూతి గదులపై ప్రత్యేక శ్రద్ధ",
+      `షెడ్ క్రిమిసంహారక రౌండ్ — క్రిమిసంహారక మందు + సున్నం; ప్రసూతి ${TE_PEN.onMany} ప్రత్యేక శ్రద్ధ`,
     );
 
     const rest = await cardText(39);

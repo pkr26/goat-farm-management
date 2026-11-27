@@ -126,7 +126,7 @@ describe("FinancePage new-transaction dialog — Telugu", () => {
   });
 
   it("keeps the Telugu catalog at parity for the ledger keys", () => {
-    expect(translate("te", "finance.title")).toBe("ఫైనాన్స్");
+    expect(translate("te", "finance.title")).toBe("ఆర్థికం");
     expect(translate("te", "finance.correction.title", { number: 7 })).toBe(
       "లావాదేవీ #7 సరిదిద్దండి",
     );

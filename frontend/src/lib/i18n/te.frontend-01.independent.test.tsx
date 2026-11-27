@@ -15,6 +15,7 @@ import { enumLabel } from "@/lib/enum-labels";
 import en, { type MessageKey } from "./en";
 import { translate } from "./index";
 import te from "./te";
+import { TE_PEN } from "./te-glossary";
 
 const EN = en as Readonly<Record<MessageKey, string>>;
 const TE_ENTRIES = Object.entries(te as Readonly<Partial<Record<MessageKey, string>>>) as [
@@ -143,7 +144,7 @@ describe("Telugu duty templates keep every argument the English carries", () => 
 describe("the spec's exact replacements", () => {
   it("renders the corrected shed, tablet-setup and shift strings exactly", () => {
     expect(translate("te", "taskGen.shed_disinfection_round")).toBe(
-      "షెడ్ క్రిమిసంహారక రౌండ్ — క్రిమిసంహారక మందు + సున్నం; ప్రసూతి గదులపై ప్రత్యేక శ్రద్ధ",
+      `షెడ్ క్రిమిసంహారక రౌండ్ — క్రిమిసంహారక మందు + సున్నం; ప్రసూతి ${TE_PEN.onMany} ప్రత్యేక శ్రద్ధ`,
     );
     expect(translate("te", "worker.setup.title")).toBe("ఈ టాబ్లెట్‌ను సెటప్ చేయండి");
     expect(EN["feeding.shiftsLine"]).toBe(

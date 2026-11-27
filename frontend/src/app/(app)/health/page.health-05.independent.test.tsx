@@ -22,6 +22,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import type { HealthBulkTargetPreviewOut, TaskOut } from "@/api/generated/models";
 import { addDays, farmToday } from "@/lib/format";
 import { LANGUAGE_STORAGE_KEY, LanguageProvider } from "@/lib/i18n";
+import { TE_PEN } from "@/lib/i18n/te-glossary";
 import { server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
 
@@ -72,16 +73,16 @@ const PEN = Array.from({ length: 260 }, (_, index) => index + 1);
 const SMALL_PEN = [501, 502, 503];
 
 const CHUNK_TE =
-  "ఈ రౌండ్ లిస్టులో సంతానోత్పత్తి పెంటలో ఇంకా PPR ఇవ్వాల్సిన మేకలు 260; ఈ విడతలో వాటిలో 250 మేకలు ఉన్నాయి. "
+  `ఈ రౌండ్ లిస్టులో సంతానోత్పత్తి ${TE_PEN.in} ఇంకా PPR ఇవ్వాల్సిన మేకలు 260; ఈ విడతలో వాటిలో 250 మేకలు ఉన్నాయి. `
   + "ఈ విడతను నమోదు చేసి, తర్వాత మిగతా మేకలను సమీక్షించండి.";
 const NOTE_TE =
-  "250 మేకలకు నమోదు సేవ్ అయింది. ఈ రౌండ్ లిస్టులో సంతానోత్పత్తి పెంటలో ఇంకా కొన్ని మేకలకు PPR ఇవ్వాలి: "
+  `250 మేకలకు నమోదు సేవ్ అయింది. ఈ రౌండ్ లిస్టులో సంతానోత్పత్తి ${TE_PEN.in} ఇంకా కొన్ని మేకలకు PPR ఇవ్వాలి: `
   + "తర్వాతి విడతను సమీక్షించండి.";
 const COST_TE =
   "ఖర్చు స్థలాన్ని ఖాళీ చేశాం: తర్వాతి విడతకు అయిన ఖర్చు మాత్రమే రాయండి; "
   + "లేకపోతే ఇప్పటికే సేవ్ అయిన ఖర్చు రెండుసార్లు లెక్కలో పడుతుంది.";
 const TOAST_TE =
-  "250 మేకల కోసం ఆరోగ్య నమోదు సేవ్ అయింది. ఈ పెంటలో లిస్టులోని ఇంకా కొన్ని మేకలకు ఇవ్వాల్సి ఉంది.";
+  `250 మేకల కోసం ఆరోగ్య నమోదు సేవ్ అయింది. ఈ ${TE_PEN.in} లిస్టులోని ఇంకా కొన్ని మేకలకు ఇవ్వాల్సి ఉంది.`;
 
 describe("HealthPage herd round recorded in sets, independent (health-05)", () => {
   let recordBodies: Body[];
@@ -283,7 +284,7 @@ describe("HealthPage herd round recorded in sets, independent (health-05)", () =
     );
     const dialog = await screen.findByRole("dialog", { name: "ఆరోగ్య నమోదు చేర్చు" });
     await pickOption(
-      user, within(dialog).getByRole("combobox", { name: "పెంట *" }), "సంతానోత్పత్తి",
+      user, within(dialog).getByRole("combobox", { name: `${TE_PEN.one} *` }), "సంతానోత్పత్తి",
     );
     fireEvent.change(
       await within(dialog).findByRole("combobox", { name: "నమోదు చేస్తున్న భాగం" }),

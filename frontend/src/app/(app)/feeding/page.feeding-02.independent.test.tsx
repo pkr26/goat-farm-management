@@ -23,6 +23,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 import { enumLabel } from "@/lib/enum-labels";
 import { LanguageProvider, LANGUAGE_STORAGE_KEY } from "@/lib/i18n";
+import { TE_PEN } from "@/lib/i18n/te-glossary";
 import { permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
 
@@ -634,7 +635,7 @@ describe("feeding-02 independent: Telugu", () => {
     );
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent(
-      `${recovery} బకెట్‌లో ఉన్న ప్రతి మేకకు రోజూ ఒకే మోతాదులో మేత పెడతారు.`,
+      `${recovery} ${TE_PEN.in} ఉన్న ప్రతి మేకకు రోజూ ఒకే మోతాదులో మేత పెడతారు.`,
     );
     expect(dialog).toHaveTextContent(
       "తల్లి దగ్గర ఉన్న పిల్లలకు ఇది వర్తించదు: వాటి క్రీప్ దాణా వయసు ప్రకారమే పెరుగుతుంది.",
@@ -650,7 +651,7 @@ describe("feeding-02 independent: Telugu", () => {
     const preview = within(dialog).getByTestId("ration-preview");
     expect(preview).toHaveTextContent("సేవ్ చేస్తే మార్పు");
     expect(preview).toHaveTextContent("ఒక్కో మేకకు 1.95 → 0.25 కిలో (మేకల సంఖ్య 1)");
-    expect(preview).toHaveTextContent(`${recovery} బకెట్ మొత్తం: రోజుకు −1.7 కిలో`);
+    expect(preview).toHaveTextContent(`${recovery} ${TE_PEN.one} మొత్తం: రోజుకు −1.7 కిలో`);
     expect(preview).toHaveTextContent("పొడి పదార్థం అవసరం కంటే తక్కువ");
     // No English copy leaks into the Telugu dialog.
     for (const english of ["Fixes one daily amount", "If you save", "Use 0.25", "Before this update"]) {
@@ -660,7 +661,7 @@ describe("feeding-02 independent: Telugu", () => {
     await user.click(within(dialog).getByRole("button", { name: "సేవ్ చేయండి" }));
     await waitFor(() => expect(posts).toEqual([{ bucket: "RECOVERY", daily_kg_per_head: 0.25 }]));
     expect(toast.success).toHaveBeenCalledWith(
-      `సేవ్ అయింది: ఇకపై ${recovery} బకెట్‌లో ఒక్కో మేకకు రోజుకు 0.25 కిలో (మేకల సంఖ్య 1).`,
+      `సేవ్ అయింది: ఇకపై ${recovery} ${TE_PEN.in} ఒక్కో మేకకు రోజుకు 0.25 కిలో (మేకల సంఖ్య 1).`,
     );
   });
 });

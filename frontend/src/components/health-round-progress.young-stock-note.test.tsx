@@ -20,6 +20,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { LanguageProvider, LANGUAGE_STORAGE_KEY } from "@/lib/i18n";
 import en from "@/lib/i18n/en";
 import te from "@/lib/i18n/te";
+import { TE_PEN } from "@/lib/i18n/te-glossary";
 import { resolveTaskTitle } from "@/lib/task-title";
 import { server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
@@ -94,7 +95,7 @@ describe("HealthRoundProgress young-stock note (health-03)", () => {
     const note = await screen.findByTestId("round-young-stock-note");
     await waitFor(() => expect(note.textContent ?? "").toContain("3 మేకలు ఈ రౌండ్ లిస్టులో లేవు"));
     const text = note.textContent ?? "";
-    expect(text).toContain("ఒకే పెంటలో ఉన్నా, వాటికి ఈ రౌండ్‌లో టీకా వేయకండి");
+    expect(text).toContain(`ఒకే ${TE_PEN.in} ఉన్నా, వాటికి ఈ రౌండ్‌లో టీకా వేయకండి`);
     expect(te["health.round.youngStockNote"]).toContain("{count}");
   });
 

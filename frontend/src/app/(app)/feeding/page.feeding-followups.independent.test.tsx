@@ -21,6 +21,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 import { enumLabel } from "@/lib/enum-labels";
 import { LanguageProvider, LANGUAGE_STORAGE_KEY } from "@/lib/i18n";
+import { TE_PEN } from "@/lib/i18n/te-glossary";
 import { server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
 
@@ -428,7 +429,7 @@ describe("A. the acidifier confirmation", () => {
     await pick(user, dialog, 2, /^Fattening 50:50/);
     expect(
       within(dialog).getByRole("checkbox", {
-        name: `ఇది నిజంగానే ${recovery} బకెట్‌కు పెట్టాం: అయినా నమోదు చేయండి.`,
+        name: `ఇది నిజంగానే ${recovery} ${TE_PEN.to} పెట్టాం: అయినా నమోదు చేయండి.`,
       }),
     ).not.toBeChecked();
     await user.type(within(dialog).getByLabelText(/పరిమాణం/), "2");
@@ -630,7 +631,7 @@ describe("D. toasts and scope copy", () => {
     await user.click(within(dialog).getByRole("button", { name: "సేవ్ చేయండి" }));
     await waitFor(() => expect(settingsBodies).toHaveLength(1));
     expect(toast.success).toHaveBeenCalledWith(
-      `సేవ్ అయింది: ఇకపై ${breeding} బకెట్‌లో ఒక్కో మేకకు రోజుకు 1.4 కిలో (మేకల సంఖ్య 10). మేకపోతులకు (సంఖ్య 2) సంభోగ కాలం అదనపు దాణాతో కలిపి ఒక్కోదానికి 1.9 కిలో.`,
+      `సేవ్ అయింది: ఇకపై ${breeding} ${TE_PEN.in} ఒక్కో మేకకు రోజుకు 1.4 కిలో (మేకల సంఖ్య 10). మేకపోతులకు (సంఖ్య 2) సంభోగ కాలం అదనపు దాణాతో కలిపి ఒక్కోదానికి 1.9 కిలో.`,
     );
     const [message] = vi.mocked(toast.success).mock.calls[0] as [string];
     expect(message).not.toMatch(/[A-Za-z]/);
@@ -659,7 +660,7 @@ describe("D. toasts and scope copy", () => {
     await user.click(await screen.findByRole("button", { name: `రోజువారీ మేత — ${recovery}` }));
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent(
-      `${recovery} బకెట్‌లో ఉన్న ప్రతి మేకకు రోజూ ఒకే మోతాదులో మేత పెడతారు.`,
+      `${recovery} ${TE_PEN.in} ఉన్న ప్రతి మేకకు రోజూ ఒకే మోతాదులో మేత పెడతారు.`,
     );
     expect(dialog).toHaveTextContent(
       "తల్లి దగ్గర ఉన్న పిల్లలకు ఇది వర్తించదు: వాటి క్రీప్ దాణా వయసు ప్రకారమే పెరుగుతుంది.",
@@ -678,7 +679,7 @@ describe("D. toasts and scope copy", () => {
     ];
     await renderPage("te");
     const idle = await screen.findByTestId("ration-idle");
-    expect(idle).toHaveTextContent("ఈ రోజు మేకలు లేని బకెట్ల మేత మోతాదులు");
+    expect(idle).toHaveTextContent(`ఈ రోజు మేకలు లేని ${TE_PEN.ofMany} మేత మోతాదులు`);
     expect(screen.getByTestId("ration-idle-FEMALE_KIDS")).toHaveTextContent(
       `${enumLabel("bucket", "FEMALE_KIDS", "te")}పాత మోతాదు ఒక్కో మేకకు 0.9 కిలో (ఇప్పుడు వర్తించదు)`,
     );

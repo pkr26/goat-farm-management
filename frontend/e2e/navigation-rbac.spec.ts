@@ -10,7 +10,7 @@ const PAGES: { label: string; href: string; heading: RegExp }[] = [
   { label: "Breeding", href: "/breeding", heading: /^Breeding$/ },
   { label: "Kidding", href: "/kidding", heading: /^Kidding$/ },
   { label: "Health", href: "/health", heading: /^Health$/ },
-  { label: "Purchases", href: "/purchases", heading: /^Purchase batches$/ },
+  { label: "Purchases", href: "/purchases", heading: /^Purchases$/ },
   { label: "Feeding", href: "/feeding", heading: /^Feeding — today$/ },
   { label: "Tasks", href: "/tasks", heading: /^Tasks$/ },
   { label: "Finance", href: "/finance", heading: /^Finance$/ },
