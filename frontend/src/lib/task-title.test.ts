@@ -318,9 +318,12 @@ describe("quarantine duties name their purchase batch (frontend-04)", () => {
     expect(PROTOCOL).toHaveLength(11);
     expect([...BATCH_DUTY_KEYS].sort()).toEqual(PROTOCOL.map(([, key]) => key).sort());
     // A new quarantine template in the catalog must join the labelled set.
+    // hfu-02 re-baseline: the herd-level catch-up round a batch's release
+    // issues is no protocol duty; its own text names the batch inline.
     const catalogKeys = Object.keys(en)
       .filter((key) => key.startsWith("taskGen.quarantine_"))
-      .map((key) => key.slice("taskGen.".length));
+      .map((key) => key.slice("taskGen.".length))
+      .filter((key) => key !== "quarantine_release_catch_up_round");
     expect(catalogKeys.sort()).toEqual([...BATCH_DUTY_KEYS].sort());
   });
 

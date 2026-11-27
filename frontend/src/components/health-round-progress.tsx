@@ -15,6 +15,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useT } from "@/lib/i18n";
+import type { MessageKey } from "@/lib/i18n/en";
+import type { HealthRoundOut } from "@/api/generated/models";
 import { useEnumLabel } from "@/lib/enum-labels";
 import { formatDate } from "@/lib/format";
 import { ApiError } from "@/lib/api-client";
@@ -25,6 +27,26 @@ import { invalidateFarmData } from "@/lib/query-invalidation";
 /** The arrival picker's "none" choice: the only way to withdraw a chosen
  *  arrival, so a pending edit can always be cleared. */
 const NO_ARRIVAL = "__none__";
+
+/** Which batch-quarantine note a round shows (hfu-02). A whole-herd round
+ *  takes the batch on release: while it is open the release lists them
+ *  ("open"); once closed, the release catches up a CCPP/HS dose it gave
+ *  ("closed"). A young-stock or catch-up round leaves them to a later round
+ *  ("later"), as does a server that does not say (an older one never joined
+ *  them). */
+type QuarantineNoteKind = "open" | "closed" | "later";
+
+function quarantineNoteKind(round: HealthRoundOut): QuarantineNoteKind {
+  if (round.quarantine_joins_on_release !== true) return "later";
+  return round.task_status === "PENDING" ? "open" : "closed";
+}
+
+/** [plural, singular] message keys of each note. */
+const QUARANTINE_NOTE_KEYS: Readonly<Record<QuarantineNoteKind, readonly [MessageKey, MessageKey]>> = {
+  open: ["health.round.quarantineNote", "health.round.quarantineNoteOne"],
+  closed: ["health.round.quarantineNoteClosed", "health.round.quarantineNoteClosedOne"],
+  later: ["health.round.quarantineNoteLater", "health.round.quarantineNoteLaterOne"],
+};
 
 /** A ticked target, a chosen arrival or a reason is a cohort change the
  *  operator has started but not saved. Whitespace cannot change the cohort. */
@@ -135,8 +157,10 @@ export function HealthRoundProgress({
         <p>{t("health.round.progress", { covered: round.covered_targets, total: round.total_targets,
           excluded: round.excluded_targets, remaining: round.remaining_units })}</p>
         {(round.quarantine_animals ?? 0) > 0 ? (
-          <p data-testid="round-quarantine-note" className="text-muted-foreground">
-            {t("health.round.quarantineNote", { count: round.quarantine_animals ?? 0 })}</p>
+          <p data-testid="round-quarantine-note" data-note={quarantineNoteKind(round)}
+            className="text-muted-foreground">
+            {t(QUARANTINE_NOTE_KEYS[quarantineNoteKind(round)][round.quarantine_animals === 1 ? 1 : 0],
+              { count: round.quarantine_animals ?? 0 })}</p>
         ) : null}
         {(round.young_stock_animals ?? 0) > 0 ? (
           <p data-testid="round-young-stock-note" className="text-muted-foreground">

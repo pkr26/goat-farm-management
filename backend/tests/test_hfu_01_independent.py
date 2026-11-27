@@ -22,7 +22,8 @@ the cadence sweep runs, because a vet signs those sentences.
 * Q3 / Q6: the course steps; the schedule page's booster due then OVERDUE.
 * Q4: pre-kidding ET + TT is not an ET dose for the May round or the June
   booster, and the number of ET-containing doses the page states.
-* Q7: a batch released from quarantine is not added to the open CCPP round.
+* Q7: a batch released from quarantine joins the open CCPP round (hfu-02
+  re-baseline: before hfu-02 it was not added).
 * Q9 / Q10: the acidifier caution set; one fixed kg across a bucket's recipes.
 * Known gap: a vet date on a primed animal's dose puts nothing on the board.
 
@@ -827,12 +828,14 @@ def test_q7_the_quarantine_protocol_gives_no_ccpp_or_hs() -> None:
     assert release == [45]
 
 
-async def test_q7_a_batch_bought_on_20_december_is_not_added_to_the_open_ccpp_round(
+async def test_q7_a_batch_bought_on_20_december_joins_the_open_ccpp_round_on_release(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The established herd's 1 Jan 2026 CCPP round leaves the batch to its
-    protocol; release on day 45 only moves the animals, so the still-open
-    round does not take them and no other CCPP round comes that year."""
+    protocol while it is in quarantine. hfu-02 re-baseline (Q7's default
+    option, now implemented): the release lists the animals in the
+    still-open round, so that round asks them for CCPP, and no second CCPP
+    round comes that year."""
     headers, farm_id = await _farm(client, created=date(2025, 12, 1))
     adult = await _adult(client, headers, "Q7-ADULT")
     batch_id = await purchase_batch(client, headers, date(2025, 12, 20), count=2)
@@ -856,22 +859,22 @@ async def test_q7_a_batch_bought_on_20_december_is_not_added_to_the_open_ccpp_ro
         status = await db.get(Task, ccpp.id)
     assert len(released) == 2 and {bucket for _id, bucket in released} == {"FOUNDATION"}
     assert status is not None and status.status == "PENDING"
-    assert await round_target_ids(ccpp.id) == [adult]
+    assert await round_target_ids(ccpp.id) == sorted([adult, *(i for i, _b in released)])
 
     for month in (2, 3, 4):
         freeze_business_date(monkeypatch, date(2026, month, 1))
         await run_ensure(farm_id)
     for animal_id, _bucket in released:
-        assert await _rounds_listing(farm_id, animal_id, "CCPP") == []
-    # Released in February, they are on the herd's May ET + HS round for HS
-    # (Q7's HS deadline concerns a batch still in quarantine on 1 May), but
-    # no CCPP round asks them before the next January.
+        assert [task.id for task in await _rounds_listing(farm_id, animal_id, "CCPP")] == [ccpp.id]
+    # They are on the herd's May ET + HS round for HS too (Q7's HS deadline
+    # concerns a batch still in quarantine on 1 May), and on no other CCPP
+    # round before the next January.
     for month in (5, 6, 12):
         freeze_business_date(monkeypatch, date(2026, month, 1))
         await run_ensure(farm_id)
     et_hs = await _round(farm_id, "et_hs_premonsoon_round", year=2026)
     for animal_id, _bucket in released:
-        assert await _rounds_listing(farm_id, animal_id, "CCPP") == []
+        assert [task.id for task in await _rounds_listing(farm_id, animal_id, "CCPP")] == [ccpp.id]
         assert [task.id for task in await _rounds_listing(farm_id, animal_id, HS)] == [et_hs.id]
 
 

@@ -377,16 +377,21 @@ first-dose and booster rounds.
 herd round (`round_eligibility_clause` in `backend/app/services/health_rounds.py`). Their
 45-day protocol (`_QUARANTINE_PROTOCOL` in `backend/app/models/helpers.py`) gives
 deworming (day 4), PPR (day 10), ET + TT (day 20), Goat Pox (day 30) and FMD (day 40), but
-no CCPP or HS. Release on day 45 (`complete_task` in `backend/app/services/tasks.py`) only
-moves the animals: they are not added to open rounds, and a CCPP or ET + HS round that
-closed while they were in quarantine is not repeated for them. Unless someone adds them by
-hand while the round is still open, they wait a year. Example: a batch bought on
-20 December misses the 1 January CCPP round and gets CCPP the next January.
+no CCPP or HS. Release on day 45 (`complete_task` in `backend/app/services/tasks.py`,
+which calls `add_released_animals_to_open_rounds` in `backend/app/services/health_rounds.py`)
+adds the animals to every open whole-herd round its rule admits them to. For a whole-herd
+round declared after they arrived and closed while they were in quarantine, it puts one
+catch-up round on the board on release day for what the protocol does not give (CCPP, HS),
+listing only the batch's animals past that round's age gate (hfu-02, the first option
+below). Example: a batch bought on 20 December sits out the 1 January CCPP round; if that
+round is still open on 2 February the release lists the batch in it, and if it closed on
+10 January the release puts a CCPP catch-up round on the board on 2 February, 5 days after
+the day-40 FMD dose.
 
 **Options.**
 
-- As planned in hfu-02: release adds the animals to every open herd round and, for a CCPP
-  or ET + HS round that closed during their quarantine, puts a catch-up round for the
+- hfu-02, the current default: release adds the animals to every open herd round and, for a
+  CCPP or ET + HS round that closed during their quarantine, puts a catch-up round for the
   missed vaccine on the board on release day (day 45), 5 days after the day-40 FMD dose.
 - Add CCPP and HS to the quarantine protocol on a day the vet chooses.
 - Keep it: they wait for the next cycle.
@@ -396,8 +401,8 @@ hand while the round is still open, they wait a year. Example: a batch bought on
 
 **Who decides.** The farm vet and the owner.
 
-**Answer.** Open. hfu-02 implements the first option by default; update this row when it
-lands.
+**Answer.** Open. hfu-02 implements the first option by default (the current behaviour
+above); the vet confirms it, or chooses a protocol day for CCPP and HS instead.
 
 ### Q8. Herd deworming rounds and young kids
 

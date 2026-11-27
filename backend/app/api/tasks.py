@@ -134,6 +134,39 @@ async def _lock_farm_for_recurring_transition(
         await lock_manual_task_queue(db, farm)
 
 
+async def _lock_queue_for_quarantine_release(
+    db: AsyncSession,
+    farm: Farm,
+    task_id: int,
+) -> None:
+    """Take the manual-duty queue mutex before a batch release's animal locks.
+
+    A release now adds tasks of its own (hfu-02): the catch-up round for the
+    CCPP/HS the herd had during quarantine, and the successor of a recurring
+    herd round the released animals' protocol doses complete. Like every
+    task-spawning transition it takes the mutex first (FARM -> ANIMAL ->
+    TASK); the mutex also serializes the release with the cadence sweep and
+    with round starts, so no round is declared from the batch's pre-release
+    buckets while the release runs. Category and batch link are immutable, so
+    the lock-free discovery read is safe.
+    """
+    if not 1 <= task_id <= MAX_INT32_ID:
+        return
+    target = (
+        await db.execute(
+            select(Task.category, Task.purchase_batch_id).where(
+                Task.id == task_id, Task.farm_id == farm.id
+            )
+        )
+    ).one_or_none()
+    if (
+        target is not None
+        and target.category == TaskCategory.BUCKET_MOVE.value
+        and target.purchase_batch_id is not None
+    ):
+        await lock_manual_task_queue(db, farm)
+
+
 async def _get_task(
     db: AsyncSession, farm: Farm, task_id: int, *, for_update: bool = False
 ) -> Task:
@@ -690,6 +723,7 @@ async def complete(
         # This includes batch quarantine release and a weaning doe plus all of her
         # eligible kids, not only Task.animal_id.
         await _lock_farm_for_recurring_transition(db, farm, task_id)
+        await _lock_queue_for_quarantine_release(db, farm, task_id)
         locked_animals = await _lock_completion_animals(db, farm, task_id)
         task = await _get_task(db, farm, task_id, for_update=True)
         if task.status != TaskStatus.PENDING.value:

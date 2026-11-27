@@ -7,7 +7,7 @@ from datetime import date
 from typing import Annotated, NamedTuple, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from sqlalchemy import exists, false, func, literal, or_, select
+from sqlalchemy import and_, exists, false, func, literal, or_, select
 from sqlalchemy.orm import selectinload
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -89,6 +89,7 @@ from ..services.health_rounds import (
     ensure_round_snapshot,
     in_batch_quarantine_clause,
     is_herd_round,
+    joins_released_batches,
     open_round_task_ids,
     precredit_round_coverage,
     recorded_components,
@@ -98,7 +99,7 @@ from ..services.health_rounds import (
     round_eligibility_clause,
     round_is_complete,
 )
-from ..utils import today, utcnow
+from ..utils import DEFAULT_BUSINESS_TIMEZONE, business_date, today, utcnow
 from ._shared import sms_safe_text, visible_to
 
 router = APIRouter(prefix="/api/health", tags=["health"], responses=COMMON_ERROR_RESPONSES)
@@ -146,7 +147,8 @@ async def _round_out(
     # or due that dose in a kids' or booster round this month or next), and
     # both are only reported, so nobody doses them from a shared pen.
     farm = await db.get(Farm, task.farm_id)
-    business_day = today(farm.timezone) if farm is not None else today()
+    timezone_name = farm.timezone if farm is not None else DEFAULT_BUSINESS_TIMEZONE
+    business_day = today(timezone_name)
     cohort = await round_cohort_for_task(db, task)
     left_to_course = cohort.left_to_course_clause(business_day, task_id=task.id)
     joins = (
@@ -154,11 +156,25 @@ async def _round_out(
         if cohort.components
         else round_eligibility_clause(task.farm_id)
     )
+    left_to_protocol = in_batch_quarantine_clause()
+    if task.status != TaskStatus.PENDING.value and round_ is not None:
+        # A closed round left off only the batches already in quarantine on
+        # its snapshot day; a batch bought since was never on the farm for
+        # it (hfu-02: only the former gets a catch-up round on release).
+        snapshot_day = business_date(round_.snapshot_at, timezone_name)
+        left_to_protocol = and_(
+            left_to_protocol,
+            exists().where(
+                PurchaseBatch.id == Animal.purchase_batch_id,
+                PurchaseBatch.farm_id == Animal.farm_id,
+                PurchaseBatch.date <= snapshot_day,
+            ),
+        )
     available, quarantine_animals, young_stock_animals = (
         await db.execute(
             select(
                 func.count().filter(joins),
-                func.count().filter(in_batch_quarantine_clause()),
+                func.count().filter(left_to_protocol),
                 func.count().filter(left_to_course) if left_to_course is not None else literal(0),
             )
             .select_from(Animal)
@@ -248,6 +264,10 @@ async def _round_out(
         remaining_units=remaining,
         available_additions=available,
         quarantine_animals=quarantine_animals,
+        # A closed duty with no declared cohort (a legacy row, a round
+        # skipped before it started) gives the release nothing to catch up.
+        quarantine_joins_on_release=joins_released_batches(task)
+        and (task.status == TaskStatus.PENDING.value or round_ is not None),
         young_stock_animals=young_stock_animals,
         targets=targets,
         limit=limit,

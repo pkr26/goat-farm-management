@@ -79,10 +79,28 @@ refuse, fail-closed) until a vet records a referenced clearance. The dashboard's
   KEY SHARE-locked in animal-id order, the same order every lifecycle writer uses. The
   round panel shows each target's bucket and how many batch animals were left to their
   protocol; an operator can still add any active animal with a reason, and the added
-  animal gets the same credit for recent doses as the original cohort. Animals released
-  while a round is open are not added to it automatically (planned). Until then, add them
-  by hand while the round is still open when they need a vaccine their protocol does not
-  give (CCPP, HS); once the round is done they wait for the next cycle. Their protocol's
+  animal gets the same credit for recent doses as the original cohort. The batch's
+  release gives its animals back to the herd's rounds (`add_released_animals_to_open_rounds`
+  in `health_rounds.py`, called by `complete_task` after the moves). Every open
+  whole-herd round lists each released animal its own rule admits that day, with the
+  reason "Released from quarantine (batch #N)", attributed to the releasing user, and
+  credits it exactly like a hand addition: the protocol's PPR and deworming doses count,
+  a lone FMD, ET+TT or Goat Pox dose counts while its booster date is still ahead, and
+  CCPP and HS stay asked. A round every member of which is then covered closes at once.
+  For a whole-herd round declared (its snapshot date, farm time) on or after the batch's
+  arrival and closed DONE before the release, the herd had a dose the batch never got.
+  The release then puts one catch-up round on the duty board, due that day
+  (`quarantine_release_catch_up_round`, "Catch-up after quarantine (batch #N)"). It asks
+  only for what the protocol does not give (CCPP, HS as seeded), and only the batch's
+  animals that round did not list, past that round's age gate (ET + HS: 4 months). A
+  batch gets at most one such round, and a replayed release adds nothing. Nothing is
+  caught up for a SKIPPED round (the herd skipped it too), for a round declared before
+  the batch arrived (they wait for the next cycle, like any later purchase), or for a
+  young-stock course round (the next month's course round takes released stock). So do
+  not add batch animals to a round by hand before release. The round panel's note says
+  which case applies (`quarantine_joins_on_release` on the progress read): an open
+  whole-herd round takes them on release, a closed one points to the catch-up round, and
+  a young-stock or catch-up round leaves them to a later round. Their protocol's
   single FMD, ET+TT or Goat Pox dose needs a booster on the date the animal's schedule
   page shows (the dose plus the template's booster interval, 3.5 weeks as seeded: about
   day 45 of quarantine for ET+TT, day 55 for Goat Pox, day 65 for FMD). Until that date
@@ -133,7 +151,9 @@ refuse, fail-closed) until a vet records a referenced clearance. The dashboard's
   every released animal is credited for closes at once). A round declared on or after
   that booster date gives the booster instead. A first purchase batch is therefore never
   asked for PPR or Goat Pox on arrival day, nor for a booster days after its protocol
-  dose. Rounds opened before this rule may still list quarantine arrivals. With the
+  dose. On a farm with an established herd the rounds are not deferred: the release
+  lists the batch in those still open and catches up the CCPP or HS of those that closed
+  during the quarantine (see "Who a herd round targets" above). Rounds opened before this rule may still list quarantine arrivals. With the
   owner's consent, settle them with the
   dry-run-first `backend/scripts/repair_round_quarantine_targets.py` (`--farm-id N`, or
   `--all-farms`, then `--apply`). Exclusions are permanent, so it acts only on a round

@@ -446,12 +446,13 @@ describe("HealthPage herd-round cohort edits, independent (health-04)", () => {
   });
 
   it("keeps the health-02/03 round markers in the moved panel and holds the record from it", async () => {
-    roundExtras = { quarantine_animals: 2, young_stock_animals: 3 };
+    roundExtras = { quarantine_animals: 2, quarantine_joins_on_release: true, young_stock_animals: 3 };
     earlierDose = { 3: ["PPR"] };
     const { user, dialog } = await linkRound();
     const panel = within(dialog).getByRole("region", { name: "Herd round progress" });
+    // hfu-02 re-baseline: the rewritten note (the release joins the batch).
     expect(within(panel).getByTestId("round-quarantine-note")).toHaveTextContent(
-      "2 animals still in purchase-batch quarantine are not in this round");
+      "2 animals in purchase-batch quarantine are not on this list");
     expect(within(panel).getByTestId("round-young-stock-note")).toBeInTheDocument();
     expect(within(panel).getByTestId("round-target-earlier-3")).toHaveTextContent(
       "Covered by an earlier dose: PPR");

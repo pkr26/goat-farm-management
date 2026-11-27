@@ -52,6 +52,12 @@ YOUNG_STOCK_BOOSTER_ROUND_KEY = "young_stock_booster_round"
 YOUNG_STOCK_ROUND_KEYS: frozenset[str] = frozenset(
     {YOUNG_STOCK_FIRST_DOSE_ROUND_KEY, YOUNG_STOCK_BOOSTER_ROUND_KEY}
 )
+# The herd-level round a purchase batch's release issues for the vaccines the
+# herd had while the batch was in quarantine and its protocol never gives
+# (CCPP, HS as seeded): services/health_rounds.py. Like a young-stock round it
+# names its components in ``title_args["components"]`` (server-owned), with
+# the batch, the source rounds and their age gate.
+QUARANTINE_CATCH_UP_ROUND_KEY = "quarantine_release_catch_up_round"
 
 
 def _words(text: str) -> tuple[str, ...]:
@@ -151,6 +157,21 @@ def is_young_stock_round(task: Task) -> bool:
     )
 
 
+def is_quarantine_catch_up_round(task: Task) -> bool:
+    """A herd-level catch-up round issued by a purchase batch's release (hfu-02)."""
+    return (
+        task.title_key == QUARANTINE_CATCH_UP_ROUND_KEY
+        and task.category == HealthEventType.VACCINE.value
+        and task.animal_id is None
+        and task.purchase_batch_id is None
+    )
+
+
+def has_server_owned_components(task: Task) -> bool:
+    """A herd round whose programmes are its ``title_args["components"]``."""
+    return is_young_stock_round(task) or is_quarantine_catch_up_round(task)
+
+
 def server_owned_components(title_args: object) -> tuple[str, ...]:
     """``title_args["components"]`` when it is a non-empty list of names, else ()."""
     components = title_args.get("components") if isinstance(title_args, dict) else None
@@ -169,11 +190,12 @@ def programme_components_for_task(task: Task) -> tuple[str, ...]:
     Task-aware wrapper of template_names_for_task: a young-stock cohort round
     carries its components as server-owned args, because one round can name
     several first doses (FMD, PPR and Goat Pox at 3 months) and the title
-    alias scan stops at the first programme it recognizes. Malformed args
-    yield no programme instead of a guess from the display title. Every
+    alias scan stops at the first programme it recognizes. A quarantine
+    catch-up round (hfu-02) names its components the same way. Malformed
+    args yield no programme instead of a guess from the display title. Every
     other duty keeps the protocol-phrase title rule.
     """
-    if is_young_stock_round(task):
+    if has_server_owned_components(task):
         return server_owned_components(task.title_args)
     return template_names_for_task(task.title, task.category)
 
@@ -181,13 +203,14 @@ def programme_components_for_task(task: Task) -> tuple[str, ...]:
 def target_matches_programme(target: str, task: Task) -> bool:
     """Validate an explicitly supplied disease target against the whole duty.
 
-    A multi-component young-stock round is recorded one component per event,
-    like the combined ET + HS round: a target naming any one of its
-    components is a faithful record of part of it, and the coverage ledger
-    decides when the round is complete. Combined products keep their rule
-    through target_matches_task (an ET + TT duty needs both named).
+    A multi-component young-stock or quarantine catch-up round is recorded
+    one component per event, like the combined ET + HS round: a target
+    naming any one of its components is a faithful record of part of it, and
+    the coverage ledger decides when the round is complete. Combined products
+    keep their rule through target_matches_task (an ET + TT duty needs both
+    named).
     """
-    if not is_young_stock_round(task):
+    if not has_server_owned_components(task):
         return target_matches_task(target, task.title, task.category)
     if not _words(target):
         return True

@@ -59,7 +59,7 @@ describe("HealthRoundProgress", () => {
 
   it("shows each target's bucket, the earlier-dose credit and the batch quarantine note", async () => {
     server.use(http.get("/api/health/rounds/42", () => HttpResponse.json({
-      ...round, quarantine_animals: 3,
+      ...round, quarantine_animals: 3, quarantine_joins_on_release: true,
       targets: [{ ...round.targets[0], covered_components: ["Enterotoxaemia (ET)"],
         earlier_dose_components: ["Enterotoxaemia (ET)"] }],
     })));
@@ -68,12 +68,12 @@ describe("HealthRoundProgress", () => {
     expect(screen.getByTestId("round-target-earlier-8")).toHaveTextContent(
       "Covered by an earlier dose: Enterotoxaemia (ET)");
     const note = screen.getByTestId("round-quarantine-note");
-    expect(note).toHaveTextContent("3 animals still in purchase-batch quarantine are not in this round");
-    // Release is days after the protocol's single FMD/ET/Goat Pox dose, before
-    // its booster date: the note must send the booster to that date, never
-    // promise that this round gives it (health-02 verification round 2).
-    expect(note).toHaveTextContent("needs a booster on the date shown on the animal's vaccination schedule");
-    expect(note).toHaveTextContent("Never give it earlier");
+    // hfu-02 re-baseline: the release lists the batch in this open round and
+    // credits its quarantine doses; the booster detail moved to the docs.
+    expect(note).toHaveTextContent("3 animals in purchase-batch quarantine are not on this list");
+    expect(note).toHaveTextContent("When the batch is released they join this round automatically");
+    expect(note).toHaveTextContent("Do not add them before release");
+    // Never promise that this round gives the booster (health-02 round 2).
     expect(note.textContent).not.toMatch(/round gives[^.]*booster/i);
   });
 

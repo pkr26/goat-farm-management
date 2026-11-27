@@ -16,7 +16,8 @@
  *   the localized taskGen.month.* keys.
  * - `kidding_watch` carries `days_before`; 0 is the due-day labor watch with
  *   the dystocia escalation rule, rendered by the kidding_watch_due variant.
- * - `{components}` (young-stock vaccination rounds) is a list of seeded
+ * - `{components}` (young-stock vaccination rounds and a purchase batch's
+ *   quarantine catch-up round) is a list of seeded
  *   vaccine template names; each renders through taskGen.programme.* and
  *   the list is joined in the active language. An unknown name renders as
  *   sent, so a new backend programme never blanks the title.
@@ -29,7 +30,10 @@
  *   so the title leads with the batch label (tasks.batchDutyTitle,
  *   "[Batch #12] Day 4: …", the same prefix as the backend's English title).
  *   A payload without the arg uses the duty's `purchase_batch_id`; with
- *   neither, the protocol text renders alone, as it did before.
+ *   neither, the protocol text renders alone, as it did before. The
+ *   herd-level catch-up round a batch's release issues (hfu-02,
+ *   quarantine_release_catch_up_round) is not a protocol duty: its own text
+ *   names the batch ("batch #12"), so it takes no prefix.
  */
 
 import { enumLabel } from "@/lib/enum-labels";

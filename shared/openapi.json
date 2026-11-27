@@ -29037,6 +29037,11 @@
             "title": "Quarantine Animals",
             "default": 0
           },
+          "quarantine_joins_on_release": {
+            "type": "boolean",
+            "title": "Quarantine Joins On Release",
+            "default": false
+          },
           "young_stock_animals": {
             "type": "integer",
             "title": "Young Stock Animals",

@@ -55,6 +55,8 @@ const round = {
   remaining_units: 1,
   available_additions: 0,
   quarantine_animals: 4,
+  // hfu-02: a whole-herd round, which the batch's release joins.
+  quarantine_joins_on_release: true,
   limit: 50,
   offset: 0,
   targets: [target],
@@ -143,8 +145,9 @@ describe("HealthRoundProgress (health-02 independent)", () => {
       }),
     );
     renderPanel();
+    // hfu-02 re-baseline: one animal reads in the singular.
     expect(await screen.findByTestId("round-quarantine-note")).toHaveTextContent(
-      fill(en["health.round.quarantineNote"], { count: 1 }),
+      fill(en["health.round.quarantineNoteOne"], { count: 1 }),
     );
     expect(screen.queryByTestId("round-nothing-to-start")).not.toBeInTheDocument();
     const start = screen.getByRole("button", { name: "Start herd round" });
@@ -252,20 +255,22 @@ describe("HealthRoundProgress (health-02 independent, round 2)", () => {
 });
 
 describe("HealthRoundProgress (health-02 independent, round 3)", () => {
-  it("tells the crew in Telugu to give a quarantine booster only on its schedule date", async () => {
+  // hfu-02 re-baseline: the release now lists the batch in the open round and
+  // credits its protocol doses, and the booster detail moved to the docs
+  // (booster rounds ask for the booster on its date), so the note no longer
+  // explains boosters. What these cases guarded still holds: the note never
+  // tells the crew to dose the batch early or promises a booster from this
+  // round.
+  it("tells the crew in Telugu the batch joins on release and must not be added before", async () => {
     server.use(http.get("/api/health/rounds/42", () => HttpResponse.json(round)));
     renderPanel("te");
     const note = await screen.findByTestId("round-quarantine-note");
     await waitFor(() => expect(note).toHaveTextContent(fill(te["health.round.quarantineNote"] ?? "", { count: 4 })));
     const text = note.textContent ?? "";
     expect(text).toContain("4 మేకలు");
-    // The booster goes on the date the animal's vaccination schedule shows ...
-    expect(text).toContain("టీకాల షెడ్యూల్‌లో చూపిన తేదీనే వేయాలి");
-    // ... never earlier, and is recorded on the animal when the round does not ask.
-    expect(text).toContain("ముందు అస్సలు వేయకండి");
-    expect(text).toContain("మేక రికార్డులో నమోదు చేయండి");
-    // CCPP and HS are not given in quarantine: only a CCPP or HS round doses them.
-    expect(text).toContain("CCPP, HS టీకాలు క్వారంటైన్‌లో వేయరు");
+    expect(text).toContain("ఆటోమేటిక్‌గా చేరతాయి");
+    expect(text).toContain("క్వారంటైన్ మోతాదులు లెక్కలోకి వస్తాయి");
+    expect(text).toContain("విడుదలకు ముందు వాటిని చేర్చకండి");
     // The round-1 copy promised the booster from this round; it must be gone.
     expect(text).not.toContain("బూస్టర్ కూడా ఈ రౌండ్‌లోనే వేస్తారు");
     expect(text).not.toMatch(/[A-Za-z]{4,} [a-z]{3,} [a-z]{3,}/);
@@ -276,9 +281,8 @@ describe("HealthRoundProgress (health-02 independent, round 3)", () => {
     renderPanel();
     const note = await screen.findByTestId("round-quarantine-note");
     const text = note.textContent ?? "";
-    expect(text).toContain("2 animals still in purchase-batch quarantine");
-    expect(text).toContain("on the date shown on the animal's vaccination schedule");
-    expect(text).toContain("Never give it earlier");
-    expect(text).not.toMatch(/round gives the rest|including the booster/);
+    expect(text).toContain("2 animals in purchase-batch quarantine are not on this list");
+    expect(text).toContain("Do not add them before release");
+    expect(text).not.toMatch(/round gives the rest|including the booster|booster/i);
   });
 });

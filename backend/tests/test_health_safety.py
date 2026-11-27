@@ -2092,3 +2092,103 @@ async def test_ccpp_round_binds_its_own_template(
     )
     assert closed.status_code == 201, closed.text
     assert closed.json()[0]["schedule_template_name"] == "CCPP"
+
+
+async def test_quarantine_release_joins_open_rounds_with_attribution_and_protocol_credit(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """hfu-02 (a): a CCPP and a PPR round, both declared on 1 Jan while a
+    3-head batch bought on 20 Dec was in quarantine, are still open when the
+    batch is released on its day 45 (2 Feb). The release lists the three in
+    both rounds, attributed to the releasing user with the reason; the PPR
+    round credits each one's day-10 protocol dose (29 Dec) and, the herd
+    already covered, closes DONE on that evidence alone; CCPP, which the
+    protocol never gives, stays asked."""
+    from app.models import Farm, HealthRoundCoverage, HealthRoundTarget
+
+    from .test_cadence import purchase_batch
+    from .test_hfu_02_release_rounds import (
+        ARRIVAL,
+        CCPP_TITLE,
+        PPR_TITLE,
+        RELEASE_DUE,
+        batch_animals,
+        dose,
+        herd,
+        herd_round,
+        release,
+        release_reason,
+        work_protocol,
+    )
+
+    headers = await owner_with_farm(client)
+    farm_id = int(headers["X-Farm-Id"])
+    adults = await herd(client, headers)
+    for adult in adults:
+        # A camp PPR dose in November: the PPR round credits the herd at once.
+        await dose(client, headers, adult, "PPR", ARRIVAL - timedelta(days=50))
+    batch_id = await purchase_batch(client, headers, ARRIVAL, count=3)
+    arrivals = await batch_animals(batch_id)
+    protocol, release_id = await work_protocol(client, headers, farm_id, batch_id)
+    snapshot_day = ARRIVAL + timedelta(days=12)
+    ccpp = await herd_round(
+        farm_id, title_key="ccpp_round", title=CCPP_TITLE, snapshot_day=snapshot_day
+    )
+    ppr = await herd_round(
+        farm_id,
+        title_key="ppr_vaccination_round",
+        title=PPR_TITLE,
+        snapshot_day=snapshot_day,
+        title_args={"year": snapshot_day.year, "due_date": snapshot_day.isoformat()},
+    )
+
+    async def members(task_id: int) -> dict[int, HealthRoundTarget]:
+        async with get_sessionmaker()() as db:
+            rows = (
+                await db.execute(
+                    select(HealthRoundTarget).where(HealthRoundTarget.task_id == task_id)
+                )
+            ).scalars()
+            return {row.animal_id: row for row in rows}
+
+    async def covered(task_id: int) -> dict[tuple[int, str], int]:
+        async with get_sessionmaker()() as db:
+            rows = (
+                await db.execute(
+                    select(HealthRoundCoverage).where(HealthRoundCoverage.task_id == task_id)
+                )
+            ).scalars()
+            return {(row.animal_id, row.component): row.health_event_id for row in rows}
+
+    async def status(task_id: int) -> tuple[str, int | None]:
+        async with get_sessionmaker()() as db:
+            task = await db.get(Task, task_id)
+            assert task is not None
+            return task.status, task.completed_by_id
+
+    for task_id in (ccpp, ppr):
+        assert set(await members(task_id)) == set(adults)
+        assert await status(task_id) == ("PENDING", None)
+
+    await release(client, headers, monkeypatch, release_id, RELEASE_DUE)
+
+    async with get_sessionmaker()() as db:
+        farm = await db.get(Farm, farm_id)
+        assert farm is not None
+        releasing_user = farm.owner_id
+    for task_id in (ccpp, ppr):
+        listed = await members(task_id)
+        assert set(listed) == set(adults) | set(arrivals)
+        for animal_id in arrivals:
+            assert listed[animal_id].inclusion_reason == release_reason(batch_id)
+            assert listed[animal_id].added_by_id == releasing_user
+        for animal_id in adults:
+            assert listed[animal_id].inclusion_reason is None
+    ppr_coverage = await covered(ppr)
+    for animal_id in arrivals:
+        assert ppr_coverage[(animal_id, "PPR")] == protocol["quarantine_ppr_vaccine"][animal_id]
+    # Everyone listed is covered: the evidence closes the round, unattributed.
+    assert await status(ppr) == ("DONE", None)
+    ccpp_coverage = await covered(ccpp)
+    assert not any(animal_id in arrivals for animal_id, _component in ccpp_coverage)
+    assert await status(ccpp) == ("PENDING", None)

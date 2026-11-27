@@ -42,6 +42,7 @@ from ._common import (
 )
 from .animals import bucket_transition_error, move_animal
 from .breeding import PREGNANCY_LATE_MOVE_DAYS_BEFORE_EKD
+from .health_rounds import add_released_animals_to_open_rounds
 
 # Namespace for the per-farm manual-duty-queue mutex. Advisory lock keys are
 # global to the database, so every acquisition of this counter must pass it.
@@ -352,7 +353,11 @@ async def complete_task(
     reference_date: date | None = None,
 ) -> Task:
     """Mark done (attributed) and apply side effects:
-    - Day-45 quarantine BUCKET_MOVE (batch-linked) → release batch animals to FOUNDATION
+    - Day-45 quarantine BUCKET_MOVE (batch-linked) → release batch animals to FOUNDATION,
+      list them in the open whole-herd rounds and catch up the CCPP/HS the herd
+      had while they were in quarantine (hfu-02; the caller takes the manual-duty
+      queue mutex first, as the catch-up round and a recurring round's
+      successor are new tasks)
     - BUCKET_MOVE (animal-linked, pregnancy) → move doe to DELIVERY
     - BUCKET_MOVE (animal-linked, gestation day 100) → move doe PREGNANCY_EARLY
       to PREGNANCY_LATE (completes without moving when she is already past it)
@@ -557,6 +562,22 @@ async def complete_task(
                 context="quarantine_release",
                 reference_date=resolved_movement_date,
             )
+        if release_animals:
+            # hfu-02: the released animals rejoin the herd's rounds — every
+            # open whole-herd round lists them, and a CCPP/HS round the herd
+            # had while they were in quarantine gets a catch-up round. The
+            # round rules read the animals' buckets, so persist the moves
+            # first. Rounds the evidence now completes close unattributed.
+            await db.flush()
+            for finished in await add_released_animals_to_open_rounds(
+                db,
+                task.farm_id,
+                task.purchase_batch_id,
+                [animal.id for animal in release_animals],
+                resolved_movement_date,
+                user,
+            ):
+                await complete_task(db, finished, None)
 
     elif (
         task.category == TaskCategory.BUCKET_MOVE.value

@@ -45,9 +45,11 @@ Two settings now protect this history. Both are validated at boot:
   less than the terminal setting. Herd-level rows (no animal, no purchase batch) whose
   `title_key` is a herd round series are kept until this horizon. The series are
   `fmd_vaccination_round`, `et_hs_premonsoon_round`, `goat_pox_round`, `ccpp_round`,
-  `deworming_round`, `ppr_vaccination_round` and the young-stock course's
-  `young_stock_first_dose_round` and `young_stock_booster_round`
-  (`CADENCE_HERD_ROUND_KEYS` in `cadence.py`). Health-round targets, coverage and
+  `deworming_round`, `ppr_vaccination_round`, the young-stock course's
+  `young_stock_first_dose_round` and `young_stock_booster_round`, and the
+  `quarantine_release_catch_up_round` a purchase batch's release issues for the CCPP or
+  HS the herd had while the batch was in quarantine (`CADENCE_HERD_ROUND_KEYS` in
+  `cadence.py`). Health-round targets, coverage and
   attributed exclusions are deleted with their task by a foreign-key cascade. Keeping
   the round therefore also keeps the record of which animals were dosed or excluded,
   and why, for more than three years. That is long enough for a 3-yearly PPR
@@ -56,7 +58,8 @@ Two settings now protect this history. Both are validated at boot:
 These rounds add 8 duties per farm per year: 7 calendar rounds and 1 PPR round. The
 young-stock course adds up to 5 a month (two first-vaccination rounds and three booster
 rounds, only in months when some animal is due), so a farm that kids all year keeps
-roughly 30 to 60 more round rows a year. Each round adds one target row per animal it
+roughly 30 to 60 more round rows a year. A released purchase batch adds at most one
+catch-up round, and only when a CCPP or ET + HS round closed while it was in quarantine. Each round adds one target row per animal it
 covered, plus coverage and exclusion rows. They hold animal ids, vaccine or dewormer
 components, linked health events, free-text exclusion reasons and the user id of
 whoever recorded an exclusion. That attribution is

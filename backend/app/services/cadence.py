@@ -37,7 +37,7 @@ from ..models import (
 )
 from ..utils import DEFAULT_BUSINESS_TIMEZONE, add_months, business_date, today
 from ._common import _add_task
-from .health import YOUNG_STOCK_ROUND_KEYS
+from .health import QUARANTINE_CATCH_UP_ROUND_KEY, YOUNG_STOCK_ROUND_KEYS
 from .health_rounds import (
     ensure_round_snapshot,
     farm_has_round_eligible_animals,
@@ -202,10 +202,14 @@ _INTERVAL_ROUNDS: tuple[_IntervalRound, ...] = (
 # a round the herd already received. Every new herd round series must be
 # registered here, including the young-stock course rounds (health-03): they
 # are the kids' vaccination evidence (targets, coverage, exclusion reasons).
+# A purchase batch's quarantine catch-up round (hfu-02, issued by its
+# release in services/health_rounds.py) is the batch's CCPP/HS evidence and
+# the record that its catch-up was issued, so it is kept the same way.
 CADENCE_HERD_ROUND_KEYS: frozenset[str] = frozenset(
     {title_key for _month, _category, title_key, _template in _CALENDAR_ROUNDS}
     | {_PPR_TITLE_KEY}
     | YOUNG_STOCK_ROUND_KEYS
+    | {QUARANTINE_CATCH_UP_ROUND_KEY}
 )
 
 _DAILY_MORNING_FEED_TITLE_KEY = "morning_feed_routine"

@@ -394,6 +394,10 @@ const en = {
     "Kids' first vaccinations at {age_months} months ({month} {year}): {components} — listed kids only (younger kids get theirs in a later month's round)",
   "taskGen.young_stock_booster_round":
     "Booster round ({month} {year}): {components} — listed animals only (their second dose is due; animals first dosed in the last few weeks are not due yet)",
+  // hfu-02: issued by a purchase batch's release for the vaccines the herd
+  // had while the batch was in quarantine (CCPP, HS); lists that batch only.
+  "taskGen.quarantine_release_catch_up_round":
+    "Catch-up after quarantine (batch #{batch_id}): {components} — the herd had this vaccine while the batch was in quarantine; listed animals only",
   "taskGen.deworming_round":
     "Deworming round ({month} {year}) — adults; kids 1–6 months every 3 months",
   "taskGen.hoof_trimming_round": "Hoof trimming round (6-monthly) — trim all ages, heel to toe",
@@ -3488,7 +3492,15 @@ const en = {
   "health.round.reason": "Reason for cohort change",
   "health.round.selectTarget": "Select {tag} for exclusion",
   "health.round.changed": "Round cohort updated",
-  "health.round.quarantineNote": "{count} animals still in purchase-batch quarantine are not in this round; they stay on their batch's 45-day quarantine schedule. After release, add them here while the round is open. Their quarantine PPR and deworming doses count automatically; CCPP and HS are not given in quarantine, so a CCPP or HS round doses them. Their single quarantine dose of FMD, ET or Goat Pox needs a booster on the date shown on the animal's vaccination schedule; a booster round asks for it from a week before that date. Never give it earlier than a round asks for it: until then the round counts the quarantine dose. If this round does not ask for the booster, a later monthly booster round will; if no round asks, give it on its date and record it on the animal.",
+  // hfu-02: a batch's release lists its animals in an open whole-herd round
+  // and catches up a closed one's CCPP/HS; young-stock and catch-up rounds
+  // leave them to a later round (quarantine_joins_on_release false).
+  "health.round.quarantineNote": "{count} animals in purchase-batch quarantine are not on this list: their batch's 45-day schedule vaccinates them. When the batch is released they join this round automatically, and their quarantine doses are counted. Do not add them before release.",
+  "health.round.quarantineNoteOne": "{count} animal in purchase-batch quarantine is not on this list: its batch's 45-day schedule vaccinates it. When the batch is released it joins this round automatically, and its quarantine doses are counted. Do not add it before release.",
+  "health.round.quarantineNoteClosed": "{count} animals in purchase-batch quarantine were not on this list: their batch's schedule vaccinates them. If this round gave a vaccine their schedule does not give (CCPP, HS), their release puts a catch-up round on the duty board.",
+  "health.round.quarantineNoteClosedOne": "{count} animal in purchase-batch quarantine was not on this list: its batch's schedule vaccinates it. If this round gave a vaccine its schedule does not give (CCPP, HS), its release puts a catch-up round on the duty board.",
+  "health.round.quarantineNoteLater": "{count} animals in purchase-batch quarantine are not on this list: their batch's 45-day schedule vaccinates them, and after release a later round lists them when a dose is due.",
+  "health.round.quarantineNoteLaterOne": "{count} animal in purchase-batch quarantine is not on this list: its batch's 45-day schedule vaccinates it, and after release a later round lists it when a dose is due.",
   "health.round.youngStockNote": "{count} animals are not on this round's list because the kids' and booster rounds vaccinate them: kids too young for this round, and animals due this vaccine in a kids' or booster round this month or next. Do not vaccinate them in this round, even if they share a pen with listed animals; vaccinate them when their own round lists them.",
   "health.round.nothingToStart": "No animal can join this round yet: animals in purchase-batch quarantine follow their batch's schedule, and young kids follow the kids' vaccination rounds.",
   "health.round.bucket": "Bucket: {bucket}",
