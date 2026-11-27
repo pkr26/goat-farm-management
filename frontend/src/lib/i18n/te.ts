@@ -3443,6 +3443,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "health.round.snapshot": "{date} న నమోదు చేయబడింది",
   "health.round.coverage": "నమోదైన భాగాలు",
   "health.round.exclusion": "మినహాయింపు కారణం",
+  "health.round.targetLeft": "మంద నుండి వెళ్లిపోయింది: {status}",
   "health.round.exclude": "ఎంచుకున్న మేకలను మినహాయించండి",
   "health.round.add": "ఈ రౌండ్‌లో ఒక మేకను చేర్చండి",
   "health.round.addAnimal": "చేర్చాల్సిన మేక",

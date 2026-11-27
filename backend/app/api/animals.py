@@ -61,11 +61,13 @@ from ..schemas.common import (
 from ..schemas.health import HealthEventOut
 from ..services import (
     IdempotencyKey,
+    complete_task,
     create_purchase_batch,
     doe_has_open_breeding,
     execute_idempotent,
     generate_unique_tag,
     lapse_policies_for_animal,
+    lock_manual_task_queue,
     mark_aborted,
     move_animal,
     place_movement_restriction,
@@ -85,6 +87,7 @@ from ..services import (
 # close a never-scanned service.
 from ..services.animals import canonicalize_breed, skip_pending_tasks_for_empty_batch
 from ..services.breeding import mark_unassessed
+from ..services.health_rounds import departure_may_close_recurring_round, leave_open_rounds
 from ..utils import MONEY_QUANTUM, money, today
 from ._shared import (
     AnimalComputedFacts,
@@ -1144,6 +1147,15 @@ async def _change_status_mutation(
     replay never re-alerts.
     """
     restriction_alert: tuple[str, str] | None = None
+    if 1 <= animal_id <= MAX_INT32_ID and await departure_may_close_recurring_round(
+        db, farm.id, animal_id
+    ):
+        # hfu-07: leaving the herd can close a recurring herd round, which
+        # spawns its next occurrence. Like every transition that adds a duty,
+        # take the manual-duty queue mutex before the animal lock (FARM ->
+        # ANIMAL -> TASK). A departure no recurring round waits on never
+        # queues behind a cadence sweep.
+        await lock_manual_task_queue(db, farm)
     animal = await _get_animal(db, farm.id, animal_id, for_update=True)
     # Only an ACTIVE animal can change status — replaying a sale on an already-SOLD animal must not
     # book a second income transaction. The row lock makes two in-flight status changes serialize on
@@ -1331,7 +1343,8 @@ async def _change_status_mutation(
     #                                    so the row had no exit at all)
     # Lock order is canonical: the animal lock above → breeding rows here →
     # task locks inside mark_aborted / mark_unassessed /
-    # skip_pending_tasks_for_animal.
+    # skip_pending_tasks_for_animal → the open herd rounds' task locks
+    # (leave_open_rounds) → the purchase batch and its duties.
     if animal.sex == "F":
         open_result = await db.execute(
             select(BreedingRecord)
@@ -1449,6 +1462,22 @@ async def _change_status_mutation(
     # close only when this animal was the litter's last kid in the herd.
     await skip_litter_checks_without_survivors(db, farm, animal)
     await skip_pending_tasks_for_animal(db, farm.id, animal.id)
+    # hfu-07: herd-level vaccination and deworming rounds carry no animal_id,
+    # so the sweep above never reaches them. The animal leaves every open
+    # round that still asks it for a dose (an exclusion attributed to this
+    # user), and a round with nothing left to record closes, as the exclusion
+    # route closes it. Round TASK locks follow this ANIMAL lock and come
+    # before the purchase-batch row below: a batch-scoped dose holding a
+    # round task inserts its event against that batch row.
+    for finished in await leave_open_rounds(
+        db,
+        farm.id,
+        animal.id,
+        status=payload.new_status,
+        departure_day=status_date,
+        user=user,
+    ):
+        await complete_task(db, finished, user)
     if animal.purchase_batch_id is not None:
         # The batch's 45-day protocol duties carry no animal_id, so the sweep
         # above cannot reach them; once the batch has no animals left in the

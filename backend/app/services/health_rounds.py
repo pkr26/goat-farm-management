@@ -28,6 +28,14 @@ course round takes released stock), as are SKIPPED rounds (the herd skipped
 the dose too) and rounds declared before the batch arrived (any later
 purchase waits for the next cycle).
 
+Departures (hfu-07, leave_open_rounds). An animal that dies, is sold or is
+culled leaves every open herd round that still asks it for a dose: the
+status change records an exclusion ("Left the herd: dead on <date>"),
+attributed to whoever recorded the departure, and closes a round with
+nothing left to record. Before, the round counted the animal as owed for
+good and stayed overdue. A dose recorded before the animal left stays on the
+round, and closed rounds are history.
+
 Young stock (health-03). The young-stock cohorts are defined in
 services/young_stock.py; this module decides who each round asks, programme
 by programme, so that no animal loses a dose to another round:
@@ -203,6 +211,9 @@ _RELEASE_IGNORES_ROUND_KEYS: frozenset[str] = YOUNG_STOCK_ROUND_KEYS | {
 }
 
 RELEASED_FROM_QUARANTINE_REASON = "Released from quarantine (batch #{batch_id})"
+# Why a departed animal left a round (hfu-07, leave_open_rounds): its status
+# in lower case (dead, sold or culled) and the farm-local departure date.
+LEFT_THE_HERD_REASON = "Left the herd: {status} on {date}"
 _CATCH_UP_TITLE = (
     "Catch-up after quarantine (batch #{batch_id}): {components} — the herd had this "
     "vaccine while the batch was in quarantine; listed animals only"
@@ -1117,6 +1128,128 @@ async def round_is_complete(db: AsyncSession, round_: HealthRound) -> bool:
     total, _excluded, _covered, remaining = await round_counts(db, round_)
     # An empty farm is no evidence of a completed treatment round.
     return total > 0 and remaining == 0
+
+
+async def _rounds_asking_animal(db: AsyncSession, farm_id: int, animal_id: int) -> list[int]:
+    """Open herd-level vaccination and deworming rounds that list
+    ``animal_id`` without an exclusion, in ascending id."""
+    return sorted(
+        {
+            *await open_round_task_ids(db, farm_id, [animal_id], TaskCategory.VACCINE.value),
+            *await open_round_task_ids(db, farm_id, [animal_id], TaskCategory.DEWORMING.value),
+        }
+    )
+
+
+async def departure_may_close_recurring_round(
+    db: AsyncSession, farm_id: int, animal_id: int
+) -> bool:
+    """Could ``animal_id`` leaving the herd close a recurring herd round?
+
+    A lock-free read the status change makes before its animal lock (hfu-07).
+    Closing a recurring round (a manager's own herd duty with ``recur_days``,
+    started as a round) spawns its next occurrence, and every transition that
+    adds a duty takes the per-farm manual-duty queue mutex first (FARM ->
+    ANIMAL -> TASK), so the status change takes it when this answers yes.
+    Every path that lists an animal in a round takes that mutex as well (a
+    round start, an explicit addition, a release, the cadence sweep). A round
+    that lists the animal only after this read, started between it and the
+    animal lock, is still left and closed without the mutex, as a dose
+    recorded through another round closes one (credit_open_rounds): the
+    successor insert is idempotent per series and due date.
+    """
+    round_ids = await _rounds_asking_animal(db, farm_id, animal_id)
+    if not round_ids:
+        return False
+    recurring = await db.execute(
+        select(Task.id)
+        .where(Task.farm_id == farm_id, Task.id.in_(round_ids), Task.recur_days.is_not(None))
+        .limit(1)
+    )
+    return recurring.first() is not None
+
+
+async def leave_open_rounds(
+    db: AsyncSession,
+    farm_id: int,
+    animal_id: int,
+    *,
+    status: str,
+    departure_day: date,
+    user: User,
+) -> list[Task]:
+    """Take a departed animal off every open herd round that still asks it (hfu-07).
+
+    Called by the status change (death, sale or cull) once the animal's own
+    duties are skipped, with the animal's row locked. Each PENDING herd-level
+    vaccination or deworming round that lists the animal without an exclusion
+    gets one, with the reason ``LEFT_THE_HERD_REASON`` (the status in lower
+    case and the farm-local departure date), attributed to ``user``. A round
+    whose every required component the animal already has keeps it as a
+    dosed member: nothing is owed, and the dose stays on the round's record.
+
+    Lock order: the caller holds the animal's row, which every snapshot,
+    target change and dose for this animal also takes, so the set of rounds
+    cannot grow, and the animal's coverage cannot change, before the rounds'
+    TASK rows are locked here in ascending id. This waits for a held round
+    task instead of skipping it: every holder (a dose recorded for other
+    animals, a cohort change, a release, a round start) took its own animal
+    locks first and never needs this animal's, so there is no cycle, and a
+    skipped round would keep the departed animal for good. A round closed
+    while this waited is left alone. Returns the rounds with nothing left to
+    record; the caller completes them attributed to ``user``, as the
+    exclusion route does.
+    """
+    round_ids = await _rounds_asking_animal(db, farm_id, animal_id)
+    if not round_ids:
+        return []
+    tasks = list(
+        (
+            await db.execute(
+                select(Task)
+                .where(
+                    Task.farm_id == farm_id,
+                    Task.id.in_(round_ids),
+                    Task.status == TaskStatus.PENDING.value,
+                )
+                .order_by(Task.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        ).scalars()
+    )
+    reason = LEFT_THE_HERD_REASON.format(status=status.lower(), date=departure_day.isoformat())
+    left: list[tuple[Task, HealthRound]] = []
+    for task in tasks:
+        round_ = await db.get(HealthRound, task.id)
+        if round_ is None:  # pragma: no cover - a round target exists only with its round
+            continue
+        recorded = set(
+            (
+                await db.execute(
+                    select(HealthRoundCoverage.component).where(
+                        HealthRoundCoverage.task_id == task.id,
+                        HealthRoundCoverage.animal_id == animal_id,
+                    )
+                )
+            ).scalars()
+        )
+        if recorded.issuperset(round_.required_components):
+            continue
+        db.add(
+            HealthRoundExclusion(
+                farm_id=farm_id,
+                task_id=task.id,
+                animal_id=animal_id,
+                reason=reason,
+                recorded_by_id=user.id,
+            )
+        )
+        left.append((task, round_))
+    if not left:
+        return []
+    await db.flush()
+    return [task for task, round_ in left if await round_is_complete(db, round_)]
 
 
 async def add_released_animals_to_open_rounds(

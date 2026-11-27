@@ -116,6 +116,24 @@ refuse, fail-closed) until a vet records a referenced clearance. The dashboard's
   cohort takes), so never give the booster before a round asks for it. The young-stock
   course's booster round puts that booster on the duty board in the month its date
   falls (by the 8th) or the next one (see [Young-stock course](#young-stock-course)).
+- **Departures leave open rounds**: an animal marked dead, sold or culled
+  (`POST /api/animals/{id}/status`) leaves every PENDING herd vaccination or deworming
+  round that still asks it for a dose (`leave_open_rounds` in `health_rounds.py`). The
+  status change records an exclusion with the reason "Left the herd: dead on
+  2026-03-14" (the status and the departure date), attributed to whoever recorded the
+  departure, and a round with nothing left to record closes DONE under that person's
+  name, as an exclusion on the round panel closes it. So a 1-kid FMD booster round
+  closes when the kid dies, instead of staying overdue and feeding the overdue alerts
+  for good. A round the animal had every dose of before it left keeps it as a dosed
+  member, and DONE or SKIPPED rounds are not touched. The round panel says "Left the
+  herd: Dead" (Sold, Culled) on the row of any target that is no longer active. The
+  round task locks come after the animal's row lock and before its purchase batch, and
+  the departure waits for a round another request is recording rather than skipping
+  it. Leaving a manager's own recurring herd duty (started as a round) can close it and
+  spawn its next occurrence, so that departure first takes the farm's manual-duty queue
+  mutex, like every other transition that adds a duty. No route returns an animal
+  to ACTIVE, so nothing re-adds one. Rounds a departure left open before this rule are
+  settled by the repair in "Rounds opened before these rules" below.
 - **Credit for recent doses**: when a round's cohort is declared, each target that already
   has a dose of a required component dated within half that programme's repeat interval
   is marked covered by that dose: 3 months for FMD and deworming, 6 months for PPR, ET,

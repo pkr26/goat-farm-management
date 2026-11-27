@@ -3487,6 +3487,7 @@ const en = {
   "health.round.snapshot": "Declared on {date}",
   "health.round.coverage": "Recorded components",
   "health.round.exclusion": "Exclusion reason",
+  "health.round.targetLeft": "Left the herd: {status}",
   "health.round.exclude": "Exclude selected targets",
   "health.round.add": "Add an animal to this round",
   "health.round.addAnimal": "Animal to add",

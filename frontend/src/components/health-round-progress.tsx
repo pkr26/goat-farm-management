@@ -263,6 +263,12 @@ export function HealthRoundProgress({
                 <span data-testid={`round-target-bucket-${target.animal_id}`} className="text-muted-foreground">
                   {t("health.round.bucket", { bucket: enumLabel("bucket", target.current_bucket) })}</span>
               </label>
+              {target.animal_status !== "ACTIVE" ? (
+                // hfu-07: a dead, sold or culled animal is in no pen to dose.
+                <p data-testid={`round-target-left-${target.animal_id}`} data-status={target.animal_status}
+                  className="font-medium">
+                  {t("health.round.targetLeft", { status: enumLabel("status", target.animal_status) })}</p>
+              ) : null}
               <p>{t("health.round.coverage")}: {target.covered_components
                 .map((item) => programmeLabel(item, language)).join(", ") || "—"}</p>
               {target.earlier_dose_components?.length ? (
