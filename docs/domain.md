@@ -4,7 +4,9 @@
 
 Herdly's workflows model commercial Osmanabadi meat-goat herds in Telangana. The rules
 below describe application behavior and seeded defaults. Veterinary teams should confirm
-clinical schedules for the deployment's local program.
+clinical schedules for the deployment's local program. The open clinical and ration
+decisions, with the current defaults and their deadlines, are listed in
+[Clinical sign-off](clinical-signoff.md).
 
 ## Buckets and production stages
 
@@ -120,7 +122,7 @@ refuse, fail-closed) until a vet records a referenced clearance. The dashboard's
   every target is already covered closes at once without anyone's name on it, so it still
   counts for its month and for the PPR anniversary. Two clinical defaults await the farm
   vet's confirmation: the half-interval window, and whether live Goat Pox needs a booster
-  at all. If the vet says it does not, clear the Goat Pox template's booster interval;
+  at all ([Clinical sign-off](clinical-signoff.md) Q1 and Q3). If the vet says it does not, clear the Goat Pox template's booster interval;
   the schedule page and the rounds then both credit a single Goat Pox dose.
 - **Deferral while only quarantine stock exists**: if a farm's only animals are a purchase
   batch in quarantine, the sweep creates no vaccination or deworming round, because such
