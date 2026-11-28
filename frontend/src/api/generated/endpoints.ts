@@ -9622,6 +9622,9 @@ export const getSaveSettingApiFeedingSettingsPostUrl = () => {
 /**
  * Fix the daily ration (kg as fed per head) of one bucket's adult animals.
  *
+ * Requires ``feeding.rations`` (the farm manager's and the owner's;
+ * ``feeding.manage`` alone, the feed crew's, is refused).
+ *
  * The amount replaces the automatic (dry-matter, weight-based) ration on
  * every adult plan line of the bucket — segments ALL and FEMALE, weighed
  * or not. Breeding bucks get it plus their supplement; kid creep feed
@@ -9770,7 +9773,8 @@ export const getResetSettingApiFeedingSettingsBucketDeleteUrl = (bucket: 'QUARAN
 
 /**
  * Return one bucket to the automatic ration (attributed, recorded in the
- * ration history). 404 when the bucket has no fixed farm ration.
+ * ration history). 404 when the bucket has no fixed farm ration. Requires
+ * ``feeding.rations``, like setting one.
  * @summary Reset Setting
  */
 export const resetSettingApiFeedingSettingsBucketDelete = async (bucket: 'QUARANTINE' | 'FOUNDATION' | 'BREEDING' | 'PREGNANCY_EARLY' | 'PREGNANCY_LATE' | 'DELIVERY' | 'RECOVERY' | 'RESTING' | 'MALE_KIDS' | 'FEMALE_KIDS', options?: Parameters<typeof customInstance>[1]): Promise<resetSettingApiFeedingSettingsBucketDeleteResponse> => {
@@ -10892,7 +10896,13 @@ export const getAddStockApiFeedingInventoryItemIdAddPostUrl = (itemId: number,) 
 }
 
 /**
- * Purchase stock: bump qty on hand, update last price, book a FEED expense.
+ * Receive stock: bump qty on hand. With ``price_per_kg`` (₹0 included)
+ * also update the last price and book a FEED expense.
+ *
+ * Receiving needs ``feeding.manage``; a price books money, so it also needs
+ * ``finance.manage`` (the owner holds it implicitly). A priced request from
+ * anyone else is refused with 403 before anything changes, and before the
+ * Idempotency-Key is claimed, so the same delivery can be resent unpriced.
  * @summary Add Stock
  */
 export const addStockApiFeedingInventoryItemIdAddPost = async (itemId: number,

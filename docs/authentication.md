@@ -63,6 +63,22 @@ animal records. Farms seeded before these grants received them through Alembic r
 `7c3a5e9b1d24`, which applied to every live Mover and Veterinarian role, customised
 ones included.
 
+Two feeding decisions are kept away from the feed crew (ISO/IEC 27001:2022 A.5.3,
+segregation of duties; OWASP ASVS 5.0 8.2.1). Fixing or resetting a pen's daily ration
+(`POST /api/feeding/settings`, `DELETE /api/feeding/settings/{bucket}`) needs
+`feeding.rations` ("Set pen daily rations"), which the Farm Manager preset holds and the
+Feeder preset never does. `feeding.manage` ("Record dispensing, mix batches, receive
+stock") no longer sets rations. Receiving feed stays a crew job, but a price on a
+delivery (`price_per_kg` on `POST /api/feeding/inventory/{item_id}/add`, ₹0 included)
+books a FEED expense. So it also needs `finance.manage`, which the owner and the
+Accountant hold. Anyone else gets a 403 (`PERMISSION_DENIED`, detail "Only someone who
+records money can enter a feed price"), nothing changes, and the Idempotency-Key stays
+unclaimed, so the delivery can be resent without the price. Farms seeded before this
+split received `feeding.rations` through Alembic revision `424858f3be22`. It applied to
+every live Farm Manager role that held `feeding.manage` and `feeding.view`. Custom roles
+are not granted it. The migration log lists every other live role that holds
+`feeding.manage` (the Feeder excepted), so the owner can review them.
+
 ## Legacy password imports
 
 Legacy `pbkdf2_sha256$iterations$salt_hex$digest_hex` password hashes (pre-migration

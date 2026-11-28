@@ -109,6 +109,7 @@ RESTORE_ALLOWED_REVISIONS=(
     "c5e7a9b1d3f4"
     "d3f5a7c9e1b2"
     "7c3a5e9b1d24"
+    "424858f3be22"
 )
 
 revision="${1:-}"

@@ -92,6 +92,8 @@ PRESET_PERMS: dict[str, set[str]] = {
         "purchases.manage",
         "feeding.view",
         "feeding.manage",
+        # ui-bug-03: pen rations are the manager's decision.
+        "feeding.rations",
         "tasks.view",
         "tasks.create",
         "tasks.complete",
@@ -180,6 +182,7 @@ ALL_PERMS = {
     "purchases.manage",
     "feeding.view",
     "feeding.manage",
+    "feeding.rations",
     "tasks.view",
     "tasks.create",
     "tasks.complete",
@@ -661,7 +664,7 @@ async def test_feeder_allowed_and_forbidden_writes(client: httpx.AsyncClient) ->
     )
     assert stocked.status_code == 200, stocked.text
 
-    # his job: record dispensing + ration settings
+    # his job: record dispensing (pen rations are the manager's: ui-bug-03)
     resp = await client.post(
         "/api/feeding/dispense",
         json={
@@ -673,15 +676,15 @@ async def test_feeder_allowed_and_forbidden_writes(client: httpx.AsyncClient) ->
         headers=feeder,
     )
     assert resp.status_code == 201, resp.text
-    resp = await client.post(
-        "/api/feeding/settings",
-        json={"bucket": "FOUNDATION", "daily_kg_per_head": 1.2},
-        headers=feeder,
-    )
-    assert resp.status_code == 204, resp.text
 
     rid = await role_id(client, owner, "FEEDER")
     forbidden = [
+        (
+            "POST",
+            "/api/feeding/settings",
+            {"bucket": "FOUNDATION", "daily_kg_per_head": 1.2},
+            "feeding.rations",
+        ),
         (
             "POST",
             "/api/animals",
@@ -741,7 +744,7 @@ async def test_permissions_owner_has_everything(client: httpx.AsyncClient) -> No
     assert body["is_owner"] is True
     assert set(body["permissions"]) == ALL_PERMS
     assert body["permissions"] == sorted(body["permissions"])
-    assert len(body["permissions"]) == 27  # full catalog size
+    assert len(body["permissions"]) == 28  # full catalog size (feeding.rations: ui-bug-03)
 
 
 @pytest.mark.parametrize("role_code", sorted(PRESET_PERMS))

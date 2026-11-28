@@ -406,7 +406,7 @@ function rationLineLabel(line: PlanLineOut, language: "en" | "te", t: TFn): stri
   return `${line.recipe_name} (${segmentLabel(line, language, t)})`;
 }
 
-/** The bucket's farm ration (feeding.manage): fix one per-head amount for
+/** The bucket's farm ration (feeding.rations): fix one per-head amount for
  *  every animal of the bucket that is not on creep feed, or reset it to
  *  automatic. Lives on the bucket card, never on a plan line — a line's own
  *  kg/head is not the bucket's ration on creep or buck lines.
@@ -827,6 +827,11 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
   const { language } = useLanguage();
   const allowed = can("feeding.view");
   const canManage = can("feeding.manage");
+  // Fixing a pen's ration is the manager's decision, split off the crew's
+  // feeding.manage (ui-bug-03): the API refuses the rest with 403, so the
+  // crew gets neither the Daily ration action nor the empty-pen list, only
+  // the read-only "Fixed by farm" badge.
+  const canSetRations = can("feeding.rations");
   const canCreateAnimals = can("animals.create");
   const queryClient = useQueryClient();
   /** value → label maps for the root `items` prop: without them, Base UI's
@@ -1273,7 +1278,7 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                        * plan line's own kg/head is not the bucket's ration on
                        * creep or buck lines. Works on phones too: the cards
                        * render at every width. */}
-                      {canManage && ration?.editable && (
+                      {canSetRations && ration?.editable && (
                         <div className="mt-2">
                           <BucketRationDialog ration={ration} />
                         </div>
@@ -1436,7 +1441,7 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
             </div>
           </div>
         )}
-        {idleRations.length > 0 && (
+        {canSetRations && idleRations.length > 0 && (
           <section
             data-testid="ration-idle"
             aria-labelledby="ration-idle-title"
@@ -1464,11 +1469,10 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                         })}
                     {ration.fixedKg != null && <RationFixedBadge t={t} />}
                   </p>
-                  {canManage && (
-                    <div className="mt-2">
-                      <BucketRationDialog ration={ration} />
-                    </div>
-                  )}
+                  {/* The whole section renders only for feeding.rations. */}
+                  <div className="mt-2">
+                    <BucketRationDialog ration={ration} />
+                  </div>
                 </div>
               ))}
             </div>

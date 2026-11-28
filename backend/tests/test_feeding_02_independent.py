@@ -386,27 +386,29 @@ async def test_history_chain_is_per_real_change_at_gram_precision(
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     owner_id = await _user_id(client, owner)
-    feeder = await worker_headers(client, owner, "FEEDER", "f02-feeder@farm.in")
-    feeder_id = await _user_id(client, feeder)
+    # ui-bug-03: ration setting needs feeding.rations (the Farm Manager's),
+    # no longer the Feeder's feeding.manage.
+    manager = await worker_headers(client, owner, "MANAGER", "f02-manager@farm.in")
+    manager_id = await _user_id(client, manager)
     await _add_animals(farm_id, [("RS-1", "RESTING", "F", 900, None)])
 
     assert (await _save(client, owner, "RESTING", 1.6)).status_code == 204
     # 1.6004 rounds to the stored 1.600: not a change, attribution kept.
-    assert (await _save(client, feeder, "RESTING", 1.6004)).status_code == 204
+    assert (await _save(client, manager, "RESTING", 1.6004)).status_code == 204
     assert (await _settings(farm_id))["RESTING"] == (1.6, owner_id)
-    # 1.6005 rounds half up to 1.601: a real change, by the feeder.
-    assert (await _save(client, feeder, "RESTING", 1.6005)).status_code == 204
-    assert (await _settings(farm_id))["RESTING"] == (1.601, feeder_id)
-    # The feeder (feeding.manage) can reset, attributed.
-    assert (await _reset(client, feeder, "RESTING")).status_code == 204
+    # 1.6005 rounds half up to 1.601: a real change, by the manager.
+    assert (await _save(client, manager, "RESTING", 1.6005)).status_code == 204
+    assert (await _settings(farm_id))["RESTING"] == (1.601, manager_id)
+    # The manager (feeding.rations) can reset, attributed.
+    assert (await _reset(client, manager, "RESTING")).status_code == 204
     # Re-fixing the same amount after a reset IS a change (from automatic).
     assert (await _save(client, owner, "RESTING", 1.601)).status_code == 204
     # ... and repeating it is not.
     assert (await _save(client, owner, "RESTING", 1.601)).status_code == 204
     assert await _history(farm_id) == [
         ("RESTING", "SET", None, 1.6, owner_id),
-        ("RESTING", "SET", 1.6, 1.601, feeder_id),
-        ("RESTING", "RESET", 1.601, None, feeder_id),
+        ("RESTING", "SET", 1.6, 1.601, manager_id),
+        ("RESTING", "RESET", 1.601, None, manager_id),
         ("RESTING", "SET", None, 1.601, owner_id),
     ]
     line = (await _lines(client, owner))[0]

@@ -451,7 +451,10 @@ Both are skipped automatically once no kid of the litter is left in the herd.
   chloride inventory rows at 0 kg, and mixing a recipe that needs them refuses until
   they are bought.
 - Farm ration: a manager can fix one per-head amount (kg as fed) per bucket from the
-  bucket card's "Daily ration" dialog. It replaces the automatic amount on every line of
+  bucket card's "Daily ration" dialog. That needs the `feeding.rations` permission (Farm
+  Manager preset and owner). The Feeder's `feeding.manage` does not include it, so the
+  crew sees the "Fixed by farm" badge but neither the dialog nor the empty-bucket list
+  below. It replaces the automatic amount on every line of
   that bucket that is not creep feed, weighed or not (in MALE_KIDS and FEMALE_KIDS that is
   every weaned kid), the same kg on each of the bucket's recipes; breeding bucks get it
   plus their +0.5 kg supplement (once); kid creep lines never change — they follow the
@@ -465,8 +468,12 @@ Both are skipped automatically once no kid of the litter is left in the herd.
   saves once the amount is changed (or the archived value is chosen), so opening it and
   pressing Save never fixes an automatic bucket by accident, and its preview marks which
   lines change. A bucket with a fixed or archived ration but no animals on today's plan
-  (or only bucks) is still listed on the feeding page with the dialog, so it can be reset
-  or restored.
+  (or only bucks) is still listed on the feeding page with the dialog, for
+  `feeding.rations` holders, so it can be reset or restored.
+- Feed deliveries: the crew (`feeding.manage`) receives stock by quantity. A per-kg
+  price books a FEED expense, so only the owner or a `finance.manage` holder (the
+  Accountant preset) can enter one. The crew's Add stock dialog has no price field and
+  tells them to hand the bill to the owner or accountant.
 - Core vaccines: FMD (6-monthly, Sep/Mar), PPR (annual app default; confirm the local
   veterinary/public-health programme before deployment), ET (annual, pre-monsoon), HS
   (first dose 6 months), Goat Pox, TT, plus pre-kidding ET+TT 4–6 weeks before due date.

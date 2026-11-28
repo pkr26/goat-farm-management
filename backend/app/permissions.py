@@ -30,7 +30,12 @@ PERMISSIONS: list[tuple[str, str]] = [
     ("purchases.view", "View purchase batches & quarantine"),
     ("purchases.manage", "Create purchase batches"),
     ("feeding.view", "View feeding plan, recipes, inventory"),
-    ("feeding.manage", "Record dispensing, mix batches, add stock"),
+    ("feeding.manage", "Record dispensing, mix batches, receive stock"),
+    # Split off feeding.manage (ui-bug-03, UI-019): a pen's fixed daily ration
+    # changes what every adult in it is fed, so it is the manager's decision,
+    # not a crew right. Putting a price on received stock books an expense and
+    # needs finance.manage (api/feeding.py add_stock, UI-063).
+    ("feeding.rations", "Set pen daily rations"),
     ("tasks.view", "View assigned duties"),
     ("tasks.create", "Create & assign duties"),
     ("tasks.complete", "Complete duties"),
@@ -58,6 +63,7 @@ PERMISSION_DEPENDENCIES: dict[str, str] = {
     "health.manage": "health.view",
     "purchases.manage": "purchases.view",
     "feeding.manage": "feeding.view",
+    "feeding.rations": "feeding.view",
     "tasks.create": "tasks.view",
     "tasks.complete": "tasks.view",
     "tasks.verify": "tasks.view",
@@ -77,7 +83,7 @@ PERMISSION_GROUPS: list[tuple[str, list[str]]] = [
     ("Kidding", ["kidding.view", "kidding.manage"]),
     ("Health", ["health.view", "health.manage"]),
     ("Purchases", ["purchases.view", "purchases.manage"]),
-    ("Feeding", ["feeding.view", "feeding.manage"]),
+    ("Feeding", ["feeding.view", "feeding.manage", "feeding.rations"]),
     ("Tasks / duties", ["tasks.view", "tasks.create", "tasks.complete", "tasks.verify"]),
     ("Finance", ["finance.view", "finance.manage"]),
     ("Simulation", ["simulation.view", "simulation.manage"]),
@@ -128,6 +134,8 @@ ROLE_PRESETS: list[RolePreset] = [
             "purchases.manage",
             "feeding.view",
             "feeding.manage",
+            # Existing farms got it through migration 424858f3be22.
+            "feeding.rations",
             "tasks.view",
             "tasks.create",
             "tasks.complete",
@@ -215,6 +223,9 @@ ROLE_PRESETS: list[RolePreset] = [
         "code": "FEEDER",
         "name": "Feeder",
         "description": "Runs the 3-shift feeding plan, records dispensing and feed mixing.",
+        # Never feeding.rations (pen rations are the manager's decision) and
+        # never finance.manage (a feed price books an expense): the crew
+        # receives stock, the owner or accountant prices the bill (ui-bug-03).
         "permissions": [
             "dashboard.view",
             "feeding.view",

@@ -24,6 +24,11 @@ import type { TFn } from "@/lib/i18n";
 export const QUARANTINE_ROUND_ADDITION_DETAIL =
   "A selected animal is in purchase-batch quarantine and its batch schedule gives its vaccines and deworming; add it only if the vet ordered this dose during quarantine (quarantine_acknowledged)";
 
+/** 403 from POST /api/feeding/inventory/{item_id}/add (backend api/feeding.py
+ *  FEED_PRICE_NEEDS_FINANCE_DETAIL, ui-bug-03): a price on received stock books
+ *  a FEED expense, and the caller cannot record money. */
+const FEED_PRICE_NEEDS_FINANCE_DETAIL = "Only someone who records money can enter a feed price";
+
 /** 422 from POST /api/health/rounds/{id}/start (backend services/health_rounds.py
  *  ROUND_HAS_NO_MEMBERS_DETAIL): nobody the round's rule admits is on the farm. */
 const ROUND_HAS_NO_MEMBERS_DETAIL =
@@ -69,6 +74,10 @@ const PHRASES: Record<string, Parameters<TFn>[0]> = {
   // hfu-04: the round panel's own sentences, in the worker's language.
   [QUARANTINE_ROUND_ADDITION_DETAIL]: "serverErrors.quarantineRoundAddition",
   [ROUND_HAS_NO_MEMBERS_DETAIL]: "health.round.nothingToStart",
+  // ui-bug-03: beats the generic PERMISSION_DENIED sentence, so the worker
+  // reads why the priced delivery was refused (nothing was added; it can be
+  // sent again without the price).
+  [FEED_PRICE_NEEDS_FINANCE_DETAIL]: "serverErrors.feedPriceNeedsFinance",
 };
 
 // Status-shaped rules where the exact string is less stable than the shape. The backend

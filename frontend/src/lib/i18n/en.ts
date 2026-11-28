@@ -1638,6 +1638,7 @@ const en = {
   "serverErrors.acidifierForDoes":
     "Not recorded: this feed contains ammonium chloride, and this bucket can hold pregnant or nursing does. If it was really fed, tick the confirmation and record it again.",
   "serverErrors.quarantineRoundAddition": "This animal is in purchase-batch quarantine. Tick the confirmation to add it anyway.",
+  "serverErrors.feedPriceNeedsFinance": "Only someone who records money can enter a feed price.",
   "serverErrors.lifecycleConflict": "This action no longer matches the current state — refresh and try again.",
   "serverErrors.quotaExceeded": "A limit for this farm is full — finish or clear existing items first.",
   "serverErrors.staleState": "This changed elsewhere — reload the latest version and try again.",
@@ -1917,6 +1918,8 @@ const en = {
     "Adding stock with a price books a FEED expense automatically.",
   "feedingInventory.qtyLabel": "Quantity (kg) *",
   "feedingInventory.priceLabel": "Price per kg (₹, optional)",
+  // ui-bug-03: shown instead of the price field to whoever cannot record money.
+  "feedingInventory.priceHint": "Give the bill to the owner or accountant. They enter the price.",
   "feedingInventory.adding": "Adding…",
   "feedingInventory.add": "Add",
   "feedingInventory.stockAddedToast": "Stock added — {ingredient} is now at {kg} kg.",

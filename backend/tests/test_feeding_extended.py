@@ -3076,12 +3076,15 @@ async def test_feeder_role_can_manage_feeding(client: httpx.AsyncClient) -> None
     owner = await owner_with_farm(client)
     await mix_ready(client, owner, "CREEP")
     feeder = await worker_headers(client, owner, "FEEDER", "feeder@farm.in")
+    # ui-bug-03: a pen's ration is the manager's decision (feeding.rations),
+    # not part of the Feeder's feeding.manage.
     resp = await client.post(
         "/api/feeding/settings",
         json={"bucket": "BREEDING", "daily_kg_per_head": 2.0},
         headers=feeder,
     )
-    assert resp.status_code == 204, resp.text
+    assert resp.status_code == 403, resp.text
+    assert resp.json()["detail"] == "Missing permission: feeding.rations"
     resp = await dispense(client, feeder, recipe_code="CREEP")
     assert resp.status_code == 201, resp.text
     item = await inv_item(client, owner, "Crushed maize")
@@ -3120,7 +3123,9 @@ async def test_cleaner_forbidden_from_feeding(client: httpx.AsyncClient) -> None
         if method == "POST":
             resp = await _hit(client, method, url, body, cleaner)
             assert resp.status_code == 403, url
-            assert resp.json()["detail"] == "Missing permission: feeding.manage"
+            # ui-bug-03: ration settings have their own permission.
+            needed = "feeding.rations" if url == "/api/feeding/settings" else "feeding.manage"
+            assert resp.json()["detail"] == f"Missing permission: {needed}"
 
 
 async def test_mover_forbidden_from_feeding(client: httpx.AsyncClient) -> None:

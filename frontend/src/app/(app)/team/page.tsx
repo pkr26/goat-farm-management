@@ -198,6 +198,8 @@ const PERMISSION_DEPENDENCIES: Record<string, string> = {
   "health.manage": "health.view",
   "purchases.manage": "purchases.view",
   "feeding.manage": "feeding.view",
+  // Pen rations, split off feeding.manage (ui-bug-03).
+  "feeding.rations": "feeding.view",
   // milk.manage/milk.quality left the server vocabulary with the goat-only
   // simplification; the dead entries are gone so nobody re-wires a role to a permission
   // no endpoint checks.

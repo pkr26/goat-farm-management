@@ -50,6 +50,7 @@ export const ALL_PERMISSIONS = [
   "purchases.manage",
   "feeding.view",
   "feeding.manage",
+  "feeding.rations",
   "tasks.view",
   "tasks.create",
   "tasks.complete",

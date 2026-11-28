@@ -10587,7 +10587,7 @@
           "feeding"
         ],
         "summary": "Save Setting",
-        "description": "Fix the daily ration (kg as fed per head) of one bucket's adult animals.\n\nThe amount replaces the automatic (dry-matter, weight-based) ration on\nevery adult plan line of the bucket \u2014 segments ALL and FEMALE, weighed\nor not. Breeding bucks get it plus their supplement; kid creep feed\nkeeps following the age ramp. The change is attributed to the caller and\nrecorded in the bucket's ration history; re-saving the current value\nchanges nothing. ``DELETE /api/feeding/settings/{bucket}`` returns the\nbucket to the automatic ration.",
+        "description": "Fix the daily ration (kg as fed per head) of one bucket's adult animals.\n\nRequires ``feeding.rations`` (the farm manager's and the owner's;\n``feeding.manage`` alone, the feed crew's, is refused).\n\nThe amount replaces the automatic (dry-matter, weight-based) ration on\nevery adult plan line of the bucket \u2014 segments ALL and FEMALE, weighed\nor not. Breeding bucks get it plus their supplement; kid creep feed\nkeeps following the age ramp. The change is attributed to the caller and\nrecorded in the bucket's ration history; re-saving the current value\nchanges nothing. ``DELETE /api/feeding/settings/{bucket}`` returns the\nbucket to the automatic ration.",
         "operationId": "save_setting_api_feeding_settings_post",
         "security": [
           {
@@ -10754,7 +10754,7 @@
           "feeding"
         ],
         "summary": "Reset Setting",
-        "description": "Return one bucket to the automatic ration (attributed, recorded in the\nration history). 404 when the bucket has no fixed farm ration.",
+        "description": "Return one bucket to the automatic ration (attributed, recorded in the\nration history). 404 when the bucket has no fixed farm ration. Requires\n``feeding.rations``, like setting one.",
         "operationId": "reset_setting_api_feeding_settings__bucket__delete",
         "security": [
           {
@@ -12024,7 +12024,7 @@
           "feeding"
         ],
         "summary": "Add Stock",
-        "description": "Purchase stock: bump qty on hand, update last price, book a FEED expense.",
+        "description": "Receive stock: bump qty on hand. With ``price_per_kg`` (\u20b90 included)\nalso update the last price and book a FEED expense.\n\nReceiving needs ``feeding.manage``; a price books money, so it also needs\n``finance.manage`` (the owner holds it implicitly). A priced request from\nanyone else is refused with 403 before anything changes, and before the\nIdempotency-Key is claimed, so the same delivery can be resent unpriced.",
         "operationId": "add_stock_api_feeding_inventory__item_id__add_post",
         "security": [
           {

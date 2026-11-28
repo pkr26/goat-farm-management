@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
+from ..audit import note_transient_security_signal
 from ..deps import CurrentFarm, CurrentUser, DbSession, require_perm
 from ..models import FeedFinishedStock, FeedingRecord, FeedInventory, FeedRecipe
 from ..models.feed_rules import (
@@ -59,6 +60,14 @@ TODAY_PLAN_RECORD_LIMIT = 200
 
 FeedingView = Annotated[set[str], Depends(require_perm("feeding.view"))]
 FeedingManage = Annotated[set[str], Depends(require_perm("feeding.manage"))]
+# A pen's fixed daily ration is the manager's decision, not a crew right
+# (ui-bug-03, UI-019): the FEEDER preset holds feeding.manage, never this.
+FeedingRations = Annotated[set[str], Depends(require_perm("feeding.rations"))]
+
+# 403 from POST /api/feeding/inventory/{item_id}/add when a price comes from a
+# caller who cannot record money (ui-bug-03, UI-063). The frontend maps this
+# byte-exact sentence (lib/server-error-phrases.ts PHRASES) to its catalog.
+FEED_PRICE_NEEDS_FINANCE_DETAIL = "Only someone who records money can enter a feed price"
 
 
 @router.get("/plan")
@@ -140,9 +149,12 @@ async def save_setting(
     db: DbSession,
     user: CurrentUser,
     farm: CurrentFarm,
-    perms: FeedingManage,
+    perms: FeedingRations,
 ) -> None:
     """Fix the daily ration (kg as fed per head) of one bucket's adult animals.
+
+    Requires ``feeding.rations`` (the farm manager's and the owner's;
+    ``feeding.manage`` alone, the feed crew's, is refused).
 
     The amount replaces the automatic (dry-matter, weight-based) ration on
     every adult plan line of the bucket — segments ALL and FEMALE, weighed
@@ -164,10 +176,11 @@ async def reset_setting(
     db: DbSession,
     user: CurrentUser,
     farm: CurrentFarm,
-    perms: FeedingManage,
+    perms: FeedingRations,
 ) -> None:
     """Return one bucket to the automatic ration (attributed, recorded in the
-    ration history). 404 when the bucket has no fixed farm ration."""
+    ration history). 404 when the bucket has no fixed farm ration. Requires
+    ``feeding.rations``, like setting one."""
     if not await clear_daily_kg_per_head(db, farm.id, bucket, actor_id=user.id):
         raise HTTPException(status_code=404, detail="No fixed ration is set for this bucket")
     await db.commit()
@@ -419,7 +432,24 @@ async def add_stock(
     perms: FeedingManage,
     idempotency_key: RequiredIdempotencyKey,
 ) -> FeedInventoryOut:
-    """Purchase stock: bump qty on hand, update last price, book a FEED expense."""
+    """Receive stock: bump qty on hand. With ``price_per_kg`` (₹0 included)
+    also update the last price and book a FEED expense.
+
+    Receiving needs ``feeding.manage``; a price books money, so it also needs
+    ``finance.manage`` (the owner holds it implicitly). A priced request from
+    anyone else is refused with 403 before anything changes, and before the
+    Idempotency-Key is claimed, so the same delivery can be resent unpriced.
+    """
+    if payload.price_per_kg is not None and "finance.manage" not in perms:
+        # Segregation of duties (ISO/IEC 27001:2022 A.5.3): whoever receives
+        # the goods does not also book the payable. The owner's effective set
+        # is every permission, so this refuses only workers without money
+        # rights. Denied like require_perm denies: release the pinned
+        # authorization rows and count the signal without writing a row per
+        # attempt.
+        await db.rollback()
+        note_transient_security_signal("rbac.denied")
+        raise HTTPException(status_code=403, detail=FEED_PRICE_NEEDS_FINANCE_DETAIL)
 
     async def mutate() -> FeedInventoryOut:
         if not 1 <= item_id <= MAX_INT32_ID:

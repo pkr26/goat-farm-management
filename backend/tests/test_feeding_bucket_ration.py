@@ -295,17 +295,19 @@ async def test_settings_attribution_and_history(client: httpx.AsyncClient) -> No
     assert unchanged is not None
     assert (unchanged.updated_by_id, unchanged.updated_at) == (owner_id, first_update)
 
-    feeder = await worker_headers(client, owner, "FEEDER", "ration-feeder@farm.in")
-    feeder_id = await _user_id(client, feeder)
-    assert (await _save(client, feeder, "RESTING", 1.8)).status_code == 204
+    # ui-bug-03: the second actor is the Farm Manager (feeding.rations); the
+    # Feeder's feeding.manage no longer sets rations.
+    manager = await worker_headers(client, owner, "MANAGER", "ration-manager@farm.in")
+    manager_id = await _user_id(client, manager)
+    assert (await _save(client, manager, "RESTING", 1.8)).status_code == 204
     row = await _setting(farm_id, "RESTING")
     assert row is not None
-    assert (row.daily_kg_per_head, row.updated_by_id) == (1.8, feeder_id)
+    assert (row.daily_kg_per_head, row.updated_by_id) == (1.8, manager_id)
     assert row.updated_at >= first_update
     history = await _history(farm_id)
     assert [(h.reason, h.previous_kg, h.new_kg, h.changed_by_id) for h in history] == [
         ("SET", None, 1.6, owner_id),
-        ("SET", 1.6, 1.8, feeder_id),
+        ("SET", 1.6, 1.8, manager_id),
     ]
     line = (await _lines(client, owner))[0]
     assert line["setting_updated_at"] is not None

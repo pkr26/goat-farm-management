@@ -47,7 +47,9 @@ describe("FeedingPage kg/head confirmation", () => {
     vi.mocked(toast.success).mockClear();
     savedKg = null;
     server.use(
-      permissionsHandler(["feeding.view", "feeding.manage"]),
+      // ui-bug-03: the Daily ration dialog is the ration setter's
+      // (feeding.rations), not the crew's feeding.manage.
+      permissionsHandler(["feeding.view", "feeding.manage", "feeding.rations"]),
       http.get("/api/feeding/plan", () =>
         HttpResponse.json({
           lines: [LINE_BREEDING],

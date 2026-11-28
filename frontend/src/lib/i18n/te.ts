@@ -1593,6 +1593,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "serverErrors.acidifierForDoes":
     "నమోదు కాలేదు: ఈ మేతలో అమ్మోనియం క్లోరైడ్ ఉంది, ఈ దొడ్డిలో చూడి మేకలు లేదా పాలిచ్చే మేకలు ఉండొచ్చు. నిజంగానే పెట్టి ఉంటే, నిర్ధారణ పెట్టెను టిక్ చేసి మళ్లీ నమోదు చేయండి.",
   "serverErrors.quarantineRoundAddition": "ఈ మేక కొనుగోలు బ్యాచ్ క్వారంటైన్‌లో ఉంది. అయినా చేర్చాలంటే నిర్ధారణ పెట్టెను టిక్ చేయండి.",
+  "serverErrors.feedPriceNeedsFinance": "మేత ధరను డబ్బు లెక్కలు నమోదు చేసేవారు మాత్రమే నమోదు చేయగలరు.",
   "serverErrors.lifecycleConflict": "ఈ చర్య ప్రస్తుత స్థితికి సరిపోదు — రిఫ్రెష్ చేసి మళ్లీ ప్రయత్నించండి.",
   "serverErrors.quotaExceeded": "ఈ ఫారం యొక్క పరిమితి నిండింది — ముందు ఉన్న అంశాలను పూర్తి చేయండి లేదా తొలగించండి.",
   "serverErrors.staleState": "ఇది ఇతర చోట మారింది — తాజా వెర్షన్‌ను రీలోడ్ చేసి మళ్లీ ప్రయత్నించండి.",
@@ -1870,6 +1871,7 @@ const te: Partial<Record<MessageKey, string>> = {
     "ధరతో కూడిన నిల్వ చేర్పు మేత (FEED) ఖర్చును ఆటోమేటిగ్గా నమోదు చేస్తుంది.",
   "feedingInventory.qtyLabel": "పరిమాణం (కిలోలు) *",
   "feedingInventory.priceLabel": "కిలోకు ధర (₹, ఐచ్ఛికం)",
+  "feedingInventory.priceHint": "బిల్లును యజమానికి లేదా అకౌంటెంట్‌కు ఇవ్వండి. ధరను వారే నమోదు చేస్తారు.",
   "feedingInventory.adding": "చేరుస్తోంది…",
   "feedingInventory.add": "చేర్చు",
   "feedingInventory.stockAddedToast": "నిల్వ చేరింది — {ingredient} ఇప్పుడు {kg} కిలోలు ఉన్నాయి.",

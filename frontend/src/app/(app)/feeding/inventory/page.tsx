@@ -122,8 +122,20 @@ const buildAddStockSchema = (t: TFn) =>
 type AddStockInput = z.input<ReturnType<typeof buildAddStockSchema>>;
 type AddStockValues = z.output<ReturnType<typeof buildAddStockSchema>>;
 
-/** Add stock for one inventory row (feeding.manage). */
-function AddStockDialog({ item, touch = false }: { item: FeedInventoryOut; touch?: boolean }) {
+/** Add stock for one inventory row (feeding.manage). A price books a FEED
+ * expense, so the per-kg price field is offered only to whoever records money
+ * — the owner or a finance.manage holder (`canPrice`, ui-bug-03); the API
+ * refuses a price from anyone else with 403. Everyone else receives the
+ * quantity, and the hint says who prices the bill. */
+function AddStockDialog({
+  item,
+  canPrice,
+  touch = false,
+}: {
+  item: FeedInventoryOut;
+  canPrice: boolean;
+  touch?: boolean;
+}) {
   const mutationErrorMessage = useMutationError();
   const [open, setOpen] = useState(false);
   const queryClient = useQueryClient();
@@ -144,7 +156,12 @@ function AddStockDialog({ item, touch = false }: { item: FeedInventoryOut; touch
       try {
         const res = await mut.mutateAsync({
           itemId: item.id,
-          data: { qty_kg: values.qty_kg, price_per_kg: values.price_per_kg ?? null },
+          // Never a price from someone the API refuses it from, whatever
+          // a stale form holds.
+          data: {
+            qty_kg: values.qty_kg,
+            price_per_kg: canPrice ? (values.price_per_kg ?? null) : null,
+          },
         });
         // The API quantizes qty_kg to 3 dp (ROUND_HALF_UP) before it touches the
         // balance, so confirming the typed value would put a quantity that was
@@ -187,7 +204,9 @@ function AddStockDialog({ item, touch = false }: { item: FeedInventoryOut; touch
             {t("feedingInventory.addStockTitle", { ingredient: item.ingredient })}
           </DialogTitle>
         </DialogHeader>
-        <p className="text-sm text-muted-foreground">{t("feedingInventory.addStockHint")}</p>
+        {canPrice && (
+          <p className="text-sm text-muted-foreground">{t("feedingInventory.addStockHint")}</p>
+        )}
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
           <fieldset disabled={isSubmitting || addFlight.pending} className="contents">
           <div className="space-y-1.5">
@@ -207,6 +226,7 @@ function AddStockDialog({ item, touch = false }: { item: FeedInventoryOut; touch
               </p>
             )}
           </div>
+          {canPrice ? (
           <div className="space-y-1.5">
             <Label htmlFor={`price-${item.id}`}>{t("feedingInventory.priceLabel")}</Label>
             <Input
@@ -226,6 +246,11 @@ function AddStockDialog({ item, touch = false }: { item: FeedInventoryOut; touch
               </p>
             )}
           </div>
+          ) : (
+            <p data-testid="add-stock-price-hint" className="text-sm text-muted-foreground">
+              {t("feedingInventory.priceHint")}
+            </p>
+          )}
           <DialogFooter>
             <Button type="submit" disabled={isSubmitting || addFlight.pending}>
               {isSubmitting || addFlight.pending
@@ -453,6 +478,9 @@ function InventoryPageContent({ perms }: { perms: PermissionsState }) {
   const t = useT();
   const allowed = can("feeding.view");
   const canManage = can("feeding.manage");
+  // Whoever records money prices a delivery (ui-bug-03, UI-063); the crew
+  // and the Farm Manager receive it unpriced.
+  const canPrice = perms.isOwner || can("finance.manage");
   /** One mix dialog shared by the header action and the empty-state CTA. */
   const [mixOpen, setMixOpen] = useState(false);
   const mixFlight = useSingleFlight();
@@ -555,7 +583,7 @@ function InventoryPageContent({ perms }: { perms: PermissionsState }) {
                   </p>
                   {canManage && (
                     <div className="pt-0.5">
-                      <AddStockDialog item={item} touch />
+                      <AddStockDialog item={item} canPrice={canPrice} touch />
                     </div>
                   )}
                 </div>
@@ -602,7 +630,7 @@ function InventoryPageContent({ perms }: { perms: PermissionsState }) {
                     </TableCell>
                     {canManage && (
                       <TableCell>
-                        <AddStockDialog item={item} />
+                        <AddStockDialog item={item} canPrice={canPrice} />
                       </TableCell>
                     )}
                   </TableRow>
