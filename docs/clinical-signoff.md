@@ -5,14 +5,14 @@
 The app turns a set of clinical and ration defaults into real duties: who is vaccinated
 or drenched in which round, when kids get their first doses and boosters, and how much
 each pen is fed. The decisions below are still open. Each one states what the code does
-today (the constant or template field, and its file), the options, the first round it
-affects, and who decides. Write the answer and the date on its **Answer** line. The
-cluster named there then changes the code and updates this page.
+today (the constant, template field or recipe, and its file), the options, the first
+round it affects, and who decides. Write the answer and the date on its **Answer** line.
+The cluster named there then changes the code and updates this page.
 
-The values in the four checked tables are compared with the code by
+The values in the six checked tables are compared with the code by
 `backend/tests/test_clinical_signoff_doc.py`: when a constant, a seeded template value,
-a round's age gate or a pre-kidding duty's date changes, that test fails until this page
-says the same.
+a round's age gate, a pre-kidding duty's date, a seeded ration's calcium:phosphorus or a
+bucket's intake figures change, that test fails until this page says the same.
 
 A deadline is the first round the decision changes. The cadence sweep that puts rounds on
 the board (`_cadence_materialization_loop` in `backend/app/main.py`) runs every 300
@@ -25,8 +25,9 @@ health-03 (the young-stock course) is deployed therefore puts that month's kids'
 booster rounds on the board on the deployment day itself, whether that is before or after
 1 December 2026: a release on 27 November issues November's rounds on 27 November, one on
 15 December issues December's on 15 December. From then on each month's rounds come on
-its 1st. A deadline given as "the day the release is deployed" (Q2, Q3 and Q6) needs its
-answer before the release goes out.
+its 1st, or on the first later sweep that month that finds somebody due. A deadline given
+as "the day the release is deployed" (Q2, Q3, Q4 and Q6) needs its answer before the
+release goes out.
 
 The whole-herd round dates (1 January 2027 onward) assume the release, with health-02
 (herd-round credit), is running on the farm before that round is issued. The annual PPR
@@ -40,13 +41,16 @@ day if the herd is already recorded.
 | [Q1](#q1-herd-round-pre-credit-window) Herd-round pre-credit window | 1 Jan 2027 (CCPP, deworming), 1 Mar 2027 (FMD), 1 May 2027 (ET + HS); the farm's next annual PPR round | Vet | Open |
 | [Q2](#q2-boosters-for-animals-whose-only-recorded-dose-is-their-first-in-the-app) Boosters after a first recorded dose | The day the release is deployed (its first sweep); 1 Apr 2027 | Vet, owner | Open |
 | [Q3](#q3-does-live-goat-pox-need-a-booster) Goat Pox booster | The day the release is deployed (its first sweep) | Vet | Open |
-| [Q4](#q4-does-et--tt-pre-kidding-count-as-an-et-dose) Pre-kidding ET + TT as an ET dose | 1 May 2027, then 1 Jun 2027 | Vet | Open |
+| [Q4](#q4-does-et--tt-pre-kidding-count-as-an-et-dose) Pre-kidding ET + TT as an ET dose | The day the release is deployed (its first sweep): the monthly ET booster round lists a doe whose only ET dose is recent (a camp dose, or her quarantine day-20 ET + TT, recorded as ET) even after her pre-kidding doses; 1 May 2027 (ET + HS), then 1 June 2027 | Vet | Open |
 | [Q5](#q5-hs-and-ccpp-for-kids) HS and CCPP for kids | 1 Jan 2027 (CCPP), 1 May 2027 (HS) | Vet, with the DVO | Open |
 | [Q6](#q6-course-ages-and-windows) Kid course ages and windows: a booster as early as 18 days after the first dose, first doses up to 7 days early, doses due after the 8th up to about 3 weeks late | The day the release is deployed (its first sweep) | Vet | Open |
 | [Q7](#q7-ccpp-and-hs-for-released-purchase-batches) CCPP and HS for released batches | 1 Jan 2027 (CCPP), 1 May 2027 (HS) | Vet, owner | Open |
 | [Q8](#q8-herd-deworming-rounds-and-young-kids) Deworming rounds and young kids | 1 Jan 2027 | Vet | Open |
 | [Q9](#q9-female_kids-and-the-urine-acidifier) FEMALE_KIDS and the urine acidifier | No date: the next record | Vet | Open |
 | [Q10](#q10-a-fixed-ration-across-a-buckets-recipes) Fixed ration across recipes | No date: any fixed ration | Owner, nutritionist | Open |
+| [Q11](#q11-limestone-for-the-maintenance-ration-maintenance_75_25) MAINTENANCE_75_25 limestone: the bucks' ration at about 1.2:1 Ca:P, with no floor | No date: the daily ration | Vet | Open |
+| [Q12](#q12-calcium-and-phosphorus-for-male-kids-61-to-90-days-old) Male kids 61–90 days old: their ration's Ca:P, about 1.8:1, against the 2.0:1 male floor | No date: the daily ration | Vet | Open |
+| [Q13](#q13-dry-matter-intake-and-reference-weights) Dry-matter intake and reference weights behind every automatic ration | No date: every automatic ration | Nutritionist | Open |
 | [Known gap](#known-gap-a-vet-set-next-due-date-on-an-already-primed-animal) Vet date on a primed animal | The first such date | Owner, vet | Open |
 
 ## Replaces items 5 and 6 of the health-03 hand-off
@@ -83,6 +87,8 @@ is [Q5](#q5-hs-and-ccpp-for-kids).
 | `YOUNG_STOCK_COURSE_PROGRAMMES` | `FMD, PPR, Goat Pox, Enterotoxaemia (ET)` | `backend/app/services/young_stock.py` | Q5, Q6 |
 | `PREGNANT_OR_LACTATING_DOE_BUCKETS` | `QUARANTINE, FOUNDATION, BREEDING, PREGNANCY_EARLY, PREGNANCY_LATE, DELIVERY, RECOVERY, RESTING` | `backend/app/models/feed_rules.py` | Q9 |
 | `KID_COCCIDIOSIS_CHECK_DAY` | `28` | `backend/app/services/kidding.py` | Carried over |
+| `MIN_CA_P_MALE_RATION` | `2.0` | `backend/app/models/feed_rules.py` | Q11, Q12 |
+| `MIN_CA_P_RATION` | `1.5` | `backend/app/models/feed_rules.py` | Q11, Q12 |
 <!-- /checked:constants -->
 
 **Seeded vaccine templates** (`VACCINE_TEMPLATES` in `backend/app/seed.py`: the
@@ -134,6 +140,46 @@ column (Q4).
 | Pre-kidding ET+TT vaccine booster | `pre_kidding_vaccine_booster` | 25 | ET + TT pre-kidding |
 <!-- /checked:pre-kidding -->
 
+**Seeded rations' calcium:phosphorus** (`FEED_RECIPES` in `backend/app/seed.py`, valued by
+`recipe_minerals` in `backend/app/models/feed_rules.py` with the conservative Ca 20 / P 12
+mineral mix). Ca:P is given as the recipes page shows it: two decimals, never rounded up.
+The floor is the recipe's entry in `RECIPE_MIN_CA_P` in `backend/app/models/feed_rules.py`,
+which `backend/tests/test_feed_minerals.py` holds the seeded recipe to. "Fed to" is where
+the plan (`recipe_for_context` in `backend/app/models/feed_rules.py`) puts it. These are
+book values, to confirm with a feed-lab Ca + P test (Q11, Q12).
+
+<!-- checked:ca-p -->
+| Recipe | Ca:P | Floor | Limestone (kg per 100 kg as fed) | Fed to |
+| --- | --- | --- | --- | --- |
+| FATTENING_50_50 | 2.20 | 2.0 | 1.5 | MALE_KIDS from day 91 (or of unknown age) |
+| LACTATING_60_40 | 1.82 | 1.5 | 1.0 | FOUNDATION, PREGNANCY_LATE, DELIVERY, RECOVERY (the does), FEMALE_KIDS, MALE_KIDS days 61–90 |
+| MAINTENANCE_75_25 | 1.21 | none | none | BREEDING (the bucks, and the does), QUARANTINE after the dry-stover days 1–3, PREGNANCY_EARLY, RESTING until day 10 |
+| FLUSH_70_30 | 1.51 | 1.5 | 0.5 | RESTING from day 10 |
+| CREEP | 1.60 | 1.5 | 1.5 | RECOVERY (the kids with their dam) |
+<!-- /checked:ca-p -->
+
+**Dry-matter intake and reference weights** (`BUCKET_DMI_PCT_BW`, `BUCKET_REFERENCE_WEIGHT_KG`
+and `BUCKET_PRIMARY_RECIPE` in `backend/app/models/feed_rules.py`; Q13). The dry matter at
+the reference weight is the weight times the intake. The default is that dry matter as fed
+of the bucket's primary recipe, on the 0.05 kg grid (`GOAT_BUCKET_KG_PER_HEAD` in
+`backend/app/models/feed_rules.py`; `BUCKET_DEFINITIONS` in `backend/app/seed.py` seeds the
+same amounts).
+
+<!-- checked:intake -->
+| Bucket | Dry-matter intake (% of body weight) | Reference weight (kg) | Primary recipe | Dry matter at the reference weight (kg) | Default (kg as fed a head) |
+| --- | --- | --- | --- | --- | --- |
+| QUARANTINE | 3.0 | 25 | MAINTENANCE_75_25 | 0.75 | 1.25 |
+| FOUNDATION | 3.5 | 20 | LACTATING_60_40 | 0.70 | 1.05 |
+| BREEDING | 3.0 | 30 | MAINTENANCE_75_25 | 0.90 | 1.50 |
+| PREGNANCY_EARLY | 3.0 | 32 | MAINTENANCE_75_25 | 0.96 | 1.60 |
+| PREGNANCY_LATE | 3.5 | 34 | LACTATING_60_40 | 1.19 | 1.80 |
+| DELIVERY | 3.5 | 35 | LACTATING_60_40 | 1.225 | 1.85 |
+| RECOVERY | 4.0 | 31 | LACTATING_60_40 | 1.24 | 1.90 |
+| RESTING | 3.0 | 30 | MAINTENANCE_75_25 | 0.90 | 1.50 |
+| MALE_KIDS | 3.5 | 17 | FATTENING_50_50 | 0.595 | 0.85 |
+| FEMALE_KIDS | 3.5 | 14 | LACTATING_60_40 | 0.49 | 0.75 |
+<!-- /checked:intake -->
+
 ## Decisions
 
 ### Q1. Herd-round pre-credit window
@@ -151,13 +197,13 @@ next ask is the next round of that programme, a full cycle later:
 - ET: a dose on 2 November 2025 (the second dose of a course, or a yearly repeat) is
   credited by the round declared on 1 May 2026, whose window opens after 1 November 2025.
   The 1 May 2027 round no longer credits it, so the next ET dose comes 18 months after the
-  last one. The animal's schedule page shows ET OVERDUE from 2 November 2026 with no duty
-  asking for it.
+  last one. The animal's schedule page shows ET due on 2 November 2026 and OVERDUE from
+  3 November 2026, with no duty asking for it.
 - FMD: a dose on 29 December 2026 that completes an animal's course is credited by the
   1 March 2027 round, whose window opens after 1 December 2026. The next ask is the
   September 2027 round, about 8 months after that dose (9 months for a dose given on
-  2 December) instead of the 6-month repeat. The schedule page shows FMD OVERDUE from
-  29 June 2027.
+  2 December) instead of the 6-month repeat. The schedule page shows FMD due on
+  29 June 2027 and OVERDUE from 30 June 2027.
 - CCPP: a dose after 1 July 2026 (a department camp, say) is credited by the
   1 January 2027 round, so the next CCPP is in January 2028, up to 18 months later.
 - Deworming: a drench after 1 October 2026 (a quarantine day-4 drench, say) is credited by
@@ -169,9 +215,10 @@ credited there and asked a full cycle later.
 
 **Options.**
 
-- Keep the half-interval window for every programme. No round dose ever comes within half
-  an interval of the last dose, but gaps reach 1.5 times the interval: up to 9 months for
-  FMD and 18 months for the yearly programmes.
+- Keep the half-interval window for every programme. No round repeats a completed course
+  or a yearly or 6-monthly repeat within half an interval of it (a lone first dose is still
+  boosted on its date, and a vet-set date still applies), but gaps reach 1.5 times the
+  interval: up to 9 months for FMD and 18 months for the yearly programmes.
 - Decide per programme. The conservative version keeps the half-interval window for PPR,
   Goat Pox and deworming. For the inactivated FMD, ET, HS and CCPP vaccines it credits a
   dose only when the dose plus `repeat_months` (or its vet-set next-due date) reaches the
@@ -231,7 +278,8 @@ rounds. Then 1 April 2027, after the March FMD round.
 
 **Who decides.** The farm vet, with the owner (vaccine cost and handling).
 
-**Answer.** Open. hfu-08 (the cohort rule) or the go-live checklist (hfu-06).
+**Answer.** Open. hfu-08 (the cohort rule) or the
+[go-live checklist](field-workflows.md#going-live-with-health-records) (hfu-06).
 
 ### Q3. Does live Goat Pox need a booster?
 
@@ -283,6 +331,14 @@ for it. That is four ET-containing doses in about seven weeks: three in the last
 weeks of pregnancy and one about two weeks after kidding. A doe whose second pre-kidding
 dose falls just after 1 May also gets four, over about six weeks.
 
+The monthly ET booster round (`_booster_due` in `backend/app/services/young_stock.py`)
+also counts only the ET template, and `round_eligibility_clause` in
+`backend/app/services/health_rounds.py` has no pregnancy rule, so from the deployment day
+it lists a doe whose only ET dose is recent even after her pre-kidding doses: a doe due to
+kid on 20 December 2026 whose only ET dose is a camp dose on 1 November gets her
+pre-kidding doses on 10 and 25 November, and the 1 December 2026 ET booster round lists
+her, which makes four ET-containing doses in 30 days, the last 19 days before kidding.
+
 **Options.**
 
 - Count pre-kidding ET + TT as an ET dose in both rules (hfu-08). The research reviewed
@@ -295,7 +351,10 @@ research reviewed for this app gives a doe already vaccinated one booster about 
 before kidding. The backlog's history-aware pre-kidding booster would keep two doses
 only for an unvaccinated doe or one of unknown history; it is not in this run.
 
-**Deadline.** 1 May 2027 (the ET + HS round), then the 1 June 2027 ET booster round.
+**Deadline.** The day the release is deployed (its first sweep): the monthly ET booster
+round lists a doe whose only ET dose is recent (a camp dose, or her quarantine day-20
+ET + TT, recorded as ET) even after her pre-kidding doses; 1 May 2027 (ET + HS), then
+1 June 2027 (the ET booster round after it).
 
 **Who decides.** The farm vet.
 
@@ -312,8 +371,8 @@ round is age-gated only by its course programmes (`round_cohort_for_task` in
   get ET from the 4-month kids' round, but HS only at the next May round, when they are
   12 to 16 months old.
 - It lists kids from 4 months for HS, although HS's seeded first-dose age is 6 months (the
-  seed's note: maternal antibodies make earlier priming unreliable). Kids aged 4 to 6
-  months on 1 May get HS before that age.
+  comment on the seeded HS template: maternal antibodies make earlier priming unreliable).
+  Kids aged 4 to 6 months on 1 May get HS before that age.
 - HS's seeded 3.5-week booster never reaches the duty board: no round asks for it on its
   date. After an animal's first HS dose its schedule page shows the booster due, then
   OVERDUE, until the next May round gives a second dose.
@@ -484,7 +543,9 @@ records it as hand-fed there, and then no tick is asked.
 **Options.**
 
 - Add FEMALE_KIDS. The dispense dialog then lists the finisher last for that pen, with a
-  warning, and asks for the tick each time it is recorded there.
+  warning, and asks for the tick each time it is recorded there; the warning then needs its
+  own doeling wording (en and te), because the shared one tells feeders the pen "can hold
+  pregnant or nursing does".
 - Keep it.
 
 **Deadline.** None on the calendar. It applies from the next time the finisher is recorded
@@ -498,7 +559,8 @@ as fed to FEMALE_KIDS.
 
 **Current behaviour.** A ration the farm fixes for a bucket (the bucket card's "Daily
 ration" dialog) is kept as kg as fed per head and applied unchanged to every non-creep
-line of the bucket, whatever recipe the line is on (`feeding_plan_with_rations` in
+line of the bucket (the BREEDING bucks get it plus their 0.5 kg breeding-season
+supplement), whatever recipe the line is on (`feeding_plan_with_rations` in
 `backend/app/services/feeding.py`). The automatic ration instead keeps the dry matter equal
 across a bucket's recipes. Where a bucket is fed two recipes, the same kg carries
 different dry matter:
@@ -525,6 +587,113 @@ dry-matter need is flagged.
 **Who decides.** The owner, with a nutritionist.
 
 **Answer.** Open. A feeding follow-up.
+
+### Q11. Limestone for the maintenance ration (MAINTENANCE_75_25)
+
+**Current behaviour.** MAINTENANCE_75_25 carries salt but no limestone (`FEED_RECIPES` in
+`backend/app/seed.py`), and it has no Ca:P floor in `RECIPE_MIN_CA_P` in
+`backend/app/models/feed_rules.py`, the floor a test holds every other seeded recipe to:
+2.0:1 for the male finisher, 1.5:1 for the rest. Its book-value calcium:phosphorus is about
+1.2:1 (the recipes page shows 1.21) with the conservative Ca 20 / P 12 mineral mix, and
+about 2.3:1 with a high-calcium Ca 32 / P 6 mix (`recipe_minerals` in
+`backend/app/models/feed_rules.py`). The plan (`recipe_for_context` in
+`backend/app/models/feed_rules.py`) feeds it to:
+
+- BREEDING: the bucks, intact males that live there for their whole working life, eat it
+  and nothing else: 1.50 kg a head unweighed plus the 0.5 kg breeding-season supplement of
+  the same ration (2.00 kg). The does waiting there to be served or scanned eat it too.
+- QUARANTINE after the dry-stover days 1–3, a purchased buck included.
+- PREGNANCY_EARLY.
+- RESTING until the flush at day 10.
+
+**Options.**
+
+- Add limestone so MAINTENANCE_75_25 reaches at least 1.5:1, or 2.0:1 because the bucks eat
+  it, and give it that floor in `RECIPE_MIN_CA_P`. On book values, 0.4 kg of limestone per
+  100 kg as fed, in place of the same weight of crushed maize, brings it to about 1.53:1,
+  and 1.1 kg to about 2.07:1. A feeding follow-up changes the seeded recipe, with a guarded
+  data migration for existing farms.
+- Give the bucks their own ration at 2.0:1 or more, and bring MAINTENANCE_75_25 to at least
+  1.5:1 for the does and the quarantine stock.
+- Keep it at about 1.2:1, and confirm it with a feed-lab Ca + P test.
+
+**Deadline.** None on the calendar. It is the daily ration: the bucks and the other animals
+above eat it every day.
+
+**Who decides.** The farm vet, with a feed-lab Ca + P test of the mix.
+
+**Answer.** Open. A feeding follow-up changes the recipe and its floor.
+
+### Q12. Calcium and phosphorus for male kids 61 to 90 days old
+
+**Current behaviour.** Weaned male kids in MALE_KIDS eat LACTATING_60_40, the
+frame-builder ration, from day 61 to day 90 and FATTENING_50_50 from day 91
+(`recipe_for_context` in `backend/app/models/feed_rules.py`). LACTATING_60_40's book-value
+Ca:P is about 1.8:1 (the recipes page shows 1.82), above its own floor of 1.5:1 in
+`RECIPE_MIN_CA_P`, but below the 2.0:1 the code asks of a ration fed to intact males on
+concentrate (`MIN_CA_P_MALE_RATION` in `backend/app/models/feed_rules.py`), which only the
+finisher is held to. It carries salt and 1.0 kg of limestone per 100 kg but no urine
+acidifier, because does eat it too: it is also the ration of FOUNDATION (released
+purchases, males among them), PREGNANCY_LATE, DELIVERY, RECOVERY (the does) and
+FEMALE_KIDS.
+
+**Options.**
+
+- Raise LACTATING_60_40 to 2.0:1: on book values, raising its limestone from 1.0 to 1.3 kg
+  per 100 kg as fed, in place of crushed maize, brings it to about 2.07:1. Every bucket
+  above then gets it, the late-pregnant and nursing does included.
+- Give the male kids their own grower ration from weaning to day 90, at 2.0:1 or more (a
+  new recipe and its allocation rule).
+- Keep it: the male kids spend about 30 days at about 1.8:1 before the finisher's 2.0:1.
+
+**Deadline.** None on the calendar. It applies every day to the male kids 61 to 90 days
+old.
+
+**Who decides.** The farm vet, with a feed-lab Ca + P test of the mix.
+
+**Answer.** Open. A feeding follow-up.
+
+### Q13. Dry-matter intake and reference weights
+
+**Current behaviour.** Every automatic feed amount comes from two tables the code marks as
+awaiting a nutritionist's sign-off (their values are in the intake table above):
+
+- `BUCKET_DMI_PCT_BW` in `backend/app/models/feed_rules.py`: the dry matter a bucket's
+  animals eat a day, as a percentage of body weight (maintenance 3.0, growers and late
+  pregnancy 3.5, lactation 4.0; DELIVERY takes the late-pregnancy figure).
+- `BUCKET_REFERENCE_WEIGHT_KG` in `backend/app/models/feed_rules.py`: the body weight each
+  bucket's seeded default ration is sized for. It is not read when the plan is made; the
+  defaults sized from it are (`GOAT_BUCKET_KG_PER_HEAD`, and each bucket's seeded
+  definition).
+
+A plan line with a recorded weight gets its mean recorded weight times the intake as kg of
+dry matter, converted to kg as fed with its recipe's dry matter and clamped to 0.5–2× the
+seeded default only to catch an implausible weight (`dm_scaled_as_fed_kg` in
+`backend/app/models/feed_rules.py`). An unweighed line gets the seeded default, and another
+recipe the bucket is fed gets the same dry matter. So the intake percentage sets every
+weighed pen's ration, and the intake and the reference weight together set every unweighed
+pen's. A ration the farm fixes for a bucket (Q10) replaces the automatic amount. The kids'
+creep ramp does not use these tables, and the bucks' 0.5 kg supplement is added on top.
+
+Related, but not asked here: the recipes' dry matter. Fresh Super Napier is taken at 25%
+(`INGREDIENT_CATEGORY_DM_FRACTION` in `backend/app/models/feed_rules.py`); field-cut Napier
+is often 15–20%, which would make the true as-fed need higher.
+
+**Options.**
+
+- Confirm the values.
+- Change them: a feeding follow-up changes `BUCKET_DMI_PCT_BW` (every weighed pen's ration
+  changes on the next plan) and re-sizes the seeded defaults, with a guarded data migration
+  of the bucket definitions. A new reference weight changes nothing until the defaults are
+  re-sized from it.
+- Fix a ration for the buckets the farm knows better than the defaults (Q10's "Daily
+  ration" dialog), and keep the values for the rest.
+
+**Deadline.** None on the calendar. The values set every automatic ration, every day.
+
+**Who decides.** A nutritionist, with the owner.
+
+**Answer.** Open. A feeding follow-up changes the values.
 
 ### Known gap. A vet-set next-due date on an already primed animal
 
@@ -568,4 +737,6 @@ The clinical and owner items of the health-02 and health-03 hand-off lists now l
 - Owner, not clinical: a round whose every target is already covered closes as done with
   no one's name on it; and `backend/scripts/repair_round_quarantine_targets.py --apply`
   needs the owner's consent before it runs on the farm's data, because every exclusion,
-  skip and completion it records is attributed to the owner.
+  skip and completion it records is attributed to the owner. The repair settles each
+  pre-fix round with the rules the code holds on the day it runs: Q1's credit window and
+  the Q5 and Q6 age gates. A later answer does not reopen a round the repair settled.

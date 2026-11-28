@@ -54,6 +54,10 @@ Round 3 (independent tester, after the deadline fix) adds, at the end:
 * The intro's "each month's rounds come on its 1st": a booster round with
   nobody due on the 1st is issued later that month once somebody is.
 
+hfu-18 adds Q4 from the deployment day (reviewer r3's scenario): a pregnant
+doe whose only ET dose is a recent camp dose is listed by December 2026's ET
+booster round after both pre-kidding doses. The decision ids run to Q13.
+
 The cadence sweep runs on frozen business dates (``freeze_business_date``)
 and the schedule page on frozen days; doses are seeded as recorded facts or
 recorded through the API on past dates. The farm's creation and its animals'
@@ -131,7 +135,8 @@ SIGNOFF = DOCS / "clinical-signoff.md"
 ET = "Enterotoxaemia (ET)"
 HS = "Haemorrhagic Septicaemia (HS)"
 PRE_KIDDING = "ET + TT pre-kidding"
-DECISION_IDS = (*(f"Q{number}" for number in range(1, 11)), "Known gap")
+# hfu-18 added the ration decisions Q11-Q13 after Q10.
+DECISION_IDS = (*(f"Q{number}" for number in range(1, 14)), "Known gap")
 
 
 # ---------------------------------------------------------------------------
@@ -1564,3 +1569,66 @@ async def test_a_booster_round_with_nobody_due_on_the_1st_comes_later_that_month
     assert january is not None
     assert january.due_date == date(2027, 1, 10)
     assert await round_target_ids(january.id) == [adult]
+    # hfu-18 R6: the intro says so.
+    intro = _squash(_page().split("\n## ", 1)[0])
+    assert (
+        "each month's rounds come on its 1st, or on the first later sweep that month that "
+        "finds somebody due"
+    ) in intro
+
+
+# ---------------------------------------------------------------------------
+# hfu-18: Q4 from the deployment day (review r3 #19)
+# ---------------------------------------------------------------------------
+async def test_q4_a_pregnant_does_one_recent_et_dose_gets_the_december_booster_round(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reviewer r3's scenario through the APIs. A doe served on 23 Jul 2026
+    is confirmed pregnant, due 20 Dec 2026; her only ET dose is a camp dose
+    on 1 Nov. Both pre-kidding ET + TT duties are closed as the farm closes
+    them (10 and 25 Nov). The first sweep of December, the deployment day's
+    or the 1st's, puts December's ET booster round on the board, and it
+    lists her: _booster_due counts only the ET template and the round
+    rule has no pregnancy exclusion. That is a fourth ET-containing dose in
+    30 days, 19 days before kidding, so Q4's answer is due before the
+    release is deployed, not by 1 May 2027."""
+    headers, farm_id = await _farm(client, created=date(2026, 11, 1))
+    buck = json_int((await make_breeding_animal(client, headers, "Q4D-BUCK", sex="M"))["id"])
+    doe, breeding, kidding = await _pregnancy(client, headers, "Q4D-DOE", date(2026, 7, 23), buck)
+    assert kidding == date(2026, 12, 20)
+    await _event(farm_id, doe, ET, date(2026, 11, 1))
+    duties = await _pre_kidding_duties(farm_id, breeding)
+    assert [duty.due_date for duty in duties] == [date(2026, 11, 10), date(2026, 11, 25)]
+    for duty in duties:
+        event = await _record_pre_kidding(client, headers, doe, duty, duty.due_date)
+        assert event["schedule_template_name"] == PRE_KIDDING
+    await age_animal_introduction(farm_id, date(2026, 11, 1))
+    assert await _bucket_of(doe) in ("PREGNANCY_EARLY", "PREGNANCY_LATE")
+
+    freeze_business_date(monkeypatch, date(2026, 12, 1))
+    await run_ensure(farm_id)
+    december = await _young_stock_round(farm_id, BOOSTER, ET, "December", 2026)
+    assert december is not None
+    assert december.due_date == date(2026, 12, 1)
+    assert doe in await round_target_ids(december.id)
+
+    doses = await _et_containing_doses(farm_id, doe)
+    assert doses == [
+        (date(2026, 11, 1), ET),
+        (date(2026, 11, 10), PRE_KIDDING),
+        (date(2026, 11, 25), PRE_KIDDING),
+    ]
+    assert (december.due_date - doses[0][0]).days == 30
+    assert (kidding - december.due_date).days == 19
+
+    sections = _decision_sections(_page())
+    q4 = sections["Q4"]
+    deadline = _field(q4, "Deadline")
+    assert deadline.startswith("The day the release is deployed (its first sweep)"), deadline
+    assert "1 May 2027 (ET + HS), then 1 June 2027" in deadline
+    current = _field(q4, "Current behaviour")
+    assert "`_booster_due` in `backend/app/services/young_stock.py`" in current
+    assert (
+        f"{COUNT_WORD[len(doses) + 1]} ET-containing doses in 30 days, the last 19 days before "
+        "kidding"
+    ) in current

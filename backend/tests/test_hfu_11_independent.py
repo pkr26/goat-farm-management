@@ -301,7 +301,8 @@ def test_summary_rows_keep_four_cells_and_resolvable_anchors() -> None:
     text = page()
     slugs = {heading_slug(line.lstrip("#")) for line in text.splitlines() if line.startswith("#")}
     rows = [line for line in text.splitlines() if re.match(r"^\| \[(Q\d+|Known gap)\]\(#", line)]
-    assert len(rows) == 11, len(rows)
+    # Q1-Q13 and the known gap (hfu-18 added the ration decisions Q11-Q13).
+    assert len(rows) == 14, len(rows)
     for row in rows:
         cells = row.strip().strip("|").split("|")
         assert len(cells) == 4, row

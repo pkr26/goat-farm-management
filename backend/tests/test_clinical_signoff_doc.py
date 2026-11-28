@@ -23,12 +23,23 @@ round asks for a booster as early as 18 days after the first dose (the
 25-day date, that a first dose comes up to 7 days before its age, or that a
 dose due on the 9th waits 23 days for the next month's round. The Q6 tests
 compute those worked dates from the code and run them through the sweep.
+
+hfu-18: Q4 was dated from 1 May 2027 although the monthly ET booster round
+(young_stock._booster_due, over every round-eligible animal, pregnant does
+included) asks a doe whose only ET dose is recent for a booster from the
+first sweep after deployment, after her pre-kidding doses; and the page
+claimed to hold every open ration decision while the MAINTENANCE_75_25
+limestone, the 61-90-day male ration's Ca:P and the intake percentages and
+reference weights behind every automatic ration were missing. The Q4,
+Q11-Q13, Ca:P and intake tests compare those statements with the code, and
+the rider tests the smaller statements the verifiers found wrong.
 """
 
 import importlib
 import re
 from dataclasses import dataclass
 from datetime import date, timedelta
+from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 import httpx
@@ -37,8 +48,36 @@ from sqlalchemy import select
 
 from app.core.config import Settings
 from app.db import get_sessionmaker
-from app.models import Animal, HealthEvent, Task, TaskCategory, VaccineTemplate
-from app.seed import VACCINE_TEMPLATES
+from app.models import (
+    Animal,
+    BucketDefinition,
+    HealthEvent,
+    Task,
+    TaskCategory,
+    VaccineTemplate,
+)
+from app.models.enums import Bucket
+from app.models.feed_rules import (
+    BUCK_BREEDING_SUPPLEMENT_KG,
+    BUCKET_DMI_PCT_BW,
+    BUCKET_PRIMARY_RECIPE,
+    BUCKET_REFERENCE_WEIGHT_KG,
+    GOAT_BUCKET_KG_PER_HEAD,
+    INGREDIENT_BOOK_VALUES,
+    LIMESTONE_INGREDIENT,
+    MIN_CA_P_MALE_RATION,
+    MIN_CA_P_RATION,
+    MINERAL_MIX_INGREDIENT,
+    RECIPE_MIN_CA_P,
+    SEEDED_RECIPE_DM_FRACTION,
+    IngredientBookValues,
+    dm_scaled_as_fed_kg,
+    recipe_for_context,
+    recipe_minerals,
+)
+from app.models.helpers import _QUARANTINE_PROTOCOL
+from app.models.species import GOAT_PROFILE
+from app.seed import FEED_RECIPES, VACCINE_TEMPLATES
 from app.services.cadence import (
     _CALENDAR_ROUNDS,
     _PPR_TITLE_KEY,
@@ -46,6 +85,7 @@ from app.services.cadence import (
     CADENCE_HERD_ROUND_KEYS,
 )
 from app.services.health import (
+    QUARANTINE_CATCH_UP_ROUND_KEY,
     YOUNG_STOCK_ROUND_KEYS,
     _booster_interval,
     template_names_for_task,
@@ -107,9 +147,14 @@ REQUIRED_CONSTANTS = frozenset(
         "VALID_DOSE_EARLY_DAYS",
         "YOUNG_STOCK_COURSE_PROGRAMMES",
         "PREGNANT_OR_LACTATING_DOE_BUCKETS",
+        # hfu-18: the two Ca:P floors Q11 and Q12 weigh the rations against.
+        "MIN_CA_P_MALE_RATION",
+        "MIN_CA_P_RATION",
     }
 )
-DECISIONS = (*(f"Q{number}" for number in range(1, 11)), "Known gap")
+# hfu-18 added Q11 (MAINTENANCE_75_25 limestone), Q12 (the 61-90-day male
+# ration's Ca:P) and Q13 (intake percentages and reference weights).
+DECISIONS = (*(f"Q{number}" for number in range(1, 14)), "Known gap")
 DECISION_FIELDS = ("Current behaviour", "Options", "Deadline", "Who decides", "Answer")
 
 # The sign-off item that replaces items 5 and 6 of the health-03 hand-off.
@@ -194,6 +239,8 @@ def test_stated_constants_equal_the_code() -> None:
             assert tuple(item.strip() for item in value.split(",")) == actual, name
         elif isinstance(actual, frozenset):
             assert frozenset(item.strip() for item in value.split(",")) == actual, name
+        elif isinstance(actual, Decimal):
+            assert Decimal(value) == actual, f"{name}: doc {value}, code {actual}"
         else:
             assert isinstance(actual, int | float), name
             assert float(value) == float(actual), f"{name}: doc {value}, code {actual}"
@@ -263,9 +310,16 @@ def herd_round_tasks() -> dict[str, Task]:
 async def test_stated_herd_round_gates_equal_round_cohort_for_task() -> None:
     rows = {row[1]: row for row in checked_rows("gates")}
     tasks = herd_round_tasks()
-    # Every seasonal and annual series the cadence issues (other herd-round
-    # keys, such as the young-stock course's, are not age-gated this way).
-    assert set(tasks) <= CADENCE_HERD_ROUND_KEYS - YOUNG_STOCK_ROUND_KEYS
+    # Every seasonal and annual series the cadence issues has a row (the
+    # young-stock course's rounds and a released batch's catch-up round are
+    # not age-gated this way). hfu-18: the check used to be
+    # set(tasks) <= CADENCE_HERD_ROUND_KEYS - YOUNG_STOCK_ROUND_KEYS, true by
+    # construction, so a new whole-herd series could join the cadence
+    # without a row on the page.
+    whole_herd_series = (
+        CADENCE_HERD_ROUND_KEYS - YOUNG_STOCK_ROUND_KEYS - {QUARANTINE_CATCH_UP_ROUND_KEY}
+    )
+    assert whole_herd_series <= rows.keys(), whole_herd_series - rows.keys()
     assert rows.keys() == tasks.keys(), rows.keys() ^ tasks.keys()
     # The two gates the stale hand-off misstated must stay on the page.
     assert {"et_hs_premonsoon_round", "ccpp_round"} <= rows.keys()
@@ -383,7 +437,7 @@ DEPLOYMENT_DAY = "The day the release is deployed"
 async def test_the_first_sweep_after_a_deployment_issues_the_months_rounds_that_day(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The page's deadline note, and the Q2, Q3 and Q6 deadlines built on it.
+    """The page's deadline note, and the Q2, Q3, Q4 and Q6 deadlines built on it.
 
     The cadence sweep runs every cadence_materialization_interval_seconds,
     and its first visit after a deployment issues the current month's kids'
@@ -392,9 +446,11 @@ async def test_the_first_sweep_after_a_deployment_issues_the_months_rounds_that_
     round yet it issues the annual PPR round too. A release landing on
     15 December 2026 therefore puts December's Goat Pox booster round, and
     the PPR round, on the board on 15 December, not on the next 1st: the
-    vet answers Q2, Q3 and Q6 before the release goes out. Before
+    vet answers Q2, Q3, Q4 and Q6 before the release goes out. Before
     verification round 2 the page moved those deadlines to "the 1st of the
-    month after it is deployed".
+    month after it is deployed". hfu-18: Q4 was still dated 1 May 2027,
+    although the same monthly ET booster round asks a pregnant doe with one
+    recent ET dose for a booster after her pre-kidding doses.
     """
     text = signoff_text()
     intro = squash(text.split("\n## ", 1)[0])
@@ -403,7 +459,8 @@ async def test_the_first_sweep_after_a_deployment_issues_the_months_rounds_that_
     assert "the `cadence_materialization_interval_seconds` setting" in intro
     assert "on the deployment day itself" in intro
     assert "the 1st of the month after it is deployed" not in intro
-    for decision in ("Q2", "Q3", "Q6"):
+    assert '"the day the release is deployed" (Q2, Q3, Q4 and Q6)' in intro
+    for decision in ("Q2", "Q3", "Q4", "Q6"):
         assert summary_cells(text, decision)[1].startswith(DEPLOYMENT_DAY), decision
         deadline = re.search(
             r"\*\*Deadline\.\*\* (.*?) \*\*Who decides\.\*\*", decision_section(text, decision)
@@ -740,3 +797,478 @@ async def test_q6_worked_dates_are_what_the_sweep_and_the_schedule_page_do(
     january_first = first_dose_round(await herd_rounds(farm_id, FIRST_DOSE), next_month)
     assert await round_target_ids(january_first.id) == [after]
     assert (january_first.due_date - (reaches_age + timedelta(days=1))).days == case.late_days
+
+
+# ---------------------------------------------------------------------------
+# hfu-18: Q4's deadline, the ration decisions Q11-Q13 and the riders
+# ---------------------------------------------------------------------------
+ET = "Enterotoxaemia (ET)"
+BUCKET_CODES = frozenset(bucket.value for bucket in Bucket)
+RECIPE_LINES: dict[str, list[tuple[str, Decimal]]] = {
+    code: [(ingredient, Decimal(str(kg))) for ingredient, kg, _category in lines]
+    for code, _name, _description, lines in FEED_RECIPES
+}
+NUMBER_WORDS = {number: word for word, number in COUNT_WORDS.items()}
+# Q4's booster example: a doe due to kid on 20 December 2026 whose only ET
+# dose is a camp dose on 1 November, and December 2026's ET booster round.
+Q4_KIDDING = date(2026, 12, 20)
+Q4_ET_DOSE = date(2026, 11, 1)
+Q4_ROUND = date(2026, 12, 1)
+Q4_DEADLINE = (
+    "The day the release is deployed (its first sweep): the monthly ET booster round lists a "
+    "doe whose only ET dose is recent (a camp dose, or her quarantine day-20 ET + TT, "
+    "recorded as ET) even after her pre-kidding doses; 1 May 2027 (ET + HS), then "
+    "1 June 2027"
+)
+GO_LIVE_LINK = "(field-workflows.md#going-live-with-health-records)"
+
+
+def decision_fields(decision: str) -> dict[str, str]:
+    """A decision's five fields, squashed, keyed by field name."""
+    section = decision_section(signoff_text(), decision)
+    fields: dict[str, str] = {}
+    for name, following in zip(DECISION_FIELDS, (*DECISION_FIELDS[1:], None), strict=True):
+        end = rf"\*\*{following}\.\*\*" if following else r"\Z"
+        match = re.search(rf"\*\*{name}\.\*\*(.*?){end}", section)
+        assert match is not None, f"{decision}: no {name} field"
+        fields[name] = match.group(1).strip()
+    return fields
+
+
+def test_q4_is_due_from_the_deployment_day_and_states_the_booster_rounds_example() -> None:
+    """hfu-18 D1 (review r1 #4, r3 #19). Q4 was dated 1 May 2027 (the ET +
+    HS round), then 1 June 2027. But _booster_due lists every round-eligible
+    animal with exactly one valid ET-template dose whose booster date is in
+    the month's window, pregnant does included (round_eligibility_clause has
+    no pregnancy rule), and the pre-kidding doses are another template. So
+    from the first sweep after deployment the monthly ET booster round asks
+    a doe whose only ET dose is recent for a booster after her pre-kidding
+    doses: ET on 1 Nov, pre-kidding on 10 and 25 Nov, the 1 Dec 2026 round
+    lists her, four ET-containing doses in 30 days, 19 days before kidding.
+    Every date below is derived from the code (the end-to-end run is in
+    test_hfu_01_independent.py)."""
+    text = signoff_text()
+    assert summary_cells(text, "Q4")[1] == Q4_DEADLINE
+    fields = decision_fields("Q4")
+    assert fields["Deadline"].startswith(Q4_DEADLINE), fields["Deadline"]
+
+    # "her quarantine day-20 ET + TT, recorded as ET"
+    day_20 = [
+        template_names_for_task(title, category.value)
+        for offset, category, _key, title in _QUARANTINE_PROTOCOL
+        if offset == 20 and category == TaskCategory.VACCINE
+    ]
+    assert day_20 == [(ET,)], day_20
+
+    # The pre-kidding offsets are the checked table's (compared with a
+    # confirmed pregnancy above); the booster date is ET's seeded interval.
+    offsets = sorted((int(row[2]) for row in checked_rows("pre-kidding")), reverse=True)
+    pre_kidding = [Q4_KIDDING - timedelta(days=days) for days in offsets]
+    weeks = {name: weeks for name, _age, weeks, _repeat, _note in VACCINE_TEMPLATES}[ET]
+    assert weeks is not None
+    booster = Q4_ET_DOSE + _booster_interval(float(weeks))
+    window_start, window_end = cohort_window(Q4_ROUND)
+    assert window_start <= booster <= window_end, booster
+    assert all(Q4_ET_DOSE < day < Q4_ROUND for day in pre_kidding), pre_kidding
+    assert len({day.month for day in pre_kidding}) == 1
+    doses = 1 + len(pre_kidding) + 1
+
+    current = fields["Current behaviour"]
+    for phrase in (
+        "`_booster_due` in `backend/app/services/young_stock.py`",
+        "`round_eligibility_clause` in `backend/app/services/health_rounds.py` has no "
+        "pregnancy rule",
+        f"a doe due to kid on {day_month(Q4_KIDDING)} {Q4_KIDDING.year} whose only ET dose "
+        f"is a camp dose on {day_month(Q4_ET_DOSE)}",
+        "gets her pre-kidding doses on "
+        + " and ".join(str(day.day) for day in pre_kidding[:-1])
+        + f" and {day_month(pre_kidding[-1])}",
+        f"the {day_month(Q4_ROUND)} {Q4_ROUND.year} ET booster round lists her",
+        f"{NUMBER_WORDS[doses]} ET-containing doses in {(Q4_ROUND - Q4_ET_DOSE).days} days",
+        f"the last {(Q4_KIDDING - Q4_ROUND).days} days before kidding",
+    ):
+        assert phrase in current, f"Q4 Current behaviour lacks {phrase!r}"
+
+
+def test_the_intro_counts_the_checked_tables() -> None:
+    """hfu-18 added the Ca:P and intake tables; the intro's count follows."""
+    text = signoff_text()
+    names = re.findall(r"<!-- checked:([\w-]+) -->", text)
+    assert len(names) == len(set(names)), names
+    assert {"ca-p", "intake"} <= set(names)
+    intro = squash(text.split("\n## ", 1)[0])
+    match = re.search(r"The values in the (\w+) checked tables", intro)
+    assert match is not None, intro
+    assert COUNT_WORDS[match.group(1)] == len(names), (match.group(1), names)
+
+
+def buckets_fed_each_recipe() -> dict[str, frozenset[str]]:
+    """Every bucket recipe_for_context feeds each recipe to, over the days in
+    the bucket, a male kid's age either side of day 90, an unknown age and
+    a kid still with its dam."""
+    reference = date(2027, 1, 1)
+    fed: dict[str, set[str]] = {}
+    ages = (None, GOAT_PROFILE.weaning_days + 1, 90, 91, 400)
+    for bucket in Bucket:
+        for bucket_days in range(0, 40):
+            for age_days in ages:
+                born = None if age_days is None else reference - timedelta(days=age_days)
+                for dependent in (False, True):
+                    recipe = recipe_for_context(
+                        bucket.value, born, reference, bucket_days, is_dependent_kid=dependent
+                    )
+                    fed.setdefault(recipe, set()).add(bucket.value)
+    return {recipe: frozenset(buckets) for recipe, buckets in fed.items()}
+
+
+def named_buckets(text: str) -> list[str]:
+    """The bucket codes ``text`` names, in order."""
+    return [word for word in re.findall(r"\b[A-Z][A-Z_]*[A-Z]\b", text) if word in BUCKET_CODES]
+
+
+def ca_p(lines: list[tuple[str, Decimal]]) -> Decimal:
+    minerals = recipe_minerals(lines)
+    assert minerals is not None
+    return minerals.ca_p_ratio
+
+
+def page_ca_p(ratio: Decimal) -> str:
+    """Ca:P as the recipes page shows it: two decimals, never rounded up."""
+    return str(ratio.quantize(Decimal("0.01"), rounding=ROUND_DOWN))
+
+
+def about_ca_p(ratio: Decimal) -> str:
+    """Ca:P as the page's prose rounds it: two decimals, half up."""
+    return str(ratio.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+
+def limestone_kg(code: str) -> Decimal:
+    return sum(
+        (kg for ingredient, kg in RECIPE_LINES[code] if ingredient == LIMESTONE_INGREDIENT),
+        Decimal(0),
+    )
+
+
+def with_limestone(code: str, kg: Decimal) -> Decimal:
+    """Book-value Ca:P of a seeded recipe carrying ``kg`` of limestone per
+    100 kg as fed, the change taken from its crushed maize."""
+    change = kg - limestone_kg(code)
+    lines = [
+        (ingredient, quantity - change if ingredient == "Crushed maize" else quantity)
+        for ingredient, quantity in RECIPE_LINES[code]
+        if ingredient != LIMESTONE_INGREDIENT
+    ]
+    return ca_p([*lines, (LIMESTONE_INGREDIENT, kg)])
+
+
+def least_limestone(code: str, floor: Decimal) -> Decimal:
+    """The least limestone, in 0.1 kg steps per 100 kg as fed, for ``floor``."""
+    kg = Decimal(0)
+    while with_limestone(code, kg) < floor:
+        kg += Decimal("0.1")
+        assert kg <= 5, code
+    return kg
+
+
+def test_stated_ca_p_values_equal_the_seeded_recipes() -> None:
+    """hfu-18 (Q11, Q12). Every seeded recipe's book-value Ca:P as the
+    recipes page shows it, its floor in RECIPE_MIN_CA_P, its limestone and
+    the buckets the plan feeds it to."""
+    rows = checked_rows("ca-p")
+    stated = {row[0]: row[1:] for row in rows}
+    assert len(stated) == len(rows), "a recipe is listed twice"
+    assert stated.keys() == RECIPE_LINES.keys(), stated.keys() ^ RECIPE_LINES.keys()
+    fed = buckets_fed_each_recipe()
+    for code, (ratio, floor, limestone, fed_to) in stated.items():
+        assert ratio == page_ca_p(ca_p(RECIPE_LINES[code])), code
+        assert (None if floor == "none" else Decimal(floor)) == RECIPE_MIN_CA_P.get(code), code
+        expected_limestone = limestone_kg(code) or None
+        assert (None if limestone == "none" else Decimal(limestone)) == expected_limestone, code
+        assert frozenset(named_buckets(fed_to)) == fed[code], (code, fed_to)
+
+
+def test_q11_states_the_maintenance_rations_ca_p_and_who_eats_it_bucks_first(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """hfu-18 D2. MAINTENANCE_75_25 has no limestone and no floor (Ca:P
+    about 1.2:1), and it is the BREEDING ration: the bucks, intact males,
+    eat it every day with their supplement, and QUARANTINE (from day 3),
+    PREGNANCY_EARLY and RESTING (before the flush) are fed it too."""
+    code = "MAINTENANCE_75_25"
+    assert code not in RECIPE_MIN_CA_P
+    assert limestone_kg(code) == 0
+    fields = decision_fields("Q11")
+    current = fields["Current behaviour"]
+    ratio = ca_p(RECIPE_LINES[code])
+    assert f"about {ratio.quantize(Decimal('0.1'))}:1" in current, current
+    assert f"the recipes page shows {page_ca_p(ratio)}" in current, current
+    # "about 2.3:1 with a high-calcium Ca 32 / P 6 mix" (the feed_rules comment).
+    mix = INGREDIENT_BOOK_VALUES[MINERAL_MIX_INGREDIENT]
+    monkeypatch.setitem(
+        INGREDIENT_BOOK_VALUES,
+        MINERAL_MIX_INGREDIENT,
+        IngredientBookValues(mix.dm_pct, Decimal("32"), Decimal("6"), mix.cp_pct),
+    )
+    high_calcium = ca_p(RECIPE_LINES[code]).quantize(Decimal("0.1"))
+    monkeypatch.undo()
+    assert f"about {high_calcium}:1 with a high-calcium Ca 32 / P 6 mix" in current, current
+    assert "`RECIPE_MIN_CA_P` in `backend/app/models/feed_rules.py`" in current
+    assert f"{MIN_CA_P_MALE_RATION}:1 for the male finisher" in current
+    assert f"{MIN_CA_P_RATION}:1 for the rest" in current
+    # The buckets, the bucks first.
+    named = named_buckets(current)
+    assert named[0] == Bucket.BREEDING.value, named
+    assert set(named) >= buckets_fed_each_recipe()[code], named
+    breeding_kg = Decimal(str(GOAT_BUCKET_KG_PER_HEAD[Bucket.BREEDING.value]))
+    supplement = Decimal(str(BUCK_BREEDING_SUPPLEMENT_KG))
+    assert (
+        f"BREEDING: the bucks, intact males that live there for their whole working life, "
+        f"eat it and nothing else: {breeding_kg:.2f} kg a head unweighed plus the "
+        f"{BUCK_BREEDING_SUPPLEMENT_KG:g} kg breeding-season supplement of the same ration "
+        f"({breeding_kg + supplement:.2f} kg)"
+    ) in current, current
+
+    options = fields["Options"]
+    to_does = least_limestone(code, MIN_CA_P_RATION)
+    to_bucks = least_limestone(code, MIN_CA_P_MALE_RATION)
+    assert (
+        f"{to_does} kg of limestone per 100 kg as fed, in place of the same weight of crushed "
+        f"maize, brings it to about {about_ca_p(with_limestone(code, to_does))}:1, and "
+        f"{to_bucks} kg to about {about_ca_p(with_limestone(code, to_bucks))}:1"
+    ) in options, options
+    for phrase in (
+        f"at least {MIN_CA_P_RATION}:1",
+        f"{MIN_CA_P_MALE_RATION}:1 because the bucks eat it",
+        "Give the bucks their own ration",
+        "Keep it",
+    ):
+        assert phrase in options, f"Q11 Options lack {phrase!r}"
+
+
+def test_q12_states_the_male_grower_rations_ca_p_against_the_male_floor() -> None:
+    """hfu-18 D2. Intact male kids eat LACTATING_60_40 from weaning to day
+    90, about 1.8:1, above its 1.5 floor but below the 2.0:1 the code asks of
+    a ration fed to intact males (only the finisher is held to it)."""
+    code = "LACTATING_60_40"
+    reference = date(2027, 1, 1)
+    male_kids = Bucket.MALE_KIDS.value
+    on_lactating = [
+        age
+        for age in range(GOAT_PROFILE.weaning_days + 1, 200)
+        if recipe_for_context(male_kids, reference - timedelta(days=age), reference, 30) == code
+    ]
+    first, last = GOAT_PROFILE.weaning_days + 1, max(on_lactating)
+    assert on_lactating == list(range(first, last + 1)), on_lactating
+    finisher = recipe_for_context(male_kids, reference - timedelta(days=last + 1), reference, 30)
+    assert RECIPE_MIN_CA_P[finisher] == MIN_CA_P_MALE_RATION
+    ratio = ca_p(RECIPE_LINES[code])
+    assert MIN_CA_P_RATION <= ratio < MIN_CA_P_MALE_RATION
+    assert RECIPE_MIN_CA_P[code] == MIN_CA_P_RATION
+
+    name = re.sub(r"^\[[^\]]+\]\([^)]*\)\s*", "", summary_cells(signoff_text(), "Q12")[0])
+    assert name.startswith(f"Male kids {first}–{last} days old"), name
+    fields = decision_fields("Q12")
+    current = fields["Current behaviour"]
+    for phrase in (
+        f"from day {first} to day {last}",
+        f"{finisher} from day {last + 1}",
+        f"about {ratio.quantize(Decimal('0.1'))}:1 (the recipes page shows {page_ca_p(ratio)})",
+        f"its own floor of {MIN_CA_P_RATION}:1",
+        f"the {MIN_CA_P_MALE_RATION}:1 the code asks of a ration fed to intact males",
+        "`MIN_CA_P_MALE_RATION` in `backend/app/models/feed_rules.py`",
+    ):
+        assert phrase in current, f"Q12 Current behaviour lacks {phrase!r}"
+    assert set(named_buckets(current)) >= buckets_fed_each_recipe()[code], current
+
+    options = fields["Options"]
+    raised = least_limestone(code, MIN_CA_P_MALE_RATION)
+    assert (
+        f"raising its limestone from {limestone_kg(code)} to {raised} kg per 100 kg as fed, in "
+        f"place of crushed maize, brings it to about {about_ca_p(with_limestone(code, raised))}:1"
+    ) in options, options
+
+
+async def test_stated_intake_values_equal_the_code() -> None:
+    """hfu-18 D2 (Q13). BUCKET_DMI_PCT_BW and BUCKET_REFERENCE_WEIGHT_KG
+    ("Values await nutritionist sign-off") set every automatic feed amount:
+    a weighed line's dry matter is its mean weight x the intake %, and an
+    unweighed line's seeded default is the reference weight x the intake %
+    as fed of the bucket's primary recipe. The table states both, and the
+    default each gives (the seeded bucket definitions hold it)."""
+    rows = checked_rows("intake")
+    stated = {row[0]: row[1:] for row in rows}
+    assert len(stated) == len(rows), "a bucket is listed twice"
+    assert stated.keys() == BUCKET_DMI_PCT_BW.keys() == BUCKET_REFERENCE_WEIGHT_KG.keys()
+    async with get_sessionmaker()() as db:
+        defined: dict[str, float] = {
+            row.code: row.daily_kg_per_head
+            for row in (
+                await db.execute(select(BucketDefinition.code, BucketDefinition.daily_kg_per_head))
+            ).all()
+        }
+    for bucket, (dmi, weight, recipe, dry_matter, default) in stated.items():
+        assert Decimal(dmi) == Decimal(str(BUCKET_DMI_PCT_BW[bucket])), bucket
+        assert Decimal(weight) == Decimal(str(BUCKET_REFERENCE_WEIGHT_KG[bucket])), bucket
+        assert recipe == BUCKET_PRIMARY_RECIPE[bucket], bucket
+        assert Decimal(dry_matter) == Decimal(weight) * Decimal(dmi) / 100, bucket
+        assert float(default) == GOAT_BUCKET_KG_PER_HEAD[bucket] == defined[bucket], bucket
+        sized = dm_scaled_as_fed_kg(
+            float(weight), float(dmi), SEEDED_RECIPE_DM_FRACTION[recipe], float(default)
+        )
+        assert sized == float(default), (bucket, sized)
+
+    fields = decision_fields("Q13")
+    for phrase in (
+        "`BUCKET_DMI_PCT_BW` in `backend/app/models/feed_rules.py`",
+        "`BUCKET_REFERENCE_WEIGHT_KG` in `backend/app/models/feed_rules.py`",
+        "`dm_scaled_as_fed_kg` in `backend/app/models/feed_rules.py`",
+        "clamped to 0.5–2× the seeded default",
+    ):
+        assert phrase in fields["Current behaviour"], f"Q13 lacks {phrase!r}"
+
+
+def test_q11_to_q13_are_open_ration_decisions_on_the_summary_table() -> None:
+    """hfu-18 D2: domain.md says the open clinical and ration decisions are
+    all on this page; the three the code marks as awaiting sign-off now are."""
+    text = signoff_text()
+    expected = {
+        "Q11": ("No date: the daily ration", "Vet", "The farm vet"),
+        "Q12": ("No date: the daily ration", "Vet", "The farm vet"),
+        "Q13": ("No date: every automatic ration", "Nutritionist", "A nutritionist"),
+    }
+    for decision, (first_affected, who, decides) in expected.items():
+        cells = summary_cells(text, decision)
+        assert len(cells) == 4, cells
+        assert cells[1:] == [first_affected, who, "Open"], cells
+        fields = decision_fields(decision)
+        assert fields["Deadline"].startswith("None on the calendar"), fields["Deadline"]
+        assert fields["Who decides"].startswith(decides), fields["Who decides"]
+        assert fields["Answer"].startswith("Open."), fields["Answer"]
+    domain = squash((DOCS / "domain.md").read_text(encoding="utf-8"))
+    assert (
+        "The open clinical and ration decisions, with the current defaults and their deadlines, "
+        "are listed in [Clinical sign-off](clinical-signoff.md)."
+    ) in domain
+
+
+def test_q1_states_the_schedule_pages_overdue_day_and_what_keeping_the_window_means() -> None:
+    """hfu-18 R1, R2. The schedule page shows DONE while next_due is today
+    or later (vaccination_schedule_for_animal), so a repeat due on 2 Nov 2026
+    is OVERDUE from 3 Nov, not 2 Nov. And keeping the half-interval window
+    does not keep every round dose half an interval from the last one: a
+    lone first dose is boosted on its booster date, and a vet's date ends
+    the credit on that date."""
+    fields = decision_fields("Q1")
+    current = fields["Current behaviour"]
+    repeats = {name: repeat for name, _age, _weeks, repeat, _note in VACCINE_TEMPLATES}
+    for template, label, dose in (
+        (ET, "ET", date(2025, 11, 2)),
+        ("FMD", "FMD", date(2026, 12, 29)),
+    ):
+        repeat = repeats[template]
+        assert repeat is not None
+        due = add_months(dose, int(repeat))
+        overdue = due + timedelta(days=1)
+        phrase = (
+            f"{label} due on {day_month(due)} {due.year} and OVERDUE from "
+            f"{day_month(overdue)} {overdue.year}"
+        )
+        assert phrase in current, f"Q1 lacks {phrase!r}"
+        assert f"OVERDUE from {day_month(due)} {due.year}" not in current
+    assert "OVERDUE from 3 November 2026" in current
+    keep = fields["Options"]
+    assert (
+        "No round repeats a completed course or a yearly or 6-monthly repeat within half an "
+        "interval of it (a lone first dose is still boosted on its date, and a vet-set date "
+        "still applies)"
+    ) in keep, keep
+    assert "No round dose ever comes within half an interval" not in keep
+
+
+def test_riders_q5_q9_q10_state_what_the_code_does() -> None:
+    """hfu-18 R3, R4, R5. Q10: a fixed ration reaches the BREEDING buck line
+    with the supplement on top (feeding_plan_with_rations). Q9: adding
+    FEMALE_KIDS to the caution set would show the doeling pen the shared
+    warning about pregnant or nursing does. Q5: the maternal-antibody reason
+    is a code comment on the seeded HS template, not its note."""
+    q10 = decision_fields("Q10")["Current behaviour"]
+    assert (
+        f"(the BREEDING bucks get it plus their {BUCK_BREEDING_SUPPLEMENT_KG:g} kg "
+        "breeding-season supplement)"
+    ) in q10, q10
+
+    en = (REPO_ROOT / "frontend" / "src" / "lib" / "i18n" / "en.ts").read_text(encoding="utf-8")
+    assert "can hold pregnant or nursing does" in en
+    q9 = decision_fields("Q9")["Options"]
+    assert "the warning then needs its own doeling wording (en and te)" in q9, q9
+
+    # The seed's comments, one line: a comment may wrap anywhere.
+    seed = " ".join(
+        (REPO_ROOT / "backend" / "app" / "seed.py")
+        .read_text(encoding="utf-8")
+        .replace("#", " ")
+        .split()
+    )
+    hs_note = {name: note for name, _age, _weeks, _repeat, note in VACCINE_TEMPLATES}[
+        "Haemorrhagic Septicaemia (HS)"
+    ]
+    assert "maternal antibody" not in hs_note.lower()
+    assert "maternal antibody interference makes earlier priming unreliable" in seed
+    q5 = decision_fields("Q5")["Current behaviour"]
+    assert "the comment on the seeded HS template" in q5, q5
+    assert "the seed's note" not in q5
+
+
+def test_the_intro_and_carried_over_state_when_rounds_come_and_what_the_repair_settles() -> None:
+    """hfu-18 R6, R10. A month's young-stock round can come on a later sweep
+    that month (the first that finds somebody due). The hfu-05 repair
+    settles each pre-fix round with the code's rules on the day it runs:
+    Q1's credit window (precredit_round_coverage) and the Q5 / Q6 age gates.
+    Its coverage, exclusions and completions are permanent, so a later answer
+    does not reopen what it settled."""
+    text = signoff_text()
+    intro = squash(text.split("\n## ", 1)[0])
+    assert (
+        "From then on each month's rounds come on its 1st, or on the first later sweep that "
+        "month that finds somebody due."
+    ) in intro
+    script = (REPO_ROOT / "backend" / "scripts" / "repair_round_quarantine_targets.py").read_text(
+        encoding="utf-8"
+    )
+    assert "precredit_round_coverage" in script and "AGE_GATE_REASON" in script
+    carried = squash(text.split("\n## Carried over from the earlier hand-offs\n", 1)[1])
+    for phrase in (
+        "`backend/scripts/repair_round_quarantine_targets.py --apply`",
+        "The repair settles each pre-fix round with the rules the code holds on the day it "
+        "runs: Q1's credit window and the Q5 and Q6 age gates.",
+        "A later answer does not reopen a round the repair settled",
+    ):
+        assert phrase in carried, f"Carried over lacks {phrase!r}"
+
+
+def test_the_go_live_checklist_is_linked_from_q2_and_the_docs_index() -> None:
+    """hfu-18 R11. Q2's third option is go-live backdating, which the
+    checklist in field-workflows.md walks through."""
+    workflows = (DOCS / "field-workflows.md").read_text(encoding="utf-8")
+    assert re.search(r"^## Going live with health records$", workflows, re.M)
+    q2 = decision_fields("Q2")["Answer"]
+    assert f"[go-live checklist]{GO_LIVE_LINK}" in q2, q2
+    index = (DOCS / "README.md").read_text(encoding="utf-8")
+    (row,) = [line for line in index.splitlines() if line.startswith("| [Field workflows](")]
+    assert GO_LIVE_LINK in row, row
+
+
+def test_the_domain_models_core_vaccines_state_the_et_hs_rounds_age_gate() -> None:
+    """hfu-18 R7. domain.md's 'HS (first dose 6 months)' read as if no kid
+    under 6 months got HS, while the May ET + HS round lists kids from ET's
+    4 months (the checked gates table)."""
+    gate = {row[1]: row[3] for row in checked_rows("gates")}["et_hs_premonsoon_round"]
+    hs_age = {name: age for name, age, _weeks, _repeat, _note in VACCINE_TEMPLATES}[
+        "Haemorrhagic Septicaemia (HS)"
+    ]
+    assert hs_age is not None and float(gate) < hs_age
+    domain = squash((DOCS / "domain.md").read_text(encoding="utf-8"))
+    assert (
+        f"HS (first dose {hs_age:g} months) (the May ET + HS round lists kids from {gate} months; "
+        "see [Clinical sign-off](clinical-signoff.md#q5-hs-and-ccpp-for-kids) Q5)"
+    ) in domain

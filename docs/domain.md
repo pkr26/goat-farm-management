@@ -182,7 +182,8 @@ refuse, fail-closed) until a vet records a referenced clearance. The dashboard's
   it, so it still counts for its month and for the PPR anniversary. Two clinical
   defaults await the farm
   vet's confirmation: the half-interval window, and whether live Goat Pox needs a booster
-  at all ([Clinical sign-off](clinical-signoff.md) Q1 and Q3). If the vet says it does not, clear the Goat Pox template's booster interval;
+  at all ([Clinical sign-off](clinical-signoff.md) Q1 and Q3). If the vet says it does not,
+  clear the Goat Pox template's booster interval;
   the schedule page and the rounds then both credit a single Goat Pox dose.
 - **Deferral while only quarantine stock exists**: if a farm's only animals are a purchase
   batch in quarantine, the sweep creates no vaccination or deworming round, because such
@@ -430,6 +431,8 @@ Both are skipped automatically once no kid of the litter is left in the herd.
   pregnancy 3.5, lactation 4.0) gives kg of dry matter, converted to kg as fed with the
   recipe's DM content (green fodder 25%, dry fodder 88%, concentrate 90%, so the TMRs
   are 60–70% DM).
+  The intake percentages and the reference weights await a nutritionist's sign-off
+  ([Clinical sign-off](clinical-signoff.md) Q13).
   The result is clamped to 0.5–2× the seeded default only to catch implausible weights.
   Unweighed lines use the seeded default (sized the same way at a reference weight, e.g.
   1.50 kg of 75:25 for a 30 kg breeding doe), carrying equal dry matter on a bucket's
@@ -462,7 +465,8 @@ Both are skipped automatically once no kid of the litter is left in the herd.
   calcium:phosphorus, with a conservative Ca 20 / P 12 mineral mixture: FATTENING about
   2.2:1 (CI floor 2.0), LACTATING 1.8, FLUSH 1.5, CREEP 1.6 (floor 1.5);
   MAINTENANCE_75_25 is about 1.2 and awaits the vet's call on limestone; the 61–90-day
-  male grower ration (LACTATING, about 1.8:1) awaits the vet's decision too. The recipes
+  male grower ration (LACTATING, about 1.8:1) awaits the vet's decision too
+  ([Clinical sign-off](clinical-signoff.md) Q11 and Q12). The recipes
   page shows each recipe's dry matter, Ca:P (to two decimals, never rounded up by the API
   or the page, so 1.95 or 1.999 does not read as 2:1) and salt as book values to confirm
   with a feed test. Farms get the limestone and ammonium chloride inventory rows at
@@ -493,7 +497,9 @@ Both are skipped automatically once no kid of the litter is left in the herd.
   tells them to hand the bill to the owner or accountant.
 - Core vaccines: FMD (6-monthly, Sep/Mar), PPR (annual app default; confirm the local
   veterinary/public-health programme before deployment), ET (annual, pre-monsoon), HS
-  (first dose 6 months), Goat Pox, TT, plus pre-kidding ET+TT 4–6 weeks before due date.
+  (first dose 6 months) (the May ET + HS round lists kids from 4 months; see
+  [Clinical sign-off](clinical-signoff.md#q5-hs-and-ccpp-for-kids) Q5), Goat Pox, TT, plus
+  pre-kidding ET+TT 4–6 weeks before due date.
   Deworming every 6 months (June/January). Finance tracks a per-animal insurance
   register (renewal duties spawn 30 days ahead), a lifetime per-animal P&L, and a
   feed-stock memo value.
