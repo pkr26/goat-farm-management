@@ -74,7 +74,7 @@ import { useMutationError } from "@/lib/mutations";
 import { captureFarmScope } from "@/lib/farm-scope-guard";
 import { farmToday, formatDate, formatNumber } from "@/lib/format";
 import { useLanguage, useT, type TFn } from "@/lib/i18n";
-import { mapServerError } from "@/lib/server-error-phrases";
+import { ACIDIFIER_FOR_DOES_DETAIL, mapServerError } from "@/lib/server-error-phrases";
 import { invalidateFarmData } from "@/lib/query-invalidation";
 import {
   formatPersistedKg,
@@ -100,6 +100,10 @@ function urlDate(value: string | null): string {
 
 function allocationShiftKey(bucket: string, recipe: string, shift: string): string {
   return JSON.stringify([bucket, recipe, shift]);
+}
+
+function acidifierPairKey(bucket: string, recipe: string): string {
+  return JSON.stringify([bucket, recipe]);
 }
 
 function planAllocationId(line: PlanLineOut): string {
@@ -1005,6 +1009,13 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
     recipes.filter((recipe) => recipe.urinary_acidifier === true).map((recipe) => recipe.code),
   );
   const acidifierCautionBuckets = new Set<string>(recipeCatalog?.acidifier_caution_buckets ?? []);
+  /** Bucket + ration pairs the API refused (422 ACIDIFIER_FOR_DOES_DETAIL)
+   *  for want of the acknowledgement. Without the catalog (it failed to
+   *  load) the page cannot tell an acidifier ration, so the refusal itself
+   *  brings the confirmation up: its toast asks for that tick. */
+  const [refusedAcidifierPairs, setRefusedAcidifierPairs] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   for (const line of payload?.lines ?? []) {
     recipeOptions.set(line.recipe_code, line.recipe_name);
   }
@@ -1065,7 +1076,8 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
   const wQty = useWatch({ control, name: "qty_kg" });
   const wDate = useWatch({ control, name: "date" });
   const needsAcidifierAck = (bucket: string, recipeCode: string) =>
-    acidifierCautionBuckets.has(bucket) && acidifierCodes.has(recipeCode);
+    (acidifierCautionBuckets.has(bucket) && acidifierCodes.has(recipeCode)) ||
+    refusedAcidifierPairs.has(acidifierPairKey(bucket, recipeCode));
   // For a bucket that may hold pregnant or lactating does, the acidifier
   // rations go last and carry a warning in their label.
   const cautionBucket = acidifierCautionBuckets.has(wBucket);
@@ -1291,6 +1303,16 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
         setDispenseOpen(false);
       } catch (err) {
         if (!farmScope()) return;
+        if (
+          err instanceof ApiError &&
+          err.status === 422 &&
+          err.detail === ACIDIFIER_FOR_DOES_DETAIL
+        ) {
+          // The API knows this ration carries ammonium chloride for this
+          // bucket: show the warning and the confirmation the toast asks for.
+          const refused = acidifierPairKey(values.bucket, values.recipe_code);
+          setRefusedAcidifierPairs((pairs) => new Set(pairs).add(refused));
+        }
         if (entry) voidErrorToast(err);
         else toast.error(mutationErrorMessage(err, t("common.somethingWentWrong")));
       }

@@ -627,7 +627,9 @@ async def feeding_plan_with_rations(
             # recipe; another recipe the bucket is fed (quarantine stover,
             # the RESTING flush, the frame-builder kids' 60:40) carries the
             # same dry matter, so it is re-expressed in that recipe's kg.
-            seeded_kg = seeded_kg_by_bucket.get(bucket_code, 1.2)
+            # Every bucket has a seeded default (GOAT_BUCKET_KG_PER_HEAD): a
+            # missing one is a loud error, never a silent made-up amount.
+            seeded_kg = seeded_kg_by_bucket[bucket_code]
             primary_dm = dm_by_recipe.get(BUCKET_PRIMARY_RECIPE.get(bucket_code, recipe_code))
             seeded_anchor: Decimal = Decimal(str(seeded_kg))
             seeded_line_kg = seeded_kg

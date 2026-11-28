@@ -18,6 +18,8 @@ a recipe is only 60-70% DM. The kg a worker puts in the bunk is therefore
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
@@ -481,14 +483,27 @@ def recipe_salt_kg_per_100kg(lines: Iterable[tuple[str, float | Decimal]]) -> De
 # acidifier recipes is read from their configured LINES, never from a recipe
 # code: a finisher configured without it is an ordinary ration, and any other
 # recipe configured with it is an acidifier recipe.
-_URINARY_ACIDIFIER_NAME = "ammonium chloride"
+# Matched on the folded name (see is_urinary_acidifier_ingredient): the
+# chemical name with or without its space, or the formula as a word of its own
+# ("NH4Cl", "NH4 Cl"; not "NH4ClO4").
+_URINARY_ACIDIFIER_NAME = re.compile(r"ammonium ?chloride|\bnh4 ?cl\b")
+# Everything but letters and digits (punctuation, "_", whitespace) folds to a
+# single space.
+_NAME_SEPARATORS = re.compile(r"[\W_]+")
 
 
 def is_urinary_acidifier_ingredient(ingredient: str) -> bool:
-    """Whether an ingredient name is a urinary acidifier (ammonium chloride
-    under any spelling of the seeded ``AMMONIUM_CHLORIDE_INGREDIENT``:
-    case and whitespace are ignored, a grade suffix is allowed)."""
-    return _URINARY_ACIDIFIER_NAME in " ".join(ingredient.casefold().split())
+    """Whether an ingredient name is a urinary acidifier: ammonium chloride
+    under any spelling of the seeded ``AMMONIUM_CHLORIDE_INGREDIENT``.
+
+    Case, whitespace and punctuation are ignored ("Ammonium-chloride",
+    "ammonium_chloride (feed grade)"), a grade suffix is allowed, and the
+    formula counts ("NH4Cl", "NH4 Cl", a subscript 4 too). A name that
+    slipped through would fail open (no doe warning, no acknowledgement), so
+    the match is broad."""
+    folded = unicodedata.normalize("NFKC", ingredient).casefold()
+    words = _NAME_SEPARATORS.sub(" ", folded).strip()
+    return _URINARY_ACIDIFIER_NAME.search(words) is not None
 
 
 def recipe_has_urinary_acidifier(ingredients: Iterable[str]) -> bool:

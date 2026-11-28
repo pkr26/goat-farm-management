@@ -228,10 +228,17 @@ def _kg(lines: Lines, ingredient: str) -> Fraction:
 
 
 def _round2(value: Fraction) -> float:
-    """Half-up to 2 decimals, as the API reports percentages and ratios."""
+    """Half-up to 2 decimals, as the API reports percentages."""
     scaled = value * 100
     floor = scaled.numerator // scaled.denominator
     return float(F(floor + (1 if scaled - floor >= F(1, 2) else 0), 100))
+
+
+def _floor2(value: Fraction) -> float:
+    """Truncated to 2 decimals, as the API reports Ca:P (feeding-fu-02: never
+    rounded up, so a ratio just under the 2:1 floor never reads as 2:1)."""
+    scaled = value * 100
+    return float(F(scaled.numerator // scaled.denominator, 100))
 
 
 def _canonical(lines: Lines) -> list[tuple[str, float, str]]:
@@ -404,10 +411,10 @@ async def test_recipes_api_composition_matches_independent_math(
         ]
         assert _canonical(served) == _canonical(lines), code
         assert recipe["dm_pct"] == _round2(_category_dm_pct(lines)), code
-        assert recipe["ca_p_ratio"] == _round2(_ca_p(lines)), code
+        assert recipe["ca_p_ratio"] == _floor2(_ca_p(lines)), code
         assert recipe["salt_pct"] == _round2(_kg(lines, SALT)), code
     assert recipes["FATTENING_50_50"]["ca_p_ratio"] == 2.2
-    assert recipes["MAINTENANCE_75_25"]["ca_p_ratio"] == 1.22
+    assert recipes["MAINTENANCE_75_25"]["ca_p_ratio"] == 1.21
 
 
 async def test_recipes_composition_is_global_and_follows_feeding_view(
@@ -539,7 +546,7 @@ async def test_mix_replay_returns_the_same_composition_and_debits_once(
     )
     assert first.status_code == replay.status_code == 200, (first.text, replay.text)
     assert replay.json() == first.json()
-    assert first.json()["ca_p_ratio"] == _round2(_ca_p(PLAN["CREEP"]))
+    assert first.json()["ca_p_ratio"] == _floor2(_ca_p(PLAN["CREEP"]))
     assert first.json()["salt_pct"] == 0.5
     assert (await _balances(client, headers))[LIMESTONE] == pytest.approx(100.0 - 0.3)
 
@@ -787,7 +794,7 @@ async def test_migration_over_a_running_farm_upgrade_and_downgrade(
     await make_animal(client, headers, "MK-150", sex="M", bucket="MALE_KIDS", dob_days=150)
     old_mix = await _mix(client, headers, "FATTENING_50_50", 40.0)
     assert old_mix.status_code == 200, old_mix.text
-    assert old_mix.json()["ca_p_ratio"] == _round2(_ca_p(OLD["FATTENING_50_50"]))
+    assert old_mix.json()["ca_p_ratio"] == _floor2(_ca_p(OLD["FATTENING_50_50"]))
     assert old_mix.json()["salt_pct"] == 0.0
     fed = await dispense(
         client, headers, bucket="MALE_KIDS", recipe_code="FATTENING_50_50", qty_kg=10.0

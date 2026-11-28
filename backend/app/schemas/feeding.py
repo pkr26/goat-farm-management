@@ -259,7 +259,8 @@ class FeedRecipeOut(BaseModel):
         default=None,
         description=(
             "Calcium:phosphorus ratio (x:1) from typical book values on a dry-matter basis, "
-            "with a conservative Ca 20 / P 12 mineral mixture; null when an ingredient has "
+            "with a conservative Ca 20 / P 12 mineral mixture, truncated to two decimals "
+            "(never rounded up, so 1.996 is 1.99); null when an ingredient has "
             "no book value. Against urinary stones the male finisher (fed from day 91) needs "
             "at least 2:1; the 61-90-day male grower ration awaits a vet decision."
         ),

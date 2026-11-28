@@ -644,7 +644,11 @@ describe("D. toasts and scope copy", () => {
     expect(dialog).toHaveTextContent(
       "Fixes one daily amount for every animal in Recovery. Kids still with their mothers are not included: their creep feed keeps following the age ramp.",
     );
-    expect(dialog).not.toHaveTextContent(/adult/i);
+    // feeding-fu-02: only the automatic status names "adult or weaned"
+    // animals (none weighed yet); the scope and the rest never say "adult".
+    const withoutStatus = dialog.cloneNode(true) as HTMLElement;
+    withoutStatus.querySelector('[data-testid="ration-status"]')?.remove();
+    expect(withoutStatus.textContent).not.toMatch(/adult/i);
     await user.clear(kgInput(dialog));
     await user.type(kgInput(dialog), "2.2");
     // The creep line is not part of the preview: it never changes.

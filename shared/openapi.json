@@ -10587,7 +10587,7 @@
           "feeding"
         ],
         "summary": "Save Setting",
-        "description": "Fix the daily ration (kg as fed per head) of one bucket's adult animals.\n\nRequires ``feeding.rations`` (the farm manager's and the owner's;\n``feeding.manage`` alone, the feed crew's, is refused).\n\nThe amount replaces the automatic (dry-matter, weight-based) ration on\nevery adult plan line of the bucket \u2014 segments ALL and FEMALE, weighed\nor not. Breeding bucks get it plus their supplement; kid creep feed\nkeeps following the age ramp. The change is attributed to the caller and\nrecorded in the bucket's ration history; re-saving the current value\nchanges nothing. ``DELETE /api/feeding/settings/{bucket}`` returns the\nbucket to the automatic ration.",
+        "description": "Fix the daily ration (kg as fed per head) of one bucket's animals that\nare not on creep feed.\n\nRequires ``feeding.rations`` (the farm manager's and the owner's;\n``feeding.manage`` alone, the feed crew's, is refused).\n\nThe amount replaces the automatic (dry-matter, weight-based) ration on\nevery plan line of the bucket that is not creep feed \u2014 segments ALL and\nFEMALE, weighed or not; in MALE_KIDS and FEMALE_KIDS that is every weaned\nkid. Breeding bucks get it plus their supplement; kid creep feed keeps\nfollowing the age ramp. The change is attributed to the caller and\nrecorded in the bucket's ration history; re-saving the current value\nchanges nothing. ``DELETE /api/feeding/settings/{bucket}`` returns the\nbucket to the automatic ration.",
         "operationId": "save_setting_api_feeding_settings_post",
         "security": [
           {
@@ -27641,7 +27641,7 @@
               }
             ],
             "title": "Ca P Ratio",
-            "description": "Calcium:phosphorus ratio (x:1) from typical book values on a dry-matter basis, with a conservative Ca 20 / P 12 mineral mixture; null when an ingredient has no book value. Against urinary stones the male finisher (fed from day 91) needs at least 2:1; the 61-90-day male grower ration awaits a vet decision."
+            "description": "Calcium:phosphorus ratio (x:1) from typical book values on a dry-matter basis, with a conservative Ca 20 / P 12 mineral mixture, truncated to two decimals (never rounded up, so 1.996 is 1.99); null when an ingredient has no book value. Against urinary stones the male finisher (fed from day 91) needs at least 2:1; the 61-90-day male grower ration awaits a vet decision."
           },
           "salt_pct": {
             "anyOf": [

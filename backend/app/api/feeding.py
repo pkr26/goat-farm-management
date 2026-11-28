@@ -2,7 +2,7 @@
 reference, feed inventory (add stock / mix batch)."""
 
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -176,15 +176,17 @@ async def save_setting(
     farm: CurrentFarm,
     perms: FeedingRations,
 ) -> None:
-    """Fix the daily ration (kg as fed per head) of one bucket's adult animals.
+    """Fix the daily ration (kg as fed per head) of one bucket's animals that
+    are not on creep feed.
 
     Requires ``feeding.rations`` (the farm manager's and the owner's;
     ``feeding.manage`` alone, the feed crew's, is refused).
 
     The amount replaces the automatic (dry-matter, weight-based) ration on
-    every adult plan line of the bucket — segments ALL and FEMALE, weighed
-    or not. Breeding bucks get it plus their supplement; kid creep feed
-    keeps following the age ramp. The change is attributed to the caller and
+    every plan line of the bucket that is not creep feed — segments ALL and
+    FEMALE, weighed or not; in MALE_KIDS and FEMALE_KIDS that is every weaned
+    kid. Breeding bucks get it plus their supplement; kid creep feed keeps
+    following the age ramp. The change is attributed to the caller and
     recorded in the bucket's ration history; re-saving the current value
     changes nothing. ``DELETE /api/feeding/settings/{bucket}`` returns the
     bucket to the automatic ration.
@@ -436,7 +438,10 @@ _PCT_QUANTUM = Decimal("0.01")
 def _recipe_out(recipe: FeedRecipe) -> FeedRecipeOut:
     """A recipe with its book-value dry matter, Ca:P and salt (feeding-03),
     and whether it carries a urinary acidifier, computed from its configured
-    lines."""
+    lines.
+
+    Ca:P is truncated to 0.01, never rounded up: the male finisher's floor is
+    2:1, so a true 1.995-1.999 must not be served (and shown) as 2.0."""
     out = FeedRecipeOut.model_validate(recipe)
     if not recipe.lines:
         return out
@@ -447,7 +452,7 @@ def _recipe_out(recipe: FeedRecipe) -> FeedRecipeOut:
         update={
             "dm_pct": float((dm * 100).quantize(_PCT_QUANTUM, rounding=ROUND_HALF_UP)),
             "ca_p_ratio": (
-                float(minerals.ca_p_ratio.quantize(_PCT_QUANTUM, rounding=ROUND_HALF_UP))
+                float(minerals.ca_p_ratio.quantize(_PCT_QUANTUM, rounding=ROUND_DOWN))
                 if minerals is not None
                 else None
             ),

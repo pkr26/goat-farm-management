@@ -24,6 +24,14 @@ import type { TFn } from "@/lib/i18n";
 export const QUARANTINE_ROUND_ADDITION_DETAIL =
   "A selected animal is in purchase-batch quarantine and its batch schedule gives its vaccines and deworming; add it only if the vet ordered this dose during quarantine (quarantine_acknowledged)";
 
+/** 422 from POST /api/feeding/dispense and from a correction's replacement
+ *  (backend services/feeding.py ACIDIFIER_FOR_DOES_DETAIL): an
+ *  ammonium-chloride ration for a bucket that may hold pregnant or lactating
+ *  does, without `acidifier_acknowledged`. The dispense dialog shows its
+ *  confirmation box on it, even when the recipe catalog did not load. */
+export const ACIDIFIER_FOR_DOES_DETAIL =
+  "This ration contains ammonium chloride (a urine acidifier for male kids) and this bucket can hold pregnant or lactating does, who must not be fed it. If it was really fed, record it again with acidifier_acknowledged set to true.";
+
 /** 403 from POST /api/feeding/inventory/{item_id}/add (backend api/feeding.py
  *  FEED_PRICE_NEEDS_FINANCE_DETAIL, ui-bug-03): a price on received stock books
  *  a FEED expense, and the caller cannot record money. */
@@ -76,8 +84,7 @@ const PHRASES: Record<string, Parameters<TFn>[0]> = {
   // ACIDIFIER_FOR_DOES_DETAIL): an ammonium-chloride ration for a doe bucket
   // without the acknowledgement. Fixed wording, so a byte-exact pin beats the
   // generic VALIDATION_ERROR sentence and the Telugu crew reads why.
-  "This ration contains ammonium chloride (a urine acidifier for male kids) and this bucket can hold pregnant or lactating does, who must not be fed it. If it was really fed, record it again with acidifier_acknowledged set to true.":
-    "serverErrors.acidifierForDoes",
+  [ACIDIFIER_FOR_DOES_DETAIL]: "serverErrors.acidifierForDoes",
   // hfu-04: the round panel's own sentences, in the worker's language.
   [QUARANTINE_ROUND_ADDITION_DETAIL]: "serverErrors.quarantineRoundAddition",
   [ROUND_HAS_NO_MEMBERS_DETAIL]: "health.round.nothingToStart",

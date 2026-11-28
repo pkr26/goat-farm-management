@@ -239,7 +239,7 @@ const en = {
   "feeding.ration.scopeBuck":
     "Bucks get this amount plus their {kg} kg breeding-season supplement.",
   "feeding.ration.statusAutomatic":
-    "Now automatic: the standard amount for this bucket, on a dry-matter basis. No animal here has a recorded weight.",
+    "Now automatic: the standard amount for this bucket, on a dry-matter basis. No weighed adult or weaned animal here yet.",
   "feeding.ration.statusAutomaticWeighed":
     "Now automatic, on a dry-matter basis: lines with weighed animals follow their mean body weight; any other line gets the standard amount for this bucket.",
   "feeding.ration.statusFixed": "Now fixed by the farm at {kg} kg/head since {date}.",
@@ -276,7 +276,7 @@ const en = {
   "feeding.ration.alreadyAutomatic": "{bucket} was already on the automatic ration.",
   "feeding.ration.idleTitle": "Rations set for buckets with no animals today",
   "feeding.ration.idleDescription":
-    "These buckets are not on today's plan, but a fixed or archived ration is waiting for the animals that arrive. Check it, reset it or restore it here.",
+    "These buckets are not on today's plan. A fixed ration here applies to the animals that arrive; an archived one applies only if you restore it. Check, reset or restore it here.",
   "feeding.ration.idleFixed": "Fixed at {kg} kg/head",
   "feeding.ration.idleArchived": "Archived {kg} kg/head (not applied)",
   // ---------- dispensing: ammonium-chloride finisher vs does ----------
@@ -2025,7 +2025,7 @@ const en = {
   "feedingRecipes.composition.caPUnknown": "Ca:P not known",
   "feedingRecipes.composition.salt": "Salt {kg} kg per 100 kg",
   "feedingRecipes.composition.note":
-    "Book values — confirm with a feed test. Against urinary stones, the finisher male kids eat from day 91 needs Ca:P of at least 2:1; the ration for male kids aged 61–90 days awaits a vet decision.",
+    "Book values — confirm with a feed test. Against urinary stones, the finisher ration (fed to male kids from day 91) needs Ca:P of at least 2:1; the ration for male kids aged 61–90 days awaits a vet decision.",
 
   // ---------- finance: insurance register ----------
   "finance.nav.ledger": "Ledger",

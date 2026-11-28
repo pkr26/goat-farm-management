@@ -73,7 +73,7 @@ describe("RecipesPage Ca:P display (follow-up)", () => {
     const block = await screen.findByTestId("recipe-composition-FINISHER");
     expect(
       within(block).getByText(
-        "Book values — confirm with a feed test. Against urinary stones, the finisher male kids eat from day 91 needs Ca:P of at least 2:1; the ration for male kids aged 61–90 days awaits a vet decision.",
+        "Book values — confirm with a feed test. Against urinary stones, the finisher ration (fed to male kids from day 91) needs Ca:P of at least 2:1; the ration for male kids aged 61–90 days awaits a vet decision.",
       ),
     ).toBeInTheDocument();
     expect(block).not.toHaveTextContent("Male kids need Ca:P of at least 2:1");

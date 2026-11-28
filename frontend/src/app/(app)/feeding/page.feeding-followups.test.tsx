@@ -384,6 +384,13 @@ describe("A. the ammonium-chloride finisher and does", () => {
   });
 });
 
+/** The dialog's text without one of its parts. */
+function textOutside(container: HTMLElement, part: HTMLElement): string {
+  const copy = container.cloneNode(true) as HTMLElement;
+  copy.querySelector(`[data-testid="${part.dataset.testid}"]`)?.remove();
+  return copy.textContent ?? "";
+}
+
 async function openRation(user: ReturnType<typeof userEvent.setup>, bucketLabel: string) {
   await user.click(await screen.findByRole("button", { name: `Daily ration — ${bucketLabel}` }));
   return screen.findByRole("dialog");
@@ -546,9 +553,12 @@ describe("D. accurate scope and status copy", () => {
     const user = await renderPage();
     const dialog = await openRation(user, "Male kids");
     expect(dialog).toHaveTextContent("Fixes one daily amount for every animal in Male kids.");
-    expect(dialog).not.toHaveTextContent(/adult/i);
-    expect(within(dialog).getByTestId("ration-status")).toHaveTextContent(
-      "Now automatic: the standard amount for this bucket, on a dry-matter basis. No animal here has a recorded weight.",
+    // feeding-fu-02: the status names "adult or weaned" animals (none is
+    // weighed yet); nothing else in the dialog says "adult".
+    const status = within(dialog).getByTestId("ration-status");
+    expect(textOutside(dialog, status)).not.toMatch(/adult/i);
+    expect(status).toHaveTextContent(
+      "Now automatic: the standard amount for this bucket, on a dry-matter basis. No weighed adult or weaned animal here yet.",
     );
   });
 
@@ -578,7 +588,10 @@ describe("D. accurate scope and status copy", () => {
     );
     // No locative glued onto the plural bucket name ("మగ పిల్లలులో").
     expect(dialog).not.toHaveTextContent(`${maleKids}లో`);
-    expect(dialog).not.toHaveTextContent("పెద్ద మేక");
+    // feeding-fu-02: only the status names "పెద్ద మేక" (none weighed yet).
+    expect(textOutside(dialog, within(dialog).getByTestId("ration-status"))).not.toContain(
+      "పెద్ద మేక",
+    );
     const input = within(dialog).getByLabelText("రోజుకు ఒక్క మేకకు కిలోలు *");
     await user.clear(input);
     await user.type(input, "1");

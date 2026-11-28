@@ -423,7 +423,7 @@ Both are skipped automatically once no kid of the litter is left in the herd.
   as fed: each plan line's own mean recorded weight (over its animals at least 60 days
   old or of unknown age — an orphan kid, or one whose dam has left RECOVERY, eats from
   an adult line and counts as a head there but never prices it) × the bucket's
-  dry-matter intake (2.5–4% of body weight by class: maintenance 3.0, growers and late
+  dry-matter intake (3.0–4% of body weight by class: maintenance 3.0, growers and late
   pregnancy 3.5, lactation 4.0) gives kg of dry matter, converted to kg as fed with the
   recipe's DM content (green fodder 25%, dry fodder 88%, concentrate 90%, so the TMRs
   are 60–70% DM).
@@ -447,21 +447,23 @@ Both are skipped automatically once no kid of the litter is left in the herd.
   the male finisher also carries 0.5 kg ammonium chloride (a urine acidifier, about
   250 mg/kg body weight a day) with no rice bran and DDGS cut to 5 kg. Ammonium chloride
   is never in a ration a pregnant or nursing doe eats (LACTATING_60_40 has none), and a
-  recipe whose lines carry it cannot be recorded as dispensed to a bucket that may hold
+  recipe whose lines carry it (under any spelling: case, spaces and punctuation are
+  ignored, and "NH4Cl" counts) cannot be recorded as dispensed to a bucket that may hold
   a pregnant or lactating doe — QUARANTINE and FOUNDATION (does bought in kid),
   BREEDING (served, not yet scanned), PREGNANCY_EARLY/LATE, DELIVERY, RECOVERY and
   RESTING (drying off) — unless the feeder ticks an explicit confirmation that it was
   really fed (`acidifier_acknowledged`; the API refuses it with 422 otherwise). The
-  dispense dialog lists such recipes last for those buckets, with a warning. Only
-  MALE_KIDS and FEMALE_KIDS take it without that confirmation. Book-value
+  dispense dialog lists such recipes last for those buckets, with a warning; when the
+  recipe list failed to load, the API's 422 brings the warning and the confirmation up.
+  Only MALE_KIDS and FEMALE_KIDS take it without that confirmation. Book-value
   calcium:phosphorus, with a conservative Ca 20 / P 12 mineral mixture: FATTENING about
   2.2:1 (CI floor 2.0), LACTATING 1.8, FLUSH 1.5, CREEP 1.6 (floor 1.5);
-  MAINTENANCE_75_25 is about 1.2 and awaits the vet's call on limestone; the 61–90-day male grower ration (LACTATING, about
-  1.8:1) awaits the vet's decision too. The recipes page shows each recipe's dry matter,
-  Ca:P (to two decimals, never rounded up on the page, so 1.95 does not read as 2:1) and
-  salt as book values to confirm with a feed test. Farms get the limestone and ammonium
-  chloride inventory rows at 0 kg, and mixing a recipe that needs them refuses until
-  they are bought.
+  MAINTENANCE_75_25 is about 1.2 and awaits the vet's call on limestone; the 61–90-day
+  male grower ration (LACTATING, about 1.8:1) awaits the vet's decision too. The recipes
+  page shows each recipe's dry matter, Ca:P (to two decimals, never rounded up by the API
+  or the page, so 1.95 or 1.999 does not read as 2:1) and salt as book values to confirm
+  with a feed test. Farms get the limestone and ammonium chloride inventory rows at
+  0 kg, and mixing a recipe that needs them refuses until they are bought.
 - Farm ration: a manager can fix one per-head amount (kg as fed) per bucket from the
   bucket card's "Daily ration" dialog. That needs the `feeding.rations` permission (Farm
   Manager preset and owner). The Feeder's `feeding.manage` does not include it, so the

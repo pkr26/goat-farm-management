@@ -225,7 +225,7 @@ describe("RecipesPage composition (feeding-03)", () => {
     ).toBeInTheDocument();
     expect(
       within(fattening).getByText(
-        "Book values — confirm with a feed test. Against urinary stones, the finisher male kids eat from day 91 needs Ca:P of at least 2:1; the ration for male kids aged 61–90 days awaits a vet decision.",
+        "Book values — confirm with a feed test. Against urinary stones, the finisher ration (fed to male kids from day 91) needs Ca:P of at least 2:1; the ration for male kids aged 61–90 days awaits a vet decision.",
       ),
     ).toBeInTheDocument();
 

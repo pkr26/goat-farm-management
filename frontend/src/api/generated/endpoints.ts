@@ -9626,15 +9626,17 @@ export const getSaveSettingApiFeedingSettingsPostUrl = () => {
 }
 
 /**
- * Fix the daily ration (kg as fed per head) of one bucket's adult animals.
+ * Fix the daily ration (kg as fed per head) of one bucket's animals that
+ * are not on creep feed.
  *
  * Requires ``feeding.rations`` (the farm manager's and the owner's;
  * ``feeding.manage`` alone, the feed crew's, is refused).
  *
  * The amount replaces the automatic (dry-matter, weight-based) ration on
- * every adult plan line of the bucket — segments ALL and FEMALE, weighed
- * or not. Breeding bucks get it plus their supplement; kid creep feed
- * keeps following the age ramp. The change is attributed to the caller and
+ * every plan line of the bucket that is not creep feed — segments ALL and
+ * FEMALE, weighed or not; in MALE_KIDS and FEMALE_KIDS that is every weaned
+ * kid. Breeding bucks get it plus their supplement; kid creep feed keeps
+ * following the age ramp. The change is attributed to the caller and
  * recorded in the bucket's ration history; re-saving the current value
  * changes nothing. ``DELETE /api/feeding/settings/{bucket}`` returns the
  * bucket to the automatic ration.
