@@ -2,12 +2,18 @@
  * hfu-02: the batch-quarantine note follows what the release now does.
  *
  * A purchase batch's release lists its animals in every open whole-herd
- * round and, for a CCPP/HS dose a closed round gave while they were in
- * quarantine, puts a catch-up round on the duty board. So an open round's
- * note tells the crew not to add them by hand (the release does it), a
- * closed round's note carries no add instruction at all, and a young-stock
- * or catch-up round (which the release leaves alone) says a later round
- * lists them. One animal reads in the singular, in English and Telugu.
+ * round and, for a CCPP/HS dose a closed round gave while they were on the
+ * farm, puts a catch-up round on the duty board. So an open round's note
+ * tells the crew not to add them by hand (the release does it, or catches
+ * them up if the round closes first), a DONE or VERIFIED round's note carries
+ * no add instruction at all, and a SKIPPED, young-stock or catch-up round
+ * (which the release leaves alone) says a later round lists them. One animal
+ * reads in the singular, in English and Telugu.
+ *
+ * hfu-13 re-baseline: the open note no longer promises an unconditional join
+ * (a kid below the round's first-dose age does not join, and a round that
+ * closes before the release is caught up instead), and a SKIPPED round, never
+ * a catch-up source, shows the "later" note.
  */
 
 import { screen, waitFor } from "@testing-library/react";
@@ -91,7 +97,12 @@ describe("HealthRoundProgress quarantine note (hfu-02)", () => {
     expect(note).toHaveTextContent(fill(en["health.round.quarantineNote"], { count: 3 }));
     const text = note.textContent ?? "";
     expect(text).toContain("3 animals in purchase-batch quarantine are not on this list");
-    expect(text).toContain("When the batch is released they join this round automatically");
+    expect(text).toContain(
+      "If this round is still open when the batch is released, those old enough join it automatically");
+    // hfu-13: a round that closes before the release is caught up instead.
+    expect(text).toContain("if it has closed by then");
+    expect(text).toContain("the release puts a catch-up round on the duty board for any CCPP or HS this round gave");
+    expect(text).not.toContain("When the batch is released they join this round automatically");
     expect(text).toContain("Do not add them before release");
     // The old copy asked the manager to add them by hand after release.
     expect(text).not.toContain("add them here while the round is open");
@@ -100,7 +111,7 @@ describe("HealthRoundProgress quarantine note (hfu-02)", () => {
     expect(text.split(". ").length).toBeLessThanOrEqual(4);
   });
 
-  it.each(["DONE", "SKIPPED", "VERIFIED"])("gives no add instruction on a %s round", async (status) => {
+  it.each(["DONE", "VERIFIED"])("gives no add instruction on a %s round", async (status) => {
     renderPanel({ ...round, task_status: status });
     const note = await screen.findByTestId("round-quarantine-note");
     expect(note).toHaveAttribute("data-note", "closed");
@@ -109,6 +120,17 @@ describe("HealthRoundProgress quarantine note (hfu-02)", () => {
     expect(text).not.toMatch(/\badd\b/i);
     expect(text).not.toContain("while the round is open");
     expect(text).toContain("their release puts a catch-up round on the duty board");
+  });
+
+  it("says a later round lists them on a SKIPPED round, which the release never catches up (hfu-13)", async () => {
+    // Even from a server that still says the round takes the batch.
+    renderPanel({ ...round, task_status: "SKIPPED" });
+    const note = await screen.findByTestId("round-quarantine-note");
+    expect(note).toHaveAttribute("data-note", "later");
+    expect(note).toHaveTextContent(fill(en["health.round.quarantineNoteLater"], { count: 3 }));
+    const text = note.textContent ?? "";
+    expect(text).not.toMatch(/automatically|catch-up/i);
+    expect(text).not.toMatch(/\badd\b/i);
   });
 
   it("says a later round lists them on a round the release leaves alone", async () => {
@@ -133,7 +155,8 @@ describe("HealthRoundProgress quarantine note (hfu-02)", () => {
     expect(note).toHaveTextContent(fill(en["health.round.quarantineNoteOne"], { count: 1 }));
     const text = note.textContent ?? "";
     expect(text).toContain("1 animal in purchase-batch quarantine is not on this list");
-    expect(text).toContain("When the batch is released it joins this round automatically");
+    expect(text).toContain("If this round is still open when the batch is released, it joins automatically if old enough");
+    expect(text).toContain("if it has closed by then");
     expect(text).not.toContain("1 animals");
   });
 
@@ -152,8 +175,27 @@ describe("HealthRoundProgress quarantine note (hfu-02)", () => {
     );
     const text = note.textContent ?? "";
     expect(text).toContain("1 మేక ఈ లిస్టులో లేదు");
-    expect(text).toContain("అది ఈ రౌండ్‌లో ఆటోమేటిక్‌గా చేరుతుంది");
+    expect(text).toContain("వయసు సరిపోతే అది ఇందులో ఆటోమేటిక్‌గా చేరుతుంది");
+    expect(text).toContain("అప్పటికే రౌండ్ ముగిసి ఉంటే");
     expect(text).not.toContain("1 మేకలు");
+    expect(text).not.toMatch(/[A-Za-z]{4,} [a-z]{3,} [a-z]{3,}/);
+  });
+
+  it("tells the crew in Telugu that an open round takes the batch, or a catch-up round if it closes first (hfu-13)", async () => {
+    renderPanel(round, "te");
+    const note = await screen.findByTestId("round-quarantine-note");
+    await waitFor(() =>
+      expect(note).toHaveTextContent(fill(te["health.round.quarantineNote"] ?? "", { count: 3 })),
+    );
+    expect(note).toHaveAttribute("data-note", "open");
+    const text = note.textContent ?? "";
+    expect(text).toContain("3 మేకలు ఈ లిస్టులో లేవు");
+    expect(text).toContain("బ్యాచ్ విడుదలయ్యే నాటికి ఈ రౌండ్ ఇంకా తెరిచి ఉంటే");
+    expect(text).toContain("వయసు సరిపోయిన మేకలు ఇందులో ఆటోమేటిక్‌గా చేరతాయి");
+    expect(text).toContain("అప్పటికే రౌండ్ ముగిసి ఉంటే");
+    expect(text).toContain("క్యాచ్-అప్ రౌండ్ పనుల బోర్డులో వస్తుంది");
+    expect(text).toContain("విడుదలకు ముందు వాటిని చేర్చకండి");
+    expect(text).not.toContain("purchase-batch");
     expect(text).not.toMatch(/[A-Za-z]{4,} [a-z]{3,} [a-z]{3,}/);
   });
 

@@ -70,8 +70,11 @@ describe("HealthRoundProgress", () => {
     const note = screen.getByTestId("round-quarantine-note");
     // hfu-02 re-baseline: the release lists the batch in this open round and
     // credits its quarantine doses; the booster detail moved to the docs.
+    // hfu-13 re-baseline: only those old enough join, and only while the
+    // round is still open at release (a closed one is caught up instead).
     expect(note).toHaveTextContent("3 animals in purchase-batch quarantine are not on this list");
-    expect(note).toHaveTextContent("When the batch is released they join this round automatically");
+    expect(note).toHaveTextContent(
+      "If this round is still open when the batch is released, those old enough join it automatically");
     expect(note).toHaveTextContent("Do not add them before release");
     // Never promise that this round gives the booster (health-02 round 2).
     expect(note.textContent).not.toMatch(/round gives[^.]*booster/i);

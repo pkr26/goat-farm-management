@@ -60,16 +60,19 @@ const baseRound = {
   ],
 };
 
-// The spec's copy, verbatim (hfu-02 EXPECTED (c)).
+// The spec's copy, verbatim (hfu-02 EXPECTED (c)). hfu-13 re-baseline: the
+// open-round copy is hfu-13's (STRINGS): only those old enough join, and
+// only while the round is still open at release; a round that closed first
+// is caught up instead. The closed-round copy is unchanged.
 const SPEC = {
   openEn: (count: number) =>
-    `${count} animals in purchase-batch quarantine are not on this list: their batch's 45-day schedule vaccinates them. When the batch is released they join this round automatically, and their quarantine doses are counted. Do not add them before release.`,
+    `${count} animals in purchase-batch quarantine are not on this list: their batch's 45-day schedule vaccinates them. If this round is still open when the batch is released, those old enough join it automatically and their quarantine doses are counted; if it has closed by then, the release puts a catch-up round on the duty board for any CCPP or HS this round gave. Do not add them before release.`,
   openOneEn:
-    "1 animal in purchase-batch quarantine is not on this list: its batch's 45-day schedule vaccinates it. When the batch is released it joins this round automatically, and its quarantine doses are counted. Do not add it before release.",
+    "1 animal in purchase-batch quarantine is not on this list: its batch's 45-day schedule vaccinates it. If this round is still open when the batch is released, it joins automatically if old enough and its quarantine doses are counted; if it has closed by then, the release puts a catch-up round on the duty board for any CCPP or HS this round gave. Do not add it before release.",
   openTe: (count: number) =>
-    `కొనుగోలు బ్యాచ్ క్వారంటైన్‌లో ఉన్న ${count} మేకలు ఈ లిస్టులో లేవు: వాటికి బ్యాచ్ 45 రోజుల షెడ్యూల్ ప్రకారం టీకాలు వేస్తారు. బ్యాచ్ విడుదలైనప్పుడు అవి ఈ రౌండ్‌లో ఆటోమేటిక్‌గా చేరతాయి, క్వారంటైన్ మోతాదులు లెక్కలోకి వస్తాయి. విడుదలకు ముందు వాటిని చేర్చకండి.`,
+    `కొనుగోలు బ్యాచ్ క్వారంటైన్‌లో ఉన్న ${count} మేకలు ఈ లిస్టులో లేవు: వాటికి బ్యాచ్ 45 రోజుల షెడ్యూల్ ప్రకారం టీకాలు వేస్తారు. బ్యాచ్ విడుదలయ్యే నాటికి ఈ రౌండ్ ఇంకా తెరిచి ఉంటే, వయసు సరిపోయిన మేకలు ఇందులో ఆటోమేటిక్‌గా చేరతాయి, క్వారంటైన్ మోతాదులు లెక్కలోకి వస్తాయి; అప్పటికే రౌండ్ ముగిసి ఉంటే, ఈ రౌండ్ వేసిన CCPP లేదా HS కోసం విడుదల రోజున ఒక క్యాచ్-అప్ రౌండ్ పనుల బోర్డులో వస్తుంది. విడుదలకు ముందు వాటిని చేర్చకండి.`,
   openOneTe:
-    "కొనుగోలు బ్యాచ్ క్వారంటైన్‌లో ఉన్న 1 మేక ఈ లిస్టులో లేదు: దానికి బ్యాచ్ 45 రోజుల షెడ్యూల్ ప్రకారం టీకాలు వేస్తారు. బ్యాచ్ విడుదలైనప్పుడు అది ఈ రౌండ్‌లో ఆటోమేటిక్‌గా చేరుతుంది, క్వారంటైన్ మోతాదులు లెక్కలోకి వస్తాయి. విడుదలకు ముందు దాన్ని చేర్చకండి.",
+    "కొనుగోలు బ్యాచ్ క్వారంటైన్‌లో ఉన్న 1 మేక ఈ లిస్టులో లేదు: దానికి బ్యాచ్ 45 రోజుల షెడ్యూల్ ప్రకారం టీకాలు వేస్తారు. బ్యాచ్ విడుదలయ్యే నాటికి ఈ రౌండ్ ఇంకా తెరిచి ఉంటే, వయసు సరిపోతే అది ఇందులో ఆటోమేటిక్‌గా చేరుతుంది, క్వారంటైన్ మోతాదులు లెక్కలోకి వస్తాయి; అప్పటికే రౌండ్ ముగిసి ఉంటే, ఈ రౌండ్ వేసిన CCPP లేదా HS కోసం విడుదల రోజున ఒక క్యాచ్-అప్ రౌండ్ పనుల బోర్డులో వస్తుంది. విడుదలకు ముందు దాన్ని చేర్చకండి.",
   closedEn: (count: number) =>
     `${count} animals in purchase-batch quarantine were not on this list: their batch's schedule vaccinates them. If this round gave a vaccine their schedule does not give (CCPP, HS), their release puts a catch-up round on the duty board.`,
   closedTe: (count: number) =>

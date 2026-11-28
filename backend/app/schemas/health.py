@@ -160,14 +160,17 @@ class HealthRoundOut(BaseModel):
     available_additions: int
     # Active non-members still in a purchase batch's quarantine: their batch
     # protocol schedules their doses, so the round leaves them out (health-02).
-    # On a closed round, only those whose batch had arrived by its snapshot
-    # day (a batch bought later was never left off it).
+    # On a closed round, only those whose batch was on the farm while it ran
+    # (hfu-13): bought by the day a DONE or VERIFIED round closed, or by the
+    # snapshot day of a SKIPPED one (a batch bought later was never left off
+    # it).
     quarantine_animals: int = 0
     # Whether their batch's release puts them on this round (hfu-02): it
     # lists them while the round is open, and catches up a CCPP/HS dose this
-    # round gave once it is closed. True for a whole-herd round; false for a
-    # young-stock course round or a quarantine catch-up round, which leave
-    # them to a later round.
+    # round gave once it is DONE or VERIFIED. True for a whole-herd round
+    # that is open or ran; false for a SKIPPED round (hfu-13: the herd sat it
+    # out too), a young-stock course round or a quarantine catch-up round,
+    # which leave them to a later round.
     quarantine_joins_on_release: bool = False
     # Active, eligible non-members a whole-herd round leaves to the
     # young-stock course today: kids below its first-dose age, and animals

@@ -182,17 +182,25 @@ async def _round_out(
         else round_eligibility_clause(task.farm_id)
     )
     left_to_protocol = in_batch_quarantine_clause()
+    ran_for_the_herd = task.status in (TaskStatus.DONE.value, TaskStatus.VERIFIED.value)
     if task.status != TaskStatus.PENDING.value and round_ is not None:
-        # A closed round left off only the batches already in quarantine on
-        # its snapshot day; a batch bought since was never on the farm for
-        # it (hfu-02: only the former gets a catch-up round on release).
-        snapshot_day = business_date(round_.snapshot_at, timezone_name)
+        # A closed round left off the batches on the farm while it ran: a
+        # DONE or VERIFIED round, those bought by the day it closed (hfu-13:
+        # the release catches each of them up); a SKIPPED round, those
+        # already in quarantine on its snapshot day. A batch bought since was
+        # never on the farm for it.
+        closed_day = business_date(
+            task.completed_at
+            if ran_for_the_herd and task.completed_at is not None
+            else round_.snapshot_at,
+            timezone_name,
+        )
         left_to_protocol = and_(
             left_to_protocol,
             exists().where(
                 PurchaseBatch.id == Animal.purchase_batch_id,
                 PurchaseBatch.farm_id == Animal.farm_id,
-                PurchaseBatch.date <= snapshot_day,
+                PurchaseBatch.date <= closed_day,
             ),
         )
     available, quarantine_animals, young_stock_animals = (
@@ -298,9 +306,11 @@ async def _round_out(
         available_additions=available,
         quarantine_animals=quarantine_animals,
         # A closed duty with no declared cohort (a legacy row, a round
-        # skipped before it started) gives the release nothing to catch up.
+        # skipped before it started) gives the release nothing to catch up,
+        # and neither does a SKIPPED round (hfu-13: the herd sat it out too,
+        # so it is never a catch-up source).
         quarantine_joins_on_release=joins_released_batches(task)
-        and (task.status == TaskStatus.PENDING.value or round_ is not None),
+        and (task.status == TaskStatus.PENDING.value or (round_ is not None and ran_for_the_herd)),
         young_stock_animals=young_stock_animals,
         # The kids this round leaves to the course for their age get only the
         # course's programmes there (hfu-04: no HS before next May's round).

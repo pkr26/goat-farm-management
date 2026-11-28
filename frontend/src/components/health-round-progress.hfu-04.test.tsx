@@ -206,9 +206,12 @@ describe("the add control (hfu-04)", () => {
     await screen.findByText("KID-MAY");
     await pick(user, "Animal to add", /B7-0002/);
     const warning = await screen.findByTestId("round-quarantine-add-warning");
+    // hfu-13 re-baseline: it joins only if the round is still open at release
+    // and its age allows; a round that closes first is caught up instead.
     expect(warning).toHaveTextContent(
       "B7-0002 is in purchase-batch quarantine. Its batch schedule gives deworming, PPR, ET + Tetanus, "
-        + "Goat Pox and FMD, and it joins this round by itself when the batch is released. "
+        + "Goat Pox and FMD. If this round is still open when the batch is released, it joins by itself "
+        + "if its age allows; if the round closes first, a catch-up round asks for any CCPP or HS it gave. "
         + "Add it now only if the vet orders a vaccine its schedule does not give.",
     );
     await user.type(screen.getByRole("textbox", { name: "Reason for cohort change" }), "Village outbreak");

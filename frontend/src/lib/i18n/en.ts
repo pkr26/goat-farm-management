@@ -3561,9 +3561,11 @@ const en = {
   "health.round.changed": "Round cohort updated",
   // hfu-02: a batch's release lists its animals in an open whole-herd round
   // and catches up a closed one's CCPP/HS; young-stock and catch-up rounds
-  // leave them to a later round (quarantine_joins_on_release false).
-  "health.round.quarantineNote": "{count} animals in purchase-batch quarantine are not on this list: their batch's 45-day schedule vaccinates them. When the batch is released they join this round automatically, and their quarantine doses are counted. Do not add them before release.",
-  "health.round.quarantineNoteOne": "{count} animal in purchase-batch quarantine is not on this list: its batch's 45-day schedule vaccinates it. When the batch is released it joins this round automatically, and its quarantine doses are counted. Do not add it before release.",
+  // leave them to a later round (quarantine_joins_on_release false). hfu-13:
+  // so does a SKIPPED round, and an open round's note says only those old
+  // enough join, and a catch-up round follows if it closes before release.
+  "health.round.quarantineNote": "{count} animals in purchase-batch quarantine are not on this list: their batch's 45-day schedule vaccinates them. If this round is still open when the batch is released, those old enough join it automatically and their quarantine doses are counted; if it has closed by then, the release puts a catch-up round on the duty board for any CCPP or HS this round gave. Do not add them before release.",
+  "health.round.quarantineNoteOne": "{count} animal in purchase-batch quarantine is not on this list: its batch's 45-day schedule vaccinates it. If this round is still open when the batch is released, it joins automatically if old enough and its quarantine doses are counted; if it has closed by then, the release puts a catch-up round on the duty board for any CCPP or HS this round gave. Do not add it before release.",
   "health.round.quarantineNoteClosed": "{count} animals in purchase-batch quarantine were not on this list: their batch's schedule vaccinates them. If this round gave a vaccine their schedule does not give (CCPP, HS), their release puts a catch-up round on the duty board.",
   "health.round.quarantineNoteClosedOne": "{count} animal in purchase-batch quarantine was not on this list: its batch's schedule vaccinates it. If this round gave a vaccine its schedule does not give (CCPP, HS), its release puts a catch-up round on the duty board.",
   "health.round.quarantineNoteLater": "{count} animals in purchase-batch quarantine are not on this list: their batch's 45-day schedule vaccinates them, and after release a later round lists them when a dose is due.",
@@ -3577,7 +3579,7 @@ const en = {
   "health.round.coveredEarlier": "Covered by an earlier dose: {components}",
   "health.round.finishPendingChange": "Finish or clear the change to the round list before recording.",
   "health.round.alsoAskedBy": "Also on “{round}” for {component}: give it once, record it in either round.",
-  "health.round.quarantineAddWarning": "{tag} is in purchase-batch quarantine. Its batch schedule gives deworming, PPR, ET + Tetanus, Goat Pox and FMD, and it joins this round by itself when the batch is released. Add it now only if the vet orders a vaccine its schedule does not give.",
+  "health.round.quarantineAddWarning": "{tag} is in purchase-batch quarantine. Its batch schedule gives deworming, PPR, ET + Tetanus, Goat Pox and FMD. If this round is still open when the batch is released, it joins by itself if its age allows; if the round closes first, a catch-up round asks for any CCPP or HS it gave. Add it now only if the vet orders a vaccine its schedule does not give.",
   "health.round.quarantineAddWarningLater": "{tag} is in purchase-batch quarantine. Its batch schedule gives deworming, PPR, ET + Tetanus, Goat Pox and FMD, and after release a later round lists it when a dose is due. Add it now only if the vet orders a vaccine its schedule does not give.",
   "health.round.quarantineAddConfirm": "The vet ordered this dose during quarantine",
   "worker.offlineShift.title": "Saved shift — offline",

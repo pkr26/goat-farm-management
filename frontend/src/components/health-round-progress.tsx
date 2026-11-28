@@ -31,16 +31,18 @@ import { programmeLabel, resolveTaskTitle } from "@/lib/task-title";
 const NO_ARRIVAL = "__none__";
 
 /** Which batch-quarantine note a round shows (hfu-02). A whole-herd round
- *  takes the batch on release: while it is open the release lists them
- *  ("open"); once closed, the release catches up a CCPP/HS dose it gave
- *  ("closed"). A young-stock or catch-up round leaves them to a later round
- *  ("later"), as does a server that does not say (an older one never joined
- *  them). */
+ *  takes the batch on release: while it is open the release lists them, or
+ *  catches them up if it closes before the release ("open"); once DONE or
+ *  VERIFIED, the release catches up a CCPP/HS dose it gave ("closed"). A
+ *  SKIPPED round (the herd sat it out too, hfu-13), a young-stock or
+ *  catch-up round leaves them to a later round ("later"), as does a server
+ *  that does not say (an older one never joined them). */
 type QuarantineNoteKind = "open" | "closed" | "later";
 
 function quarantineNoteKind(round: HealthRoundOut): QuarantineNoteKind {
   if (round.quarantine_joins_on_release !== true) return "later";
-  return round.task_status === "PENDING" ? "open" : "closed";
+  if (round.task_status === "PENDING") return "open";
+  return round.task_status === "DONE" || round.task_status === "VERIFIED" ? "closed" : "later";
 }
 
 /** [plural, singular] message keys of each note. */

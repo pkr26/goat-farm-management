@@ -16,7 +16,8 @@ it. The release now
   was in quarantine, issues one herd-level catch-up round for what the
   protocol never gives (CCPP, HS), listing only the batch's animals;
 * never touches a young-stock course round, a SKIPPED round, or a round
-  declared before the batch arrived.
+  declared and closed before the batch arrived (hfu-13: a round still open
+  on the arrival day counts as one the batch sat out).
 
 Every business date is pinned: the release route through
 ``app.api.tasks.today``, snapshots through an explicit ``snapshot_day`` and
@@ -631,7 +632,11 @@ async def test_no_catch_up_for_a_skipped_round_or_one_declared_before_the_batch_
             snapshot_day=date(2025, 12, 15),
             snapshot_at=ist_morning(date(2025, 12, 15)),
         )
-        done = await dose_through_round(client, headers, ccpp, "CCPP", date(2025, 12, 16))
+        # hfu-13 re-baseline: a round open on the batch's arrival day is a
+        # catch-up source, so the round must really close on 16 Dec (its
+        # completed_at, which otherwise reads the test's wall clock).
+        with patch("app.services.tasks.utcnow", return_value=ist_morning(date(2025, 12, 16))):
+            done = await dose_through_round(client, headers, ccpp, "CCPP", date(2025, 12, 16))
         assert done.status_code == 201, done.text
     batch_id = await purchase_batch(client, headers, ARRIVAL, count=3)
     _protocol, release_id = await work_protocol(client, headers, farm_id, batch_id)
@@ -818,8 +823,9 @@ async def test_round_progress_says_which_rounds_the_release_joins_and_counts_onl
     """The panel's quarantine note depends on two facts: whether this round
     takes the batch on release (a whole-herd round) or leaves it to a later
     round (young-stock and catch-up rounds), and, for a closed round, which
-    quarantine animals were really left off it (their batch had arrived by
-    the snapshot day)."""
+    quarantine animals were really left off it (hfu-13 re-baseline: their
+    batch had arrived by the day a DONE round closed, as the release's
+    catch-up rule reads it)."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     adults = await herd(client, headers)
@@ -834,7 +840,10 @@ async def test_round_progress_says_which_rounds_the_release_joins_and_counts_onl
         snapshot_day=snapshot_day,
         snapshot_at=ist_morning(snapshot_day),
     )
-    done = await dose_through_round(client, headers, closed_ccpp, "CCPP", snapshot_day)
+    # hfu-13 re-baseline: the round closes on its snapshot day (completed_at
+    # pinned there; it otherwise reads the wall clock, after the later batch).
+    with patch("app.services.tasks.utcnow", return_value=ist_morning(snapshot_day)):
+        done = await dose_through_round(client, headers, closed_ccpp, "CCPP", snapshot_day)
     assert done.status_code == 201, done.text
     # Declared after the herd's dose: credited, but left open by the helper.
     open_ccpp = await herd_round(
