@@ -56,8 +56,8 @@ refuse, fail-closed) until a vet records a referenced clearance. The dashboard's
   includes vaccination rounds by season (FMD Sep/Mar, ET+HS pre-monsoon, Goat Pox Nov,
   CCPP Jan), deworming rounds (Jun/Jan), hoof trimming and ectoparasite spraying
   (6-monthly), shed disinfection (quarterly), the monthly weighing round, the daily
-  morning water/bunk routine, feed-reorder alerts when stock drops under an ingredient's
-  reorder level, and buck-rotation reminders at 36 months. Each herd round is identified
+  morning water/bunk routine, the feed-reorder reminder (below), and buck-rotation
+  reminders at 36 months. Each herd round is identified
   by its programme, month and year, never by title text, so a per-animal duty naming a
   doe's tag or a quarantine batch number cannot stand in for the whole herd's round, and
   a skipped round is not issued again. Herd round history outlives the terminal-task
@@ -72,6 +72,18 @@ refuse, fail-closed) until a vet records a referenced clearance. The dashboard's
   (`matching_count`, counted up to 10,000), instead of refusing the bucket; each recorded
   set drops out of the next review. An unlinked or batch-protocol review stays one exact
   whole-scope snapshot.
+- **Feed reorder reminder** (feeding-05): an ingredient is *low* while an alert level is
+  set and its stock is strictly below it (`FeedInventory.below_reorder_level`; the stock
+  page, the duty and the `FEED_REORDER` SMS share this one rule). New ingredients carry
+  no level (NULL never alerts): the manager sets or clears one per ingredient on the
+  stock page (`PATCH /api/feeding/inventory/{item_id}`, `feeding.rations`). The farm then
+  has at most one pending `FEED_REORDER` duty, "Buy feed: N items below their alert
+  level", routed to the Farm Manager (never the Feeder). Receiving stock, mixing, dry
+  roughage dispensing or its cancel, a feed-purchase quantity correction and a changed
+  level update its count in the same transaction; when nothing is low it closes itself
+  (DONE with no completing user). A reminder the manager marks Done or Skipped is not
+  issued again that farm day; the next day it is, if stock is still low. Its "Open stock"
+  link shows only the low items (`/feeding/inventory?low=1`).
 - **Who a herd round targets**: every ACTIVE animal except a purchase batch's animals
   still in QUARANTINE. Those follow their batch's 45-day protocol (day-4 deworming,
   day-10 PPR, day-20 ET+TT, day-30 Goat Pox, day-40 FMD), so a round never asks for a

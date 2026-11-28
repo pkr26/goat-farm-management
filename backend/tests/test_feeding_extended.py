@@ -2633,14 +2633,16 @@ async def test_mix_unknown_extra_field_rejected(client: httpx.AsyncClient) -> No
 # ---------------------------------------------------------------------------
 async def test_inventory_seeded_with_twelve_zero_stock_rows(client: httpx.AsyncClient) -> None:
     """SPEC seed data: the 12 canonical ingredients (feeding-03 added limestone
-    and ammonium chloride), zero stock, reorder level 100."""
+    and ammonium chloride), zero stock and no alert level: feeding-05 seeds
+    NULL (opt-in), not a fixed 100 kg that flooded the board with reorders."""
     headers = await owner_with_farm(client)
     inventory = await get_inventory(client, headers)
     assert len(inventory) == 12
     for item in inventory:
         assert item["qty_on_hand"] == 0.0
         assert item["unit"] == "kg"
-        assert item["reorder_level"] == 100.0
+        assert item["reorder_level"] is None
+        assert item["below_reorder_level"] is False
         assert item["last_purchase_price_per_kg"] is None
         assert item["id"] > 0
 
@@ -2675,6 +2677,8 @@ async def test_inventory_response_shape(client: httpx.AsyncClient) -> None:
         "qty_on_hand",
         "reorder_level",
         "last_purchase_price_per_kg",
+        # feeding-05: the server's one low-stock rule.
+        "below_reorder_level",
     }
 
 

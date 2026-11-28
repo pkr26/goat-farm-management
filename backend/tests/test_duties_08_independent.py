@@ -301,10 +301,12 @@ def test_both_maps_cover_the_whole_category_vocabulary_with_known_codes() -> Non
     categories = {category.value for category in TaskCategory}
     assert set(TASK_CATEGORY_ACTION_PERMISSIONS) == categories
     assert set(TASK_CATEGORY_CONTEXT_PERMISSIONS) == categories
-    # Only the two declared needs are new; the context map grants nothing
-    # else implicitly (HEAT_WATCH stays empty until UI-055).
+    # Only the declared needs; the context map grants nothing else
+    # implicitly (HEAT_WATCH stays empty until UI-055). feeding-05 adds the
+    # grouped feed reminder's Stock page (feeding.view).
     assert {k: v for k, v in TASK_CATEGORY_CONTEXT_PERMISSIONS.items() if v} == {
-        "QUARANTINE": frozenset({"purchases.view"})
+        "QUARANTINE": frozenset({"purchases.view"}),
+        "FEED_REORDER": frozenset({"feeding.view"}),
     }
     assert TASK_CATEGORY_CONTEXT_PERMISSIONS["HEAT_WATCH"] == frozenset()
     assert TASK_CATEGORY_ACTION_PERMISSIONS["WEIGHING"] == frozenset({"animals.weight"})

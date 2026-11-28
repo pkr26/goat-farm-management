@@ -1,9 +1,10 @@
 """Pydantic schemas for the feeding module."""
 
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 from ..models.feed_rules import DRY_ROUGHAGE  # single source of truth for the sentinel
 from .animals import BucketStr
@@ -13,6 +14,7 @@ from .common import (
     PostgresText,
     QuantityKgFloat,
     StrictInputModel,
+    _finite,
     _quantity_kg_precision,
 )
 
@@ -129,6 +131,38 @@ class StockAddIn(StrictInputModel):
     price_per_kg: NonNegativeMoneyFloat | None = None
 
 
+def _whole_grams(value: float) -> float:
+    """An alert level is stored in whole grams; a finer value is refused
+    (422) rather than silently rounded into a different threshold."""
+    exact = Decimal(str(value))
+    if exact != exact.quantize(Decimal("0.001")):
+        raise ValueError("must be in whole grams (at most 3 decimal places)")
+    return float(exact)
+
+
+ReorderLevelKgFloat = Annotated[
+    float,
+    # Above 0: stock can never be under a 0 kg level, so 0 would read as "tell
+    # me when it runs out" yet never alert. "No alerts" is null.
+    Field(strict=True, gt=0, le=1_000_000),
+    AfterValidator(_finite),
+    AfterValidator(_whole_grams),
+]
+
+
+class FeedInventoryPatchIn(StrictInputModel):
+    """Set or clear one ingredient's alert level (feeding-05)."""
+
+    reorder_level: ReorderLevelKgFloat | None = Field(
+        description=(
+            "Alert level in kg (0.001 to 1,000,000, whole grams): the ingredient is low, "
+            "and counts toward the Farm Manager's one 'Buy feed' duty and the feed-reorder "
+            "SMS, while stock is below it. null turns alerts off for the ingredient. "
+            "Required; an absolute value, so a repeat is harmless."
+        ),
+    )
+
+
 class FeedSettingIn(StrictInputModel):
     bucket: BucketStr
     # Domain cap (RT-HIJ-5) on top of the shared whole-gram quantization:
@@ -161,6 +195,31 @@ class FeedInventoryOut(BaseModel):
     qty_on_hand: float
     reorder_level: float | None
     last_purchase_price_per_kg: float | None
+    # The one low-stock rule (FeedInventory.below_reorder_level): a level is
+    # set and stock is strictly below it. Clients show "low" from this flag
+    # instead of comparing the numbers themselves.
+    below_reorder_level: bool = Field(
+        description="True when an alert level is set and stock is below it (never for null)."
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _derive_below_reorder_level(cls, data: object) -> object:
+        # An Idempotency-Key replay revalidates the body stored before this
+        # field existed; derive it from the two numbers instead of answering
+        # the replay with a stale-cache 409 (a retry under a new key would
+        # receive the same delivery twice).
+        if isinstance(data, dict) and "below_reorder_level" not in data:
+            level = data.get("reorder_level")
+            qty = data.get("qty_on_hand")
+            low = (
+                isinstance(level, (int, float))
+                and isinstance(qty, (int, float))
+                and not isinstance(level, bool)
+                and qty < level
+            )
+            return {**data, "below_reorder_level": low}
+        return data
 
 
 class FinishedFeedStockOut(BaseModel):

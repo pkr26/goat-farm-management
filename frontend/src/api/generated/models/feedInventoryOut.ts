@@ -14,4 +14,6 @@ export interface FeedInventoryOut {
   qty_on_hand: number;
   reorder_level: number | null;
   last_purchase_price_per_kg: number | null;
+  /** True when an alert level is set and stock is below it (never for null). */
+  below_reorder_level: boolean;
 }

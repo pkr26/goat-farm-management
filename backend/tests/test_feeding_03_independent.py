@@ -44,7 +44,7 @@ from app.models.feed_rules import (
     recipe_salt_kg_per_100kg,
 )
 from app.seed import FARM_INGREDIENTS, FEED_RECIPES, repair_legacy_data_batch
-from app.services.cadence import _ensure_feed_reorders
+from app.services.feed_reorder import sync_feed_reorder_duty
 from app.services.tasks import lock_manual_task_queue
 
 from .conftest import owner_with_farm
@@ -632,7 +632,8 @@ async def test_legacy_repair_adds_only_the_missing_additive_and_is_idempotent(
         await db.commit()
     assert farms == 1
     legacy_after = await _inventory_rows(legacy_id)
-    assert legacy_after[NH4CL] == (CONC, 0.0, 100.0)
+    # feeding-05: a repaired row starts with no alert level (opt-in), like a new farm's.
+    assert legacy_after[NH4CL] == (CONC, 0.0, None)
     assert legacy_after[LIMESTONE] == (CONC, 7.0, 20.0)
     assert {k: v for k, v in legacy_after.items() if k != NH4CL} == legacy_before
     assert set(legacy_after) == {ingredient for ingredient, _c in FARM_INGREDIENTS}
@@ -645,27 +646,35 @@ async def test_legacy_repair_adds_only_the_missing_additive_and_is_idempotent(
     assert await _inventory_rows(legacy_id) == legacy_after
 
 
-async def test_new_additive_rows_raise_a_reorder_duty(
+async def test_new_additive_rows_count_toward_the_grouped_reorder_duty(
     client: httpx.AsyncClient,
 ) -> None:
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     await _stock(client, headers, 150.0, skip=(LIMESTONE, NH4CL))
     async with get_sessionmaker()() as db:
+        # feeding-05: levels are opt-in (seeded NULL); the manager sets 100 kg
+        # on every row.
+        await db.execute(
+            update(FeedInventory)
+            .where(FeedInventory.farm_id == farm_id)
+            .values(reorder_level=100.0)
+        )
+        await db.commit()
+    async with get_sessionmaker()() as db:
         farm = await db.get(Farm, farm_id)
         assert farm is not None
         await lock_manual_task_queue(db, farm)
-        await _ensure_feed_reorders(db, farm_id, date(2026, 11, 25))
+        await sync_feed_reorder_duty(db, farm_id, date(2026, 11, 25))
         await db.commit()
     async with get_sessionmaker()() as db:
         duties = list((await db.execute(select(Task).where(Task.farm_id == farm_id))).scalars())
-    reminded = {
-        task.title_args["ingredient"]
-        for task in duties
-        if task.title_key == "feed_reorder" and task.title_args is not None
-    }
-    # Every other row holds 150 kg, above its 100 kg reorder level.
-    assert reminded == {LIMESTONE, NH4CL}
+    grouped = [task for task in duties if task.title_key == "feed_reorder_group"]
+    # Every other row holds 150 kg, above its 100 kg level: only the two
+    # additives (0 kg) are low, in one grouped duty.
+    assert [(task.category, task.status, task.title_args) for task in grouped] == [
+        ("FEED_REORDER", "PENDING", {"count": 2})
+    ]
 
 
 # ---------------------------------------------------------------------------

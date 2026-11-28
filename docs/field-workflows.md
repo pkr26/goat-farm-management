@@ -8,7 +8,8 @@
 process: a per-farm morning digest (each opted-in recipient gets their task-scope duties
 for the day) plus same-day alerts — vet-confirmed screening findings (hooked into the
 review endpoint), the kidding-watch head count, duties overdue by at least three days and feed items
-under reorder level. Provider adapters: `console` (default, logs) and `msg91` (SMS;
+below their alert level (the same rule as the stock page and the Farm Manager's "Buy feed" duty; an
+ingredient with no level never alerts). Provider adapters: `console` (default, logs) and `msg91` (SMS;
 production refuses to boot enabled without its auth key). Every delivery passes
 day-dedupe (one attempt per farm/recipient/class/payload/local-day, recorded in the
 append-only `notification_log`), quiet hours (21:00–06:00 farm-local) and a per-farm

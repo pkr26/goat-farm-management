@@ -37,6 +37,7 @@ from ..schemas.feeding import (
     FeedingVoidIn,
     FeedingVoidOut,
     FeedInventoryOut,
+    FeedInventoryPatchIn,
     FeedRecipeOut,
     FeedSettingIn,
     FinishedFeedStockOut,
@@ -60,6 +61,7 @@ from ..services import (
     record_dispensing,
     require_farm_not_future,
     set_daily_kg_per_head,
+    sync_feed_reorder_duty,
     void_dispensing,
 )
 from ..utils import business_date, today
@@ -548,6 +550,46 @@ async def list_inventory(
         .order_by(FeedInventory.category, FeedInventory.ingredient)
     )
     return [FeedInventoryOut.model_validate(item) for item in result.scalars().all()]
+
+
+@router.patch("/inventory/{item_id}")
+async def update_inventory_item(
+    item_id: int,
+    payload: FeedInventoryPatchIn,
+    db: DbSession,
+    farm: CurrentFarm,
+    perms: FeedingRations,
+) -> FeedInventoryOut:
+    """Set or clear one ingredient's alert level (feeding-05).
+
+    ``reorder_level`` is in kg; ``null`` turns alerts off for the ingredient.
+    While stock is below the level the ingredient is low: the stock page
+    flags it, it counts toward the Farm Manager's one "Buy feed" duty and it
+    is named in the feed-reorder SMS. The duty is brought in step in the
+    same transaction (created, recounted, or closed when nothing is low).
+
+    Requires ``feeding.rations`` (the Farm Manager's and the owner's; the feed
+    crew's ``feeding.manage`` alone is refused with 403). 404 for an item of
+    another farm. An absolute value, so it needs no Idempotency-Key.
+    """
+    item: FeedInventory | None = None
+    if 1 <= item_id <= MAX_INT32_ID:
+        # FOR UPDATE: the same row lock a restock or mix takes, so the level
+        # and the balance the duty is counted from are read consistently.
+        item = (
+            await db.execute(
+                select(FeedInventory)
+                .where(FeedInventory.id == item_id, FeedInventory.farm_id == farm.id)
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+    if item is None or item.farm_id != farm.id:
+        raise HTTPException(status_code=404, detail="Feed inventory item not found")
+    item.reorder_level = payload.reorder_level
+    await sync_feed_reorder_duty(db, farm.id, today(farm.timezone), timezone_name=farm.timezone)
+    out = FeedInventoryOut.model_validate(item)
+    await db.commit()
+    return out
 
 
 @router.post("/inventory/{item_id}/add")

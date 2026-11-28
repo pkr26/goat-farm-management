@@ -22,6 +22,15 @@ async def test_supported_purchase_to_exact_reorder_level_has_no_below_level_aler
     owner = await owner_with_farm(client, email="native-reorder-exact-level@farm.in")
     farm_id = int(owner["X-Farm-Id"])
     membership_id = await _membership_id(client, owner)
+    # feeding-05: seeded rows carry no alert level; the manager sets 100 kg
+    # through the supported PATCH before buying up to it.
+    for item in await get_inventory(client, owner):
+        configured = await client.patch(
+            f"/api/feeding/inventory/{json_int(item['id'])}",
+            json={"reorder_level": 100},
+            headers=owner,
+        )
+        assert configured.status_code == 200, configured.text
     for item in await get_inventory(client, owner):
         if item["reorder_level"] is None:
             continue

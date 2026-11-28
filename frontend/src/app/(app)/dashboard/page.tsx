@@ -59,6 +59,7 @@ import { useAuth } from "@/lib/auth-context";
 import { daysBetween, farmToday, formatDate, formatFarmDateTime } from "@/lib/format";
 import { useLanguage, useT } from "@/lib/i18n";
 import { resolveTaskTitle } from "@/lib/task-title";
+import { isFeedReorderDuty, LOW_STOCK_PATH } from "@/lib/feed-reorder";
 import { withReturnTo } from "@/lib/permission-navigation";
 import { permittedTaskActionPath, type PermissionCheck } from "@/lib/task-action-access";
 import { usePermissions, type PermissionsState } from "@/lib/use-permissions";
@@ -104,6 +105,19 @@ function TaskLink({
 }) {
   const t = useT();
   const permittedAction = permittedTaskActionPath(task.action_url, can);
+  // feeding-05: the grouped feed reminder opens the stock page filtered to
+  // the low items (it has no form of its own).
+  if (isFeedReorderDuty(task) && can("feeding.view")) {
+    return (
+      <Link
+        href={LOW_STOCK_PATH}
+        data-testid={`open-stock-${task.id}`}
+        className={buttonVariants({ variant: "outline", size: "sm" })}
+      >
+        {t("tasks.openStock")}
+      </Link>
+    );
+  }
   if (permittedAction) {
     return (
       <Link

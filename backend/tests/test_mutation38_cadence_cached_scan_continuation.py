@@ -7,7 +7,8 @@ from sqlalchemy import select
 
 from app.db import get_sessionmaker
 from app.models import Animal, Farm, FeedInventory, Task
-from app.services.cadence import _ensure_buck_rotations, _ensure_feed_reorders
+from app.services.cadence import _ensure_buck_rotations
+from app.services.feed_reorder import sync_feed_reorder_duty
 from app.services.tasks import lock_manual_task_queue
 
 from .conftest import owner_with_farm
@@ -32,7 +33,6 @@ async def test_cached_unconfigured_ingredient_does_not_starve_the_next_real_reor
         for item in inventory:
             item.reorder_level = None
         first_id, next_id = inventory[0].id, inventory[1].id
-        next_ingredient = inventory[1].ingredient
         await db.commit()
     async with get_sessionmaker()() as caller:
         cached = await caller.get(FeedInventory, first_id)
@@ -47,16 +47,20 @@ async def test_cached_unconfigured_ingredient_does_not_starve_the_next_real_reor
         farm = await caller.get(Farm, farm_id)
         assert farm is not None
         await lock_manual_task_queue(caller, farm)
-        await _ensure_feed_reorders(caller, farm_id, date(2026, 11, 2))
+        await sync_feed_reorder_duty(caller, farm_id, date(2026, 11, 2))
         await caller.commit()
     async with get_sessionmaker()() as observer:
         duties = list(
             (await observer.execute(select(Task).where(Task.farm_id == farm_id))).scalars()
         )
-        assert [task.title_args["ingredient"] for task in duties] == [next_ingredient], (
-            "Skipping one stale cached configuration must not terminate the real eligible scan"
+        # feeding-05: one grouped duty, counted in SQL from the committed
+        # configuration — the stale cached row is counted, not skipped.
+        assert [task.title_args for task in duties] == [{"count": 2}], (
+            "A stale cached configuration must not hide genuinely low stock from the count"
         )
-        assert all(task.title_key == "feed_reorder" and task.status == "PENDING" for task in duties)
+        assert all(
+            task.title_key == "feed_reorder_group" and task.status == "PENDING" for task in duties
+        )
         for row_id in (first_id, next_id):
             persisted = await observer.get(FeedInventory, row_id)
             assert (

@@ -60,6 +60,7 @@ import type {
   FarmOut,
   FarmOwnershipTransferIn,
   FeedInventoryOut,
+  FeedInventoryPatchIn,
   FeedRecipeOut,
   FeedSettingIn,
   FeedingHistoryApiFeedingRecordsGetParams,
@@ -10983,6 +10984,158 @@ export function useListInventoryApiFeedingInventoryGet<TData = Awaited<ReturnTyp
 
 
 
+
+export type updateInventoryItemApiFeedingInventoryItemIdPatchResponse200 = {
+  data: FeedInventoryOut
+  status: 200
+}
+
+export type updateInventoryItemApiFeedingInventoryItemIdPatchResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type updateInventoryItemApiFeedingInventoryItemIdPatchResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type updateInventoryItemApiFeedingInventoryItemIdPatchResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type updateInventoryItemApiFeedingInventoryItemIdPatchResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type updateInventoryItemApiFeedingInventoryItemIdPatchResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type updateInventoryItemApiFeedingInventoryItemIdPatchResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type updateInventoryItemApiFeedingInventoryItemIdPatchResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type updateInventoryItemApiFeedingInventoryItemIdPatchResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type updateInventoryItemApiFeedingInventoryItemIdPatchResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type updateInventoryItemApiFeedingInventoryItemIdPatchResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type updateInventoryItemApiFeedingInventoryItemIdPatchResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type updateInventoryItemApiFeedingInventoryItemIdPatchResponseSuccess = (updateInventoryItemApiFeedingInventoryItemIdPatchResponse200) & {
+  headers: Headers;
+};
+export type updateInventoryItemApiFeedingInventoryItemIdPatchResponseError = (updateInventoryItemApiFeedingInventoryItemIdPatchResponse400 | updateInventoryItemApiFeedingInventoryItemIdPatchResponse401 | updateInventoryItemApiFeedingInventoryItemIdPatchResponse403 | updateInventoryItemApiFeedingInventoryItemIdPatchResponse404 | updateInventoryItemApiFeedingInventoryItemIdPatchResponse409 | updateInventoryItemApiFeedingInventoryItemIdPatchResponse413 | updateInventoryItemApiFeedingInventoryItemIdPatchResponse414 | updateInventoryItemApiFeedingInventoryItemIdPatchResponse422 | updateInventoryItemApiFeedingInventoryItemIdPatchResponse429 | updateInventoryItemApiFeedingInventoryItemIdPatchResponse500 | updateInventoryItemApiFeedingInventoryItemIdPatchResponse503) & {
+  headers: Headers;
+};
+
+export type updateInventoryItemApiFeedingInventoryItemIdPatchResponse = (updateInventoryItemApiFeedingInventoryItemIdPatchResponseSuccess | updateInventoryItemApiFeedingInventoryItemIdPatchResponseError)
+
+export const getUpdateInventoryItemApiFeedingInventoryItemIdPatchUrl = (itemId: number,) => {
+
+
+
+
+  return `/api/feeding/inventory/${itemId}`
+}
+
+/**
+ * Set or clear one ingredient's alert level (feeding-05).
+ *
+ * ``reorder_level`` is in kg; ``null`` turns alerts off for the ingredient.
+ * While stock is below the level the ingredient is low: the stock page
+ * flags it, it counts toward the Farm Manager's one "Buy feed" duty and it
+ * is named in the feed-reorder SMS. The duty is brought in step in the
+ * same transaction (created, recounted, or closed when nothing is low).
+ *
+ * Requires ``feeding.rations`` (the Farm Manager's and the owner's; the feed
+ * crew's ``feeding.manage`` alone is refused with 403). 404 for an item of
+ * another farm. An absolute value, so it needs no Idempotency-Key.
+ * @summary Update Inventory Item
+ */
+export const updateInventoryItemApiFeedingInventoryItemIdPatch = async (itemId: number,
+    feedInventoryPatchIn: FeedInventoryPatchIn, options?: Parameters<typeof customInstance>[1]): Promise<updateInventoryItemApiFeedingInventoryItemIdPatchResponse> => {
+
+  return customInstance<updateInventoryItemApiFeedingInventoryItemIdPatchResponse>(getUpdateInventoryItemApiFeedingInventoryItemIdPatchUrl(itemId),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(feedInventoryPatchIn)
+  }
+);}
+
+
+
+
+
+export const getUpdateInventoryItemApiFeedingInventoryItemIdPatchMutationOptions = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateInventoryItemApiFeedingInventoryItemIdPatch>>, TError,{itemId: number;data: FeedInventoryPatchIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateInventoryItemApiFeedingInventoryItemIdPatch>>, TError,{itemId: number;data: FeedInventoryPatchIn}, TContext> => {
+
+const mutationKey = ['updateInventoryItemApiFeedingInventoryItemIdPatch'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateInventoryItemApiFeedingInventoryItemIdPatch>>, {itemId: number;data: FeedInventoryPatchIn}> = (props) => {
+          const {itemId,data} = props ?? {};
+
+          return  updateInventoryItemApiFeedingInventoryItemIdPatch(itemId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateInventoryItemApiFeedingInventoryItemIdPatchMutationResult = NonNullable<Awaited<ReturnType<typeof updateInventoryItemApiFeedingInventoryItemIdPatch>>>
+    export type UpdateInventoryItemApiFeedingInventoryItemIdPatchMutationBody = FeedInventoryPatchIn
+    export type UpdateInventoryItemApiFeedingInventoryItemIdPatchMutationError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+    /**
+ * @summary Update Inventory Item
+ */
+export const useUpdateInventoryItemApiFeedingInventoryItemIdPatch = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateInventoryItemApiFeedingInventoryItemIdPatch>>, TError,{itemId: number;data: FeedInventoryPatchIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof updateInventoryItemApiFeedingInventoryItemIdPatch>>,
+        TError,
+        {itemId: number;data: FeedInventoryPatchIn},
+        TContext
+      > => {
+      return useMutation(getUpdateInventoryItemApiFeedingInventoryItemIdPatchMutationOptions(options), queryClient);
+    }
 
 export type addStockApiFeedingInventoryItemIdAddPostResponse200 = {
   data: FeedInventoryOut

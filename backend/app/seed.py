@@ -438,7 +438,13 @@ async def _seed_farm_inventories(
     The INSERT .. SELECT keeps startup's bind count independent of tenant
     count. ON CONFLICT makes concurrent app boots/new-farm retries safe and
     deliberately preserves quantities, prices, and operator-edited reorder
-    levels on rows that already exist.
+    levels (PATCH /api/feeding/inventory/{item_id}) on rows that already
+    exist.
+
+    Rows start at 0 kg with NO alert level (reorder_level NULL, feeding-05):
+    alerts are opt-in once the manager enters stock and sets a level for what
+    the farm actually buys. A fixed 100 kg level put a reorder duty for every
+    one of these ingredients on a new farm's board, the unused ones included.
     """
     ingredients = _ingredient_values()
     source = select(
@@ -447,7 +453,6 @@ async def _seed_farm_inventories(
         ingredients.c.category,
         literal("kg"),
         literal(0.0),
-        literal(100.0),
     ).select_from(Farm.__table__.join(ingredients, true()))
     if farm_id is not None and farm_ids is not None:
         raise ValueError("provide farm_id or farm_ids, not both")
@@ -466,7 +471,6 @@ async def _seed_farm_inventories(
                 "category",
                 "unit",
                 "qty_on_hand",
-                "reorder_level",
             ],
             source,
         )

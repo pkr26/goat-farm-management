@@ -51,6 +51,7 @@ const ITEM = {
   unit: "kg",
   qty_on_hand: 45,
   reorder_level: 10,
+  below_reorder_level: false,
   last_purchase_price_per_kg: 28.5,
 };
 
@@ -84,7 +85,8 @@ async function openAddStock(language: "en" | "te" = "en") {
   );
   expect((await screen.findAllByText("Crushed maize")).length).toBeGreaterThan(0);
   const row = within(stockTable()).getByText("Crushed maize").closest("tr") as HTMLElement;
-  await user.click(within(row).getByRole("button"));
+  // feeding-05: a feeding.rations holder also has the row's Alert level action.
+  await user.click(within(row).getByRole("button", { name: /^(Add stock|నిల్వ చేర్చు)$/ }));
   return { user, dialog: await screen.findByRole("dialog") };
 }
 

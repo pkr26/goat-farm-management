@@ -39,6 +39,7 @@ const ITEM = {
   unit: "kg",
   qty_on_hand: 45,
   reorder_level: 10,
+  below_reorder_level: false,
   last_purchase_price_per_kg: 28.5,
 };
 

@@ -67,6 +67,7 @@ import { MAX_TASK_TITLE_LENGTH, MAX_RECUR_DAYS } from "@/lib/backend-caps";
 import { useAuth } from "@/lib/auth-context";
 import { addDays, daysBetween, farmToday, formatDate, formatFarmDateTime } from "@/lib/format";
 import { invalidateFarmData } from "@/lib/query-invalidation";
+import { closedByStockRecovery } from "@/lib/feed-reorder";
 import { withReturnTo } from "@/lib/permission-navigation";
 import { useLanguage, useT, type TFn } from "@/lib/i18n";
 import { mapServerError } from "@/lib/server-error-phrases";
@@ -331,6 +332,11 @@ function TaskTable({
                     {t("tasks.skipReasonLabel", { reason: task.skip_reason })}
                   </p>
                 )}
+                {completedTab && closedByStockRecovery(task) && (
+                  <p data-testid={`auto-closed-${task.id}`} className="text-xs text-muted-foreground">
+                    {t("tasks.feedStockAutoClosed")}
+                  </p>
+                )}
               </div>
               <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
                 <Badge variant="secondary">
@@ -440,6 +446,17 @@ function TaskTable({
                         <br />
                         <span className="text-xs text-muted-foreground">
                           {t("tasks.skipReasonLabel", { reason: t2.skip_reason })}
+                        </span>
+                      </>
+                    )}
+                    {completedTab && closedByStockRecovery(t2) && (
+                      <>
+                        <br />
+                        <span
+                          data-testid={`auto-closed-${t2.id}`}
+                          className="text-xs text-muted-foreground"
+                        >
+                          {t("tasks.feedStockAutoClosed")}
                         </span>
                       </>
                     )}

@@ -8,7 +8,8 @@ from sqlalchemy import select, update
 from app.db import get_sessionmaker
 from app.models import Animal, Farm, FeedInventory, Task
 from app.seed import seed_new_farm
-from app.services.cadence import _ensure_buck_rotations, _ensure_feed_reorders
+from app.services.cadence import _ensure_buck_rotations
+from app.services.feed_reorder import sync_feed_reorder_duty
 from app.services.tasks import lock_manual_task_queue
 
 from .conftest import owner_with_farm
@@ -58,9 +59,11 @@ async def _disable_unreferenced_default_reorder_policy(farm_id: int) -> None:
         await db.commit()
 
 
-async def test_feed_reorder_scan_conserves_the_documented_first_hundred_ingredient_duties(
+async def test_feed_reorder_scan_counts_within_the_documented_hundred_ingredient_budget(
     client: httpx.AsyncClient,
 ) -> None:
+    """feeding-05: the low items fold into ONE grouped duty whose count is
+    taken over the sweep's bounded scan (at most 100 ingredient rows)."""
     farm_id, _ = await _initial_restored_cadence_farm(client, "ingredient-budget")
     await _disable_unreferenced_default_reorder_policy(farm_id)
     names = [f"Restored ingredient {index:03d}" for index in range(101)]
@@ -82,7 +85,7 @@ async def test_feed_reorder_scan_conserves_the_documented_first_hundred_ingredie
         farm = await caller.get(Farm, farm_id)
         assert farm is not None
         await lock_manual_task_queue(caller, farm)
-        created = await _ensure_feed_reorders(caller, farm_id, date(2026, 9, 14))
+        created = await sync_feed_reorder_duty(caller, farm_id, date(2026, 9, 14))
         if created:
             await caller.commit()
         else:
@@ -95,11 +98,14 @@ async def test_feed_reorder_scan_conserves_the_documented_first_hundred_ingredie
                 )
             ).scalars()
         )
-        assert len(duties) == 100, (
-            "The bounded sweep must retain exactly its first100 actual ingredient reminders"
+        assert len(duties) == 1, "All low ingredients fold into one grouped reorder duty"
+        [duty] = duties
+        assert (duty.status, duty.category, duty.title_key) == (
+            "PENDING",
+            "FEED_REORDER",
+            "feed_reorder_group",
         )
-        assert [duty.title_args["ingredient"] for duty in duties] == names[:100]
-        assert all(duty.status == "PENDING" and duty.title_key == "feed_reorder" for duty in duties)
+        assert duty.title_args == {"count": 100}, "the count stays inside the bounded scan"
         inventories = list(
             (
                 await observer.execute(
@@ -113,7 +119,7 @@ async def test_feed_reorder_scan_conserves_the_documented_first_hundred_ingredie
         assert all(stock.qty_on_hand == 0 and stock.reorder_level == 5 for stock in inventories)
 
 
-async def test_reorder_threshold_is_strict_and_existing_identity_does_not_starve_later_stock(
+async def test_reorder_threshold_is_strict_and_later_low_stock_recounts_the_same_duty(
     client: httpx.AsyncClient,
 ) -> None:
     farm_id, _ = await _initial_restored_cadence_farm(client, "ingredient-identity")
@@ -149,11 +155,12 @@ async def test_reorder_threshold_is_strict_and_existing_identity_does_not_starve
         farm = await db.get(Farm, farm_id)
         assert farm is not None
         await lock_manual_task_queue(db, farm)
-        assert await _ensure_feed_reorders(db, farm_id, date(2026, 9, 14))
+        assert await sync_feed_reorder_duty(db, farm_id, date(2026, 9, 14))
         await db.commit()
     async with get_sessionmaker()() as db:
         initial = list((await db.execute(select(Task).where(Task.farm_id == farm_id))).scalars())
-        assert len(initial) == 1 and initial[0].title_args["ingredient"] == "First actual low stock"
+        # Strict: only the 9-under-10 row is low; exactly at the level is not.
+        assert len(initial) == 1 and initial[0].title_args == {"count": 1}
         preserved_id = initial[0].id
         db.add(
             FeedInventory(
@@ -169,7 +176,7 @@ async def test_reorder_threshold_is_strict_and_existing_identity_does_not_starve
         farm = await db.get(Farm, farm_id)
         assert farm is not None
         await lock_manual_task_queue(db, farm)
-        await _ensure_feed_reorders(db, farm_id, date(2026, 9, 14))
+        assert await sync_feed_reorder_duty(db, farm_id, date(2026, 9, 14))
         await db.commit()
     async with get_sessionmaker()() as db:
         actual = list(
@@ -177,12 +184,10 @@ async def test_reorder_threshold_is_strict_and_existing_identity_does_not_starve
                 await db.execute(select(Task).where(Task.farm_id == farm_id).order_by(Task.id))
             ).scalars()
         )
-        assert len(actual) == 2
-        assert [(task.id, task.title_args["ingredient"]) for task in actual] == [
-            (preserved_id, "First actual low stock"),
-            (actual[1].id, "Later actual low stock"),
-        ]
-        assert all(task.status == "PENDING" and task.title_key == "feed_reorder" for task in actual)
+        # The pending duty is recounted in place, not duplicated.
+        assert [(task.id, task.title_args) for task in actual] == [(preserved_id, {"count": 2})]
+        assert actual[0].status == "PENDING"
+        assert actual[0].title == "Buy feed: 2 items below their alert level"
 
 
 async def test_buck_rotation_scan_conserves_its_documented_first_five_hundred_actual_bucks(

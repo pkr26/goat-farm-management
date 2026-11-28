@@ -16,6 +16,9 @@
  *   the localized taskGen.month.* keys.
  * - `kidding_watch` carries `days_before`; 0 is the due-day labor watch with
  *   the dystocia escalation rule, rendered by the kidding_watch_due variant.
+ * - `feed_reorder_group` carries `count` (how many ingredients are below
+ *   their alert level); a count of 1 renders the feed_reorder_group_one
+ *   variant. No quantities ride in the title: the stock page shows them.
  * - `{components}` (young-stock vaccination rounds and a purchase batch's
  *   quarantine catch-up round) is a list of seeded
  *   vaccine template names; each renders through taskGen.programme.* and
@@ -173,6 +176,11 @@ export function resolveTaskTitle(task: TaskTitleSource, language: Language): str
   try {
     if (task.title_key === "kidding_watch" && Number(task.title_args?.days_before) === 0) {
       key = `${TASKGEN_PREFIX}kidding_watch_due`;
+    }
+    // The grouped feed reminder (feeding-05) names how many items are low;
+    // one item reads in the singular.
+    if (task.title_key === "feed_reorder_group" && Number(task.title_args?.count) === 1) {
+      key = `${TASKGEN_PREFIX}feed_reorder_group_one`;
     }
     const args: Record<string, string | number> = {};
     for (const [name, value] of Object.entries(task.title_args ?? {})) {

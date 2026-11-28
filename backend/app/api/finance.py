@@ -59,6 +59,7 @@ from ..services import (
     require_farm_not_future,
     require_purchase_before_recorded_facts,
     require_status_after_recorded_facts,
+    sync_feed_reorder_duty,
 )
 from ..services.finance import (
     PolicyAlreadyClaimedError,
@@ -268,6 +269,9 @@ async def _reconcile_feed_purchase(
         inventory.qty_on_hand = float(
             new_qty_on_hand.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
         )
+        # A corrected quantity moves the stock like a delivery does (feeding-05):
+        # keep the grouped reorder duty's count, or its closure, in step.
+        await sync_feed_reorder_duty(db, farm.id, today(farm.timezone), timezone_name=farm.timezone)
 
     other_latest = (
         await db.execute(

@@ -106,8 +106,8 @@ async def test_existing_farm_gets_the_additives_and_cannot_mix_without_them(
     client: httpx.AsyncClient,
 ) -> None:
     """A farm created before this release has no limestone or ammonium
-    chloride rows. The legacy repair adds both at 0 kg (reorder level 100,
-    no price), keeping every existing balance; mixing the finisher then
+    chloride rows. The legacy repair adds both at 0 kg (no alert level —
+    feeding-05 — and no price), keeping every existing balance; mixing the finisher then
     refuses, naming both, until they are bought."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
@@ -136,7 +136,7 @@ async def test_existing_farm_gets_the_additives_and_cannot_mix_without_them(
     for ingredient in NEW_ADDITIVES:
         assert rows[ingredient].category == "CONCENTRATE"
         assert rows[ingredient].qty_on_hand == 0.0
-        assert rows[ingredient].reorder_level == 100.0
+        assert rows[ingredient].reorder_level is None
         assert rows[ingredient].last_purchase_price_per_kg is None
     assert rows["Crushed maize"].qty_on_hand == 100.0  # existing balances kept
 

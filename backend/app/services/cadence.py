@@ -28,15 +28,14 @@ from ..models import (
     Animal,
     AnimalStatus,
     Farm,
-    FeedInventory,
     PurchaseBatch,
     Sex,
     Task,
     TaskCategory,
-    TaskStatus,
 )
 from ..utils import DEFAULT_BUSINESS_TIMEZONE, add_months, business_date, today
 from ._common import _add_task
+from .feed_reorder import sync_feed_reorder_duty
 from .health import QUARANTINE_CATCH_UP_ROUND_KEY, YOUNG_STOCK_ROUND_KEYS
 from .health_rounds import (
     ensure_round_snapshot,
@@ -59,7 +58,6 @@ _logger = logging.getLogger("goatfarm.cadence")
 # Sweep safety bounds: every query this module runs is either an indexed
 # LIMIT-1 existence probe or one bounded scan, because the background sweep
 # walks every farm on a short interval.
-_MAX_REORDER_INGREDIENTS = 100
 _MAX_BUCK_SCAN = 500
 _BUCK_ROTATION_LOOKBACK_DAYS = 365
 # A missed seasonal round is only worth resurrecting while it is still the
@@ -701,73 +699,6 @@ async def _ensure_daily_water_check(db: AsyncSession, farm_id: int, reference: d
     return True
 
 
-async def _ensure_feed_reorders(db: AsyncSession, farm_id: int, reference: date) -> bool:
-    """One reorder duty per ingredient stock row under its reorder level.
-
-    Dedupe is PENDING-only on the server-owned reminder identity —
-    ``title_key == "feed_reorder"`` plus the ingredient in ``title_args``: a pending reminder
-    already covers the purchase,
-    while a completed one means the stock was replenished (and the row should
-    have left the under-level set) or is due for a fresh reminder. A manually
-    titled lookalike duty can no longer suppress the auto alert.
-    """
-    under_level = (
-        (
-            await db.execute(
-                select(FeedInventory)
-                .where(
-                    FeedInventory.farm_id == farm_id,
-                    FeedInventory.reorder_level.is_not(None),
-                    FeedInventory.qty_on_hand < FeedInventory.reorder_level,
-                )
-                .order_by(FeedInventory.id)
-                .limit(_MAX_REORDER_INGREDIENTS)
-            )
-        )
-        .scalars()
-        .all()
-    )
-    created = False
-    for item in under_level:
-        level = item.reorder_level
-        if level is None:  # pragma: no cover - excluded by the SQL filter
-            continue
-        title = (
-            f"Reorder {item.ingredient}: {item.qty_on_hand:.0f} kg on hand "
-            f"(reorder level {level:.0f} kg)"
-        )
-        # Dedupe is PENDING-only on the server-owned identity of the reminder — title_key
-        # "feed_reorder" plus the ingredient in title_args. The old free-text prefix match let any
-        # manually titled "Reorder {ingredient}: …" duty suppress the auto alert for as long as it
-        # stayed open.
-        already = await _task_exists(
-            db,
-            farm_id,
-            Task.category == TaskCategory.FEED.value,
-            Task.status == TaskStatus.PENDING.value,
-            Task.title_key == "feed_reorder",
-            Task.title_args["ingredient"].as_string() == item.ingredient,
-        )
-        if already:
-            continue
-        await _add_task(
-            db,
-            farm_id,
-            title,
-            reference,
-            TaskCategory.FEED,
-            title_key="feed_reorder",
-            title_args={
-                "ingredient": item.ingredient,
-                "qty_on_hand": float(item.qty_on_hand),
-                "reorder_level": float(level),
-                "due_date": reference.isoformat(),
-            },
-        )
-        created = True
-    return created
-
-
 async def _ensure_buck_rotations(db: AsyncSession, farm_id: int, reference: date) -> bool:
     """Rotate/replace reminders for aged ACTIVE bucks (inbreeding management).
 
@@ -905,7 +836,12 @@ async def ensure_cadence_tasks(db: AsyncSession, farm: Farm) -> None:
     created |= await _ensure_interval_rounds(db, farm.id, business_today)
     created |= await _ensure_daily_feed_routine(db, farm.id, business_today)
     created |= await _ensure_daily_water_check(db, farm.id, business_today)
-    created |= await _ensure_feed_reorders(db, farm.id, business_today)
+    # feeding-05: one grouped reorder duty for the Farm Manager, closed when
+    # the stock is back above every alert level (services/feed_reorder.py).
+    # The stock paths keep it in step too; the sweep catches anything else.
+    created |= await sync_feed_reorder_duty(
+        db, farm.id, business_today, timezone_name=farm.timezone
+    )
     created |= await _ensure_buck_rotations(db, farm.id, business_today)
     if created:
         await db.flush()

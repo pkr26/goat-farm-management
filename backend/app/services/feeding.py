@@ -61,6 +61,7 @@ from ..models.feed_rules import (
 )
 from ..models.species import GOAT_PROFILE
 from ..utils import DEFAULT_BUSINESS_TIMEZONE, MONEY_QUANTUM, money, today, utcnow
+from .feed_reorder import sync_feed_reorder_duty
 
 KG_QUANTUM = Decimal("0.001")
 MAX_LEDGER_AMOUNT = Decimal("1000000000.00")
@@ -904,6 +905,8 @@ async def mix_feed_batch(
         )
     )
     await db.flush()
+    # Mixing consumed ingredient stock: keep the grouped reorder duty in step.
+    await sync_feed_reorder_duty(db, farm.id, today(farm.timezone), timezone_name=farm.timezone)
     return recipe
 
 
@@ -965,6 +968,9 @@ async def add_feed_stock(
         )
         purchase.feed_unit_price_per_kg = exact_price
     await db.flush()
+    # A delivery may lift the item above its alert level: update the count,
+    # or close the grouped reorder duty when nothing is low any more.
+    await sync_feed_reorder_duty(db, farm.id, today(farm.timezone), timezone_name=farm.timezone)
 
 
 async def record_dispensing(
@@ -1051,6 +1057,9 @@ async def record_dispensing(
     )
     db.add(record)
     await db.flush()
+    if recipe_code == DRY_ROUGHAGE:
+        # Dry roughage is the one dispense that debits ingredient stock.
+        await sync_feed_reorder_duty(db, farm.id, today(farm.timezone), timezone_name=farm.timezone)
     return record
 
 
@@ -1185,4 +1194,7 @@ async def void_dispensing(
     record.void_reason = reason
     record.replaced_by_id = new_record.id if new_record is not None else None
     await db.flush()
+    if DRY_ROUGHAGE in codes:
+        # The cancel returned (and a replacement may have debited) dry stover.
+        await sync_feed_reorder_duty(db, farm.id, today(farm.timezone), timezone_name=farm.timezone)
     return new_record, float(restored)

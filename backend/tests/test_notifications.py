@@ -21,7 +21,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import func, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -1056,14 +1056,16 @@ async def test_feed_reorder_daily_alerts_under_reorder_items(client: httpx.Async
     async with get_sessionmaker()() as db:
         farm = await _farm(db, farm_id)
         await _recipient(db, farm_id, membership_id)
-        # Stock every seeded ingredient up to its reorder level, so the alert
-        # is about the one under-level item alone (the seeded catalogue now
-        # has 12 rows and the message previews only the first five names).
-        await db.execute(
-            update(FeedInventory)
-            .where(FeedInventory.farm_id == farm_id)
-            .values(qty_on_hand=FeedInventory.reorder_level)
-        )
+        # The seeded catalogue (12 rows at 0 kg) carries no alert level
+        # (feeding-05: NULL never alerts), so the alert is about the one
+        # under-level item alone (the message previews only five names).
+        assert (
+            await db.execute(
+                select(func.count())
+                .select_from(FeedInventory)
+                .where(FeedInventory.farm_id == farm_id, FeedInventory.reorder_level.is_not(None))
+            )
+        ).scalar_one() == 0
         db.add(
             FeedInventory(
                 farm_id=farm_id,

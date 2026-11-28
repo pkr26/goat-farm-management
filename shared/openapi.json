@@ -12212,6 +12212,189 @@
         }
       }
     },
+    "/api/feeding/inventory/{item_id}": {
+      "patch": {
+        "tags": [
+          "feeding"
+        ],
+        "summary": "Update Inventory Item",
+        "description": "Set or clear one ingredient's alert level (feeding-05).\n\n``reorder_level`` is in kg; ``null`` turns alerts off for the ingredient.\nWhile stock is below the level the ingredient is low: the stock page\nflags it, it counts toward the Farm Manager's one \"Buy feed\" duty and it\nis named in the feed-reorder SMS. The duty is brought in step in the\nsame transaction (created, recounted, or closed when nothing is low).\n\nRequires ``feeding.rations`` (the Farm Manager's and the owner's; the feed\ncrew's ``feeding.manage`` alone is refused with 403). 404 for an item of\nanother farm. An absolute value, so it needs no Idempotency-Key.",
+        "operationId": "update_inventory_item_api_feeding_inventory__item_id__patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Item Id"
+            }
+          },
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedInventoryPatchIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedInventoryOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/feeding/inventory/{item_id}/add": {
       "post": {
         "tags": [
@@ -27237,6 +27420,11 @@
               }
             ],
             "title": "Last Purchase Price Per Kg"
+          },
+          "below_reorder_level": {
+            "type": "boolean",
+            "title": "Below Reorder Level",
+            "description": "True when an alert level is set and stock is below it (never for null)."
           }
         },
         "type": "object",
@@ -27247,9 +27435,35 @@
           "unit",
           "qty_on_hand",
           "reorder_level",
-          "last_purchase_price_per_kg"
+          "last_purchase_price_per_kg",
+          "below_reorder_level"
         ],
         "title": "FeedInventoryOut"
+      },
+      "FeedInventoryPatchIn": {
+        "properties": {
+          "reorder_level": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000000.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reorder Level",
+            "description": "Alert level in kg (0.001 to 1,000,000, whole grams): the ingredient is low, and counts toward the Farm Manager's one 'Buy feed' duty and the feed-reorder SMS, while stock is below it. null turns alerts off for the ingredient. Required; an absolute value, so a repeat is harmless."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "reorder_level"
+        ],
+        "title": "FeedInventoryPatchIn",
+        "description": "Set or clear one ingredient's alert level (feeding-05)."
       },
       "FeedLine": {
         "properties": {
@@ -34225,7 +34439,8 @@
               "BUCK_ROTATION",
               "INSURANCE",
               "WATER",
-              "FAMACHA"
+              "FAMACHA",
+              "FEED_REORDER"
             ],
             "title": "Category"
           }
@@ -38145,7 +38360,8 @@
               "BUCK_ROTATION",
               "INSURANCE",
               "WATER",
-              "FAMACHA"
+              "FAMACHA",
+              "FEED_REORDER"
             ],
             "title": "Category"
           },

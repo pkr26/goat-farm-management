@@ -33,6 +33,7 @@ TaskCategoryStr = Literal[
     "INSURANCE",
     "WATER",
     "FAMACHA",
+    "FEED_REORDER",
 ]
 
 # Manual duties are intentionally operational checklists. Workflow categories

@@ -117,6 +117,8 @@ const SIMPLE_LABELS: Record<string, Record<string, string>> = {
     // Daily trough round (cadence-generated): missing here leaked the raw English enum
     // into the Telugu UI.
     WATER: "Water trough",
+    // feeding-05: the Farm Manager's one grouped "Buy feed" reminder.
+    FEED_REORDER: "Feed stock",
   },
   // Coded mortality causes (animals.mortality_cause_code). The three
   // *_SUSPECTED entries are the notifiable-disease watches; the label says
@@ -290,6 +292,7 @@ const TE_LABELS: { [K in EnumKind]?: Record<string, string> } = {
     BUCK_ROTATION: "మగ మేక మార్పు",
     INSURANCE: "భీమా",
     WATER: "నీటి తొట్టె",
+    FEED_REORDER: "మేత నిల్వ",
   },
   mortalityCause: {
     PNEUMONIA: "న్యుమోనియా",

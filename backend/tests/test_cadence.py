@@ -9,9 +9,10 @@ Domain rules under test:
 - The daily feed-room routine and the daily water check dedupe on
   (title_key, due date, any status) — a manually titled lookalike never
   suppresses the auto round (2026-10-01 audit, 03-6).
-- Feed reorder duties fire per under-level ingredient unless a PENDING
-  engine-generated reorder duty for that ingredient exists (title_key +
-  ingredient arg — never a free-text title match).
+- Feed reorder (feeding-05): ONE grouped FEED_REORDER duty per farm counts
+  the ingredients below a level the manager set (seeded levels are NULL and
+  never alert); a pending engine duty (title_key) suppresses a second one,
+  a manually titled lookalike never does.
 - Buck rotation fires per male ≥ GOAT_PROFILE.buck_rotation_age_months with a
   365-day dedupe, coalescing dob/estimated_dob for the age math.
 - A farm with no ACTIVE animals is a complete no-op.
@@ -162,6 +163,17 @@ async def seed_history_task(
                 completed_at=utcnow() if status == TaskStatus.DONE.value else None,
                 skipped_at=utcnow() if status == TaskStatus.SKIPPED.value else None,
             )
+        )
+        await db.commit()
+
+
+async def set_reorder_level(farm_id: int, ingredient: str, level: float | None) -> None:
+    """The manager's alert level (feeding-05 seeds NULL: no alerts)."""
+    async with get_sessionmaker()() as db:
+        await db.execute(
+            update(FeedInventory)
+            .where(FeedInventory.farm_id == farm_id, FeedInventory.ingredient == ingredient)
+            .values(reorder_level=level)
         )
         await db.commit()
 
@@ -625,6 +637,8 @@ async def test_manually_titled_lookalikes_never_suppress_auto_rounds(
         due_date=frozen,
         status=TaskStatus.PENDING.value,
     )
+    # feeding-05: levels are opt-in; the manager set one for salt.
+    await set_reorder_level(farm_id, "Salt", 100.0)
     await run_ensure(farm_id)
 
     routines = [t for t in await farm_tasks(farm_id, "FEED") if t.title == ROUTINE_TITLE]
@@ -635,21 +649,25 @@ async def test_manually_titled_lookalikes_never_suppress_auto_rounds(
     assert len(water) == 2
     assert [t.title_key for t in water] == [None, "daily_water_check"]
 
+    # The manual "Reorder Salt" lookalike stays a FEED note; the engine's own
+    # grouped reorder duty (feeding-05) is issued beside it regardless.
     salt = [t for t in await farm_tasks(farm_id, "FEED") if "Salt" in t.title]
-    assert len(salt) == 2, "the engine's own reorder alert must not be suppressed"
-    assert [t.title_key for t in salt] == [None, "feed_reorder"]
+    assert [t.title_key for t in salt] == [None]
+    grouped = await farm_tasks(farm_id, "FEED_REORDER")
+    assert len(grouped) == 1, "the engine's own reorder alert must not be suppressed"
+    assert (grouped[0].title_key, grouped[0].title_args) == ("feed_reorder_group", {"count": 1})
 
     # The engine's own copies DO suppress: no further minting on re-sweep.
     await run_ensure(farm_id)
     assert len([t for t in await farm_tasks(farm_id, "FEED") if t.title == ROUTINE_TITLE]) == 2
     assert len(await farm_tasks(farm_id, "WATER")) == 2
-    assert len([t for t in await farm_tasks(farm_id, "FEED") if "Salt" in t.title]) == 2
+    assert len(await farm_tasks(farm_id, "FEED_REORDER")) == 1
 
 
 # ---------------------------------------------------------------------------
 # Feed reorder
 # ---------------------------------------------------------------------------
-async def test_reorder_fires_for_under_level_ingredients_only(
+async def test_reorder_counts_under_level_ingredients_only(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     headers = await owner_with_farm(client)
@@ -657,9 +675,12 @@ async def test_reorder_fires_for_under_level_ingredients_only(
     farm_id = int(headers["X-Farm-Id"])
     frozen = freeze_business_date(monkeypatch, date(2026, 9, 14))
 
-    # Seeded inventory starts every canonical ingredient at 0 kg against a
-    # 100 kg reorder level. Refill one ingredient above its level; leave a
-    # pending owner note that merely MENTIONS another ingredient.
+    # Seeded inventory starts every canonical ingredient at 0 kg with NO
+    # alert level (feeding-05): none of those alerts. The manager sets 100 kg
+    # on three; one of them is then refilled above it. A pending owner note
+    # merely MENTIONS another ingredient.
+    for ingredient in ("Salt", "Crushed maize", "Groundnut haulms"):
+        await set_reorder_level(farm_id, ingredient, 100.0)
     await set_inventory(farm_id, "Crushed maize", 150.0)
     await seed_history_task(
         farm_id,
@@ -670,22 +691,24 @@ async def test_reorder_fires_for_under_level_ingredients_only(
     )
     await run_ensure(farm_id)
 
+    # One grouped duty, counting salt and groundnut haulms; the refilled
+    # maize and the nine ingredients without a level do not count. The title
+    # names no ingredient and freezes no quantity.
+    [grouped] = await farm_tasks(farm_id, "FEED_REORDER")
+    assert (grouped.status, grouped.title_key, grouped.title_args, grouped.due_date) == (
+        "PENDING",
+        "feed_reorder_group",
+        {"count": 2},
+        frozen,
+    )
+    assert grouped.title == "Buy feed: 2 items below their alert level"
+    # The owner's note is untouched and does not stand in for the engine's duty.
     feed_titles = [t.title for t in await farm_tasks(farm_id, "FEED")]
-    assert "Reorder Salt: 0 kg on hand (reorder level 100 kg)" in feed_titles
-    assert not any("Crushed maize" in title for title in feed_titles)
-    # Dedupe is the server-owned identity (title_key "feed_reorder" + the
-    # ingredient arg, 2026-10-01 audit 03-6): a pending note that merely
-    # mentions the ingredient does not suppress the engine's own duty (the
-    # morning routine talks about bunks and water; a substring match
-    # swallowed real alerts).
-    groundnut = sorted(title for title in feed_titles if "Groundnut haulms" in title)
-    assert groundnut == [
-        "Owner note: reorder Groundnut haulms this week",
-        "Reorder Groundnut haulms: 0 kg on hand (reorder level 100 kg)",
-    ]
+    assert "Owner note: reorder Groundnut haulms this week" in feed_titles
+    assert not any(title.startswith("Reorder ") for title in feed_titles)
 
 
-async def test_reorder_dedupe_is_pending_only(
+async def test_reorder_pending_duty_suppresses_a_second_and_history_does_not(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     headers = await owner_with_farm(client)
@@ -693,21 +716,23 @@ async def test_reorder_dedupe_is_pending_only(
     farm_id = int(headers["X-Farm-Id"])
     frozen = freeze_business_date(monkeypatch, date(2026, 9, 14))
 
+    # History: a retired per-ingredient reminder, done three days ago.
     await seed_history_task(
         farm_id,
         category="FEED",
         title="Reorder Salt: 5 kg on hand (reorder level 100 kg)",
+        title_key="feed_reorder",
         due_date=frozen - timedelta(days=3),
         status=TaskStatus.DONE.value,
     )
+    await set_reorder_level(farm_id, "Salt", 100.0)
     await run_ensure(farm_id)
-    salt_tasks = [t for t in await farm_tasks(farm_id, "FEED") if "Salt" in t.title]
-    # The completed reminder does not count: a fresh under-level duty appears.
-    assert len(salt_tasks) == 2
+    # The old completed reminder does not count: a fresh grouped duty appears.
+    assert [t.status for t in await farm_tasks(farm_id, "FEED_REORDER")] == ["PENDING"]
 
     await run_ensure(farm_id)
-    salt_tasks = [t for t in await farm_tasks(farm_id, "FEED") if "Salt" in t.title]
-    assert len(salt_tasks) == 2  # the fresh PENDING copy now suppresses
+    # The pending grouped duty now suppresses a second one.
+    assert [t.status for t in await farm_tasks(farm_id, "FEED_REORDER")] == ["PENDING"]
 
 
 # ---------------------------------------------------------------------------

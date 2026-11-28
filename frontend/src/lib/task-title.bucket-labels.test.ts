@@ -134,6 +134,8 @@ describe("bucket args in generated duty titles", () => {
       ingredient: "Maize",
       qty_on_hand: 10,
       reorder_level: 100,
+      // feeding-05: the grouped feed reminder's only arg.
+      count: 3,
       policy_number: "P-1",
       days_before: 3,
     };

@@ -109,6 +109,11 @@ from .chronology import (
     require_status_after_recorded_facts,
 )
 from .dashboard import ready_to_move_suggestions
+from .feed_reorder import (
+    FEED_REORDER_TITLE_KEY,
+    low_stock_item_count,
+    sync_feed_reorder_duty,
+)
 from .feeding import (
     ACIDIFIER_FOR_DOES_DETAIL,
     AcidifierForDoesError,
@@ -177,6 +182,7 @@ __all__ = [
     "ACIDIFIER_FOR_DOES_DETAIL",
     "BUCKET_ALLOCATION_REFERENCE",
     "DRY_ROUGHAGE",
+    "FEED_REORDER_TITLE_KEY",
     "GESTATION_DAYS",
     "MAX_AGE_MONTHS",
     "MAX_BATCH_COUNT",
@@ -260,6 +266,7 @@ __all__ = [
     "is_buck_breeding_candidate",
     "lapse_policies_for_animal",
     "lock_manual_task_queue",
+    "low_stock_item_count",
     "mark_aborted",
     "mix_feed_batch",
     "monthly_pnl",
@@ -292,6 +299,7 @@ __all__ = [
     "skip_pending_tasks_for_animal",
     "skip_task",
     "spawn_next_occurrence",
+    "sync_feed_reorder_duty",
     "target_matches_programme",
     "target_matches_task",
     "target_matches_template",

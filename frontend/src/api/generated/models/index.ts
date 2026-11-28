@@ -127,6 +127,7 @@ export * from './feedingVoidIn';
 export * from './feedingVoidOut';
 export * from './feedInventoryOut';
 export * from './feedInventoryOutCategory';
+export * from './feedInventoryPatchIn';
 export * from './feedLine';
 export * from './feedRecipeLineOut';
 export * from './feedRecipeLineOutCategory';

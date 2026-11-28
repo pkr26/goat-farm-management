@@ -28,6 +28,13 @@
       "change_suffix": ": pattern changed incompatibly",
       "expected_matches": 1,
       "reason": "BAPI-04 deliberately makes the finance month filter an exact YYYY-MM contract instead of accepting malformed values that later fail ambiguously. The exact one-field tightening is covered by malformed-boundary tests."
+    },
+    {
+      "baseline_sha256": "8c0d17c830feef912742615b9a41ee4d1449cd125a4ff849d21883117034d0c4",
+      "candidate_sha256": "ac8a896e786d47a22dac285f27ec4c6946ca75b49e2a3b723a14c8c2ca54b696",
+      "change_suffix": ": new response enum values: ['FEED_REORDER']",
+      "expected_matches": 10,
+      "reason": "feeding-05 (be-feeding-purchases-3, UI-010) adds the FEED_REORDER duty category: one grouped 'Buy feed' reminder for the Farm Manager replaces the per-ingredient FEED reorder duties on the Feeder's board. Every duty response's category enum gains the one value; the regenerated client renders it (enum label 'Feed stock', taskGen.feed_reorder_group) and older clients fall back to the English title. Bound to these exact before/after bytes: any later contract change must re-bind candidate_sha256."
     }
   ]
 }

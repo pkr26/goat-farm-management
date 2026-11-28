@@ -397,6 +397,8 @@ ENUM_CASES = [
             "INSURANCE",
             "WATER",
             "FAMACHA",
+            # feeding-05: the Farm Manager's one grouped "Buy feed" reminder.
+            "FEED_REORDER",
         },
     ),
 ]

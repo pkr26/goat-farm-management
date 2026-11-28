@@ -328,6 +328,12 @@ TASK_CATEGORY_ROLE_MAP: dict[str, str] = {
     "WATER": "FEEDER",
     # Monthly anemia scoring is a clinical eye on every animal.
     "FAMACHA": "VET",
+    # feeding-05: the one grouped "buy feed" reminder is a purchasing call.
+    # The Farm Manager holds feeding.view/feeding.manage (open Stock, receive
+    # the delivery) and purchases.manage. Never the FEEDER, whose board it
+    # used to flood; not the BUYER either, who holds no feeding.view and so
+    # could neither open Stock nor restock (UI decisions 4 and 5).
+    "FEED_REORDER": "MANAGER",
 }
 
 
@@ -409,17 +415,22 @@ TASK_CATEGORY_ACTION_PERMISSIONS: dict[str, frozenset[str]] = {
     "INSURANCE": frozenset(),
     "WATER": frozenset(),
     "FAMACHA": frozenset(),
+    # Closing the reminder truthfully means receiving stock
+    # (POST /api/feeding/inventory/{item_id}/add, feeding.manage).
+    "FEED_REORDER": frozenset({"feeding.manage"}),
 }
 
 # TASK_CATEGORY_CONTEXT_PERMISSIONS: what an assignee must be able to OPEN to
 # understand the duty — the record it belongs to, when that record lives
 # behind a module the duty's own form does not cover.
 #
-#   QUARANTINE  -> GET /api/purchases/{batch_id}       (purchases.view)
+#   QUARANTINE   -> GET /api/purchases/{batch_id}       (purchases.view)
+#   FEED_REORDER -> GET /api/feeding/inventory          (feeding.view)
 #
 # The 45-day protocol's inspections are batch-scoped (Task.purchase_batch_id);
 # the vet running them must be able to open the batch, its animals and its
-# protocol schedule.
+# protocol schedule. The grouped feed reminder names only a count; its
+# "Open stock" link shows which ingredients are low.
 TASK_CATEGORY_CONTEXT_PERMISSIONS: dict[str, frozenset[str]] = {
     "ULTRASOUND": frozenset(),
     "VACCINE": frozenset(),
@@ -447,4 +458,5 @@ TASK_CATEGORY_CONTEXT_PERMISSIONS: dict[str, frozenset[str]] = {
     "INSURANCE": frozenset(),
     "WATER": frozenset(),
     "FAMACHA": frozenset(),
+    "FEED_REORDER": frozenset({"feeding.view"}),
 }
