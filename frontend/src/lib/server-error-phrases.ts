@@ -44,6 +44,12 @@ const FEEDING_VOID_NOT_ALLOWED_DETAIL =
   "Only a manager can cancel another worker's feeding entry or one from an earlier day";
 const FEEDING_ALREADY_VOIDED_DETAIL = "This feeding entry was already cancelled";
 
+/** 409 from POST /api/tasks/{task_id}/complete (backend api/tasks.py
+ *  WEIGHING_NEEDS_WEIGHTS_DETAIL, duties-fu-01): the monthly weighing round
+ *  was closed with no weight recorded for it. Skip with a reason stays open. */
+const WEIGHING_NEEDS_WEIGHTS_DETAIL =
+  "Record the weights first (animal page › Record weight), or skip this round with a reason";
+
 /** 422 from POST /api/health/rounds/{id}/start (backend services/health_rounds.py
  *  ROUND_HAS_NO_MEMBERS_DETAIL): nobody the round's rule admits is on the farm. */
 const ROUND_HAS_NO_MEMBERS_DETAIL =
@@ -95,6 +101,9 @@ const PHRASES: Record<string, Parameters<TFn>[0]> = {
   // ui-bug-04: why an Undo or Correct was refused, in the worker's language.
   [FEEDING_VOID_NOT_ALLOWED_DETAIL]: "serverErrors.feedingVoidNotAllowed",
   [FEEDING_ALREADY_VOIDED_DETAIL]: "serverErrors.feedingAlreadyCancelled",
+  // duties-fu-01: a bare Done on the weighing round says what to record
+  // first, rather than the generic lifecycle sentence.
+  [WEIGHING_NEEDS_WEIGHTS_DETAIL]: "serverErrors.weighingNeedsWeights",
 };
 
 // Status-shaped rules where the exact string is less stable than the shape. The backend

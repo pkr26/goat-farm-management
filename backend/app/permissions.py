@@ -385,7 +385,10 @@ def task_role_codes(category: str) -> tuple[str, ...]:
 #   WEIGHING    -> POST /api/animals/{id}/weight       (animals.weight)
 #
 # ("Monthly weighing round — record weights"; without it the round was ticked
-# done with no weight saved.) The remaining categories are closed by the
+# done with no weight saved. The complete endpoint still checks no weight
+# permission, but since duties-fu-01 it refuses the generated herd round until
+# the farm has a weight dated for it: api/tasks.py
+# WEIGHING_NEEDS_WEIGHTS_DETAIL.) The remaining categories are closed by the
 # generic complete endpoint; their side effects (quarantine release, bucket
 # moves, weaning) run server-side under tasks.complete alone. Each
 # husbandry-standards category grows its action permission when the domain

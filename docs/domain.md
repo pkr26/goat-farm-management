@@ -71,7 +71,10 @@ refuse, fail-closed) until a vet records a referenced clearance. The dashboard's
   sets of 250 in animal-id order, with `has_more` and the number still needing it
   (`matching_count`, counted up to 10,000), instead of refusing the bucket; each recorded
   set drops out of the next review. An unlinked or batch-protocol review stays one exact
-  whole-scope snapshot.
+  whole-scope snapshot. The monthly weighing round has no target list, but it completes
+  only once the farm holds a weight dated from 7 days before its due date up to today;
+  until then `POST /api/tasks/{id}/complete` answers 409, and skipping it with a reason
+  stays open (duties-fu-01).
 - **Feed reorder reminder** (feeding-05): an ingredient is *low* while an alert level is
   set and its stock is strictly below it (`FeedInventory.below_reorder_level`; the stock
   page, the duty and the `FEED_REORDER` SMS share this one rule). New ingredients carry

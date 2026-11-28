@@ -7,9 +7,11 @@ role or to them personally (the owner sees everything); only the actionable
 awaiting-review queue is farm-wide for tasks.verify holders. Completed
 history remains assignment-scoped. Duties whose completion means recording data (ULTRASOUND,
 KIDDING_DUE, VACCINE, DEWORMING) must be closed through their linked form,
-not the bare complete endpoint.
+not the bare complete endpoint. The generated monthly weighing round closes
+only once a weight has been recorded for it (or is skipped with a reason).
 """
 
+from datetime import timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -33,6 +35,7 @@ from ..models import (
     TaskCategory,
     TaskStatus,
     User,
+    WeightRecord,
 )
 from ..schemas.common import (
     COMMON_ERROR_RESPONSES,
@@ -90,6 +93,19 @@ FORM_LINKED_TASK_CATEGORIES = frozenset(
         TaskCategory.VACCINE.value,
         TaskCategory.DEWORMING.value,
     }
+)
+
+# The monthly herd weighing round (services/cadence.py
+# ``monthly_weighing_round``) closes on weights, not on a bare Done: it
+# completes only once the farm holds at least one weight dated from this many
+# days before the round's due date up to today. The lead takes a farm that
+# weighs a few days before the sweep issues the round. Skipping with a reason
+# stays open, so a farm with a broken scale closes the round honestly.
+WEIGHING_EVIDENCE_LEAD_DAYS = 7
+# 409 detail for that refusal, byte-pinned in the frontend's
+# server-error-phrases.ts (serverErrors.weighingNeedsWeights).
+WEIGHING_NEEDS_WEIGHTS_DETAIL = (
+    "Record the weights first (animal page › Record weight), or skip this round with a reason"
 )
 
 # Display enrichment loads (TASK_LOADS), task_action_url, task_out and
@@ -283,6 +299,40 @@ async def _batch_has_active_animal(db: AsyncSession, farm: Farm, purchase_batch_
         )
     ).scalar_one_or_none()
     return remaining is not None
+
+
+def _is_herd_weighing_round(task: Task) -> bool:
+    """The generated herd-level weighing round (no animal, no purchase batch)."""
+    return (
+        task.auto_generated
+        and task.category == TaskCategory.WEIGHING.value
+        and task.animal_id is None
+        and task.purchase_batch_id is None
+    )
+
+
+async def _farm_has_round_weights(db: AsyncSession, farm: Farm, task: Task) -> bool:
+    """Does the farm hold a weight dated inside the round's evidence window?
+
+    The window runs from WEIGHING_EVIDENCE_LEAD_DAYS before the round's due
+    date through the farm's today, so an overdue round takes weights recorded
+    after its due date. This is an evidence floor (one weight), not a
+    coverage check. The probe is tenant-scoped by farm_id and lock-free: no
+    API route or retention pass deletes a weight record, so one seen here
+    stays.
+    """
+    probe = (
+        await db.execute(
+            select(WeightRecord.id)
+            .where(
+                WeightRecord.farm_id == farm.id,
+                WeightRecord.date >= task.due_date - timedelta(days=WEIGHING_EVIDENCE_LEAD_DAYS),
+                WeightRecord.date <= today(farm.timezone),
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    return probe is not None
 
 
 def _require_locked_linked_animal_active(task: Task, locked_animals: list[Animal]) -> None:
@@ -754,6 +804,12 @@ async def complete(
             farm.timezone
         ):
             raise lifecycle_conflict(detail="This duty is not due yet")
+        # The herd weighing round records weights: a bare Done with none
+        # recorded would close it with weight_records unchanged, so rations,
+        # the 22 kg doeling and 24 kg sale lines keep reading old weights.
+        # Skip (with a reason) remains the honest close when it cannot be done.
+        if _is_herd_weighing_round(task) and not await _farm_has_round_weights(db, farm, task):
+            raise lifecycle_conflict(detail=WEIGHING_NEEDS_WEIGHTS_DETAIL)
         try:
             await complete_task(
                 db,

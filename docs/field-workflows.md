@@ -86,6 +86,22 @@ Farm-born kids get their own duties; they no longer wait for the next whole-herd
   the pen's last set the dialog closes as usual. An event not linked to a round still
   covers at most 250 animals of a pen at once.
 
+## Monthly weigh day
+
+Every 30 days the board gives the Animal Mover a "Monthly weighing round". Weigh before
+the morning feed (06:00–06:30), grow-out pens first. Gut fill moves live weight by 3–4% in
+the 6–8 hours after a feed: 0.6–0.8 kg on a 20 kg grower, a fifth to two-fifths of its
+month's gain, so only weights taken at the same time of day compare. Record each weight
+before closing the round: open the animal and use "Record weight" (the date is today
+unless you enter the day it was really weighed). These weights size the pens' rations and
+show when a doeling reaches 22 kg for breeding and a male 24 kg for sale. The round closes
+only once the farm has at least one weight dated from 7 days before the round's date up to
+today; Done before that is refused with "Record the weights first", and the round stays
+open. If the round cannot be done (the scale is broken), skip it with a reason instead of
+tapping Done. The worker tablet's duty board has no weight entry yet: until "Weigh a pen"
+(UI-015) ships, write the weights on the weigh sheet and ask a manager to record them and
+close the round on the web app.
+
 ## Going live with health records
 
 The kids' and booster rounds decide whom to list from the doses recorded in the app. On a

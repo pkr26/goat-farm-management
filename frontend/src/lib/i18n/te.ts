@@ -1626,6 +1626,8 @@ const te: Partial<Record<MessageKey, string>> = {
   "serverErrors.feedingVoidNotAllowed":
     "వేరే కార్మికుడి నమోదును గానీ, ముందు రోజుల నమోదును గానీ మేనేజర్ మాత్రమే రద్దు చేయగలరు.",
   "serverErrors.feedingAlreadyCancelled": "ఈ నమోదు ఇప్పటికే రద్దయింది.",
+  "serverErrors.weighingNeedsWeights":
+    "ముందు బరువులు నమోదు చేయండి: ప్రతి మేక పేజీ తెరిచి \"బరువు నమోదు చేయండి\" వాడండి. రౌండ్ చేయలేకపోతే, కారణం రాసి వదిలేయండి.",
   "serverErrors.lifecycleConflict": "ఈ చర్య ప్రస్తుత స్థితికి సరిపోదు — రిఫ్రెష్ చేసి మళ్లీ ప్రయత్నించండి.",
   "serverErrors.quotaExceeded": "ఈ ఫారం యొక్క పరిమితి నిండింది — ముందు ఉన్న అంశాలను పూర్తి చేయండి లేదా తొలగించండి.",
   "serverErrors.staleState": "ఇది ఇతర చోట మారింది — తాజా వెర్షన్‌ను రీలోడ్ చేసి మళ్లీ ప్రయత్నించండి.",
