@@ -66,6 +66,8 @@ import type {
   FeedingHistoryOut,
   FeedingPlanOut,
   FeedingRecordOut,
+  FeedingVoidIn,
+  FeedingVoidOut,
   FinanceOut,
   FindingReviewHistoryApiScreeningFindingsFindingIdReviewsGetParams,
   FinishedFeedStockOut,
@@ -9446,8 +9448,11 @@ export const getFeedingTodayApiFeedingPlanGetUrl = () => {
 /**
  * Today's plan plus the latest 200 dispensing records for today.
  *
- * ``records_total`` remains the truthful full-day count. Clients needing
- * older rows use the paginated ``GET /api/feeding/records`` endpoint.
+ * ``records_total`` remains the truthful full-day count of the rows
+ * ``records`` windows over, cancelled entries included (they carry
+ * ``voided_at``). ``dispensed_totals`` sums only the entries that still
+ * count. Clients needing older rows use the paginated
+ * ``GET /api/feeding/records`` endpoint.
  * ``ration_settings`` lists every bucket with a fixed farm ration or an
  * archived value to restore, including buckets with no animals today.
  * @summary Feeding Today
@@ -9984,6 +9989,165 @@ export const useDispenseApiFeedingDispensePost = <TError = ErrorType<ErrorOut | 
       return useMutation(getDispenseApiFeedingDispensePostMutationOptions(options), queryClient);
     }
 
+export type voidRecordApiFeedingRecordsRecordIdVoidPostResponse200 = {
+  data: FeedingVoidOut
+  status: 200
+}
+
+export type voidRecordApiFeedingRecordsRecordIdVoidPostResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type voidRecordApiFeedingRecordsRecordIdVoidPostResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type voidRecordApiFeedingRecordsRecordIdVoidPostResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type voidRecordApiFeedingRecordsRecordIdVoidPostResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type voidRecordApiFeedingRecordsRecordIdVoidPostResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type voidRecordApiFeedingRecordsRecordIdVoidPostResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type voidRecordApiFeedingRecordsRecordIdVoidPostResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type voidRecordApiFeedingRecordsRecordIdVoidPostResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type voidRecordApiFeedingRecordsRecordIdVoidPostResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type voidRecordApiFeedingRecordsRecordIdVoidPostResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type voidRecordApiFeedingRecordsRecordIdVoidPostResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type voidRecordApiFeedingRecordsRecordIdVoidPostResponseSuccess = (voidRecordApiFeedingRecordsRecordIdVoidPostResponse200) & {
+  headers: Headers;
+};
+export type voidRecordApiFeedingRecordsRecordIdVoidPostResponseError = (voidRecordApiFeedingRecordsRecordIdVoidPostResponse400 | voidRecordApiFeedingRecordsRecordIdVoidPostResponse401 | voidRecordApiFeedingRecordsRecordIdVoidPostResponse403 | voidRecordApiFeedingRecordsRecordIdVoidPostResponse404 | voidRecordApiFeedingRecordsRecordIdVoidPostResponse409 | voidRecordApiFeedingRecordsRecordIdVoidPostResponse413 | voidRecordApiFeedingRecordsRecordIdVoidPostResponse414 | voidRecordApiFeedingRecordsRecordIdVoidPostResponse422 | voidRecordApiFeedingRecordsRecordIdVoidPostResponse429 | voidRecordApiFeedingRecordsRecordIdVoidPostResponse500 | voidRecordApiFeedingRecordsRecordIdVoidPostResponse503) & {
+  headers: Headers;
+};
+
+export type voidRecordApiFeedingRecordsRecordIdVoidPostResponse = (voidRecordApiFeedingRecordsRecordIdVoidPostResponseSuccess | voidRecordApiFeedingRecordsRecordIdVoidPostResponseError)
+
+export const getVoidRecordApiFeedingRecordsRecordIdVoidPostUrl = (recordId: number,) => {
+
+
+
+
+  return `/api/feeding/records/${recordId}/void`
+}
+
+/**
+ * Cancel one dispensing entry, return the stock it debited and,
+ * optionally, record what was really fed instead (ui-bug-04).
+ *
+ * Needs ``feeding.manage``. The person who recorded the entry may cancel it
+ * on the farm day it is dated; the owner and anyone holding
+ * ``feeding.rations`` may cancel or correct any entry, any day (403
+ * otherwise). 404 for an entry of another farm; 409 ``LIFECYCLE_CONFLICT``
+ * when it is already cancelled.
+ *
+ * In one transaction: the entry is locked; exactly the stock it debited
+ * goes back (the ready mix of its recipe, or the dry-stover inventory for
+ * the dry-roughage ration); the ``replacement``, when given, is recorded
+ * for the entry's own date under every POST /dispense rule (400 when the
+ * ready stock is short, 422 for an acidifier ration to a doe bucket without
+ * ``acidifier_acknowledged``), and any refusal leaves the entry as it was;
+ * then the entry is stamped cancelled with the reason and its replacement.
+ * A cancelled entry stays in history and no longer counts toward the plan.
+ * Entries are never edited in place.
+ * @summary Void Record
+ */
+export const voidRecordApiFeedingRecordsRecordIdVoidPost = async (recordId: number,
+    feedingVoidIn: FeedingVoidIn, options?: Parameters<typeof customInstance>[1]): Promise<voidRecordApiFeedingRecordsRecordIdVoidPostResponse> => {
+
+  return customInstance<voidRecordApiFeedingRecordsRecordIdVoidPostResponse>(getVoidRecordApiFeedingRecordsRecordIdVoidPostUrl(recordId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(feedingVoidIn)
+  }
+);}
+
+
+
+
+
+export const getVoidRecordApiFeedingRecordsRecordIdVoidPostMutationOptions = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof voidRecordApiFeedingRecordsRecordIdVoidPost>>, TError,{recordId: number;data: FeedingVoidIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof voidRecordApiFeedingRecordsRecordIdVoidPost>>, TError,{recordId: number;data: FeedingVoidIn}, TContext> => {
+
+const mutationKey = ['voidRecordApiFeedingRecordsRecordIdVoidPost'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof voidRecordApiFeedingRecordsRecordIdVoidPost>>, {recordId: number;data: FeedingVoidIn}> = (props) => {
+          const {recordId,data} = props ?? {};
+
+          return  voidRecordApiFeedingRecordsRecordIdVoidPost(recordId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type VoidRecordApiFeedingRecordsRecordIdVoidPostMutationResult = NonNullable<Awaited<ReturnType<typeof voidRecordApiFeedingRecordsRecordIdVoidPost>>>
+    export type VoidRecordApiFeedingRecordsRecordIdVoidPostMutationBody = FeedingVoidIn
+    export type VoidRecordApiFeedingRecordsRecordIdVoidPostMutationError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+    /**
+ * @summary Void Record
+ */
+export const useVoidRecordApiFeedingRecordsRecordIdVoidPost = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof voidRecordApiFeedingRecordsRecordIdVoidPost>>, TError,{recordId: number;data: FeedingVoidIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof voidRecordApiFeedingRecordsRecordIdVoidPost>>,
+        TError,
+        {recordId: number;data: FeedingVoidIn},
+        TContext
+      > => {
+      return useMutation(getVoidRecordApiFeedingRecordsRecordIdVoidPostMutationOptions(options), queryClient);
+    }
+
 export type feedingHistoryApiFeedingRecordsGetResponse200 = {
   data: FeedingHistoryOut
   status: 200
@@ -10069,7 +10233,9 @@ export const getFeedingHistoryApiFeedingRecordsGetUrl = (params?: FeedingHistory
 }
 
 /**
- * Paginated dispensing history, including backdated records.
+ * Paginated dispensing history, including backdated records and
+ * cancelled entries (marked by ``voided_at``, ``void_reason`` and
+ * ``replaced_by_id``).
  * @summary Feeding History
  */
 export const feedingHistoryApiFeedingRecordsGet = async (params?: FeedingHistoryApiFeedingRecordsGetParams, options?: Parameters<typeof customInstance>[1]): Promise<feedingHistoryApiFeedingRecordsGetResponse> => {

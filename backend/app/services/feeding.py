@@ -1,6 +1,7 @@
 """Feeding."""
 
 import math
+from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
 from typing import Any
@@ -28,6 +29,7 @@ from ..models import (
     FeedInventory,
     FeedRecipe,
     FeedRecipeLine,
+    IngredientCategory,
     Sex,
     Transaction,
     TransactionCategory,
@@ -1050,3 +1052,137 @@ async def record_dispensing(
     db.add(record)
     await db.flush()
     return record
+
+
+@dataclass(frozen=True)
+class DispensingReplacement:
+    """What was really fed instead of a cancelled entry (ui-bug-04)."""
+
+    bucket: str
+    shift: str
+    recipe_code: str
+    qty_kg: float
+    acidifier_acknowledged: bool = False
+
+
+async def _lock_dispensing_stock(
+    db: AsyncSession, farm: Farm, recipe_codes: set[str | None]
+) -> tuple[dict[str, FeedFinishedStock], FeedInventory | None]:
+    """Lock every stock row a cancel-and-replace touches, in one canonical
+    order: the dry-stover inventory row first, then the ready-mix rows by
+    recipe code. mix_feed_batch locks inventory rows before the ready-mix row
+    and record_dispensing locks a single row, so this order cannot invert
+    against either, nor against another cancel-and-replace (A for B against
+    B for A)."""
+    stover: FeedInventory | None = None
+    if DRY_ROUGHAGE in recipe_codes:
+        stover = (
+            await db.execute(
+                select(FeedInventory)
+                .where(
+                    FeedInventory.farm_id == farm.id,
+                    FeedInventory.ingredient == DRY_ROUGHAGE_INGREDIENT,
+                )
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        ).scalar_one_or_none()
+    ready: dict[str, FeedFinishedStock] = {}
+    for code in sorted(code for code in recipe_codes if code and code != DRY_ROUGHAGE):
+        stock = (
+            await db.execute(
+                select(FeedFinishedStock)
+                .where(
+                    FeedFinishedStock.farm_id == farm.id,
+                    FeedFinishedStock.recipe_code == code,
+                )
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        ).scalar_one_or_none()
+        if stock is not None:
+            ready[code] = stock
+    return ready, stover
+
+
+async def void_dispensing(
+    db: AsyncSession,
+    farm: Farm,
+    record: FeedingRecord,
+    *,
+    voided_by_id: int,
+    reason: str,
+    replacement: DispensingReplacement | None = None,
+) -> tuple[FeedingRecord | None, float]:
+    """Cancel one active dispensing record, already locked FOR UPDATE by the
+    caller, and optionally record what was really fed instead.
+
+    Returns exactly the stock the record debited (record_dispensing's debit:
+    the ready mix of its recipe, or the dry-stover inventory row for the
+    dry-roughage ration; a legacy record without a recipe debited nothing),
+    then records the replacement for the record's own date through
+    record_dispensing, whose shortage and acidifier refusals propagate
+    unchanged so the caller's rollback undoes the whole cancel. Finally stamps
+    the void (time, actor, reason, replacement). Returns the replacement and
+    the kg returned to stock."""
+    if record.voided_at is not None:
+        raise ValueError("Feeding record is already cancelled")
+    restored = Decimal(str(record.qty_kg)).quantize(KG_QUANTUM, rounding=ROUND_HALF_UP)
+    codes: set[str | None] = {record.recipe_code}
+    if replacement is not None:
+        codes.add(replacement.recipe_code)
+    ready, stover = await _lock_dispensing_stock(db, farm, codes)
+
+    if record.recipe_code == DRY_ROUGHAGE:
+        if stover is None:
+            # The seeded row the dispense debited cannot be deleted; recreate
+            # it rather than lose the returned stover.
+            stover = FeedInventory(
+                farm_id=farm.id,
+                ingredient=DRY_ROUGHAGE_INGREDIENT,
+                category=IngredientCategory.ROUGHAGE_DRY.value,
+                unit="kg",
+                qty_on_hand=0.0,
+            )
+            db.add(stover)
+        stover.qty_on_hand = float(
+            (Decimal(str(stover.qty_on_hand or 0)) + restored).quantize(
+                KG_QUANTUM, rounding=ROUND_HALF_UP
+            )
+        )
+    elif record.recipe_code:
+        stock = ready.get(record.recipe_code)
+        if stock is None:
+            stock = FeedFinishedStock(
+                farm_id=farm.id, recipe_code=record.recipe_code, qty_on_hand=0.0
+            )
+            db.add(stock)
+        stock.qty_on_hand = float(
+            (Decimal(str(stock.qty_on_hand or 0)) + restored).quantize(
+                KG_QUANTUM, rounding=ROUND_HALF_UP
+            )
+        )
+    else:
+        restored = Decimal(0)
+    await db.flush()
+
+    new_record: FeedingRecord | None = None
+    if replacement is not None:
+        new_record = await record_dispensing(
+            db,
+            farm,
+            replacement.bucket,
+            replacement.shift,
+            replacement.recipe_code,
+            replacement.qty_kg,
+            record.date,
+            created_by_id=voided_by_id,
+            acidifier_acknowledged=replacement.acidifier_acknowledged,
+        )
+
+    record.voided_at = utcnow()
+    record.voided_by_id = voided_by_id
+    record.void_reason = reason
+    record.replaced_by_id = new_record.id if new_record is not None else None
+    await db.flush()
+    return new_record, float(restored)

@@ -136,7 +136,12 @@ describe("FeedingPage language wiring", () => {
     await user.type(within(dialog).getByLabelText("పరిమాణం (కి.గ్రా) *"), "5");
     await user.click(within(dialog).getByRole("button", { name: "నమోదు చేయండి" }));
 
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("మేత నమోదు అయింది."));
+    // ui-bug-04: the toast names the pen, shift, ration and kg recorded.
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        `${enumLabel("bucket", "QUARANTINE", "te")} — ${enumLabel("shift", "MORNING", "te")}: పొడి గ్రాసం మాత్రమే 5.0 కిలోలు నమోదైంది`,
+      ),
+    );
   });
 
   it("renders the dispense dialog fields and zod validation in Telugu", async () => {

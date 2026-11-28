@@ -66,8 +66,8 @@ ones included.
 Two feeding decisions are kept away from the feed crew (ISO/IEC 27001:2022 A.5.3,
 segregation of duties; OWASP ASVS 5.0 8.2.1). Fixing or resetting a pen's daily ration
 (`POST /api/feeding/settings`, `DELETE /api/feeding/settings/{bucket}`) needs
-`feeding.rations` ("Set pen daily rations"), which the Farm Manager preset holds and the
-Feeder preset never does. `feeding.manage` ("Record dispensing, mix batches, receive
+`feeding.rations` ("Set pen daily rations, correct any feeding entry"), which the Farm
+Manager preset holds and the Feeder preset never does. `feeding.manage` ("Record dispensing, mix batches, receive
 stock") no longer sets rations. Receiving feed stays a crew job, but a price on a
 delivery (`price_per_kg` on `POST /api/feeding/inventory/{item_id}/add`, ₹0 included)
 books a FEED expense. So it also needs `finance.manage`, which the owner and the
@@ -78,6 +78,15 @@ split received `feeding.rations` through Alembic revision `424858f3be22`. It app
 every live Farm Manager role that held `feeding.manage` and `feeding.view`. Custom roles
 are not granted it. The migration log lists every other live role that holds
 `feeding.manage` (the Feeder excepted), so the owner can review them.
+
+A mistaken feeding entry is cancelled, never edited or deleted
+(`POST /api/feeding/records/{record_id}/void`, ui-bug-04). It needs `feeding.manage`.
+The person who recorded the entry may cancel it on the farm day it is dated; the owner
+and anyone holding `feeding.rations` may cancel or correct any entry on any day. Anyone
+else gets a 403 (detail "Only a manager can cancel another worker's feeding entry or one
+from an earlier day"). The cancel returns exactly the stock the entry debited and keeps
+the entry in history with its reason; a correction records the replacement for the same
+date in the same transaction.
 
 ## Legacy password imports
 

@@ -112,6 +112,7 @@ from .dashboard import ready_to_move_suggestions
 from .feeding import (
     ACIDIFIER_FOR_DOES_DETAIL,
     AcidifierForDoesError,
+    DispensingReplacement,
     InsufficientFeedError,
     add_feed_stock,
     clear_daily_kg_per_head,
@@ -122,6 +123,7 @@ from .feeding import (
     recipe_for_animal,
     record_dispensing,
     set_daily_kg_per_head,
+    void_dispensing,
 )
 from .finance import (
     claim_insurance_policy,
@@ -200,6 +202,7 @@ __all__ = [
     "BucketDefinition",
     "BucketFeedSetting",
     "BucketMove",
+    "DispensingReplacement",
     "Farm",
     "FarmMembership",
     "FeedInventory",
@@ -298,4 +301,5 @@ __all__ = [
     "vaccination_schedule_for_animal",
     "validated_template",
     "verify_task",
+    "void_dispensing",
 ]

@@ -18,6 +18,7 @@ import {
   useListRecipesApiFeedingRecipesGet,
   useResetSettingApiFeedingSettingsBucketDelete,
   useSaveSettingApiFeedingSettingsPost,
+  useVoidRecordApiFeedingRecordsRecordIdVoidPost,
 } from "@/api/generated/endpoints";
 import {
   DispenseInBucket,
@@ -26,6 +27,8 @@ import {
   PlanLineOutSegment,
   PlanLineOutSettingSource,
   type BucketRationSettingOut,
+  type FeedingPlanOut,
+  type FeedingRecordOut,
   type FeedSettingInBucket,
   type PlanLineOut,
 } from "@/api/generated/models";
@@ -66,6 +69,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ApiError } from "@/lib/api-client";
+import { useAuth } from "@/lib/auth-context";
 import { useMutationError } from "@/lib/mutations";
 import { captureFarmScope } from "@/lib/farm-scope-guard";
 import { farmToday, formatDate, formatNumber } from "@/lib/format";
@@ -125,6 +129,40 @@ function segmentLabel(line: PlanLineOut, language: "en" | "te", t: TFn): string 
  * half of the smallest persisted unit when comparing actual with planned. */
 function meetsPlannedQuantity(actual: number, planned: number): boolean {
   return actual + 0.0005 >= planned;
+}
+
+/** Soft guard before recording (ui-bug-04; WCAG 2.2 SC 3.3.4 "checked"): an
+ *  amount above this multiple of what the plan still asks for that ration and
+ *  shift today needs a confirmation. The factor is a product choice. */
+const OVER_PLAN_FACTOR = 1.5;
+
+/** kg the plan still asks for one ration (bucket + recipe) and shift today,
+ *  from the full-day totals of the entries that still count; null when today's
+ *  plan has no such shift. `excludingKg` leaves out an entry a correction is
+ *  about to cancel. */
+function remainingShiftPlanKg(
+  payload: FeedingPlanOut | undefined,
+  bucket: string,
+  recipe: string,
+  shift: string,
+  excludingKg = 0,
+): number | null {
+  if (!payload) return null;
+  let planned = 0;
+  for (const line of payload.lines) {
+    if (line.bucket !== bucket || line.recipe_code !== recipe) continue;
+    for (const cell of line.shifts.map(toShiftCell)) {
+      if (cell.shift === shift) planned += cell.kg;
+    }
+  }
+  if (!(planned > 0)) return null;
+  let recorded = 0;
+  for (const total of payload.dispensed_totals) {
+    if (total.bucket === bucket && total.recipe_code === recipe && total.shift === shift) {
+      recorded += total.qty_kg;
+    }
+  }
+  return Math.max(0, grams(planned - Math.max(0, recorded - excludingKg)));
 }
 
 /** Below this share of a line's dry-matter need a FIXED farm amount is
@@ -833,6 +871,7 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
   // the read-only "Fixed by farm" badge.
   const canSetRations = can("feeding.rations");
   const canCreateAnimals = can("animals.create");
+  const { user } = useAuth();
   const queryClient = useQueryClient();
   /** value → label maps for the root `items` prop: without them, Base UI's
    * Select.Value renders the raw value in the closed trigger. */
@@ -975,6 +1014,25 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
   recipeOptions.set(DRY_ROUGHAGE, t("feeding.dispense.dryRoughage"));
 
   const dispenseMutation = useDispenseApiFeedingDispensePost();
+  // Undo and Correct (ui-bug-04): a mistaken entry is cancelled (its stock
+  // returned) and, for a correction, replaced in the same request. Entries
+  // are never edited in place.
+  const voidMutation = useVoidRecordApiFeedingRecordsRecordIdVoidPost();
+  const voidFlight = useSingleFlight();
+  /** The entry the dispense dialog is correcting; null while recording. */
+  const [correcting, setCorrecting] = useState<FeedingRecordOut | null>(null);
+  const [correctReason, setCorrectReason] = useState("");
+  const [correctReasonMissing, setCorrectReasonMissing] = useState(false);
+  const [onlyCancel, setOnlyCancel] = useState(false);
+  /** The entry the Undo dialog is about to cancel. */
+  const [undoing, setUndoing] = useState<FeedingRecordOut | null>(null);
+  const [undoReason, setUndoReason] = useState("");
+  const [undoReasonMissing, setUndoReasonMissing] = useState(false);
+  /** An amount over OVER_PLAN_FACTOR x the shift's remaining plan, waiting for
+   *  "Yes, record". `key` pins it to the exact entry it was shown for. */
+  const [overPlan, setOverPlan] = useState<{ key: string; plan: number; qty: number } | null>(
+    null,
+  );
   // The submit button's only guard was react-hook-form's `isSubmitting`, which
   // the header trigger's reset() clears mid-flight — and that reset also
   // re-seeds bucket/recipe, changing the request body enough to mint a NEW
@@ -1004,6 +1062,8 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
   const wBucket = useWatch({ control, name: "bucket" });
   const wRecipeCode = useWatch({ control, name: "recipe_code" });
   const wShift = useWatch({ control, name: "shift" });
+  const wQty = useWatch({ control, name: "qty_kg" });
+  const wDate = useWatch({ control, name: "date" });
   const needsAcidifierAck = (bucket: string, recipeCode: string) =>
     acidifierCautionBuckets.has(bucket) && acidifierCodes.has(recipeCode);
   // For a bucket that may hold pregnant or lactating does, the acidifier
@@ -1025,7 +1085,154 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
   );
   const acidifierAckNeeded = needsAcidifierAck(wBucket, wRecipeCode);
 
-  async function onDispense(values: DispenseValues) {
+  const recipeLabel = (code: string | null | undefined) =>
+    code ? (recipeOptions.get(code) ?? code) : "—";
+  /** "14.4 kg Maintenance 75:25 → Breeding, Morning": what an entry recorded. */
+  const entryVars = (entry: { qty_kg: number; recipe_code?: string | null; bucket: string; shift: string }) => ({
+    qty: formatPersistedKg(entry.qty_kg),
+    mix: recipeLabel(entry.recipe_code),
+    pen: enumLabel("bucket", entry.bucket, language),
+    shift: enumLabel("shift", entry.shift, language),
+  });
+  const entrySummary = (entry: FeedingRecordOut) => t("feeding.entry.summary", entryVars(entry));
+
+  /** The identity an over-plan confirmation is good for: the entry being
+   *  corrected, the ration, the shift, the stored kg and the date. */
+  function overPlanKey(
+    bucket: string,
+    shift: string,
+    recipe: string,
+    qtyKg: number,
+    date: string,
+  ): string {
+    return JSON.stringify([correcting?.id ?? null, bucket, shift, recipe, qtyKg, date]);
+  }
+
+  /** The soft over-plan guard: only today's plan is known, so a backdated or
+   *  off-plan entry is not checked. A correction leaves out the entry it
+   *  cancels when that entry fed the same ration and shift today. */
+  function overPlanFor(values: DispenseValues): { key: string; plan: number; qty: number } | null {
+    if (values.date !== farmToday()) return null;
+    const original = correcting;
+    const excludingKg =
+      original &&
+      original.voided_at == null &&
+      original.date === values.date &&
+      original.bucket === values.bucket &&
+      original.recipe_code === values.recipe_code &&
+      original.shift === values.shift
+        ? original.qty_kg
+        : 0;
+    const remaining = remainingShiftPlanKg(
+      payload,
+      values.bucket,
+      values.recipe_code,
+      values.shift,
+      excludingKg,
+    );
+    const qty = quantizePersistedKg(values.qty_kg);
+    if (remaining == null || qty <= OVER_PLAN_FACTOR * remaining + MIN_PERSISTED_KG) return null;
+    return {
+      key: overPlanKey(values.bucket, values.shift, values.recipe_code, qty, values.date),
+      plan: remaining,
+      qty,
+    };
+  }
+
+  const liveOverPlanKey = overPlanKey(
+    wBucket,
+    wShift,
+    wRecipeCode,
+    quantizePersistedKg(Number(wQty)),
+    String(wDate ?? ""),
+  );
+  // A changed amount, ration, shift or date drops a stale warning.
+  const overPlanShown = overPlan !== null && overPlan.key === liveOverPlanKey ? overPlan : null;
+
+  function dispensedToast(values: DispenseValues, storedKg: number): string {
+    return t("feeding.dispensedToast", entryVars({ ...values, qty_kg: storedKg }));
+  }
+
+  function voidErrorToast(err: unknown) {
+    toast.error(mutationErrorMessage(err, t("common.somethingWentWrong")));
+    // Cancelled elsewhere first: show it as cancelled.
+    if (err instanceof ApiError && err.status === 409) invalidateFarmData(queryClient);
+  }
+
+  /** Cancel one entry without a replacement (Undo, or Correct's "only
+   *  cancel it"). Returns whether it was cancelled. */
+  async function cancelEntry(entry: FeedingRecordOut, reason: string): Promise<boolean> {
+    const farmScope = captureFarmScope();
+    try {
+      const result = await voidMutation.mutateAsync({ recordId: entry.id, data: { reason } });
+      if (!farmScope()) return false;
+      const restored =
+        result.status === 200 && typeof result.data?.restored_kg === "number"
+          ? result.data.restored_kg
+          : entry.qty_kg;
+      toast.success(t("feeding.void.toast", { qty: formatPersistedKg(restored) }));
+      invalidateFarmData(queryClient);
+      return true;
+    } catch (err) {
+      if (farmScope()) voidErrorToast(err);
+      return false;
+    }
+  }
+
+  async function confirmUndo() {
+    const entry = undoing;
+    if (!entry) return;
+    const reason = undoReason.trim();
+    if (!reason) {
+      setUndoReasonMissing(true);
+      return;
+    }
+    await voidFlight.run(async () => {
+      if (await cancelEntry(entry, reason)) setUndoing(null);
+    });
+  }
+
+  function openUndo(entry: FeedingRecordOut) {
+    setUndoReason(t("feeding.void.defaultReason"));
+    setUndoReasonMissing(false);
+    setUndoing(entry);
+  }
+
+  function openCorrect(entry: FeedingRecordOut) {
+    reset({
+      bucket: entry.bucket as DispenseValues["bucket"],
+      shift: entry.shift as DispenseValues["shift"],
+      recipe_code: entry.recipe_code ?? "",
+      qty_kg: entry.qty_kg,
+      date: entry.date,
+      acidifier_acknowledged: false,
+    });
+    setCorrecting(entry);
+    setCorrectReason(t("feeding.void.defaultReason"));
+    setCorrectReasonMissing(false);
+    setOnlyCancel(false);
+    setOverPlan(null);
+    setDispenseOpen(true);
+  }
+
+  async function onCancelOnly(entry: FeedingRecordOut) {
+    const reason = correctReason.trim();
+    if (!reason) {
+      setCorrectReasonMissing(true);
+      return;
+    }
+    await dispenseFlight.run(async () => {
+      if (await cancelEntry(entry, reason)) setDispenseOpen(false);
+    });
+  }
+
+  async function onDispense(values: DispenseValues, overPlanConfirmed: boolean) {
+    const entry = correcting;
+    const reason = correctReason.trim();
+    if (entry && !reason) {
+      setCorrectReasonMissing(true);
+      return;
+    }
     const acknowledgementNeeded = needsAcidifierAck(values.bucket, values.recipe_code);
     if (acknowledgementNeeded && values.acidifier_acknowledged !== true) {
       setError("acidifier_acknowledged", {
@@ -1034,28 +1241,58 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
       });
       return;
     }
+    const over = overPlanFor(values);
+    if (over && !(overPlanConfirmed && overPlan?.key === over.key)) {
+      setOverPlan(over);
+      return;
+    }
+    const fed = {
+      bucket: values.bucket,
+      shift: values.shift,
+      recipe_code: values.recipe_code,
+      qty_kg: values.qty_kg,
+    };
+    // Sent only when it applies: every other request body stays exactly
+    // what it was before the field existed.
+    const acknowledgement = acknowledgementNeeded ? { acidifier_acknowledged: true } : {};
     await dispenseFlight.run(async () => {
       const farmScope = captureFarmScope();
       try {
-        await dispenseMutation.mutateAsync({
-          data: {
-            bucket: values.bucket,
-            shift: values.shift,
-            recipe_code: values.recipe_code,
-            qty_kg: values.qty_kg,
-            date: values.date || null,
-            // Sent only when it applies: every other request body stays
-            // exactly what it was before the field existed.
-            ...(acknowledgementNeeded ? { acidifier_acknowledged: true } : {}),
-          },
-        });
-        if (!farmScope()) return;
-        toast.success(t("feeding.dispensedToast"));
+        if (entry) {
+          // Correct: cancel and replace in one request, for the entry's date.
+          const result = await voidMutation.mutateAsync({
+            recordId: entry.id,
+            data: { reason, replacement: { ...fed, ...acknowledgement } },
+          });
+          if (!farmScope()) return;
+          const body = result.status === 200 ? result.data : undefined;
+          const restored =
+            typeof body?.restored_kg === "number" ? body.restored_kg : entry.qty_kg;
+          const recorded =
+            typeof body?.replacement?.qty_kg === "number"
+              ? body.replacement.qty_kg
+              : quantizePersistedKg(values.qty_kg);
+          toast.success(
+            `${t("feeding.void.toast", { qty: formatPersistedKg(restored) })} ${dispensedToast(values, recorded)}`,
+          );
+        } else {
+          const result = await dispenseMutation.mutateAsync({
+            data: { ...fed, date: values.date || null, ...acknowledgement },
+          });
+          if (!farmScope()) return;
+          const stored =
+            result.status === 201 && typeof result.data?.qty_kg === "number"
+              ? result.data.qty_kg
+              : quantizePersistedKg(values.qty_kg);
+          toast.success(dispensedToast(values, stored));
+        }
+        setOverPlan(null);
         invalidateFarmData(queryClient);
         setDispenseOpen(false);
       } catch (err) {
         if (!farmScope()) return;
-        toast.error(mutationErrorMessage(err, t("common.somethingWentWrong")));
+        if (entry) voidErrorToast(err);
+        else toast.error(mutationErrorMessage(err, t("common.somethingWentWrong")));
       }
     });
   }
@@ -1183,6 +1420,8 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                   date: farmToday(),
                   acidifier_acknowledged: false,
                 });
+                setCorrecting(null);
+                setOverPlan(null);
                 setDispenseOpen(true);
               }}
             >
@@ -1512,19 +1751,83 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                 <TableHead>{t("feeding.log.col.bucket")}</TableHead>
                 <TableHead>{t("feeding.log.col.recipe")}</TableHead>
                 <TableHead className="text-right">{t("feeding.log.col.qty")}</TableHead>
+                {canManage && (
+                  <TableHead className="text-right">{t("feeding.log.col.actions")}</TableHead>
+                )}
               </TableRow>
             </TableHeader>
             <TableBody>
-              {payload.records.map((r) => (
-                <TableRow key={r.id}>
-                  <TableCell>{enumLabel("shift", r.shift, language)}</TableCell>
-                  <TableCell>{enumLabel("bucket", r.bucket, language)}</TableCell>
-                  <TableCell>{r.recipe_code || "—"}</TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {formatPersistedKg(r.qty_kg)}
-                  </TableCell>
-                </TableRow>
-              ))}
+              {payload.records.map((r) => {
+                const voided = r.voided_at != null;
+                // The API's rule (ui-bug-04): the person who recorded an
+                // entry undoes it on the farm day it is dated; feeding.rations
+                // (the owner and the farm manager) corrects any entry. Both
+                // need the crew right to record feeding.
+                const canUndo =
+                  canManage &&
+                  !voided &&
+                  user != null &&
+                  r.created_by_id === user.id &&
+                  r.date === today;
+                const canCorrect = canManage && canSetRations && !voided;
+                const struck = voided ? "line-through" : undefined;
+                return (
+                  <TableRow
+                    key={r.id}
+                    data-testid={`entry-${r.id}`}
+                    data-voided={voided ? "true" : "false"}
+                    className={voided ? "text-muted-foreground" : undefined}
+                  >
+                    <TableCell>
+                      <span className={struck}>{enumLabel("shift", r.shift, language)}</span>
+                    </TableCell>
+                    <TableCell>
+                      <span className={struck}>{enumLabel("bucket", r.bucket, language)}</span>
+                    </TableCell>
+                    <TableCell>
+                      <span className={struck}>{r.recipe_code || "—"}</span>
+                      {voided && (
+                        <span data-testid={`entry-voided-${r.id}`} className="block text-xs">
+                          {t("feeding.entry.voided", { reason: r.void_reason ?? "" })}
+                        </span>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      <span className={struck}>{formatPersistedKg(r.qty_kg)}</span>
+                    </TableCell>
+                    {canManage && (
+                      <TableCell className="text-right">
+                        <div className="flex justify-end gap-2">
+                          {canUndo && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              data-testid={`entry-undo-${r.id}`}
+                              disabled={voidFlight.pending || dispenseFlight.pending}
+                              onClick={() => openUndo(r)}
+                            >
+                              {t("feeding.entry.undo")}
+                            </Button>
+                          )}
+                          {canCorrect && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              data-testid={`entry-correct-${r.id}`}
+                              disabled={voidFlight.pending || dispenseFlight.pending}
+                              onClick={() => openCorrect(r)}
+                            >
+                              {t("feeding.entry.correct")}
+                            </Button>
+                          )}
+                        </div>
+                      </TableCell>
+                    )}
+                  </TableRow>
+                );
+              })}
             </TableBody>
           </Table>
         )}
@@ -1613,24 +1916,37 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
             {/* Below md the 5-column history becomes a card per entry —
              * quantities stay right-aligned tabular-nums. */}
             <div className="space-y-2 md:hidden">
-              {history.records.map((record) => (
-                <div
-                  key={record.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card p-3 shadow-xs"
-                >
-                  <div>
-                    <p className="text-sm font-medium">{formatDate(record.date)}</p>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                      {enumLabel("shift", record.shift, language)} ·{" "}
-                      {enumLabel("bucket", record.bucket, language)} ·{" "}
-                      {record.recipe_code || "—"}
-                    </p>
+              {history.records.map((record) => {
+                const voided = record.voided_at != null;
+                return (
+                  <div
+                    key={record.id}
+                    data-voided={voided ? "true" : "false"}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card p-3 shadow-xs"
+                  >
+                    <div>
+                      <p className="text-sm font-medium">{formatDate(record.date)}</p>
+                      <p
+                        className={`mt-0.5 text-xs text-muted-foreground${voided ? " line-through" : ""}`}
+                      >
+                        {enumLabel("shift", record.shift, language)} ·{" "}
+                        {enumLabel("bucket", record.bucket, language)} ·{" "}
+                        {record.recipe_code || "—"}
+                      </p>
+                      {voided && (
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          {t("feeding.entry.voided", { reason: record.void_reason ?? "" })}
+                        </p>
+                      )}
+                    </div>
+                    <span
+                      className={`tabular-nums font-medium${voided ? " text-muted-foreground line-through" : ""}`}
+                    >
+                      {formatPersistedKg(record.qty_kg)} kg
+                    </span>
                   </div>
-                  <span className="tabular-nums font-medium">
-                    {formatPersistedKg(record.qty_kg)} kg
-                  </span>
-                </div>
-              ))}
+                );
+              })}
             </div>
             <div className="hidden md:block">
             <Table className="min-w-[640px]">
@@ -1644,17 +1960,40 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {history.records.map((record) => (
-                  <TableRow key={record.id}>
-                    <TableCell>{formatDate(record.date)}</TableCell>
-                    <TableCell>{enumLabel("shift", record.shift, language)}</TableCell>
-                    <TableCell>{enumLabel("bucket", record.bucket, language)}</TableCell>
-                    <TableCell>{record.recipe_code || "—"}</TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {formatPersistedKg(record.qty_kg)}
-                    </TableCell>
-                  </TableRow>
-                ))}
+                {history.records.map((record) => {
+                  const voided = record.voided_at != null;
+                  const struck = voided ? "line-through" : undefined;
+                  return (
+                    <TableRow
+                      key={record.id}
+                      data-voided={voided ? "true" : "false"}
+                      className={voided ? "text-muted-foreground" : undefined}
+                    >
+                      <TableCell>
+                        <span className={struck}>{formatDate(record.date)}</span>
+                      </TableCell>
+                      <TableCell>
+                        <span className={struck}>{enumLabel("shift", record.shift, language)}</span>
+                      </TableCell>
+                      <TableCell>
+                        <span className={struck}>
+                          {enumLabel("bucket", record.bucket, language)}
+                        </span>
+                      </TableCell>
+                      <TableCell>
+                        <span className={struck}>{record.recipe_code || "—"}</span>
+                        {voided && (
+                          <span className="block text-xs">
+                            {t("feeding.entry.voided", { reason: record.void_reason ?? "" })}
+                          </span>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        <span className={struck}>{formatPersistedKg(record.qty_kg)}</span>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
               </TableBody>
             </Table>
             </div>
@@ -1674,10 +2013,64 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
       <Dialog open={dispenseOpen} onOpenChange={setDispenseOpen}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>{t("feeding.recordDispensing")}</DialogTitle>
+            <DialogTitle>
+              {correcting ? t("feeding.correct.title") : t("feeding.recordDispensing")}
+            </DialogTitle>
+            {correcting && (
+              <DialogDescription>{t("feeding.correct.description")}</DialogDescription>
+            )}
           </DialogHeader>
-          <form onSubmit={handleSubmit(onDispense)} className="space-y-4" noValidate>
+          <form
+            onSubmit={(event) => {
+              if (correcting && onlyCancel) {
+                event.preventDefault();
+                void onCancelOnly(correcting);
+                return;
+              }
+              void handleSubmit((values) => onDispense(values, false))(event);
+            }}
+            className="space-y-4"
+            noValidate
+          >
             <fieldset disabled={isSubmitting || dispenseFlight.pending} className="contents">
+            {correcting && (
+              <div className="space-y-3" data-testid="correct-entry">
+                <p className="text-sm font-medium" data-testid="correct-original">
+                  {t("feeding.correct.original", { entry: entrySummary(correcting) })}
+                </p>
+                <div className="space-y-1.5">
+                  <Label htmlFor="correct-reason">{t("feeding.void.reasonLabel")}</Label>
+                  <Input
+                    id="correct-reason"
+                    value={correctReason}
+                    maxLength={255}
+                    aria-invalid={correctReasonMissing || undefined}
+                    aria-describedby={correctReasonMissing ? "correct-reason-error" : undefined}
+                    onChange={(event) => {
+                      setCorrectReason(event.target.value);
+                      if (event.target.value.trim()) setCorrectReasonMissing(false);
+                    }}
+                  />
+                  {correctReasonMissing && (
+                    <p id="correct-reason-error" role="alert" className="text-sm text-destructive">
+                      {t("feeding.void.reasonRequired")}
+                    </p>
+                  )}
+                </div>
+                <div className="flex items-start gap-2">
+                  <Checkbox
+                    id="correct-only-cancel"
+                    data-testid="correct-only-cancel"
+                    checked={onlyCancel}
+                    onCheckedChange={(checked) => setOnlyCancel(checked === true)}
+                  />
+                  <Label htmlFor="correct-only-cancel" className="font-normal">
+                    {t("feeding.correct.onlyCancel")}
+                  </Label>
+                </div>
+              </div>
+            )}
+            {!(correcting && onlyCancel) && (
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="dispense-bucket">{t("feeding.dispense.bucketLabel")}</Label>
@@ -1851,6 +2244,8 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                   id="dispense_date"
                   type="date"
                   max={today}
+                  // A correction is recorded for the cancelled entry's own date.
+                  readOnly={correcting !== null}
                   aria-invalid={Boolean(errors.date) || undefined}
                   aria-describedby={errors.date ? "dispense-date-error" : undefined}
                   {...register("date")}
@@ -1862,13 +2257,118 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                 )}
               </div>
             </div>
+            )}
+            {overPlanShown && !(correcting && onlyCancel) && (
+              <div
+                role="alert"
+                data-testid="dispense-over-plan"
+                data-tone="warning"
+                className="space-y-3 rounded-lg border border-warning/40 bg-warning-tint/50 p-3 text-sm text-warning-tint-foreground"
+              >
+                <p className="flex gap-2 font-medium">
+                  <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                  <span>
+                    {t("feeding.overPlan.confirm", {
+                      plan: formatPersistedKg(overPlanShown.plan),
+                      qty: formatPersistedKg(overPlanShown.qty),
+                    })}
+                  </span>
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    data-testid="dispense-over-plan-confirm"
+                    onClick={() => void handleSubmit((values) => onDispense(values, true))()}
+                  >
+                    {t("feeding.overPlan.yes", { qty: formatPersistedKg(overPlanShown.qty) })}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setOverPlan(null);
+                      document.getElementById("qty_kg")?.focus();
+                    }}
+                  >
+                    {t("feeding.overPlan.change")}
+                  </Button>
+                </div>
+              </div>
+            )}
             <DialogFooter>
               <Button type="submit" disabled={isSubmitting || dispenseFlight.pending}>
                 {isSubmitting || dispenseFlight.pending
-                  ? t("feeding.recording")
-                  : t("feeding.record")}
+                  ? correcting
+                    ? t("feeding.saving")
+                    : t("feeding.recording")
+                  : correcting
+                    ? onlyCancel
+                      ? t("feeding.void.confirm")
+                      : t("feeding.correct.submit")
+                    : t("feeding.record")}
               </Button>
             </DialogFooter>
+            </fieldset>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={undoing !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen && !voidFlight.pending) setUndoing(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{t("feeding.void.title")}</DialogTitle>
+            <DialogDescription data-testid="undo-entry">
+              {undoing ? entrySummary(undoing) : null}
+            </DialogDescription>
+          </DialogHeader>
+          <p className="text-sm">
+            {t("feeding.void.description", {
+              qty: formatPersistedKg(undoing?.qty_kg ?? 0),
+            })}
+          </p>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void confirmUndo();
+            }}
+            className="space-y-4"
+            noValidate
+          >
+            <fieldset disabled={voidFlight.pending} className="contents">
+              <div className="space-y-1.5">
+                <Label htmlFor="undo-reason">{t("feeding.void.reasonLabel")}</Label>
+                <Input
+                  id="undo-reason"
+                  value={undoReason}
+                  maxLength={255}
+                  aria-invalid={undoReasonMissing || undefined}
+                  aria-describedby={undoReasonMissing ? "undo-reason-error" : undefined}
+                  onChange={(event) => {
+                    setUndoReason(event.target.value);
+                    if (event.target.value.trim()) setUndoReasonMissing(false);
+                  }}
+                />
+                {undoReasonMissing && (
+                  <p id="undo-reason-error" role="alert" className="text-sm text-destructive">
+                    {t("feeding.void.reasonRequired")}
+                  </p>
+                )}
+              </div>
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={() => setUndoing(null)}>
+                  {t("feeding.void.keep")}
+                </Button>
+                <Button type="submit" variant="destructive" data-testid="undo-confirm">
+                  {voidFlight.pending ? t("feeding.void.cancelling") : t("feeding.void.confirm")}
+                </Button>
+              </DialogFooter>
             </fieldset>
           </form>
         </DialogContent>

@@ -81,7 +81,9 @@ def _presets() -> dict[str, set[str]]:
 # ---------------------------------------------------------------------------
 def test_feeding_rations_is_a_catalog_permission_of_its_own() -> None:
     labels = dict(PERMISSIONS)
-    assert labels["feeding.rations"] == "Set pen daily rations"
+    # ui-bug-04: the same holder corrects any feeding entry, and the role
+    # editor says so.
+    assert labels["feeding.rations"] == "Set pen daily rations, correct any feeding entry"
     # The crew's permission no longer claims to "add stock": it receives it,
     # and the price belongs to whoever records money.
     assert labels["feeding.manage"] == "Record dispensing, mix batches, receive stock"
@@ -233,7 +235,10 @@ async def test_the_role_editor_requires_the_feeding_view_for_rations(
     assert refused.status_code == 400, refused.text
     assert refused.json()["detail"] == "Permission 'feeding.rations' requires 'feeding.view'."
     team = (await client.get("/api/team", headers=owner)).json()
-    assert team["permission_labels"]["feeding.rations"] == "Set pen daily rations"
+    assert (
+        team["permission_labels"]["feeding.rations"]
+        == "Set pen daily rations, correct any feeding entry"
+    )
     feeding_group = next(g for g in team["permission_groups"] if g["group"] == "Feeding")
     assert feeding_group["codes"] == ["feeding.view", "feeding.manage", "feeding.rations"]
 

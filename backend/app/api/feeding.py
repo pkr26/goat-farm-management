@@ -20,7 +20,12 @@ from ..models.feed_rules import (
     recipe_salt_kg_per_100kg,
 )
 from ..schemas.animals import BucketStr
-from ..schemas.common import COMMON_ERROR_RESPONSES, MAX_INT32_ID, MAX_PAGE_OFFSET
+from ..schemas.common import (
+    COMMON_ERROR_RESPONSES,
+    MAX_INT32_ID,
+    MAX_PAGE_OFFSET,
+    lifecycle_conflict,
+)
 from ..schemas.feeding import (
     BucketAllocationOut,
     BucketRationSettingOut,
@@ -29,6 +34,8 @@ from ..schemas.feeding import (
     FeedingHistoryOut,
     FeedingPlanOut,
     FeedingRecordOut,
+    FeedingVoidIn,
+    FeedingVoidOut,
     FeedInventoryOut,
     FeedRecipeOut,
     FeedSettingIn,
@@ -41,6 +48,7 @@ from ..schemas.feeding import (
 from ..services import (
     DRY_ROUGHAGE,
     AcidifierForDoesError,
+    DispensingReplacement,
     InsufficientFeedError,
     RequiredIdempotencyKey,
     add_feed_stock,
@@ -52,6 +60,7 @@ from ..services import (
     record_dispensing,
     require_farm_not_future,
     set_daily_kg_per_head,
+    void_dispensing,
 )
 from ..utils import business_date, today
 
@@ -69,13 +78,23 @@ FeedingRations = Annotated[set[str], Depends(require_perm("feeding.rations"))]
 # byte-exact sentence (lib/server-error-phrases.ts PHRASES) to its catalog.
 FEED_PRICE_NEEDS_FINANCE_DETAIL = "Only someone who records money can enter a feed price"
 
+# 403 / 409 from POST /api/feeding/records/{record_id}/void (ui-bug-04). Fixed
+# sentences: lib/server-error-phrases.ts PHRASES maps them byte-exact.
+FEEDING_VOID_NOT_ALLOWED_DETAIL = (
+    "Only a manager can cancel another worker's feeding entry or one from an earlier day"
+)
+FEEDING_ALREADY_VOIDED_DETAIL = "This feeding entry was already cancelled"
+
 
 @router.get("/plan")
 async def feeding_today(db: DbSession, farm: CurrentFarm, perms: FeedingView) -> FeedingPlanOut:
     """Today's plan plus the latest 200 dispensing records for today.
 
-    ``records_total`` remains the truthful full-day count. Clients needing
-    older rows use the paginated ``GET /api/feeding/records`` endpoint.
+    ``records_total`` remains the truthful full-day count of the rows
+    ``records`` windows over, cancelled entries included (they carry
+    ``voided_at``). ``dispensed_totals`` sums only the entries that still
+    count. Clients needing older rows use the paginated
+    ``GET /api/feeding/records`` endpoint.
     ``ration_settings`` lists every bucket with a fixed farm ration or an
     archived value to restore, including buckets with no animals today.
     """
@@ -85,6 +104,10 @@ async def feeding_today(db: DbSession, farm: CurrentFarm, perms: FeedingView) ->
         FeedingRecord.farm_id == farm.id,
         FeedingRecord.date == plan_date,
     )
+    # ``records`` and ``records_total`` list every entry of the day, cancelled
+    # ones included (marked by voided_at) so Today's entries can show them;
+    # ``dispensed_totals``, which decides whether a shift is done, sums only
+    # the entries that still count (ui-bug-04).
     records_total = (
         await db.execute(select(func.count(FeedingRecord.id)).where(*record_scope))
     ).scalar_one()
@@ -108,7 +131,7 @@ async def feeding_today(db: DbSession, farm: CurrentFarm, perms: FeedingView) ->
                 FeedingRecord.shift,
                 func.sum(FeedingRecord.qty_kg).label("qty_kg"),
             )
-            .where(*record_scope)
+            .where(*record_scope, FeedingRecord.voided_at.is_(None))
             .group_by(
                 FeedingRecord.bucket,
                 FeedingRecord.recipe_code,
@@ -265,6 +288,110 @@ async def dispense(
     )
 
 
+@router.post("/records/{record_id}/void")
+async def void_record(
+    record_id: int,
+    payload: FeedingVoidIn,
+    response: Response,
+    db: DbSession,
+    user: CurrentUser,
+    farm: CurrentFarm,
+    perms: FeedingManage,
+    # Required like /dispense: a cancel returns stock, and a replayed
+    # correction must not record its replacement twice.
+    idempotency_key: RequiredIdempotencyKey,
+) -> FeedingVoidOut:
+    """Cancel one dispensing entry, return the stock it debited and,
+    optionally, record what was really fed instead (ui-bug-04).
+
+    Needs ``feeding.manage``. The person who recorded the entry may cancel it
+    on the farm day it is dated; the owner and anyone holding
+    ``feeding.rations`` may cancel or correct any entry, any day (403
+    otherwise). 404 for an entry of another farm; 409 ``LIFECYCLE_CONFLICT``
+    when it is already cancelled.
+
+    In one transaction: the entry is locked; exactly the stock it debited
+    goes back (the ready mix of its recipe, or the dry-stover inventory for
+    the dry-roughage ration); the ``replacement``, when given, is recorded
+    for the entry's own date under every POST /dispense rule (400 when the
+    ready stock is short, 422 for an acidifier ration to a doe bucket without
+    ``acidifier_acknowledged``), and any refusal leaves the entry as it was;
+    then the entry is stamped cancelled with the reason and its replacement.
+    A cancelled entry stays in history and no longer counts toward the plan.
+    Entries are never edited in place.
+    """
+
+    async def mutate() -> FeedingVoidOut:
+        record: FeedingRecord | None = None
+        if 1 <= record_id <= MAX_INT32_ID:
+            # FOR UPDATE: a concurrent cancel of the same entry waits here and
+            # then sees it cancelled (409), so its stock goes back once.
+            record = (
+                await db.execute(
+                    select(FeedingRecord)
+                    .where(FeedingRecord.id == record_id, FeedingRecord.farm_id == farm.id)
+                    .with_for_update()
+                )
+            ).scalar_one_or_none()
+        if record is None or record.farm_id != farm.id:
+            raise HTTPException(status_code=404, detail="Feeding record not found")
+        own_entry_today = record.created_by_id == user.id and record.date == today(farm.timezone)
+        # The owner's effective permission set holds every code.
+        if not own_entry_today and "feeding.rations" not in perms:
+            note_transient_security_signal("rbac.denied")
+            raise HTTPException(status_code=403, detail=FEEDING_VOID_NOT_ALLOWED_DETAIL)
+        if record.voided_at is not None:
+            raise lifecycle_conflict(detail=FEEDING_ALREADY_VOIDED_DETAIL)
+        replacement: DispensingReplacement | None = None
+        if payload.replacement is not None:
+            code = payload.replacement.recipe_code
+            if code != DRY_ROUGHAGE:
+                known = await db.execute(select(FeedRecipe.id).where(FeedRecipe.code == code))
+                if known.scalar_one_or_none() is None:
+                    raise HTTPException(status_code=400, detail=f"Unknown recipe {code}")
+            replacement = DispensingReplacement(
+                bucket=payload.replacement.bucket,
+                shift=payload.replacement.shift,
+                recipe_code=code,
+                qty_kg=payload.replacement.qty_kg,
+                acidifier_acknowledged=payload.replacement.acidifier_acknowledged,
+            )
+        try:
+            new_record, restored_kg = await void_dispensing(
+                db,
+                farm,
+                record,
+                voided_by_id=user.id,
+                reason=payload.reason,
+                replacement=replacement,
+            )
+        except AcidifierForDoesError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        except (InsufficientFeedError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
+        return FeedingVoidOut(
+            voided=FeedingRecordOut.model_validate(record),
+            replacement=(
+                FeedingRecordOut.model_validate(new_record) if new_record is not None else None
+            ),
+            restored_kg=restored_kg,
+        )
+
+    return await execute_idempotent(
+        db,
+        http_response=response,
+        key=idempotency_key,
+        farm_id=farm.id,
+        actor_id=user.id,
+        operation="POST /api/feeding/records/{record_id}/void",
+        payload=payload,
+        path_identity={"record_id": record_id},
+        success_status=200,
+        response_type=FeedingVoidOut,
+        mutate=mutate,
+    )
+
+
 @router.get("/records")
 async def feeding_history(
     db: DbSession,
@@ -275,7 +402,9 @@ async def feeding_history(
     limit: Annotated[int, Query(ge=1, le=200)] = 100,
     offset: Annotated[int, Query(ge=0, le=MAX_PAGE_OFFSET)] = 0,
 ) -> FeedingHistoryOut:
-    """Paginated dispensing history, including backdated records."""
+    """Paginated dispensing history, including backdated records and
+    cancelled entries (marked by ``voided_at``, ``void_reason`` and
+    ``replaced_by_id``)."""
     if date_from is not None and date_to is not None and date_from > date_to:
         raise HTTPException(status_code=400, detail="date_from must be on or before date_to")
     stmt = select(FeedingRecord).where(FeedingRecord.farm_id == farm.id)

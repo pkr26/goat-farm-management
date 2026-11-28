@@ -254,7 +254,10 @@ export function isIdempotencyProtectedMutation(url: string, method?: string): bo
     // client still sends it for single-retry coalescing.
     path === "/api/feeding/dispense" ||
     path === "/api/feeding/mix" ||
-    /^\/api\/feeding\/inventory\/\d+\/add$/.test(path)
+    /^\/api\/feeding\/inventory\/\d+\/add$/.test(path) ||
+    // Cancelling a feeding entry returns its stock and may record a
+    // replacement (ui-bug-04): the server REQUIRES the key.
+    /^\/api\/feeding\/records\/\d+\/void$/.test(path)
   );
 }
 

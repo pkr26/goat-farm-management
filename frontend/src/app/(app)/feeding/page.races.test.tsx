@@ -105,7 +105,9 @@ describe("FeedingPage dispensing — in-flight double-submit", () => {
     const trigger = screen.getByRole("button", { name: "Record dispensing" });
     await user.click(trigger);
     const dialog = await screen.findByRole("dialog");
-    await user.type(within(dialog).getByLabelText("Quantity (kg) *"), "500");
+    // The morning plan's 8 kg: an amount far over the plan would first ask
+    // for the over-plan confirmation (ui-bug-04), which is not this test.
+    await user.type(within(dialog).getByLabelText("Quantity (kg) *"), "8");
     await user.click(within(dialog).getByRole("button", { name: "Record" }));
 
     await waitFor(() => expect(dispenseCalls).toBe(1));

@@ -10423,7 +10423,7 @@
           "feeding"
         ],
         "summary": "Feeding Today",
-        "description": "Today's plan plus the latest 200 dispensing records for today.\n\n``records_total`` remains the truthful full-day count. Clients needing\nolder rows use the paginated ``GET /api/feeding/records`` endpoint.\n``ration_settings`` lists every bucket with a fixed farm ration or an\narchived value to restore, including buckets with no animals today.",
+        "description": "Today's plan plus the latest 200 dispensing records for today.\n\n``records_total`` remains the truthful full-day count of the rows\n``records`` windows over, cancelled entries included (they carry\n``voided_at``). ``dispensed_totals`` sums only the entries that still\ncount. Clients needing older rows use the paginated\n``GET /api/feeding/records`` endpoint.\n``ration_settings`` lists every bucket with a fixed farm ration or an\narchived value to restore, including buckets with no animals today.",
         "operationId": "feeding_today_api_feeding_plan_get",
         "security": [
           {
@@ -11111,13 +11111,207 @@
         }
       }
     },
+    "/api/feeding/records/{record_id}/void": {
+      "post": {
+        "tags": [
+          "feeding"
+        ],
+        "summary": "Void Record",
+        "description": "Cancel one dispensing entry, return the stock it debited and,\noptionally, record what was really fed instead (ui-bug-04).\n\nNeeds ``feeding.manage``. The person who recorded the entry may cancel it\non the farm day it is dated; the owner and anyone holding\n``feeding.rations`` may cancel or correct any entry, any day (403\notherwise). 404 for an entry of another farm; 409 ``LIFECYCLE_CONFLICT``\nwhen it is already cancelled.\n\nIn one transaction: the entry is locked; exactly the stock it debited\ngoes back (the ready mix of its recipe, or the dry-stover inventory for\nthe dry-roughage ration); the ``replacement``, when given, is recorded\nfor the entry's own date under every POST /dispense rule (400 when the\nready stock is short, 422 for an acidifier ration to a doe bucket without\n``acidifier_acknowledged``), and any refusal leaves the entry as it was;\nthen the entry is stamped cancelled with the reason and its replacement.\nA cancelled entry stays in history and no longer counts toward the plan.\nEntries are never edited in place.",
+        "operationId": "void_record_api_feeding_records__record_id__void_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "record_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Record Id"
+            }
+          },
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[\\x21-\\x7e]+$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedingVoidIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedingVoidOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/feeding/records": {
       "get": {
         "tags": [
           "feeding"
         ],
         "summary": "Feeding History",
-        "description": "Paginated dispensing history, including backdated records.",
+        "description": "Paginated dispensing history, including backdated records and\ncancelled entries (marked by ``voided_at``, ``void_reason`` and\n``replaced_by_id``).",
         "operationId": "feeding_history_api_feeding_records_get",
         "security": [
           {
@@ -27525,6 +27719,53 @@
             "type": "string",
             "format": "date-time",
             "title": "Created At"
+          },
+          "created_by_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Id"
+          },
+          "voided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voided At",
+            "description": "When the entry was cancelled (POST /api/feeding/records/{record_id}/void); a cancelled entry no longer counts toward the plan and its stock went back."
+          },
+          "void_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Void Reason"
+          },
+          "replaced_by_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replaced By Id",
+            "description": "The entry recorded instead, when the cancel was a correction."
           }
         },
         "type": "object",
@@ -27538,6 +27779,123 @@
           "created_at"
         ],
         "title": "FeedingRecordOut"
+      },
+      "FeedingReplacementIn": {
+        "properties": {
+          "bucket": {
+            "type": "string",
+            "enum": [
+              "QUARANTINE",
+              "FOUNDATION",
+              "BREEDING",
+              "PREGNANCY_EARLY",
+              "PREGNANCY_LATE",
+              "DELIVERY",
+              "RECOVERY",
+              "RESTING",
+              "MALE_KIDS",
+              "FEMALE_KIDS"
+            ],
+            "title": "Bucket"
+          },
+          "shift": {
+            "type": "string",
+            "enum": [
+              "MORNING",
+              "AFTERNOON",
+              "NIGHT"
+            ],
+            "title": "Shift"
+          },
+          "recipe_code": {
+            "type": "string",
+            "maxLength": 30,
+            "minLength": 1,
+            "title": "Recipe Code",
+            "description": "Ration dispensed; use DRY_ROUGHAGE_ONLY for a grain-free ration"
+          },
+          "qty_kg": {
+            "type": "number",
+            "maximum": 1000000.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Qty Kg"
+          },
+          "acidifier_acknowledged": {
+            "type": "boolean",
+            "title": "Acidifier Acknowledged",
+            "description": "Explicit confirmation that a ration carrying a urinary acidifier (ammonium chloride in its recipe lines) was really fed to a bucket that may hold pregnant or lactating does. Without it that dispense is refused with 422; with it the record states what was actually given.",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "bucket",
+          "shift",
+          "recipe_code",
+          "qty_kg"
+        ],
+        "title": "FeedingReplacementIn",
+        "description": "What was really fed instead of a cancelled entry, recorded for the\ncancelled entry's own date through the same rules as POST /dispense."
+      },
+      "FeedingVoidIn": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Reason",
+            "description": "Why the entry is cancelled (trimmed; required)."
+          },
+          "replacement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedingReplacementIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What was really fed instead, recorded for the cancelled entry's date; null or omitted cancels the entry only."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "title": "FeedingVoidIn",
+        "description": "Cancel one dispensing entry (ui-bug-04), optionally replacing it."
+      },
+      "FeedingVoidOut": {
+        "properties": {
+          "voided": {
+            "$ref": "#/components/schemas/FeedingRecordOut"
+          },
+          "replacement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedingRecordOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "restored_kg": {
+            "type": "number",
+            "title": "Restored Kg",
+            "description": "kg returned to the stock the entry debited; 0 for an entry without a recipe."
+          }
+        },
+        "type": "object",
+        "required": [
+          "voided",
+          "replacement",
+          "restored_kg"
+        ],
+        "title": "FeedingVoidOut",
+        "description": "The cancelled entry, its replacement (or null), and the kg returned to\nstock (ready mix, or dry stover for the dry-roughage ration)."
       },
       "FinanceAssumptions": {
         "properties": {

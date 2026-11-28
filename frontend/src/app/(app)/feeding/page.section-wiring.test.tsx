@@ -462,7 +462,10 @@ describe("FeedingPage dispensing form", () => {
     await user.type(within(dialog).getByLabelText(/Quantity \(kg\)/), "3");
     await user.click(within(dialog).getByRole("button", { name: "Record" }));
 
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Dispensing recorded."));
+    // ui-bug-04: the toast names what was recorded.
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Recorded 3.0 kg Lactating 60/40 → Breeding, Morning"),
+    );
     expect(dispenseCalls).toBe(1);
   });
 

@@ -29,6 +29,13 @@ export const QUARANTINE_ROUND_ADDITION_DETAIL =
  *  a FEED expense, and the caller cannot record money. */
 const FEED_PRICE_NEEDS_FINANCE_DETAIL = "Only someone who records money can enter a feed price";
 
+/** 403 / 409 from POST /api/feeding/records/{record_id}/void (backend
+ *  api/feeding.py FEEDING_VOID_NOT_ALLOWED_DETAIL and
+ *  FEEDING_ALREADY_VOIDED_DETAIL, ui-bug-04). */
+const FEEDING_VOID_NOT_ALLOWED_DETAIL =
+  "Only a manager can cancel another worker's feeding entry or one from an earlier day";
+const FEEDING_ALREADY_VOIDED_DETAIL = "This feeding entry was already cancelled";
+
 /** 422 from POST /api/health/rounds/{id}/start (backend services/health_rounds.py
  *  ROUND_HAS_NO_MEMBERS_DETAIL): nobody the round's rule admits is on the farm. */
 const ROUND_HAS_NO_MEMBERS_DETAIL =
@@ -78,6 +85,9 @@ const PHRASES: Record<string, Parameters<TFn>[0]> = {
   // reads why the priced delivery was refused (nothing was added; it can be
   // sent again without the price).
   [FEED_PRICE_NEEDS_FINANCE_DETAIL]: "serverErrors.feedPriceNeedsFinance",
+  // ui-bug-04: why an Undo or Correct was refused, in the worker's language.
+  [FEEDING_VOID_NOT_ALLOWED_DETAIL]: "serverErrors.feedingVoidNotAllowed",
+  [FEEDING_ALREADY_VOIDED_DETAIL]: "serverErrors.feedingAlreadyCancelled",
 };
 
 // Status-shaped rules where the exact string is less stable than the shape. The backend

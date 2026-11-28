@@ -94,6 +94,7 @@ describe("protected mutation idempotency transport", () => {
     "/api/feeding/dispense",
     "/api/feeding/mix",
     "/api/feeding/inventory/7/add",
+    "/api/feeding/records/12/void",
   ])("adds a cryptographically generated UUID key to %s", async (path) => {
     fetchMock.mockResolvedValueOnce(jsonResponse(201, { ok: true }));
 

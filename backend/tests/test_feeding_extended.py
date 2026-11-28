@@ -1511,8 +1511,10 @@ async def test_dispense_response_shape(client: httpx.AsyncClient) -> None:
     resp = await dispense(client, headers, recipe_code="CREEP")
     assert resp.status_code == 201, resp.text
     # created_at is serialized like every sibling record Out — feeding
-    # records are withdrawal evidence (2026-09-28 audit, D3).
-    assert set(resp.json()) == {
+    # records are withdrawal evidence (2026-09-28 audit, D3). ui-bug-04 adds
+    # who recorded it and the void state (all null on a new entry).
+    body = resp.json()
+    assert set(body) == {
         "id",
         "date",
         "shift",
@@ -1520,7 +1522,14 @@ async def test_dispense_response_shape(client: httpx.AsyncClient) -> None:
         "recipe_code",
         "qty_kg",
         "created_at",
+        "created_by_id",
+        "voided_at",
+        "void_reason",
+        "replaced_by_id",
     }
+    assert body["voided_at"] is None
+    assert body["void_reason"] is None
+    assert body["replaced_by_id"] is None
 
 
 async def test_dispense_without_recipe_is_rejected(client: httpx.AsyncClient) -> None:

@@ -221,7 +221,8 @@ const en = {
   "feeding.recordDispensing": "Record dispensing",
   "feeding.record": "Record",
   "feeding.recording": "Recording…",
-  "feeding.dispensedToast": "Dispensing recorded.",
+  // The toast names the entry: kg, ration, pen and shift (ui-bug-04).
+  "feeding.dispensedToast": "Recorded {qty} kg {mix} → {pen}, {shift}",
   "feeding.save": "Save",
   "feeding.saving": "Saving…",
   "feeding.dailyRation": "Daily ration — {bucket}",
@@ -281,6 +282,31 @@ const en = {
   "feeding.dispense.acidifierAck":
     "It was really fed to {bucket}: record it anyway.",
   "feeding.dispense.acidifierAckRequired": "Tick the confirmation to record this feed.",
+  // ---------- dispensing: over-plan check, undo and correct (ui-bug-04) ----------
+  "feeding.overPlan.confirm": "That is more than the plan ({plan} kg). Record {qty} kg?",
+  "feeding.overPlan.yes": "Yes, record {qty} kg",
+  "feeding.overPlan.change": "Change the amount",
+  "feeding.entry.undo": "Undo",
+  "feeding.entry.correct": "Correct",
+  "feeding.entry.voided": "Cancelled: {reason}",
+  "feeding.entry.summary": "{qty} kg {mix} → {pen}, {shift}",
+  "feeding.log.col.actions": "Actions",
+  "feeding.void.title": "Cancel this entry?",
+  "feeding.void.description":
+    "It stops counting toward the feeding plan and its {qty} kg goes back to stock. The history keeps it, marked cancelled.",
+  "feeding.void.reasonLabel": "Why?",
+  "feeding.void.defaultReason": "Entered by mistake",
+  "feeding.void.reasonRequired": "Say why the entry is cancelled",
+  "feeding.void.confirm": "Cancel entry",
+  "feeding.void.cancelling": "Cancelling…",
+  "feeding.void.keep": "Keep it",
+  "feeding.void.toast": "Entry cancelled; {qty} kg returned to stock.",
+  "feeding.correct.title": "Correct entry",
+  "feeding.correct.original": "Recorded now: {entry}",
+  "feeding.correct.description":
+    "This entry is cancelled and its feed goes back to stock; what you enter below is recorded instead, for the same date.",
+  "feeding.correct.onlyCancel": "Nothing else was fed — only cancel it",
+  "feeding.correct.submit": "Save correction",
 
   // ---------- login ----------
   "login.totpPrompt":
@@ -1639,6 +1665,9 @@ const en = {
     "Not recorded: this feed contains ammonium chloride, and this bucket can hold pregnant or nursing does. If it was really fed, tick the confirmation and record it again.",
   "serverErrors.quarantineRoundAddition": "This animal is in purchase-batch quarantine. Tick the confirmation to add it anyway.",
   "serverErrors.feedPriceNeedsFinance": "Only someone who records money can enter a feed price.",
+  "serverErrors.feedingVoidNotAllowed":
+    "Only a manager can cancel another worker's entry or one from an earlier day.",
+  "serverErrors.feedingAlreadyCancelled": "This entry was already cancelled.",
   "serverErrors.lifecycleConflict": "This action no longer matches the current state — refresh and try again.",
   "serverErrors.quotaExceeded": "A limit for this farm is full — finish or clear existing items first.",
   "serverErrors.staleState": "This changed elsewhere — reload the latest version and try again.",

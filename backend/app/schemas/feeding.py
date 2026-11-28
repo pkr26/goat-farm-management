@@ -10,6 +10,7 @@ from .animals import BucketStr
 from .common import (
     NonNegativeMoneyFloat,
     PastOrTodayDate,
+    PostgresText,
     QuantityKgFloat,
     StrictInputModel,
     _quantity_kg_precision,
@@ -51,6 +52,14 @@ RecipeCodeStr = Annotated[str, Field(min_length=1, max_length=30), AfterValidato
 DispensedRecipeCodeStr = Annotated[RecipeCodeStr, AfterValidator(_dispensed_recipe)]
 
 
+_ACIDIFIER_ACKNOWLEDGED_DESCRIPTION = (
+    "Explicit confirmation that a ration carrying a urinary acidifier (ammonium "
+    "chloride in its recipe lines) was really fed to a bucket that may hold pregnant "
+    "or lactating does. Without it that dispense is refused with 422; with it the "
+    "record states what was actually given."
+)
+
+
 class DispenseIn(StrictInputModel):
     bucket: BucketStr
     shift: ShiftStr
@@ -66,11 +75,44 @@ class DispenseIn(StrictInputModel):
     acidifier_acknowledged: StrictBool = Field(
         default=False,
         exclude_if=lambda acknowledged: acknowledged is False,
+        description=_ACIDIFIER_ACKNOWLEDGED_DESCRIPTION,
+    )
+
+
+class FeedingReplacementIn(StrictInputModel):
+    """What was really fed instead of a cancelled entry, recorded for the
+    cancelled entry's own date through the same rules as POST /dispense."""
+
+    bucket: BucketStr
+    shift: ShiftStr
+    recipe_code: Annotated[
+        DispensedRecipeCodeStr,
+        Field(description=f"Ration dispensed; use {DRY_ROUGHAGE} for a grain-free ration"),
+    ]
+    qty_kg: QuantityKgFloat
+    # Left false it is not part of the dumped body (as on DispenseIn).
+    acidifier_acknowledged: StrictBool = Field(
+        default=False,
+        exclude_if=lambda acknowledged: acknowledged is False,
+        description=_ACIDIFIER_ACKNOWLEDGED_DESCRIPTION,
+    )
+
+
+class FeedingVoidIn(StrictInputModel):
+    """Cancel one dispensing entry (ui-bug-04), optionally replacing it."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    reason: PostgresText = Field(
+        min_length=1,
+        max_length=255,
+        description="Why the entry is cancelled (trimmed; required).",
+    )
+    replacement: FeedingReplacementIn | None = Field(
+        default=None,
         description=(
-            "Explicit confirmation that a ration carrying a urinary acidifier (ammonium "
-            "chloride in its recipe lines) was really fed to a bucket that may hold pregnant "
-            "or lactating does. Without it that dispense is refused with 422; with it the "
-            "record states what was actually given."
+            "What was really fed instead, recorded for the cancelled entry's date; null "
+            "or omitted cancels the entry only."
         ),
     )
 
@@ -188,6 +230,31 @@ class FeedingRecordOut(BaseModel):
     # Entry timestamp, exposed like every sibling Out so a backdated feeding is distinguishable from
     # a same-day one.
     created_at: datetime
+    # ui-bug-04, additive. Who recorded it: the creator may undo their own
+    # entry on the farm day it is dated.
+    created_by_id: int | None = None
+    voided_at: datetime | None = Field(
+        default=None,
+        description=(
+            "When the entry was cancelled (POST /api/feeding/records/{record_id}/void); a "
+            "cancelled entry no longer counts toward the plan and its stock went back."
+        ),
+    )
+    void_reason: str | None = None
+    replaced_by_id: int | None = Field(
+        default=None, description="The entry recorded instead, when the cancel was a correction."
+    )
+
+
+class FeedingVoidOut(BaseModel):
+    """The cancelled entry, its replacement (or null), and the kg returned to
+    stock (ready mix, or dry stover for the dry-roughage ration)."""
+
+    voided: FeedingRecordOut
+    replacement: FeedingRecordOut | None
+    restored_kg: float = Field(
+        description="kg returned to the stock the entry debited; 0 for an entry without a recipe."
+    )
 
 
 class FeedingHistoryOut(BaseModel):

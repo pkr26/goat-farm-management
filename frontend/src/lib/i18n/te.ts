@@ -329,7 +329,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "feeding.recordDispensing": "మేత నమోదు చేయండి",
   "feeding.record": "నమోదు చేయండి",
   "feeding.recording": "నమోదు చేస్తోంది…",
-  "feeding.dispensedToast": "మేత నమోదు అయింది.",
+  "feeding.dispensedToast": "{pen} — {shift}: {mix} {qty} కిలోలు నమోదైంది",
   "feeding.save": "సేవ్ చేయండి",
   "feeding.saving": "సేవ్ చేస్తోంది…",
   "feeding.dailyRation": "రోజువారీ మేత — {bucket}",
@@ -390,6 +390,31 @@ const te: Partial<Record<MessageKey, string>> = {
     "జాగ్రత్త: {recipe} మేతలో అమ్మోనియం క్లోరైడ్ ఉంది — ఇది మగ పిల్లల్లో మూత్రంలో రాళ్లు రాకుండా వేసేది. {bucket} దొడ్డిలో చూడి మేకలు లేదా పాలిచ్చే మేకలు ఉండొచ్చు; వాటికి ఈ మేత పెట్టకూడదు. ఈ దొడ్డికి ప్లాన్‌లో ఉన్న మేతనే పెట్టండి.",
   "feeding.dispense.acidifierAck": "ఇది నిజంగానే {bucket} దొడ్డికి పెట్టాం: అయినా నమోదు చేయండి.",
   "feeding.dispense.acidifierAckRequired": "ఈ మేత నమోదు చేయాలంటే నిర్ధారణ పెట్టెను టిక్ చేయండి.",
+  // ---------- మేత నమోదు: ప్రణాళిక కంటే ఎక్కువ, రద్దు, సవరణ (ui-bug-04) ----------
+  "feeding.overPlan.confirm": "ఇది ప్రణాళిక ({plan} కిలోలు) కంటే ఎక్కువ. {qty} కిలోలు నమోదు చేయాలా?",
+  "feeding.overPlan.yes": "అవును, {qty} కిలోలు నమోదు చేయండి",
+  "feeding.overPlan.change": "పరిమాణం మార్చండి",
+  "feeding.entry.undo": "రద్దు చేయి",
+  "feeding.entry.correct": "సరిచేయి",
+  "feeding.entry.voided": "రద్దయింది: {reason}",
+  "feeding.entry.summary": "{pen} — {shift}: {mix} {qty} కిలోలు",
+  "feeding.log.col.actions": "చర్యలు",
+  "feeding.void.title": "ఈ నమోదు రద్దు చేయాలా?",
+  "feeding.void.description":
+    "ఇది ఇక మేత ప్రణాళికలో లెక్కకు రాదు; దాని {qty} కిలోలు నిల్వకు తిరిగి చేరుతుంది. చరిత్రలో ఇది రద్దయినట్టు గుర్తుతో ఉంటుంది.",
+  "feeding.void.reasonLabel": "ఎందుకు?",
+  "feeding.void.defaultReason": "పొరపాటున నమోదైంది",
+  "feeding.void.reasonRequired": "ఎందుకు రద్దు చేస్తున్నారో రాయండి",
+  "feeding.void.confirm": "నమోదు రద్దు చేయండి",
+  "feeding.void.cancelling": "రద్దు చేస్తోంది…",
+  "feeding.void.keep": "అలాగే ఉంచండి",
+  "feeding.void.toast": "నమోదు రద్దయింది; {qty} కిలోలు నిల్వకు తిరిగి చేరింది.",
+  "feeding.correct.title": "నమోదు సరిచేయండి",
+  "feeding.correct.original": "ఇప్పుడు నమోదైనది: {entry}",
+  "feeding.correct.description":
+    "ఈ నమోదు రద్దవుతుంది, దాని మేత నిల్వకు తిరిగి చేరుతుంది; కింద మీరు రాసినది అదే తేదీకి నమోదవుతుంది.",
+  "feeding.correct.onlyCancel": "వేరే మేత ఏమీ పెట్టలేదు — రద్దు మాత్రమే చేయండి",
+  "feeding.correct.submit": "సవరణ సేవ్ చేయండి",
 
   // ---------- login ----------
   "login.totpPrompt":
@@ -1594,6 +1619,9 @@ const te: Partial<Record<MessageKey, string>> = {
     "నమోదు కాలేదు: ఈ మేతలో అమ్మోనియం క్లోరైడ్ ఉంది, ఈ దొడ్డిలో చూడి మేకలు లేదా పాలిచ్చే మేకలు ఉండొచ్చు. నిజంగానే పెట్టి ఉంటే, నిర్ధారణ పెట్టెను టిక్ చేసి మళ్లీ నమోదు చేయండి.",
   "serverErrors.quarantineRoundAddition": "ఈ మేక కొనుగోలు బ్యాచ్ క్వారంటైన్‌లో ఉంది. అయినా చేర్చాలంటే నిర్ధారణ పెట్టెను టిక్ చేయండి.",
   "serverErrors.feedPriceNeedsFinance": "మేత ధరను డబ్బు లెక్కలు నమోదు చేసేవారు మాత్రమే నమోదు చేయగలరు.",
+  "serverErrors.feedingVoidNotAllowed":
+    "వేరే కార్మికుడి నమోదును గానీ, ముందు రోజుల నమోదును గానీ మేనేజర్ మాత్రమే రద్దు చేయగలరు.",
+  "serverErrors.feedingAlreadyCancelled": "ఈ నమోదు ఇప్పటికే రద్దయింది.",
   "serverErrors.lifecycleConflict": "ఈ చర్య ప్రస్తుత స్థితికి సరిపోదు — రిఫ్రెష్ చేసి మళ్లీ ప్రయత్నించండి.",
   "serverErrors.quotaExceeded": "ఈ ఫారం యొక్క పరిమితి నిండింది — ముందు ఉన్న అంశాలను పూర్తి చేయండి లేదా తొలగించండి.",
   "serverErrors.staleState": "ఇది ఇతర చోట మారింది — తాజా వెర్షన్‌ను రీలోడ్ చేసి మళ్లీ ప్రయత్నించండి.",
