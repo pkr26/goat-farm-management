@@ -15,11 +15,20 @@ Task rows carrying the cadence's own titles, and the pre-kidding duties a
 confirmed pregnancy schedules (with the dose count Q4's example rests on). A
 change to any of them now fails here until the document (and so the sign-off)
 is updated with it.
+
+hfu-11: Q6 named the course-window constants but not what they do to dose
+timing, so the vet deciding the timing never saw that a month's booster
+round asks for a booster as early as 18 days after the first dose (the
+25-day interval less COHORT_LEAD_DAYS) while the schedule page shows the
+25-day date, that a first dose comes up to 7 days before its age, or that a
+dose due on the 9th waits 23 days for the next month's round. The Q6 tests
+compute those worked dates from the code and run them through the sweep.
 """
 
 import importlib
 import re
-from datetime import date
+from dataclasses import dataclass
+from datetime import date, timedelta
 from pathlib import Path
 
 import httpx
@@ -28,7 +37,7 @@ from sqlalchemy import select
 
 from app.core.config import Settings
 from app.db import get_sessionmaker
-from app.models import HealthEvent, Task, TaskCategory, VaccineTemplate
+from app.models import Animal, HealthEvent, Task, TaskCategory, VaccineTemplate
 from app.seed import VACCINE_TEMPLATES
 from app.services.cadence import (
     _CALENDAR_ROUNDS,
@@ -40,8 +49,16 @@ from app.services.health import (
     YOUNG_STOCK_ROUND_KEYS,
     _booster_interval,
     template_names_for_task,
+    vaccination_schedule_for_animal,
 )
 from app.services.health_rounds import PRECREDIT_REPEAT_FRACTION, round_cohort_for_task
+from app.services.young_stock import (
+    COHORT_LEAD_DAYS,
+    MONTH_NAMES,
+    YOUNG_STOCK_COURSE_PROGRAMMES,
+    cohort_window,
+)
+from app.utils import add_months
 
 from .conftest import owner_with_farm
 from .test_cadence import (
@@ -54,7 +71,15 @@ from .test_cadence import (
     run_ensure,
 )
 from .test_kidding_husbandry import breeding_tasks, confirmed_pregnancy
-from .test_young_stock_course import BOOSTER, components_of
+from .test_young_stock_course import (
+    BOOSTER,
+    FIRST_DOSE,
+    components_of,
+    fmd_booster_round,
+    kid_with_lone_fmd_dose,
+    make_kid,
+    seed_dose,
+)
 from .type_helpers import json_int
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -427,3 +452,291 @@ async def test_the_first_sweep_after_a_deployment_issues_the_months_rounds_that_
     ppr_rounds = await herd_rounds(farm_id, _PPR_TITLE_KEY)
     assert [task.due_date for task in ppr_rounds] == [deployed]
     assert await round_target_ids(ppr_rounds[0].id) == sorted(lone.values())
+
+
+# ---------------------------------------------------------------------------
+# hfu-11: Q6 states what the course windows do to dose timing
+# ---------------------------------------------------------------------------
+# December 2026's kids' rounds, the month Q6's worked dates are set in.
+Q6_ANCHOR = date(2026, 12, 1)
+Q6_OPTIONS = ("i", "ii", "iii", "iv")
+
+
+def day_month(day: date) -> str:
+    """``13 November``: the page's date style (month names in English)."""
+    return f"{day.day} {MONTH_NAMES[day.month - 1]}"
+
+
+ORDINAL_SUFFIXES = {1: "st", 2: "nd", 3: "rd"}
+
+
+def ordinal(number: int) -> str:
+    """``8th``, ``1st``: the page's day-of-month style."""
+    if 10 <= number % 100 <= 20:
+        return f"{number}th"
+    return f"{number}{ORDINAL_SUFFIXES.get(number % 10, 'th')}"
+
+
+@dataclass(frozen=True)
+class CourseWindowCase:
+    """Q6's worked dates, every one derived from the code and the seed."""
+
+    booster_days: int  # the seeded 3.5 weeks through _booster_interval
+    lead_days: int  # COHORT_LEAD_DAYS
+    earliest_booster_days: int  # the 1st less a first dose whose booster ends the window
+    first_dose: date  # that first dose
+    booster_date: date  # its booster date: the window's last day, the schedule's booster due
+    vet_dose: date  # a dose listed on the 1st by a vet's date on the window's last day
+    first_dose_age_months: int
+    born: date  # a kid reaching the first-dose age on the window's last day
+    late_due: date  # the day after the window
+    next_anchor: date  # the next month's 1st, when late_due is first asked
+    late_days: int
+    lead_zero_late_days: int  # option (ii): a booster date on the 2nd waits to the next 1st
+    lead_zero_first_ask_days: int  # option (ii): first_dose to the round that then asks
+
+
+def course_window_case() -> CourseWindowCase:
+    seeded = {name: (age, weeks) for name, age, weeks, _repeat, _note in VACCINE_TEMPLATES}
+    age, weeks = seeded["FMD"]
+    assert age is not None and weeks is not None
+    booster_days = _booster_interval(float(weeks)).days
+    # Q6 states one booster interval for every boosted course programme.
+    assert {
+        _booster_interval(float(boosted)).days
+        for name in YOUNG_STOCK_COURSE_PROGRAMMES
+        if (boosted := seeded[name][1])
+    } == {booster_days}
+    _window_start, window_end = cohort_window(Q6_ANCHOR)
+    assert window_end == Q6_ANCHOR + timedelta(days=COHORT_LEAD_DAYS)
+    first_dose = window_end - timedelta(days=booster_days)
+    next_anchor = add_months(Q6_ANCHOR, 1)
+    late_due = window_end + timedelta(days=1)
+    case = CourseWindowCase(
+        booster_days=booster_days,
+        lead_days=COHORT_LEAD_DAYS,
+        earliest_booster_days=(Q6_ANCHOR - first_dose).days,
+        first_dose=first_dose,
+        booster_date=window_end,
+        vet_dose=Q6_ANCHOR - timedelta(days=COHORT_LEAD_DAYS),
+        first_dose_age_months=int(age),
+        born=add_months(window_end, -int(age)),
+        late_due=late_due,
+        next_anchor=next_anchor,
+        late_days=(next_anchor - late_due).days,
+        lead_zero_late_days=(next_anchor - (Q6_ANCHOR + timedelta(days=1))).days,
+        lead_zero_first_ask_days=(next_anchor - first_dose).days,
+    )
+    # The spec's arithmetic: the 25-day interval less the 7-day lead.
+    assert case.earliest_booster_days == booster_days - COHORT_LEAD_DAYS
+    assert add_months(case.born, case.first_dose_age_months) == window_end
+    return case
+
+
+def q6_fields() -> dict[str, str]:
+    """Q6's five fields, squashed, keyed by field name."""
+    q6 = decision_section(signoff_text(), "Q6")
+    fields: dict[str, str] = {}
+    for name, following in zip(DECISION_FIELDS, (*DECISION_FIELDS[1:], None), strict=True):
+        end = rf"\*\*{following}\.\*\*" if following else r"\Z"
+        match = re.search(rf"\*\*{name}\.\*\*(.*?){end}", q6)
+        assert match is not None, f"Q6: no {name} field"
+        fields[name] = match.group(1).strip()
+    return fields
+
+
+def q6_labelled_options() -> dict[str, str]:
+    """Q6's options labelled (i) to (iv), each bullet squashed, in page order."""
+    match = re.search(
+        r"^### Q6\..*?\*\*Options\.\*\*(.*?)\*\*Deadline\.\*\*", signoff_text(), re.M | re.S
+    )
+    assert match is not None, "Q6: no Options field"
+    options: dict[str, str] = {}
+    for bullet in re.split(r"^- ", match.group(1), flags=re.M)[1:]:
+        labelled = re.fullmatch(r"\((i|ii|iii|iv)\) (.*)", squash(bullet))
+        if labelled is not None:
+            assert labelled.group(1) not in options, f"Q6: option ({labelled.group(1)}) twice"
+            options[labelled.group(1)] = labelled.group(2)
+    return options
+
+
+def test_q6_states_what_the_course_windows_do_to_dose_timing() -> None:
+    """hfu-11. Q6 named COHORT_LEAD_DAYS, COHORT_CATCH_UP_DAYS and
+    VALID_DOSE_EARLY_DAYS but not their consequences, so the vet deciding
+    dose timing never saw them: (a) a first FMD dose on 13 Nov has its
+    booster date on 8 Dec, inside December's window, so the 1 Dec booster
+    round asks for it 18 days after the first dose while the schedule page
+    shows 8 Dec; the lead also applies to a vet's date; (b) a kid reaching
+    3 months on 8 Dec is in the 1 Dec first-dose round, 7 days early; (c) a
+    dose due on the 9th waits 23 days for the next month's 1st. The summary
+    row and Q6 state them with these dates, the options (i) to (iv) and a
+    deadline at the first booster round after the page reaches the vet."""
+    case = course_window_case()
+    gap, lead = case.earliest_booster_days, case.lead_days
+    weeks_late = round(case.late_days / 7)
+    anchor = day_month(Q6_ANCHOR)
+    month = MONTH_NAMES[Q6_ANCHOR.month - 1]
+
+    summary = summary_cells(signoff_text(), "Q6")[0]
+    for phrase in (
+        f"a booster as early as {gap} days after the first dose",
+        f"first doses up to {lead} days early",
+        f"doses due after the {ordinal(case.booster_date.day)} up to about {weeks_late} weeks late",
+    ):
+        assert phrase in summary, f"Q6 summary row lacks {phrase!r}"
+
+    fields = q6_fields()
+    current = fields["Current behaviour"]
+    for phrase in (
+        f"`COHORT_LEAD_DAYS` in `backend/app/services/young_stock.py` ({lead})",
+        f"animals due up to the {ordinal(case.booster_date.day)}",
+        f"as early as {gap} days after the first dose: the {case.booster_days}-day booster "
+        f"interval less the {lead}-day lead",
+        f"A first FMD dose on {day_month(case.first_dose)} {case.first_dose.year} has its "
+        f"booster date on {day_month(case.booster_date)}, the last day of {month}'s window",
+        f"the {anchor} booster round asks for it on {anchor}, {gap} days after the first dose",
+        f"shows the booster due on {day_month(case.booster_date)}",
+        f"a dose on {day_month(case.vet_dose)} with the vet's date of "
+        f"{day_month(case.booster_date)} is listed on {anchor}, "
+        f"{(case.booster_date - Q6_ANCHOR).days} days before the vet's date and "
+        f"{(Q6_ANCHOR - case.vet_dose).days} days after the dose",
+        f"A first dose comes up to {lead} days before the first-dose age",
+        f"A kid reaching {case.first_dose_age_months} months on "
+        f"{day_month(case.booster_date)} (born {day_month(case.born)} {case.born.year}) "
+        f"is in the {anchor} first-dose round",
+        f"up to about {weeks_late} weeks late: one due on {day_month(case.late_due)} is first "
+        f"asked on {day_month(case.next_anchor)} {case.next_anchor.year}, "
+        f"{case.late_days} days late",
+    ):
+        assert phrase in current, f"Q6 Current behaviour lacks {phrase!r}"
+
+    options = q6_labelled_options()
+    assert tuple(options) == Q6_OPTIONS, tuple(options)
+    assert options["i"].startswith(f"Keep the {lead}-day lead"), options["i"]
+    lead_zero = options["ii"]
+    assert lead_zero.startswith("Boosters use lead 0"), lead_zero
+    for phrase in (
+        f"at least {case.booster_days} days",
+        f"up to about {case.lead_zero_late_days} days late: a booster date of "
+        f"{day_month(Q6_ANCHOR + timedelta(days=1))} is asked on "
+        f"{day_month(case.next_anchor)} {case.next_anchor.year}",
+        f"the {day_month(case.first_dose)} dose is boosted from "
+        f"{day_month(case.next_anchor)}, {case.lead_zero_first_ask_days} days after it",
+    ):
+        assert phrase in lead_zero, f"Q6 option (ii) lacks {phrase!r}"
+    assert options["iii"].startswith("A second, mid-month booster round"), options["iii"]
+    assert options["iv"].startswith("A minimum booster gap in days that the vet sets"), options[
+        "iv"
+    ]
+
+    assert fields["Deadline"].startswith(DEPLOYMENT_DAY), fields["Deadline"]
+    # The booster lead matters from the first booster round the vet can still change.
+    assert (
+        "the first monthly booster round after this page reaches the vet" in (fields["Deadline"])
+    ), fields["Deadline"]
+    assert fields["Who decides"] == "The farm vet.", fields["Who decides"]
+    assert fields["Answer"].startswith("Open."), fields["Answer"]
+    assert "hfu-08" in fields["Answer"], fields["Answer"]
+
+
+async def test_q6_worked_dates_are_what_the_sweep_and_the_schedule_page_do(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Q6's worked dates through the real cadence sweep on 1 December 2026
+    and 1 January 2027, and the schedule page.
+
+    December's FMD booster round lists the kid first dosed on 13 Nov
+    (booster date 8 Dec) on 1 Dec, 18 days after that dose, while its
+    schedule page shows the booster due on 8 Dec; it also lists the dose of
+    24 Nov carrying the vet's date of 8 Dec, 7 days after it. A dose a day
+    later (booster 9 Dec) is first asked by January's round, 23 days late.
+    December's 3-month round lists the kid reaching 3 months on 8 Dec, 7
+    days early, and January's the one reaching it on 9 Dec. A second FMD dose
+    given on 1 Dec completes the course: the schedule moves to the 6-month
+    repeat."""
+    case = course_window_case()
+    headers = await owner_with_farm(client)
+    farm_id = int(headers["X-Farm-Id"])
+    await age_farm_creation(farm_id, Q6_ANCHOR)
+    # Kids old enough that each recorded dose below is a valid course dose.
+    primed_born = add_months(Q6_ANCHOR, -(case.first_dose_age_months + 1))
+    early = await kid_with_lone_fmd_dose(
+        client, headers, "Q6-EARLY", born=primed_born, dosed=case.first_dose, vet_next_due=None
+    )
+    next_day = case.first_dose + timedelta(days=1)
+    assert next_day + timedelta(days=case.booster_days) == case.late_due
+    late = await kid_with_lone_fmd_dose(
+        client, headers, "Q6-LATE", born=primed_born, dosed=next_day, vet_next_due=None
+    )
+    vet = await kid_with_lone_fmd_dose(
+        client,
+        headers,
+        "Q6-VET",
+        born=primed_born,
+        dosed=case.vet_dose,
+        vet_next_due=case.booster_date,
+    )
+    at_age = json_int((await make_kid(client, headers, "Q6-AT-AGE", sex="M", born=case.born))["id"])
+    day_after = case.born + timedelta(days=1)
+    after = json_int((await make_kid(client, headers, "Q6-AFTER", sex="M", born=day_after))["id"])
+    await age_animal_introduction(farm_id, Q6_ANCHOR)
+
+    def first_dose_round(tasks: list[Task], month: str) -> Task:
+        (round_,) = [
+            task
+            for task in tasks
+            if components_of(task) == ["FMD", "PPR", "Goat Pox"]
+            and task.title_args.get("month") == month
+        ]
+        return round_
+
+    async def fmd_schedule(animal_id: int) -> tuple[date, date]:
+        """(booster due, next due) of FMD on the animal's schedule page."""
+        async with get_sessionmaker()() as db:
+            animal = await db.get(Animal, animal_id)
+            assert animal is not None
+            (row,) = [
+                row
+                for row in await vaccination_schedule_for_animal(db, animal)
+                if row["template"].name == "FMD"
+            ]
+        booster_due: date = row["booster_due"]
+        next_due: date = row["next_due"]
+        return booster_due, next_due
+
+    freeze_business_date(monkeypatch, Q6_ANCHOR)
+    await run_ensure(farm_id)
+    december = await fmd_booster_round(farm_id, MONTH_NAMES[Q6_ANCHOR.month - 1], Q6_ANCHOR.year)
+    assert december is not None and december.due_date == Q6_ANCHOR
+    assert await round_target_ids(december.id) == sorted([early, vet])
+    assert (december.due_date - case.first_dose).days == case.earliest_booster_days
+    assert (december.due_date - case.vet_dose).days == case.lead_days
+    assert await fmd_schedule(early) == (case.booster_date, case.booster_date)
+    # Given on the round's day, 18 days after the first dose, that dose is the
+    # booster: the course is complete and the schedule moves to the repeat.
+    await seed_dose(farm_id, early, "FMD", Q6_ANCHOR)
+    fmd_repeat_months = {name: repeat for name, _a, _b, repeat, _n in VACCINE_TEMPLATES}["FMD"]
+    assert fmd_repeat_months is not None
+    assert await fmd_schedule(early) == (
+        case.booster_date,
+        add_months(Q6_ANCHOR, fmd_repeat_months),
+    )
+    december_first = first_dose_round(
+        await herd_rounds(farm_id, FIRST_DOSE), MONTH_NAMES[Q6_ANCHOR.month - 1]
+    )
+    assert december_first.due_date == Q6_ANCHOR
+    assert await round_target_ids(december_first.id) == [at_age]
+    reaches_age = add_months(case.born, case.first_dose_age_months)
+    assert (reaches_age - december_first.due_date).days == case.lead_days
+
+    freeze_business_date(monkeypatch, case.next_anchor)
+    await run_ensure(farm_id)
+    next_month = MONTH_NAMES[case.next_anchor.month - 1]
+    january = await fmd_booster_round(farm_id, next_month, case.next_anchor.year)
+    assert january is not None and january.due_date == case.next_anchor
+    # The 13 Nov and 24 Nov kids stay with December's open round.
+    assert await round_target_ids(january.id) == [late]
+    assert (january.due_date - case.late_due).days == case.late_days
+    january_first = first_dose_round(await herd_rounds(farm_id, FIRST_DOSE), next_month)
+    assert await round_target_ids(january_first.id) == [after]
+    assert (january_first.due_date - (reaches_age + timedelta(days=1))).days == case.late_days

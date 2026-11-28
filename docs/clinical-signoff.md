@@ -42,7 +42,7 @@ day if the herd is already recorded.
 | [Q3](#q3-does-live-goat-pox-need-a-booster) Goat Pox booster | The day the release is deployed (its first sweep) | Vet | Open |
 | [Q4](#q4-does-et--tt-pre-kidding-count-as-an-et-dose) Pre-kidding ET + TT as an ET dose | 1 May 2027, then 1 Jun 2027 | Vet | Open |
 | [Q5](#q5-hs-and-ccpp-for-kids) HS and CCPP for kids | 1 Jan 2027 (CCPP), 1 May 2027 (HS) | Vet, with the DVO | Open |
-| [Q6](#q6-course-ages-and-windows) Kid course ages and windows | The day the release is deployed (its first sweep) | Vet | Open |
+| [Q6](#q6-course-ages-and-windows) Kid course ages and windows: a booster as early as 18 days after the first dose, first doses up to 7 days early, doses due after the 8th up to about 3 weeks late | The day the release is deployed (its first sweep) | Vet | Open |
 | [Q7](#q7-ccpp-and-hs-for-released-purchase-batches) CCPP and HS for released batches | 1 Jan 2027 (CCPP), 1 May 2027 (HS) | Vet, owner | Open |
 | [Q8](#q8-herd-deworming-rounds-and-young-kids) Deworming rounds and young kids | 1 Jan 2027 | Vet | Open |
 | [Q9](#q9-female_kids-and-the-urine-acidifier) FEMALE_KIDS and the urine acidifier | No date: the next record | Vet | Open |
@@ -346,9 +346,27 @@ and CCPP occur locally.
   dose; PPR has none.
 - `COHORT_LEAD_DAYS` in `backend/app/services/young_stock.py` (7): a month's round takes
   animals due up to the 8th, also when it is declared later in the month (on the
-  deployment day), so a first dose can come up to 7 days before its age, and a booster
-  18 days after the first dose. An animal due after the 8th waits for next month's round,
-  up to about 3 weeks late.
+  deployment day). Its window runs from the 1st less 120 days to the 1st plus 7 days
+  (`cohort_window` in `backend/app/services/young_stock.py`), and the first-dose rounds
+  and the booster rounds (`_booster_due` in `backend/app/services/young_stock.py`) share
+  it. So:
+  - A booster comes as early as 18 days after the first dose: the 25-day booster
+    interval less the 7-day lead. A first FMD dose on 13 November 2026 has its booster
+    date on 8 December, the last day of December's window, so the 1 December booster
+    round asks for it on 1 December, 18 days after the first dose, while the animal's
+    schedule page (`vaccination_schedule_for_animal` in `backend/app/services/health.py`)
+    shows the booster due on 8 December. The app then counts that dose as the booster
+    and the course as complete. Goat Pox and ET boosters work the same way.
+  - A vet-set next-due date gets the same lead: a dose on 24 November with the vet's date
+    of 8 December is listed on 1 December, 7 days before the vet's date and 7 days after
+    the dose.
+  - A first dose comes up to 7 days before the first-dose age. A kid reaching 3 months
+    on 8 December (born 8 September 2026) is in the 1 December first-dose round, so it
+    gets FMD, PPR and Goat Pox 7 days before its first-dose age, and those doses count as
+    its first doses (`VALID_DOSE_EARLY_DAYS`, below). The 4-month ET round works the same
+    way.
+  - A first dose or booster due after the 8th waits for next month's round, up to about
+    3 weeks late: one due on 9 December is first asked on 1 January 2027, 23 days late.
 - `COHORT_CATCH_UP_DAYS` in `backend/app/services/young_stock.py` (120): an animal up to
   120 days past its due date is still taken by the kids' rounds; an older one waits for
   the next whole-herd round.
@@ -358,18 +376,41 @@ and CCPP occur locally.
 
 **Options.**
 
+For the booster lead (the 18-day gap above), one of:
+
+- (i) Keep the 7-day lead: boosters from 18 days after the first dose, first doses from
+  7 days before their age, and doses due after the 8th up to about 3 weeks late.
+- (ii) Boosters use lead 0: a booster round lists a lone dose only when its booster date
+  (or the vet's date) is on or before the round's 1st. No booster is then asked before
+  its date, so the gap is at least 25 days, but a booster can be up to about 30 days
+  late: a booster date of 2 December is asked on 1 January 2027, and the 13 November
+  dose is boosted from 1 January, 49 days after it. First doses keep their 7-day lead.
+- (iii) A second, mid-month booster round, so no booster waits more than about two
+  weeks. With the 7-day lead a booster can still come 18 days after the first dose; with
+  lead 0 none comes before its date. The crew gets a second booster duty each month.
+- (iv) A minimum booster gap in days that the vet sets: a booster round lists a lone
+  dose only when the round's day is at least that many days after it, whatever its
+  booster date or the vet's date; a dose not yet that old waits for next month's round.
+  On a round declared on the 1st, a gap of 25 days works like (ii) for a dose without a
+  vet's date.
+
+For the ages and the other windows:
+
 - Keep them.
 - Change the ages through a vet-approved template data migration (health-07). The research
   reviewed for this app recommends ET (+TT) at 6 and 10 weeks, PPR and Goat Pox together
   at 4 to 5 months, and FMD from 4 months with a booster 28 days later.
-- Change the windows.
+- Change the first-dose lead, the 120-day catch-up or the 14-day valid-dose tolerance.
 
 **Deadline.** The day the release is deployed: its first sweep issues that month's kids'
-first-dose and booster rounds.
+first-dose and booster rounds, with the 7-day lead. The deadline is thus the first monthly
+booster round after this page reaches the vet: the deployment day's, or the next month's
+if the release is already running by then.
 
 **Who decides.** The farm vet.
 
-**Answer.** Open. health-07.
+**Answer.** Open. health-07 (the ages) and hfu-08 (the windows, the booster lead among
+them).
 
 ### Q7. CCPP and HS for released purchase batches
 
