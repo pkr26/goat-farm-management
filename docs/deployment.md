@@ -279,25 +279,52 @@ course) applies them only to rounds declared from then on. A herd vaccination or
 deworming round that was already open keeps its old list: it can ask a released batch
 for a second live PPR dose, list kids aged 0-3 months for a live vaccine, and stay open
 for animals that have died or been sold (see [Domain model](domain.md), "Rounds opened
-before these rules"). Before anyone works such a round:
+before these rules"). Its title may also still say "— all animals", which the workers'
+SMS digest shows. Before anyone works such a round:
 
 1. Run the dry-run for the farm. It writes nothing. In the production topology, borrow
-   the one-shot `migrate` service:
+   the one-shot `migrate` service (`--verbose` adds, under each round's line, the tags of
+   the animals each pass would credit or exclude):
 
    ```bash
    docker compose --env-file /secure/goatfarm.production.env \
      -f docker-compose.production.yml run --rm --no-deps migrate \
-     python scripts/repair_round_quarantine_targets.py --farm-id 7
+     python scripts/repair_round_quarantine_targets.py --farm-id 7 --verbose
    ```
 
 2. Go through the report with the farm owner. Each line is one round and says what the
    repair would record: `credited=` (recorded doses it would credit),
-   `departed_excluded=`, `quarantine_excluded=`, `age_gate_excluded=` and `completes=`
-   (whether the round then closes). A line with `quarantine=manual`, `not_due=True` or
-   `departed_added_by_hand=` is a round the owner decides by hand; the messages after
-   the summary explain each.
+   `departed_excluded=`, `quarantine_excluded=`, `age_gate_excluded=`, `completes=`
+   (whether the round then closes) and `title_updated=True` (the round gets the title
+   the fixed code gives it, "— listed animals only" in place of "— all animals"). A
+   credited dose may be one given months ago: a dose given on or after the round's due
+   date is counted as the round's dose, as it would be had it been recorded after the
+   upgrade. A dose from before the due date is counted only when it is recent (within
+   half its repeat interval of today); otherwise the round asks for it now. It is not
+   counted when the animal has had a later dose of that vaccine, when the dose's repeat
+   date, booster date or vet's next-due date has since come (the round asks for that
+   dose now), or when it was a kid's dose given too young for the kids' course to count
+   it. A line with `quarantine=manual`, `not_due=True` or `departed_added_by_hand=` is a
+   round the owner decides by hand; the messages after the summary explain each.
+   - `quarantine=manual`: the round lists purchase-batch arrivals still in quarantine,
+     and is left unchanged. Do not exclude the arrivals from a round whose
+     `not_settled_by_protocol` lists CCPP or HS (the CCPP and ET + HS rounds): an
+     exclusion is permanent, because the release never re-adds an excluded animal and
+     no catch-up round follows for a round that listed it. Leave them listed and dose
+     them through the round after release. From a round that asks them only for FMD, ET
+     or Goat Pox, excluding the arrivals is safe: their protocol gives the priming dose
+     and the young-stock booster rounds ask for the booster after release. Dosing them
+     through the round after release, on or after the booster date on the animal's
+     vaccination schedule, is also fine.
+   - `departed_added_by_hand=`: the round lists an animal that has left the herd but was
+     added with a reason (by hand or at a batch release), which the repair never
+     excludes. On a line with `departed_added_by_hand=`, exclude each of those animals
+     on the round panel before you run `--apply` (or re-run it): a round whose only open
+     target is such an animal otherwise stays open.
 3. With the owner's consent, run the same command with `--apply`. Every exclusion, skip
-   and completion is recorded as the owner's. Running it again changes nothing.
+   and completion is recorded as the owner's. Running it again changes nothing. If it
+   stops part-way ("Herd round repair stopped"), the rounds it already applied are kept:
+   fix the cause and run it again to continue.
 4. For a round reported `not_due=True`, repeat steps 1 to 3 on or after its due date,
    before the crew works it.
 

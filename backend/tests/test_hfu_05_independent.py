@@ -73,6 +73,9 @@ _SCRIPT = str(
 ET = "Enterotoxaemia (ET)"
 HS = "Haemorrhagic Septicaemia (HS)"
 DEPARTED = "Left the herd ({status}) before this repair (approved by the farm owner)"
+# hfu-14: a HEAD round that said "— all animals" and stays open after the
+# passes gets the title the fixed cadence gives it.
+TITLE_UPDATED = " title_updated=True"
 
 _MONTHS = (
     "January",
@@ -450,7 +453,15 @@ async def test_head_cadence_rounds_credit_a_released_batch_by_each_programmes_ru
     assert (
         lines
         == dry_lines
-        == [_line(farm_id, rounds[programme], credited=2, completes=True) for programme in closing]
+        == [
+            *(
+                _line(farm_id, rounds[programme], credited=2, completes=True)
+                for programme in closing
+            ),
+            # Nothing credited (the ET booster is due, HS never given); only
+            # its "— all animals" title is replaced. CCPP's title is current.
+            _line(farm_id, rounds["ET+HS"], suffix=TITLE_UPDATED),
+        ]
     ), lines
     assert (applied.coverage_credited, applied.rounds_completed) == (8, 4)
     assert (dry.coverage_credited, dry.rounds_completed) == (8, 4)
@@ -623,6 +634,9 @@ async def test_a_quarantine_only_deworming_round_is_skipped_after_a_departure(
         owner_id,
         script["SKIP_REASON"],
     )
+    # hfu-14 R1: the dead doe was a member too, so not "every round member".
+    assert task.skip_reason is not None
+    assert task.skip_reason.startswith("Every remaining round member was in purchase-batch")
     again, lines = await _run(script, [farm_id], apply=True)
     assert (lines, again.rounds_scanned) == ([], 0)
 
@@ -660,7 +674,7 @@ async def test_age_gate_reads_the_estimated_birth_date_and_its_exact_first_dose_
 
     assert lines == [
         _line(farm_id, pox, age_gate=2),
-        _line(farm_id, ppr, age_gate=2),
+        _line(farm_id, ppr, age_gate=2, suffix=TITLE_UPDATED),
     ]
     reason = script["AGE_GATE_REASON"]
     for task_id in (pox, ppr):
@@ -914,7 +928,7 @@ async def test_a_lone_fmd_dose_is_credited_up_to_the_day_before_its_booster_date
 
     _totals, lines = await _run(script, [farm_id], apply=True)
 
-    assert lines == [_line(farm_id, task_id, credited=1)]
+    assert lines == [_line(farm_id, task_id, credited=1, suffix=TITLE_UPDATED)]
     assert await _coverage(task_id) == [(ahead, "FMD", ahead_dose)]
     assert (await _task(task_id)).status == "PENDING"
 
@@ -945,7 +959,7 @@ async def test_quarantine_arrivals_et_dose_is_credited_and_the_hs_round_stays_ma
             credited=2,
             quarantine="manual",
             quarantine_targets=2,
-            suffix=f' not_settled_by_protocol="{ET}; {HS}"',
+            suffix=f'{TITLE_UPDATED} not_settled_by_protocol="{ET}; {HS}"',
         )
     ]
     assert totals.rounds_manual == 1
@@ -1006,7 +1020,7 @@ async def test_apply_decides_again_after_a_dose_recorded_since_the_dry_run(
     task_id = await _head_round(farm_id, "PPR", [camp, owing], due=today() - timedelta(days=25))
 
     _dry, lines = await _run(script, [farm_id], apply=False)
-    assert lines == [_line(farm_id, task_id, credited=1)]
+    assert lines == [_line(farm_id, task_id, credited=1, suffix=TITLE_UPDATED)]
 
     recorded = await client.post(
         "/api/health/events",

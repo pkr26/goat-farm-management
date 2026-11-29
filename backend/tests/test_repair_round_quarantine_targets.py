@@ -141,9 +141,11 @@ async def test_dry_run_reports_and_apply_excludes_only_batch_quarantine_targets(
     dry = await script["repair"](get_sessionmaker(), apply=False, emit=lines.append)
     assert (dry.rounds_scanned, dry.rounds_with_exclusions, dry.animals_excluded) == (1, 1, 2)
     assert dry.rounds_skipped == 0 and dry.rounds_completed == 0
+    # hfu-14: the round stays open, so it also gets its "listed animals only" title.
     assert lines == [
         f"farm={farm_id} task={task_id} credited=0 departed_excluded=0 quarantine=exclude "
-        "quarantine_targets=2 quarantine_excluded=2 age_gate_excluded=0 completes=False"
+        "quarantine_targets=2 quarantine_excluded=2 age_gate_excluded=0 completes=False "
+        "title_updated=True"
     ]
     assert await _exclusions(task_id) == []
     assert (await _task(task_id)).status == "PENDING"
@@ -249,7 +251,7 @@ async def test_farm_filter_and_due_date_fence_leave_other_rounds_untouched(
     assert lines == [
         f"farm={farm_id} task={future} credited=0 departed_excluded=0 quarantine=not-due "
         "quarantine_targets=1 quarantine_excluded=0 age_gate_excluded=0 completes=False "
-        "not_due=True"
+        "title_updated=True not_due=True"
     ]
     assert await _exclusions(future) == []
     assert (await _task(future)).status == "PENDING"
@@ -415,10 +417,13 @@ async def test_a_round_the_protocol_does_not_settle_is_left_for_a_manual_decisio
         0,
     )
     reason = "; ".join(unsettled)
+    # hfu-14: an open HEAD-era round that said "— all animals" gets the
+    # "listed animals only" title.
+    retitled = " title_updated=True" if "— all animals" in title else ""
     assert lines == [
         f"farm={farm_id} task={task_id} credited=0 departed_excluded=0 quarantine=manual "
-        "quarantine_targets=2 quarantine_excluded=0 age_gate_excluded=0 completes=False "
-        f'not_settled_by_protocol="{reason}"'
+        "quarantine_targets=2 quarantine_excluded=0 age_gate_excluded=0 completes=False"
+        f'{retitled} not_settled_by_protocol="{reason}"'
         for task_id in (mixed, quarantine_only)
     ]
     for task_id in (mixed, quarantine_only):

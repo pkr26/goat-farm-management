@@ -216,9 +216,10 @@ refuse, fail-closed) until a vet records a referenced clearance. The dashboard's
   the upgrade. It may ask a batch released after its protocol PPR dose for a second live
   dose, list kids too young for its live vaccine (the kids' course then doses them again
   at the first-dose age), list arrivals still in quarantine, and stay open for a target
-  that has died or been sold. With the owner's consent, settle every open one with the
-  dry-run-first `backend/scripts/repair_round_quarantine_targets.py` (`--farm-id N`, or
-  `--all-farms`, then `--apply`; see
+  that has died or been sold. Its title may still say "— all animals", which the SMS
+  digest shows. With the owner's consent, settle every open one with the dry-run-first
+  `backend/scripts/repair_round_quarantine_targets.py` (`--farm-id N`, or `--all-farms`,
+  then `--apply`; `--verbose` names the animals; see
   [Deployment](deployment.md#herd-rounds-opened-before-the-upgrade)). In one transaction
   per round it:
   1. excludes a target that has left the herd (dead, sold or culled) and still lacks a
@@ -226,25 +227,52 @@ refuse, fail-closed) until a vet records a referenced clearance. The dashboard's
   2. credits the doses already recorded, by the round's own rule on today's date, as an
      added animal is credited: a released batch's protocol PPR and deworming doses, and
      a lone FMD, ET+TT or Goat Pox dose while its booster date is still ahead (from that
-     date the round's dose is the booster);
+     date the round's dose is the booster). A whole-herd round then credits each dose
+     given on or after the round's due date as a dose recorded after the upgrade is
+     credited: it is the round's dose even when today's window no longer reaches it (a
+     primed doe's repeat FMD three months ago is not asked again). A dose from before the
+     due date counts only when today's window reaches it; otherwise the round asks for it
+     now, because that dose's repeat can fall before the next round and crediting it
+     could leave the animal overdue with no duty asking. Only the animal's latest dose of the
+     programme counts, and only while its schedule does not show the programme due again
+     today: the round keeps asking when that dose's vet-set next-due date, its repeat
+     date (the dose plus the repeat interval) or, for a lone FMD, ET, HS or Goat Pox
+     dose, its booster date has come (the round's dose is then that overdue dose). A
+     kids' course dose (FMD, PPR, Goat Pox, ET) given more than 14 days before the
+     first-dose age, by a known or estimated birth date, is no valid dose and is not
+     credited this way;
   3. settles batch quarantine arrivals. Exclusions are permanent, so it acts only on a
      round the protocol fully settles (PPR or deworming): owner-attributed exclusions for
      the arrivals still in quarantine, or a skip when the round's whole cohort is in
      quarantine. Every other round (CCPP, ET+HS, FMD, Goat Pox) keeps them and is
-     reported as `manual`: the owner either excludes those arrivals by hand with a reason,
-     or doses them through the round after release (an FMD, ET or Goat Pox booster only on
-     or after the booster date on the animal's schedule page);
-  4. excludes kids with a known birth date below the round's first-dose age (FMD, PPR and
-     Goat Pox 3 months, ET + HS 4 months, as the fixed snapshot leaves them out). The
-     kids' first-dose round of that age lists them. The CCPP and deworming rounds keep
-     every age;
-  5. completes a round with nothing left to record.
+     reported as `manual` for the owner. Do not exclude the arrivals from a round whose
+     `not_settled_by_protocol` lists CCPP or HS (the CCPP and ET + HS rounds): an
+     exclusion is permanent, because the release never re-adds an excluded animal and no
+     catch-up round follows for a round that listed it. Leave them listed and dose them
+     through the round after release. From a round that asks them only for FMD, ET or
+     Goat Pox, excluding the arrivals is safe: their protocol gives the priming dose and
+     the young-stock booster rounds ask for the booster after release. Dosing them
+     through the round after release, on or after the booster date on the animal's
+     vaccination schedule, is also fine;
+  4. excludes kids with a known or estimated birth date below the round's first-dose age
+     (FMD, PPR and Goat Pox 3 months, ET + HS 4 months, as the fixed snapshot leaves them
+     out). The kids' first-dose round of that age lists them. The CCPP and deworming
+     rounds keep every age. A quarantine arrival it excludes no longer counts in the
+     `manual` report;
+  5. completes a round with nothing left to record;
+  6. gives a round still open the title the fixed code gives it: a cadence round its
+     current title ("FMD vaccination round (September 2026) — listed animals only (young
+     kids get it in the kids' rounds); …"), and a round from before title keys whose
+     vaccine gates by age "— listed animals only (young kids get it in the kids' rounds)"
+     in place of "— all animals", keeping its year. A CCPP, HS or deworming round from
+     before title keys keeps its words: the kids' rounds do not give those.
 
-  Every exclusion, skip and completion is attributed to the owner. A target an operator
-  added by hand with a reason is never excluded; one that has since left the herd is
-  reported so the owner can exclude it on the round panel. A round not due yet is left
-  unchanged: run the repair again on or after its due date. Closed rounds stay history,
-  and a second run changes nothing.
+  Every exclusion, skip and completion is attributed to the owner. A target added with a
+  reason (by hand or at a batch release) is never excluded; one that has since left the
+  herd is reported so the owner can exclude it on the round panel. A round not due yet is
+  left unchanged: run the repair again on or after its due date. Closed rounds stay
+  history, and a second run changes nothing; a run that stops part-way keeps the rounds it
+  already applied.
 - **Young-stock course and the herd-round age gate**: see
   [Young-stock course](#young-stock-course). In short, a whole-herd round leaves out kids
   younger than its course programmes' first-dose age and kids the course takes care of
@@ -334,9 +362,10 @@ and PPR, Goat Pox and FMD at about 4 months, so expect the vet to change them.
   no duty of its own; the next whole-herd round of the programme asks for it
   ([Clinical sign-off](clinical-signoff.md#known-gap-a-vet-set-next-due-date-on-an-already-primed-animal),
   known gap).
-- **Age gate.** A whole-herd round leaves out an animal with a known birth date that is
-  younger than the largest first-dose age among the round's *course* programmes: the
-  FMD, PPR and Goat Pox rounds at 3 months, the ET + HS round at 4 months (ET's age).
+- **Age gate.** A whole-herd round leaves out an animal with a known or estimated birth
+  date (the estimated one when no date of birth is recorded) that is younger than the
+  largest first-dose age among the round's *course* programmes: the FMD, PPR and Goat
+  Pox rounds at 3 months, the ET + HS round at 4 months (ET's age).
   HS and CCPP are not course programmes, so they add no gate: nothing else would give a
   kid they left out its dose for a year. The CCPP and deworming rounds keep every age, as
   before.

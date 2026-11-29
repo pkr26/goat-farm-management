@@ -65,6 +65,14 @@ _SCRIPT = str(
 PPR_ROUND = "PPR annual vaccination round ({year}) — all animals"
 GOAT_POX_ROUND = "Goat Pox round ({year})"
 FMD_ROUND = "FMD vaccination round (September {year}) — all animals"
+# hfu-14: the repair gives a round it leaves open the title the fixed code
+# gives it, so a HEAD-era round still open after its passes reports this.
+TITLE_UPDATED = " title_updated=True"
+# What the fixed cadence names its PPR round (cadence._PPR_TITLE_TEMPLATE).
+POST_FIX_PPR_ROUND = (
+    "PPR annual vaccination round ({year}) — listed animals only "
+    "(young kids get it in the kids' rounds)"
+)
 
 
 def _load() -> dict[str, Any]:
@@ -355,7 +363,7 @@ async def test_credit_leaves_the_rest_of_the_herd_asked(client: httpx.AsyncClien
 
     _totals, lines = await _run(script, farm_id, apply=True)
 
-    assert lines == [_line(farm_id, task_id, credited=2)]
+    assert lines == [_line(farm_id, task_id, credited=2, suffix=TITLE_UPDATED)]
     assert [animal for animal, _c, _e in await _coverage(task_id)] == arrivals
     assert (await _task(task_id)).status == "PENDING"
     progress = await client.get(f"/api/health/rounds/{task_id}", headers=headers)
@@ -501,8 +509,14 @@ async def test_et_hs_round_gates_at_ets_four_months(client: httpx.AsyncClient) -
 
     _totals, lines = await _run(script, farm_id, apply=True)
 
-    assert lines == [_line(farm_id, task_id, age_gate=1)]
-    assert await _exclusions(task_id) == [(kid, script["AGE_GATE_REASON"], owner_id)]
+    assert lines == [_line(farm_id, task_id, age_gate=1, suffix=TITLE_UPDATED)]
+    # hfu-14 R2: the kids' rounds give the course doses (ET), not HS.
+    reason = (
+        "Below the first-dose age: the kids' vaccination rounds give the course doses "
+        "(health-03 repair, approved by the farm owner)"
+    )
+    assert script["AGE_GATE_REASON"] == reason
+    assert await _exclusions(task_id) == [(kid, reason, owner_id)]
 
 
 @pytest.mark.parametrize(
@@ -537,7 +551,8 @@ async def test_a_lone_protocol_fmd_dose_counts_only_until_its_booster_date(
         )
         assert (await _task(task_id)).status == "DONE"
     else:
-        assert lines == []
+        # Only the title changes: the lone dose is not credited.
+        assert lines == [_line(farm_id, task_id, suffix=TITLE_UPDATED)]
         assert await _coverage(task_id) == []
         assert (await _task(task_id)).status == "PENDING"
 
@@ -580,7 +595,7 @@ async def test_departed_targets_are_excluded_and_the_round_closes(
         == dry_lines
         == [
             _line(farm_id, ppr, departed=1, completes=True),
-            _line(farm_id, fmd, departed=1),
+            _line(farm_id, fmd, departed=1, suffix=TITLE_UPDATED),
         ]
     )
     assert totals.departed_excluded == 2
@@ -652,7 +667,7 @@ async def test_a_round_declared_after_the_fix_is_left_alone(
     await seed_dose(farm_id, dosed, "PPR", today() - timedelta(days=30))
     await make_kid(client, headers, "POST-KID", sex="F", born=today() - timedelta(days=30))
     await purchase_batch(client, headers, today() - timedelta(days=5), count=2)
-    ppr = await _post_fix_round(farm_id, PPR_ROUND.format(year=today().year), today())
+    ppr = await _post_fix_round(farm_id, POST_FIX_PPR_ROUND.format(year=today().year), today())
     pox = await _post_fix_round(farm_id, GOAT_POX_ROUND.format(year=today().year), today())
     assert await round_target_ids(ppr) == [adult, dosed]
     assert await round_target_ids(pox) == [adult, dosed]
