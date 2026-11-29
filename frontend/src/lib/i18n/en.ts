@@ -615,6 +615,23 @@ const en = {
     "Saved for {count} animals. More animals on this round's list in {bucket} still need {component}: review the next set.",
   "health.form.chunkCostCleared":
     "The cost box is empty again: enter only the next set's cost, so the cost already saved is not booked twice.",
+  // An unlinked pen treatment recorded in sets (hfu-10): tracked by its type,
+  // date and product, so the animals already recorded with it that day drop
+  // out of the next review. {product} is the product name as typed, {date}
+  // the event date, {bucket} the pen's label.
+  "health.form.penSetProgress":
+    "Reviewing {count} of the {total} animals in {bucket} not yet recorded for {product} on {date}. Record this set, then review the next one.",
+  "health.form.penSetProgressOpen":
+    "Reviewing {count} of the animals in {bucket} not yet recorded for {product} on {date}; more remain after this set.",
+  "health.form.penSetRecordedNote":
+    "Saved for {count} animals. More animals in {bucket} are not yet recorded for {product}: review the next set.",
+  "health.form.alreadyRecordedLeftOut":
+    "{count} animals here already have {product} recorded for {date} and are left out.",
+  "health.form.alreadyRecordedLeftOutOne":
+    "{count} animal here already has {product} recorded for {date} and is left out.",
+  "health.form.alreadyRecordedLeftOutOpen":
+    "Animals here that already have {product} recorded for {date} are left out.",
+  "health.form.includeSameDayRepeats": "Include them: this is a second dose the same day",
   "health.form.dateLabel": "Date (defaults to today)",
   "health.form.typeLabel": "Type",
   "health.form.productNameLabel": "Product name",
@@ -700,6 +717,12 @@ const en = {
   "health.validation.withdrawalTooLong":
     "Withdrawal date cannot be more than {days} days after the event",
   "health.validation.nameDisease": "Name the suspected scheduled disease",
+  // hfu-10: a pen review of more than 250 animals without a product name.
+  "health.validation.productForPenSets":
+    "Enter the product name: a pen of more than 250 animals is recorded in sets, and the product is how the sets are tracked.",
+  // hfu-10: a "second dose the same day" review of a pen above 250.
+  "health.validation.repeatPenTooLarge":
+    "A second dose the same day can be recorded for at most 250 animals of a pen at once, and this pen has more. Record the second dose one animal at a time (Single animal).",
 
   // ---------- health page chrome (headers, schedule card, event log) ----------
   "health.page.title": "Health",
@@ -1680,6 +1703,9 @@ const en = {
   "serverErrors.lifecycleConflict": "This action no longer matches the current state — refresh and try again.",
   "serverErrors.quotaExceeded": "A limit for this farm is full — finish or clear existing items first.",
   "serverErrors.staleState": "This changed elsewhere — reload the latest version and try again.",
+  // hfu-10: the pen write would record a product twice the same day.
+  "serverErrors.sameDayRepeat":
+    "Some of these animals already have this product recorded for this date. Review the pen again.",
   "serverErrors.alreadyTerminal": "This animal is already sold, dead or culled — refresh the board.",
   "serverErrors.notAssigned": "This duty is not assigned to you.",
   "serverErrors.taskNotPending": "This duty is already closed.",

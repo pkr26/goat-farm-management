@@ -242,6 +242,9 @@ function buildEventSchema(t: TFn) {
     administered_by: z.string().max(120).optional(),
     withdrawal_until: z.string().optional(),
     suspected_scheduled_disease: z.boolean(),
+    // hfu-10: an unlinked pen review also lists the animals already recorded
+    // with this product that day (a real second dose the same day).
+    include_same_day_repeats: z.boolean().optional(),
     authority_notified_at: z.string().optional(),
     isolation_started_at: z.string().optional(),
     notes: z
@@ -429,6 +432,7 @@ function eventDefaults(): EventValues {
     administered_by: "",
     withdrawal_until: "",
     suspected_scheduled_disease: false,
+    include_same_day_repeats: false,
     authority_notified_at: "",
     isolation_started_at: "",
     notes: "",
@@ -444,6 +448,40 @@ const EVENT_FORM_FIELDS: readonly string[] = Object.keys(eventDefaults());
  *  did not edit it), so reverting the prefill may clear it. */
 function holdsPrefill(current: string | undefined, prefilled: string | undefined): boolean {
   return prefilled !== undefined && (current ?? "") === prefilled;
+}
+
+/** hfu-10: the event an unlinked pen review is for. */
+interface PenRepeatReview {
+  type: EventValues["type"];
+  /** The event date the review checked (the form's, or the farm's today). */
+  date: string;
+  /** The product name, trimmed. */
+  product: string;
+  /** Also list the animals already recorded with it that day. */
+  include: boolean;
+}
+
+/** hfu-10: a whole-bucket event with no linked duty and a product name is
+ *  reviewed and recorded in sets of at most 250 animals: the review names the
+ *  type, date and product, and the animals already recorded with that
+ *  product that day drop out of the next review. Null for any other event
+ *  (a herd round's own coverage, a batch's exact quarantine set). */
+function penRepeatReview(
+  values: Pick<EventValues, "scope" | "task_id" | "type" | "date" | "product_name">,
+  include: boolean,
+): PenRepeatReview | null {
+  if (values.scope !== "bucket") return null;
+  if (values.task_id && values.task_id !== NONE) return null;
+  const product = (values.product_name ?? "").trim();
+  if (!product) return null;
+  return { type: values.type, date: values.date || farmToday(), product, include };
+}
+
+function samePenRepeatReview(a: PenRepeatReview | null, b: PenRepeatReview | null): boolean {
+  if (a === null || b === null) return a === b;
+  return (
+    a.type === b.type && a.date === b.date && a.product === b.product && a.include === b.include
+  );
 }
 
 function FieldError({ message, id }: { message?: string; id?: string }) {
@@ -581,8 +619,14 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     taskId: string;
     bucket: string;
     component: string;
+    /** hfu-10: the unlinked pen treatment the set belongs to; null for a
+     *  herd round's set. */
+    repeat: PenRepeatReview | null;
     costCleared: boolean;
   } | null>(null);
+  /** hfu-10: the type, date and product the live review checked for (an
+   *  unlinked pen review), set with every review so the two never disagree. */
+  const [reviewedRepeat, setReviewedRepeat] = useState<PenRepeatReview | null>(null);
   /** The herd-round panel holds a cohort edit (ticked target, chosen arrival
    *  or reason) that is not saved yet. Recording now would write the dose for
    *  the cohort as it was, including a goat the operator is excluding, and a
@@ -644,6 +688,14 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
   const wRoute = useWatch({ control, name: "route" });
   const wTaskId = useWatch({ control, name: "task_id" });
   const wDiseaseTarget = useWatch({ control, name: "disease_target" });
+  const wDate = useWatch({ control, name: "date" });
+  const wProductName = useWatch({ control, name: "product_name" });
+  /** hfu-10: list the animals already recorded with this product that day as
+   *  well, for a real second dose the same day. Cleared whenever the pen,
+   *  type, date or product changes (penRepeatChanged), so it never carries
+   *  over to another treatment. */
+  const includeSameDayRepeats =
+    useWatch({ control, name: "include_same_day_repeats" }) === true;
   // Backend mirror (_linked_task_scope_mismatch + the batch preview's
   // linked-batch check): a herd-level round duty closes ONLY via a
   // bucket-scoped event. An animal event is 422'd outright and the batch
@@ -735,7 +787,25 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     setUnresolvedPrefillTask(null);
     // The next-set note belongs to this session's herd-round pen.
     setSavedChunk(null);
+    // hfu-10: the reset clears a second-dose choice with the other fields.
+    setReviewedRepeat(null);
     reset(eventDefaults());
+  }
+
+  /** hfu-10: the type, date or product an unlinked pen review checks for
+   *  changed (or the pen, scope or duty did): its review is stale, and a
+   *  "second dose the same day" choice belonged to the old treatment. */
+  function penRepeatChanged() {
+    setBulkPreview(null);
+    setValue("include_same_day_repeats", false);
+  }
+
+  /** hfu-10: the date, type or product box changed. In a whole-bucket event
+   *  with no linked duty those are what the pen review checks for (with no
+   *  product, a new one turns the review into a pen-set review). */
+  function penReviewFieldChanged() {
+    const taskId = getValues("task_id");
+    if (getValues("scope") === "bucket" && (!taskId || taskId === NONE)) penRepeatChanged();
   }
 
   /** handleSubmit error path: validation blocked the save. If any failing
@@ -753,7 +823,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
   /** Prefill scope/target/type/product from a linked VACCINE/DEWORMING duty
    *  (v1 behaviour + product/disease hints). */
   function applyTask(taskIdStr: string) {
-    setBulkPreview(null);
+    penRepeatChanged();
     if (taskIdStr === NONE) {
       clearLinkedTaskPrefill(true);
       return;
@@ -803,7 +873,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
   }
 
   function clearLinkedTaskPrefill(resetTaskScope = false) {
-    setBulkPreview(null);
+    penRepeatChanged();
     setValue("task_id", NONE);
     const prev = appliedPrefillRef.current;
     // Clear before changing scope so changeScope cannot process this prefill a
@@ -823,7 +893,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
   }
 
   function changeScope(nextScope: EventValues["scope"], preserveLinkedTask = false) {
-    setBulkPreview(null);
+    penRepeatChanged();
     setRecordError(null);
     if (!preserveLinkedTask) {
       // A linked duty with an exact animal or purchase-batch scope. Keeping it
@@ -962,8 +1032,11 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     // also refuses a programmatic or racing submit of the stale cohort.
     if (roundPanelShown && roundEditPendingRef.current) return;
     let reviewedAnimalIds: number[] | undefined;
-    /** The reviewed set is one part of a herd round's pen (health-05). */
+    /** The reviewed set is one part of a herd round's pen (health-05), or of
+     *  an unlinked pen treatment (hfu-10). */
     let moreToReview = false;
+    /** hfu-10: the unlinked pen treatment this event is (null otherwise). */
+    const repeat = penRepeatReview(values, values.include_same_day_repeats === true);
     if (values.scope !== "animal") {
       const selectedBatchId = values.purchase_batch_id
         ? Number(values.purchase_batch_id)
@@ -974,6 +1047,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
         bulkPreview?.scope === values.scope &&
         (!herdRoundDutyLinked || bulkPreview.round_component === values.disease_target) &&
         bulkPreview.task_id === selectedTaskId &&
+        samePenRepeatReview(reviewedRepeat, repeat) &&
         (values.scope === "bucket"
           ? bulkPreview.bucket === values.bucket
           : bulkPreview.purchase_batch_id === selectedBatchId);
@@ -990,6 +1064,22 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                 // other bulk review stays one exact whole-scope snapshot.
                 ...(herdRoundDutyLinked
                   ? { round_component: values.disease_target, allow_partial: true }
+                  : {}),
+                // hfu-10: an unlinked pen treatment is reviewed set by set
+                // too, tracked by its type, date and product: the animals
+                // already recorded with it that day drop out of the next
+                // review. A second dose the same day lists them as well, so
+                // nothing drops out: it is one whole set, never sets.
+                ...(repeat !== null
+                  ? {
+                      repeat_check: {
+                        type: repeat.type,
+                        date: repeat.date,
+                        product_name: repeat.product,
+                      },
+                      include_same_day_repeats: repeat.include,
+                      allow_partial: !repeat.include,
+                    }
                   : {}),
               }
             : {
@@ -1025,11 +1115,18 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
             response.data.task_id === selectedTaskId &&
             (!herdRoundDutyLinked || (response.data.round_component === target.round_component &&
               getValues("disease_target") === target.round_component)) &&
+            // hfu-10: the type, date, product and second-dose choice the
+            // review checked are still the ones on screen.
+            samePenRepeatReview(
+              penRepeatReview(getValues(), getValues("include_same_day_repeats") === true),
+              repeat,
+            ) &&
             (target.scope === "bucket"
               ? getValues("bucket") === target.bucket
               : Number(getValues("purchase_batch_id")) === target.purchase_batch_id);
           if (stillCurrent) {
             setBulkPreview(response.data);
+            setReviewedRepeat(repeat);
             setSavedChunk(null);
           }
         } catch (err) {
@@ -1049,7 +1146,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
         return;
       }
       reviewedAnimalIds = bulkPreview.target_animal_ids;
-      moreToReview = herdRoundDutyLinked && bulkPreview.has_more === true;
+      moreToReview = (herdRoundDutyLinked || repeat !== null) && bulkPreview.has_more === true;
     }
     const payload: HealthEventIn = {
       scope: values.scope,
@@ -1063,7 +1160,8 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
         values.scope === "batch" && values.purchase_batch_id
           ? Number(values.purchase_batch_id)
           : null,
-      date: values.date || null,
+      // hfu-10: a pen treatment is recorded for the date its review checked.
+      date: values.date || repeat?.date || null,
       type: values.type,
       product_name: values.product_name?.trim() || null,
       disease_target: values.disease_target?.trim() || null,
@@ -1092,6 +1190,9 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
       notes: values.notes?.trim() || null,
       task_id: values.task_id && values.task_id !== NONE ? Number(values.task_id) : null,
       expected_animal_ids: reviewedAnimalIds,
+      // hfu-10: the operator ticked "a second dose the same day" for this
+      // review; without it the server refuses an animal recorded already.
+      ...(repeat?.include ? { same_day_repeat_acknowledged: true } : {}),
     };
     setRecordError(null);
     const epoch = ++submissionEpoch.current;
@@ -1106,7 +1207,9 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
       // The write happened, so confirm it and refresh the farm views
       // even if this dialog session is already over on the SAME farm.
       toast.success(
-        moreToReview
+        // A herd round's set says its list still has animals needing the
+        // dose; a pen treatment's set (hfu-10) says so in the dialog's note.
+        moreToReview && repeat === null
           ? t("health.toast.chunkRecorded", { count: recordedCount })
           : values.scope === "animal"
             ? t("health.toast.recorded")
@@ -1121,21 +1224,27 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
       // be a second one on top of the dismissal's own.
       if (!mounted.current || submissionEpoch.current !== epoch) return;
       if (moreToReview) {
-        // More of this pen still needs the dose (health-05). Keep the dialog
-        // with its duty, pen, component and event details (product, lot,
-        // withdrawal, next due) for the next set: the animals just recorded
-        // drop out of the next review, which the operator checks before
-        // confirming it like any other. The cost is the one exception: each
-        // record books its total as one expense, so carrying it into the
-        // next set would book the same money twice without anyone typing it.
+        // More of this pen still needs the dose (health-05), or is not yet
+        // recorded for this pen treatment (hfu-10). Keep the dialog with its
+        // duty, pen, component and event details (product, lot, withdrawal,
+        // next due) for the next set: the animals just recorded drop out of
+        // the next review, which the operator checks before confirming it
+        // like any other. The cost is the one exception: each record books
+        // its total as one expense, so carrying it into the next set would
+        // book the same money twice without anyone typing it.
         const costCleared = Boolean(values.cost?.trim());
         if (costCleared) setValue("cost", "");
+        // hfu-10: the sets are tracked by their date. A blank date box means
+        // today, and a next set reviewed after midnight would then list the
+        // animals just recorded again: show the set's date in the box.
+        if (repeat !== null && !values.date) setValue("date", repeat.date);
         setBulkPreview(null);
         setSavedChunk({
           count: recordedCount,
           taskId: values.task_id ?? "",
           bucket: values.bucket ?? "",
           component: values.disease_target ?? "",
+          repeat,
           costCleared,
         });
         return;
@@ -1230,13 +1339,30 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
   // is live; the hoist keeps that reachability explicit (an eager read with
   // optional chaining would mask a null dereference instead of pinning it).
   const previewCount = scope !== "animal" && bulkPreview !== null ? bulkPreview.target_count : 0;
+  /** hfu-10: the unlinked pen treatment on screen now (null otherwise). */
+  const currentRepeat = penRepeatReview(
+    { scope, task_id: wTaskId, type: wType, date: wDate, product_name: wProductName },
+    includeSameDayRepeats,
+  );
   const savedChunkShown =
     savedChunk !== null &&
     bulkPreview === null &&
     scope === "bucket" &&
     savedChunk.taskId === (wTaskId ?? "") &&
     savedChunk.bucket === (wBucket ?? "") &&
-    savedChunk.component === (wDiseaseTarget ?? "");
+    savedChunk.component === (wDiseaseTarget ?? "") &&
+    samePenRepeatReview(savedChunk.repeat, currentRepeat);
+  /** hfu-10: the live pen review left out animals already recorded with
+   *  this product that day (null: more than the server counts). */
+  const leftOutCount =
+    bulkPreview !== null && reviewedRepeat !== null && !reviewedRepeat.include
+      ? bulkPreview.already_recorded_count
+      : 0;
+  const leftOutShown = leftOutCount !== 0 && leftOutCount !== undefined;
+  /** The "second dose the same day" box: offered when a pen review left
+   *  animals out, and kept on screen while ticked so it can be unticked. */
+  const sameDayRepeatToggleShown =
+    currentRepeat !== null && (includeSameDayRepeats || leftOutShown);
   const events = eventPayload.events;
 
   return (
@@ -1614,7 +1740,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                     value={wBucket || ""}
                     items={bucketItems}
                     onValueChange={(v) => {
-                      setBulkPreview(null);
+                      penRepeatChanged();
                       setRecordError(null);
                       setValue("bucket", v, { shouldValidate: true });
                     }}
@@ -1667,11 +1793,17 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                 data-testid="health-chunk-next"
                 className="rounded-lg border border-success/40 bg-success-tint/50 p-3 text-sm text-success-tint-foreground"
               >
-                {t("health.form.chunkRecordedNote", {
-                  count: savedChunk.count,
-                  component: savedChunk.component,
-                  bucket: enumLabel("bucket", savedChunk.bucket, language),
-                })}
+                {savedChunk.repeat
+                  ? t("health.form.penSetRecordedNote", {
+                      count: savedChunk.count,
+                      product: savedChunk.repeat.product,
+                      bucket: enumLabel("bucket", savedChunk.bucket, language),
+                    })
+                  : t("health.form.chunkRecordedNote", {
+                      count: savedChunk.count,
+                      component: savedChunk.component,
+                      bucket: enumLabel("bucket", savedChunk.bucket, language),
+                    })}
                 {savedChunk.costCleared ? ` ${t("health.form.chunkCostCleared")}` : null}
               </p>
             ) : null}
@@ -1687,18 +1819,55 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                 </p>
                 {bulkPreview.has_more ? (
                   <p data-testid="health-chunk-progress" className="mt-1 font-medium">
-                    {bulkPreview.matching_count != null
-                      ? t("health.form.chunkProgress", {
-                          count: bulkPreview.target_count,
-                          total: bulkPreview.matching_count,
-                          component: bulkPreview.round_component ?? "",
-                          bucket: enumLabel("bucket", bulkPreview.bucket, language),
+                    {reviewedRepeat
+                      ? bulkPreview.matching_count != null
+                        ? t("health.form.penSetProgress", {
+                            count: bulkPreview.target_count,
+                            total: bulkPreview.matching_count,
+                            product: reviewedRepeat.product,
+                            date: formatDate(reviewedRepeat.date),
+                            bucket: enumLabel("bucket", bulkPreview.bucket, language),
+                          })
+                        : t("health.form.penSetProgressOpen", {
+                            count: bulkPreview.target_count,
+                            product: reviewedRepeat.product,
+                            date: formatDate(reviewedRepeat.date),
+                            bucket: enumLabel("bucket", bulkPreview.bucket, language),
+                          })
+                      : bulkPreview.matching_count != null
+                        ? t("health.form.chunkProgress", {
+                            count: bulkPreview.target_count,
+                            total: bulkPreview.matching_count,
+                            component: bulkPreview.round_component ?? "",
+                            bucket: enumLabel("bucket", bulkPreview.bucket, language),
+                          })
+                        : t("health.form.chunkProgressOpen", {
+                            count: bulkPreview.target_count,
+                            component: bulkPreview.round_component ?? "",
+                            bucket: enumLabel("bucket", bulkPreview.bucket, language),
+                          })}
+                  </p>
+                ) : null}
+                {leftOutShown && reviewedRepeat ? (
+                  // hfu-10: why the pen's count is short: these animals
+                  // already have the product recorded for the date.
+                  <p data-testid="health-already-recorded" className="mt-1 font-medium">
+                    {leftOutCount == null
+                      ? t("health.form.alreadyRecordedLeftOutOpen", {
+                          product: reviewedRepeat.product,
+                          date: formatDate(reviewedRepeat.date),
                         })
-                      : t("health.form.chunkProgressOpen", {
-                          count: bulkPreview.target_count,
-                          component: bulkPreview.round_component ?? "",
-                          bucket: enumLabel("bucket", bulkPreview.bucket, language),
-                        })}
+                      : leftOutCount === 1
+                        ? t("health.form.alreadyRecordedLeftOutOne", {
+                            count: leftOutCount,
+                            product: reviewedRepeat.product,
+                            date: formatDate(reviewedRepeat.date),
+                          })
+                        : t("health.form.alreadyRecordedLeftOut", {
+                            count: leftOutCount,
+                            product: reviewedRepeat.product,
+                            date: formatDate(reviewedRepeat.date),
+                          })}
                   </p>
                 ) : null}
                 <p className="mt-1 text-xs">
@@ -1769,6 +1938,31 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
               </div>
             )}
 
+            {sameDayRepeatToggleShown ? (
+              <div className="flex items-start gap-2">
+                <Controller
+                  control={control}
+                  name="include_same_day_repeats"
+                  render={({ field }) => (
+                    <Checkbox
+                      id="include_same_day_repeats"
+                      data-testid="health-include-same-day-repeats"
+                      checked={field.value === true}
+                      onCheckedChange={(checked) => {
+                        // A new choice needs a new review (hfu-10).
+                        setBulkPreview(null);
+                        setRecordError(null);
+                        field.onChange(checked === true);
+                      }}
+                    />
+                  )}
+                />
+                <Label htmlFor="include_same_day_repeats" className="font-normal">
+                  {t("health.form.includeSameDayRepeats")}
+                </Label>
+              </div>
+            ) : null}
+
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="date">{t("health.form.dateLabel")}</Label>
@@ -1778,7 +1972,9 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                   max={farmToday()}
                   aria-invalid={Boolean(errors.date) || undefined}
                   aria-describedby={errors.date ? "event-date-error" : undefined}
-                  {...register("date")}
+                  {...register("date", {
+                    onChange: penReviewFieldChanged,
+                  })}
                 />
                 <FieldError id="event-date-error" message={errors.date?.message} />
               </div>
@@ -1787,6 +1983,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                 <Select
                   value={wType}
                   onValueChange={(v) => {
+                    penReviewFieldChanged();
                     setValue("type", v as EventValues["type"], { shouldValidate: true });
                   }}
                   items={eventTypeItems(language)}
@@ -1811,7 +2008,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                   placeholder={t("health.form.productNamePlaceholder")}
                   aria-invalid={Boolean(errors.product_name) || undefined}
                   aria-describedby={errors.product_name ? "product-name-error" : undefined}
-                  {...register("product_name")}
+                  {...register("product_name", { onChange: penReviewFieldChanged })}
                 />
                 <FieldError id="product-name-error" message={errors.product_name?.message} />
               </div>

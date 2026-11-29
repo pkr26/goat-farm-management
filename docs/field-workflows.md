@@ -83,8 +83,25 @@ Farm-born kids get their own duties; they no longer wait for the next whole-herd
   once the listed animals are dosed; the dialog stays open with the same details, and
   the next review lists the animals still left. The cost box is emptied after each
   set, because each record books its own expense: enter only that set's cost. After
-  the pen's last set the dialog closes as usual. An event not linked to a round still
-  covers at most 250 animals of a pen at once.
+  the pen's last set the dialog closes as usual.
+- **A pen treatment without a round** (the vet orders oxytetracycline LA for 400 male
+  kids) is recorded in sets the same way. Type the product name before reviewing: the
+  sets are tracked by the event's type, date and product, and a pen of more than 250
+  animals without a product name is refused with "Enter the product name". The review
+  lists the first 250 animals of the pen not yet recorded with that product for that
+  date ("Reviewing 250 of the 400 animals in Male kids not yet recorded for
+  Oxytetracycline LA on 29 Nov 2026") and says how many it left out because they
+  already have it recorded. Record the set once the listed animals are dosed; the
+  dialog stays open with the same details and an empty cost box, and the next review
+  lists the animals still left. If the dialog was closed after a set, open it again
+  with the same pen, type, date and product: the animals already recorded drop out, so
+  check the left-out count before dosing. Finish the pen's sets on the same date: on
+  another date nobody drops out, because a dose on another day is another treatment.
+  Tick "Include them: this is a second dose the same day" only when the vet ordered a
+  real second dose that day; it lists every animal of the pen again, so it covers at
+  most 250 animals at once. If another tablet recorded some of the listed animals
+  after the review, the save is refused and nothing is written ("Some of these animals
+  already have this product recorded for this date"): review the pen again.
 
 ## Monthly weigh day
 

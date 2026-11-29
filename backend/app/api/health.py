@@ -7,7 +7,7 @@ from datetime import date
 from typing import Annotated, NamedTuple, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from sqlalchemy import and_, exists, false, func, literal, or_, select
+from sqlalchemy import String, and_, exists, false, func, literal, or_, select
 from sqlalchemy.orm import selectinload
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -128,6 +128,30 @@ QUARANTINE_ROUND_ADDITION_DETAIL = (
     "vaccines and deworming; add it only if the vet ordered this dose during quarantine "
     "(quarantine_acknowledged)"
 )
+
+# hfu-10: an unlinked pen write naming a product, for an animal that already
+# has that product recorded for the same type and date, without
+# same_day_repeat_acknowledged. The crew doses before recording, so a set
+# recorded twice (two tablets, a stale review, a reopened dialog on an old
+# client) would mean a second dose given or a wrong withdrawal on record.
+# Byte-pinned by the client, which clears the review.
+SAME_DAY_REPEAT_DETAIL = (
+    "Some of these animals already have this product recorded for this date; review again"
+)
+# hfu-10: a same-day repeat review leaves nobody out, so a later review of the
+# pen would list the same first 250 again; it is one whole set of at most 250.
+SAME_DAY_REPEAT_SCOPE_DETAIL = (
+    f"A second dose the same day can be reviewed for at most {MAX_BULK_BUCKET_TARGETS} "
+    "animals of a pen at once"
+)
+
+
+def _same_product(name: str) -> ColumnElement[bool]:
+    """The recorded product is this one, ignoring case and surrounding spaces
+    (both sides normalized in SQL, so one lower() decides)."""
+    return func.lower(func.btrim(HealthEvent.product_name)) == func.lower(
+        func.btrim(literal(name, String))
+    )
 
 
 async def _round_task(
@@ -931,12 +955,15 @@ class _BulkTargetSnapshot(NamedTuple):
     ids: list[int]
     identities: list[AnimalIdentityOut]
     ages: list[int | None]
-    # health-05: only an allow_partial herd-round preview sets these.
+    # health-05: only an allow_partial review (a herd round's, or hfu-10's
+    # unlinked pen review with repeat_check) sets these.
     has_more: bool
     matching_count: int | None
     # hfu-04: a herd-round preview's other open rounds per target (aligned
     # with ids); empty for any other review.
     also_asked_by: list[list[RoundAskOut]]
+    # hfu-10: the pen's animals left out as already recorded (repeat_check).
+    already_recorded_count: int | None = 0
 
 
 async def _bulk_target_snapshot(
@@ -1033,6 +1060,43 @@ async def _bulk_target_snapshot(
             raise HTTPException(
                 status_code=422, detail="Partial review applies only to a herd round"
             )
+    # hfu-10: the animals left out as already recorded (repeat_check only).
+    already_recorded_count: int | None = 0
+    repeat = target.repeat_check
+    if repeat is not None:
+        # An unlinked bucket review (the schema refuses any other). Its sets
+        # are tracked by the event they record, as a round's are by its
+        # coverage: an animal with this product recorded for this type and
+        # date drops out, so a reopened dialog never lists set 1 again.
+        recorded_same_day = exists().where(
+            HealthEvent.farm_id == farm_id,
+            HealthEvent.animal_id == Animal.id,
+            HealthEvent.type == repeat.type,
+            HealthEvent.date == repeat.date,
+            _same_product(repeat.product_name),
+        )
+        if not target.include_same_day_repeats:
+            # Bounded like matching_count: past the bound it is unknown.
+            counted_recorded = (
+                await db.execute(
+                    select(func.count()).select_from(
+                        select(Animal.id)
+                        .where(*filters, recorded_same_day)
+                        .limit(MAX_PARTIAL_PREVIEW_MATCH_COUNT + 1)
+                        .subquery()
+                    )
+                )
+            ).scalar_one()
+            already_recorded_count = (
+                int(counted_recorded)
+                if counted_recorded <= MAX_PARTIAL_PREVIEW_MATCH_COUNT
+                else None
+            )
+            filters.append(~recorded_same_day)
+        # The schema admits allow_partial here only without
+        # include_same_day_repeats: a repeat review leaves nobody out, so its
+        # next set would be the same first 250.
+        partial = target.allow_partial
     # Full entities (the age computation needs effective_dob): scalars(), or
     # each row is a one-column Row whose attribute access raises KeyError.
     rows = list(
@@ -1043,13 +1107,29 @@ async def _bulk_target_snapshot(
         ).scalars()
     )
     if not rows:
+        if repeat is not None and already_recorded_count != 0:
+            # Every active animal here already has it recorded: say how many
+            # were left out instead of "No active animals match".
+            return _BulkTargetSnapshot(
+                ids=[],
+                identities=[],
+                ages=[],
+                has_more=False,
+                matching_count=0 if partial else None,
+                also_asked_by=[],
+                already_recorded_count=already_recorded_count,
+            )
         raise HTTPException(status_code=400, detail="No active animals match the given scope")
     has_more = len(rows) > target_limit
     if has_more and not partial:
         raise standing_quota(
             detail=(
-                f"Bulk health scope exceeds {target_limit} animals; "
-                "split it into smaller reviewed sets"
+                SAME_DAY_REPEAT_SCOPE_DETAIL
+                if target.include_same_day_repeats
+                else (
+                    f"Bulk health scope exceeds {target_limit} animals; "
+                    "split it into smaller reviewed sets"
+                )
             ),
         )
     rows = rows[:target_limit]
@@ -1093,6 +1173,7 @@ async def _bulk_target_snapshot(
         has_more=has_more,
         matching_count=matching_count,
         also_asked_by=also_asked_by,
+        already_recorded_count=already_recorded_count,
     )
 
 
@@ -1108,6 +1189,10 @@ async def preview_bulk_event_targets(
     With allow_partial, a started herd round's preview returns the first
     set of the animals still needing the component, in animal-id order, and
     has_more when more remain after it (health-05).
+
+    An unlinked bucket review with repeat_check leaves out (and counts) the
+    animals already recorded with that type and product on that date, and
+    with allow_partial returns the pen in sets the same way (hfu-10).
     """
     snapshot = await _bulk_target_snapshot(
         db, farm.id, payload, reference_date=today(farm.timezone)
@@ -1127,6 +1212,7 @@ async def preview_bulk_event_targets(
         ),
         has_more=snapshot.has_more,
         matching_count=snapshot.matching_count,
+        already_recorded_count=snapshot.already_recorded_count,
         target_animal_also_asked_by=snapshot.also_asked_by,
     )
 
@@ -1541,6 +1627,33 @@ async def _record_event_mutation(
             disease_target,
         )
     template_id = template.id if template is not None else None
+
+    product_name = (payload.product_name or "").strip()
+    if (
+        payload.scope == "bucket"
+        and payload.task_id is None
+        and product_name
+        and not payload.same_day_repeat_acknowledged
+    ):
+        # hfu-10: under the animal locks (_lock_event_targets), so a set
+        # another request recorded first is seen here once it committed and
+        # this write waited on its rows. One repeated animal refuses the whole
+        # set: the review that listed it is stale.
+        repeated = (
+            await db.execute(
+                select(HealthEvent.id)
+                .where(
+                    HealthEvent.farm_id == farm.id,
+                    HealthEvent.animal_id.in_([animal.id for animal in animals]),
+                    HealthEvent.type == payload.type,
+                    HealthEvent.date == event_date,
+                    _same_product(product_name),
+                )
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if repeated is not None:
+            raise stale_state_conflict(detail=SAME_DAY_REPEAT_DETAIL)
 
     tags = {animal.id: animal.tag_number for animal in animals}
     events = await record_health_event(

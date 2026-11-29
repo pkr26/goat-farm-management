@@ -685,6 +685,19 @@ const te: Partial<Record<MessageKey, string>> = {
     "{count} మేకలకు నమోదు సేవ్ అయింది. ఈ రౌండ్ లిస్టులో {bucket} దొడ్డిలో ఇంకా కొన్ని మేకలకు {component} ఇవ్వాలి: తర్వాతి విడతను సమీక్షించండి.",
   "health.form.chunkCostCleared":
     "ఖర్చు స్థలాన్ని ఖాళీ చేశాం: తర్వాతి విడతకు అయిన ఖర్చు మాత్రమే రాయండి; లేకపోతే ఇప్పటికే సేవ్ అయిన ఖర్చు రెండుసార్లు లెక్కలో పడుతుంది.",
+  "health.form.penSetProgress":
+    "{bucket} దొడ్డిలో {date} న ఇంకా {product} నమోదు కాని {total} మేకల్లో {count} మేకలు ఈ విడతలో ఉన్నాయి. ఈ విడతను నమోదు చేసి, తర్వాత మిగతా మేకలను సమీక్షించండి.",
+  "health.form.penSetProgressOpen":
+    "{bucket} దొడ్డిలో {date} న ఇంకా {product} నమోదు కాని మేకల్లో {count} మేకలు ఈ విడతలో ఉన్నాయి; ఇంకా మేకలు మిగిలి ఉన్నాయి.",
+  "health.form.penSetRecordedNote":
+    "{count} మేకలకు నమోదు సేవ్ అయింది. {bucket} దొడ్డిలో ఇంకా కొన్ని మేకలకు {product} నమోదు కాలేదు: తర్వాతి విడతను సమీక్షించండి.",
+  "health.form.alreadyRecordedLeftOut":
+    "ఇక్కడ {count} మేకలకు {date} న {product} ఇప్పటికే నమోదైంది; వాటిని ఈ లిస్టులో చేర్చలేదు.",
+  "health.form.alreadyRecordedLeftOutOne":
+    "ఇక్కడ {count} మేకకు {date} న {product} ఇప్పటికే నమోదైంది; దాన్ని ఈ లిస్టులో చేర్చలేదు.",
+  "health.form.alreadyRecordedLeftOutOpen":
+    "ఇక్కడ {date} న {product} ఇప్పటికే నమోదైన మేకలను ఈ లిస్టులో చేర్చలేదు.",
+  "health.form.includeSameDayRepeats": "వాటినీ చేర్చండి: ఇది అదే రోజు రెండో మోతాదు",
   "health.form.dateLabel": "తేదీ (ఖాళీ ఉంటే ఈ రోజు)",
   "health.form.typeLabel": "రకం",
   "health.form.productNameLabel": "మందు పేరు",
@@ -762,6 +775,10 @@ const te: Partial<Record<MessageKey, string>> = {
   "health.validation.withdrawalBeforeEvent": "మందు అవశేష కాలం ముగిసే తేదీ నమోదు తేదీకి ముందు ఉండకూడదు",
   "health.validation.withdrawalTooLong": "మందు అవశేష కాలం ముగిసే తేదీ నమోదు తర్వాత {days} రోజులు మించకూడదు",
   "health.validation.nameDisease": "అనుమానిత షెడ్యూల్డ్ వ్యాధి పేరు పెట్టండి",
+  "health.validation.productForPenSets":
+    "మందు పేరు రాయండి: 250 కంటే ఎక్కువ మేకలు ఉన్న దొడ్డిలో నమోదును విడతలుగా చేస్తారు, విడతలను మందు పేరుతోనే గుర్తిస్తారు.",
+  "health.validation.repeatPenTooLarge":
+    "అదే రోజు రెండో మోతాదును ఒక దొడ్డిలో ఒకేసారి 250 మేకలకు మాత్రమే నమోదు చేయవచ్చు; ఈ దొడ్డిలో అంతకంటే ఎక్కువ మేకలు ఉన్నాయి. రెండో మోతాదును ఒక్కో మేకకు విడిగా (ఒకే మేక) నమోదు చేయండి.",
 
   // ---------- health page chrome (headers, schedule card, event log) ----------
   "health.page.title": "ఆరోగ్యం",
@@ -1631,6 +1648,8 @@ const te: Partial<Record<MessageKey, string>> = {
   "serverErrors.lifecycleConflict": "ఈ చర్య ప్రస్తుత స్థితికి సరిపోదు — రిఫ్రెష్ చేసి మళ్లీ ప్రయత్నించండి.",
   "serverErrors.quotaExceeded": "ఈ ఫారం యొక్క పరిమితి నిండింది — ముందు ఉన్న అంశాలను పూర్తి చేయండి లేదా తొలగించండి.",
   "serverErrors.staleState": "ఇది ఇతర చోట మారింది — తాజా వెర్షన్‌ను రీలోడ్ చేసి మళ్లీ ప్రయత్నించండి.",
+  "serverErrors.sameDayRepeat":
+    "ఈ మేకల్లో కొన్నింటికి ఈ తేదీన ఈ మందు ఇప్పటికే నమోదైంది. దొడ్డిలో మేకలను మళ్లీ సమీక్షించండి.",
   "serverErrors.alreadyTerminal": "ఈ జంతువు ఇప్పటికే అమ్ముడైంది, చనిపోయింది లేదా తీసివేయబడింది — బోర్డును రిఫ్రెష్ చేయండి.",
   "serverErrors.notAssigned": "ఈ పని మీకు కేటాయించలేదు.",
   "serverErrors.taskNotPending": "ఈ పని ఇప్పటికే మూసివేయబడింది.",

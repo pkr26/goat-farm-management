@@ -52,6 +52,7 @@ async def test_bucket_preview_accepts_exact_capacity_and_rejects_an_extra_animal
     over_capacity = await client.post("/api/health/events/preview", headers=owner, json=payload)
     assert over_capacity.status_code == 409, over_capacity.text
     assert "exceeds 250 animals" in over_capacity.json()["detail"]
+    assert snapshot["already_recorded_count"] == 0
 
 
 async def test_batch_preview_admits_the_largest_persistable_batch_key(
@@ -366,15 +367,45 @@ async def test_allow_partial_is_refused_outside_a_started_herd_round(
     owner = await owner_with_farm(client, email="bulk-round-partial-scope@farm.in")
     await _seed_pen(int(owner["X-Farm-Id"]), 3, prefix="SCOPE")
 
-    # An unlinked (ad-hoc) bucket review keeps its exact 250 snapshot.
+    # An unlinked (ad-hoc) bucket review keeps its exact 250 snapshot unless
+    # it names the event's type, date and product (hfu-10): those are how
+    # its recorded sets drop out of the next review.
     unlinked = await client.post(
         "/api/health/events/preview",
         headers=owner,
         json={"scope": "bucket", "bucket": "FOUNDATION", "allow_partial": True},
     )
     assert unlinked.status_code == 422, unlinked.text
+    repeat_check = {"type": "TREATMENT", "date": today().isoformat(), "product_name": "Ivermectin"}
+    pen_sets = await client.post(
+        "/api/health/events/preview",
+        headers=owner,
+        json={
+            "scope": "bucket",
+            "bucket": "FOUNDATION",
+            "allow_partial": True,
+            "repeat_check": repeat_check,
+        },
+    )
+    assert pen_sets.status_code == 200, pen_sets.text
+    assert pen_sets.json()["target_count"] == 3
+    assert pen_sets.json()["has_more"] is False and pen_sets.json()["matching_count"] == 3
 
     batch = await make_batch(client, owner, count=2)
+    # A batch keeps its whole quarantine set, linked or not, product or not.
+    for unlinked_batch in (
+        {"scope": "batch", "purchase_batch_id": batch["id"], "allow_partial": True},
+        {
+            "scope": "batch",
+            "purchase_batch_id": batch["id"],
+            "allow_partial": True,
+            "repeat_check": repeat_check,
+        },
+    ):
+        refused = await client.post(
+            "/api/health/events/preview", headers=owner, json=unlinked_batch
+        )
+        assert refused.status_code == 422, refused.text
     detail = await get_batch(client, owner, batch["id"])
     protocol_id = next(task["id"] for task in detail["tasks"] if task["category"] == "VACCINE")
     protocol = await client.post(

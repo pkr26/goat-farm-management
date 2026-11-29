@@ -8659,7 +8659,7 @@
           "health"
         ],
         "summary": "Preview Bulk Event Targets",
-        "description": "Return the exact, bounded active-animal snapshot a bulk write must present.\n\nWith allow_partial, a started herd round's preview returns the first\nset of the animals still needing the component, in animal-id order, and\nhas_more when more remain after it (health-05).",
+        "description": "Return the exact, bounded active-animal snapshot a bulk write must present.\n\nWith allow_partial, a started herd round's preview returns the first\nset of the animals still needing the component, in animal-id order, and\nhas_more when more remain after it (health-05).\n\nAn unlinked bucket review with repeat_check leaves out (and counts) the\nanimals already recorded with that type and product on that date, and\nwith allow_partial returns the pen in sets the same way (hfu-10).",
         "operationId": "preview_bulk_event_targets_api_health_events_preview_post",
         "security": [
           {
@@ -28612,6 +28612,21 @@
             "type": "boolean",
             "title": "Allow Partial",
             "default": false
+          },
+          "repeat_check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HealthRepeatCheckIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "include_same_day_repeats": {
+            "type": "boolean",
+            "title": "Include Same Day Repeats",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -28741,6 +28756,18 @@
               }
             ],
             "title": "Matching Count"
+          },
+          "already_recorded_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Already Recorded Count",
+            "default": 0
           },
           "target_animal_also_asked_by": {
             "items": {
@@ -29134,6 +29161,11 @@
               }
             ],
             "title": "Expected Animal Ids"
+          },
+          "same_day_repeat_acknowledged": {
+            "type": "boolean",
+            "title": "Same Day Repeat Acknowledged",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -29566,6 +29598,43 @@
         ],
         "title": "HealthPurchaseBatchOptionOut",
         "description": "Opaque health-workflow selector; purchase-ledger facts stay private."
+      },
+      "HealthRepeatCheckIn": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "VACCINE",
+              "DEWORMING",
+              "TREATMENT",
+              "FOOTBATH",
+              "VITAMIN",
+              "EXAM",
+              "FECAL_EXAM"
+            ],
+            "title": "Type"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "product_name": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Product Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type",
+          "date",
+          "product_name"
+        ],
+        "title": "HealthRepeatCheckIn",
+        "description": "hfu-10: the event a pen review is for, so the animals already recorded\nwith this product on this date (same type) drop out of the review.\n\nThe product is how the sets of an unlinked pen treatment are tracked; it\nis matched without case or surrounding spaces."
       },
       "HealthRoundOut": {
         "properties": {

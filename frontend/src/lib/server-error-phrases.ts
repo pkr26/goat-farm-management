@@ -50,6 +50,26 @@ const FEEDING_ALREADY_VOIDED_DETAIL = "This feeding entry was already cancelled"
 const WEIGHING_NEEDS_WEIGHTS_DETAIL =
   "Record the weights first (animal page › Record weight), or skip this round with a reason";
 
+/** 409 from POST /api/health/events/preview: a whole-bucket review of more
+ *  than 250 animals. Since hfu-10 the health page asks for a pen-set review
+ *  whenever a product is named, so it gets this only without one (old clients
+ *  still get it for every pen above 250). */
+const BULK_BUCKET_SCOPE_CAP_DETAIL =
+  "Bulk health scope exceeds 250 animals; split it into smaller reviewed sets";
+
+/** 409 from POST /api/health/events (backend api/health.py
+ *  SAME_DAY_REPEAT_DETAIL, hfu-10): a target animal already has this product
+ *  recorded for the same type and date, and the write did not say it is a
+ *  second dose the same day. The health page clears the review on it. */
+const SAME_DAY_REPEAT_DETAIL =
+  "Some of these animals already have this product recorded for this date; review again";
+
+/** 409 from POST /api/health/events/preview (backend api/health.py
+ *  SAME_DAY_REPEAT_SCOPE_DETAIL, hfu-10): a "second dose the same day" review
+ *  leaves nobody out, so it is one whole set of at most 250 animals. */
+const SAME_DAY_REPEAT_SCOPE_DETAIL =
+  "A second dose the same day can be reviewed for at most 250 animals of a pen at once";
+
 /** 422 from POST /api/health/rounds/{id}/start (backend services/health_rounds.py
  *  ROUND_HAS_NO_MEMBERS_DETAIL): nobody the round's rule admits is on the farm. */
 const ROUND_HAS_NO_MEMBERS_DETAIL =
@@ -104,6 +124,11 @@ const PHRASES: Record<string, Parameters<TFn>[0]> = {
   // duties-fu-01: a bare Done on the weighing round says what to record
   // first, rather than the generic lifecycle sentence.
   [WEIGHING_NEEDS_WEIGHTS_DETAIL]: "serverErrors.weighingNeedsWeights",
+  // hfu-10: a pen above 250 is recorded in sets tracked by the product, so
+  // the way forward is to name it, not "a limit for this farm is full".
+  [BULK_BUCKET_SCOPE_CAP_DETAIL]: "health.validation.productForPenSets",
+  [SAME_DAY_REPEAT_DETAIL]: "serverErrors.sameDayRepeat",
+  [SAME_DAY_REPEAT_SCOPE_DETAIL]: "health.validation.repeatPenTooLarge",
 };
 
 // Status-shaped rules where the exact string is less stable than the shape. The backend

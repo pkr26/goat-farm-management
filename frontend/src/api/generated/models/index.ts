@@ -164,6 +164,8 @@ export * from './healthEventOutType';
 export * from './healthPurchaseBatchOptionListOut';
 export * from './healthPurchaseBatchOptionOut';
 export * from './healthPurchaseBatchOptionsApiHealthPurchaseBatchesGetParams';
+export * from './healthRepeatCheckIn';
+export * from './healthRepeatCheckInType';
 export * from './healthRoundOut';
 export * from './healthRoundProgressApiHealthRoundsTaskIdGetParams';
 export * from './healthRoundTargetChangeIn';

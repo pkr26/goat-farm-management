@@ -22,5 +22,6 @@ export interface HealthBulkTargetPreviewOut {
   max_targets?: number;
   has_more?: boolean;
   matching_count?: number | null;
+  already_recorded_count?: number | null;
   target_animal_also_asked_by?: RoundAskOut[][];
 }

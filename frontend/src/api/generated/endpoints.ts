@@ -8074,6 +8074,10 @@ export const getPreviewBulkEventTargetsApiHealthEventsPreviewPostUrl = () => {
  * With allow_partial, a started herd round's preview returns the first
  * set of the animals still needing the component, in animal-id order, and
  * has_more when more remain after it (health-05).
+ *
+ * An unlinked bucket review with repeat_check leaves out (and counts) the
+ * animals already recorded with that type and product on that date, and
+ * with allow_partial returns the pen in sets the same way (hfu-10).
  * @summary Preview Bulk Event Targets
  */
 export const previewBulkEventTargetsApiHealthEventsPreviewPost = async (healthBulkTargetIn: HealthBulkTargetIn, options?: Parameters<typeof customInstance>[1]): Promise<previewBulkEventTargetsApiHealthEventsPreviewPostResponse> => {

@@ -116,6 +116,44 @@ describe("mapServerError", () => {
     );
   });
 
+  it("a pen's set refusals beat the generic quota and stale sentences (hfu-10)", () => {
+    // Sent for a pen above 250 reviewed without a product (and to old
+    // clients): name the product, not "a limit for this farm is full".
+    expect(
+      mapServerError(
+        (k) => k,
+        "Bulk health scope exceeds 250 animals; split it into smaller reviewed sets",
+        409,
+        "STANDING_QUOTA_CONFLICT",
+      ),
+    ).toBe("health.validation.productForPenSets");
+    expect(
+      mapServerError(
+        (k) => k,
+        "Some of these animals already have this product recorded for this date; review again",
+        409,
+        "STALE_STATE_CONFLICT",
+      ),
+    ).toBe("serverErrors.sameDayRepeat");
+    expect(
+      mapServerError(
+        (k) => k,
+        "A second dose the same day can be reviewed for at most 250 animals of a pen at once",
+        409,
+        "STANDING_QUOTA_CONFLICT",
+      ),
+    ).toBe("health.validation.repeatPenTooLarge");
+    // A batch's own cap (1000) keeps the family sentence.
+    expect(
+      mapServerError(
+        (k) => k,
+        "Bulk health scope exceeds 1000 animals; split it into smaller reviewed sets",
+        409,
+        "STANDING_QUOTA_CONFLICT",
+      ),
+    ).toBe("serverErrors.quotaExceeded");
+  });
+
   it("401 session-shaped details map; other 401s pass through", () => {
     expect(mapServerError((k) => k, "Invalid or expired token", 401)).toBe(
       "serverErrors.sessionExpired",

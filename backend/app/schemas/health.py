@@ -249,6 +249,20 @@ class HealthPurchaseBatchOptionListOut(BaseModel):
     offset: int
 
 
+class HealthRepeatCheckIn(StrictInputModel):
+    """hfu-10: the event a pen review is for, so the animals already recorded
+    with this product on this date (same type) drop out of the review.
+
+    The product is how the sets of an unlinked pen treatment are tracked; it
+    is matched without case or surrounding spaces."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    type: HealthEventTypeStr
+    date: PastOrTodayDate
+    product_name: PostgresText = Field(min_length=1, max_length=120)
+
+
 class HealthBulkTargetIn(StrictInputModel):
     """Bucket/batch selector used to preview one immutable target snapshot."""
 
@@ -264,9 +278,18 @@ class HealthBulkTargetIn(StrictInputModel):
     # started herd round's preview returns the first set of them in animal-id
     # order, with has_more, instead of refusing the pen. Coverage is
     # cumulative, so the next preview is the next set; no cursor is needed.
-    # Any other duty, and an unlinked review, keeps the exact whole-scope
-    # snapshot (and its 409 above the cap).
+    # Any other duty keeps the exact whole-scope snapshot (and its 409 above
+    # the cap). hfu-10: so does an unlinked bucket review, unless it names
+    # the event it is for (repeat_check), whose recorded sets drop out the
+    # same way.
     allow_partial: StrictBool = False
+    # hfu-10, an unlinked bucket review only: leave out the animals already
+    # recorded with this type and product on this date, and count them.
+    repeat_check: HealthRepeatCheckIn | None = None
+    # hfu-10: list those animals too, for a real second dose the same day.
+    # Nothing then drops out of a next review, so it is one whole set (no
+    # allow_partial): in sets, every review would list the same first 250.
+    include_same_day_repeats: StrictBool = False
 
     @model_validator(mode="after")
     def _one_target(self) -> "HealthBulkTargetIn":
@@ -282,8 +305,23 @@ class HealthBulkTargetIn(StrictInputModel):
                 raise ValueError("bucket only applies to bucket scope")
         if self.round_component is not None and self.task_id is None:
             raise ValueError("round_component requires a linked herd duty")
-        if self.allow_partial and self.task_id is None:
-            raise ValueError("allow_partial requires a linked herd duty")
+        if (self.repeat_check is not None or self.include_same_day_repeats) and (
+            self.scope != "bucket" or self.task_id is not None
+        ):
+            # A linked duty's own evidence (round coverage, the batch's exact
+            # quarantine set) already decides who is reviewed.
+            raise ValueError("repeat_check applies only to a bucket review with no linked duty")
+        if self.include_same_day_repeats:
+            if self.repeat_check is None:
+                raise ValueError("include_same_day_repeats requires repeat_check")
+            if self.allow_partial:
+                raise ValueError(
+                    "include_same_day_repeats is reviewed as one whole set, without allow_partial"
+                )
+        if self.allow_partial and self.task_id is None and self.repeat_check is None:
+            raise ValueError(
+                "allow_partial requires a linked herd duty, or repeat_check for a bucket review"
+            )
         return self
 
 
@@ -308,6 +346,12 @@ class HealthBulkTargetPreviewOut(BaseModel):
     # (MAX_PARTIAL_PREVIEW_MATCH_COUNT): an unknown total, never a wrong one.
     has_more: bool = False
     matching_count: int | None = None
+    # hfu-10, set by a review with repeat_check (and not
+    # include_same_day_repeats): how many active animals in the pen already
+    # have this product recorded for this type and date, and were left out.
+    # None when more are left out than the preview counts
+    # (MAX_PARTIAL_PREVIEW_MATCH_COUNT): an unknown count, never a wrong one.
+    already_recorded_count: int | None = 0
     # hfu-04, set by a herd-round preview only (whole-scope or a set): for
     # each target animal, index-aligned with target_animals, the other open
     # rounds that still ask it for round_component. Empty for any other review.
@@ -419,6 +463,10 @@ class HealthEventIn(StrictInputModel):
         default=None,
         max_length=MAX_BULK_HEALTH_TARGETS,
     )
+    # hfu-10: an unlinked bucket write naming a product is refused (409) when
+    # a target animal already has that product recorded for the same type and
+    # date, unless this says it is a real second dose the same day.
+    same_day_repeat_acknowledged: StrictBool = False
 
     @model_validator(mode="after")
     def _scope_target_present(self) -> "HealthEventIn":
