@@ -242,11 +242,13 @@ one-off steps run in this order; the farm side is the
    `GOATFARM_CADENCE_MATERIALIZATION_INTERVAL_SECONDS` (300 by default) after the API
    starts. Besides the rounds the diagnostic listed, it creates this month's kids'
    first-vaccination and booster rounds with the 120-day catch-up. They list every
-   grower whose first-dose date falls between 120 days before this month's 1st and the
-   8th (growers up to about 7 months old) and that still lacks a recorded valid dose, and
-   every animal, adults included, whose only recorded FMD, ET or Goat Pox dose has its
-   booster date in that window. A grower further past its first-dose date is in no kids'
-   round: its first ask is the next whole-herd round of the vaccine.
+   grower that still lacks a recorded valid dose and whose first-dose date falls
+   between 120 days before this month's 1st and the 8th: growers up to about 7 months
+   old (about 8 for ET). They also list every animal, adults included, whose only
+   recorded FMD, ET or Goat Pox dose has its booster date in that window. A grower
+   further past its first-dose date is in no kids' round, and a lone dose whose booster
+   date is older is in no booster round: its first ask is the next whole-herd round of
+   the vaccine.
 3. Run the repair, `scripts/repair_round_quarantine_targets.py`, as described in
    [Herd rounds opened before the upgrade](#herd-rounds-opened-before-the-upgrade):
    dry-run first, then `--apply` with the owner's consent.
@@ -259,17 +261,24 @@ one-off steps run in this order; the farm side is the
      python scripts/report_vaccination_gaps.py --farm-id 7
    ```
 
-   It lists, per farm on its own date: first doses no round asks for and no kids' round
-   will (growers past the catch-up, and kids due this month that this month's kids'
-   round, already issued, does not list), with the next herd round that gives the
-   vaccine; the first doses due this or next month, with the round that asks or will
-   ask for each; and the lone doses whose booster is due this or next month, with that
-   round (`round=none` when no round will, `adult` when older than 12 months). A round
-   on the board keeps the list the sweep gave it, so an animal registered or a dose
-   recorded after the sweep is not in it: the report then names the open round to add
-   it to (`add_to=`). Name the farm with `--farm-id` (repeatable), or use
-   `--all-farms`. Run it again after the owner has recorded or added what it listed,
-   and act on any new line.
+   It lists, per farm on its own date and from one read-only snapshot, four lists: first
+   doses no round asks for and no kids' round will (growers past the catch-up, and kids
+   due this month that this month's kids' round, already issued, does not list), with
+   the next herd round that gives the vaccine; the first doses due this or next month,
+   with the round that asks or will ask for each; the lone doses whose booster is due
+   this or next month, with that round (`round=none` when no round will, `adult` when
+   older than 12 months, `age_unknown` with no birth date); and, as Single doses past
+   the booster rounds, the lone doses whose booster date is before this month's
+   catch-up window, which no booster round will ask for (adults counted, not listed).
+   A round on the board keeps the list the sweep gave it, so an animal registered or a
+   dose recorded after the sweep is not in it: the report then names the open round to
+   add it to (`add_to=`), but never for an animal a round of the vaccine excluded on
+   purpose (`excluded_from=`, with the reason; the round still open, or closed and due
+   on or after this month's catch-up window start), nor a kids' round that would also
+   ask it for a vaccine it was so excluded from (`excluded_vaccine=`), nor for an
+   adult's missing first dose.
+   Name the farm with `--farm-id` (repeatable), or use `--all-farms`. Run it again after
+   the owner has recorded or added what it listed, and act on any new line.
 
 ### Herd rounds opened before the upgrade
 

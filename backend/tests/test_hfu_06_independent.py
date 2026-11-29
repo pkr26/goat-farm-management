@@ -835,7 +835,7 @@ async def test_the_shipped_command_runs_end_to_end_and_writes_nothing(
     assert any('tag="PROC-GROW"' in line and 'programme="FMD"' in line for line in out), out
     assert (
         "Vaccination gap report (read-only): farms=1 missed=2 first_doses_due=0 "
-        "boosters_due=0 adult_boosters=0"
+        "boosters_due=0 adult_boosters=0 past_boosters=0"
     ) in out
     assert "Nothing was written." in done.stderr
     assert await _fingerprint() == before
@@ -896,6 +896,19 @@ _OPEN_ASKS = text(
       )
     """
 )
+_EXCLUSIONS = text(
+    """
+    SELECT e.animal_id, comp.value AS component, e.task_id, k.title_key, k.due_date, e.reason
+    FROM health_round_exclusions AS e
+    JOIN health_rounds AS r ON r.task_id = e.task_id
+    JOIN tasks AS k ON k.id = e.task_id
+    CROSS JOIN LATERAL jsonb_array_elements_text(r.required_components) AS comp(value)
+    WHERE k.farm_id = :farm
+      AND (k.status = 'PENDING' OR k.due_date >= :since)
+      AND k.animal_id IS NULL
+      AND k.purchase_batch_id IS NULL
+    """
+)
 _AGE = {"FMD": 3, "PPR": 3, "Goat Pox": 3, ET: 4}
 _BOOSTED = ("FMD", "Goat Pox", ET)
 _BOOSTER_DAYS = 25
@@ -931,6 +944,9 @@ class _Goat:
     def first_dose_on(self, programme: str) -> date | None:
         return None if self.dob is None else add_months(self.dob, _AGE[programme])
 
+    def adult(self, day: date) -> bool:
+        return self.dob is not None and add_months(self.dob, 12) < day
+
 
 async def _open_asks(farm_id: int) -> dict[tuple[int, str], list[_Ask]]:
     """Every open herd-level round still asking each animal for each dose,
@@ -943,6 +959,61 @@ async def _open_asks(farm_id: int) -> dict[tuple[int, str], list[_Ask]]:
             _Ask(int(task_id), title_key, due_on)
         )
     return found
+
+
+_Exclusion = tuple[int, date, str, str]
+
+
+async def _exclusions(farm_id: int) -> dict[tuple[int, str], tuple[date, int, _Exclusion]]:
+    """hfu-15: the latest herd-level round that excluded each animal from
+    each programme (its due date and task id, by which it is the latest,
+    and as the report shows it: task id, due month, series, reason), read
+    straight from the round tables: open, or closed and due on or after
+    November's catch-up window start (remediation round 1)."""
+    async with get_sessionmaker()() as db:
+        rows = (
+            await db.execute(_EXCLUSIONS, {"farm": farm_id, "since": NOV - timedelta(days=120)})
+        ).all()
+    latest: dict[tuple[int, str], tuple[date, int, str | None, str]] = {}
+    for animal_id, component, task_id, title_key, due_on, reason in rows:
+        key = (int(animal_id), str(component))
+        candidate = (due_on, int(task_id), title_key, str(reason))
+        if key not in latest or candidate[:2] > latest[key][:2]:
+            latest[key] = candidate
+    return {
+        key: (due_on, task_id, (task_id, due_on.replace(day=1), title_key or "manual", reason))
+        for key, (due_on, task_id, title_key, reason) in latest.items()
+    }
+
+
+def _shown(found: tuple[date, int, _Exclusion] | None) -> _Exclusion | None:
+    return None if found is None else found[2]
+
+
+def _excluded_as(item: Any) -> tuple[int, date, str, str] | None:
+    excluded = item.excluded
+    if excluded is None:
+        return None
+    return (excluded.task_id, excluded.month, excluded.series, excluded.reason)
+
+
+def _held_back(
+    goat: _Goat,
+    programme: str,
+    exclusions: dict[tuple[int, str], tuple[date, int, _Exclusion]],
+    day: date,
+) -> tuple[str, _Exclusion] | None:
+    """hfu-15: the exclusion from another vaccine of the line's kids' round
+    that the goat lacks (the round would ask it), latest by due date and
+    task id, course order on a tie; with that vaccine."""
+    held: tuple[date, int, str, _Exclusion] | None = None
+    for other in _step_key(programme, "first_dose")[1]:
+        if other == programme or goat.valid(other, day):
+            continue
+        found = exclusions.get((goat.animal_id, other))
+        if found is not None and (held is None or found[:2] > held[:2]):
+            held = (found[0], found[1], other, found[2])
+    return None if held is None else (held[2], held[3])
 
 
 async def _course_rounds(farm_id: int, anchor: date) -> dict[tuple[str, tuple[str, ...]], Task]:
@@ -1103,6 +1174,25 @@ async def _mixed_farm(
         headers=headers,
     )
     assert excluded.status_code == 200, excluded.text
+    # hfu-15 (remediation round 1): the November Goat Pox herd round
+    # excludes the oldest grower it asks with no FMD either, so his FMD line
+    # (the 3-month kids' round asks Goat Pox too) names that exclusion.
+    (pox_round,) = await herd_rounds(farm_id, "goat_pox_round")
+    pox_listed = await _targets(pox_round.id)
+    lame = next(
+        goat
+        for goat in sorted(goats.values(), key=lambda goat: (goat.dob or date.min, goat.tag))
+        if goat.tag.startswith("P-")
+        and goat.animal_id in pox_listed
+        and not goat.valid("FMD", FARM_DAY)
+        and not goat.valid("Goat Pox", FARM_DAY)
+    )
+    excluded = await client.post(
+        f"/api/health/rounds/{pox_round.id}/exclusions",
+        json={"animal_ids": [lame.animal_id], "reason": "Lame on the day, vet to see"},
+        headers=headers,
+    )
+    assert excluded.status_code == 200, excluded.text
     return headers, farm_id, goats
 
 
@@ -1149,9 +1239,12 @@ async def test_every_line_matches_the_board_and_the_sweeps_that_follow(
     gaps, _printed = await _report(script, farm_id)
 
     asks = await _open_asks(farm_id)
-    assert {item.animal_id for item in (*gaps.missed, *gaps.first_doses, *gaps.boosters)} <= set(
-        goats
-    )
+    # hfu-15: the rounds that excluded an animal on purpose.
+    exclusions = await _exclusions(farm_id)
+    assert {
+        item.animal_id
+        for item in (*gaps.missed, *gaps.first_doses, *gaps.boosters, *gaps.past_boosters)
+    } <= set(goats)
     missed = {(item.animal_id, item.programme): item for item in gaps.missed}
     due = {(item.animal_id, item.programme): item for item in gaps.first_doses}
     boosters = {(item.animal_id, item.programme): item for item in gaps.boosters}
@@ -1170,6 +1263,29 @@ async def test_every_line_matches_the_board_and_the_sweeps_that_follow(
             if _in(booster_on, NOV) or _in(booster_on, DEC):
                 expected_boosters[(goat.animal_id, programme)] = booster_on
     assert {pair: item.booster_on for pair, item in boosters.items()} == expected_boosters
+    # Section 4 (hfu-15): exactly the lone valid doses whose booster date is
+    # before November's window and that no open round asks for.
+    expected_past: dict[tuple[int, str], date] = {}
+    for goat in goats.values():
+        for programme in _BOOSTED:
+            valid = goat.valid(programme, FARM_DAY)
+            if len(valid) != 1:
+                continue
+            on, next_due = valid[0]
+            booster_on = next_due or on + timedelta(days=_BOOSTER_DAYS)
+            if booster_on < NOV - timedelta(days=120) and not asks.get((goat.animal_id, programme)):
+                expected_past[(goat.animal_id, programme)] = booster_on
+    past = {(item.animal_id, item.programme): item for item in gaps.past_boosters}
+    assert len(past) == len(gaps.past_boosters)
+    assert {pair: item.booster_on for pair, item in past.items()} == expected_past
+    for pair, past_item in past.items():
+        assert past_item.adult == goats[pair[0]].adult(FARM_DAY), (goats[pair[0]].tag, past_item)
+    # Every line of sections 3 and 4 names the latest round that excluded
+    # the animal from the programme, and only that one (section 1 below).
+    for pair, line in [*boosters.items(), *past.items()]:
+        assert _excluded_as(line) == _shown(exclusions.get(pair)), (goats[pair[0]].tag, line)
+        if line.excluded is not None:
+            assert line.excluded.programme == pair[1], (goats[pair[0]].tag, line)
     context: tuple[object, ...]
     for pair, item in boosters.items():
         context = (goats[pair[0]].tag, pair[1], item)
@@ -1185,7 +1301,11 @@ async def test_every_line_matches_the_board_and_the_sweeps_that_follow(
             booster_round = november.get((BOOSTER, (pair[1],)))
             assert booster_round is not None, context
             listed = pair[0] in targets[(BOOSTER, (pair[1],))]
-            expected_add = NOV if booster_round.status == "PENDING" and not listed else None
+            expected_add = (
+                NOV
+                if booster_round.status == "PENDING" and not listed and pair not in exclusions
+                else None
+            )
             assert item.add_to == expected_add, context
 
     # Sections 1 and 2: every unrecorded first dose due by December's window.
@@ -1232,7 +1352,18 @@ async def test_every_line_matches_the_board_and_the_sweeps_that_follow(
             and step_round.status == "PENDING"
             and pair[0] not in targets[key]
         )
-        assert item.add_to == (NOV if open_and_off else None), (goats[pair[0]].tag, item)
+        # hfu-15: never for an adult, nor for an animal excluded on purpose
+        # from the programme or from another vaccine of that kids' round it
+        # lacks; the line names the programme's own exclusion, else the one
+        # that withholds add_to.
+        goat = goats[pair[0]]
+        offered = open_and_off and not goat.adult(FARM_DAY) and pair not in exclusions
+        held = _held_back(goat, pair[1], exclusions, FARM_DAY) if offered else None
+        assert item.add_to == (NOV if offered and held is None else None), (goat.tag, item)
+        own = _shown(exclusions.get(pair))
+        expected = held if own is None else (pair[1], own)
+        named = None if item.excluded is None else (item.excluded.programme, _excluded_as(item))
+        assert named == expected, (goat.tag, item)
 
     # Another November sweep issues the rounds section 2 and 3 promised it.
     await run_ensure(farm_id)
@@ -1267,6 +1398,7 @@ async def test_every_line_matches_the_board_and_the_sweeps_that_follow(
         if item.next_round is not None and not item.next_round.next_sweep:
             assert here == [], context
     # The mix really exercised each kind of line.
+    assert gaps.past_boosters
     assert any(item.round_month == DEC for item in gaps.boosters)
     assert any(item.round_month == DEC for item in gaps.first_doses)
     assert any(goats[item.animal_id].tag.startswith("L-") for item in gaps.missed)
@@ -1280,6 +1412,14 @@ async def test_every_line_matches_the_board_and_the_sweeps_that_follow(
         assert any(item.round_month is None for item in gaps.boosters)
         assert any(item.asked_by is not None for item in gaps.first_doses)
         assert any(item.add_to == NOV for item in gaps.missed)
+        assert any(item.excluded is not None for item in gaps.boosters)
+        assert any(item.adult and item.add_to is None for item in gaps.missed)
+        held_back = [
+            item
+            for item in gaps.missed
+            if item.excluded is not None and item.excluded.programme != item.programme
+        ]
+        assert bool(held_back) == (not skip_three_month)
 
 
 async def test_a_lone_dose_recorded_after_the_sweep_waits_for_a_booster_round_not_yet_issued(
@@ -1344,9 +1484,10 @@ async def test_a_farm_with_nothing_to_report_prints_empty_sections(
             f'farm={farm_id} farm_date=2026-11-25 this_month="November 2026" '
             'next_month="December 2026" catch_up_from=2026-07-04'
         ) in printed
-    assert printed.count("  1. Missed by the kids' course: 0") == 2
-    assert printed.count("  2. The next sweep's kids' rounds will list: 0") == 2
+    assert printed.count("  1. Missed by the kids' course: 0 (adults: 0)") == 2
+    assert printed.count("  2. First doses due this month or next, and the round that asks: 0") == 2
     assert printed.count("  3. Booster rounds this month or next: 0") == 2
+    assert printed.count("  4. Single doses past the booster rounds: 0 (adults: 0)") == 2
 
 
 async def test_the_report_across_the_year_end(

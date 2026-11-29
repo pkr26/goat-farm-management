@@ -16,14 +16,19 @@ fault of the rules themselves:
    10 June) is past November 2026's window (from 4 July) and would get no ET
    until the 1 May 2027 ET + HS round, on the finisher ration all the while.
 2. **Repeat a dose given off-app.** The first sweep's kids' rounds list every
-   grower up to about 7 months old with no recorded valid dose, including
-   those vaccinated before records began.
+   grower up to about 7 months old (about 8 for ET) with no recorded valid
+   dose, including those vaccinated before records began.
 3. **Boost adults.** A booster round lists any animal with exactly one valid
    dose of FMD, Goat Pox or ET, of any age, so the first dose recorded in the
    app (the September FMD round, say) puts every adult in a booster round
    (docs/clinical-signoff.md, Q2).
+4. **Miss a booster.** A booster round takes a lone dose only while its
+   booster date is in the round's window (from 120 days before the 1st). A
+   single dose recorded with an older real date (a grower's ET given in May,
+   recorded at go-live) is asked for its booster by no round until the next
+   whole-herd round of the vaccine.
 
-This script lists each case per farm, in three sections, using the course's
+This script lists each case per farm, in four sections, using the course's
 own rule expressions (so it can never disagree with the sweep):
 
 1. **Missed by the kids' course.** ACTIVE, round-eligible animals
@@ -39,23 +44,55 @@ own rule expressions (so it can never disagree with the sweep):
    kids' round either. Each line names the next whole-herd round that gives
    the programme: the cadence calendar's next occurrence
    (cadence._CALENDAR_ROUNDS), this month's when the sweep has not issued it
-   yet, or the farm's next PPR anniversary; ``add_to`` names this month's
-   kids' round of that age while it is open and does not list the animal.
-2. **The next sweep's kids' rounds will list.** First doses due in this or
-   next month's window with no valid dose recorded, and the round that asks
-   for them (``round``): the open round that asks now (``series`` when it is
-   not a kids' round), else this month's kids' round while the sweep has not
-   issued it yet, else next month's. Record any dose given off-app first,
-   with its real date, or the round asks for it again.
+   yet, or the farm's next PPR anniversary. ``add_to`` names this month's
+   kids' round of that age while it is open and does not list the animal,
+   except for an adult (older than 12 months, flagged ``adult``: it waits
+   for that herd round unless the vet says otherwise) and an animal a round
+   excluded (``excluded_from``, below) from any vaccine that kids' round
+   would ask it for. Added to a kids' round, an animal is asked for every
+   vaccine of the round it has no valid dose of (FMD, PPR and Goat Pox at 3
+   months), not only the line's, so an animal excluded from Goat Pox gets
+   no ``add_to`` on its FMD line either. The header counts the adults, and
+   the growers' lines come first.
+2. **First doses due this month or next, and the round that asks.** First
+   doses due in this or next month's window with no valid dose recorded,
+   and the round that asks for them (``round``): the open round that asks
+   now (``series`` when it is not a kids' round, the PPR herd round say),
+   else this month's kids' round while the sweep has not issued it yet,
+   else next month's. Record any dose given off-app first, with its real
+   date, or the round asks for it again.
 3. **Booster rounds this month or next.** Animals with exactly one valid dose
    whose booster date falls in this or next month's window (_booster_due),
    and the round that asks or will ask for the booster, by the same rule as
    section 2. ``round=none`` when none will: the booster date is in this
    month's window only and this month's booster round, already issued, does
-   not ask for it (the dose was recorded after the sweep, say); the line
-   then names the next herd round and, while it is open, this month's
-   booster round to add the animal to (``add_to``). An animal older than
-   12 months is flagged ``adult``.
+   not ask for it (the dose was recorded after the sweep, the animal was
+   excluded, or the round was skipped); the line then names the next herd
+   round and, while it is open, this month's booster round to add the
+   animal to (``add_to``, not for an animal excluded on purpose). An animal
+   older than 12 months is flagged ``adult``, one with no birth date
+   ``age_unknown``.
+4. **Single doses past the booster rounds.** Animals with exactly one valid
+   dose of a boosted programme whose booster date is before this month's
+   catch-up window (``catch_up_from`` in the farm's header), and no open
+   round still asking for the booster. Every later window starts later
+   still, so no booster round will ask: each line names the next whole-herd
+   round that gives the programme. Animals of known age older than 12
+   months are counted, not listed (docs/clinical-signoff.md, Q2).
+
+A line of sections 1, 3 and 4 also names the latest herd-level round of
+the programme that lists the animal and excluded it on purpose, with a
+reason (late pregnancy, sick on the day): ``excluded_from`` (its month),
+``series`` and ``excluded_reason``. The round counts while it is open, and
+once closed (done, the usual end of a worked round, or skipped) while it
+is due on or after this month's catch-up window (``catch_up_from``): a
+round closes when the last animal it asks is covered or excluded, and the
+vet's decision does not lapse with it. Adding such an animal to another
+round would override that decision, so the line offers none. A section-1
+line that would otherwise offer a kids' round that also asks a vaccine the
+animal lacks and was so excluded from (its FMD line, when it was excluded
+from Goat Pox) offers none either, and names that exclusion and the
+vaccine (``excluded_vaccine``).
 
 What to do with each line is in docs/field-workflows.md ("Going live with
 health records"); run it after the hfu-05 repair
@@ -63,7 +100,9 @@ health records"); run it after the hfu-05 repair
 sweep of the upgraded release. Dates are each farm's business date.
 
 It never writes: every connection opens with ``default_transaction_read_only``
-and every transaction is ``READ ONLY``, so it can also run against a replica.
+and every transaction is ``REPEATABLE READ, READ ONLY``, so each farm's
+sections are read from one snapshot (a sweep committing meanwhile is seen by
+none of them or, on a re-run, all), and it can also run against a replica.
 The farm scope is always explicit: ``--farm-id`` (repeatable) or
 ``--all-farms``:
 
@@ -83,13 +122,16 @@ import argparse
 import asyncio
 import json
 import sys
+from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
+import asyncpg
 from sqlalchemy import Row, and_, case, exists, false, or_, select, text, true
+from sqlalchemy.exc import DBAPIError, InterfaceError
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -112,6 +154,7 @@ from app.models import (  # noqa: E402
     Farm,
     HealthEvent,
     HealthRound,
+    HealthRoundExclusion,
     HealthRoundTarget,
     Task,
     TaskCategory,
@@ -135,6 +178,7 @@ from app.services.health_rounds import (  # noqa: E402
 )
 from app.services.young_stock import (  # noqa: E402
     MONTH_NAMES,
+    YOUNG_STOCK_COURSE_PROGRAMMES,
     CourseProgramme,
     CourseStep,
     _booster_due,
@@ -152,13 +196,31 @@ from app.services.young_stock import (  # noqa: E402
 )
 from app.utils import add_months, today  # noqa: E402
 
-# Section 3 flags an animal older than this as an adult: its lone recorded
-# dose is most likely its first in the app, not its first ever.
+# An animal older than this is flagged as an adult: it most likely had the
+# vaccine before the app, so a lone recorded dose is most likely its first in
+# the app, not its first ever, and a missing one is most likely only
+# unrecorded. Its lines offer no kids' round to add it to.
 ADULT_AGE_MONTHS = 12
 
 SECTION_MISSED = "1. Missed by the kids' course"
-SECTION_FIRST_DOSES = "2. The next sweep's kids' rounds will list"
+SECTION_FIRST_DOSES = "2. First doses due this month or next, and the round that asks"
 SECTION_BOOSTERS = "3. Booster rounds this month or next"
+SECTION_PAST_BOOSTERS = "4. Single doses past the booster rounds"
+
+# A farm id as the database stores it: a positive int4.
+_MAX_INT4 = 2**31 - 1
+# A connection or query failure ends in one line, not a traceback: asyncpg
+# raises its own errors while connecting (a missing database, a refused
+# password), SQLAlchemy wraps those of a running statement.
+_RUN_ERRORS: tuple[type[BaseException], ...] = (
+    OSError,
+    ValueError,
+    RuntimeError,
+    DBAPIError,
+    InterfaceError,
+    asyncpg.PostgresError,
+    asyncpg.InterfaceError,
+)
 
 
 @dataclass(frozen=True)
@@ -170,6 +232,26 @@ class NextHerdRound:
     # This month's occurrence (or the PPR anniversary) is due and not issued
     # yet: the next cadence sweep issues it, due that day.
     next_sweep: bool = False
+
+
+@dataclass(frozen=True)
+class ExcludedFrom:
+    """The latest herd-level round of a programme that lists the animal and
+    excluded it, on purpose and with a reason (late pregnancy, sick on the
+    day): open, or closed (done or skipped) and due on or after this month's
+    catch-up window (_excluding_round). The animal stays as it is unless the
+    vet says otherwise: adding it to another round would override that
+    decision."""
+
+    task_id: int
+    # The round's due month.
+    month: date
+    # Its title key ("manual" for a round declared by hand).
+    series: str
+    reason: str
+    # The vaccine the animal was excluded from: the line's own or, on a
+    # section-1 line, another vaccine of the kids' round add_to would name.
+    programme: str
 
 
 @dataclass(frozen=True)
@@ -194,8 +276,14 @@ class MissedDose:
     next_round: NextHerdRound | None
     # This month's kids' round of the programme's first-dose age while it is
     # open and does not list the animal: adding the animal to it with a
-    # reason asks for the dose (its recorded doses are credited).
+    # reason asks for the dose, and for every other vaccine of the round it
+    # has no valid dose of (its recorded doses are credited). None for an
+    # adult, and for an animal excluded (``excluded``) from the programme
+    # or from another vaccine of that round it has no valid dose of.
     add_to: date | None = None
+    # The programme's own exclusion; else, only where it withholds add_to,
+    # the exclusion from another vaccine of that kids' round.
+    excluded: ExcludedFrom | None = None
 
 
 @dataclass(frozen=True)
@@ -227,8 +315,10 @@ class BoosterDue:
 
     ``round_month`` is None when no round will: the booster date is in this
     month's window only, this month's booster round is already on the board
-    and does not ask for it (the dose was recorded after the sweep, say), and
-    no other open round does. ``next_round`` and ``add_to`` then say what can.
+    and does not ask for it (the dose was recorded after the sweep, the
+    animal was excluded, or the round was skipped), and no other open round
+    does. ``next_round`` and ``add_to`` then say what can; ``add_to`` is None
+    for an animal a round of the programme excluded (``excluded``).
     """
 
     animal_id: int
@@ -245,6 +335,27 @@ class BoosterDue:
     asked_by: int | None = None
     next_round: NextHerdRound | None = None
     add_to: date | None = None
+    excluded: ExcludedFrom | None = None
+
+
+@dataclass(frozen=True)
+class PastBooster:
+    """Section 4: a lone valid dose whose booster date is before this month's
+    catch-up window, and no open round still asks for the booster. Every
+    later window starts later still, so no booster round will ask for it:
+    ``next_round`` is its first ask."""
+
+    animal_id: int
+    tag: str
+    bucket: str
+    programme: str
+    dose_on: date
+    booster_on: date
+    # None when the animal has no recorded birth date.
+    age_months: int | None
+    adult: bool
+    next_round: NextHerdRound | None
+    excluded: ExcludedFrom | None = None
 
 
 @dataclass(frozen=True)
@@ -256,6 +367,7 @@ class FarmGaps:
     missed: tuple[MissedDose, ...]
     first_doses: tuple[FirstDoseDue, ...]
     boosters: tuple[BoosterDue, ...]
+    past_boosters: tuple[PastBooster, ...] = ()
 
     @property
     def this_month(self) -> date:
@@ -286,8 +398,13 @@ def _engine_for(settings: MigrationSettings) -> AsyncEngine:
 
 
 async def _read_only(db: AsyncSession) -> None:
-    """Make the session's transaction READ ONLY before its first query."""
-    await db.execute(text("SET TRANSACTION READ ONLY"))
+    """Make the session's transaction one READ ONLY snapshot before its first query.
+
+    Under REPEATABLE READ every statement of the transaction sees the
+    database as of its first query, so a farm's sections (and the rounds
+    they name) cannot disagree because a sweep committed between them.
+    """
+    await db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
 
 
 def _age_months(dob: date, day: date) -> int:
@@ -300,6 +417,10 @@ def _age_months(dob: date, day: date) -> int:
 
 def _is_adult(dob: date | None, day: date) -> bool:
     return dob is not None and add_months(dob, ADULT_AGE_MONTHS) < day
+
+
+def _age_months_or_none(dob: date | None, day: date) -> int | None:
+    return None if dob is None else _age_months(dob, day)
 
 
 def _month_label(anchor: date) -> str:
@@ -389,8 +510,115 @@ def _asking_round(programme: CourseProgramme, kind_key: str) -> LateralFromClaus
         )
         .order_by(case((task.title_key == kind_key, 0), else_=1), task.due_date, task.id)
         .limit(1)
-        .lateral()
+        .lateral("asking")
     )
+
+
+def _excluding_round(
+    programme: CourseProgramme, *, since: date, name: str = "excluding"
+) -> LateralFromClause:
+    """The latest herd-level round that excluded the animal from ``programme``, if any.
+
+    A round with no animal or purchase batch of its own whose snapshot
+    declares the programme (required_components) and holds a
+    HealthRoundExclusion for the animal: PENDING, or closed (DONE, VERIFIED
+    or SKIPPED) and due on or after ``since`` (this month's catch-up window
+    start). A round closes when the last animal it asks is covered or
+    excluded (the exclusion itself can close it), and a part-worked round
+    can be skipped, so the vet's decision outlives the round's status; the
+    bound keeps an old decision from hiding a dose for good. An exclusion
+    exists only for a target the round lists (its foreign key is the
+    target's), with a reason and an accountable author. Latest by due date,
+    then id. Correlated to ``Animal``; join it LEFT OUTER ON true.
+    """
+    exclusion = aliased(HealthRoundExclusion)
+    round_ = aliased(HealthRound)
+    task = aliased(Task)
+    return (
+        select(
+            task.id.label("task_id"),
+            task.due_date.label("due_on"),
+            task.title_key.label("title_key"),
+            exclusion.reason.label("reason"),
+        )
+        .select_from(exclusion)
+        .join(
+            round_,
+            and_(round_.task_id == exclusion.task_id, round_.farm_id == exclusion.farm_id),
+        )
+        .join(task, and_(task.id == exclusion.task_id, task.farm_id == exclusion.farm_id))
+        .where(
+            exclusion.animal_id == Animal.id,
+            exclusion.farm_id == Animal.farm_id,
+            or_(task.status == TaskStatus.PENDING.value, task.due_date >= since),
+            task.animal_id.is_(None),
+            task.purchase_batch_id.is_(None),
+            round_.required_components.contains([programme.name]),
+        )
+        .order_by(task.due_date.desc(), task.id.desc())
+        .limit(1)
+        .lateral(name)
+    )
+
+
+def _excluded_columns(
+    excluding: LateralFromClause, prefix: str = "excl"
+) -> list[ColumnElement[Any]]:
+    return [
+        excluding.c.task_id.label(f"{prefix}_task_id"),
+        excluding.c.due_on.label(f"{prefix}_due_on"),
+        excluding.c.title_key.label(f"{prefix}_title_key"),
+        excluding.c.reason.label(f"{prefix}_reason"),
+    ]
+
+
+def _excluded(row: Row[Any], programme: str, prefix: str = "excl") -> ExcludedFrom | None:
+    """The row's excluding round of ``programme`` (_excluding_round), if any."""
+    values = row._mapping
+    if values[f"{prefix}_task_id"] is None:
+        return None
+    return ExcludedFrom(
+        task_id=int(values[f"{prefix}_task_id"]),
+        month=month_anchor(values[f"{prefix}_due_on"]),
+        series=values[f"{prefix}_title_key"] or "manual",
+        reason=str(values[f"{prefix}_reason"]),
+        programme=programme,
+    )
+
+
+def _sibling_exclusions(
+    step: CourseStep, programme: CourseProgramme, day: date, since: date
+) -> tuple[list[CourseProgramme], list[ColumnElement[Any]], list[LateralFromClause]]:
+    """For a section-1 line, the step's other vaccines, and per vaccine its
+    excluding round (_excluding_round) and whether the animal lacks a valid
+    dose of it: the kids' round of ``step`` asks an added animal for exactly
+    the vaccines it lacks (precredit_course_coverage credits the others)."""
+    siblings = [other for other in step.programmes if other.name != programme.name]
+    columns: list[ColumnElement[Any]] = []
+    laterals: list[LateralFromClause] = []
+    for index, sibling in enumerate(siblings):
+        lateral = _excluding_round(sibling, since=since, name=f"sibling_excluding_{index}")
+        laterals.append(lateral)
+        columns.extend(_excluded_columns(lateral, f"sib{index}"))
+        columns.append(lacks_valid_dose(sibling, day).label(f"sib{index}_lacks"))
+    return siblings, columns, laterals
+
+
+def _held_back_by(row: Row[Any], siblings: Sequence[CourseProgramme]) -> ExcludedFrom | None:
+    """The latest exclusion (due date, then id; course order on a tie) from
+    another vaccine of the line's kids' round that the animal lacks, if any:
+    added to that round, the animal would be asked for it."""
+    values = row._mapping
+    held: ExcludedFrom | None = None
+    latest: tuple[date, int] | None = None
+    for index, sibling in enumerate(siblings):
+        prefix = f"sib{index}"
+        if not values[f"{prefix}_lacks"] or values[f"{prefix}_task_id"] is None:
+            continue
+        key = (values[f"{prefix}_due_on"], int(values[f"{prefix}_task_id"]))
+        if latest is None or key > latest:
+            held, latest = _excluded(row, sibling.name, prefix), key
+    return held
 
 
 def _listed_by(issued: IssuedRound | None) -> ColumnElement[bool]:
@@ -524,6 +752,14 @@ async def missed_by_the_course(
     age is already on the board without asking it (registered after the
     sweep, excluded, or the round skipped or closed), so neither this
     month's round nor next month's takes it.
+
+    Added to a kids' round, an animal is asked for every vaccine of the
+    round it lacks, so ``add_to`` is never set for an adult (ahead of the
+    vet's call), nor for an animal a round excluded (_excluding_round) from
+    the programme or from another vaccine of that kids' round it lacks
+    (against that decision). ``excluded`` names the programme's own
+    exclusion; else, where it is what withholds ``add_to``, the other
+    vaccine's.
     """
     this_month = month_anchor(day)
     next_month = add_months(this_month, 1)
@@ -531,7 +767,8 @@ async def missed_by_the_course(
     found: list[MissedDose] = []
     for programme in course:
         age = programme.first_dose_age_months
-        this_round = issued.get(_first_dose_step(course, programme))
+        step = _first_dose_step(course, programme)
+        this_round = issued.get(step)
         first_dose_on = _months_after(age)
         no_kids_round = or_(
             first_dose_on < window_start,
@@ -539,7 +776,11 @@ async def missed_by_the_course(
             if this_round is not None
             else false(),
         )
-        rows = await db.execute(
+        excluding = _excluding_round(programme, since=window_start)
+        siblings, sibling_columns, sibling_laterals = _sibling_exclusions(
+            step, programme, day, window_start
+        )
+        query = (
             select(
                 Animal.id,
                 Animal.tag_number,
@@ -547,7 +788,16 @@ async def missed_by_the_course(
                 _dob().label("dob"),
                 first_dose_on.label("first_dose_on"),
                 _listed_by(this_round).label("listed"),
-            ).where(
+                *_excluded_columns(excluding),
+                *sibling_columns,
+            )
+            .select_from(Animal)
+            .outerjoin(excluding, true())
+        )
+        for lateral in sibling_laterals:
+            query = query.outerjoin(lateral, true())
+        rows = await db.execute(
+            query.where(
                 round_eligibility_clause(farm_id),
                 _dob().is_not(None),
                 no_kids_round,
@@ -557,20 +807,32 @@ async def missed_by_the_course(
                 ),
             )
         )
-        found.extend(
-            MissedDose(
-                animal_id=int(row.id),
-                tag=str(row.tag_number),
-                bucket=str(row.current_bucket),
-                programme=programme.name,
-                first_dose_on=row.first_dose_on,
-                age_months=_age_months(row.dob, day),
-                adult=_is_adult(row.dob, day),
-                next_round=next_rounds.get(programme.name),
-                add_to=_add_to(this_round, bool(row.listed), this_month),
+        for row in rows.all():
+            adult = _is_adult(row.dob, day)
+            excluded = _excluded(row, programme.name)
+            add_to = (
+                None
+                if adult or excluded is not None
+                else _add_to(this_round, bool(row.listed), this_month)
             )
-            for row in rows.all()
-        )
+            if add_to is not None:
+                excluded = _held_back_by(row, siblings)
+                if excluded is not None:
+                    add_to = None
+            found.append(
+                MissedDose(
+                    animal_id=int(row.id),
+                    tag=str(row.tag_number),
+                    bucket=str(row.current_bucket),
+                    programme=programme.name,
+                    first_dose_on=row.first_dose_on,
+                    age_months=_age_months(row.dob, day),
+                    adult=adult,
+                    next_round=next_rounds.get(programme.name),
+                    add_to=add_to,
+                    excluded=excluded,
+                )
+            )
     return found
 
 
@@ -660,10 +922,14 @@ async def boosters_due(
     the join on that dose yields one row per animal. The round is the open
     round asking for the booster now, else this month's booster round at the
     next sweep while it is not on the board yet, else next month's when the
-    booster date is in its window; otherwise none (``round_month`` None).
+    booster date is in its window; otherwise none (``round_month`` None),
+    and ``add_to`` names this month's open booster round unless a round of
+    the programme excluded the animal (_excluding_round). A booster round
+    asks only its own programme, so no other vaccine's exclusion bears on it.
     """
     this_month = month_anchor(day)
     next_month = add_months(this_month, 1)
+    window_start = cohort_window(this_month)[0]
     found: list[BoosterDue] = []
     for programme in course:
         if not programme.booster_days:
@@ -671,6 +937,7 @@ async def boosters_due(
         step = _booster_step(programme)
         this_round = issued.get(step)
         asking = _asking_round(programme, step.title_key)
+        excluding = _excluding_round(programme, since=window_start)
         rows = await db.execute(
             select(
                 Animal.id,
@@ -683,10 +950,12 @@ async def boosters_due(
                 asking.c.due_on.label("ask_due_on"),
                 asking.c.title_key.label("ask_title_key"),
                 _listed_by(this_round).label("listed"),
+                *_excluded_columns(excluding),
             )
             .select_from(Animal)
             .join(HealthEvent, _valid_dose(HealthEvent, programme, day))
             .outerjoin(asking, true())
+            .outerjoin(excluding, true())
             .where(
                 round_eligibility_clause(farm_id),
                 or_(
@@ -701,6 +970,7 @@ async def boosters_due(
             asked_by: int | None = None
             next_round: NextHerdRound | None = None
             add_to: date | None = None
+            excluded = _excluded(row, programme.name)
             if row.ask_task_id is not None:
                 round_month, series, asked_by = _asked_by(row, step.title_key)
             elif this_round is None and _in_window(row.booster_on, this_month):
@@ -710,7 +980,8 @@ async def boosters_due(
             else:
                 round_month = None
                 next_round = next_rounds.get(programme.name)
-                add_to = _add_to(this_round, bool(row.listed), this_month)
+                if excluded is None:
+                    add_to = _add_to(this_round, bool(row.listed), this_month)
             found.append(
                 BoosterDue(
                     animal_id=int(row.id),
@@ -720,23 +991,97 @@ async def boosters_due(
                     dose_on=row.dose_on,
                     booster_on=row.booster_on,
                     round_month=round_month,
-                    age_months=_age_months(row.dob, day) if row.dob is not None else None,
+                    age_months=_age_months_or_none(row.dob, day),
                     adult=_is_adult(row.dob, day),
                     series=series,
                     asked_by=asked_by,
                     next_round=next_round,
                     add_to=add_to,
+                    excluded=excluded,
                 )
             )
     return found
 
 
-def _by_animal[T: (MissedDose, FirstDoseDue, BoosterDue)](
+async def past_boosters(
+    db: AsyncSession,
+    farm_id: int,
+    day: date,
+    course: Sequence[CourseProgramme],
+    *,
+    next_rounds: dict[str, NextHerdRound],
+) -> list[PastBooster]:
+    """Section 4, one set-based statement per boosted course programme.
+
+    The animal's only valid dose of the programme (no other valid dose, as
+    in _booster_due) has its booster date before this month's catch-up
+    window, and no open round still asks the animal for the programme
+    (owed_by_another_round_clause). Every later month's window starts later
+    still, so no booster round will ever list it: its first ask is the next
+    whole-herd round of the programme. A booster date in this or next
+    month's window is section 3's.
+    """
+    window_start = cohort_window(month_anchor(day))[0]
+    found: list[PastBooster] = []
+    for programme in course:
+        if not programme.booster_days:
+            continue
+        other = aliased(HealthEvent)
+        excluding = _excluding_round(programme, since=window_start)
+        booster_on = booster_date(HealthEvent, programme)
+        rows = await db.execute(
+            select(
+                Animal.id,
+                Animal.tag_number,
+                Animal.current_bucket,
+                _dob().label("dob"),
+                HealthEvent.date.label("dose_on"),
+                booster_on.label("booster_on"),
+                *_excluded_columns(excluding),
+            )
+            .select_from(Animal)
+            .join(HealthEvent, _valid_dose(HealthEvent, programme, day))
+            .outerjoin(excluding, true())
+            .where(
+                round_eligibility_clause(farm_id),
+                booster_on < window_start,
+                ~exists()
+                .where(_valid_dose(other, programme, day), other.id != HealthEvent.id)
+                .correlate_except(other),
+                ~owed_by_another_round_clause(
+                    programme.name, exclude_task_id=None, young_stock_only=False, since=None
+                ),
+            )
+        )
+        found.extend(
+            PastBooster(
+                animal_id=int(row.id),
+                tag=str(row.tag_number),
+                bucket=str(row.current_bucket),
+                programme=programme.name,
+                dose_on=row.dose_on,
+                booster_on=row.booster_on,
+                age_months=_age_months_or_none(row.dob, day),
+                adult=_is_adult(row.dob, day),
+                next_round=next_rounds.get(programme.name),
+                excluded=_excluded(row, programme.name),
+            )
+            for row in rows.all()
+        )
+    return found
+
+
+def _by_animal[T: (MissedDose, FirstDoseDue, BoosterDue, PastBooster)](
     items: Sequence[T], course: Sequence[CourseProgramme]
 ) -> tuple[T, ...]:
     """Each animal's lines together, in tag order, its programmes in course order."""
     order = {programme.name: index for index, programme in enumerate(course)}
     return tuple(sorted(items, key=lambda item: (item.tag, item.animal_id, order[item.programme])))
+
+
+def _growers_first(items: tuple[MissedDose, ...]) -> tuple[MissedDose, ...]:
+    """Section 1's lines with the adults' after the growers' (a stable sort)."""
+    return tuple(sorted(items, key=lambda item: item.adult))
 
 
 async def farm_gaps(
@@ -749,12 +1094,14 @@ async def farm_gaps(
     )
     first_doses = await first_doses_due(db, farm_id, day, course, issued=issued)
     boosters = await boosters_due(db, farm_id, day, course, issued=issued, next_rounds=next_rounds)
+    past = await past_boosters(db, farm_id, day, course, next_rounds=next_rounds)
     return FarmGaps(
         farm_id=farm_id,
         day=day,
-        missed=_by_animal(missed, course),
+        missed=_growers_first(_by_animal(missed, course)),
         first_doses=_by_animal(first_doses, course),
         boosters=_by_animal(boosters, course),
+        past_boosters=_by_animal(past, course),
     )
 
 
@@ -786,6 +1133,48 @@ def _round(round_month: date, series: str | None) -> str:
     return text if series is None else f"{text} series={series}"
 
 
+def _excluded_text(excluded: ExcludedFrom | None, programme: str) -> str:
+    """The round that excluded the animal on purpose, and why; and the
+    vaccine, when it is not the line's ``programme``."""
+    if excluded is None:
+        return ""
+    text = (
+        f" excluded_from={_q(_month_label(excluded.month))} series={excluded.series} "
+        f"excluded_reason={_q(excluded.reason)}"
+    )
+    if excluded.programme != programme:
+        text += f" excluded_vaccine={_q(excluded.programme)}"
+    return text
+
+
+def _age_flag(adult: bool, age_months: int | None) -> str:
+    if adult:
+        return " adult"
+    return " age_unknown" if age_months is None else ""
+
+
+def _adult_animals(items: Sequence[MissedDose | PastBooster]) -> int:
+    return len({item.animal_id for item in items if item.adult})
+
+
+def _adult_doses_line(items: Sequence[PastBooster]) -> str | None:
+    """Section 4's one line for the adults' doses, counted by programme."""
+    adults = [item for item in items if item.adult]
+    if not adults:
+        return None
+    counts = Counter(item.programme for item in adults)
+    order = {name: index for index, name in enumerate(YOUNG_STOCK_COURSE_PROGRAMMES)}
+    by_programme = ", ".join(
+        f"{name}: {counts[name]}"
+        for name in sorted(counts, key=lambda name: (order.get(name, len(order)), name))
+    )
+    return (
+        f"    adults: {_adult_animals(adults)} ({by_programme}), not listed: their only "
+        "recorded dose is most likely their first in the app; whether they get a booster "
+        "before the next herd round is the vet's call (docs/clinical-signoff.md, Q2)"
+    )
+
+
 def lines(gaps: FarmGaps) -> list[str]:
     """The printed report of one farm."""
     out = [
@@ -793,17 +1182,16 @@ def lines(gaps: FarmGaps) -> list[str]:
         f"this_month={_q(_month_label(gaps.this_month))} "
         f"next_month={_q(_month_label(gaps.next_month))} "
         f"catch_up_from={gaps.catch_up_from.isoformat()}",
-        f"  {SECTION_MISSED}: {len(gaps.missed)}",
+        f"  {SECTION_MISSED}: {len(gaps.missed)} (adults: {_adult_animals(gaps.missed)})",
     ]
-    for missed in gaps.missed:
-        line = (
-            f"    {_animal(missed.tag, missed.bucket, missed.programme)} "
-            f"first_dose={missed.first_dose_on.isoformat()} age_months={missed.age_months}"
-            f"{_unasked(missed.next_round, missed.add_to)}"
-        )
-        if missed.adult:
-            line += " adult"
-        out.append(line)
+    out.extend(
+        f"    {_animal(missed.tag, missed.bucket, missed.programme)} "
+        f"first_dose={missed.first_dose_on.isoformat()} age_months={missed.age_months}"
+        f"{_unasked(missed.next_round, missed.add_to)}"
+        f"{_excluded_text(missed.excluded, missed.programme)}"
+        f"{_age_flag(missed.adult, missed.age_months)}"
+        for missed in gaps.missed
+    )
     out.append(f"  {SECTION_FIRST_DOSES}: {len(gaps.first_doses)}")
     out.extend(
         f"    {_animal(due.tag, due.bucket, due.programme)} "
@@ -823,9 +1211,27 @@ def lines(gaps: FarmGaps) -> list[str]:
             line += f" round=none{_unasked(booster.next_round, booster.add_to)}"
         else:
             line += _round(booster.round_month, booster.series)
-        if booster.adult:
-            line += " adult"
+        line += _excluded_text(booster.excluded, booster.programme)
+        line += _age_flag(booster.adult, booster.age_months)
         out.append(line)
+    out.append(
+        f"  {SECTION_PAST_BOOSTERS}: {len(gaps.past_boosters)} "
+        f"(adults: {_adult_animals(gaps.past_boosters)})"
+    )
+    for past in gaps.past_boosters:
+        if past.adult:
+            continue
+        age = "unknown" if past.age_months is None else str(past.age_months)
+        out.append(
+            f"    {_animal(past.tag, past.bucket, past.programme)} "
+            f"dose={past.dose_on.isoformat()} booster={past.booster_on.isoformat()} "
+            f"age_months={age}{_unasked(past.next_round, None)}"
+            f"{_excluded_text(past.excluded, past.programme)}"
+            f"{_age_flag(past.adult, past.age_months)}"
+        )
+    adults_line = _adult_doses_line(gaps.past_boosters)
+    if adults_line is not None:
+        out.append(adults_line)
     return out
 
 
@@ -835,12 +1241,15 @@ async def report(
     farm_ids: list[int] | None = None,
     as_of: date | None = None,
     emit: Callable[[str], None] = print,
+    reported: list[FarmGaps] | None = None,
 ) -> list[FarmGaps]:
     """Report every farm in ``farm_ids`` (every farm when ``None``).
 
-    Each farm is read in its own READ ONLY transaction on its business date
-    (``as_of`` pins that date for every farm instead). A requested farm id
-    that does not exist is reported as such.
+    Each farm is read in its own REPEATABLE READ, READ ONLY transaction (one
+    snapshot for all its sections) on its business date (``as_of`` pins that
+    date for every farm instead). A requested farm id that does not exist is
+    reported as such. ``reported``, when given, receives each farm's report
+    as soon as it is printed (main() says how far a failed run got).
     """
     async with sessions() as db:
         await _read_only(db)
@@ -861,30 +1270,46 @@ async def report(
         reports.append(gaps)
         for line in lines(gaps):
             emit(line)
+        if reported is not None:
+            reported.append(gaps)
     return reports
 
 
-async def _run(*, farm_ids: list[int] | None) -> list[FarmGaps]:
+async def _run(
+    *, farm_ids: list[int] | None, reported: list[FarmGaps] | None = None
+) -> list[FarmGaps]:
     engine = _engine_for(get_migration_settings())
     sessions = async_sessionmaker(engine, autoflush=False, expire_on_commit=False)
     try:
-        return await report(sessions, farm_ids=farm_ids)
+        return await report(sessions, farm_ids=farm_ids, reported=reported)
     finally:
         await engine.dispose()
+
+
+def _farm_id(value: str) -> int:
+    """A farm id as the database stores it: a positive int4."""
+    try:
+        farm_id = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid farm id: {value!r}") from None
+    if not 1 <= farm_id <= _MAX_INT4:
+        raise argparse.ArgumentTypeError(f"farm id must be between 1 and {_MAX_INT4}: {value}")
+    return farm_id
 
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
             "List the vaccinations the duty board will miss or repeat after go-live: "
-            "growers past the kids' catch-up with no recorded dose, kids the next kids' "
-            "rounds will ask, and lone doses due a booster (read-only)."
+            "growers past the kids' catch-up with no recorded dose, first doses due this "
+            "or next month and the round that asks, lone doses due a booster, and lone "
+            "doses past the booster rounds (read-only)."
         )
     )
     scope = parser.add_mutually_exclusive_group(required=True)
     scope.add_argument(
         "--farm-id",
-        type=int,
+        type=_farm_id,
         action="append",
         dest="farm_ids",
         metavar="ID",
@@ -894,31 +1319,69 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _excluded_lines(reports: Sequence[FarmGaps]) -> int:
+    """The printed lines that name an excluding round (excluded_from=)."""
+    printed: list[MissedDose | BoosterDue | PastBooster] = []
+    for gaps in reports:
+        printed.extend(gaps.missed)
+        printed.extend(gaps.boosters)
+        printed.extend(past for past in gaps.past_boosters if not past.adult)
+    return sum(1 for item in printed if item.excluded is not None)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
+    reported: list[FarmGaps] = []
     try:
-        reports = asyncio.run(_run(farm_ids=args.farm_ids))
-    except (OSError, ValueError, RuntimeError) as exc:
-        print(f"Vaccination gap report did not start: {exc}", file=sys.stderr)
+        reports = asyncio.run(_run(farm_ids=args.farm_ids, reported=reported))
+    except _RUN_ERRORS as exc:
+        if reported:
+            print(
+                f"Vaccination gap report stopped after {len(reported)} farm(s): {exc}; "
+                "nothing was written; run it again",
+                file=sys.stderr,
+            )
+        else:
+            print(f"Vaccination gap report did not start: {exc}", file=sys.stderr)
         return 2
     missed = sum(len(gaps.missed) for gaps in reports)
     first_doses = sum(len(gaps.first_doses) for gaps in reports)
     boosters = sum(len(gaps.boosters) for gaps in reports)
+    past = sum(len(gaps.past_boosters) for gaps in reports)
     unasked = sum(1 for gaps in reports for b in gaps.boosters if b.round_month is None)
+    # An animal with no birth date may be an adult: it is counted as one.
     adults = sum(
-        1 for gaps in reports for b in gaps.boosters if b.adult and b.round_month is not None
+        1
+        for gaps in reports
+        for b in gaps.boosters
+        if (b.adult or b.age_months is None) and b.round_month is not None
     )
+    past_adults = sum(1 for gaps in reports for p in gaps.past_boosters if p.adult)
+    excluded = _excluded_lines(reports)
     print(
         f"Vaccination gap report (read-only): farms={len(reports)} missed={missed} "
-        f"first_doses_due={first_doses} boosters_due={boosters} adult_boosters={adults}"
+        f"first_doses_due={first_doses} boosters_due={boosters} adult_boosters={adults} "
+        f"past_boosters={past}"
     )
     if missed:
         print(
             f"{missed} first dose(s) no round asks for and no kids' round will: for each, "
-            "record a dose already given with its real date, or add the animal with a "
-            "reason to this month's kids' first-vaccinations round of that age (add_to= "
-            "names it while it is open; its recorded doses are credited), or vaccinate it "
-            "as the vet advises. Otherwise the next herd round shown is its first ask.",
+            "record a dose already given with its real date, or vaccinate it as the vet "
+            "advises. A grower's or kid's line with add_to= can instead be added, with a "
+            "reason, to the kids' first-vaccinations round add_to= names (its recorded doses "
+            "are credited); that round then asks it for every vaccine of the round it has no "
+            "record of, not only this one. A line marked adult waits for its next_herd_round "
+            "unless the vet says otherwise. Otherwise the next herd round shown is its first "
+            "ask.",
+            file=sys.stderr,
+        )
+    if excluded:
+        print(
+            f"{excluded} line(s) with excluded_from=: a round of that vaccine (still open, or "
+            "closed and due on or after catch_up_from) left the animal out on purpose "
+            "(excluded_reason= says why; excluded_vaccine= names the vaccine when it is "
+            "another one the kids' round would also ask). It stays as it is unless the vet "
+            "says otherwise: do not add it to another round.",
             file=sys.stderr,
         )
     if first_doses:
@@ -932,17 +1395,32 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"{unasked} booster(s) no round asks for and no booster round will (round=none): "
             "add the animal with a reason to this month's booster round (add_to= names it "
-            "while it is open), or give the booster as the vet advises and record it. "
-            "Otherwise the next herd round shown is its first ask.",
+            "while it is open; a line with excluded_from= has none), or give the booster as "
+            "the vet advises and record it. Otherwise the next herd round shown is its first "
+            "ask.",
             file=sys.stderr,
         )
     if adults:
         print(
-            f"{adults} adult(s) in a booster round: their only recorded dose is most likely "
-            "their first in the app. Record a known earlier dose with its real date, or the "
-            "booster round asks for a second dose (docs/clinical-signoff.md, Q2).",
+            f"{adults} adult(s) in a booster round (an animal with no birth date counted as "
+            "one, age_unknown): their only recorded dose is most likely their first in the "
+            "app. Record a known earlier dose with its real date, or the booster round asks "
+            "for a second dose (docs/clinical-signoff.md, Q2).",
             file=sys.stderr,
         )
+    if past:
+        advice = (
+            f"{past} single dose(s) past the booster rounds (section 4): the booster date is "
+            "before this month's catch-up window, so no booster round will ask for it and "
+            "the next herd round shown is its first ask. Ask the vet whether to give the "
+            "booster now, and record it when given."
+        )
+        if past_adults:
+            advice += (
+                f" Adults' doses among them: {past_adults}, counted but not listed "
+                "(docs/clinical-signoff.md, Q2)."
+            )
+        print(advice, file=sys.stderr)
     print("Nothing was written.", file=sys.stderr)
     return 0
 

@@ -144,60 +144,91 @@ its order, is in [Deployment](deployment.md#vaccination-records-at-go-live)):
      python scripts/report_vaccination_gaps.py --farm-id 7
    ```
 
-   It prints three lists for the farm, each line one animal and one vaccine. A round on
+   It prints four lists for the farm, each line one animal and one vaccine. A round on
    the board keeps the list it was given when the sweep put it there: an animal
    registered, or a dose recorded, after that is not added to it, and the report says
-   so rather than name a round that does not list the animal.
+   so rather than name a round that does not list the animal. `next_herd_round=` names
+   the next whole-herd round that gives the vaccine, and the `series=` after it that
+   round's series; `next_sweep=True` means the next cadence sweep issues that herd round
+   today. A line marked `adult` is an animal over 12 months old, and `age_unknown` one
+   with no recorded birth date. A line with `excluded_from=` also names the latest round
+   of that vaccine that listed the animal and left it out: its month, its `series=` and
+   `excluded_reason=`, the reason recorded (late pregnancy, sick on the day). That round
+   may still be open, or closed (done or skipped) if it was due on or after
+   `catch_up_from=`: a round closes once every animal it asks is vaccinated or left out,
+   and the vet's decision still stands. On a Missed by the kids' course line,
+   `excluded_vaccine=` after it names another vaccine the animal was left out of, which
+   the kids' round for that line would also ask (its FMD line, when it was left out of
+   the Goat Pox round). A line with `excluded_from=` was excluded on purpose: do not add
+   it to another round; ask the vet.
 
    - **Missed by the kids' course**: animals with no recorded valid dose of the vaccine
      that no open round asks for and no kids' round will list. These are growers past
      the kids' rounds' 120-day catch-up, and kids due this month whom this month's
      kids' round, already on the board, does not list: registered after the sweep,
-     excluded from it, or left in a round that was skipped or closed. `next_herd_round=`
-     is the first round that will ask (for ET the 1 May ET + HS round), often months
-     away. `add_to=` names this month's kids' first vaccinations round of that age when
-     it is open and the animal is not on its list. A line marked `adult` is an animal
-     over 12 months old: it most likely had the vaccine before the app. For each line,
-     do one of these:
+     excluded from it, or left in a round that was skipped or closed. Adults with no
+     recorded dose are listed too: the header counts them (`adults:`), and their lines
+     come after the growers' and kids'. `next_herd_round=` is the first round that will
+     ask (for ET the 1 May ET + HS round), often months away. `add_to=` names this
+     month's kids' first vaccinations round of that age when it is open, the animal is
+     not on its list, and the line is neither an adult's nor marked `excluded_from=`.
+     An adult most likely had the vaccine before the app, so its line has no `add_to=`.
+     An adult line waits for `next_herd_round=` unless the vet says otherwise. For each
+     other line, do one of these:
      - record the dose the animal already had, with its real date (as in step 1);
-     - open the round `add_to=` names (the kids' first vaccinations round of that age:
-       3 months for FMD, PPR and Goat Pox, 4 months for ET as seeded) and, in its round
-       panel, use "Add an animal to this round" with a reason. Its recorded doses are
-       credited and the round asks only for what is missing; its booster round follows
-       in a later month. A line with no `add_to=` has no such round to add it to (no kid
-       was due, the round is closed, or the animal is on its list but excluded): use one
-       of the other two;
+     - on a line with `add_to=`, open the round it names (the kids' first vaccinations
+       round of that age: 3 months for FMD, PPR and Goat Pox, 4 months for ET as seeded)
+       and, in its round panel, use "Add an animal to this round" with a reason. Adding
+       an animal to a kids' first vaccinations round asks it for every vaccine of that
+       round it has no record of (FMD, PPR and Goat Pox at 3 months), not only the
+       line's vaccine. Its recorded doses are credited and the round asks only for what
+       is missing; its booster round follows in a later month. A line with no `add_to=`
+       has no such round to add it to (no kid was due, the round is closed, the animal
+       is on its list but excluded, it is an adult, or it is marked `excluded_from=`):
+       use one of the other two;
      - or vaccinate it as the vet advises and record the dose on the animal.
 
      A single earlier dose of FMD, ET or Goat Pox, once recorded, needs its booster, and
      a booster round already on the board does not list the animal: run the report again
-     at once and act on its line in the booster list below. If its booster date is older
-     than about four months, no booster round lists it and the next whole-herd round
-     gives the booster: ask the vet whether to give it sooner.
-   - **The next sweep's kids' rounds will list**: kids with no dose recorded whose first
-     dose is due this or next month, and the round that asks for it (`round=`): the
-     open round that lists the kid now (its month; `series=` when it is not a kids'
-     round, such as the PPR round), or this month's kids' round when the sweep has not
-     put it on the board yet, or next month's. If any of them was vaccinated before
-     the app, record that dose with its real date before the crew works the round, or
-     the kid is vaccinated again.
+     at once and act on its line in the booster lists below. If its booster date is more
+     than about four months before this month's 1st, no booster round lists it, and the
+     report puts it in the last list, Single doses past the booster rounds.
+   - **First doses due this month or next, and the round that asks**: animals with no
+     dose recorded whose first dose is due this or next month, and the round that asks
+     for it (`round=`): the open round that lists the animal now (its month; `series=`
+     when it is not a kids' round, such as the PPR or Goat Pox herd round), or this
+     month's kids' round when the sweep has not put it on the board yet, or next
+     month's. If any of them was vaccinated before the app, record that dose with its
+     real date before the crew works the round, or the kid is vaccinated again.
    - **Booster rounds this month or next**: animals with exactly one recorded valid dose
      of FMD, ET or Goat Pox whose booster date falls in this or next month's booster
      round, and the round that asks for the booster (`round=`, as above). `round=none`
      means no round will: the booster date falls in this month's booster round only, and
      that round, already on the board, does not ask for it (the dose was recorded after
-     the sweep, or the animal was excluded). Open the booster round `add_to=` names and
-     use "Add an animal to this round" with a reason, or give the booster as the vet
-     advises and record it; otherwise `next_herd_round=` is its first ask. A line marked
-     `adult` is an animal over 12 months old: its one recorded dose is most likely only
-     its first in the app. Record its earlier dose with the real date, or the booster
-     round asks for a second dose. Whether adults of unknown history get that booster
-     anyway is the vet's call
+     the sweep, the animal was excluded, or the booster round was skipped). On a line
+     with `add_to=`, open the booster round it names and use "Add an animal to this
+     round" with a reason, or give the booster as the vet advises and record it;
+     otherwise `next_herd_round=` is its first ask. A line marked `excluded_from=` has no
+     `add_to=`: ask the vet. A line marked `adult` is an animal over 12 months old: its
+     one recorded dose is most likely only its first in the app. Record its earlier dose
+     with the real date, or the booster round asks for a second dose. The report counts
+     a line marked `age_unknown` with the adults: the animal may be one. Whether adults
+     of unknown history get that booster anyway is the vet's call
+     ([Clinical sign-off](clinical-signoff.md#q2-boosters-for-animals-whose-only-recorded-dose-is-their-first-in-the-app)).
+   - **Single doses past the booster rounds**: animals with exactly one recorded valid
+     dose of FMD, ET or Goat Pox whose booster date is before this month's catch-up
+     window (`catch_up_from=` on the farm's first line, 120 days before this month's
+     1st), with no open round asking for the booster. No booster round will ever list
+     them: `next_herd_round=` is their first ask, often months away (for a grower's ET
+     the 1 May ET + HS round). For each line, ask the vet whether to give the booster
+     now, and record it when given. Adults are not listed one by one: the list ends
+     with their count, by vaccine, and whether they get the booster is the vet's call
      ([Clinical sign-off](clinical-signoff.md#q2-boosters-for-animals-whose-only-recorded-dose-is-their-first-in-the-app)).
 
    Run the report again after recording or adding, and act on any new line: a dose
-   recorded now can leave its booster with no round (`round=none`). A line dealt with
-   is gone, or now names the round that asks for the dose (`round=`).
+   recorded now can leave its booster with no round (`round=none`) or past the booster
+   rounds. A line dealt with is gone, or now names the round that asks for the dose
+   (`round=`).
 4. **Keep the kids' rounds off the live tablets** until the tablet release that replaces
    "Done" with "Open form" on vaccine duties (duties-05) ships. Until then a kids' or
    booster round card on the farm tablet still shows "Done", which the server always
