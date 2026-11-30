@@ -25,7 +25,9 @@ from app.services.health import (
     _legacy_event_matches,
     canonical_target_for_task,
     preferred_template_for_target,
+    programme_components_for_task,
     protocol_phrase_of,
+    target_matches_programme,
     target_matches_task,
     target_matches_template,
     template_name_for_task,
@@ -1904,6 +1906,88 @@ async def _seed_herd_round_task(headers: Headers, title: str, *, initialize: boo
         return task.id
 
 
+def test_young_stock_round_components_come_from_its_server_owned_args() -> None:
+    """health-03: a young-stock cohort round names its programmes in
+    title_args. The legacy title scan stops at the first alias it knows
+    (PPR here), so it would have refused the FMD and Goat Pox records."""
+    first_dose = Task(
+        farm_id=1,
+        title="Kids' first vaccines at 3 months (December 2025): FMD, PPR, Goat Pox",
+        category="VACCINE",
+        title_key="young_stock_first_dose_round",
+        title_args={
+            "components": ["FMD", "PPR", "Goat Pox"],
+            "age_months": 3,
+            "month": "December",
+            "year": 2025,
+            "due_date": "2025-12-01",
+        },
+    )
+    assert template_names_for_task(first_dose.title, first_dose.category) == ("PPR",)
+    assert programme_components_for_task(first_dose) == ("FMD", "PPR", "Goat Pox")
+    # A multi-component cohort round accepts one named component per event.
+    assert target_matches_programme("PPR", first_dose)
+    assert target_matches_programme("FMD", first_dose)
+    assert target_matches_programme("Goat Pox", first_dose)
+    assert target_matches_programme("", first_dose)
+    assert not target_matches_programme("CCPP", first_dose)
+    assert not target_matches_programme("ET", first_dose)
+
+    booster = Task(
+        farm_id=1,
+        title="Booster round (January 2026): Enterotoxaemia (ET)",
+        category="VACCINE",
+        title_key="young_stock_booster_round",
+        title_args={"components": ["Enterotoxaemia (ET)"], "month": "January", "year": 2026},
+    )
+    assert programme_components_for_task(booster) == ("Enterotoxaemia (ET)",)
+    assert target_matches_programme("ET", booster)
+    assert target_matches_programme("ET + TT", booster)
+    assert not target_matches_programme("HS", booster)
+
+    # Malformed server args never fall back to guessing from the title.
+    broken_args: list[dict[str, object]] = [
+        {},
+        {"components": "FMD"},
+        {"components": []},
+        {"components": [3]},
+    ]
+    for broken in broken_args:
+        malformed = Task(
+            farm_id=1,
+            title=first_dose.title,
+            category="VACCINE",
+            title_key="young_stock_first_dose_round",
+            title_args=broken,
+        )
+        assert programme_components_for_task(malformed) == ()
+
+    # Every other duty keeps the title rule: the combined pre-kidding ET+TT
+    # product still needs both components named, and ET + HS either one.
+    pre_kidding = Task(
+        farm_id=1,
+        title="Pre-kidding ET+TT vaccine: G-1",
+        category="VACCINE",
+        title_key="pre_kidding_vaccine",
+        animal_id=7,
+    )
+    assert programme_components_for_task(pre_kidding) == ("ET + TT pre-kidding",)
+    assert not target_matches_programme("ET", pre_kidding)
+    assert target_matches_programme("ET + TT", pre_kidding)
+    et_hs = Task(
+        farm_id=1,
+        title="ET + HS pre-monsoon round (2026) — all animals",
+        category="VACCINE",
+        title_key="et_hs_premonsoon_round",
+    )
+    assert programme_components_for_task(et_hs) == (
+        "Enterotoxaemia (ET)",
+        "Haemorrhagic Septicaemia (HS)",
+    )
+    assert target_matches_programme("HS", et_hs)
+    assert not target_matches_programme("PPR", et_hs)
+
+
 async def test_combined_round_rejects_foreign_templates_and_accepts_either_component(
     client: httpx.AsyncClient,
 ) -> None:
@@ -2008,3 +2092,103 @@ async def test_ccpp_round_binds_its_own_template(
     )
     assert closed.status_code == 201, closed.text
     assert closed.json()[0]["schedule_template_name"] == "CCPP"
+
+
+async def test_quarantine_release_joins_open_rounds_with_attribution_and_protocol_credit(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """hfu-02 (a): a CCPP and a PPR round, both declared on 1 Jan while a
+    3-head batch bought on 20 Dec was in quarantine, are still open when the
+    batch is released on its day 45 (2 Feb). The release lists the three in
+    both rounds, attributed to the releasing user with the reason; the PPR
+    round credits each one's day-10 protocol dose (29 Dec) and, the herd
+    already covered, closes DONE on that evidence alone; CCPP, which the
+    protocol never gives, stays asked."""
+    from app.models import Farm, HealthRoundCoverage, HealthRoundTarget
+
+    from .test_cadence import purchase_batch
+    from .test_hfu_02_release_rounds import (
+        ARRIVAL,
+        CCPP_TITLE,
+        PPR_TITLE,
+        RELEASE_DUE,
+        batch_animals,
+        dose,
+        herd,
+        herd_round,
+        release,
+        release_reason,
+        work_protocol,
+    )
+
+    headers = await owner_with_farm(client)
+    farm_id = int(headers["X-Farm-Id"])
+    adults = await herd(client, headers)
+    for adult in adults:
+        # A camp PPR dose in November: the PPR round credits the herd at once.
+        await dose(client, headers, adult, "PPR", ARRIVAL - timedelta(days=50))
+    batch_id = await purchase_batch(client, headers, ARRIVAL, count=3)
+    arrivals = await batch_animals(batch_id)
+    protocol, release_id = await work_protocol(client, headers, farm_id, batch_id)
+    snapshot_day = ARRIVAL + timedelta(days=12)
+    ccpp = await herd_round(
+        farm_id, title_key="ccpp_round", title=CCPP_TITLE, snapshot_day=snapshot_day
+    )
+    ppr = await herd_round(
+        farm_id,
+        title_key="ppr_vaccination_round",
+        title=PPR_TITLE,
+        snapshot_day=snapshot_day,
+        title_args={"year": snapshot_day.year, "due_date": snapshot_day.isoformat()},
+    )
+
+    async def members(task_id: int) -> dict[int, HealthRoundTarget]:
+        async with get_sessionmaker()() as db:
+            rows = (
+                await db.execute(
+                    select(HealthRoundTarget).where(HealthRoundTarget.task_id == task_id)
+                )
+            ).scalars()
+            return {row.animal_id: row for row in rows}
+
+    async def covered(task_id: int) -> dict[tuple[int, str], int]:
+        async with get_sessionmaker()() as db:
+            rows = (
+                await db.execute(
+                    select(HealthRoundCoverage).where(HealthRoundCoverage.task_id == task_id)
+                )
+            ).scalars()
+            return {(row.animal_id, row.component): row.health_event_id for row in rows}
+
+    async def status(task_id: int) -> tuple[str, int | None]:
+        async with get_sessionmaker()() as db:
+            task = await db.get(Task, task_id)
+            assert task is not None
+            return task.status, task.completed_by_id
+
+    for task_id in (ccpp, ppr):
+        assert set(await members(task_id)) == set(adults)
+        assert await status(task_id) == ("PENDING", None)
+
+    await release(client, headers, monkeypatch, release_id, RELEASE_DUE)
+
+    async with get_sessionmaker()() as db:
+        farm = await db.get(Farm, farm_id)
+        assert farm is not None
+        releasing_user = farm.owner_id
+    for task_id in (ccpp, ppr):
+        listed = await members(task_id)
+        assert set(listed) == set(adults) | set(arrivals)
+        for animal_id in arrivals:
+            assert listed[animal_id].inclusion_reason == release_reason(batch_id)
+            assert listed[animal_id].added_by_id == releasing_user
+        for animal_id in adults:
+            assert listed[animal_id].inclusion_reason is None
+    ppr_coverage = await covered(ppr)
+    for animal_id in arrivals:
+        assert ppr_coverage[(animal_id, "PPR")] == protocol["quarantine_ppr_vaccine"][animal_id]
+    # Everyone listed is covered: the evidence closes the round, unattributed.
+    assert await status(ppr) == ("DONE", None)
+    ccpp_coverage = await covered(ccpp)
+    assert not any(animal_id in arrivals for animal_id, _component in ccpp_coverage)
+    assert await status(ccpp) == ("PENDING", None)

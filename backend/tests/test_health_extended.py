@@ -2740,16 +2740,22 @@ async def test_vet_worker_can_use_health_module(client: httpx.AsyncClient) -> No
     assert resp.status_code == 201, resp.text
 
 
-async def test_vet_worker_cannot_use_purchases_module(client: httpx.AsyncClient) -> None:
+async def test_vet_worker_reads_but_cannot_create_purchase_batches(
+    client: httpx.AsyncClient,
+) -> None:
+    """The vet runs the 45-day quarantine protocol, whose duties belong to a
+    purchase batch, so she can open batches (purchases.view, duties-08);
+    creating them stays procurement's job (purchases.manage)."""
     owner = await owner_with_farm(client)
     batch = await make_batch(client, owner, count=1)
     vet = await worker_with_role(client, owner, "VET", "vet@farm.in")
-    assert (await client.get("/api/purchases", headers=vet)).status_code == 403
-    assert (await client.get(f"/api/purchases/{batch['id']}", headers=vet)).status_code == 403
+    assert (await client.get("/api/purchases", headers=vet)).status_code == 200
+    assert (await client.get(f"/api/purchases/{batch['id']}", headers=vet)).status_code == 200
     resp = await client.post(
         "/api/purchases/new", json={"date": iso(today()), "count": 1}, headers=vet
     )
     assert resp.status_code == 403
+    assert resp.json()["detail"] == "Missing permission: purchases.manage"
 
 
 async def test_purchase_detail_uses_permission_scoped_animal_and_task_shapes(

@@ -265,7 +265,11 @@ services:
       GOATFARM_RETENTION_SCREENING_BATCH_DAYS: ${GOATFARM_RETENTION_SCREENING_BATCH_DAYS:-365}
       GOATFARM_RETENTION_SCREENING_BUDGET_DAYS: ${GOATFARM_RETENTION_SCREENING_BUDGET_DAYS:-90}
       GOATFARM_RETENTION_NOTIFICATION_DAYS: ${GOATFARM_RETENTION_NOTIFICATION_DAYS:-400}
-      GOATFARM_RETENTION_TERMINAL_TASK_DAYS: ${GOATFARM_RETENTION_TERMINAL_TASK_DAYS:-365}
+      # Terminal duties are the vaccination/deworming cadence's dedupe memory:
+      # 400 is the floor (shorter values refuse to boot). Herd rounds and their
+      # exclusion/coverage evidence keep the longer cadence horizon.
+      GOATFARM_RETENTION_TERMINAL_TASK_DAYS: ${GOATFARM_RETENTION_TERMINAL_TASK_DAYS:-400}
+      GOATFARM_RETENTION_CADENCE_ROUND_DAYS: ${GOATFARM_RETENTION_CADENCE_ROUND_DAYS:-1200}
     volumes:
       - jwtkeys:/app/keys
     # Internal only: the edge below is the sole host-published listener.

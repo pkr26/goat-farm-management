@@ -21,7 +21,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -1056,6 +1056,16 @@ async def test_feed_reorder_daily_alerts_under_reorder_items(client: httpx.Async
     async with get_sessionmaker()() as db:
         farm = await _farm(db, farm_id)
         await _recipient(db, farm_id, membership_id)
+        # The seeded catalogue (12 rows at 0 kg) carries no alert level
+        # (feeding-05: NULL never alerts), so the alert is about the one
+        # under-level item alone (the message previews only five names).
+        assert (
+            await db.execute(
+                select(func.count())
+                .select_from(FeedInventory)
+                .where(FeedInventory.farm_id == farm_id, FeedInventory.reorder_level.is_not(None))
+            )
+        ).scalar_one() == 0
         db.add(
             FeedInventory(
                 farm_id=farm_id,
@@ -1070,7 +1080,7 @@ async def test_feed_reorder_daily_alerts_under_reorder_items(client: httpx.Async
         sent = await feed_reorder_daily(db, settings, provider, farm, now_local=midday(farm))
 
     assert sent == 1
-    assert "Maize" in provider.sent[0][1]
+    assert "1 feed items below reorder level (Maize)" in provider.sent[0][1]
 
 
 async def test_overdue_critical_sweep_alerts_three_day_old_duties(

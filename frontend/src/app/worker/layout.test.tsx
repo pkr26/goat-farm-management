@@ -98,8 +98,8 @@ vi.mock("@/lib/worker-outbox", async (importOriginal) => ({
   discardOfflineWorkerDraft: discardDraftMock,
   resolveWorkerReviewReceipt: resolveReviewMock,
 }));
-vi.mock("sonner", async (importOriginal) => {
-  const original = await importOriginal<typeof import("sonner")>();
+vi.mock("@/lib/toast", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/lib/toast")>();
   return { ...original, toast: { ...original.toast, success: toastSuccessMock, error: toastErrorMock } };
 });
 
@@ -487,6 +487,39 @@ describe("WorkerShell chrome", () => {
     renderShell();
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Something went wrong");
+  });
+
+  it("makes the permissions failure an error state whose Retry reloads permissions (ui-bug-02)", async () => {
+    let available = false;
+    let readsAfterRetry = 0;
+    server.use(
+      http.get("/api/auth/permissions", () => {
+        if (!available) {
+          return HttpResponse.json({ detail: "permissions unavailable" }, { status: 503 });
+        }
+        readsAfterRetry += 1;
+        return HttpResponse.json({ is_owner: false, permissions: ["tasks.view", "tasks.complete"] });
+      }),
+    );
+    const user = userEvent.setup();
+    renderShell();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveAttribute("data-tone", "error");
+    available = true;
+    await user.click(within(alert).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    expect(readsAfterRetry).toBeGreaterThan(0);
+  });
+
+  it("marks the document as the worker touch surface only while mounted (ui-bug-02)", async () => {
+    // globals.css sizes the toast close button to 44px off this attribute:
+    // the root Toaster renders outside the worker tree.
+    const view = renderShell();
+    await screen.findByTestId("end-shift");
+    expect(document.documentElement).toHaveAttribute("data-surface", "worker");
+    view.unmount();
+    expect(document.documentElement).not.toHaveAttribute("data-surface");
   });
 
   it("gives End shift the worker surface's ≥44px touch floor (W9)", async () => {

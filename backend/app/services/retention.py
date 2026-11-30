@@ -10,6 +10,10 @@ Deliberate scope boundaries:
 
 * Keep ``weight_records`` and ``feeding_records`` for long-term growth and
   feed analytics. Their retention policy allows future archival, not deletion.
+* Herd vaccination/deworming rounds (``CADENCE_HERD_ROUND_KEYS``) outlive the
+  general terminal-task purge until ``retention_cadence_round_days``: the
+  cadence's dedupe reads only task rows, and the round's target, coverage
+  and exclusion evidence cascades with its task.
 * Screening deletion is a three-transaction saga: commit an exact-key
   tombstone, idempotently remove and verify objects, then remove the database
   chain. A crash at any boundary leaves enough durable state to retry safely.
@@ -49,6 +53,7 @@ from ..models import (
     TaskStatus,
 )
 from ..utils import utcnow
+from .cadence import CADENCE_HERD_ROUND_KEYS
 from .screening.s3 import (
     ScreeningStorage,
     ScreeningStorageDeleteInProgress,
@@ -182,7 +187,29 @@ def _merge_committed(summary: RetentionSummary, cohort: RetentionSummary) -> Non
             setattr(summary, field.name, getattr(summary, field.name) + getattr(cohort, field.name))
 
 
-def _terminal_task_clause(cutoff: datetime) -> ColumnElement[bool]:
+def _outside_cadence_round_horizon(
+    terminal_at: InstrumentedAttribute[datetime | None], cadence_round_cutoff: datetime
+) -> ColumnElement[bool]:
+    """NULL-safe: a row that is not a herd cadence round, or one past its horizon.
+
+    Herd-level vaccination/deworming rounds (no animal, no purchase batch,
+    title_key in ``CADENCE_HERD_ROUND_KEYS``) are the cadence's only record
+    that an occurrence already happened, and their health-round targets,
+    coverage and attributed exclusions cascade away with them. They age out
+    on the longer ``retention_cadence_round_days`` horizon instead of the
+    general terminal one. Every disjunct is a plain boolean (never NULL), so
+    a key-less legacy row keeps the ordinary terminal cutoff.
+    """
+    return or_(
+        Task.title_key.is_(None),
+        Task.title_key.not_in(sorted(CADENCE_HERD_ROUND_KEYS)),
+        Task.animal_id.is_not(None),
+        Task.purchase_batch_id.is_not(None),
+        terminal_at < cadence_round_cutoff,
+    )
+
+
+def _terminal_task_clause(cutoff: datetime, cadence_round_cutoff: datetime) -> ColumnElement[bool]:
     """Long-terminal duties eligible for deletion.
 
     VERIFIED duties age from verified_at, SKIPPED from skipped_at and DONE
@@ -193,15 +220,29 @@ def _terminal_task_clause(cutoff: datetime) -> ColumnElement[bool]:
     (``services.tasks`` — "DONE is NOT terminal" for those categories), so
     the model's shared awaiting-verification clause excludes them here
     exactly as it does on the board.
+
+    Herd cadence rounds additionally wait for ``cadence_round_cutoff``
+    (``retention_cadence_round_days``, never shorter than the terminal
+    horizon): purging one inside its cycle made the next cadence sweep
+    re-issue a round the herd had already received.
     """
     return or_(
         and_(
             Task.status == TaskStatus.DONE.value,
             ~Task.awaiting_verification_clause(),
             Task.completed_at < cutoff,
+            _outside_cadence_round_horizon(Task.completed_at, cadence_round_cutoff),
         ),
-        and_(Task.status == TaskStatus.SKIPPED.value, Task.skipped_at < cutoff),
-        and_(Task.status == TaskStatus.VERIFIED.value, Task.verified_at < cutoff),
+        and_(
+            Task.status == TaskStatus.SKIPPED.value,
+            Task.skipped_at < cutoff,
+            _outside_cadence_round_horizon(Task.skipped_at, cadence_round_cutoff),
+        ),
+        and_(
+            Task.status == TaskStatus.VERIFIED.value,
+            Task.verified_at < cutoff,
+            _outside_cadence_round_horizon(Task.verified_at, cadence_round_cutoff),
+        ),
     )
 
 
@@ -227,6 +268,7 @@ async def run_retention_sweep(
     )
     notification_cutoff = utcnow() - timedelta(days=settings.retention_notification_days)
     task_cutoff = utcnow() - timedelta(days=settings.retention_terminal_task_days)
+    cadence_round_cutoff = utcnow() - timedelta(days=settings.retention_cadence_round_days)
     candidates = union(
         select(ScreeningImage.farm_id).where(ScreeningImage.created_at < screening_cutoff),
         select(ScreeningBatch.farm_id).where(
@@ -244,7 +286,7 @@ async def run_retention_sweep(
             NotificationOutbox.completed_at.is_not(None),
             NotificationOutbox.completed_at < notification_cutoff,
         ),
-        select(Task.farm_id).where(_terminal_task_clause(task_cutoff)),
+        select(Task.farm_id).where(_terminal_task_clause(task_cutoff, cadence_round_cutoff)),
         # A policy/cutoff change must never strand an already committed
         # deletion saga. Pending and verified intents remain discoverable
         # until relational finalization removes them.
@@ -280,6 +322,7 @@ async def run_retention_sweep(
                     screening_budget_cutoff=screening_budget_cutoff,
                     notification_cutoff=notification_cutoff,
                     task_cutoff=task_cutoff,
+                    cadence_round_cutoff=cadence_round_cutoff,
                     batch_size=batch_size,
                     settings=settings,
                     summary=staged,
@@ -848,6 +891,7 @@ async def _sweep_farm(
     screening_budget_cutoff: date,
     notification_cutoff: datetime,
     task_cutoff: datetime,
+    cadence_round_cutoff: datetime,
     batch_size: int,
     settings: Settings,
     summary: RetentionSummary,
@@ -1074,7 +1118,7 @@ async def _sweep_farm(
         id_column=Task.id,
         candidates=select(Task.id).where(
             Task.farm_id == farm_id,
-            _terminal_task_clause(task_cutoff),
+            _terminal_task_clause(task_cutoff, cadence_round_cutoff),
         ),
         batch_size=batch_size,
     )

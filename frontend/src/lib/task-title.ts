@@ -16,8 +16,30 @@
  *   the localized taskGen.month.* keys.
  * - `kidding_watch` carries `days_before`; 0 is the due-day labor watch with
  *   the dystocia escalation rule, rendered by the kidding_watch_due variant.
+ * - `feed_reorder_group` carries `count` (how many ingredients are below
+ *   their alert level); a count of 1 renders the feed_reorder_group_one
+ *   variant. No quantities ride in the title: the stock page shows them.
+ * - `{components}` (young-stock vaccination rounds and a purchase batch's
+ *   quarantine catch-up round) is a list of seeded
+ *   vaccine template names; each renders through taskGen.programme.* and
+ *   the list is joined in the active language. An unknown name renders as
+ *   sent, so a new backend programme never blanks the title.
+ * - `{bucket}` is a pen code; it renders through enumLabel("bucket") in
+ *   both languages, never as "MALE_KIDS". The duties whose text names a
+ *   fixed destination pen (DESTINATION_BUCKETS) render that pen's label
+ *   when the payload carries no `bucket` of its own.
+ * - `batch_id` names the purchase batch of the eleven quarantine protocol
+ *   duties (BATCH_DUTY_KEYS). Two batches in the ward share each day's text,
+ *   so the title leads with the batch label (tasks.batchDutyTitle,
+ *   "[Batch #12] Day 4: …", the same prefix as the backend's English title).
+ *   A payload without the arg uses the duty's `purchase_batch_id`; with
+ *   neither, the protocol text renders alone, as it did before. The
+ *   herd-level catch-up round a batch's release issues (hfu-02,
+ *   quarantine_release_catch_up_round) is not a protocol duty: its own text
+ *   names the batch ("batch #12"), so it takes no prefix.
  */
 
+import { enumLabel } from "@/lib/enum-labels";
 import { formatDate } from "@/lib/format";
 import en, { type MessageKey } from "@/lib/i18n/en";
 import { translate, type Language } from "@/lib/i18n";
@@ -28,6 +50,9 @@ export interface TaskTitleSource {
   title: string;
   title_key?: string | null;
   title_args?: Record<string, unknown> | null;
+  /** TaskOut's batch link; names a quarantine duty's batch when its
+   * title_args do not (QuarantineScheduleTaskOut omits it). */
+  purchase_batch_id?: number | null;
 }
 
 const TASKGEN_PREFIX = "taskGen.";
@@ -48,13 +73,87 @@ const ENGLISH_MONTHS: Record<string, number> = {
   december: 12,
 };
 
+/** Seeded vaccine template name → its localized programme label. The herd
+ * round panel names its components through this too, Deworming among them
+ * (te-fu-02: its option, coverage lines and double-dose marker were English). */
+const PROGRAMME_LABEL_KEYS: Readonly<Record<string, MessageKey>> = {
+  FMD: "taskGen.programme.fmd",
+  PPR: "taskGen.programme.ppr",
+  "Goat Pox": "taskGen.programme.goat_pox",
+  "Enterotoxaemia (ET)": "taskGen.programme.et",
+  "Haemorrhagic Septicaemia (HS)": "taskGen.programme.hs",
+  CCPP: "taskGen.programme.ccpp",
+  Deworming: "taskGen.programme.deworming",
+};
+
+/** A seeded programme name in the worker's language (unknown names as sent). */
+export function programmeLabel(name: string, language: Language): string {
+  return Object.hasOwn(PROGRAMME_LABEL_KEYS, name)
+    ? translate(language, PROGRAMME_LABEL_KEYS[name])
+    : name;
+}
+
+/** Duty keys whose catalog text names one fixed destination pen. Their
+ * `{bucket}` renders that pen's label when the payload carries no `bucket`
+ * of its own; a payload's own pen (say, a release that sends males to
+ * MALE_KIDS) always wins. */
+const DESTINATION_BUCKETS: Readonly<Record<string, string>> = {
+  move_to_delivery: "DELIVERY",
+  move_to_pregnancy_late: "PREGNANCY_LATE",
+  move_to_resting: "RESTING",
+  wean_kids: "RESTING",
+  quarantine_release: "FOUNDATION",
+};
+
+function destinationBucket(titleKey: string | null | undefined): string | undefined {
+  return titleKey && Object.hasOwn(DESTINATION_BUCKETS, titleKey)
+    ? DESTINATION_BUCKETS[titleKey]
+    : undefined;
+}
+
+/** The purchase-batch quarantine protocol (models/helpers.py
+ * _QUARANTINE_PROTOCOL). Every batch gets the same eleven duties, so their
+ * text alone cannot say which group in the quarantine ward is on which day;
+ * each renders behind its batch label. */
+export const BATCH_DUTY_KEYS: ReadonlySet<string> = new Set([
+  "quarantine_arrival_inspection",
+  "quarantine_rest",
+  "quarantine_deworm",
+  "quarantine_liver_tonic",
+  "quarantine_ppr_vaccine",
+  "quarantine_fecal_exam",
+  "quarantine_et_tetanus_vaccine",
+  "quarantine_goat_pox_vaccine",
+  "quarantine_prerelease_review",
+  "quarantine_fmd_vaccine",
+  "quarantine_release",
+]);
+
+/** A batch id as text, or undefined unless it is a positive whole id
+ * (a JSON number, or its digits as a string). */
+function batchIdText(value: unknown): string | undefined {
+  if (typeof value === "number") {
+    return Number.isSafeInteger(value) && value > 0 ? String(value) : undefined;
+  }
+  if (typeof value === "string" && /^[1-9]\d*$/.test(value.trim())) return value.trim();
+  return undefined;
+}
+
 /** Month args (English name per the contract, numeric defensively) resolve
- * through the localized taskGen.month.* keys. */
+ * through the localized taskGen.month.* keys; pen codes through enumLabel. */
 function localizedArg(
   name: string,
   value: unknown,
   language: Language,
 ): string {
+  if (name === "bucket" && typeof value === "string" && value.trim() !== "") {
+    return enumLabel("bucket", value.trim(), language);
+  }
+  if (name === "components" && Array.isArray(value)) {
+    return value
+      .map((item: unknown) => (typeof item === "string" ? programmeLabel(item, language) : String(item)))
+      .join(", ");
+  }
   if (name === "month") {
     const month =
       typeof value === "string" && /^\d+$/.test(value)
@@ -81,12 +180,28 @@ export function resolveTaskTitle(task: TaskTitleSource, language: Language): str
     if (task.title_key === "kidding_watch" && Number(task.title_args?.days_before) === 0) {
       key = `${TASKGEN_PREFIX}kidding_watch_due`;
     }
+    // The grouped feed reminder (feeding-05) names how many items are low;
+    // one item reads in the singular.
+    if (task.title_key === "feed_reorder_group" && Number(task.title_args?.count) === 1) {
+      key = `${TASKGEN_PREFIX}feed_reorder_group_one`;
+    }
     const args: Record<string, string | number> = {};
     for (const [name, value] of Object.entries(task.title_args ?? {})) {
       if (value === null || value === undefined) continue;
       args[name] = localizedArg(name, value, language);
     }
-    return translate(language, key as MessageKey, args);
+    const destination = destinationBucket(task.title_key);
+    if (destination !== undefined && String(args.bucket ?? "").trim() === "") {
+      args.bucket = enumLabel("bucket", destination, language);
+    }
+    const rendered = translate(language, key as MessageKey, args);
+    if (!task.title_key || !BATCH_DUTY_KEYS.has(task.title_key)) return rendered;
+    // The args name the batch the backend titled the duty with; older
+    // payloads without the arg fall back to the duty's own batch link.
+    const batchId = batchIdText(task.title_args?.batch_id) ?? batchIdText(task.purchase_batch_id);
+    return batchId === undefined
+      ? rendered
+      : translate(language, "tasks.batchDutyTitle", { batch_id: batchId, title: rendered });
   } catch {
     // Unknown JSON arguments can shadow toString with a non-callable value.
     // Keep the payload's usable duty label when they cannot become text.

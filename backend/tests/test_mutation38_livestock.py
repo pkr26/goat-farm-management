@@ -264,15 +264,21 @@ async def test_et_only_evidence_leaves_hs_component_and_round_pending(
         assert body["targets"][0]["covered_components"] == expected_components
 
 
+# Dry-matter boundaries: kg as fed = weight × DMI% / recipe DM, rounded half
+# up to 0.05 kg. FOUNDATION and PREGNANCY_LATE eat the 60:40 mix (66.12% DM)
+# at 3.5%; these RESTING imports are dated from birth, so they are on the
+# flush 70:30 (62.14% DM) at 3.0%. Each pair straddles a x.x25 half step by
+# 10 g of body weight: 21.25 kg × 3.5% / 0.6612 = 1.12485 → 1.10, while
+# 21.26 kg → 1.12538 → 1.15.
 @pytest.mark.parametrize(
     ("bucket", "weight", "ration"),
     [
-        ("FOUNDATION", 34.61, 1.10),
-        ("FOUNDATION", 34.62, 1.15),
-        ("RESTING", 37.49, 1.10),
-        ("RESTING", 37.50, 1.15),
-        ("PREGNANCY_LATE", 32.14, 1.10),
-        ("PREGNANCY_LATE", 32.15, 1.15),
+        ("FOUNDATION", 21.25, 1.10),
+        ("FOUNDATION", 21.26, 1.15),
+        ("RESTING", 23.30, 1.10),
+        ("RESTING", 23.31, 1.15),
+        ("PREGNANCY_LATE", 30.69, 1.60),
+        ("PREGNANCY_LATE", 30.70, 1.65),
     ],
 )
 async def test_ration_class_percentages_round_at_exact_50_gram_half_step(

@@ -17,6 +17,11 @@ export interface HealthRoundOut {
   covered_targets: number;
   remaining_units: number;
   available_additions: number;
+  quarantine_animals?: number;
+  quarantine_joins_on_release?: boolean;
+  young_stock_animals?: number;
+  young_stock_gap_components?: string[];
+  young_stock_min_age_months?: number | null;
   targets: HealthRoundTargetOut[];
   limit: number;
   offset: number;

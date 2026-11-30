@@ -237,10 +237,15 @@ def test_conftest_auto_key_hook_matches_the_spec_required_header_set() -> None:
     from .conftest import IDEMPOTENCY_REQUIRED_PATHS
 
     def conftest_style(spec_path: str) -> str:
-        return re.sub(
+        normalized = re.sub(
             r"^/api/feeding/inventory/\{item_id\}/add$",
             "/api/feeding/inventory-add",
             spec_path,
+        )
+        return re.sub(
+            r"^/api/feeding/records/\{record_id\}/void$",
+            "/api/feeding/records-void",
+            normalized,
         )
 
     spec_required = _spec_routes_requiring_idempotency_key(_committed_schema())

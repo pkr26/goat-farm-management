@@ -9,7 +9,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { z } from "zod";
 
 import {
@@ -29,6 +29,7 @@ import {
 } from "@/api/generated/models";
 import { DataTableCard } from "@/components/data-table-card";
 import { EmptyState } from "@/components/empty-state";
+import { ErrorState } from "@/components/error-state";
 import { PaginationControls } from "@/components/pagination-controls";
 import { PageHeader } from "@/components/page-header";
 import { PermissionGate } from "@/components/permission-gate";
@@ -1519,23 +1520,22 @@ function AnimalsPageContent({ perms }: { perms: PermissionsState }) {
           <TableSkeleton />
         </div>
       ) : query.isError ? (
-        <div role="alert" className="space-y-3">
-          <p className="text-sm text-destructive">
-            {query.error instanceof ApiError
+        <ErrorState
+          title={t("common.somethingWentWrong")}
+          description={
+            query.error instanceof ApiError
               ? mapServerError(t, query.error.detail, query.error.status, query.error.code)
-              : t("animals.list.loadFailed")}
-          </p>
-          <div className="flex gap-2">
-            <Button type="button" variant="outline" onClick={() => void query.refetch()}>
-              {t("animals.list.retry")}
+              : t("animals.list.loadFailed")
+          }
+          onRetry={() => void query.refetch()}
+          retryLabel={t("animals.list.retry")}
+        >
+          {filtersActive ? (
+            <Button type="button" variant="ghost" className="h-11" onClick={clearFilters}>
+              {t("animals.empty.clearFilters")}
             </Button>
-            {filtersActive ? (
-              <Button type="button" variant="ghost" onClick={clearFilters}>
-                {t("animals.empty.clearFilters")}
-              </Button>
-            ) : null}
-          </div>
-        </div>
+          ) : null}
+        </ErrorState>
       ) : !payload || payload.animals.length === 0 ? (
         filtersActive ? (
           <EmptyState

@@ -105,7 +105,7 @@ describe("SimulationPage Telugu localization", () => {
 
     const horizonMonths = await screen.findByLabelText("కాల పరిమితి నెలలు");
 
-    expect(await screen.findByRole("heading", { name: "అనుకరణ" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "సిమ్యులేషన్" })).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "అనుకరణ విభాగాలు" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "అనుకరణ నడపండి" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "డిఫాల్ట్‌లను లోడ్ చేయండి" })).toBeInTheDocument();

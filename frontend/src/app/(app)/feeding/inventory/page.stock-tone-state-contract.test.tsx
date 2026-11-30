@@ -12,16 +12,23 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/feeding/inventory", useSearchParams: () => new URLSearchParams(), useParams: () => ({}),
 }));
 
-it("uses the low-stock semantic state for warning tone on both stock surfaces", async () => {
+// feeding-05: the low flag is the server's below_reorder_level (stock strictly
+// below a set level), the same rule as the Farm Manager's "Buy feed" duty and
+// the SMS. The page no longer compares the numbers itself (it used <=, so
+// stock exactly at its level read "low" here but raised no alert).
+it("uses the server's low-stock flag for warning tone on both stock surfaces", async () => {
   const items = [
-    { ingredient: "Threshold reached", qty_on_hand: 5, reorder_level: 5, low: true },
-    { ingredient: "Zero threshold reached", qty_on_hand: 0, reorder_level: 0, low: true },
+    { ingredient: "Below threshold", qty_on_hand: 4, reorder_level: 5, low: true },
+    { ingredient: "Threshold reached", qty_on_hand: 5, reorder_level: 5, low: false },
     { ingredient: "Stock above threshold", qty_on_hand: 6, reorder_level: 5, low: false },
     { ingredient: "Threshold absent", qty_on_hand: 0, reorder_level: null, low: false },
+    // The flag wins over the page's own arithmetic.
+    { ingredient: "Server says low", qty_on_hand: 9, reorder_level: 5, low: true },
   ];
   server.use(http.get("/api/feeding/inventory", () => HttpResponse.json(items.map((item, index) => ({
     id: index + 1, ingredient: item.ingredient, category: "CONCENTRATE", unit: "kg",
     qty_on_hand: item.qty_on_hand, reorder_level: item.reorder_level, last_purchase_price_per_kg: 0,
+    below_reorder_level: item.low,
   })))));
   renderWithProviders(<InventoryPage />);
   const table = await screen.findByRole("table");

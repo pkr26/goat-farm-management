@@ -179,7 +179,10 @@ async def _migration_scenario() -> None:
             rate = await conn.fetchval(
                 "SELECT daily_kg_per_head FROM bucket_definitions WHERE code='QUARANTINE'"
             )
-            assert float(rate) == pytest.approx(1.1)
+            # b5d7f9a1c3e5 lifts the legacy 0.8 to 1.1; the later dry-matter
+            # migration (a2d4f6b8c0e1) then carries the still-seeded 1.1 to
+            # 1.25, so an old database reaches today's seeded value.
+            assert float(rate) == pytest.approx(1.25)
         finally:
             await conn.close()
     finally:

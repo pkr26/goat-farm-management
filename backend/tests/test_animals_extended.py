@@ -2720,11 +2720,14 @@ async def test_buckets_board_returns_all_ten_in_spec_order(client: httpx.AsyncCl
             "who",
             "exit_rule",
             "daily_kg_per_head",
+            # feeding-02: whether daily_kg_per_head is the farm's fixed ration.
+            "ration_fixed",
             "animals",
             "animals_total",
             "animals_limit",
             "animals_page_path",
         }
+        assert row["ration_fixed"] is False  # a new farm has no fixed ration
         assert row["animals_limit"] == 100
         assert row["animals_page_path"] == f"/animals?bucket={row['bucket']}&status=ACTIVE"
 
@@ -2767,17 +2770,19 @@ async def test_buckets_board_default_feed_rates(client: httpx.AsyncClient) -> No
     owner = await owner_with_farm(client)
     resp = await client.get("/api/buckets", headers=owner)
     rates = {r["bucket"]: r["daily_kg_per_head"] for r in resp.json()}
+    # kg as fed of each bucket's primary recipe, sized on dry matter at its
+    # reference weight (feeding-01), e.g. BREEDING 30 kg × 3.0% / 0.6015.
     assert rates == {
-        "QUARANTINE": 1.1,
-        "FOUNDATION": 1.2,
-        "BREEDING": 1.2,
-        "PREGNANCY_EARLY": 1.2,
-        "PREGNANCY_LATE": 1.4,
-        "DELIVERY": 1.5,
-        "RECOVERY": 1.5,
-        "RESTING": 1.2,
-        "MALE_KIDS": 1.0,
-        "FEMALE_KIDS": 1.0,
+        "QUARANTINE": 1.25,
+        "FOUNDATION": 1.05,
+        "BREEDING": 1.5,
+        "PREGNANCY_EARLY": 1.6,
+        "PREGNANCY_LATE": 1.8,
+        "DELIVERY": 1.85,
+        "RECOVERY": 1.9,
+        "RESTING": 1.5,
+        "MALE_KIDS": 0.85,
+        "FEMALE_KIDS": 0.75,
     }
 
 
@@ -3045,6 +3050,13 @@ async def test_animal_reads_redact_nested_fields_by_effective_permissions(
 
     mover = await worker_headers(client, owner, "MOVER", "field-mover@farm.in")
     vet = await worker_headers(client, owner, "VET", "field-vet@farm.in")
+    clinic_only = await custom_worker_headers(
+        client,
+        owner,
+        name="Clinic Vet (no procurement)",
+        email="clinic-vet@farm.in",
+        permissions=["animals.view", "health.view", "health.manage", "breeding.view"],
+    )
     animal_finance = await custom_worker_headers(
         client,
         owner,
@@ -3147,9 +3159,18 @@ async def test_animal_reads_redact_nested_fields_by_effective_permissions(
 
     vet_profile = await get_profile(client, vet, primary["id"])
     vet_animal = vet_profile["animal"]
-    assert vet_animal["purchase_date"] is None
-    assert vet_animal["purchase_price"] is None
-    assert vet_animal["seller_name"] is None
+    # The Veterinarian preset holds purchases.view (duties-08: she runs the
+    # 45-day quarantine protocol and must open its purchase batch), so the
+    # procurement facts are visible to her; a clinical role without
+    # purchases.view still gets them redacted.
+    assert vet_animal["purchase_date"] == iso(purchase_date)
+    assert vet_animal["purchase_price"] == 4321.0
+    assert vet_animal["seller_name"] == "Private Seller"
+    clinic_animal = (await get_profile(client, clinic_only, primary["id"]))["animal"]
+    assert clinic_animal["purchase_date"] is None
+    assert clinic_animal["purchase_price"] is None
+    assert clinic_animal["seller_name"] is None
+    assert clinic_animal["notes"] == "Confidential owner note"
     assert vet_animal["notes"] == "Confidential owner note"
     assert vet_animal["movement_restricted"] is True
     assert vet_animal["suspected_scheduled_disease"] is True
@@ -3207,9 +3228,12 @@ async def test_animal_reads_redact_nested_fields_by_effective_permissions(
     assert forbidden.json()["detail"] == "Missing permission: animals.view"
 
 
-async def test_mover_can_view_and_move_but_not_create_weight_or_status(
+async def test_mover_can_view_move_and_weigh_but_not_create_or_status(
     client: httpx.AsyncClient,
 ) -> None:
+    """The Mover runs the monthly weighing round (TASK_CATEGORY_ROLE_MAP
+    WEIGHING -> MOVER), so recording a weight is part of the job (duties-08);
+    adding animals and terminal status changes are not."""
     owner = await owner_with_farm(client)
     mover = await worker_headers(client, owner, "MOVER", "mover@farm.in")
     dob = today() - timedelta(days=500)
@@ -3233,10 +3257,10 @@ async def test_mover_can_view_and_move_but_not_create_weight_or_status(
     assert resp.status_code == 403
     assert resp.json()["detail"] == "Missing permission: animals.create"
     resp = await client.post(
-        f"/api/animals/{animal['id']}/weight", json={"weight_kg": 10}, headers=mover
+        f"/api/animals/{animal['id']}/weight", json={"weight_kg": 27.5}, headers=mover
     )
-    assert resp.status_code == 403
-    assert resp.json()["detail"] == "Missing permission: animals.weight"
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["weight_kg"] == 27.5
     resp = await mark_status(client, mover, animal["id"], "SOLD", sale_price=100)
     assert resp.status_code == 403
     assert resp.json()["detail"] == "Missing permission: animals.status"

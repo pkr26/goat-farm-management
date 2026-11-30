@@ -129,11 +129,15 @@ const en = {
   "tasks.daysLate": "({days}d late)",
   "tasks.sentBack": "Sent back: {note}",
   "tasks.skipReasonLabel": "Reason: {reason}",
+  // feeding-05: the grouped feed reminder closes itself once nothing is low.
+  "tasks.feedStockAutoClosed": "Closed by the app: stock is above the alert level",
   "tasks.viaRole": "via {role}",
   "tasks.awaitingMarker": "awaiting",
   "tasks.by": "by {name}",
 
   "tasks.openForm": "Open form",
+  // feeding-05: a Feed stock duty links to the low items on the stock page.
+  "tasks.openStock": "Open stock",
   "tasks.notDueForm": "Not due yet — the linked form opens on the due date.",
   "tasks.formUnavailable": "Linked form unavailable with your permissions.",
   "tasks.notDueActions": "Not due yet — actions open on the due date.",
@@ -221,13 +225,92 @@ const en = {
   "feeding.recordDispensing": "Record dispensing",
   "feeding.record": "Record",
   "feeding.recording": "Recording…",
-  "feeding.dispensedToast": "Dispensing recorded.",
-  "feeding.edit": "Edit",
+  // The toast names the entry: kg, ration, pen and shift (ui-bug-04).
+  "feeding.dispensedToast": "Recorded {qty} kg {mix} → {pen}, {shift}",
   "feeding.save": "Save",
   "feeding.saving": "Saving…",
   "feeding.dailyRation": "Daily ration — {bucket}",
   "feeding.kgPerHead": "kg per head per day *",
-  "feeding.savedToast": "Saved {kg} kg/head for {bucket}.",
+  // ---------- bucket ration dialog (feeding-02) ----------
+  "feeding.ration.open": "Daily ration",
+  "feeding.ration.scope": "Fixes one daily amount for every animal in {bucket}.",
+  "feeding.ration.scopeCreep":
+    "Kids still with their mothers are not included: their creep feed keeps following the age ramp.",
+  "feeding.ration.scopeBuck":
+    "Bucks get this amount plus their {kg} kg breeding-season supplement.",
+  "feeding.ration.statusAutomatic":
+    "Now automatic: the standard amount for this bucket, on a dry-matter basis. No weighed adult or weaned animal here yet.",
+  "feeding.ration.statusAutomaticWeighed":
+    "Now automatic, on a dry-matter basis: lines with weighed animals follow their mean body weight; any other line gets the standard amount for this bucket.",
+  "feeding.ration.statusFixed": "Now fixed by the farm at {kg} kg/head since {date}.",
+  "feeding.ration.automaticTitle": "Automatic amount",
+  "feeding.ration.automaticLine": "{label}: {kg} kg/head (approx. {dm} kg dry matter)",
+  "feeding.ration.automaticLineWeighed":
+    "{label}: {kg} kg/head (approx. {dm} kg dry matter for a {weight} kg mean weight)",
+  "feeding.ration.archived":
+    "Before this update the farm had {kg} kg/head fixed here. It was saved through the old per-row Edit, so it may be a kid creep or buck amount — check it before using it again.",
+  "feeding.ration.useArchived": "Use {kg} kg again",
+  "feeding.ration.previewTitle": "If you save",
+  "feeding.ration.previewFixes":
+    "Saving fixes this bucket's ration at the amount you typed: these lines stop following the automatic ration until you reset it.",
+  "feeding.ration.previewSameKg":
+    "Every line below gets the same kg as fed, whichever mix it eats.",
+  "feeding.ration.previewLine": "{label}: {heads} head × {from} → {to} kg",
+  "feeding.ration.previewLineUnchanged": "{label}: {heads} head × {from} kg — no change",
+  "feeding.ration.previewNoAnimals":
+    "No animals in {bucket} today: the amount applies to the animals that arrive.",
+  "feeding.ration.previewTotal": "{bucket} total: {delta} kg/day",
+  "feeding.ration.unchangedAutomatic":
+    "Type a new amount to fix this bucket's ration. Until then it stays automatic.",
+  "feeding.ration.unchangedFixed":
+    "Type a new amount to change the fixed ration, or reset it to automatic.",
+  "feeding.ration.belowNeedMark": "below the dry-matter need",
+  "feeding.ration.reset": "Reset to automatic",
+  "feeding.ration.resetting": "Resetting…",
+  "feeding.ration.savedToast": "Saved: {bucket} is fixed at {kg} kg/head ({count} head).",
+  "feeding.ration.savedToastEmpty": "Saved: {bucket} is fixed at {kg} kg/head.",
+  "feeding.ration.toastBucks":
+    "Bucks ({count}) get {kg} kg/head with their breeding-season supplement.",
+  "feeding.ration.resetToast": "{bucket} is back on the automatic ration ({count} head).",
+  "feeding.ration.resetToastEmpty": "{bucket} is back on the automatic ration.",
+  "feeding.ration.alreadyAutomatic": "{bucket} was already on the automatic ration.",
+  "feeding.ration.idleTitle": "Rations set for buckets with no animals today",
+  "feeding.ration.idleDescription":
+    "These buckets are not on today's plan. A fixed ration here applies to the animals that arrive; an archived one applies only if you restore it. Check, reset or restore it here.",
+  "feeding.ration.idleFixed": "Fixed at {kg} kg/head",
+  "feeding.ration.idleArchived": "Archived {kg} kg/head (not applied)",
+  // ---------- dispensing: ammonium-chloride finisher vs does ----------
+  "feeding.dispense.acidifierTag": "contains ammonium chloride, not for does",
+  "feeding.dispense.acidifierWarning":
+    "{recipe} contains ammonium chloride, a urine acidifier meant for male kids. {bucket} can hold pregnant or nursing does, and they must not eat it. Give this bucket its planned ration.",
+  "feeding.dispense.acidifierAck":
+    "It was really fed to {bucket}: record it anyway.",
+  "feeding.dispense.acidifierAckRequired": "Tick the confirmation to record this feed.",
+  // ---------- dispensing: over-plan check, undo and correct (ui-bug-04) ----------
+  "feeding.overPlan.confirm": "That is more than the plan ({plan} kg). Record {qty} kg?",
+  "feeding.overPlan.yes": "Yes, record {qty} kg",
+  "feeding.overPlan.change": "Change the amount",
+  "feeding.entry.undo": "Undo",
+  "feeding.entry.correct": "Correct",
+  "feeding.entry.voided": "Cancelled: {reason}",
+  "feeding.entry.summary": "{qty} kg {mix} → {pen}, {shift}",
+  "feeding.log.col.actions": "Actions",
+  "feeding.void.title": "Cancel this entry?",
+  "feeding.void.description":
+    "It stops counting toward the feeding plan and its {qty} kg goes back to stock. The history keeps it, marked cancelled.",
+  "feeding.void.reasonLabel": "Why?",
+  "feeding.void.defaultReason": "Entered by mistake",
+  "feeding.void.reasonRequired": "Say why the entry is cancelled",
+  "feeding.void.confirm": "Cancel entry",
+  "feeding.void.cancelling": "Cancelling…",
+  "feeding.void.keep": "Keep it",
+  "feeding.void.toast": "Entry cancelled; {qty} kg returned to stock.",
+  "feeding.correct.title": "Correct entry",
+  "feeding.correct.original": "Recorded now: {entry}",
+  "feeding.correct.description":
+    "This entry is cancelled and its feed goes back to stock; what you enter below is recorded instead, for the same date.",
+  "feeding.correct.onlyCancel": "Nothing else was fed — only cancel it",
+  "feeding.correct.submit": "Save correction",
 
   // ---------- login ----------
   "login.totpPrompt":
@@ -293,15 +376,18 @@ const en = {
   // services); a missing or unknown key falls back to the payload's own
   // English `title`. `{month}` args arrive as English month names and resolve
   // through the taskGen.month.* keys; `*_date` args are ISO and render
-  // through the locale-aware formatDate.
+  // through the locale-aware formatDate. `{bucket}` is a pen code that renders
+  // through enumLabel (frontend-01: no raw pen codes in titles); the duties
+  // that name a fixed destination pen get it from the renderer when the
+  // payload carries none (lib/task-title.ts DESTINATION_BUCKETS).
   "taskGen.pregnancy_check": "Pregnancy check: {tag} (bred {breeding_date})",
   "taskGen.return_to_heat_watch":
     "Return-to-heat watch: {tag} — days 18–21 post-service; a standing heat means the service failed; record the observation early",
   "taskGen.pre_kidding_vaccine": "Pre-kidding ET+TT vaccine: {tag}",
   "taskGen.pre_kidding_vaccine_booster": "Pre-kidding ET+TT vaccine booster: {tag}",
-  "taskGen.move_to_delivery": "Move {tag} to DELIVERY (kidding in ~2 weeks)",
+  "taskGen.move_to_delivery": "Move {tag} to {bucket} (kidding in ~2 weeks)",
   "taskGen.move_to_pregnancy_late":
-    "Move {tag} to PREGNANCY_LATE (gestation day 100 — ration step-up)",
+    "Move {tag} to {bucket} (gestation day 100 — ration step-up)",
   "taskGen.birthing_kit_check":
     "Birthing kit check: {tag} due {kidding_date} — 7% iodine+cup, towels, disinfected scissors, lubricant, gloves, lamp, thermometer, tube+syringe, colostrum+electrolytes, weigh sling, ear tags+applicator",
   "taskGen.kidding_watch":
@@ -309,20 +395,39 @@ const en = {
   "taskGen.kidding_watch_due":
     "Kidding watch: {tag} (due {kidding_date}) — labor watch through the night; assist after 30 min straining w/o progress; call vet if 15–20 min unresolved",
   "taskGen.kidding_due": "Kidding due: {tag}",
-  "taskGen.wean_kids": "Wean kids of {tag}; doe → RESTING",
-  "taskGen.move_to_resting": "Move {tag} to RESTING after postpartum recovery",
+  "taskGen.wean_kids": "Wean kids of {tag}; doe → {bucket}",
+  "taskGen.move_to_resting": "Move {tag} to {bucket} after postpartum recovery",
   "taskGen.post_kidding_dam_check":
     "Post-kidding dam check: {tag} — placenta passed? udder/mastitis check, warm water, light feed, clean hindquarters",
   "taskGen.kidding_stall_cleanout":
     "Clean & disinfect kidding stall: {tag} — remove soiled bedding, disinfect, re-bed dry",
   "taskGen.kid_support": "Kid support: bottle-feed / colostrum replacer for {tag}'s litter",
+  "taskGen.kid_coccidiosis_check":
+    "Kid coccidiosis check: {tag}'s litter at 4 weeks — look for scours, take a pen dung sample for oocysts; coccidiostat only as the vet plan says",
+  "taskGen.kid_weaning_parasite_check":
+    "Weaning parasite check: {tag}'s kids — FAMACHA eyelid score and a pooled dung egg count; deworm only the kids the results or the vet call for",
   "taskGen.rebreed": "Re-breed {tag} (resting complete — flush window done)",
+  // The whole-herd vaccination rounds leave young kids to the kids' rounds
+  // (health-03), so their titles say to dose the listed animals only.
   "taskGen.fmd_vaccination_round":
-    "FMD vaccination round ({month} {year}) — all animals; close via a bucket/batch vaccine health event",
-  "taskGen.ppr_vaccination_round": "PPR annual vaccination round ({year}) — all animals",
-  "taskGen.et_hs_premonsoon_round": "ET + HS pre-monsoon round ({year}) — all animals",
+    "FMD vaccination round ({month} {year}) — listed animals only (young kids get it in the kids' rounds); close via a bucket/batch vaccine health event",
+  "taskGen.ppr_vaccination_round":
+    "PPR annual vaccination round ({year}) — listed animals only (young kids get it in the kids' rounds)",
+  "taskGen.et_hs_premonsoon_round":
+    "ET + HS pre-monsoon round ({year}) — listed animals only (kids too young for ET get it in the kids' rounds)",
   "taskGen.goat_pox_round": "Goat Pox round ({year})",
   "taskGen.ccpp_round": "CCPP round ({year})",
+  // The kids' and booster rounds of one month share the kids' pens (a kid
+  // dosed by the kids' round has "had one" dose the next day), so they also
+  // name who to dose.
+  "taskGen.young_stock_first_dose_round":
+    "Kids' first vaccinations at {age_months} months ({month} {year}): {components} — listed kids only (younger kids get theirs in a later month's round)",
+  "taskGen.young_stock_booster_round":
+    "Booster round ({month} {year}): {components} — listed animals only (their second dose is due; animals first dosed in the last few weeks are not due yet)",
+  // hfu-02: issued by a purchase batch's release for the vaccines the herd
+  // had while the batch was in quarantine (CCPP, HS); lists that batch only.
+  "taskGen.quarantine_release_catch_up_round":
+    "Catch-up after quarantine (batch #{batch_id}): {components} — the herd had this vaccine while the batch was in quarantine; listed animals only",
   "taskGen.deworming_round":
     "Deworming round ({month} {year}) — adults; kids 1–6 months every 3 months",
   "taskGen.hoof_trimming_round": "Hoof trimming round (6-monthly) — trim all ages, heel to toe",
@@ -336,9 +441,17 @@ const en = {
     "Morning routine: sweep bunks before the 6:30 AM feeding",
   "taskGen.daily_water_check": "Water check: check and refill all water troughs",
   "taskGen.feed_reorder": "Reorder {ingredient}: {qty_on_hand} kg on hand (reorder level {reorder_level} kg)",
+  // feeding-05: the one grouped reminder (Farm Manager); _one when count is 1.
+  "taskGen.feed_reorder_group": "Buy feed: {count} items below their alert level",
+  "taskGen.feed_reorder_group_one": "Buy feed: {count} item below its alert level",
   "taskGen.buck_rotation":
     "Rotate/replace buck {tag} — {age_months} months old (inbreeding management)",
   "taskGen.insurance_renewal": "Insurance renewal due: policy {policy_number}",
+  // Every purchase batch gets the same eleven quarantine duties below, so each
+  // renders behind its batch label (lib/task-title.ts BATCH_DUTY_KEYS): two
+  // batches in the ward at once must not look alike. Same prefix as the
+  // backend's English title.
+  "tasks.batchDutyTitle": "[Batch #{batch_id}] {title}",
   "taskGen.quarantine_arrival_inspection":
     "Day 0–1: arrival inspection — dehydration (skin tent/gums), injuries, lameness, temperature; isolate sick immediately; handle quarantine animals LAST (dedicated boots/tools)",
   "taskGen.quarantine_rest":
@@ -347,12 +460,12 @@ const en = {
   "taskGen.quarantine_liver_tonic": "Days 5–9: liver tonic in water + Vitamin AD3E injection",
   "taskGen.quarantine_ppr_vaccine": "Day 10: vaccinate PPR (live viral, SC)",
   "taskGen.quarantine_fecal_exam":
-    "Day 13: fecal/dung sample exam — confirm day-4 deworm efficacy (record result as a FECAL_EXAM health event)",
+    "Day 13: fecal/dung sample exam — confirm day-4 deworm efficacy (record the result as a 'Fecal exam' health event)",
   "taskGen.quarantine_et_tetanus_vaccine": "Day 20: vaccinate ET + Tetanus (toxoid, SC)",
   "taskGen.quarantine_goat_pox_vaccine": "Day 30: vaccinate Goat Pox (live viral, SC)",
   "taskGen.quarantine_prerelease_review": "Day 30: fecal recheck + clinical review before release",
   "taskGen.quarantine_fmd_vaccine": "Day 40: vaccinate FMD (killed, SC)",
-  "taskGen.quarantine_release": "Day 45: 10% zinc sulfate footbath → release to FOUNDATION",
+  "taskGen.quarantine_release": "Day 45: 10% zinc sulfate footbath → release to {bucket}",
   // Localized month names for calendar-round titles ({month} args 1–12).
   "taskGen.month.1": "January",
   "taskGen.month.2": "February",
@@ -366,6 +479,15 @@ const en = {
   "taskGen.month.10": "October",
   "taskGen.month.11": "November",
   "taskGen.month.12": "December",
+  // Programme names in a duty's {components} list (young-stock rounds) and
+  // on the herd-round panel, keyed by the seeded vaccine template.
+  "taskGen.programme.fmd": "FMD",
+  "taskGen.programme.ppr": "PPR",
+  "taskGen.programme.goat_pox": "Goat Pox",
+  "taskGen.programme.et": "Enterotoxaemia (ET)",
+  "taskGen.programme.hs": "Haemorrhagic Septicaemia (HS)",
+  "taskGen.programme.ccpp": "CCPP",
+  "taskGen.programme.deworming": "Deworming",
 
   // ---------- auth (login / register / brand panel) ----------
   "auth.welcomeBack": "Welcome back",
@@ -427,7 +549,7 @@ const en = {
   "doc.title.ultrasound": "Ultrasound",
   "doc.title.breeding": "Breeding",
   "doc.title.recordBirth": "Record birth",
-  "doc.title.births": "Births",
+  "doc.title.births": "Kidding",
   "doc.title.addHealthEvent": "Add health event",
   "doc.title.vaccinationSchedule": "Vaccination schedule",
   "doc.title.health": "Health",
@@ -483,6 +605,40 @@ const en = {
   "health.form.reviewIdsEmptyTitle": "No active animal IDs were returned.",
   "health.form.reviewIdsEmptyDescription":
     "The reviewed snapshot is empty — choose a different target above.",
+  // A herd round's pen reviewed and recorded set by set (health-05): one
+  // review carries at most 250 animals. {component} is the round component,
+  // {bucket} the pen's label.
+  "health.form.chunkProgress":
+    "Reviewing {count} of the {total} animals on this round's list in {bucket} that still need {component}. Record this set, then review the next one.",
+  "health.form.chunkProgressOpen":
+    "Reviewing {count} of the animals on this round's list in {bucket} that still need {component}; more remain after this set. Record this set, then review the next one.",
+  "health.form.chunkRecordedNote":
+    "Saved for {count} animals. More animals on this round's list in {bucket} still need {component}: review the next set.",
+  "health.form.chunkCostCleared":
+    "The cost box is empty again: enter only the next set's cost, so the cost already saved is not booked twice.",
+  // An unlinked pen treatment recorded in sets (hfu-10): tracked by its type,
+  // date and product, so the animals already recorded with it that day drop
+  // out of the next review. {product} is the product name as typed, {date}
+  // the event date, {bucket} the pen's label.
+  "health.form.penSetProgress":
+    "Reviewing {count} of the {total} animals in {bucket} not yet recorded for {product} on {date}. Record this set, then review the next one.",
+  "health.form.penSetProgressOpen":
+    "Reviewing {count} of the animals in {bucket} not yet recorded for {product} on {date}; more remain after this set.",
+  "health.form.penSetRecordedNote":
+    "Saved for {count} animals. More animals in {bucket} are not yet recorded for {product}: review the next set.",
+  "health.form.alreadyRecordedLeftOut":
+    "{count} animals here already have {product} recorded for {date} and are left out.",
+  "health.form.alreadyRecordedLeftOutOne":
+    "{count} animal here already has {product} recorded for {date} and is left out.",
+  "health.form.alreadyRecordedLeftOutOpen":
+    "Animals here that already have {product} recorded for {date} are left out.",
+  "health.form.alreadyDosedLeftOut": "{tag} already had {component} on {date}: left out of this record.",
+  "health.form.alreadyDosedMarked":
+    "{tag} already had {component} on {date}; this duty also gives Tetanus. Ask the vet before dosing it.",
+  "health.form.alreadyDosedAll":
+    "Every animal of this batch already had {component}. Confirming closes this duty without a new record; leave the cost empty.",
+  "health.form.closeDutyAlreadyDosed": "Close this duty",
+  "health.form.includeSameDayRepeats": "Include them: this is a second dose the same day",
   "health.form.dateLabel": "Date (defaults to today)",
   "health.form.typeLabel": "Type",
   "health.form.productNameLabel": "Product name",
@@ -494,6 +650,23 @@ const en = {
   "health.form.vetLabel": "Vet",
   "health.form.costLabel": "Total cost (₹, split evenly)",
   "health.form.nextDueLabel": "Next due date",
+  // hfu-16: a vaccine or deworming next-due date closer to the dose than the
+  // programme's earliest booster ask (18 days as seeded; 14 days without a
+  // booster). The booster wording is for FMD, ET and Goat Pox (a young-stock
+  // booster round), the repeat wording for every other programme.
+  "health.form.nextDueShortWarning":
+    "The vet's next-due date is only {days} days after this dose. The booster round lists the animal from a week before that date. Check the date before saving.",
+  "health.form.nextDueShortWarningOne":
+    "The vet's next-due date is only 1 day after this dose. The booster round lists the animal from a week before that date. Check the date before saving.",
+  "health.form.nextDueShortWarningRepeat":
+    "The vet's next-due date is only {days} days after this dose. From that date the herd rounds ask for this dose again. Check the date before saving.",
+  "health.form.nextDueShortWarningRepeatOne":
+    "The vet's next-due date is only 1 day after this dose. From that date the herd rounds ask for this dose again. Check the date before saving.",
+  "health.form.nextDueShortConfirm": "The vet set this date",
+  // hfu-16: a dose the seller gave, dated before the animal's purchase date.
+  "health.form.givenBeforePurchase": "Given before this animal was bought (seller's record)",
+  "health.form.givenBeforePurchaseHint":
+    "Use this only for a dose the seller's card or the vet confirms, and write the source in the notes. It counts as a real dose: the rounds will not ask for it again.",
   "health.form.loadingDuties": "Loading linked duties…",
   "health.form.dutiesLoadFailed": "Could not load linked duties.",
   "health.form.retryDuties": "Retry linked duties",
@@ -539,6 +712,9 @@ const en = {
   "health.toast.recorded": "Health event recorded.",
   "health.toast.recordedForOne": "Health event recorded for {count} animal.",
   "health.toast.recordedForMany": "Health event recorded for {count} animals.",
+  "health.toast.dutyClosedAlreadyDosed": "Duty closed: every animal already had the dose.",
+  "health.toast.chunkRecorded":
+    "Health event recorded for {count} animals. More listed animals in this pen still need it.",
   "health.toast.saveFailed": "Could not save the health event.",
   // Client-side (zod) validation messages — byte-identical to the strings the
   // schema-level tests pin; the money floor mirrors MIN_PERSISTED_MONEY_MESSAGE.
@@ -566,6 +742,15 @@ const en = {
   "health.validation.withdrawalTooLong":
     "Withdrawal date cannot be more than {days} days after the event",
   "health.validation.nameDisease": "Name the suspected scheduled disease",
+  // hfu-10: a pen review of more than 250 animals without a product name.
+  "health.validation.productForPenSets":
+    "Enter the product name: a pen of more than 250 animals is recorded in sets, and the product is how the sets are tracked.",
+  // hfu-10: a "second dose the same day" review of a pen above 250.
+  // hfu-16: the seller's dose carries none of the farm's own records.
+  "health.validation.beforePurchaseOnlyDose":
+    "A dose given before purchase is saved without a cost, a withdrawal date or a suspected-disease report. Clear those, or untick the box.",
+  "health.validation.repeatPenTooLarge":
+    "A second dose the same day can be recorded for at most 250 animals of a pen at once, and this pen has more. Record the second dose one animal at a time (Single animal).",
 
   // ---------- health page chrome (headers, schedule card, event log) ----------
   "health.page.title": "Health",
@@ -615,7 +800,7 @@ const en = {
   "health.events.retry": "Retry health events",
   "health.log.lot": "Lot: {lot}",
   // Target column of the event log for batch-/bucket-scoped events.
-  "health.log.batchTarget": "batch #{id}",
+  "health.log.batchTarget": "Batch #{id}",
   "health.log.bucketWide": "bucket-wide",
   "health.log.manufactured": "Manufactured: {date}",
   "health.log.expires": "Expires: {date}",
@@ -1454,6 +1639,9 @@ const en = {
   "worker.moreDuties_many": "{count} more duties not shown — ask a manager for the full board.",
   "worker.empty.title": "No duties right now",
   "worker.empty.description": "Nothing is due today or overdue for you. Good work!",
+  // UI-069: the board failed to load. It names the Retry button it sits above.
+  "worker.loadFailed.title": "Duties could not load",
+  "worker.loadFailed.description": "This is not an empty list. Check the signal and tap Retry.",
   "worker.complete": "Done",
   "worker.skip": "Skip",
   "worker.openForm": "Open form",
@@ -1531,10 +1719,37 @@ const en = {
   "serverErrors.invalidPin": "That PIN is wrong.",
   "serverErrors.tooManyAttempts": "Too many attempts — wait a few minutes and try again.",
   "serverErrors.kiddingNeedsPregnancy": "Kidding needs a confirmed pregnancy record.",
+  "serverErrors.acidifierForDoes":
+    "Not recorded: this feed contains ammonium chloride, and this bucket can hold pregnant or nursing does. If it was really fed, tick the confirmation and record it again.",
+  "serverErrors.quarantineRoundAddition": "This animal is in purchase-batch quarantine. Tick the confirmation to add it anyway.",
+  "serverErrors.nothingLeftToRecord":
+    "Every animal of this batch already had this dose, so nothing new is recorded. Leave the cost and the suspected-disease box empty.",
+  "serverErrors.feedPriceNeedsFinance": "Only someone who records money can enter a feed price.",
+  "serverErrors.feedingVoidNotAllowed":
+    "Only a manager can cancel another worker's entry or one from an earlier day.",
+  "serverErrors.feedingAlreadyCancelled": "This entry was already cancelled.",
+  "serverErrors.weighingNeedsWeights":
+    "Record the weights first: open each animal and use Record weight. If the round cannot be done, skip it with a reason.",
   "serverErrors.lifecycleConflict": "This action no longer matches the current state — refresh and try again.",
   "serverErrors.quotaExceeded": "A limit for this farm is full — finish or clear existing items first.",
   "serverErrors.staleState": "This changed elsewhere — reload the latest version and try again.",
+  // hfu-10: the pen write would record a product twice the same day.
+  // hfu-16: the record route's next-due confirmation and the chronology
+  // refusal of a date before the purchase date.
+  "serverErrors.nextDueShortGap":
+    "The next-due date is very close to this dose. Check it, and tick the confirmation if the vet set it.",
+  "serverErrors.healthBeforePurchase":
+    "This date is before the animal was bought. For a dose the seller gave, tick 'Given before this animal was bought'.",
+  // The same refusal where that box is not offered (a pen, a batch, a
+  // treatment, a linked duty).
+  "serverErrors.healthBeforePurchaseOther":
+    "This date is before an animal here was bought. Only a vaccine or deworming dose the seller gave can be dated before the purchase: record it for that one animal with 'Given before this animal was bought' ticked.",
+  "serverErrors.sameDayRepeat":
+    "Some of these animals already have this product recorded for this date. Review the pen again.",
   "serverErrors.alreadyTerminal": "This animal is already sold, dead or culled — refresh the board.",
+  // breeding-02: a service dated on or after the day its buck left the herd.
+  "serverErrors.sireLeftHerd":
+    "{tag} left the herd on {date}. Only services dated before that day can be recorded for him: check the breeding date, or pick the buck who served.",
   "serverErrors.notAssigned": "This duty is not assigned to you.",
   "serverErrors.taskNotPending": "This duty is already closed.",
   "serverErrors.useLinkedForm": "Close this duty through its linked form.",
@@ -1781,6 +1996,7 @@ const en = {
   "buckets.col.weight": "Weight",
   "buckets.col.daysInBucket": "Days in bucket",
   "buckets.exitRule": "Exit: {rule}",
+  "buckets.rationFixed": "Fixed by farm",
   "buckets.showingOf": "Showing {shown} of {total} animals.",
   "buckets.viewFullRegister": "View the full bucket register",
   "buckets.fullRegisterNoAccess": "The full register requires animal access.",
@@ -1798,10 +2014,27 @@ const en = {
   "feedingInventory.col.category": "Category",
   "feedingInventory.col.ingredient": "Ingredient",
   "feedingInventory.col.onHand": "On hand (kg)",
-  "feedingInventory.col.reorderAt": "Reorder at",
+  "feedingInventory.col.reorderAt": "Alert level (kg)",
   "feedingInventory.col.lastPrice": "Last price / kg",
   "feedingInventory.low": "low",
-  "feedingInventory.cardMeta": "{category} · Reorder at {level} kg · Last price {price}/kg",
+  "feedingInventory.cardMeta": "{category} · Alert below {level} kg · Last price {price}/kg",
+  "feedingInventory.cardMetaNoAlerts": "{category} · No alerts · Last price {price}/kg",
+  // feeding-05: per-ingredient alert level (PATCH /api/feeding/inventory/{id}).
+  "feedingInventory.reorder.noAlerts": "No alerts",
+  "feedingInventory.reorder.edit": "Alert level",
+  "feedingInventory.reorder.editAria": "Alert level for {ingredient}",
+  "feedingInventory.reorder.title": "Alert level — {ingredient}",
+  "feedingInventory.reorder.hint":
+    "While stock is below this level the Farm Manager gets one “Buy feed” duty. Choose No alerts for anything this farm does not buy.",
+  "feedingInventory.reorder.label": "Alert when stock is below (kg)",
+  "feedingInventory.reorder.save": "Save level",
+  "feedingInventory.reorder.saving": "Saving…",
+  "feedingInventory.reorder.savedToast": "{ingredient}: alert below {kg} kg.",
+  "feedingInventory.reorder.offToast": "{ingredient}: alerts turned off.",
+  // ?low=1 (the Feed stock duty's link): only the items below their level.
+  "feedingInventory.lowFilter.showing": "Showing only items below their alert level.",
+  "feedingInventory.lowFilter.showAll": "Show all stock",
+  "feedingInventory.lowFilter.empty": "Nothing is below its alert level now.",
   "feedingInventory.stockOnHand": "Stock on hand",
   "feedingInventory.addStock": "Add stock",
   "feedingInventory.addStockTitle": "Add stock — {ingredient}",
@@ -1809,6 +2042,8 @@ const en = {
     "Adding stock with a price books a FEED expense automatically.",
   "feedingInventory.qtyLabel": "Quantity (kg) *",
   "feedingInventory.priceLabel": "Price per kg (₹, optional)",
+  // ui-bug-03: shown instead of the price field to whoever cannot record money.
+  "feedingInventory.priceHint": "Give the bill to the owner or accountant. They enter the price.",
   "feedingInventory.adding": "Adding…",
   "feedingInventory.add": "Add",
   "feedingInventory.stockAddedToast": "Stock added — {ingredient} is now at {kg} kg.",
@@ -1856,6 +2091,12 @@ const en = {
   "feedingRecipes.allocationTitle": "Bucket → recipe allocation (reference)",
   "feedingRecipes.col.bucket": "Bucket",
   "feedingRecipes.col.feed": "Feed",
+  "feedingRecipes.composition.dm": "Dry matter {pct}%",
+  "feedingRecipes.composition.caP": "Ca:P {ratio}:1",
+  "feedingRecipes.composition.caPUnknown": "Ca:P not known",
+  "feedingRecipes.composition.salt": "Salt {kg} kg per 100 kg",
+  "feedingRecipes.composition.note":
+    "Book values — confirm with a feed test. Against urinary stones, the finisher ration (fed to male kids from day 91) needs Ca:P of at least 2:1; the ration for male kids aged 61–90 days awaits a vet decision.",
 
   // ---------- finance: insurance register ----------
   "finance.nav.ledger": "Ledger",
@@ -2198,6 +2439,7 @@ const en = {
   "animalDetail.breeding.emptyDescription": "Linked breeding records will appear here.",
   "animalDetail.breeding.recordLink": "Breeding record #{id}",
 
+  "animalDetail.breeding.recordPregnancy": "Record pregnancy (bought pregnant / off-farm buck)",
   "animalDetail.pnl.title": "Lifetime P&L",
   "animalDetail.pnl.description": "Money in and out recorded against this animal.",
   "animalDetail.pnl.loading": "Loading lifetime P&L…",
@@ -2457,7 +2699,7 @@ const en = {
     "Opened “{name}” — press Plan to re-run it against today's biology.",
 
   // ---------- purchases page (batch intake + quarantine kickoff) ----------
-  "purchases.page.title": "Purchase batches",
+  "purchases.page.title": "Purchases",
   "purchases.page.description":
     "Incoming groups of {species} — each batch auto-creates its 45-day quarantine protocol.",
   "purchases.page.loading": "Loading purchase batches…",
@@ -2850,6 +3092,13 @@ const en = {
   "feeding.plan.bucketRecorded": "{recorded} / {planned} kg recorded",
   "feeding.plan.lineMeta": "{heads} heads · {kgPerHead} kg/head · {dailyKg} kg/day",
   "feeding.plan.scaledFromMean": "scaled from mean {kg} kg",
+  "feeding.plan.dryMatter": "approx. {kg} kg dry matter",
+  "feeding.plan.dryMatterPctBw": "approx. {kg} kg dry matter, {pct}% of body weight",
+  "feeding.plan.weaningOverdue": "weaning overdue — complete the weaning duty",
+  "feeding.plan.buckSupplement": "includes {kg} kg breeding-season supplement",
+  "feeding.plan.fixedBadge": "Fixed by farm",
+  "feeding.plan.belowNeed": "Fixed amount gives {pct}% of the dry-matter need — check the ration",
+  "feeding.plan.creepRamp": "follows the age ramp",
   "feeding.plan.recordedLine": "Recorded {dispensed} / {daily} kg",
   "feeding.plan.recordedAllocation": "Shared allocation recorded {dispensed} / {daily} kg",
   "feeding.plan.sharedSegments": "shared across {count} segments",
@@ -2927,6 +3176,10 @@ const en = {
   "feedingInventory.validation.wholeBatches": "Whole batches only",
   "feedingInventory.validation.batchesMin": "At least 1 batch",
   "feedingInventory.validation.batchesMax": "At most 50 batches",
+  "feedingInventory.validation.levelRequired": "Enter a level, or choose No alerts",
+  "feedingInventory.validation.levelPositive": "The level must be more than 0 kg",
+  "feedingInventory.validation.levelMax": "The level cannot exceed 1,000,000 kg",
+  "feedingInventory.validation.levelGrams": "Use at most 3 decimal places (whole grams)",
   "animals.list.title": "Herd",
   "animals.list.description_one": "{count} animal",
   "animals.list.description_many": "{count} animals",
@@ -3063,6 +3316,14 @@ const en = {
   "breeding.card.youngDetected": "{young} detected: {count}",
   "breeding.card.expectedParturition": "Expected {parturition}: {date}",
   "breeding.card.lossNotes": "Loss notes",
+  // breeding-09: the sire of a record with no herd buck (a legacy AI service,
+  // or breeding-01's pregnancy from an off-farm service). Only a herd buck has
+  // a profile to link, so these are plain text.
+  "breeding.sire.semenNotRecorded": "Semen {noun} not recorded",
+  "breeding.sire.notRecorded": "not recorded",
+  "breeding.sire.offFarm": "Off-farm {noun}",
+  "breeding.sire.offFarmPhrase": "an off-farm {noun}",
+  "breeding.sire.offFarmNamed": "Off-farm {noun}: {note}",
   "breeding.actions.scanPlanned": "Scan planned {date}",
   "breeding.actions.recordLoss": "Record loss",
   "breeding.deepLink.notAwaiting":
@@ -3092,6 +3353,9 @@ const en = {
   "breeding.form.chooseFemaleTitle": "Choose a breeding-ready {noun}",
   "breeding.form.selectMalePlaceholder": "Select {noun}",
   "breeding.form.chooseMaleTitle": "Choose an active {noun}",
+  // breeding-02: the buck picker for an earlier service date lists bucks in
+  // the herd on that day, including one sold, culled or dead since.
+  "breeding.form.chooseMaleTitleOnDate": "Choose a {noun} who was in the herd on {date}",
   "breeding.form.methodLabel": "Method *",
   "breeding.form.methodAria": "Breeding method",
   "breeding.form.methodNaturalHint": "Herd {noun}",
@@ -3103,6 +3367,10 @@ const en = {
   "breeding.form.semenSirePlaceholder": "{noun} name / straw code",
   "breeding.form.semenSireHint": "The sire named on the straw used for this {noun}.",
   "breeding.form.dateLabel": "Breeding date *",
+  "breeding.form.dateAsOfHint":
+    "Pick this date first: the lists below are checked on it, so a {noun} sold, culled or dead since can still be picked for a service before he left the herd.",
+  "breeding.form.departedBuckCleared":
+    "The {noun} you picked had left the herd by this date, so he was taken off. Pick the {noun} who served on this date.",
   "breeding.form.saving": "Saving…",
   "breeding.form.retrySave": "Retry save breeding",
   "breeding.form.submit": "Save breeding",
@@ -3113,6 +3381,9 @@ const en = {
   "breeding.toast.saved": "Breeding saved.",
   "breeding.ultrasound.title": "Ultrasound result",
   "breeding.ultrasound.description": "{female} {doeTag} · bred {date} by {buck}",
+  // breeding-09: an AI service names its semen buck, or says none was recorded.
+  "breeding.ultrasound.descriptionSemen":
+    "{female} {doeTag} · {method} on {date} · semen {noun}: {sire}",
   "breeding.ultrasound.plannedScanSuffix": " · planned scan {date}",
   "breeding.ultrasound.resultDateLabel": "Result date *",
   "breeding.ultrasound.dateExplainer":
@@ -3141,6 +3412,61 @@ const en = {
   "breeding.loss.validation.future": "Loss date can't be in the future",
   "breeding.loss.validation.notesTooLong": "Notes cannot exceed {max} characters",
   "breeding.toast.lossRecorded": "Pregnancy loss recorded.",
+  "breeding.pregnancy.open": "Bought pregnant / off-farm buck",
+  "breeding.pregnancy.title": "Record a pregnancy from an off-farm or unrecorded service",
+  "breeding.pregnancy.description": "For a doe bought already pregnant, or covered by the seller's or a neighbour's buck. She is recorded pregnant from an estimated service date, and her pre-kidding duties start from today.",
+  "breeding.pregnancy.doeLabel": "{noun} *",
+  "breeding.pregnancy.doeTitle": "Choose the pregnant {noun}",
+  "breeding.pregnancy.prefillIneligible": "{tag} cannot be recorded pregnant now: this {noun} already has an open service or pregnancy, or is in a pen the record cannot start from. Choose another.",
+  "breeding.pregnancy.confirmedOnLabel": "Pregnancy confirmed on *",
+  "breeding.pregnancy.confirmedOnHint": "The day she was found pregnant: the scan, or the vet's or seller's word checked when she arrived. Not before she was bought.",
+  "breeding.pregnancy.modeLabel": "How do you know when she was covered? *",
+  "breeding.pregnancy.mode.serviceDate": "Service date",
+  "breeding.pregnancy.mode.serviceDateHint": "The day she was covered, as seen or as the seller said",
+  "breeding.pregnancy.mode.monthsPregnant": "Months pregnant",
+  "breeding.pregnancy.mode.monthsPregnantHint": "What the seller or the vet said, on the confirmation day",
+  "breeding.pregnancy.mode.expectedKidding": "Expected kidding date",
+  "breeding.pregnancy.mode.expectedKiddingHint": "The kidding date the vet gave",
+  "breeding.pregnancy.mode.foetalAge": "Age at the scan",
+  "breeding.pregnancy.mode.foetalAgeHint": "The age of the unborn kids the scan gave, in days",
+  "breeding.pregnancy.serviceDateLabel": "Service date *",
+  "breeding.pregnancy.monthsLabel": "Months pregnant on the confirmation day *",
+  "breeding.pregnancy.expectedKiddingLabel": "Expected kidding date *",
+  "breeding.pregnancy.foetalAgeLabel": "Age of the unborn kids at the scan (days) *",
+  "breeding.pregnancy.preview.title": "What will be recorded",
+  "breeding.pregnancy.preview.estimate": "Estimated service date: {date}",
+  "breeding.pregnancy.preview.expectedKidding": "Expected kidding: {date}",
+  "breeding.pregnancy.preview.gestationDay": "Day {day} of pregnancy today",
+  "breeding.pregnancy.preview.staysInQuarantine": "She stays in quarantine. When her batch is released she goes to the pregnancy pen for her day of pregnancy then.",
+  "breeding.pregnancy.preview.movesTo": "She moves to the {bucket} pen now.",
+  "breeding.pregnancy.preview.duties": "Her pre-kidding duties (ET+TT vaccine, birthing kit, kidding watch) are added; none is dated before today.",
+  "breeding.pregnancy.kidCountLabel": "Kids detected",
+  "breeding.pregnancy.kidCountUnknown": "Not known",
+  "breeding.pregnancy.sireLabel": "Which buck covered her? *",
+  "breeding.pregnancy.sireOffFarm": "An off-farm {noun} (the seller's or a neighbour's)",
+  "breeding.pregnancy.sireHerd": "Our herd {noun} (owner only)",
+  "breeding.pregnancy.sireNoteLabel": "About the {noun} (optional)",
+  "breeding.pregnancy.sireNotePlaceholder": "e.g. the seller's black buck",
+  "breeding.pregnancy.sireBreedLabel": "Breed of the {noun} (optional)",
+  "breeding.pregnancy.buckLabel": "Herd {noun} *",
+  "breeding.pregnancy.buckTitle": "Choose the herd {noun} who covered her",
+  "breeding.pregnancy.buckHint": "Listed as of the estimated service date. Her kids are recorded as this {noun}'s.",
+  "breeding.pregnancy.ownerOnly": "Only the farm owner can record this. A manager can record a pregnancy only for a doe bought already pregnant (covered before her purchase date), with no herd buck named.",
+  "breeding.pregnancy.validation.selectDoe": "Select a {noun}",
+  "breeding.pregnancy.validation.dateRequired": "Pick a valid date",
+  "breeding.pregnancy.validation.months": "Enter the months pregnant, for example 2 or 2.5",
+  "breeding.pregnancy.validation.foetalAge": "Enter the age in whole days",
+  "breeding.pregnancy.validation.afterConfirmation": "The service cannot be after the confirmation day",
+  "breeding.pregnancy.validation.tooSoonToConfirm": "A pregnancy can be confirmed only from about {days} days after the service. Check the dates.",
+  "breeding.pregnancy.validation.tooLongAgo": "This puts the service more than {days} days ago, longer than any goat pregnancy. Check the estimate.",
+  "breeding.pregnancy.validation.confirmedBeforePurchase": "The confirmation cannot be before she was bought ({date})",
+  "breeding.pregnancy.validation.future": "Date can't be in the future",
+  "breeding.pregnancy.validation.selectBuck": "Select the herd {noun}",
+  "breeding.pregnancy.submit": "Record pregnancy",
+  "breeding.pregnancy.retry": "Retry record pregnancy",
+  "breeding.pregnancy.toast": "Pregnancy recorded.",
+  "breeding.pregnancy.estimatedBadge": "Estimated date",
+  "breeding.pregnancy.estimatedBadgeHint": "Service date estimated: a pregnancy recorded from an off-farm or unrecorded service",
 
   // ---------- kidding page ----------
   "kidding.title": "Kidding",
@@ -3198,8 +3524,8 @@ const en = {
   "kidding.history.placentaYes": "placenta passed",
   "kidding.history.placentaNo": "placenta not passed",
   "kidding.history.mastitisFact": "mastitis suspected",
-  "kidding.history.colostrumYes": "colostrum yes",
-  "kidding.history.colostrumNo": "colostrum no",
+  "kidding.history.colostrumYes": "colostrum within 2 h: yes",
+  "kidding.history.colostrumNo": "colostrum within 2 h: no",
   "kidding.history.navelYes": "navel dipped yes",
   "kidding.history.navelNo": "navel dipped no",
   "kidding.history.damRejected": "dam rejected",
@@ -3210,6 +3536,7 @@ const en = {
   "kidding.form.notes": "Notes",
   "kidding.form.saving": "Saving…",
   "kidding.dialog.description": "{female} {doeTag} · due {date}",
+  "kidding.dialog.estimatedWindow": "Her service date is an estimate, so the kidding can be dated from her pregnancy confirmation ({from}) up to {to}.",
   "kidding.dialog.detectedSuffix": " ({count} detected)",
   "kidding.dialog.dateLabel": "{parturition} date *",
   "kidding.dialog.addYoung": "Add {young}",
@@ -3227,9 +3554,13 @@ const en = {
   "kidding.dialog.detectedMismatch":
     " — ultrasound detected {count}. Reconcile the difference or note the reason.",
   "kidding.dialog.outcomeNoteWithDam":
-    "Alive {youngPlural} are auto-created as animals (source BORN, dam/sire linked, raised alongside the dam in the RECOVERY bucket). A weaning task is auto-created for {parturition} date + {days} days.",
+    "Alive {youngPlural} are auto-created as animals (source BORN, {parents}, raised alongside the dam in the RECOVERY bucket). A weaning task is auto-created for {parturition} date + {days} days.",
   "kidding.dialog.outcomeNotePens":
-    "Alive {youngPlural} are auto-created as animals (source BORN, dam/sire linked, raised in their sexed young-stock pens). A weaning task is auto-created for {parturition} date + {days} days.",
+    "Alive {youngPlural} are auto-created as animals (source BORN, {parents}, raised in their sexed young-stock pens). A weaning task is auto-created for {parturition} date + {days} days.",
+  "kidding.dialog.outcomeNoteQuarantine":
+    "Alive {youngPlural} are auto-created as animals (source BORN, {parents}). The dam is in quarantine, so they stay with her in the QUARANTINE bucket until her batch's quarantine release moves them with her to the RECOVERY bucket. Do not move them out before that. A weaning task is auto-created for {parturition} date + {days} days.",
+  "kidding.dialog.parentsDamSire": "dam/sire linked",
+  "kidding.dialog.parentsDamOnly": "dam linked; no herd buck is recorded as sire",
   "kidding.dialog.retrySubmit": "Retry save {parturition}",
   "kidding.dialog.submit": "Save {parturition}",
   "kidding.toast.recorded": "Delivery recorded.",
@@ -3324,6 +3655,7 @@ const en = {
   "picker.candidates.emptyMessage": "No eligible {kind} match this search.",
   "picker.candidates.noEligibleYet": "No listed eligible animals in the records checked yet. Load more to continue.",
   "picker.candidates.cullSuffix": " — cull candidate (owner only)",
+  "picker.candidates.departedSuffix": " — left the herd {date}",
   "simulation.nlm.title": "NLM funding evidence",
   "simulation.nlm.help": "Conditional Jan 2025 policy estimate only. Enter an eligible capital budget excluding working capital, land purchase/rent/lease and personal vehicles. Opening investment needs bank and own funds; a future grant does not fund month zero.",
   "simulation.nlm.unitFemales": "Declared breeding females in eligible unit",
@@ -3361,7 +3693,7 @@ const en = {
   "screening.review.legacy": "The original review predates revision history.",
   "screening.review.noHistory": "No review decisions recorded yet.",
   "health.round.title": "Herd round progress",
-  "health.round.explainer": "Start to declare the active herd. Record each required component for every target; exclusions need a reason.",
+  "health.round.explainer": "Start to declare which animals this round covers. Record each required component for every listed animal; exclusions need a reason.",
   "health.round.start": "Start herd round",
   "health.round.progress": "{covered} of {total} targets covered · {excluded} excluded · {remaining} component doses remaining",
   "health.round.component": "Component being recorded",
@@ -3369,12 +3701,39 @@ const en = {
   "health.round.snapshot": "Declared on {date}",
   "health.round.coverage": "Recorded components",
   "health.round.exclusion": "Exclusion reason",
+  "health.round.targetLeft": "Left the herd: {status}",
   "health.round.exclude": "Exclude selected targets",
-  "health.round.add": "Add a new arrival",
-  "health.round.addAnimal": "New arrival",
+  "health.round.add": "Add an animal to this round",
+  "health.round.addAnimal": "Animal to add",
   "health.round.reason": "Reason for cohort change",
   "health.round.selectTarget": "Select {tag} for exclusion",
   "health.round.changed": "Round cohort updated",
+  // hfu-02: a batch's release lists its animals in an open whole-herd round
+  // and catches up a closed one's CCPP/HS; young-stock and catch-up rounds
+  // leave them to a later round (quarantine_joins_on_release false). hfu-13:
+  // so does a SKIPPED round, and an open round's note says only those old
+  // enough join, and a catch-up round follows if it closes before release.
+  "health.round.quarantineNote": "{count} animals in purchase-batch quarantine are not on this list: their batch's 45-day schedule vaccinates them. If this round is still open when the batch is released, those old enough join it automatically and their quarantine doses are counted; if it has closed by then, the release puts a catch-up round on the duty board for any CCPP or HS this round gave. Do not add them before release.",
+  "health.round.quarantineNoteOne": "{count} animal in purchase-batch quarantine is not on this list: its batch's 45-day schedule vaccinates it. If this round is still open when the batch is released, it joins automatically if old enough and its quarantine doses are counted; if it has closed by then, the release puts a catch-up round on the duty board for any CCPP or HS this round gave. Do not add it before release.",
+  "health.round.quarantineNoteClosed": "{count} animals in purchase-batch quarantine were not on this list: their batch's schedule vaccinates them. If this round gave a vaccine their schedule does not give (CCPP, HS), their release puts a catch-up round on the duty board.",
+  "health.round.quarantineNoteClosedOne": "{count} animal in purchase-batch quarantine was not on this list: its batch's schedule vaccinates it. If this round gave a vaccine its schedule does not give (CCPP, HS), its release puts a catch-up round on the duty board.",
+  "health.round.quarantineNoteLater": "{count} animals in purchase-batch quarantine are not on this list: their batch's 45-day schedule vaccinates them, and after release a later round lists them when a dose is due.",
+  "health.round.quarantineNoteLaterOne": "{count} animal in purchase-batch quarantine is not on this list: its batch's 45-day schedule vaccinates it, and after release a later round lists it when a dose is due.",
+  "health.round.youngStockNote": "{count} animals are not on this round's list because the kids' and booster rounds vaccinate them: kids too young for this round, and animals due this vaccine in a kids' or booster round this month or next. Do not vaccinate them in this round, even if they share a pen with listed animals; vaccinate them when their own round lists them.",
+  "health.round.youngStockNoteOne": "{count} animal is not on this round's list because the kids' and booster rounds vaccinate it: a kid too young for this round, or an animal due this vaccine in a kids' or booster round this month or next. Do not vaccinate it in this round, even if it shares a pen with listed animals; vaccinate it when its own round lists it.",
+  "health.round.youngStockNoteGap": "{count} kids under {age} months are not on this list. The kids' rounds give them {course}; {gap} waits for next year's round unless the vet adds it. Do not vaccinate them in this round.",
+  "health.round.youngStockNoteGapOne": "{count} kid under {age} months is not on this list. The kids' rounds give it {course}; {gap} waits for next year's round unless the vet adds it. Do not vaccinate it in this round.",
+  "health.round.nothingToStart": "No animal can join this round yet: animals in purchase-batch quarantine follow their batch's schedule, and young kids follow the kids' vaccination rounds.",
+  "health.round.bucket": "Bucket: {bucket}",
+  "health.round.coveredEarlier": "Covered by an earlier dose: {components}",
+  "health.round.finishPendingChange": "Finish or clear the change to the round list before recording.",
+  "health.round.alsoAskedBy": "Also on “{round}” for {component}: give it once, record it in either round.",
+  "health.round.alsoAskedByBatch": "Its batch's duty “{duty}” (due {date}) also gives {component}: give it once. A dose recorded here leaves this animal out of that duty.",
+  "health.round.alsoAskedByBatchCombined": "Its batch's duty “{duty}” (due {date}) gives {component} together with Tetanus: ask the vet before giving {component} here.",
+  "health.round.quarantineAddWarning": "{tag} is in purchase-batch quarantine. Its batch schedule gives deworming, PPR, ET + Tetanus, Goat Pox and FMD. If this round is still open when the batch is released, it joins by itself if its age allows; if the round closes first, a catch-up round asks for any CCPP or HS it gave. Add it now only if the vet orders a vaccine its schedule does not give.",
+  "health.round.quarantineAddWarningLater": "{tag} is in purchase-batch quarantine. Its batch schedule gives deworming, PPR, ET + Tetanus, Goat Pox and FMD, and after release a later round lists it when a dose is due. Add it now only if the vet orders a vaccine its schedule does not give.",
+  "health.round.quarantineAddOverlap": "This round asks {components}, which its batch schedule also gives.",
+  "health.round.quarantineAddConfirm": "The vet ordered this dose during quarantine",
   "worker.offlineShift.title": "Saved shift — offline",
   "worker.offlineShift.description": "This is the last checked board for your current shift, available for up to 12 hours. New duties and permission changes require connection. Actions are saved as drafts; the same worker must sign in, review, and confirm each one before it can be sent.",
   "worker.offlineShift.checked": "Last checked: {date}",

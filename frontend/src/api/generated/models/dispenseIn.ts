@@ -22,4 +22,6 @@ export interface DispenseIn {
      */
   qty_kg: number;
   date?: string | null;
+  /** Explicit confirmation that a ration carrying a urinary acidifier (ammonium chloride in its recipe lines) was really fed to a bucket that may hold pregnant or lactating does. Without it that dispense is refused with 422; with it the record states what was actually given. */
+  acidifier_acknowledged?: boolean;
 }

@@ -1596,7 +1596,8 @@ async def test_seed_startup_repairs_inventory_for_partial_and_empty_existing_far
             if row.farm_id == farm_ids[0] and row.ingredient != preserved_ingredient
         )
         assert newly_repaired.qty_on_hand == 0.0
-        assert newly_repaired.reorder_level == 100.0
+        # feeding-05: repaired rows start with no alert level (opt-in).
+        assert newly_repaired.reorder_level is None
         assert newly_repaired.last_purchase_price_per_kg is None
 
     # A second boot is a no-op: no duplicate ingredient balances are created.

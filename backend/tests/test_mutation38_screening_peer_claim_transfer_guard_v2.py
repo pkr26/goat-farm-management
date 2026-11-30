@@ -73,6 +73,7 @@ async def test_stale_reservation_cannot_steal_a_peer_committed_live_claim(
             screening_budget_cutoff=now.date() - timedelta(days=400),
             notification_cutoff=now - timedelta(days=400),
             task_cutoff=now - timedelta(days=400),
+            cadence_round_cutoff=now - timedelta(days=1200),
             batch_size=10,
             settings=Settings(environment="development", s3_bucket="test-bucket"),
             summary=retention,

@@ -11,4 +11,5 @@ export type BreedingCandidatesApiBreedingCandidatesGetKind = typeof BreedingCand
 export const BreedingCandidatesApiBreedingCandidatesGetKind = {
   doe: 'doe',
   buck: 'buck',
+  pregnancy_record: 'pregnancy_record',
 } as const;

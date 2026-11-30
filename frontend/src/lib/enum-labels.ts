@@ -117,6 +117,8 @@ const SIMPLE_LABELS: Record<string, Record<string, string>> = {
     // Daily trough round (cadence-generated): missing here leaked the raw English enum
     // into the Telugu UI.
     WATER: "Water trough",
+    // feeding-05: the Farm Manager's one grouped "Buy feed" reminder.
+    FEED_REORDER: "Feed stock",
   },
   // Coded mortality causes (animals.mortality_cause_code). The three
   // *_SUSPECTED entries are the notifiable-disease watches; the label says
@@ -233,7 +235,7 @@ const TE_LABELS: { [K in EnumKind]?: Record<string, string> } = {
   },
   eventType: {
     VACCINE: "టీకా",
-    DEWORMING: "పురుగుల మందు",
+    DEWORMING: "నులిపురుగుల మందు",
     TREATMENT: "చికిత్స",
     FOOTBATH: "పాద స్నానం",
     VITAMIN: "విటమిన్ / సప్లిమెంట్",
@@ -268,11 +270,11 @@ const TE_LABELS: { [K in EnumKind]?: Record<string, string> } = {
   },
   taskCategory: {
     VACCINE: "టీకా",
-    DEWORMING: "పురుగుల మందు",
+    DEWORMING: "నులిపురుగుల మందు",
     ULTRASOUND: "అల్ట్రాసౌండ్",
     KIDDING_DUE: "పిల్లల పుట్టుక",
-    WEANING: "పాలు తొలగింపు",
-    BUCKET_MOVE: "పెంట మార్పు",
+    WEANING: "పాలు మాన్పించడం",
+    BUCKET_MOVE: "దొడ్డి మార్పు",
     QUARANTINE: "క్వారంటైన్",
     FEED: "మేత",
     CLEANING: "శుభ్రం చేయడం",
@@ -280,8 +282,8 @@ const TE_LABELS: { [K in EnumKind]?: Record<string, string> } = {
     KIDDING_WATCH: "పిల్లల కోసం గమనింపు",
     BIRTHING_KIT: "జనన కిట్ సరిచూడటం",
     HEALTH_CHECK: "ఆరోగ్య పరీక్ష",
-    HEAT_WATCH: "తప్తు కోసం గమనింపు",
-    HOOF_TRIMMING: "గిట్టు కత్తిరింపు",
+    HEAT_WATCH: "ఎద గమనింపు",
+    HOOF_TRIMMING: "గిట్టల కత్తిరింపు",
     SPRAYING: "మందు పిచికలు",
     DISINFECTION: "వ్యాధి నివారణ శుభ్రం",
     WEIGHING: "బరువు చూడటం",
@@ -290,6 +292,7 @@ const TE_LABELS: { [K in EnumKind]?: Record<string, string> } = {
     BUCK_ROTATION: "మగ మేక మార్పు",
     INSURANCE: "భీమా",
     WATER: "నీటి తొట్టె",
+    FEED_REORDER: "మేత నిల్వ",
   },
   mortalityCause: {
     PNEUMONIA: "న్యుమోనియా",
@@ -411,6 +414,19 @@ export function enumLabel(
   return (
     SIMPLE_LABELS[kind]?.[value] ?? SIMPLE_LABELS[kind]?.[value.toUpperCase()] ?? titleCase(value)
   );
+}
+
+/** The codes a kind labels, in the order of its English map. The Telugu
+ * review packet (i18n/review-packet.ts) lists every one, so a new code
+ * reaches the native-speaker review. */
+export function enumCodes(kind: EnumKind): readonly string[] {
+  return Object.keys(kind === "bucket" ? BUCKET_LABELS : (SIMPLE_LABELS[kind] ?? {}));
+}
+
+/** The Telugu label a kind defines for a code, or undefined when the code
+ * falls back to its English label. */
+export function teluguEnumLabel(kind: EnumKind, code: string): string | undefined {
+  return TE_LABELS[kind]?.[code];
 }
 
 /** React binding for components: returns an enumLabel pre-bound to the

@@ -1,7 +1,7 @@
 """Pydantic schemas for the health module."""
 
 import datetime as dt
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, RootModel, model_validator
 
@@ -43,6 +43,15 @@ MAX_BULK_HEALTH_TARGETS = MAX_BATCH_COUNT
 # schedule — and its generated duties — decades into the future. DB twin:
 # ck_health_events_next_due_bounded.
 MAX_NEXT_DUE_DAYS = 3650
+# hfu-16: given_before_purchase records the seller's dose of one animal, dated
+# before its purchase date. The rest of the record is the seller's business:
+# it books no farm expense (a cost would land in the ledger before the farm
+# owned the animal), sets no withdrawal, completes no duty and reports no
+# scheduled disease, and a pen or batch has no shared seller's card.
+GIVEN_BEFORE_PURCHASE_SCOPE_DETAIL = (
+    "given_before_purchase applies only to an unlinked vaccine or deworming record for "
+    "one animal, with no cost or withdrawal"
+)
 
 
 class MovementRestrictionClearIn(StrictInputModel):
@@ -107,17 +116,51 @@ class HealthEventListOut(BaseModel):
     offset: int
 
 
+class RoundAskOut(BaseModel):
+    """Another open duty that still asks an animal for one component (hfu-04).
+
+    The duty is identified like a duty on the board (title_key and
+    title_args render its localized title; title is the English fallback),
+    so the crew can find it and give the dose once.
+
+    kind "round" (the default) is another open herd round: record the dose
+    in either round. kind "batch" (hfu-17) is the animal's own purchase-batch
+    protocol duty, due on due_date: a dose recorded through this round
+    leaves the animal out of that duty's review, unless combined, an
+    ET + Tetanus duty, which still lists it for its tetanus (ask the vet).
+    """
+
+    task_id: int
+    title_key: str | None
+    title_args: dict[str, Any]
+    title: str
+    component: str
+    kind: Literal["round", "batch"] = "round"
+    due_date: dt.date | None = None
+    combined: bool = False
+
+
 class HealthRoundTargetOut(BaseModel):
     animal_id: int
     animal_tag: str
     animal_status: str
     current_bucket: str
     covered_components: list[str]
+    # Components covered by a dose recorded before this animal joined the
+    # round (pre-credited at the snapshot: a quarantine protocol, camp or
+    # earlier off-round dose), as opposed to a dose recorded against it.
+    earlier_dose_components: list[str] = Field(default_factory=list)
     exclusion_reason: str | None
     excluded_by_id: int | None
     excluded_at: dt.datetime | None
     inclusion_reason: str | None
     added_at: dt.datetime
+    # hfu-04: other PENDING herd rounds that list this animal (not excluded
+    # there), declare a component this round still asks it for, and hold no
+    # coverage of it yet. The same vaccine is asked twice until one of them
+    # records it (credit_open_rounds then covers the other): give it once.
+    # Empty for an excluded target and on a closed (DONE/SKIPPED) round.
+    also_asked_by: list[RoundAskOut] = Field(default_factory=list)
 
 
 class HealthRoundOut(BaseModel):
@@ -130,7 +173,39 @@ class HealthRoundOut(BaseModel):
     excluded_targets: int
     covered_targets: int
     remaining_units: int
+    # Active non-members a snapshot would declare today (the round's own
+    # cohort rule).
     available_additions: int
+    # Active non-members still in a purchase batch's quarantine: their batch
+    # protocol schedules their doses, so the round leaves them out (health-02).
+    # On a closed round, only those whose batch was on the farm while it ran
+    # (hfu-13): bought by the day a DONE or VERIFIED round closed, or by the
+    # snapshot day of a SKIPPED one (a batch bought later was never left off
+    # it).
+    quarantine_animals: int = 0
+    # Whether their batch's release puts them on this round (hfu-02): it
+    # lists them while the round is open, and catches up a CCPP/HS dose this
+    # round gave once it is DONE or VERIFIED. True for a whole-herd round
+    # that is open or ran; false for a SKIPPED round (hfu-13: the herd sat it
+    # out too), a young-stock course round or a quarantine catch-up round,
+    # which leave them to a later round.
+    quarantine_joins_on_release: bool = False
+    # Active, eligible non-members a whole-herd round leaves to the
+    # young-stock course today: kids below its first-dose age, and animals
+    # due that first dose or booster in a kids' or booster round this month
+    # or next (health-03). Always 0 for a young-stock, CCPP or deworming round.
+    young_stock_animals: int = 0
+    # hfu-04: what the kids' rounds do NOT give the kids counted above. A
+    # whole-herd round gated by a course programme's first-dose age leaves
+    # out the kids below it; the young-stock course doses them for its own
+    # programmes only. The round's other components (HS in the ET + HS
+    # round) wait for next year's round unless the vet adds the kid. Empty
+    # when the round has no age gate, every component is a course programme
+    # (FMD, PPR, Goat Pox), or the round is a young-stock or catch-up round.
+    young_stock_gap_components: list[str] = Field(default_factory=list)
+    # The age gate behind young_stock_animals (months), or None when the
+    # round leaves nobody to the course for their age.
+    young_stock_min_age_months: int | None = None
     targets: list[HealthRoundTargetOut]
     limit: int
     offset: int
@@ -143,6 +218,10 @@ class HealthRoundTargetChangeIn(StrictInputModel):
         min_length=1, max_length=MAX_BULK_BUCKET_TARGETS
     )
     reason: PostgresText = Field(min_length=1, max_length=MAX_FREE_TEXT_LENGTH)
+    # hfu-04, read by the addition route only: the vet ordered a dose for a
+    # purchase-batch animal still in quarantine (its batch protocol gives its
+    # deworming and vaccines). Without it such an addition is refused (409).
+    quarantine_acknowledged: StrictBool = False
 
     @model_validator(mode="after")
     def _unique_targets(self) -> "HealthRoundTargetChangeIn":
@@ -160,6 +239,11 @@ class HealthAnimalOptionOut(BaseModel):
     current_bucket: BucketStr
     movement_restricted: bool
     restriction_version: int
+    # hfu-04: a purchase batch's animal still in QUARANTINE, whose batch
+    # protocol gives its deworming and vaccines. Adding it to a herd round
+    # needs quarantine_acknowledged (an animal entered straight into
+    # QUARANTINE without a batch has no protocol and is false here).
+    in_batch_quarantine: bool = False
 
 
 class HealthAnimalOptionListOut(BaseModel):
@@ -183,6 +267,20 @@ class HealthPurchaseBatchOptionListOut(BaseModel):
     offset: int
 
 
+class HealthRepeatCheckIn(StrictInputModel):
+    """hfu-10: the event a pen review is for, so the animals already recorded
+    with this product on this date (same type) drop out of the review.
+
+    The product is how the sets of an unlinked pen treatment are tracked; it
+    is matched without case or surrounding spaces."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    type: HealthEventTypeStr
+    date: PastOrTodayDate
+    product_name: PostgresText = Field(min_length=1, max_length=120)
+
+
 class HealthBulkTargetIn(StrictInputModel):
     """Bucket/batch selector used to preview one immutable target snapshot."""
 
@@ -193,6 +291,23 @@ class HealthBulkTargetIn(StrictInputModel):
     # Herd-round preview selects one programme component at a time, so
     # previously dosed/excluded animals never reappear in the reviewed set.
     round_component: PostgresText | None = Field(default=None, max_length=120)
+    # health-05: a herd round's pen may hold more uncovered animals than one
+    # reviewed set may carry (MAX_BULK_BUCKET_TARGETS). With allow_partial a
+    # started herd round's preview returns the first set of them in animal-id
+    # order, with has_more, instead of refusing the pen. Coverage is
+    # cumulative, so the next preview is the next set; no cursor is needed.
+    # Any other duty keeps the exact whole-scope snapshot (and its 409 above
+    # the cap). hfu-10: so does an unlinked bucket review, unless it names
+    # the event it is for (repeat_check), whose recorded sets drop out the
+    # same way.
+    allow_partial: StrictBool = False
+    # hfu-10, an unlinked bucket review only: leave out the animals already
+    # recorded with this type and product on this date, and count them.
+    repeat_check: HealthRepeatCheckIn | None = None
+    # hfu-10: list those animals too, for a real second dose the same day.
+    # Nothing then drops out of a next review, so it is one whole set (no
+    # allow_partial): in sets, every review would list the same first 250.
+    include_same_day_repeats: StrictBool = False
 
     @model_validator(mode="after")
     def _one_target(self) -> "HealthBulkTargetIn":
@@ -208,7 +323,35 @@ class HealthBulkTargetIn(StrictInputModel):
                 raise ValueError("bucket only applies to bucket scope")
         if self.round_component is not None and self.task_id is None:
             raise ValueError("round_component requires a linked herd duty")
+        if (self.repeat_check is not None or self.include_same_day_repeats) and (
+            self.scope != "bucket" or self.task_id is not None
+        ):
+            # A linked duty's own evidence (round coverage, the batch's exact
+            # quarantine set) already decides who is reviewed.
+            raise ValueError("repeat_check applies only to a bucket review with no linked duty")
+        if self.include_same_day_repeats:
+            if self.repeat_check is None:
+                raise ValueError("include_same_day_repeats requires repeat_check")
+            if self.allow_partial:
+                raise ValueError(
+                    "include_same_day_repeats is reviewed as one whole set, without allow_partial"
+                )
+        if self.allow_partial and self.task_id is None and self.repeat_check is None:
+            raise ValueError(
+                "allow_partial requires a linked herd duty, or repeat_check for a bucket review"
+            )
         return self
+
+
+class AlreadyDosedOut(BaseModel):
+    """A batch animal that already had a protocol duty's vaccine (hfu-17)."""
+
+    animal_id: int
+    animal_tag: str
+    component: str
+    # The latest such dose, on or after the purchase date.
+    date: dt.date
+    left_out: bool
 
 
 class HealthBulkTargetPreviewOut(BaseModel):
@@ -225,6 +368,32 @@ class HealthBulkTargetPreviewOut(BaseModel):
     target_animal_ages_months: list[int | None] = []
     target_count: int
     max_targets: int = MAX_BULK_HEALTH_TARGETS
+    # health-05, set by an allow_partial herd-round preview only: whether more
+    # animals in this scope still need the component after this set, and how
+    # many need it in all (this set included). matching_count is None for a
+    # whole-scope preview, and when more animals match than the preview counts
+    # (MAX_PARTIAL_PREVIEW_MATCH_COUNT): an unknown total, never a wrong one.
+    has_more: bool = False
+    matching_count: int | None = None
+    # hfu-10, set by a review with repeat_check (and not
+    # include_same_day_repeats): how many active animals in the pen already
+    # have this product recorded for this type and date, and were left out.
+    # None when more are left out than the preview counts
+    # (MAX_PARTIAL_PREVIEW_MATCH_COUNT): an unknown count, never a wrong one.
+    already_recorded_count: int | None = 0
+    # hfu-04, set by a herd-round preview only (whole-scope or a set): for
+    # each target animal, index-aligned with target_animals, the other open
+    # rounds that still ask it for round_component, then (hfu-17, kind
+    # "batch") its batch protocol duties that also give it. Empty for any
+    # other review.
+    target_animal_also_asked_by: list[list[RoundAskOut]] = []
+    # hfu-17, set by a linked batch protocol duty's review only: the batch's
+    # quarantine animals that already had the duty's vaccine since arrival
+    # (a dose the vet ordered through a herd round, a camp dose). left_out
+    # true: a single-programme duty leaves them out of target_animal_ids,
+    # and the writer accepts the set without them. left_out false: the
+    # ET + Tetanus duty keeps them listed for its tetanus (ask the vet).
+    already_dosed: list[AlreadyDosedOut] = []
 
 
 class MovementRestrictionActionOut(BaseModel):
@@ -266,6 +435,14 @@ class ScheduleTemplateOut(BaseModel):
     # DEWORMING for the deworming programme, VACCINE for every other item — the event type this
     # template may be attached to.
     event_type: HealthEventTypeStr
+    # hfu-16: a next_due_date fewer than this many days after the dose needs
+    # next_due_short_acknowledged on POST /api/health/events (the server's
+    # own threshold, so the form warns before the 409, never differently).
+    next_due_short_gap_days: int
+    # hfu-16: a young-stock booster round asks for this programme's booster,
+    # so a lone dose's next-due date is the date that round lists it from (a
+    # week ahead). Otherwise the date ends the herd rounds' credit.
+    booster_round: bool
 
 
 class ScheduleTemplateListOut(BaseModel):
@@ -332,9 +509,32 @@ class HealthEventIn(StrictInputModel):
         default=None,
         max_length=MAX_BULK_HEALTH_TARGETS,
     )
+    # hfu-10: an unlinked bucket write naming a product is refused (409) when
+    # a target animal already has that product recorded for the same type and
+    # date, unless this says it is a real second dose the same day.
+    same_day_repeat_acknowledged: StrictBool = False
+    # hfu-16: a VACCINE or DEWORMING next_due_date closer to the dose than the
+    # programme's earliest booster ask (its booster interval less the cohort
+    # lead, at least 14 days) is refused (409) unless this says the vet really
+    # set it: the booster rounds read that date as the booster date.
+    next_due_short_acknowledged: StrictBool = False
+    # hfu-16: the dose was given by the seller before this animal was bought
+    # (the seller's card or the vet confirms it). The record may then predate
+    # the animal's purchase date (never its birth date) and counts as a
+    # normal dose everywhere. See GIVEN_BEFORE_PURCHASE_SCOPE_DETAIL.
+    given_before_purchase: StrictBool = False
 
     @model_validator(mode="after")
     def _scope_target_present(self) -> "HealthEventIn":
+        if self.given_before_purchase and (
+            self.scope != "animal"
+            or self.type not in ("VACCINE", "DEWORMING")
+            or self.task_id is not None
+            or self.cost is not None
+            or self.withdrawal_until is not None
+            or self.suspected_scheduled_disease
+        ):
+            raise ValueError(GIVEN_BEFORE_PURCHASE_SCOPE_DETAIL)
         if self.scope == "animal" and self.animal_id is None:
             raise ValueError("animal_id is required for animal scope")
         if self.scope == "bucket" and self.bucket is None:

@@ -328,6 +328,11 @@ _VOCABULARY_CONSTRAINT_SQL: dict[tuple[str, str], str] = {
         "'ANIMAL_STATUS_CHANGE', 'OTHER')"
     ),
     ("breeding_records", "ck_breeding_records_method"): "method IN ('NATURAL', 'AI', 'AI_SEXED')",
+    # breeding-01 (b3d5f7a9c1e4): who served the doe.
+    (
+        "breeding_records",
+        "ck_breeding_records_service_origin",
+    ): "service_origin IN ('HERD', 'EXTERNAL')",
     (
         "breeding_records",
         "ck_breeding_records_outcome",
@@ -365,7 +370,7 @@ _VOCABULARY_CONSTRAINT_SQL: dict[tuple[str, str], str] = {
         "'WEANING', 'BUCKET_MOVE', 'QUARANTINE', 'FEED', 'CLEANING', 'OTHER', "
         "'KIDDING_WATCH', 'BIRTHING_KIT', 'HEALTH_CHECK', 'HEAT_WATCH', "
         "'HOOF_TRIMMING', 'SPRAYING', 'DISINFECTION', 'WEIGHING', 'REBREED', "
-        "'BUCK_ROTATION', 'INSURANCE', 'WATER', 'FAMACHA')"
+        "'BUCK_ROTATION', 'INSURANCE', 'WATER', 'FAMACHA', 'FEED_REORDER')"
     ),
     ("transactions", "ck_transactions_type"): "type IN ('INCOME', 'EXPENSE')",
     (

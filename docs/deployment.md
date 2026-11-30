@@ -206,6 +206,147 @@ production manifest constructs `repository@sha256:...`, while local/staging exam
 below may use a release tag for convenience. Review [Database migrations](migrations.md)
 before any upgrade or downgrade.
 
+## Upgrade notes
+
+One-off steps a particular release needs before or after its migrations and rollout,
+before the farm works the records they concern.
+
+### Retention settings
+
+This release checks the two task-retention horizons when it starts (see
+[Data retention](data-retention.md#terminal-duties-and-the-husbandry-cadence)). Check the
+production env file before rolling out:
+
+- `GOATFARM_RETENTION_TERMINAL_TASK_DAYS` must be at least 400 (the new default). A
+  lower value refuses to boot.
+- `GOATFARM_RETENTION_CADENCE_ROUND_DAYS` is new (default 1,200) and must be at least
+  the terminal setting. If `GOATFARM_RETENTION_TERMINAL_TASK_DAYS` is set above 1,200,
+  also set `GOATFARM_RETENTION_CADENCE_ROUND_DAYS` to at least that value, or the app
+  refuses to boot.
+
+### Vaccination records at go-live
+
+This release also brings the herd-round fixes and the kids' vaccination course. Its
+one-off steps run in this order; the farm side is the
+[go-live checklist](field-workflows.md#going-live-with-health-records):
+
+1. Before rolling out, run the read-only diagnostic
+   `backend/scripts/diagnose_suppressed_herd_rounds.sql` (see
+   [Data retention](data-retention.md#herd-round-identity-and-the-pre-deploy-diagnostic))
+   and go through it with the owner. Its header says what it does not predict: a farm
+   west of UTC may get one more overdue round, and a farm whose only stock is a batch in
+   quarantine gets its listed rounds only after the release, pre-credited. Then the owner
+   records the doses already given off the app (step 1 of the checklist), while the old
+   release is still serving. A dose a seller gave before the animal was bought waits for
+   the new release: the old one refuses a health record dated before the animal's
+   purchase date (see step 2).
+2. Roll out. The first cadence sweep runs
+   `GOATFARM_CADENCE_MATERIALIZATION_INTERVAL_SECONDS` (300 by default) after the API
+   starts. Besides the rounds the diagnostic listed, it creates this month's kids'
+   first-vaccination and booster rounds with the 120-day catch-up. They list every
+   grower that still lacks a recorded valid dose and whose first-dose date falls
+   between 120 days before this month's 1st and the 8th: growers up to about 7 months
+   old (about 8 for ET). They also list every animal, adults included, whose only
+   recorded FMD, ET or Goat Pox dose has its booster date in that window. A grower
+   further past its first-dose date is in no kids' round, and a lone dose whose booster
+   date is older is in no booster round: its first ask is the next whole-herd round of
+   the vaccine. Right after the rollout, before the repair and before the crew works any
+   kids' or herd round, the owner records the doses sellers gave before the purchase,
+   with the health form's "Given before this animal was bought (seller's record)" (step
+   1 of the checklist). Each open round that lists the animal is credited with such a
+   dose by its own rule as it is recorded: a kids' round that listed a grower for a
+   dose his seller gave stops asking for it.
+3. Run the repair, `scripts/repair_round_quarantine_targets.py`, as described in
+   [Herd rounds opened before the upgrade](#herd-rounds-opened-before-the-upgrade):
+   dry-run first, then `--apply` with the owner's consent.
+4. Run the vaccination gap report once the first sweep has run, and go through it with the
+   owner (step 3 of the checklist). It writes nothing (every transaction is read-only):
+
+   ```bash
+   docker compose --env-file /secure/goatfarm.production.env \
+     -f docker-compose.production.yml run --rm --no-deps migrate \
+     python scripts/report_vaccination_gaps.py --farm-id 7
+   ```
+
+   It lists, per farm on its own date and from one read-only snapshot, four lists: first
+   doses no round asks for and no kids' round will (growers past the catch-up, and kids
+   due this month that this month's kids' round, already issued, does not list), with
+   the next herd round that gives the vaccine; the first doses due this or next month,
+   with the round that asks or will ask for each; the lone doses whose booster is due
+   this or next month, with that round (`round=none` when no round will, `adult` when
+   older than 12 months, `age_unknown` with no birth date); and, as Single doses past
+   the booster rounds, the lone doses whose booster date is before this month's
+   catch-up window, which no booster round will ask for (adults counted, not listed).
+   A round on the board keeps the list the sweep gave it, so an animal registered or a
+   dose recorded after the sweep is not in it: the report then names the open round to
+   add it to (`add_to=`), but never for an animal a round of the vaccine excluded on
+   purpose (`excluded_from=`, with the reason; the round still open, or closed and due
+   on or after this month's catch-up window start), nor a kids' round that would also
+   ask it for a vaccine it was so excluded from (`excluded_vaccine=`), nor for an
+   adult's missing first dose.
+   Name the farm with `--farm-id` (repeatable), or use `--all-farms`. Run it again after
+   the owner has recorded or added what it listed, and act on any new line.
+
+### Herd rounds opened before the upgrade
+
+The release that brings the herd-round fixes (batch quarantine arrivals left to their
+protocol, recent doses credited, kids below a vaccine's first-dose age left to the kids'
+course) applies them only to rounds declared from then on. A herd vaccination or
+deworming round that was already open keeps its old list: it can ask a released batch
+for a second live PPR dose, list kids aged 0-3 months for a live vaccine, and stay open
+for animals that have died or been sold (see [Domain model](domain.md), "Rounds opened
+before these rules"). Its title may also still say "— all animals", which the workers'
+SMS digest shows. Before anyone works such a round:
+
+1. Run the dry-run for the farm. It writes nothing. In the production topology, borrow
+   the one-shot `migrate` service (`--verbose` adds, under each round's line, the tags of
+   the animals each pass would credit or exclude):
+
+   ```bash
+   docker compose --env-file /secure/goatfarm.production.env \
+     -f docker-compose.production.yml run --rm --no-deps migrate \
+     python scripts/repair_round_quarantine_targets.py --farm-id 7 --verbose
+   ```
+
+2. Go through the report with the farm owner. Each line is one round and says what the
+   repair would record: `credited=` (recorded doses it would credit),
+   `departed_excluded=`, `quarantine_excluded=`, `age_gate_excluded=`, `completes=`
+   (whether the round then closes) and `title_updated=True` (the round gets the title
+   the fixed code gives it, "— listed animals only" in place of "— all animals"). A
+   credited dose may be one given months ago: a dose given on or after the round's due
+   date is counted as the round's dose, as it would be had it been recorded after the
+   upgrade. A dose from before the due date is counted only when it is recent (within
+   half its repeat interval of today); otherwise the round asks for it now. It is not
+   counted when the animal has had a later dose of that vaccine, when the dose's repeat
+   date, booster date or vet's next-due date has since come (the round asks for that
+   dose now), or when it was a kid's dose given too young for the kids' course to count
+   it. A line with `quarantine=manual`, `not_due=True` or `departed_added_by_hand=` is a
+   round the owner decides by hand; the messages after the summary explain each.
+   - `quarantine=manual`: the round lists purchase-batch arrivals still in quarantine,
+     and is left unchanged. Do not exclude the arrivals from a round whose
+     `not_settled_by_protocol` lists CCPP or HS (the CCPP and ET + HS rounds): an
+     exclusion is permanent, because the release never re-adds an excluded animal and
+     no catch-up round follows for a round that listed it. Leave them listed and dose
+     them through the round after release. From a round that asks them only for FMD, ET
+     or Goat Pox, excluding the arrivals is safe: their protocol gives the priming dose
+     and the young-stock booster rounds ask for the booster after release. Dosing them
+     through the round after release, on or after the booster date on the animal's
+     vaccination schedule, is also fine.
+   - `departed_added_by_hand=`: the round lists an animal that has left the herd but was
+     added with a reason (by hand or at a batch release), which the repair never
+     excludes. On a line with `departed_added_by_hand=`, exclude each of those animals
+     on the round panel before you run `--apply` (or re-run it): a round whose only open
+     target is such an animal otherwise stays open.
+3. With the owner's consent, run the same command with `--apply`. Every exclusion, skip
+   and completion is recorded as the owner's. Running it again changes nothing. If it
+   stops part-way ("Herd round repair stopped"), the rounds it already applied are kept:
+   fix the cause and run it again to continue.
+4. For a round reported `not_due=True`, repeat steps 1 to 3 on or after its due date,
+   before the crew works it.
+
+Name the farm with `--farm-id` (repeatable). Use `--all-farms` only when the owner of
+every farm on the database has agreed.
+
 ## Proxy trust
 
 Run exactly one API process (see [Configuration](configuration.md)) behind a

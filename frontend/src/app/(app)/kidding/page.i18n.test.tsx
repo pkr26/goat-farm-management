@@ -25,7 +25,7 @@ vi.mock("next/navigation", () => ({
   useParams: () => ({}),
 }));
 
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 beforeAll(() => {
   Element.prototype.scrollIntoView = vi.fn();
@@ -120,7 +120,8 @@ describe("KiddingPage record-kidding dialog — Telugu", () => {
     // The form's key fields carry Telugu labels and the Telugu submit action.
     expect(within(dialog).getByLabelText("ప్రసవం తేదీ *")).toBeInTheDocument();
     expect(within(dialog).getByLabelText("పిల్ల 1 ట్యాగ్ (ఖాళీ అయితే ఆటో)")).toBeInTheDocument();
-    expect(within(dialog).getByText("మాస్టైటిస్ అనుమానం")).toBeInTheDocument();
+    // frontend-01: mastitis carries the udder word a Telugu-only worker knows.
+    expect(within(dialog).getByText("పొదుగు వాపు (మాస్టైటిస్) అనుమానం")).toBeInTheDocument();
     expect(within(dialog).getByText("2 పిల్లలు జాబితాలో ఉన్నాయి")).toBeInTheDocument();
     expect(
       within(dialog).getByRole("button", { name: "ప్రసవం సేవ్ చేయండి" }),

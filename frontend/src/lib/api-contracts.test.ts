@@ -172,6 +172,7 @@ describe("isIdempotencyProtectedMutation — contracts", () => {
       "/api/feeding/dispense",
       "/api/feeding/mix",
       "/api/feeding/inventory/3/add",
+      "/api/feeding/records/12/void",
     ];
     for (const route of protectedRoutes) {
       expect(isIdempotencyProtectedMutation(route, "POST")).toBe(true);
@@ -189,6 +190,8 @@ describe("isIdempotencyProtectedMutation — contracts", () => {
       ["/api/unknown", "POST"],
       ["/api/animals/weight", "POST"],
       ["/api/feeding/inventory/add", "POST"],
+      ["/api/feeding/records/12/void", "GET"],
+      ["/api/feeding/records/void", "POST"],
     ] as const) {
       expect(isIdempotencyProtectedMutation(route, method)).toBe(false);
     }

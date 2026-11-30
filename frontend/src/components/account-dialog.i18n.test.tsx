@@ -55,7 +55,7 @@ vi.mock("@/lib/auth-context", () => ({
 }));
 
 vi.mock("@/lib/format", () => ({ farmToday: () => "2026-08-17" }));
-vi.mock("sonner", () => ({ toast: { success: mocks.toastSuccess } }));
+vi.mock("@/lib/toast", () => ({ toast: { success: mocks.toastSuccess } }));
 
 async function openAccountInTelugu() {
   window.localStorage.setItem(LANGUAGE_STORAGE_KEY, "te");

@@ -9,9 +9,10 @@ Domain rules under test:
 - The daily feed-room routine and the daily water check dedupe on
   (title_key, due date, any status) — a manually titled lookalike never
   suppresses the auto round (2026-10-01 audit, 03-6).
-- Feed reorder duties fire per under-level ingredient unless a PENDING
-  engine-generated reorder duty for that ingredient exists (title_key +
-  ingredient arg — never a free-text title match).
+- Feed reorder (feeding-05): ONE grouped FEED_REORDER duty per farm counts
+  the ingredients below a level the manager set (seeded levels are NULL and
+  never alert); a pending engine duty (title_key) suppresses a second one,
+  a manually titled lookalike never does.
 - Buck rotation fires per male ≥ GOAT_PROFILE.buck_rotation_age_months with a
   365-day dedupe, coalescing dob/estimated_dob for the age math.
 - A farm with no ACTIVE animals is a complete no-op.
@@ -33,15 +34,28 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_sessionmaker
-from app.models import Animal, Farm, FeedInventory, HealthRound, Task, TaskStatus
+from app.models import (
+    Animal,
+    Farm,
+    FeedInventory,
+    HealthEvent,
+    HealthRound,
+    HealthRoundCoverage,
+    HealthRoundTarget,
+    PurchaseBatch,
+    Task,
+    TaskStatus,
+)
 from app.services.cadence import ensure_cadence_tasks
+from app.services.health_rounds import round_counts
 from app.utils import utcnow
 
 from .conftest import owner_with_farm
-from .type_helpers import Headers, json_int, json_object
+from .type_helpers import Headers, json_int, json_object, json_objects
 
 FMD_TITLE_TEMPLATE = (
-    "FMD vaccination round ({month} {year}) — all animals; "
+    "FMD vaccination round ({month} {year}) — listed animals only "
+    "(young kids get it in the kids' rounds); "
     "close via a bucket/batch vaccine health event"
 )
 DEWORM_TITLE_TEMPLATE = "Deworming round ({month} {year}) — adults; kids 1–6 months every 3 months"
@@ -52,7 +66,14 @@ WEIGHING_TITLE = "Monthly weighing round — record weights; grow-out buckets fi
 ROUTINE_TITLE = (
     "Morning routine: sweep bunks before the 6:30 AM feeding; check and refill water troughs"
 )
-PPR_TITLE_TEMPLATE = "PPR annual vaccination round ({year}) — all animals"
+PPR_TITLE_TEMPLATE = (
+    "PPR annual vaccination round ({year}) — listed animals only "
+    "(young kids get it in the kids' rounds)"
+)
+ET_HS_TITLE_TEMPLATE = (
+    "ET + HS pre-monsoon round ({year}) — listed animals only "
+    "(kids too young for ET get it in the kids' rounds)"
+)
 
 
 def freeze_business_date(monkeypatch: pytest.MonkeyPatch, frozen: date) -> date:
@@ -122,6 +143,8 @@ async def seed_history_task(
     status: str = TaskStatus.DONE.value,
     animal_id: int | None = None,
     title_key: str | None = None,
+    purchase_batch_id: int | None = None,
+    title_args: dict[str, Any] | None = None,
 ) -> None:
     """A pre-existing duty standing in for history created by earlier rounds."""
     async with get_sessionmaker()() as db:
@@ -133,11 +156,24 @@ async def seed_history_task(
                 category=category,
                 status=status,
                 animal_id=animal_id,
+                purchase_batch_id=purchase_batch_id,
                 title_key=title_key,
+                title_args=dict(title_args) if title_args is not None else {},
                 auto_generated=True,
                 completed_at=utcnow() if status == TaskStatus.DONE.value else None,
                 skipped_at=utcnow() if status == TaskStatus.SKIPPED.value else None,
             )
+        )
+        await db.commit()
+
+
+async def set_reorder_level(farm_id: int, ingredient: str, level: float | None) -> None:
+    """The manager's alert level (feeding-05 seeds NULL: no alerts)."""
+    async with get_sessionmaker()() as db:
+        await db.execute(
+            update(FeedInventory)
+            .where(FeedInventory.farm_id == farm_id, FeedInventory.ingredient == ingredient)
+            .values(reorder_level=level)
         )
         await db.commit()
 
@@ -168,7 +204,7 @@ async def set_inventory(farm_id: int, ingredient: str, qty: float) -> None:
             "VACCINE",
             FMD_TITLE_TEMPLATE.format(month="September", year=2026),
         ),
-        (date(2026, 5, 2), "VACCINE", "ET + HS pre-monsoon round (2026) — all animals"),
+        (date(2026, 5, 2), "VACCINE", ET_HS_TITLE_TEMPLATE.format(year=2026)),
         (date(2026, 11, 7), "VACCINE", "Goat Pox round (2026)"),
         (date(2027, 1, 12), "VACCINE", "CCPP round (2027)"),
         (
@@ -308,6 +344,178 @@ async def test_calendar_round_dedupe_is_scoped_to_month_and_year(
     assert frozen == date(2026, 9, 14)  # the frozen date drove the month/year decision
 
 
+async def seed_purchase_batch(farm_id: int, batch_date: date) -> int:
+    """A bare purchase batch row: only its id anchors batch-scoped duties."""
+    async with get_sessionmaker()() as db:
+        batch = PurchaseBatch(farm_id=farm_id, date=batch_date, count=1, sex="F")
+        db.add(batch)
+        await db.commit()
+        return batch.id
+
+
+async def herd_rounds(farm_id: int, title_key: str) -> list[Task]:
+    """Herd-level engine rounds of one series (no animal, no batch)."""
+    return [
+        task
+        for task in await farm_tasks(farm_id)
+        if task.title_key == title_key and task.animal_id is None and task.purchase_batch_id is None
+    ]
+
+
+async def test_calendar_round_ignores_year_in_animal_and_batch_titles(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """health-01: a doe's tag or a batch id that carries the year never
+    stands in for the whole herd's round.
+
+    The pre-kidding ET+TT duty appends the doe's tag and quarantine duties are
+    prefixed '[Batch #<id>]'. The old dedupe matched ANY same-category duty
+    due that month whose title contained the year, so 'NZB-2026-014' removed
+    the September 2026 FMD round and '[Batch #2026]' the June deworming round,
+    silently and permanently (the late backfill re-ran the same probe)."""
+    headers = await owner_with_farm(client)
+    doe = await make_animal(client, headers, "NZB-2026-014")
+    farm_id = int(headers["X-Farm-Id"])
+    freeze_business_date(monkeypatch, date(2026, 9, 1))
+    await age_farm_creation(farm_id, date(2025, 1, 1))
+    await age_animal_introduction(farm_id, date(2026, 1, 1))
+    batch_id = await seed_purchase_batch(farm_id, date(2026, 6, 1))
+    await seed_history_task(
+        farm_id,
+        category="VACCINE",
+        title="Pre-kidding ET+TT vaccine: NZB-2026-014",
+        due_date=date(2026, 9, 20),
+        status=TaskStatus.PENDING.value,
+        animal_id=json_int(doe["id"]),
+        title_key="pre_kidding_vaccine",
+        title_args={"tag": "NZB-2026-014", "due_date": "2026-09-20"},
+    )
+    # A pre-title_key legacy copy (title_key NULL) of the doe's booster: the
+    # legacy substring fallback is limited to herd-level rows, so it cannot
+    # match either.
+    await seed_history_task(
+        farm_id,
+        category="VACCINE",
+        title="Pre-kidding ET+TT vaccine booster: NZB-2026-014",
+        due_date=date(2026, 9, 28),
+        status=TaskStatus.PENDING.value,
+        animal_id=json_int(doe["id"]),
+    )
+    await seed_history_task(
+        farm_id,
+        category="DEWORMING",
+        title="[Batch #2026] Day 4: deworm — Albendazole/Closantel oral + Ivermectin SC",
+        due_date=date(2026, 6, 4),
+        purchase_batch_id=batch_id,
+        title_key="quarantine_deworm",
+        title_args={"batch_id": 2026, "day": 4, "due_date": "2026-06-04"},
+    )
+
+    await run_ensure(farm_id)
+
+    fmd = await herd_rounds(farm_id, "fmd_vaccination_round")
+    september = [t for t in fmd if t.title_args.get("month") == "September"]
+    assert [(t.due_date, t.title) for t in september] == [
+        (date(2026, 9, 1), FMD_TITLE_TEMPLATE.format(month="September", year=2026))
+    ]
+    deworm = await herd_rounds(farm_id, "deworming_round")
+    june = [t for t in deworm if t.title_args.get("month") == "June"]
+    assert [(t.due_date, t.title) for t in june] == [
+        (date(2026, 6, 30), DEWORM_TITLE_TEMPLATE.format(month="June", year=2026))
+    ]
+    for task in (*september, *june):
+        async with get_sessionmaker()() as db:
+            assert await db.get(HealthRound, task.id) is not None
+
+    # The rounds now exist under their own identity: a re-sweep adds nothing.
+    before = len(await farm_tasks(farm_id))
+    await run_ensure(farm_id)
+    assert len(await farm_tasks(farm_id)) == before
+
+
+async def test_ppr_round_in_same_month_never_masks_calendar_round(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The herd's own PPR round carries the year in its title and is a
+    VACCINE duty, so under the old substring dedupe a PPR round due in March
+    hid the March FMD round from the late backfill (and a November PPR the
+    Goat Pox round). PPR has its own programme key; it is not an FMD round."""
+    headers = await owner_with_farm(client)
+    await make_animal(client, headers, "PPR-MASK-1")
+    farm_id = int(headers["X-Farm-Id"])
+    freeze_business_date(monkeypatch, date(2026, 12, 3))
+    await age_farm_creation(farm_id, date(2025, 1, 1))
+    await age_animal_introduction(farm_id, date(2025, 1, 1))
+    for due in (date(2026, 3, 10), date(2026, 11, 20)):
+        await seed_history_task(
+            farm_id,
+            category="VACCINE",
+            title=PPR_TITLE_TEMPLATE.format(year=2026),
+            due_date=due,
+            title_key="ppr_vaccination_round",
+            title_args={"year": 2026, "due_date": due.isoformat()},
+        )
+
+    await run_ensure(farm_id)
+
+    march = [
+        t
+        for t in await herd_rounds(farm_id, "fmd_vaccination_round")
+        if t.title_args.get("month") == "March"
+    ]
+    assert [(t.due_date, t.status) for t in march] == [(date(2026, 3, 31), "PENDING")]
+    goat_pox = await herd_rounds(farm_id, "goat_pox_round")
+    assert [(t.due_date, t.title) for t in goat_pox] == [
+        (date(2026, 11, 30), "Goat Pox round (2026)")
+    ]
+    # The November PPR row is the latest PPR: no fresh PPR before its anniversary.
+    assert len(await herd_rounds(farm_id, "ppr_vaccination_round")) == 2
+
+
+async def test_skipped_engine_round_still_dedupes_its_occurrence(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Identity, not title text, is the dedupe key, and any status counts: a
+    round the owner skipped (or one whose English fallback title differs)
+    still stands for its (series, month, year) occurrence, while the same
+    series' identity for another year never does."""
+    headers = await owner_with_farm(client)
+    await make_animal(client, headers, "SKIP-1")
+    farm_id = int(headers["X-Farm-Id"])
+    freeze_business_date(monkeypatch, date(2026, 9, 14))
+    await age_farm_creation(farm_id, date(2026, 6, 1))
+    await age_animal_introduction(farm_id, date(2026, 6, 1))
+    await seed_history_task(
+        farm_id,
+        category="VACCINE",
+        # Title deliberately free of the year: only the identity can match.
+        title="FMD round — skipped by owner (vaccine out of stock)",
+        due_date=date(2026, 9, 2),
+        status=TaskStatus.SKIPPED.value,
+        title_key="fmd_vaccination_round",
+        title_args={"month": "September", "year": 2026, "due_date": "2026-09-02"},
+    )
+    await seed_history_task(
+        farm_id,
+        category="DEWORMING",
+        title="Deworming round — done",
+        due_date=date(2026, 6, 30),
+        title_key="deworming_round",
+        # Last year's June identity cannot stand for this year's June round.
+        title_args={"month": "June", "year": 2025, "due_date": "2026-06-30"},
+    )
+
+    await run_ensure(farm_id)
+
+    fmd = await herd_rounds(farm_id, "fmd_vaccination_round")
+    assert [(t.status, t.due_date) for t in fmd] == [("SKIPPED", date(2026, 9, 2))]
+    deworm = await herd_rounds(farm_id, "deworming_round")
+    assert sorted((t.title_args["year"], t.due_date) for t in deworm) == [
+        (2025, date(2026, 6, 30)),
+        (2026, date(2026, 6, 30)),
+    ]
+
+
 # ---------------------------------------------------------------------------
 # Interval husbandry rounds
 # ---------------------------------------------------------------------------
@@ -429,6 +637,8 @@ async def test_manually_titled_lookalikes_never_suppress_auto_rounds(
         due_date=frozen,
         status=TaskStatus.PENDING.value,
     )
+    # feeding-05: levels are opt-in; the manager set one for salt.
+    await set_reorder_level(farm_id, "Salt", 100.0)
     await run_ensure(farm_id)
 
     routines = [t for t in await farm_tasks(farm_id, "FEED") if t.title == ROUTINE_TITLE]
@@ -439,21 +649,25 @@ async def test_manually_titled_lookalikes_never_suppress_auto_rounds(
     assert len(water) == 2
     assert [t.title_key for t in water] == [None, "daily_water_check"]
 
+    # The manual "Reorder Salt" lookalike stays a FEED note; the engine's own
+    # grouped reorder duty (feeding-05) is issued beside it regardless.
     salt = [t for t in await farm_tasks(farm_id, "FEED") if "Salt" in t.title]
-    assert len(salt) == 2, "the engine's own reorder alert must not be suppressed"
-    assert [t.title_key for t in salt] == [None, "feed_reorder"]
+    assert [t.title_key for t in salt] == [None]
+    grouped = await farm_tasks(farm_id, "FEED_REORDER")
+    assert len(grouped) == 1, "the engine's own reorder alert must not be suppressed"
+    assert (grouped[0].title_key, grouped[0].title_args) == ("feed_reorder_group", {"count": 1})
 
     # The engine's own copies DO suppress: no further minting on re-sweep.
     await run_ensure(farm_id)
     assert len([t for t in await farm_tasks(farm_id, "FEED") if t.title == ROUTINE_TITLE]) == 2
     assert len(await farm_tasks(farm_id, "WATER")) == 2
-    assert len([t for t in await farm_tasks(farm_id, "FEED") if "Salt" in t.title]) == 2
+    assert len(await farm_tasks(farm_id, "FEED_REORDER")) == 1
 
 
 # ---------------------------------------------------------------------------
 # Feed reorder
 # ---------------------------------------------------------------------------
-async def test_reorder_fires_for_under_level_ingredients_only(
+async def test_reorder_counts_under_level_ingredients_only(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     headers = await owner_with_farm(client)
@@ -461,9 +675,12 @@ async def test_reorder_fires_for_under_level_ingredients_only(
     farm_id = int(headers["X-Farm-Id"])
     frozen = freeze_business_date(monkeypatch, date(2026, 9, 14))
 
-    # Seeded inventory starts every canonical ingredient at 0 kg against a
-    # 100 kg reorder level. Refill one ingredient above its level; leave a
-    # pending owner note that merely MENTIONS another ingredient.
+    # Seeded inventory starts every canonical ingredient at 0 kg with NO
+    # alert level (feeding-05): none of those alerts. The manager sets 100 kg
+    # on three; one of them is then refilled above it. A pending owner note
+    # merely MENTIONS another ingredient.
+    for ingredient in ("Salt", "Crushed maize", "Groundnut haulms"):
+        await set_reorder_level(farm_id, ingredient, 100.0)
     await set_inventory(farm_id, "Crushed maize", 150.0)
     await seed_history_task(
         farm_id,
@@ -474,22 +691,24 @@ async def test_reorder_fires_for_under_level_ingredients_only(
     )
     await run_ensure(farm_id)
 
+    # One grouped duty, counting salt and groundnut haulms; the refilled
+    # maize and the nine ingredients without a level do not count. The title
+    # names no ingredient and freezes no quantity.
+    [grouped] = await farm_tasks(farm_id, "FEED_REORDER")
+    assert (grouped.status, grouped.title_key, grouped.title_args, grouped.due_date) == (
+        "PENDING",
+        "feed_reorder_group",
+        {"count": 2},
+        frozen,
+    )
+    assert grouped.title == "Buy feed: 2 items below their alert level"
+    # The owner's note is untouched and does not stand in for the engine's duty.
     feed_titles = [t.title for t in await farm_tasks(farm_id, "FEED")]
-    assert "Reorder Salt: 0 kg on hand (reorder level 100 kg)" in feed_titles
-    assert not any("Crushed maize" in title for title in feed_titles)
-    # Dedupe is the server-owned identity (title_key "feed_reorder" + the
-    # ingredient arg, 2026-10-01 audit 03-6): a pending note that merely
-    # mentions the ingredient does not suppress the engine's own duty (the
-    # morning routine talks about bunks and water; a substring match
-    # swallowed real alerts).
-    groundnut = sorted(title for title in feed_titles if "Groundnut haulms" in title)
-    assert groundnut == [
-        "Owner note: reorder Groundnut haulms this week",
-        "Reorder Groundnut haulms: 0 kg on hand (reorder level 100 kg)",
-    ]
+    assert "Owner note: reorder Groundnut haulms this week" in feed_titles
+    assert not any(title.startswith("Reorder ") for title in feed_titles)
 
 
-async def test_reorder_dedupe_is_pending_only(
+async def test_reorder_pending_duty_suppresses_a_second_and_history_does_not(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     headers = await owner_with_farm(client)
@@ -497,21 +716,23 @@ async def test_reorder_dedupe_is_pending_only(
     farm_id = int(headers["X-Farm-Id"])
     frozen = freeze_business_date(monkeypatch, date(2026, 9, 14))
 
+    # History: a retired per-ingredient reminder, done three days ago.
     await seed_history_task(
         farm_id,
         category="FEED",
         title="Reorder Salt: 5 kg on hand (reorder level 100 kg)",
+        title_key="feed_reorder",
         due_date=frozen - timedelta(days=3),
         status=TaskStatus.DONE.value,
     )
+    await set_reorder_level(farm_id, "Salt", 100.0)
     await run_ensure(farm_id)
-    salt_tasks = [t for t in await farm_tasks(farm_id, "FEED") if "Salt" in t.title]
-    # The completed reminder does not count: a fresh under-level duty appears.
-    assert len(salt_tasks) == 2
+    # The old completed reminder does not count: a fresh grouped duty appears.
+    assert [t.status for t in await farm_tasks(farm_id, "FEED_REORDER")] == ["PENDING"]
 
     await run_ensure(farm_id)
-    salt_tasks = [t for t in await farm_tasks(farm_id, "FEED") if "Salt" in t.title]
-    assert len(salt_tasks) == 2  # the fresh PENDING copy now suppresses
+    # The pending grouped duty now suppresses a second one.
+    assert [t.status for t in await farm_tasks(farm_id, "FEED_REORDER")] == ["PENDING"]
 
 
 # ---------------------------------------------------------------------------
@@ -788,7 +1009,7 @@ async def test_missed_seasonal_round_is_backfilled_late(
             date(2026, 6, 30),
         ),
         ("VACCINE", "CCPP round (2026)", date(2026, 1, 31)),
-        ("VACCINE", "ET + HS pre-monsoon round (2026) — all animals", date(2026, 5, 31)),
+        ("VACCINE", ET_HS_TITLE_TEMPLATE.format(year=2026), date(2026, 5, 31)),
         (
             "VACCINE",
             FMD_TITLE_TEMPLATE.format(month="March", year=2026),
@@ -858,6 +1079,33 @@ async def test_backfill_never_precedes_the_first_animal(
         FMD_TITLE_TEMPLATE.format(month="September", year=2026),
         PPR_TITLE_TEMPLATE.format(year=2026),
     }
+
+
+async def test_backfill_floor_uses_farm_local_dates(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """health-11: created_at is naive UTC, but the floor is a farm-calendar
+    fact. A farm and its first goat registered at 01:30 IST on 1 April
+    (2026-03-31 20:00 UTC) arrived in April: the first sweep must not hand
+    the new herd March's FMD round as an overdue duty."""
+    headers = await owner_with_farm(client)
+    await make_animal(client, headers, "IST-001")
+    farm_id = int(headers["X-Farm-Id"])
+    freeze_business_date(monkeypatch, date(2026, 4, 1))
+    registered = datetime(2026, 3, 31, 20, 0)
+    async with get_sessionmaker()() as db:
+        await db.execute(update(Farm).where(Farm.id == farm_id).values(created_at=registered))
+        await db.execute(
+            update(Animal).where(Animal.farm_id == farm_id).values(created_at=registered)
+        )
+        await db.commit()
+
+    await run_ensure(farm_id)
+
+    rounds = [t for t in await farm_tasks(farm_id) if t.category in ("VACCINE", "DEWORMING")]
+    assert [(t.title_key, t.due_date) for t in rounds] == [
+        ("ppr_vaccination_round", date(2026, 4, 1))
+    ]
 
 
 async def test_interval_round_forward_window_suppresses_operator_scheduled_round(
@@ -1002,3 +1250,433 @@ async def test_farm_batch_isolates_per_farm_failures(
     assert farm_a in calls and farm_b in calls
     assert cursor >= farm_b  # the cursor advanced PAST the failing farm
     assert fetched >= 2
+
+
+# ---------------------------------------------------------------------------
+# health-02: herd rounds leave purchase-batch quarantine to its own protocol
+# ---------------------------------------------------------------------------
+async def purchase_batch(
+    client: httpx.AsyncClient, headers: Headers, batch_date: date, *, count: int = 3
+) -> int:
+    """A real purchase batch: stub animals in QUARANTINE plus the 45-day protocol."""
+    resp = await client.post(
+        "/api/purchases/new",
+        json={
+            "date": batch_date.isoformat(),
+            "supplier": "Nizamabad weekly market",
+            "count": count,
+            "avg_age_months": 10,
+            "create_animals": True,
+        },
+        headers=headers,
+    )
+    assert resp.status_code == 201, resp.text
+    return json_int(json_object(resp.json())["id"])
+
+
+async def herd_health_rounds(farm_id: int) -> list[Task]:
+    """Herd-level VACCINE/DEWORMING rounds (no animal, no purchase batch)."""
+    return [
+        task
+        for task in await farm_tasks(farm_id)
+        if task.category in ("VACCINE", "DEWORMING")
+        and task.animal_id is None
+        and task.purchase_batch_id is None
+    ]
+
+
+async def work_quarantine_protocol(
+    client: httpx.AsyncClient, headers: Headers, farm_id: int, batch_id: int
+) -> dict[str, list[int]]:
+    """Do every protocol duty the way the farm does, then release the batch.
+
+    Plain duties are completed; each vaccine/deworming duty is closed by a
+    batch-scoped health event linked to it and dated on its due day. Returns
+    the protocol health-event ids by duty title_key.
+    """
+    duties = sorted(
+        (task for task in await farm_tasks(farm_id) if task.purchase_batch_id == batch_id),
+        key=lambda task: (task.due_date, task.id),
+    )
+    events: dict[str, list[int]] = {}
+    for duty in duties:
+        if duty.category == "QUARANTINE":
+            done = await client.post(f"/api/tasks/{duty.id}/complete", headers=headers)
+            assert done.status_code == 200, done.text
+        elif duty.category in ("VACCINE", "DEWORMING"):
+            preview = await client.post(
+                "/api/health/events/preview",
+                json={"scope": "batch", "purchase_batch_id": batch_id, "task_id": duty.id},
+                headers=headers,
+            )
+            assert preview.status_code == 200, preview.text
+            recorded = await client.post(
+                "/api/health/events",
+                json={
+                    "scope": "batch",
+                    "purchase_batch_id": batch_id,
+                    "expected_animal_ids": preview.json()["target_animal_ids"],
+                    "type": duty.category,
+                    "product_name": "Protocol dose",
+                    "task_id": duty.id,
+                    "date": duty.due_date.isoformat(),
+                },
+                headers=headers,
+            )
+            assert recorded.status_code == 201, recorded.text
+            assert duty.title_key is not None
+            events[duty.title_key] = [json_int(row["id"]) for row in json_objects(recorded.json())]
+    release = next(duty for duty in duties if duty.category == "BUCKET_MOVE")
+    released = await client.post(f"/api/tasks/{release.id}/complete", headers=headers)
+    assert released.status_code == 200, released.text
+    return events
+
+
+async def round_coverage(task_id: int) -> list[HealthRoundCoverage]:
+    async with get_sessionmaker()() as db:
+        return list(
+            (
+                await db.execute(
+                    select(HealthRoundCoverage)
+                    .where(HealthRoundCoverage.task_id == task_id)
+                    .order_by(HealthRoundCoverage.animal_id, HealthRoundCoverage.component)
+                )
+            ).scalars()
+        )
+
+
+async def round_target_ids(task_id: int) -> list[int]:
+    async with get_sessionmaker()() as db:
+        return list(
+            (
+                await db.execute(
+                    select(HealthRoundTarget.animal_id)
+                    .where(HealthRoundTarget.task_id == task_id)
+                    .order_by(HealthRoundTarget.animal_id)
+                )
+            ).scalars()
+        )
+
+
+async def round_event_dates(event_ids: list[int]) -> set[date]:
+    async with get_sessionmaker()() as db:
+        return set(
+            (
+                await db.execute(select(HealthEvent.date).where(HealthEvent.id.in_(event_ids)))
+            ).scalars()
+        )
+
+
+async def round_counts_for(task_id: int) -> tuple[int, int, int, int]:
+    async with get_sessionmaker()() as db:
+        round_ = await db.get(HealthRound, task_id)
+        assert round_ is not None
+        return await round_counts(db, round_)
+
+
+async def test_first_purchase_batch_defers_herd_rounds_until_animals_leave_quarantine(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """be-health-cadence-1: a new farm stocked by its first purchase batch.
+
+    The protocol gives day-4 deworming, day-10 PPR, day-20 ET+TT, day-30
+    Goat Pox and day-40 FMD. No herd round may claim the batch while it is in
+    quarantine (the old sweep put a PPR and the November Goat Pox round 'due
+    today' on arrival day). After release the deferred rounds appear. A
+    programme the protocol completes (PPR, deworming) is credited from those
+    very doses, so nobody is asked for a second live PPR dose. FMD, ET and
+    Goat Pox carry a 3.5-week booster interval: the protocol's lone dose is
+    credited only until its booster date. Every round here is declared after
+    that date, so it gives the released animals the booster that their
+    per-animal schedule already marks OVERDUE (reviewer round 1); a round
+    declared before it would credit the dose (verification round 2)."""
+    headers = await owner_with_farm(client)
+    farm_id = int(headers["X-Farm-Id"])
+    await age_farm_creation(farm_id, date(2025, 10, 1))
+    batch_id = await purchase_batch(client, headers, date(2025, 11, 10))
+
+    for sweep_day in (date(2025, 11, 10), date(2025, 11, 24), date(2025, 12, 15)):
+        freeze_business_date(monkeypatch, sweep_day)
+        await run_ensure(farm_id)
+        assert await herd_health_rounds(farm_id) == []
+    # The rest of the farm's calendar still runs while the batch is isolated.
+    assert await farm_tasks(farm_id, "WATER")
+
+    protocol = await work_quarantine_protocol(client, headers, farm_id, batch_id)
+
+    freeze_business_date(monkeypatch, date(2026, 1, 5))
+    await run_ensure(farm_id)
+    rounds = {task.title_key: task for task in await herd_health_rounds(farm_id)}
+    assert set(rounds) == {
+        "ppr_vaccination_round",
+        "goat_pox_round",
+        "ccpp_round",
+        "deworming_round",
+        # health-03: the day-20 ET+TT dose (29 Nov) is a lone priming dose
+        # whose booster fell due on 24 Dec; the young-stock course's ET
+        # booster round asks the released animals for it.
+        "young_stock_booster_round",
+    }
+    et_booster = rounds["young_stock_booster_round"]
+    assert et_booster.title_args["components"] == ["Enterotoxaemia (ET)"]
+    assert et_booster.status == "PENDING"
+    assert await round_counts_for(et_booster.id) == (3, 0, 0, 3)
+    ppr = rounds["ppr_vaccination_round"]
+    assert (ppr.due_date, ppr.status, ppr.completed_by_id) == (date(2026, 1, 5), "DONE", None)
+    assert ppr.completed_at is not None
+    assert {row.health_event_id for row in await round_coverage(ppr.id)} == set(
+        protocol["quarantine_ppr_vaccine"]
+    )
+    # The day-30 Goat Pox dose (9 Dec) is a lone priming dose whose booster
+    # fell due on 3 Jan, before this 5 Jan snapshot: the late November round
+    # is the released animals' (overdue) booster.
+    goat_pox_dose = await round_event_dates(protocol["quarantine_goat_pox_vaccine"])
+    assert goat_pox_dose == {date(2025, 12, 9)}
+    assert date(2025, 12, 9) + timedelta(days=25) < date(2026, 1, 5)
+    goat_pox = rounds["goat_pox_round"]
+    assert (goat_pox.title, goat_pox.due_date, goat_pox.status) == (
+        "Goat Pox round (2025)",
+        date(2025, 11, 30),
+        "PENDING",
+    )
+    assert await round_coverage(goat_pox.id) == []
+    assert await round_counts_for(goat_pox.id) == (3, 0, 0, 3)
+    # Day-4 deworming (13 Nov) is inside half the 6-month deworming interval.
+    deworm = rounds["deworming_round"]
+    assert deworm.status == "DONE"
+    assert {row.health_event_id for row in await round_coverage(deworm.id)} == set(
+        protocol["quarantine_deworm"]
+    )
+    # CCPP is not part of the quarantine protocol: the released animals still need it.
+    ccpp = rounds["ccpp_round"]
+    assert ccpp.status == "PENDING"
+    assert len(await round_target_ids(ccpp.id)) == 3
+    assert await round_counts_for(ccpp.id) == (3, 0, 0, 3)
+
+    # The released animals' lone day-40 FMD (19 Dec) only primes FMD, and
+    # its booster fell due on 13 Jan: the March round gives them that overdue
+    # booster instead of closing on the priming dose.
+    freeze_business_date(monkeypatch, date(2026, 3, 2))
+    await run_ensure(farm_id)
+    march = [
+        task
+        for task in await herd_rounds(farm_id, "fmd_vaccination_round")
+        if task.title_args.get("month") == "March"
+    ]
+    assert [(task.status, task.completed_by_id) for task in march] == [("PENDING", None)]
+    assert await round_coverage(march[0].id) == []
+    assert await round_counts_for(march[0].id) == (3, 0, 0, 3)
+
+    # health-03: the ET booster went on the board in January as its own
+    # round (before health-03 the May ET+HS round was the overdue booster).
+    # The farm gives it there; the May round then credits that booster and
+    # asks only for HS, which is not in the protocol at all.
+    reviewed = await client.post(
+        "/api/health/events/preview",
+        json={
+            "scope": "bucket",
+            "bucket": "FOUNDATION",
+            "task_id": et_booster.id,
+            "round_component": "Enterotoxaemia (ET)",
+        },
+        headers=headers,
+    )
+    assert reviewed.status_code == 200, reviewed.text
+    boosted = await client.post(
+        "/api/health/events",
+        json={
+            "scope": "bucket",
+            "bucket": "FOUNDATION",
+            "expected_animal_ids": reviewed.json()["target_animal_ids"],
+            "type": "VACCINE",
+            "disease_target": "Enterotoxaemia (ET)",
+            "schedule_template_name": "Enterotoxaemia (ET)",
+            "task_id": et_booster.id,
+            "date": "2026-01-06",
+        },
+        headers=headers,
+    )
+    assert boosted.status_code == 201, boosted.text
+    booster_events = {json_int(row["id"]) for row in json_objects(boosted.json())}
+    freeze_business_date(monkeypatch, date(2026, 5, 4))
+    await run_ensure(farm_id)
+    (et_hs,) = await herd_rounds(farm_id, "et_hs_premonsoon_round")
+    assert et_hs.status == "PENDING"
+    assert {row.health_event_id for row in await round_coverage(et_hs.id)} == booster_events
+    assert {row.component for row in await round_coverage(et_hs.id)} == {"Enterotoxaemia (ET)"}
+    assert await round_counts_for(et_hs.id) == (3, 0, 0, 3)
+
+
+async def test_owner_timeline_deferred_goat_pox_round_closes_from_the_unboosted_protocol_dose(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """be-health-cadence-1 on the owner's own timeline, a year back so every
+    dose is in the past: the first batch arrives on 24 Nov and is the farm's
+    only stock, so November's Goat Pox round and the PPR round are deferred.
+    On release day (7 Jan) the sweep issues both. The day-10 PPR completes
+    PPR; the day-30 live Goat Pox dose (23 Dec) has its booster on 17 Jan,
+    still ahead, so it covers the round as well. Both rounds close DONE from
+    the protocol doses, attributed to nobody, instead of asking for a second
+    live Goat Pox dose 15 days after the first (verification round 2). The
+    booster is not hidden: the schedule shows it due on 17 Jan and OVERDUE
+    after it."""
+    headers = await owner_with_farm(client)
+    farm_id = int(headers["X-Farm-Id"])
+    await age_farm_creation(farm_id, date(2025, 11, 20))
+    batch_id = await purchase_batch(client, headers, date(2025, 11, 24))
+    freeze_business_date(monkeypatch, date(2025, 11, 24))
+    await run_ensure(farm_id)
+    assert await herd_health_rounds(farm_id) == []
+
+    protocol = await work_quarantine_protocol(client, headers, farm_id, batch_id)
+    assert await round_event_dates(protocol["quarantine_goat_pox_vaccine"]) == {date(2025, 12, 23)}
+    freeze_business_date(monkeypatch, date(2026, 1, 7))
+    await run_ensure(farm_id)
+    await run_ensure(farm_id)
+
+    (goat_pox,) = await herd_rounds(farm_id, "goat_pox_round")
+    assert (goat_pox.due_date, goat_pox.status, goat_pox.completed_by_id) == (
+        date(2025, 11, 30),
+        "DONE",
+        None,
+    )
+    assert {row.health_event_id for row in await round_coverage(goat_pox.id)} == set(
+        protocol["quarantine_goat_pox_vaccine"]
+    )
+    (ppr,) = await herd_rounds(farm_id, "ppr_vaccination_round")
+    assert (ppr.status, ppr.completed_by_id) == ("DONE", None)
+
+    arrival = (await round_target_ids(goat_pox.id))[0]
+    for schedule_day, status in ((date(2026, 1, 7), "DONE"), (date(2026, 1, 18), "OVERDUE")):
+        monkeypatch.setattr(
+            "app.services.health.today", lambda *_args, _day=schedule_day, **_kwargs: _day
+        )
+        schedule = await client.get(f"/api/health/schedule/{arrival}", headers=headers)
+        assert schedule.status_code == 200, schedule.text
+        (row,) = [row for row in schedule.json()["rows"] if row["template_name"] == "Goat Pox"]
+        assert (row["last_done"], row["booster_due"], row["status"]) == (
+            "2025-12-23",
+            "2026-01-17",
+            status,
+        )
+
+
+async def test_round_snapshot_excludes_quarantine_and_credits_recent_doses(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A round month while a batch is still in quarantine: the round targets
+    only the established herd, credits a recent off-round dose that completes
+    a primed course (a lone first FMD dose would only prime it), and reports
+    the batch animals it left to their protocol."""
+    headers = await owner_with_farm(client)
+    farm_id = int(headers["X-Farm-Id"])
+    # The farm and its herd stood from 1 September: only September's rounds
+    # are current, nothing earlier is backfilled.
+    await age_farm_creation(farm_id, date(2026, 9, 1))
+    herd = [await make_animal(client, headers, f"HERD-{index}") for index in range(3)]
+    await age_animal_introduction(farm_id, date(2026, 9, 1))
+    await purchase_batch(client, headers, date(2026, 9, 10), count=2)
+    # herd[0] was primed in the March round; herd[1] has only a lone first
+    # FMD dose at the same camp, which primes it and is not credited.
+    for animal, dose_day in ((herd[0], "2026-03-10"), (herd[1], "2026-08-15")):
+        primed = await client.post(
+            "/api/health/events",
+            json={
+                "scope": "animal",
+                "animal_id": animal["id"],
+                "type": "VACCINE",
+                "disease_target": "FMD",
+                "schedule_template_name": "FMD",
+                "product_name": "Raksha-Ovac",
+                "date": dose_day,
+            },
+            headers=headers,
+        )
+        assert primed.status_code == 201, primed.text
+    camp_dose = await client.post(
+        "/api/health/events",
+        json={
+            "scope": "animal",
+            "animal_id": herd[0]["id"],
+            "type": "VACCINE",
+            "disease_target": "FMD",
+            "schedule_template_name": "FMD",
+            "product_name": "Raksha-Ovac (department camp)",
+            "date": "2026-08-15",
+        },
+        headers=headers,
+    )
+    assert camp_dose.status_code == 201, camp_dose.text
+
+    freeze_business_date(monkeypatch, date(2026, 9, 14))
+    await run_ensure(farm_id)
+
+    (fmd,) = await herd_rounds(farm_id, "fmd_vaccination_round")
+    herd_ids = sorted(json_int(animal["id"]) for animal in herd)
+    assert await round_target_ids(fmd.id) == herd_ids
+    assert fmd.status == "PENDING"
+    progress = await client.get(f"/api/health/rounds/{fmd.id}", headers=headers)
+    assert progress.status_code == 200, progress.text
+    body = progress.json()
+    assert (body["total_targets"], body["covered_targets"], body["remaining_units"]) == (3, 1, 2)
+    assert body["available_additions"] == 0
+    assert body["quarantine_animals"] == 2
+    by_id = {target["animal_id"]: target for target in body["targets"]}
+    assert by_id[herd[0]["id"]]["covered_components"] == ["FMD"]
+    assert by_id[herd[0]["id"]]["earlier_dose_components"] == ["FMD"]
+    assert by_id[herd[1]["id"]]["earlier_dose_components"] == []
+    assert {target["current_bucket"] for target in body["targets"]} == {"FOUNDATION"}
+
+    (ppr,) = await herd_rounds(farm_id, "ppr_vaccination_round")
+    assert await round_target_ids(ppr.id) == herd_ids
+    assert await round_counts_for(ppr.id) == (3, 0, 0, 3)
+
+
+async def test_mid_quarantine_import_without_a_batch_stays_in_herd_rounds(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only a purchase batch has a quarantine protocol. A historical import
+    entered straight into QUARANTINE owns no batch and no protocol duties, so
+    leaving it out of the herd rounds would leave it with no vaccination
+    schedule at all: it stays a round target exactly as before."""
+    headers = await owner_with_farm(client)
+    farm_id = int(headers["X-Farm-Id"])
+    imported = await client.post(
+        "/api/animals",
+        json={
+            "tag_number": "IMPORT-MIDQ-1",
+            "sex": "F",
+            "source": "PURCHASED",
+            "current_bucket": "QUARANTINE",
+            "historical_import_reason": "Bought last month; batch never recorded",
+        },
+        headers=headers,
+    )
+    assert imported.status_code == 201, imported.text
+    freeze_business_date(monkeypatch, date(2026, 9, 14))
+    await run_ensure(farm_id)
+    rounds = await herd_health_rounds(farm_id)
+    assert {task.title_key for task in rounds} == {
+        "fmd_vaccination_round",
+        "ppr_vaccination_round",
+    }
+    for task in rounds:
+        assert await round_target_ids(task.id) == [json_int(imported.json()["id"])]
+
+
+async def test_buck_rotation_duties_are_inserted_in_animal_id_order(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """health-13: each rotation duty's FK check takes KEY SHARE on its buck.
+    The scan is oldest-first (DOB), but the inserts follow the canonical
+    ANIMAL(id) lock order the lifecycle writers use."""
+    headers = await owner_with_farm(client)
+    younger = await make_animal(client, headers, "B-ID-LOW", sex="M", date_of_birth="2022-01-01")
+    older = await make_animal(client, headers, "B-ID-HIGH", sex="M", date_of_birth="2019-01-01")
+    assert younger["id"] < older["id"]
+    farm_id = int(headers["X-Farm-Id"])
+    freeze_business_date(monkeypatch, date(2026, 9, 14))
+
+    await run_ensure(farm_id)
+    rotations = await farm_tasks(farm_id, "BUCK_ROTATION")  # ordered by task id
+    assert [task.animal_id for task in rotations] == [younger["id"], older["id"]]

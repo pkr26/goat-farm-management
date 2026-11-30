@@ -10,7 +10,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
@@ -34,7 +34,7 @@ vi.mock("next/navigation", () => ({
   useParams: () => ({}),
 }));
 
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 type User = ReturnType<typeof userEvent.setup>;
 
@@ -334,7 +334,8 @@ describe("HealthPage copy and error wiring", () => {
     await screen.findByText("Event log");
     // The mobile card list repeats the same label — scope to the desktop table.
     const table = screen.getByRole("table");
-    expect(within(table).getByText("batch #7")).toBeInTheDocument();
+    // te-fu-01: capitalised like the other batch labels (Batch #N).
+    expect(within(table).getByText("Batch #7")).toBeInTheDocument();
     expect(within(table).getByText("bucket-wide")).toBeInTheDocument();
   });
 
@@ -521,7 +522,11 @@ describe("HealthPage copy and error wiring", () => {
     );
 
     await waitFor(() => expect(postBody).not.toBeNull());
-    expect(previewBodies).toEqual([{ scope: "bucket", bucket: "BREEDING", task_id: 12, round_component: "PPR" }]);
+    // health-05: a linked herd round asks for a partial review, so a pen with
+    // more than 250 animals still needing the dose is reviewed set by set.
+    expect(previewBodies).toEqual([{
+      scope: "bucket", bucket: "BREEDING", task_id: 12, round_component: "PPR", allow_partial: true,
+    }]);
     expect(postBody).toMatchObject({ scope: "bucket", bucket: "BREEDING", task_id: 12 });
   });
 

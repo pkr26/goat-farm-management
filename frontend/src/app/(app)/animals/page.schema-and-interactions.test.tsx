@@ -209,7 +209,7 @@ describe("createAnimalSchema — contracts", () => {
 });
 
 const toastMocks = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
-vi.mock("sonner", () => ({ toast: toastMocks }));
+vi.mock("@/lib/toast", () => ({ toast: toastMocks }));
 
 describe("AnimalsPage — contracts", () => {
   let createdBodies: Record<string, unknown>[];

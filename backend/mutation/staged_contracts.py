@@ -492,6 +492,28 @@ FUNCTION_ORACLES = {
     ),
     ("app/api/health.py", "_bulk_target_snapshot"): (
         (
+            "tests/test_health_pen_sets.py::test_a_pen_fully_recorded_rev"
+            "iews_as_empty_with_its_left_out_count"
+        ),
+        ("tests/test_health_pen_sets.py::test_a_plain_review_reports_nothing_left_out"),
+        (
+            "tests/test_health_pen_sets.py::test_a_reopened_dialog_review"
+            "s_only_the_animals_not_yet_recorded_that_day"
+        ),
+        (
+            "tests/test_health_pen_sets.py::test_a_second_dose_the_same_d"
+            "ay_needs_the_box_and_is_reviewed_whole"
+        ),
+        ("tests/test_health_pen_sets.py::test_already_recorded_count_is_bounded"),
+        (
+            "tests/test_health_pen_sets.py::test_an_unlinked_pen_treatmen"
+            "t_above_the_cap_is_recorded_in_sets_and_holds_the_sale"
+        ),
+        (
+            "tests/test_mutation38_health_bulk_preview.py::test_allow_par"
+            "tial_is_refused_outside_a_started_herd_round"
+        ),
+        (
             "tests/test_mutation38_health_bulk_preview.py::test_batch_pre"
             "view_admits_the_largest_persistable_batch_key"
         ),
@@ -500,9 +522,14 @@ FUNCTION_ORACLES = {
             "eview_accepts_exact_capacity_and_rejects_an_extra_animal"
         ),
         (
+            "tests/test_mutation38_health_bulk_preview.py::test_herd_roun"
+            "d_partial_preview_completes_a_pen_above_the_cap_in_chunks"
+        ),
+        (
             "tests/test_mutation38_health_bulk_preview.py::test_linked_pr"
             "eview_admits_a_constraint_valid_restored_maximum_task_key"
         ),
+        ("tests/test_mutation38_health_bulk_preview.py::test_partial_preview_count_is_bounded"),
         (
             "tests/test_mutation38_health_bulk_preview.py::test_preview_r"
             "ejects_nonrequired_round_components_and_mismatched_batch_dut"
@@ -548,6 +575,43 @@ FUNCTION_ORACLES = {
         ),
     ),
     ("app/api/health.py", "_record_event_mutation"): (
+        (
+            "tests/test_health_pen_sets.py::test_a_second_dose_the_same_d"
+            "ay_needs_the_box_and_is_reviewed_whole"
+        ),
+        (
+            "tests/test_health_pen_sets.py::test_an_unlinked_pen_treatmen"
+            "t_above_the_cap_is_recorded_in_sets_and_holds_the_sale"
+        ),
+        (
+            "tests/test_health_pen_sets.py::test_an_unlinked_pen_write_th"
+            "at_repeats_the_same_day_is_refused_without_the_box"
+        ),
+        ("tests/test_health_pen_sets.py::test_animal_and_batch_scope_writes_keep_their_rules"),
+        (
+            "tests/test_health_pen_sets.py::test_animals_recorded_between"
+            "_review_and_write_refuse_the_whole_set"
+        ),
+        (
+            "tests/test_health_pen_sets.py::test_two_tablets_recording_th"
+            "e_same_set_at_once_write_it_once"
+        ),
+        (
+            "tests/test_hfu_16_dose_entry_guards.py::test_a_pen_record_wit"
+            "h_a_short_vet_date_writes_nothing_until_confirmed"
+        ),
+        (
+            "tests/test_hfu_16_dose_entry_guards.py::test_a_sellers_dose_b"
+            "efore_the_purchase_date_needs_the_flag_and_then_counts"
+        ),
+        (
+            "tests/test_hfu_16_dose_entry_guards.py::test_a_vet_date_two_d"
+            "ays_after_a_first_fmd_dose_is_refused_until_confirmed"
+        ),
+        (
+            "tests/test_hfu_16_dose_entry_guards.py::test_the_flag_keeps_t"
+            "he_birth_date_and_future_checks"
+        ),
         (
             "tests/test_mutation38_health_event_assignee_pin.py::test_lin"
             "ked_health_evidence_pins_the_named_assignee_during_peer_fall"
@@ -2372,6 +2436,10 @@ FUNCTION_ORACLES = {
         ),
     ),
     ("app/services/health.py", "vaccination_schedule_for_animal"): (
+        (
+            "tests/test_hfu_16_dose_entry_guards.py::test_the_schedule_sho"
+            "ws_the_vets_date_as_the_booster_date_of_a_lone_dose"
+        ),
         (
             "tests/test_mutation38_health_schedule_boundaries.py::test_a_"
             "recorded_primary_dose_is_not_overdue_on_its_actual_booster_d"
@@ -5228,11 +5296,27 @@ CLASS_ORACLES = {
     ),
     ("app/schemas/health.py", "HealthBulkTargetIn"): (
         (
+            "tests/test_health_pen_sets.py::test_repeat_review_inputs_are"
+            "_refused_outside_an_unlinked_pen_review"
+        ),
+        (
+            "tests/test_mutation38_health_schema_contracts.py::test_bulk_"
+            "partial_review_is_a_strict_opt_in_for_a_linked_duty"
+        ),
+        (
             "tests/test_mutation38_health_schema_contracts.py::test_bulk_"
             "round_component_accepts_its_wire_limit_and_rejects_one_more"
         ),
     ),
     ("app/schemas/health.py", "HealthEventIn"): (
+        (
+            "tests/test_hfu_16_dose_entry_guards.py::test_the_flag_applies"
+            "_only_to_an_unlinked_dose_for_one_animal[batch-scope]"
+        ),
+        (
+            "tests/test_hfu_16_dose_entry_guards.py::test_the_flag_applies"
+            "_only_to_an_unlinked_dose_for_one_animal[cost]"
+        ),
         (
             "tests/test_mutation38_health_schema_contracts.py::test_healt"
             "h_dates_accept_valid_equalities_and_inclusive_ceiling[manufa"
@@ -5357,6 +5441,11 @@ CLASS_ORACLES = {
         ),
     ),
     ("app/schemas/health.py", "ScheduleTemplateOut"): (
+        (
+            "tests/test_hfu_16_dose_entry_guards.py::test_the_threshold_is"
+            "_the_booster_less_the_lead_or_fourteen_days[FMD-VACCINE-18-Tr"
+            "ue]"
+        ),
         (
             "tests/test_mutation38_health_schema_contracts.py::test_seede"
             "d_schedule_projection_preserves_the_native_attribute_adapter"

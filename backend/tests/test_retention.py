@@ -13,7 +13,7 @@ import hashlib
 import logging
 import threading
 from contextlib import suppress
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -27,7 +27,11 @@ import app.main as main_module
 from app.core.config import Settings
 from app.db import get_sessionmaker
 from app.models import (
+    Animal,
     Farm,
+    HealthRound,
+    HealthRoundExclusion,
+    HealthRoundTarget,
     NotificationLog,
     NotificationOutbox,
     NotificationRecipient,
@@ -44,6 +48,7 @@ from app.models import (
     TaskStatus,
 )
 from app.services import retention
+from app.services.health_rounds import ensure_round_snapshot
 from app.services.retention import RetentionSummary, run_retention_sweep
 from app.services.screening import pipeline as screening_pipeline
 from app.services.screening.s3 import (
@@ -57,7 +62,7 @@ from .conftest import owner_with_farm
 
 OLD_SCREENING_AGE = timedelta(days=200)  # past the 180-day default
 YOUNG_SCREENING_AGE = timedelta(days=10)
-OLD_TASK_AGE = timedelta(days=400)  # past the 365-day default
+OLD_TASK_AGE = timedelta(days=430)  # past the 400-day default floor
 YOUNG_TASK_AGE = timedelta(days=100)
 
 _MODELS_BY_NAME = {
@@ -360,6 +365,191 @@ async def test_terminal_task_cutoff_respects_status_and_terminal_timestamp(
             (await db.execute(select(Task.id).where(Task.farm_id == farm_id))).scalars()
         )
     assert remaining == survivors
+
+
+async def _seed_herd_round(
+    db: AsyncSession,
+    *,
+    farm_id: int,
+    title_key: str | None,
+    status: str,
+    finished_at: datetime,
+    animal_id: int | None = None,
+    excluded: tuple[int, str, int] | None = None,
+) -> Task:
+    """A cadence-shaped vaccine duty; herd-level ones carry a round snapshot."""
+    task = Task(
+        farm_id=farm_id,
+        title=(
+            "PPR annual vaccination round (2024) — all animals"
+            if title_key == "ppr_vaccination_round"
+            else "FMD vaccination round (September 2024) — all animals"
+        ),
+        title_key=title_key,
+        title_args=(
+            {"month": "September", "year": 2024, "due_date": "2024-09-01"} if title_key else {}
+        ),
+        due_date=finished_at.date(),
+        status=TaskStatus.PENDING.value,
+        category="VACCINE",
+        animal_id=animal_id,
+        auto_generated=True,
+    )
+    db.add(task)
+    await db.flush()
+    if animal_id is None:
+        await ensure_round_snapshot(db, task)
+        if excluded is not None:
+            excluded_animal, reason, author = excluded
+            db.add(
+                HealthRoundExclusion(
+                    farm_id=farm_id,
+                    task_id=task.id,
+                    animal_id=excluded_animal,
+                    reason=reason,
+                    recorded_by_id=author,
+                )
+            )
+            await db.flush()
+    task.status = status
+    if status == TaskStatus.SKIPPED.value:
+        task.skipped_at = finished_at
+    else:
+        task.completed_at = finished_at
+    await db.flush()
+    return task
+
+
+async def test_herd_cadence_rounds_and_round_evidence_survive_terminal_purge_until_cadence_horizon(
+    client: httpx.AsyncClient,
+) -> None:
+    """health-01: herd vaccination/deworming rounds are the cadence's dedupe
+    identity and carry the round's target/exclusion evidence (who was left
+    out of a dose, and why). They outlive the general terminal purge until
+    retention_cadence_round_days; everything else — per-animal duties even
+    when they reuse a round key, and legacy key-less rows — keeps the
+    ordinary terminal horizon."""
+    owner = await owner_with_farm(client, email="retention-cadence-rounds@farm.in")
+    farm_id = int(owner["X-Farm-Id"])
+    settings = _settings()
+    between = utcnow() - timedelta(days=settings.retention_terminal_task_days + 100)
+    beyond = utcnow() - timedelta(days=settings.retention_cadence_round_days + 30)
+
+    async with get_sessionmaker()() as db:
+        farm = await db.get(Farm, farm_id)
+        assert farm is not None
+        animals = [
+            Animal(
+                farm_id=farm_id,
+                tag_number=f"RET-ROUND-{index}",
+                sex="F",
+                source="PURCHASED",
+                current_bucket="FOUNDATION",
+                status="ACTIVE",
+                estimated_dob=date(2022, 1, 1),
+            )
+            for index in range(2)
+        ]
+        db.add_all(animals)
+        await db.flush()
+        kept_fmd = await _seed_herd_round(
+            db,
+            farm_id=farm_id,
+            title_key="fmd_vaccination_round",
+            status=TaskStatus.DONE.value,
+            finished_at=between,
+            excluded=(animals[1].id, "Heavily pregnant — vet deferred", farm.owner_id),
+        )
+        kept_ppr = await _seed_herd_round(
+            db,
+            farm_id=farm_id,
+            title_key="ppr_vaccination_round",
+            status=TaskStatus.SKIPPED.value,
+            finished_at=between,
+        )
+        expired_fmd = await _seed_herd_round(
+            db,
+            farm_id=farm_id,
+            title_key="fmd_vaccination_round",
+            status=TaskStatus.DONE.value,
+            finished_at=beyond,
+        )
+        per_animal = await _seed_herd_round(
+            db,
+            farm_id=farm_id,
+            title_key="fmd_vaccination_round",
+            status=TaskStatus.DONE.value,
+            finished_at=between,
+            animal_id=animals[0].id,
+        )
+        legacy_herd = await _seed_herd_round(
+            db,
+            farm_id=farm_id,
+            title_key=None,
+            status=TaskStatus.DONE.value,
+            finished_at=between,
+        )
+        other_old = await _seed_task(
+            db,
+            farm_id=farm_id,
+            title="old done",
+            status=TaskStatus.DONE.value,
+            completed_at=between,
+        )
+        await db.commit()
+        purged = {expired_fmd.id, per_animal.id, legacy_herd.id, other_old.id}
+        kept = {kept_fmd.id, kept_ppr.id}
+
+    async with get_sessionmaker()() as db:
+        summary = await run_retention_sweep(db, settings)
+
+    assert summary.terminal_tasks == len(purged)
+    async with get_sessionmaker()() as db:
+        remaining = set(
+            (await db.execute(select(Task.id).where(Task.farm_id == farm_id))).scalars()
+        )
+        assert remaining == kept
+        assert await db.get(HealthRound, kept_fmd.id) is not None
+        targets = set(
+            (
+                await db.execute(
+                    select(HealthRoundTarget.animal_id).where(
+                        HealthRoundTarget.task_id == kept_fmd.id
+                    )
+                )
+            ).scalars()
+        )
+        assert targets == {animals[0].id, animals[1].id}
+        exclusion = (
+            await db.execute(
+                select(HealthRoundExclusion).where(HealthRoundExclusion.task_id == kept_fmd.id)
+            )
+        ).scalar_one()
+        assert (exclusion.animal_id, exclusion.reason) == (
+            animals[1].id,
+            "Heavily pregnant — vet deferred",
+        )
+        # Past the cadence horizon the round and its evidence go together.
+        assert await db.get(HealthRound, expired_fmd.id) is None
+        assert (
+            await db.execute(
+                select(func.count())
+                .select_from(HealthRoundTarget)
+                .where(HealthRoundTarget.task_id == expired_fmd.id)
+            )
+        ).scalar_one() == 0
+
+    # The cadence horizon itself is configurable: shortening it to the
+    # terminal floor releases the kept rounds on the next pass.
+    async with get_sessionmaker()() as db:
+        shorter = await run_retention_sweep(
+            db,
+            _settings(
+                retention_terminal_task_days=settings.retention_terminal_task_days,
+                retention_cadence_round_days=settings.retention_terminal_task_days,
+            ),
+        )
+    assert shorter.terminal_tasks == 2
 
 
 async def test_single_delete_batch_is_bounded_and_sweeps_make_eventual_progress(
@@ -1320,6 +1510,7 @@ async def test_concurrent_planners_serialize_outstanding_cap_decision(
         - timedelta(days=settings.retention_screening_budget_days),
         "notification_cutoff": now - timedelta(days=settings.retention_notification_days),
         "task_cutoff": now - timedelta(days=settings.retention_terminal_task_days),
+        "cadence_round_cutoff": now - timedelta(days=settings.retention_cadence_round_days),
         "batch_size": settings.retention_delete_batch_size,
         "settings": settings,
     }
@@ -1401,6 +1592,7 @@ async def test_retention_planning_uses_one_clock_without_moving_worker_lease(
             - timedelta(days=settings.retention_screening_budget_days),
             notification_cutoff=frozen - timedelta(days=settings.retention_notification_days),
             task_cutoff=frozen - timedelta(days=settings.retention_terminal_task_days),
+            cadence_round_cutoff=frozen - timedelta(days=settings.retention_cadence_round_days),
             batch_size=settings.retention_delete_batch_size,
             settings=settings,
             summary=summary,
@@ -2003,13 +2195,29 @@ def test_retention_settings_are_enabled_and_bounded_by_default() -> None:
     assert settings.retention_screening_batch_days == 365
     assert settings.retention_screening_budget_days == 90
     assert settings.retention_notification_days == 400
-    assert settings.retention_terminal_task_days == 365
+    # health-01: the terminal-task purge must outlive every cadence lookback
+    # (366-day calendar cycle, 365-day buck rotation, 182-day intervals) with
+    # leap-day and IST margin, and herd vaccination/deworming rounds keep
+    # their dedupe identity and round evidence for the longer cadence horizon.
+    assert settings.retention_terminal_task_days == 400
+    assert settings.retention_cadence_round_days == 1200
     assert settings.retention_delete_batch_size == 500
 
     with pytest.raises(ValidationError):
         _settings(retention_screening_days=29)
     with pytest.raises(ValidationError):
         _settings(retention_terminal_task_days=29)
+    with pytest.raises(ValidationError):
+        _settings(retention_terminal_task_days=399)
+    assert _settings(retention_terminal_task_days=400).retention_terminal_task_days == 400
+    with pytest.raises(ValidationError):
+        _settings(retention_cadence_round_days=399)
+    assert _settings(retention_cadence_round_days=400).retention_cadence_round_days == 400
+    # The round-evidence horizon can never be shorter than the general purge.
+    with pytest.raises(ValidationError, match="RETENTION_CADENCE_ROUND_DAYS"):
+        _settings(retention_terminal_task_days=800, retention_cadence_round_days=799)
+    equal = _settings(retention_terminal_task_days=800, retention_cadence_round_days=800)
+    assert equal.retention_cadence_round_days == equal.retention_terminal_task_days == 800
     with pytest.raises(ValidationError):
         _settings(retention_delete_batch_size=0)
 

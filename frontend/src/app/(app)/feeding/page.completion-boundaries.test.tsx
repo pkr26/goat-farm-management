@@ -9,7 +9,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { addDays, farmToday } from "@/lib/format";
@@ -25,7 +25,7 @@ vi.mock("next/navigation", () => ({
   useParams: () => ({}),
 }));
 
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 beforeAll(() => {
   // jsdom lacks the pointer-capture/scroll APIs the Select primitive uses.
@@ -563,7 +563,7 @@ describe("FeedingPage ration editor branches", () => {
     await waitFor(() => expect(planCalls).toBeGreaterThan(1));
     await waitFor(() => expect(planRow()).toHaveTextContent("2.4"));
 
-    await user.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+    await user.click(screen.getByRole("button", { name: "Daily ration — Breeding" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByLabelText(/kg per head per day/)).toHaveValue(2.4);
   });
@@ -575,7 +575,7 @@ describe("FeedingPage ration editor branches", () => {
     const user = userEvent.setup();
     await renderLoaded();
 
-    await user.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+    await user.click(screen.getByRole("button", { name: "Daily ration — Breeding" }));
     let dialog = await screen.findByRole("dialog");
     const input = within(dialog).getByLabelText(/kg per head per day/);
     await user.clear(input);
@@ -583,11 +583,11 @@ describe("FeedingPage ration editor branches", () => {
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
 
     await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith("Saved 3.0 kg/head for Breeding."),
+      expect(toast.success).toHaveBeenCalledWith("Saved: Breeding is fixed at 3.0 kg/head (20 head)."),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
-    await user.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+    await user.click(screen.getByRole("button", { name: "Daily ration — Breeding" }));
     dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByLabelText(/kg per head per day/)).toHaveValue(3);
   });
@@ -608,7 +608,7 @@ describe("FeedingPage ration editor branches", () => {
     const user = userEvent.setup();
     await renderLoaded();
 
-    await user.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+    await user.click(screen.getByRole("button", { name: "Daily ration — Breeding" }));
     const dialog = await screen.findByRole("dialog");
     const input = within(dialog).getByLabelText(/kg per head per day/);
     await user.clear(input);
@@ -624,7 +624,7 @@ describe("FeedingPage ration editor branches", () => {
 
     release?.();
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("ration is locked"));
-    const trigger = screen.getAllByRole("button", { name: "Edit" })[0];
+    const trigger = screen.getByRole("button", { name: "Daily ration — Breeding" });
     await waitFor(() => expect(trigger).toBeEnabled());
 
     await user.click(trigger);
@@ -648,7 +648,7 @@ describe("FeedingPage ration editor branches", () => {
     const user = userEvent.setup();
     await renderLoaded();
 
-    await user.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+    await user.click(screen.getByRole("button", { name: "Daily ration — Breeding" }));
     const dialog = await screen.findByRole("dialog");
     const input = within(dialog).getByLabelText(/kg per head per day/);
     await user.clear(input);
@@ -670,7 +670,7 @@ describe("FeedingPage ration editor branches", () => {
     const user = userEvent.setup();
     await renderLoaded();
 
-    await user.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+    await user.click(screen.getByRole("button", { name: "Daily ration — Breeding" }));
     const dialog = await screen.findByRole("dialog");
     const input = within(dialog).getByLabelText(/kg per head per day/);
     expect(input).not.toHaveAttribute("aria-invalid");

@@ -174,6 +174,17 @@ describe("BucketsPage", () => {
     ).toBeInTheDocument();
   });
 
+  // feeding-02: a farm-fixed adult ration is labelled as such; the seeded
+  // default is not.
+  it("labels a farm-fixed ration and leaves the seeded default unlabelled", async () => {
+    useBoardHandler([{ ...ROW_BREEDING, daily_kg_per_head: 1.6, ration_fixed: true }, ROW_QUARANTINE]);
+    await renderBoard();
+    const badge = within(cardOf("Breeding Bucket")).getByTestId("bucket-ration-fixed");
+    expect(badge).toHaveAttribute("data-fixed", "true");
+    expect(badge).toHaveTextContent("Fixed by farm");
+    expect(within(cardOf("Quarantine")).queryByTestId("bucket-ration-fixed")).toBeNull();
+  });
+
   it("shows the exit rule when present and hides it when empty", async () => {
     await renderBoard();
     expect(

@@ -32,4 +32,5 @@ export const TaskOutCategory = {
   INSURANCE: 'INSURANCE',
   WATER: 'WATER',
   FAMACHA: 'FAMACHA',
+  FEED_REORDER: 'FEED_REORDER',
 } as const;

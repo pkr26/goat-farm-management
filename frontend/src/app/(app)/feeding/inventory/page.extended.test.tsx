@@ -7,7 +7,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { permissionsHandler, server } from "@/test/msw-server";
@@ -31,7 +31,7 @@ vi.mock("next/navigation", () => ({
   useParams: () => ({}),
 }));
 
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 beforeAll(() => {
   // jsdom lacks the pointer-capture/scroll APIs Radix Select relies on.
@@ -50,6 +50,8 @@ const ITEM_MAIZE = {
   unit: "kg",
   qty_on_hand: 45,
   reorder_level: 50,
+  // feeding-05: the server's one low-stock rule (stock below a set level).
+  below_reorder_level: true,
   last_purchase_price_per_kg: 28.5,
 };
 
@@ -60,6 +62,7 @@ const ITEM_GREEN = {
   unit: "kg",
   qty_on_hand: 500,
   reorder_level: null,
+  below_reorder_level: false,
   last_purchase_price_per_kg: null,
 };
 
@@ -91,7 +94,7 @@ describe("InventoryPage stock table", () => {
     const row = stockScope().getByText("Crushed maize").closest("tr") as HTMLElement;
     expect(within(row).getByText("ENERGY")).toBeInTheDocument();
     expect(within(row).getByText("45.0")).toBeInTheDocument();
-    expect(within(row).getByText("50")).toBeInTheDocument();
+    expect(within(row).getByText("50.0")).toBeInTheDocument();
     expect(within(row).getByText("₹28.50")).toBeInTheDocument();
   });
 
@@ -105,12 +108,13 @@ describe("InventoryPage stock table", () => {
     expect(within(okRow).queryByText("low")).not.toBeInTheDocument();
   });
 
-  it("shows — for a null reorder level and a null last price", async () => {
+  it("names a null alert level No alerts and shows — for a null last price", async () => {
     await renderLoaded();
 
     const row = stockScope().getByText("Super Napier green fodder").closest("tr") as HTMLElement;
     const cells = within(row).getAllByRole("cell");
-    expect(cells[3]).toHaveTextContent("—"); // reorder at
+    // feeding-05: null is the explicit "no alerts" state, said in words.
+    expect(cells[3]).toHaveTextContent("No alerts"); // alert level
     expect(cells[4]).toHaveTextContent("—"); // last price / kg
   });
 

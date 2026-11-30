@@ -14,8 +14,10 @@ archive](archive/README.md).
 | [Development](development.md) | Local setup, isolated testing, generated code and CI checks |
 | [Architecture](architecture.md) | Repository structure and module responsibilities |
 | [Domain model](domain.md) | Production stages, business rules and husbandry defaults |
+| [Clinical sign-off](clinical-signoff.md) | Open vet, owner and nutritionist decisions on the clinical and ration defaults, with deadlines |
+| [Telugu review packet](i18n/telugu-review-packet.md) | Every Telugu string a worker acts on, with its English source and the suspects flagged, for the native-speaker review (generated from the catalogs) |
 | [Authentication and tenancy](authentication.md) | Session lifecycle, permissions and idempotent requests |
-| [Field workflows](field-workflows.md) | Tablet setup, offline action handling and notifications |
+| [Field workflows](field-workflows.md) | Tablet setup, offline action handling, notifications and the [go-live checklist](field-workflows.md#going-live-with-health-records) for health records |
 | [Photo screening](screening.md) | Image processing, provider calls and veterinary review |
 
 ## Operating a deployment

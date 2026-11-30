@@ -1,14 +1,18 @@
 "use client";
 
 /** Feed inventory — stock levels, add-stock per row, mix a recipe batch
- * (parity with v1 feeding/inventory.html + the mix form from recipes.html). */
+ * (parity with v1 feeding/inventory.html + the mix form from recipes.html),
+ * and each ingredient's alert level (feeding-05). `?low=1` — the link on the
+ * Farm Manager's "Buy feed" duty — lists only the items below their level. */
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { Package, TriangleAlert } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { z } from "zod";
 
 import {
@@ -17,6 +21,7 @@ import {
   useListInventoryApiFeedingInventoryGet,
   useListRecipesApiFeedingRecipesGet,
   useMixBatchApiFeedingMixPost,
+  useUpdateInventoryItemApiFeedingInventoryItemIdPatch,
 } from "@/api/generated/endpoints";
 import type { FeedInventoryOut } from "@/api/generated/models";
 import { DataTableCard } from "@/components/data-table-card";
@@ -24,7 +29,7 @@ import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { PermissionGate } from "@/components/permission-gate";
 import { InlineLoading, PageSkeleton } from "@/components/skeletons";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -54,6 +59,7 @@ import { useMutationError } from "@/lib/mutations";
 import { captureFarmScope } from "@/lib/farm-scope-guard";
 import { formatMoney } from "@/lib/format";
 import { useT, type TFn } from "@/lib/i18n";
+import { LOW_STOCK_PARAM } from "@/lib/feed-reorder";
 import { mapServerError } from "@/lib/server-error-phrases";
 import { invalidateFarmData } from "@/lib/query-invalidation";
 import {
@@ -122,8 +128,20 @@ const buildAddStockSchema = (t: TFn) =>
 type AddStockInput = z.input<ReturnType<typeof buildAddStockSchema>>;
 type AddStockValues = z.output<ReturnType<typeof buildAddStockSchema>>;
 
-/** Add stock for one inventory row (feeding.manage). */
-function AddStockDialog({ item, touch = false }: { item: FeedInventoryOut; touch?: boolean }) {
+/** Add stock for one inventory row (feeding.manage). A price books a FEED
+ * expense, so the per-kg price field is offered only to whoever records money
+ * — the owner or a finance.manage holder (`canPrice`, ui-bug-03); the API
+ * refuses a price from anyone else with 403. Everyone else receives the
+ * quantity, and the hint says who prices the bill. */
+function AddStockDialog({
+  item,
+  canPrice,
+  touch = false,
+}: {
+  item: FeedInventoryOut;
+  canPrice: boolean;
+  touch?: boolean;
+}) {
   const mutationErrorMessage = useMutationError();
   const [open, setOpen] = useState(false);
   const queryClient = useQueryClient();
@@ -144,7 +162,12 @@ function AddStockDialog({ item, touch = false }: { item: FeedInventoryOut; touch
       try {
         const res = await mut.mutateAsync({
           itemId: item.id,
-          data: { qty_kg: values.qty_kg, price_per_kg: values.price_per_kg ?? null },
+          // Never a price from someone the API refuses it from, whatever
+          // a stale form holds.
+          data: {
+            qty_kg: values.qty_kg,
+            price_per_kg: canPrice ? (values.price_per_kg ?? null) : null,
+          },
         });
         // The API quantizes qty_kg to 3 dp (ROUND_HALF_UP) before it touches the
         // balance, so confirming the typed value would put a quantity that was
@@ -187,7 +210,9 @@ function AddStockDialog({ item, touch = false }: { item: FeedInventoryOut; touch
             {t("feedingInventory.addStockTitle", { ingredient: item.ingredient })}
           </DialogTitle>
         </DialogHeader>
-        <p className="text-sm text-muted-foreground">{t("feedingInventory.addStockHint")}</p>
+        {canPrice && (
+          <p className="text-sm text-muted-foreground">{t("feedingInventory.addStockHint")}</p>
+        )}
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
           <fieldset disabled={isSubmitting || addFlight.pending} className="contents">
           <div className="space-y-1.5">
@@ -207,6 +232,7 @@ function AddStockDialog({ item, touch = false }: { item: FeedInventoryOut; touch
               </p>
             )}
           </div>
+          {canPrice ? (
           <div className="space-y-1.5">
             <Label htmlFor={`price-${item.id}`}>{t("feedingInventory.priceLabel")}</Label>
             <Input
@@ -226,6 +252,11 @@ function AddStockDialog({ item, touch = false }: { item: FeedInventoryOut; touch
               </p>
             )}
           </div>
+          ) : (
+            <p data-testid="add-stock-price-hint" className="text-sm text-muted-foreground">
+              {t("feedingInventory.priceHint")}
+            </p>
+          )}
           <DialogFooter>
             <Button type="submit" disabled={isSubmitting || addFlight.pending}>
               {isSubmitting || addFlight.pending
@@ -233,6 +264,173 @@ function AddStockDialog({ item, touch = false }: { item: FeedInventoryOut; touch
                 : t("feedingInventory.add")}
             </Button>
           </DialogFooter>
+          </fieldset>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Small-inclusion ingredients: 0.5–1.5 kg of each 100 kg batch (app/seed.py
+ * FEED_RECIPES), so 10 kg covers roughly 7–20 batches and the alert-level
+ * field suggests it. Only a placeholder: nothing is stored until the manager
+ * saves a level. */
+const SMALL_INCLUSION_INGREDIENTS: ReadonlySet<string> = new Set([
+  "Mineral mix",
+  "Salt",
+  "Limestone (feed-grade calcite)",
+  "Ammonium chloride (feed grade)",
+]);
+const SMALL_INCLUSION_PLACEHOLDER_KG = "10";
+const MAX_REORDER_LEVEL_KG = 1_000_000;
+
+/** Whole grams: the API refuses (422) a level finer than 0.001 kg. */
+function isWholeGrams(value: number): boolean {
+  const grams = value * 1000;
+  return Math.abs(grams - Math.round(grams)) < 1e-6;
+}
+
+const buildReorderSchema = (t: TFn) =>
+  z.object({
+    reorder_level: z
+      .string()
+      .trim()
+      .min(1, t("feedingInventory.validation.levelRequired"))
+      .refine(
+        (raw) => Number.isFinite(Number(raw)) && Number(raw) > 0,
+        t("feedingInventory.validation.levelPositive"),
+      )
+      .refine(
+        (raw) => !(Number(raw) > MAX_REORDER_LEVEL_KG),
+        t("feedingInventory.validation.levelMax"),
+      )
+      .refine(
+        (raw) => !Number.isFinite(Number(raw)) || isWholeGrams(Number(raw)),
+        t("feedingInventory.validation.levelGrams"),
+      ),
+  });
+type ReorderValues = z.infer<ReturnType<typeof buildReorderSchema>>;
+
+/** Set or clear one ingredient's alert level (feeding.rations, the Farm
+ * Manager's and the owner's). Stock below the level counts toward the
+ * manager's one "Buy feed" duty; "No alerts" (null) turns it off. */
+function ReorderLevelDialog({ item, touch = false }: { item: FeedInventoryOut; touch?: boolean }) {
+  const mutationErrorMessage = useMutationError();
+  const [open, setOpen] = useState(false);
+  const queryClient = useQueryClient();
+  const t = useT();
+  const mut = useUpdateInventoryItemApiFeedingInventoryItemIdPatch();
+  const flight = useSingleFlight();
+  const schema = useMemo(() => buildReorderSchema(t), [t]);
+  const current = item.reorder_level === null ? "" : String(item.reorder_level);
+  const {
+    register,
+    handleSubmit,
+    reset,
+    formState: { errors, isSubmitting },
+  } = useForm<ReorderValues>({
+    resolver: zodResolver(schema),
+    defaultValues: { reorder_level: current },
+  });
+  const busy = isSubmitting || flight.pending;
+
+  function openDialog() {
+    // Start from what is stored now, not from an earlier unsaved edit.
+    reset({ reorder_level: current });
+    setOpen(true);
+  }
+
+  async function save(level: number | null) {
+    await flight.run(async () => {
+      const farmScope = captureFarmScope();
+      try {
+        const res = await mut.mutateAsync({ itemId: item.id, data: { reorder_level: level } });
+        if (!farmScope()) return;
+        const stored = res.status === 200 ? res.data.reorder_level : level;
+        toast.success(
+          stored === null
+            ? t("feedingInventory.reorder.offToast", { ingredient: item.ingredient })
+            : t("feedingInventory.reorder.savedToast", {
+                ingredient: item.ingredient,
+                kg: formatPersistedKg(stored),
+              }),
+        );
+        // The level moves the low flag and the manager's duty: refetch both.
+        invalidateFarmData(queryClient);
+        setOpen(false);
+      } catch (err) {
+        if (!farmScope()) return;
+        toast.error(mutationErrorMessage(err));
+      }
+    });
+  }
+
+  function onSubmit(values: ReorderValues) {
+    // The typed decimal, without binary-float noise (12.345, not 12.344999…).
+    return save(Math.round(Number(values.reorder_level) * 1000) / 1000);
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <Button
+        size="sm"
+        variant="outline"
+        className={touch ? "h-11 px-4" : undefined}
+        data-testid={`reorder-edit-${item.id}`}
+        aria-label={t("feedingInventory.reorder.editAria", { ingredient: item.ingredient })}
+        disabled={flight.pending}
+        onClick={openDialog}
+      >
+        {t("feedingInventory.reorder.edit")}
+      </Button>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>
+            {t("feedingInventory.reorder.title", { ingredient: item.ingredient })}
+          </DialogTitle>
+        </DialogHeader>
+        <p className="text-sm text-muted-foreground">{t("feedingInventory.reorder.hint")}</p>
+        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
+          <fieldset disabled={busy} className="contents">
+            <div className="space-y-1.5">
+              <Label htmlFor={`reorder-${item.id}`}>{t("feedingInventory.reorder.label")}</Label>
+              <Input
+                id={`reorder-${item.id}`}
+                type="number"
+                step="0.001"
+                min="0.001"
+                max={MAX_REORDER_LEVEL_KG}
+                inputMode="decimal"
+                placeholder={
+                  SMALL_INCLUSION_INGREDIENTS.has(item.ingredient)
+                    ? SMALL_INCLUSION_PLACEHOLDER_KG
+                    : undefined
+                }
+                aria-invalid={Boolean(errors.reorder_level) || undefined}
+                aria-describedby={errors.reorder_level ? `reorder-${item.id}-error` : undefined}
+                {...register("reorder_level")}
+              />
+              {errors.reorder_level && (
+                <p id={`reorder-${item.id}-error`} role="alert" className="text-sm text-destructive">
+                  {errors.reorder_level.message}
+                </p>
+              )}
+            </div>
+            <DialogFooter className="gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                data-testid={`reorder-off-${item.id}`}
+                // Already off: nothing to turn off.
+                disabled={busy || item.reorder_level === null}
+                onClick={() => void save(null)}
+              >
+                {t("feedingInventory.reorder.noAlerts")}
+              </Button>
+              <Button type="submit" disabled={busy}>
+                {busy ? t("feedingInventory.reorder.saving") : t("feedingInventory.reorder.save")}
+              </Button>
+            </DialogFooter>
           </fieldset>
         </form>
       </DialogContent>
@@ -432,33 +630,60 @@ function MixBatchDialog({
   );
 }
 
+/** Suspense boundary required because the content reads useSearchParams(). */
 export default function InventoryPage() {
   const perms = usePermissions();
   const t = useT();
   return (
-    <PermissionGate
-      perms={perms}
-      perm="feeding.view"
-      label={t("feedingInventory.title")}
-      description={t("feedingInventory.description")}
-      cards={2}
+    <Suspense
+      fallback={
+        <div className="space-y-6" role="status" aria-live="polite">
+          <PageHeader
+            title={t("feedingInventory.title")}
+            description={t("feedingInventory.description")}
+          />
+          <span className="sr-only">{t("feedingInventory.loading")}</span>
+          <PageSkeleton cards={2} />
+        </div>
+      }
     >
-      <InventoryPageContent perms={perms} />
-    </PermissionGate>
+      <PermissionGate
+        perms={perms}
+        perm="feeding.view"
+        label={t("feedingInventory.title")}
+        description={t("feedingInventory.description")}
+        cards={2}
+      >
+        <InventoryPageContent perms={perms} />
+      </PermissionGate>
+    </Suspense>
   );
 }
 
 function InventoryPageContent({ perms }: { perms: PermissionsState }) {
   const { can } = perms;
   const t = useT();
+  const searchParams = useSearchParams();
+  // ?low=1: only the items below their alert level (the "Buy feed" duty's
+  // "Open stock" link). Any other value shows the whole store.
+  const lowOnly = searchParams.get(LOW_STOCK_PARAM) === "1";
   const allowed = can("feeding.view");
   const canManage = can("feeding.manage");
+  // An alert level is the manager's decision, like a pen's ration (the
+  // PATCH needs feeding.rations; the feed crew's feeding.manage is refused).
+  const canSetLevels = can("feeding.rations");
+  // Whoever records money prices a delivery (ui-bug-03, UI-063); the crew
+  // and the Farm Manager receive it unpriced.
+  const canPrice = perms.isOwner || can("finance.manage");
   /** One mix dialog shared by the header action and the empty-state CTA. */
   const [mixOpen, setMixOpen] = useState(false);
   const mixFlight = useSingleFlight();
 
   const query = useListInventoryApiFeedingInventoryGet({ query: { enabled: allowed } });
-  const items = query.data?.status === 200 ? query.data.data : undefined;
+  const allItems = query.data?.status === 200 ? query.data.data : undefined;
+  // The server's low flag is the one rule (stock strictly below a set
+  // level); the page never re-derives it from the numbers.
+  const items = lowOnly ? allItems?.filter((item) => item.below_reorder_level) : allItems;
   const finishedQuery = useListFinishedStockApiFeedingFinishedStockGet({
     query: { enabled: allowed },
   });
@@ -501,6 +726,20 @@ function InventoryPageContent({ perms }: { perms: PermissionsState }) {
       <SectionNav tabs={FEEDING_TABS} active="inventory" ariaLabelKey="feeding.nav.aria" />
 
       <DataTableCard title={t("feedingInventory.stockOnHand")}>
+        {lowOnly && (
+          <div
+            data-testid="low-stock-filter"
+            className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning-tint-border bg-warning-tint/50 px-3 py-2 text-sm"
+          >
+            <span>{t("feedingInventory.lowFilter.showing")}</span>
+            <Link
+              href="/feeding/inventory"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+            >
+              {t("feedingInventory.lowFilter.showAll")}
+            </Link>
+          </div>
+        )}
         {query.isError ? (
           <div role="alert" className="space-y-3">
             <p className="text-sm text-destructive">
@@ -514,6 +753,8 @@ function InventoryPageContent({ perms }: { perms: PermissionsState }) {
           </div>
         ) : items === undefined ? (
           <InlineLoading className="py-4">{t("feedingInventory.loading")}</InlineLoading>
+        ) : items.length === 0 && lowOnly ? (
+          <EmptyState icon={Package} title={t("feedingInventory.lowFilter.empty")} />
         ) : items.length === 0 ? (
           <EmptyState
             icon={Package}
@@ -527,7 +768,7 @@ function InventoryPageContent({ perms }: { perms: PermissionsState }) {
            * Add-stock action without panning. */}
           <div className="space-y-2 md:hidden">
             {items.map((item) => {
-              const low = item.reorder_level !== null && item.qty_on_hand <= item.reorder_level;
+              const low = item.below_reorder_level;
               return (
                 <div
                   key={item.id}
@@ -547,15 +788,21 @@ function InventoryPageContent({ perms }: { perms: PermissionsState }) {
                     </span>
                   </div>
                   <p className="text-xs text-muted-foreground tabular-nums">
-                    {t("feedingInventory.cardMeta", {
-                      category: item.category,
-                      level: item.reorder_level ?? "—",
-                      price: formatMoney(item.last_purchase_price_per_kg),
-                    })}
+                    {item.reorder_level === null
+                      ? t("feedingInventory.cardMetaNoAlerts", {
+                          category: item.category,
+                          price: formatMoney(item.last_purchase_price_per_kg),
+                        })
+                      : t("feedingInventory.cardMeta", {
+                          category: item.category,
+                          level: formatPersistedKg(item.reorder_level),
+                          price: formatMoney(item.last_purchase_price_per_kg),
+                        })}
                   </p>
-                  {canManage && (
-                    <div className="pt-0.5">
-                      <AddStockDialog item={item} touch />
+                  {(canManage || canSetLevels) && (
+                    <div className="flex flex-wrap gap-2 pt-0.5">
+                      {canManage && <AddStockDialog item={item} canPrice={canPrice} touch />}
+                      {canSetLevels && <ReorderLevelDialog item={item} touch />}
                     </div>
                   )}
                 </div>
@@ -571,12 +818,12 @@ function InventoryPageContent({ perms }: { perms: PermissionsState }) {
                 <TableHead className="text-right">{t("feedingInventory.col.onHand")}</TableHead>
                 <TableHead className="text-right">{t("feedingInventory.col.reorderAt")}</TableHead>
                 <TableHead className="text-right">{t("feedingInventory.col.lastPrice")}</TableHead>
-                {canManage && <TableHead />}
+                {(canManage || canSetLevels) && <TableHead />}
               </TableRow>
             </TableHeader>
             <TableBody>
               {items.map((item) => {
-                const low = item.reorder_level !== null && item.qty_on_hand <= item.reorder_level;
+                const low = item.below_reorder_level;
                 return (
                   <TableRow
                     key={item.id}
@@ -595,14 +842,19 @@ function InventoryPageContent({ perms }: { perms: PermissionsState }) {
                       )}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
-                      {item.reorder_level ?? "—"}
+                      {item.reorder_level === null
+                        ? t("feedingInventory.reorder.noAlerts")
+                        : formatPersistedKg(item.reorder_level)}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
                       {formatMoney(item.last_purchase_price_per_kg)}
                     </TableCell>
-                    {canManage && (
+                    {(canManage || canSetLevels) && (
                       <TableCell>
-                        <AddStockDialog item={item} />
+                        <div className="flex flex-wrap justify-end gap-2">
+                          {canManage && <AddStockDialog item={item} canPrice={canPrice} />}
+                          {canSetLevels && <ReorderLevelDialog item={item} />}
+                        </div>
                       </TableCell>
                     )}
                   </TableRow>

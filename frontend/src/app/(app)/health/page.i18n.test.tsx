@@ -14,6 +14,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 import type { HealthEventOut, TaskOut } from "@/api/generated/models";
 import { LANGUAGE_STORAGE_KEY, LanguageProvider, translate } from "@/lib/i18n";
+import { TE_PEN } from "@/lib/i18n/te-glossary";
 import { MIN_PERSISTED_MONEY_MESSAGE } from "@/lib/persisted-numbers";
 import { server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
@@ -27,7 +28,7 @@ vi.mock("next/navigation", () => ({
   useParams: () => ({}),
 }));
 
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 beforeAll(() => {
   Element.prototype.scrollIntoView = vi.fn();
@@ -93,7 +94,7 @@ describe("HealthPage record dialog — Telugu", () => {
     const { dialog } = await openDialogInTelugu();
 
     expect(within(dialog).getByRole("radio", { name: "ఒకే మేక" })).toBeChecked();
-    expect(within(dialog).getByRole("radio", { name: "మొత్తం పెంట" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("radio", { name: `మొత్తం ${TE_PEN.one}` })).toBeInTheDocument();
     expect(within(dialog).getByRole("radio", { name: "కొనుగోలు బ్యాచ్" })).toBeInTheDocument();
     // Required single-animal picker and the ordinary text fields.
     expect(within(dialog).getByText("మేక *")).toBeInTheDocument();
@@ -128,10 +129,10 @@ describe("HealthPage record dialog — Telugu", () => {
     // Spot-check key translations resolve to Telugu, never the raw key or
     // the English fallback.
     expect(translate("te", "health.form.title")).toBe("ఆరోగ్య నమోదు చేర్చు");
-    expect(translate("te", "health.form.withdrawalLabel")).toBe("విత్‌డ్రాయల్ ముగింపు తేదీ");
+    expect(translate("te", "health.form.withdrawalLabel")).toBe("మందు అవశేష కాలం ముగిసే తేదీ");
     expect(translate("te", "health.form.isolationStartedLabel")).toBe("ఐసోలేషన్ ప్రారంభ తేదీ");
     expect(translate("te", "health.validation.withdrawalTooLong", { days: 365 })).toBe(
-      "విత్‌డ్రాయల్ తేదీ నమోదు తర్వాత 365 రోజులు మించకూడదు",
+      "మందు అవశేష కాలం ముగిసే తేదీ నమోదు తర్వాత 365 రోజులు మించకూడదు",
     );
   });
 
@@ -245,10 +246,10 @@ describe("HealthPage log and dialog fragments — Telugu", () => {
     const table = screen.getByRole("table");
     expect(await within(table).findByText("ముక్కు ద్వారా")).toBeInTheDocument();
     expect(within(table).getByText("బ్యాచ్ #7")).toBeInTheDocument();
-    expect(within(table).getByText("పెంట మొత్తం")).toBeInTheDocument();
+    expect(within(table).getByText(`${TE_PEN.one} మొత్తం`)).toBeInTheDocument();
     // Raw wire codes and the old English fragments never survive.
     expect(within(table).queryByText("INTRANASAL")).not.toBeInTheDocument();
-    expect(within(table).queryByText("batch #7")).not.toBeInTheDocument();
+    expect(within(table).queryByText(/^batch #7$/i)).not.toBeInTheDocument();
     expect(within(table).queryByText("bucket-wide")).not.toBeInTheDocument();
     // The record dialog's route select offers the same Telugu family.
     await user.click(await screen.findByRole("button", { name: "నమోదు చేర్చు" }));
@@ -285,7 +286,7 @@ describe("HealthPage log and dialog fragments — Telugu", () => {
     const dialog = await screen.findByRole("dialog", { name: "ఆరోగ్య నమోదు చేర్చు" });
     await user.click(
       within(dialog).getByRole("combobox", {
-        name: "సంబంధిత విధి",
+        name: "సంబంధిత పని",
       }),
     );
     // The option carries the catalog's Telugu due suffix, not "(due …)".
@@ -321,8 +322,8 @@ describe("HealthPage log and dialog fragments — Telugu", () => {
 
     await user.click(await screen.findByRole("button", { name: "నమోదు చేర్చు" }));
     const dialog = await screen.findByRole("dialog", { name: "ఆరోగ్య నమోదు చేర్చు" });
-    await user.click(within(dialog).getByRole("radio", { name: "మొత్తం పెంట" }));
-    await user.click(within(dialog).getByRole("combobox", { name: "పెంట *" }));
+    await user.click(within(dialog).getByRole("radio", { name: `మొత్తం ${TE_PEN.one}` }));
+    await user.click(within(dialog).getByRole("combobox", { name: `${TE_PEN.one} *` }));
     await user.click(await screen.findByRole("option", { name: "సంతానోత్పత్తి" }));
     await user.click(within(dialog).getByRole("button", { name: "లక్ష్య మేకలను సమీక్షించండి" }));
 

@@ -8,7 +8,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { permissionsHandler, server } from "@/test/msw-server";
@@ -28,7 +28,7 @@ vi.mock("next/navigation", () => ({
   useParams: () => ({}),
 }));
 
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 beforeAll(() => {
   // jsdom lacks the pointer-capture/scroll APIs Radix Select relies on.
@@ -234,6 +234,50 @@ describe("FeedingPage plan table", () => {
     expect(within(row).getByText("Bunk-sweep before the night shift.")).toBeInTheDocument();
   });
 
+  it("shows the dry matter each ration carries and its share of body weight", async () => {
+    server.use(
+      planHandler({
+        lines: [
+          {
+            ...LINE_BREEDING,
+            line_id: "BREEDING:MAINTENANCE_75_25:sex:F",
+            recipe_code: "MAINTENANCE_75_25",
+            recipe_name: "Maintenance 75:25",
+            kg_per_head: 1.5,
+            basis: "weight",
+            mean_weight_kg: 30,
+            dm_kg_per_head: 0.902,
+            recipe_dm_pct: 60.15,
+            dmi_target_kg_per_head: 0.9,
+          },
+          {
+            ...LINE_MALE_KIDS,
+            line_id: "MALE_KIDS:FATTENING_50_50:all",
+            kg_per_head: 0.85,
+            basis: "flat",
+            mean_weight_kg: null,
+            dm_kg_per_head: 0.596,
+            recipe_dm_pct: 70.1,
+            dmi_target_kg_per_head: null,
+          },
+        ],
+        records: [],
+      }),
+      recipesHandler(),
+    );
+    renderWithProviders(<FeedingPage />);
+
+    const weighed = (await screen.findByText("Maintenance 75:25")).closest("tr") as HTMLElement;
+    // 0.902 kg of dry matter over a 30 kg mean is 3.0% of body weight.
+    expect(
+      within(weighed).getByText("approx. 0.90 kg dry matter, 3.0% of body weight"),
+    ).toBeInTheDocument();
+    // An unweighed line has no weight to relate it to: dry matter only.
+    const flat = rowOf("Fattening 50/50");
+    expect(within(flat).getByText("approx. 0.60 kg dry matter")).toBeInTheDocument();
+    expect(within(flat).queryByText(/of body weight/)).not.toBeInTheDocument();
+  });
+
   it("keeps a flat unnoted line as terse as before", async () => {
     server.use(
       planHandler({
@@ -248,6 +292,7 @@ describe("FeedingPage plan table", () => {
 
     const row = (await screen.findByText("Lactating 60/40")).closest("tr") as HTMLElement;
     expect(within(row).queryByText(/scaled from mean/)).not.toBeInTheDocument();
+    expect(within(row).queryByText(/dry matter/)).not.toBeInTheDocument();
     expect(within(row).getAllByRole("cell")[1]).toHaveTextContent("Lactating 60/40");
   });
 
@@ -487,7 +532,7 @@ describe("FeedingPage errors and RBAC", () => {
     expect(await screen.findByText("Lactating 60/40")).toBeInTheDocument();
 
     expect(screen.queryByRole("button", { name: "Record dispensing" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Daily ration/ })).not.toBeInTheDocument();
     // Recipes are only fetched for managers (dispense dialog select).
     expect(recipesCalls).toBe(0);
   });
@@ -921,6 +966,8 @@ describe("FeedingPage dispense dialog", () => {
   });
 });
 
+// feeding-02: the editor is the bucket card's "Daily ration" action (one per
+// bucket), no longer an Edit on each plan line.
 describe("FeedingPage kg/head override dialog", () => {
   let settingsBody: Record<string, unknown> | null;
 
@@ -941,7 +988,7 @@ describe("FeedingPage kg/head override dialog", () => {
     const user = userEvent.setup();
     await renderLoaded();
 
-    await user.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+    await user.click(screen.getByRole("button", { name: "Daily ration — Breeding" }));
     const dialog = await screen.findByRole("dialog");
     const input = within(dialog).getByLabelText(/kg per head per day/);
     await user.clear(input);
@@ -956,7 +1003,7 @@ describe("FeedingPage kg/head override dialog", () => {
     const user = userEvent.setup();
     await renderLoaded();
 
-    await user.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+    await user.click(screen.getByRole("button", { name: "Daily ration — Breeding" }));
     const dialog = await screen.findByRole("dialog");
     const input = within(dialog).getByLabelText(/kg per head per day/);
     await user.clear(input);
@@ -969,11 +1016,11 @@ describe("FeedingPage kg/head override dialog", () => {
     expect(settingsBody).toBeNull();
   });
 
-  it("saves the new ration for the row's bucket", async () => {
+  it("saves the new ration for the card's bucket", async () => {
     const user = userEvent.setup();
     await renderLoaded();
 
-    await user.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+    await user.click(screen.getByRole("button", { name: "Daily ration — Breeding" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Daily ration — Breeding")).toBeInTheDocument();
 
@@ -995,7 +1042,7 @@ describe("FeedingPage kg/head override dialog", () => {
     );
     const user = userEvent.setup();
     await renderLoaded();
-    await user.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+    await user.click(screen.getByRole("button", { name: "Daily ration — Breeding" }));
     const dialog = await screen.findByRole("dialog");
     const input = within(dialog).getByLabelText(/kg per head per day/);
     await user.clear(input);
@@ -1028,7 +1075,7 @@ describe("FeedingPage kg/head override dialog", () => {
     const user = userEvent.setup();
     await renderLoaded();
 
-    await user.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+    await user.click(screen.getByRole("button", { name: "Daily ration — Breeding" }));
     let dialog = await screen.findByRole("dialog");
     const input = within(dialog).getByLabelText(/kg per head per day/);
     await user.clear(input);
@@ -1037,7 +1084,7 @@ describe("FeedingPage kg/head override dialog", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await waitFor(() => expect(currentKg).toBe(1.8));
 
-    await user.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+    await user.click(screen.getByRole("button", { name: "Daily ration — Breeding" }));
     dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByLabelText(/kg per head per day/)).toHaveValue(1.8);
   });
@@ -1061,7 +1108,7 @@ describe("FeedingPage kg/head override dialog", () => {
     const { queryClient } = renderWithProviders(<FeedingPage />);
     await screen.findByText("Lactating 60/40");
 
-    await user.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+    await user.click(screen.getByRole("button", { name: "Daily ration — Breeding" }));
     let dialog = await screen.findByRole("dialog");
     const input = within(dialog).getByLabelText(/kg per head per day/);
     await user.clear(input);
@@ -1077,7 +1124,7 @@ describe("FeedingPage kg/head override dialog", () => {
     expect(input).toHaveValue(1.8);
 
     await user.keyboard("{Escape}");
-    await user.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+    await user.click(screen.getByRole("button", { name: "Daily ration — Breeding" }));
     dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByLabelText(/kg per head per day/)).toHaveValue(2.2);
   });
@@ -1097,7 +1144,7 @@ describe("FeedingPage kg/head override dialog", () => {
     );
     const user = userEvent.setup();
     await renderLoaded();
-    await user.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+    await user.click(screen.getByRole("button", { name: "Daily ration — Breeding" }));
     const dialog = await screen.findByRole("dialog");
     const input = within(dialog).getByLabelText(/kg per head per day/);
     await user.clear(input);
@@ -1108,7 +1155,7 @@ describe("FeedingPage kg/head override dialog", () => {
 
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    const trigger = screen.getAllByRole("button", { name: "Edit" })[0];
+    const trigger = screen.getByRole("button", { name: "Daily ration — Breeding" });
     expect(trigger).toBeDisabled();
     await user.click(trigger);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

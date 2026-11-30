@@ -44,7 +44,8 @@ test.describe("purchases", () => {
     expect(batchId).toBeTruthy();
 
     // Batch detail: the stubbed animals sit in QUARANTINE and the protocol
-    // schedule is listed, ending with the day-45 release to FOUNDATION.
+    // schedule is listed, ending with the day-45 release to Foundation (the
+    // pen's label: duty titles never show a raw pen code).
     await row.getByRole("button", { name: "View" }).click();
     const detail = page.getByRole("dialog", { name: `Batch #${batchId}` });
     await expect(detail).toBeVisible();
@@ -61,7 +62,7 @@ test.describe("purchases", () => {
       detail.getByRole("heading", { name: "Open quarantine tasks (11)" }),
     ).toBeVisible();
     await expect(
-      detail.getByText(/Day 45: 10% zinc sulfate footbath → release to FOUNDATION/),
+      detail.getByText(/Day 45: 10% zinc sulfate footbath → release to Foundation/),
     ).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(detail).toBeHidden();

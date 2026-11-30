@@ -17,7 +17,7 @@ import { createTestQueryClient, renderWithProviders } from "@/test/render";
 import PlannerPage from "./page";
 
 const toastMocks = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
-vi.mock("sonner", () => ({ toast: toastMocks }));
+vi.mock("@/lib/toast", () => ({ toast: toastMocks }));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),

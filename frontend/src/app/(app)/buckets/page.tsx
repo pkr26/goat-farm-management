@@ -66,6 +66,11 @@ function BucketCard({ row, canViewAnimals }: { row: BucketBoardRow; canViewAnima
         </CardTitle>
         <p className="text-sm text-muted-foreground">
           {enumLabel("bucket", row.bucket)} · {formatNumber(row.daily_kg_per_head, RATION_FORMAT_OPTIONS)} kg/head/day · {row.who}
+          {row.ration_fixed && (
+            <Badge variant="info" className="ml-2" data-fixed="true" data-testid="bucket-ration-fixed">
+              {t("buckets.rationFixed")}
+            </Badge>
+          )}
         </p>
         {row.exit_rule && (
           <p className="text-xs text-muted-foreground">

@@ -12,4 +12,12 @@ export interface FeedRecipeOut {
   name: string;
   description: string | null;
   lines?: FeedRecipeLineOut[];
+  /** Dry matter, % of the as-fed mass: the figure the feeding plan converts dry-matter rations with (green fodder 25%, dry fodder 88%, concentrate 90%). */
+  dm_pct?: number | null;
+  /** Calcium:phosphorus ratio (x:1) from typical book values on a dry-matter basis, with a conservative Ca 20 / P 12 mineral mixture, truncated to two decimals (never rounded up, so 1.996 is 1.99); null when an ingredient has no book value. Against urinary stones the male finisher (fed from day 91) needs at least 2:1; the 61-90-day male grower ration awaits a vet decision. */
+  ca_p_ratio?: number | null;
+  /** Salt, kg per 100 kg as fed. */
+  salt_pct?: number | null;
+  /** The recipe's lines carry a urinary acidifier (ammonium chloride): a male-finisher ration that must not be fed to pregnant or lactating does. */
+  urinary_acidifier?: boolean;
 }

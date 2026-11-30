@@ -7,9 +7,11 @@ role or to them personally (the owner sees everything); only the actionable
 awaiting-review queue is farm-wide for tasks.verify holders. Completed
 history remains assignment-scoped. Duties whose completion means recording data (ULTRASOUND,
 KIDDING_DUE, VACCINE, DEWORMING) must be closed through their linked form,
-not the bare complete endpoint.
+not the bare complete endpoint. The generated monthly weighing round closes
+only once a weight has been recorded for it (or is skipped with a reason).
 """
 
+from datetime import timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -33,6 +35,7 @@ from ..models import (
     TaskCategory,
     TaskStatus,
     User,
+    WeightRecord,
 )
 from ..schemas.common import (
     COMMON_ERROR_RESPONSES,
@@ -66,6 +69,8 @@ from ..services import (
     task_scope,
     verify_task,
 )
+from ..services.animals import awaits_batch_release, quarantine_kids_of_batch_clause
+from ..services.kidding import DEPENDENT_KID_BUCKETS
 from ..utils import today
 from ._shared import TASK_LOADS, task_action_url, task_out, visible_to
 
@@ -90,6 +95,19 @@ FORM_LINKED_TASK_CATEGORIES = frozenset(
         TaskCategory.VACCINE.value,
         TaskCategory.DEWORMING.value,
     }
+)
+
+# The monthly herd weighing round (services/cadence.py
+# ``monthly_weighing_round``) closes on weights, not on a bare Done: it
+# completes only once the farm holds at least one weight dated from this many
+# days before the round's due date up to today. The lead takes a farm that
+# weighs a few days before the sweep issues the round. Skipping with a reason
+# stays open, so a farm with a broken scale closes the round honestly.
+WEIGHING_EVIDENCE_LEAD_DAYS = 7
+# 409 detail for that refusal, byte-pinned in the frontend's
+# server-error-phrases.ts (serverErrors.weighingNeedsWeights).
+WEIGHING_NEEDS_WEIGHTS_DETAIL = (
+    "Record the weights first (animal page › Record weight), or skip this round with a reason"
 )
 
 # Display enrichment loads (TASK_LOADS), task_action_url, task_out and
@@ -134,6 +152,39 @@ async def _lock_farm_for_recurring_transition(
         await lock_manual_task_queue(db, farm)
 
 
+async def _lock_queue_for_quarantine_release(
+    db: AsyncSession,
+    farm: Farm,
+    task_id: int,
+) -> None:
+    """Take the manual-duty queue mutex before a batch release's animal locks.
+
+    A release now adds tasks of its own (hfu-02): the catch-up round for the
+    CCPP/HS the herd had during quarantine, and the successor of a recurring
+    herd round the released animals' protocol doses complete. Like every
+    task-spawning transition it takes the mutex first (FARM -> ANIMAL ->
+    TASK); the mutex also serializes the release with the cadence sweep and
+    with round starts, so no round is declared from the batch's pre-release
+    buckets while the release runs. Category and batch link are immutable, so
+    the lock-free discovery read is safe.
+    """
+    if not 1 <= task_id <= MAX_INT32_ID:
+        return
+    target = (
+        await db.execute(
+            select(Task.category, Task.purchase_batch_id).where(
+                Task.id == task_id, Task.farm_id == farm.id
+            )
+        )
+    ).one_or_none()
+    if (
+        target is not None
+        and target.category == TaskCategory.BUCKET_MOVE.value
+        and target.purchase_batch_id is not None
+    ):
+        await lock_manual_task_queue(db, farm)
+
+
 async def _get_task(
     db: AsyncSession, farm: Farm, task_id: int, *, for_update: bool = False
 ) -> Task:
@@ -166,7 +217,9 @@ async def _lock_completion_animals(
     the immutable target columns needed to acquire the canonical first locks.
     The caller locks and re-checks the Task afterwards. Every multi-animal
     scope uses one ordered SELECT so overlapping quarantine/weaning requests
-    cannot lock the same goats in opposite orders.
+    cannot lock the same goats in opposite orders. A batch release then takes
+    one more ordered SELECT for the kids born in quarantine that a kidding
+    committed while the first one waited (breeding-01).
     """
     if not 1 <= task_id <= MAX_INT32_ID:
         return []
@@ -185,15 +238,32 @@ async def _lock_completion_animals(
     batch_lock_id: int | None = None
     if target.category == TaskCategory.BUCKET_MOVE.value and target.purchase_batch_id is not None:
         batch_lock_id = int(target.purchase_batch_id)
-        animal_filter = and_(
-            Animal.purchase_batch_id == target.purchase_batch_id,
-            Animal.status == AnimalStatus.ACTIVE.value,
+        # The batch's ACTIVE animals and, in the same ordered statement, the
+        # kids born in quarantine to them (breeding-01): the release moves
+        # those too, and they belong to no batch.
+        animal_filter = or_(
+            and_(
+                Animal.purchase_batch_id == target.purchase_batch_id,
+                Animal.status == AnimalStatus.ACTIVE.value,
+            ),
+            quarantine_kids_of_batch_clause(batch_lock_id),
         )
     elif target.category == TaskCategory.WEANING.value and target.animal_id is not None:
         # Kids await weaning in RECOVERY with the dam; the completion's
         # weaning branch moves exactly those animals, and an animal the route
-        # never locked can never be moved by the completion.
-        young_buckets = (Bucket.RECOVERY.value,)
+        # never locked can never be moved by the completion. A litter born in
+        # quarantine waits in QUARANTINE until the batch release moves it to
+        # RECOVERY with the dam (breeding-01), so lock those kids too: when a
+        # release holds the dam and her kids while this statement waits, its
+        # snapshot still has them in QUARANTINE. Locked here, each kid row is
+        # re-checked at its committed RECOVERY version once the release
+        # commits, and the weaning takes the kids with their dam. Matching
+        # RECOVERY alone would return the released dam without them: she
+        # would rest and they would be left behind in RECOVERY. A dam still
+        # awaiting her batch's release is refused by the completion, and the
+        # weaning of any other dam moves only kids in RECOVERY, so a kid
+        # locked in QUARANTINE is never moved.
+        young_buckets = DEPENDENT_KID_BUCKETS
         animal_filter = or_(
             Animal.id == target.animal_id,
             and_(
@@ -218,6 +288,33 @@ async def _lock_completion_animals(
         ).scalars()
     )
 
+    if batch_lock_id is not None:
+        # breeding-01: the statement above finds its rows in the snapshot it
+        # started with. A kidding of a batch dam that held her row (kiddings
+        # lock the parents first) and committed while that statement waited
+        # for it hands back the dam re-checked, but never the kids it
+        # inserted: the release would move her to RECOVERY and leave them in
+        # QUARANTINE behind a DONE release duty. Now that every bought animal
+        # of the batch is locked, no further kid of theirs can be inserted
+        # (the kidding's parent lock and the kid's dam FK KEY SHARE both wait
+        # for this transaction), so one more statement, with a fresh
+        # snapshot, sees every kid born in quarantine to them. Rows already
+        # held are re-locked at no cost and merged by id.
+        late_kids = (
+            await db.execute(
+                select(Animal)
+                .where(
+                    Animal.farm_id == farm.id,
+                    quarantine_kids_of_batch_clause(batch_lock_id),
+                )
+                .order_by(Animal.id)
+                .with_for_update()
+            )
+        ).scalars()
+        by_id = {animal.id: animal for animal in locked_animals}
+        by_id.update({kid.id: kid for kid in late_kids})
+        locked_animals = [by_id[animal_id] for animal_id in sorted(by_id)]
+
     # Serialize against skip_pending_tasks_for_empty_batch, which locks
     # animal -> batch -> tasks (ascending id). This path then locks the
     # release duty — always the HIGHEST id in the protocol series — before
@@ -237,19 +334,60 @@ async def _lock_completion_animals(
 
 
 async def _batch_has_active_animal(db: AsyncSession, farm: Farm, purchase_batch_id: int) -> bool:
-    """Does the purchase batch still hold at least one ACTIVE animal?"""
+    """Does the purchase batch still hold at least one ACTIVE animal, or a
+    kid born in quarantine to one of its animals that only the batch's
+    release can move on (breeding-01)?"""
     remaining = (
         await db.execute(
             select(Animal.id)
             .where(
                 Animal.farm_id == farm.id,
-                Animal.purchase_batch_id == purchase_batch_id,
-                Animal.status == AnimalStatus.ACTIVE.value,
+                or_(
+                    and_(
+                        Animal.purchase_batch_id == purchase_batch_id,
+                        Animal.status == AnimalStatus.ACTIVE.value,
+                    ),
+                    quarantine_kids_of_batch_clause(purchase_batch_id),
+                ),
             )
             .limit(1)
         )
     ).scalar_one_or_none()
     return remaining is not None
+
+
+def _is_herd_weighing_round(task: Task) -> bool:
+    """The generated herd-level weighing round (no animal, no purchase batch)."""
+    return (
+        task.auto_generated
+        and task.category == TaskCategory.WEIGHING.value
+        and task.animal_id is None
+        and task.purchase_batch_id is None
+    )
+
+
+async def _farm_has_round_weights(db: AsyncSession, farm: Farm, task: Task) -> bool:
+    """Does the farm hold a weight dated inside the round's evidence window?
+
+    The window runs from WEIGHING_EVIDENCE_LEAD_DAYS before the round's due
+    date through the farm's today, so an overdue round takes weights recorded
+    after its due date. This is an evidence floor (one weight), not a
+    coverage check. The probe is tenant-scoped by farm_id and lock-free: no
+    API route or retention pass deletes a weight record, so one seen here
+    stays.
+    """
+    probe = (
+        await db.execute(
+            select(WeightRecord.id)
+            .where(
+                WeightRecord.farm_id == farm.id,
+                WeightRecord.date >= task.due_date - timedelta(days=WEIGHING_EVIDENCE_LEAD_DAYS),
+                WeightRecord.date <= today(farm.timezone),
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    return probe is not None
 
 
 def _require_locked_linked_animal_active(task: Task, locked_animals: list[Animal]) -> None:
@@ -690,6 +828,7 @@ async def complete(
         # This includes batch quarantine release and a weaning doe plus all of her
         # eligible kids, not only Task.animal_id.
         await _lock_farm_for_recurring_transition(db, farm, task_id)
+        await _lock_queue_for_quarantine_release(db, farm, task_id)
         locked_animals = await _lock_completion_animals(db, farm, task_id)
         task = await _get_task(db, farm, task_id, for_update=True)
         if task.status != TaskStatus.PENDING.value:
@@ -720,6 +859,12 @@ async def complete(
             farm.timezone
         ):
             raise lifecycle_conflict(detail="This duty is not due yet")
+        # The herd weighing round records weights: a bare Done with none
+        # recorded would close it with weight_records unchanged, so rations,
+        # the 22 kg doeling and 24 kg sale lines keep reading old weights.
+        # Skip (with a reason) remains the honest close when it cannot be done.
+        if _is_herd_weighing_round(task) and not await _farm_has_round_weights(db, farm, task):
+            raise lifecycle_conflict(detail=WEIGHING_NEEDS_WEIGHTS_DETAIL)
         try:
             await complete_task(
                 db,
@@ -799,6 +944,30 @@ async def skip(
             raise lifecycle_conflict(
                 detail=(
                     "Quarantine protocol duties cannot be skipped; complete the required workflow"
+                ),
+            )
+        linked_dam = next(
+            (animal for animal in locked_animals if animal.id == task.animal_id),
+            None,
+        )
+        if (
+            task.auto_generated
+            and task.category in (TaskCategory.WEANING.value, TaskCategory.BUCKET_MOVE.value)
+            and task.breeding_record_id is not None
+            and linked_dam is not None
+            and await awaits_batch_release(db, linked_dam)
+        ):
+            # breeding-01: a dam that kidded in her purchase quarantine. Her
+            # weaning (or, with no kid left, postpartum) duty is what takes
+            # her and her litter out of RECOVERY once the batch release has
+            # put them there; skipping it now would strand them there for
+            # good. A home-bred or released dam the owner put in the
+            # quarantine pen by override has no release coming, so her duties
+            # keep the ordinary skip rules below.
+            raise lifecycle_conflict(
+                detail=(
+                    "This duty moves the dam and her kids on after their quarantine "
+                    "release; complete it once they are released"
                 ),
             )
         if (

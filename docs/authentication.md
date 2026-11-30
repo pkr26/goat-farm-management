@@ -49,6 +49,45 @@ Manager, Accountant, Auditor — all editable, plus custom roles). `GET
 /api/auth/permissions` returns the caller's effective set for the active farm; the nav
 and buttons mirror it.
 
+Generated duties route to a preset role by category (`TASK_CATEGORY_ROLE_MAP` in
+`backend/app/permissions.py`). Two maps beside it are the function-level authorization
+rules for those duties: `TASK_CATEGORY_ACTION_PERMISSIONS` says what the assignee must
+be able to do (for example, the form a duty is closed through) and
+`TASK_CATEGORY_CONTEXT_PERMISSIONS` says what the assignee must be able to open to
+understand it. Every task category appears in both maps, and a test holds each routed
+preset to their union plus `tasks.view` / `tasks.complete`. So the Animal Mover, who
+gets the monthly weighing round, records weights (`animals.weight`). The Veterinarian,
+who runs the 45-day quarantine protocol, can open purchase batches (`purchases.view`,
+read-only). That also shows her the purchase price, supplier and purchase date on
+animal records. Farms seeded before these grants received them through Alembic revision
+`7c3a5e9b1d24`, which applied to every live Mover and Veterinarian role, customised
+ones included.
+
+Two feeding decisions are kept away from the feed crew (ISO/IEC 27001:2022 A.5.3,
+segregation of duties; OWASP ASVS 5.0 8.2.1). Fixing or resetting a pen's daily ration
+(`POST /api/feeding/settings`, `DELETE /api/feeding/settings/{bucket}`) needs
+`feeding.rations` ("Set pen daily rations, correct any feeding entry"), which the Farm
+Manager preset holds and the Feeder preset never does. `feeding.manage` ("Record dispensing, mix batches, receive
+stock") no longer sets rations. Receiving feed stays a crew job, but a price on a
+delivery (`price_per_kg` on `POST /api/feeding/inventory/{item_id}/add`, ₹0 included)
+books a FEED expense. So it also needs `finance.manage`, which the owner and the
+Accountant hold. Anyone else gets a 403 (`PERMISSION_DENIED`, detail "Only someone who
+records money can enter a feed price"), nothing changes, and the Idempotency-Key stays
+unclaimed, so the delivery can be resent without the price. Farms seeded before this
+split received `feeding.rations` through Alembic revision `424858f3be22`. It applied to
+every live Farm Manager role that held `feeding.manage` and `feeding.view`. Custom roles
+are not granted it. The migration log lists every other live role that holds
+`feeding.manage` (the Feeder excepted), so the owner can review them.
+
+A mistaken feeding entry is cancelled, never edited or deleted
+(`POST /api/feeding/records/{record_id}/void`, ui-bug-04). It needs `feeding.manage`.
+The person who recorded the entry may cancel it on the farm day it is dated; the owner
+and anyone holding `feeding.rations` may cancel or correct any entry on any day. Anyone
+else gets a 403 (detail "Only a manager can cancel another worker's feeding entry or one
+from an earlier day"). The cancel returns exactly the stock the entry debited and keeps
+the entry in history with its reason; a correction records the replacement for the same
+date in the same transaction.
+
 ## Legacy password imports
 
 Legacy `pbkdf2_sha256$iterations$salt_hex$digest_hex` password hashes (pre-migration

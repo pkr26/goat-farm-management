@@ -8,10 +8,12 @@ from datetime import date, timedelta
 from typing import TYPE_CHECKING, TypedDict
 
 from ..characters import FORBIDDEN_TEXT_CHARS
-from .enums import BreedingOutcome, TaskCategory
+from .enums import BreedingOutcome, ServiceOrigin, TaskCategory
 from .species import GOAT_PROFILE
 
 if TYPE_CHECKING:
+    from sqlalchemy.sql.elements import ColumnElement
+
     from .breeding import BreedingRecord
     from .purchases import PurchaseBatch
 
@@ -44,13 +46,45 @@ ASSESSED_OUTCOMES = frozenset(
 )
 
 
+def is_herd_recorded_service(record: BreedingRecord) -> bool:
+    """A service the farm observed: a herd service with its real date.
+
+    breeding-01: a pregnancy recorded from an off-farm (EXTERNAL) service or
+    from an estimated service date is created already confirmed. Counting it
+    would credit the herd with a conception it never attempted, and its date
+    is a guess, so it stays out of the conception and first-cycle KPIs, the
+    buck's open-service count, the simulation calibration and the
+    purchase-date chronology. Its kidding, parity and litter count as usual.
+    An unsaved row (no column defaults applied yet) reads as a herd service.
+    """
+    return record.service_origin != ServiceOrigin.EXTERNAL.value and not (
+        record.service_date_estimated
+    )
+
+
+def herd_recorded_service_clause() -> ColumnElement[bool]:
+    """SQL twin of :func:`is_herd_recorded_service`."""
+    from sqlalchemy import and_
+
+    from .breeding import BreedingRecord
+
+    return and_(
+        BreedingRecord.service_origin == ServiceOrigin.HERD.value,
+        BreedingRecord.service_date_estimated.is_(False),
+    )
+
+
 def conception_rate(records: Iterable[BreedingRecord]) -> float | None:
     """Conceived / assessed breedings. Percent or ``None`` when none were assessed.
 
     ``GET /api/dashboard/reports`` computes the same metric in SQL from
-    ``CONCEIVED_OUTCOMES``; the two implementations must never drift.
+    ``CONCEIVED_OUTCOMES`` over herd-recorded services
+    (``herd_recorded_service_clause``); the two implementations must never
+    drift.
     """
-    completed = [r for r in records if r.outcome in ASSESSED_OUTCOMES]
+    completed = [
+        r for r in records if r.outcome in ASSESSED_OUTCOMES and is_herd_recorded_service(r)
+    ]
     if not completed:
         return None
     conceived = sum(1 for r in completed if r.outcome in CONCEIVED_OUTCOMES)

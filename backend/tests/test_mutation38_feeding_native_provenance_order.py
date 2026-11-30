@@ -74,5 +74,6 @@ async def test_displayed_breeding_sex_order_survives_real_grouping_plan_options(
         lines = await feeding_plan(db, farm, today())
         assert [line["segment"] for line in lines] == ["FEMALE", "MALE"], lines
         assert [line["heads"] for line in lines] == [3, 1]
-        assert [line["kg_per_head"] for line in lines] == [1.2, 1.7]
+        # Unweighed: the 1.5 kg seeded BREEDING rate, bucks + 0.5 kg.
+        assert [line["kg_per_head"] for line in lines] == [1.5, 2.0]
         assert sum(line["heads"] for line in lines) == 4

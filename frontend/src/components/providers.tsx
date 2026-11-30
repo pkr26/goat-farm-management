@@ -9,6 +9,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider } from "@/lib/auth-context";
 import { LanguageProvider, type Language } from "@/lib/i18n";
 import { DocumentTitleSync } from "@/components/document-title-sync";
+import { ToastScopeFence } from "@/components/toast-scope-fence";
 
 export function Providers({
   children,
@@ -46,10 +47,11 @@ export function Providers({
               {children}
               {/* top-center: on phones the top-right corner is the least
                * visible spot (thumb reach + notch), and it stays out of the
-               * way on desktop too. richColors stays off: the toast hues
-               * come from the app's status tokens (see ui/sonner.tsx), not
-               * the library palette. */}
+               * way on desktop too. The toast hues come from the app's
+               * status tokens through sonner's rich-colour variables (see
+               * ui/sonner.tsx), not the library palette. */}
               <Toaster position="top-center" />
+              <ToastScopeFence />
             </TooltipProvider>
           </LanguageProvider>
         </AuthProvider>

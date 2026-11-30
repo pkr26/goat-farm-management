@@ -16,6 +16,7 @@ from app.schemas.health import (
     HealthRoundTargetChangeIn,
     ScheduleTemplateOut,
 )
+from app.services.young_stock import NEXT_DUE_SHORT_GAP_FLOOR_DAYS
 
 from .conftest import owner_with_farm
 
@@ -62,6 +63,19 @@ def test_bulk_round_component_accepts_its_wire_limit_and_rejects_one_more() -> N
     with pytest.raises(ValidationError) as rejected:
         HealthBulkTargetIn.model_validate({**payload, "round_component": "x" * 121})
     assert any(error["loc"] == ("round_component",) for error in rejected.value.errors())
+
+
+def test_bulk_partial_review_is_a_strict_opt_in_for_a_linked_duty() -> None:
+    """health-05: allow_partial chunks a herd round's pen; it needs the duty."""
+    payload = {"scope": "bucket", "bucket": "FOUNDATION"}
+    assert HealthBulkTargetIn.model_validate(payload).allow_partial is False
+    linked = HealthBulkTargetIn.model_validate({**payload, "task_id": 1, "allow_partial": True})
+    assert linked.allow_partial is True
+    with pytest.raises(ValidationError, match="allow_partial requires a linked herd duty"):
+        HealthBulkTargetIn.model_validate({**payload, "allow_partial": True})
+    with pytest.raises(ValidationError) as coerced:
+        HealthBulkTargetIn.model_validate({**payload, "task_id": 1, "allow_partial": "true"})
+    assert any(error["loc"] == ("allow_partial",) for error in coerced.value.errors())
 
 
 @pytest.mark.parametrize(
@@ -170,6 +184,11 @@ async def test_seeded_schedule_projection_preserves_the_native_attribute_adapter
                     VaccineTemplate.name,
                     VaccineTemplate.timing_note,
                     literal(event_type).label("event_type"),
+                    # hfu-16: neither programme has a booster interval, so
+                    # its next-due confirmation threshold is the floor and
+                    # no booster round asks for it.
+                    literal(NEXT_DUE_SHORT_GAP_FLOOR_DAYS).label("next_due_short_gap_days"),
+                    literal(False).label("booster_round"),
                 ).where(VaccineTemplate.name == template_name)
             )
         ).one()

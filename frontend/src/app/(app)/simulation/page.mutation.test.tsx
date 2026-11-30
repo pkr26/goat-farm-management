@@ -13,7 +13,7 @@ import { renderWithProviders } from "@/test/render";
 import SimulationPage from "./page";
 
 const toastMocks = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
-vi.mock("sonner", () => ({ toast: toastMocks }));
+vi.mock("@/lib/toast", () => ({ toast: toastMocks }));
 
 // Router.replace is asserted with exact URLs (scenario paging writes
 // `?scenarios=<offset>`); the params object is swapped per test for

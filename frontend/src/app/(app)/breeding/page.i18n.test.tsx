@@ -24,7 +24,7 @@ vi.mock("next/navigation", () => ({
   useParams: () => ({}),
 }));
 
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 beforeAll(() => {
   Element.prototype.scrollIntoView = vi.fn();
@@ -146,5 +146,96 @@ describe("BreedingPage add-breeding dialog — Telugu", () => {
     ).toBe(
       "No eligible bucks are available. Bucks on hold, in quarantine, or otherwise restricted cannot be selected.",
     );
+  });
+});
+
+// breeding-09 (fe-livestock-7): the sire of a record with no herd buck reads
+// in Telugu too, in the register and in the ultrasound dialog.
+describe("BreedingPage records with no herd buck — Telugu", () => {
+  it("names the semen buck, its method and an off-farm buck in Telugu", async () => {
+    server.use(
+      http.get("/api/breeding", () =>
+        HttpResponse.json({
+          records: [
+            { ...RECORD, id: 41, method: "AI", buck_id: null, buck_tag: null, semen_sire_name: null },
+            { ...RECORD, id: 42, method: "NATURAL", buck_id: null, buck_tag: null },
+          ],
+          candidate_availability: { eligible_doe_count: 1, eligible_buck_count: 1 },
+          total: 2,
+          limit: 50,
+          offset: 0,
+        }),
+      ),
+    );
+    window.localStorage.setItem(LANGUAGE_STORAGE_KEY, "te");
+    const user = userEvent.setup();
+    renderWithProviders(
+      <LanguageProvider>
+        <BreedingPage />
+      </LanguageProvider>,
+    );
+    const table = within(await screen.findByRole("table"));
+    expect(await table.findByText("వీర్యం ఇచ్చిన మగ మేక పేరు నమోదు కాలేదు")).toBeInTheDocument();
+    expect(table.getByText("బయటి మగ మేక")).toBeInTheDocument();
+    expect(table.getByTestId("breeding-method-chip")).toHaveTextContent("AI");
+    expect(screen.getByRole("table").textContent).not.toMatch(/#null|Semen buck|Off-farm/);
+
+    const aiRow = table.getByText("వీర్యం ఇచ్చిన మగ మేక పేరు నమోదు కాలేదు").closest("tr")!;
+    await user.click(
+      within(aiRow as HTMLElement).getByRole("button", {
+        name: translate("te", "breeding.ultrasound.title"),
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText(/^ఆడ మేక G-010 · .+ న AI · వీర్యం ఇచ్చిన మగ మేక: నమోదు కాలేదు/),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the new sire strings in Telugu, never the raw key", () => {
+    const male = translate("te", "breeding.noun.male");
+    expect(translate("te", "breeding.sire.semenNotRecorded", { noun: male })).toBe(
+      "వీర్యం ఇచ్చిన మగ మేక పేరు నమోదు కాలేదు",
+    );
+    expect(translate("te", "breeding.sire.offFarm", { noun: male })).toBe("బయటి మగ మేక");
+    expect(translate("te", "breeding.sire.offFarmPhrase", { noun: male })).toBe("బయటి మగ మేక");
+    expect(translate("te", "breeding.sire.notRecorded")).toBe("నమోదు కాలేదు");
+    expect(translate("en", "breeding.sire.offFarmPhrase", { noun: "buck" })).toBe(
+      "an off-farm buck",
+    );
+  });
+});
+
+describe("BreedingPage pregnancy from an off-farm or unrecorded service — Telugu (breeding-01)", () => {
+  it("renders the dialog's labels, modes and errors in Telugu", async () => {
+    window.localStorage.setItem(LANGUAGE_STORAGE_KEY, "te");
+    const user = userEvent.setup();
+    renderWithProviders(
+      <LanguageProvider>
+        <BreedingPage />
+      </LanguageProvider>,
+    );
+    await user.click(
+      await screen.findByRole("button", { name: translate("te", "breeding.pregnancy.open") }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: translate("te", "breeding.pregnancy.title"),
+    });
+    expect(within(dialog).getByRole("button", { name: "ఆడ మేక *" })).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(translate("te", "breeding.pregnancy.mode.monthsPregnant")),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByLabelText(translate("te", "breeding.pregnancy.confirmedOnLabel")),
+    ).toBeInTheDocument();
+    await user.click(
+      within(dialog).getByRole("button", { name: translate("te", "breeding.pregnancy.submit") }),
+    );
+    expect(
+      await within(dialog).findByText(
+        translate("te", "breeding.pregnancy.validation.selectDoe", { noun: "ఆడ మేక" }),
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByText("Record pregnancy")).not.toBeInTheDocument();
   });
 });

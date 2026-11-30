@@ -27,6 +27,13 @@ from .models import (
     TaskStatus,
     VaccineTemplate,
 )
+from .models.feed_rules import (
+    AMMONIUM_CHLORIDE_INGREDIENT,
+    GOAT_BUCKET_KG_PER_HEAD,
+    LIMESTONE_INGREDIENT,
+    MINERAL_MIX_INGREDIENT,
+    SALT_INGREDIENT,
+)
 from .models.species import GOAT_PROFILE
 from .permissions import (
     ROLE_PRESETS,
@@ -49,7 +56,11 @@ _MIN_BREEDING_WEIGHT_KG = f"{GOAT_PROFILE.min_breeding_weight_kg:g}"
 _LAST_GROWER_AGE_MONTHS = _MIN_BREEDING_AGE_MONTHS - 1
 
 # ---------------------------------------------------------------------------
-# Bucket definitions — one row per lifecycle stage code.
+# Bucket definitions — one row per lifecycle stage code. The last field is
+# the per-head daily ration in kg AS FED of the bucket's primary recipe,
+# sized on dry matter: reference body weight x dry-matter intake % / the
+# recipe's dry-matter fraction (models.feed_rules). Existing databases get
+# changed values only through an explicit, guarded data migration.
 # ---------------------------------------------------------------------------
 BUCKET_DEFINITIONS: list[tuple[Bucket, str, str, str, float]] = [
     (
@@ -57,77 +68,102 @@ BUCKET_DEFINITIONS: list[tuple[Bucket, str, str, str, float]] = [
         "Quarantine Ward",
         "Newly purchased animals",
         "45-day protocol complete → FOUNDATION",
-        # ~3% BW DM maintenance for a 30 kg adult of the 75:25 mix — below
+        # kg AS FED of the 75:25 mix sized on dry matter: a 25 kg arrival x
+        # 3.0% BW DMI = 0.75 kg DM / 0.6015 (the mix's DM) = 1.25 kg. Below
         # this, newly transported animals under-eat through the immunity-
-        # critical 45 days.
-        1.1,
+        # critical 45 days. Days 1-3 (dry stover only) get the same dry
+        # matter as 0.85 kg of stover. Every rate below follows the same
+        # formula (models.feed_rules.GOAT_BUCKET_KG_PER_HEAD).
+        GOAT_BUCKET_KG_PER_HEAD[Bucket.QUARANTINE.value],
     ),
     (
         Bucket.FOUNDATION,
         "Foundation / Grow-out",
         f"Purchased doelings 6–7 mo; own female kids 2–{_LAST_GROWER_AGE_MONTHS} mo",
         f"Breeding-ready (≥{_MIN_BREEDING_AGE_MONTHS} mo, ≥{_MIN_BREEDING_WEIGHT_KG} kg) → BREEDING",
-        1.2,
+        # 20 kg grower x 3.5% / 0.6612 (60:40 DM)
+        GOAT_BUCKET_KG_PER_HEAD[Bucket.FOUNDATION.value],
     ),
     (
         Bucket.BREEDING,
         "Breeding Bucket",
         "Does ready to conceive; 1 buck per 20 does (enforced: a sire is refused his 21st open service)",
         "Ultrasound-confirmed pregnant (day 30–35) → PREGNANCY_EARLY",
-        1.2,
+        # 30 kg doe x 3.0% / 0.6015 (75:25 DM)
+        GOAT_BUCKET_KG_PER_HEAD[Bucket.BREEDING.value],
     ),
     (
         Bucket.PREGNANCY_EARLY,
         "Pregnancy A (day 35–100)",
         "Confirmed pregnant does; maintenance feed, do NOT overfeed",
         "Day 100 → PREGNANCY_LATE",
-        1.2,
+        # 32 kg x 3.0% / 0.6015
+        GOAT_BUCKET_KG_PER_HEAD[Bucket.PREGNANCY_EARLY.value],
     ),
     (
         Bucket.PREGNANCY_LATE,
         "Pregnancy B (day 100–135)",
         "Late gestation; 60/40 feed",
         "Day ~135 (2 weeks before due) → DELIVERY",
-        1.4,
+        # 34 kg x 3.5% / 0.6612
+        GOAT_BUCKET_KG_PER_HEAD[Bucket.PREGNANCY_LATE.value],
     ),
     (
         Bucket.DELIVERY,
         "Delivery Ward",
         "Final ~2 weeks of pregnancy (move generated at day ~135)",
         "Kidding recorded → RECOVERY (same day)",
-        1.5,
+        # 35 kg x 3.5% / 0.6612 (still pregnancy, not yet lactation)
+        GOAT_BUCKET_KG_PER_HEAD[Bucket.DELIVERY.value],
     ),
     (
         Bucket.RECOVERY,
         "Recovery Ward",
         "Doe + kids together, 2 months (until weaning day 60); the per-head rate is per doe — unweaned kids are planned on the CREEP line",
         "Kids weaned day 60 → doe RESTING; kids to MALE/FEMALE_KIDS",
-        1.5,
+        # 31 kg doe x 4.0% (lactation) / 0.6612
+        GOAT_BUCKET_KG_PER_HEAD[Bucket.RECOVERY.value],
     ),
     (
         Bucket.RESTING,
         "Resting / Dry-off + Flush",
         "Post-weaning does, ~30 days (dry-off then flush)",
         "After ~30 days → BREEDING",
-        1.2,
+        # 30 kg x 3.0% / 0.6015; the day-10+ flush gets the same DM (1.45 kg)
+        GOAT_BUCKET_KG_PER_HEAD[Bucket.RESTING.value],
     ),
     (
         Bucket.MALE_KIDS,
         "Male Kids Growing",
         "Male kids 2–8/9 months (frame-builder then fattening)",
         "Sold at 8–9 months, 24–28 kg",
-        1.0,
+        # 17 kg x 3.5% / 0.7010 (50:50 DM); days 61-90 on 60:40 get 0.90 kg
+        GOAT_BUCKET_KG_PER_HEAD[Bucket.MALE_KIDS.value],
     ),
     (
         Bucket.FEMALE_KIDS,
         "Female Kids Growing",
         f"Female kids 2–{_LAST_GROWER_AGE_MONTHS} months; 60/40 mix steady",
         f"Breeding-ready (≥{_MIN_BREEDING_AGE_MONTHS} mo, ≥{_MIN_BREEDING_WEIGHT_KG} kg) → BREEDING",
-        1.0,
+        # 14 kg x 3.5% / 0.6612
+        GOAT_BUCKET_KG_PER_HEAD[Bucket.FEMALE_KIDS.value],
     ),
 ]
 
 # (code, name, description, lines=[(ingredient, kg_per_100kg, category)])
+# Urinary-stone (calculi) safety (feeding-03): maize, DDGS, mustard cake and
+# rice bran are rich in phosphorus and poor in calcium, so every TMR carries
+# salt; FATTENING, LACTATING, FLUSH and the creep feed also carry feed-grade
+# limestone (MAINTENANCE_75_25 has none yet: its limestone awaits the vet's
+# sign-off), and only the male finisher carries ammonium chloride.
+# Book-value Ca:P with the conservative Ca 20 / P 12 mineral mix
+# (models.feed_rules.recipe_minerals; floors in RECIPE_MIN_CA_P): FATTENING
+# 2.2, LACTATING 1.8, FLUSH 1.5, CREEP 1.6. Ammonium chloride stays out of
+# LACTATING (late-pregnant and nursing does) and every other doe or kid
+# ration. The additives replace concentrate kg for kg, so each recipe keeps
+# its roughage:concentrate split and dry matter. Pending vet sign-off and a
+# feed-lab Ca + P test. Existing databases change only through the guarded
+# data migration d3f5a7c9e1b2.
 FEED_RECIPES: list[tuple[str, str, str, list[tuple[str, float, str]]]] = [
     (
         "FATTENING_50_50",
@@ -136,12 +172,15 @@ FEED_RECIPES: list[tuple[str, str, str, list[tuple[str, float, str]]]] = [
         [
             (GREEN, 30, WET),
             (DRY_STOVER, 20, DRY),
-            ("Crushed maize", 17.5, CONC),
-            ("Maize DDGS", 10, CONC),
-            ("Soya DOC", 7.5, CONC),
+            ("Crushed maize", 23, CONC),
+            ("Maize DDGS", 5, CONC),
+            ("Soya DOC", 10, CONC),
             ("Mustard DOC", 7.5, CONC),
-            ("DORB", 6, CONC),
-            ("Mineral mix", 1.5, CONC),
+            (MINERAL_MIX_INGREDIENT, 1.5, CONC),
+            (LIMESTONE_INGREDIENT, 1.5, CONC),
+            (SALT_INGREDIENT, 1.0, CONC),
+            # About 250 mg/kg body weight a day at the planned intake; males only.
+            (AMMONIUM_CHLORIDE_INGREDIENT, 0.5, CONC),
         ],
     ),
     (
@@ -155,8 +194,10 @@ FEED_RECIPES: list[tuple[str, str, str, list[tuple[str, float, str]]]] = [
             ("Maize DDGS", 4.8, CONC),
             ("Soya DOC", 6, CONC),
             ("Mustard DOC", 10, CONC),
-            ("DORB", 4, CONC),
-            ("Mineral mix", 1.2, CONC),
+            ("DORB", 2, CONC),
+            (MINERAL_MIX_INGREDIENT, 1.2, CONC),
+            (LIMESTONE_INGREDIENT, 1.0, CONC),
+            (SALT_INGREDIENT, 1.0, CONC),
         ],
     ),
     (
@@ -171,8 +212,8 @@ FEED_RECIPES: list[tuple[str, str, str, list[tuple[str, float, str]]]] = [
             ("Soya DOC", 3, CONC),
             ("Mustard DOC", 3.75, CONC),
             ("DORB", 5.25, CONC),
-            ("Mineral mix", 2.0, CONC),
-            ("Salt", 1.0, CONC),
+            (MINERAL_MIX_INGREDIENT, 2.0, CONC),
+            (SALT_INGREDIENT, 1.0, CONC),
         ],
     ),
     (
@@ -186,8 +227,10 @@ FEED_RECIPES: list[tuple[str, str, str, list[tuple[str, float, str]]]] = [
             ("Maize DDGS", 4.5, CONC),
             ("Soya DOC", 4.5, CONC),
             ("Mustard DOC", 4.5, CONC),
-            ("DORB", 5.1, CONC),
-            ("Mineral mix", 0.9, CONC),
+            ("DORB", 3.6, CONC),
+            (MINERAL_MIX_INGREDIENT, 0.9, CONC),
+            (LIMESTONE_INGREDIENT, 0.5, CONC),
+            (SALT_INGREDIENT, 1.0, CONC),
         ],
     ),
     (
@@ -195,10 +238,12 @@ FEED_RECIPES: list[tuple[str, str, str, list[tuple[str, float, str]]]] = [
         "Creep feed",
         "Kids weeks 2–8, dry concentrate only (approx 60/30/10 + mineral)",
         [
-            ("Crushed maize", 60, CONC),
+            ("Crushed maize", 59, CONC),
             ("Soya DOC", 30, CONC),
-            ("Maize DDGS", 9, CONC),
-            ("Mineral mix", 1, CONC),
+            ("Maize DDGS", 8, CONC),
+            (MINERAL_MIX_INGREDIENT, 1, CONC),
+            (LIMESTONE_INGREDIENT, 1.5, CONC),
+            (SALT_INGREDIENT, 0.5, CONC),
         ],
     ),
 ]
@@ -283,8 +328,13 @@ FARM_INGREDIENTS: list[tuple[str, str]] = [
     ("Soya DOC", CONC),
     ("Mustard DOC", CONC),
     ("DORB", CONC),
-    ("Mineral mix", CONC),
-    ("Salt", CONC),
+    (MINERAL_MIX_INGREDIENT, CONC),
+    (SALT_INGREDIENT, CONC),
+    # feeding-03 additives. A farm created before them gets both rows from
+    # the post-readiness legacy repair at 0 kg, so mixing a recipe that
+    # needs them refuses with a shortage until they are bought.
+    (LIMESTONE_INGREDIENT, CONC),
+    (AMMONIUM_CHLORIDE_INGREDIENT, CONC),
 ]
 
 
@@ -388,7 +438,13 @@ async def _seed_farm_inventories(
     The INSERT .. SELECT keeps startup's bind count independent of tenant
     count. ON CONFLICT makes concurrent app boots/new-farm retries safe and
     deliberately preserves quantities, prices, and operator-edited reorder
-    levels on rows that already exist.
+    levels (PATCH /api/feeding/inventory/{item_id}) on rows that already
+    exist.
+
+    Rows start at 0 kg with NO alert level (reorder_level NULL, feeding-05):
+    alerts are opt-in once the manager enters stock and sets a level for what
+    the farm actually buys. A fixed 100 kg level put a reorder duty for every
+    one of these ingredients on a new farm's board, the unused ones included.
     """
     ingredients = _ingredient_values()
     source = select(
@@ -397,7 +453,6 @@ async def _seed_farm_inventories(
         ingredients.c.category,
         literal("kg"),
         literal(0.0),
-        literal(100.0),
     ).select_from(Farm.__table__.join(ingredients, true()))
     if farm_id is not None and farm_ids is not None:
         raise ValueError("provide farm_id or farm_ids, not both")
@@ -416,7 +471,6 @@ async def _seed_farm_inventories(
                 "category",
                 "unit",
                 "qty_on_hand",
-                "reorder_level",
             ],
             source,
         )

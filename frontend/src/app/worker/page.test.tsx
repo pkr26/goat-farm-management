@@ -36,7 +36,7 @@ vi.mock("next/navigation", () => ({
   useParams: () => ({}),
 }));
 
-vi.mock("sonner", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { success: toastSuccess, info: vi.fn(), error: vi.fn() },
 }));
 

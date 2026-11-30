@@ -28,7 +28,7 @@ import {
   Plus,
   Wheat,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 
 import { useRunDailyOpsSimulationApiOpsSimRunPost } from "@/api/generated/endpoints";
 import type { DailyOpsResult, DayRecord } from "@/api/generated/models";

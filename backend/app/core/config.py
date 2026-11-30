@@ -757,7 +757,17 @@ class Settings(BaseSettings):
     retention_screening_batch_days: int = Field(default=365, ge=30)
     retention_screening_budget_days: int = Field(default=90, ge=7)
     retention_notification_days: int = Field(default=400, ge=30)
-    retention_terminal_task_days: int = Field(default=365, ge=30)
+    # Terminal (DONE/SKIPPED/VERIFIED) duties are the husbandry cadence's only
+    # memory of what already happened: the 366-day calendar-round cycle, the
+    # 365-day buck rotation and the 182-day interval lookbacks all probe task
+    # history. The floor covers the longest of them plus a leap day and the
+    # IST/UTC offset; anything shorter re-issues rounds the herd already got.
+    retention_terminal_task_days: int = Field(default=400, ge=400)
+    # Herd vaccination/deworming rounds (cadence.CADENCE_HERD_ROUND_KEYS) and
+    # their round evidence (targets, coverage, who was excluded and why) are
+    # kept longer: long enough for a 3-yearly programme cycle. Never shorter
+    # than the terminal horizon (validated below).
+    retention_cadence_round_days: int = Field(default=1200, ge=400)
     retention_delete_batch_size: int = Field(default=500, ge=1, le=10_000)
     retention_farm_batch_size: int = Field(default=100, ge=1, le=1000)
     retention_max_batches_per_farm: int = Field(default=4, ge=1, le=20)
@@ -1545,6 +1555,12 @@ class Settings(BaseSettings):
             raise ValueError(
                 "GOATFARM_TOTP_ENCRYPTION_PREVIOUS_KEYS requires a current "
                 "GOATFARM_TOTP_ENCRYPTION_KEY"
+            )
+        if self.retention_cadence_round_days < self.retention_terminal_task_days:
+            raise ValueError(
+                "GOATFARM_RETENTION_CADENCE_ROUND_DAYS must be at least "
+                "GOATFARM_RETENTION_TERMINAL_TASK_DAYS: herd vaccination/deworming "
+                "rounds must outlive the general terminal-task purge"
             )
         if self.environment != "production":
             return self

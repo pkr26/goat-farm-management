@@ -11,7 +11,7 @@ import TeamPage from "../page";
 
 const { replace, success } = vi.hoisted(() => ({ replace: vi.fn(), success: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace, prefetch: vi.fn() }), usePathname: () => "/team", useSearchParams: () => new URLSearchParams(), useParams: () => ({}) }));
-vi.mock("sonner", () => ({ toast: { success, error: vi.fn() } }));
+vi.mock("@/lib/toast", () => ({ toast: { success, error: vi.fn() } }));
 
 const successor = { id: 5, user_id: 50, email: "next@example.com", name: "Successor", role_id: 1, role_name: "Keeper", is_active: true, can_reset_password: true, reset_password_block_reason: null, pin_set: false };
 const memberships = [successor, { ...successor, id: 6, user_id: 60, email: "pin@example.com", name: "PIN worker", pin_set: true }, { ...successor, id: 7, user_id: 70, email: "inactive@example.com", name: "Inactive worker", is_active: false }];

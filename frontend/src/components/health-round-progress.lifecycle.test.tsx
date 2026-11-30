@@ -12,7 +12,7 @@ const { start, refetch, toastSuccess } = vi.hoisted(() => ({
   start: vi.fn(), refetch: vi.fn(), toastSuccess: vi.fn(),
 }));
 
-vi.mock("sonner", () => ({ toast: { success: toastSuccess } }));
+vi.mock("@/lib/toast", () => ({ toast: { success: toastSuccess } }));
 vi.mock("@/api/generated/endpoints", async (original) => ({
   ...(await original<Record<string, unknown>>()),
   useHealthRoundProgressApiHealthRoundsTaskIdGet: () => ({

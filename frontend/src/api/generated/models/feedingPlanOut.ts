@@ -4,6 +4,7 @@
  * Goat Farm Management API
  * OpenAPI spec version: 2.0.0
  */
+import type { BucketRationSettingOut } from './bucketRationSettingOut';
 import type { DispensingAggregateOut } from './dispensingAggregateOut';
 import type { FeedingRecordOut } from './feedingRecordOut';
 import type { PlanLineOut } from './planLineOut';
@@ -14,4 +15,5 @@ export interface FeedingPlanOut {
   records_total: number;
   records_limit: number;
   dispensed_totals: DispensingAggregateOut[];
+  ration_settings?: BucketRationSettingOut[];
 }

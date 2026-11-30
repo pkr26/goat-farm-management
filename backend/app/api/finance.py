@@ -59,6 +59,7 @@ from ..services import (
     require_farm_not_future,
     require_purchase_before_recorded_facts,
     require_status_after_recorded_facts,
+    sync_feed_reorder_duty,
 )
 from ..services.finance import (
     PolicyAlreadyClaimedError,
@@ -268,6 +269,9 @@ async def _reconcile_feed_purchase(
         inventory.qty_on_hand = float(
             new_qty_on_hand.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
         )
+        # A corrected quantity moves the stock like a delivery does (feeding-05):
+        # keep the grouped reorder duty's count, or its closure, in step.
+        await sync_feed_reorder_duty(db, farm.id, today(farm.timezone), timezone_name=farm.timezone)
 
     other_latest = (
         await db.execute(
@@ -454,7 +458,11 @@ async def _reconcile_source_record(
                 detail=f"Purchase date cannot follow {animal.tag_number}'s terminal status date",
             )
         try:
-            await require_purchase_before_recorded_facts(db, animal, payload.date)
+            # hfu-16: a seller's dose recorded before the current purchase
+            # date is no on-farm fact and does not freeze the purchase date.
+            await require_purchase_before_recorded_facts(
+                db, animal, payload.date, seller_records_bind=False
+            )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from None
         initial_move = (

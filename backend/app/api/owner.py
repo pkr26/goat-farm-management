@@ -21,7 +21,7 @@ from decimal import Decimal
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query
-from sqlalchemy import Date, cast, func, select
+from sqlalchemy import Date, and_, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.config import get_settings
@@ -43,7 +43,11 @@ from ..models import (
     WeightRecord,
 )
 from ..models.enums import KidStatus, TransactionType
-from ..models.helpers import ASSESSED_OUTCOMES, CONCEIVED_OUTCOMES
+from ..models.helpers import (
+    ASSESSED_OUTCOMES,
+    CONCEIVED_OUTCOMES,
+    herd_recorded_service_clause,
+)
 from ..schemas.common import COMMON_ERROR_RESPONSES
 from ..schemas.owner import (
     OwnerBenchmarksOut,
@@ -244,8 +248,10 @@ async def owner_benchmarks(
 
     # Conception: services ASSESSED inside the window (same outcome sets the
     # dashboard's reports endpoint uses).
-    completed = BreedingRecord.outcome.in_(sorted(ASSESSED_OUTCOMES))
-    conceived = BreedingRecord.outcome.in_(sorted(CONCEIVED_OUTCOMES))
+    # breeding-01: like the reports, only services the farm observed count.
+    herd_service = herd_recorded_service_clause()
+    completed = and_(BreedingRecord.outcome.in_(sorted(ASSESSED_OUTCOMES)), herd_service)
+    conceived = and_(BreedingRecord.outcome.in_(sorted(CONCEIVED_OUTCOMES)), herd_service)
     breeding_rows = (
         await db.execute(
             select(

@@ -12,11 +12,12 @@
 import { ClipboardList, Delete, Fingerprint } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 
 import type { LoginOut, TokenOut } from "@/api/generated/models";
 import { useWorkerRosterApiAuthWorkerRosterGet } from "@/api/generated/endpoints";
 import { EmptyState } from "@/components/empty-state";
+import { ErrorState } from "@/components/error-state";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -557,15 +558,13 @@ export default function WorkerLoginPage() {
             {t("common.loading")}
           </p>
         ) : !roster ? (
-          <EmptyState
-            icon={ClipboardList}
+          <ErrorState
             title={t("common.somethingWentWrong")}
             description={t("worker.login.loadFailed")}
-          >
-            <Button className="h-11" variant="outline" onClick={() => void rosterQuery.refetch()}>
-              {t("worker.login.retry")}
-            </Button>
-          </EmptyState>
+            onRetry={() => void rosterQuery.refetch()}
+            retryLabel={t("worker.login.retry")}
+            retrySize="large"
+          />
         ) : roster.items.length === 0 ? (
           <EmptyState
             icon={Fingerprint}

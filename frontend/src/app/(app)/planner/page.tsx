@@ -29,7 +29,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type ComponentProps } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { NlmFundingEditor, validNlmFunding } from "../simulation/components/nlm-funding-editor";
 import { validateNumberInput } from "../simulation/components/number-inputs";
 import { PaginationControls } from "@/components/pagination-controls";

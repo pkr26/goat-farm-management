@@ -6,6 +6,7 @@
  */
 import type { HealthBulkTargetInBucket } from './healthBulkTargetInBucket';
 import type { HealthBulkTargetInScope } from './healthBulkTargetInScope';
+import type { HealthRepeatCheckIn } from './healthRepeatCheckIn';
 
 /**
  * Bucket/batch selector used to preview one immutable target snapshot.
@@ -16,4 +17,7 @@ export interface HealthBulkTargetIn {
   purchase_batch_id?: number | null;
   task_id?: number | null;
   round_component?: string | null;
+  allow_partial?: boolean;
+  repeat_check?: HealthRepeatCheckIn | null;
+  include_same_day_repeats?: boolean;
 }

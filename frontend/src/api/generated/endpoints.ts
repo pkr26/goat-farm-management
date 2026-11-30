@@ -60,12 +60,15 @@ import type {
   FarmOut,
   FarmOwnershipTransferIn,
   FeedInventoryOut,
+  FeedInventoryPatchIn,
   FeedRecipeOut,
   FeedSettingIn,
   FeedingHistoryApiFeedingRecordsGetParams,
   FeedingHistoryOut,
   FeedingPlanOut,
   FeedingRecordOut,
+  FeedingVoidIn,
+  FeedingVoidOut,
   FinanceOut,
   FindingReviewHistoryApiScreeningFindingsFindingIdReviewsGetParams,
   FinishedFeedStockOut,
@@ -183,6 +186,7 @@ import type {
   TransactionIn,
   TransactionOut,
   UltrasoundIn,
+  UnrecordedServicePregnancyIn,
   UserOut,
   WeightIn,
   WeightRecordOut,
@@ -5151,6 +5155,18 @@ export const getBreedingCandidatesApiBreedingCandidatesGetUrl = (params: Breedin
  * This domain-scoped summary deliberately does not grant access to the full
  * animal register. Eligibility, literal search, count, and pagination are
  * evaluated in SQL; each selected row carries only its latest weight scalar.
+ *
+ * ``as_of`` is the service date being entered (default: the farm's today).
+ * Age and weight are judged on it for both kinds, and a buck's herd status
+ * and holds too, so a buck sold, culled or dead after that date is listed
+ * with ``departed_on``. A doe must still be in the herd now.
+ * The date is bounded to the last maximum-gestation window, which stops
+ * arbitrary historical scans.
+ *
+ * ``kind=pregnancy_record`` (breeding-01) lists the does a pregnancy from an
+ * off-farm or unrecorded service can be recorded for: live does with no open
+ * service or pregnancy in QUARANTINE (of a purchase batch), FOUNDATION,
+ * FEMALE_KIDS, RESTING or BREEDING, with no age or weight gate.
  * @summary Breeding Candidates
  */
 export const breedingCandidatesApiBreedingCandidatesGet = async (params: BreedingCandidatesApiBreedingCandidatesGetParams, options?: Parameters<typeof customInstance>[1]): Promise<breedingCandidatesApiBreedingCandidatesGetResponse> => {
@@ -5412,6 +5428,158 @@ export function useGetBreedingRecordApiBreedingRecordIdGet<TData = Awaited<Retur
 
 
 
+
+export type recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse201 = {
+  data: BreedingRecordOut
+  status: 201
+}
+
+export type recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type recordUnrecordedServiceApiBreedingUnrecordedServicePostResponseSuccess = (recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse201) & {
+  headers: Headers;
+};
+export type recordUnrecordedServiceApiBreedingUnrecordedServicePostResponseError = (recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse400 | recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse401 | recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse403 | recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse404 | recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse409 | recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse413 | recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse414 | recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse422 | recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse429 | recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse500 | recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse503) & {
+  headers: Headers;
+};
+
+export type recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse = (recordUnrecordedServiceApiBreedingUnrecordedServicePostResponseSuccess | recordUnrecordedServiceApiBreedingUnrecordedServicePostResponseError)
+
+export const getRecordUnrecordedServiceApiBreedingUnrecordedServicePostUrl = () => {
+
+
+
+
+  return `/api/breeding/unrecorded-service`
+}
+
+/**
+ * Record a pregnancy from an off-farm or unrecorded service (breeding-01).
+ *
+ * A doe bought already in kid at the market, covered by the seller's or a
+ * neighbour's buck, or (owner only) found pregnant by a herd buck when an
+ * existing herd is onboarded. The record starts CONFIRMED_PREGNANT on
+ * ``confirmed_on`` from the estimated service date, with the pre-kidding
+ * duties none of which is dated in the past; outside quarantine the doe
+ * moves at once to the pregnancy bucket of her gestation day.
+ *
+ * A manager (breeding.manage) may record it for a doe bought in kid: an
+ * estimate before her recorded purchase date, with no herd buck named.
+ * Anything else is the owner's decision (403) and is logged.
+ * @summary Record Unrecorded Service
+ */
+export const recordUnrecordedServiceApiBreedingUnrecordedServicePost = async (unrecordedServicePregnancyIn: UnrecordedServicePregnancyIn, options?: Parameters<typeof customInstance>[1]): Promise<recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse> => {
+
+  return customInstance<recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse>(getRecordUnrecordedServiceApiBreedingUnrecordedServicePostUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(unrecordedServicePregnancyIn)
+  }
+);}
+
+
+
+
+
+export const getRecordUnrecordedServiceApiBreedingUnrecordedServicePostMutationOptions = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof recordUnrecordedServiceApiBreedingUnrecordedServicePost>>, TError,{data: UnrecordedServicePregnancyIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof recordUnrecordedServiceApiBreedingUnrecordedServicePost>>, TError,{data: UnrecordedServicePregnancyIn}, TContext> => {
+
+const mutationKey = ['recordUnrecordedServiceApiBreedingUnrecordedServicePost'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof recordUnrecordedServiceApiBreedingUnrecordedServicePost>>, {data: UnrecordedServicePregnancyIn}> = (props) => {
+          const {data} = props ?? {};
+
+          return  recordUnrecordedServiceApiBreedingUnrecordedServicePost(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RecordUnrecordedServiceApiBreedingUnrecordedServicePostMutationResult = NonNullable<Awaited<ReturnType<typeof recordUnrecordedServiceApiBreedingUnrecordedServicePost>>>
+    export type RecordUnrecordedServiceApiBreedingUnrecordedServicePostMutationBody = UnrecordedServicePregnancyIn
+    export type RecordUnrecordedServiceApiBreedingUnrecordedServicePostMutationError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+    /**
+ * @summary Record Unrecorded Service
+ */
+export const useRecordUnrecordedServiceApiBreedingUnrecordedServicePost = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof recordUnrecordedServiceApiBreedingUnrecordedServicePost>>, TError,{data: UnrecordedServicePregnancyIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof recordUnrecordedServiceApiBreedingUnrecordedServicePost>>,
+        TError,
+        {data: UnrecordedServicePregnancyIn},
+        TContext
+      > => {
+      return useMutation(getRecordUnrecordedServiceApiBreedingUnrecordedServicePostMutationOptions(options), queryClient);
+    }
 
 export type submitUltrasoundApiBreedingRecordIdUltrasoundPostResponse200 = {
   data: BreedingRecordOut
@@ -8067,6 +8235,19 @@ export const getPreviewBulkEventTargetsApiHealthEventsPreviewPostUrl = () => {
 
 /**
  * Return the exact, bounded active-animal snapshot a bulk write must present.
+ *
+ * With allow_partial, a started herd round's preview returns the first
+ * set of the animals still needing the component, in animal-id order, and
+ * has_more when more remain after it (health-05).
+ *
+ * An unlinked bucket review with repeat_check leaves out (and counts) the
+ * animals already recorded with that type and product on that date, and
+ * with allow_partial returns the pen in sets the same way (hfu-10).
+ *
+ * A linked batch protocol duty's review lists in already_dosed the batch's
+ * quarantine animals that already had its vaccine since arrival (hfu-17):
+ * left out of the set for a single-programme duty (every one of them: an
+ * empty set, which closes the duty), kept and marked for ET + Tetanus.
  * @summary Preview Bulk Event Targets
  */
 export const previewBulkEventTargetsApiHealthEventsPreviewPost = async (healthBulkTargetIn: HealthBulkTargetIn, options?: Parameters<typeof customInstance>[1]): Promise<previewBulkEventTargetsApiHealthEventsPreviewPostResponse> => {
@@ -9442,8 +9623,13 @@ export const getFeedingTodayApiFeedingPlanGetUrl = () => {
 /**
  * Today's plan plus the latest 200 dispensing records for today.
  *
- * ``records_total`` remains the truthful full-day count. Clients needing
- * older rows use the paginated ``GET /api/feeding/records`` endpoint.
+ * ``records_total`` remains the truthful full-day count of the rows
+ * ``records`` windows over, cancelled entries included (they carry
+ * ``voided_at``). ``dispensed_totals`` sums only the entries that still
+ * count. Clients needing older rows use the paginated
+ * ``GET /api/feeding/records`` endpoint.
+ * ``ration_settings`` lists every bucket with a fixed farm ration or an
+ * archived value to restore, including buckets with no animals today.
  * @summary Feeding Today
  */
 export const feedingTodayApiFeedingPlanGet = async ( options?: Parameters<typeof customInstance>[1]): Promise<feedingTodayApiFeedingPlanGetResponse> => {
@@ -9614,7 +9800,20 @@ export const getSaveSettingApiFeedingSettingsPostUrl = () => {
 }
 
 /**
- * Override the per-head daily ration (kg) for one bucket.
+ * Fix the daily ration (kg as fed per head) of one bucket's animals that
+ * are not on creep feed.
+ *
+ * Requires ``feeding.rations`` (the farm manager's and the owner's;
+ * ``feeding.manage`` alone, the feed crew's, is refused).
+ *
+ * The amount replaces the automatic (dry-matter, weight-based) ration on
+ * every plan line of the bucket that is not creep feed — segments ALL and
+ * FEMALE, weighed or not; in MALE_KIDS and FEMALE_KIDS that is every weaned
+ * kid. Breeding bucks get it plus their supplement; kid creep feed keeps
+ * following the age ramp. The change is attributed to the caller and
+ * recorded in the bucket's ration history; re-saving the current value
+ * changes nothing. ``DELETE /api/feeding/settings/{bucket}`` returns the
+ * bucket to the automatic ration.
  * @summary Save Setting
  */
 export const saveSettingApiFeedingSettingsPost = async (feedSettingIn: FeedSettingIn, options?: Parameters<typeof customInstance>[1]): Promise<saveSettingApiFeedingSettingsPostResponse> => {
@@ -9675,6 +9874,149 @@ export const useSaveSettingApiFeedingSettingsPost = <TError = ErrorType<ErrorOut
         TContext
       > => {
       return useMutation(getSaveSettingApiFeedingSettingsPostMutationOptions(options), queryClient);
+    }
+
+export type resetSettingApiFeedingSettingsBucketDeleteResponse204 = {
+  data: void
+  status: 204
+}
+
+export type resetSettingApiFeedingSettingsBucketDeleteResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type resetSettingApiFeedingSettingsBucketDeleteResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type resetSettingApiFeedingSettingsBucketDeleteResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type resetSettingApiFeedingSettingsBucketDeleteResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type resetSettingApiFeedingSettingsBucketDeleteResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type resetSettingApiFeedingSettingsBucketDeleteResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type resetSettingApiFeedingSettingsBucketDeleteResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type resetSettingApiFeedingSettingsBucketDeleteResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type resetSettingApiFeedingSettingsBucketDeleteResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type resetSettingApiFeedingSettingsBucketDeleteResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type resetSettingApiFeedingSettingsBucketDeleteResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type resetSettingApiFeedingSettingsBucketDeleteResponseSuccess = (resetSettingApiFeedingSettingsBucketDeleteResponse204) & {
+  headers: Headers;
+};
+export type resetSettingApiFeedingSettingsBucketDeleteResponseError = (resetSettingApiFeedingSettingsBucketDeleteResponse400 | resetSettingApiFeedingSettingsBucketDeleteResponse401 | resetSettingApiFeedingSettingsBucketDeleteResponse403 | resetSettingApiFeedingSettingsBucketDeleteResponse404 | resetSettingApiFeedingSettingsBucketDeleteResponse409 | resetSettingApiFeedingSettingsBucketDeleteResponse413 | resetSettingApiFeedingSettingsBucketDeleteResponse414 | resetSettingApiFeedingSettingsBucketDeleteResponse422 | resetSettingApiFeedingSettingsBucketDeleteResponse429 | resetSettingApiFeedingSettingsBucketDeleteResponse500 | resetSettingApiFeedingSettingsBucketDeleteResponse503) & {
+  headers: Headers;
+};
+
+export type resetSettingApiFeedingSettingsBucketDeleteResponse = (resetSettingApiFeedingSettingsBucketDeleteResponseSuccess | resetSettingApiFeedingSettingsBucketDeleteResponseError)
+
+export const getResetSettingApiFeedingSettingsBucketDeleteUrl = (bucket: 'QUARANTINE' | 'FOUNDATION' | 'BREEDING' | 'PREGNANCY_EARLY' | 'PREGNANCY_LATE' | 'DELIVERY' | 'RECOVERY' | 'RESTING' | 'MALE_KIDS' | 'FEMALE_KIDS',) => {
+
+
+
+
+  return `/api/feeding/settings/${bucket}`
+}
+
+/**
+ * Return one bucket to the automatic ration (attributed, recorded in the
+ * ration history). 404 when the bucket has no fixed farm ration. Requires
+ * ``feeding.rations``, like setting one.
+ * @summary Reset Setting
+ */
+export const resetSettingApiFeedingSettingsBucketDelete = async (bucket: 'QUARANTINE' | 'FOUNDATION' | 'BREEDING' | 'PREGNANCY_EARLY' | 'PREGNANCY_LATE' | 'DELIVERY' | 'RECOVERY' | 'RESTING' | 'MALE_KIDS' | 'FEMALE_KIDS', options?: Parameters<typeof customInstance>[1]): Promise<resetSettingApiFeedingSettingsBucketDeleteResponse> => {
+
+  return customInstance<resetSettingApiFeedingSettingsBucketDeleteResponse>(getResetSettingApiFeedingSettingsBucketDeleteUrl(bucket),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getResetSettingApiFeedingSettingsBucketDeleteMutationOptions = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resetSettingApiFeedingSettingsBucketDelete>>, TError,{bucket: 'QUARANTINE' | 'FOUNDATION' | 'BREEDING' | 'PREGNANCY_EARLY' | 'PREGNANCY_LATE' | 'DELIVERY' | 'RECOVERY' | 'RESTING' | 'MALE_KIDS' | 'FEMALE_KIDS'}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof resetSettingApiFeedingSettingsBucketDelete>>, TError,{bucket: 'QUARANTINE' | 'FOUNDATION' | 'BREEDING' | 'PREGNANCY_EARLY' | 'PREGNANCY_LATE' | 'DELIVERY' | 'RECOVERY' | 'RESTING' | 'MALE_KIDS' | 'FEMALE_KIDS'}, TContext> => {
+
+const mutationKey = ['resetSettingApiFeedingSettingsBucketDelete'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof resetSettingApiFeedingSettingsBucketDelete>>, {bucket: 'QUARANTINE' | 'FOUNDATION' | 'BREEDING' | 'PREGNANCY_EARLY' | 'PREGNANCY_LATE' | 'DELIVERY' | 'RECOVERY' | 'RESTING' | 'MALE_KIDS' | 'FEMALE_KIDS'}> = (props) => {
+          const {bucket} = props ?? {};
+
+          return  resetSettingApiFeedingSettingsBucketDelete(bucket,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ResetSettingApiFeedingSettingsBucketDeleteMutationResult = NonNullable<Awaited<ReturnType<typeof resetSettingApiFeedingSettingsBucketDelete>>>
+
+    export type ResetSettingApiFeedingSettingsBucketDeleteMutationError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+    /**
+ * @summary Reset Setting
+ */
+export const useResetSettingApiFeedingSettingsBucketDelete = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resetSettingApiFeedingSettingsBucketDelete>>, TError,{bucket: 'QUARANTINE' | 'FOUNDATION' | 'BREEDING' | 'PREGNANCY_EARLY' | 'PREGNANCY_LATE' | 'DELIVERY' | 'RECOVERY' | 'RESTING' | 'MALE_KIDS' | 'FEMALE_KIDS'}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof resetSettingApiFeedingSettingsBucketDelete>>,
+        TError,
+        {bucket: 'QUARANTINE' | 'FOUNDATION' | 'BREEDING' | 'PREGNANCY_EARLY' | 'PREGNANCY_LATE' | 'DELIVERY' | 'RECOVERY' | 'RESTING' | 'MALE_KIDS' | 'FEMALE_KIDS'},
+        TContext
+      > => {
+      return useMutation(getResetSettingApiFeedingSettingsBucketDeleteMutationOptions(options), queryClient);
     }
 
 export type dispenseApiFeedingDispensePostResponse201 = {
@@ -9756,6 +10098,12 @@ export const getDispenseApiFeedingDispensePostUrl = () => {
 
 /**
  * Record feed actually dispensed to a bucket on a shift.
+ *
+ * A ration whose recipe lines carry a urinary acidifier (ammonium chloride,
+ * the male finisher's) is refused with 422 for any bucket that may hold a
+ * pregnant or lactating doe, unless ``acidifier_acknowledged`` is true: the
+ * record must still be able to say what was really fed, after a deliberate
+ * confirmation.
  * @summary Dispense
  */
 export const dispenseApiFeedingDispensePost = async (dispenseIn: DispenseIn, options?: Parameters<typeof customInstance>[1]): Promise<dispenseApiFeedingDispensePostResponse> => {
@@ -9816,6 +10164,165 @@ export const useDispenseApiFeedingDispensePost = <TError = ErrorType<ErrorOut | 
         TContext
       > => {
       return useMutation(getDispenseApiFeedingDispensePostMutationOptions(options), queryClient);
+    }
+
+export type voidRecordApiFeedingRecordsRecordIdVoidPostResponse200 = {
+  data: FeedingVoidOut
+  status: 200
+}
+
+export type voidRecordApiFeedingRecordsRecordIdVoidPostResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type voidRecordApiFeedingRecordsRecordIdVoidPostResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type voidRecordApiFeedingRecordsRecordIdVoidPostResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type voidRecordApiFeedingRecordsRecordIdVoidPostResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type voidRecordApiFeedingRecordsRecordIdVoidPostResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type voidRecordApiFeedingRecordsRecordIdVoidPostResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type voidRecordApiFeedingRecordsRecordIdVoidPostResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type voidRecordApiFeedingRecordsRecordIdVoidPostResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type voidRecordApiFeedingRecordsRecordIdVoidPostResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type voidRecordApiFeedingRecordsRecordIdVoidPostResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type voidRecordApiFeedingRecordsRecordIdVoidPostResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type voidRecordApiFeedingRecordsRecordIdVoidPostResponseSuccess = (voidRecordApiFeedingRecordsRecordIdVoidPostResponse200) & {
+  headers: Headers;
+};
+export type voidRecordApiFeedingRecordsRecordIdVoidPostResponseError = (voidRecordApiFeedingRecordsRecordIdVoidPostResponse400 | voidRecordApiFeedingRecordsRecordIdVoidPostResponse401 | voidRecordApiFeedingRecordsRecordIdVoidPostResponse403 | voidRecordApiFeedingRecordsRecordIdVoidPostResponse404 | voidRecordApiFeedingRecordsRecordIdVoidPostResponse409 | voidRecordApiFeedingRecordsRecordIdVoidPostResponse413 | voidRecordApiFeedingRecordsRecordIdVoidPostResponse414 | voidRecordApiFeedingRecordsRecordIdVoidPostResponse422 | voidRecordApiFeedingRecordsRecordIdVoidPostResponse429 | voidRecordApiFeedingRecordsRecordIdVoidPostResponse500 | voidRecordApiFeedingRecordsRecordIdVoidPostResponse503) & {
+  headers: Headers;
+};
+
+export type voidRecordApiFeedingRecordsRecordIdVoidPostResponse = (voidRecordApiFeedingRecordsRecordIdVoidPostResponseSuccess | voidRecordApiFeedingRecordsRecordIdVoidPostResponseError)
+
+export const getVoidRecordApiFeedingRecordsRecordIdVoidPostUrl = (recordId: number,) => {
+
+
+
+
+  return `/api/feeding/records/${recordId}/void`
+}
+
+/**
+ * Cancel one dispensing entry, return the stock it debited and,
+ * optionally, record what was really fed instead (ui-bug-04).
+ *
+ * Needs ``feeding.manage``. The person who recorded the entry may cancel it
+ * on the farm day it is dated; the owner and anyone holding
+ * ``feeding.rations`` may cancel or correct any entry, any day (403
+ * otherwise). 404 for an entry of another farm; 409 ``LIFECYCLE_CONFLICT``
+ * when it is already cancelled.
+ *
+ * In one transaction: the entry is locked; exactly the stock it debited
+ * goes back (the ready mix of its recipe, or the dry-stover inventory for
+ * the dry-roughage ration); the ``replacement``, when given, is recorded
+ * for the entry's own date under every POST /dispense rule (400 when the
+ * ready stock is short, 422 for an acidifier ration to a doe bucket without
+ * ``acidifier_acknowledged``), and any refusal leaves the entry as it was;
+ * then the entry is stamped cancelled with the reason and its replacement.
+ * A cancelled entry stays in history and no longer counts toward the plan.
+ * Entries are never edited in place.
+ * @summary Void Record
+ */
+export const voidRecordApiFeedingRecordsRecordIdVoidPost = async (recordId: number,
+    feedingVoidIn: FeedingVoidIn, options?: Parameters<typeof customInstance>[1]): Promise<voidRecordApiFeedingRecordsRecordIdVoidPostResponse> => {
+
+  return customInstance<voidRecordApiFeedingRecordsRecordIdVoidPostResponse>(getVoidRecordApiFeedingRecordsRecordIdVoidPostUrl(recordId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(feedingVoidIn)
+  }
+);}
+
+
+
+
+
+export const getVoidRecordApiFeedingRecordsRecordIdVoidPostMutationOptions = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof voidRecordApiFeedingRecordsRecordIdVoidPost>>, TError,{recordId: number;data: FeedingVoidIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof voidRecordApiFeedingRecordsRecordIdVoidPost>>, TError,{recordId: number;data: FeedingVoidIn}, TContext> => {
+
+const mutationKey = ['voidRecordApiFeedingRecordsRecordIdVoidPost'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof voidRecordApiFeedingRecordsRecordIdVoidPost>>, {recordId: number;data: FeedingVoidIn}> = (props) => {
+          const {recordId,data} = props ?? {};
+
+          return  voidRecordApiFeedingRecordsRecordIdVoidPost(recordId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type VoidRecordApiFeedingRecordsRecordIdVoidPostMutationResult = NonNullable<Awaited<ReturnType<typeof voidRecordApiFeedingRecordsRecordIdVoidPost>>>
+    export type VoidRecordApiFeedingRecordsRecordIdVoidPostMutationBody = FeedingVoidIn
+    export type VoidRecordApiFeedingRecordsRecordIdVoidPostMutationError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+    /**
+ * @summary Void Record
+ */
+export const useVoidRecordApiFeedingRecordsRecordIdVoidPost = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof voidRecordApiFeedingRecordsRecordIdVoidPost>>, TError,{recordId: number;data: FeedingVoidIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof voidRecordApiFeedingRecordsRecordIdVoidPost>>,
+        TError,
+        {recordId: number;data: FeedingVoidIn},
+        TContext
+      > => {
+      return useMutation(getVoidRecordApiFeedingRecordsRecordIdVoidPostMutationOptions(options), queryClient);
     }
 
 export type feedingHistoryApiFeedingRecordsGetResponse200 = {
@@ -9903,7 +10410,9 @@ export const getFeedingHistoryApiFeedingRecordsGetUrl = (params?: FeedingHistory
 }
 
 /**
- * Paginated dispensing history, including backdated records.
+ * Paginated dispensing history, including backdated records and
+ * cancelled entries (marked by ``voided_at``, ``void_reason`` and
+ * ``replaced_by_id``).
  * @summary Feeding History
  */
 export const feedingHistoryApiFeedingRecordsGet = async (params?: FeedingHistoryApiFeedingRecordsGetParams, options?: Parameters<typeof customInstance>[1]): Promise<feedingHistoryApiFeedingRecordsGetResponse> => {
@@ -10074,7 +10583,9 @@ export const getListRecipesApiFeedingRecipesGetUrl = () => {
 }
 
 /**
- * All feed recipes (with lines) + the bucket allocation reference table.
+ * All feed recipes (with lines, their book-value dry matter, Ca:P and
+ * salt, and the urinary-acidifier flag) + the bucket allocation reference
+ * table + the buckets an acidifier recipe needs an acknowledgement for.
  * @summary List Recipes
  */
 export const listRecipesApiFeedingRecipesGet = async ( options?: Parameters<typeof customInstance>[1]): Promise<listRecipesApiFeedingRecipesGetResponse> => {
@@ -10650,6 +11161,158 @@ export function useListInventoryApiFeedingInventoryGet<TData = Awaited<ReturnTyp
 
 
 
+export type updateInventoryItemApiFeedingInventoryItemIdPatchResponse200 = {
+  data: FeedInventoryOut
+  status: 200
+}
+
+export type updateInventoryItemApiFeedingInventoryItemIdPatchResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type updateInventoryItemApiFeedingInventoryItemIdPatchResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type updateInventoryItemApiFeedingInventoryItemIdPatchResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type updateInventoryItemApiFeedingInventoryItemIdPatchResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type updateInventoryItemApiFeedingInventoryItemIdPatchResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type updateInventoryItemApiFeedingInventoryItemIdPatchResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type updateInventoryItemApiFeedingInventoryItemIdPatchResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type updateInventoryItemApiFeedingInventoryItemIdPatchResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type updateInventoryItemApiFeedingInventoryItemIdPatchResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type updateInventoryItemApiFeedingInventoryItemIdPatchResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type updateInventoryItemApiFeedingInventoryItemIdPatchResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type updateInventoryItemApiFeedingInventoryItemIdPatchResponseSuccess = (updateInventoryItemApiFeedingInventoryItemIdPatchResponse200) & {
+  headers: Headers;
+};
+export type updateInventoryItemApiFeedingInventoryItemIdPatchResponseError = (updateInventoryItemApiFeedingInventoryItemIdPatchResponse400 | updateInventoryItemApiFeedingInventoryItemIdPatchResponse401 | updateInventoryItemApiFeedingInventoryItemIdPatchResponse403 | updateInventoryItemApiFeedingInventoryItemIdPatchResponse404 | updateInventoryItemApiFeedingInventoryItemIdPatchResponse409 | updateInventoryItemApiFeedingInventoryItemIdPatchResponse413 | updateInventoryItemApiFeedingInventoryItemIdPatchResponse414 | updateInventoryItemApiFeedingInventoryItemIdPatchResponse422 | updateInventoryItemApiFeedingInventoryItemIdPatchResponse429 | updateInventoryItemApiFeedingInventoryItemIdPatchResponse500 | updateInventoryItemApiFeedingInventoryItemIdPatchResponse503) & {
+  headers: Headers;
+};
+
+export type updateInventoryItemApiFeedingInventoryItemIdPatchResponse = (updateInventoryItemApiFeedingInventoryItemIdPatchResponseSuccess | updateInventoryItemApiFeedingInventoryItemIdPatchResponseError)
+
+export const getUpdateInventoryItemApiFeedingInventoryItemIdPatchUrl = (itemId: number,) => {
+
+
+
+
+  return `/api/feeding/inventory/${itemId}`
+}
+
+/**
+ * Set or clear one ingredient's alert level (feeding-05).
+ *
+ * ``reorder_level`` is in kg; ``null`` turns alerts off for the ingredient.
+ * While stock is below the level the ingredient is low: the stock page
+ * flags it, it counts toward the Farm Manager's one "Buy feed" duty and it
+ * is named in the feed-reorder SMS. The duty is brought in step in the
+ * same transaction (created, recounted, or closed when nothing is low).
+ *
+ * Requires ``feeding.rations`` (the Farm Manager's and the owner's; the feed
+ * crew's ``feeding.manage`` alone is refused with 403). 404 for an item of
+ * another farm. An absolute value, so it needs no Idempotency-Key.
+ * @summary Update Inventory Item
+ */
+export const updateInventoryItemApiFeedingInventoryItemIdPatch = async (itemId: number,
+    feedInventoryPatchIn: FeedInventoryPatchIn, options?: Parameters<typeof customInstance>[1]): Promise<updateInventoryItemApiFeedingInventoryItemIdPatchResponse> => {
+
+  return customInstance<updateInventoryItemApiFeedingInventoryItemIdPatchResponse>(getUpdateInventoryItemApiFeedingInventoryItemIdPatchUrl(itemId),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(feedInventoryPatchIn)
+  }
+);}
+
+
+
+
+
+export const getUpdateInventoryItemApiFeedingInventoryItemIdPatchMutationOptions = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateInventoryItemApiFeedingInventoryItemIdPatch>>, TError,{itemId: number;data: FeedInventoryPatchIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateInventoryItemApiFeedingInventoryItemIdPatch>>, TError,{itemId: number;data: FeedInventoryPatchIn}, TContext> => {
+
+const mutationKey = ['updateInventoryItemApiFeedingInventoryItemIdPatch'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateInventoryItemApiFeedingInventoryItemIdPatch>>, {itemId: number;data: FeedInventoryPatchIn}> = (props) => {
+          const {itemId,data} = props ?? {};
+
+          return  updateInventoryItemApiFeedingInventoryItemIdPatch(itemId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateInventoryItemApiFeedingInventoryItemIdPatchMutationResult = NonNullable<Awaited<ReturnType<typeof updateInventoryItemApiFeedingInventoryItemIdPatch>>>
+    export type UpdateInventoryItemApiFeedingInventoryItemIdPatchMutationBody = FeedInventoryPatchIn
+    export type UpdateInventoryItemApiFeedingInventoryItemIdPatchMutationError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+    /**
+ * @summary Update Inventory Item
+ */
+export const useUpdateInventoryItemApiFeedingInventoryItemIdPatch = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateInventoryItemApiFeedingInventoryItemIdPatch>>, TError,{itemId: number;data: FeedInventoryPatchIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof updateInventoryItemApiFeedingInventoryItemIdPatch>>,
+        TError,
+        {itemId: number;data: FeedInventoryPatchIn},
+        TContext
+      > => {
+      return useMutation(getUpdateInventoryItemApiFeedingInventoryItemIdPatchMutationOptions(options), queryClient);
+    }
+
 export type addStockApiFeedingInventoryItemIdAddPostResponse200 = {
   data: FeedInventoryOut
   status: 200
@@ -10728,7 +11391,13 @@ export const getAddStockApiFeedingInventoryItemIdAddPostUrl = (itemId: number,) 
 }
 
 /**
- * Purchase stock: bump qty on hand, update last price, book a FEED expense.
+ * Receive stock: bump qty on hand. With ``price_per_kg`` (₹0 included)
+ * also update the last price and book a FEED expense.
+ *
+ * Receiving needs ``feeding.manage``; a price books money, so it also needs
+ * ``finance.manage`` (the owner holds it implicitly). A priced request from
+ * anyone else is refused with 403 before anything changes, and before the
+ * Idempotency-Key is claimed, so the same delivery can be resent unpriced.
  * @summary Add Stock
  */
 export const addStockApiFeedingInventoryItemIdAddPost = async (itemId: number,

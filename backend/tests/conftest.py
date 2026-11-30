@@ -229,6 +229,7 @@ IDEMPOTENCY_REQUIRED_PATHS = {
     "/api/feeding/dispense",
     "/api/feeding/mix",
     "/api/feeding/inventory-add",  # normalized: /api/feeding/inventory/{id}/add
+    "/api/feeding/records-void",  # normalized: /api/feeding/records/{id}/void
     "/api/purchases/new",
     "/api/auth/farms",
 }
@@ -257,6 +258,8 @@ async def _auto_idempotency_key(request: httpx.Request) -> None:
     path = request.url.path
     if re.fullmatch(r"/api/feeding/inventory/-?\d+/add", path):
         path = "/api/feeding/inventory-add"
+    if re.fullmatch(r"/api/feeding/records/-?\d+/void", path):
+        path = "/api/feeding/records-void"
     requires_key = path in IDEMPOTENCY_REQUIRED_PATHS or (
         path == "/api/animals" and AUTO_KEY_MANAGED_PURCHASE and _is_managed_purchase_body(request)
     )

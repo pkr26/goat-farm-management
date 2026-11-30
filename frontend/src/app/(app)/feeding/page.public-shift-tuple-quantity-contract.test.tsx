@@ -12,7 +12,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
   usePathname: () => "/feeding", useSearchParams: () => new URLSearchParams(), useParams: () => ({}),
 }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 it.each([
   { description: "canonical codes", firstBucket: "BREEDING", firstRecipe: "A", secondBucket: "RESTING", secondRecipe: "B" },

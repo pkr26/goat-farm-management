@@ -35,12 +35,13 @@ from ..models import (
     WeightRecord,
 )
 from ..models.species import GOAT_PROFILE
-from ..schemas.animals import AnimalOut
+from ..schemas.animals import AnimalOut, BucketStr
 from ..schemas.breeding import (
     BreedingMethodStr,
     BreedingOutcomeStr,
     BreedingRecordOut,
     PregnancyLossCauseWithSystem,
+    ServiceOriginStr,
 )
 from ..schemas.tasks import TaskOut
 from ..utils import DEFAULT_BUSINESS_TIMEZONE, business_date
@@ -403,6 +404,13 @@ def breeding_out(br: BreedingRecord) -> BreedingRecordOut:
         has_kidding=br.kidding_record is not None,
         doe_tag=br.doe.tag_number,
         buck_tag=br.buck.tag_number if br.buck is not None else None,
+        # CHECK-constrained to models.enums.ServiceOrigin (ck_breeding_records_service_origin).
+        service_origin=cast(ServiceOriginStr, br.service_origin),
+        service_date_estimated=br.service_date_estimated,
+        external_sire_note=br.external_sire_note,
+        external_sire_breed=br.external_sire_breed,
+        # CHECK-constrained to models.enums.Bucket (ck_animals_current_bucket).
+        doe_current_bucket=cast(BucketStr, br.doe.current_bucket),
     )
 
 

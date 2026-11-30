@@ -5,8 +5,9 @@
 
 import { screen, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { LanguageProvider, LANGUAGE_STORAGE_KEY } from "@/lib/i18n";
 import { permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
 
@@ -163,6 +164,106 @@ describe("RecipesPage", () => {
 
     expect(
       await screen.findByText("Could not load your permissions — refresh the page to try again."),
+    ).toBeInTheDocument();
+  });
+});
+
+// feeding-03: each recipe card shows its book-value dry matter, Ca:P and salt,
+// always with the "confirm with a feed test" note.
+const COMPOSITION_PAYLOAD = {
+  recipes: [
+    {
+      id: 1,
+      code: "FATTENING_50_50",
+      name: "Fattening 50:50",
+      description: "Male kids day 91 → sale",
+      lines: [{ ingredient: "Limestone (feed-grade calcite)", kg_per_100kg: 1.5, category: "CONCENTRATE" }],
+      dm_pct: 70.1,
+      ca_p_ratio: 2.2,
+      salt_pct: 1,
+    },
+    {
+      id: 2,
+      code: "LOCAL_MIX",
+      name: "Local mix",
+      description: null,
+      lines: [{ ingredient: "Cotton seed cake", kg_per_100kg: 99.5, category: "CONCENTRATE" }],
+      dm_pct: 90,
+      ca_p_ratio: null,
+      salt_pct: 0.5,
+    },
+    {
+      // A server from before feeding-03 sends no composition at all.
+      id: 3,
+      code: "CREEP",
+      name: "Creep feed",
+      description: null,
+      lines: [{ ingredient: "Crushed maize", kg_per_100kg: 60, category: "CONCENTRATE" }],
+    },
+  ],
+  allocation: [],
+};
+
+describe("RecipesPage composition (feeding-03)", () => {
+  beforeEach(() => {
+    server.use(http.get("/api/feeding/recipes", () => HttpResponse.json(COMPOSITION_PAYLOAD)));
+  });
+  afterEach(() => {
+    localStorage.removeItem(LANGUAGE_STORAGE_KEY);
+    document.documentElement.lang = "en";
+  });
+
+  it("shows dry matter, Ca:P and salt with the feed-test note in English", async () => {
+    renderWithProviders(
+      <LanguageProvider>
+        <RecipesPage />
+      </LanguageProvider>,
+    );
+    const fattening = await screen.findByTestId("recipe-composition-FATTENING_50_50");
+    expect(
+      within(fattening).getByText("Dry matter 70.1% · Ca:P 2.2:1 · Salt 1 kg per 100 kg"),
+    ).toBeInTheDocument();
+    expect(
+      within(fattening).getByText(
+        "Book values — confirm with a feed test. Against urinary stones, the finisher ration (fed to male kids from day 91) needs Ca:P of at least 2:1; the ration for male kids aged 61–90 days awaits a vet decision.",
+      ),
+    ).toBeInTheDocument();
+
+    // An ingredient without book values: Ca:P is reported unknown, never guessed.
+    const local = screen.getByTestId("recipe-composition-LOCAL_MIX");
+    expect(
+      within(local).getByText("Dry matter 90% · Ca:P not known · Salt 0.5 kg per 100 kg"),
+    ).toBeInTheDocument();
+
+    // No composition from the server: no line, and the card still renders.
+    expect(screen.getByText("Creep feed")).toBeInTheDocument();
+    expect(screen.queryByTestId("recipe-composition-CREEP")).not.toBeInTheDocument();
+  });
+
+  it("shows the composition line and note in Telugu", async () => {
+    localStorage.setItem(LANGUAGE_STORAGE_KEY, "te");
+    renderWithProviders(
+      <LanguageProvider>
+        <RecipesPage />
+      </LanguageProvider>,
+    );
+    const fattening = await screen.findByTestId("recipe-composition-FATTENING_50_50");
+    expect(document.documentElement.lang).toBe("te");
+    expect(
+      within(fattening).getByText(
+        "పొడి పదార్థం 70.1% · కాల్షియం:ఫాస్ఫరస్ 2.2:1 · 100 కిలోల మేతలో ఉప్పు 1 కిలో",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(fattening).getByText(
+        "ఇవి పుస్తకాల్లోని సగటు లెక్కలు — మేతను ల్యాబ్‌లో పరీక్ష చేయించి నిర్ధారించుకోండి. మూత్రంలో రాళ్లు రాకుండా, 91వ రోజు నుండి మగ పిల్లలు తినే ఫ్యాటెనింగ్ మేతలో కాల్షియం:ఫాస్ఫరస్ కనీసం 2:1 ఉండాలి; 61–90 రోజుల మగ పిల్లల మేతపై పశువైద్యుడి నిర్ణయం ఇంకా రావాలి.",
+      ),
+    ).toBeInTheDocument();
+    const local = screen.getByTestId("recipe-composition-LOCAL_MIX");
+    expect(
+      within(local).getByText(
+        "పొడి పదార్థం 90% · కాల్షియం:ఫాస్ఫరస్ తెలియదు · 100 కిలోల మేతలో ఉప్పు 0.5 కిలో",
+      ),
     ).toBeInTheDocument();
   });
 });

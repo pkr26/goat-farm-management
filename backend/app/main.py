@@ -1201,6 +1201,7 @@ _REQUIRED_IDEMPOTENCY_HEADER_ROUTES = (
     ("/api/feeding/dispense", "post"),
     ("/api/feeding/mix", "post"),
     ("/api/feeding/inventory/{item_id}/add", "post"),
+    ("/api/feeding/records/{record_id}/void", "post"),
     ("/api/purchases/new", "post"),
     ("/api/auth/farms", "post"),
 )

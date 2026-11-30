@@ -1486,6 +1486,33 @@ describe("TeamPage role create/edit dialogs (owner holds all permissions)", () =
     }
   });
 
+  it("treats pen rations as a feeding action that needs the feeding view (ui-bug-03)", async () => {
+    // feeding.rations was split off feeding.manage: a ration planner needs
+    // the feeding view, not the crew's dispensing rights.
+    const codes = ["feeding.view", "feeding.manage", "feeding.rations"];
+    server.use(
+      teamHandler({
+        ...TEAM_PAYLOAD,
+        permission_groups: [{ group: "Feeding", codes }],
+        permission_labels: Object.fromEntries(codes.map((code) => [code, code])),
+      }),
+    );
+    const user = userEvent.setup();
+    await renderLoaded();
+    await user.click(screen.getByRole("button", { name: "New role" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText(/Role name/), "Ration planner");
+
+    await user.click(within(dialog).getByRole("checkbox", { name: "feeding.rations" }));
+    expect(within(dialog).getByRole("checkbox", { name: "feeding.view" })).toBeChecked();
+    expect(within(dialog).getByRole("checkbox", { name: "feeding.manage" })).not.toBeChecked();
+    await user.click(within(dialog).getByRole("button", { name: "Create role" }));
+
+    await waitFor(() => expect(postBody).not.toBeNull());
+    const permissions = (postBody as { permissions: string[] } | null)?.permissions ?? [];
+    expect([...permissions].sort()).toEqual(["feeding.rations", "feeding.view"]);
+  });
+
   it("edits a role: prefilled name, prechecked permissions, PUT on save", async () => {
     const user = userEvent.setup();
     await renderLoaded();

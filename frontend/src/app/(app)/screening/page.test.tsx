@@ -23,7 +23,7 @@ const sonner = vi.hoisted(() => ({
   error: vi.fn(),
 }));
 
-vi.mock("sonner", () => ({ toast: { success: sonner.success, error: sonner.error } }));
+vi.mock("@/lib/toast", () => ({ toast: { success: sonner.success, error: sonner.error } }));
 
 const nav = vi.hoisted(() => {
   const state = { search: "" };

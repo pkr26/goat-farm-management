@@ -40,7 +40,7 @@ import { usePermissions } from "@/lib/use-permissions";
 import { cn } from "@/lib/utils";
 import { routeTitleKey, useDocumentTitle } from "@/components/document-title-sync";
 
-type NavItem = {
+export type NavItem = {
   href: string;
   labelKey: MessageKey;
   perm: string;
@@ -52,8 +52,9 @@ type NavItem = {
 
 /** Sidebar labels resolve through the i18n catalog so low-literacy Telangana
  * workers can navigate; the English catalog strings are byte-identical to
- * the pre-i18n labels. */
-const NAV_GROUPS: { labelKey: MessageKey; items: NavItem[] }[] = [
+ * the pre-i18n labels. Exported for nav-page-titles.test.ts: each label must
+ * equal the title of the page it opens, in both languages. */
+export const NAV_GROUPS: { labelKey: MessageKey; items: NavItem[] }[] = [
   {
     labelKey: "nav.group.overview",
     items: [

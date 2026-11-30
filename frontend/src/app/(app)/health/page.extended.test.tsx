@@ -395,14 +395,14 @@ describe("HealthPage", () => {
     expect(within(row).getByText("Administered by: Dr Rao")).toBeInTheDocument();
   });
 
-  it("shows batch-scoped events as 'batch #N' and untagged animals as '#id'", async () => {
+  it("shows batch-scoped events as 'Batch #N' and untagged animals as '#id'", async () => {
     events = [
       makeEvent({ id: 3, animal_id: 0, purchase_batch_id: 2, animal_tag: null }),
       makeEvent({ id: 4, animal_id: 9, animal_tag: null }),
     ];
     renderWithProviders(<HealthPage />);
     const log = await screen.findByRole("table");
-    expect(await within(log).findByText("batch #2")).toBeInTheDocument();
+    expect(await within(log).findByText("Batch #2")).toBeInTheDocument();
     expect(within(log).getByText("#9")).toBeInTheDocument();
   });
 
@@ -813,6 +813,11 @@ describe("HealthPage", () => {
     fireEvent.change(within(dialog).getByLabelText("Next due date"), {
       target: { value: addDays(eventDate, 1) },
     });
+    // hfu-16: a vet date one day after a PPR dose is still the API's lower
+    // boundary, saved once the operator confirms the vet set it.
+    await user.click(
+      await within(dialog).findByRole("checkbox", { name: "The vet set this date" }),
+    );
 
     await submitInvalid(
       /total cost/i,
@@ -841,6 +846,7 @@ describe("HealthPage", () => {
       vaccine_valid_until: eventDate,
       withdrawal_until: addDays(eventDate, 730),
       next_due_date: addDays(eventDate, 1),
+      next_due_short_acknowledged: true,
       cost: 1_000_000_000,
       notes: "n".repeat(4_000),
     });

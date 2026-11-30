@@ -4,10 +4,10 @@ batch), per-animal vaccination schedule from seeded templates.
 Port of v1 app/routers/health.py."""
 
 from datetime import date
-from typing import Annotated, cast
+from typing import Annotated, NamedTuple, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from sqlalchemy import exists, false, func, or_, select
+from sqlalchemy import String, and_, exists, false, func, literal, or_, select
 from sqlalchemy.orm import selectinload
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -44,6 +44,7 @@ from ..schemas.common import (
 from ..schemas.health import (
     MAX_BULK_BUCKET_TARGETS,
     MAX_BULK_HEALTH_TARGETS,
+    AlreadyDosedOut,
     HealthAnimalOptionListOut,
     HealthAnimalOptionOut,
     HealthBulkTargetIn,
@@ -60,6 +61,7 @@ from ..schemas.health import (
     MovementRestrictionActionOut,
     MovementRestrictionClearIn,
     MovementRestrictionHistoryOut,
+    RoundAskOut,
     ScheduleOut,
     ScheduleRowOut,
     ScheduleTemplateListOut,
@@ -74,25 +76,38 @@ from ..services import (
     inferred_schedule_template,
     lock_manual_task_queue,
     preferred_template_for_target,
+    programme_components_for_task,
     record_health_event,
     require_animal_event_chronology,
     require_farm_not_future,
-    target_matches_task,
+    target_matches_programme,
     target_matches_template,
-    template_names_for_task,
     vaccination_schedule_for_animal,
     validated_template,
 )
 from ..services.health_rounds import (
+    RoundAsk,
     add_round_coverage,
+    batch_duties_asking,
+    batch_duty_doses,
+    batch_duty_programmes,
+    credit_open_rounds,
     ensure_round_snapshot,
+    in_batch_quarantine_clause,
     is_herd_round,
+    joins_released_batches,
+    open_round_task_ids,
+    other_rounds_asking,
+    precredit_round_coverage,
     recorded_components,
     require_round_targets,
+    round_cohort_for_task,
     round_counts,
+    round_eligibility_clause,
     round_is_complete,
 )
-from ..utils import today, utcnow
+from ..services.young_stock import has_booster_round, next_due_short_gap_days
+from ..utils import DEFAULT_BUSINESS_TIMEZONE, business_date, today, utcnow
 from ._shared import sms_safe_text, visible_to
 
 router = APIRouter(prefix="/api/health", tags=["health"], responses=COMMON_ERROR_RESPONSES)
@@ -102,6 +117,67 @@ MANAGE = Annotated[set[str], Depends(require_perm("health.manage"))]
 
 HEALTH_LOOKUP_DEFAULT_LIMIT = 50
 HEALTH_LOOKUP_MAX_LIMIT = 100
+# health-05: how many matching animals an allow_partial herd-round preview
+# counts for its "N of M still need it" label. A bound, not a cap on the
+# round: past it the total is reported unknown and each set still records.
+MAX_PARTIAL_PREVIEW_MATCH_COUNT = 10_000
+
+# hfu-04: an explicit round addition of a purchase-batch animal still in
+# quarantine (in_batch_quarantine_clause) needs quarantine_acknowledged. Its
+# batch protocol gives deworming, PPR, ET+TT, Goat Pox and FMD, and the
+# batch's release lists it in the open whole-herd rounds, so adding it by
+# hand asks for a second live dose within days. Byte-pinned by the client,
+# which then shows the confirmation box.
+QUARANTINE_ROUND_ADDITION_DETAIL = (
+    "A selected animal is in purchase-batch quarantine and its batch schedule gives its "
+    "vaccines and deworming; add it only if the vet ordered this dose during quarantine "
+    "(quarantine_acknowledged)"
+)
+
+# hfu-10: an unlinked pen write naming a product, for an animal that already
+# has that product recorded for the same type and date, without
+# same_day_repeat_acknowledged. The crew doses before recording, so a set
+# recorded twice (two tablets, a stale review, a reopened dialog on an old
+# client) would mean a second dose given or a wrong withdrawal on record.
+# Byte-pinned by the client, which clears the review.
+SAME_DAY_REPEAT_DETAIL = (
+    "Some of these animals already have this product recorded for this date; review again"
+)
+# hfu-16: a VACCINE or DEWORMING next-due date closer to its dose than
+# next_due_short_gap_days, without next_due_short_acknowledged. Since hfu-03 a
+# lone dose's vet-set date is its booster date in the booster rounds, so a
+# slip (30 Nov typed for 30 Dec) lists the animal for its booster days after
+# the first dose, and the course then counts it primed. A pen record carries
+# the date to up to 250 animals. Byte-pinned by the client, which then shows
+# its confirmation box.
+NEXT_DUE_SHORT_GAP_DETAIL = (
+    "The next-due date is very close to the dose date; confirm that the vet set it"
+)
+# A bulk write needs the set its review presented. hfu-17: a linked batch
+# protocol duty may present an empty one, when every quarantine animal of the
+# batch already had the duty's vaccine (batch_duty_doses).
+NON_EMPTY_SNAPSHOT_DETAIL = "Bulk health events require a non-empty reviewed target snapshot"
+# hfu-17: that empty record closes the duty and writes no event, so nothing
+# can carry a cost (it would book an expense for no dose) or a suspected
+# scheduled disease (no animal to restrict).
+NOTHING_LEFT_TO_RECORD_DETAIL = (
+    "Every animal of this batch already had this dose: nothing new is recorded, "
+    "so leave the cost and the suspected-disease box empty"
+)
+# hfu-10: a same-day repeat review leaves nobody out, so a later review of the
+# pen would list the same first 250 again; it is one whole set of at most 250.
+SAME_DAY_REPEAT_SCOPE_DETAIL = (
+    f"A second dose the same day can be reviewed for at most {MAX_BULK_BUCKET_TARGETS} "
+    "animals of a pen at once"
+)
+
+
+def _same_product(name: str) -> ColumnElement[bool]:
+    """The recorded product is this one, ignoring case and surrounding spaces
+    (both sides normalized in SQL, so one lower() decides)."""
+    return func.lower(func.btrim(HealthEvent.product_name)) == func.lower(
+        func.btrim(literal(name, String))
+    )
 
 
 async def _round_task(
@@ -116,6 +192,19 @@ async def _round_task(
     return task
 
 
+def _round_ask_out(ask: RoundAsk) -> RoundAskOut:
+    return RoundAskOut(
+        task_id=ask.task_id,
+        title_key=ask.title_key,
+        title_args=ask.title_args,
+        title=ask.title,
+        component=ask.component,
+        kind=ask.kind,
+        due_date=ask.due_date,
+        combined=ask.combined,
+    )
+
+
 async def _round_out(
     db: DbSession, task: Task, *, limit: int = 100, offset: int = 0
 ) -> HealthRoundOut:
@@ -123,14 +212,57 @@ async def _round_out(
     components = (
         round_.required_components
         if round_ is not None
-        else list(template_names_for_task(task.title, task.category))
+        else list(programme_components_for_task(task))
     )
     total, excluded, covered, remaining = (
         await round_counts(db, round_) if round_ is not None else (0, 0, 0, 0)
     )
-    available = (
+    # Non-members split by the round's own cohort rule, as of the farm's
+    # business date: an animal the rule would declare today is a possible
+    # addition; a purchase-batch animal in quarantine is left to its batch
+    # protocol (health-02), and an eligible one the rule leaves to the
+    # young-stock course (health-03: a kid below the round's first-dose age,
+    # or due that dose in a kids' or booster round this month or next), and
+    # both are only reported, so nobody doses them from a shared pen.
+    farm = await db.get(Farm, task.farm_id)
+    timezone_name = farm.timezone if farm is not None else DEFAULT_BUSINESS_TIMEZONE
+    business_day = today(timezone_name)
+    cohort = await round_cohort_for_task(db, task)
+    left_to_course = cohort.left_to_course_clause(business_day, task_id=task.id)
+    joins = (
+        cohort.member_clause(business_day, task_id=task.id)
+        if cohort.components
+        else round_eligibility_clause(task.farm_id)
+    )
+    left_to_protocol = in_batch_quarantine_clause()
+    ran_for_the_herd = task.status in (TaskStatus.DONE.value, TaskStatus.VERIFIED.value)
+    if task.status != TaskStatus.PENDING.value and round_ is not None:
+        # A closed round left off the batches on the farm while it ran: a
+        # DONE or VERIFIED round, those bought by the day it closed (hfu-13:
+        # the release catches each of them up); a SKIPPED round, those
+        # already in quarantine on its snapshot day. A batch bought since was
+        # never on the farm for it.
+        closed_day = business_date(
+            task.completed_at
+            if ran_for_the_herd and task.completed_at is not None
+            else round_.snapshot_at,
+            timezone_name,
+        )
+        left_to_protocol = and_(
+            left_to_protocol,
+            exists().where(
+                PurchaseBatch.id == Animal.purchase_batch_id,
+                PurchaseBatch.farm_id == Animal.farm_id,
+                PurchaseBatch.date <= closed_day,
+            ),
+        )
+    available, quarantine_animals, young_stock_animals = (
         await db.execute(
-            select(func.count())
+            select(
+                func.count().filter(joins),
+                func.count().filter(left_to_protocol),
+                func.count().filter(left_to_course) if left_to_course is not None else literal(0),
+            )
             .select_from(Animal)
             .where(
                 Animal.farm_id == task.farm_id,
@@ -140,7 +272,7 @@ async def _round_out(
                 ),
             )
         )
-    ).scalar_one()
+    ).one()
     targets: list[HealthRoundTargetOut] = []
     if round_ is not None:
         rows = (
@@ -159,16 +291,45 @@ async def _round_out(
             )
         ).all()
         coverage: dict[int, list[str]] = {}
+        earlier: dict[int, list[str]] = {}
         if rows:
-            for animal_id, component in (
+            for animal_id, component, before_joining in (
                 await db.execute(
-                    select(HealthRoundCoverage.animal_id, HealthRoundCoverage.component).where(
+                    select(
+                        HealthRoundCoverage.animal_id,
+                        HealthRoundCoverage.component,
+                        # A dose recorded before the animal joined the round
+                        # can only be pre-credited evidence: round-linked
+                        # events need the round (and its target) to exist.
+                        HealthEvent.created_at < HealthRoundTarget.added_at,
+                    )
+                    .join(
+                        HealthEvent,
+                        (HealthEvent.id == HealthRoundCoverage.health_event_id)
+                        & (HealthEvent.farm_id == HealthRoundCoverage.farm_id),
+                    )
+                    .join(
+                        HealthRoundTarget,
+                        (HealthRoundTarget.task_id == HealthRoundCoverage.task_id)
+                        & (HealthRoundTarget.animal_id == HealthRoundCoverage.animal_id),
+                    )
+                    .where(
                         HealthRoundCoverage.task_id == task.id,
                         HealthRoundCoverage.animal_id.in_([row[0].animal_id for row in rows]),
                     )
                 )
             ).all():
                 coverage.setdefault(animal_id, []).append(component)
+                if before_joining:
+                    earlier.setdefault(animal_id, []).append(component)
+        # hfu-04: one statement for the page, never one per target. A closed
+        # round asks nothing more, so only an open one marks its overlaps:
+        # the other open rounds, then (hfu-17) the batch protocol duties of
+        # the quarantine animals the vet ordered onto it.
+        page_ids = [row[0].animal_id for row in rows]
+        open_round = bool(rows) and task.status == TaskStatus.PENDING.value
+        asks = await other_rounds_asking(db, round_, page_ids) if open_round else {}
+        batch_asks = await batch_duties_asking(db, round_, page_ids) if open_round else {}
         for target, animal, exclusion in rows:
             targets.append(
                 HealthRoundTargetOut(
@@ -177,11 +338,16 @@ async def _round_out(
                     animal_status=animal.status,
                     current_bucket=animal.current_bucket,
                     covered_components=sorted(coverage.get(animal.id, [])),
+                    earlier_dose_components=sorted(earlier.get(animal.id, [])),
                     exclusion_reason=exclusion.reason if exclusion is not None else None,
                     excluded_by_id=exclusion.recorded_by_id if exclusion is not None else None,
                     excluded_at=exclusion.recorded_at if exclusion is not None else None,
                     inclusion_reason=target.inclusion_reason,
                     added_at=target.added_at,
+                    also_asked_by=[
+                        _round_ask_out(ask)
+                        for ask in [*asks.get(animal.id, []), *batch_asks.get(animal.id, [])]
+                    ],
                 )
             )
     return HealthRoundOut(
@@ -195,6 +361,20 @@ async def _round_out(
         covered_targets=covered,
         remaining_units=remaining,
         available_additions=available,
+        quarantine_animals=quarantine_animals,
+        # A closed duty with no declared cohort (a legacy row, a round
+        # skipped before it started) gives the release nothing to catch up,
+        # and neither does a SKIPPED round (hfu-13: the herd sat it out too,
+        # so it is never a catch-up source).
+        quarantine_joins_on_release=joins_released_batches(task)
+        and (task.status == TaskStatus.PENDING.value or (round_ is not None and ran_for_the_herd)),
+        young_stock_animals=young_stock_animals,
+        # The kids this round leaves to the course for their age get only the
+        # course's programmes there (hfu-04: no HS before next May's round).
+        young_stock_gap_components=(
+            list(cohort.young_stock_gap) if left_to_course is not None else []
+        ),
+        young_stock_min_age_months=(cohort.min_age_months if left_to_course is not None else None),
         targets=targets,
         limit=limit,
         offset=offset,
@@ -249,10 +429,20 @@ async def start_health_round(
         .with_for_update(read=True, key_share=True)
     )
     task = await _writable_round_task(db, farm, task_id, user, membership)
+    if task.due_date > today(farm.timezone):
+        # A snapshot declares today's cohort and pre-credits today's doses: a
+        # round due later would declare it early. The same due-date fence as
+        # an exclusion and linked treatment evidence (hfu-04).
+        raise lifecycle_conflict(detail="This linked health duty is not due yet")
     try:
-        await ensure_round_snapshot(db, task)
+        # Pre-credit is measured from the farm's business date (the default).
+        round_ = await ensure_round_snapshot(db, task)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
+    if await round_is_complete(db, round_):
+        # Every member already holds a qualifying recent dose (health-02):
+        # the pre-credited evidence closes the duty; nobody dosed anyone.
+        await complete_task(db, task, None)
     await db.commit()
     return await _round_out(db, task)
 
@@ -292,6 +482,23 @@ async def _change_round_targets(
         raise lifecycle_conflict(detail="This linked health duty is not due yet")
     if round_ is None:
         raise stale_state_conflict(detail="Start the herd round before changing targets")
+    if not exclude and not payload.quarantine_acknowledged:
+        # hfu-04: a purchase-batch animal still in quarantine (the locked
+        # rows' twin of in_batch_quarantine_clause) gets deworming, PPR,
+        # ET+TT, Goat Pox and FMD from its batch protocol, and the release
+        # lists it in the open whole-herd rounds. Adding one by hand asks for
+        # a second live dose within days, so it needs the vet's order. Checked
+        # before any insert; an animal already listed is a replay, and an
+        # inactive one gets its own refusal below.
+        for animal in animals:
+            if (
+                animal.status == AnimalStatus.ACTIVE.value
+                and animal.current_bucket == Bucket.QUARANTINE.value
+                and animal.purchase_batch_id is not None
+                and await db.get(HealthRoundTarget, (task.id, animal.id)) is None
+            ):
+                raise lifecycle_conflict(detail=QUARANTINE_ROUND_ADDITION_DETAIL)
+    added_ids: list[int] = []
     for animal in animals:
         target = await db.get(HealthRoundTarget, (task.id, animal.id))
         if exclude:
@@ -327,7 +534,29 @@ async def _change_round_targets(
                     added_by_id=user.id,
                 )
             )
+            added_ids.append(animal.id)
     await db.flush()
+    if added_ids:
+        # An explicit addition is credited exactly like a snapshot member
+        # (health-02), as of the addition day: a released batch animal's
+        # protocol PPR dose covers a PPR round; its lone protocol ET+TT, FMD
+        # or Goat Pox dose covers that programme only until the dose's
+        # booster date, after which the round's dose is the booster. HS and
+        # CCPP, which the protocol never gives, are always still asked. A
+        # young-stock round credits by the course's own rule (health-03):
+        # any valid first dose in a first-dose round; in a booster round a
+        # second valid dose, or a lone one whose booster date is more than
+        # the round's one-week lead away (a booster round never asks
+        # earlier than its own cohort would).
+        await precredit_round_coverage(
+            db,
+            await round_cohort_for_task(db, task),
+            round_,
+            task.category,
+            today(farm.timezone),
+            credited_at=utcnow(),
+            animal_ids=added_ids,
+        )
     if exclude and await round_is_complete(db, round_):
         await complete_task(db, task, user)
     await db.commit()
@@ -403,6 +632,10 @@ async def schedule_templates(
                     if row.name == "Deworming"
                     else HealthEventType.VACCINE.value
                 ),
+                next_due_short_gap_days=next_due_short_gap_days(row.booster_weeks),
+                booster_round=has_booster_round(
+                    row.name, row.first_dose_age_months, row.booster_weeks
+                ),
             )
             for row in rows
         ]
@@ -464,6 +697,11 @@ async def health_animal_options(
                     animal.movement_restricted or animal.suspected_scheduled_disease
                 ),
                 restriction_version=animal.restriction_version,
+                # The python twin of in_batch_quarantine_clause (hfu-04).
+                in_batch_quarantine=(
+                    animal.current_bucket == Bucket.QUARANTINE.value
+                    and animal.purchase_batch_id is not None
+                ),
             )
             for animal in result.scalars()
         ],
@@ -750,6 +988,23 @@ async def list_events(
     )
 
 
+class _BulkTargetSnapshot(NamedTuple):
+    ids: list[int]
+    identities: list[AnimalIdentityOut]
+    ages: list[int | None]
+    # health-05: only an allow_partial review (a herd round's, or hfu-10's
+    # unlinked pen review with repeat_check) sets these.
+    has_more: bool
+    matching_count: int | None
+    # hfu-04: a herd-round preview's other open rounds per target (aligned
+    # with ids); empty for any other review.
+    also_asked_by: list[list[RoundAskOut]]
+    # hfu-10: the pen's animals left out as already recorded (repeat_check).
+    already_recorded_count: int | None = 0
+    # hfu-17: a linked batch duty's animals that already had its vaccine.
+    already_dosed: tuple[AlreadyDosedOut, ...] = ()
+
+
 async def _bulk_target_snapshot(
     db: DbSession,
     farm_id: int,
@@ -759,8 +1014,14 @@ async def _bulk_target_snapshot(
     # farm's business calendar — the same fix bucket_transition_error's reference_date got. The only
     # caller passes today(farm.timezone).
     reference_date: date,
-) -> tuple[list[int], list[AnimalIdentityOut], list[int | None]]:
+) -> _BulkTargetSnapshot:
     target_limit = MAX_BULK_BUCKET_TARGETS if target.scope == "bucket" else MAX_BULK_HEALTH_TARGETS
+    # health-05: a started herd round's preview may return its pen in sets.
+    partial = False
+    # hfu-04: the herd round under review, whose overlaps each row reports.
+    herd_round: HealthRound | None = None
+    # hfu-17: the batch protocol duty under review.
+    batch_duty: Task | None = None
     filters: list[ColumnElement[bool]] = [
         Animal.farm_id == farm_id,
         Animal.status == AnimalStatus.ACTIVE.value,
@@ -822,12 +1083,89 @@ async def _bulk_target_snapshot(
                     ),
                 ]
             )
+            # Every set is a valid reviewed subset: the writer accepts any
+            # non-excluded, uncovered round targets (require_round_targets),
+            # and the animals it records drop out of the next preview.
+            partial = target.allow_partial
+            herd_round = round_
         elif target.scope != "batch" or task.purchase_batch_id != target.purchase_batch_id:
             raise HTTPException(
                 status_code=422, detail="Health preview scope must match the linked batch"
             )
         elif target.round_component is not None:
             raise HTTPException(status_code=422, detail="Round component requires a herd duty")
+        elif target.allow_partial:
+            # A batch protocol duty covers its whole quarantine set at once
+            # (_lock_event_targets compares the exact ids), so a part of it
+            # could never be recorded.
+            raise HTTPException(
+                status_code=422, detail="Partial review applies only to a herd round"
+            )
+        else:
+            batch_duty = task
+    # hfu-17: the batch's quarantine animals that already had this duty's
+    # vaccine since arrival (a dose the vet ordered through a herd round). A
+    # single-programme duty leaves them out, exactly as its writer expects;
+    # the ET + Tetanus duty lists them for its tetanus and marks them.
+    already_dosed: tuple[AlreadyDosedOut, ...] = ()
+    if batch_duty is not None and batch_duty.purchase_batch_id is not None:
+        templates, combined = batch_duty_programmes(batch_duty.title, batch_duty.category)
+        doses = await batch_duty_doses(
+            db,
+            farm_id=farm_id,
+            purchase_batch_id=batch_duty.purchase_batch_id,
+            templates=templates,
+            review_day=reference_date,
+        )
+        already_dosed = tuple(
+            AlreadyDosedOut(
+                animal_id=dose.animal_id,
+                animal_tag=dose.animal_tag,
+                component=dose.component,
+                date=dose.date,
+                left_out=not combined,
+            )
+            for dose in doses
+        )
+        if doses and not combined:
+            filters.append(Animal.id.not_in(sorted({dose.animal_id for dose in doses})))
+    # hfu-10: the animals left out as already recorded (repeat_check only).
+    already_recorded_count: int | None = 0
+    repeat = target.repeat_check
+    if repeat is not None:
+        # An unlinked bucket review (the schema refuses any other). Its sets
+        # are tracked by the event they record, as a round's are by its
+        # coverage: an animal with this product recorded for this type and
+        # date drops out, so a reopened dialog never lists set 1 again.
+        recorded_same_day = exists().where(
+            HealthEvent.farm_id == farm_id,
+            HealthEvent.animal_id == Animal.id,
+            HealthEvent.type == repeat.type,
+            HealthEvent.date == repeat.date,
+            _same_product(repeat.product_name),
+        )
+        if not target.include_same_day_repeats:
+            # Bounded like matching_count: past the bound it is unknown.
+            counted_recorded = (
+                await db.execute(
+                    select(func.count()).select_from(
+                        select(Animal.id)
+                        .where(*filters, recorded_same_day)
+                        .limit(MAX_PARTIAL_PREVIEW_MATCH_COUNT + 1)
+                        .subquery()
+                    )
+                )
+            ).scalar_one()
+            already_recorded_count = (
+                int(counted_recorded)
+                if counted_recorded <= MAX_PARTIAL_PREVIEW_MATCH_COUNT
+                else None
+            )
+            filters.append(~recorded_same_day)
+        # The schema admits allow_partial here only without
+        # include_same_day_repeats: a repeat review leaves nobody out, so its
+        # next set would be the same first 250.
+        partial = target.allow_partial
     # Full entities (the age computation needs effective_dob): scalars(), or
     # each row is a one-column Row whose attribute access raises KeyError.
     rows = list(
@@ -838,23 +1176,93 @@ async def _bulk_target_snapshot(
         ).scalars()
     )
     if not rows:
+        if any(dose.left_out for dose in already_dosed):
+            # hfu-17: every quarantine animal of the batch already had the
+            # duty's vaccine. The empty set is the reviewed one: recording it
+            # closes the duty with no new dose (the release needs it DONE).
+            return _BulkTargetSnapshot(
+                ids=[],
+                identities=[],
+                ages=[],
+                has_more=False,
+                matching_count=None,
+                also_asked_by=[],
+                already_dosed=already_dosed,
+            )
+        if repeat is not None and already_recorded_count != 0:
+            # Every active animal here already has it recorded: say how many
+            # were left out instead of "No active animals match".
+            return _BulkTargetSnapshot(
+                ids=[],
+                identities=[],
+                ages=[],
+                has_more=False,
+                matching_count=0 if partial else None,
+                also_asked_by=[],
+                already_recorded_count=already_recorded_count,
+            )
         raise HTTPException(status_code=400, detail="No active animals match the given scope")
-    if len(rows) > target_limit:
+    has_more = len(rows) > target_limit
+    if has_more and not partial:
         raise standing_quota(
             detail=(
-                f"Bulk health scope exceeds {target_limit} animals; "
-                "split it into smaller reviewed sets"
+                SAME_DAY_REPEAT_SCOPE_DETAIL
+                if target.include_same_day_repeats
+                else (
+                    f"Bulk health scope exceeds {target_limit} animals; "
+                    "split it into smaller reviewed sets"
+                )
             ),
         )
+    rows = rows[:target_limit]
+    matching_count: int | None = None
+    if partial:
+        matching_count = len(rows)
+        if has_more:
+            # Bounded: past the bound the total is unknown (None), not wrong.
+            counted = (
+                await db.execute(
+                    select(func.count()).select_from(
+                        select(Animal.id)
+                        .where(*filters)
+                        .limit(MAX_PARTIAL_PREVIEW_MATCH_COUNT + 1)
+                        .subquery()
+                    )
+                )
+            ).scalar_one()
+            # A separate statement may see doses committed since the rows
+            # were read; the set returned here is still more than one set.
+            matching_count = (
+                max(int(counted), len(rows) + 1)
+                if counted <= MAX_PARTIAL_PREVIEW_MATCH_COUNT
+                else None
+            )
     ids = [int(row.id) for row in rows]
     ages = [animal.age_months_on(reference_date) for animal in rows]
-    return (
-        ids,
-        [
+    also_asked_by: list[list[RoundAskOut]] = []
+    if herd_round is not None and target.round_component is not None:
+        # Another open round asking the same animal for the same vaccine,
+        # or (hfu-17) its batch protocol duty giving it: the crew must give
+        # it once (one statement each for the whole set).
+        component_asked = [target.round_component]
+        asks = await other_rounds_asking(db, herd_round, ids, component_asked)
+        batch_asks = await batch_duties_asking(db, herd_round, ids, component_asked)
+        also_asked_by = [
+            [_round_ask_out(ask) for ask in [*asks.get(id_, []), *batch_asks.get(id_, [])]]
+            for id_ in ids
+        ]
+    return _BulkTargetSnapshot(
+        ids=ids,
+        identities=[
             AnimalIdentityOut(id=animal.id, tag_number=animal.tag_number, name=animal.name)
             for animal in rows
         ],
-        ages,
+        ages=ages,
+        has_more=has_more,
+        matching_count=matching_count,
+        also_asked_by=also_asked_by,
+        already_recorded_count=already_recorded_count,
+        already_dosed=already_dosed,
     )
 
 
@@ -865,8 +1273,22 @@ async def preview_bulk_event_targets(
     farm: CurrentFarm,
     _perms: MANAGE,
 ) -> HealthBulkTargetPreviewOut:
-    """Return the exact, bounded active-animal snapshot a bulk write must present."""
-    ids, identities, ages = await _bulk_target_snapshot(
+    """Return the exact, bounded active-animal snapshot a bulk write must present.
+
+    With allow_partial, a started herd round's preview returns the first
+    set of the animals still needing the component, in animal-id order, and
+    has_more when more remain after it (health-05).
+
+    An unlinked bucket review with repeat_check leaves out (and counts) the
+    animals already recorded with that type and product on that date, and
+    with allow_partial returns the pen in sets the same way (hfu-10).
+
+    A linked batch protocol duty's review lists in already_dosed the batch's
+    quarantine animals that already had its vaccine since arrival (hfu-17):
+    left out of the set for a single-programme duty (every one of them: an
+    empty set, which closes the duty), kept and marked for ET + Tetanus.
+    """
+    snapshot = await _bulk_target_snapshot(
         db, farm.id, payload, reference_date=today(farm.timezone)
     )
     return HealthBulkTargetPreviewOut(
@@ -875,14 +1297,45 @@ async def preview_bulk_event_targets(
         purchase_batch_id=payload.purchase_batch_id,
         task_id=payload.task_id,
         round_component=payload.round_component,
-        target_animal_ids=ids,
-        target_animals=identities,
-        target_animal_ages_months=ages,
-        target_count=len(ids),
+        target_animal_ids=snapshot.ids,
+        target_animals=snapshot.identities,
+        target_animal_ages_months=snapshot.ages,
+        target_count=len(snapshot.ids),
         max_targets=(
             MAX_BULK_BUCKET_TARGETS if payload.scope == "bucket" else MAX_BULK_HEALTH_TARGETS
         ),
+        has_more=snapshot.has_more,
+        matching_count=snapshot.matching_count,
+        already_recorded_count=snapshot.already_recorded_count,
+        target_animal_also_asked_by=snapshot.also_asked_by,
+        already_dosed=list(snapshot.already_dosed),
     )
+
+
+async def _pending_batch_duty_programmes(
+    db: DbSession, farm: Farm, task_id: int | None
+) -> tuple[tuple[str, ...], bool]:
+    """A PENDING linked batch duty's programmes and ET + Tetanus flag (hfu-17).
+
+    Read without a lock: the caller locks the duty after the animals. Its
+    title and category never change (no route edits a duty's title), and a
+    duty that is no longer PENDING keeps the exact-set rule, so its record is
+    refused as before ("Linked health task is not pending or compatible"),
+    never as a stale review. A duty closed in between makes the reviewed set
+    stale at worst, a 409 either way.
+    """
+    if task_id is None or task_id > MAX_INT32_ID:
+        return (), False
+    duty = (
+        await db.execute(
+            select(Task.title, Task.category).where(
+                Task.id == task_id,
+                Task.farm_id == farm.id,
+                Task.status == TaskStatus.PENDING.value,
+            )
+        )
+    ).one_or_none()
+    return batch_duty_programmes(duty.title, duty.category) if duty is not None else ((), False)
 
 
 async def _lock_event_targets(
@@ -909,10 +1362,17 @@ async def _lock_event_targets(
         return [animal], None, None
 
     expected = payload.expected_animal_ids
-    if not expected:
-        raise lifecycle_conflict(
-            detail="Bulk health events require a non-empty reviewed target snapshot",
+    # hfu-17: a linked batch duty may review an empty set, when every animal
+    # of its batch already had the duty's vaccine; the linked branch decides.
+    if expected is None or (
+        not expected
+        and (
+            linked_batch_id is None
+            or payload.scope != "batch"
+            or payload.purchase_batch_id != linked_batch_id
         )
+    ):
+        raise lifecycle_conflict(detail=NON_EMPTY_SNAPSHOT_DETAIL)
     target_limit = MAX_BULK_BUCKET_TARGETS if payload.scope == "bucket" else MAX_BULK_HEALTH_TARGETS
     if len(expected) > target_limit:
         raise standing_quota(
@@ -929,7 +1389,9 @@ async def _lock_event_targets(
     # A linked quarantine protocol duty covers the whole authoritative batch,
     # not an arbitrary reviewed subset. Lock every ACTIVE batch animal in
     # canonical id order before the linked Task, derive the QUARANTINE set,
-    # and compare exact ids. A
+    # and compare exact ids: that set, less (hfu-17) the animals that already
+    # had a single-programme duty's vaccine since arrival, the same rule the
+    # review applied (batch_duty_doses). A
     # normal unlinked bulk ledger entry intentionally keeps snapshot semantics
     # (late entrants are not silently added), so this stronger rule is scoped
     # only to a compatible task's purchase batch.
@@ -966,13 +1428,37 @@ async def _lock_event_targets(
             for animal in locked_batch_animals
             if animal.current_bucket == Bucket.QUARANTINE.value
         ]
-        if not animals or [animal.id for animal in animals] != expected_ids:
+        templates, combined = await _pending_batch_duty_programmes(db, farm, payload.task_id)
+        if animals and templates and not combined:
+            # hfu-17: read under the animal locks, which every health writer
+            # takes before it records a dose, so this set cannot change
+            # before commit. The ET + Tetanus duty keeps the exact set.
+            dosed = {
+                dose.animal_id
+                for dose in await batch_duty_doses(
+                    db,
+                    farm_id=farm.id,
+                    purchase_batch_id=linked_batch_id,
+                    templates=templates,
+                    review_day=today(farm.timezone),
+                    animal_ids=[animal.id for animal in animals],
+                )
+            }
+            to_record = [animal for animal in animals if animal.id not in dosed]
+        else:
+            to_record = animals
+        if not expected_ids and (not animals or to_record):
+            # An empty review closes the duty only when every quarantine
+            # animal already had its vaccine.
+            raise lifecycle_conflict(detail=NON_EMPTY_SNAPSHOT_DETAIL)
+        if not animals or [animal.id for animal in to_record] != expected_ids:
             raise stale_state_conflict(
                 detail=(
                     "Reviewed target snapshot does not match the linked batch's "
                     "active quarantine animals"
                 ),
             )
+        animals = to_record
         linked_batch = (
             await db.execute(
                 select(PurchaseBatch).where(
@@ -1082,23 +1568,58 @@ async def _record_event_mutation(
         payload,
         linked_batch_id=linked_batch_id,
     )
+    if not animals and (payload.cost is not None or payload.suspected_scheduled_disease):
+        # hfu-17: the empty batch-duty record writes no event.
+        raise HTTPException(status_code=422, detail=NOTHING_LEFT_TO_RECORD_DETAIL)
     task: Task | None = None
     round_: HealthRound | None = None
     round_components: list[str] = []
-    if payload.task_id is not None and payload.task_id <= MAX_INT32_ID:
-        task = (
-            await db.execute(
-                select(Task)
-                .where(Task.id == payload.task_id, Task.farm_id == farm.id)
-                .with_for_update()
-            )
-        ).scalar_one_or_none()
+    linked_task_id = (
+        payload.task_id if payload.task_id is not None and payload.task_id <= MAX_INT32_ID else None
+    )
+    # Open herd rounds that also ask these animals (health-03): the dose is
+    # credited to them too (credit_open_rounds). Lock them with the linked
+    # task in one ascending-id pass, after the animals, so two events
+    # recorded through two overlapping rounds take their task locks in the
+    # same order.
+    crediting_ids: list[int] = []
+    if payload.type in (HealthEventType.VACCINE.value, HealthEventType.DEWORMING.value):
+        crediting_ids = await open_round_task_ids(
+            db, farm.id, [animal.id for animal in animals], payload.type
+        )
+    lock_ids = sorted(
+        set(crediting_ids) | ({linked_task_id} if linked_task_id is not None else set())
+    )
+    locked_tasks: dict[int, Task] = {}
+    if lock_ids:
+        locked_tasks = {
+            locked.id: locked
+            for locked in (
+                await db.execute(
+                    select(Task)
+                    .where(Task.farm_id == farm.id, Task.id.in_(lock_ids))
+                    .order_by(Task.id)
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                )
+            ).scalars()
+        }
+    if linked_task_id is not None:
+        task = locked_tasks.get(linked_task_id)
 
     event_date = payload.date or today(farm.timezone)
     try:
         require_farm_not_future(event_date, farm, "health event date")
         for animal in animals:
-            require_animal_event_chronology(animal, event_date, "Health event")
+            # hfu-16: a seller's dose (HealthEventIn allows the flag only for
+            # one animal's unlinked vaccine or deworming record) may predate
+            # the purchase date, never the birth date.
+            require_animal_event_chronology(
+                animal,
+                event_date,
+                "Health event",
+                allow_before_purchase=payload.given_before_purchase,
+            )
         if batch is not None and event_date < batch.date:
             raise ValueError("Health event cannot predate the purchase batch")
         if payload.product_manufactured_on is not None:
@@ -1221,13 +1742,15 @@ async def _record_event_mutation(
                     status_code=422,
                     detail=("A herd-level round closes via a bucket- or batch-scoped health event"),
                 )
-        expected_templates = template_names_for_task(task.title, task.category)
+        # Task-aware (health-03): a young-stock round's programmes are its
+        # server-owned components, every other duty's come from its title.
+        expected_templates = programme_components_for_task(task)
         if expected_templates:
             if template_name is not None and template_name not in expected_templates:
                 raise HTTPException(
                     status_code=422, detail="Health template does not match the linked task"
                 )
-            if not target_matches_task(disease_target, task.title, task.category):
+            if not target_matches_programme(disease_target, task):
                 raise HTTPException(
                     status_code=422, detail="Disease target does not match the linked task"
                 )
@@ -1270,6 +1793,43 @@ async def _record_event_mutation(
         )
     template_id = template.id if template is not None else None
 
+    if (
+        payload.type in (HealthEventType.VACCINE.value, HealthEventType.DEWORMING.value)
+        and payload.next_due_date is not None
+        and not payload.next_due_short_acknowledged
+        and (payload.next_due_date - event_date).days
+        < next_due_short_gap_days(template.booster_weeks if template is not None else None)
+    ):
+        # hfu-16: before any write, so a refused set records nothing.
+        raise lifecycle_conflict(detail=NEXT_DUE_SHORT_GAP_DETAIL)
+
+    product_name = (payload.product_name or "").strip()
+    if (
+        payload.scope == "bucket"
+        and payload.task_id is None
+        and product_name
+        and not payload.same_day_repeat_acknowledged
+    ):
+        # hfu-10: under the animal locks (_lock_event_targets), so a set
+        # another request recorded first is seen here once it committed and
+        # this write waited on its rows. One repeated animal refuses the whole
+        # set: the review that listed it is stale.
+        repeated = (
+            await db.execute(
+                select(HealthEvent.id)
+                .where(
+                    HealthEvent.farm_id == farm.id,
+                    HealthEvent.animal_id.in_([animal.id for animal in animals]),
+                    HealthEvent.type == payload.type,
+                    HealthEvent.date == event_date,
+                    _same_product(product_name),
+                )
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if repeated is not None:
+            raise stale_state_conflict(detail=SAME_DAY_REPEAT_DETAIL)
+
     tags = {animal.id: animal.tag_number for animal in animals}
     events = await record_health_event(
         db,
@@ -1306,6 +1866,20 @@ async def _record_event_mutation(
         await add_round_coverage(db, round_, events, round_components)
     if task is not None and (round_ is None or await round_is_complete(db, round_)):
         await complete_task(db, task, user)
+    other_rounds = [
+        locked_tasks[task_id]
+        for task_id in crediting_ids
+        if task_id in locked_tasks and task_id != linked_task_id
+    ]
+    if other_rounds and events:
+        for finished in await credit_open_rounds(
+            db,
+            other_rounds,
+            sorted({event.animal_id for event in events if event.animal_id is not None}),
+            event_date,
+            credited_at=utcnow(),
+        ):
+            await complete_task(db, finished, None)
     outs = []
     for event in events:
         out = HealthEventOut.model_validate(event)

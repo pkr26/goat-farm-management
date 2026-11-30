@@ -14,7 +14,7 @@ const { replace, toastInfo, toastError, auth } = vi.hoisted(() => ({
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
 vi.mock("@/lib/auth-context", () => ({ useAuth: () => auth }));
-vi.mock("sonner", () => ({ toast: { info: toastInfo, error: toastError } }));
+vi.mock("@/lib/toast", () => ({ toast: { info: toastInfo, error: toastError } }));
 
 const shift = {
   actorScope: "7", farmScope: "3", workerName: "Ravi", farmName: "East Farm",

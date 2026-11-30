@@ -8,7 +8,7 @@ import { renderWithProviders } from "@/test/render";
 import { server } from "@/test/msw-server";
 import OpsSimulationPage from "./page";
 const { error } = vi.hoisted(() => ({ error: vi.fn() }));
-vi.mock("sonner", () => ({ toast: { error, success: vi.fn() } }));
+vi.mock("@/lib/toast", () => ({ toast: { error, success: vi.fn() } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePathname: () => "/ops-simulation", useSearchParams: () => new URLSearchParams(), useParams: () => ({}) }));
 const result: DailyOpsResult = {
   model_version: "1.0.0", species: "GOAT", start_date: "2026-09-03", horizon_days: 7, seed: 11, head_start: 4,

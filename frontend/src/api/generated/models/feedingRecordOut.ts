@@ -15,4 +15,10 @@ export interface FeedingRecordOut {
   recipe_code: string | null;
   qty_kg: number;
   created_at: string;
+  created_by_id?: number | null;
+  /** When the entry was cancelled (POST /api/feeding/records/{record_id}/void); a cancelled entry no longer counts toward the plan and its stock went back. */
+  voided_at?: string | null;
+  void_reason?: string | null;
+  /** The entry recorded instead, when the cancel was a correction. */
+  replaced_by_id?: number | null;
 }

@@ -9,7 +9,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { Controller, useFieldArray, useForm, useWatch, type FieldErrors } from "react-hook-form";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { z } from "zod";
 
 import {
@@ -267,17 +267,38 @@ function kidErrorMessage(
 }
 
 /** The post-save explainer under the kid rows. Hoisted so the species
- *  conditional lives in statement context. */
-function kiddingOutcomeNote(t: TFn, vocabulary: FarmVocabulary): string {
+ *  conditional lives in statement context.
+ *
+ *  breeding-01: it must say where the kids really go. A doe bought in kid can
+ *  deliver during her purchase quarantine; she and her kids then stay in
+ *  QUARANTINE until her batch's release moves them to RECOVERY together
+ *  (backend record_kidding), and sending them to the recovery pen early would
+ *  break the quarantine. A kid gets the herd buck as its sire only when the
+ *  service names one (buck_id): an off-farm buck or an AI straw links the dam
+ *  alone. */
+function kiddingOutcomeNote(
+  t: TFn,
+  vocabulary: FarmVocabulary,
+  breeding: BreedingRecordOut,
+): string {
+  const args = {
+    youngPlural: t("kidding.noun.youngPlural"),
+    parturition: t("kidding.noun.parturition"),
+    days: vocabulary.facts.weaningDays,
+    parents: t(
+      breeding.buck_id !== null && breeding.buck_id !== undefined
+        ? "kidding.dialog.parentsDamSire"
+        : "kidding.dialog.parentsDamOnly",
+    ),
+  };
+  if (breeding.doe_current_bucket === "QUARANTINE") {
+    return t("kidding.dialog.outcomeNoteQuarantine", args);
+  }
   return t(
     vocabulary.facts.youngStayWithDam
       ? "kidding.dialog.outcomeNoteWithDam"
       : "kidding.dialog.outcomeNotePens",
-    {
-      youngPlural: t("kidding.noun.youngPlural"),
-      parturition: t("kidding.noun.parturition"),
-      days: vocabulary.facts.weaningDays,
-    },
+    args,
   );
 }
 
@@ -330,7 +351,16 @@ function RecordKiddingDialog({
   // open across midnight on the old ceiling in both the schema and the input's min/max.
   // addDays string math is trivial, and the dialog remounts per record
   // (key={activeRecord.id}) so the default date stays mount-fresh.
+  // breeding-01: a pregnancy recorded from an off-farm or unrecorded service
+  // has an estimated service date, often weeks off. Its window is anchored on
+  // the confirmation instead (record_kidding): from the confirmation day to
+  // the longest gestation after it.
+  const confirmationAnchor =
+    breeding.service_date_estimated && breeding.ultrasound_result_date
+      ? breeding.ultrasound_result_date
+      : null;
   const earliestKiddingDate = (() => {
+    if (confirmationAnchor !== null) return confirmationAnchor;
     const minGestationDate = addDays(
       breeding.breeding_date,
       vocabulary.facts.gestationWindowDays.min,
@@ -339,7 +369,7 @@ function RecordKiddingDialog({
   })();
   const latestKiddingDate = (() => {
     const maxGestationDate = addDays(
-      breeding.breeding_date,
+      confirmationAnchor ?? breeding.breeding_date,
       vocabulary.facts.gestationWindowDays.max,
     );
     const today = farmToday();
@@ -472,9 +502,30 @@ function RecordKiddingDialog({
                 min={earliestKiddingDate}
                 max={latestKiddingDate}
                 aria-invalid={Boolean(errors.date) || undefined}
-                aria-describedby={errors.date ? "kidding-date-error" : undefined}
+                aria-describedby={
+                  errors.date
+                    ? "kidding-date-error"
+                    : confirmationAnchor !== null
+                      ? "kidding-estimated-window"
+                      : undefined
+                }
                 {...register("date")}
               />
+              {confirmationAnchor !== null && (
+                <p
+                  id="kidding-estimated-window"
+                  data-testid="kidding-estimated-window"
+                  className="text-xs text-muted-foreground"
+                >
+                  {t("kidding.dialog.estimatedWindow", {
+                    from: formatDate(earliestKiddingDate, language),
+                    to: formatDate(
+                      addDays(confirmationAnchor, vocabulary.facts.gestationWindowDays.max),
+                      language,
+                    ),
+                  })}
+                </p>
+              )}
               {errors.date && (
                 <p id="kidding-date-error" role="alert" className="text-sm text-destructive">
                   {errors.date.message}
@@ -868,7 +919,13 @@ function RecordKiddingDialog({
             </p>
           </fieldset>
 
-          <p className="text-sm text-muted-foreground">{kiddingOutcomeNote(t, vocabulary)}</p>
+          <p
+            className="text-sm text-muted-foreground"
+            data-testid="kidding-outcome-note"
+            data-quarantine={breeding.doe_current_bucket === "QUARANTINE" || undefined}
+          >
+            {kiddingOutcomeNote(t, vocabulary, breeding)}
+          </p>
           <DialogFooter>
             <Button
               variant="outline"

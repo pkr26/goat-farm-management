@@ -15,7 +15,95 @@
  * catalogs in the same change.
  */
 
+import { formatDate } from "@/lib/format";
 import type { TFn } from "@/lib/i18n";
+
+/** 409 from POST /api/health/rounds/{id}/targets (backend api/health.py
+ *  QUARANTINE_ROUND_ADDITION_DETAIL, hfu-04): the picked animal is a purchase
+ *  batch's animal still in quarantine, and the addition did not carry
+ *  quarantine_acknowledged. The round panel shows its confirmation box on it. */
+export const QUARANTINE_ROUND_ADDITION_DETAIL =
+  "A selected animal is in purchase-batch quarantine and its batch schedule gives its vaccines and deworming; add it only if the vet ordered this dose during quarantine (quarantine_acknowledged)";
+
+/** 422 from POST /api/health/events (backend api/health.py
+ *  NOTHING_LEFT_TO_RECORD_DETAIL, hfu-17): every quarantine animal of the
+ *  batch already had the linked duty's vaccine, so the empty record closes
+ *  the duty and writes no event; a cost or a suspected disease has nothing
+ *  to go on. */
+const NOTHING_LEFT_TO_RECORD_DETAIL =
+  "Every animal of this batch already had this dose: nothing new is recorded, so leave the cost and the suspected-disease box empty";
+
+/** 422 from POST /api/feeding/dispense and from a correction's replacement
+ *  (backend services/feeding.py ACIDIFIER_FOR_DOES_DETAIL): an
+ *  ammonium-chloride ration for a bucket that may hold pregnant or lactating
+ *  does, without `acidifier_acknowledged`. The dispense dialog shows its
+ *  confirmation box on it, even when the recipe catalog did not load. */
+export const ACIDIFIER_FOR_DOES_DETAIL =
+  "This ration contains ammonium chloride (a urine acidifier for male kids) and this bucket can hold pregnant or lactating does, who must not be fed it. If it was really fed, record it again with acidifier_acknowledged set to true.";
+
+/** 403 from POST /api/feeding/inventory/{item_id}/add (backend api/feeding.py
+ *  FEED_PRICE_NEEDS_FINANCE_DETAIL, ui-bug-03): a price on received stock books
+ *  a FEED expense, and the caller cannot record money. */
+const FEED_PRICE_NEEDS_FINANCE_DETAIL = "Only someone who records money can enter a feed price";
+
+/** 403 / 409 from POST /api/feeding/records/{record_id}/void (backend
+ *  api/feeding.py FEEDING_VOID_NOT_ALLOWED_DETAIL and
+ *  FEEDING_ALREADY_VOIDED_DETAIL, ui-bug-04). */
+const FEEDING_VOID_NOT_ALLOWED_DETAIL =
+  "Only a manager can cancel another worker's feeding entry or one from an earlier day";
+const FEEDING_ALREADY_VOIDED_DETAIL = "This feeding entry was already cancelled";
+
+/** 409 from POST /api/tasks/{task_id}/complete (backend api/tasks.py
+ *  WEIGHING_NEEDS_WEIGHTS_DETAIL, duties-fu-01): the monthly weighing round
+ *  was closed with no weight recorded for it. Skip with a reason stays open. */
+const WEIGHING_NEEDS_WEIGHTS_DETAIL =
+  "Record the weights first (animal page › Record weight), or skip this round with a reason";
+
+/** 409 from POST /api/health/events/preview: a whole-bucket review of more
+ *  than 250 animals. Since hfu-10 the health page asks for a pen-set review
+ *  whenever a product is named, so it gets this only without one (old clients
+ *  still get it for every pen above 250). */
+const BULK_BUCKET_SCOPE_CAP_DETAIL =
+  "Bulk health scope exceeds 250 animals; split it into smaller reviewed sets";
+
+/** 409 from POST /api/health/events (backend api/health.py
+ *  SAME_DAY_REPEAT_DETAIL, hfu-10): a target animal already has this product
+ *  recorded for the same type and date, and the write did not say it is a
+ *  second dose the same day. The health page clears the review on it. */
+const SAME_DAY_REPEAT_DETAIL =
+  "Some of these animals already have this product recorded for this date; review again";
+
+/** 409 from POST /api/health/events/preview (backend api/health.py
+ *  SAME_DAY_REPEAT_SCOPE_DETAIL, hfu-10): a "second dose the same day" review
+ *  leaves nobody out, so it is one whole set of at most 250 animals. */
+const SAME_DAY_REPEAT_SCOPE_DETAIL =
+  "A second dose the same day can be reviewed for at most 250 animals of a pen at once";
+
+/** 409 from POST /api/health/events (backend api/health.py
+ *  NEXT_DUE_SHORT_GAP_DETAIL, hfu-16): a vaccine or deworming next-due date
+ *  closer to the dose than the programme's earliest booster ask, without
+ *  next_due_short_acknowledged. The health page shows its confirmation box on
+ *  it. */
+export const NEXT_DUE_SHORT_GAP_DETAIL =
+  "The next-due date is very close to the dose date; confirm that the vet set it";
+
+/** 422 from POST /api/health/events (backend services/chronology.py
+ *  require_animal_event_chronology, hfu-16): a health event dated before the
+ *  animal's purchase date, without given_before_purchase. The tag is
+ *  interpolated, so the sentence's shape is pinned. */
+export const HEALTH_BEFORE_PURCHASE_PATTERN =
+  /^Health event cannot predate .+'s recorded purchase date$/;
+
+/** 400 from POST /api/breeding (backend api/breeding.py create_breeding,
+ *  breeding-02): the service is dated on or after the day its buck left the
+ *  herd (sold, culled or died). The tag and the ISO date are interpolated. */
+export const SIRE_LEFT_HERD_PATTERN =
+  /^(.+) left the herd on (\d{4}-\d{2}-\d{2}) — only services dated before that can be recorded$/;
+
+/** 422 from POST /api/health/rounds/{id}/start (backend services/health_rounds.py
+ *  ROUND_HAS_NO_MEMBERS_DETAIL): nobody the round's rule admits is on the farm. */
+const ROUND_HAS_NO_MEMBERS_DETAIL =
+  "No active animal outside batch quarantine can join this round; batch quarantine animals follow their quarantine protocol, and kids below a course programme's first-dose age follow the young-stock course";
 
 // Backend error code → catalog key. Codes come from the backend's ERROR_CODES_BY_STATUS
 // (401/403/422/429) and the RFC 9457-style 409 conflict families, all stable across
@@ -39,6 +127,8 @@ const PHRASES: Record<string, Parameters<TFn>[0]> = {
   "Task is not pending": "serverErrors.taskNotPending",
   "Use the linked form to complete this duty": "serverErrors.useLinkedForm",
   "This duty is not due yet": "serverErrors.notDueYet",
+  // 409 from a herd round's start, exclusion or linked record before its due date.
+  "This linked health duty is not due yet": "serverErrors.notDueYet",
   "Current password is incorrect.": "serverErrors.currentPasswordIncorrect",
   "Idempotency-Key was already used with a different request":
     "serverErrors.idempotencyConflict",
@@ -46,7 +136,54 @@ const PHRASES: Record<string, Parameters<TFn>[0]> = {
   // convention; the byte-exact detail has no tag interpolation, so a pinned phrase
   // covers it.
   "Kidding requires a confirmed pregnancy": "serverErrors.kiddingNeedsPregnancy",
+  // 422 from POST /api/feeding/dispense (services/feeding.py
+  // ACIDIFIER_FOR_DOES_DETAIL): an ammonium-chloride ration for a doe bucket
+  // without the acknowledgement. Fixed wording, so a byte-exact pin beats the
+  // generic VALIDATION_ERROR sentence and the Telugu crew reads why.
+  [ACIDIFIER_FOR_DOES_DETAIL]: "serverErrors.acidifierForDoes",
+  // hfu-04: the round panel's own sentences, in the worker's language.
+  [QUARANTINE_ROUND_ADDITION_DETAIL]: "serverErrors.quarantineRoundAddition",
+  [ROUND_HAS_NO_MEMBERS_DETAIL]: "health.round.nothingToStart",
+  // hfu-17: the empty record that closes a batch duty every animal already
+  // had carries no cost or suspected disease.
+  [NOTHING_LEFT_TO_RECORD_DETAIL]: "serverErrors.nothingLeftToRecord",
+  // ui-bug-03: beats the generic PERMISSION_DENIED sentence, so the worker
+  // reads why the priced delivery was refused (nothing was added; it can be
+  // sent again without the price).
+  [FEED_PRICE_NEEDS_FINANCE_DETAIL]: "serverErrors.feedPriceNeedsFinance",
+  // ui-bug-04: why an Undo or Correct was refused, in the worker's language.
+  [FEEDING_VOID_NOT_ALLOWED_DETAIL]: "serverErrors.feedingVoidNotAllowed",
+  [FEEDING_ALREADY_VOIDED_DETAIL]: "serverErrors.feedingAlreadyCancelled",
+  // duties-fu-01: a bare Done on the weighing round says what to record
+  // first, rather than the generic lifecycle sentence.
+  [WEIGHING_NEEDS_WEIGHTS_DETAIL]: "serverErrors.weighingNeedsWeights",
+  // hfu-10: a pen above 250 is recorded in sets tracked by the product, so
+  // the way forward is to name it, not "a limit for this farm is full".
+  [BULK_BUCKET_SCOPE_CAP_DETAIL]: "health.validation.productForPenSets",
+  [SAME_DAY_REPEAT_DETAIL]: "serverErrors.sameDayRepeat",
+  [SAME_DAY_REPEAT_SCOPE_DETAIL]: "health.validation.repeatPenTooLarge",
+  // hfu-16: the health form's next-due confirmation.
+  [NEXT_DUE_SHORT_GAP_DETAIL]: "serverErrors.nextDueShortGap",
 };
+
+// Pinned sentence shapes that interpolate a value (an animal's tag), checked
+// right after the byte-exact phrases and before the family code: they are as
+// specific, and a 422 would otherwise read as the generic validation sentence.
+const PATTERN_PHRASES: ReadonlyArray<{
+  test: RegExp;
+  key: Parameters<TFn>[0];
+  /** Catalog values taken from the match (the tag, a date). */
+  vars?: (match: RegExpExecArray) => Record<string, string>;
+}> = [
+  // hfu-16: a seller's dose needs "Given before this animal was bought".
+  { test: HEALTH_BEFORE_PURCHASE_PATTERN, key: "serverErrors.healthBeforePurchase" },
+  // breeding-02: the buck had left the herd by the service date.
+  {
+    test: SIRE_LEFT_HERD_PATTERN,
+    key: "serverErrors.sireLeftHerd",
+    vars: (match) => ({ tag: match[1], date: formatDate(match[2]) }),
+  },
+];
 
 // Status-shaped rules where the exact string is less stable than the shape. The backend
 // code (checked first) already covers the common shapes; these catch code-less
@@ -71,8 +208,9 @@ const STATUS_RULES: Array<{
 
 /** Translate one backend error into the active language, or pass it through.
  * Resolution order: byte-pinned PHRASES first (a specific, actionable
- * sentence like "Task is not pending" always beats its family generic),
- * then the machine-readable code (family generic — stable across wording),
+ * sentence like "Task is not pending" always beats its family generic), then
+ * the pinned sentence shapes (PATTERN_PHRASES), then the machine-readable
+ * code (family generic — stable across wording),
  * then status-shaped rules, then passthrough of the specific detail. */
 export function mapServerError(
   t: TFn,
@@ -82,6 +220,10 @@ export function mapServerError(
 ): string {
   const exact = PHRASES[detail];
   if (exact !== undefined) return t(exact);
+  for (const pattern of PATTERN_PHRASES) {
+    const match = pattern.test.exec(detail);
+    if (match) return pattern.vars ? t(pattern.key, pattern.vars(match)) : t(pattern.key);
+  }
   if (code !== undefined && code !== null) {
     const byCode = CODES[code];
     if (byCode !== undefined) return t(byCode);

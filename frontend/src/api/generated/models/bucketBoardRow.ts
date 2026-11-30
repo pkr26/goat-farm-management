@@ -13,6 +13,7 @@ export interface BucketBoardRow {
   who: string;
   exit_rule: string;
   daily_kg_per_head: number;
+  ration_fixed?: boolean;
   animals: BucketAnimalOut[];
   animals_total: number;
   animals_limit: number;

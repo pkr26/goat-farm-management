@@ -824,14 +824,17 @@ async def feed_reorder_daily(
     *,
     now_local: datetime | None = None,
 ) -> int:
-    """Once per farm-local day: ingredients under their reorder level."""
+    """Once per farm-local day: ingredients under their alert level.
+
+    The same low-stock rule as the stock page and the grouped reorder duty
+    (FeedInventory.below_reorder_level_clause, feeding-05): a NULL level —
+    the seeded default and the manager's "No alerts" — never alerts."""
     from ...models import FeedInventory
 
     reference = today(farm.timezone)
     filters = (
         FeedInventory.farm_id == farm.id,
-        FeedInventory.reorder_level.is_not(None),
-        FeedInventory.qty_on_hand < FeedInventory.reorder_level,
+        FeedInventory.below_reorder_level_clause(),
     )
     total = int(
         (

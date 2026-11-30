@@ -39,6 +39,7 @@ const ITEM_MAIZE = {
   unit: "kg",
   qty_on_hand: 45,
   reorder_level: 50,
+  below_reorder_level: true,
   last_purchase_price_per_kg: 28.5,
 };
 
@@ -49,6 +50,7 @@ const ITEM_GREEN = {
   unit: "kg",
   qty_on_hand: 500,
   reorder_level: null,
+  below_reorder_level: false,
   last_purchase_price_per_kg: null,
 };
 
@@ -84,8 +86,11 @@ describe("InventoryPage mobile card list", () => {
     // The low item carries its warning on the phone surface too.
     const lowCard = within(cards).getByText("Crushed maize").closest("div")!;
     expect(lowCard).toHaveTextContent("45.0 kg");
-    expect(within(cards).getByText(/Reorder at 50 kg · Last price ₹28\.50\/kg/)).toBeInTheDocument();
-    expect(within(cards).getByText(/Reorder at — kg/)).toBeInTheDocument();
+    // feeding-05: the card names the alert level, or says there is none.
+    expect(
+      within(cards).getByText(/Alert below 50\.0 kg · Last price ₹28\.50\/kg/),
+    ).toBeInTheDocument();
+    expect(within(cards).getByText(/GREEN · No alerts · Last price/)).toBeInTheDocument();
 
     expect(desktopTable()).toHaveClass("min-w-[640px]");
   });

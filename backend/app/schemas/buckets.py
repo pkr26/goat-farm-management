@@ -12,6 +12,9 @@ class BucketBoardRow(BaseModel):
     who: str
     exit_rule: str
     daily_kg_per_head: float
+    # True when ``daily_kg_per_head`` is the farm's fixed ration for the
+    # bucket's adult animals (feeding-02) rather than the seeded default.
+    ration_fixed: bool = False
     # A deterministic, bounded tag-order preview. Full profile access remains
     # on the paginated animals page and is independently protected by
     # ``animals.view``.

@@ -39,4 +39,7 @@ export interface HealthEventIn {
   notes?: string | null;
   task_id?: number | null;
   expected_animal_ids?: number[] | null;
+  same_day_repeat_acknowledged?: boolean;
+  next_due_short_acknowledged?: boolean;
+  given_before_purchase?: boolean;
 }

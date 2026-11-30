@@ -50,6 +50,7 @@ export const ALL_PERMISSIONS = [
   "purchases.manage",
   "feeding.view",
   "feeding.manage",
+  "feeding.rations",
   "tasks.view",
   "tasks.create",
   "tasks.complete",
@@ -71,10 +72,22 @@ export function permissionsHandler(permissions: string[]) {
 
 /** Seeded global reference data: the exact programme names a VACCINE or
  *  DEWORMING event may cite (the API accepts nothing else). */
+// next_due_short_gap_days / booster_round (hfu-16) as the server computes
+// them from the seeded templates: FMD's 25-day booster less the 7-day cohort
+// lead, and the 14-day floor for a programme without a booster round.
 export const SCHEDULE_TEMPLATES = [
-  { id: 1, name: "FMD", timing_note: "Every 6 months", event_type: "VACCINE" },
-  { id: 2, name: "PPR", timing_note: "Core vaccine", event_type: "VACCINE" },
-  { id: 3, name: "Deworming", timing_note: "Every 3 months", event_type: "DEWORMING" },
+  {
+    id: 1, name: "FMD", timing_note: "Every 6 months", event_type: "VACCINE",
+    next_due_short_gap_days: 18, booster_round: true,
+  },
+  {
+    id: 2, name: "PPR", timing_note: "Core vaccine", event_type: "VACCINE",
+    next_due_short_gap_days: 14, booster_round: false,
+  },
+  {
+    id: 3, name: "Deworming", timing_note: "Every 3 months", event_type: "DEWORMING",
+    next_due_short_gap_days: 14, booster_round: false,
+  },
 ];
 
 export const server = setupServer(

@@ -38,7 +38,11 @@ async def test_restored_delivery_duty_cannot_move_without_its_authority_and_cale
         assert task.breeding_record_id == breeding["id"]
         before = list(
             (
-                await db.execute(select(BucketMove.id).where(BucketMove.animal_id == doe["id"]))
+                await db.execute(
+                    select(BucketMove.id)
+                    .where(BucketMove.animal_id == doe["id"])
+                    .order_by(BucketMove.id)
+                )
             ).scalars()
         )
         # Model legacy restored rows through a normal constraint-enforced
@@ -60,7 +64,11 @@ async def test_restored_delivery_duty_cannot_move_without_its_authority_and_cale
         assert animal.current_bucket == "PREGNANCY_EARLY"
         after = list(
             (
-                await db.execute(select(BucketMove.id).where(BucketMove.animal_id == doe["id"]))
+                await db.execute(
+                    select(BucketMove.id)
+                    .where(BucketMove.animal_id == doe["id"])
+                    .order_by(BucketMove.id)
+                )
             ).scalars()
         )
         assert after == before

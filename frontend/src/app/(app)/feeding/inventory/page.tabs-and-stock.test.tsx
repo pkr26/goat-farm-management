@@ -8,7 +8,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { permissionsHandler, server } from "@/test/msw-server";
@@ -23,7 +23,7 @@ vi.mock("next/navigation", () => ({
   useParams: () => ({}),
 }));
 
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 beforeAll(() => {
   // jsdom lacks the pointer-capture/scroll APIs the Select primitive relies on.
@@ -42,10 +42,11 @@ const ITEM_MAIZE = {
   unit: "kg",
   qty_on_hand: 45,
   reorder_level: 50,
+  below_reorder_level: true,
   last_purchase_price_per_kg: 28.5,
 };
 
-/** Exactly at the reorder level — the inclusive edge of "low". */
+/** Exactly at the alert level — not below it, so not low (feeding-05). */
 const ITEM_AT_REORDER = {
   id: 11,
   ingredient: "Maize bran",
@@ -53,6 +54,8 @@ const ITEM_AT_REORDER = {
   unit: "kg",
   qty_on_hand: 50,
   reorder_level: 50,
+  // feeding-05: exactly at the level is not below it.
+  below_reorder_level: false,
   last_purchase_price_per_kg: 20,
 };
 
@@ -64,6 +67,7 @@ const ITEM_UNTRACKED_EMPTY = {
   unit: "kg",
   qty_on_hand: 0,
   reorder_level: null,
+  below_reorder_level: false,
   last_purchase_price_per_kg: null,
 };
 
@@ -75,6 +79,7 @@ const ITEM_WELL_STOCKED = {
   unit: "kg",
   qty_on_hand: 500,
   reorder_level: 10,
+  below_reorder_level: false,
   last_purchase_price_per_kg: 12,
 };
 
@@ -234,12 +239,15 @@ describe("InventoryPage low-stock flagging", () => {
     expect((await screen.findAllByText("Maize bran")).length).toBeGreaterThan(0);
   }
 
-  it("flags and tints stock sitting exactly on its reorder level", async () => {
+  // feeding-05: one rule everywhere (the server's below_reorder_level): stock
+  // exactly at its level is not below it, so it is not flagged — the same
+  // answer the "Buy feed" duty and the SMS give.
+  it("does not flag stock sitting exactly on its alert level", async () => {
     await renderRows();
 
     const row = rowOf("Maize bran");
-    expect(within(row).getByText("low")).toBeInTheDocument();
-    expect(row).toHaveAttribute("data-low", "true");
+    expect(within(row).queryByText("low")).not.toBeInTheDocument();
+    expect(row).toHaveAttribute("data-low", "false");
   });
 
   it("never flags an ingredient without a reorder level, even when it is empty", async () => {
@@ -271,7 +279,7 @@ describe("InventoryPage table columns", () => {
       "Category",
       "Ingredient",
       "On hand (kg)",
-      "Reorder at",
+      "Alert level (kg)",
       "Last price / kg",
     ]);
     expect(within(rowOf("Crushed maize")).getAllByRole("cell")).toHaveLength(6);

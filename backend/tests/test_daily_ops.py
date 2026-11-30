@@ -8,9 +8,13 @@ of truth (not from the implementation):
 * Seed/protocol: quarantine protocol steps land on days 1 (×2)/4/5/10/13/20/
   30 (×2)/40/45 of the stay, release to FOUNDATION on day 45; pre-kidding
   ET+TT vaccine at EKD−40 and booster at EKD−25 (EKD = service + 150).
-* Feed: 40/20/40 shift split; per-head rates 1.0 (kids) … 1.5 (recovery);
-  creep ramp 0.1/0.2/0.3 kg by age band from day 14 for unweaned kids;
-  quarantine dry roughage for the first three days in the bucket.
+* Feed: 40/20/40 shift split; per-head rates are the seeded defaults sized on
+  dry matter (GOAT_BUCKET_KG_PER_HEAD, kg as fed of each bucket's primary
+  recipe: 0.75 female kids … 1.9 recovery), re-expressed at equal dry matter
+  on a bucket's other recipe (quarantine days 1-3: 0.85 kg dry stover;
+  male kids days 61-90: 0.90 kg of 60:40); creep ramp 0.1/0.2/0.3 kg by age
+  band from day 14 for unweaned kids; quarantine dry roughage for the first
+  three days in the bucket.
 * Policy: failed scan re-serves on the next heat (21 days); two consecutive
   failures cull; male kids sell entering the 8-month window.
 
@@ -163,7 +167,7 @@ def test_day1_schedule_order_is_the_operational_routine() -> None:
     assert times == sorted(times)  # schedule is chronological
     feed = [t for t in result.days[0].tasks if t.category == "FEED"]
     assert feed[0].building == "FEED_STORE"  # the mix precedes every delivery
-    assert feed[0].headline.startswith("Mix 2.400 kg — Maintenance 75:25")
+    assert feed[0].headline.startswith("Mix 3.000 kg — Maintenance 75:25")
     # One ration line: the mix plus one delivery per shift.
     assert [t.time for t in feed] == ["06:30", "06:30", "13:30", "19:30"]
     clean = [t for t in result.days[0].tasks if t.category == "CLEANING"]
@@ -175,9 +179,9 @@ def test_day1_schedule_order_is_the_operational_routine() -> None:
 
 
 def test_feeding_math_matches_seeded_rates_and_shift_split() -> None:
-    """Two animals in BREEDING (1.2 kg/head) plus, from day 151, a lactating
-    doe (1.5) and her creep kid on the age-banded ramp: daily totals and
-    40/20/40 shares."""
+    """Two animals in BREEDING (1.5 kg/head, the dry-matter-sized seeded rate)
+    plus, from day 151, a lactating doe (1.9) and her creep kid on the
+    age-banded ramp: daily totals and 40/20/40 shares."""
     payload = DailyOpsInput(
         start_date=date(2026, 9, 3),
         horizon_days=175,
@@ -188,20 +192,20 @@ def test_feeding_math_matches_seeded_rates_and_shift_split() -> None:
     day1 = {(line.building, line.recipe): line for line in result.days[0].feeding}
     breeding = day1[("BREEDING", "MAINTENANCE_75_25")]
     assert breeding.heads == 2
-    assert breeding.daily_kg == pytest.approx(2.4)
+    assert breeding.daily_kg == pytest.approx(3.0)
     assert (breeding.morning_kg, breeding.afternoon_kg, breeding.night_kg) == pytest.approx(
-        (0.96, 0.48, 0.96)
+        (1.2, 0.6, 1.2)
     )
     # The day AFTER kidding (feed is planned at the morning round, before the
     # 09:00 lifecycle events): the doe's lactating line only — a day-old kid
     # is pre-creep (the creep line starts at day 14 of age).
     day152 = {line.building: line for line in result.days[151].feeding}
     assert day152["BREEDING"].recipe == "MAINTENANCE_75_25"
-    assert day152["BREEDING"].daily_kg == pytest.approx(1.2)
+    assert day152["BREEDING"].daily_kg == pytest.approx(1.5)
     recovery_lines = {
         line.recipe: line for line in result.days[151].feeding if line.building == "RECOVERY"
     }
-    assert recovery_lines["LACTATING_60_40"].daily_kg == pytest.approx(1.5)
+    assert recovery_lines["LACTATING_60_40"].daily_kg == pytest.approx(1.9)
     assert "CREEP" not in recovery_lines
     # Kid age 14 (kidding day 151 + 14): the first creep band opens at 0.1
     # kg/head, labelled with the band on the display string.
@@ -1148,7 +1152,7 @@ def test_totals_aggregates_are_pinned_exactly() -> None:
         )
     )
     totals = result.totals
-    assert totals.feed_kg_by_recipe == {"MAINTENANCE_75_25": 16.8}  # 7 × 2 × 1.2
+    assert totals.feed_kg_by_recipe == {"MAINTENANCE_75_25": 21.0}  # 7 × 2 × 1.5
     assert totals.tasks_by_category == {"CLEANING": 28, "FEED": 28, "OTHER": 1}
     assert totals.tasks_by_role == {"CLEANER": 28, "FEEDER": 28, "MANAGER": 1}
     assert totals.vet_tasks_by_building == {}
@@ -1446,7 +1450,8 @@ def test_recovery_starter_male_kid_weans_by_age() -> None:
     assert (young.final_status, young.final_bucket) == ("ACTIVE", "MALE_KIDS")
     # Post-wean feed lines: RK2 eats the creep ration (0.1 kg, 14–30 d band)
     # on day 1 while dependent, and the MALE_KIDS line from the morning after
-    # his weaning (age 61 d → the frame-builder LACTATING_60_40 at 1.0 kg).
+    # his weaning (age 61 d → the frame-builder LACTATING_60_40 at 0.90 kg:
+    # the 0.85 kg 50:50 seeded rate's dry matter, as 60:40).
     day1 = {
         (line.building, line.recipe): line
         for line in result.days[0].feeding
@@ -1457,7 +1462,7 @@ def test_recovery_starter_male_kid_weans_by_age() -> None:
     day32 = [line for line in result.days[31].feeding if line.building == "MALE_KIDS"]
     assert len(day32) == 1
     assert (day32[0].recipe, day32[0].heads) == ("LACTATING_60_40", 1)
-    assert day32[0].kg_per_head == pytest.approx(1.0)
+    assert day32[0].kg_per_head == pytest.approx(0.9)
 
     # Weaning ends the pre-weaning hazard the same day it fires (phase 4
     # weaning runs before phase 5 mortality): a 3-month starter kid (91 days
@@ -1486,9 +1491,10 @@ def test_recovery_starter_male_kid_weans_by_age() -> None:
     assert len(day1_feed) == 1
     assert day1_feed[0].building == "MALE_KIDS"
     assert day1_feed[0].morning_kg == 0
-    assert day1_feed[0].afternoon_kg == pytest.approx(0.2)
-    assert day1_feed[0].night_kg == pytest.approx(0.4)
+    # 20% / 40% shares of the 0.85 kg FATTENING_50_50 seeded rate.
+    assert day1_feed[0].afternoon_kg == pytest.approx(0.17)
+    assert day1_feed[0].night_kg == pytest.approx(0.34)
     day2 = [line for line in hazard.days[1].feeding if line.building == "MALE_KIDS"]
     assert len(day2) == 1
     assert (day2[0].recipe, day2[0].heads) == ("FATTENING_50_50", 1)
-    assert day2[0].kg_per_head == pytest.approx(1.0)
+    assert day2[0].kg_per_head == pytest.approx(0.85)

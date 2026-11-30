@@ -1,12 +1,14 @@
 """Actual stored round cohorts keep native admission and treatment evidence exact."""
 
+from datetime import date, timedelta
+
 import httpx
 import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_sessionmaker
-from app.models import HealthRound, HealthRoundTarget, Task
+from app.models import HealthRound, HealthRoundCoverage, HealthRoundTarget, Task
 from app.services.health_rounds import (
     ensure_round_snapshot,
     is_herd_round,
@@ -15,12 +17,13 @@ from app.services.health_rounds import (
     round_counts,
     round_is_complete,
 )
-from app.utils import today
+from app.utils import add_months, today, utcnow
 
 from .conftest import owner_with_farm
+from .test_cadence import purchase_batch, work_quarantine_protocol
 from .test_health_extended import make_animal
 from .test_health_safety import _seed_herd_round_task
-from .type_helpers import Headers
+from .type_helpers import Headers, json_int
 
 
 async def _snapshot_pending_programme(
@@ -119,10 +122,44 @@ async def test_native_empty_farm_is_not_completed_treatment_evidence(
     client: httpx.AsyncClient,
 ) -> None:
     headers = await owner_with_farm(client)
+    farm_id = int(headers["X-Farm-Id"])
     async with get_sessionmaker()() as db:
-        _, round_ = await _snapshot_pending_programme(db, int(headers["X-Farm-Id"]), "PPR round")
+        task = Task(
+            farm_id=farm_id,
+            title="PPR round",
+            due_date=today(),
+            category="VACCINE",
+            status="PENDING",
+            auto_generated=True,
+        )
+        db.add(task)
+        await db.flush()
+        # health-02: an empty cohort could never be completed, so no snapshot
+        # is minted for it at all.
+        with pytest.raises(ValueError, match="No active animal outside batch quarantine"):
+            await ensure_round_snapshot(db, task)
+        await db.rollback()
+    async with get_sessionmaker()() as db:
+        # A retained empty declaration (legacy shape) is still no evidence of
+        # a completed treatment round.
+        task = Task(
+            farm_id=farm_id,
+            title="PPR round",
+            due_date=today(),
+            category="VACCINE",
+            status="PENDING",
+            auto_generated=True,
+        )
+        db.add(task)
+        await db.flush()
+        round_ = HealthRound(
+            farm_id=farm_id, task_id=task.id, snapshot_at=utcnow(), required_components=["PPR"]
+        )
+        db.add(round_)
+        await db.flush()
         assert await round_counts(db, round_) == (0, 0, 0, 0)
         assert await round_is_complete(db, round_) is False
+        await db.rollback()
 
 
 @pytest.mark.parametrize("target", ["", "   "], ids=["empty", "whitespace"])
@@ -223,3 +260,583 @@ async def test_native_round_admission_and_coverage_use_the_exact_exclusion_cohor
         assert await round_counts(db, round_a) == (3, 1, 2, 0)
         assert await round_is_complete(db, round_a) is True
         assert task_a.status == "DONE" and task_a.completed_at is not None
+
+
+async def _record_dose(
+    client: httpx.AsyncClient,
+    headers: Headers,
+    animal_id: int,
+    template: str,
+    on: date,
+    *,
+    event_type: str = "VACCINE",
+    vet_next_due: date | None = None,
+    vet_confirmed: bool = False,
+) -> int:
+    payload: dict[str, object] = {
+        "scope": "animal",
+        "animal_id": animal_id,
+        "type": event_type,
+        "disease_target": template,
+        "schedule_template_name": template,
+        "product_name": "Off-round dose",
+        "date": on.isoformat(),
+    }
+    if vet_next_due is not None:
+        payload["next_due_date"] = vet_next_due.isoformat()
+        payload["next_due_authority"] = "Farm vet prescription"
+    if vet_confirmed:
+        # hfu-16: a vet date closer to the dose than the programme's
+        # earliest booster ask is saved only once confirmed.
+        payload["next_due_short_acknowledged"] = True
+    recorded = await client.post("/api/health/events", headers=headers, json=payload)
+    assert recorded.status_code == 201, recorded.text
+    return json_int(recorded.json()[0]["id"])
+
+
+async def _schedule_status(
+    client: httpx.AsyncClient, headers: Headers, animal_id: int, template: str
+) -> tuple[str, str | None]:
+    schedule = await client.get(f"/api/health/schedule/{animal_id}", headers=headers)
+    assert schedule.status_code == 200, schedule.text
+    (row,) = [row for row in schedule.json()["rows"] if row["template_name"] == template]
+    return row["status"], row["next_due"]
+
+
+async def _coverage_rows(task_id: int) -> list[tuple[int, str, int]]:
+    async with get_sessionmaker()() as db:
+        return [
+            (row.animal_id, row.component, row.health_event_id)
+            for row in (
+                await db.execute(
+                    select(HealthRoundCoverage)
+                    .where(HealthRoundCoverage.task_id == task_id)
+                    .order_by(HealthRoundCoverage.animal_id, HealthRoundCoverage.component)
+                )
+            ).scalars()
+        ]
+
+
+async def test_native_snapshot_credits_only_a_matching_dose_inside_half_the_repeat_interval(
+    client: httpx.AsyncClient,
+) -> None:
+    """FMD repeats every 6 months, so a dose dated after (snapshot day - 3
+    months) is credited; one on that boundary, or a dose of another
+    programme, is not. Every FMD animal here completed its primary course a
+    year earlier, so only the window decides."""
+    headers = await owner_with_farm(client)
+    stale = await make_animal(client, headers, tag="CREDIT-STALE")
+    recent = await make_animal(client, headers, tag="CREDIT-RECENT")
+    other = await make_animal(client, headers, tag="CREDIT-OTHER-PROGRAMME")
+    boundary = add_months(today(), -3)
+    for primed in (stale, recent):
+        await _record_dose(client, headers, primed["id"], "FMD", add_months(today(), -12))
+    await _record_dose(client, headers, stale["id"], "FMD", boundary)
+    credited = await _record_dose(
+        client, headers, recent["id"], "FMD", boundary + timedelta(days=1)
+    )
+    await _record_dose(client, headers, other["id"], "PPR", today() - timedelta(days=2))
+    async with get_sessionmaker()() as db:
+        task, round_ = await _snapshot_pending_programme(
+            db, int(headers["X-Farm-Id"]), "FMD vaccination round"
+        )
+        assert round_.required_components == ["FMD"]
+        assert await round_counts(db, round_) == (3, 0, 1, 2)
+        assert task.status == "PENDING"
+        task_id = task.id
+        await db.commit()
+    assert await _coverage_rows(task_id) == [(recent["id"], "FMD", credited)]
+
+
+async def test_native_et_hs_snapshot_does_not_credit_a_lone_quarantine_et_tt_priming_dose(
+    client: httpx.AsyncClient,
+) -> None:
+    """Released batch animals got one ET+TT dose on quarantine day 20. ET is
+    primed by two doses (its template's booster interval), so that lone dose
+    is not a completed course: the pre-monsoon ET + HS round gives them the
+    ET booster as well as HS, exactly what the per-animal schedule asks."""
+    headers = await owner_with_farm(client)
+    farm_id = int(headers["X-Farm-Id"])
+    batch_id = await purchase_batch(client, headers, today() - timedelta(days=50))
+    protocol = await work_quarantine_protocol(client, headers, farm_id, batch_id)
+    assert len(protocol["quarantine_et_tetanus_vaccine"]) == 3
+    async with get_sessionmaker()() as db:
+        task, round_ = await _snapshot_pending_programme(
+            db, farm_id, "ET + HS pre-monsoon round (2026) — all animals"
+        )
+        assert await round_counts(db, round_) == (3, 0, 0, 6)
+        task_id = task.id
+        await db.commit()
+    assert await _coverage_rows(task_id) == []
+
+
+@pytest.mark.parametrize(
+    ("template", "title"),
+    [
+        ("Enterotoxaemia (ET)", "ET + HS pre-monsoon round (2026) — all animals"),
+        ("FMD", "FMD vaccination round"),
+        ("Goat Pox", "Goat Pox round (2026)"),
+    ],
+    ids=["et", "fmd", "goat-pox"],
+)
+async def test_native_booster_programme_credits_a_lone_dose_only_until_its_booster_date(
+    client: httpx.AsyncClient, template: str, title: str
+) -> None:
+    """A booster programme's lone first dose follows the per-animal
+    schedule's booster date (dose + 3.5 weeks = 25 days as seeded). While
+    that date is still after the snapshot day the animal owes nothing, so the
+    dose is credited (a round dose now would be a premature second dose the
+    schedule then counts as the booster). On the booster date and after it,
+    the lone dose is not credited: the round's dose is the booster. A recent
+    dose after an earlier one (the primary course) is credited; the earlier
+    dose may be older than the window, and the latest dose in the window is
+    the one credited."""
+    headers = await owner_with_farm(client)
+    farm_id = int(headers["X-Farm-Id"])
+    lone = await make_animal(client, headers, tag="BOOSTER-LONE")
+    due_today = await make_animal(client, headers, tag="BOOSTER-DUE-TODAY")
+    ahead = await make_animal(client, headers, tag="BOOSTER-AHEAD")
+    fresh = await make_animal(client, headers, tag="BOOSTER-FRESH")
+    primed = await make_animal(client, headers, tag="BOOSTER-PRIMED")
+    course = await make_animal(client, headers, tag="BOOSTER-COURSE")
+    await _record_dose(client, headers, lone["id"], template, today() - timedelta(days=40))
+    await _record_dose(client, headers, due_today["id"], template, today() - timedelta(days=25))
+    credited_ahead = await _record_dose(
+        client, headers, ahead["id"], template, today() - timedelta(days=24)
+    )
+    credited_fresh = await _record_dose(
+        client, headers, fresh["id"], template, today() - timedelta(days=6)
+    )
+    await _record_dose(client, headers, primed["id"], template, add_months(today(), -14))
+    credited_after_priming = await _record_dose(
+        client, headers, primed["id"], template, today() - timedelta(days=40)
+    )
+    await _record_dose(client, headers, course["id"], template, today() - timedelta(days=60))
+    credited_booster = await _record_dose(
+        client, headers, course["id"], template, today() - timedelta(days=30)
+    )
+    async with get_sessionmaker()() as db:
+        task, _round = await _snapshot_pending_programme(db, farm_id, title)
+        task_id = task.id
+        await db.commit()
+    assert await _coverage_rows(task_id) == sorted(
+        [
+            (ahead["id"], template, credited_ahead),
+            (fresh["id"], template, credited_fresh),
+            (primed["id"], template, credited_after_priming),
+            (course["id"], template, credited_booster),
+        ]
+    )
+    # The round follows the per-animal schedule's booster date: it asks for
+    # a dose only from the animal whose booster is overdue there and the one
+    # whose booster falls due today; every credited animal still has its
+    # booster ahead (or a completed course).
+    schedule_rows: dict[int, tuple[str, str | None]] = {}
+    for animal in (lone, due_today, ahead, fresh, primed, course):
+        schedule = await client.get(f"/api/health/schedule/{animal['id']}", headers=headers)
+        assert schedule.status_code == 200, schedule.text
+        (row,) = [row for row in schedule.json()["rows"] if row["template_name"] == template]
+        schedule_rows[animal["id"]] = (row["status"], row["next_due"])
+    assert schedule_rows[lone["id"]][0] == "OVERDUE"
+    assert schedule_rows[due_today["id"]] == ("DONE", today().isoformat())
+    assert schedule_rows[ahead["id"]] == ("DONE", (today() + timedelta(days=1)).isoformat())
+    assert schedule_rows[fresh["id"]] == ("DONE", (today() + timedelta(days=19)).isoformat())
+    assert schedule_rows[primed["id"]][0] == "DONE"
+    assert schedule_rows[course["id"]][0] == "DONE"
+
+
+@pytest.mark.parametrize(
+    ("template", "title", "category"),
+    [
+        ("PPR", "PPR round", "VACCINE"),
+        ("CCPP", "CCPP round (2026)", "VACCINE"),
+        ("Deworming", "Scheduled deworming", "DEWORMING"),
+    ],
+    ids=["ppr", "ccpp", "deworming"],
+)
+async def test_native_programme_without_a_booster_credits_a_lone_recent_dose(
+    client: httpx.AsyncClient, template: str, title: str, category: str
+) -> None:
+    """PPR, CCPP and deworming have no booster interval: one recent dose is a
+    complete course, so the round never asks for a second (live PPR above
+    all) dose."""
+    headers = await owner_with_farm(client)
+    farm_id = int(headers["X-Farm-Id"])
+    animal = await make_animal(client, headers, tag="NO-BOOSTER")
+    dose = await _record_dose(
+        client, headers, animal["id"], template, today() - timedelta(days=20), event_type=category
+    )
+    async with get_sessionmaker()() as db:
+        task, round_ = await _snapshot_pending_programme(db, farm_id, title, category)
+        assert await round_counts(db, round_) == (1, 0, 1, 0)
+        task_id = task.id
+        await db.commit()
+    assert await _coverage_rows(task_id) == [(animal["id"], template, dose)]
+
+
+async def test_native_fully_precovered_round_closes_done_without_an_actor(
+    client: httpx.AsyncClient,
+) -> None:
+    """Every target already holds a qualifying recent dose: starting the round
+    closes it from that evidence, attributed to nobody, instead of asking the
+    crew to dose the herd again."""
+    headers = await owner_with_farm(client)
+    first = await make_animal(client, headers, tag="PRECOVERED-A")
+    second = await make_animal(client, headers, tag="PRECOVERED-B")
+    for animal in (first, second):
+        await _record_dose(client, headers, animal["id"], "PPR", today() - timedelta(days=10))
+    task_id = await _seed_herd_round_task(
+        headers, "PPR vaccination round — all animals", initialize=False
+    )
+    started = await client.post(f"/api/health/rounds/{task_id}/start", headers=headers)
+    assert started.status_code == 200, started.text
+    body = started.json()
+    assert body["task_status"] == "DONE"
+    assert (body["total_targets"], body["covered_targets"], body["remaining_units"]) == (2, 2, 0)
+    assert {tuple(target["earlier_dose_components"]) for target in body["targets"]} == {("PPR",)}
+    async with get_sessionmaker()() as db:
+        task = await db.get(Task, task_id)
+        assert task is not None
+        assert task.status == "DONE" and task.completed_by_id is None
+        assert task.completed_at is not None
+
+
+async def test_native_snapshot_leaves_batch_quarantine_to_its_protocol(
+    client: httpx.AsyncClient,
+) -> None:
+    """A purchase batch in quarantine is never part of a herd cohort; a farm
+    whose only animals are such a batch gets no (uncompletable) cohort."""
+    headers = await owner_with_farm(client)
+    farm_id = int(headers["X-Farm-Id"])
+    await purchase_batch(client, headers, today() - timedelta(days=2))
+    async with get_sessionmaker()() as db:
+        task = Task(
+            farm_id=farm_id,
+            title="PPR round",
+            due_date=today(),
+            category="VACCINE",
+            status="PENDING",
+            auto_generated=True,
+        )
+        db.add(task)
+        await db.flush()
+        with pytest.raises(ValueError, match="No active animal outside batch quarantine"):
+            await ensure_round_snapshot(db, task)
+        await db.rollback()
+    herd = await make_animal(client, headers, tag="ESTABLISHED-HERD")
+    async with get_sessionmaker()() as db:
+        task, round_ = await _snapshot_pending_programme(db, farm_id, "PPR round")
+        targets = list(
+            (
+                await db.execute(
+                    select(HealthRoundTarget.animal_id).where(HealthRoundTarget.task_id == task.id)
+                )
+            ).scalars()
+        )
+        assert targets == [herd["id"]]
+        assert await round_counts(db, round_) == (1, 0, 0, 1)
+        await db.commit()
+
+
+async def test_native_explicit_addition_is_credited_like_a_snapshot_member(
+    client: httpx.AsyncClient,
+) -> None:
+    """A member added by hand gets the same credit for a recent dose, as of
+    the addition day: its recent ET booster (after an ET primary dose last
+    year) covers the ET half of the pre-monsoon round, so only HS is asked of
+    it, and the panel says so. A released arrival's lone quarantine ET+TT
+    dose 20 days ago still has its booster 5 days ahead, so it covers ET as
+    well (no premature second dose). One whose lone ET dose is 30 days old is
+    past its booster date: the round gives it the ET booster as well as HS."""
+    headers = await owner_with_farm(client)
+    await make_animal(client, headers, tag="ADD-HERD")
+    task_id = await _seed_herd_round_task(headers, "ET + HS pre-monsoon round (2026) — all animals")
+    arrival = await make_animal(client, headers, tag="ADD-RELEASED")
+    booster_ahead = await make_animal(client, headers, tag="ADD-BOOSTER-AHEAD")
+    booster_due = await make_animal(client, headers, tag="ADD-BOOSTER-OVERDUE")
+    await _record_dose(
+        client, headers, arrival["id"], "Enterotoxaemia (ET)", add_months(today(), -12)
+    )
+    et_dose = await _record_dose(
+        client, headers, arrival["id"], "Enterotoxaemia (ET)", today() - timedelta(days=20)
+    )
+    priming_dose = await _record_dose(
+        client, headers, booster_ahead["id"], "Enterotoxaemia (ET)", today() - timedelta(days=20)
+    )
+    await _record_dose(
+        client, headers, booster_due["id"], "Enterotoxaemia (ET)", today() - timedelta(days=30)
+    )
+    added = await client.post(
+        f"/api/health/rounds/{task_id}/targets",
+        headers=headers,
+        json={
+            "animal_ids": [arrival["id"], booster_ahead["id"], booster_due["id"]],
+            "reason": "Released from quarantine batch",
+        },
+    )
+    assert added.status_code == 200, added.text
+    body = added.json()
+    assert (body["total_targets"], body["covered_targets"], body["remaining_units"]) == (4, 0, 6)
+    for credited in (arrival, booster_ahead):
+        row = next(target for target in body["targets"] if target["animal_id"] == credited["id"])
+        assert row["covered_components"] == ["Enterotoxaemia (ET)"]
+        assert row["earlier_dose_components"] == ["Enterotoxaemia (ET)"]
+    lone = next(target for target in body["targets"] if target["animal_id"] == booster_due["id"])
+    assert (lone["covered_components"], lone["earlier_dose_components"]) == ([], [])
+    assert await _coverage_rows(task_id) == sorted(
+        [
+            (arrival["id"], "Enterotoxaemia (ET)", et_dose),
+            (booster_ahead["id"], "Enterotoxaemia (ET)", priming_dose),
+        ]
+    )
+
+
+@pytest.mark.parametrize(
+    ("template", "title"),
+    [
+        ("Enterotoxaemia (ET)", "ET + HS pre-monsoon round (2026) — all animals"),
+        ("FMD", "FMD vaccination round"),
+        ("Goat Pox", "Goat Pox round (2026)"),
+    ],
+    ids=["et", "fmd", "goat-pox"],
+)
+async def test_native_booster_programme_follows_a_vet_set_next_due_on_the_latest_dose(
+    client: httpx.AsyncClient, template: str, title: str
+) -> None:
+    """A vet-set next-due date on the animal's latest dose is authoritative,
+    exactly as on the per-animal schedule. On a lone dose it replaces the
+    computed booster date (dose + 25 days as seeded) in both directions: a
+    later vet date keeps the dose credited past the computed date (no dose
+    before the vet's date), a sooner one ends the credit early. On a
+    completed course it ends the credit on the vet's date, inside the
+    window. From that date on the round asks for the dose, and an earlier
+    dose without a vet date never stands in for the vet-ordered one."""
+    headers = await owner_with_farm(client)
+    farm_id = int(headers["X-Farm-Id"])
+    lone_later = await make_animal(client, headers, tag="VET-LONE-LATER")
+    lone_sooner = await make_animal(client, headers, tag="VET-LONE-SOONER")
+    lone_today = await make_animal(client, headers, tag="VET-LONE-TODAY")
+    course_due = await make_animal(client, headers, tag="VET-COURSE-DUE")
+    course_ahead = await make_animal(client, headers, tag="VET-COURSE-AHEAD")
+    masked = await make_animal(client, headers, tag="VET-MASKS-EARLIER")
+    day = today()
+    # Computed booster date 15 days ago; the vet's date is 10 days ahead.
+    credited_lone = await _record_dose(
+        client,
+        headers,
+        lone_later["id"],
+        template,
+        day - timedelta(days=40),
+        vet_next_due=day + timedelta(days=10),
+    )
+    # Computed booster date 15 days ahead; the vet's date has passed / is today.
+    # Nine and ten days after the dose, under the 18-day threshold (hfu-16):
+    # the vet's confirmed date.
+    await _record_dose(
+        client,
+        headers,
+        lone_sooner["id"],
+        template,
+        day - timedelta(days=10),
+        vet_next_due=day - timedelta(days=1),
+        vet_confirmed=True,
+    )
+    await _record_dose(
+        client,
+        headers,
+        lone_today["id"],
+        template,
+        day - timedelta(days=10),
+        vet_next_due=day,
+        vet_confirmed=True,
+    )
+    for primed in (course_due, course_ahead, masked):
+        await _record_dose(client, headers, primed["id"], template, add_months(day, -14))
+    await _record_dose(
+        client,
+        headers,
+        course_due["id"],
+        template,
+        day - timedelta(days=40),
+        vet_next_due=day - timedelta(days=3),
+    )
+    credited_course = await _record_dose(
+        client,
+        headers,
+        course_ahead["id"],
+        template,
+        day - timedelta(days=40),
+        vet_next_due=day + timedelta(days=30),
+    )
+    # A completed-course dose inside the window, then the vet-ordered repeat.
+    await _record_dose(client, headers, masked["id"], template, day - timedelta(days=50))
+    await _record_dose(
+        client,
+        headers,
+        masked["id"],
+        template,
+        day - timedelta(days=20),
+        vet_next_due=day - timedelta(days=1),
+    )
+    async with get_sessionmaker()() as db:
+        task, _round = await _snapshot_pending_programme(db, farm_id, title)
+        task_id = task.id
+        await db.commit()
+    assert await _coverage_rows(task_id) == sorted(
+        [
+            (lone_later["id"], template, credited_lone),
+            (course_ahead["id"], template, credited_course),
+        ]
+    )
+    # Credited exactly while the schedule's (vet-set) next-due date is ahead.
+    assert await _schedule_status(client, headers, lone_later["id"], template) == (
+        "DONE",
+        (day + timedelta(days=10)).isoformat(),
+    )
+    assert await _schedule_status(client, headers, course_ahead["id"], template) == (
+        "DONE",
+        (day + timedelta(days=30)).isoformat(),
+    )
+    assert await _schedule_status(client, headers, lone_sooner["id"], template) == (
+        "OVERDUE",
+        (day - timedelta(days=1)).isoformat(),
+    )
+    assert await _schedule_status(client, headers, lone_today["id"], template) == (
+        "DONE",
+        day.isoformat(),
+    )
+    assert await _schedule_status(client, headers, course_due["id"], template) == (
+        "OVERDUE",
+        (day - timedelta(days=3)).isoformat(),
+    )
+    assert await _schedule_status(client, headers, masked["id"], template) == (
+        "OVERDUE",
+        (day - timedelta(days=1)).isoformat(),
+    )
+
+
+@pytest.mark.parametrize(
+    ("template", "title", "category"),
+    [
+        ("PPR", "PPR round", "VACCINE"),
+        ("CCPP", "CCPP round (2026)", "VACCINE"),
+        ("Deworming", "Scheduled deworming", "DEWORMING"),
+    ],
+    ids=["ppr", "ccpp", "deworming"],
+)
+async def test_native_programme_without_a_booster_follows_a_vet_set_next_due(
+    client: httpx.AsyncClient, template: str, title: str, category: str
+) -> None:
+    """A recent dose whose vet-ordered repeat is still ahead covers the round;
+    on the vet's date, or once it has passed (the schedule shows the repeat
+    due or OVERDUE), the round asks for the dose. An older dose in the window
+    never stands in for a later dose whose vet-ordered repeat is due: a
+    heavy-burden drench repeated on the vet's date is not skipped."""
+    headers = await owner_with_farm(client)
+    farm_id = int(headers["X-Farm-Id"])
+    ahead = await make_animal(client, headers, tag="VET-REPEAT-AHEAD")
+    due_today = await make_animal(client, headers, tag="VET-REPEAT-TODAY")
+    passed = await make_animal(client, headers, tag="VET-REPEAT-PASSED")
+    masked = await make_animal(client, headers, tag="VET-REPEAT-MASKS")
+    day = today()
+    credited = await _record_dose(
+        client,
+        headers,
+        ahead["id"],
+        template,
+        day - timedelta(days=20),
+        event_type=category,
+        vet_next_due=day + timedelta(days=10),
+    )
+    await _record_dose(
+        client,
+        headers,
+        due_today["id"],
+        template,
+        day - timedelta(days=20),
+        event_type=category,
+        vet_next_due=day,
+    )
+    await _record_dose(
+        client,
+        headers,
+        passed["id"],
+        template,
+        day - timedelta(days=20),
+        event_type=category,
+        vet_next_due=day - timedelta(days=1),
+    )
+    await _record_dose(
+        client, headers, masked["id"], template, day - timedelta(days=40), event_type=category
+    )
+    await _record_dose(
+        client,
+        headers,
+        masked["id"],
+        template,
+        day - timedelta(days=20),
+        event_type=category,
+        vet_next_due=day - timedelta(days=1),
+    )
+    async with get_sessionmaker()() as db:
+        task, round_ = await _snapshot_pending_programme(db, farm_id, title, category)
+        assert await round_counts(db, round_) == (4, 0, 1, 3)
+        task_id = task.id
+        await db.commit()
+    assert await _coverage_rows(task_id) == [(ahead["id"], template, credited)]
+    assert (await _schedule_status(client, headers, ahead["id"], template))[0] == "DONE"
+    assert await _schedule_status(client, headers, due_today["id"], template) == (
+        "DONE",
+        day.isoformat(),
+    )
+    for overdue in (passed, masked):
+        assert await _schedule_status(client, headers, overdue["id"], template) == (
+            "OVERDUE",
+            (day - timedelta(days=1)).isoformat(),
+        )
+
+
+async def test_native_explicit_addition_follows_a_vet_set_next_due(
+    client: httpx.AsyncClient,
+) -> None:
+    """A member added by hand is credited by the same rule as a snapshot
+    member: an ET course whose vet-ordered 6-month repeat has passed is
+    asked for ET (and HS); one whose vet date is still ahead is asked only
+    for HS."""
+    headers = await owner_with_farm(client)
+    await make_animal(client, headers, tag="ADD-VET-HERD")
+    task_id = await _seed_herd_round_task(headers, "ET + HS pre-monsoon round (2026) — all animals")
+    due = await make_animal(client, headers, tag="ADD-VET-DUE", sex="M")
+    ahead = await make_animal(client, headers, tag="ADD-VET-AHEAD", sex="M")
+    day = today()
+    et = "Enterotoxaemia (ET)"
+    for male in (due, ahead):
+        await _record_dose(client, headers, male["id"], et, add_months(day, -7))
+    await _record_dose(
+        client,
+        headers,
+        due["id"],
+        et,
+        day - timedelta(days=40),
+        vet_next_due=day - timedelta(days=2),
+    )
+    credited = await _record_dose(
+        client,
+        headers,
+        ahead["id"],
+        et,
+        day - timedelta(days=40),
+        vet_next_due=day + timedelta(days=20),
+    )
+    added = await client.post(
+        f"/api/health/rounds/{task_id}/targets",
+        headers=headers,
+        json={"animal_ids": [due["id"], ahead["id"]], "reason": "Bought-in finishing males"},
+    )
+    assert added.status_code == 200, added.text
+    body = added.json()
+    assert (body["total_targets"], body["covered_targets"], body["remaining_units"]) == (3, 0, 5)
+    rows = {target["animal_id"]: target for target in body["targets"]}
+    assert rows[due["id"]]["earlier_dose_components"] == []
+    assert rows[ahead["id"]]["earlier_dose_components"] == [et]
+    assert await _coverage_rows(task_id) == [(ahead["id"], et, credited)]

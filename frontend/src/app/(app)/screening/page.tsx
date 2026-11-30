@@ -11,7 +11,7 @@
 import { Camera, ChevronLeft, Download, Stethoscope } from "lucide-react";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 
 import {
   exportDatasetApiScreeningExportGet,
@@ -22,6 +22,7 @@ import {
 } from "@/api/generated/endpoints";
 import { DataTableCard } from "@/components/data-table-card";
 import { EmptyState } from "@/components/empty-state";
+import { ErrorState } from "@/components/error-state";
 import { PageHeader } from "@/components/page-header";
 import { PaginationControls } from "@/components/pagination-controls";
 import { PermissionGate } from "@/components/permission-gate";
@@ -651,21 +652,11 @@ function ScreeningPageContent({ perms }: { perms: PermissionsState }) {
               <TableSkeleton rows={8} columns={5} />
             </div>
           ) : !payload ? (
-            <EmptyState
-              icon={Camera}
+            <ErrorState
               title={t("common.somethingWentWrong")}
               description={t("screening.list.loadFailed")}
-            >
-              {/* The failure state needs the retry control its label used to
-               * only describe. */}
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => void listQuery.refetch()}
-              >
-                {t("common.retry")}
-              </Button>
-            </EmptyState>
+              onRetry={() => void listQuery.refetch()}
+            />
           ) : rows.length === 0 ? (
             <EmptyState
               icon={Camera}

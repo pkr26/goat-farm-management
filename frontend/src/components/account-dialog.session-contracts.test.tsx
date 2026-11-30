@@ -49,7 +49,7 @@ vi.mock("@/lib/auth-context", () => ({
 }));
 
 vi.mock("@/lib/format", () => ({ farmToday: () => "2026-09-09" }));
-vi.mock("sonner", () => ({ toast: { success: mocks.toastSuccess } }));
+vi.mock("@/lib/toast", () => ({ toast: { success: mocks.toastSuccess } }));
 
 async function openAccount(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole("button", { name: /^Account/ }));

@@ -5249,7 +5249,7 @@
           "breeding"
         ],
         "summary": "Breeding Candidates",
-        "description": "Search a bounded page of animals eligible for the breeding form.\n\nThis domain-scoped summary deliberately does not grant access to the full\nanimal register. Eligibility, literal search, count, and pagination are\nevaluated in SQL; each selected row carries only its latest weight scalar.",
+        "description": "Search a bounded page of animals eligible for the breeding form.\n\nThis domain-scoped summary deliberately does not grant access to the full\nanimal register. Eligibility, literal search, count, and pagination are\nevaluated in SQL; each selected row carries only its latest weight scalar.\n\n``as_of`` is the service date being entered (default: the farm's today).\nAge and weight are judged on it for both kinds, and a buck's herd status\nand holds too, so a buck sold, culled or dead after that date is listed\nwith ``departed_on``. A doe must still be in the herd now.\nThe date is bounded to the last maximum-gestation window, which stops\narbitrary historical scans.\n\n``kind=pregnancy_record`` (breeding-01) lists the does a pregnancy from an\noff-farm or unrecorded service can be recorded for: live does with no open\nservice or pregnancy in QUARANTINE (of a purchase batch), FOUNDATION,\nFEMALE_KIDS, RESTING or BREEDING, with no age or weight gate.",
         "operationId": "breeding_candidates_api_breeding_candidates_get",
         "security": [
           {
@@ -5264,7 +5264,8 @@
             "schema": {
               "enum": [
                 "doe",
-                "buck"
+                "buck",
+                "pregnancy_record"
               ],
               "type": "string",
               "title": "Kind"
@@ -5309,6 +5310,23 @@
               "minimum": 0,
               "default": 0,
               "title": "Offset"
+            }
+          },
+          {
+            "name": "as_of",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Of"
             }
           },
           {
@@ -5495,6 +5513,199 @@
         ],
         "responses": {
           "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BreedingRecordOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/breeding/unrecorded-service": {
+      "post": {
+        "tags": [
+          "breeding"
+        ],
+        "summary": "Record Unrecorded Service",
+        "description": "Record a pregnancy from an off-farm or unrecorded service (breeding-01).\n\nA doe bought already in kid at the market, covered by the seller's or a\nneighbour's buck, or (owner only) found pregnant by a herd buck when an\nexisting herd is onboarded. The record starts CONFIRMED_PREGNANT on\n``confirmed_on`` from the estimated service date, with the pre-kidding\nduties none of which is dated in the past; outside quarantine the doe\nmoves at once to the pregnancy bucket of her gestation day.\n\nA manager (breeding.manage) may record it for a doe bought in kid: an\nestimate before her recorded purchase date, with no herd buck named.\nAnything else is the owner's decision (403) and is logged.",
+        "operationId": "record_unrecorded_service_api_breeding_unrecorded_service_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[\\x21-\\x7e]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnrecordedServicePregnancyIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
             "description": "Successful Response",
             "content": {
               "application/json": {
@@ -8659,7 +8870,7 @@
           "health"
         ],
         "summary": "Preview Bulk Event Targets",
-        "description": "Return the exact, bounded active-animal snapshot a bulk write must present.",
+        "description": "Return the exact, bounded active-animal snapshot a bulk write must present.\n\nWith allow_partial, a started herd round's preview returns the first\nset of the animals still needing the component, in animal-id order, and\nhas_more when more remain after it (health-05).\n\nAn unlinked bucket review with repeat_check leaves out (and counts) the\nanimals already recorded with that type and product on that date, and\nwith allow_partial returns the pen in sets the same way (hfu-10).\n\nA linked batch protocol duty's review lists in already_dosed the batch's\nquarantine animals that already had its vaccine since arrival (hfu-17):\nleft out of the set for a single-programme duty (every one of them: an\nempty set, which closes the duty), kept and marked for ET + Tetanus.",
         "operationId": "preview_bulk_event_targets_api_health_events_preview_post",
         "security": [
           {
@@ -10423,7 +10634,7 @@
           "feeding"
         ],
         "summary": "Feeding Today",
-        "description": "Today's plan plus the latest 200 dispensing records for today.\n\n``records_total`` remains the truthful full-day count. Clients needing\nolder rows use the paginated ``GET /api/feeding/records`` endpoint.",
+        "description": "Today's plan plus the latest 200 dispensing records for today.\n\n``records_total`` remains the truthful full-day count of the rows\n``records`` windows over, cancelled entries included (they carry\n``voided_at``). ``dispensed_totals`` sums only the entries that still\ncount. Clients needing older rows use the paginated\n``GET /api/feeding/records`` endpoint.\n``ration_settings`` lists every bucket with a fixed farm ration or an\narchived value to restore, including buckets with no animals today.",
         "operationId": "feeding_today_api_feeding_plan_get",
         "security": [
           {
@@ -10587,7 +10798,7 @@
           "feeding"
         ],
         "summary": "Save Setting",
-        "description": "Override the per-head daily ration (kg) for one bucket.",
+        "description": "Fix the daily ration (kg as fed per head) of one bucket's animals that\nare not on creep feed.\n\nRequires ``feeding.rations`` (the farm manager's and the owner's;\n``feeding.manage`` alone, the feed crew's, is refused).\n\nThe amount replaces the automatic (dry-matter, weight-based) ration on\nevery plan line of the bucket that is not creep feed \u2014 segments ALL and\nFEMALE, weighed or not; in MALE_KIDS and FEMALE_KIDS that is every weaned\nkid. Breeding bucks get it plus their supplement; kid creep feed keeps\nfollowing the age ramp. The change is attributed to the caller and\nrecorded in the bucket's ration history; re-saving the current value\nchanges nothing. ``DELETE /api/feeding/settings/{bucket}`` returns the\nbucket to the automatic ration.",
         "operationId": "save_setting_api_feeding_settings_post",
         "security": [
           {
@@ -10748,13 +10959,191 @@
         }
       }
     },
+    "/api/feeding/settings/{bucket}": {
+      "delete": {
+        "tags": [
+          "feeding"
+        ],
+        "summary": "Reset Setting",
+        "description": "Return one bucket to the automatic ration (attributed, recorded in the\nration history). 404 when the bucket has no fixed farm ration. Requires\n``feeding.rations``, like setting one.",
+        "operationId": "reset_setting_api_feeding_settings__bucket__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "bucket",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "QUARANTINE",
+                "FOUNDATION",
+                "BREEDING",
+                "PREGNANCY_EARLY",
+                "PREGNANCY_LATE",
+                "DELIVERY",
+                "RECOVERY",
+                "RESTING",
+                "MALE_KIDS",
+                "FEMALE_KIDS"
+              ],
+              "type": "string",
+              "title": "Bucket"
+            }
+          },
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/feeding/dispense": {
       "post": {
         "tags": [
           "feeding"
         ],
         "summary": "Dispense",
-        "description": "Record feed actually dispensed to a bucket on a shift.",
+        "description": "Record feed actually dispensed to a bucket on a shift.\n\nA ration whose recipe lines carry a urinary acidifier (ammonium chloride,\nthe male finisher's) is refused with 422 for any bucket that may hold a\npregnant or lactating doe, unless ``acidifier_acknowledged`` is true: the\nrecord must still be able to say what was really fed, after a deliberate\nconfirmation.",
         "operationId": "dispense_api_feeding_dispense_post",
         "security": [
           {
@@ -10933,13 +11322,207 @@
         }
       }
     },
+    "/api/feeding/records/{record_id}/void": {
+      "post": {
+        "tags": [
+          "feeding"
+        ],
+        "summary": "Void Record",
+        "description": "Cancel one dispensing entry, return the stock it debited and,\noptionally, record what was really fed instead (ui-bug-04).\n\nNeeds ``feeding.manage``. The person who recorded the entry may cancel it\non the farm day it is dated; the owner and anyone holding\n``feeding.rations`` may cancel or correct any entry, any day (403\notherwise). 404 for an entry of another farm; 409 ``LIFECYCLE_CONFLICT``\nwhen it is already cancelled.\n\nIn one transaction: the entry is locked; exactly the stock it debited\ngoes back (the ready mix of its recipe, or the dry-stover inventory for\nthe dry-roughage ration); the ``replacement``, when given, is recorded\nfor the entry's own date under every POST /dispense rule (400 when the\nready stock is short, 422 for an acidifier ration to a doe bucket without\n``acidifier_acknowledged``), and any refusal leaves the entry as it was;\nthen the entry is stamped cancelled with the reason and its replacement.\nA cancelled entry stays in history and no longer counts toward the plan.\nEntries are never edited in place.",
+        "operationId": "void_record_api_feeding_records__record_id__void_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "record_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Record Id"
+            }
+          },
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[\\x21-\\x7e]+$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedingVoidIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedingVoidOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/feeding/records": {
       "get": {
         "tags": [
           "feeding"
         ],
         "summary": "Feeding History",
-        "description": "Paginated dispensing history, including backdated records.",
+        "description": "Paginated dispensing history, including backdated records and\ncancelled entries (marked by ``voided_at``, ``void_reason`` and\n``replaced_by_id``).",
         "operationId": "feeding_history_api_feeding_records_get",
         "security": [
           {
@@ -11161,7 +11744,7 @@
           "feeding"
         ],
         "summary": "List Recipes",
-        "description": "All feed recipes (with lines) + the bucket allocation reference table.",
+        "description": "All feed recipes (with lines, their book-value dry matter, Ca:P and\nsalt, and the urinary-acidifier flag) + the bucket allocation reference\ntable + the buckets an acidifier recipe needs an acknowledgement for.",
         "operationId": "list_recipes_api_feeding_recipes_get",
         "security": [
           {
@@ -11840,13 +12423,196 @@
         }
       }
     },
+    "/api/feeding/inventory/{item_id}": {
+      "patch": {
+        "tags": [
+          "feeding"
+        ],
+        "summary": "Update Inventory Item",
+        "description": "Set or clear one ingredient's alert level (feeding-05).\n\n``reorder_level`` is in kg; ``null`` turns alerts off for the ingredient.\nWhile stock is below the level the ingredient is low: the stock page\nflags it, it counts toward the Farm Manager's one \"Buy feed\" duty and it\nis named in the feed-reorder SMS. The duty is brought in step in the\nsame transaction (created, recounted, or closed when nothing is low).\n\nRequires ``feeding.rations`` (the Farm Manager's and the owner's; the feed\ncrew's ``feeding.manage`` alone is refused with 403). 404 for an item of\nanother farm. An absolute value, so it needs no Idempotency-Key.",
+        "operationId": "update_inventory_item_api_feeding_inventory__item_id__patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Item Id"
+            }
+          },
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedInventoryPatchIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedInventoryOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/feeding/inventory/{item_id}/add": {
       "post": {
         "tags": [
           "feeding"
         ],
         "summary": "Add Stock",
-        "description": "Purchase stock: bump qty on hand, update last price, book a FEED expense.",
+        "description": "Receive stock: bump qty on hand. With ``price_per_kg`` (\u20b90 included)\nalso update the last price and book a FEED expense.\n\nReceiving needs ``feeding.manage``; a price books money, so it also needs\n``finance.manage`` (the owner holds it implicitly). A priced request from\nanyone else is refused with 403 before anything changes, and before the\nIdempotency-Key is claimed, so the same delivery can be resent unpriced.",
         "operationId": "add_stock_api_feeding_inventory__item_id__add_post",
         "security": [
           {
@@ -22634,6 +23400,41 @@
         ],
         "title": "AccountIdentityExport"
       },
+      "AlreadyDosedOut": {
+        "properties": {
+          "animal_id": {
+            "type": "integer",
+            "title": "Animal Id"
+          },
+          "animal_tag": {
+            "type": "string",
+            "title": "Animal Tag"
+          },
+          "component": {
+            "type": "string",
+            "title": "Component"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "left_out": {
+            "type": "boolean",
+            "title": "Left Out"
+          }
+        },
+        "type": "object",
+        "required": [
+          "animal_id",
+          "animal_tag",
+          "component",
+          "date",
+          "left_out"
+        ],
+        "title": "AlreadyDosedOut",
+        "description": "A batch animal that already had a protocol duty's vaccine (hfu-17)."
+      },
       "AmortizationRowModel": {
         "properties": {
           "month": {
@@ -24261,6 +25062,53 @@
             "type": "boolean",
             "title": "Cull Candidate",
             "default": false
+          },
+          "departed_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Departed On"
+          },
+          "purchase_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchase Date"
+          },
+          "current_bucket": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "QUARANTINE",
+                  "FOUNDATION",
+                  "BREEDING",
+                  "PREGNANCY_EARLY",
+                  "PREGNANCY_LATE",
+                  "DELIVERY",
+                  "RECOVERY",
+                  "RESTING",
+                  "MALE_KIDS",
+                  "FEMALE_KIDS"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Bucket"
           }
         },
         "type": "object",
@@ -24600,6 +25448,65 @@
               }
             ],
             "title": "Buck Tag"
+          },
+          "service_origin": {
+            "type": "string",
+            "enum": [
+              "HERD",
+              "EXTERNAL"
+            ],
+            "title": "Service Origin",
+            "default": "HERD"
+          },
+          "service_date_estimated": {
+            "type": "boolean",
+            "title": "Service Date Estimated",
+            "default": false
+          },
+          "external_sire_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Sire Note"
+          },
+          "external_sire_breed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Sire Breed"
+          },
+          "doe_current_bucket": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "QUARANTINE",
+                  "FOUNDATION",
+                  "BREEDING",
+                  "PREGNANCY_EARLY",
+                  "PREGNANCY_LATE",
+                  "DELIVERY",
+                  "RECOVERY",
+                  "RESTING",
+                  "MALE_KIDS",
+                  "FEMALE_KIDS"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doe Current Bucket"
           }
         },
         "type": "object",
@@ -24865,6 +25772,11 @@
             "type": "number",
             "title": "Daily Kg Per Head"
           },
+          "ration_fixed": {
+            "type": "boolean",
+            "title": "Ration Fixed",
+            "default": false
+          },
           "animals": {
             "items": {
               "$ref": "#/components/schemas/BucketAnimalOut"
@@ -24999,6 +25911,94 @@
           "moved_at"
         ],
         "title": "BucketMoveOut"
+      },
+      "BucketRationSettingOut": {
+        "properties": {
+          "bucket": {
+            "type": "string",
+            "enum": [
+              "QUARANTINE",
+              "FOUNDATION",
+              "BREEDING",
+              "PREGNANCY_EARLY",
+              "PREGNANCY_LATE",
+              "DELIVERY",
+              "RECOVERY",
+              "RESTING",
+              "MALE_KIDS",
+              "FEMALE_KIDS"
+            ],
+            "title": "Bucket"
+          },
+          "setting_kg_per_head": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Setting Kg Per Head"
+          },
+          "setting_updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Setting Updated At"
+          },
+          "archived_setting_kg_per_head": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived Setting Kg Per Head"
+          },
+          "archived_setting_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived Setting At"
+          },
+          "default_kg_per_head": {
+            "type": "number",
+            "title": "Default Kg Per Head"
+          },
+          "supplement_kg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplement Kg"
+          }
+        },
+        "type": "object",
+        "required": [
+          "bucket",
+          "default_kg_per_head"
+        ],
+        "title": "BucketRationSettingOut",
+        "description": "A bucket's farm ration state (feeding-02), listed whether or not the\nbucket has animals today, so a fixed or archived ration stays reachable\nfor reset or restore when no plan line carries it."
       },
       "BucketReportRow": {
         "properties": {
@@ -26162,6 +27162,12 @@
               }
             ],
             "title": "Date"
+          },
+          "acidifier_acknowledged": {
+            "type": "boolean",
+            "title": "Acidifier Acknowledged",
+            "description": "Explicit confirmation that a ration carrying a urinary acidifier (ammonium chloride in its recipe lines) was really fed to a bucket that may hold pregnant or lactating does. Without it that dispense is refused with 422; with it the record states what was actually given.",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -26766,6 +27772,11 @@
               }
             ],
             "title": "Last Purchase Price Per Kg"
+          },
+          "below_reorder_level": {
+            "type": "boolean",
+            "title": "Below Reorder Level",
+            "description": "True when an alert level is set and stock is below it (never for null)."
           }
         },
         "type": "object",
@@ -26776,9 +27787,35 @@
           "unit",
           "qty_on_hand",
           "reorder_level",
-          "last_purchase_price_per_kg"
+          "last_purchase_price_per_kg",
+          "below_reorder_level"
         ],
         "title": "FeedInventoryOut"
+      },
+      "FeedInventoryPatchIn": {
+        "properties": {
+          "reorder_level": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000000.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reorder Level",
+            "description": "Alert level in kg (0.001 to 1,000,000, whole grams): the ingredient is low, and counts toward the Farm Manager's one 'Buy feed' duty and the feed-reorder SMS, while stock is below it. null turns alerts off for the ingredient. Required; an absolute value, so a repeat is harmless."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "reorder_level"
+        ],
+        "title": "FeedInventoryPatchIn",
+        "description": "Set or clear one ingredient's alert level (feeding-05)."
       },
       "FeedLine": {
         "properties": {
@@ -26933,6 +27970,48 @@
             "type": "array",
             "title": "Lines",
             "default": []
+          },
+          "dm_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dm Pct",
+            "description": "Dry matter, % of the as-fed mass: the figure the feeding plan converts dry-matter rations with (green fodder 25%, dry fodder 88%, concentrate 90%)."
+          },
+          "ca_p_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ca P Ratio",
+            "description": "Calcium:phosphorus ratio (x:1) from typical book values on a dry-matter basis, with a conservative Ca 20 / P 12 mineral mixture, truncated to two decimals (never rounded up, so 1.996 is 1.99); null when an ingredient has no book value. Against urinary stones the male finisher (fed from day 91) needs at least 2:1; the 61-90-day male grower ration awaits a vet decision."
+          },
+          "salt_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Salt Pct",
+            "description": "Salt, kg per 100 kg as fed."
+          },
+          "urinary_acidifier": {
+            "type": "boolean",
+            "title": "Urinary Acidifier",
+            "description": "The recipe's lines carry a urinary acidifier (ammonium chloride): a male-finisher ration that must not be fed to pregnant or lactating does.",
+            "default": false
           }
         },
         "type": "object",
@@ -26966,7 +28045,8 @@
             "type": "number",
             "maximum": 50.0,
             "exclusiveMinimum": 0.0,
-            "title": "Daily Kg Per Head"
+            "title": "Daily Kg Per Head",
+            "description": "Fixed daily ration, kg as fed per head, for every animal of the bucket that is not on creep feed (plan segments ALL and FEMALE, weighed or not; in MALE_KIDS and FEMALE_KIDS that is every weaned kid). Breeding bucks get this plus their supplement; kid creep feed is never changed."
           }
         },
         "additionalProperties": false,
@@ -27131,6 +28211,13 @@
             },
             "type": "array",
             "title": "Dispensed Totals"
+          },
+          "ration_settings": {
+            "items": {
+              "$ref": "#/components/schemas/BucketRationSettingOut"
+            },
+            "type": "array",
+            "title": "Ration Settings"
           }
         },
         "type": "object",
@@ -27198,6 +28285,53 @@
             "type": "string",
             "format": "date-time",
             "title": "Created At"
+          },
+          "created_by_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Id"
+          },
+          "voided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voided At",
+            "description": "When the entry was cancelled (POST /api/feeding/records/{record_id}/void); a cancelled entry no longer counts toward the plan and its stock went back."
+          },
+          "void_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Void Reason"
+          },
+          "replaced_by_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replaced By Id",
+            "description": "The entry recorded instead, when the cancel was a correction."
           }
         },
         "type": "object",
@@ -27211,6 +28345,123 @@
           "created_at"
         ],
         "title": "FeedingRecordOut"
+      },
+      "FeedingReplacementIn": {
+        "properties": {
+          "bucket": {
+            "type": "string",
+            "enum": [
+              "QUARANTINE",
+              "FOUNDATION",
+              "BREEDING",
+              "PREGNANCY_EARLY",
+              "PREGNANCY_LATE",
+              "DELIVERY",
+              "RECOVERY",
+              "RESTING",
+              "MALE_KIDS",
+              "FEMALE_KIDS"
+            ],
+            "title": "Bucket"
+          },
+          "shift": {
+            "type": "string",
+            "enum": [
+              "MORNING",
+              "AFTERNOON",
+              "NIGHT"
+            ],
+            "title": "Shift"
+          },
+          "recipe_code": {
+            "type": "string",
+            "maxLength": 30,
+            "minLength": 1,
+            "title": "Recipe Code",
+            "description": "Ration dispensed; use DRY_ROUGHAGE_ONLY for a grain-free ration"
+          },
+          "qty_kg": {
+            "type": "number",
+            "maximum": 1000000.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Qty Kg"
+          },
+          "acidifier_acknowledged": {
+            "type": "boolean",
+            "title": "Acidifier Acknowledged",
+            "description": "Explicit confirmation that a ration carrying a urinary acidifier (ammonium chloride in its recipe lines) was really fed to a bucket that may hold pregnant or lactating does. Without it that dispense is refused with 422; with it the record states what was actually given.",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "bucket",
+          "shift",
+          "recipe_code",
+          "qty_kg"
+        ],
+        "title": "FeedingReplacementIn",
+        "description": "What was really fed instead of a cancelled entry, recorded for the\ncancelled entry's own date through the same rules as POST /dispense."
+      },
+      "FeedingVoidIn": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Reason",
+            "description": "Why the entry is cancelled (trimmed; required)."
+          },
+          "replacement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedingReplacementIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What was really fed instead, recorded for the cancelled entry's date; null or omitted cancels the entry only."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "title": "FeedingVoidIn",
+        "description": "Cancel one dispensing entry (ui-bug-04), optionally replacing it."
+      },
+      "FeedingVoidOut": {
+        "properties": {
+          "voided": {
+            "$ref": "#/components/schemas/FeedingRecordOut"
+          },
+          "replacement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedingRecordOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "restored_kg": {
+            "type": "number",
+            "title": "Restored Kg",
+            "description": "kg returned to the stock the entry debited; 0 for an entry without a recipe."
+          }
+        },
+        "type": "object",
+        "required": [
+          "voided",
+          "replacement",
+          "restored_kg"
+        ],
+        "title": "FeedingVoidOut",
+        "description": "The cancelled entry, its replacement (or null), and the kg returned to\nstock (ready mix, or dry stover for the dry-roughage ration)."
       },
       "FinanceAssumptions": {
         "properties": {
@@ -27619,6 +28870,11 @@
           "restriction_version": {
             "type": "integer",
             "title": "Restriction Version"
+          },
+          "in_batch_quarantine": {
+            "type": "boolean",
+            "title": "In Batch Quarantine",
+            "default": false
           }
         },
         "type": "object",
@@ -27703,6 +28959,26 @@
               }
             ],
             "title": "Round Component"
+          },
+          "allow_partial": {
+            "type": "boolean",
+            "title": "Allow Partial",
+            "default": false
+          },
+          "repeat_check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HealthRepeatCheckIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "include_same_day_repeats": {
+            "type": "boolean",
+            "title": "Include Same Day Repeats",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -27816,6 +29092,53 @@
             "type": "integer",
             "title": "Max Targets",
             "default": 1000
+          },
+          "has_more": {
+            "type": "boolean",
+            "title": "Has More",
+            "default": false
+          },
+          "matching_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matching Count"
+          },
+          "already_recorded_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Already Recorded Count",
+            "default": 0
+          },
+          "target_animal_also_asked_by": {
+            "items": {
+              "items": {
+                "$ref": "#/components/schemas/RoundAskOut"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Target Animal Also Asked By",
+            "default": []
+          },
+          "already_dosed": {
+            "items": {
+              "$ref": "#/components/schemas/AlreadyDosedOut"
+            },
+            "type": "array",
+            "title": "Already Dosed",
+            "default": []
           }
         },
         "type": "object",
@@ -28198,6 +29521,21 @@
               }
             ],
             "title": "Expected Animal Ids"
+          },
+          "same_day_repeat_acknowledged": {
+            "type": "boolean",
+            "title": "Same Day Repeat Acknowledged",
+            "default": false
+          },
+          "next_due_short_acknowledged": {
+            "type": "boolean",
+            "title": "Next Due Short Acknowledged",
+            "default": false
+          },
+          "given_before_purchase": {
+            "type": "boolean",
+            "title": "Given Before Purchase",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -28631,6 +29969,43 @@
         "title": "HealthPurchaseBatchOptionOut",
         "description": "Opaque health-workflow selector; purchase-ledger facts stay private."
       },
+      "HealthRepeatCheckIn": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "VACCINE",
+              "DEWORMING",
+              "TREATMENT",
+              "FOOTBATH",
+              "VITAMIN",
+              "EXAM",
+              "FECAL_EXAM"
+            ],
+            "title": "Type"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "product_name": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Product Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type",
+          "date",
+          "product_name"
+        ],
+        "title": "HealthRepeatCheckIn",
+        "description": "hfu-10: the event a pen review is for, so the animals already recorded\nwith this product on this date (same type) drop out of the review.\n\nThe product is how the sets of an unlinked pen treatment are tracked; it\nis matched without case or surrounding spaces."
+      },
       "HealthRoundOut": {
         "properties": {
           "task_id": {
@@ -28684,6 +30059,39 @@
             "type": "integer",
             "title": "Available Additions"
           },
+          "quarantine_animals": {
+            "type": "integer",
+            "title": "Quarantine Animals",
+            "default": 0
+          },
+          "quarantine_joins_on_release": {
+            "type": "boolean",
+            "title": "Quarantine Joins On Release",
+            "default": false
+          },
+          "young_stock_animals": {
+            "type": "integer",
+            "title": "Young Stock Animals",
+            "default": 0
+          },
+          "young_stock_gap_components": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Young Stock Gap Components"
+          },
+          "young_stock_min_age_months": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Young Stock Min Age Months"
+          },
           "targets": {
             "items": {
               "$ref": "#/components/schemas/HealthRoundTargetOut"
@@ -28736,6 +30144,11 @@
             "maxLength": 4000,
             "minLength": 1,
             "title": "Reason"
+          },
+          "quarantine_acknowledged": {
+            "type": "boolean",
+            "title": "Quarantine Acknowledged",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -28770,6 +30183,13 @@
             },
             "type": "array",
             "title": "Covered Components"
+          },
+          "earlier_dose_components": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Earlier Dose Components"
           },
           "exclusion_reason": {
             "anyOf": [
@@ -28820,6 +30240,13 @@
             "type": "string",
             "format": "date-time",
             "title": "Added At"
+          },
+          "also_asked_by": {
+            "items": {
+              "$ref": "#/components/schemas/RoundAskOut"
+            },
+            "type": "array",
+            "title": "Also Asked By"
           }
         },
         "type": "object",
@@ -32147,6 +33574,126 @@
               }
             ],
             "title": "Note"
+          },
+          "dm_kg_per_head": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dm Kg Per Head"
+          },
+          "recipe_dm_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipe Dm Pct"
+          },
+          "dmi_target_kg_per_head": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dmi Target Kg Per Head"
+          },
+          "weaning_overdue": {
+            "type": "boolean",
+            "title": "Weaning Overdue",
+            "default": false
+          },
+          "editable": {
+            "type": "boolean",
+            "title": "Editable",
+            "default": false
+          },
+          "setting_source": {
+            "type": "string",
+            "enum": [
+              "default",
+              "override"
+            ],
+            "title": "Setting Source",
+            "default": "default"
+          },
+          "setting_kg_per_head": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Setting Kg Per Head"
+          },
+          "setting_updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Setting Updated At"
+          },
+          "automatic_kg_per_head": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Automatic Kg Per Head"
+          },
+          "supplement_kg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplement Kg"
+          },
+          "archived_setting_kg_per_head": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived Setting Kg Per Head"
+          },
+          "archived_setting_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived Setting At"
           }
         },
         "type": "object",
@@ -33331,7 +34878,8 @@
               "BUCK_ROTATION",
               "INSURANCE",
               "WATER",
-              "FAMACHA"
+              "FAMACHA",
+              "FEED_REORDER"
             ],
             "title": "Category"
           }
@@ -33392,6 +34940,26 @@
             },
             "type": "array",
             "title": "Allocation"
+          },
+          "acidifier_caution_buckets": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "QUARANTINE",
+                "FOUNDATION",
+                "BREEDING",
+                "PREGNANCY_EARLY",
+                "PREGNANCY_LATE",
+                "DELIVERY",
+                "RECOVERY",
+                "RESTING",
+                "MALE_KIDS",
+                "FEMALE_KIDS"
+              ]
+            },
+            "type": "array",
+            "title": "Acidifier Caution Buckets",
+            "description": "Buckets that may hold a pregnant or lactating doe: dispensing a urinary-acidifier recipe to one needs acidifier_acknowledged."
           }
         },
         "type": "object",
@@ -34079,6 +35647,74 @@
         "title": "RoleUpdateIn",
         "description": "Full replacement guarded against stale role-editor submissions."
       },
+      "RoundAskOut": {
+        "properties": {
+          "task_id": {
+            "type": "integer",
+            "title": "Task Id"
+          },
+          "title_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title Key"
+          },
+          "title_args": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Title Args"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "component": {
+            "type": "string",
+            "title": "Component"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "round",
+              "batch"
+            ],
+            "title": "Kind",
+            "default": "round"
+          },
+          "due_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Date"
+          },
+          "combined": {
+            "type": "boolean",
+            "title": "Combined",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "task_id",
+          "title_key",
+          "title_args",
+          "title",
+          "component"
+        ],
+        "title": "RoundAskOut",
+        "description": "Another open duty that still asks an animal for one component (hfu-04).\n\nThe duty is identified like a duty on the board (title_key and\ntitle_args render its localized title; title is the English fallback),\nso the crew can find it and give the dose once.\n\nkind \"round\" (the default) is another open herd round: record the dose\nin either round. kind \"batch\" (hfu-17) is the animal's own purchase-batch\nprotocol duty, due on due_date: a dose recorded through this round\nleaves the animal out of that duty's review, unless combined, an\nET + Tetanus duty, which still lists it for its tetanus (ask the vet)."
+      },
       "RunIn": {
         "properties": {
           "assumptions": {
@@ -34623,6 +36259,14 @@
               "FECAL_EXAM"
             ],
             "title": "Event Type"
+          },
+          "next_due_short_gap_days": {
+            "type": "integer",
+            "title": "Next Due Short Gap Days"
+          },
+          "booster_round": {
+            "type": "boolean",
+            "title": "Booster Round"
           }
         },
         "type": "object",
@@ -34630,7 +36274,9 @@
           "id",
           "name",
           "timing_note",
-          "event_type"
+          "event_type",
+          "next_due_short_gap_days",
+          "booster_round"
         ],
         "title": "ScheduleTemplateOut",
         "description": "One seeded vaccination/deworming programme item.\n\n``name`` is the exact value POST /api/health/events accepts as\n``schedule_template_name`` for a VACCINE/DEWORMING event; nothing else is\naccepted, so clients must choose from this list rather than free-text it."
@@ -37189,7 +38835,8 @@
               "BUCK_ROTATION",
               "INSURANCE",
               "WATER",
-              "FAMACHA"
+              "FAMACHA",
+              "FEED_REORDER"
             ],
             "title": "Category"
           },
@@ -38265,6 +39912,85 @@
           "pregnant"
         ],
         "title": "UltrasoundIn"
+      },
+      "UnrecordedServicePregnancyIn": {
+        "properties": {
+          "doe_id": {
+            "type": "integer",
+            "maximum": 4.611686018427388e+18,
+            "minimum": 1.0,
+            "title": "Doe Id"
+          },
+          "estimated_service_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Estimated Service Date"
+          },
+          "confirmed_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Confirmed On"
+          },
+          "kid_count": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 4.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kid Count"
+          },
+          "buck_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 4.611686018427388e+18,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buck Id"
+          },
+          "external_sire_note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Sire Note"
+          },
+          "external_sire_breed": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Sire Breed"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "doe_id",
+          "estimated_service_date",
+          "confirmed_on"
+        ],
+        "title": "UnrecordedServicePregnancyIn",
+        "description": "A pregnancy from an off-farm or unrecorded service (breeding-01).\n\nThe doe was bought already in kid, covered by the seller's or a\nneighbour's buck, or (owner only, ``buck_id``) found pregnant by a herd\nbuck when an existing herd is onboarded. The record starts confirmed on\n``confirmed_on`` from ``estimated_service_date``; the expected kidding is\nthe estimate + 150 days. A manager may record it only for a doe bought\nin kid (an estimate before her purchase date); anything else, and naming\na herd buck, is the owner's decision."
       },
       "UserOut": {
         "properties": {

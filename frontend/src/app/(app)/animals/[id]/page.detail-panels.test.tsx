@@ -12,7 +12,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { permissionsHandler, server } from "@/test/msw-server";
@@ -31,7 +31,7 @@ vi.mock("next/navigation", () => ({
   useParams: () => ({ id: nav.id }),
 }));
 
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 const toastMock = toast as unknown as {
   success: ReturnType<typeof vi.fn>;
   error: ReturnType<typeof vi.fn>;
@@ -241,6 +241,33 @@ describe("AnimalProfilePage guards", () => {
       const notes = within(detailsCard()).getByText("Calm doe, good milker.");
       expect(notes.tagName).toBe("P");
       expect(notes).toHaveClass("text-muted-foreground");
+    });
+
+    it("links a doe bought pregnant to the pregnancy record dialog (breeding-01)", async () => {
+      useProfileHandler(
+        profileWith({ current_bucket: "QUARANTINE", source: "PURCHASED", is_currently_pregnant: false }),
+      );
+      await renderProfile();
+      expect(screen.getByTestId("animal-record-pregnancy")).toHaveAttribute(
+        "href",
+        "/breeding?record_pregnancy=1&tag=G-001",
+      );
+    });
+
+    it("offers no pregnancy record for a doe already pregnant, a buck, or without breeding.manage", async () => {
+      // ANIMAL is in PREGNANCY_EARLY already.
+      const first = await renderProfile();
+      expect(screen.queryByTestId("animal-record-pregnancy")).not.toBeInTheDocument();
+      first.unmount();
+      useProfileHandler(profileWith({ sex: "M", current_bucket: "FOUNDATION" }));
+      const second = await renderProfile();
+      expect(screen.queryByTestId("animal-record-pregnancy")).not.toBeInTheDocument();
+      second.unmount();
+      server.use(permissionsHandler(["animals.view", "breeding.view"]));
+      useProfileHandler(profileWith({ current_bucket: "FOUNDATION" }));
+      await renderProfile();
+      expect(screen.getByText(/Breeding history/)).toBeInTheDocument();
+      expect(screen.queryByTestId("animal-record-pregnancy")).not.toBeInTheDocument();
     });
 
     it("shows the breeding empty state instead of an empty list", async () => {

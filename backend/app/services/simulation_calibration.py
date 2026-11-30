@@ -23,6 +23,7 @@ from ..models import (
     Transaction,
     WeightRecord,
 )
+from ..models.helpers import herd_recorded_service_clause
 from ..schemas.simulation import CalibrationEvidence, FarmCalibrationOut
 from ..simulation.assumptions import (
     MAX_MONEY,
@@ -467,6 +468,10 @@ async def calibrate_farm_assumptions(
                 BreedingRecord.farm_id == farm.id,
                 BreedingRecord.breeding_date >= period_start,
                 BreedingRecord.breeding_date <= reference_date,
+                # breeding-01: a pregnancy recorded from an off-farm or
+                # estimated service is born confirmed; it says nothing about
+                # how often the herd's own services take.
+                herd_recorded_service_clause(),
             )
             .order_by(BreedingRecord.breeding_date.desc())
             .limit(_MAX_HISTORY_ROWS + 1)
@@ -533,6 +538,7 @@ async def calibrate_farm_assumptions(
                 KiddingRecord.doe_id,
                 KiddingRecord.date,
                 BreedingRecord.breeding_date,
+                herd_recorded_service_clause().label("observed_service"),
                 KidEntry.sex,
                 KidEntry.status,
                 KidEntry.birth_weight,
@@ -564,7 +570,10 @@ async def calibrate_farm_assumptions(
     kidding_meta: dict[int, tuple[date, date]] = {}
     for kid_row in kidding_rows:
         kids_by_kidding[kid_row.id].append(kid_row)
-        kidding_meta[kid_row.id] = (kid_row.date, kid_row.breeding_date)
+        # breeding-01: litters of an estimated-date pregnancy count, but its
+        # breeding-to-kidding interval is a guess, not a gestation length.
+        if kid_row.observed_service:
+            kidding_meta[kid_row.id] = (kid_row.date, kid_row.breeding_date)
     if len(kids_by_kidding) >= 5:
         litter_sizes = [len(kids) for kids in kids_by_kidding.values()]
         litter_previous = assumptions.reproduction.litter_size

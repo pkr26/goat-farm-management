@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .animals import BucketStr
 from .common import (
     MAX_FREE_TEXT_LENGTH,
     BoundedId,
@@ -45,6 +46,46 @@ class BreedingCreateIn(StrictInputModel):
                 raise ValueError("buck_id is required for a NATURAL service")
             if self.semen_sire_name is not None:
                 raise ValueError("semen_sire_name is valid only for AI services")
+        return self
+
+
+class UnrecordedServicePregnancyIn(StrictInputModel):
+    """A pregnancy from an off-farm or unrecorded service (breeding-01).
+
+    The doe was bought already in kid, covered by the seller's or a
+    neighbour's buck, or (owner only, ``buck_id``) found pregnant by a herd
+    buck when an existing herd is onboarded. The record starts confirmed on
+    ``confirmed_on`` from ``estimated_service_date``; the expected kidding is
+    the estimate + 150 days. A manager may record it only for a doe bought
+    in kid (an estimate before her purchase date); anything else, and naming
+    a herd buck, is the owner's decision.
+    """
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    doe_id: BoundedId
+    estimated_service_date: PastOrTodayDate
+    # The day the pregnancy was confirmed (an arrival scan, or the seller's
+    # word checked by the vet): the record's ultrasound result date.
+    confirmed_on: PastOrTodayDate
+    kid_count: Annotated[StrictInt, Field(ge=1, le=4)] | None = None
+    # A herd buck the owner names (any herd status). Mutually exclusive with
+    # the off-farm sire fields below.
+    buck_id: BoundedId | None = None
+    external_sire_note: PostgresText | None = Field(default=None, max_length=120)
+    external_sire_breed: PostgresText | None = Field(default=None, max_length=80)
+
+    @model_validator(mode="after")
+    def _one_sire_and_ordered_dates(self) -> "UnrecordedServicePregnancyIn":
+        if self.buck_id is not None and (
+            (self.external_sire_note or "").strip() or (self.external_sire_breed or "").strip()
+        ):
+            raise ValueError(
+                "Name either a herd buck (buck_id) or the off-farm sire "
+                "(external_sire_note / external_sire_breed), not both"
+            )
+        if self.confirmed_on < self.estimated_service_date:
+            raise ValueError("confirmed_on cannot be before estimated_service_date")
         return self
 
 
@@ -94,6 +135,9 @@ BreedingOutcomeStr = Literal[
     "UNASSESSED",
 ]
 BreedingMethodStr = BreedingMethodValue
+# breeding-01: HERD (a herd buck, or a legacy AI record) or EXTERNAL (the
+# seller's or a neighbour's buck). Mirrors models.enums.ServiceOrigin.
+ServiceOriginStr = Literal["HERD", "EXTERNAL"]
 
 
 class PregnancyLossIn(StrictInputModel):
@@ -139,6 +183,18 @@ class BreedingRecordOut(BaseModel):
     has_kidding: bool = False
     doe_tag: str | None = None
     buck_tag: str | None = None
+    # breeding-01: who served her, whether breeding_date is an estimate (a
+    # pregnancy recorded from an off-farm or unrecorded service), and what is
+    # known about an off-farm buck. Defaults describe an ordinary herd service.
+    service_origin: ServiceOriginStr = "HERD"
+    service_date_estimated: bool = False
+    external_sire_note: str | None = None
+    external_sire_breed: str | None = None
+    # breeding-01: the doe's pen now. A doe bought in kid can deliver during
+    # her purchase quarantine, where she and her kids stay until her batch's
+    # release (services.kidding.record_kidding); the kidding dialog tells the
+    # crew so instead of sending the litter to the RECOVERY pen.
+    doe_current_bucket: BucketStr | None = None
 
 
 class BreedingCandidateAvailabilityOut(BaseModel):
@@ -170,6 +226,16 @@ class BreedingCandidateOut(BaseModel):
     # other manager); the picker must show the flag so the operator can skip her instead of filling
     # the form into a rejection.
     cull_candidate: bool = False
+    # breeding-02: the day a buck listed for a backdated service (?as_of) left
+    # the herd (sold, culled or died). Only services dated before it can be
+    # recorded; None for an animal still in the herd.
+    departed_on: date | None = None
+    # breeding-01: the pregnancy picker (kind=pregnancy_record) needs to know
+    # whether a doe was bought (a manager may record a pregnancy only for a
+    # doe bought in kid, served before her purchase date) and whether she is
+    # still in quarantine (where she stays until her batch's release).
+    purchase_date: date | None = None
+    current_bucket: BucketStr | None = None
 
 
 class BreedingCandidateListOut(BaseModel):

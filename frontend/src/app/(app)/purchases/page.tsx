@@ -9,7 +9,7 @@ import { CheckCircle2, PawPrint, Plus, ShoppingCart } from "lucide-react";
 import Link from "next/link";
 import { Suspense, useEffect, useCallback, useMemo, useRef, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { z } from "zod";
 
 import {

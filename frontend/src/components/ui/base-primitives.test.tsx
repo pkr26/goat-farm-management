@@ -17,7 +17,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useQueryClient, type DefaultOptions } from "@tanstack/react-query";
 import Link from "next/link";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import type { ReactNode } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -702,47 +702,37 @@ describe("Toaster", () => {
     expect(region).toHaveStyle({ "--normal-bg": "var(--popover)" });
   });
 
-  it("hues typed toasts with the app's status tokens, never the richColors palette", async () => {
-    // richColors injects sonner's own palette, which matches neither theme;
-    // the token utilities resolve per theme by construction (2026-09-28
-    // audit). Pin both the absence of the library palette and the mapping.
+  it("hues typed toasts through sonner's rich-colour variables, mapped to the app's status tokens", async () => {
+    // ui-bug-02 (UI-068): sonner's stylesheet is unlayered, so token CLASSES
+    // on the toast (Tailwind's @layer utilities) always lost and every type
+    // rendered alike. Rich colours are on, and each type's --<type>-bg /
+    // -border / -text variable resolves to the app's semantic token, never
+    // the library palette. Tones are pinned through data-tone, not classes.
     render(<Toaster />);
 
     toast.success("token success");
-    const successItem = (await screen.findByText("token success")).closest("li");
-    expect(successItem).toHaveClass(
-      "border-success/40",
-      "bg-success-tint",
-      "text-success-tint-foreground",
-    );
-
     toast.error("token error");
-    const errorItem = (await screen.findByText("token error")).closest("li");
-    expect(errorItem).toHaveClass(
-      "border-destructive/40",
-      "bg-destructive/10",
-      "text-destructive",
-    );
-
     toast.warning("token warning");
-    const warningItem = (await screen.findByText("token warning")).closest("li");
-    expect(warningItem).toHaveClass(
-      "border-warning/40",
-      "bg-warning-tint",
-      "text-warning-tint-foreground",
-    );
-
     toast.info("token info");
-    const infoItem = (await screen.findByText("token info")).closest("li");
-    expect(infoItem).toHaveClass(
-      "border-info/40",
-      "bg-info-tint",
-      "text-info-tint-foreground",
-    );
+    for (const type of ["success", "error", "warning", "info"]) {
+      const item = (await screen.findByText(`token ${type}`)).closest("li");
+      expect(item).toHaveAttribute("data-rich-colors", "true");
+      expect(item?.querySelector("[data-tone]")).toHaveAttribute("data-tone", type);
+    }
 
-    expect(document.querySelector("[data-sonner-toaster]")).not.toHaveAttribute(
-      "data-rich-colors",
-      "true",
+    const region = document.querySelector("[data-sonner-toaster]");
+    expect(region).toHaveStyle({
+      "--success-bg": "var(--success-tint)",
+      "--success-text": "var(--success-tint-foreground)",
+      "--warning-bg": "var(--warning-tint)",
+      "--warning-text": "var(--warning-tint-foreground)",
+      "--info-bg": "var(--info-tint)",
+      "--info-text": "var(--info-tint-foreground)",
+      "--error-text": "var(--destructive)",
+      "--error-border": "var(--destructive)",
+    });
+    expect((region as HTMLElement).style.getPropertyValue("--error-bg")).toMatch(
+      /^color-mix\(in oklab, var\(--destructive\) 10%, var\(--popover\)\)$/,
     );
   });
 

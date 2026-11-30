@@ -5,7 +5,17 @@ from __future__ import annotations
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, Numeric, String, UniqueConstraint, text
+from sqlalchemy import (
+    CheckConstraint,
+    ColumnElement,
+    ForeignKey,
+    Index,
+    Numeric,
+    String,
+    UniqueConstraint,
+    and_,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ..db import Base
@@ -107,8 +117,27 @@ class FeedInventory(Base):
     # established float API/ORM contract while PostgreSQL, rather than binary
     # floating point, remains the authoritative exact ledger.
     qty_on_hand: Mapped[float] = mapped_column(Numeric(15, 3, asdecimal=False), default=0.0)
+    # The alert level (feeding-05): stock strictly below it is low. NULL is
+    # "no alerts" — the seeded default, and what the manager sets for an
+    # ingredient the farm does not stock. Edited through
+    # PATCH /api/feeding/inventory/{item_id}.
     reorder_level: Mapped[float | None] = mapped_column(Numeric(15, 3, asdecimal=False))
     last_purchase_price_per_kg: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+
+    @property
+    def below_reorder_level(self) -> bool:
+        """The one low-stock rule: a level is set and stock is under it.
+
+        Stock exactly at its level is not low. FeedInventoryOut, the inventory
+        page, the grouped reorder duty and the FEED_REORDER SMS all use this
+        rule; ``below_reorder_level_clause`` is its SQL twin."""
+        level = self.reorder_level
+        return level is not None and self.qty_on_hand < level
+
+    @classmethod
+    def below_reorder_level_clause(cls) -> ColumnElement[bool]:
+        """SQL twin of ``below_reorder_level`` (NULL never alerts)."""
+        return and_(cls.reorder_level.is_not(None), cls.qty_on_hand < cls.reorder_level)
 
 
 class FeedFinishedStock(Base):
@@ -158,6 +187,19 @@ class FeedingRecord(Base):
             "recipe_code IS NULL OR btrim(recipe_code) <> ''",
             name="ck_feeding_records_recipe_code",
         ),
+        # A cancelled entry (ui-bug-04) says when and why, like the ledger's
+        # ck_transactions_void_state: either nothing is set, or the time and a
+        # non-blank reason are.
+        CheckConstraint(
+            "(voided_at IS NULL AND voided_by_id IS NULL AND void_reason IS NULL) OR "
+            "(voided_at IS NOT NULL AND void_reason IS NOT NULL AND btrim(void_reason) <> '')",
+            name="ck_feeding_records_void_state",
+        ),
+        # Only a cancelled entry names the entry that replaced it, never itself.
+        CheckConstraint(
+            "replaced_by_id IS NULL OR (voided_at IS NOT NULL AND replaced_by_id <> id)",
+            name="ck_feeding_records_replacement",
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -173,6 +215,17 @@ class FeedingRecord(Base):
     recipe_code: Mapped[str | None] = mapped_column(String(30))
     qty_kg: Mapped[float] = mapped_column(Numeric(15, 3, asdecimal=False))
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    # Void and replace (ui-bug-04): a mistaken entry is never edited or
+    # deleted. POST /api/feeding/records/{id}/void returns the stock it
+    # debited and stamps these; a correction's new entry is replaced_by_id.
+    # Every reader that sums dispensing excludes voided rows; history still
+    # lists them. Naive UTC like every stored timestamp (utils.utcnow).
+    voided_at: Mapped[datetime | None]
+    voided_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    void_reason: Mapped[str | None] = mapped_column(String(255))
+    replaced_by_id: Mapped[int | None] = mapped_column(
+        ForeignKey("feeding_records.id", ondelete="RESTRICT")
+    )
 
 
 Index(

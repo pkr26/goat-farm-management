@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AnimalOut, AnimalOutCurrentBucket} from "@/api/generated/models";
 import { AnimalPicker } from "@/components/animal-picker";
-import { BreedingCandidatePicker } from "@/components/breeding-candidate-picker";
+import { BreedingCandidatePicker, departedOnOf } from "@/components/breeding-candidate-picker";
 import {
   HealthAnimalPicker,
   HealthPurchaseBatchPicker,
@@ -567,6 +567,52 @@ describe("BreedingCandidatePicker branches", () => {
       cacheKey: ["breeding-candidate-picker", "buck"],
     });
   });
+
+  it("asks for a service date's candidates and labels a buck who left the herd since (breeding-02)", async () => {
+    picker.breedingCandidates.mockResolvedValue({
+      status: 200,
+      data: {
+        candidates: [
+          {
+            id: 7,
+            tag_number: "B-7",
+            name: null,
+            age_months: 30,
+            latest_weight_kg: 40,
+            departed_on: "2026-11-20",
+          },
+          { id: 8, tag_number: "B-8", name: null, age_months: 20, latest_weight_kg: 35 },
+        ],
+        total: 2,
+      },
+    });
+    render(
+      <BreedingCandidatePicker
+        id="candidate"
+        kind="buck"
+        asOf="2026-11-12"
+        value=""
+        onValueChange={() => undefined}
+        placeholder="Choose"
+        dialogTitle="Choose candidate"
+      />,
+    );
+    // Each service date is its own cached candidate set.
+    expect(captured().cacheKey).toEqual(["breeding-candidate-picker", "buck", "2026-11-12"]);
+    const args = loadArgs();
+    const page = await captured().loadPage(args);
+    expect(picker.breedingCandidates).toHaveBeenCalledWith(
+      { kind: "buck", q: undefined, limit: 10, offset: 20, as_of: "2026-11-12" },
+      { signal: args.signal },
+    );
+    expect(page.options).toEqual([
+      { value: "7", label: "B-7 — 30 mo — left the herd 20 Nov 2026", departedOn: "2026-11-20" },
+      { value: "8", label: "B-8 — 20 mo" },
+    ]);
+    expect(departedOnOf(page.options[0])).toBe("2026-11-20");
+    expect(departedOnOf(page.options[1])).toBeNull();
+    expect(departedOnOf(null)).toBeNull();
+  });
 });
 
 describe("health target picker branches", () => {
@@ -610,7 +656,13 @@ describe("health target picker branches", () => {
     );
     const args = loadArgs("H-1");
     await expect(captured().loadPage(args)).resolves.toEqual({
-      options: [{ value: "1", label: "H-1 — QUARANTINE" }],
+      // hfu-04 re-baseline: each option also carries what the round panel's
+      // add control warns on (an older payload without in_batch_quarantine
+      // falls back to the QUARANTINE bucket).
+      options: [{
+        value: "1", label: "H-1 — QUARANTINE",
+        tagNumber: "H-1", currentBucket: "QUARANTINE", inBatchQuarantine: true,
+      }],
       total: 1,
       nextOffset: 21,
     });

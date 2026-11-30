@@ -15,7 +15,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRef, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 
 import {
   useCompleteApiTasksTaskIdCompletePost,
@@ -37,6 +37,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { MAX_RECUR_DAYS } from "@/lib/backend-caps";
 import { captureFarmScope } from "@/lib/farm-scope-guard";
+import { isFeedReorderDuty, LOW_STOCK_PATH } from "@/lib/feed-reorder";
 import { addDays, farmToday, formatDate } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { useMutationError } from "@/lib/mutations";
@@ -246,6 +247,22 @@ export function RowActions({
     return (
       <>
         <div className="flex flex-wrap items-center gap-2">
+          {/* feeding-05: the grouped feed reminder names only a count; the
+           * stock page, filtered to the low items, shows which ones. A plain
+           * link, not the duty's form: Complete/Skip stay available. */}
+          {isFeedReorderDuty(task) && can("feeding.view") && (
+            <Link
+              href={LOW_STOCK_PATH}
+              data-testid={`open-stock-${task.id}`}
+              className={buttonVariants({
+                variant: "outline",
+                size: "sm",
+                className: touch ? "h-11 px-4" : undefined,
+              })}
+            >
+              {t("tasks.openStock")}
+            </Link>
+          )}
           {permittedAction ? (
             // The linked health form rejects an event before the duty's due
             // date, so offering the link early only walks the user into a
