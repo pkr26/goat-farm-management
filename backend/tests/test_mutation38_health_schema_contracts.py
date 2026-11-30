@@ -16,6 +16,7 @@ from app.schemas.health import (
     HealthRoundTargetChangeIn,
     ScheduleTemplateOut,
 )
+from app.services.young_stock import NEXT_DUE_SHORT_GAP_FLOOR_DAYS
 
 from .conftest import owner_with_farm
 
@@ -183,6 +184,11 @@ async def test_seeded_schedule_projection_preserves_the_native_attribute_adapter
                     VaccineTemplate.name,
                     VaccineTemplate.timing_note,
                     literal(event_type).label("event_type"),
+                    # hfu-16: neither programme has a booster interval, so
+                    # its next-due confirmation threshold is the floor and
+                    # no booster round asks for it.
+                    literal(NEXT_DUE_SHORT_GAP_FLOOR_DAYS).label("next_due_short_gap_days"),
+                    literal(False).label("booster_round"),
                 ).where(VaccineTemplate.name == template_name)
             )
         ).one()

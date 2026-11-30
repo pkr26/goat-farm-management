@@ -29166,6 +29166,16 @@
             "type": "boolean",
             "title": "Same Day Repeat Acknowledged",
             "default": false
+          },
+          "next_due_short_acknowledged": {
+            "type": "boolean",
+            "title": "Next Due Short Acknowledged",
+            "default": false
+          },
+          "given_before_purchase": {
+            "type": "boolean",
+            "title": "Given Before Purchase",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -35863,6 +35873,14 @@
               "FECAL_EXAM"
             ],
             "title": "Event Type"
+          },
+          "next_due_short_gap_days": {
+            "type": "integer",
+            "title": "Next Due Short Gap Days"
+          },
+          "booster_round": {
+            "type": "boolean",
+            "title": "Booster Round"
           }
         },
         "type": "object",
@@ -35870,7 +35888,9 @@
           "id",
           "name",
           "timing_note",
-          "event_type"
+          "event_type",
+          "next_due_short_gap_days",
+          "booster_round"
         ],
         "title": "ScheduleTemplateOut",
         "description": "One seeded vaccination/deworming programme item.\n\n``name`` is the exact value POST /api/health/events accepts as\n``schedule_template_name`` for a VACCINE/DEWORMING event; nothing else is\naccepted, so clients must choose from this list rather than free-text it."

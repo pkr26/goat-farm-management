@@ -791,6 +791,11 @@ async def vaccination_schedule_for_animal(db: AsyncSession, animal: Animal) -> l
             and last_event.next_due_authority
             else None
         )
+        if authoritative_next_due is not None and len(done) == 1 and booster_due is not None:
+            # hfu-16: a lone dose's vet-set date is its booster date, as in
+            # the young-stock booster rounds (young_stock.booster_date); the
+            # computed date beside it contradicted what the rounds ask for.
+            booster_due = authoritative_next_due
         if authoritative_next_due is not None:
             next_due = authoritative_next_due
         elif len(done) == 1 and booster_due is not None:

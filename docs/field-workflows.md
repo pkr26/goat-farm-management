@@ -42,11 +42,14 @@ Farm-born kids get their own duties; they no longer wait for the next whole-herd
   booster round asks for a booster from a week before its date; an
   animal added to it by hand whose date is further off is shown "covered by an earlier
   dose", and a later month's booster round asks for it. When the vet wrote a next-due
-  date on an animal's first dose, that date is its booster date: the animal comes in
+  date on an animal's only valid dose, that date is its booster date: the animal comes in
   the booster round of the vet's month (the next month's if the date is after the 8th),
-  not 3.5 weeks after the dose, and its schedule page shows the same date. Open a
-  round from its duty, pick one vaccine, review the pen, record; do the next vaccine the
-  same way. The vaccines may be given on different days if the vet wants them spaced. A
+  not 3.5 weeks after the dose, and its schedule page shows that date under Next due and
+  Booster due. So check the date before saving: a next-due date less than 18 days after
+  an FMD, ET, HS or Goat Pox dose (14 days for other vaccines and deworming) saves only
+  after you tick "The vet set this date". A slip (30 Nov typed for 30 Dec) would put the
+  kid in the booster round days after its first dose. Open a round from its duty, pick
+  one vaccine, review the pen, record; do the next vaccine the same way. The vaccines may be given on different days if the vet wants them spaced. A
   kid that cannot be vaccinated (sick, too weak) is excluded with a reason and comes
   back in next month's round while it is still in the catch-up window.
 - **Whole-herd rounds** (FMD, PPR, Goat Pox, ET + HS) leave out kids too young for them
@@ -127,17 +130,41 @@ therefore miss some growers and ask again for doses others already had. Work thr
 these steps with the farm owner once, when the release goes live (the server side, and
 its order, is in [Deployment](deployment.md#vaccination-records-at-go-live)):
 
-1. **Before the first sweep after the upgrade, record the doses already given.** For each
-   animal, record every earlier FMD, PPR, ET, Goat Pox, CCPP, HS and deworming dose you
-   know of, with the date it was really given: on the health form pick the animal, the
-   type (Vaccine or Deworming) and the vaccine in "Schedule/template name". Do it before
-   the upgrade, on the release still serving: the new release's first sweep runs a few
-   minutes after it starts and puts this month's kids' and booster rounds on the board. A
-   dose recorded later still counts, by each round's own rule, in the open rounds that
-   list the animal, but until it is recorded they ask for it. Record the booster as well
-   as the first dose: an animal with only one recorded FMD, ET or Goat Pox dose, adults
-   included, is listed by a booster round when that dose is recent (its booster date is
-   less than about four months before this month's 1st).
+1. **Record the doses already given.** For each animal, record every earlier FMD, PPR,
+   ET, Goat Pox, CCPP, HS and deworming dose you know of, with the date it was really
+   given: on the health form pick the animal, the type (Vaccine or Deworming) and the
+   vaccine in "Schedule/template name". Do it before the upgrade, on the release still
+   serving: the new release's first sweep runs a few minutes after it starts and puts this
+   month's kids' and booster rounds on the board. A dose recorded later still counts, by
+   each round's own rule, in the open rounds that list the animal, but until it is
+   recorded they ask for it. Record the booster as well as the first dose: an animal with
+   only one recorded FMD, ET or Goat Pox dose, adults included, is listed by a booster
+   round when that dose is recent (its booster date is less than about four months before
+   this month's 1st).
+
+   A dose the seller gave before you bought the animal is the exception: the release
+   still serving refuses any health record dated before the animal's purchase date, and
+   it has no box for a seller's dose. Record those doses right after the upgrade, on the
+   new release, before you run the repair (step 2) and before the crew works any kids' or
+   herd round. On the health form pick the animal, enter the date on the seller's card,
+   tick "Given before this animal was bought (seller's record)" and write the source in
+   the notes ("seller's card", "vet's certificate"). Without the tick a date before the
+   animal's purchase date is still refused. The box is for one animal at a time, with no
+   linked duty, cost or withdrawal date, and the dose then counts like one given on the
+   farm, by each round's own rule. The first sweep may already have listed the animal
+   for it: a grower bought at five months, whose seller gave FMD, PPR and Goat Pox at
+   three, is in the 3-month kids' round. As soon as the dose is recorded, each open round
+   that lists the animal credits it by that rule: a kids' round stops asking for it, and
+   a herd round does too when the dose is recent (within half the repeat interval); a
+   round left with nothing to ask closes. Until then, tell the crew not to dose that
+   animal in those rounds. A lone FMD, ET or Goat Pox dose recorded this way is not on a booster
+   round already on the board: the gap report (step 3) lists it in its booster lists.
+   If the seller's card shows a meat withdrawal still running after you bought the
+   animal, keep it out of any sale until that date and tell the vet: the record cannot
+   carry it. A seller's dose with no card or no reliable date is not recorded: once the
+   sweep has put the kids' rounds on the board, exclude the animal from each kids' round
+   that lists it, with the reason "Given by the seller on <date>", and list it for the
+   vet, who decides whether to give the dose again.
 2. **Settle the rounds opened before the upgrade.** Run the repair as a dry-run, go
    through its report with the owner (see
    [Deployment](deployment.md#herd-rounds-opened-before-the-upgrade)), and run it with
@@ -192,7 +219,8 @@ its order, is in [Deployment](deployment.md#vaccination-records-at-go-live)):
      An adult most likely had the vaccine before the app, so its line has no `add_to=`.
      An adult line waits for `next_herd_round=` unless the vet says otherwise. For each
      other line, do one of these:
-     - record the dose the animal already had, with its real date (as in step 1);
+     - record the dose the animal already had, with its real date (as in step 1, which
+       also says how to record a dose the seller gave);
      - on a line with `add_to=`, open the round it names (the kids' first vaccinations
        round of that age: 3 months for FMD, PPR and Goat Pox, 4 months for ET as seeded)
        and, in its round panel, use "Add an animal to this round" with a reason. Adding
@@ -216,7 +244,8 @@ its order, is in [Deployment](deployment.md#vaccination-records-at-go-live)):
      when it is not a kids' round, such as the PPR or Goat Pox herd round), or this
      month's kids' round when the sweep has not put it on the board yet, or next
      month's. If any of them was vaccinated before the app, record that dose with its
-     real date before the crew works the round, or the kid is vaccinated again.
+     real date before the crew works the round, or the kid is vaccinated again (a dose
+     the seller gave as in step 1).
    - **Booster rounds this month or next**: animals with exactly one recorded valid dose
      of FMD, ET or Goat Pox whose booster date falls in this or next month's booster
      round, and the round that asks for the booster (`round=`, as above). `round=none`

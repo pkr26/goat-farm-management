@@ -458,7 +458,11 @@ async def _reconcile_source_record(
                 detail=f"Purchase date cannot follow {animal.tag_number}'s terminal status date",
             )
         try:
-            await require_purchase_before_recorded_facts(db, animal, payload.date)
+            # hfu-16: a seller's dose recorded before the current purchase
+            # date is no on-farm fact and does not freeze the purchase date.
+            await require_purchase_before_recorded_facts(
+                db, animal, payload.date, seller_records_bind=False
+            )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from None
         initial_move = (

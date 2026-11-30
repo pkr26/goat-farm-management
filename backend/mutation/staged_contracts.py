@@ -597,6 +597,22 @@ FUNCTION_ORACLES = {
             "e_same_set_at_once_write_it_once"
         ),
         (
+            "tests/test_hfu_16_dose_entry_guards.py::test_a_pen_record_wit"
+            "h_a_short_vet_date_writes_nothing_until_confirmed"
+        ),
+        (
+            "tests/test_hfu_16_dose_entry_guards.py::test_a_sellers_dose_b"
+            "efore_the_purchase_date_needs_the_flag_and_then_counts"
+        ),
+        (
+            "tests/test_hfu_16_dose_entry_guards.py::test_a_vet_date_two_d"
+            "ays_after_a_first_fmd_dose_is_refused_until_confirmed"
+        ),
+        (
+            "tests/test_hfu_16_dose_entry_guards.py::test_the_flag_keeps_t"
+            "he_birth_date_and_future_checks"
+        ),
+        (
             "tests/test_mutation38_health_event_assignee_pin.py::test_lin"
             "ked_health_evidence_pins_the_named_assignee_during_peer_fall"
             "back"
@@ -2420,6 +2436,10 @@ FUNCTION_ORACLES = {
         ),
     ),
     ("app/services/health.py", "vaccination_schedule_for_animal"): (
+        (
+            "tests/test_hfu_16_dose_entry_guards.py::test_the_schedule_sho"
+            "ws_the_vets_date_as_the_booster_date_of_a_lone_dose"
+        ),
         (
             "tests/test_mutation38_health_schedule_boundaries.py::test_a_"
             "recorded_primary_dose_is_not_overdue_on_its_actual_booster_d"
@@ -5290,6 +5310,14 @@ CLASS_ORACLES = {
     ),
     ("app/schemas/health.py", "HealthEventIn"): (
         (
+            "tests/test_hfu_16_dose_entry_guards.py::test_the_flag_applies"
+            "_only_to_an_unlinked_dose_for_one_animal[batch-scope]"
+        ),
+        (
+            "tests/test_hfu_16_dose_entry_guards.py::test_the_flag_applies"
+            "_only_to_an_unlinked_dose_for_one_animal[cost]"
+        ),
+        (
             "tests/test_mutation38_health_schema_contracts.py::test_healt"
             "h_dates_accept_valid_equalities_and_inclusive_ceiling[manufa"
             "cture-expiry-same-day]"
@@ -5413,6 +5441,11 @@ CLASS_ORACLES = {
         ),
     ),
     ("app/schemas/health.py", "ScheduleTemplateOut"): (
+        (
+            "tests/test_hfu_16_dose_entry_guards.py::test_the_threshold_is"
+            "_the_booster_less_the_lead_or_fourteen_days[FMD-VACCINE-18-Tr"
+            "ue]"
+        ),
         (
             "tests/test_mutation38_health_schema_contracts.py::test_seede"
             "d_schedule_projection_preserves_the_native_attribute_adapter"

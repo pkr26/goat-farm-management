@@ -237,7 +237,9 @@ one-off steps run in this order; the farm side is the
    west of UTC may get one more overdue round, and a farm whose only stock is a batch in
    quarantine gets its listed rounds only after the release, pre-credited. Then the owner
    records the doses already given off the app (step 1 of the checklist), while the old
-   release is still serving.
+   release is still serving. A dose a seller gave before the animal was bought waits for
+   the new release: the old one refuses a health record dated before the animal's
+   purchase date (see step 2).
 2. Roll out. The first cadence sweep runs
    `GOATFARM_CADENCE_MATERIALIZATION_INTERVAL_SECONDS` (300 by default) after the API
    starts. Besides the rounds the diagnostic listed, it creates this month's kids'
@@ -248,7 +250,12 @@ one-off steps run in this order; the farm side is the
    recorded FMD, ET or Goat Pox dose has its booster date in that window. A grower
    further past its first-dose date is in no kids' round, and a lone dose whose booster
    date is older is in no booster round: its first ask is the next whole-herd round of
-   the vaccine.
+   the vaccine. Right after the rollout, before the repair and before the crew works any
+   kids' or herd round, the owner records the doses sellers gave before the purchase,
+   with the health form's "Given before this animal was bought (seller's record)" (step
+   1 of the checklist). Each open round that lists the animal is credited with such a
+   dose by its own rule as it is recorded: a kids' round that listed a grower for a
+   dose his seller gave stops asking for it.
 3. Run the repair, `scripts/repair_round_quarantine_targets.py`, as described in
    [Herd rounds opened before the upgrade](#herd-rounds-opened-before-the-upgrade):
    dry-run first, then `--apply` with the owner's consent.

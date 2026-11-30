@@ -43,6 +43,15 @@ MAX_BULK_HEALTH_TARGETS = MAX_BATCH_COUNT
 # schedule — and its generated duties — decades into the future. DB twin:
 # ck_health_events_next_due_bounded.
 MAX_NEXT_DUE_DAYS = 3650
+# hfu-16: given_before_purchase records the seller's dose of one animal, dated
+# before its purchase date. The rest of the record is the seller's business:
+# it books no farm expense (a cost would land in the ledger before the farm
+# owned the animal), sets no withdrawal, completes no duty and reports no
+# scheduled disease, and a pen or batch has no shared seller's card.
+GIVEN_BEFORE_PURCHASE_SCOPE_DETAIL = (
+    "given_before_purchase applies only to an unlinked vaccine or deworming record for "
+    "one animal, with no cost or withdrawal"
+)
 
 
 class MovementRestrictionClearIn(StrictInputModel):
@@ -397,6 +406,14 @@ class ScheduleTemplateOut(BaseModel):
     # DEWORMING for the deworming programme, VACCINE for every other item — the event type this
     # template may be attached to.
     event_type: HealthEventTypeStr
+    # hfu-16: a next_due_date fewer than this many days after the dose needs
+    # next_due_short_acknowledged on POST /api/health/events (the server's
+    # own threshold, so the form warns before the 409, never differently).
+    next_due_short_gap_days: int
+    # hfu-16: a young-stock booster round asks for this programme's booster,
+    # so a lone dose's next-due date is the date that round lists it from (a
+    # week ahead). Otherwise the date ends the herd rounds' credit.
+    booster_round: bool
 
 
 class ScheduleTemplateListOut(BaseModel):
@@ -467,9 +484,28 @@ class HealthEventIn(StrictInputModel):
     # a target animal already has that product recorded for the same type and
     # date, unless this says it is a real second dose the same day.
     same_day_repeat_acknowledged: StrictBool = False
+    # hfu-16: a VACCINE or DEWORMING next_due_date closer to the dose than the
+    # programme's earliest booster ask (its booster interval less the cohort
+    # lead, at least 14 days) is refused (409) unless this says the vet really
+    # set it: the booster rounds read that date as the booster date.
+    next_due_short_acknowledged: StrictBool = False
+    # hfu-16: the dose was given by the seller before this animal was bought
+    # (the seller's card or the vet confirms it). The record may then predate
+    # the animal's purchase date (never its birth date) and counts as a
+    # normal dose everywhere. See GIVEN_BEFORE_PURCHASE_SCOPE_DETAIL.
+    given_before_purchase: StrictBool = False
 
     @model_validator(mode="after")
     def _scope_target_present(self) -> "HealthEventIn":
+        if self.given_before_purchase and (
+            self.scope != "animal"
+            or self.type not in ("VACCINE", "DEWORMING")
+            or self.task_id is not None
+            or self.cost is not None
+            or self.withdrawal_until is not None
+            or self.suspected_scheduled_disease
+        ):
+            raise ValueError(GIVEN_BEFORE_PURCHASE_SCOPE_DETAIL)
         if self.scope == "animal" and self.animal_id is None:
             raise ValueError("animal_id is required for animal scope")
         if self.scope == "bucket" and self.bucket is None:

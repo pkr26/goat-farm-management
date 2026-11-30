@@ -643,6 +643,23 @@ const en = {
   "health.form.vetLabel": "Vet",
   "health.form.costLabel": "Total cost (₹, split evenly)",
   "health.form.nextDueLabel": "Next due date",
+  // hfu-16: a vaccine or deworming next-due date closer to the dose than the
+  // programme's earliest booster ask (18 days as seeded; 14 days without a
+  // booster). The booster wording is for FMD, ET and Goat Pox (a young-stock
+  // booster round), the repeat wording for every other programme.
+  "health.form.nextDueShortWarning":
+    "The vet's next-due date is only {days} days after this dose. The booster round lists the animal from a week before that date. Check the date before saving.",
+  "health.form.nextDueShortWarningOne":
+    "The vet's next-due date is only 1 day after this dose. The booster round lists the animal from a week before that date. Check the date before saving.",
+  "health.form.nextDueShortWarningRepeat":
+    "The vet's next-due date is only {days} days after this dose. From that date the herd rounds ask for this dose again. Check the date before saving.",
+  "health.form.nextDueShortWarningRepeatOne":
+    "The vet's next-due date is only 1 day after this dose. From that date the herd rounds ask for this dose again. Check the date before saving.",
+  "health.form.nextDueShortConfirm": "The vet set this date",
+  // hfu-16: a dose the seller gave, dated before the animal's purchase date.
+  "health.form.givenBeforePurchase": "Given before this animal was bought (seller's record)",
+  "health.form.givenBeforePurchaseHint":
+    "Use this only for a dose the seller's card or the vet confirms, and write the source in the notes. It counts as a real dose: the rounds will not ask for it again.",
   "health.form.loadingDuties": "Loading linked duties…",
   "health.form.dutiesLoadFailed": "Could not load linked duties.",
   "health.form.retryDuties": "Retry linked duties",
@@ -721,6 +738,9 @@ const en = {
   "health.validation.productForPenSets":
     "Enter the product name: a pen of more than 250 animals is recorded in sets, and the product is how the sets are tracked.",
   // hfu-10: a "second dose the same day" review of a pen above 250.
+  // hfu-16: the seller's dose carries none of the farm's own records.
+  "health.validation.beforePurchaseOnlyDose":
+    "A dose given before purchase is saved without a cost, a withdrawal date or a suspected-disease report. Clear those, or untick the box.",
   "health.validation.repeatPenTooLarge":
     "A second dose the same day can be recorded for at most 250 animals of a pen at once, and this pen has more. Record the second dose one animal at a time (Single animal).",
 
@@ -1704,6 +1724,16 @@ const en = {
   "serverErrors.quotaExceeded": "A limit for this farm is full — finish or clear existing items first.",
   "serverErrors.staleState": "This changed elsewhere — reload the latest version and try again.",
   // hfu-10: the pen write would record a product twice the same day.
+  // hfu-16: the record route's next-due confirmation and the chronology
+  // refusal of a date before the purchase date.
+  "serverErrors.nextDueShortGap":
+    "The next-due date is very close to this dose. Check it, and tick the confirmation if the vet set it.",
+  "serverErrors.healthBeforePurchase":
+    "This date is before the animal was bought. For a dose the seller gave, tick 'Given before this animal was bought'.",
+  // The same refusal where that box is not offered (a pen, a batch, a
+  // treatment, a linked duty).
+  "serverErrors.healthBeforePurchaseOther":
+    "This date is before an animal here was bought. Only a vaccine or deworming dose the seller gave can be dated before the purchase: record it for that one animal with 'Given before this animal was bought' ticked.",
   "serverErrors.sameDayRepeat":
     "Some of these animals already have this product recorded for this date. Review the pen again.",
   "serverErrors.alreadyTerminal": "This animal is already sold, dead or culled — refresh the board.",

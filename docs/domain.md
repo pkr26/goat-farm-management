@@ -311,7 +311,7 @@ and PPR, Goat Pox and FMD at about 4 months, so expect the vet to change them.
 |---|---|---|
 | First vaccinations at 3 months | FMD, PPR, Goat Pox | Animals whose birth date plus 3 months falls no later than the 1st + 7 days and at most 120 days before the 1st, still missing one of the three |
 | First vaccinations at 4 months | ET | The same window at 4 months, still missing ET |
-| Booster round | FMD, Goat Pox or ET (one round each) | Animals with exactly one valid dose whose booster date falls in the same window: the vet-set next-due date when the dose has one, otherwise dose + 3.5 weeks (the schedule page shows it as next due either way) |
+| Booster round | FMD, Goat Pox or ET (one round each) | Animals with exactly one valid dose whose booster date falls in the same window: the vet-set next-due date when the dose has one, otherwise dose + 3.5 weeks (the schedule page shows it as next due and booster due either way) |
 
 - **Timing.** A round declared on the 1st takes animals due up to a week ahead, so a
   first dose can be given up to 7 days before its age and a booster up to 7 days early
@@ -344,22 +344,34 @@ and PPR, Goat Pox and FMD at about 4 months, so expect the vet to change them.
   pick the component in the round panel, review the pen, record. The vaccines of one
   round can be given on separate visits if the vet wants them spaced; the round closes
   when every target has every programme or an attributed exclusion.
-- **Purchased stock.** The quarantine protocol gives one ET+TT, Goat Pox and FMD dose
+- **Purchased stock.** A dose the seller gave before the purchase (from the seller's
+  card) is recorded on the animal with the health form's "Given before this animal was
+  bought" (`given_before_purchase`): one animal's unlinked vaccine or deworming record
+  with no cost or withdrawal, which may predate the purchase date but not the birth
+  date. It counts as any other dose, in the course, the herd rounds' credit and the
+  schedule page, and it does not hold back a later purchase-date correction, which
+  only on-farm facts do. The quarantine protocol gives one ET+TT, Goat Pox and FMD dose
   each. After release, each lone dose gets its booster round in the month its booster
   date falls if that is by the 8th, otherwise the next month. Released animals added by
   hand to an open booster round are asked for the booster only from a week before its
   date (see Credit).
-- **The vet's date.** When the farm vet set a next-due date on an animal's only dose
-  (the health form's "Next-due authority"), that date is its booster date on the duty
-  board, as on the schedule page: the booster round of the month it falls in (by the
-  8th, otherwise the next month) lists the animal, and the herd rounds credit the dose
-  until that date. A kid's first FMD dose on 5 November with the vet's date of
+- **The vet's date.** When the farm vet set a next-due date on an animal's only valid
+  dose (see Valid dose; the health form's "Next-due authority"), that date is its
+  booster date on the duty board, as on the schedule page (Next due and Booster due):
+  the booster round of the month it falls in (by the 8th, otherwise the next month)
+  lists the animal, and the herd rounds credit a recent dose (within half the repeat
+  interval) until that date. A kid's first FMD dose on 5 November with the vet's date of
   3 December is in December's FMD booster round; with 20 December, in January's. Before
   hfu-03 no booster round listed such a dose, and the first ask was the next whole-herd
   round after the vet's date (the March FMD round for that kid). The other rules apply
   unchanged: the deferral between rounds below, and a booster round asking from a week
-  before the date. A vet's date on an animal that has had two or more doses still gets
-  no duty of its own; the next whole-herd round of the programme asks for it
+  before the date. A vaccine or deworming next-due date closer to its dose than the
+  programme's booster interval less that week (18 days as seeded; 14 days for a
+  programme with no booster interval, and never less) is saved only once the health
+  form's "The vet set this date" is ticked (`next_due_short_acknowledged`; otherwise
+  409), so a slip such as 30 Nov typed for 30 Dec does not list a kid for its booster
+  days after its first dose. A vet's date on an animal that has had two or more doses
+  still gets no duty of its own; the next whole-herd round of the programme asks for it
   ([Clinical sign-off](clinical-signoff.md#known-gap-a-vet-set-next-due-date-on-an-already-primed-animal),
   known gap).
 - **Age gate.** A whole-herd round leaves out an animal with a known or estimated birth

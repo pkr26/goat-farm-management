@@ -18,4 +18,6 @@ export interface ScheduleTemplateOut {
   name: string;
   timing_note: string | null;
   event_type: ScheduleTemplateOutEventType;
+  next_due_short_gap_days: number;
+  booster_round: boolean;
 }

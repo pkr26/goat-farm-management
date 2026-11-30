@@ -102,6 +102,7 @@ from ..services.health_rounds import (
     round_eligibility_clause,
     round_is_complete,
 )
+from ..services.young_stock import has_booster_round, next_due_short_gap_days
 from ..utils import DEFAULT_BUSINESS_TIMEZONE, business_date, today, utcnow
 from ._shared import sms_safe_text, visible_to
 
@@ -137,6 +138,16 @@ QUARANTINE_ROUND_ADDITION_DETAIL = (
 # Byte-pinned by the client, which clears the review.
 SAME_DAY_REPEAT_DETAIL = (
     "Some of these animals already have this product recorded for this date; review again"
+)
+# hfu-16: a VACCINE or DEWORMING next-due date closer to its dose than
+# next_due_short_gap_days, without next_due_short_acknowledged. Since hfu-03 a
+# lone dose's vet-set date is its booster date in the booster rounds, so a
+# slip (30 Nov typed for 30 Dec) lists the animal for its booster days after
+# the first dose, and the course then counts it primed. A pen record carries
+# the date to up to 250 animals. Byte-pinned by the client, which then shows
+# its confirmation box.
+NEXT_DUE_SHORT_GAP_DETAIL = (
+    "The next-due date is very close to the dose date; confirm that the vet set it"
 )
 # hfu-10: a same-day repeat review leaves nobody out, so a later review of the
 # pen would list the same first 250 again; it is one whole set of at most 250.
@@ -598,6 +609,10 @@ async def schedule_templates(
                     HealthEventType.DEWORMING.value
                     if row.name == "Deworming"
                     else HealthEventType.VACCINE.value
+                ),
+                next_due_short_gap_days=next_due_short_gap_days(row.booster_weeks),
+                booster_round=has_booster_round(
+                    row.name, row.first_dose_age_months, row.booster_weeks
                 ),
             )
             for row in rows
@@ -1454,7 +1469,15 @@ async def _record_event_mutation(
     try:
         require_farm_not_future(event_date, farm, "health event date")
         for animal in animals:
-            require_animal_event_chronology(animal, event_date, "Health event")
+            # hfu-16: a seller's dose (HealthEventIn allows the flag only for
+            # one animal's unlinked vaccine or deworming record) may predate
+            # the purchase date, never the birth date.
+            require_animal_event_chronology(
+                animal,
+                event_date,
+                "Health event",
+                allow_before_purchase=payload.given_before_purchase,
+            )
         if batch is not None and event_date < batch.date:
             raise ValueError("Health event cannot predate the purchase batch")
         if payload.product_manufactured_on is not None:
@@ -1627,6 +1650,16 @@ async def _record_event_mutation(
             disease_target,
         )
     template_id = template.id if template is not None else None
+
+    if (
+        payload.type in (HealthEventType.VACCINE.value, HealthEventType.DEWORMING.value)
+        and payload.next_due_date is not None
+        and not payload.next_due_short_acknowledged
+        and (payload.next_due_date - event_date).days
+        < next_due_short_gap_days(template.booster_weeks if template is not None else None)
+    ):
+        # hfu-16: before any write, so a refused set records nothing.
+        raise lifecycle_conflict(detail=NEXT_DUE_SHORT_GAP_DETAIL)
 
     product_name = (payload.product_name or "").strip()
     if (

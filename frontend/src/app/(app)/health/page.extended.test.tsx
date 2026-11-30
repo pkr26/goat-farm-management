@@ -813,6 +813,11 @@ describe("HealthPage", () => {
     fireEvent.change(within(dialog).getByLabelText("Next due date"), {
       target: { value: addDays(eventDate, 1) },
     });
+    // hfu-16: a vet date one day after a PPR dose is still the API's lower
+    // boundary, saved once the operator confirms the vet set it.
+    await user.click(
+      await within(dialog).findByRole("checkbox", { name: "The vet set this date" }),
+    );
 
     await submitInvalid(
       /total cost/i,
@@ -841,6 +846,7 @@ describe("HealthPage", () => {
       vaccine_valid_until: eventDate,
       withdrawal_until: addDays(eventDate, 730),
       next_due_date: addDays(eventDate, 1),
+      next_due_short_acknowledged: true,
       cost: 1_000_000_000,
       notes: "n".repeat(4_000),
     });

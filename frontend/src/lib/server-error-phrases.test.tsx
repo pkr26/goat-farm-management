@@ -154,6 +154,46 @@ describe("mapServerError", () => {
     ).toBe("serverErrors.quotaExceeded");
   });
 
+  it("names the dose-entry refusals instead of the family sentences (hfu-16)", () => {
+    // Byte-pinned to backend api/health.py NEXT_DUE_SHORT_GAP_DETAIL.
+    expect(
+      mapServerError(
+        (k) => k,
+        "The next-due date is very close to the dose date; confirm that the vet set it",
+        409,
+        "LIFECYCLE_CONFLICT",
+      ),
+    ).toBe("serverErrors.nextDueShortGap");
+    // services/chronology.py interpolates the tag: the shape is pinned, and
+    // it beats the 422 code's generic validation sentence.
+    expect(
+      mapServerError(
+        (k) => k,
+        "Health event cannot predate G-17's recorded purchase date",
+        422,
+        "VALIDATION_ERROR",
+      ),
+    ).toBe("serverErrors.healthBeforePurchase");
+    // The birth-date refusal is another matter: no seller's dose predates birth.
+    expect(
+      mapServerError(
+        (k) => k,
+        "Health event cannot predate G-17's recorded birth date",
+        422,
+        "VALIDATION_ERROR",
+      ),
+    ).toBe("serverErrors.validationRejected");
+    // Another event's purchase-date refusal is not a dose the seller gave.
+    expect(
+      mapServerError(
+        (k) => k,
+        "Weight record cannot predate G-17's recorded purchase date",
+        422,
+        "VALIDATION_ERROR",
+      ),
+    ).toBe("serverErrors.validationRejected");
+  });
+
   it("401 session-shaped details map; other 401s pass through", () => {
     expect(mapServerError((k) => k, "Invalid or expired token", 401)).toBe(
       "serverErrors.sessionExpired",

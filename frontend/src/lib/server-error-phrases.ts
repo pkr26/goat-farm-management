@@ -70,6 +70,21 @@ const SAME_DAY_REPEAT_DETAIL =
 const SAME_DAY_REPEAT_SCOPE_DETAIL =
   "A second dose the same day can be reviewed for at most 250 animals of a pen at once";
 
+/** 409 from POST /api/health/events (backend api/health.py
+ *  NEXT_DUE_SHORT_GAP_DETAIL, hfu-16): a vaccine or deworming next-due date
+ *  closer to the dose than the programme's earliest booster ask, without
+ *  next_due_short_acknowledged. The health page shows its confirmation box on
+ *  it. */
+export const NEXT_DUE_SHORT_GAP_DETAIL =
+  "The next-due date is very close to the dose date; confirm that the vet set it";
+
+/** 422 from POST /api/health/events (backend services/chronology.py
+ *  require_animal_event_chronology, hfu-16): a health event dated before the
+ *  animal's purchase date, without given_before_purchase. The tag is
+ *  interpolated, so the sentence's shape is pinned. */
+export const HEALTH_BEFORE_PURCHASE_PATTERN =
+  /^Health event cannot predate .+'s recorded purchase date$/;
+
 /** 422 from POST /api/health/rounds/{id}/start (backend services/health_rounds.py
  *  ROUND_HAS_NO_MEMBERS_DETAIL): nobody the round's rule admits is on the farm. */
 const ROUND_HAS_NO_MEMBERS_DETAIL =
@@ -129,7 +144,17 @@ const PHRASES: Record<string, Parameters<TFn>[0]> = {
   [BULK_BUCKET_SCOPE_CAP_DETAIL]: "health.validation.productForPenSets",
   [SAME_DAY_REPEAT_DETAIL]: "serverErrors.sameDayRepeat",
   [SAME_DAY_REPEAT_SCOPE_DETAIL]: "health.validation.repeatPenTooLarge",
+  // hfu-16: the health form's next-due confirmation.
+  [NEXT_DUE_SHORT_GAP_DETAIL]: "serverErrors.nextDueShortGap",
 };
+
+// Pinned sentence shapes that interpolate a value (an animal's tag), checked
+// right after the byte-exact phrases and before the family code: they are as
+// specific, and a 422 would otherwise read as the generic validation sentence.
+const PATTERN_PHRASES: ReadonlyArray<{ test: RegExp; key: Parameters<TFn>[0] }> = [
+  // hfu-16: a seller's dose needs "Given before this animal was bought".
+  { test: HEALTH_BEFORE_PURCHASE_PATTERN, key: "serverErrors.healthBeforePurchase" },
+];
 
 // Status-shaped rules where the exact string is less stable than the shape. The backend
 // code (checked first) already covers the common shapes; these catch code-less
@@ -154,8 +179,9 @@ const STATUS_RULES: Array<{
 
 /** Translate one backend error into the active language, or pass it through.
  * Resolution order: byte-pinned PHRASES first (a specific, actionable
- * sentence like "Task is not pending" always beats its family generic),
- * then the machine-readable code (family generic — stable across wording),
+ * sentence like "Task is not pending" always beats its family generic), then
+ * the pinned sentence shapes (PATTERN_PHRASES), then the machine-readable
+ * code (family generic — stable across wording),
  * then status-shaped rules, then passthrough of the specific detail. */
 export function mapServerError(
   t: TFn,
@@ -165,6 +191,9 @@ export function mapServerError(
 ): string {
   const exact = PHRASES[detail];
   if (exact !== undefined) return t(exact);
+  for (const pattern of PATTERN_PHRASES) {
+    if (pattern.test.test(detail)) return t(pattern.key);
+  }
   if (code !== undefined && code !== null) {
     const byCode = CODES[code];
     if (byCode !== undefined) return t(byCode);

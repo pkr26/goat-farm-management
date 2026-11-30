@@ -263,7 +263,9 @@ async def test_authoritative_future_next_due_overrides_stale_booster_alarm(
         next_due_authority="Veterinarian instruction VET-2026-08",
     )
     fmd = row_by_name(await get_schedule(client, headers, animal["id"]), "FMD")
-    assert fmd["booster_due"] < iso(today())  # the ordinary booster window did lapse
+    # The computed booster window (dose + 25 days) lapsed, but the lone dose's
+    # vet date is its booster date (hfu-16), as in the booster rounds.
+    assert fmd["booster_due"] == iso(future_due)
     assert fmd["next_due"] == iso(future_due)
     assert fmd["status"] == "DONE"
 

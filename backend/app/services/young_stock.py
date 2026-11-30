@@ -95,6 +95,50 @@ COHORT_CATCH_UP_DAYS = 120
 # A dose given this many days before the first-dose age still counts as the
 # primary dose (health-07's planned schedule rule uses the same tolerance).
 VALID_DOSE_EARLY_DAYS = 14
+# hfu-16: the shortest vet next-due gap the record route takes without
+# next_due_short_acknowledged, for a programme without a booster interval,
+# and the least it ever is.
+NEXT_DUE_SHORT_GAP_FLOOR_DAYS = 14
+
+
+def has_booster_round(
+    name: str, first_dose_age_months: float | None, booster_weeks: float | None
+) -> bool:
+    """A young-stock booster round asks for this programme's booster: a
+    course programme with a first-dose age and a booster interval, as
+    load_course and course_steps read the templates (FMD, Goat Pox and ET as
+    seeded; HS has a booster interval but is no course programme)."""
+    return (
+        name in YOUNG_STOCK_COURSE_PROGRAMMES
+        and first_dose_age_months is not None
+        and bool(booster_weeks)
+        and _booster_interval(float(booster_weeks or 0)).days > 0
+    )
+
+
+def next_due_short_gap_days(booster_weeks: float | None) -> int:
+    """Days after a dose before which a vet-set next-due date needs the
+    vet's confirmation (hfu-16).
+
+    A lone dose's next-due date is its booster date in the booster rounds,
+    whose cohort takes booster dates up to ``COHORT_LEAD_DAYS`` after the
+    1st. On the computed path a booster is therefore first asked
+    ``_booster_interval`` less that lead after the dose (18 days as seeded:
+    25 less 7); a vet's date closer than that asks for the booster sooner
+    than any computed one, and a date typed days after the dose (30 Nov for
+    30 Dec) would have the dose repeated days later and the course counted
+    complete. A programme without a booster interval (PPR, deworming, the
+    pre-kidding ET + TT course 15 days apart) takes
+    ``NEXT_DUE_SHORT_GAP_FLOOR_DAYS``, which is also the least the
+    threshold ever is.
+    """
+    if not booster_weeks:
+        return NEXT_DUE_SHORT_GAP_FLOOR_DAYS
+    return max(
+        _booster_interval(float(booster_weeks)).days - COHORT_LEAD_DAYS,
+        NEXT_DUE_SHORT_GAP_FLOOR_DAYS,
+    )
+
 
 # title_args name the month in English (the cadence contract), whatever the
 # server locale: calendar.month_name would follow LC_TIME.
@@ -334,8 +378,9 @@ def booster_date(event: type[HealthEvent], programme: CourseProgramme) -> Column
 
     The dose's vet-set next-due date when it has one (the schema requires a
     next-due authority with it), as on the schedule page, which then shows
-    that date as next due; otherwise the dose plus the programme's booster
-    interval. Only meaningful for a programme with a booster interval.
+    that date as next due and booster due (hfu-16); otherwise the dose plus
+    the programme's booster interval. Only meaningful for a programme with a
+    booster interval.
     """
     return func.coalesce(
         event.next_due_date,

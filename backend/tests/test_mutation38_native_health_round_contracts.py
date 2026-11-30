@@ -271,6 +271,7 @@ async def _record_dose(
     *,
     event_type: str = "VACCINE",
     vet_next_due: date | None = None,
+    vet_confirmed: bool = False,
 ) -> int:
     payload: dict[str, object] = {
         "scope": "animal",
@@ -284,6 +285,10 @@ async def _record_dose(
     if vet_next_due is not None:
         payload["next_due_date"] = vet_next_due.isoformat()
         payload["next_due_authority"] = "Farm vet prescription"
+    if vet_confirmed:
+        # hfu-16: a vet date closer to the dose than the programme's
+        # earliest booster ask is saved only once confirmed.
+        payload["next_due_short_acknowledged"] = True
     recorded = await client.post("/api/health/events", headers=headers, json=payload)
     assert recorded.status_code == 201, recorded.text
     return json_int(recorded.json()[0]["id"])
@@ -625,6 +630,8 @@ async def test_native_booster_programme_follows_a_vet_set_next_due_on_the_latest
         vet_next_due=day + timedelta(days=10),
     )
     # Computed booster date 15 days ahead; the vet's date has passed / is today.
+    # Nine and ten days after the dose, under the 18-day threshold (hfu-16):
+    # the vet's confirmed date.
     await _record_dose(
         client,
         headers,
@@ -632,6 +639,7 @@ async def test_native_booster_programme_follows_a_vet_set_next_due_on_the_latest
         template,
         day - timedelta(days=10),
         vet_next_due=day - timedelta(days=1),
+        vet_confirmed=True,
     )
     await _record_dose(
         client,
@@ -640,6 +648,7 @@ async def test_native_booster_programme_follows_a_vet_set_next_due_on_the_latest
         template,
         day - timedelta(days=10),
         vet_next_due=day,
+        vet_confirmed=True,
     )
     for primed in (course_due, course_ahead, masked):
         await _record_dose(client, headers, primed["id"], template, add_months(day, -14))

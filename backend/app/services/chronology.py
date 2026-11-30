@@ -23,11 +23,22 @@ def require_farm_not_future(value: date, farm: Farm, field_name: str) -> None:
         raise ValueError(f"{field_name} cannot be in the future for this farm")
 
 
-def require_animal_event_chronology(animal: Animal, value: date, event_name: str) -> None:
-    """An operational event cannot predate birth or farm acquisition."""
+def require_animal_event_chronology(
+    animal: Animal, value: date, event_name: str, *, allow_before_purchase: bool = False
+) -> None:
+    """An operational event cannot predate birth or farm acquisition.
+
+    ``allow_before_purchase`` (hfu-16) admits a record of what happened
+    before the farm bought the animal: a dose the seller gave, from the
+    seller's card. It still cannot predate the birth date.
+    """
     if animal.effective_dob is not None and value < animal.effective_dob:
         raise ValueError(f"{event_name} cannot predate {animal.tag_number}'s recorded birth date")
-    if animal.purchase_date is not None and value < animal.purchase_date:
+    if (
+        not allow_before_purchase
+        and animal.purchase_date is not None
+        and value < animal.purchase_date
+    ):
         raise ValueError(
             f"{event_name} cannot predate {animal.tag_number}'s recorded purchase date"
         )
@@ -124,13 +135,25 @@ async def require_status_after_recorded_facts(
 
 
 async def require_purchase_before_recorded_facts(
-    db: AsyncSession, animal: Animal, purchase_date: date, *, field_name: str = "Purchase date"
+    db: AsyncSession,
+    animal: Animal,
+    purchase_date: date,
+    *,
+    field_name: str = "Purchase date",
+    seller_records_bind: bool = True,
 ) -> None:
     """Reject an acquisition date moved after an already-recorded animal fact.
 
     Writers of these facts lock the animal first. Finance correction holds the
     same row lock, so the earliest-fact boundary cannot change between this
     check and synchronising the animal and its initial bucket placement.
+
+    A health event dated before the animal's current purchase date is a
+    seller's record (hfu-16: only given_before_purchase writes one), not
+    something that happened on this farm. ``seller_records_bind=False`` (a
+    purchase-date correction) leaves those out, so recording the seller's
+    dose does not freeze the purchase date; an estimated birth date still
+    cannot follow them.
     """
     breeding_facts = (
         select(
@@ -156,11 +179,17 @@ async def require_purchase_before_recorded_facts(
         )
         .scalar_subquery()
     )
+    seller_records_excluded = (
+        [HealthEvent.date >= animal.purchase_date]
+        if not seller_records_bind and animal.purchase_date is not None
+        else []
+    )
     first_health = (
         select(func.min(HealthEvent.date))
         .where(
             HealthEvent.farm_id == animal.farm_id,
             HealthEvent.animal_id == animal.id,
+            *seller_records_excluded,
         )
         .scalar_subquery()
     )
