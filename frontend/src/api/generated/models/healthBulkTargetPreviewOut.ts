@@ -4,6 +4,7 @@
  * Goat Farm Management API
  * OpenAPI spec version: 2.0.0
  */
+import type { AlreadyDosedOut } from './alreadyDosedOut';
 import type { AnimalIdentityOut } from './animalIdentityOut';
 import type { HealthBulkTargetPreviewOutBucket } from './healthBulkTargetPreviewOutBucket';
 import type { HealthBulkTargetPreviewOutScope } from './healthBulkTargetPreviewOutScope';
@@ -24,4 +25,5 @@ export interface HealthBulkTargetPreviewOut {
   matching_count?: number | null;
   already_recorded_count?: number | null;
   target_animal_also_asked_by?: RoundAskOut[][];
+  already_dosed?: AlreadyDosedOut[];
 }

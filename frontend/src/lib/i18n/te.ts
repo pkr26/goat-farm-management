@@ -697,6 +697,12 @@ const te: Partial<Record<MessageKey, string>> = {
     "ఇక్కడ {count} మేకకు {date} న {product} ఇప్పటికే నమోదైంది; దాన్ని ఈ లిస్టులో చేర్చలేదు.",
   "health.form.alreadyRecordedLeftOutOpen":
     "ఇక్కడ {date} న {product} ఇప్పటికే నమోదైన మేకలను ఈ లిస్టులో చేర్చలేదు.",
+  "health.form.alreadyDosedLeftOut": "{tag} కు {date} న ఇప్పటికే {component} వేశారు: ఈ నమోదులో చేర్చలేదు.",
+  "health.form.alreadyDosedMarked":
+    "{tag} కు {date} న ఇప్పటికే {component} వేశారు; ఈ పని ధనుర్వాతం టీకా కూడా వేస్తుంది. వేసే ముందు పశువైద్యుడిని అడగండి.",
+  "health.form.alreadyDosedAll":
+    "ఈ బ్యాచ్‌లోని ప్రతి మేకకు ఇప్పటికే {component} వేశారు. నిర్ధారిస్తే కొత్త నమోదు లేకుండానే ఈ పని ముగుస్తుంది; ఖర్చు ఖాళీగా వదలండి.",
+  "health.form.closeDutyAlreadyDosed": "ఈ పనిని ముగించండి",
   "health.form.includeSameDayRepeats": "వాటినీ చేర్చండి: ఇది అదే రోజు రెండో మోతాదు",
   "health.form.dateLabel": "తేదీ (ఖాళీ ఉంటే ఈ రోజు)",
   "health.form.typeLabel": "రకం",
@@ -763,6 +769,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "health.toast.recorded": "ఆరోగ్య నమోదు సేవ్ అయింది.",
   "health.toast.recordedForOne": "{count} మేక కోసం ఆరోగ్య నమోదు సేవ్ అయింది.",
   "health.toast.recordedForMany": "{count} మేకల కోసం ఆరోగ్య నమోదు సేవ్ అయింది.",
+  "health.toast.dutyClosedAlreadyDosed": "పని ముగిసింది: ప్రతి మేకకు ఇప్పటికే ఈ మోతాదు వేశారు.",
   "health.toast.chunkRecorded":
     "{count} మేకల కోసం ఆరోగ్య నమోదు సేవ్ అయింది. ఈ దొడ్డిలో లిస్టులోని ఇంకా కొన్ని మేకలకు ఇవ్వాల్సి ఉంది.",
   "health.toast.saveFailed": "ఆరోగ్య నమోదు సేవ్ కాలేదు.",
@@ -1653,6 +1660,8 @@ const te: Partial<Record<MessageKey, string>> = {
   "serverErrors.acidifierForDoes":
     "నమోదు కాలేదు: ఈ మేతలో అమ్మోనియం క్లోరైడ్ ఉంది, ఈ దొడ్డిలో చూడి మేకలు లేదా పాలిచ్చే మేకలు ఉండొచ్చు. నిజంగానే పెట్టి ఉంటే, నిర్ధారణ పెట్టెను టిక్ చేసి మళ్లీ నమోదు చేయండి.",
   "serverErrors.quarantineRoundAddition": "ఈ మేక కొనుగోలు బ్యాచ్ క్వారంటైన్‌లో ఉంది. అయినా చేర్చాలంటే నిర్ధారణ పెట్టెను టిక్ చేయండి.",
+  "serverErrors.nothingLeftToRecord":
+    "ఈ బ్యాచ్‌లోని ప్రతి మేకకు ఇప్పటికే ఈ మోతాదు వేశారు, కాబట్టి కొత్తగా ఏమీ నమోదు కాదు. ఖర్చు, అనుమానిత వ్యాధి పెట్టె ఖాళీగా వదలండి.",
   "serverErrors.feedPriceNeedsFinance": "మేత ధరను డబ్బు లెక్కలు నమోదు చేసేవారు మాత్రమే నమోదు చేయగలరు.",
   "serverErrors.feedingVoidNotAllowed":
     "వేరే కార్మికుడి నమోదును గానీ, ముందు రోజుల నమోదును గానీ మేనేజర్ మాత్రమే రద్దు చేయగలరు.",
@@ -3564,8 +3573,11 @@ const te: Partial<Record<MessageKey, string>> = {
   "health.round.coveredEarlier": "ముందే ఇచ్చిన మోతాదుతో పూర్తైనవి: {components}",
   "health.round.finishPendingChange": "రికార్డ్ చేసే ముందు రౌండ్ జాబితాలో మార్పును పూర్తి చేయండి లేదా తీసివేయండి.",
   "health.round.alsoAskedBy": "{component} కోసం “{round}”లో కూడా ఉంది: ఒక్కసారే వేయండి, ఏ రౌండ్‌లోనైనా నమోదు చేయండి.",
+  "health.round.alsoAskedByBatch": "దీని బ్యాచ్ పని “{duty}” ({date} న) కూడా {component} వేస్తుంది: ఒక్కసారే వేయండి. ఇక్కడ నమోదు చేస్తే, ఆ పనిలో ఈ మేకను వదిలేస్తారు.",
+  "health.round.alsoAskedByBatchCombined": "దీని బ్యాచ్ పని “{duty}” ({date} న) {component} ను ధనుర్వాతం టీకాతో కలిపి వేస్తుంది: ఇక్కడ {component} వేసే ముందు పశువైద్యుడిని అడగండి.",
   "health.round.quarantineAddWarning": "{tag} కొనుగోలు బ్యాచ్ క్వారంటైన్‌లో ఉంది. దాని బ్యాచ్ షెడ్యూల్‌లో పురుగుల మందు, PPR, ET + ధనుర్వాతం, మేకల మశూచి (గోట్ పాక్స్), FMD వేస్తారు. బ్యాచ్ విడుదలయ్యే నాటికి ఈ రౌండ్ ఇంకా తెరిచి ఉంటే, వయసు సరిపోతే ఇది ఇందులో తనంతట తానే చేరుతుంది; రౌండ్ ముందే ముగిస్తే, ఈ రౌండ్ వేసిన CCPP లేదా HS ను ఒక క్యాచ్-అప్ రౌండ్ అడుగుతుంది. షెడ్యూల్‌లో లేని టీకాను పశువైద్యుడు చెబితేనే ఇప్పుడు చేర్చండి.",
   "health.round.quarantineAddWarningLater": "{tag} కొనుగోలు బ్యాచ్ క్వారంటైన్‌లో ఉంది. దాని బ్యాచ్ షెడ్యూల్‌లో పురుగుల మందు, PPR, ET + ధనుర్వాతం, మేకల మశూచి (గోట్ పాక్స్), FMD వేస్తారు; విడుదలైన తర్వాత టీకా సమయం వచ్చినప్పుడు తర్వాతి రౌండ్ లిస్టులో ఇది వస్తుంది. షెడ్యూల్‌లో లేని టీకాను పశువైద్యుడు చెబితేనే ఇప్పుడు చేర్చండి.",
+  "health.round.quarantineAddOverlap": "ఈ రౌండ్ అడిగే {components} ను దీని బ్యాచ్ షెడ్యూల్ కూడా వేస్తుంది.",
   "health.round.quarantineAddConfirm": "క్వారంటైన్‌లో ఉండగానే ఈ మోతాదు వేయమని పశువైద్యుడు చెప్పారు",
   "worker.offlineShift.title": "సేవ్ చేసిన షిఫ్ట్ — ఆఫ్‌లైన్",
   "worker.offlineShift.description": "ఇది మీ ప్రస్తుత షిఫ్ట్‌లో చివరిసారి తనిఖీ చేసిన బోర్డు. గరిష్ఠంగా 12 గంటలు అందుబాటులో ఉంటుంది. కొత్త పనులు, అనుమతి మార్పులకు కనెక్షన్ అవసరం. చర్యలు డ్రాఫ్ట్‌లుగా సేవ్ అవుతాయి; పంపే ముందు అదే కార్మికుడు లాగిన్ అయి ప్రతి డ్రాఫ్ట్‌ను సమీక్షించి నిర్ధారించాలి.",

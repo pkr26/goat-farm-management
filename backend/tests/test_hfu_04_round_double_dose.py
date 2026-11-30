@@ -129,12 +129,18 @@ async def test_two_open_rounds_listing_one_kid_name_each_other_on_the_panel_and_
     herd_rows = await round_rows(client, headers, ppr.id)
     assert asked(herd_rows[older]) == [(kids.id, "PPR")]
     marker = herd_rows[older]["also_asked_by"][0]
+    # hfu-17 re-baseline: a marker also says what kind of duty asks (another
+    # open round here; "batch" is a quarantine animal's protocol duty), with
+    # the batch duty's due date and ET + Tetanus flag left at their defaults.
     assert marker == {
         "task_id": kids.id,
         "title_key": FIRST_DOSE,
         "title_args": kids.title_args,
         "title": kids.title,
         "component": "PPR",
+        "kind": "round",
+        "due_date": None,
+        "combined": False,
     }
     assert herd_rows[adult]["also_asked_by"] == []
 

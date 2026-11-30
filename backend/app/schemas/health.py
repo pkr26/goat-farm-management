@@ -117,11 +117,17 @@ class HealthEventListOut(BaseModel):
 
 
 class RoundAskOut(BaseModel):
-    """Another open herd round that still asks an animal for one component (hfu-04).
+    """Another open duty that still asks an animal for one component (hfu-04).
 
-    The round is identified like a duty on the board (title_key and
+    The duty is identified like a duty on the board (title_key and
     title_args render its localized title; title is the English fallback),
-    so the crew can find it and record the dose in either round, once.
+    so the crew can find it and give the dose once.
+
+    kind "round" (the default) is another open herd round: record the dose
+    in either round. kind "batch" (hfu-17) is the animal's own purchase-batch
+    protocol duty, due on due_date: a dose recorded through this round
+    leaves the animal out of that duty's review, unless combined, an
+    ET + Tetanus duty, which still lists it for its tetanus (ask the vet).
     """
 
     task_id: int
@@ -129,6 +135,9 @@ class RoundAskOut(BaseModel):
     title_args: dict[str, Any]
     title: str
     component: str
+    kind: Literal["round", "batch"] = "round"
+    due_date: dt.date | None = None
+    combined: bool = False
 
 
 class HealthRoundTargetOut(BaseModel):
@@ -334,6 +343,17 @@ class HealthBulkTargetIn(StrictInputModel):
         return self
 
 
+class AlreadyDosedOut(BaseModel):
+    """A batch animal that already had a protocol duty's vaccine (hfu-17)."""
+
+    animal_id: int
+    animal_tag: str
+    component: str
+    # The latest such dose, on or after the purchase date.
+    date: dt.date
+    left_out: bool
+
+
 class HealthBulkTargetPreviewOut(BaseModel):
     scope: Literal["bucket", "batch"]
     bucket: "BucketStr | None"
@@ -363,8 +383,17 @@ class HealthBulkTargetPreviewOut(BaseModel):
     already_recorded_count: int | None = 0
     # hfu-04, set by a herd-round preview only (whole-scope or a set): for
     # each target animal, index-aligned with target_animals, the other open
-    # rounds that still ask it for round_component. Empty for any other review.
+    # rounds that still ask it for round_component, then (hfu-17, kind
+    # "batch") its batch protocol duties that also give it. Empty for any
+    # other review.
     target_animal_also_asked_by: list[list[RoundAskOut]] = []
+    # hfu-17, set by a linked batch protocol duty's review only: the batch's
+    # quarantine animals that already had the duty's vaccine since arrival
+    # (a dose the vet ordered through a herd round, a camp dose). left_out
+    # true: a single-programme duty leaves them out of target_animal_ids,
+    # and the writer accepts the set without them. left_out false: the
+    # ET + Tetanus duty keeps them listed for its tetanus (ask the vet).
+    already_dosed: list[AlreadyDosedOut] = []
 
 
 class MovementRestrictionActionOut(BaseModel):

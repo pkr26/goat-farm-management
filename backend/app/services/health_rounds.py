@@ -12,7 +12,11 @@ course within days. An animal entered straight into QUARANTINE without a
 batch owns no protocol, so it stays an ordinary round member. An operator
 can still add any active animal explicitly, with a reason; a batch animal
 still in quarantine only with the vet's order acknowledged (hfu-04,
-api/health.py QUARANTINE_ROUND_ADDITION_DETAIL).
+api/health.py QUARANTINE_ROUND_ADDITION_DETAIL). Its batch's protocol duties
+still list it, so its row names each pending one that gives a vaccine the
+round asks it for (batch_duties_asking, hfu-17), and once the round records
+the dose the duty's review and record leave it out (batch_duty_doses), but
+for the ET + Tetanus duty, whose tetanus the herd's ET dose did not give.
 
 The release (hfu-02, add_released_animals_to_open_rounds) gives the batch
 back to the herd's rounds. Every open whole-herd round lists the released
@@ -83,7 +87,7 @@ by programme, so that no animal loses a dose to another round:
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import (
     Integer,
@@ -109,6 +113,7 @@ from ..models import (
     Bucket,
     Farm,
     HealthEvent,
+    HealthEventType,
     HealthRound,
     HealthRoundCoverage,
     HealthRoundExclusion,
@@ -131,6 +136,7 @@ from .health import (
     programme_components_for_task,
     target_matches_template,
     template_names_for_task,
+    title_gives_tetanus,
 )
 from .young_stock import (
     CourseProgramme,
@@ -342,13 +348,22 @@ def owed_by_another_round_clause(
 
 @dataclass(frozen=True)
 class RoundAsk:
-    """Another open round that still asks one animal for one component."""
+    """Another open duty that still asks one animal for one component.
+
+    ``kind`` is "round" for another open herd round (hfu-04) and "batch" for
+    the animal's own purchase-batch protocol duty (hfu-17, batch_duties_asking),
+    which carries its ``due_date``; ``combined`` marks a batch duty whose
+    product also gives tetanus (the day-20 ET + Tetanus duty).
+    """
 
     task_id: int
     title_key: str | None
     title_args: dict[str, Any]
     title: str
     component: str
+    kind: Literal["round", "batch"] = "round"
+    due_date: date | None = None
+    combined: bool = False
 
 
 async def other_rounds_asking(
@@ -432,6 +447,216 @@ async def other_rounds_asking(
             )
         )
     return found
+
+
+async def batch_duties_asking(
+    db: AsyncSession,
+    round_: HealthRound,
+    animal_ids: Sequence[int],
+    components: Sequence[str] | None = None,
+) -> dict[int, list[RoundAsk]]:
+    """The batch protocol duties that also give these targets a dose this round asks (hfu-17).
+
+    A purchase-batch animal still in quarantine joins a herd round only on
+    the vet's order (hfu-04), and its batch's protocol duties still list it:
+    the day-4 deworming, day-10 PPR, day-20 ET + Tetanus, day-30 Goat Pox and
+    day-40 FMD duties are recorded for the batch's ACTIVE QUARANTINE set.
+    other_rounds_asking never names them (they are not herd rounds), so the
+    crew had nothing to tell them the same vaccine is asked twice.
+
+    For each animal in ``animal_ids`` (targets of ``round_``) that is ACTIVE,
+    in QUARANTINE and in a purchase batch, every PENDING VACCINE or DEWORMING
+    duty of that batch whose programme (template_names_for_task) is one of the
+    round's components (``components`` narrows them) the animal still lacks
+    here: not excluded here, no coverage of it here. ``combined`` marks a
+    duty whose product also gives tetanus (title_gives_tetanus): its dose is
+    not the round's ET dose, so the vet decides. Once the round records the
+    dose, the duty's review leaves the animal out (batch_duty_doses), except
+    for an ET + Tetanus duty, which keeps it and marks it.
+
+    One set-based statement for the whole page, ordered by animal, this
+    round's component order, then the duty's due date and id.
+    """
+    wanted = [
+        name for name in round_.required_components if components is None or name in components
+    ]
+    ids = sorted(set(animal_ids))
+    if not ids or not wanted:
+        return {}
+    covered_here = (
+        select(func.array_agg(HealthRoundCoverage.component))
+        .where(
+            HealthRoundCoverage.task_id == round_.task_id,
+            HealthRoundCoverage.animal_id == HealthRoundTarget.animal_id,
+        )
+        .correlate(HealthRoundTarget)
+        .scalar_subquery()
+    )
+    rows = await db.execute(
+        select(
+            HealthRoundTarget.animal_id,
+            covered_here,
+            Task.id,
+            Task.title_key,
+            Task.title_args,
+            Task.title,
+            Task.category,
+            Task.due_date,
+        )
+        .select_from(HealthRoundTarget)
+        .join(
+            Animal,
+            and_(
+                Animal.id == HealthRoundTarget.animal_id,
+                Animal.farm_id == HealthRoundTarget.farm_id,
+            ),
+        )
+        .join(
+            Task,
+            and_(
+                Task.farm_id == Animal.farm_id, Task.purchase_batch_id == Animal.purchase_batch_id
+            ),
+        )
+        .where(
+            HealthRoundTarget.task_id == round_.task_id,
+            HealthRoundTarget.farm_id == round_.farm_id,
+            HealthRoundTarget.animal_id.in_(ids),
+            Animal.status == AnimalStatus.ACTIVE.value,
+            in_batch_quarantine_clause(),
+            Task.status == TaskStatus.PENDING.value,
+            Task.category.in_((TaskCategory.VACCINE.value, TaskCategory.DEWORMING.value)),
+            ~exists().where(
+                HealthRoundExclusion.task_id == round_.task_id,
+                HealthRoundExclusion.animal_id == HealthRoundTarget.animal_id,
+            ),
+        )
+        .order_by(HealthRoundTarget.animal_id, Task.due_date, Task.id)
+    )
+    position = {name: index for index, name in enumerate(wanted)}
+    found: dict[int, list[tuple[int, date, int, RoundAsk]]] = {}
+    for (
+        animal_id,
+        covered,
+        task_id,
+        title_key,
+        title_args,
+        title,
+        category,
+        due_date,
+    ) in rows.all():
+        lacking = set(wanted) - set(covered or ())
+        combined = title_gives_tetanus(title)
+        for component in template_names_for_task(title, category):
+            if component not in lacking:
+                continue
+            found.setdefault(animal_id, []).append(
+                (
+                    position[component],
+                    due_date,
+                    task_id,
+                    RoundAsk(
+                        task_id=task_id,
+                        title_key=title_key,
+                        title_args=dict(title_args or {}),
+                        title=title,
+                        component=component,
+                        kind="batch",
+                        due_date=due_date,
+                        combined=combined,
+                    ),
+                )
+            )
+    return {
+        animal_id: [item[3] for item in sorted(items, key=lambda item: item[:3])]
+        for animal_id, items in found.items()
+    }
+
+
+@dataclass(frozen=True)
+class BatchDutyDose:
+    """A batch animal's latest dose of a protocol duty's vaccine since arrival."""
+
+    animal_id: int
+    animal_tag: str
+    component: str
+    date: date
+
+
+def batch_duty_programmes(title: str, category: str) -> tuple[tuple[str, ...], bool]:
+    """A batch protocol duty's programmes (template_names_for_task), and
+    whether its product also gives tetanus (the day-20 ET + Tetanus duty)."""
+    if category not in (TaskCategory.VACCINE.value, TaskCategory.DEWORMING.value):
+        return (), False
+    return template_names_for_task(title, category), title_gives_tetanus(title)
+
+
+async def batch_duty_doses(
+    db: AsyncSession,
+    *,
+    farm_id: int,
+    purchase_batch_id: int,
+    templates: Sequence[str],
+    review_day: date,
+    animal_ids: Sequence[int] | None = None,
+) -> list[BatchDutyDose]:
+    """The batch's animals a protocol duty would dose that already had its vaccine (hfu-17).
+
+    The batch's ACTIVE QUARANTINE animals (``animal_ids`` narrows them: the
+    writer passes its locked quarantine set) with a HealthEvent of type
+    VACCINE or DEWORMING linked to one of the duty's ``templates``
+    (batch_duty_programmes), dated from the batch's purchase date through
+    ``review_day``: a dose the vet ordered through a herd round (hfu-04), or
+    one recorded per animal at a camp. The seller's dose, dated before the
+    purchase, never counts: the protocol gives its own. No such event is
+    linked to the duty itself, because recording the duty completes it in
+    the same transaction. One row per animal and programme, with the latest
+    such dose's date, in animal-id order.
+
+    For a single-programme duty (deworming, PPR, Goat Pox, FMD) the review
+    and the writer leave these animals out, so the dose is not given twice
+    or recorded falsely. For the ET + Tetanus duty they stay listed and are
+    marked: the herd's ET dose gave no tetanus, and the vet decides.
+
+    The hfu-09 void (deferred) is not in this tree: every recorded event is
+    live here. When it lands, its live-event filter belongs in this query.
+    """
+    if not templates:
+        return []
+    narrowed = [Animal.id.in_(sorted(set(animal_ids)))] if animal_ids is not None else []
+    rows = await db.execute(
+        select(Animal.id, Animal.tag_number, VaccineTemplate.name, func.max(HealthEvent.date))
+        .select_from(HealthEvent)
+        .join(
+            Animal,
+            and_(Animal.id == HealthEvent.animal_id, Animal.farm_id == HealthEvent.farm_id),
+        )
+        .join(
+            PurchaseBatch,
+            and_(
+                PurchaseBatch.id == Animal.purchase_batch_id,
+                PurchaseBatch.farm_id == Animal.farm_id,
+            ),
+        )
+        .join(VaccineTemplate, VaccineTemplate.id == HealthEvent.schedule_template_id)
+        .where(
+            HealthEvent.farm_id == farm_id,
+            Animal.farm_id == farm_id,
+            Animal.purchase_batch_id == purchase_batch_id,
+            Animal.status == AnimalStatus.ACTIVE.value,
+            Animal.current_bucket == Bucket.QUARANTINE.value,
+            *narrowed,
+            HealthEvent.type.in_((HealthEventType.VACCINE.value, HealthEventType.DEWORMING.value)),
+            VaccineTemplate.name.in_(list(templates)),
+            HealthEvent.date >= PurchaseBatch.date,
+            HealthEvent.date <= review_day,
+        )
+        .group_by(Animal.id, Animal.tag_number, VaccineTemplate.name)
+        .order_by(Animal.id, VaccineTemplate.name)
+    )
+    return [
+        BatchDutyDose(animal_id=animal_id, animal_tag=tag, component=component, date=dose_day)
+        for animal_id, tag, component, dose_day in rows.all()
+    ]
 
 
 @dataclass(frozen=True)

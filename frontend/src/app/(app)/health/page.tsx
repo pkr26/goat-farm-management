@@ -47,7 +47,7 @@ import {
 } from "@/components/health-target-pickers";
 import { enumLabel } from "@/lib/enum-labels";
 import { translate, useLanguage, useT, type TFn } from "@/lib/i18n";
-import { resolveTaskTitle } from "@/lib/task-title";
+import { programmeLabel, resolveTaskTitle } from "@/lib/task-title";
 import { PageHeader } from "@/components/page-header";
 import { PermissionGate } from "@/components/permission-gate";
 import { StaleDataNotice } from "@/components/stale-data-notice";
@@ -503,6 +503,16 @@ function samePenRepeatReview(a: PenRepeatReview | null, b: PenRepeatReview | nul
   if (a === null || b === null) return a === b;
   return (
     a.type === b.type && a.date === b.date && a.product === b.product && a.include === b.include
+  );
+}
+
+/** hfu-17: a batch duty's review that lists nobody because every animal of
+ *  the batch already had the duty's vaccine (each left out). Confirming it
+ *  sends the empty set, which closes the duty without a new record. */
+function closesDutyAlreadyDosed(preview: HealthBulkTargetPreviewOut): boolean {
+  return (
+    preview.target_animal_ids.length === 0
+    && (preview.already_dosed ?? []).some((dose) => dose.left_out)
   );
 }
 
@@ -1156,6 +1166,9 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     /** The reviewed set is one part of a herd round's pen (health-05), or of
      *  an unlinked pen treatment (hfu-10). */
     let moreToReview = false;
+    /** hfu-17: the reviewed set is empty because every animal of the batch
+     *  already had the duty's vaccine: the record closes the duty. */
+    let closesAlreadyDosed = false;
     /** hfu-10: the unlinked pen treatment this event is (null otherwise). */
     const repeat = penRepeatReview(values, values.include_same_day_repeats === true);
     if (values.scope !== "animal") {
@@ -1268,6 +1281,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
       }
       reviewedAnimalIds = bulkPreview.target_animal_ids;
       moreToReview = (herdRoundDutyLinked || repeat !== null) && bulkPreview.has_more === true;
+      closesAlreadyDosed = closesDutyAlreadyDosed(bulkPreview);
     }
     const payload: HealthEventIn = {
       scope: values.scope,
@@ -1338,7 +1352,9 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
       toast.success(
         // A herd round's set says its list still has animals needing the
         // dose; a pen treatment's set (hfu-10) says so in the dialog's note.
-        moreToReview && repeat === null
+        closesAlreadyDosed && recordedCount === 0
+          ? t("health.toast.dutyClosedAlreadyDosed")
+          : moreToReview && repeat === null
           ? t("health.toast.chunkRecorded", { count: recordedCount })
           : values.scope === "animal"
             ? t("health.toast.recorded")
@@ -1481,6 +1497,14 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
   // is live; the hoist keeps that reachability explicit (an eager read with
   // optional chaining would mask a null dereference instead of pinning it).
   const previewCount = scope !== "animal" && bulkPreview !== null ? bulkPreview.target_count : 0;
+  /** hfu-17: a batch duty's review of the animals that already had its
+   *  vaccine: left out of the record, or (ET + Tetanus) kept and marked. */
+  const alreadyDosed = scope !== "animal" && bulkPreview !== null ? bulkPreview.already_dosed ?? [] : [];
+  const leftOutDoses = alreadyDosed.filter((dose) => dose.left_out);
+  const markedDoses = new Map(
+    alreadyDosed.filter((dose) => !dose.left_out).map((dose) => [dose.animal_id, dose] as const),
+  );
+  const closingAlreadyDosed = scope !== "animal" && bulkPreview !== null && closesDutyAlreadyDosed(bulkPreview);
   /** hfu-10: the unlinked pen treatment on screen now (null otherwise). */
   const currentRepeat = penRepeatReview(
     { scope, task_id: wTaskId, type: wType, date: wDate, product_name: wProductName },
@@ -2056,10 +2080,33 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                           })}
                   </p>
                 ) : null}
+                {leftOutDoses.length > 0 ? (
+                  // hfu-17: animals that already had this duty's vaccine
+                  // (the vet ordered it through a herd round) are left out
+                  // of the record, and each says when it had it.
+                  <div data-testid="health-already-dosed" className="mt-1 space-y-0.5 font-medium">
+                    {leftOutDoses.map((dose) => (
+                      <p key={`${dose.animal_id}-${dose.component}`} data-tone="warning"
+                        data-testid={`reviewed-left-out-${dose.animal_id}`}>
+                        {t("health.form.alreadyDosedLeftOut", {
+                          tag: dose.animal_tag,
+                          component: programmeLabel(dose.component, language),
+                          date: formatDate(dose.date, language),
+                        })}
+                      </p>
+                    ))}
+                  </div>
+                ) : null}
                 <p className="mt-1 text-xs">
                   {t("health.form.reviewedExplainer")}
                 </p>
-                {bulkPreview.target_animals.length > 0 ? (
+                {closingAlreadyDosed ? (
+                  <p data-testid="health-already-dosed-all" className="mt-2 font-medium">
+                    {t("health.form.alreadyDosedAll", {
+                      component: programmeLabel(leftOutDoses[0]?.component ?? "", language),
+                    })}
+                  </p>
+                ) : bulkPreview.target_animals.length > 0 ? (
                   <ul
                     aria-label={t("health.form.reviewedListLabel")}
                     className="mt-2 max-h-40 space-y-1 overflow-y-auto rounded border border-warning/30 bg-background/60 px-2 py-1.5 text-xs"
@@ -2072,6 +2119,9 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                       // hfu-04: another open round asks this animal for the
                       // same vaccine until either records it: give it once.
                       const alsoAsked = bulkPreview.target_animal_also_asked_by?.[index] ?? [];
+                      // hfu-17: the ET + Tetanus duty keeps an animal that
+                      // already had ET, for its tetanus: ask the vet.
+                      const marked = markedDoses.get(animal.id);
                       return (
                         <li key={animal.id}>
                           <span className="font-medium">{animal.tag_number}</span>
@@ -2090,6 +2140,19 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                                   {alsoAskedByText(ask, t, language)}
                                 </span>
                               ))}
+                            </span>
+                          ) : null}
+                          {marked ? (
+                            <span
+                              data-testid={`reviewed-already-dosed-${animal.id}`}
+                              data-tone="warning"
+                              className="block font-medium"
+                            >
+                              {t("health.form.alreadyDosedMarked", {
+                                tag: marked.animal_tag,
+                                component: programmeLabel(marked.component, language),
+                                date: formatDate(marked.date, language),
+                              })}
                             </span>
                           ) : null}
                         </li>
@@ -2685,6 +2748,8 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                     ? t("health.form.saving")
                     : scope !== "animal" && !bulkPreview
                       ? t("health.form.reviewTargets")
+                      : closingAlreadyDosed
+                        ? t("health.form.closeDutyAlreadyDosed")
                       : scope !== "animal"
                         ? previewCount === 1
                           ? t("health.form.confirmForOne", { count: previewCount })

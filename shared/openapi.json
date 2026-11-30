@@ -8659,7 +8659,7 @@
           "health"
         ],
         "summary": "Preview Bulk Event Targets",
-        "description": "Return the exact, bounded active-animal snapshot a bulk write must present.\n\nWith allow_partial, a started herd round's preview returns the first\nset of the animals still needing the component, in animal-id order, and\nhas_more when more remain after it (health-05).\n\nAn unlinked bucket review with repeat_check leaves out (and counts) the\nanimals already recorded with that type and product on that date, and\nwith allow_partial returns the pen in sets the same way (hfu-10).",
+        "description": "Return the exact, bounded active-animal snapshot a bulk write must present.\n\nWith allow_partial, a started herd round's preview returns the first\nset of the animals still needing the component, in animal-id order, and\nhas_more when more remain after it (health-05).\n\nAn unlinked bucket review with repeat_check leaves out (and counts) the\nanimals already recorded with that type and product on that date, and\nwith allow_partial returns the pen in sets the same way (hfu-10).\n\nA linked batch protocol duty's review lists in already_dosed the batch's\nquarantine animals that already had its vaccine since arrival (hfu-17):\nleft out of the set for a single-programme duty (every one of them: an\nempty set, which closes the duty), kept and marked for ET + Tetanus.",
         "operationId": "preview_bulk_event_targets_api_health_events_preview_post",
         "security": [
           {
@@ -23189,6 +23189,41 @@
         ],
         "title": "AccountIdentityExport"
       },
+      "AlreadyDosedOut": {
+        "properties": {
+          "animal_id": {
+            "type": "integer",
+            "title": "Animal Id"
+          },
+          "animal_tag": {
+            "type": "string",
+            "title": "Animal Tag"
+          },
+          "component": {
+            "type": "string",
+            "title": "Component"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "left_out": {
+            "type": "boolean",
+            "title": "Left Out"
+          }
+        },
+        "type": "object",
+        "required": [
+          "animal_id",
+          "animal_tag",
+          "component",
+          "date",
+          "left_out"
+        ],
+        "title": "AlreadyDosedOut",
+        "description": "A batch animal that already had a protocol duty's vaccine (hfu-17)."
+      },
       "AmortizationRowModel": {
         "properties": {
           "month": {
@@ -28778,6 +28813,14 @@
             },
             "type": "array",
             "title": "Target Animal Also Asked By",
+            "default": []
+          },
+          "already_dosed": {
+            "items": {
+              "$ref": "#/components/schemas/AlreadyDosedOut"
+            },
+            "type": "array",
+            "title": "Already Dosed",
             "default": []
           }
         },
@@ -35316,6 +35359,32 @@
           "component": {
             "type": "string",
             "title": "Component"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "round",
+              "batch"
+            ],
+            "title": "Kind",
+            "default": "round"
+          },
+          "due_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Date"
+          },
+          "combined": {
+            "type": "boolean",
+            "title": "Combined",
+            "default": false
           }
         },
         "type": "object",
@@ -35327,7 +35396,7 @@
           "component"
         ],
         "title": "RoundAskOut",
-        "description": "Another open herd round that still asks an animal for one component (hfu-04).\n\nThe round is identified like a duty on the board (title_key and\ntitle_args render its localized title; title is the English fallback),\nso the crew can find it and record the dose in either round, once."
+        "description": "Another open duty that still asks an animal for one component (hfu-04).\n\nThe duty is identified like a duty on the board (title_key and\ntitle_args render its localized title; title is the English fallback),\nso the crew can find it and give the dose once.\n\nkind \"round\" (the default) is another open herd round: record the dose\nin either round. kind \"batch\" (hfu-17) is the animal's own purchase-batch\nprotocol duty, due on due_date: a dose recorded through this round\nleaves the animal out of that duty's review, unless combined, an\nET + Tetanus duty, which still lists it for its tetanus (ask the vet)."
       },
       "RunIn": {
         "properties": {

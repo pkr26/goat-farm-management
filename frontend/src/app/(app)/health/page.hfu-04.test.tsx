@@ -13,10 +13,13 @@
 import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { HealthBulkTargetPreviewOut, RoundAskOut, TaskOut } from "@/api/generated/models";
+import { enumLabel } from "@/lib/enum-labels";
 import { farmToday } from "@/lib/format";
+import { LANGUAGE_STORAGE_KEY, LanguageProvider, translate } from "@/lib/i18n";
+import te from "@/lib/i18n/te";
 import { resolveTaskTitle } from "@/lib/task-title";
 import { server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
@@ -133,4 +136,39 @@ describe("HealthPage pen review marks animals another round also asks (hfu-04)",
     expect(within(list).getAllByRole("listitem")[0]).toContainElement(marker);
     expect(allowPartial).toEqual([true]);
   });
+
+  // hfu-17 R3: the marker reads in the worker's language too.
+  it("names the herd round on KID-MAY's row in Telugu", async () => {
+    window.localStorage.setItem(LANGUAGE_STORAGE_KEY, "te");
+    const user = userEvent.setup();
+    renderWithProviders(
+      <LanguageProvider>
+        <HealthPage />
+      </LanguageProvider>,
+    );
+    await screen.findByText(translate("te", "health.log.title"));
+    await user.click(await screen.findByRole("button", { name: translate("te", "health.addEvent") }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("radio", { name: translate("te", "health.form.scopeBucket") }));
+    await pickOption(user, within(dialog).getByRole("combobox", { name: translate("te", "health.form.bucketLabel") }),
+      enumLabel("bucket", "MALE_KIDS", "te"));
+    await pickOption(user, within(dialog).getByLabelText(new RegExp(translate("te", "health.form.linkedDutyLabel"))),
+      /Kids' 3-month round/);
+    fireEvent.change(await within(dialog).findByRole("combobox", { name: translate("te", "health.round.component") }),
+      { target: { value: "PPR" } });
+    await user.click(within(dialog).getByRole("button", { name: translate("te", "health.form.reviewTargets") }));
+
+    const marker = await within(dialog).findByTestId("reviewed-also-asked-5");
+    expect(marker).toHaveTextContent(
+      (te["health.round.alsoAskedBy"] ?? "")
+        .replace("{round}", resolveTaskTitle(herdPpr, "te"))
+        .replace("{component}", te["taskGen.programme.ppr"] ?? ""),
+    );
+    expect(marker.textContent).toContain("ఒక్కసారే వేయండి");
+    expect(marker.textContent).not.toContain("Also on");
+  });
+});
+
+afterEach(() => {
+  window.localStorage.removeItem(LANGUAGE_STORAGE_KEY);
 });

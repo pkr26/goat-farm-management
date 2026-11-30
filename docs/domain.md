@@ -101,7 +101,14 @@ refuse, fail-closed) until a vet records a referenced clearance. The dashboard's
   its batch schedule gives deworming, PPR, ET + Tetanus, Goat Pox and FMD, so a dose
   added by hand is a second one within days unless the vet orders one the schedule
   does not give. An animal entered straight into QUARANTINE without a batch is added
-  like any other. The batch's
+  like any other. Once added, its row names its batch's pending protocol duty for each
+  vaccine both ask (`also_asked_by` kind `batch`, `batch_duties_asking`, hfu-17), and a
+  dose recorded through the round (or any dose of the duty's template dated from the
+  batch's arrival) leaves the animal out of that duty's review and record
+  (`batch_duty_doses`: `already_dosed`, `left_out` true); a duty every animal already had
+  closes with an empty record. The day-20 ET + Tetanus duty keeps the exact batch set:
+  the herd's ET dose gave no tetanus, so it lists the animal marked (`left_out` false)
+  for the vet to decide. The batch's
   release gives its animals back to the herd's rounds (`add_released_animals_to_open_rounds`
   in `health_rounds.py`, called by `complete_task` after the moves). Every open
   whole-herd round lists each released animal its own rule admits that day, with the

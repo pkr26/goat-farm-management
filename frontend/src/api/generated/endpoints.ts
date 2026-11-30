@@ -8078,6 +8078,11 @@ export const getPreviewBulkEventTargetsApiHealthEventsPreviewPostUrl = () => {
  * An unlinked bucket review with repeat_check leaves out (and counts) the
  * animals already recorded with that type and product on that date, and
  * with allow_partial returns the pen in sets the same way (hfu-10).
+ *
+ * A linked batch protocol duty's review lists in already_dosed the batch's
+ * quarantine animals that already had its vaccine since arrival (hfu-17):
+ * left out of the set for a single-programme duty (every one of them: an
+ * empty set, which closes the duty), kept and marked for ET + Tetanus.
  * @summary Preview Bulk Event Targets
  */
 export const previewBulkEventTargetsApiHealthEventsPreviewPost = async (healthBulkTargetIn: HealthBulkTargetIn, options?: Parameters<typeof customInstance>[1]): Promise<previewBulkEventTargetsApiHealthEventsPreviewPostResponse> => {

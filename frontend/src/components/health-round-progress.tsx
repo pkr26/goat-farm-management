@@ -71,13 +71,29 @@ function youngStockNote(round: HealthRoundOut, t: TFn, language: Language): { ki
 }
 
 /** "Also on <round> for <component>" (hfu-04): another open round still asks
- *  the animal for the same vaccine until one of them records it. */
+ *  the animal for the same vaccine until one of them records it. A "batch"
+ *  ask (hfu-17) is a quarantine animal's own batch protocol duty: a dose
+ *  recorded through this round leaves it out of that duty, except the
+ *  ET + Tetanus duty (combined), whose tetanus the vet weighs first. An ask
+ *  without a kind (an older server) is another round. */
 export function alsoAskedByText(ask: RoundAskOut, t: TFn, language: Language): string {
-  return t("health.round.alsoAskedBy", {
-    round: resolveTaskTitle(ask, language),
-    component: programmeLabel(ask.component, language),
-  });
+  const component = programmeLabel(ask.component, language);
+  if (ask.kind === "batch") {
+    return t(ask.combined === true ? "health.round.alsoAskedByBatchCombined" : "health.round.alsoAskedByBatch", {
+      duty: resolveTaskTitle(ask, language),
+      date: formatDate(ask.due_date, language),
+      component,
+    });
+  }
+  return t("health.round.alsoAskedBy", { round: resolveTaskTitle(ask, language), component });
 }
+
+/** The programmes a purchase batch's quarantine protocol gives (backend
+ *  health_rounds.QUARANTINE_PROTOCOL_PROGRAMMES: day-4 deworming, day-10 PPR,
+ *  day-20 ET + Tetanus recorded as ET, day-30 Goat Pox, day-40 FMD). */
+const QUARANTINE_PROTOCOL_PROGRAMMES: ReadonlySet<string> = new Set([
+  "Deworming", "PPR", "Enterotoxaemia (ET)", "Goat Pox", "FMD",
+]);
 
 /** A ticked target, a chosen arrival or a reason is a cohort change the
  *  operator has started but not saved. Whitespace cannot change the cohort. */
@@ -147,6 +163,10 @@ export function HealthRoundProgress({
   const addPrepared = Boolean(arrival) && Boolean(reason.trim());
   const canAdd = addPrepared && (!quarantineAdd || quarantineAck);
   const canExclude = selected.length > 0 && Boolean(reason.trim());
+  /** hfu-17 R1: the add warning describes the vet's box, and Add while it
+   *  waits for the box. */
+  const quarantineWarningId = `round-quarantine-add-warning-${taskId}`;
+  const quarantineOverlapId = `round-quarantine-add-overlap-${taskId}`;
   async function change(kind: "start" | "add" | "exclude") {
     if (busy) return;
     const stillOwnsFarm = captureFarmScope();
@@ -190,6 +210,13 @@ export function HealthRoundProgress({
     }
   }
   const nothingToStart = round !== undefined && round.task_status === "PENDING" && round.available_additions === 0;
+  /** hfu-17: this round's vaccines the picked quarantine animal's batch
+   *  schedule also gives, in the round's order. */
+  const protocolOverlap = quarantineAdd && round !== undefined
+    ? round.required_components.filter((item) => QUARANTINE_PROTOCOL_PROGRAMMES.has(item))
+    : [];
+  const quarantineDescribedBy = protocolOverlap.length > 0
+    ? `${quarantineWarningId} ${quarantineOverlapId}` : quarantineWarningId;
   /** Enter in the shared reason field runs the one action it can mean, and
    *  nothing when both or neither are being prepared. It is decided by what is
    *  prepared, not by what is ready: an addition still waiting for the vet's
@@ -251,6 +278,8 @@ export function HealthRoundProgress({
             {round.targets.map((target) => <li key={target.animal_id} className="rounded border p-2">
               <label className="flex items-center gap-2">
                 <input type="checkbox" aria-label={t("health.round.selectTarget", { tag: target.animal_tag })}
+                  aria-describedby={target.animal_status !== "ACTIVE"
+                    ? `round-target-left-${taskId}-${target.animal_id}` : undefined}
                   data-testid={`round-target-${target.animal_id}`}
                   disabled={busy || Boolean(target.exclusion_reason) || round.task_status !== "PENDING"}
                   checked={selected.includes(target.animal_id)} onChange={(event) => {
@@ -266,7 +295,9 @@ export function HealthRoundProgress({
               </label>
               {target.animal_status !== "ACTIVE" ? (
                 // hfu-07: a dead, sold or culled animal is in no pen to dose.
-                <p data-testid={`round-target-left-${target.animal_id}`} data-status={target.animal_status}
+                // hfu-17 R2: it describes the row's checkbox too.
+                <p id={`round-target-left-${taskId}-${target.animal_id}`}
+                  data-testid={`round-target-left-${target.animal_id}`} data-status={target.animal_status}
                   className="font-medium">
                   {t("health.round.targetLeft", { status: enumLabel("status", target.animal_status) })}</p>
               ) : null}
@@ -309,12 +340,20 @@ export function HealthRoundProgress({
             {quarantineAdd ? (
               <div data-testid="round-quarantine-add" data-tone="warning"
                 className="space-y-2 rounded-md border border-warning/50 bg-warning-tint p-2 text-warning-tint-foreground dark:border-warning/40">
-                <p data-testid="round-quarantine-add-warning">
+                <p id={quarantineWarningId} data-testid="round-quarantine-add-warning">
                   {t(round.quarantine_joins_on_release === true
                     ? "health.round.quarantineAddWarning" : "health.round.quarantineAddWarningLater",
                   { tag: arrivalChoice?.value === arrival ? arrivalChoice.tagNumber : `#${arrival}` })}</p>
+                {protocolOverlap.length > 0 ? (
+                  // hfu-17: which of this round's vaccines the batch's own
+                  // duties give again.
+                  <p id={quarantineOverlapId} data-testid="round-quarantine-add-overlap" className="font-medium">
+                    {t("health.round.quarantineAddOverlap", { components: protocolOverlap
+                      .map((item) => programmeLabel(item, language)).join(", ") })}</p>
+                ) : null}
                 <label className="flex items-center gap-2 font-medium">
                   <input type="checkbox" data-testid="round-quarantine-add-confirm" checked={quarantineAck}
+                    aria-describedby={quarantineDescribedBy}
                     disabled={busy} onChange={(event) => setQuarantineAck(event.target.checked)} />
                   {t("health.round.quarantineAddConfirm")}
                 </label>
@@ -326,6 +365,7 @@ export function HealthRoundProgress({
               onChange={(event) => { setReason(event.target.value); reportEdit({ reason: event.target.value }); }} />
             <div className="flex flex-wrap gap-2">
               <Button type="button" variant="outline" data-testid="round-add" disabled={busy || !canAdd}
+                aria-describedby={quarantineAdd && !quarantineAck ? quarantineDescribedBy : undefined}
                 onClick={() => void change("add")}>{t("health.round.add")}</Button>
               <Button type="button" variant="outline" data-testid="round-exclude" disabled={busy || !canExclude}
                 onClick={() => void change("exclude")}>{t("health.round.exclude")}</Button>

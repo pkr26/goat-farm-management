@@ -141,6 +141,18 @@ def template_names_for_task(title: str, category: str) -> tuple[str, ...]:
     return ()
 
 
+def title_gives_tetanus(title: str) -> bool:
+    """The duty's protocol phrase also names tetanus: an ET + Tetanus product
+    (the quarantine protocol's day-20 "ET + Tetanus" duty).
+
+    template_names_for_task records such a duty against Enterotoxaemia (ET)
+    alone, so a herd round's ET dose matches it by template, yet that dose
+    gave no tetanus (hfu-17). Only the protocol phrase is scanned, like every
+    other alias rule.
+    """
+    return _has_alias(_words(protocol_phrase_of(title)), "tt", "tetanus", "tetanus toxoid")
+
+
 def template_name_for_task(title: str, category: str) -> str | None:
     """Canonical (primary) template inferred from an auto-generated health task."""
     names = template_names_for_task(title, category)

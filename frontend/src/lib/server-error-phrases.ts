@@ -24,6 +24,14 @@ import type { TFn } from "@/lib/i18n";
 export const QUARANTINE_ROUND_ADDITION_DETAIL =
   "A selected animal is in purchase-batch quarantine and its batch schedule gives its vaccines and deworming; add it only if the vet ordered this dose during quarantine (quarantine_acknowledged)";
 
+/** 422 from POST /api/health/events (backend api/health.py
+ *  NOTHING_LEFT_TO_RECORD_DETAIL, hfu-17): every quarantine animal of the
+ *  batch already had the linked duty's vaccine, so the empty record closes
+ *  the duty and writes no event; a cost or a suspected disease has nothing
+ *  to go on. */
+const NOTHING_LEFT_TO_RECORD_DETAIL =
+  "Every animal of this batch already had this dose: nothing new is recorded, so leave the cost and the suspected-disease box empty";
+
 /** 422 from POST /api/feeding/dispense and from a correction's replacement
  *  (backend services/feeding.py ACIDIFIER_FOR_DOES_DETAIL): an
  *  ammonium-chloride ration for a bucket that may hold pregnant or lactating
@@ -129,6 +137,9 @@ const PHRASES: Record<string, Parameters<TFn>[0]> = {
   // hfu-04: the round panel's own sentences, in the worker's language.
   [QUARANTINE_ROUND_ADDITION_DETAIL]: "serverErrors.quarantineRoundAddition",
   [ROUND_HAS_NO_MEMBERS_DETAIL]: "health.round.nothingToStart",
+  // hfu-17: the empty record that closes a batch duty every animal already
+  // had carries no cost or suspected disease.
+  [NOTHING_LEFT_TO_RECORD_DETAIL]: "serverErrors.nothingLeftToRecord",
   // ui-bug-03: beats the generic PERMISSION_DENIED sentence, so the worker
   // reads why the priced delivery was refused (nothing was added; it can be
   // sent again without the price).

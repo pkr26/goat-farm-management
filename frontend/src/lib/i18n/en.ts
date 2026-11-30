@@ -631,6 +631,12 @@ const en = {
     "{count} animal here already has {product} recorded for {date} and is left out.",
   "health.form.alreadyRecordedLeftOutOpen":
     "Animals here that already have {product} recorded for {date} are left out.",
+  "health.form.alreadyDosedLeftOut": "{tag} already had {component} on {date}: left out of this record.",
+  "health.form.alreadyDosedMarked":
+    "{tag} already had {component} on {date}; this duty also gives Tetanus. Ask the vet before dosing it.",
+  "health.form.alreadyDosedAll":
+    "Every animal of this batch already had {component}. Confirming closes this duty without a new record; leave the cost empty.",
+  "health.form.closeDutyAlreadyDosed": "Close this duty",
   "health.form.includeSameDayRepeats": "Include them: this is a second dose the same day",
   "health.form.dateLabel": "Date (defaults to today)",
   "health.form.typeLabel": "Type",
@@ -705,6 +711,7 @@ const en = {
   "health.toast.recorded": "Health event recorded.",
   "health.toast.recordedForOne": "Health event recorded for {count} animal.",
   "health.toast.recordedForMany": "Health event recorded for {count} animals.",
+  "health.toast.dutyClosedAlreadyDosed": "Duty closed: every animal already had the dose.",
   "health.toast.chunkRecorded":
     "Health event recorded for {count} animals. More listed animals in this pen still need it.",
   "health.toast.saveFailed": "Could not save the health event.",
@@ -1714,6 +1721,8 @@ const en = {
   "serverErrors.acidifierForDoes":
     "Not recorded: this feed contains ammonium chloride, and this bucket can hold pregnant or nursing does. If it was really fed, tick the confirmation and record it again.",
   "serverErrors.quarantineRoundAddition": "This animal is in purchase-batch quarantine. Tick the confirmation to add it anyway.",
+  "serverErrors.nothingLeftToRecord":
+    "Every animal of this batch already had this dose, so nothing new is recorded. Leave the cost and the suspected-disease box empty.",
   "serverErrors.feedPriceNeedsFinance": "Only someone who records money can enter a feed price.",
   "serverErrors.feedingVoidNotAllowed":
     "Only a manager can cancel another worker's entry or one from an earlier day.",
@@ -3635,8 +3644,11 @@ const en = {
   "health.round.coveredEarlier": "Covered by an earlier dose: {components}",
   "health.round.finishPendingChange": "Finish or clear the change to the round list before recording.",
   "health.round.alsoAskedBy": "Also on “{round}” for {component}: give it once, record it in either round.",
+  "health.round.alsoAskedByBatch": "Its batch's duty “{duty}” (due {date}) also gives {component}: give it once. A dose recorded here leaves this animal out of that duty.",
+  "health.round.alsoAskedByBatchCombined": "Its batch's duty “{duty}” (due {date}) gives {component} together with Tetanus: ask the vet before giving {component} here.",
   "health.round.quarantineAddWarning": "{tag} is in purchase-batch quarantine. Its batch schedule gives deworming, PPR, ET + Tetanus, Goat Pox and FMD. If this round is still open when the batch is released, it joins by itself if its age allows; if the round closes first, a catch-up round asks for any CCPP or HS it gave. Add it now only if the vet orders a vaccine its schedule does not give.",
   "health.round.quarantineAddWarningLater": "{tag} is in purchase-batch quarantine. Its batch schedule gives deworming, PPR, ET + Tetanus, Goat Pox and FMD, and after release a later round lists it when a dose is due. Add it now only if the vet orders a vaccine its schedule does not give.",
+  "health.round.quarantineAddOverlap": "This round asks {components}, which its batch schedule also gives.",
   "health.round.quarantineAddConfirm": "The vet ordered this dose during quarantine",
   "worker.offlineShift.title": "Saved shift — offline",
   "worker.offlineShift.description": "This is the last checked board for your current shift, available for up to 12 hours. New duties and permission changes require connection. Actions are saved as drafts; the same worker must sign in, review, and confirm each one before it can be sent.",

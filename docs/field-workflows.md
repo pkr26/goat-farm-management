@@ -67,6 +67,19 @@ Farm-born kids get their own duties; they no longer wait for the next whole-herd
   closes itself if that was its last dose. A camp dose recorded on the animal counts the
   same way. Never give a second dose because a round still shows the animal; check the
   pen list first.
+- **A quarantine animal the vet orders into a round.** A bought animal still in
+  quarantine joins a herd round only when you tick "The vet ordered this dose during
+  quarantine"; the warning above the box says which of the round's vaccines its batch
+  schedule also gives. Its row in the round names its batch's own duty for that vaccine ("Its batch's
+  duty … also gives Goat Pox: give it once"). Give it once. A dose recorded through the
+  round leaves the animal out of the batch duty for that vaccine: the duty's review says
+  "B9-0001 already had Goat Pox on …: left out of this record", and you record the duty
+  for the rest of the batch. If every animal of the batch had it through the round, the
+  review lists nobody; tap "Close this duty" (leave the cost empty) and the duty closes
+  without a new record. ET + Tetanus is the exception: the herd's ET dose gave no tetanus,
+  so the day-20 ET + Tetanus duty still lists the animal, marked "this duty also gives
+  Tetanus". Ask the vet before dosing it: the duty is recorded for every animal it
+  lists.
 - **After each kidding** the vet's list gets two litter checks: at 4 weeks a coccidiosis
   check (scours, pen dung sample; coccidiostat only as the vet plan says) and on weaning
   day a parasite check (FAMACHA and a pooled egg count; deworm only by the result). Both

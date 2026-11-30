@@ -4,14 +4,21 @@
  * Goat Farm Management API
  * OpenAPI spec version: 2.0.0
  */
+import type { RoundAskOutKind } from './roundAskOutKind';
 import type { RoundAskOutTitleArgs } from './roundAskOutTitleArgs';
 
 /**
- * Another open herd round that still asks an animal for one component (hfu-04).
+ * Another open duty that still asks an animal for one component (hfu-04).
  *
- * The round is identified like a duty on the board (title_key and
+ * The duty is identified like a duty on the board (title_key and
  * title_args render its localized title; title is the English fallback),
- * so the crew can find it and record the dose in either round, once.
+ * so the crew can find it and give the dose once.
+ *
+ * kind "round" (the default) is another open herd round: record the dose
+ * in either round. kind "batch" (hfu-17) is the animal's own purchase-batch
+ * protocol duty, due on due_date: a dose recorded through this round
+ * leaves the animal out of that duty's review, unless combined, an
+ * ET + Tetanus duty, which still lists it for its tetanus (ask the vet).
  */
 export interface RoundAskOut {
   task_id: number;
@@ -19,4 +26,7 @@ export interface RoundAskOut {
   title_args: RoundAskOutTitleArgs;
   title: string;
   component: string;
+  kind?: RoundAskOutKind;
+  due_date?: string | null;
+  combined?: boolean;
 }
