@@ -416,6 +416,19 @@ export function enumLabel(
   );
 }
 
+/** The codes a kind labels, in the order of its English map. The Telugu
+ * review packet (i18n/review-packet.ts) lists every one, so a new code
+ * reaches the native-speaker review. */
+export function enumCodes(kind: EnumKind): readonly string[] {
+  return Object.keys(kind === "bucket" ? BUCKET_LABELS : (SIMPLE_LABELS[kind] ?? {}));
+}
+
+/** The Telugu label a kind defines for a code, or undefined when the code
+ * falls back to its English label. */
+export function teluguEnumLabel(kind: EnumKind, code: string): string | undefined {
+  return TE_LABELS[kind]?.[code];
+}
+
 /** React binding for components: returns an enumLabel pre-bound to the
  * active language, re-rendering the component when the language changes. */
 export function useEnumLabel(): (kind: EnumKind, value: string | null | undefined) => string {

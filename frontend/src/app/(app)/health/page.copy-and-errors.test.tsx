@@ -334,7 +334,8 @@ describe("HealthPage copy and error wiring", () => {
     await screen.findByText("Event log");
     // The mobile card list repeats the same label — scope to the desktop table.
     const table = screen.getByRole("table");
-    expect(within(table).getByText("batch #7")).toBeInTheDocument();
+    // te-fu-01: capitalised like the other batch labels (Batch #N).
+    expect(within(table).getByText("Batch #7")).toBeInTheDocument();
     expect(within(table).getByText("bucket-wide")).toBeInTheDocument();
   });
 

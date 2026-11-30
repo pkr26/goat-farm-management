@@ -1,0 +1,334 @@
+# Telugu native-review packet
+
+Every Telugu string a worker acts on in a duty, a herd round, a refusal or the kidding
+history, with its English source. No native Telugu speaker wrote these strings: the
+agents that did used the glossary below. This packet is for frontend-03's native-speaker
+session (UI decision 8), which reviews every row, not only the flagged ones.
+
+**Generated: do not edit.** `frontend/scripts/build-telugu-review-packet.mjs` builds this
+file from `frontend/src/lib/i18n/en.ts`, `te.ts` and `frontend/src/lib/enum-labels.ts`,
+and `frontend/src/lib/i18n/review-packet.test.ts` fails when it differs from a fresh
+build, so a new or changed string cannot skip the review. After a catalog change, run
+`node scripts/build-telugu-review-packet.mjs` from `frontend/`. Corrections go into
+`te.ts` (a glossary word into `te-glossary.ts`), then rebuild.
+
+## The gate before release to workers (UI decision 8)
+
+1. **Crew word test.** Fifteen minutes in the shed with 5 crew members. A word passes
+   when 4 of 5 name it or pick it unaided. Test the pen word first: దొడ్డి / దొడ్లు.
+   If it fails, or reads as 'toilet', switch to కొట్టం / కొట్టాలు (te-glossary.ts lists
+   every form to replace).
+2. **Second reviser.** A second native Telangana Telugu speaker, not the first reviewer,
+   revises every row (ISO 17100 5.3.3).
+3. **360 px tablet screenshots.** Both reviewers sign off the Telugu screens at 360 px
+   width: the worker board, the duty list, the herd-round panel and the kidding history.
+4. **Manual IME check** on a real Android phone (Gboard Telugu) and on an iPad. On the
+   health page, open a herd round's panel, type a Telugu reason, commit each word with
+   Enter, and confirm that nothing posts until the final Enter
+   (`health-round-progress.tsx`, `onReasonKeyDown`).
+
+Record the results in the sign-off notes, not in this file: both reviewers' names and
+dates, the word-test tally, the IME check on each device, the screenshots, and every
+correction.
+
+## The glossary in force
+
+- Pen: దొడ్డి / దొడ్లు, provisional until the crew word test.
+- Herd: మంద. Heat: ఎద. Medicine withdrawal: మందు అవశేష కాలం.
+- Duty: పని / పనులు. Dip: ముంచడం. Farm: ఫారం (never a form).
+- Opening a form: వివరాలు నమోదు చేయండి.
+- The husbandry words (udder, colostrum, weaning, disinfect, Goat Pox and the rest) are
+  pinned by `TERM_RULES` in `frontend/src/lib/i18n/glossary.test.ts`.
+
+## How to read a row
+
+- **Key**: the catalog key, or the enum code. **English**: the source. **Telugu**: what
+  the worker sees. **Flag**: why to look twice; a blank flag still needs the review.
+- Braces are filled in at run time: `{tag}` an ear tag (G-101), `{bucket}` a pen's name
+  (గర్భం B, ప్రసూతి), `{date}` and `{kidding_date}` a date, `{month} {year}` the round's
+  month, `{components}` vaccine names, `{count}` a number. Check the case ending after a
+  brace, and that a `One` or `_one` key reads in the singular.
+- Some titles as the tablet shows them:
+  - G-101 ను గర్భం B దొడ్డికి మార్చండి (గర్భం 100వ రోజు — దాణా పెంపు)
+  - G-101 పిల్లలకు పాలు మాన్పించండి; తల్లి మేక → విశ్రాంతి
+  - [బ్యాచ్ #12] రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → ఫౌండేషన్ కు విడుదల
+  - మేక పిల్లలకు 3 నెలల మొదటి టీకాలు (డిసెంబర్ 2026): గాలికుంటు (FMD), PPR, మేకల మశూచి (గోట్ పాక్స్) — లిస్టులో ఉన్న పిల్లలకు మాత్రమే (ఇంకా వయసు రాని పిల్లలకు తర్వాతి నెలల రౌండ్లలో వేస్తారు)
+
+215 rows, 86 flagged.
+
+## 1. Duty titles
+
+The title of every duty the app generates (taskGen.*), on the duty board and the worker tablet, and the batch label in front of each quarantine duty (tasks.batchDutyTitle).
+
+| Key | English | Telugu | Flag |
+| --- | --- | --- | --- |
+| `taskGen.pregnancy_check` | Pregnancy check: {tag} (bred {breeding_date}) | గర్భ పరీక్ష: {tag} (జత {breeding_date}) |  |
+| `taskGen.return_to_heat_watch` | Return-to-heat watch: {tag} — days 18–21 post-service; a standing heat means the service failed; record the observation early | మళ్లీ ఎదకు వస్తుందేమో గమనించండి: {tag} — జత అయిన తర్వాత 18–21 రోజుల్లో; మళ్లీ ఎదకు వచ్చి మేకపోతును ఎక్కనిస్తే జత విఫలమైంది; చూసినది వెంటనే నమోదు చేయండి |  |
+| `taskGen.pre_kidding_vaccine` | Pre-kidding ET+TT vaccine: {tag} | ప్రసూతికి ముందు ET+TT టీకా: {tag} |  |
+| `taskGen.pre_kidding_vaccine_booster` | Pre-kidding ET+TT vaccine booster: {tag} | ప్రసూతికి ముందు ET+TT టీకా బూస్టర్: {tag} |  |
+| `taskGen.move_to_delivery` | Move {tag} to {bucket} (kidding in ~2 weeks) | {tag} ను {bucket} దొడ్డికి మార్చండి (సుమారు 2 వారాల్లో ప్రసవం) |  |
+| `taskGen.move_to_pregnancy_late` | Move {tag} to {bucket} (gestation day 100 — ration step-up) | {tag} ను {bucket} దొడ్డికి మార్చండి (గర్భం 100వ రోజు — దాణా పెంపు) | Changed in te-fu-01 from 'పశుగ్రాసం పెంపు' (more fodder): the day-100 step-up raises the concentrate share from 25% to 40% (PREGNANCY_LATE feeds LACTATING_60_40). |
+| `taskGen.birthing_kit_check` | Birthing kit check: {tag} due {kidding_date} — 7% iodine+cup, towels, disinfected scissors, lubricant, gloves, lamp, thermometer, tube+syringe, colostrum+electrolytes, weigh sling, ear tags+applicator | జనన కిట్ సరిచూడటం: {tag} — {kidding_date} నాటికి — 7% అయోడిన్+కప్పు, తువ్వాళ్లు, క్రిమిసంహారక మందుతో శుభ్రం చేసిన కత్తెర, లూబ్రికెంట్, గ్లౌజులు, లాంప్, థర్మామీటర్, ట్యూబ్+సిరంజి, జున్ను పాలు+ఎలక్ట్రోలైట్లు, బరువు తూచే జోలె, చెవి ట్యాగులు+అప్లికేటర్ | Changed in te-fu-01 from 'శుభ్రం చేసిన కత్తెర' (cleaned scissors): the Farm Manager packs disinfected scissors for the navel cord. |
+| `taskGen.kidding_watch` | Kidding watch: {tag} (due {kidding_date}) — check udder fill, tail-head ligaments, vulva discharge | పిల్లల గమనింపు: {tag} ({kidding_date} నాటికి) — పొదుగు నిండిందా, తోక మొదలు దగ్గర కండరాలు (లిగమెంట్లు) వదులయ్యాయా, యోని నుంచి స్రావం వస్తుందా చూడండి | Heading 'పిల్లల గమనింపు' (watching the kids) for 'Kidding watch', while the duty chip says 'పిల్లల కోసం గమనింపు' (taskCategory.KIDDING_WATCH). Option: 'ఈత గమనింపు' for both. Change kidding_watch, kidding_watch_due and the chip together. · 'కండరాలు (లిగమెంట్లు)': కండరాలు are muscles, not the tail-head ligaments that slacken before kidding. Give the crew's word. |
+| `taskGen.kidding_watch_due` | Kidding watch: {tag} (due {kidding_date}) — labor watch through the night; assist after 30 min straining w/o progress; call vet if 15–20 min unresolved | పిల్లల గమనింపు: {tag} ({kidding_date} నాటికి) — రాత్రంతా ప్రసవ గమనింపు; 30 నిమిషాలు శ్రమించి పురోగతి లేకపోతే సహాయం చేయండి; 15–20 నిమిషాల్లో సరికాకపోతే వెట్ కు కాల్ చేయండి | Heading 'పిల్లల గమనింపు' (watching the kids) for 'Kidding watch', while the duty chip says 'పిల్లల కోసం గమనింపు' (taskCategory.KIDDING_WATCH). Option: 'ఈత గమనింపు' for both. Change kidding_watch, kidding_watch_due and the chip together. |
+| `taskGen.kidding_due` | Kidding due: {tag} | ప్రసవం రానుంది: {tag} |  |
+| `taskGen.wean_kids` | Wean kids of {tag}; doe → {bucket} | {tag} పిల్లలకు పాలు మాన్పించండి; తల్లి మేక → {bucket} | 'తల్లి మేక → {bucket}' (doe → pen) is an arrow, not an instruction. Option: 'తల్లి మేకను {bucket} దొడ్డికి మార్చండి'. |
+| `taskGen.move_to_resting` | Move {tag} to {bucket} after postpartum recovery | ప్రసవానంతర కోలుకోవడం తర్వాత {tag} ను {bucket} దొడ్డికి మార్చండి |  |
+| `taskGen.post_kidding_dam_check` | Post-kidding dam check: {tag} — placenta passed? udder/mastitis check, warm water, light feed, clean hindquarters | ప్రసవం తర్వాత తల్లి పరీక్ష: {tag} — మాయ పడిందా? పొదుగు పరీక్ష (పొదుగు వాపు/మాస్టైటిస్), గోరువెచ్చని నీళ్లు, తేలిక మేత, వెనుక భాగం శుభ్రం చేయండి |  |
+| `taskGen.kidding_stall_cleanout` | Clean & disinfect kidding stall: {tag} — remove soiled bedding, disinfect, re-bed dry | ప్రసూతి గది శుభ్రం & క్రిమిసంహారం: {tag} — మురికైన గడ్డి పరుపు తీసేయండి, క్రిమిసంహారక మందు చల్లండి, పొడి గడ్డి పరుపు వేయండి | 'గడ్డి పరుపు' for bedding (frontend-01's glossary word): confirm the crew says it, or give their word (for example పక్క). · 'ప్రసూతి గది' calls the kidding stall a room; the pens are దొడ్లు everywhere else. |
+| `taskGen.kid_support` | Kid support: bottle-feed / colostrum replacer for {tag}'s litter | పిల్లల సహాయం: {tag} పిల్లలకు బాటిల్ పాలు / జున్ను పాలకు బదులు ఇచ్చే పొడి (రీప్లేసర్) |  |
+| `taskGen.kid_coccidiosis_check` | Kid coccidiosis check: {tag}'s litter at 4 weeks — look for scours, take a pen dung sample for oocysts; coccidiostat only as the vet plan says | పిల్లల రక్త విరేచనాల (కాక్సిడియోసిస్) పరీక్ష: {tag} పిల్లలకు 4 వారాలు — పిల్లలకు విరేచనాలు ఉన్నాయేమో చూడండి, దొడ్డిలో పేడ నమూనా తీసి పరీక్ష చేయించండి; కాక్సిడియోసిస్ మందు వెట్ చెప్పినట్లే ఇవ్వండి |  |
+| `taskGen.kid_weaning_parasite_check` | Weaning parasite check: {tag}'s kids — FAMACHA eyelid score and a pooled dung egg count; deworm only the kids the results or the vet call for | పాలు మాన్పించే రోజు పురుగుల పరీక్ష: {tag} పిల్లలు — ఫామాచా కనురెప్ప రంగు స్కోరు, అన్ని పిల్లల పేడ కలిపి గుడ్ల లెక్క; పరీక్ష ఫలితం లేదా వెట్ చెప్పిన పిల్లలకే పురుగుల మందు వేయండి |  |
+| `taskGen.rebreed` | Re-breed {tag} (resting complete — flush window done) | {tag} ను తిరిగి జత చేయండి (విశ్రాంతి పూర్తి — ఫ్లషింగ్ సమయం ముగిసింది) |  |
+| `taskGen.fmd_vaccination_round` | FMD vaccination round ({month} {year}) — listed animals only (young kids get it in the kids' rounds); close via a bucket/batch vaccine health event | FMD టీకా రౌండ్ ({month} {year}) — లిస్టులో ఉన్న మేకలకు మాత్రమే (చిన్న పిల్లలకు మేక పిల్లల టీకా రౌండ్లలో వేస్తారు); దొడ్డి/బ్యాచ్ టీకా ఆరోగ్య నమోదుతో మూసివేయండి |  |
+| `taskGen.ppr_vaccination_round` | PPR annual vaccination round ({year}) — listed animals only (young kids get it in the kids' rounds) | PPR వార్షిక టీకా రౌండ్ ({year}) — లిస్టులో ఉన్న మేకలకు మాత్రమే (చిన్న పిల్లలకు మేక పిల్లల టీకా రౌండ్లలో వేస్తారు) |  |
+| `taskGen.et_hs_premonsoon_round` | ET + HS pre-monsoon round ({year}) — listed animals only (kids too young for ET get it in the kids' rounds) | ET + HS వర్షాకాలపు ముందు రౌండ్ ({year}) — లిస్టులో ఉన్న మేకలకు మాత్రమే (ET వయసు రాని పిల్లలకు మేక పిల్లల టీకా రౌండ్లలో వేస్తారు) |  |
+| `taskGen.goat_pox_round` | Goat Pox round ({year}) | మేకల మశూచి (గోట్ పాక్స్) రౌండ్ ({year}) |  |
+| `taskGen.ccpp_round` | CCPP round ({year}) | CCPP రౌండ్ ({year}) |  |
+| `taskGen.young_stock_first_dose_round` | Kids' first vaccinations at {age_months} months ({month} {year}): {components} — listed kids only (younger kids get theirs in a later month's round) | మేక పిల్లలకు {age_months} నెలల మొదటి టీకాలు ({month} {year}): {components} — లిస్టులో ఉన్న పిల్లలకు మాత్రమే (ఇంకా వయసు రాని పిల్లలకు తర్వాతి నెలల రౌండ్లలో వేస్తారు) | Changed in te-fu-01 from 'తర్వాతి నెల రౌండ్‌లో' (next month's round): a kid too young now may wait several months. |
+| `taskGen.young_stock_booster_round` | Booster round ({month} {year}): {components} — listed animals only (their second dose is due; animals first dosed in the last few weeks are not due yet) | బూస్టర్ టీకా రౌండ్ ({month} {year}): {components} — లిస్టులో ఉన్న మేకలకు మాత్రమే (వాటికి రెండో డోసు సమయం వచ్చింది; ఈ మధ్యే మొదటి డోసు పడిన మేకలకు ఇంకా సమయం రాలేదు) |  |
+| `taskGen.quarantine_release_catch_up_round` | Catch-up after quarantine (batch #{batch_id}): {components} — the herd had this vaccine while the batch was in quarantine; listed animals only | క్వారంటైన్ తర్వాత మిగిలిన టీకా (బ్యాచ్ #{batch_id}): {components} — బ్యాచ్ క్వారంటైన్‌లో ఉన్నప్పుడు మందకు ఈ టీకా వేశారు; లిస్టులోని మేకలకు మాత్రమే | New in hfu-02 (quarantine release joins open rounds); no native speaker has read it. |
+| `taskGen.deworming_round` | Deworming round ({month} {year}) — adults; kids 1–6 months every 3 months | పురుగుల మందు రౌండ్ ({month} {year}) — పెద్ద మేకలు; 1–6 నెలల పిల్లలకు ప్రతి 3 నెలలకు |  |
+| `taskGen.hoof_trimming_round` | Hoof trimming round (6-monthly) — trim all ages, heel to toe | గిట్టల కత్తిరింపు రౌండ్ (6 నెలలకు ఒకసారి) — అన్ని వయసుల మేకలకు, మడమ నుండి ముందు వరకు |  |
+| `taskGen.ectoparasite_spray_round` | Ectoparasite spray/dip round (Butox/deltamethrin) — never heavily pregnant does | బాహ్య పరాన్నజీవి మందు పిచికారీ/మందు నీళ్లలో ముంచే రౌండ్ (బ్యుటాక్స్/డెల్టామెత్రిన్) — బరువుగా గర్భం ఉన్న ఆడ మేకలకు అస్సలు వద్దు | 'బాహ్య పరాన్నజీవి' (ectoparasite) is textbook Telugu. Name what the crew sprays for (ticks and lice: గోమార్లు, పేలు). |
+| `taskGen.shed_disinfection_round` | Shed disinfection round — disinfect + lime; extra attention to kidding pens | షెడ్ క్రిమిసంహారక రౌండ్ — క్రిమిసంహారక మందు + సున్నం; ప్రసూతి దొడ్లపై ప్రత్యేక శ్రద్ధ |  |
+| `taskGen.monthly_weighing_round` | Monthly weighing round — record weights; grow-out buckets first | నెలవారీ బరువు రౌండ్ — బరువులు నమోదు చేయండి; పెరుగుదల దొడ్లు ముందు |  |
+| `taskGen.famacha_round` | FAMACHA scoring round — check eyelid conjunctiva color (anemia); score and treat scores 4-5 | ఫామాచా స్కోరింగ్ రౌండ్ — కింది కనురెప్ప లోపలి రంగు చూసి రక్తహీనత తనిఖీ చేయండి; 4-5 స్కోరు వచ్చిన మేకలకు చికిత్స ఇవ్వండి |  |
+| `taskGen.morning_feed_routine` | Morning routine: sweep bunks before the 6:30 AM feeding | ఉదయం దినచర్య: ఉదయం 6:30 మేతకు ముందు దాణా తొట్లు ఊడ్చండి |  |
+| `taskGen.daily_water_check` | Water check: check and refill all water troughs | నీరు చూడటం: అన్ని నీటి తొట్లు చూసి నింపండి |  |
+| `taskGen.feed_reorder` | Reorder {ingredient}: {qty_on_hand} kg on hand (reorder level {reorder_level} kg) | {ingredient} తిరిగి కొనండి: {qty_on_hand} కిలో మిగిలింది (రీఆర్డర్ స్థాయి {reorder_level} కిలో) |  |
+| `taskGen.feed_reorder_group` | Buy feed: {count} items below their alert level | మేత కొనండి: {count} రకాలు హెచ్చరిక స్థాయి కంటే తక్కువ ఉన్నాయి |  |
+| `taskGen.feed_reorder_group_one` | Buy feed: {count} item below its alert level | మేత కొనండి: {count} రకం హెచ్చరిక స్థాయి కంటే తక్కువ ఉంది |  |
+| `taskGen.buck_rotation` | Rotate/replace buck {tag} — {age_months} months old (inbreeding management) | మగ మేక {tag} మార్చండి/భర్తీ చేయండి — {age_months} నెలల వయసు (అంతఃసంతాన నిర్వహణ) | 'అంతఃసంతాన నిర్వహణ' (inbreeding management) is textbook Telugu. Give the crew's phrasing (for example, so that a buck does not cover his own daughters). |
+| `taskGen.insurance_renewal` | Insurance renewal due: policy {policy_number} | భీమా నవీకరణ గడువు: పాలసీ {policy_number} |  |
+| `taskGen.quarantine_arrival_inspection` | Day 0–1: arrival inspection — dehydration (skin tent/gums), injuries, lameness, temperature; isolate sick immediately; handle quarantine animals LAST (dedicated boots/tools) | రోజు 0–1: రాక పరీక్ష — నీరు తగ్గడం (చర్మం/చిగుళ్లు), గాయాలు, కుంటి నడక, జ్వరం; అనారోగ్య మేకలను వెంటనే విడదీయండి; క్వారంటైన్ మేకల పనులు మిగతా అన్ని మేకల తర్వాత చివర్లో చేయండి (వాటికే వేరు బూట్లు/పనిముట్లు) |  |
+| `taskGen.quarantine_rest` | Days 1–3: rest, electrolyte/jaggery water, dry roughage only, zero grain | రోజులు 1–3: విశ్రాంతి, ఎలక్ట్రోలైట్/బెల్లం నీళ్లు, ఎండు మేత మాత్రమే — దాణా/ధాన్యం అస్సలు పెట్టకండి |  |
+| `taskGen.quarantine_deworm` | Day 4: deworm — Albendazole/Closantel oral + Ivermectin SC | రోజు 4: పురుగుల మందు — ఆల్బెండజోల్/క్లోసాంటెల్ నోటి ద్వారా + ఇవెర్మెక్టిన్ ఇంజెక్షన్ చర్మం కింద |  |
+| `taskGen.quarantine_liver_tonic` | Days 5–9: liver tonic in water + Vitamin AD3E injection | రోజులు 5–9: నీటిలో లివర్ టానిక్ + విటమిన్ AD3E ఇంజెక్షన్ |  |
+| `taskGen.quarantine_ppr_vaccine` | Day 10: vaccinate PPR (live viral, SC) | రోజు 10: PPR టీకా (లైవ్ వైరల్, చర్మం కింద) |  |
+| `taskGen.quarantine_fecal_exam` | Day 13: fecal/dung sample exam — confirm day-4 deworm efficacy (record the result as a 'Fecal exam' health event) | రోజు 13: మల/పేడ నమూనా పరీక్ష — రోజు 4 పురుగుల మందు పనిచేసిందా ధృవీకరించండి (ఫలితాన్ని 'మల పరీక్ష' ఆరోగ్య నమోదుగా రాయండి) |  |
+| `taskGen.quarantine_et_tetanus_vaccine` | Day 20: vaccinate ET + Tetanus (toxoid, SC) | రోజు 20: ET + ధనుర్వాతం (టాక్సాయిడ్, చర్మం కింద) టీకా |  |
+| `taskGen.quarantine_goat_pox_vaccine` | Day 30: vaccinate Goat Pox (live viral, SC) | రోజు 30: మేకల మశూచి (గోట్ పాక్స్) టీకా (లైవ్ వైరల్, చర్మం కింద) |  |
+| `taskGen.quarantine_prerelease_review` | Day 30: fecal recheck + clinical review before release | రోజు 30: విడుదలకు ముందు మళ్లీ మల పరీక్ష + క్లినికల్ సమీక్ష |  |
+| `taskGen.quarantine_fmd_vaccine` | Day 40: vaccinate FMD (killed, SC) | రోజు 40: FMD టీకా (నిష్క్రియ రకం, చర్మం కింద) | 'నిష్క్రియ రకం' for a killed (inactivated) vaccine is bookish; check what the vet and crew say. |
+| `taskGen.quarantine_release` | Day 45: 10% zinc sulfate footbath → release to {bucket} | రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → {bucket} కు విడుదల | '{bucket} కు' leaves the case ending loose after the pen's name (it reads 'ఫౌండేషన్ కు విడుదల'); the move duties say '{bucket} దొడ్డికి'. Option: '{bucket} దొడ్డికి విడుదల'. |
+| `taskGen.month.1` | January | జనవరి |  |
+| `taskGen.month.2` | February | ఫిబ్రవరి |  |
+| `taskGen.month.3` | March | మార్చి |  |
+| `taskGen.month.4` | April | ఏప్రిల్ |  |
+| `taskGen.month.5` | May | మే |  |
+| `taskGen.month.6` | June | జూన్ |  |
+| `taskGen.month.7` | July | జులై |  |
+| `taskGen.month.8` | August | ఆగస్టు |  |
+| `taskGen.month.9` | September | సెప్టెంబర్ |  |
+| `taskGen.month.10` | October | అక్టోబర్ |  |
+| `taskGen.month.11` | November | నవంబర్ |  |
+| `taskGen.month.12` | December | డిసెంబర్ |  |
+| `taskGen.programme.fmd` | FMD | గాలికుంటు (FMD) |  |
+| `taskGen.programme.ppr` | PPR | PPR |  |
+| `taskGen.programme.goat_pox` | Goat Pox | మేకల మశూచి (గోట్ పాక్స్) |  |
+| `taskGen.programme.et` | Enterotoxaemia (ET) | చిటుకు రోగం (ET) |  |
+| `taskGen.programme.hs` | Haemorrhagic Septicaemia (HS) | గొంతువాపు (HS) |  |
+| `taskGen.programme.ccpp` | CCPP | CCPP |  |
+| `tasks.batchDutyTitle` | [Batch #{batch_id}] {title} | [బ్యాచ్ #{batch_id}] {title} | The batch label in front of every quarantine duty. If 'బ్యాచ్' changes, change health.log.batchTarget, purchases.detail.title and picker.batch.optionLabel with it (section 9). |
+
+## 2. Herd rounds
+
+The herd-round panel on the health page (health.round.*): who a round lists, and why.
+
+| Key | English | Telugu | Flag |
+| --- | --- | --- | --- |
+| `health.round.title` | Herd round progress | మంద ఆరోగ్య రౌండ్ పురోగతి |  |
+| `health.round.explainer` | Start to declare which animals this round covers. Record each required component for every listed animal; exclusions need a reason. | ఈ రౌండ్‌లో ఏ మేకలు ఉంటాయో నమోదు చేయడానికి ప్రారంభించండి. లిస్టులోని ప్రతి మేకకు అవసరమైన ప్రతి భాగాన్ని నమోదు చేయండి; మినహాయింపులకు కారణం అవసరం. | Rewritten in hfu-04; no native speaker has read it. |
+| `health.round.start` | Start herd round | మంద రౌండ్ ప్రారంభించండి |  |
+| `health.round.progress` | {covered} of {total} targets covered · {excluded} excluded · {remaining} component doses remaining | {total} మేకల్లో {covered} పూర్తి · {excluded} మినహాయింపు · ఇంకా {remaining} భాగ మోతాదులు మిగిలాయి |  |
+| `health.round.component` | Component being recorded | నమోదు చేస్తున్న భాగం |  |
+| `health.round.pickComponent` | Select a required component | అవసరమైన భాగాన్ని ఎంచుకోండి |  |
+| `health.round.snapshot` | Declared on {date} | {date} న నమోదు చేయబడింది |  |
+| `health.round.coverage` | Recorded components | నమోదైన భాగాలు |  |
+| `health.round.exclusion` | Exclusion reason | మినహాయింపు కారణం |  |
+| `health.round.targetLeft` | Left the herd: {status} | మంద నుండి వెళ్లిపోయింది: {status} | New in hfu-07. 'మంద నుండి వెళ్లిపోయింది' (left the herd) is a soft euphemism for a dead animal; confirm the crew reads it as dead, sold or culled ({status} is మరణించింది, అమ్మబడింది or తొలగించబడింది). |
+| `health.round.exclude` | Exclude selected targets | ఎంచుకున్న మేకలను మినహాయించండి |  |
+| `health.round.add` | Add an animal to this round | ఈ రౌండ్‌లో ఒక మేకను చేర్చండి | Rewritten in hfu-04; no native speaker has read it. |
+| `health.round.addAnimal` | Animal to add | చేర్చాల్సిన మేక | Rewritten in hfu-04; no native speaker has read it. |
+| `health.round.reason` | Reason for cohort change | మంద మార్పుకు కారణం |  |
+| `health.round.selectTarget` | Select {tag} for exclusion | మినహాయించడానికి {tag} ఎంచుకోండి |  |
+| `health.round.changed` | Round cohort updated | రౌండ్ మంద నవీకరించబడింది |  |
+| `health.round.quarantineNote` | {count} animals in purchase-batch quarantine are not on this list: their batch's 45-day schedule vaccinates them. If this round is still open when the batch is released, those old enough join it automatically and their quarantine doses are counted; if it has closed by then, the release puts a catch-up round on the duty board for any CCPP or HS this round gave. Do not add them before release. | కొనుగోలు బ్యాచ్ క్వారంటైన్‌లో ఉన్న {count} మేకలు ఈ లిస్టులో లేవు: వాటికి బ్యాచ్ 45 రోజుల షెడ్యూల్ ప్రకారం టీకాలు వేస్తారు. బ్యాచ్ విడుదలయ్యే నాటికి ఈ రౌండ్ ఇంకా తెరిచి ఉంటే, వయసు సరిపోయిన మేకలు ఇందులో ఆటోమేటిక్‌గా చేరతాయి, క్వారంటైన్ మోతాదులు లెక్కలోకి వస్తాయి; అప్పటికే రౌండ్ ముగిసి ఉంటే, ఈ రౌండ్ వేసిన CCPP లేదా HS కోసం విడుదల రోజున ఒక క్యాచ్-అప్ రౌండ్ పనుల బోర్డులో వస్తుంది. విడుదలకు ముందు వాటిని చేర్చకండి. | Rewritten in hfu-13 (CCPP/HS catch-up for a released batch); no native speaker has read it. |
+| `health.round.quarantineNoteOne` | {count} animal in purchase-batch quarantine is not on this list: its batch's 45-day schedule vaccinates it. If this round is still open when the batch is released, it joins automatically if old enough and its quarantine doses are counted; if it has closed by then, the release puts a catch-up round on the duty board for any CCPP or HS this round gave. Do not add it before release. | కొనుగోలు బ్యాచ్ క్వారంటైన్‌లో ఉన్న {count} మేక ఈ లిస్టులో లేదు: దానికి బ్యాచ్ 45 రోజుల షెడ్యూల్ ప్రకారం టీకాలు వేస్తారు. బ్యాచ్ విడుదలయ్యే నాటికి ఈ రౌండ్ ఇంకా తెరిచి ఉంటే, వయసు సరిపోతే అది ఇందులో ఆటోమేటిక్‌గా చేరుతుంది, క్వారంటైన్ మోతాదులు లెక్కలోకి వస్తాయి; అప్పటికే రౌండ్ ముగిసి ఉంటే, ఈ రౌండ్ వేసిన CCPP లేదా HS కోసం విడుదల రోజున ఒక క్యాచ్-అప్ రౌండ్ పనుల బోర్డులో వస్తుంది. విడుదలకు ముందు దాన్ని చేర్చకండి. | Rewritten in hfu-13 (CCPP/HS catch-up for a released batch); no native speaker has read it. |
+| `health.round.quarantineNoteClosed` | {count} animals in purchase-batch quarantine were not on this list: their batch's schedule vaccinates them. If this round gave a vaccine their schedule does not give (CCPP, HS), their release puts a catch-up round on the duty board. | కొనుగోలు బ్యాచ్ క్వారంటైన్‌లో ఉన్న {count} మేకలు ఈ లిస్టులో లేవు: వాటికి బ్యాచ్ షెడ్యూల్ ప్రకారం టీకాలు వేస్తారు. షెడ్యూల్‌లో లేని టీకా (CCPP, HS) ఈ రౌండ్‌లో వేసి ఉంటే, అవి విడుదలైనప్పుడు ఒక క్యాచ్-అప్ రౌండ్ పనుల బోర్డులో వస్తుంది. | New in hfu-02 (quarantine release joins open rounds); no native speaker has read it. |
+| `health.round.quarantineNoteClosedOne` | {count} animal in purchase-batch quarantine was not on this list: its batch's schedule vaccinates it. If this round gave a vaccine its schedule does not give (CCPP, HS), its release puts a catch-up round on the duty board. | కొనుగోలు బ్యాచ్ క్వారంటైన్‌లో ఉన్న {count} మేక ఈ లిస్టులో లేదు: దానికి బ్యాచ్ షెడ్యూల్ ప్రకారం టీకాలు వేస్తారు. షెడ్యూల్‌లో లేని టీకా (CCPP, HS) ఈ రౌండ్‌లో వేసి ఉంటే, అది విడుదలైనప్పుడు ఒక క్యాచ్-అప్ రౌండ్ పనుల బోర్డులో వస్తుంది. | New in hfu-02 (quarantine release joins open rounds); no native speaker has read it. |
+| `health.round.quarantineNoteLater` | {count} animals in purchase-batch quarantine are not on this list: their batch's 45-day schedule vaccinates them, and after release a later round lists them when a dose is due. | కొనుగోలు బ్యాచ్ క్వారంటైన్‌లో ఉన్న {count} మేకలు ఈ లిస్టులో లేవు: వాటికి బ్యాచ్ 45 రోజుల షెడ్యూల్ ప్రకారం టీకాలు వేస్తారు; విడుదలైన తర్వాత టీకా సమయం వచ్చినప్పుడు తర్వాతి రౌండ్ లిస్టులో అవి వస్తాయి. | New in hfu-02 (quarantine release joins open rounds); no native speaker has read it. |
+| `health.round.quarantineNoteLaterOne` | {count} animal in purchase-batch quarantine is not on this list: its batch's 45-day schedule vaccinates it, and after release a later round lists it when a dose is due. | కొనుగోలు బ్యాచ్ క్వారంటైన్‌లో ఉన్న {count} మేక ఈ లిస్టులో లేదు: దానికి బ్యాచ్ 45 రోజుల షెడ్యూల్ ప్రకారం టీకాలు వేస్తారు; విడుదలైన తర్వాత టీకా సమయం వచ్చినప్పుడు తర్వాతి రౌండ్ లిస్టులో అది వస్తుంది. | New in hfu-02 (quarantine release joins open rounds); no native speaker has read it. |
+| `health.round.youngStockNote` | {count} animals are not on this round's list because the kids' and booster rounds vaccinate them: kids too young for this round, and animals due this vaccine in a kids' or booster round this month or next. Do not vaccinate them in this round, even if they share a pen with listed animals; vaccinate them when their own round lists them. | {count} మేకలు ఈ రౌండ్ లిస్టులో లేవు, ఎందుకంటే వాటికి మేక పిల్లల టీకా రౌండ్లలో, బూస్టర్ టీకా రౌండ్లలో వేస్తారు: ఈ రౌండ్‌కు ఇంకా వయసు రాని చిన్న పిల్లలు, ఈ నెల లేదా వచ్చే నెల పిల్లల రౌండ్‌లో గానీ బూస్టర్ రౌండ్‌లో గానీ ఈ టీకా పడాల్సిన మేకలు. లిస్టులో ఉన్న మేకలతో ఒకే దొడ్డిలో ఉన్నా, వాటికి ఈ రౌండ్‌లో టీకా వేయకండి; వాటి సొంత రౌండ్ లిస్టులో చూపినప్పుడే వేయండి. |  |
+| `health.round.youngStockNoteOne` | {count} animal is not on this round's list because the kids' and booster rounds vaccinate it: a kid too young for this round, or an animal due this vaccine in a kids' or booster round this month or next. Do not vaccinate it in this round, even if it shares a pen with listed animals; vaccinate it when its own round lists it. | {count} మేక ఈ రౌండ్ లిస్టులో లేదు, ఎందుకంటే దానికి మేక పిల్లల టీకా రౌండ్‌లో గానీ బూస్టర్ టీకా రౌండ్‌లో గానీ వేస్తారు: ఈ రౌండ్‌కు ఇంకా వయసు రాని చిన్న పిల్ల, లేదా ఈ నెల లేదా వచ్చే నెల పిల్లల రౌండ్‌లో గానీ బూస్టర్ రౌండ్‌లో గానీ ఈ టీకా పడాల్సిన మేక. లిస్టులో ఉన్న మేకలతో ఒకే దొడ్డిలో ఉన్నా, దానికి ఈ రౌండ్‌లో టీకా వేయకండి; దాని సొంత రౌండ్ లిస్టులో చూపినప్పుడే వేయండి. | New in hfu-04 (round cohort editor, double-dose marker); no native speaker has read it. |
+| `health.round.youngStockNoteGap` | {count} kids under {age} months are not on this list. The kids' rounds give them {course}; {gap} waits for next year's round unless the vet adds it. Do not vaccinate them in this round. | {age} నెలల లోపు ఉన్న {count} మేక పిల్లలు ఈ లిస్టులో లేవు. వాటికి {course} మేక పిల్లల రౌండ్లలో వేస్తారు; పశువైద్యుడు చెబితే తప్ప {gap} వచ్చే ఏడాది రౌండ్ వరకు వేయరు. ఈ రౌండ్‌లో వాటికి టీకా వేయకండి. | New in hfu-04 (round cohort editor, double-dose marker); no native speaker has read it. |
+| `health.round.youngStockNoteGapOne` | {count} kid under {age} months is not on this list. The kids' rounds give it {course}; {gap} waits for next year's round unless the vet adds it. Do not vaccinate it in this round. | {age} నెలల లోపు ఉన్న {count} మేక పిల్ల ఈ లిస్టులో లేదు. దానికి {course} మేక పిల్లల రౌండ్లలో వేస్తారు; పశువైద్యుడు చెబితే తప్ప {gap} వచ్చే ఏడాది రౌండ్ వరకు వేయరు. ఈ రౌండ్‌లో దానికి టీకా వేయకండి. | New in hfu-04 (round cohort editor, double-dose marker); no native speaker has read it. |
+| `health.round.nothingToStart` | No animal can join this round yet: animals in purchase-batch quarantine follow their batch's schedule, and young kids follow the kids' vaccination rounds. | ఈ రౌండ్‌లో ఇంకా ఏ మేకనూ చేర్చలేం: కొనుగోలు బ్యాచ్ క్వారంటైన్‌లో ఉన్న మేకలకు బ్యాచ్ షెడ్యూల్ ప్రకారం, చిన్న పిల్లలకు మేక పిల్లల టీకా రౌండ్ల ప్రకారం టీకాలు వేస్తారు. |  |
+| `health.round.bucket` | Bucket: {bucket} | దొడ్డి: {bucket} |  |
+| `health.round.coveredEarlier` | Covered by an earlier dose: {components} | ముందే ఇచ్చిన మోతాదుతో పూర్తైనవి: {components} |  |
+| `health.round.finishPendingChange` | Finish or clear the change to the round list before recording. | నమోదు చేసే ముందు రౌండ్ లిస్టులో చేసిన మార్పును పూర్తి చేయండి లేదా తీసివేయండి. | Changed in te-fu-01 from 'రికార్డ్ చేసే ముందు': recording is నమోదు everywhere else. |
+| `health.round.alsoAskedBy` | Also on “{round}” for {component}: give it once, record it in either round. | {component} కోసం “{round}”లో కూడా ఉంది: ఒక్కసారే వేయండి, ఏ రౌండ్‌లోనైనా నమోదు చేయండి. | New in hfu-04 (round cohort editor, double-dose marker); no native speaker has read it. |
+| `health.round.alsoAskedByBatch` | Its batch's duty “{duty}” (due {date}) also gives {component}: give it once. A dose recorded here leaves this animal out of that duty. | దీని బ్యాచ్ పని “{duty}” ({date} న) కూడా {component} వేస్తుంది: ఒక్కసారే వేయండి. ఇక్కడ నమోదు చేస్తే, ఆ పనిలో ఈ మేకను వదిలేస్తారు. | New in hfu-17 (batch duty already dosed); no native speaker has read it. |
+| `health.round.alsoAskedByBatchCombined` | Its batch's duty “{duty}” (due {date}) gives {component} together with Tetanus: ask the vet before giving {component} here. | దీని బ్యాచ్ పని “{duty}” ({date} న) {component} ను ధనుర్వాతం టీకాతో కలిపి వేస్తుంది: ఇక్కడ {component} వేసే ముందు పశువైద్యుడిని అడగండి. | New in hfu-17 (batch duty already dosed); no native speaker has read it. |
+| `health.round.quarantineAddWarning` | {tag} is in purchase-batch quarantine. Its batch schedule gives deworming, PPR, ET + Tetanus, Goat Pox and FMD. If this round is still open when the batch is released, it joins by itself if its age allows; if the round closes first, a catch-up round asks for any CCPP or HS it gave. Add it now only if the vet orders a vaccine its schedule does not give. | {tag} కొనుగోలు బ్యాచ్ క్వారంటైన్‌లో ఉంది. దాని బ్యాచ్ షెడ్యూల్‌లో పురుగుల మందు, PPR, ET + ధనుర్వాతం, మేకల మశూచి (గోట్ పాక్స్), FMD వేస్తారు. బ్యాచ్ విడుదలయ్యే నాటికి ఈ రౌండ్ ఇంకా తెరిచి ఉంటే, వయసు సరిపోతే ఇది ఇందులో తనంతట తానే చేరుతుంది; రౌండ్ ముందే ముగిస్తే, ఈ రౌండ్ వేసిన CCPP లేదా HS ను ఒక క్యాచ్-అప్ రౌండ్ అడుగుతుంది. షెడ్యూల్‌లో లేని టీకాను పశువైద్యుడు చెబితేనే ఇప్పుడు చేర్చండి. | Rewritten in hfu-13 (CCPP/HS catch-up for a released batch); no native speaker has read it. |
+| `health.round.quarantineAddWarningLater` | {tag} is in purchase-batch quarantine. Its batch schedule gives deworming, PPR, ET + Tetanus, Goat Pox and FMD, and after release a later round lists it when a dose is due. Add it now only if the vet orders a vaccine its schedule does not give. | {tag} కొనుగోలు బ్యాచ్ క్వారంటైన్‌లో ఉంది. దాని బ్యాచ్ షెడ్యూల్‌లో పురుగుల మందు, PPR, ET + ధనుర్వాతం, మేకల మశూచి (గోట్ పాక్స్), FMD వేస్తారు; విడుదలైన తర్వాత టీకా సమయం వచ్చినప్పుడు తర్వాతి రౌండ్ లిస్టులో ఇది వస్తుంది. షెడ్యూల్‌లో లేని టీకాను పశువైద్యుడు చెబితేనే ఇప్పుడు చేర్చండి. | New in hfu-04 (round cohort editor, double-dose marker); no native speaker has read it. |
+| `health.round.quarantineAddOverlap` | This round asks {components}, which its batch schedule also gives. | ఈ రౌండ్ అడిగే {components} ను దీని బ్యాచ్ షెడ్యూల్ కూడా వేస్తుంది. | New in hfu-17 (batch duty already dosed); no native speaker has read it. |
+| `health.round.quarantineAddConfirm` | The vet ordered this dose during quarantine | క్వారంటైన్‌లో ఉండగానే ఈ మోతాదు వేయమని పశువైద్యుడు చెప్పారు | New in hfu-04 (round cohort editor, double-dose marker); no native speaker has read it. The vet is 'పశువైద్యుడు' here and 'వెట్' in the duty titles: see health.form.vetLabel. |
+
+## 3. Pen treatments in sets
+
+A pen treatment of more than 250 animals is reviewed and recorded in sets (health.form.chunk*, health.form.penSet*).
+
+| Key | English | Telugu | Flag |
+| --- | --- | --- | --- |
+| `health.form.chunkProgress` | Reviewing {count} of the {total} animals on this round's list in {bucket} that still need {component}. Record this set, then review the next one. | ఈ రౌండ్ లిస్టులో {bucket} దొడ్డిలో ఇంకా {component} ఇవ్వాల్సిన మేకలు {total}; ఈ విడతలో వాటిలో {count} మేకలు ఉన్నాయి. ఈ విడతను నమోదు చేసి, తర్వాత మిగతా మేకలను సమీక్షించండి. |  |
+| `health.form.chunkProgressOpen` | Reviewing {count} of the animals on this round's list in {bucket} that still need {component}; more remain after this set. Record this set, then review the next one. | ఈ రౌండ్ లిస్టులో {bucket} దొడ్డిలో ఇంకా {component} ఇవ్వాల్సిన మేకల్లో {count} మేకలు ఈ విడతలో ఉన్నాయి; ఇవి కాకుండా ఇంకా మేకలు మిగిలి ఉన్నాయి. ఈ విడతను నమోదు చేసి, తర్వాత మిగతా మేకలను సమీక్షించండి. |  |
+| `health.form.chunkRecordedNote` | Saved for {count} animals. More animals on this round's list in {bucket} still need {component}: review the next set. | {count} మేకలకు నమోదు సేవ్ అయింది. ఈ రౌండ్ లిస్టులో {bucket} దొడ్డిలో ఇంకా కొన్ని మేకలకు {component} ఇవ్వాలి: తర్వాతి విడతను సమీక్షించండి. |  |
+| `health.form.chunkCostCleared` | The cost box is empty again: enter only the next set's cost, so the cost already saved is not booked twice. | ఖర్చు స్థలాన్ని ఖాళీ చేశాం: తర్వాతి విడతకు అయిన ఖర్చు మాత్రమే రాయండి; లేకపోతే ఇప్పటికే సేవ్ అయిన ఖర్చు రెండుసార్లు లెక్కలో పడుతుంది. |  |
+| `health.form.penSetProgress` | Reviewing {count} of the {total} animals in {bucket} not yet recorded for {product} on {date}. Record this set, then review the next one. | {bucket} దొడ్డిలో {date} న ఇంకా {product} నమోదు కాని {total} మేకల్లో {count} మేకలు ఈ విడతలో ఉన్నాయి. ఈ విడతను నమోదు చేసి, తర్వాత మిగతా మేకలను సమీక్షించండి. | New in hfu-10 (pen treatments in sets); no native speaker has read it. |
+| `health.form.penSetProgressOpen` | Reviewing {count} of the animals in {bucket} not yet recorded for {product} on {date}; more remain after this set. | {bucket} దొడ్డిలో {date} న ఇంకా {product} నమోదు కాని మేకల్లో {count} మేకలు ఈ విడతలో ఉన్నాయి; ఇంకా మేకలు మిగిలి ఉన్నాయి. | New in hfu-10 (pen treatments in sets); no native speaker has read it. |
+| `health.form.penSetRecordedNote` | Saved for {count} animals. More animals in {bucket} are not yet recorded for {product}: review the next set. | {count} మేకలకు నమోదు సేవ్ అయింది. {bucket} దొడ్డిలో ఇంకా కొన్ని మేకలకు {product} నమోదు కాలేదు: తర్వాతి విడతను సమీక్షించండి. | New in hfu-10 (pen treatments in sets); no native speaker has read it. |
+
+## 4. Voiding a health record
+
+Voiding a wrong health record (health.void.*).
+
+No keys yet. They join this section when a change adds them.
+
+## 5. Health and duty refusals
+
+What the worker reads when the server refuses a health record, a herd-round change or a duty action (serverErrors.*).
+
+| Key | English | Telugu | Flag |
+| --- | --- | --- | --- |
+| `serverErrors.quarantineRoundAddition` | This animal is in purchase-batch quarantine. Tick the confirmation to add it anyway. | ఈ మేక కొనుగోలు బ్యాచ్ క్వారంటైన్‌లో ఉంది. అయినా చేర్చాలంటే నిర్ధారణ పెట్టెను టిక్ చేయండి. | New in hfu-04 (round cohort editor, double-dose marker); no native speaker has read it. |
+| `serverErrors.nothingLeftToRecord` | Every animal of this batch already had this dose, so nothing new is recorded. Leave the cost and the suspected-disease box empty. | ఈ బ్యాచ్‌లోని ప్రతి మేకకు ఇప్పటికే ఈ మోతాదు వేశారు, కాబట్టి కొత్తగా ఏమీ నమోదు కాదు. ఖర్చు, అనుమానిత వ్యాధి పెట్టె ఖాళీగా వదలండి. | New in hfu-17 (batch duty already dosed); no native speaker has read it. |
+| `serverErrors.sameDayRepeat` | Some of these animals already have this product recorded for this date. Review the pen again. | ఈ మేకల్లో కొన్నింటికి ఈ తేదీన ఈ మందు ఇప్పటికే నమోదైంది. దొడ్డిలో మేకలను మళ్లీ సమీక్షించండి. | New in hfu-10 (pen treatments in sets); no native speaker has read it. |
+| `serverErrors.nextDueShortGap` | The next-due date is very close to this dose. Check it, and tick the confirmation if the vet set it. | తదుపరి తేదీ ఈ మోతాదుకు చాలా దగ్గరగా ఉంది. తేదీని సరిచూడండి; పశువైద్యుడే చెప్పి ఉంటే నిర్ధారణను టిక్ చేయండి. | New in hfu-16 (vet next-due date, seller's dose); no native speaker has read it. |
+| `serverErrors.healthBeforePurchase` | This date is before the animal was bought. For a dose the seller gave, tick 'Given before this animal was bought'. | ఈ తేదీ మేకను కొన్న తేదీ కంటే ముందుది. అమ్మకందారు వేసిన మోతాదు అయితే 'ఈ మేకను కొనక ముందే వేశారు' ను టిక్ చేయండి. | New in hfu-16 (vet next-due date, seller's dose); no native speaker has read it. |
+| `serverErrors.healthBeforePurchaseOther` | This date is before an animal here was bought. Only a vaccine or deworming dose the seller gave can be dated before the purchase: record it for that one animal with 'Given before this animal was bought' ticked. | ఈ తేదీ ఇక్కడి ఒక మేకను కొన్న తేదీ కంటే ముందుది. అమ్మకందారు వేసిన టీకా లేదా పురుగుల మందు మోతాదుకే కొన్న తేదీ కంటే ముందు తేదీ వేయవచ్చు: ఆ ఒక్క మేకకే, 'ఈ మేకను కొనక ముందే వేశారు' ను టిక్ చేసి నమోదు చేయండి. | New in hfu-16 (vet next-due date, seller's dose); no native speaker has read it. |
+| `serverErrors.notAssigned` | This duty is not assigned to you. | ఈ పని మీకు కేటాయించలేదు. |  |
+| `serverErrors.taskNotPending` | This duty is already closed. | ఈ పని ఇప్పటికే మూసివేయబడింది. |  |
+| `serverErrors.useLinkedForm` | Close this duty through its linked form. | ఈ పనిని మూసివేయాలంటే దాని వివరాలు నమోదు చేయండి. |  |
+| `serverErrors.notDueYet` | This duty is not due yet. | ఈ పని గడువు ఇంకా రాలేదు. |  |
+| `serverErrors.weighingNeedsWeights` | Record the weights first: open each animal and use Record weight. If the round cannot be done, skip it with a reason. | ముందు బరువులు నమోదు చేయండి: ప్రతి మేక పేజీ తెరిచి "బరువు నమోదు చేయండి" వాడండి. రౌండ్ చేయలేకపోతే, కారణం రాసి వదిలేయండి. |  |
+| `serverErrors.alreadyTerminal` | This animal is already sold, dead or culled — refresh the board. | ఈ జంతువు ఇప్పటికే అమ్ముడైంది, చనిపోయింది లేదా తీసివేయబడింది — బోర్డును రిఫ్రెష్ చేయండి. |  |
+
+## 6. Kidding history
+
+The recent-kiddings table and its facts (kidding.history.*).
+
+| Key | English | Telugu | Flag |
+| --- | --- | --- | --- |
+| `kidding.history.title` | Recent {parturitions} | ఇటీవలి {parturitions} |  |
+| `kidding.history.description` | Latest recorded {parturitions} with ease and {youngPlural} outcomes. | ప్రసవ సుగమత మరియు {youngPlural} ఫలితాలతో తాజాగా నమోదైన {parturitions}. |  |
+| `kidding.history.emptyTitle` | No {parturitions} recorded yet. | ఇంకా {parturitions} నమోదు కాలేదు. |  |
+| `kidding.history.emptyDescription` | Record a {parturition} from the upcoming list once a {female} delivers. | {female} ప్రసవించిన తర్వాత రాబోయే జాబితా నుండి {parturition} నమోదు చేయండి. |  |
+| `kidding.history.tableDate` | Date | తేదీ |  |
+| `kidding.history.paginationLabel` | {parturition} records | {parturition} నమోదులు |  |
+| `kidding.history.parityFact` | parity {value} | పారిటీ {value} |  |
+| `kidding.history.placentaYes` | placenta passed | మాయ పడింది |  |
+| `kidding.history.placentaNo` | placenta not passed | మాయ పడలేదు |  |
+| `kidding.history.mastitisFact` | mastitis suspected | పొదుగు వాపు (మాస్టైటిస్) అనుమానం |  |
+| `kidding.history.colostrumYes` | colostrum within 2 h: yes | 2 గంటల్లో జున్ను పాలు తాగింది | Changed in te-fu-01: the fact is colostrum within 2 h of birth (colostrum_within_2h). తాగింది / తాగలేదు says whether the kid drank it; do not change it to 'జున్ను పాలు ఇవ్వలేదు' (frontend-06, fe-i18n-telugu-15). |
+| `kidding.history.colostrumNo` | colostrum within 2 h: no | 2 గంటల్లో జున్ను పాలు తాగలేదు | Changed in te-fu-01, with colostrumYes: a kid fed colostrum after 2 h is a 'no'. |
+| `kidding.history.navelYes` | navel dipped yes | బొడ్డు తాడు అయోడిన్‌లో ముంచారు |  |
+| `kidding.history.navelNo` | navel dipped no | బొడ్డు తాడు అయోడిన్‌లో ముంచలేదు |  |
+| `kidding.history.damRejected` | dam rejected | తల్లి తిరస్కరించింది |  |
+
+## 7. Duty categories
+
+The category chip on every duty and the duty filter (enum-labels.ts, taskCategory).
+
+| Key | English | Telugu | Flag |
+| --- | --- | --- | --- |
+| `taskCategory.VACCINE` | Vaccination | టీకా |  |
+| `taskCategory.DEWORMING` | Deworming | పురుగుల మందు |  |
+| `taskCategory.ULTRASOUND` | Ultrasound | అల్ట్రాసౌండ్ |  |
+| `taskCategory.KIDDING_DUE` | Birth due | పిల్లల పుట్టుక | The kidding page and the kidding_due title say ప్రసవం. |
+| `taskCategory.WEANING` | Weaning | పాలు మాన్పించడం |  |
+| `taskCategory.BUCKET_MOVE` | Bucket move | దొడ్డి మార్పు |  |
+| `taskCategory.QUARANTINE` | Quarantine | క్వారంటైన్ |  |
+| `taskCategory.FEED` | Feeding | మేత |  |
+| `taskCategory.CLEANING` | Cleaning | శుభ్రం చేయడం |  |
+| `taskCategory.OTHER` | Other | ఇతర |  |
+| `taskCategory.KIDDING_WATCH` | Kidding watch | పిల్లల కోసం గమనింపు | Pairs with the kidding_watch headings 'పిల్లల గమనింపు'. Option: 'ఈత గమనింపు' for both; change together. |
+| `taskCategory.BIRTHING_KIT` | Birthing kit check | జనన కిట్ సరిచూడటం |  |
+| `taskCategory.HEALTH_CHECK` | Health check | ఆరోగ్య పరీక్ష |  |
+| `taskCategory.HEAT_WATCH` | Heat watch | ఎద గమనింపు |  |
+| `taskCategory.HOOF_TRIMMING` | Hoof trimming | గిట్టల కత్తిరింపు |  |
+| `taskCategory.SPRAYING` | Spraying | మందు పిచికలు | పిచికలు are sparrows; spraying is పిచికారీ (fe-i18n-telugu-13, frontend-06). |
+| `taskCategory.DISINFECTION` | Disinfection | వ్యాధి నివారణ శుభ్రం | The duty titles say క్రిమిసంహారం for disinfect; this chip says 'disease-prevention cleaning' (frontend-06). |
+| `taskCategory.WEIGHING` | Weighing | బరువు చూడటం |  |
+| `taskCategory.FAMACHA` | FAMACHA scoring | ఫామాచా స్కోరింగ్ |  |
+| `taskCategory.REBREED` | Re-breed | తిరిగి సంతానం | 'Again offspring', not 'breed again' (fe-i18n-telugu-13, frontend-06). |
+| `taskCategory.BUCK_ROTATION` | Buck rotation | మగ మేక మార్పు |  |
+| `taskCategory.INSURANCE` | Insurance | భీమా | Insurance is spelled బీమా in other values (fe-i18n-telugu-15). |
+| `taskCategory.WATER` | Water trough | నీటి తొట్టె |  |
+| `taskCategory.FEED_REORDER` | Feed stock | మేత నిల్వ |  |
+
+## 8. Mortality causes
+
+The coded cause of death a manager picks when an animal dies (enum-labels.ts, mortalityCause).
+
+| Key | English | Telugu | Flag |
+| --- | --- | --- | --- |
+| `mortalityCause.PNEUMONIA` | Pneumonia | న్యుమోనియా |  |
+| `mortalityCause.DIARRHOEA` | Diarrhoea | విరేచనాలు |  |
+| `mortalityCause.COLIBACILLOSIS` | Colibacillosis | కోలిబాసిలోసిస్ |  |
+| `mortalityCause.ENTEROTOXAEMIA` | Enterotoxaemia | ఎంటరోటాక్సీమియా | The vaccine programme calls it చిటుకు రోగం (ET). |
+| `mortalityCause.PPR_SUSPECTED` | PPR (suspected) | PPR (అనుమానం) |  |
+| `mortalityCause.FMD_SUSPECTED` | FMD (suspected) | FMD (అనుమానం) |  |
+| `mortalityCause.GOAT_POX_SUSPECTED` | Goat pox (suspected) | మేక మచ్చలు (అనుమానం) | 'Goat spots': the duty titles say మేకల మశూచి (fe-i18n-telugu-13, frontend-06). |
+| `mortalityCause.PARASITISM` | Parasitism | పరాన్నజీవులు |  |
+| `mortalityCause.COCCIDIOSIS` | Coccidiosis | కొక్సిడియోసిస్ | Spelled కాక్సిడియోసిస్ in the kids' coccidiosis duty. |
+| `mortalityCause.NUTRITIONAL` | Nutritional | పోషక లోపం |  |
+| `mortalityCause.HEAT_STRESS` | Heat stress | వేడి ఒత్తిడి |  |
+| `mortalityCause.PREDATION` | Predation | సంహారం | Reads as slaughter; the cause is an attack by dogs or wild animals (fe-i18n-telugu-13, frontend-06). |
+| `mortalityCause.ACCIDENT` | Accident | ప్రమాదం |  |
+| `mortalityCause.DYSTOCIA` | Dystocia | కష్టపడిన ప్రసవం | Awkward; fe-i18n-telugu-13 proposes 'కష్ట ప్రసవం' (frontend-06). |
+| `mortalityCause.OLD_AGE` | Old age | ముసలితనం |  |
+| `mortalityCause.OTHER` | Other | ఇతర |  |
+| `mortalityCause.UNKNOWN` | Unknown | తెలియదు |  |
+
+## 9. Other keys
+
+Strings outside the sections above that a cluster added or changed (NATIVE_REVIEW_EXTRA_KEYS in frontend/src/lib/i18n/review-packet.ts).
+
+| Key | English | Telugu | Flag |
+| --- | --- | --- | --- |
+| `health.log.batchTarget` | Batch #{id} | బ్యాచ్ #{id} |  |
+| `purchases.detail.title` | Batch #{id} | బ్యాచ్ #{id} |  |
+| `picker.batch.optionLabel` | Batch #{id} — {count} active in quarantine | బ్యాచ్ #{id} — క్వారంటైన్‌లో {count} యాక్టివ్ |  |
+| `health.form.vetLabel` | Vet | వెట్ (పశు వైద్యుడు) | The vet is 'వెట్' here and in the duty titles, 'పశువైద్యుడు' in the herd-round and health-form warnings (hfu-04, hfu-16, hfu-17). Pick one word. |
+| `health.toast.chunkRecorded` | Health event recorded for {count} animals. More listed animals in this pen still need it. | {count} మేకల కోసం ఆరోగ్య నమోదు సేవ్ అయింది. ఈ దొడ్డిలో లిస్టులోని ఇంకా కొన్ని మేకలకు ఇవ్వాల్సి ఉంది. |  |
+| `health.form.alreadyRecordedLeftOut` | {count} animals here already have {product} recorded for {date} and are left out. | ఇక్కడ {count} మేకలకు {date} న {product} ఇప్పటికే నమోదైంది; వాటిని ఈ లిస్టులో చేర్చలేదు. | New in hfu-10 (pen treatments in sets); no native speaker has read it. |
+| `health.form.alreadyRecordedLeftOutOne` | {count} animal here already has {product} recorded for {date} and is left out. | ఇక్కడ {count} మేకకు {date} న {product} ఇప్పటికే నమోదైంది; దాన్ని ఈ లిస్టులో చేర్చలేదు. | New in hfu-10 (pen treatments in sets); no native speaker has read it. |
+| `health.form.alreadyRecordedLeftOutOpen` | Animals here that already have {product} recorded for {date} are left out. | ఇక్కడ {date} న {product} ఇప్పటికే నమోదైన మేకలను ఈ లిస్టులో చేర్చలేదు. | New in hfu-10 (pen treatments in sets); no native speaker has read it. |
+| `health.form.includeSameDayRepeats` | Include them: this is a second dose the same day | వాటినీ చేర్చండి: ఇది అదే రోజు రెండో మోతాదు | New in hfu-10 (pen treatments in sets); no native speaker has read it. |
+| `health.validation.productForPenSets` | Enter the product name: a pen of more than 250 animals is recorded in sets, and the product is how the sets are tracked. | మందు పేరు రాయండి: 250 కంటే ఎక్కువ మేకలు ఉన్న దొడ్డిలో నమోదును విడతలుగా చేస్తారు, విడతలను మందు పేరుతోనే గుర్తిస్తారు. | New in hfu-10 (pen treatments in sets); no native speaker has read it. |
+| `health.validation.repeatPenTooLarge` | A second dose the same day can be recorded for at most 250 animals of a pen at once, and this pen has more. Record the second dose one animal at a time (Single animal). | అదే రోజు రెండో మోతాదును ఒక దొడ్డిలో ఒకేసారి 250 మేకలకు మాత్రమే నమోదు చేయవచ్చు; ఈ దొడ్డిలో అంతకంటే ఎక్కువ మేకలు ఉన్నాయి. రెండో మోతాదును ఒక్కో మేకకు విడిగా (ఒకే మేక) నమోదు చేయండి. | New in hfu-10 (pen treatments in sets); no native speaker has read it. |
+| `health.form.nextDueShortWarning` | The vet's next-due date is only {days} days after this dose. The booster round lists the animal from a week before that date. Check the date before saving. | పశువైద్యుడు ఇచ్చిన తదుపరి తేదీ ఈ మోతాదు తర్వాత {days} రోజులకే ఉంది. ఆ తేదీకి వారం ముందు నుంచే బూస్టర్ రౌండ్ ఈ మేకను లిస్టులో చూపిస్తుంది. సేవ్ చేసే ముందు తేదీని సరిచూడండి. | New in hfu-16 (vet next-due date, seller's dose); no native speaker has read it. |
+| `health.form.nextDueShortWarningOne` | The vet's next-due date is only 1 day after this dose. The booster round lists the animal from a week before that date. Check the date before saving. | పశువైద్యుడు ఇచ్చిన తదుపరి తేదీ ఈ మోతాదు తర్వాత ఒక్క రోజుకే ఉంది. ఆ తేదీకి వారం ముందు నుంచే బూస్టర్ రౌండ్ ఈ మేకను లిస్టులో చూపిస్తుంది. సేవ్ చేసే ముందు తేదీని సరిచూడండి. | New in hfu-16 (vet next-due date, seller's dose); no native speaker has read it. |
+| `health.form.nextDueShortWarningRepeat` | The vet's next-due date is only {days} days after this dose. From that date the herd rounds ask for this dose again. Check the date before saving. | పశువైద్యుడు ఇచ్చిన తదుపరి తేదీ ఈ మోతాదు తర్వాత {days} రోజులకే ఉంది. ఆ తేదీ నుంచే మంద రౌండ్లు ఈ మోతాదును మళ్లీ అడుగుతాయి. సేవ్ చేసే ముందు తేదీని సరిచూడండి. | New in hfu-16 (vet next-due date, seller's dose); no native speaker has read it. |
+| `health.form.nextDueShortWarningRepeatOne` | The vet's next-due date is only 1 day after this dose. From that date the herd rounds ask for this dose again. Check the date before saving. | పశువైద్యుడు ఇచ్చిన తదుపరి తేదీ ఈ మోతాదు తర్వాత ఒక్క రోజుకే ఉంది. ఆ తేదీ నుంచే మంద రౌండ్లు ఈ మోతాదును మళ్లీ అడుగుతాయి. సేవ్ చేసే ముందు తేదీని సరిచూడండి. | New in hfu-16 (vet next-due date, seller's dose); no native speaker has read it. |
+| `health.form.nextDueShortConfirm` | The vet set this date | ఈ తేదీని పశువైద్యుడే చెప్పారు | New in hfu-16 (vet next-due date, seller's dose); no native speaker has read it. |
+| `health.form.givenBeforePurchase` | Given before this animal was bought (seller's record) | ఈ మేకను కొనక ముందే వేశారు (అమ్మకందారు రికార్డు) | New in hfu-16 (vet next-due date, seller's dose); no native speaker has read it. 'అమ్మకందారు రికార్డు' (the seller's record): a record is నమోదు elsewhere, but this is the seller's own card, so రికార్డు may be right. |
+| `health.form.givenBeforePurchaseHint` | Use this only for a dose the seller's card or the vet confirms, and write the source in the notes. It counts as a real dose: the rounds will not ask for it again. | అమ్మకందారు కార్డు లేదా పశువైద్యుడు నిర్ధారించిన మోతాదుకే దీన్ని వాడండి, ఆధారాన్ని గమనికలో రాయండి. ఇది నిజమైన మోతాదుగా లెక్కకు వస్తుంది: రౌండ్లు దాన్ని మళ్లీ అడగవు. | New in hfu-16 (vet next-due date, seller's dose); no native speaker has read it. |
+| `health.validation.beforePurchaseOnlyDose` | A dose given before purchase is saved without a cost, a withdrawal date or a suspected-disease report. Clear those, or untick the box. | కొనక ముందు వేసిన మోతాదును ఖర్చు, మందు అవశేష కాలం తేదీ, అనుమానిత వ్యాధి నమోదు లేకుండానే సేవ్ చేస్తాం. వాటిని తీసేయండి, లేదా పెట్టెలో టిక్ తీసేయండి. | New in hfu-16 (vet next-due date, seller's dose); no native speaker has read it. |
+| `health.form.alreadyDosedLeftOut` | {tag} already had {component} on {date}: left out of this record. | {tag} కు {date} న ఇప్పటికే {component} వేశారు: ఈ నమోదులో చేర్చలేదు. | New in hfu-17 (batch duty already dosed); no native speaker has read it. |
+| `health.form.alreadyDosedMarked` | {tag} already had {component} on {date}; this duty also gives Tetanus. Ask the vet before dosing it. | {tag} కు {date} న ఇప్పటికే {component} వేశారు; ఈ పని ధనుర్వాతం టీకా కూడా వేస్తుంది. వేసే ముందు పశువైద్యుడిని అడగండి. | New in hfu-17 (batch duty already dosed); no native speaker has read it. |
+| `health.form.alreadyDosedAll` | Every animal of this batch already had {component}. Confirming closes this duty without a new record; leave the cost empty. | ఈ బ్యాచ్‌లోని ప్రతి మేకకు ఇప్పటికే {component} వేశారు. నిర్ధారిస్తే కొత్త నమోదు లేకుండానే ఈ పని ముగుస్తుంది; ఖర్చు ఖాళీగా వదలండి. | New in hfu-17 (batch duty already dosed); no native speaker has read it. |
+| `health.form.closeDutyAlreadyDosed` | Close this duty | ఈ పనిని ముగించండి | New in hfu-17 (batch duty already dosed); no native speaker has read it. |
+| `health.toast.dutyClosedAlreadyDosed` | Duty closed: every animal already had the dose. | పని ముగిసింది: ప్రతి మేకకు ఇప్పటికే ఈ మోతాదు వేశారు. | New in hfu-17 (batch duty already dosed); no native speaker has read it. |
+| `purchases.dialog.createAnimalsHint` | Animal stubs and the 45-day, 11-step quarantine protocol (arrival inspection → rest/electrolytes → deworm → liver tonic+AD3E → PPR → ET+TT → Goat Pox → FMD → day-13 fecal → day-30 fecal recheck → day-45 footbath/release) will be auto-created.  | మేక స్టబ్‌లు మరియు 45-రోజుల, 11-దశల క్వారంటైన్ ప్రోటోకాల్ (రాక తనిఖీ → విశ్రాంతి/ఎలక్ట్రోలైట్లు → పురుగుల మందు → లివర్ టానిక్+AD3E → PPR → ET+TT → మేకల మశూచి → FMD → 13వ రోజు మల పరీక్ష → 30వ రోజు మల పరీక్ష → 45వ రోజు పాద స్నానం/విడుదల) ఆటోమేటిక్‌గా సృష్టించబడతాయి.  | Changed in te-fu-01 from 'మేక మచ్చలు' (goat spots) to the duty titles' మేకల మశూచి. |
+| `pagination.records` | records | నమోదులు | Changed in te-fu-01 from 'రికార్డ్‌లు'. |
+| `breeding.ultrasoundRedirect.description` | Opening the ultrasound check for this breeding record… | ఈ సంతానోత్పత్తి నమోదు కోసం అల్ట్రాసౌండ్ తనిఖీ తెరుచుకుంటోంది… | Changed in te-fu-01 from 'బ్రీడింగ్ రికార్డ్'. |
+| `simulation.event.class.femaleWeaner` | Female weaner | పాలు మానిన ఆడ పిల్ల | Changed in te-fu-01 from 'పాలవిడిచిన మేక(లు)': a weaner is a weaned kid, పాలు మానిన పిల్ల. |
+| `simulation.event.class.maleWeaner` | Male weaner | పాలు మానిన మగ పిల్ల | Changed in te-fu-01 from 'పాలవిడిచిన మేక(లు)': a weaner is a weaned kid, పాలు మానిన పిల్ల. |
+| `simulation.token.weaner` | Weaner | పాలు మానిన పిల్ల | Changed in te-fu-01 from 'పాలవిడిచిన మేక(లు)': a weaner is a weaned kid, పాలు మానిన పిల్ల. |
+| `simulation.token.weaners` | Weaners | పాలు మానిన పిల్లలు | Changed in te-fu-01 from 'పాలవిడిచిన మేక(లు)': a weaner is a weaned kid, పాలు మానిన పిల్ల. |
+| `simulation.token.weaning` | Weaning | పాలు మాన్పించడం | Changed in te-fu-01 from 'పాల విడిచడం', to the weaning duty's word. |
+| `planner.stage.femaleWeaners` | F weaners | పాలు మానిన ఆడ పిల్లలు | Changed in te-fu-01 from 'పాలవిడిచిన మేక(లు)': a weaner is a weaned kid, పాలు మానిన పిల్ల. |
+| `planner.stage.maleWeaners` | M weaners | పాలు మానిన మగ పిల్లలు | Changed in te-fu-01 from 'పాలవిడిచిన మేక(లు)': a weaner is a weaned kid, పాలు మానిన పిల్ల. |

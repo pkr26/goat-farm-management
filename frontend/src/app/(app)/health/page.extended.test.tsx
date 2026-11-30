@@ -395,14 +395,14 @@ describe("HealthPage", () => {
     expect(within(row).getByText("Administered by: Dr Rao")).toBeInTheDocument();
   });
 
-  it("shows batch-scoped events as 'batch #N' and untagged animals as '#id'", async () => {
+  it("shows batch-scoped events as 'Batch #N' and untagged animals as '#id'", async () => {
     events = [
       makeEvent({ id: 3, animal_id: 0, purchase_batch_id: 2, animal_tag: null }),
       makeEvent({ id: 4, animal_id: 9, animal_tag: null }),
     ];
     renderWithProviders(<HealthPage />);
     const log = await screen.findByRole("table");
-    expect(await within(log).findByText("batch #2")).toBeInTheDocument();
+    expect(await within(log).findByText("Batch #2")).toBeInTheDocument();
     expect(within(log).getByText("#9")).toBeInTheDocument();
   });
 

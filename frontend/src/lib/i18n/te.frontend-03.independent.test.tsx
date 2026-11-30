@@ -214,8 +214,8 @@ describe("frontend-03 glossary: kidding facts keep their meaning", () => {
     expect(navelYes).not.toBe(navelNo);
 
     expect(teOf("kidding.dialog.colostrumLabel")).toContain("జున్ను పాలు");
-    expect(teOf("kidding.history.colostrumYes")).toBe("జున్ను పాలు తాగింది");
-    expect(teOf("kidding.history.colostrumNo")).toBe("జున్ను పాలు తాగలేదు");
+    expect(teOf("kidding.history.colostrumYes")).toBe("2 గంటల్లో జున్ను పాలు తాగింది");
+    expect(teOf("kidding.history.colostrumNo")).toBe("2 గంటల్లో జున్ను పాలు తాగలేదు");
   });
 
   it("puts the born kids in the pen the RECOVERY label names", () => {

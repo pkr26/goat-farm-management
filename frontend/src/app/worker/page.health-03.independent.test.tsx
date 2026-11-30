@@ -178,7 +178,7 @@ describe("worker tablet: young-stock duties (independent, round 5)", () => {
     expect(booster).toBeInTheDocument();
     expect(
       screen.getByText(
-        "మేక పిల్లలకు 3 నెలల మొదటి టీకాలు (మార్చి 2026): గాలికుంటు (FMD), PPR, మేకల మశూచి (గోట్ పాక్స్) — లిస్టులో ఉన్న పిల్లలకు మాత్రమే (ఇంకా వయసు రాని పిల్లలకు తర్వాతి నెల రౌండ్‌లో వేస్తారు)",
+        "మేక పిల్లలకు 3 నెలల మొదటి టీకాలు (మార్చి 2026): గాలికుంటు (FMD), PPR, మేకల మశూచి (గోట్ పాక్స్) — లిస్టులో ఉన్న పిల్లలకు మాత్రమే (ఇంకా వయసు రాని పిల్లలకు తర్వాతి నెలల రౌండ్లలో వేస్తారు)",
       ),
     ).toBeInTheDocument();
     expect(screen.getByText(/NZB-014 పిల్లలకు 4 వారాలు/)).toBeInTheDocument();

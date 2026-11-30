@@ -42,7 +42,7 @@ describe("young-stock round titles", () => {
   it("renders the components list and month in Telugu", () => {
     const rendered = resolveTaskTitle(FIRST_DOSE, "te");
     expect(rendered).toBe(
-      "మేక పిల్లలకు 3 నెలల మొదటి టీకాలు (డిసెంబర్ 2025): గాలికుంటు (FMD), PPR, మేకల మశూచి (గోట్ పాక్స్) — లిస్టులో ఉన్న పిల్లలకు మాత్రమే (ఇంకా వయసు రాని పిల్లలకు తర్వాతి నెల రౌండ్‌లో వేస్తారు)",
+      "మేక పిల్లలకు 3 నెలల మొదటి టీకాలు (డిసెంబర్ 2025): గాలికుంటు (FMD), PPR, మేకల మశూచి (గోట్ పాక్స్) — లిస్టులో ఉన్న పిల్లలకు మాత్రమే (ఇంకా వయసు రాని పిల్లలకు తర్వాతి నెలల రౌండ్లలో వేస్తారు)",
     );
     expect(rendered).not.toContain("Goat Pox");
     expect(rendered).not.toContain("December");

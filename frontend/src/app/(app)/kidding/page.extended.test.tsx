@@ -16,6 +16,7 @@ import type { BreedingRecordOut, KiddingRecordOut } from "@/api/generated/models
 import { permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
 import { addDays, farmToday, formatDate } from "@/lib/format";
+import { LANGUAGE_STORAGE_KEY, LanguageProvider } from "@/lib/i18n";
 
 import KiddingPage from "./page";
 
@@ -480,12 +481,53 @@ describe("KiddingPage", () => {
     expect(
       within(row).getByText("parity 2 · placenta not passed · mastitis suspected"),
     ).toBeInTheDocument();
-    // Recorded neonatal care joins the kid's parenthetical.
+    // Recorded neonatal care joins the kid's parenthetical. The colostrum
+    // fact is colostrum_within_2h, so the row names the 2-hour window
+    // (te-fu-01): a kid fed at 5 h is a "no".
     expect(
       within(row).getByText(
-        /\(Female, Alive, colostrum yes, navel dipped no, dam rejected\)/,
+        /\(Female, Alive, colostrum within 2 h: yes, navel dipped no, dam rejected\)/,
       ),
     ).toBeInTheDocument();
+  });
+
+  it("names the 2-hour colostrum window in the Telugu history too (te-fu-01)", async () => {
+    window.localStorage.setItem(LANGUAGE_STORAGE_KEY, "te");
+    const kid = {
+      sex: "F",
+      birth_weight: 2.2,
+      status: "ALIVE",
+      mortality_reported_at: null,
+      navel_dipped: null,
+      dam_rejected: false,
+      animal_id: null,
+      created_at: "2026-01-01T00:00:00Z",
+    } as const;
+    payload.records = [
+      makeKidding({
+        id: 31,
+        kids: [
+          { ...kid, id: 4, tag: "G-104", colostrum_within_2h: true },
+          { ...kid, id: 5, tag: "G-105", sex: "M", colostrum_within_2h: false },
+        ],
+      }),
+    ];
+    try {
+      renderWithProviders(
+        <LanguageProvider>
+          <KiddingPage />
+        </LanguageProvider>,
+      );
+      expect(
+        (await screen.findAllByText(/\(ఆడ, బతికుంది, 2 గంటల్లో జున్ను పాలు తాగింది\)/)).length,
+      ).toBeGreaterThan(0);
+      expect(
+        screen.getAllByText(/\(మగ, బతికుంది, 2 గంటల్లో జున్ను పాలు తాగలేదు\)/).length,
+      ).toBeGreaterThan(0);
+    } finally {
+      window.localStorage.clear();
+      document.documentElement.lang = "en";
+    }
   });
 
   it("renders a dash in the kids cell when a kidding has no kids", async () => {

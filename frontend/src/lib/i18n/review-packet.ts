@@ -1,0 +1,622 @@
+/**
+ * The Telugu native-review packet (te-fu-01).
+ *
+ * No native Telugu speaker wrote this catalog. frontend-01 asked for a native
+ * Telangana Telugu speaker to review every generated duty title, but a
+ * sign-off list of the keys each cluster changed never shows the reviewer the
+ * strings nobody touched (the birthing kit's scissors, buck rotation, the
+ * ectoparasite round). This module gathers every string a worker acts on in a
+ * duty, a herd round, a refusal or the kidding history, with its English
+ * source and the suspects flagged, and renders
+ * docs/i18n/telugu-review-packet.md for frontend-03's native-speaker session
+ * (UI decision 8).
+ *
+ * The committed packet is generated: scripts/build-telugu-review-packet.mjs
+ * writes it, and review-packet.test.ts fails when it differs from a fresh
+ * build, so a new or changed key cannot skip the review. A later cluster whose
+ * new strings fall outside the sections below appends them to
+ * NATIVE_REVIEW_EXTRA_KEYS, and flags what the reviewer must look at in
+ * NATIVE_REVIEW_FLAGS.
+ */
+
+import { enumCodes, enumLabel, teluguEnumLabel, type EnumKind } from "@/lib/enum-labels";
+import { interpolate } from "@/lib/i18n";
+
+import en, { type MessageKey } from "./en";
+import te from "./te";
+import { TE_CORE_TERMS, TE_PEN } from "./te-glossary";
+
+const EN = en as Readonly<Record<MessageKey, string>>;
+const TE = te as Readonly<Partial<Record<MessageKey, string>>>;
+const CATALOG_KEYS = Object.keys(en) as MessageKey[];
+
+/** The packet's path from the repository root. */
+export const REVIEW_PACKET_PATH = "docs/i18n/telugu-review-packet.md";
+
+/** The serverErrors sentences of the health and duty refusals: what a worker
+ * reads when the server refuses a health record, a herd-round change or a
+ * duty action (lib/server-error-phrases.ts maps the backend's wording here). */
+export const NATIVE_REVIEW_REFUSAL_KEYS: readonly MessageKey[] = [
+  // Health records and herd rounds.
+  "serverErrors.quarantineRoundAddition",
+  "serverErrors.nothingLeftToRecord",
+  "serverErrors.sameDayRepeat",
+  "serverErrors.nextDueShortGap",
+  "serverErrors.healthBeforePurchase",
+  "serverErrors.healthBeforePurchaseOther",
+  // Duties.
+  "serverErrors.notAssigned",
+  "serverErrors.taskNotPending",
+  "serverErrors.useLinkedForm",
+  "serverErrors.notDueYet",
+  "serverErrors.weighingNeedsWeights",
+  "serverErrors.alreadyTerminal",
+];
+
+/** Keys outside the sections below that still need the native review. A
+ * cluster that adds or changes a Telugu string elsewhere appends it here. */
+export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
+  // The batch label that tasks.batchDutyTitle shares with the batch screens.
+  "health.log.batchTarget",
+  "purchases.detail.title",
+  "picker.batch.optionLabel",
+  // The vet's own label on the health form (the vet word, below).
+  "health.form.vetLabel",
+  // health-05 and hfu-10: a pen treatment recorded in sets of 250.
+  "health.toast.chunkRecorded",
+  "health.form.alreadyRecordedLeftOut",
+  "health.form.alreadyRecordedLeftOutOne",
+  "health.form.alreadyRecordedLeftOutOpen",
+  "health.form.includeSameDayRepeats",
+  "health.validation.productForPenSets",
+  "health.validation.repeatPenTooLarge",
+  // hfu-16: a vet next-due date close to the dose, and a seller's dose.
+  "health.form.nextDueShortWarning",
+  "health.form.nextDueShortWarningOne",
+  "health.form.nextDueShortWarningRepeat",
+  "health.form.nextDueShortWarningRepeatOne",
+  "health.form.nextDueShortConfirm",
+  "health.form.givenBeforePurchase",
+  "health.form.givenBeforePurchaseHint",
+  "health.validation.beforePurchaseOnlyDose",
+  // hfu-17: a batch duty whose animals already had the dose.
+  "health.form.alreadyDosedLeftOut",
+  "health.form.alreadyDosedMarked",
+  "health.form.alreadyDosedAll",
+  "health.form.closeDutyAlreadyDosed",
+  "health.toast.dutyClosedAlreadyDosed",
+  // te-fu-01: changed here.
+  "purchases.dialog.createAnimalsHint",
+  "pagination.records",
+  "breeding.ultrasoundRedirect.description",
+  "simulation.event.class.femaleWeaner",
+  "simulation.event.class.maleWeaner",
+  "simulation.token.weaner",
+  "simulation.token.weaners",
+  "simulation.token.weaning",
+  "planner.stage.femaleWeaners",
+  "planner.stage.maleWeaners",
+];
+
+/** One thing the reviewer must look at in one row. */
+export interface ReviewFlag {
+  /** A catalog key, or an enum code as `<kind>.<CODE>` (taskCategory.KIDDING_WATCH). */
+  key: string;
+  /** Telugu the flagged value still contains. review-packet.test.ts fails
+   * once it is gone, so a fixed suspect cannot keep a stale flag. */
+  watch?: string;
+  /** What to check, in English, quoting the Telugu. */
+  note: string;
+}
+
+const NEW_HFU_02 = "New in hfu-02 (quarantine release joins open rounds); no native speaker has read it.";
+const NEW_HFU_04 = "New in hfu-04 (round cohort editor, double-dose marker); no native speaker has read it.";
+const CHANGED_HFU_04 = "Rewritten in hfu-04; no native speaker has read it.";
+const NEW_HFU_10 = "New in hfu-10 (pen treatments in sets); no native speaker has read it.";
+const NEW_HFU_16 = "New in hfu-16 (vet next-due date, seller's dose); no native speaker has read it.";
+const NEW_HFU_17 = "New in hfu-17 (batch duty already dosed); no native speaker has read it.";
+const REWRITTEN_HFU_13 = "Rewritten in hfu-13 (CCPP/HS catch-up for a released batch); no native speaker has read it.";
+const KIDDING_WATCH_HEADING =
+  "Heading 'పిల్లల గమనింపు' (watching the kids) for 'Kidding watch', while the duty chip says " +
+  "'పిల్లల కోసం గమనింపు' (taskCategory.KIDDING_WATCH). Option: 'ఈత గమనింపు' for both. Change " +
+  "kidding_watch, kidding_watch_due and the chip together.";
+
+/** The suspects, in the order the packet lists them. */
+export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
+  // ---- duty titles ----
+  {
+    key: "taskGen.move_to_pregnancy_late",
+    watch: "దాణా పెంపు",
+    note:
+      "Changed in te-fu-01 from 'పశుగ్రాసం పెంపు' (more fodder): the day-100 step-up raises the " +
+      "concentrate share from 25% to 40% (PREGNANCY_LATE feeds LACTATING_60_40).",
+  },
+  {
+    key: "taskGen.birthing_kit_check",
+    watch: "క్రిమిసంహారక మందుతో శుభ్రం చేసిన కత్తెర",
+    note:
+      "Changed in te-fu-01 from 'శుభ్రం చేసిన కత్తెర' (cleaned scissors): the Farm Manager packs " +
+      "disinfected scissors for the navel cord.",
+  },
+  { key: "taskGen.kidding_watch", watch: "పిల్లల గమనింపు:", note: KIDDING_WATCH_HEADING },
+  {
+    key: "taskGen.kidding_watch",
+    watch: "కండరాలు",
+    note:
+      "'కండరాలు (లిగమెంట్లు)': కండరాలు are muscles, not the tail-head ligaments that slacken " +
+      "before kidding. Give the crew's word.",
+  },
+  { key: "taskGen.kidding_watch_due", watch: "పిల్లల గమనింపు:", note: KIDDING_WATCH_HEADING },
+  {
+    key: "taskGen.wean_kids",
+    watch: "తల్లి మేక → {bucket}",
+    note:
+      "'తల్లి మేక → {bucket}' (doe → pen) is an arrow, not an instruction. Option: " +
+      "'తల్లి మేకను {bucket} దొడ్డికి మార్చండి'.",
+  },
+  {
+    key: "taskGen.kidding_stall_cleanout",
+    watch: "గడ్డి పరుపు",
+    note:
+      "'గడ్డి పరుపు' for bedding (frontend-01's glossary word): confirm the crew says it, or " +
+      "give their word (for example పక్క).",
+  },
+  {
+    key: "taskGen.kidding_stall_cleanout",
+    watch: "ప్రసూతి గది",
+    note: "'ప్రసూతి గది' calls the kidding stall a room; the pens are దొడ్లు everywhere else.",
+  },
+  {
+    key: "taskGen.young_stock_first_dose_round",
+    watch: "తర్వాతి నెలల రౌండ్లలో",
+    note:
+      "Changed in te-fu-01 from 'తర్వాతి నెల రౌండ్‌లో' (next month's round): a kid too young " +
+      "now may wait several months.",
+  },
+  { key: "taskGen.quarantine_release_catch_up_round", note: NEW_HFU_02 },
+  {
+    key: "taskGen.ectoparasite_spray_round",
+    watch: "బాహ్య పరాన్నజీవి",
+    note:
+      "'బాహ్య పరాన్నజీవి' (ectoparasite) is textbook Telugu. Name what the crew sprays for " +
+      "(ticks and lice: గోమార్లు, పేలు).",
+  },
+  {
+    key: "taskGen.buck_rotation",
+    watch: "అంతఃసంతాన నిర్వహణ",
+    note:
+      "'అంతఃసంతాన నిర్వహణ' (inbreeding management) is textbook Telugu. Give the crew's " +
+      "phrasing (for example, so that a buck does not cover his own daughters).",
+  },
+  {
+    key: "taskGen.quarantine_fmd_vaccine",
+    watch: "నిష్క్రియ రకం",
+    note: "'నిష్క్రియ రకం' for a killed (inactivated) vaccine is bookish; check what the vet and crew say.",
+  },
+  {
+    key: "taskGen.quarantine_release",
+    watch: "{bucket} కు",
+    note:
+      "'{bucket} కు' leaves the case ending loose after the pen's name (it reads " +
+      "'ఫౌండేషన్ కు విడుదల'); the move duties say '{bucket} దొడ్డికి'. Option: " +
+      "'{bucket} దొడ్డికి విడుదల'.",
+  },
+  {
+    key: "tasks.batchDutyTitle",
+    watch: "[బ్యాచ్ #{batch_id}]",
+    note:
+      "The batch label in front of every quarantine duty. If 'బ్యాచ్' changes, change " +
+      "health.log.batchTarget, purchases.detail.title and picker.batch.optionLabel with it " +
+      "(section 9).",
+  },
+  // ---- herd rounds ----
+  { key: "health.round.explainer", note: CHANGED_HFU_04 },
+  { key: "health.round.add", note: CHANGED_HFU_04 },
+  { key: "health.round.addAnimal", note: CHANGED_HFU_04 },
+  { key: "health.round.youngStockNoteOne", note: NEW_HFU_04 },
+  { key: "health.round.youngStockNoteGap", note: NEW_HFU_04 },
+  { key: "health.round.youngStockNoteGapOne", note: NEW_HFU_04 },
+  { key: "health.round.quarantineNote", note: REWRITTEN_HFU_13 },
+  { key: "health.round.quarantineNoteOne", note: REWRITTEN_HFU_13 },
+  { key: "health.round.quarantineNoteClosed", note: NEW_HFU_02 },
+  { key: "health.round.quarantineNoteClosedOne", note: NEW_HFU_02 },
+  { key: "health.round.quarantineNoteLater", note: NEW_HFU_02 },
+  { key: "health.round.quarantineNoteLaterOne", note: NEW_HFU_02 },
+  {
+    key: "health.round.finishPendingChange",
+    watch: "నమోదు చేసే ముందు",
+    note: "Changed in te-fu-01 from 'రికార్డ్ చేసే ముందు': recording is నమోదు everywhere else.",
+  },
+  { key: "health.round.alsoAskedBy", note: NEW_HFU_04 },
+  { key: "health.round.alsoAskedByBatch", note: NEW_HFU_17 },
+  { key: "health.round.alsoAskedByBatchCombined", note: NEW_HFU_17 },
+  { key: "health.round.quarantineAddWarning", note: REWRITTEN_HFU_13 },
+  { key: "health.round.quarantineAddWarningLater", note: NEW_HFU_04 },
+  { key: "health.round.quarantineAddOverlap", note: NEW_HFU_17 },
+  {
+    key: "health.round.quarantineAddConfirm",
+    watch: "పశువైద్యుడు",
+    note: `${NEW_HFU_04} The vet is 'పశువైద్యుడు' here and 'వెట్' in the duty titles: see health.form.vetLabel.`,
+  },
+  {
+    key: "health.round.targetLeft",
+    watch: "వెళ్లిపోయింది",
+    note:
+      "New in hfu-07. 'మంద నుండి వెళ్లిపోయింది' (left the herd) is a soft euphemism for a dead " +
+      "animal; confirm the crew reads it as dead, sold or culled ({status} is మరణించింది, " +
+      "అమ్మబడింది or తొలగించబడింది).",
+  },
+  // ---- health form sets ----
+  { key: "health.form.penSetProgress", note: NEW_HFU_10 },
+  { key: "health.form.penSetProgressOpen", note: NEW_HFU_10 },
+  { key: "health.form.penSetRecordedNote", note: NEW_HFU_10 },
+  // ---- refusals ----
+  { key: "serverErrors.quarantineRoundAddition", note: NEW_HFU_04 },
+  { key: "serverErrors.nothingLeftToRecord", note: NEW_HFU_17 },
+  { key: "serverErrors.sameDayRepeat", note: NEW_HFU_10 },
+  { key: "serverErrors.nextDueShortGap", note: NEW_HFU_16 },
+  { key: "serverErrors.healthBeforePurchase", note: NEW_HFU_16 },
+  { key: "serverErrors.healthBeforePurchaseOther", note: NEW_HFU_16 },
+  // ---- kidding history ----
+  {
+    key: "kidding.history.colostrumYes",
+    watch: "2 గంటల్లో",
+    note:
+      "Changed in te-fu-01: the fact is colostrum within 2 h of birth (colostrum_within_2h). " +
+      "తాగింది / తాగలేదు says whether the kid drank it; do not change it to 'జున్ను పాలు " +
+      "ఇవ్వలేదు' (frontend-06, fe-i18n-telugu-15).",
+  },
+  {
+    key: "kidding.history.colostrumNo",
+    watch: "2 గంటల్లో",
+    note: "Changed in te-fu-01, with colostrumYes: a kid fed colostrum after 2 h is a 'no'.",
+  },
+  // ---- duty categories ----
+  {
+    key: "taskCategory.KIDDING_WATCH",
+    watch: "పిల్లల కోసం గమనింపు",
+    note: "Pairs with the kidding_watch headings 'పిల్లల గమనింపు'. Option: 'ఈత గమనింపు' for both; change together.",
+  },
+  {
+    key: "taskCategory.KIDDING_DUE",
+    watch: "పిల్లల పుట్టుక",
+    note: "The kidding page and the kidding_due title say ప్రసవం.",
+  },
+  {
+    key: "taskCategory.SPRAYING",
+    watch: "పిచికలు",
+    note: "పిచికలు are sparrows; spraying is పిచికారీ (fe-i18n-telugu-13, frontend-06).",
+  },
+  {
+    key: "taskCategory.DISINFECTION",
+    watch: "వ్యాధి నివారణ శుభ్రం",
+    note: "The duty titles say క్రిమిసంహారం for disinfect; this chip says 'disease-prevention cleaning' (frontend-06).",
+  },
+  {
+    key: "taskCategory.REBREED",
+    watch: "తిరిగి సంతానం",
+    note: "'Again offspring', not 'breed again' (fe-i18n-telugu-13, frontend-06).",
+  },
+  {
+    key: "taskCategory.INSURANCE",
+    watch: "భీమా",
+    note: "Insurance is spelled బీమా in other values (fe-i18n-telugu-15).",
+  },
+  // ---- mortality causes ----
+  {
+    key: "mortalityCause.ENTEROTOXAEMIA",
+    watch: "ఎంటరోటాక్సీమియా",
+    note: "The vaccine programme calls it చిటుకు రోగం (ET).",
+  },
+  {
+    key: "mortalityCause.GOAT_POX_SUSPECTED",
+    watch: "మేక మచ్చలు",
+    note: "'Goat spots': the duty titles say మేకల మశూచి (fe-i18n-telugu-13, frontend-06).",
+  },
+  {
+    key: "mortalityCause.COCCIDIOSIS",
+    watch: "కొక్సిడియోసిస్",
+    note: "Spelled కాక్సిడియోసిస్ in the kids' coccidiosis duty.",
+  },
+  {
+    key: "mortalityCause.PREDATION",
+    watch: "సంహారం",
+    note: "Reads as slaughter; the cause is an attack by dogs or wild animals (fe-i18n-telugu-13, frontend-06).",
+  },
+  {
+    key: "mortalityCause.DYSTOCIA",
+    watch: "కష్టపడిన ప్రసవం",
+    note: "Awkward; fe-i18n-telugu-13 proposes 'కష్ట ప్రసవం' (frontend-06).",
+  },
+  // ---- other keys ----
+  {
+    key: "health.form.vetLabel",
+    watch: "వెట్",
+    note:
+      "The vet is 'వెట్' here and in the duty titles, 'పశువైద్యుడు' in the herd-round and " +
+      "health-form warnings (hfu-04, hfu-16, hfu-17). Pick one word.",
+  },
+  { key: "health.form.alreadyRecordedLeftOut", note: NEW_HFU_10 },
+  { key: "health.form.alreadyRecordedLeftOutOne", note: NEW_HFU_10 },
+  { key: "health.form.alreadyRecordedLeftOutOpen", note: NEW_HFU_10 },
+  { key: "health.form.includeSameDayRepeats", note: NEW_HFU_10 },
+  { key: "health.validation.productForPenSets", note: NEW_HFU_10 },
+  { key: "health.validation.repeatPenTooLarge", note: NEW_HFU_10 },
+  { key: "health.form.nextDueShortWarning", note: NEW_HFU_16 },
+  { key: "health.form.nextDueShortWarningOne", note: NEW_HFU_16 },
+  { key: "health.form.nextDueShortWarningRepeat", note: NEW_HFU_16 },
+  { key: "health.form.nextDueShortWarningRepeatOne", note: NEW_HFU_16 },
+  { key: "health.form.nextDueShortConfirm", note: NEW_HFU_16 },
+  {
+    key: "health.form.givenBeforePurchase",
+    watch: "రికార్డు",
+    note:
+      `${NEW_HFU_16} 'అమ్మకందారు రికార్డు' (the seller's record): a record is నమోదు ` +
+      "elsewhere, but this is the seller's own card, so రికార్డు may be right.",
+  },
+  { key: "health.form.givenBeforePurchaseHint", note: NEW_HFU_16 },
+  { key: "health.validation.beforePurchaseOnlyDose", note: NEW_HFU_16 },
+  { key: "health.form.alreadyDosedLeftOut", note: NEW_HFU_17 },
+  { key: "health.form.alreadyDosedMarked", note: NEW_HFU_17 },
+  { key: "health.form.alreadyDosedAll", note: NEW_HFU_17 },
+  { key: "health.form.closeDutyAlreadyDosed", note: NEW_HFU_17 },
+  { key: "health.toast.dutyClosedAlreadyDosed", note: NEW_HFU_17 },
+  {
+    key: "purchases.dialog.createAnimalsHint",
+    watch: "మేకల మశూచి",
+    note: "Changed in te-fu-01 from 'మేక మచ్చలు' (goat spots) to the duty titles' మేకల మశూచి.",
+  },
+  {
+    key: "pagination.records",
+    watch: "నమోదులు",
+    note: "Changed in te-fu-01 from 'రికార్డ్‌లు'.",
+  },
+  {
+    key: "breeding.ultrasoundRedirect.description",
+    watch: "సంతానోత్పత్తి నమోదు",
+    note: "Changed in te-fu-01 from 'బ్రీడింగ్ రికార్డ్'.",
+  },
+  ...(
+    [
+      "simulation.event.class.femaleWeaner",
+      "simulation.event.class.maleWeaner",
+      "simulation.token.weaner",
+      "simulation.token.weaners",
+      "planner.stage.femaleWeaners",
+      "planner.stage.maleWeaners",
+    ] as const
+  ).map((key) => ({
+    key,
+    watch: "పాలు మానిన",
+    note: "Changed in te-fu-01 from 'పాలవిడిచిన మేక(లు)': a weaner is a weaned kid, పాలు మానిన పిల్ల.",
+  })),
+  {
+    key: "simulation.token.weaning",
+    watch: "పాలు మాన్పించడం",
+    note: "Changed in te-fu-01 from 'పాల విడిచడం', to the weaning duty's word.",
+  },
+];
+
+/** One row of the packet. */
+export interface ReviewRow {
+  key: string;
+  en: string;
+  /** Undefined when the key has no Telugu and the English shows. */
+  te: string | undefined;
+  flags: readonly string[];
+}
+
+interface Section {
+  title: string;
+  about: string;
+  rows: ReviewRow[];
+}
+
+function flagsFor(key: string, te: string | undefined): string[] {
+  const notes = NATIVE_REVIEW_FLAGS.filter((flag) => flag.key === key).map((flag) => flag.note);
+  return te === undefined ? ["No Telugu yet: the English shows.", ...notes] : notes;
+}
+
+function catalogRow(key: MessageKey): ReviewRow {
+  const value = TE[key];
+  return { key, en: EN[key], te: value, flags: flagsFor(key, value) };
+}
+
+function enumRows(kind: EnumKind): ReviewRow[] {
+  return enumCodes(kind).map((code) => {
+    const key = `${kind}.${code}`;
+    const value = teluguEnumLabel(kind, code);
+    return { key, en: enumLabel(kind, code, "en"), te: value, flags: flagsFor(key, value) };
+  });
+}
+
+function withPrefix(...prefixes: readonly string[]): MessageKey[] {
+  return CATALOG_KEYS.filter((key) => prefixes.some((prefix) => key.startsWith(prefix)));
+}
+
+/** The packet's sections, in order, with their rows. */
+export function reviewSections(): readonly Section[] {
+  return [
+    {
+      title: "Duty titles",
+      about:
+        "The title of every duty the app generates (taskGen.*), on the duty board and the worker " +
+        "tablet, and the batch label in front of each quarantine duty (tasks.batchDutyTitle).",
+      rows: [...withPrefix("taskGen."), "tasks.batchDutyTitle" as const].map(catalogRow),
+    },
+    {
+      title: "Herd rounds",
+      about: "The herd-round panel on the health page (health.round.*): who a round lists, and why.",
+      rows: withPrefix("health.round.").map(catalogRow),
+    },
+    {
+      title: "Pen treatments in sets",
+      about: "A pen treatment of more than 250 animals is reviewed and recorded in sets (health.form.chunk*, health.form.penSet*).",
+      rows: withPrefix("health.form.chunk", "health.form.penSet").map(catalogRow),
+    },
+    {
+      title: "Voiding a health record",
+      about: "Voiding a wrong health record (health.void.*).",
+      rows: withPrefix("health.void.").map(catalogRow),
+    },
+    {
+      title: "Health and duty refusals",
+      about:
+        "What the worker reads when the server refuses a health record, a herd-round change or a " +
+        "duty action (serverErrors.*).",
+      rows: NATIVE_REVIEW_REFUSAL_KEYS.map(catalogRow),
+    },
+    {
+      title: "Kidding history",
+      about: "The recent-kiddings table and its facts (kidding.history.*).",
+      rows: withPrefix("kidding.history.").map(catalogRow),
+    },
+    {
+      title: "Duty categories",
+      about: "The category chip on every duty and the duty filter (enum-labels.ts, taskCategory).",
+      rows: enumRows("taskCategory"),
+    },
+    {
+      title: "Mortality causes",
+      about: "The coded cause of death a manager picks when an animal dies (enum-labels.ts, mortalityCause).",
+      rows: enumRows("mortalityCause"),
+    },
+    {
+      title: "Other keys",
+      about:
+        "Strings outside the sections above that a cluster added or changed (NATIVE_REVIEW_EXTRA_KEYS " +
+        "in frontend/src/lib/i18n/review-packet.ts).",
+      rows: NATIVE_REVIEW_EXTRA_KEYS.map(catalogRow),
+    },
+  ];
+}
+
+/** A catalog or enum value as one Markdown table cell: the table's separator
+ * and the characters that would start markup are escaped. An underscore inside
+ * a placeholder ({age_months}) cannot start emphasis, so it stays readable. */
+export function markdownCell(text: string): string {
+  return text
+    .replace(/\\/g, "\\\\")
+    .replace(/([|<*`])/g, "\\$1")
+    .replace(/\s*\r?\n\s*/g, " ");
+}
+
+/** A flag note as a cell: notes are written for the packet, so only the
+ * table's own separator is escaped. */
+function noteCell(notes: readonly string[]): string {
+  return notes.map((note) => note.replace(/\|/g, "\\|")).join(" · ");
+}
+
+function penLabel(code: string): string {
+  return enumLabel("bucket", code, "te");
+}
+
+/** A few titles as the tablet shows them, with real values in the placeholders. */
+function examples(): string[] {
+  const rendered = (key: MessageKey, args: Record<string, string | number>) =>
+    interpolate(TE[key] ?? EN[key], args);
+  const releaseTitle = rendered("taskGen.quarantine_release", { bucket: penLabel("FOUNDATION") });
+  return [
+    rendered("taskGen.move_to_pregnancy_late", { tag: "G-101", bucket: penLabel("PREGNANCY_LATE") }),
+    rendered("taskGen.wean_kids", { tag: "G-101", bucket: penLabel("RESTING") }),
+    rendered("tasks.batchDutyTitle", { batch_id: 12, title: releaseTitle }),
+    rendered("taskGen.young_stock_first_dose_round", {
+      age_months: 3,
+      month: TE["taskGen.month.12"] ?? EN["taskGen.month.12"],
+      year: 2026,
+      components: [
+        "taskGen.programme.fmd",
+        "taskGen.programme.ppr",
+        "taskGen.programme.goat_pox",
+      ]
+        .map((key) => TE[key as MessageKey] ?? EN[key as MessageKey])
+        .join(", "),
+    }),
+  ];
+}
+
+function header(sections: readonly Section[]): string[] {
+  const rows = sections.flatMap((section) => section.rows);
+  const flagged = rows.filter((row) => row.flags.length > 0).length;
+  const { herd, heat, withdrawal, duty, dip, farm, recordDetails } = TE_CORE_TERMS;
+  return [
+    "# Telugu native-review packet",
+    "",
+    "Every Telugu string a worker acts on in a duty, a herd round, a refusal or the kidding",
+    "history, with its English source. No native Telugu speaker wrote these strings: the",
+    "agents that did used the glossary below. This packet is for frontend-03's native-speaker",
+    "session (UI decision 8), which reviews every row, not only the flagged ones.",
+    "",
+    "**Generated: do not edit.** `frontend/scripts/build-telugu-review-packet.mjs` builds this",
+    "file from `frontend/src/lib/i18n/en.ts`, `te.ts` and `frontend/src/lib/enum-labels.ts`,",
+    "and `frontend/src/lib/i18n/review-packet.test.ts` fails when it differs from a fresh",
+    "build, so a new or changed string cannot skip the review. After a catalog change, run",
+    "`node scripts/build-telugu-review-packet.mjs` from `frontend/`. Corrections go into",
+    "`te.ts` (a glossary word into `te-glossary.ts`), then rebuild.",
+    "",
+    "## The gate before release to workers (UI decision 8)",
+    "",
+    "1. **Crew word test.** Fifteen minutes in the shed with 5 crew members. A word passes",
+    "   when 4 of 5 name it or pick it unaided. Test the pen word first: " +
+      `${TE_PEN.one} / ${TE_PEN.many}.`,
+    "   If it fails, or reads as 'toilet', switch to కొట్టం / కొట్టాలు (te-glossary.ts lists",
+    "   every form to replace).",
+    "2. **Second reviser.** A second native Telangana Telugu speaker, not the first reviewer,",
+    "   revises every row (ISO 17100 5.3.3).",
+    "3. **360 px tablet screenshots.** Both reviewers sign off the Telugu screens at 360 px",
+    "   width: the worker board, the duty list, the herd-round panel and the kidding history.",
+    "4. **Manual IME check** on a real Android phone (Gboard Telugu) and on an iPad. On the",
+    "   health page, open a herd round's panel, type a Telugu reason, commit each word with",
+    "   Enter, and confirm that nothing posts until the final Enter",
+    "   (`health-round-progress.tsx`, `onReasonKeyDown`).",
+    "",
+    "Record the results in the sign-off notes, not in this file: both reviewers' names and",
+    "dates, the word-test tally, the IME check on each device, the screenshots, and every",
+    "correction.",
+    "",
+    "## The glossary in force",
+    "",
+    `- Pen: ${TE_PEN.one} / ${TE_PEN.many}, provisional until the crew word test.`,
+    `- Herd: ${herd.word}. Heat: ${heat.word}. Medicine withdrawal: ${withdrawal.word}.`,
+    `- Duty: ${duty.word} / ${duty.many}. Dip: ${dip.word}డం. Farm: ${farm.word} (never a form).`,
+    `- Opening a form: ${recordDetails.word}.`,
+    "- The husbandry words (udder, colostrum, weaning, disinfect, Goat Pox and the rest) are",
+    "  pinned by `TERM_RULES` in `frontend/src/lib/i18n/glossary.test.ts`.",
+    "",
+    "## How to read a row",
+    "",
+    "- **Key**: the catalog key, or the enum code. **English**: the source. **Telugu**: what",
+    "  the worker sees. **Flag**: why to look twice; a blank flag still needs the review.",
+    "- Braces are filled in at run time: `{tag}` an ear tag (G-101), `{bucket}` a pen's name",
+    "  (గర్భం B, ప్రసూతి), `{date}` and `{kidding_date}` a date, `{month} {year}` the round's",
+    "  month, `{components}` vaccine names, `{count}` a number. Check the case ending after a",
+    "  brace, and that a `One` or `_one` key reads in the singular.",
+    "- Some titles as the tablet shows them:",
+    ...examples().map((line) => `  - ${markdownCell(line)}`),
+    "",
+    `${rows.length} rows, ${flagged} flagged.`,
+  ];
+}
+
+function sectionLines(section: Section, index: number): string[] {
+  const lines = [`## ${index + 1}. ${section.title}`, "", section.about, ""];
+  if (section.rows.length === 0) {
+    return [...lines, "No keys yet. They join this section when a change adds them."];
+  }
+  return [
+    ...lines,
+    "| Key | English | Telugu | Flag |",
+    "| --- | --- | --- | --- |",
+    ...section.rows.map(
+      (row) =>
+        `| \`${row.key}\` | ${markdownCell(row.en)} | ${row.te === undefined ? "—" : markdownCell(row.te)} | ${noteCell(row.flags)} |`,
+    ),
+  ];
+}
+
+/** The whole packet, as docs/i18n/telugu-review-packet.md holds it. */
+export function buildTeluguReviewPacket(): string {
+  const sections = reviewSections();
+  const body = sections.flatMap((section, index) => ["", ...sectionLines(section, index)]);
+  return `${[...header(sections), ...body].join("\n")}\n`;
+}

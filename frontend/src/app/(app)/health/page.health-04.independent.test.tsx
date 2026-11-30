@@ -51,7 +51,7 @@ beforeAll(() => {
 });
 
 const HINT = "Finish or clear the change to the round list before recording.";
-const HINT_TE = "రికార్డ్ చేసే ముందు రౌండ్ జాబితాలో మార్పును పూర్తి చేయండి లేదా తీసివేయండి.";
+const HINT_TE = "నమోదు చేసే ముందు రౌండ్ లిస్టులో చేసిన మార్పును పూర్తి చేయండి లేదా తీసివేయండి.";
 
 const herdTask: TaskOut = {
   id: 12, title: "Herd PPR round", title_key: null, title_args: {}, due_date: farmToday(),

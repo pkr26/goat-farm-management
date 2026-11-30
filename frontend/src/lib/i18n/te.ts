@@ -11,8 +11,14 @@
  * udder పొదుగు (జొన్న is sorghum), tail-head తోక మొదలు, bedding గడ్డి పరుపు
  * (గడ్డపార is a crowbar), feed bunks దాణా తొట్లు, weigh sling బరువు తూచే జోలె,
  * colostrum జున్ను పాలు, placenta మాయ, mastitis పొదుగు వాపు, weaning పాలు
- * మాన్పించడం, hoof గిట్ట, concentrate దాణా, subcutaneous చర్మం కింద,
- * tablet టాబ్లెట్ and PIN పిన్.
+ * మాన్పించడం (a weaned kid పాలు మానిన పిల్ల), hoof గిట్ట, concentrate దాణా,
+ * subcutaneous చర్మం కింద, tablet టాబ్లెట్, PIN పిన్, and (te-fu-01)
+ * disinfect క్రిమిసంహారం and Goat Pox మేకల మశూచి.
+ *
+ * Every string a worker acts on in a duty, a herd round, a refusal or the
+ * kidding history is in the native-review packet
+ * (docs/i18n/telugu-review-packet.md, built by review-packet.ts): after
+ * changing one, run `node scripts/build-telugu-review-packet.mjs`.
  *
  * Core terms are pinned by te-glossary.ts and glossary.test.ts (frontend-03):
  * pen దొడ్డి / దొడ్లు (provisional until the crew word test; never పెంట, a
@@ -67,7 +73,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "pagination.previous": "వెనుకకు",
   "pagination.next": "ముందుకు",
   "pagination.ariaLabel": "{label} పుటల మార్పు",
-  "pagination.records": "రికార్డ్‌లు",
+  "pagination.records": "నమోదులు",
   "pagination.showing": "{total} {label}లో {first}–{last} చూపుతున్నాం",
   "nav.farmSwitcherLabel": "ఫారం మార్చు — ప్రస్తుతం: {farm}",
 
@@ -481,9 +487,9 @@ const te: Partial<Record<MessageKey, string>> = {
   "taskGen.pre_kidding_vaccine_booster": "ప్రసూతికి ముందు ET+TT టీకా బూస్టర్: {tag}",
   "taskGen.move_to_delivery": "{tag} ను {bucket} దొడ్డికి మార్చండి (సుమారు 2 వారాల్లో ప్రసవం)",
   "taskGen.move_to_pregnancy_late":
-    "{tag} ను {bucket} దొడ్డికి మార్చండి (గర్భం 100వ రోజు — పశుగ్రాసం పెంపు)",
+    "{tag} ను {bucket} దొడ్డికి మార్చండి (గర్భం 100వ రోజు — దాణా పెంపు)",
   "taskGen.birthing_kit_check":
-    "జనన కిట్ సరిచూడటం: {tag} — {kidding_date} నాటికి — 7% అయోడిన్+కప్పు, తువ్వాళ్లు, శుభ్రం చేసిన కత్తెర, లూబ్రికెంట్, గ్లౌజులు, లాంప్, థర్మామీటర్, ట్యూబ్+సిరంజి, జున్ను పాలు+ఎలక్ట్రోలైట్లు, బరువు తూచే జోలె, చెవి ట్యాగులు+అప్లికేటర్",
+    "జనన కిట్ సరిచూడటం: {tag} — {kidding_date} నాటికి — 7% అయోడిన్+కప్పు, తువ్వాళ్లు, క్రిమిసంహారక మందుతో శుభ్రం చేసిన కత్తెర, లూబ్రికెంట్, గ్లౌజులు, లాంప్, థర్మామీటర్, ట్యూబ్+సిరంజి, జున్ను పాలు+ఎలక్ట్రోలైట్లు, బరువు తూచే జోలె, చెవి ట్యాగులు+అప్లికేటర్",
   "taskGen.kidding_watch":
     "పిల్లల గమనింపు: {tag} ({kidding_date} నాటికి) — పొదుగు నిండిందా, తోక మొదలు దగ్గర కండరాలు (లిగమెంట్లు) వదులయ్యాయా, యోని నుంచి స్రావం వస్తుందా చూడండి",
   "taskGen.kidding_watch_due":
@@ -510,7 +516,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "taskGen.goat_pox_round": "మేకల మశూచి (గోట్ పాక్స్) రౌండ్ ({year})",
   "taskGen.ccpp_round": "CCPP రౌండ్ ({year})",
   "taskGen.young_stock_first_dose_round":
-    "మేక పిల్లలకు {age_months} నెలల మొదటి టీకాలు ({month} {year}): {components} — లిస్టులో ఉన్న పిల్లలకు మాత్రమే (ఇంకా వయసు రాని పిల్లలకు తర్వాతి నెల రౌండ్‌లో వేస్తారు)",
+    "మేక పిల్లలకు {age_months} నెలల మొదటి టీకాలు ({month} {year}): {components} — లిస్టులో ఉన్న పిల్లలకు మాత్రమే (ఇంకా వయసు రాని పిల్లలకు తర్వాతి నెలల రౌండ్లలో వేస్తారు)",
   "taskGen.young_stock_booster_round":
     "బూస్టర్ టీకా రౌండ్ ({month} {year}): {components} — లిస్టులో ఉన్న మేకలకు మాత్రమే (వాటికి రెండో డోసు సమయం వచ్చింది; ఈ మధ్యే మొదటి డోసు పడిన మేకలకు ఇంకా సమయం రాలేదు)",
   "taskGen.quarantine_release_catch_up_round":
@@ -1049,8 +1055,8 @@ const te: Partial<Record<MessageKey, string>> = {
   "simulation.event.kind.sale": "అమ్మకం",
   "simulation.event.class.femaleYoung": "ఆడ {young}",
   "simulation.event.class.maleYoung": "మగ {young}",
-  "simulation.event.class.femaleWeaner": "ఆడ పాలవిడిచిన మేక",
-  "simulation.event.class.maleWeaner": "మగ పాలవిడిచిన మేక",
+  "simulation.event.class.femaleWeaner": "పాలు మానిన ఆడ పిల్ల",
+  "simulation.event.class.maleWeaner": "పాలు మానిన మగ పిల్ల",
   "simulation.event.class.femaleGrower": "ఆడ ఎదిగే మేక",
   "simulation.event.class.maleGrower": "మగ ఎదిగే మేక",
   "simulation.events.title": "మంద సంఘటనలు",
@@ -1450,9 +1456,9 @@ const te: Partial<Record<MessageKey, string>> = {
   "simulation.token.variation": "మార్పు",
   "simulation.token.vet": "పశువైద్య",
   "simulation.token.water": "నీరు",
-  "simulation.token.weaner": "పాలవిడిచిన మేక",
-  "simulation.token.weaners": "పాలవిడిచిన మేకలు",
-  "simulation.token.weaning": "పాల విడిచడం",
+  "simulation.token.weaner": "పాలు మానిన పిల్ల",
+  "simulation.token.weaners": "పాలు మానిన పిల్లలు",
+  "simulation.token.weaning": "పాలు మాన్పించడం",
   "simulation.token.weight": "బరువు",
   "simulation.token.within": "లోపల",
   "simulation.token.working": "వర్కింగ్",
@@ -2559,8 +2565,8 @@ const te: Partial<Record<MessageKey, string>> = {
   "planner.stage.month": "నెల",
   "planner.stage.femaleKids": "ఆడ పిల్లలు",
   "planner.stage.maleKids": "మగ పిల్లలు",
-  "planner.stage.femaleWeaners": "ఆడ పాలవిడిచిన మేకలు",
-  "planner.stage.maleWeaners": "మగ పాలవిడిచిన మేకలు",
+  "planner.stage.femaleWeaners": "పాలు మానిన ఆడ పిల్లలు",
+  "planner.stage.maleWeaners": "పాలు మానిన మగ పిల్లలు",
   "planner.stage.femaleGrowers": "ఆడ ఎదిగే మేకలు",
   "planner.stage.maleGrowers": "మగ ఎదిగే మేకలు",
   "planner.stage.openDoes": "ఖాళీ ఆడ మేకలు",
@@ -2680,7 +2686,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "purchases.detail.paginationLabel": "మేకలు",
   "purchases.dialog.title": "కొత్త కొనుగోలు బ్యాచ్",
   "purchases.dialog.createAnimalsHint":
-    "మేక స్టబ్‌లు మరియు 45-రోజుల, 11-దశల క్వారంటైన్ ప్రోటోకాల్ (రాక తనిఖీ → విశ్రాంతి/ఎలక్ట్రోలైట్లు → పురుగుల మందు → లివర్ టానిక్+AD3E → PPR → ET+TT → మేక మచ్చలు → FMD → 13వ రోజు మల పరీక్ష → 30వ రోజు మల పరీక్ష → 45వ రోజు పాద స్నానం/విడుదల) ఆటోమేటిక్‌గా సృష్టించబడతాయి. ",
+    "మేక స్టబ్‌లు మరియు 45-రోజుల, 11-దశల క్వారంటైన్ ప్రోటోకాల్ (రాక తనిఖీ → విశ్రాంతి/ఎలక్ట్రోలైట్లు → పురుగుల మందు → లివర్ టానిక్+AD3E → PPR → ET+TT → మేకల మశూచి → FMD → 13వ రోజు మల పరీక్ష → 30వ రోజు మల పరీక్ష → 45వ రోజు పాద స్నానం/విడుదల) ఆటోమేటిక్‌గా సృష్టించబడతాయి. ",
   "purchases.dialog.noAnimalsHint":
     "మేక స్టబ్ సృష్టి ఆఫ్‌లో ఉన్నప్పుడు, ఇది బ్యాచ్ మరియు కొనుగోలు ఖర్చును మాత్రమే నమోదు చేస్తుంది; క్వారంటైన్ ప్రోటోకాల్ పనులు సృష్టించబడవు. ",
   "purchases.dialog.expenseHint":
@@ -3210,7 +3216,7 @@ const te: Partial<Record<MessageKey, string>> = {
 
   // ---------- breeding page ----------
   "breeding.title": "సంతానోత్పత్తి",
-  "breeding.ultrasoundRedirect.description": "ఈ బ్రీడింగ్ రికార్డ్ కోసం అల్ట్రాసౌండ్ తనిఖీ తెరుచుకుంటోంది…",
+  "breeding.ultrasoundRedirect.description": "ఈ సంతానోత్పత్తి నమోదు కోసం అల్ట్రాసౌండ్ తనిఖీ తెరుచుకుంటోంది…",
   "breeding.ultrasoundRedirect.loading": "అల్ట్రాసౌండ్ తనిఖీ లోడ్ అవుతోంది…",
   "breeding.description": "సంతానోత్పత్తి నమోదులు, అల్ట్రాసౌండ్ తనిఖీలు మరియు గర్భ ఫలితాలు.",
   "breeding.add": "సంతానోత్పత్తి జోడించండి",
@@ -3377,8 +3383,8 @@ const te: Partial<Record<MessageKey, string>> = {
   "kidding.history.placentaYes": "మాయ పడింది",
   "kidding.history.placentaNo": "మాయ పడలేదు",
   "kidding.history.mastitisFact": "పొదుగు వాపు (మాస్టైటిస్) అనుమానం",
-  "kidding.history.colostrumYes": "జున్ను పాలు తాగింది",
-  "kidding.history.colostrumNo": "జున్ను పాలు తాగలేదు",
+  "kidding.history.colostrumYes": "2 గంటల్లో జున్ను పాలు తాగింది",
+  "kidding.history.colostrumNo": "2 గంటల్లో జున్ను పాలు తాగలేదు",
   "kidding.history.navelYes": "బొడ్డు తాడు అయోడిన్‌లో ముంచారు",
   "kidding.history.navelNo": "బొడ్డు తాడు అయోడిన్‌లో ముంచలేదు",
   "kidding.history.damRejected": "తల్లి తిరస్కరించింది",
@@ -3571,7 +3577,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "health.round.nothingToStart": "ఈ రౌండ్‌లో ఇంకా ఏ మేకనూ చేర్చలేం: కొనుగోలు బ్యాచ్ క్వారంటైన్‌లో ఉన్న మేకలకు బ్యాచ్ షెడ్యూల్ ప్రకారం, చిన్న పిల్లలకు మేక పిల్లల టీకా రౌండ్ల ప్రకారం టీకాలు వేస్తారు.",
   "health.round.bucket": "దొడ్డి: {bucket}",
   "health.round.coveredEarlier": "ముందే ఇచ్చిన మోతాదుతో పూర్తైనవి: {components}",
-  "health.round.finishPendingChange": "రికార్డ్ చేసే ముందు రౌండ్ జాబితాలో మార్పును పూర్తి చేయండి లేదా తీసివేయండి.",
+  "health.round.finishPendingChange": "నమోదు చేసే ముందు రౌండ్ లిస్టులో చేసిన మార్పును పూర్తి చేయండి లేదా తీసివేయండి.",
   "health.round.alsoAskedBy": "{component} కోసం “{round}”లో కూడా ఉంది: ఒక్కసారే వేయండి, ఏ రౌండ్‌లోనైనా నమోదు చేయండి.",
   "health.round.alsoAskedByBatch": "దీని బ్యాచ్ పని “{duty}” ({date} న) కూడా {component} వేస్తుంది: ఒక్కసారే వేయండి. ఇక్కడ నమోదు చేస్తే, ఆ పనిలో ఈ మేకను వదిలేస్తారు.",
   "health.round.alsoAskedByBatchCombined": "దీని బ్యాచ్ పని “{duty}” ({date} న) {component} ను ధనుర్వాతం టీకాతో కలిపి వేస్తుంది: ఇక్కడ {component} వేసే ముందు పశువైద్యుడిని అడగండి.",

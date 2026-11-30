@@ -74,8 +74,15 @@ const TERM_RULES: readonly TermRule[] = [
   },
   // A bare మాస్టైటిస్ gives a Telugu-only worker no udder cue at all.
   { term: "mastitis", source: /\bmastitis\b/i, canonical: "పొదుగు వాపు", banned: [] },
-  // 'పాలు తొలగించండి' reads as 'remove the milk'; weaning is పాలు మాన్పించడం.
-  { term: "wean", source: /\bwean(s|ed|ing)?\b/i, canonical: "", banned: ["పాలు తొలగి"] },
+  // 'పాలు తొలగించండి' reads as 'remove the milk'; weaning is పాలు మాన్పించడం,
+  // and a weaned kid (a weaner) is పాలు మానిన పిల్ల: మాన covers both. The
+  // planner and simulation said పాలవిడిచిన / పాల విడిచడం (te-fu-01).
+  {
+    term: "wean",
+    source: /\bwean(s|ed|ing|ers?)?\b/i,
+    canonical: "మాన",
+    banned: ["పాలు తొలగి", "పాల విడిచ", "పాలవిడిచ"],
+  },
   // Hoof is గిట్ట (plural గిట్టలు); గిట్టు is a misspelling.
   { term: "hoof", source: /\bhoo(f|ves)\b/i, canonical: "గిట్ట", banned: ["గిట్టు"] },
   // The quarantine 'zero grain' rule: దృఢమేత ('firm feed') is not a farm word.
@@ -96,6 +103,12 @@ const TERM_RULES: readonly TermRule[] = [
   { term: "tablet", source: /\btablets?\b/i, canonical: "టాబ్లెట్", banned: ["ట్యాబ్లెట్"] },
   // One spelling of PIN: Telugu script, never the Latin abbreviation.
   { term: "PIN", source: /\bPINs?\b/, canonical: "పిన్", banned: [/\bPINs?\b/] },
+  // te-fu-01: disinfected is క్రిమిసంహారం, as the stall and shed duties say;
+  // శుభ్రం చేసిన alone is only 'cleaned' (the birthing kit's scissors).
+  { term: "disinfect", source: /\bdisinfect(ed|ion)?\b/i, canonical: "క్రిమిసంహార", banned: [] },
+  // te-fu-01: Goat Pox is మేకల మశూచి (the duty titles' word); మేక మచ్చలు is
+  // 'goat spots'.
+  { term: "Goat Pox", source: /Goat Pox/, canonical: "మేకల మశూచి", banned: ["మేక మచ్చల"] },
 ];
 
 /** Mistranslations banned from every Telugu value, whatever its English says. */
@@ -193,6 +206,58 @@ describe("Telugu livestock glossary", () => {
     expect(TE["feeding.plan.weaningOverdue"]).toContain("పాలు మాన్పించ");
     expect(TE["taskGen.wean_kids"]).toContain("పాలు మాన్పించండి");
     expect(enumLabel("taskCategory", "HOOF_TRIMMING", "te")).toBe("గిట్టల కత్తిరింపు");
+  });
+});
+
+// ---------- te-fu-01: duty and record text ----------
+
+describe("Telugu duty and record text (te-fu-01)", () => {
+  it("packs disinfected scissors in the birthing kit, not merely cleaned ones", () => {
+    const kit = TE["taskGen.birthing_kit_check"]!;
+    expect(EN["taskGen.birthing_kit_check"]).toContain("disinfected scissors");
+    expect(kit).toContain("క్రిమిసంహారక మందుతో శుభ్రం చేసిన కత్తెర");
+    expect(kit).not.toContain("తువ్వాళ్లు, శుభ్రం చేసిన కత్తెర");
+  });
+
+  it("calls the day-100 move a concentrate step-up, not more fodder", () => {
+    // PREGNANCY_LATE feeds LACTATING_60_40 (concentrate up from 25% to 40%).
+    const title = TE["taskGen.move_to_pregnancy_late"]!;
+    expect(title).toContain("దాణా పెంపు");
+    expect(title).not.toContain("పశుగ్రాసం");
+  });
+
+  it("sends a kid too young for its first doses to a later month's round, not next month's", () => {
+    const title = TE["taskGen.young_stock_first_dose_round"]!;
+    expect(title).toContain("తర్వాతి నెలల రౌండ్లలో");
+    expect(title).not.toContain("తర్వాతి నెల రౌండ్‌లో");
+  });
+
+  it("names Goat Pox in the purchase batch's protocol hint", () => {
+    const hint = TE["purchases.dialog.createAnimalsHint"]!;
+    expect(hint).toContain("ET+TT → మేకల మశూచి → FMD");
+    expect(hint).not.toContain("మచ్చలు");
+  });
+
+  it("says నమోదు for recording on the round panel, and nowhere రికార్డ్", () => {
+    expect(TE["health.round.finishPendingChange"]).toBe(
+      "నమోదు చేసే ముందు రౌండ్ లిస్టులో చేసిన మార్పును పూర్తి చేయండి లేదా తీసివేయండి.",
+    );
+    expect(TE["pagination.records"]).toBe("నమోదులు");
+    expect(TE["breeding.ultrasoundRedirect.description"]).toContain("సంతానోత్పత్తి నమోదు");
+    const stray = TE_ENTRIES.filter(([, value]) => value.includes("రికార్డ్")).map(([key]) => key);
+    expect(stray).toEqual([]);
+  });
+
+  it("keeps the 2-hour colostrum window in the kidding history facts", () => {
+    expect(EN["kidding.history.colostrumYes"]).toBe("colostrum within 2 h: yes");
+    expect(EN["kidding.history.colostrumNo"]).toBe("colostrum within 2 h: no");
+    expect(TE["kidding.history.colostrumYes"]).toBe("2 గంటల్లో జున్ను పాలు తాగింది");
+    expect(TE["kidding.history.colostrumNo"]).toBe("2 గంటల్లో జున్ను పాలు తాగలేదు");
+  });
+
+  it("capitalises the batch label in the health log like every other batch label", () => {
+    expect(EN["health.log.batchTarget"]).toBe("Batch #{id}");
+    expect(EN["purchases.detail.title"]).toBe("Batch #{id}");
   });
 });
 

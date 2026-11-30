@@ -249,7 +249,7 @@ describe("HealthPage log and dialog fragments — Telugu", () => {
     expect(within(table).getByText(`${TE_PEN.one} మొత్తం`)).toBeInTheDocument();
     // Raw wire codes and the old English fragments never survive.
     expect(within(table).queryByText("INTRANASAL")).not.toBeInTheDocument();
-    expect(within(table).queryByText("batch #7")).not.toBeInTheDocument();
+    expect(within(table).queryByText(/^batch #7$/i)).not.toBeInTheDocument();
     expect(within(table).queryByText("bucket-wide")).not.toBeInTheDocument();
     // The record dialog's route select offers the same Telugu family.
     await user.click(await screen.findByRole("button", { name: "నమోదు చేర్చు" }));

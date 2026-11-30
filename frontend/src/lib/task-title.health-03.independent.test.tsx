@@ -49,7 +49,7 @@ describe("young-stock round titles (independent)", () => {
 
   it("renders the 4-month ET round and each booster fully in Telugu", () => {
     expect(resolveTaskTitle(firstDose(["Enterotoxaemia (ET)"], 4, "January", 2026), "te")).toBe(
-      "మేక పిల్లలకు 4 నెలల మొదటి టీకాలు (జనవరి 2026): చిటుకు రోగం (ET) — లిస్టులో ఉన్న పిల్లలకు మాత్రమే (ఇంకా వయసు రాని పిల్లలకు తర్వాతి నెల రౌండ్‌లో వేస్తారు)",
+      "మేక పిల్లలకు 4 నెలల మొదటి టీకాలు (జనవరి 2026): చిటుకు రోగం (ET) — లిస్టులో ఉన్న పిల్లలకు మాత్రమే (ఇంకా వయసు రాని పిల్లలకు తర్వాతి నెలల రౌండ్లలో వేస్తారు)",
     );
     expect(resolveTaskTitle(booster("Goat Pox", "January", 2026), "te")).toBe(
       "బూస్టర్ టీకా రౌండ్ (జనవరి 2026): మేకల మశూచి (గోట్ పాక్స్) — లిస్టులో ఉన్న మేకలకు మాత్రమే (వాటికి రెండో డోసు సమయం వచ్చింది; ఈ మధ్యే మొదటి డోసు పడిన మేకలకు ఇంకా సమయం రాలేదు)",
@@ -78,7 +78,7 @@ describe("young-stock round titles (independent)", () => {
   it("joins a multi-programme list in order and never shows the raw array", () => {
     const rendered = resolveTaskTitle(firstDose(["Goat Pox", "FMD", "PPR"], 3, "May", 2026), "te");
     expect(rendered).toBe(
-      "మేక పిల్లలకు 3 నెలల మొదటి టీకాలు (మే 2026): మేకల మశూచి (గోట్ పాక్స్), గాలికుంటు (FMD), PPR — లిస్టులో ఉన్న పిల్లలకు మాత్రమే (ఇంకా వయసు రాని పిల్లలకు తర్వాతి నెల రౌండ్‌లో వేస్తారు)",
+      "మేక పిల్లలకు 3 నెలల మొదటి టీకాలు (మే 2026): మేకల మశూచి (గోట్ పాక్స్), గాలికుంటు (FMD), PPR — లిస్టులో ఉన్న పిల్లలకు మాత్రమే (ఇంకా వయసు రాని పిల్లలకు తర్వాతి నెలల రౌండ్లలో వేస్తారు)",
     );
     expect(rendered).not.toContain("[");
     expect(rendered).not.toContain('"');
