@@ -48,7 +48,8 @@ export const TE_PEN = {
 } as const;
 
 /** Renderings of the pen that mean something else: a dung heap (పెంట), a
- * pail (బకెట్) and a writing pen (పెన్). */
+ * pail (బకెట్) and a writing pen (పెన్). glossary.test.ts matches పెన్ only as
+ * a word of its own, so ఓపెన్ (open) and పెన్సిలిన్ (penicillin) stay. */
 export const TE_PEN_REJECTED = ["పెంట", "బకెట్", "పెన్"] as const;
 
 /** The other core words. Each `word` is what the catalog writes; `rejected`
@@ -70,6 +71,22 @@ export const TE_CORE_TERMS = {
   },
   /** Dipping (the navel in iodine, a goat in an acaricide bath). */
   dip: { word: "ముంచ", rejected: ["డిప్"] },
+  /**
+   * Deworming (te-fu-02): the drench, the dose and the round, plural
+   * నులిపురుగుల మందులు. పురుగుల మందు alone is everyday Telugu for insecticide,
+   * and the crew also sprays Butox, so it is never the dewormer; the health
+   * pages' నులిపురుగు మందులు became this one form.
+   *
+   * PROVISIONAL until the crew word test (UI decision 8). If the crew says
+   * the `alternative`, replace `word` with it and every value that carries
+   * the old word in te.ts, and both DEWORMING labels in enum-labels.ts;
+   * glossary.test.ts then fails on any value left behind.
+   */
+  deworm: {
+    word: "నులిపురుగుల మందు",
+    alternative: "నట్టల మందు",
+    rejected: ["పురుగుల మందు"],
+  },
   /** ఫారం means the farm only. */
   farm: { word: "ఫారం" },
   /** A form is never a noun on screen: the generic action that opens one. */

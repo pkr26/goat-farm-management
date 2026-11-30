@@ -126,7 +126,8 @@ describe("record-kidding dialog words (frontend-03, independent round 1)", () =>
     const dialog = await openRecordDialog("te");
     const { word: dip } = TE_CORE_TERMS.dip;
 
-    const navelText = `పిల్ల 1 బొడ్డు తాడును 7% అయోడిన్‌లో ${dip}ారు`;
+    // te-fu-02: a question over the yes / no choice, not a statement that the dip was done.
+    const navelText = `పిల్ల 1 బొడ్డు తాడును 7% అయోడిన్‌లో ${dip}ారా?`;
     expect(within(dialog).getByText(navelText)).toBeInTheDocument();
     // The label still names its own select, so the answer is recorded against it.
     expect(within(dialog).getByLabelText(navelText)).toBeInTheDocument();

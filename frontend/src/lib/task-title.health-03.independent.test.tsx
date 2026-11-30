@@ -121,9 +121,10 @@ describe("litter parasite-check titles (independent)", () => {
     expect(
       resolveTaskTitle({ title: "x", title_key: "kid_coccidiosis_check", title_args: args }, "te"),
     ).toContain("వెట్ చెప్పినట్లే");
+    // te-fu-02: the glossary's deworming word (పురుగుల మందు is insecticide).
     expect(
       resolveTaskTitle({ title: "x", title_key: "kid_weaning_parasite_check", title_args: args }, "te"),
-    ).toContain("పిల్లలకే పురుగుల మందు");
+    ).toContain("పిల్లలకే నులిపురుగుల మందు");
   });
 });
 

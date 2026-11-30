@@ -1,0 +1,113 @@
+/**
+ * te-fu-02 independent verification: the deworming duty titles and the
+ * Deworming programme label as the duty board and the worker tablet render
+ * them, from backend-shaped payloads (title_key + title_args).
+ *
+ * Written by the cluster's independent tester from the spec. It checks the
+ * glossary word in the rendered Telugu titles (the monthly round, the
+ * quarantine day-4 dose and its day-13 check, the weaning parasite check),
+ * that the English titles are byte-identical to the backend's own, that
+ * programmeLabel maps only the exact seeded name (unknown or near-miss names
+ * render as sent, never a wrong programme), and that every seeded programme
+ * a round can ask for now has a Telugu label.
+ */
+
+import { describe, expect, it } from "vitest";
+
+import te from "@/lib/i18n/te";
+import { TE_CORE_TERMS } from "@/lib/i18n/te-glossary";
+import { programmeLabel, resolveTaskTitle } from "@/lib/task-title";
+
+const DEWORM = TE_CORE_TERMS.deworm.word;
+
+describe("deworming duty titles in Telugu (te-fu-02, independent)", () => {
+  it("titles the monthly deworming round with the glossary word and the Telugu month", () => {
+    const duty = {
+      title: "Deworming round (June 2027) — adults; kids 1–6 months every 3 months",
+      title_key: "deworming_round",
+      title_args: { month: "June", year: 2027 },
+    };
+    expect(resolveTaskTitle(duty, "te")).toBe(
+      `${DEWORM} రౌండ్ (జూన్ 2027) — పెద్ద మేకలు; 1–6 నెలల పిల్లలకు ప్రతి 3 నెలలకు`,
+    );
+    expect(resolveTaskTitle(duty, "en")).toBe(duty.title);
+  });
+
+  it("titles the quarantine day-4 dose and the day-13 check behind the batch label", () => {
+    const deworm = {
+      title: "[Batch #7] Day 4: deworm — Albendazole/Closantel oral + Ivermectin SC",
+      title_key: "quarantine_deworm",
+      title_args: { batch_id: 7 },
+    };
+    expect(resolveTaskTitle(deworm, "te")).toBe(
+      `[బ్యాచ్ #7] రోజు 4: ${DEWORM} — ఆల్బెండజోల్/క్లోసాంటెల్ నోటి ద్వారా + ఇవెర్మెక్టిన్ ఇంజెక్షన్ చర్మం కింద`,
+    );
+    expect(resolveTaskTitle(deworm, "en")).toBe(deworm.title);
+    const fecal = {
+      title: "[Batch #7] Day 13: fecal/dung sample exam — confirm day-4 deworm efficacy (record the result as a 'Fecal exam' health event)",
+      title_key: "quarantine_fecal_exam",
+      title_args: { batch_id: 7 },
+    };
+    expect(resolveTaskTitle(fecal, "te")).toContain(`రోజు 4 ${DEWORM} పనిచేసిందా`);
+    expect(resolveTaskTitle(fecal, "en")).toBe(fecal.title);
+  });
+
+  it("keeps the weaning-day worm check a check, dosing only the kids the results or the vet call for", () => {
+    const duty = {
+      title: "x",
+      title_key: "kid_weaning_parasite_check",
+      title_args: { tag: "D-12" },
+    };
+    const rendered = resolveTaskTitle(duty, "te");
+    expect(rendered.startsWith("పాలు మాన్పించే రోజు పురుగుల పరీక్ష: D-12 పిల్లలు")).toBe(true);
+    expect(rendered.endsWith(`వెట్ చెప్పిన పిల్లలకే ${DEWORM} వేయండి`)).toBe(true);
+  });
+
+  it("names Deworming in Telugu inside a round's {components} list", () => {
+    const duty = {
+      title: "x",
+      title_key: "young_stock_booster_round",
+      title_args: { month: "July", year: 2027, components: ["FMD", "Deworming"] },
+    };
+    const rendered = resolveTaskTitle(duty, "te");
+    expect(rendered).toContain(`: ${te["taskGen.programme.fmd"]}, ${DEWORM} — `);
+    expect(rendered).not.toContain("Deworming");
+    expect(resolveTaskTitle(duty, "en")).toContain(": FMD, Deworming — ");
+  });
+});
+
+describe("programmeLabel maps the exact seeded name only (te-fu-02 D2)", () => {
+  it("labels Deworming in Telugu and leaves English as sent", () => {
+    expect(programmeLabel("Deworming", "te")).toBe(DEWORM);
+    expect(programmeLabel("Deworming", "en")).toBe("Deworming");
+  });
+
+  it.each(["deworming", "DEWORMING", "Deworming ", "Deworming round", "Anti-coccidial drench", "ET + TT pre-kidding"])(
+    "renders the near-miss or other programme %j as sent, never as the dewormer",
+    (name) => {
+      expect(programmeLabel(name, "te")).toBe(name);
+      expect(programmeLabel(name, "en")).toBe(name);
+    },
+  );
+
+  it.each(["toString", "__proto__", "constructor", "hasOwnProperty"])(
+    "does not resolve the object key %j to a label",
+    (name) => {
+      expect(programmeLabel(name, "te")).toBe(name);
+    },
+  );
+
+  it("gives every programme a herd round can ask for a Telugu label", () => {
+    const rounds: readonly [string, string][] = [
+      ["FMD", "గాలికుంటు (FMD)"],
+      ["Goat Pox", "మేకల మశూచి (గోట్ పాక్స్)"],
+      ["Enterotoxaemia (ET)", "చిటుకు రోగం (ET)"],
+      ["Haemorrhagic Septicaemia (HS)", "గొంతువాపు (HS)"],
+      ["Deworming", DEWORM],
+      // Acronyms the crew says as they are.
+      ["PPR", "PPR"],
+      ["CCPP", "CCPP"],
+    ];
+    for (const [name, label] of rounds) expect(programmeLabel(name, "te"), name).toBe(label);
+  });
+});

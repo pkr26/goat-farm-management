@@ -6,8 +6,9 @@
  * mentions the term is held to the same word.
  *
  * The core-term glossary (frontend-03) is the second half of this file: pen,
- * herd, heat, withdrawal, duty and dip each have one farm word, chosen once in
- * te-glossary.ts, and ఫారం means the farm, never a form.
+ * herd, heat, withdrawal, duty, dip and (te-fu-02) deworming each have one
+ * farm word, chosen once in te-glossary.ts, and ఫారం means the farm, never a
+ * form.
  */
 
 import { readFileSync } from "node:fs";
@@ -16,6 +17,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { enumLabel } from "@/lib/enum-labels";
+import { programmeLabel } from "@/lib/task-title";
 
 import en, { type MessageKey } from "./en";
 import te from "./te";
@@ -278,7 +280,19 @@ function anyOf(words: readonly string[]): RegExp {
 
 const PEN_FORMS: readonly string[] = Object.values(TE_PEN);
 const PEN_WORD = anyOf(PEN_FORMS);
-const PEN_REJECTED = anyOf(TE_PEN_REJECTED);
+
+/** Any Telugu-block character: a letter, a vowel sign or the virama. */
+const TELUGU_LETTER = "[\\u0C00-\\u0C7F]";
+
+/** The rejected pen renderings. The writing pen (పెన్) counts only as a word
+ * of its own: ఓపెన్ (open), పెన్సిలిన్ (penicillin) and పెన్షన్ (pension) are
+ * other words (te-fu-02). */
+const PEN_REJECTED = new RegExp(
+  TE_PEN_REJECTED.map((word) =>
+    word === "పెన్" ? `(?<!${TELUGU_LETTER})పెన్(?!సిల|షన్)` : escapeRegExp(word),
+  ).join("|"),
+  "u",
+);
 
 /** The English source with its {placeholders} removed: "{bucket} total"
  * names no pen of its own. */
@@ -300,7 +314,7 @@ interface CoreRule {
   exempt?: Readonly<Partial<Record<MessageKey, string>>>;
 }
 
-const { herd, heat, withdrawal, duty, dip } = TE_CORE_TERMS;
+const { herd, heat, withdrawal, duty, dip, deworm } = TE_CORE_TERMS;
 
 const CORE_RULES: readonly CoreRule[] = [
   {
@@ -321,7 +335,6 @@ const CORE_RULES: readonly CoreRule[] = [
     banned: /మందం|మందాన్ని/u,
     exempt: {
       "simulation.help.field.growth.growth_regime": "planning help: 'managed-herd curve' paraphrased",
-      "simulation.help.field.sales.festival_hold_months": "planning help: the herd clause is not rendered",
       "simulation.help.field.feed.fodder_yield_t_dm_per_acre_year": "planning help: paraphrased",
       "simulation.help.field.costs.labour_per_head_threshold": "planning help: paraphrased",
     },
@@ -353,14 +366,29 @@ const CORE_RULES: readonly CoreRule[] = [
     canonical: anyOf([dip.word]),
     banned: /డిప్/u,
   },
+  {
+    // te-fu-02. 'dewormings' too (the animal page's empty health log).
+    term: "deworm",
+    source: /\bdeworm(?:s|ed|ings?|ers?)?\b/i,
+    // The whole word, so the health pages' నులిపురుగు మందులు cannot return.
+    canonical: anyOf([deworm.word]),
+    // పురుగుల మందు alone is insecticide. The canonical నులిపురుగుల మందు
+    // contains it, hence the lookbehind.
+    banned: /(?<!నులి)పురుగుల మందు/u,
+  },
 ];
 
 const ENUM_LABELS_SOURCE = readFileSync(join(import.meta.dirname, "..", "enum-labels.ts"), "utf8");
+const TE_ENUM_START = ENUM_LABELS_SOURCE.indexOf("const TE_LABELS");
+const TE_ENUM_END = ENUM_LABELS_SOURCE.indexOf("export type EnumKind");
 /** The Telugu enum maps: everything from TE_LABELS to the kind union. */
-const TE_ENUM_SOURCE = ENUM_LABELS_SOURCE.slice(
-  ENUM_LABELS_SOURCE.indexOf("const TE_LABELS"),
-  ENUM_LABELS_SOURCE.indexOf("export type EnumKind"),
-);
+const TE_ENUM_SOURCE = ENUM_LABELS_SOURCE.slice(TE_ENUM_START, TE_ENUM_END);
+
+function coreRule(term: string): CoreRule {
+  const rule = CORE_RULES.find((candidate) => candidate.term === term);
+  if (rule === undefined) throw new Error(`no core rule for ${term}`);
+  return rule;
+}
 
 describe("Telugu core-term glossary (frontend-03)", () => {
   for (const rule of CORE_RULES) {
@@ -390,6 +418,15 @@ describe("Telugu core-term glossary (frontend-03)", () => {
       expect(problems).toEqual([]);
     });
   }
+
+  it("scans the Telugu enum maps themselves, never an empty slice (te-fu-02)", () => {
+    // A renamed TE_LABELS or EnumKind would make indexOf -1 and the slice
+    // empty, and every enum-label scan above would pass on nothing.
+    expect(TE_ENUM_START).toBeGreaterThanOrEqual(0);
+    expect(TE_ENUM_END).toBeGreaterThanOrEqual(0);
+    expect(TE_ENUM_SOURCE.length).toBeGreaterThan(1000);
+    expect(TE_ENUM_SOURCE).toContain(`DEWORMING: "${deworm.word}"`);
+  });
 
   it("keeps every exemption live: each exempt key still names its term in English", () => {
     for (const rule of CORE_RULES) {
@@ -438,6 +475,120 @@ describe("Telugu core-term glossary (frontend-03)", () => {
     expect(TE["worker.empty.title"]).toBe(`ప్రస్తుతం ${duty.many} లేవు`);
     expect(TE["health.form.linkedDutyLabel"]).toBe(`సంబంధిత ${duty.word}`);
     expect(TE["kidding.dialog.navelLabel"]).toContain(`బొడ్డు తాడును 7% అయోడిన్‌లో ${dip.word}`);
+  });
+});
+
+describe("the deworming word and the frontend-03 riders (te-fu-02)", () => {
+  const rule = coreRule("deworm");
+
+  it("bans పురుగుల మందు (insecticide) but not the glossary's own నులిపురుగుల మందు", () => {
+    expect(deworm.word).toBe("నులిపురుగుల మందు");
+    for (const word of [deworm.word, `${deworm.word}లు`, `${deworm.word} రౌండ్`, "పురుగుల పరీక్ష"]) {
+      expect(rule.banned.test(word), word).toBe(false);
+    }
+    for (const word of deworm.rejected) expect(rule.banned.test(word), word).toBe(true);
+    expect(rule.banned.test("టీకా లేదా పురుగుల మందు")).toBe(true);
+    expect(rule.canonical.test("నులిపురుగు మందులు")).toBe(false);
+  });
+
+  it("holds every English mention of deworming, dewormings included, to the rule", () => {
+    for (const key of [
+      "taskGen.deworming_round",
+      "taskGen.quarantine_deworm",
+      "taskGen.kid_weaning_parasite_check",
+      "animalDetail.healthEvents.emptyDescription",
+      "simulation.help.field.costs.vet_per_animal_per_year",
+    ] as const) {
+      expect(rule.source.test(englishText(key)), key).toBe(true);
+    }
+  });
+
+  it("labels deworming the same way on the health form, the duty chip and the round panel", () => {
+    expect(enumLabel("eventType", "DEWORMING", "te")).toBe(deworm.word);
+    expect(enumLabel("taskCategory", "DEWORMING", "te")).toBe(deworm.word);
+    expect(TE["taskGen.deworming_round"]).toContain(`${deworm.word} రౌండ్`);
+    expect(TE["taskGen.quarantine_deworm"]).toContain(`రోజు 4: ${deworm.word}`);
+    // The worm check stays a check; only the drench is the dewormer.
+    expect(TE["taskGen.kid_weaning_parasite_check"]).toContain("పురుగుల పరీక్ష");
+    for (const key of [
+      "health.page.description",
+      "health.log.emptyDescription",
+      "animalDetail.healthEvents.emptyDescription",
+      "purchases.form.historyHint",
+    ] as const) {
+      expect(TE[key], key).toContain(`${deworm.word}లు`);
+    }
+  });
+
+  it("names the Deworming programme in Telugu in the round panel", () => {
+    expect(programmeLabel("Deworming", "te")).toBe(deworm.word);
+    expect(programmeLabel("Deworming", "en")).toBe("Deworming");
+    expect(EN["taskGen.programme.deworming"]).toBe("Deworming");
+  });
+
+  it("lists the quarantine schedule's doses by the programme names the duty titles use", () => {
+    for (const key of ["health.round.quarantineAddWarning", "health.round.quarantineAddWarningLater"] as const) {
+      const value = TE[key]!;
+      expect(value, key).toContain(`${deworm.word}, PPR, ${TE["taskGen.programme.et"]} + ధనుర్వాతం`);
+      expect(value, key).toContain("చిటుకు రోగం (ET) + ధనుర్వాతం");
+      expect(value, key).toContain(TE["taskGen.programme.goat_pox"]);
+      expect(value, key).toContain("గాలికుంటు (FMD)");
+      expect(value, key).toContain(TE["taskGen.programme.fmd"]);
+      // No bare acronym is left in the list.
+      expect(value, key).not.toMatch(/, FMD|PPR, ET/);
+    }
+  });
+
+  it("matches the writing pen only as a word of its own", () => {
+    const pen = coreRule("pen (bucket)").banned;
+    for (const word of ["ఓపెన్ చేయండి", "పెన్సిలిన్ ఇంజెక్షన్", "పెన్షన్"]) {
+      expect(pen.test(word), word).toBe(false);
+    }
+    for (const word of ["పెన్ మార్చండి", "(పెన్)", "పెన్‌లో", "పెన్ను", "పెంట", "బకెట్"]) {
+      expect(pen.test(word), word).toBe(true);
+    }
+  });
+
+  it("sends the walkthrough to each pen, never 'to the toilet'", () => {
+    expect(TE["screening.check.description"]).toMatch(
+      new RegExp(`^ఒక్కో ${TE_PEN.one} దగ్గరికి వెళ్లండి: `, "u"),
+    );
+    expect(TE["screening.check.description"]).not.toContain(`ఒక్కో ${TE_PEN.to}`);
+  });
+
+  it("asks whether the navel was dipped, over the yes / no choice", () => {
+    const label = TE["kidding.dialog.navelLabel"]!;
+    expect(label).toBe("{young} {index} బొడ్డు తాడును 7% అయోడిన్‌లో ముంచారా?");
+    expect(label).toContain(dip.word);
+    expect(label.endsWith("?")).toBe(true);
+  });
+
+  it("names the recovery pen by its own label in the workflow-pen refusal", () => {
+    const recovery = enumLabel("bucket", "RECOVERY", "te");
+    expect(TE["animals.validation.workflowBuckets"]).toMatch(
+      new RegExp(`^గర్భం, ప్రసూతి మరియు ${recovery} ${TE_PEN.toMany} `, "u"),
+    );
+    expect(TE["animals.validation.workflowBuckets"]).not.toContain("రికవరీ");
+  });
+
+  it("calls the finance page ఆర్థికం while it loads, fails and retries", () => {
+    const title = TE["finance.title"]!;
+    expect(title).toBe("ఆర్థికం");
+    expect(TE["finance.loading"]).toBe(`${title} లోడ్ అవుతోంది…`);
+    expect(TE["finance.loadFailed"]).toBe(`${title} లోడ్ కాలేదు.`);
+    expect(TE["finance.retry"]).toBe(`${title} మళ్లీ ప్రయత్నించు`);
+    const stray = TE_ENTRIES.filter(([key, value]) => key.startsWith("finance.") && value.includes("ఫైనాన్స్"));
+    expect(stray).toEqual([]);
+  });
+
+  it("keeps the festival price and the Bakrid clause in the festival-hold help, with no herd exemption", () => {
+    const key = "simulation.help.field.sales.festival_hold_months";
+    expect(EN[key]).toContain("at the festival price");
+    expect(EN[key]).toContain("Bakrid");
+    expect(TE[key]).toContain("పండుగ ధరకు");
+    expect(TE[key]).toContain("బక్రీద్");
+    expect(TE[key]).toMatch(new RegExp(`${herd.word}${NO_SIGN_AFTER}`, "u"));
+    expect(coreRule("herd").exempt?.[key]).toBeUndefined();
   });
 });
 

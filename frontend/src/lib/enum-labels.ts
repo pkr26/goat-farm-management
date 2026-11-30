@@ -235,7 +235,7 @@ const TE_LABELS: { [K in EnumKind]?: Record<string, string> } = {
   },
   eventType: {
     VACCINE: "టీకా",
-    DEWORMING: "పురుగుల మందు",
+    DEWORMING: "నులిపురుగుల మందు",
     TREATMENT: "చికిత్స",
     FOOTBATH: "పాద స్నానం",
     VITAMIN: "విటమిన్ / సప్లిమెంట్",
@@ -270,7 +270,7 @@ const TE_LABELS: { [K in EnumKind]?: Record<string, string> } = {
   },
   taskCategory: {
     VACCINE: "టీకా",
-    DEWORMING: "పురుగుల మందు",
+    DEWORMING: "నులిపురుగుల మందు",
     ULTRASOUND: "అల్ట్రాసౌండ్",
     KIDDING_DUE: "పిల్లల పుట్టుక",
     WEANING: "పాలు మాన్పించడం",

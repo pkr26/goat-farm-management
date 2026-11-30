@@ -16,6 +16,8 @@ import { describe, expect, it } from "vitest";
 import { enumCodes } from "@/lib/enum-labels";
 
 import en, { type MessageKey } from "./en";
+import te from "./te";
+import { TE_CORE_TERMS } from "./te-glossary";
 import {
   NATIVE_REVIEW_EXTRA_KEYS,
   NATIVE_REVIEW_FLAGS,
@@ -245,6 +247,84 @@ describe("the packet's flags", () => {
   it("flags a key with no Telugu as showing English", () => {
     const missing = ROWS.filter((row) => row.te === undefined);
     for (const row of missing) expect(row.flags[0]).toBe("No Telugu yet: the English shows.");
+  });
+});
+
+describe("te-fu-02's additions to the packet", () => {
+  const { deworm, dip } = TE_CORE_TERMS;
+  const TE = te as Readonly<Partial<Record<MessageKey, string>>>;
+
+  it("enters every string te-fu-02 changed outside the sections, each flagged", () => {
+    for (const key of [
+      "kidding.dialog.navelLabel",
+      "owner.overview.watch",
+      "owner.overview.description",
+      "tasks.form.animalHelp",
+      "health.page.description",
+      "health.log.emptyDescription",
+      "animalDetail.healthEvents.emptyDescription",
+      "purchases.form.historyHint",
+      "simulation.help.field.costs.vet_per_animal_per_year",
+      "screening.check.description",
+      "animals.validation.workflowBuckets",
+      "finance.loading",
+      "finance.loadFailed",
+      "finance.retry",
+      "simulation.help.field.sales.festival_hold_months",
+    ] as const) {
+      expect(NATIVE_REVIEW_EXTRA_KEYS, key).toContain(key);
+      expect(flagNotes(key), key).toContain("te-fu-02");
+    }
+  });
+
+  it("flags every deworming row, the programme label and the alternative word", () => {
+    for (const key of [
+      "taskCategory.DEWORMING",
+      "taskGen.deworming_round",
+      "taskGen.quarantine_deworm",
+      "taskGen.quarantine_fecal_exam",
+      "taskGen.kid_weaning_parasite_check",
+      "taskGen.programme.deworming",
+      "purchases.dialog.createAnimalsHint",
+      "serverErrors.healthBeforePurchaseOther",
+      "health.round.quarantineAddWarning",
+      "health.round.quarantineAddWarningLater",
+    ]) {
+      expect(ROW_BY_KEY.get(key)?.te, key).toContain(deworm.word);
+      expect(flagNotes(key), key).toContain("te-fu-02");
+    }
+    expect(ROW_BY_KEY.get("taskGen.programme.deworming")?.te).toBe(deworm.word);
+    expect(flagNotes("taskCategory.DEWORMING")).toContain(deworm.alternative);
+    expect(flagNotes("taskGen.programme.deworming")).toContain(deworm.alternative);
+  });
+
+  it("flags the dip keys, the నుంచి / నుండి choice and the kidding words that change together", () => {
+    expect(flagNotes("kidding.dialog.navelLabel")).toContain("ముంచారా?");
+    for (const key of ["kidding.history.navelYes", "kidding.history.navelNo", "taskGen.ectoparasite_spray_round"]) {
+      expect(flagNotes(key), key).toContain(dip.word);
+    }
+    expect(flagNotes("health.round.targetLeft")).toContain("నుంచి");
+    expect(flagNotes("health.round.targetLeft")).toContain("నుండి");
+    expect(flagNotes("taskCategory.KIDDING_DUE")).toContain("nav.kidding");
+    for (const key of ["owner.overview.watch", "owner.overview.description"]) {
+      expect(ROW_BY_KEY.get(key)?.te, key).toContain("కిడ్డింగ్ వాచ్");
+      expect(flagNotes(key), key).toContain("kidding_watch");
+    }
+    for (const key of ["taskGen.kidding_watch", "taskGen.kidding_watch_due", "taskCategory.KIDDING_WATCH"]) {
+      expect(flagNotes(key), key).toContain("owner.overview.watch");
+    }
+  });
+
+  it("puts the walkthrough sentence and the deworming word into the crew word test", () => {
+    const packet = buildTeluguReviewPacket();
+    const gate = packet.slice(packet.indexOf("1. **Crew word test.**"), packet.indexOf("2. **Second reviser.**"));
+    const walkthrough = TE["screening.check.description"]!.split(":")[0]!;
+    expect(walkthrough).toBe("ఒక్కో దొడ్డి దగ్గరికి వెళ్లండి");
+    expect(gate).toContain(walkthrough);
+    expect(gate).toContain(deworm.word);
+    expect(gate).toContain(deworm.alternative);
+    const glossary = packet.slice(packet.indexOf("## The glossary in force"), packet.indexOf("## How to read a row"));
+    expect(glossary).toContain(`Deworming: ${deworm.word}`);
   });
 });
 

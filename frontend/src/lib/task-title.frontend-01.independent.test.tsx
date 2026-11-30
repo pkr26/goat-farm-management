@@ -65,9 +65,9 @@ describe("destination-pen duties from real backend payloads (no bucket arg)", ()
 
   it.each([
     [DELIVERY_DUTY, `${TAG} ను ప్రసూతి ${TE_PEN.to} మార్చండి (సుమారు 2 వారాల్లో ప్రసవం)`],
-    // The pen word was already Telugu before frontend-01, and the renderer's
-    // default must reproduce it exactly. te-fu-01: the day-100 step-up is more
-    // concentrate (దాణా), not more fodder (పశుగ్రాసం).
+    // The titles now use the frontend-03 glossary pen word (TE_PEN.to), and
+    // the renderer's default pen label fills {bucket} exactly. te-fu-01: the
+    // day-100 step-up is more concentrate (దాణా), not more fodder (పశుగ్రాసం).
     [PREGNANCY_LATE_DUTY, `${TAG} ను గర్భం B ${TE_PEN.to} మార్చండి (గర్భం 100వ రోజు — దాణా పెంపు)`],
     [RESTING_DUTY, `ప్రసవానంతర కోలుకోవడం తర్వాత ${TAG} ను విశ్రాంతి ${TE_PEN.to} మార్చండి`],
     [RELEASE_DUTY, "[బ్యాచ్ #7] రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → ఫౌండేషన్ కు విడుదల"],

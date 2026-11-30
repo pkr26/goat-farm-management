@@ -479,14 +479,15 @@ const en = {
   "taskGen.month.10": "October",
   "taskGen.month.11": "November",
   "taskGen.month.12": "December",
-  // Programme names in a duty's {components} list (young-stock rounds),
-  // keyed by the seeded vaccine template.
+  // Programme names in a duty's {components} list (young-stock rounds) and
+  // on the herd-round panel, keyed by the seeded vaccine template.
   "taskGen.programme.fmd": "FMD",
   "taskGen.programme.ppr": "PPR",
   "taskGen.programme.goat_pox": "Goat Pox",
   "taskGen.programme.et": "Enterotoxaemia (ET)",
   "taskGen.programme.hs": "Haemorrhagic Septicaemia (HS)",
   "taskGen.programme.ccpp": "CCPP",
+  "taskGen.programme.deworming": "Deworming",
 
   // ---------- auth (login / register / brand panel) ----------
   "auth.welcomeBack": "Welcome back",

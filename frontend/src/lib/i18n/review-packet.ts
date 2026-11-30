@@ -96,6 +96,23 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "simulation.token.weaning",
   "planner.stage.femaleWeaners",
   "planner.stage.maleWeaners",
+  // te-fu-02: the navel-dip question, the owner's kidding watch (which
+  // changes with the kidding_watch titles), and the strings changed here.
+  "kidding.dialog.navelLabel",
+  "owner.overview.watch",
+  "owner.overview.description",
+  "tasks.form.animalHelp",
+  "health.page.description",
+  "health.log.emptyDescription",
+  "animalDetail.healthEvents.emptyDescription",
+  "purchases.form.historyHint",
+  "simulation.help.field.costs.vet_per_animal_per_year",
+  "screening.check.description",
+  "animals.validation.workflowBuckets",
+  "finance.loading",
+  "finance.loadFailed",
+  "finance.retry",
+  "simulation.help.field.sales.festival_hold_months",
 ];
 
 /** One thing the reviewer must look at in one row. */
@@ -118,8 +135,27 @@ const NEW_HFU_17 = "New in hfu-17 (batch duty already dosed); no native speaker 
 const REWRITTEN_HFU_13 = "Rewritten in hfu-13 (CCPP/HS catch-up for a released batch); no native speaker has read it.";
 const KIDDING_WATCH_HEADING =
   "Heading 'పిల్లల గమనింపు' (watching the kids) for 'Kidding watch', while the duty chip says " +
-  "'పిల్లల కోసం గమనింపు' (taskCategory.KIDDING_WATCH). Option: 'ఈత గమనింపు' for both. Change " +
-  "kidding_watch, kidding_watch_due and the chip together.";
+  "'పిల్లల కోసం గమనింపు' (taskCategory.KIDDING_WATCH) and the owner's overview 'కిడ్డింగ్ వాచ్' " +
+  "(owner.overview.watch). Option: 'ఈత గమనింపు' for all of them. Change kidding_watch, " +
+  "kidding_watch_due, the chip and owner.overview.watch / owner.overview.description together.";
+
+const { deworm, dip: DIP } = TE_CORE_TERMS;
+const CHANGED_DEWORM =
+  "Changed in te-fu-02 from 'పురుగుల మందు', everyday Telugu for insecticide (the crew also " +
+  `sprays Butox), to the glossary's deworming word ${deworm.word}.`;
+const ALIGNED_DEWORM =
+  `Changed in te-fu-02 from 'నులిపురుగు మందులు' to the glossary's one form, ${deworm.word}లు.`;
+const DEWORM_ALTERNATIVE =
+  `If the crew word test picks ${deworm.alternative}, change TE_CORE_TERMS.deworm and every ` +
+  "deworming row together.";
+const KIDDING_WATCH_OWNER =
+  "'కిడ్డింగ్ వాచ్' transliterates 'Kidding watch' on the owner's overview, while the duty " +
+  "titles say 'పిల్లల గమనింపు' (kidding_watch, kidding_watch_due) and the chip 'పిల్లల కోసం " +
+  "గమనింపు' (taskCategory.KIDDING_WATCH). Change all of them together (te-fu-02).";
+const NAVEL_DIP =
+  `The dip word ${DIP.word} (frontend-03 glossary), as in kidding.dialog.navelLabel (section 9): ` +
+  "confirm the crew says ముంచడం for dipping the navel cord in iodine.";
+const FINANCE_WORD = "Changed in te-fu-02 from 'ఫైనాన్స్' to the page title's word, ఆర్థికం.";
 
 /** The suspects, in the order the packet lists them. */
 export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
@@ -174,12 +210,34 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       "now may wait several months.",
   },
   { key: "taskGen.quarantine_release_catch_up_round", note: NEW_HFU_02 },
+  { key: "taskGen.deworming_round", watch: `${deworm.word} రౌండ్`, note: CHANGED_DEWORM },
+  { key: "taskGen.quarantine_deworm", watch: `రోజు 4: ${deworm.word}`, note: CHANGED_DEWORM },
+  { key: "taskGen.quarantine_fecal_exam", watch: `రోజు 4 ${deworm.word}`, note: CHANGED_DEWORM },
+  {
+    key: "taskGen.kid_weaning_parasite_check",
+    watch: `పిల్లలకే ${deworm.word}`,
+    note: `${CHANGED_DEWORM} The worm check itself stays 'పురుగుల పరీక్ష'.`,
+  },
+  {
+    key: "taskGen.programme.deworming",
+    watch: deworm.word,
+    note:
+      "New in te-fu-02: the Deworming programme on the herd-round panel (its component option, " +
+      `the coverage lines and the double-dose marker), which showed English. ${DEWORM_ALTERNATIVE}`,
+  },
   {
     key: "taskGen.ectoparasite_spray_round",
     watch: "బాహ్య పరాన్నజీవి",
     note:
       "'బాహ్య పరాన్నజీవి' (ectoparasite) is textbook Telugu. Name what the crew sprays for " +
       "(ticks and lice: గోమార్లు, పేలు).",
+  },
+  {
+    key: "taskGen.ectoparasite_spray_round",
+    watch: "నీళ్లలో ముంచే",
+    note:
+      `'మందు నీళ్లలో ముంచే' (the dip) uses the glossary's dip word ${DIP.word}: confirm the crew ` +
+      "says it for the acaricide bath (te-fu-02).",
   },
   {
     key: "taskGen.buck_rotation",
@@ -232,6 +290,16 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
   { key: "health.round.alsoAskedByBatchCombined", note: NEW_HFU_17 },
   { key: "health.round.quarantineAddWarning", note: REWRITTEN_HFU_13 },
   { key: "health.round.quarantineAddWarningLater", note: NEW_HFU_04 },
+  ...(["health.round.quarantineAddWarning", "health.round.quarantineAddWarningLater"] as const).map(
+    (key) => ({
+      key,
+      watch: "గాలికుంటు (FMD)",
+      note:
+        `Changed in te-fu-02: the schedule's list names the deworming (${deworm.word}, was ` +
+        "'పురుగుల మందు'), ET and FMD as the duty titles do: 'చిటుకు రోగం (ET) + ధనుర్వాతం', " +
+        "'గాలికుంటు (FMD)'.",
+    }),
+  ),
   { key: "health.round.quarantineAddOverlap", note: NEW_HFU_17 },
   {
     key: "health.round.quarantineAddConfirm",
@@ -246,6 +314,13 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       "animal; confirm the crew reads it as dead, sold or culled ({status} is మరణించింది, " +
       "అమ్మబడింది or తొలగించబడింది).",
   },
+  {
+    key: "health.round.targetLeft",
+    watch: "నుండి",
+    note:
+      "'నుండి' is the written form; Telangana speech says 'నుంచి', and te.ts writes both. Pick " +
+      "one for the catalog (te-fu-02).",
+  },
   // ---- health form sets ----
   { key: "health.form.penSetProgress", note: NEW_HFU_10 },
   { key: "health.form.penSetProgressOpen", note: NEW_HFU_10 },
@@ -257,6 +332,7 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
   { key: "serverErrors.nextDueShortGap", note: NEW_HFU_16 },
   { key: "serverErrors.healthBeforePurchase", note: NEW_HFU_16 },
   { key: "serverErrors.healthBeforePurchaseOther", note: NEW_HFU_16 },
+  { key: "serverErrors.healthBeforePurchaseOther", watch: deworm.word, note: CHANGED_DEWORM },
   // ---- kidding history ----
   {
     key: "kidding.history.colostrumYes",
@@ -271,16 +347,30 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
     watch: "2 గంటల్లో",
     note: "Changed in te-fu-01, with colostrumYes: a kid fed colostrum after 2 h is a 'no'.",
   },
+  { key: "kidding.history.navelYes", watch: DIP.word, note: NAVEL_DIP },
+  { key: "kidding.history.navelNo", watch: DIP.word, note: NAVEL_DIP },
   // ---- duty categories ----
   {
     key: "taskCategory.KIDDING_WATCH",
     watch: "పిల్లల కోసం గమనింపు",
-    note: "Pairs with the kidding_watch headings 'పిల్లల గమనింపు'. Option: 'ఈత గమనింపు' for both; change together.",
+    note:
+      "Pairs with the kidding_watch headings 'పిల్లల గమనింపు' and the owner's overview " +
+      "'కిడ్డింగ్ వాచ్' (owner.overview.watch). Option: 'ఈత గమనింపు' for all; change them together.",
   },
   {
     key: "taskCategory.KIDDING_DUE",
     watch: "పిల్లల పుట్టుక",
-    note: "The kidding page and the kidding_due title say ప్రసవం.",
+    note:
+      "'పిల్లల పుట్టుక' (the kids' birth) for 'Birth due', while the nav (nav.kidding), the " +
+      "kidding page and the kidding_due title say ప్రసవం. Pick one word and change them together " +
+      "(te-fu-02).",
+  },
+  {
+    key: "taskCategory.DEWORMING",
+    watch: deworm.word,
+    note:
+      `${CHANGED_DEWORM} The health form's event type (eventType.DEWORMING) says the same. ` +
+      DEWORM_ALTERNATIVE,
   },
   {
     key: "taskCategory.SPRAYING",
@@ -366,6 +456,7 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
     watch: "మేకల మశూచి",
     note: "Changed in te-fu-01 from 'మేక మచ్చలు' (goat spots) to the duty titles' మేకల మశూచి.",
   },
+  { key: "purchases.dialog.createAnimalsHint", watch: `→ ${deworm.word} →`, note: CHANGED_DEWORM },
   {
     key: "pagination.records",
     watch: "నమోదులు",
@@ -394,6 +485,57 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
     key: "simulation.token.weaning",
     watch: "పాలు మాన్పించడం",
     note: "Changed in te-fu-01 from 'పాల విడిచడం', to the weaning duty's word.",
+  },
+  // ---- te-fu-02 ----
+  {
+    key: "kidding.dialog.navelLabel",
+    watch: "ముంచారా?",
+    note:
+      "Changed in te-fu-02 from 'ముంచారు' (they dipped it), which read as a statement that the " +
+      "dip was done, to the question 'ముంచారా?' over the yes / no / not-recorded choice. Dip is " +
+      `the glossary's ${DIP.word}, as in kidding.history.navelYes and navelNo.`,
+  },
+  { key: "owner.overview.watch", watch: "కిడ్డింగ్ వాచ్", note: KIDDING_WATCH_OWNER },
+  { key: "owner.overview.description", watch: "కిడ్డింగ్ వాచ్", note: KIDDING_WATCH_OWNER },
+  { key: "tasks.form.animalHelp", watch: deworm.word, note: CHANGED_DEWORM },
+  { key: "health.page.description", watch: `${deworm.word}లు`, note: ALIGNED_DEWORM },
+  { key: "health.log.emptyDescription", watch: `${deworm.word}లు`, note: ALIGNED_DEWORM },
+  {
+    key: "animalDetail.healthEvents.emptyDescription",
+    watch: `${deworm.word}లు`,
+    note: ALIGNED_DEWORM,
+  },
+  { key: "purchases.form.historyHint", watch: `${deworm.word}లు`, note: CHANGED_DEWORM },
+  {
+    key: "simulation.help.field.costs.vet_per_animal_per_year",
+    watch: `${deworm.word}ల`,
+    note:
+      "Changed in te-fu-02 from 'పురుగుమందుల' (pesticides) to the glossary's deworming word: the " +
+      "English says dewormers.",
+  },
+  {
+    key: "screening.check.description",
+    watch: `ఒక్కో ${TE_PEN.one} దగ్గరికి వెళ్లండి`,
+    note:
+      "Changed in te-fu-02 from 'ఒక్కో దొడ్డికి వెళ్లండి', which can be heard as 'go to the " +
+      "toilet'. The crew word test reads it aloud (gate step 1).",
+  },
+  {
+    key: "animals.validation.workflowBuckets",
+    watch: "కోలుకునే దశ",
+    note:
+      "Changed in te-fu-02 from 'రికవరీ' to the RECOVERY pen's own label, కోలుకునే దశ. " +
+      "'వర్క్‌ఫ్లో రికార్డులు' is still English.",
+  },
+  { key: "finance.loading", watch: "ఆర్థికం", note: FINANCE_WORD },
+  { key: "finance.loadFailed", watch: "ఆర్థికం", note: FINANCE_WORD },
+  { key: "finance.retry", watch: "ఆర్థికం", note: FINANCE_WORD },
+  {
+    key: "simulation.help.field.sales.festival_hold_months",
+    watch: "బక్రీద్",
+    note:
+      "Changed in te-fu-02: adds what the English says and the Telugu dropped, the festival " +
+      "price (పండుగ ధరకు) and that Telangana herds are readied for Bakrid.",
   },
 ];
 
@@ -539,6 +681,9 @@ function header(sections: readonly Section[]): string[] {
   const rows = sections.flatMap((section) => section.rows);
   const flagged = rows.filter((row) => row.flags.length > 0).length;
   const { herd, heat, withdrawal, duty, dip, farm, recordDetails } = TE_CORE_TERMS;
+  /** The screening walkthrough's opening words, before its colon. */
+  const walkthrough = (TE["screening.check.description"] ?? EN["screening.check.description"])
+    .split(":")[0];
   return [
     "# Telugu native-review packet",
     "",
@@ -560,7 +705,11 @@ function header(sections: readonly Section[]): string[] {
     "   when 4 of 5 name it or pick it unaided. Test the pen word first: " +
       `${TE_PEN.one} / ${TE_PEN.many}.`,
     "   If it fails, or reads as 'toilet', switch to కొట్టం / కొట్టాలు (te-glossary.ts lists",
-    "   every form to replace).",
+    "   every form to replace). Read out the screening walkthrough's opening,",
+    `   '${walkthrough}' (screening.check.description), and check that nobody hears`,
+    `   'go to the toilet'. Then test the deworming word: ${deworm.word}, never`,
+    `   పురుగుల మందు (insecticide). If the crew says ${deworm.alternative}, switch to it`,
+    "   (te-glossary.ts, TE_CORE_TERMS.deworm).",
     "2. **Second reviser.** A second native Telangana Telugu speaker, not the first reviewer,",
     "   revises every row (ISO 17100 5.3.3).",
     "3. **360 px tablet screenshots.** Both reviewers sign off the Telugu screens at 360 px",
@@ -579,6 +728,7 @@ function header(sections: readonly Section[]): string[] {
     `- Pen: ${TE_PEN.one} / ${TE_PEN.many}, provisional until the crew word test.`,
     `- Herd: ${herd.word}. Heat: ${heat.word}. Medicine withdrawal: ${withdrawal.word}.`,
     `- Duty: ${duty.word} / ${duty.many}. Dip: ${dip.word}డం. Farm: ${farm.word} (never a form).`,
+    `- Deworming: ${deworm.word} (plural ${deworm.word}లు), provisional until the crew word test.`,
     `- Opening a form: ${recordDetails.word}.`,
     "- The husbandry words (udder, colostrum, weaning, disinfect, Goat Pox and the rest) are",
     "  pinned by `TERM_RULES` in `frontend/src/lib/i18n/glossary.test.ts`.",

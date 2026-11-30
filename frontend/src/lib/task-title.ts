@@ -73,7 +73,9 @@ const ENGLISH_MONTHS: Record<string, number> = {
   december: 12,
 };
 
-/** Seeded vaccine template name → its localized programme label. */
+/** Seeded vaccine template name → its localized programme label. The herd
+ * round panel names its components through this too, Deworming among them
+ * (te-fu-02: its option, coverage lines and double-dose marker were English). */
 const PROGRAMME_LABEL_KEYS: Readonly<Record<string, MessageKey>> = {
   FMD: "taskGen.programme.fmd",
   PPR: "taskGen.programme.ppr",
@@ -81,6 +83,7 @@ const PROGRAMME_LABEL_KEYS: Readonly<Record<string, MessageKey>> = {
   "Enterotoxaemia (ET)": "taskGen.programme.et",
   "Haemorrhagic Septicaemia (HS)": "taskGen.programme.hs",
   CCPP: "taskGen.programme.ccpp",
+  Deworming: "taskGen.programme.deworming",
 };
 
 /** A seeded programme name in the worker's language (unknown names as sent). */

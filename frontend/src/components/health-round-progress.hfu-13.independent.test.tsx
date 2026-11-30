@@ -97,9 +97,11 @@ const ADD_EN =
   + "If this round is still open when the batch is released, it joins by itself if its age allows; if the round "
   + "closes first, a catch-up round asks for any CCPP or HS it gave. Add it now only if the vet orders a vaccine "
   + "its schedule does not give.";
+// te-fu-02: the schedule's list uses the glossary's deworming word and the
+// duty titles' programme names (చిటుకు రోగం (ET), గాలికుంటు (FMD)).
 const ADD_TE =
-  "B7-0002 కొనుగోలు బ్యాచ్ క్వారంటైన్‌లో ఉంది. దాని బ్యాచ్ షెడ్యూల్‌లో పురుగుల మందు, PPR, ET + ధనుర్వాతం, "
-  + "మేకల మశూచి (గోట్ పాక్స్), FMD వేస్తారు. బ్యాచ్ విడుదలయ్యే నాటికి ఈ రౌండ్ ఇంకా తెరిచి ఉంటే, వయసు సరిపోతే ఇది "
+  "B7-0002 కొనుగోలు బ్యాచ్ క్వారంటైన్‌లో ఉంది. దాని బ్యాచ్ షెడ్యూల్‌లో నులిపురుగుల మందు, PPR, చిటుకు రోగం (ET) + ధనుర్వాతం, "
+  + "మేకల మశూచి (గోట్ పాక్స్), గాలికుంటు (FMD) వేస్తారు. బ్యాచ్ విడుదలయ్యే నాటికి ఈ రౌండ్ ఇంకా తెరిచి ఉంటే, వయసు సరిపోతే ఇది "
   + "ఇందులో తనంతట తానే చేరుతుంది; రౌండ్ ముందే ముగిస్తే, ఈ రౌండ్ వేసిన CCPP లేదా HS ను ఒక క్యాచ్-అప్ రౌండ్ అడుగుతుంది. "
   + "షెడ్యూల్‌లో లేని టీకాను పశువైద్యుడు చెబితేనే ఇప్పుడు చేర్చండి.";
 // hfu-13 leaves these as they were (with its rule they become accurate).
