@@ -59,7 +59,7 @@ correction.
   - [బ్యాచ్ #12] రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → ఫౌండేషన్ కు విడుదల
   - మేక పిల్లలకు 3 నెలల మొదటి టీకాలు (డిసెంబర్ 2026): గాలికుంటు (FMD), PPR, మేకల మశూచి (గోట్ పాక్స్) — లిస్టులో ఉన్న పిల్లలకు మాత్రమే (ఇంకా వయసు రాని పిల్లలకు తర్వాతి నెలల రౌండ్లలో వేస్తారు)
 
-236 rows, 114 flagged.
+241 rows, 119 flagged.
 
 ## 1. Duty titles
 
@@ -358,3 +358,8 @@ Strings outside the sections above that a cluster added or changed (NATIVE_REVIE
 | `breeding.form.departedBuckCleared` | The {noun} you picked had left the herd by this date, so he was taken off. Pick the {noun} who served on this date. | మీరు ఎంచుకున్న {noun} ఈ తేదీ నాటికే మంద నుండి వెళ్లిపోయింది, అందుకే దాన్ని తీసేశాం. ఈ తేదీన సంతానోత్పత్తికి వాడిన {noun}ను ఎంచుకోండి. | New in breeding-02 (late-entered services by a buck sold, culled or dead since); no native speaker has read it. 'మంద నుండి వెళ్లిపోయింది' (left the herd) follows health.round.targetLeft. |
 | `picker.candidates.departedSuffix` |  — left the herd {date} |  — {date}న మంద నుండి వెళ్లిపోయింది | New in breeding-02 (late-entered services by a buck sold, culled or dead since); no native speaker has read it. 'మంద నుండి వెళ్లిపోయింది' (left the herd) follows health.round.targetLeft. |
 | `serverErrors.sireLeftHerd` | {tag} left the herd on {date}. Only services dated before that day can be recorded for him: check the breeding date, or pick the buck who served. | {tag} {date}న మంద నుండి వెళ్లిపోయింది. ఆ రోజు కంటే ముందు తేదీ ఉన్న సంతానోత్పత్తులు మాత్రమే దాని పేరు మీద నమోదు చేయవచ్చు: సంతానోత్పత్తి తేదీ సరిచూడండి, లేదా సంతానోత్పత్తికి వాడిన మగ మేకను ఎంచుకోండి. | New in breeding-02 (late-entered services by a buck sold, culled or dead since); no native speaker has read it. 'మంద నుండి వెళ్లిపోయింది' (left the herd) follows health.round.targetLeft. |
+| `breeding.sire.semenNotRecorded` | Semen {noun} not recorded | వీర్యం ఇచ్చిన {noun} పేరు నమోదు కాలేదు | New in breeding-09 (a breeding record with no herd buck: a legacy AI service or an off-farm buck); no native speaker has read it. 'వీర్యం ఇచ్చిన మగ మేక' (the buck that gave the semen) names the sire of an AI straw; the form's label breeding.form.semenSireLabel says 'వీర్యం మగ మేక'. |
+| `breeding.sire.notRecorded` | not recorded | నమోదు కాలేదు | New in breeding-09 (a breeding record with no herd buck: a legacy AI service or an off-farm buck); no native speaker has read it. |
+| `breeding.sire.offFarm` | Off-farm {noun} | బయటి {noun} | New in breeding-09 (a breeding record with no herd buck: a legacy AI service or an off-farm buck); no native speaker has read it. 'బయటి మగ మేక' (an outside buck): a seller's or a neighbour's buck, not one of the farm's own. Give the crew's word if they say it differently. |
+| `breeding.sire.offFarmPhrase` | an off-farm {noun} | బయటి {noun} | New in breeding-09 (a breeding record with no herd buck: a legacy AI service or an off-farm buck); no native speaker has read it. It fills {buck} in breeding.ultrasound.description, so the sentence reads '{date} న బయటి మగ మేకతో సంభోగం'. |
+| `breeding.ultrasound.descriptionSemen` | {female} {doeTag} · {method} on {date} · semen {noun}: {sire} | {female} {doeTag} · {date} న {method} · వీర్యం ఇచ్చిన {noun}: {sire} | New in breeding-09 (a breeding record with no herd buck: a legacy AI service or an off-farm buck); no native speaker has read it. {method} is the method label (enum method), which stays 'AI' / 'AI (సెక్స్డ్)' in English letters: confirm the crew reads AI, or give their word for artificial insemination. |

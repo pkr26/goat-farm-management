@@ -138,6 +138,64 @@ describe("BreedingPage mobile card list", () => {
     );
   });
 
+  // breeding-09 (fe-livestock-7): a card for a record with no herd buck used
+  // to read "G-010 × Buck #null" with a link to /animals/null.
+  it("shows the semen buck or an off-farm buck on the card, never 'Buck #null'", async () => {
+    server.use(
+      http.get("/api/breeding", () =>
+        HttpResponse.json({
+          records: [
+            makeRecord({
+              id: 31,
+              method: "AI",
+              buck_id: null,
+              buck_tag: null,
+              semen_sire_name: "Boer straw 114",
+            }),
+            makeRecord({
+              id: 32,
+              method: "AI_SEXED",
+              buck_id: null,
+              buck_tag: null,
+              semen_sire_name: null,
+            }),
+            // breeding-01's off-farm pregnancy: NATURAL with no herd buck.
+            makeRecord({ id: 33, method: "NATURAL", buck_id: null, buck_tag: null }),
+          ],
+          candidate_availability: null,
+          total: 3,
+          limit: 50,
+          offset: 0,
+        }),
+      ),
+    );
+    renderWithProviders(<BreedingPage />);
+    await screen.findAllByText("Boer straw 114");
+
+    const list = mobileCardList();
+    expect(list.textContent).not.toMatch(/#null|#undefined/);
+    for (const link of within(list).getAllByRole("link")) {
+      expect(link.getAttribute("href")).not.toMatch(/\/animals\/(null|undefined)$/);
+    }
+    const [named, unnamed, offFarm] = Array.from(
+      list.querySelectorAll(":scope > div"),
+    ) as HTMLElement[];
+
+    expect(within(named).getByText("Boer straw 114").closest("a")).toBeNull();
+    expect(within(named).getByTestId("breeding-method-chip")).toHaveTextContent("AI");
+    expect(within(named).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+      "/animals/10",
+    ]);
+
+    expect(within(unnamed).getByText("Semen buck not recorded")).toBeInTheDocument();
+    expect(within(unnamed).getByTestId("breeding-method-chip")).toHaveTextContent("AI (sexed)");
+    expect(within(unnamed).getAllByRole("link")).toHaveLength(1);
+
+    expect(within(offFarm).getByText("Off-farm buck")).toBeInTheDocument();
+    expect(within(offFarm).queryByTestId("breeding-method-chip")).not.toBeInTheDocument();
+    expect(within(offFarm).getAllByRole("link")).toHaveLength(1);
+  });
+
   it("gives card actions ≥44px touch targets while table actions stay compact", async () => {
     renderWithProviders(<BreedingPage />);
     await screen.findAllByText("G-010");

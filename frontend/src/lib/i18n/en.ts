@@ -3315,6 +3315,13 @@ const en = {
   "breeding.card.youngDetected": "{young} detected: {count}",
   "breeding.card.expectedParturition": "Expected {parturition}: {date}",
   "breeding.card.lossNotes": "Loss notes",
+  // breeding-09: the sire of a record with no herd buck (a legacy AI service,
+  // or breeding-01's pregnancy from an off-farm service). Only a herd buck has
+  // a profile to link, so these are plain text.
+  "breeding.sire.semenNotRecorded": "Semen {noun} not recorded",
+  "breeding.sire.notRecorded": "not recorded",
+  "breeding.sire.offFarm": "Off-farm {noun}",
+  "breeding.sire.offFarmPhrase": "an off-farm {noun}",
   "breeding.actions.scanPlanned": "Scan planned {date}",
   "breeding.actions.recordLoss": "Record loss",
   "breeding.deepLink.notAwaiting":
@@ -3372,6 +3379,9 @@ const en = {
   "breeding.toast.saved": "Breeding saved.",
   "breeding.ultrasound.title": "Ultrasound result",
   "breeding.ultrasound.description": "{female} {doeTag} · bred {date} by {buck}",
+  // breeding-09: an AI service names its semen buck, or says none was recorded.
+  "breeding.ultrasound.descriptionSemen":
+    "{female} {doeTag} · {method} on {date} · semen {noun}: {sire}",
   "breeding.ultrasound.plannedScanSuffix": " · planned scan {date}",
   "breeding.ultrasound.resultDateLabel": "Result date *",
   "breeding.ultrasound.dateExplainer":

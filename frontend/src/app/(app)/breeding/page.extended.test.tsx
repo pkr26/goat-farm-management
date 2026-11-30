@@ -343,6 +343,146 @@ describe("BreedingPage", () => {
     );
   });
 
+  // breeding-09 (fe-livestock-7): a record with no herd buck (a legacy AI
+  // service, or breeding-01's off-farm pregnancy) used to read "Buck #null"
+  // and link /animals/null, and the semen buck was never shown.
+  describe("records with no herd buck", () => {
+    const AI_NAMED = makeRecord({
+      id: 61,
+      method: "AI",
+      buck_id: null,
+      buck_tag: null,
+      semen_sire_name: "Boer straw 114",
+    });
+    const AI_SEXED_UNNAMED = makeRecord({
+      id: 62,
+      method: "AI_SEXED",
+      buck_id: null,
+      buck_tag: null,
+      semen_sire_name: null,
+      ultrasound_done: true,
+      pregnant: false,
+      outcome: "FAILED",
+    });
+    // breeding-01's shape: method stays NATURAL, buck_id NULL.
+    const OFF_FARM = makeRecord({
+      id: 63,
+      method: "NATURAL",
+      buck_id: null,
+      buck_tag: null,
+      ultrasound_done: true,
+      pregnant: true,
+      outcome: "CONFIRMED_PREGNANT",
+      expected_kidding_date: "2026-11-28",
+    });
+
+    function expectNoNullSire(scope: HTMLElement) {
+      expect(scope.textContent).not.toMatch(/#null|#undefined/);
+      for (const link of within(scope).queryAllByRole("link")) {
+        expect(link.getAttribute("href")).not.toMatch(/\/animals\/(null|undefined)$/);
+      }
+    }
+
+    it("shows the semen buck and the method, never 'Buck #null' or /animals/null", async () => {
+      listPayload.records = [AI_NAMED, AI_SEXED_UNNAMED, OFF_FARM];
+      renderWithProviders(<BreedingPage />);
+      const table = await tableScope();
+      await table.findByText("Boer straw 114");
+      expectNoNullSire(await screen.findByRole("table"));
+
+      const named = await rowOf("Pending");
+      expect(within(named).getByText("Boer straw 114").closest("a")).toBeNull();
+      expect(within(named).getByTestId("breeding-method-chip")).toHaveTextContent("AI");
+      // The doe stays linked; only the sire has no herd profile.
+      expect(within(named).getByRole("link", { name: "G-010" })).toHaveAttribute(
+        "href",
+        "/animals/10",
+      );
+      expect(within(named).getAllByRole("link")).toHaveLength(1);
+
+      const unnamed = await rowOf("Failed");
+      expect(within(unnamed).getByText("Semen buck not recorded")).toBeInTheDocument();
+      expect(within(unnamed).getByTestId("breeding-method-chip")).toHaveTextContent(
+        "AI (sexed)",
+      );
+      expect(within(unnamed).getAllByRole("link")).toHaveLength(1);
+
+      const offFarm = await rowOf("Confirmed Pregnant");
+      expect(within(offFarm).getByText("Off-farm buck")).toBeInTheDocument();
+      expect(within(offFarm).queryByTestId("breeding-method-chip")).not.toBeInTheDocument();
+      expect(within(offFarm).getAllByRole("link")).toHaveLength(1);
+    });
+
+    it("keeps no method chip on a natural herd-buck record", async () => {
+      await renderLoaded();
+      expect(
+        within(await screen.findByRole("table")).queryByTestId("breeding-method-chip"),
+      ).not.toBeInTheDocument();
+    });
+
+    it("keeps a herd buck linked on an AI record and adds the method chip", async () => {
+      listPayload.records = [makeRecord({ id: 64, method: "AI" })];
+      const user = userEvent.setup();
+      renderWithProviders(<BreedingPage />);
+      const row = await rowOf("Pending");
+      expect(within(row).getByRole("link", { name: "G-020" })).toHaveAttribute(
+        "href",
+        "/animals/20",
+      );
+      expect(within(row).getByTestId("breeding-method-chip")).toHaveTextContent("AI");
+
+      await user.click(within(row).getByRole("button", { name: "Ultrasound result" }));
+      const dialog = await screen.findByRole("dialog");
+      expect(
+        within(dialog).getByText(/^Doe G-010 · AI on 1 Jul 2026 · semen buck: G-020/),
+      ).toBeInTheDocument();
+    });
+
+    it("describes an AI service by its semen buck in the ultrasound dialog", async () => {
+      listPayload.records = [AI_NAMED];
+      const user = userEvent.setup();
+      renderWithProviders(<BreedingPage />);
+      await user.click(
+        within(await rowOf("Pending")).getByRole("button", { name: "Ultrasound result" }),
+      );
+      const dialog = await screen.findByRole("dialog");
+      expect(
+        within(dialog).getByText(/^Doe G-010 · AI on 1 Jul 2026 · semen buck: Boer straw 114/),
+      ).toBeInTheDocument();
+      expectNoNullSire(dialog);
+    });
+
+    it("says the semen buck was not recorded in the ultrasound dialog", async () => {
+      listPayload.records = [makeRecord({ ...AI_NAMED, semen_sire_name: null })];
+      const user = userEvent.setup();
+      renderWithProviders(<BreedingPage />);
+      await user.click(
+        within(await rowOf("Pending")).getByRole("button", { name: "Ultrasound result" }),
+      );
+      const dialog = await screen.findByRole("dialog");
+      expect(
+        within(dialog).getByText(/^Doe G-010 · AI on 1 Jul 2026 · semen buck: not recorded/),
+      ).toBeInTheDocument();
+      expectNoNullSire(dialog);
+    });
+
+    it("describes an off-farm service without a herd buck in the ultrasound dialog", async () => {
+      listPayload.records = [
+        makeRecord({ ...OFF_FARM, ultrasound_done: false, pregnant: null, outcome: "PENDING" }),
+      ];
+      const user = userEvent.setup();
+      renderWithProviders(<BreedingPage />);
+      await user.click(
+        within(await rowOf("Pending")).getByRole("button", { name: "Ultrasound result" }),
+      );
+      const dialog = await screen.findByRole("dialog");
+      expect(
+        within(dialog).getByText(/^Doe G-010 · bred 1 Jul 2026 by an off-farm buck/),
+      ).toBeInTheDocument();
+      expectNoNullSire(dialog);
+    });
+  });
+
   it("shows the empty state when there are no records", async () => {
     listPayload.records = [];
     renderWithProviders(<BreedingPage />);

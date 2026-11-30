@@ -3251,6 +3251,10 @@ const te: Partial<Record<MessageKey, string>> = {
   "breeding.card.youngDetected": "{young} గుర్తించబడ్డాయి: {count}",
   "breeding.card.expectedParturition": "అంచనా {parturition}: {date}",
   "breeding.card.lossNotes": "గర్భ నష్ట గమనికలు",
+  "breeding.sire.semenNotRecorded": "వీర్యం ఇచ్చిన {noun} పేరు నమోదు కాలేదు",
+  "breeding.sire.notRecorded": "నమోదు కాలేదు",
+  "breeding.sire.offFarm": "బయటి {noun}",
+  "breeding.sire.offFarmPhrase": "బయటి {noun}",
   "breeding.actions.scanPlanned": "స్కాన్ ప్రణాళిక {date}",
   "breeding.actions.recordLoss": "నష్టం నమోదు చేయండి",
   "breeding.deepLink.notAwaiting":
@@ -3306,6 +3310,8 @@ const te: Partial<Record<MessageKey, string>> = {
   "breeding.toast.saved": "సంతానోత్పత్తి సేవ్ అయింది.",
   "breeding.ultrasound.title": "అల్ట్రాసౌండ్ ఫలితం",
   "breeding.ultrasound.description": "{female} {doeTag} · {date} న {buck}తో సంభోగం",
+  "breeding.ultrasound.descriptionSemen":
+    "{female} {doeTag} · {date} న {method} · వీర్యం ఇచ్చిన {noun}: {sire}",
   "breeding.ultrasound.plannedScanSuffix": " · ప్రణాళిక స్కాన్ {date}",
   "breeding.ultrasound.resultDateLabel": "ఫలిత తేదీ *",
   "breeding.ultrasound.dateExplainer":

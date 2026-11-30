@@ -119,6 +119,13 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "breeding.form.departedBuckCleared",
   "picker.candidates.departedSuffix",
   "serverErrors.sireLeftHerd",
+  // breeding-09: a breeding record with no herd buck (a legacy AI service, or
+  // breeding-01's off-farm pregnancy).
+  "breeding.sire.semenNotRecorded",
+  "breeding.sire.notRecorded",
+  "breeding.sire.offFarm",
+  "breeding.sire.offFarmPhrase",
+  "breeding.ultrasound.descriptionSemen",
 ];
 
 /** One thing the reviewer must look at in one row. */
@@ -141,6 +148,9 @@ const NEW_HFU_17 = "New in hfu-17 (batch duty already dosed); no native speaker 
 const NEW_BREEDING_02 =
   "New in breeding-02 (late-entered services by a buck sold, culled or dead since); no native " +
   "speaker has read it. 'మంద నుండి వెళ్లిపోయింది' (left the herd) follows health.round.targetLeft.";
+const NEW_BREEDING_09 =
+  "New in breeding-09 (a breeding record with no herd buck: a legacy AI service or an " +
+  "off-farm buck); no native speaker has read it.";
 const REWRITTEN_HFU_13 = "Rewritten in hfu-13 (CCPP/HS catch-up for a released batch); no native speaker has read it.";
 const KIDDING_WATCH_HEADING =
   "Heading 'పిల్లల గమనింపు' (watching the kids) for 'Kidding watch', while the duty chip says " +
@@ -541,6 +551,35 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
   { key: "breeding.form.departedBuckCleared", note: NEW_BREEDING_02 },
   { key: "picker.candidates.departedSuffix", note: NEW_BREEDING_02 },
   { key: "serverErrors.sireLeftHerd", note: NEW_BREEDING_02 },
+  {
+    key: "breeding.sire.semenNotRecorded",
+    watch: "వీర్యం ఇచ్చిన",
+    note:
+      `${NEW_BREEDING_09} 'వీర్యం ఇచ్చిన మగ మేక' (the buck that gave the semen) names the ` +
+      "sire of an AI straw; the form's label breeding.form.semenSireLabel says 'వీర్యం మగ మేక'.",
+  },
+  { key: "breeding.sire.notRecorded", note: NEW_BREEDING_09 },
+  {
+    key: "breeding.sire.offFarm",
+    watch: "బయటి",
+    note:
+      `${NEW_BREEDING_09} 'బయటి మగ మేక' (an outside buck): a seller's or a neighbour's buck, ` +
+      "not one of the farm's own. Give the crew's word if they say it differently.",
+  },
+  {
+    key: "breeding.sire.offFarmPhrase",
+    note:
+      `${NEW_BREEDING_09} It fills {buck} in breeding.ultrasound.description, so the ` +
+      "sentence reads '{date} న బయటి మగ మేకతో సంభోగం'.",
+  },
+  {
+    key: "breeding.ultrasound.descriptionSemen",
+    watch: "{method}",
+    note:
+      `${NEW_BREEDING_09} {method} is the method label (enum method), which stays 'AI' / ` +
+      "'AI (సెక్స్డ్)' in English letters: confirm the crew reads AI, or give their word for " +
+      "artificial insemination.",
+  },
   { key: "finance.loading", watch: "ఆర్థికం", note: FINANCE_WORD },
   { key: "finance.loadFailed", watch: "ఆర్థికం", note: FINANCE_WORD },
   { key: "finance.retry", watch: "ఆర్థికం", note: FINANCE_WORD },

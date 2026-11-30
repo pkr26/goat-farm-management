@@ -33,6 +33,7 @@ import { PermissionGate } from "@/components/permission-gate";
 import { StaleDataNotice } from "@/components/stale-data-notice";
 import { PaginationControls } from "@/components/pagination-controls";
 import { StatusBadge } from "@/components/status-badge";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -66,6 +67,7 @@ import {
   apiValidationErrors,
   applyApiValidationToForm,
   } from "@/lib/api-client";
+import { semenSireName, sireDisplay } from "@/lib/breeding-sire";
 import { enumLabel } from "@/lib/enum-labels";
 import { useLanguage, useT, type Language, type TFn } from "@/lib/i18n";
 import { mapServerError } from "@/lib/server-error-phrases";
@@ -114,6 +116,43 @@ function OutcomeBadge({ outcome, language }: { outcome: string; language: Langua
     <StatusBadge status={outcome}>
       {enumLabel("outcome", outcome, language)}
     </StatusBadge>
+  );
+}
+
+/** breeding-09 (fe-livestock-7): the register's sire. Only a herd buck has a
+ * profile to link; a legacy AI service shows its semen buck (or that none was
+ * recorded) and an off-farm service says so, as plain text, so no record reads
+ * "Buck #null" or links /animals/null. A non-natural service also carries its
+ * method chip. */
+function SireLabel({
+  record,
+  canViewAnimals,
+}: {
+  record: BreedingRecordOut;
+  canViewAnimals: boolean;
+}) {
+  const t = useT();
+  const { language } = useLanguage();
+  const sire = sireDisplay(record, t, language);
+  return (
+    <span
+      data-testid="breeding-sire"
+      data-sire-kind={sire.kind}
+      className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1"
+    >
+      {sire.href !== null && canViewAnimals ? (
+        <Link href={sire.href} className="text-primary underline">
+          {sire.label}
+        </Link>
+      ) : (
+        sire.label
+      )}
+      {sire.methodLabel !== null && (
+        <Badge variant="secondary" data-testid="breeding-method-chip" data-method={record.method}>
+          {sire.methodLabel}
+        </Badge>
+      )}
+    </span>
   );
 }
 
@@ -570,7 +609,35 @@ function UltrasoundDialog({
 }) {
   const vocabulary = farmVocabulary;
   const t = useT();
+  const { language } = useLanguage();
   const mutationErrorMessage = useMutationError();
+  // breeding-09: a herd buck keeps the sentence it always had; an AI service
+  // names its semen buck (or says none was recorded) and an off-farm service
+  // says so, never "#null".
+  const sire = sireDisplay(record, t, language);
+  const herdBuckTag = record.buck_tag ?? `#${record.buck_id}`;
+  const serviceDescription =
+    sire.methodLabel !== null
+      ? t("breeding.ultrasound.descriptionSemen", {
+          female: t("breeding.noun.femaleCap"),
+          doeTag: record.doe_tag ?? `#${record.doe_id}`,
+          method: sire.methodLabel,
+          date: formatDate(record.breeding_date),
+          noun: t("breeding.noun.male"),
+          sire:
+            sire.kind === "herd"
+              ? herdBuckTag
+              : (semenSireName(record) ?? t("breeding.sire.notRecorded")),
+        })
+      : t("breeding.ultrasound.description", {
+          female: t("breeding.noun.femaleCap"),
+          doeTag: record.doe_tag ?? `#${record.doe_id}`,
+          date: formatDate(record.breeding_date),
+          buck:
+            sire.kind === "herd"
+              ? herdBuckTag
+              : t("breeding.sire.offFarmPhrase", { noun: t("breeding.noun.male") }),
+        });
   // A diagnostic outcome is never pre-filled: pre-checking "pregnant" lets an
   // operator who trusts the form save a negative scan as a confirmed pregnancy,
   // which moves the doe to PREGNANCY_EARLY and spawns pre-kidding follow-up
@@ -661,12 +728,7 @@ function UltrasoundDialog({
         <DialogHeader>
           <DialogTitle>{t("breeding.ultrasound.title")}</DialogTitle>
           <DialogDescription>
-            {t("breeding.ultrasound.description", {
-              female: t("breeding.noun.femaleCap"),
-              doeTag: record.doe_tag ?? `#${record.doe_id}`,
-              date: formatDate(record.breeding_date),
-              buck: record.buck_tag ?? `#${record.buck_id}`,
-            })}
+            {serviceDescription}
             {record.ultrasound_date
               ? t("breeding.ultrasound.plannedScanSuffix", {
                   date: formatDate(record.ultrasound_date),
@@ -1223,13 +1285,7 @@ function BreedingPageContent({ perms }: { perms: PermissionsState }) {
                     (r.doe_tag ?? `${femaleNounCap} #${r.doe_id}`)
                   )}
                   {" × "}
-                  {canViewAnimals ? (
-                    <Link href={`/animals/${r.buck_id}`} className="text-primary underline">
-                      {r.buck_tag ?? `${maleNounCap} #${r.buck_id}`}
-                    </Link>
-                  ) : (
-                    (r.buck_tag ?? `${maleNounCap} #${r.buck_id}`)
-                  )}
+                  <SireLabel record={r} canViewAnimals={canViewAnimals} />
                 </p>
                 <p className="text-xs text-muted-foreground tabular-nums">
                   {t("breeding.card.cycle", { number: r.heat_cycle_number })} ·{" "}
@@ -1309,13 +1365,7 @@ function BreedingPageContent({ perms }: { perms: PermissionsState }) {
                     )}
                   </TableCell>
                   <TableCell>
-                    {canViewAnimals ? (
-                      <Link href={`/animals/${r.buck_id}`} className="text-primary underline">
-                        {r.buck_tag ?? `${maleNounCap} #${r.buck_id}`}
-                      </Link>
-                    ) : (
-                      r.buck_tag ?? `${maleNounCap} #${r.buck_id}`
-                    )}
+                    <SireLabel record={r} canViewAnimals={canViewAnimals} />
                   </TableCell>
                   <TableCell>{r.heat_cycle_number}</TableCell>
                   <TableCell>
