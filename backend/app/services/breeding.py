@@ -1,11 +1,13 @@
 """Breeding."""
 
 import logging
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import Select, and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 from sqlalchemy.sql.elements import ColumnElement
 
 from ..models import (
@@ -21,7 +23,9 @@ from ..models import (
     Bucket,
     BucketMove,
     Farm,
+    HealthEvent,
     KiddingRecord,
+    MovementRestrictionAction,
     TaskCategory,
     TaskStatus,
     WeightRecord,
@@ -29,7 +33,7 @@ from ..models import (
     planned_ultrasound_date,
 )
 from ..models.species import GOAT_PROFILE
-from ..utils import add_months, today, utcnow
+from ..utils import DEFAULT_BUSINESS_TIMEZONE, add_months, today, utcnow
 from ._common import (
     REBREED_AFTER_RESTING_DAYS,
     _add_task,
@@ -111,24 +115,191 @@ def _latest_weight_as_of(reference_date: date) -> ColumnElement[float]:
     return func.coalesce(latest_recorded, birth_weight_available)
 
 
+# A sire who left the herd: sold, culled or dead. Statuses are terminal
+# (change_status refuses a non-ACTIVE animal), and ck_animals_status_date
+# guarantees each of these carries its status_date.
+_DEPARTED_STATUSES = (
+    AnimalStatus.SOLD.value,
+    AnimalStatus.DEAD.value,
+    AnimalStatus.CULLED.value,
+)
+
+
+def sire_in_herd_on(buck: Animal, service_date: date) -> bool:
+    """Whether a sire was in the herd on a service date.
+
+    ACTIVE, or sold, culled or dead strictly AFTER the service date: a buck
+    sold on the 20th can still have his services of the 10th-14th entered
+    late with their true dates, so those pregnancies reach the scan and
+    kidding workflow with their real sire. The comparison is strict on
+    purpose: a service dated on the day he left stays refused (the sale-day
+    tests pin it, and require_status_after_recorded_facts lets a status share
+    a day with the last recorded service only when that service was entered
+    first). Never relax it to <=.
+
+    A doe has no such rule: she must be ACTIVE now, because her new service
+    opens a pregnancy that only a live doe can carry forward.
+    """
+    if buck.status == AnimalStatus.ACTIVE.value:
+        return True
+    return bool(
+        buck.status in _DEPARTED_STATUSES
+        and buck.status_date is not None
+        and buck.status_date > service_date
+    )
+
+
+def _sire_in_herd_on_sql(reference_date: date) -> ColumnElement[bool]:
+    """SQL twin of :func:`sire_in_herd_on`."""
+    return or_(
+        Animal.status == AnimalStatus.ACTIVE.value,
+        and_(
+            Animal.status.in_(_DEPARTED_STATUSES),
+            Animal.status_date > reference_date,
+        ),
+    )
+
+
+def _farm_day_end_utc(reference_date: date, timezone_name: str) -> datetime:
+    """Naive-UTC instant at which the farm-local calendar day ends.
+
+    Hold actions are stamped in naive UTC; comparing against this bound in
+    SQL keeps the farm's calendar without a per-row timezone conversion.
+    Corrupt timezone values fall back to the India default, like ``today``.
+    """
+    try:
+        zone = ZoneInfo(timezone_name)
+    except (ZoneInfoNotFoundError, ValueError):
+        zone = ZoneInfo(DEFAULT_BUSINESS_TIMEZONE)
+    end = datetime.combine(reference_date + timedelta(days=1), time.min, tzinfo=zone)
+    return end.astimezone(ZoneInfo("UTC")).replace(tzinfo=None)
+
+
+def _uncleared_hold_began_after_sql(
+    reference_date: date, timezone_name: str
+) -> ColumnElement[bool]:
+    """Whether the animal's whole uncleared hold began after ``reference_date``.
+
+    A hold is not just its current episode. ``place_movement_restriction``
+    opens a new episode (version) for every new suspicion, including one
+    ticked on a death record, WITHOUT clearing the one before; only the
+    clearance route appends ``CLEARED``, and it releases the hold entirely.
+    So the hold has been continuous since the first episode after the last
+    ``CLEARED`` version, and that whole run is judged here: every episode in
+    it must have its PLACED action, and none of them may have begun on or
+    before the service date. An episode begins on the farm-local day its
+    PLACED action was keyed in (``acted_at``) or, when it cites a health
+    event, on that event's own date (the day the suspicion was observed) if
+    that is earlier, so a suspicion dated before the service still blocks it
+    even if it was entered later.
+
+    The PLACED/CLEARED pair is unique per version
+    (``uq_movement_restriction_action_episode``), so counting the run's
+    PLACED rows that began after the date and comparing with the run's
+    length proves both at once. A run with a missing PLACED row (legacy or
+    restored data) has an episode nothing dates, so it never qualifies, and
+    neither does an empty run (a hold flag left on a version that was
+    cleared, or never versioned): the hold fails closed.
+    """
+    cleared = aliased(MovementRestrictionAction, name="cleared_hold_action")
+    last_cleared_version = (
+        select(func.coalesce(func.max(cleared.restriction_version), 0))
+        .where(
+            cleared.farm_id == Animal.farm_id,
+            cleared.animal_id == Animal.id,
+            cleared.action == "CLEARED",
+        )
+        .correlate(Animal)
+        .scalar_subquery()
+    )
+    placed = aliased(MovementRestrictionAction, name="placed_hold_action")
+    placed_after_count = (
+        select(func.count(placed.id))
+        .select_from(placed)
+        .outerjoin(
+            HealthEvent,
+            and_(
+                HealthEvent.farm_id == placed.farm_id,
+                HealthEvent.id == placed.health_event_id,
+            ),
+        )
+        .where(
+            placed.farm_id == Animal.farm_id,
+            placed.animal_id == Animal.id,
+            placed.action == "PLACED",
+            placed.restriction_version > last_cleared_version,
+            placed.restriction_version <= Animal.restriction_version,
+            placed.acted_at >= _farm_day_end_utc(reference_date, timezone_name),
+            or_(HealthEvent.id.is_(None), HealthEvent.date > reference_date),
+        )
+        .correlate(Animal)
+        .scalar_subquery()
+    )
+    run_length = Animal.restriction_version - last_cleared_version
+    return and_(run_length >= 1, placed_after_count == run_length)
+
+
+def _sire_hold_clear_sql(reference_date: date, timezone_name: str) -> ColumnElement[bool]:
+    """SQL twin of the hold clause of :func:`is_buck_breeding_candidate`."""
+    return or_(
+        and_(
+            Animal.movement_restricted.is_(False),
+            Animal.suspected_scheduled_disease.is_(False),
+        ),
+        and_(
+            Animal.status != AnimalStatus.ACTIVE.value,
+            _uncleared_hold_began_after_sql(reference_date, timezone_name),
+        ),
+    )
+
+
+async def departed_sire_hold_placed_after(
+    db: AsyncSession, farm: Farm, buck: Animal, service_date: date
+) -> bool:
+    """Whether a departed sire's uncleared hold began after the service date.
+
+    The hold is judged from its first uncleared episode, not just the
+    current one (:func:`_uncleared_hold_began_after_sql`): a later
+    suspicion, such as one ticked on his death record, does not restart it.
+    Only a sire who has left the herd and still carries a hold needs the
+    lookup (his PLACED/CLEARED actions, indexed by animal and version); for
+    every other animal the answer is False and the current hold flags decide
+    alone.
+    """
+    if buck.status == AnimalStatus.ACTIVE.value or not (
+        buck.movement_restricted or buck.suspected_scheduled_disease
+    ):
+        return False
+    found = (
+        await db.execute(
+            select(Animal.id).where(
+                Animal.farm_id == farm.id,
+                Animal.id == buck.id,
+                _uncleared_hold_began_after_sql(service_date, farm.timezone),
+            )
+        )
+    ).scalar_one_or_none()
+    return found is not None
+
+
 def _candidate_filters(
     farm_id: int,
     kind: BreedingCandidateKind,
     reference_date: date,
+    timezone_name: str = DEFAULT_BUSINESS_TIMEZONE,
 ) -> tuple[ColumnElement[bool], ...]:
     """SQL equivalent of the canonical doe/buck eligibility predicates."""
     profile = GOAT_PROFILE
     effective_dob = func.coalesce(Animal.date_of_birth, Animal.estimated_dob)
-    common: tuple[ColumnElement[bool], ...] = (
-        Animal.farm_id == farm_id,
-        Animal.status == AnimalStatus.ACTIVE.value,
-        Animal.movement_restricted.is_(False),
-        Animal.suspected_scheduled_disease.is_(False),
-    )
     if kind == "buck":
         age_cutoff = add_months(reference_date, -profile.min_sire_breeding_age_months)
         return (
-            *common,
+            Animal.farm_id == farm_id,
+            # Herd status and holds as of the service date (breeding-02); for
+            # today's default this is exactly ACTIVE with no current hold,
+            # because a status_date is never in the farm's future.
+            _sire_in_herd_on_sql(reference_date),
+            _sire_hold_clear_sql(reference_date, timezone_name),
             Animal.sex == "M",
             Animal.current_bucket.in_([Bucket.FOUNDATION.value, Bucket.BREEDING.value]),
             effective_dob.is_not(None),
@@ -155,7 +326,10 @@ def _candidate_filters(
         .exists()
     )
     return (
-        *common,
+        Animal.farm_id == farm_id,
+        Animal.status == AnimalStatus.ACTIVE.value,
+        Animal.movement_restricted.is_(False),
+        Animal.suspected_scheduled_disease.is_(False),
         Animal.sex == "F",
         Animal.current_bucket.in_(
             [*(bucket.value for bucket in BREEDING_READY_BUCKETS), Bucket.BREEDING.value]
@@ -184,8 +358,9 @@ def _candidate_ids_stmt(
     kind: BreedingCandidateKind,
     reference_date: date,
     q: str | None = None,
+    timezone_name: str = DEFAULT_BUSINESS_TIMEZONE,
 ) -> Select[tuple[int]]:
-    filters = list(_candidate_filters(farm_id, kind, reference_date))
+    filters = list(_candidate_filters(farm_id, kind, reference_date, timezone_name))
     search = _literal_candidate_search(q)
     if search is not None:
         filters.append(search)
@@ -209,9 +384,9 @@ async def breeding_candidate_page(
     pregnancy and all eligibility filtering remain in SQL.
     """
     when = reference_date or today(farm.timezone)
-    id_stmt = _candidate_ids_stmt(farm.id, kind, when, q)
+    id_stmt = _candidate_ids_stmt(farm.id, kind, when, q, farm.timezone)
     total = (await db.execute(select(func.count()).select_from(id_stmt.subquery()))).scalar_one()
-    filters = list(_candidate_filters(farm.id, kind, when))
+    filters = list(_candidate_filters(farm.id, kind, when, farm.timezone))
     search = _literal_candidate_search(q)
     if search is not None:
         filters.append(search)
@@ -235,12 +410,16 @@ async def breeding_candidate_counts(
     when = reference_date or today(farm.timezone)
     doe_count = (
         select(func.count())
-        .select_from(_candidate_ids_stmt(farm.id, "doe", when).subquery())
+        .select_from(
+            _candidate_ids_stmt(farm.id, "doe", when, timezone_name=farm.timezone).subquery()
+        )
         .scalar_subquery()
     )
     buck_count = (
         select(func.count())
-        .select_from(_candidate_ids_stmt(farm.id, "buck", when).subquery())
+        .select_from(
+            _candidate_ids_stmt(farm.id, "buck", when, timezone_name=farm.timezone).subquery()
+        )
         .scalar_subquery()
     )
     row = (await db.execute(select(doe_count, buck_count))).one()
@@ -276,16 +455,32 @@ def is_breeding_candidate(
 
 
 def is_buck_breeding_candidate(
-    buck: Animal, *, latest_weight_kg: float | None, reference_date: date
+    buck: Animal,
+    *,
+    latest_weight_kg: float | None,
+    reference_date: date,
+    hold_placed_after_reference: bool = False,
 ) -> bool:
-    """Canonical sire predicate using a bounded latest-weight scalar."""
+    """Canonical sire predicate using a bounded latest-weight scalar.
+
+    Age, weight and herd status are all judged on ``reference_date`` (the
+    service date): a buck who left the herd strictly after it still
+    qualifies (:func:`sire_in_herd_on`). A current hold blocks an ACTIVE
+    buck as before. A departed buck's hold blocks only when it began on or
+    before the service date; ``hold_placed_after_reference`` carries that
+    fact (:func:`departed_sire_hold_placed_after`), and its default keeps the
+    hold blocking.
+    """
     profile = GOAT_PROFILE
     age = buck.age_months_on(reference_date)
+    on_hold = bool(buck.movement_restricted or buck.suspected_scheduled_disease)
+    hold_blocks = on_hold and not (
+        buck.status != AnimalStatus.ACTIVE.value and hold_placed_after_reference
+    )
     return bool(
         buck.sex == "M"
-        and buck.status == AnimalStatus.ACTIVE.value
-        and not buck.movement_restricted
-        and not buck.suspected_scheduled_disease
+        and sire_in_herd_on(buck, reference_date)
+        and not hold_blocks
         and buck.current_bucket in {Bucket.FOUNDATION.value, Bucket.BREEDING.value}
         and age is not None
         and age >= profile.min_sire_breeding_age_months

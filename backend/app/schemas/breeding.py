@@ -170,6 +170,10 @@ class BreedingCandidateOut(BaseModel):
     # other manager); the picker must show the flag so the operator can skip her instead of filling
     # the form into a rejection.
     cull_candidate: bool = False
+    # breeding-02: the day a buck listed for a backdated service (?as_of) left
+    # the herd (sold, culled or died). Only services dated before it can be
+    # recorded; None for an animal still in the herd.
+    departed_on: date | None = None
 
 
 class BreedingCandidateListOut(BaseModel):

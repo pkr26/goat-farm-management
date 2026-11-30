@@ -24,7 +24,7 @@ import {
   type BreedingCandidateAvailabilityOut,
   type BreedingRecordOut,
 } from "@/api/generated/models";
-import { BreedingCandidatePicker } from "@/components/breeding-candidate-picker";
+import { BreedingCandidatePicker, departedOnOf } from "@/components/breeding-candidate-picker";
 import type { RemotePickerOption } from "@/components/remote-picker";
 import { DataTableCard } from "@/components/data-table-card";
 import { EmptyState } from "@/components/empty-state";
@@ -70,7 +70,7 @@ import { enumLabel } from "@/lib/enum-labels";
 import { useLanguage, useT, type Language, type TFn } from "@/lib/i18n";
 import { mapServerError } from "@/lib/server-error-phrases";
 import { useMutationError } from "@/lib/mutations";
-import { daysBetween, farmToday, formatDate } from "@/lib/format";
+import { addDays, daysBetween, farmToday, formatDate } from "@/lib/format";
 import { captureFarmScope } from "@/lib/farm-scope-guard";
 import { invalidateFarmData } from "@/lib/query-invalidation";
 import { farmVocabulary } from "@/lib/farm-vocabulary";
@@ -164,6 +164,21 @@ function breedingDefaults(): BreedingValues {
  * against these and falls through anything else to the banner. */
 const BREEDING_FORM_FIELDS: readonly string[] = Object.keys(breedingDefaults());
 
+/** The candidate pickers' as_of for a typed breeding date (breeding-02): an
+ * earlier day inside the window the server accepts. Today, an empty or
+ * malformed value, or a day outside the window gives undefined, and the
+ * pickers judge eligibility on the farm's today as before. */
+function candidateAsOf(breedingDate: string, today: string = farmToday()): string | undefined {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(breedingDate)) return undefined;
+  if (breedingDate >= today) return undefined;
+  // GET /api/breeding/candidates accepts an as_of at most max_gestation_days
+  // before the farm's today (the vocabulary's pinned mirror of it).
+  if (breedingDate < addDays(today, -farmVocabulary.facts.gestationWindowDays.max)) {
+    return undefined;
+  }
+  return breedingDate;
+}
+
 function NewBreedingDialog({
   open,
   onOpenChange,
@@ -193,9 +208,10 @@ function NewBreedingDialog({
   // trigger showing the chosen animal instead of falling back to "Select doe".
   const [doeOption, setDoeOption] = useState<RemotePickerOption | null>(null);
   const [buckOption, setBuckOption] = useState<RemotePickerOption | null>(null);
+  // Set when a date change took off a buck who had left the herd by then.
+  const [departedBuckCleared, setDepartedBuckCleared] = useState(false);
   const eligibleDoeCount = candidateAvailability?.eligible_doe_count ?? null;
   const eligibleBuckCount = candidateAvailability?.eligible_buck_count ?? null;
-  const hasEligibleBuck = eligibleBuckCount !== null && eligibleBuckCount > 0;
   const localizedSchema = useMemo(() => buildBreedingSchema(t), [t]);
   const {
     control,
@@ -204,12 +220,36 @@ function NewBreedingDialog({
     reset,
     resetField,
     setError,
+    setValue,
+    getValues,
     formState: { errors, isSubmitting, dirtyFields },
   } = useForm<BreedingValues>({
     resolver: zodResolver(localizedSchema),
     defaultValues: breedingDefaults(),
   });
   const method = useWatch({ control, name: "method" });
+  const breedingDate = useWatch({ control, name: "breeding_date" });
+  // breeding-02: both pickers judge eligibility on the service date, so a
+  // buck sold or dead since can still be picked for his earlier services.
+  const asOf = candidateAsOf(breedingDate);
+  // The availability counts describe today. For an earlier service date the
+  // buck picker stays open and shows that day's bucks (its own empty message
+  // covers a day with none), so the farm's only buck, sold since, can still
+  // be picked for the services he gave.
+  const hasEligibleBuckToday = eligibleBuckCount !== null && eligibleBuckCount > 0;
+  const canPickBuck = hasEligibleBuckToday || asOf !== undefined;
+
+  function dropBuckWhoLeftBy(nextDate: string) {
+    // A buck listed for an earlier day can be recorded only for services
+    // dated before he left: once the date reaches his exit, take him off
+    // rather than submit a guaranteed refusal or keep a stale choice.
+    const departedOn = departedOnOf(buckOption);
+    if (departedOn === null || buckOption?.value !== getValues("buck_id")) return;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(nextDate) || nextDate < departedOn) return;
+    setValue("buck_id", "", { shouldDirty: true });
+    setBuckOption(null);
+    setDepartedBuckCleared(true);
+  }
 
   // Read during render so RHF's formState proxy subscribes to dirty tracking.
   const breedingDateTouched = Boolean(dirtyFields.breeding_date);
@@ -248,6 +288,7 @@ function NewBreedingDialog({
         // breeding would open showing the animals this one used.
         setDoeOption(null);
         setBuckOption(null);
+        setDepartedBuckCleared(false);
         onOpenChange(false);
         onSaved();
       } catch (err) {
@@ -281,7 +322,10 @@ function NewBreedingDialog({
       open={open}
       onOpenChange={(nextOpen) => {
   if (!nextOpen && (isSubmitting || createFlight.pending)) return;
-        if (!nextOpen) setFormError(null);
+        if (!nextOpen) {
+          setFormError(null);
+          setDepartedBuckCleared(false);
+        }
         onOpenChange(nextOpen);
       }}
     >
@@ -319,6 +363,36 @@ function NewBreedingDialog({
                 {formError}
               </p>
             )}
+            {/* The date comes first: both pickers below are judged on it
+                (breeding-02). */}
+            <div className="space-y-1.5">
+              <Label htmlFor="breeding_date">{t("breeding.form.dateLabel")}</Label>
+              <Input
+                id="breeding_date"
+                type="date"
+                max={farmToday()}
+                aria-invalid={Boolean(errors.breeding_date) || undefined}
+                // The error, when there is one, is what the field announces;
+                // otherwise the as-of hint.
+                aria-describedby={errors.breeding_date ? "breeding-date-error" : "breeding-date-hint"}
+                {...register("breeding_date", {
+                  onChange: (event: { target: { value: string } }) =>
+                    dropBuckWhoLeftBy(event.target.value),
+                })}
+              />
+              <p
+                id="breeding-date-hint"
+                data-testid="breeding-date-as-of-hint"
+                className="text-xs text-muted-foreground"
+              >
+                {t("breeding.form.dateAsOfHint", { noun: maleNoun })}
+              </p>
+              {errors.breeding_date && (
+                <p id="breeding-date-error" role="alert" className="text-sm text-destructive">
+                  {errors.breeding_date.message}
+                </p>
+              )}
+            </div>
             <div className="space-y-1.5">
               <Label htmlFor="breeding-doe">
                 {t("breeding.form.femaleLabel", { noun: femaleNounCap })}
@@ -330,6 +404,7 @@ function NewBreedingDialog({
                   <BreedingCandidatePicker
                     id="breeding-doe"
                     kind="doe"
+                    asOf={asOf}
                     value={field.value}
                     onValueChange={field.onChange}
                     onOptionChange={setDoeOption}
@@ -396,13 +471,24 @@ function NewBreedingDialog({
                     <BreedingCandidatePicker
                       id="breeding-buck"
                       kind="buck"
+                      asOf={asOf}
                       value={field.value}
                       onValueChange={field.onChange}
-                      onOptionChange={setBuckOption}
+                      onOptionChange={(option) => {
+                        setBuckOption(option);
+                        setDepartedBuckCleared(false);
+                      }}
                     selectedOption={buckOption?.value === field.value ? buckOption : null}
                       placeholder={t("breeding.form.selectMalePlaceholder", { noun: maleNoun })}
-                      dialogTitle={t("breeding.form.chooseMaleTitle", { noun: maleNoun })}
-                      disabled={!hasEligibleBuck}
+                      dialogTitle={
+                        asOf
+                          ? t("breeding.form.chooseMaleTitleOnDate", {
+                              noun: maleNoun,
+                              date: formatDate(asOf, language),
+                            })
+                          : t("breeding.form.chooseMaleTitle", { noun: maleNoun })
+                      }
+                      disabled={!canPickBuck}
                       aria-invalid={Boolean(errors.buck_id) || undefined}
                       aria-describedby={errors.buck_id ? "breeding-buck-error" : undefined}
                     />
@@ -411,7 +497,16 @@ function NewBreedingDialog({
                 {errors.buck_id && (
                   <p id="breeding-buck-error" role="alert" className="text-sm text-destructive">{errors.buck_id.message}</p>
                 )}
-                {!hasEligibleBuck && (
+                {departedBuckCleared && (
+                  <p
+                    role="status"
+                    data-testid="breeding-departed-buck-cleared"
+                    className="text-sm text-destructive"
+                  >
+                    {t("breeding.form.departedBuckCleared", { noun: maleNoun })}
+                  </p>
+                )}
+                {!canPickBuck && (
                   <p className="text-sm text-destructive">
                     {t("breeding.form.noEligibleMales", {
                       nouns: t("breeding.noun.malePlural"),
@@ -437,29 +532,13 @@ function NewBreedingDialog({
                 </p>
               </div>
             )}
-            <div className="space-y-1.5">
-              <Label htmlFor="breeding_date">{t("breeding.form.dateLabel")}</Label>
-              <Input
-                id="breeding_date"
-                type="date"
-                max={farmToday()}
-                aria-invalid={Boolean(errors.breeding_date) || undefined}
-                aria-describedby={errors.breeding_date ? "breeding-date-error" : undefined}
-                {...register("breeding_date")}
-              />
-              {errors.breeding_date && (
-                <p id="breeding-date-error" role="alert" className="text-sm text-destructive">
-                  {errors.breeding_date.message}
-                </p>
-              )}
-            </div>
             <DialogFooter>
               <Button
                 type="submit"
                 disabled={
                   isSubmitting ||
                   createFlight.pending ||
-                  (method === "NATURAL" && !hasEligibleBuck)
+                  (method === "NATURAL" && !canPickBuck)
                 }
               >
                 {/* react-hook-form's isSubmitting spans the entire submit

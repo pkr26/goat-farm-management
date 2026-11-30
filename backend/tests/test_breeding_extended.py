@@ -23,6 +23,7 @@ etc. fall where the API guards require them.
 
 import inspect
 from datetime import date, timedelta
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -31,6 +32,7 @@ from sqlalchemy import event, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 
+from app.api.breeding import SIRE_LEFT_HERD_DETAIL
 from app.db import get_engine, get_sessionmaker
 from app.models import (
     Animal,
@@ -38,13 +40,21 @@ from app.models import (
     BucketMove,
     KiddingRecord,
     KidEntry,
+    MovementRestrictionAction,
     Task,
     User,
     WeightRecord,
 )
 from app.services._common import _schedule_rebreed
-from app.services.breeding import breeding_weights_as_of, mark_unassessed, record_ultrasound_result
-from app.utils import add_months, today
+from app.services.breeding import (
+    breeding_weights_as_of,
+    is_buck_breeding_candidate,
+    mark_unassessed,
+    record_ultrasound_result,
+    sire_in_herd_on,
+)
+from app.services.health import place_movement_restriction
+from app.utils import add_months, today, utcnow
 
 from .conftest import owner_with_farm, provisioned_worker_login, register
 from .type_helpers import JsonObject, json_object, json_objects
@@ -3963,3 +3973,542 @@ async def test_kidding_followup_duties_carry_title_keys(client: httpx.AsyncClien
     assert "post_kidding_dam_check" in by_key
     assert "kidding_stall_cleanout" in by_key
     assert by_key["wean_kids"]["title_args"]["tag"] == "KEY-KIDDOE"
+
+
+# ---------------------------------------------------------------------------
+# breeding-02: a sire's herd status is judged on the service date
+# ---------------------------------------------------------------------------
+# A buck sold, culled or dead after he served does can still have those
+# services entered late with their true dates; a service on or after the day
+# he left is refused (the comparison is strict, so a sale-day service stays
+# refused and require_status_after_recorded_facts keeps its meaning).
+
+
+async def leave_herd(
+    client: httpx.AsyncClient,
+    headers: dict[str, str],
+    animal_id: int,
+    status: str,
+    on: date,
+    **extra: object,
+) -> dict[str, Any]:
+    resp = await client.post(
+        f"/api/animals/{animal_id}/status",
+        json={"new_status": status, "date": iso(on)} | extra,
+        headers=headers,
+    )
+    assert resp.status_code == 200, resp.text
+    return json_object(resp.json())
+
+
+def departed_detail(tag: str, left_on: date) -> str:
+    return (
+        f"{tag} left the herd on {left_on.isoformat()} — only services dated "
+        "before that can be recorded"
+    )
+
+
+def test_the_departed_sire_refusal_shape_is_pinned_for_the_frontend() -> None:
+    """The breeding form maps this refusal to its Telugu sentence by shape."""
+    assert SIRE_LEFT_HERD_DETAIL.format(tag="B-1", date="2026-11-20") == departed_detail(
+        "B-1", date(2026, 11, 20)
+    )
+    phrases = (
+        Path(__file__).resolve().parents[2] / "frontend" / "src" / "lib" / "server-error-phrases.ts"
+    )
+    if not phrases.exists():  # backend-only checkout
+        pytest.skip("frontend/src/lib/server-error-phrases.ts not present")
+    source = phrases.read_text(encoding="utf-8")
+    assert (
+        "/^(.+) left the herd on (\\d{4}-\\d{2}-\\d{2}) — only services dated before that "
+        "can be recorded$/"
+    ) in source
+
+
+@pytest.mark.parametrize("status", ["SOLD", "DEAD", "CULLED"])
+async def test_backdated_service_by_a_since_departed_buck_is_recorded(
+    client: httpx.AsyncClient, status: str
+) -> None:
+    headers = await owner_with_farm(client)
+    doe = await make_doe(client, headers)
+    buck = await make_buck(client, headers)
+    left_on = today() - timedelta(days=5)
+    await leave_herd(client, headers, buck["id"], status, left_on)
+
+    record = await make_breeding(
+        client, headers, doe["id"], buck["id"], breeding_date=iso(today() - timedelta(days=10))
+    )
+
+    assert record["buck_id"] == buck["id"]
+    assert record["buck_tag"] == "B-1"
+    assert record["outcome"] == "PENDING"
+    # The doe still enters the scan workflow: her pregnancy check is planned.
+    assert record["ultrasound_date"] == iso(today() - timedelta(days=10) + timedelta(days=32))
+
+
+async def test_service_on_or_after_the_day_the_buck_left_is_refused_with_the_date(
+    client: httpx.AsyncClient,
+) -> None:
+    headers = await owner_with_farm(client)
+    doe = await make_doe(client, headers)
+    buck = await make_buck(client, headers)
+    left_on = today() - timedelta(days=5)
+    await leave_herd(client, headers, buck["id"], "SOLD", left_on)
+
+    for service_date in (left_on, left_on + timedelta(days=2)):
+        resp = await post_breeding(
+            client, headers, doe["id"], buck["id"], breeding_date=iso(service_date)
+        )
+        assert resp.status_code == 400, resp.text
+        assert resp.json()["detail"] == departed_detail("B-1", left_on)
+    assert (await get_animal(client, headers, doe["id"]))["current_bucket"] == "FOUNDATION"
+
+
+async def test_departed_doe_still_cannot_be_served_on_an_earlier_date(
+    client: httpx.AsyncClient,
+) -> None:
+    headers = await owner_with_farm(client)
+    doe = await make_doe(client, headers)
+    buck = await make_buck(client, headers)
+    await leave_herd(client, headers, doe["id"], "SOLD", today() - timedelta(days=5))
+    before = today() - timedelta(days=10)
+
+    resp = await post_breeding(client, headers, doe["id"], buck["id"], breeding_date=iso(before))
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "Doe or buck is not eligible for breeding"
+    assert await candidate_ids(client, headers, "doe", as_of=iso(before)) == []
+
+
+async def test_buck_candidates_as_of_a_service_date_list_a_since_sold_buck(
+    client: httpx.AsyncClient,
+) -> None:
+    headers = await owner_with_farm(client)
+    active = await make_buck(client, headers, "B-ACTIVE")
+    sold = await make_buck(client, headers, "B-SOLD")
+    left_on = today() - timedelta(days=5)
+    await leave_herd(client, headers, sold["id"], "SOLD", left_on)
+
+    before = await candidate_list(client, headers, "buck", as_of=iso(left_on - timedelta(days=1)))
+    rows = {row["id"]: row for row in before["candidates"]}
+    assert set(rows) == {active["id"], sold["id"]}
+    assert before["total"] == 2
+    assert rows[sold["id"]]["departed_on"] == iso(left_on)
+    assert rows[active["id"]]["departed_on"] is None
+
+    # The default call evaluates today and still hides him, as does the
+    # day he left.
+    assert await candidate_ids(client, headers, "buck") == [active["id"]]
+    assert await candidate_ids(client, headers, "buck", as_of=iso(left_on)) == [active["id"]]
+    assert (await breeding_list(client, headers))["candidate_availability"] == {
+        "eligible_doe_count": 0,
+        "eligible_buck_count": 1,
+    }
+
+
+async def test_doe_candidates_as_of_evaluate_age_and_weight_on_that_date(
+    client: httpx.AsyncClient,
+) -> None:
+    headers = await owner_with_farm(client)
+    since_light = await make_doe(client, headers, "D-LIGHT-NOW")
+    weighing = await client.post(
+        f"/api/animals/{since_light['id']}/weight",
+        headers=headers,
+        json={"weight_kg": 20.0, "date": iso(today() - timedelta(days=3))},
+    )
+    assert weighing.status_code == 201, weighing.text
+    just_of_age = await make_doe_aged_months(client, headers, "D-JUST-12", 12)
+    earlier = today() - timedelta(days=10)
+
+    assert await candidate_ids(client, headers, "doe") == [just_of_age["id"]]
+    page = await candidate_list(client, headers, "doe", as_of=iso(earlier))
+    assert [row["id"] for row in page["candidates"]] == [since_light["id"]]
+    assert page["candidates"][0]["latest_weight_kg"] == 26.0
+    assert page["candidates"][0]["departed_on"] is None
+
+
+async def test_candidate_as_of_is_bounded_to_the_gestation_window(
+    client: httpx.AsyncClient,
+) -> None:
+    headers = await owner_with_farm(client)
+    await make_buck(client, headers)
+    for bad in (today() + timedelta(days=1), today() - timedelta(days=201)):
+        resp = await client.get(
+            "/api/breeding/candidates",
+            params={"kind": "buck", "as_of": iso(bad)},
+            headers=headers,
+        )
+        assert resp.status_code == 422, resp.text
+    oldest = await candidate_list(client, headers, "buck", as_of=iso(today() - timedelta(days=200)))
+    assert oldest["total"] == 1
+
+
+async def test_hold_recorded_after_the_service_does_not_block_a_dead_bucks_service(
+    client: httpx.AsyncClient,
+) -> None:
+    headers = await owner_with_farm(client)
+    doe = await make_doe(client, headers)
+    buck = await make_buck(client, headers)
+    await place_health_hold(client, headers, buck["id"])
+    await leave_herd(client, headers, buck["id"], "DEAD", today())
+    service_date = today() - timedelta(days=3)
+
+    assert await candidate_ids(client, headers, "buck", as_of=iso(service_date)) == [buck["id"]]
+    record = await make_breeding(
+        client, headers, doe["id"], buck["id"], breeding_date=iso(service_date)
+    )
+    assert record["buck_id"] == buck["id"]
+
+
+async def test_suspicion_dated_before_the_service_blocks_a_dead_bucks_service(
+    client: httpx.AsyncClient,
+) -> None:
+    headers = await owner_with_farm(client)
+    doe = await make_doe(client, headers)
+    buck = await make_buck(client, headers)
+    suspicion_on = today() - timedelta(days=10)
+    response = await client.post(
+        "/api/health/events",
+        json={
+            "scope": "animal",
+            "animal_id": buck["id"],
+            "type": "TREATMENT",
+            "date": iso(suspicion_on),
+            "disease_target": "Reportable-condition concern",
+            "suspected_scheduled_disease": True,
+        },
+        headers=headers,
+    )
+    assert response.status_code == 201, response.text
+    await leave_herd(client, headers, buck["id"], "DEAD", today())
+
+    # The hold was keyed in today, but the suspicion it records is dated
+    # before the service: the buck was under suspicion when he served.
+    during = today() - timedelta(days=3)
+    assert await candidate_ids(client, headers, "buck", as_of=iso(during)) == []
+    refused = await post_breeding(client, headers, doe["id"], buck["id"], breeding_date=iso(during))
+    assert refused.status_code == 400, refused.text
+    assert refused.json()["detail"] == "Doe or buck is not eligible for breeding"
+
+    before = today() - timedelta(days=12)
+    assert await candidate_ids(client, headers, "buck", as_of=iso(before)) == [buck["id"]]
+    await make_breeding(client, headers, doe["id"], buck["id"], breeding_date=iso(before))
+
+
+async def test_hold_placed_before_the_service_blocks_a_dead_bucks_service(
+    client: httpx.AsyncClient,
+) -> None:
+    headers = await owner_with_farm(client)
+    doe = await make_doe(client, headers)
+    buck = await make_buck(client, headers)
+    # A hold placed ten days ago with no health event behind it (acted_at is
+    # the placement instant, naive UTC; audit actions are immutable, so it is
+    # placed with that instant rather than edited afterwards).
+    async with get_sessionmaker()() as db:
+        row = await db.get(Animal, buck["id"])
+        assert row is not None
+        action = place_movement_restriction(
+            db,
+            row,
+            disease_target="PPR",
+            restriction_reason="Regulatory movement hold",
+            action_reference="Test fixture: hold placed ten days ago",
+            acted_by_id=None,
+            acted_at=utcnow() - timedelta(days=10),
+        )
+        await db.commit()
+        assert action.health_event_id is None
+    await leave_herd(client, headers, buck["id"], "DEAD", today())
+
+    during = today() - timedelta(days=3)
+    assert await candidate_ids(client, headers, "buck", as_of=iso(during)) == []
+    refused = await post_breeding(client, headers, doe["id"], buck["id"], breeding_date=iso(during))
+    assert refused.status_code == 400, refused.text
+
+    before = today() - timedelta(days=12)
+    assert await candidate_ids(client, headers, "buck", as_of=iso(before)) == [buck["id"]]
+    await make_breeding(client, headers, doe["id"], buck["id"], breeding_date=iso(before))
+
+
+async def test_mortality_hold_does_not_block_services_before_the_death(
+    client: httpx.AsyncClient,
+) -> None:
+    headers = await owner_with_farm(client)
+    doe = await make_doe(client, headers)
+    buck = await make_buck(client, headers)
+    await leave_herd(
+        client,
+        headers,
+        buck["id"],
+        "DEAD",
+        today() - timedelta(days=2),
+        suspected_scheduled_disease=True,
+        suspected_disease="PPR",
+    )
+    record = await make_breeding(
+        client, headers, doe["id"], buck["id"], breeding_date=iso(today() - timedelta(days=4))
+    )
+    assert record["buck_id"] == buck["id"]
+
+
+async def test_departed_buck_hold_without_a_placement_record_fails_closed(
+    client: httpx.AsyncClient,
+) -> None:
+    headers = await owner_with_farm(client)
+    doe = await make_doe(client, headers)
+    buck = await make_buck(client, headers)
+    await leave_herd(client, headers, buck["id"], "DEAD", today())
+    async with get_sessionmaker()() as db:
+        row = await db.get(Animal, buck["id"])
+        assert row is not None
+        row.movement_restricted = True
+        row.restriction_reason = "Legacy regulatory hold"
+        await db.commit()
+
+    service_date = today() - timedelta(days=3)
+    assert await candidate_ids(client, headers, "buck", as_of=iso(service_date)) == []
+    resp = await post_breeding(
+        client, headers, doe["id"], buck["id"], breeding_date=iso(service_date)
+    )
+    assert resp.status_code == 400, resp.text
+
+
+async def place_dated_suspicion(
+    client: httpx.AsyncClient, headers: dict[str, str], animal_id: int, on: date
+) -> None:
+    response = await client.post(
+        "/api/health/events",
+        json={
+            "scope": "animal",
+            "animal_id": animal_id,
+            "type": "TREATMENT",
+            "date": iso(on),
+            "disease_target": "PPR",
+            "suspected_scheduled_disease": True,
+        },
+        headers=headers,
+    )
+    assert response.status_code == 201, response.text
+
+
+async def test_second_suspicion_does_not_restart_a_dead_bucks_uncleared_hold(
+    client: httpx.AsyncClient,
+) -> None:
+    """Two suspicions while he was in the herd, ten days and one day ago,
+    each open an episode; neither was cleared, so he has been held since the
+    first. A service three days ago fell inside that hold and stays refused
+    in the picker and the POST, though the current episode began after it."""
+    headers = await owner_with_farm(client)
+    doe = await make_doe(client, headers)
+    buck = await make_buck(client, headers)
+    await place_dated_suspicion(client, headers, buck["id"], today() - timedelta(days=10))
+    await place_dated_suspicion(client, headers, buck["id"], today() - timedelta(days=1))
+    await leave_herd(client, headers, buck["id"], "DEAD", today())
+
+    during = today() - timedelta(days=3)
+    assert await candidate_ids(client, headers, "buck", as_of=iso(during)) == []
+    refused = await post_breeding(client, headers, doe["id"], buck["id"], breeding_date=iso(during))
+    assert refused.status_code == 400, refused.text
+    assert refused.json()["detail"] == "Doe or buck is not eligible for breeding"
+
+    before = today() - timedelta(days=12)
+    assert await candidate_ids(client, headers, "buck", as_of=iso(before)) == [buck["id"]]
+    await make_breeding(client, headers, doe["id"], buck["id"], breeding_date=iso(before))
+
+
+async def test_suspicion_ticked_on_the_death_record_does_not_restart_the_hold(
+    client: httpx.AsyncClient,
+) -> None:
+    """A suspicion ten days ago put him on hold; the death record ticks the
+    suspicion again, which opens a new episode on top of the uncleared one.
+    The service inside the hold stays refused."""
+    headers = await owner_with_farm(client)
+    doe = await make_doe(client, headers)
+    buck = await make_buck(client, headers)
+    await place_dated_suspicion(client, headers, buck["id"], today() - timedelta(days=10))
+    await leave_herd(
+        client,
+        headers,
+        buck["id"],
+        "DEAD",
+        today() - timedelta(days=1),
+        suspected_scheduled_disease=True,
+        suspected_disease="PPR",
+    )
+
+    during = today() - timedelta(days=3)
+    assert await candidate_ids(client, headers, "buck", as_of=iso(during)) == []
+    refused = await post_breeding(client, headers, doe["id"], buck["id"], breeding_date=iso(during))
+    assert refused.status_code == 400, refused.text
+
+
+async def test_hold_cleared_before_a_later_episode_does_not_block_services_between(
+    client: httpx.AsyncClient,
+) -> None:
+    """The run is judged from the episode after the last clearance: a hold
+    placed twenty days ago and cleared fifteen days ago no longer counts, so
+    a service ten days ago is recordable even though a new suspicion three
+    days ago left him held when he died. A service after that suspicion is
+    refused."""
+    headers = await owner_with_farm(client)
+    doe = await make_doe(client, headers)
+    other_doe = await make_doe(client, headers, "D-2")
+    buck = await make_buck(client, headers)
+    async with get_sessionmaker()() as db:
+        row = await db.get(Animal, buck["id"])
+        assert row is not None
+        placed = place_movement_restriction(
+            db,
+            row,
+            disease_target="PPR",
+            restriction_reason="Regulatory movement hold",
+            action_reference="Test fixture: hold placed twenty days ago",
+            acted_by_id=None,
+            acted_at=utcnow() - timedelta(days=20),
+        )
+        # Audit actions are immutable, so the clearance is written with its
+        # pinned instant, exactly as the clearance route would record it.
+        db.add(
+            MovementRestrictionAction(
+                farm_id=row.farm_id,
+                animal_id=row.id,
+                restriction_version=placed.restriction_version,
+                action="CLEARED",
+                acted_at=utcnow() - timedelta(days=15),
+                acted_by_id=None,
+                action_reference="Test fixture: vet clearance fifteen days ago",
+                disease_target="PPR",
+            )
+        )
+        row.movement_restricted = False
+        row.suspected_scheduled_disease = False
+        row.suspected_disease = None
+        row.restriction_reason = None
+        await db.commit()
+    await place_dated_suspicion(client, headers, buck["id"], today() - timedelta(days=3))
+    await leave_herd(client, headers, buck["id"], "DEAD", today())
+
+    between = today() - timedelta(days=10)
+    assert await candidate_ids(client, headers, "buck", as_of=iso(between)) == [buck["id"]]
+    await make_breeding(client, headers, doe["id"], buck["id"], breeding_date=iso(between))
+
+    after_new_suspicion = today() - timedelta(days=2)
+    assert await candidate_ids(client, headers, "buck", as_of=iso(after_new_suspicion)) == []
+    refused = await post_breeding(
+        client, headers, other_doe["id"], buck["id"], breeding_date=iso(after_new_suspicion)
+    )
+    assert refused.status_code == 400, refused.text
+
+
+async def test_uncleared_hold_with_an_undated_earlier_episode_fails_closed(
+    client: httpx.AsyncClient,
+) -> None:
+    """Version 1 of his uncleared hold has no PLACED row (restored or legacy
+    data), so nothing dates when the hold began; the current episode keyed
+    in today does not prove the service came before it."""
+    headers = await owner_with_farm(client)
+    doe = await make_doe(client, headers)
+    buck = await make_buck(client, headers)
+    async with get_sessionmaker()() as db:
+        row = await db.get(Animal, buck["id"])
+        assert row is not None
+        row.restriction_version = 1
+        place_movement_restriction(
+            db,
+            row,
+            disease_target="PPR",
+            restriction_reason="Regulatory movement hold",
+            action_reference="Test fixture: hold over an undated episode",
+            acted_by_id=None,
+        )
+        await db.commit()
+        assert row.restriction_version == 2
+    await leave_herd(client, headers, buck["id"], "DEAD", today())
+
+    service_date = today() - timedelta(days=3)
+    assert await candidate_ids(client, headers, "buck", as_of=iso(service_date)) == []
+    resp = await post_breeding(
+        client, headers, doe["id"], buck["id"], breeding_date=iso(service_date)
+    )
+    assert resp.status_code == 400, resp.text
+
+
+async def test_active_buck_current_hold_still_blocks_a_backdated_service(
+    client: httpx.AsyncClient,
+) -> None:
+    headers = await owner_with_farm(client)
+    doe = await make_doe(client, headers)
+    buck = await make_buck(client, headers)
+    await place_health_hold(client, headers, buck["id"])
+    service_date = today() - timedelta(days=3)
+
+    assert await candidate_ids(client, headers, "buck", as_of=iso(service_date)) == []
+    resp = await post_breeding(
+        client, headers, doe["id"], buck["id"], breeding_date=iso(service_date)
+    )
+    assert resp.status_code == 400, resp.text
+
+
+async def test_kids_of_a_departed_bucks_backdated_service_carry_him_as_sire(
+    client: httpx.AsyncClient,
+) -> None:
+    headers = await owner_with_farm(client)
+    doe = await make_doe(client, headers)
+    buck = await make_buck(client, headers)
+    await leave_herd(client, headers, buck["id"], "SOLD", today() - timedelta(days=100))
+    br = await make_breeding(
+        client, headers, doe["id"], buck["id"], breeding_date=iso(today() - timedelta(days=155))
+    )
+    br = await confirm(client, headers, br["id"])
+    kidding = await kid_on_ekd(client, headers, br)
+
+    kid_ids = [kid["animal_id"] for kid in kidding["kids"]]
+    assert kid_ids and all(kid_id is not None for kid_id in kid_ids)
+    for kid_id in kid_ids:
+        assert (await get_animal(client, headers, kid_id))["sire_id"] == buck["id"]
+
+
+@pytest.mark.parametrize(
+    ("status", "left_offset_days", "expected"),
+    [
+        ("ACTIVE", None, True),
+        ("SOLD", 1, True),
+        ("DEAD", 1, True),
+        ("CULLED", 1, True),
+        ("SOLD", 0, False),
+        ("DEAD", 0, False),
+        ("SOLD", -1, False),
+    ],
+    ids=[
+        "active",
+        "sold-after",
+        "dead-after",
+        "culled-after",
+        "sold-same-day",
+        "dead-same-day",
+        "sold-before",
+    ],
+)
+def test_sire_predicate_judges_herd_status_on_the_service_date(
+    status: str, left_offset_days: int | None, expected: bool
+) -> None:
+    service_date = date(2026, 11, 10)
+    buck = Animal(
+        tag_number="B-PURE",
+        sex="M",
+        source="PURCHASED",
+        status=status,
+        status_date=(
+            service_date + timedelta(days=left_offset_days)
+            if left_offset_days is not None
+            else None
+        ),
+        current_bucket="BREEDING",
+        date_of_birth=date(2024, 1, 1),
+        movement_restricted=False,
+        suspected_scheduled_disease=False,
+    )
+    assert sire_in_herd_on(buck, service_date) is expected
+    assert (
+        is_buck_breeding_candidate(buck, latest_weight_kg=30.0, reference_date=service_date)
+        is expected
+    )

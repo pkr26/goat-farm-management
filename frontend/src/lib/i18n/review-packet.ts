@@ -113,6 +113,12 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "finance.loadFailed",
   "finance.retry",
   "simulation.help.field.sales.festival_hold_months",
+  // breeding-02: a late-entered service by a buck sold, culled or dead since.
+  "breeding.form.dateAsOfHint",
+  "breeding.form.chooseMaleTitleOnDate",
+  "breeding.form.departedBuckCleared",
+  "picker.candidates.departedSuffix",
+  "serverErrors.sireLeftHerd",
 ];
 
 /** One thing the reviewer must look at in one row. */
@@ -132,6 +138,9 @@ const CHANGED_HFU_04 = "Rewritten in hfu-04; no native speaker has read it.";
 const NEW_HFU_10 = "New in hfu-10 (pen treatments in sets); no native speaker has read it.";
 const NEW_HFU_16 = "New in hfu-16 (vet next-due date, seller's dose); no native speaker has read it.";
 const NEW_HFU_17 = "New in hfu-17 (batch duty already dosed); no native speaker has read it.";
+const NEW_BREEDING_02 =
+  "New in breeding-02 (late-entered services by a buck sold, culled or dead since); no native " +
+  "speaker has read it. 'మంద నుండి వెళ్లిపోయింది' (left the herd) follows health.round.targetLeft.";
 const REWRITTEN_HFU_13 = "Rewritten in hfu-13 (CCPP/HS catch-up for a released batch); no native speaker has read it.";
 const KIDDING_WATCH_HEADING =
   "Heading 'పిల్లల గమనింపు' (watching the kids) for 'Kidding watch', while the duty chip says " +
@@ -527,6 +536,11 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       "Changed in te-fu-02 from 'రికవరీ' to the RECOVERY pen's own label, కోలుకునే దశ. " +
       "'వర్క్‌ఫ్లో రికార్డులు' is still English.",
   },
+  { key: "breeding.form.dateAsOfHint", note: NEW_BREEDING_02 },
+  { key: "breeding.form.chooseMaleTitleOnDate", note: NEW_BREEDING_02 },
+  { key: "breeding.form.departedBuckCleared", note: NEW_BREEDING_02 },
+  { key: "picker.candidates.departedSuffix", note: NEW_BREEDING_02 },
+  { key: "serverErrors.sireLeftHerd", note: NEW_BREEDING_02 },
   { key: "finance.loading", watch: "ఆర్థికం", note: FINANCE_WORD },
   { key: "finance.loadFailed", watch: "ఆర్థికం", note: FINANCE_WORD },
   { key: "finance.retry", watch: "ఆర్థికం", note: FINANCE_WORD },

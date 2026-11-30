@@ -5249,7 +5249,7 @@
           "breeding"
         ],
         "summary": "Breeding Candidates",
-        "description": "Search a bounded page of animals eligible for the breeding form.\n\nThis domain-scoped summary deliberately does not grant access to the full\nanimal register. Eligibility, literal search, count, and pagination are\nevaluated in SQL; each selected row carries only its latest weight scalar.",
+        "description": "Search a bounded page of animals eligible for the breeding form.\n\nThis domain-scoped summary deliberately does not grant access to the full\nanimal register. Eligibility, literal search, count, and pagination are\nevaluated in SQL; each selected row carries only its latest weight scalar.\n\n``as_of`` is the service date being entered (default: the farm's today).\nAge and weight are judged on it for both kinds, and a buck's herd status\nand holds too, so a buck sold, culled or dead after that date is listed\nwith ``departed_on``. A doe must still be in the herd now.\nThe date is bounded to the last maximum-gestation window, which stops\narbitrary historical scans.",
         "operationId": "breeding_candidates_api_breeding_candidates_get",
         "security": [
           {
@@ -5309,6 +5309,23 @@
               "minimum": 0,
               "default": 0,
               "title": "Offset"
+            }
+          },
+          {
+            "name": "as_of",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Of"
             }
           },
           {
@@ -24851,6 +24868,18 @@
             "type": "boolean",
             "title": "Cull Candidate",
             "default": false
+          },
+          "departed_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Departed On"
           }
         },
         "type": "object",

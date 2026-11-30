@@ -1,5 +1,6 @@
 """Breeding: records list/detail, add breeding, ultrasound result, abort."""
 
+from datetime import date, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -9,7 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from ..deps import CurrentFarm, CurrentUser, DbSession, require_perm
-from ..models import Animal, BreedingOutcome, BreedingRecord, Farm
+from ..models import Animal, AnimalStatus, BreedingOutcome, BreedingRecord, Farm
+from ..models.species import GOAT_PROFILE
 from ..schemas.breeding import (
     BreedingCandidateAvailabilityOut,
     BreedingCandidateListOut,
@@ -35,6 +37,7 @@ from ..services import (
     breeding_candidate_page,
     breeding_weights_as_of,
     create_breeding_record,
+    departed_sire_hold_placed_after,
     doe_has_open_breeding,
     execute_idempotent,
     is_breeding_candidate,
@@ -42,6 +45,7 @@ from ..services import (
     mark_aborted,
     record_ultrasound_result,
     require_farm_not_future,
+    sire_in_herd_on,
 )
 from ..utils import today
 from ._shared import breeding_out
@@ -49,6 +53,14 @@ from ._shared import breeding_out
 router = APIRouter(prefix="/api/breeding", tags=["breeding"], responses=COMMON_ERROR_RESPONSES)
 
 NOT_FOUND = "Breeding record not found"
+
+# 400 from POST /api/breeding (breeding-02): the service is dated on or after
+# the day its buck left the herd. frontend/src/lib/server-error-phrases.ts
+# (SIRE_LEFT_HERD_PATTERN) matches this shape to show it in the worker's
+# language, so change both together.
+SIRE_LEFT_HERD_DETAIL = (
+    "{tag} left the herd on {date} — only services dated before that can be recorded"
+)
 
 # History and candidate identities are independently paginated. The history
 # response carries only bounded aggregate availability for managers.
@@ -176,14 +188,37 @@ async def breeding_candidates(
         BREEDING_CANDIDATE_DEFAULT_LIMIT
     ),
     offset: Annotated[int, Query(ge=0, le=MAX_PAGE_OFFSET)] = 0,
+    as_of: Annotated[date | None, Query()] = None,
 ) -> BreedingCandidateListOut:
     """Search a bounded page of animals eligible for the breeding form.
 
     This domain-scoped summary deliberately does not grant access to the full
     animal register. Eligibility, literal search, count, and pagination are
     evaluated in SQL; each selected row carries only its latest weight scalar.
+
+    ``as_of`` is the service date being entered (default: the farm's today).
+    Age and weight are judged on it for both kinds, and a buck's herd status
+    and holds too, so a buck sold, culled or dead after that date is listed
+    with ``departed_on``. A doe must still be in the herd now.
+    The date is bounded to the last maximum-gestation window, which stops
+    arbitrary historical scans.
     """
-    reference_date = today(farm.timezone)
+    farm_today = today(farm.timezone)
+    if as_of is not None:
+        earliest = farm_today - timedelta(days=GOAT_PROFILE.max_gestation_days)
+        if as_of > farm_today:
+            raise HTTPException(
+                status_code=422, detail="as_of cannot be in the future for this farm"
+            )
+        if as_of < earliest:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"as_of cannot be more than {GOAT_PROFILE.max_gestation_days} days "
+                    "before the farm's today"
+                ),
+            )
+    reference_date = as_of or farm_today
     page, total = await breeding_candidate_page(
         db,
         farm,
@@ -202,6 +237,9 @@ async def breeding_candidates(
                 age_months=animal.age_months_on(reference_date),
                 latest_weight_kg=latest_weight_kg,
                 cull_candidate=animal.cull_candidate,
+                departed_on=(
+                    animal.status_date if animal.status != AnimalStatus.ACTIVE.value else None
+                ),
             )
             for animal, latest_weight_kg in page
         ],
@@ -283,15 +321,34 @@ async def create_breeding(
         buck = animals_by_id.get(payload.buck_id) if payload.buck_id is not None else None
         weights = await breeding_weights_as_of(db, candidate_ids, payload.breeding_date)
         has_open_breeding = await doe_has_open_breeding(db, farm.id, doe.id)
+        if (
+            buck is not None
+            and buck.sex == "M"
+            and buck.status_date is not None
+            and not sire_in_herd_on(buck, payload.breeding_date)
+        ):
+            # breeding-02: a buck's herd status is judged on the service date.
+            # Name the date he left instead of the generic refusal, so a late
+            # entry is corrected to its true date or its true sire.
+            raise HTTPException(
+                status_code=400,
+                detail=SIRE_LEFT_HERD_DETAIL.format(
+                    tag=buck.tag_number, date=buck.status_date.isoformat()
+                ),
+            )
         # Same eligibility rules as v1's doe/buck pickers — a forged request
         # cannot breed a male, a sold doe, or an already-pregnant doe. Targeted
         # one-doe check: no full candidate-set build per create. Natural service
-        # validates the sire the same way; an AI service has no herd sire.
+        # validates the sire the same way (herd status and holds as of the
+        # service date); an AI service has no herd sire.
         sire_eligible = (
             is_buck_breeding_candidate(
                 buck,
                 latest_weight_kg=weights.get(buck.id),
                 reference_date=payload.breeding_date,
+                hold_placed_after_reference=await departed_sire_hold_placed_after(
+                    db, farm, buck, payload.breeding_date
+                ),
             )
             if buck is not None
             else payload.method in ("AI", "AI_SEXED")

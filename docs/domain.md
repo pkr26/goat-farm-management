@@ -33,6 +33,17 @@ while the buck stays with them. "Buck rotation" is a *herd* decision, not a move
 a sire out by selling/culling him and restocking (exactly what the planning engine's
 `buck_rotation_years` models); the owner-only history override exists for audited
 corrections, and an inbreeding fence refuses parent-offspring and full-sibling pairings.
+Leaving the herd does not erase what a sire did before it: a buck's herd status is judged
+on the service date, so services dated **before** the day he was sold, culled or died stay
+recordable when they are entered late, with their true dates (the breeding form lists him
+for such a date, labelled with the day he left, and his kids still carry him as sire). A
+service dated on or after that day is refused with that date. A hold he still carries
+blocks such a service only if it began on or before the service date (the day the hold was
+placed, or the date of the health event that recorded the suspicion, whichever is earlier).
+The hold runs from the first suspicion after its last clearance: a later suspicion recorded
+while he was already held, including one ticked on his death record, does not restart it,
+and a hold with an undated episode blocks every such service. A buck still in the herd stays
+blocked by any current hold, as before. A doe must still be in the herd to be served.
 Seasonal buck separation is not modeled — a farm that needs it should record the
 separation in the buck's notes.
 

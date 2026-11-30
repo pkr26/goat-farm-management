@@ -5154,6 +5154,13 @@ export const getBreedingCandidatesApiBreedingCandidatesGetUrl = (params: Breedin
  * This domain-scoped summary deliberately does not grant access to the full
  * animal register. Eligibility, literal search, count, and pagination are
  * evaluated in SQL; each selected row carries only its latest weight scalar.
+ *
+ * ``as_of`` is the service date being entered (default: the farm's today).
+ * Age and weight are judged on it for both kinds, and a buck's herd status
+ * and holds too, so a buck sold, culled or dead after that date is listed
+ * with ``departed_on``. A doe must still be in the herd now.
+ * The date is bounded to the last maximum-gestation window, which stops
+ * arbitrary historical scans.
  * @summary Breeding Candidates
  */
 export const breedingCandidatesApiBreedingCandidatesGet = async (params: BreedingCandidatesApiBreedingCandidatesGetParams, options?: Parameters<typeof customInstance>[1]): Promise<breedingCandidatesApiBreedingCandidatesGetResponse> => {

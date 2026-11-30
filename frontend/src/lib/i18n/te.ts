@@ -1687,6 +1687,8 @@ const te: Partial<Record<MessageKey, string>> = {
   "serverErrors.sameDayRepeat":
     "ఈ మేకల్లో కొన్నింటికి ఈ తేదీన ఈ మందు ఇప్పటికే నమోదైంది. దొడ్డిలో మేకలను మళ్లీ సమీక్షించండి.",
   "serverErrors.alreadyTerminal": "ఈ జంతువు ఇప్పటికే అమ్ముడైంది, చనిపోయింది లేదా తీసివేయబడింది — బోర్డును రిఫ్రెష్ చేయండి.",
+  "serverErrors.sireLeftHerd":
+    "{tag} {date}న మంద నుండి వెళ్లిపోయింది. ఆ రోజు కంటే ముందు తేదీ ఉన్న సంతానోత్పత్తులు మాత్రమే దాని పేరు మీద నమోదు చేయవచ్చు: సంతానోత్పత్తి తేదీ సరిచూడండి, లేదా సంతానోత్పత్తికి వాడిన మగ మేకను ఎంచుకోండి.",
   "serverErrors.notAssigned": "ఈ పని మీకు కేటాయించలేదు.",
   "serverErrors.taskNotPending": "ఈ పని ఇప్పటికే మూసివేయబడింది.",
   "serverErrors.useLinkedForm": "ఈ పనిని మూసివేయాలంటే దాని వివరాలు నమోదు చేయండి.",
@@ -3278,6 +3280,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "breeding.form.chooseFemaleTitle": "సంతానోత్పత్తికి సిద్ధమైన {noun}ను ఎంచుకోండి",
   "breeding.form.selectMalePlaceholder": "{noun} ఎంచుకోండి",
   "breeding.form.chooseMaleTitle": "సక్రియ {noun}ను ఎంచుకోండి",
+  "breeding.form.chooseMaleTitleOnDate": "{date}న మందలో ఉన్న {noun}ను ఎంచుకోండి",
   "breeding.form.methodLabel": "పద్ధతి *",
   "breeding.form.methodAria": "సంతానోత్పత్తి పద్ధతి",
   "breeding.form.methodNaturalHint": "మంద {noun}",
@@ -3289,6 +3292,10 @@ const te: Partial<Record<MessageKey, string>> = {
   "breeding.form.semenSirePlaceholder": "{noun} పేరు / స్ట్రా కోడ్",
   "breeding.form.semenSireHint": "ఈ {noun}కు వాడిన స్ట్రాపై పేర్కొన్న తండ్రి.",
   "breeding.form.dateLabel": "సంతానోత్పత్తి తేదీ *",
+  "breeding.form.dateAsOfHint":
+    "ముందుగా ఈ తేదీని ఎంచుకోండి: కింది జాబితాలు ఆ రోజు ప్రకారం చూపిస్తాం, కాబట్టి తర్వాత అమ్మిన, తొలగించిన లేదా చనిపోయిన {noun}ను అది మంద నుండి వెళ్లిపోక ముందు జరిగిన సంతానోత్పత్తికి ఎంచుకోవచ్చు.",
+  "breeding.form.departedBuckCleared":
+    "మీరు ఎంచుకున్న {noun} ఈ తేదీ నాటికే మంద నుండి వెళ్లిపోయింది, అందుకే దాన్ని తీసేశాం. ఈ తేదీన సంతానోత్పత్తికి వాడిన {noun}ను ఎంచుకోండి.",
   "breeding.form.saving": "సేవ్ చేస్తోంది…",
   "breeding.form.retrySave": "సంతానోత్పత్తి సేవ్ మళ్లీ ప్రయత్నించండి",
   "breeding.form.submit": "సంతానోత్పత్తి సేవ్ చేయండి",
@@ -3510,6 +3517,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "picker.candidates.emptyMessage": "ఈ వెతుకులాటకు అర్హులైన {kind} లేరు.",
   "picker.candidates.noEligibleYet": "ఇంకా తనిఖీ చేసిన రికార్డుల్లో అర్హులైన జంతువులు ఎవరూ లేరు. కొనసాగించడానికి మరిన్ని లోడ్ చేయండి.",
   "picker.candidates.cullSuffix": " — తొలగించడానికి ఎంపిక (యజమాని మాత్రమే)",
+  "picker.candidates.departedSuffix": " — {date}న మంద నుండి వెళ్లిపోయింది",
   "simulation.nlm.title": "NLM నిధుల ఆధారాలు",
   "simulation.nlm.help": "జనవరి 2025 విధానం ప్రకారం షరతులతో కూడిన అంచనా మాత్రమే. నిర్వహణ మూలధనం, భూమి కొనుగోలు/అద్దె/లీజు, వ్యక్తిగత వాహనాలను మినహాయించి అర్హమైన మూలధన బడ్జెట్ నమోదు చేయండి. ప్రారంభ పెట్టుబడికి బ్యాంకు, సొంత నిధులు అవసరం; భవిష్యత్తు సబ్సిడీ ప్రారంభ నెలకు నిధులు ఇవ్వదు.",
   "simulation.nlm.unitFemales": "అర్హమైన యూనిట్‌లో ప్రకటించిన సంతానోత్పత్తి ఆడ జంతువులు",

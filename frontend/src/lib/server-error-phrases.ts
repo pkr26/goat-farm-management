@@ -15,6 +15,7 @@
  * catalogs in the same change.
  */
 
+import { formatDate } from "@/lib/format";
 import type { TFn } from "@/lib/i18n";
 
 /** 409 from POST /api/health/rounds/{id}/targets (backend api/health.py
@@ -93,6 +94,12 @@ export const NEXT_DUE_SHORT_GAP_DETAIL =
 export const HEALTH_BEFORE_PURCHASE_PATTERN =
   /^Health event cannot predate .+'s recorded purchase date$/;
 
+/** 400 from POST /api/breeding (backend api/breeding.py create_breeding,
+ *  breeding-02): the service is dated on or after the day its buck left the
+ *  herd (sold, culled or died). The tag and the ISO date are interpolated. */
+export const SIRE_LEFT_HERD_PATTERN =
+  /^(.+) left the herd on (\d{4}-\d{2}-\d{2}) — only services dated before that can be recorded$/;
+
 /** 422 from POST /api/health/rounds/{id}/start (backend services/health_rounds.py
  *  ROUND_HAS_NO_MEMBERS_DETAIL): nobody the round's rule admits is on the farm. */
 const ROUND_HAS_NO_MEMBERS_DETAIL =
@@ -162,9 +169,20 @@ const PHRASES: Record<string, Parameters<TFn>[0]> = {
 // Pinned sentence shapes that interpolate a value (an animal's tag), checked
 // right after the byte-exact phrases and before the family code: they are as
 // specific, and a 422 would otherwise read as the generic validation sentence.
-const PATTERN_PHRASES: ReadonlyArray<{ test: RegExp; key: Parameters<TFn>[0] }> = [
+const PATTERN_PHRASES: ReadonlyArray<{
+  test: RegExp;
+  key: Parameters<TFn>[0];
+  /** Catalog values taken from the match (the tag, a date). */
+  vars?: (match: RegExpExecArray) => Record<string, string>;
+}> = [
   // hfu-16: a seller's dose needs "Given before this animal was bought".
   { test: HEALTH_BEFORE_PURCHASE_PATTERN, key: "serverErrors.healthBeforePurchase" },
+  // breeding-02: the buck had left the herd by the service date.
+  {
+    test: SIRE_LEFT_HERD_PATTERN,
+    key: "serverErrors.sireLeftHerd",
+    vars: (match) => ({ tag: match[1], date: formatDate(match[2]) }),
+  },
 ];
 
 // Status-shaped rules where the exact string is less stable than the shape. The backend
@@ -203,7 +221,8 @@ export function mapServerError(
   const exact = PHRASES[detail];
   if (exact !== undefined) return t(exact);
   for (const pattern of PATTERN_PHRASES) {
-    if (pattern.test.test(detail)) return t(pattern.key);
+    const match = pattern.test.exec(detail);
+    if (match) return pattern.vars ? t(pattern.key, pattern.vars(match)) : t(pattern.key);
   }
   if (code !== undefined && code !== null) {
     const byCode = CODES[code];

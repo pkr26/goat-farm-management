@@ -19,4 +19,5 @@ limit?: number;
  * @maximum 10000
  */
 offset?: number;
+as_of?: string | null;
 };

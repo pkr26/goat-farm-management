@@ -15,4 +15,5 @@ export interface BreedingCandidateOut {
   age_months: number | null;
   latest_weight_kg: number | null;
   cull_candidate?: boolean;
+  departed_on?: string | null;
 }

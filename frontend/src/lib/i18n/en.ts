@@ -1747,6 +1747,9 @@ const en = {
   "serverErrors.sameDayRepeat":
     "Some of these animals already have this product recorded for this date. Review the pen again.",
   "serverErrors.alreadyTerminal": "This animal is already sold, dead or culled — refresh the board.",
+  // breeding-02: a service dated on or after the day its buck left the herd.
+  "serverErrors.sireLeftHerd":
+    "{tag} left the herd on {date}. Only services dated before that day can be recorded for him: check the breeding date, or pick the buck who served.",
   "serverErrors.notAssigned": "This duty is not assigned to you.",
   "serverErrors.taskNotPending": "This duty is already closed.",
   "serverErrors.useLinkedForm": "Close this duty through its linked form.",
@@ -3341,6 +3344,9 @@ const en = {
   "breeding.form.chooseFemaleTitle": "Choose a breeding-ready {noun}",
   "breeding.form.selectMalePlaceholder": "Select {noun}",
   "breeding.form.chooseMaleTitle": "Choose an active {noun}",
+  // breeding-02: the buck picker for an earlier service date lists bucks in
+  // the herd on that day, including one sold, culled or dead since.
+  "breeding.form.chooseMaleTitleOnDate": "Choose a {noun} who was in the herd on {date}",
   "breeding.form.methodLabel": "Method *",
   "breeding.form.methodAria": "Breeding method",
   "breeding.form.methodNaturalHint": "Herd {noun}",
@@ -3352,6 +3358,10 @@ const en = {
   "breeding.form.semenSirePlaceholder": "{noun} name / straw code",
   "breeding.form.semenSireHint": "The sire named on the straw used for this {noun}.",
   "breeding.form.dateLabel": "Breeding date *",
+  "breeding.form.dateAsOfHint":
+    "Pick this date first: the lists below are checked on it, so a {noun} sold, culled or dead since can still be picked for a service before he left the herd.",
+  "breeding.form.departedBuckCleared":
+    "The {noun} you picked had left the herd by this date, so he was taken off. Pick the {noun} who served on this date.",
   "breeding.form.saving": "Saving…",
   "breeding.form.retrySave": "Retry save breeding",
   "breeding.form.submit": "Save breeding",
@@ -3573,6 +3583,7 @@ const en = {
   "picker.candidates.emptyMessage": "No eligible {kind} match this search.",
   "picker.candidates.noEligibleYet": "No listed eligible animals in the records checked yet. Load more to continue.",
   "picker.candidates.cullSuffix": " — cull candidate (owner only)",
+  "picker.candidates.departedSuffix": " — left the herd {date}",
   "simulation.nlm.title": "NLM funding evidence",
   "simulation.nlm.help": "Conditional Jan 2025 policy estimate only. Enter an eligible capital budget excluding working capital, land purchase/rent/lease and personal vehicles. Opening investment needs bank and own funds; a future grant does not fund month zero.",
   "simulation.nlm.unitFemales": "Declared breeding females in eligible unit",
