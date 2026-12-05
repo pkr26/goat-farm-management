@@ -1692,6 +1692,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "serverErrors.alreadyTerminal": "ఈ జంతువు ఇప్పటికే అమ్ముడైంది, చనిపోయింది లేదా తీసివేయబడింది — బోర్డును రిఫ్రెష్ చేయండి.",
   "serverErrors.sireLeftHerd":
     "{tag} {date}న మంద నుండి వెళ్లిపోయింది. ఆ రోజు కంటే ముందు తేదీ ఉన్న సంతానోత్పత్తులు మాత్రమే దాని పేరు మీద నమోదు చేయవచ్చు: సంతానోత్పత్తి తేదీ సరిచూడండి, లేదా సంతానోత్పత్తికి వాడిన మగ మేకను ఎంచుకోండి.",
+  "serverErrors.tagReserved": "B12-01 లాంటి ట్యాగ్‌లు కొనుగోలు బ్యాచ్‌లకు మాత్రమే.",
   "serverErrors.notAssigned": "ఈ పని మీకు కేటాయించలేదు.",
   "serverErrors.taskNotPending": "ఈ పని ఇప్పటికే మూసివేయబడింది.",
   "serverErrors.useLinkedForm": "ఈ పనిని మూసివేయాలంటే దాని వివరాలు నమోదు చేయండి.",
@@ -2724,7 +2725,18 @@ const te: Partial<Record<MessageKey, string>> = {
   "purchases.form.historyHint":
     "మూల మందకు అమ్మకందారు నివేదించిన టీకాలు మరియు నులిపురుగుల మందులు.",
   "purchases.form.notes": "గమనికలు",
-  "purchases.form.createStubs": "క్వారంటైన్‌లో మేక స్టబ్‌లను సృష్టించండి (ఆటో ట్యాగ్‌లు B<batch>-001…)",
+  "purchases.form.createStubs": "క్వారంటైన్‌లో మేక స్టబ్‌లను సృష్టించండి",
+  "purchases.earTags.label": "చెవి ట్యాగ్‌లు (ఐచ్ఛికం, ఒక్కో లైన్‌కు ఒకటి)",
+  "purchases.earTags.countMismatch":
+    "సరిగ్గా {count} చెవి ట్యాగ్‌లు ఇవ్వండి (ఒక్కో మేకకు ఒకటి) — {got} ఇచ్చారు",
+  "purchases.earTags.pairing":
+    "బరువులు రాసిన వరుసలోనే ట్యాగ్‌లు రాయండి: మొదటి బరువు మొదటి ట్యాగ్ ఉన్న మేకది.",
+  "purchases.earTags.duplicate": "చెవి ట్యాగ్ {tag} రెండుసార్లు రాశారు. ఒక్కో మేకకు వేరే ట్యాగ్ ఉండాలి.",
+  "purchases.earTags.taken": "చెవి ట్యాగ్ {tag} ఈ ఫారంలో ఇప్పటికే ఒక మేకకు ఉంది. ట్యాగ్ సరిచూడండి.",
+  "purchases.earTags.lineTooLong": "లైను {line}: చెవి ట్యాగ్‌లో గరిష్టంగా {max} అక్షరాలు మాత్రమే ఉండాలి",
+  "purchases.earTags.needStubs": "చెవి ట్యాగ్‌లు నమోదు చేయడానికి మేక స్టబ్‌లు కావాలి",
+  "purchases.autoTags.label": "ఖాళీగా వదిలితే యాప్ B{batch}-01, B{batch}-02 ... అని సంఖ్యలు ఇస్తుంది",
+  "purchases.autoTags.batchNo": "<బ్యాచ్ నం.>",
   "purchases.form.review": "బ్యాచ్ సమీక్షించండి",
   "purchases.form.reviewing": "సమీక్షిస్తోంది…",
   "purchases.review.title": "కొనుగోలు పరిణామాలను సమీక్షించండి",

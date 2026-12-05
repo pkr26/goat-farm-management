@@ -12,7 +12,8 @@ test.describe("purchases", () => {
     await page.goto("/purchases");
 
     // Record a batch of 3 animals; "Create animal stubs in QUARANTINE" stays
-    // checked (the default).
+    // checked (the default) and the ear-tags box stays blank, so the batch
+    // numbers its goats B<batch>-01 … B<batch>-03.
     await page.getByRole("button", { name: "New batch" }).click();
     const dialog = page.getByRole("dialog", { name: "New purchase batch" });
     await expect(dialog).toBeVisible();
@@ -52,10 +53,15 @@ test.describe("purchases", () => {
     await expect(
       detail.getByRole("heading", { name: "Animals created (3)" }),
     ).toBeVisible({ timeout: 15_000 });
-    const firstTagPattern = new RegExp(`B${batchId}-[0-9a-f]{12}-0001`);
+    // ui-bug-05: a batch with no ear tags numbers its goats B{id}-01,
+    // B{id}-02 … (short enough to match to a goat in the shed); the old
+    // B{id}-{12 hex}-0001 nonce is gone, because the B<n>-<n> shape is now
+    // reserved for batches and refused on manual entry instead.
+    const firstTagPattern = new RegExp(`\\bB${batchId}-01\\b`);
     const animalRow = detail.getByRole("row", { name: firstTagPattern });
     await expect(animalRow).toBeVisible();
-    const firstTag = await animalRow.getByRole("cell").first().innerText();
+    const firstTag = (await animalRow.getByRole("cell").first().innerText()).trim();
+    expect(firstTag).toBe(`B${batchId}-01`);
     await expect(animalRow.getByRole("cell", { name: "QUARANTINE" })).toBeVisible();
     await expect(animalRow.getByRole("cell", { name: "ACTIVE" })).toBeVisible();
     await expect(
@@ -76,7 +82,7 @@ test.describe("purchases", () => {
     // release is due 44 days out — not automatable without date travel.)
     await page.goto("/animals?bucket=QUARANTINE");
     await page.getByPlaceholder("Search by tag…").fill(firstTag);
-    const herdRow = page.getByRole("row", { name: new RegExp(firstTag) });
+    const herdRow = page.getByRole("row", { name: new RegExp(`\\b${firstTag}\\b`) });
     await expect(herdRow).toBeVisible({ timeout: 15_000 });
     await expect(herdRow.getByRole("cell", { name: "QUARANTINE" })).toBeVisible();
     await expect(herdRow.getByRole("cell", { name: "ACTIVE" })).toBeVisible();

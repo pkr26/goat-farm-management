@@ -100,6 +100,21 @@ export const HEALTH_BEFORE_PURCHASE_PATTERN =
 export const SIRE_LEFT_HERD_PATTERN =
   /^(.+) left the herd on (\d{4}-\d{2}-\d{2}) — only services dated before that can be recorded$/;
 
+/** 422 from POST /api/animals, POST /api/kidding and POST /api/purchases/new
+ *  (backend services/animals.py TAG_RESERVED_DETAIL, ui-bug-05): a typed tag
+ *  in a purchase batch's B12-01 shape, which the batches number their goats
+ *  with. Fixed wording, so a byte-exact pin beats the generic VALIDATION_ERROR
+ *  sentence. */
+export const TAG_RESERVED_DETAIL = "Tags like B12-01 are reserved for purchase batches";
+
+/** 422s from POST /api/purchases/new (backend services/purchases.py
+ *  normalise_batch_ear_tags and create_purchase_batch, ui-bug-05): the batch's
+ *  ear tags are the wrong number, or one is entered twice or already on the
+ *  farm. The count and the tag are interpolated, so the shapes are pinned. */
+export const EAR_TAG_COUNT_PATTERN = /^Enter exactly (\d+) ear tags, one per goat — (\d+) given$/;
+export const EAR_TAG_TWICE_PATTERN = /^Ear tag '(.+)' is entered twice$/;
+export const EAR_TAG_TAKEN_PATTERN = /^Ear tag '(.+)' already exists on this farm$/;
+
 /** 422 from POST /api/health/rounds/{id}/start (backend services/health_rounds.py
  *  ROUND_HAS_NO_MEMBERS_DETAIL): nobody the round's rule admits is on the farm. */
 const ROUND_HAS_NO_MEMBERS_DETAIL =
@@ -164,6 +179,9 @@ const PHRASES: Record<string, Parameters<TFn>[0]> = {
   [SAME_DAY_REPEAT_SCOPE_DETAIL]: "health.validation.repeatPenTooLarge",
   // hfu-16: the health form's next-due confirmation.
   [NEXT_DUE_SHORT_GAP_DETAIL]: "serverErrors.nextDueShortGap",
+  // ui-bug-05: a typed tag in the batches' B12-01 shape, on the add-animal,
+  // kidding and batch forms.
+  [TAG_RESERVED_DETAIL]: "serverErrors.tagReserved",
 };
 
 // Pinned sentence shapes that interpolate a value (an animal's tag), checked
@@ -182,6 +200,22 @@ const PATTERN_PHRASES: ReadonlyArray<{
     test: SIRE_LEFT_HERD_PATTERN,
     key: "serverErrors.sireLeftHerd",
     vars: (match) => ({ tag: match[1], date: formatDate(match[2]) }),
+  },
+  // ui-bug-05: a batch's ear tags, refused with the count or the tag named.
+  {
+    test: EAR_TAG_COUNT_PATTERN,
+    key: "purchases.earTags.countMismatch",
+    vars: (match) => ({ count: match[1], got: match[2] }),
+  },
+  {
+    test: EAR_TAG_TWICE_PATTERN,
+    key: "purchases.earTags.duplicate",
+    vars: (match) => ({ tag: match[1] }),
+  },
+  {
+    test: EAR_TAG_TAKEN_PATTERN,
+    key: "purchases.earTags.taken",
+    vars: (match) => ({ tag: match[1] }),
   },
 ];
 

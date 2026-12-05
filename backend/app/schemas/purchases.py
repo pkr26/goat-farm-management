@@ -5,8 +5,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from ..models import MAX_AGE_MONTHS, MAX_BATCH_COUNT  # single source
-from .animals import AnimalOut
+from ..models import MAX_AGE_MONTHS, MAX_ANIMAL_TAG_LENGTH, MAX_BATCH_COUNT  # single source
+from .animals import AnimalOut, IdentifierText
 from .common import (
     MAX_FREE_TEXT_LENGTH,
     NonNegativeMoneyFloat,
@@ -51,6 +51,16 @@ class PurchaseBatchIn(StrictInputModel):
     # weight); when omitted the batch average (if any) is used for every
     # animal, exactly as before.
     individual_weights_kg: list[NonNegativeWeightKgFloat] | None = None
+    # Optional ear tags (ui-bug-05): one per goat, in the same order as
+    # individual_weights_kg, trimmed and checked like POST /api/animals' tag.
+    # Exactly `count` of them, none blank, none in the reserved B12-01 shape,
+    # none entered twice or already on the farm (letter case aside); each
+    # refusal is a 422 naming the tag. Omitted, the goats are numbered
+    # B{batch id}-01, B{batch id}-02 …
+    ear_tags: (
+        list[Annotated[IdentifierText, Field(min_length=1, max_length=MAX_ANIMAL_TAG_LENGTH)]]
+        | None
+    ) = Field(default=None, max_length=MAX_BATCH_COUNT)
     total_price: NonNegativeMoneyFloat | None = None
     notes: PostgresText | None = Field(default=None, max_length=MAX_FREE_TEXT_LENGTH)
     create_animals: StrictBool = True
@@ -81,6 +91,16 @@ class PurchaseBatchIn(StrictInputModel):
             )
         if not self.create_animals:
             raise ValueError("individual_weights_kg requires create_animals to be true")
+        return self
+
+    @model_validator(mode="after")
+    def _ear_tags_need_stubs(self) -> "PurchaseBatchIn":
+        """Ear tags without stub animals have nowhere to be written. Their
+        count, blanks, reserved shape and duplicates are checked by the
+        service (services.purchases.normalise_batch_ear_tags), whose 422
+        sentences name the tag."""
+        if self.ear_tags is not None and not self.create_animals:
+            raise ValueError("ear_tags requires create_animals to be true")
         return self
 
 

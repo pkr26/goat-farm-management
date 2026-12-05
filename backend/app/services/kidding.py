@@ -38,9 +38,11 @@ from ._common import (
     _pending_tasks_for,
 )
 from .animals import (
+    TAG_RESERVED_DETAIL,
     _tag_exists,
     awaits_batch_release,
     born_in_quarantine_clause,
+    is_reserved_batch_tag,
     move_animal,
 )
 
@@ -323,6 +325,10 @@ async def record_kidding(
             tag = kid["tag"]
             if len(tag) > MAX_ANIMAL_TAG_LENGTH:
                 raise ValueError(f"Kid tags cannot exceed {MAX_ANIMAL_TAG_LENGTH} characters")
+            if is_reserved_batch_tag(tag):
+                # The router refuses it first; the service holds the same
+                # namespace reservation (ui-bug-05) for any other caller.
+                raise InputShapeError(TAG_RESERVED_DETAIL)
             if tag in assigned_tags or await exists(tag):
                 raise ValueError("A kid tag already exists in this farm")
             assigned_tags.add(tag)

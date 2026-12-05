@@ -21,6 +21,7 @@ export interface PurchaseBatchIn {
   avg_age_months?: number | null;
   avg_weight_kg?: number | null;
   individual_weights_kg?: number[] | null;
+  ear_tags?: string[] | null;
   total_price?: number | null;
   notes?: string | null;
   create_animals?: boolean;

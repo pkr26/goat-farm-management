@@ -26,6 +26,7 @@ from ..schemas.purchases import (
 )
 from ..schemas.summaries import PurchaseQuarantineAnimalOut, QuarantineScheduleTaskOut
 from ..services import (
+    EarTagError,
     RequiredIdempotencyKey,
     create_purchase_batch,
     execute_idempotent,
@@ -203,22 +204,38 @@ async def create_batch(
                 transport_hours=payload.transport_hours,
                 seller_health_history=(payload.seller_health_history or "").strip() or None,
                 individual_weights_kg=payload.individual_weights_kg,
+                ear_tags=payload.ear_tags,
             )
             # Inside the try: deferred stub inserts can surface their unique
             # violations here rather than after the handlers.
             await db.flush()
+        except EarTagError as exc:
+            # ui-bug-05: a wrong count, a blank, a reserved B12-01 shape, or a
+            # tag entered twice or already on the farm. The sentence names
+            # the tag (the frontend maps each shape to the worker's language).
+            raise HTTPException(status_code=422, detail=str(exc)) from None
         except ValueError as exc:  # backstop — schema re-checks the same invariants
             raise HTTPException(status_code=400, detail=str(exc)) from None
         except IntegrityError as exc:
-            # Only a generated-tag collision with the farm's tag unique index
-            # is the retryable 409; any other constraint failure must surface
-            # as itself rather than misdiagnosed retry advice (RT-HIJ-6).
-            if unique_constraint_name(exc) != "uq_animal_tag_per_farm":
+            # Only a tag collision with the farm's tag namespace (the animals
+            # unique index, or the stillborn-kid tag trigger) is the retryable
+            # 409; any other constraint failure must surface as itself rather
+            # than misdiagnosed retry advice (RT-HIJ-6). Generated tags skip
+            # every number already held, and given ear tags were checked
+            # against the farm, so this is a concurrent write that won the tag.
+            if unique_constraint_name(exc) not in {
+                "uq_animal_tag_per_farm",
+                "uq_stillborn_tag_farm_namespace",
+            }:
                 raise
             # The outer idempotency transaction rolls the whole batch/claim
             # back.
             raise lifecycle_conflict(
-                detail="A generated animal tag already exists on this farm — please retry.",
+                detail=(
+                    "One of these ear tags was just used on this farm — please retry."
+                    if payload.ear_tags is not None
+                    else "A generated animal tag already exists on this farm — please retry."
+                ),
             ) from None
         return (await _batch_out(db, [batch]))[0]
 

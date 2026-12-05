@@ -34,10 +34,12 @@ from ..schemas.kidding import (
     KidEntryOut,
 )
 from ..services import (
+    TAG_RESERVED_DETAIL,
     IdempotencyKey,
     InputShapeError,
     KidSpec,
     execute_idempotent,
+    is_reserved_batch_tag,
     record_kidding,
     require_farm_not_future,
 )
@@ -351,6 +353,11 @@ async def create_kidding(
         # or against existing animals) instead of crashing on the constraint. Blank
         # tags are not checked: the service uniquifies auto tags (D-1-K1-2), so a
         # doe's second kidding isn't blocked by her first kidding's auto tags.
+        if any(is_reserved_batch_tag(tag) for tag in explicit_tags):
+            # ui-bug-05: a kid's tag never takes a purchase batch's B12-01
+            # shape, which would pre-claim the next batch's numbers or pass
+            # the kid off as a bought goat (services.animals).
+            raise HTTPException(status_code=422, detail=TAG_RESERVED_DETAIL)
         if len(set(explicit_tags)) != len(explicit_tags):
             raise HTTPException(status_code=400, detail="Duplicate kid tags")
         if explicit_tags:

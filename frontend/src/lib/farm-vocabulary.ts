@@ -66,8 +66,8 @@ export interface FarmVocabulary {
   /** Breed preselected for new animals (backend species default_breed). */
   defaultBreed: string;
   /** Prefix of auto-generated tag numbers. The backend issues "G-XXXXX"
-   * (services/animals.generate_unique_tag); purchase tags use a separate
-   * "B<batch>" scheme. */
+   * (services/animals.generate_unique_tag); purchase batches use their
+   * goats' ear tags, or number them "B<batch>-01" … (ui-bug-05). */
   tagPrefix: string;
   /** Minimum age/weight to import an animal straight into BREEDING. */
   breedingEntry: BreedingEntryRules;

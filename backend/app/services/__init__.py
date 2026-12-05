@@ -83,8 +83,10 @@ from ..models.feed_rules import (
 )
 from .animals import (
     TAG_ALPHABET,
+    TAG_RESERVED_DETAIL,
     bucket_transition_error,
     generate_unique_tag,
+    is_reserved_batch_tag,
     move_animal,
     require_bucket_transition,
     skip_inactive_animal_tasks_batch,
@@ -165,7 +167,7 @@ from .kidding import (
     replan_dam_after_last_kid_death,
     skip_litter_checks_without_survivors,
 )
-from .purchases import create_purchase_batch, schedule_quarantine_tasks
+from .purchases import EarTagError, create_purchase_batch, schedule_quarantine_tasks
 from .retention import RetentionSummary, run_retention_sweep
 from .tasks import (
     ManualTaskCapacityError,
@@ -199,6 +201,7 @@ __all__ = [
     "SHIFT_SPLIT",
     "SHIFT_TIMES",
     "TAG_ALPHABET",
+    "TAG_RESERVED_DETAIL",
     "WEANING_DAYS",
     "AcidifierForDoesError",
     "Animal",
@@ -214,6 +217,7 @@ __all__ = [
     "BucketFeedSetting",
     "BucketMove",
     "DispensingReplacement",
+    "EarTagError",
     "Farm",
     "FarmMembership",
     "FeedInventory",
@@ -270,6 +274,7 @@ __all__ = [
     "inferred_schedule_template",
     "is_breeding_candidate",
     "is_buck_breeding_candidate",
+    "is_reserved_batch_tag",
     "lapse_policies_for_animal",
     "lock_manual_task_queue",
     "low_stock_item_count",

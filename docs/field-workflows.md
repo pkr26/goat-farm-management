@@ -73,7 +73,7 @@ Farm-born kids get their own duties; they no longer wait for the next whole-herd
   schedule also gives. Its row in the round names its batch's own duty for that vaccine ("Its batch's
   duty … also gives Goat Pox: give it once"). Give it once. A dose recorded through the
   round leaves the animal out of the batch duty for that vaccine: the duty's review says
-  "B9-0001 already had Goat Pox on …: left out of this record", and you record the duty
+  "B9-01 already had Goat Pox on …: left out of this record", and you record the duty
   for the rest of the batch. If every animal of the batch had it through the round, the
   review lists nobody; tap "Close this duty" (leave the cost empty) and the duty closes
   without a new record. ET + Tetanus is the exception: the herd's ET dose gave no tetanus,
@@ -135,6 +135,17 @@ goats goes in one after another (a bigger herd waits for the bulk import).
   (12 months and 22 kg for a doe, 12 months and 25 kg for a buck).
 - **Bought in the last 45 days**: use "New purchase" with the real purchase date, so the
   quarantine duties follow the days it still has to go.
+
+**A batch's ear tags.** On Purchases › New batch, type the goats' ear tags in "Ear tags",
+one per line, in the same order as the arrival weights beside it: the first weight is the
+goat with the first tag. There must be exactly one tag per goat, no tag twice and none
+already on a goat of the farm; the form says which tag is wrong. Left blank, the app numbers
+the goats B12-01, B12-02 … (12 is the batch number shown as #12 in the list; a batch of 100
+or more gets three digits, B12-001), so paint or write those on the goats. Tags of that
+shape (B, a number, a dash, a number) belong to the batches: Add animal, a kid's tag at
+kidding and the ear-tags box all refuse one ("Tags like B12-01 are reserved for purchase
+batches"). Goats bought before this release keep their long B12-dc391be343a9-0004 tags;
+they cannot be renamed yet.
 
 Bought goats leave quarantine on day 45 by sex: the duty reads "females to Foundation,
 males to Male kids" for a mixed batch, and the crew pens each group as it says. The Male

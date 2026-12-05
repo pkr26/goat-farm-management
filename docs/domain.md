@@ -593,7 +593,16 @@ Both are skipped automatically once no kid of the litter is left in the herd.
   bottle/colostrum-support duty when a kid missed colostrum or was rejected), plus the
   litter's 4-week coccidiosis check and weaning-day parasite check.
 - Arrivals: purchase batches capture origin market, transport hours and the seller's
-  health history, and accept per-head arrival weights; deaths carry a coded cause,
+  health history, and accept per-head arrival weights and the goats' ear tags (`ear_tags`,
+  one per goat in the weights' order: exactly `count` of them, trimmed, none blank, none
+  entered twice or already on the farm letter case aside, each refusal a 422 naming the
+  tag). Without ear tags the goats are numbered `B{batch id}-{NN}` (B12-01 …), zero-padded
+  to at least two digits and to the digits of the count; a number a legacy row already
+  holds is skipped. Batch ids are predictable, so the `B<number>-<number>` shape is
+  reserved: a typed tag of that shape, in any case, is refused with 422 "Tags like B12-01
+  are reserved for purchase batches" on `POST /api/animals`, a kid's tag at kidding and a
+  batch's ear tags (this replaced the 12-hex nonce in `B{id}-{hex}-{NNNN}`, which existing
+  goats keep: their tags are referenced by duty titles and history). Deaths carry a coded cause,
   disposal method and necropsy findings; sales capture weight-at-sale, ₹/kg (price
   derivable from weight × rate) and buyer.
 - Feeding: TMR per bucket, 3 shifts split **40% (6:30 AM, sweep bunks) / 20% (1:30 PM) /

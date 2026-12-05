@@ -35,17 +35,19 @@ from .test_tasks_extended import add_worker, login_user, make_custom_role
 
 
 def _assert_batch_tag_sequence(tags: list[str], batch_id: int) -> None:
-    matches = [re.fullmatch(rf"B{batch_id}-([0-9a-f]{{12}})-([0-9]{{4}})", tag) for tag in tags]
+    # ui-bug-05 re-baseline: B{id}-{NN}, zero-padded to the digits of the
+    # count (at least two), replaced B{id}-{12 hex nonce}-{NNNN}.
+    width = max(2, len(str(len(tags))))
+    matches = [re.fullmatch(rf"B{batch_id}-([0-9]{{{width}}})", tag) for tag in tags]
     assert all(match is not None for match in matches)
     concrete_matches = [match for match in matches if match is not None]
-    assert len({match.group(1) for match in concrete_matches}) == 1
-    assert [int(match.group(2)) for match in concrete_matches] == list(range(1, len(tags) + 1))
+    assert [int(match.group(1)) for match in concrete_matches] == list(range(1, len(tags) + 1))
     assert all(len(tag) <= 50 for tag in tags)
 
 
 def test_generated_tag_fits_at_batch_and_id_boundaries() -> None:
-    tag = _purchase_batch_tag(MAX_INT32_ID, "f" * 12, MAX_BATCH_COUNT)
-    assert tag == f"B{MAX_INT32_ID}-{'f' * 12}-1000"
+    tag = _purchase_batch_tag(MAX_INT32_ID, MAX_BATCH_COUNT, len(str(MAX_BATCH_COUNT)))
+    assert tag == f"B{MAX_INT32_ID}-1000"
     assert len(tag) <= MAX_ANIMAL_TAG_LENGTH
 
 
@@ -298,7 +300,13 @@ async def test_concurrent_bulk_batches_keep_generated_tags_disjoint(
 async def test_animal_creator_cannot_squat_predictable_next_batch_tags(
     client: httpx.AsyncClient,
 ) -> None:
-    """An animal creator knows the next batch id but not its secure nonce."""
+    """An animal creator knows the next batch id, so the batch's tag shape is
+    reserved from manual entry.
+
+    ui-bug-05 re-baseline: this pinned the hex-nonce rationale (an owner's
+    explicit "B2-001" was accepted and could not collide with batch 2's
+    unguessable tags). Batch tags are now the readable B2-01 …, so the
+    pre-claim itself is refused, in any case."""
     owner = await owner_with_farm(client)
     role_id = await make_custom_role(
         client,
@@ -331,20 +339,21 @@ async def test_animal_creator_cannot_squat_predictable_next_batch_tags(
     )
     assert denied.status_code == 403, denied.text
 
-    # The nonce defense itself is unchanged: an owner-driven explicit-tag
-    # squat of the formerly predictable "B2-001" still cannot collide with
-    # batch 2's secure tags.
-    squatted = await client.post(
-        "/api/animals",
-        json={
-            "tag_number": "B2-001",
-            "sex": "F",
-            "source": "PURCHASED",
-            "current_bucket": "QUARANTINE",
-        },
-        headers=owner | {"Idempotency-Key": "squat-b2-001"},
-    )
-    assert squatted.status_code == 201, squatted.text
+    # The namespace reservation: even the owner cannot enter the next
+    # batch's predictable tag, in either case, on any entry path.
+    for squat in ("B1-01", "b1-01", "B1-001"):
+        squatted = await client.post(
+            "/api/animals",
+            json={
+                "tag_number": squat,
+                "sex": "F",
+                "source": "PURCHASED",
+                "current_bucket": "QUARANTINE",
+            },
+            headers=owner | {"Idempotency-Key": f"squat-{squat}"},
+        )
+        assert squatted.status_code == 422, squatted.text
+        assert squatted.json()["detail"] == "Tags like B12-01 are reserved for purchase batches"
 
     response = await client.post(
         "/api/purchases/new",
@@ -352,12 +361,12 @@ async def test_animal_creator_cannot_squat_predictable_next_batch_tags(
         headers=owner,
     )
     assert response.status_code == 201, response.text
-    assert response.json()["id"] == 2
-    detail = await client.get("/api/purchases/2", headers=owner)
+    assert response.json()["id"] == 1
+    detail = await client.get("/api/purchases/1", headers=owner)
     assert detail.status_code == 200, detail.text
     tags = [animal["tag_number"] for animal in detail.json()["animals"]]
-    _assert_batch_tag_sequence(tags, 2)
-    assert "B2-001" not in tags
+    _assert_batch_tag_sequence(tags, 1)
+    assert tags == ["B1-01", "B1-02"]
 
 
 async def test_health_batch_picker_cost_is_independent_of_closed_batch_history(
@@ -600,7 +609,8 @@ async def test_individual_arrival_weights_pair_positionally_with_tags(
     )
     assert created.status_code == 201, created.text
     rows = await _arrival_weight_rows(created.json()["id"])
-    assert [row[0].rsplit("-", 1)[-1] for row in rows] == ["0001", "0002", "0003"]
+    # ui-bug-05 re-baseline: the generated number is B{id}-01, not -0001.
+    assert [row[0].rsplit("-", 1)[-1] for row in rows] == ["01", "02", "03"]
     assert [row[1] for row in rows] == [12.5, 13.25, 14.0]
     assert {row[2] for row in rows} == {"Arrival weight (individual)"}
 

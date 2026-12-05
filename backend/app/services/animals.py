@@ -1,5 +1,6 @@
 """Animals: lifecycle transitions, pending-task skips, tag generation."""
 
+import re
 import secrets
 from datetime import date, timedelta
 
@@ -531,6 +532,21 @@ async def skip_inactive_animal_tasks_batch(db: AsyncSession, *, batch_size: int)
 # Placeholder tag scheme until RFID scanning is introduced; manual tags are
 # still accepted — this only fills in tags the user leaves blank.
 TAG_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"  # digits+uppercase minus 0/O/1/I
+
+# ui-bug-05: a purchase batch numbers the goats it creates B{batch id}-{NN}
+# (B12-01, B12-02 …; services.purchases). Batch ids are predictable, so a
+# lower-privilege animal creator could pre-claim B{next batch}-01; manual tag
+# entry therefore never takes this shape, in any case. The batch itself also
+# skips any number a legacy row already holds.
+BATCH_TAG_SHAPE = re.compile(r"B([0-9]+)-([0-9]+)", re.IGNORECASE)
+# Pinned wording: the frontend maps it to the worker's language
+# (lib/server-error-phrases.ts).
+TAG_RESERVED_DETAIL = "Tags like B12-01 are reserved for purchase batches"
+
+
+def is_reserved_batch_tag(tag: str) -> bool:
+    """True when a manually entered tag has a purchase batch's B12-01 shape."""
+    return BATCH_TAG_SHAPE.fullmatch(tag.strip()) is not None
 
 
 async def _tag_exists(db: AsyncSession, farm_id: int, tag: str) -> bool:

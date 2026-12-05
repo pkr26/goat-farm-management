@@ -593,33 +593,59 @@ async def test_create_animal_tag_race_returns_pre_check_400(client: httpx.AsyncC
 
 
 # ---------------------------------------------------------------------------
-# B5.2 — the cryptographically unlikely generated-tag collision still gets a
-# clean 409 (rolled back wholesale), and the retry succeeds on a fresh id
+# B5.2 — a generated-tag collision the batch's read could not see (a write
+# that won the tag after it) still gets a clean 409 (rolled back wholesale),
+# and the retry succeeds on a fresh id.
+#
+# ui-bug-05 re-baseline: tags were B{id}-{12 hex nonce}-{NNNN} and the test
+# forced the nonce to collide. They are now B{id}-01 …: the read of held
+# numbers skips a legacy row's number, and manual entry refuses the shape, so
+# the read is blinded here to stand in for a write it could not see.
 # ---------------------------------------------------------------------------
 async def test_purchase_batch_tag_collision_409_then_retry(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     owner = await owner_with_farm(client)
-    # Force the normally unguessable nonce so the IntegrityError backstop can
-    # be exercised deterministically rather than relying on a 2^-48 event.
-    monkeypatch.setattr("app.services.purchases.secrets.token_hex", lambda _n: "deadbeefcafe")
-    await make_animal(client, owner, tag="B1-deadbeefcafe-0001")
+
+    async def nothing_held(*_args: object) -> set[int]:
+        return set()
+
+    monkeypatch.setattr("app.services.purchases._taken_batch_tag_numbers", nothing_held)
+    first = await client.post(
+        "/api/purchases/new",
+        json={"date": iso(today()), "count": 1, "create_animals": False},
+        headers=owner,
+    )
+    assert first.status_code == 201, first.text
+    next_id = json_int(first.json()["id"]) + 1
+    async with get_sessionmaker()() as db:
+        db.add(
+            Animal(
+                farm_id=int(owner["X-Farm-Id"]),
+                tag_number=f"B{next_id}-01",
+                breed="Osmanabadi",
+                sex="F",
+                source="PURCHASED",
+                current_bucket="FOUNDATION",
+                status="ACTIVE",
+            )
+        )
+        await db.commit()
     payload = {"date": iso(today()), "count": 2, "create_animals": True}
     resp = await client.post("/api/purchases/new", json=payload, headers=owner)
     assert resp.status_code == 409, resp.text  # never a 500 IntegrityError
     assert "tag" in resp.json()["detail"].lower()
     resp = await client.get("/api/purchases", headers=owner)
-    assert resp.json()["batches"] == []  # nothing half-created
+    # Nothing half-created: only the first (animal-less) batch is listed.
+    assert [batch["id"] for batch in resp.json()["batches"]] == [next_id - 1]
 
     resp = await client.post("/api/purchases/new", json=payload, headers=owner)
     assert resp.status_code == 201, resp.text  # retry gets a fresh batch id
     batch_id = resp.json()["id"]
+    assert batch_id > next_id
     resp = await client.get(f"/api/purchases/{batch_id}", headers=owner)
     tags = [a["tag_number"] for a in resp.json()["animals"]]
-    assert tags == [
-        f"B{batch_id}-deadbeefcafe-0001",
-        f"B{batch_id}-deadbeefcafe-0002",
-    ]
+    assert tags == [f"B{batch_id}-01", f"B{batch_id}-02"]
 
 
 # ---------------------------------------------------------------------------

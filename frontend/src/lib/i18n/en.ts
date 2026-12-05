@@ -1757,6 +1757,9 @@ const en = {
   // breeding-02: a service dated on or after the day its buck left the herd.
   "serverErrors.sireLeftHerd":
     "{tag} left the herd on {date}. Only services dated before that day can be recorded for him: check the breeding date, or pick the buck who served.",
+  // ui-bug-05: a typed tag in a purchase batch's B12-01 shape (an animal, a
+  // kid, a batch's ear tags).
+  "serverErrors.tagReserved": "Tags like B12-01 are reserved for purchase batches.",
   "serverErrors.notAssigned": "This duty is not assigned to you.",
   "serverErrors.taskNotPending": "This duty is already closed.",
   "serverErrors.useLinkedForm": "Close this duty through its linked form.",
@@ -2794,7 +2797,19 @@ const en = {
   "purchases.form.historyHint":
     "Vaccinations and deworming the seller reports for the source herd.",
   "purchases.form.notes": "Notes",
-  "purchases.form.createStubs": "Create animal stubs in QUARANTINE (auto tags B<batch>-001…)",
+  "purchases.form.createStubs": "Create animal stubs in QUARANTINE",
+  // ui-bug-05: the goats' real ear tags, or short numbers B12-01 … when blank.
+  "purchases.earTags.label": "Ear tags (optional, one per line)",
+  "purchases.earTags.countMismatch": "Enter exactly {count} ear tags, one per goat — {got} given",
+  "purchases.earTags.pairing":
+    "Write them in the same order as the weights: the first weight is the goat with the first tag.",
+  "purchases.earTags.duplicate": "Ear tag {tag} is entered twice. Each goat needs its own tag.",
+  "purchases.earTags.taken": "Ear tag {tag} is already on a goat of this farm. Check the tag.",
+  "purchases.earTags.lineTooLong": "Line {line}: an ear tag can have at most {max} characters",
+  "purchases.earTags.needStubs": "Ear tags need animal stubs to be written to",
+  "purchases.autoTags.label": "Leave blank to number them B{batch}-01, B{batch}-02 ...",
+  // Fills {batch} above: the number is the batch's, known once it is created.
+  "purchases.autoTags.batchNo": "<batch no.>",
   "purchases.form.review": "Review batch",
   "purchases.form.reviewing": "Reviewing…",
   "purchases.review.title": "Review purchase consequences",

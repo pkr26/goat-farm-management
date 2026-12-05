@@ -213,6 +213,19 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "dashboard.welcome.step1NewPurchaseDescription",
   "dashboard.welcome.step1NewPurchaseCta",
   "purchases.releasePen",
+  // ui-bug-05: a purchase batch takes the goats' ear tags, or numbers them
+  // B12-01 …; a typed tag of that shape is refused everywhere.
+  "purchases.form.createStubs",
+  "purchases.earTags.label",
+  "purchases.earTags.countMismatch",
+  "purchases.earTags.pairing",
+  "purchases.earTags.duplicate",
+  "purchases.earTags.taken",
+  "purchases.earTags.lineTooLong",
+  "purchases.earTags.needStubs",
+  "purchases.autoTags.label",
+  "purchases.autoTags.batchNo",
+  "serverErrors.tagReserved",
 ];
 
 /** One thing the reviewer must look at in one row. */
@@ -245,6 +258,9 @@ const CHANGED_ANIMALS_01 = "Changed in animals-01; no native speaker has read it
 const NEW_BREEDING_01_KIDDING_NOTE =
   "New in breeding-01 round 3 (the kidding note for a doe bought in kid); no native speaker " +
   "has read it.";
+const NEW_UI_BUG_05 =
+  "New in ui-bug-05 (a purchase batch takes the goats' ear tags, or numbers them B12-01, " +
+  "B12-02 …); no native speaker has read it.";
 const REWRITTEN_HFU_13 = "Rewritten in hfu-13 (CCPP/HS catch-up for a released batch); no native speaker has read it.";
 const KIDDING_WATCH_HEADING =
   "Heading 'పిల్లల గమనింపు' (watching the kids) for 'Kidding watch', while the duty chip says " +
@@ -735,6 +751,55 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
     key: "purchases.releasePen",
     watch: "క్వారంటైన్ తర్వాత",
     note: `${NEW_ANIMALS_01} {pen} is the pen label (మగ పిల్లలు for a batch of males, ఫౌండేషన్ otherwise).`,
+  },
+  // ---- ui-bug-05: a purchase batch's ear tags ----
+  {
+    key: "purchases.form.createStubs",
+    watch: "క్వారంటైన్‌లో మేక స్టబ్‌లను సృష్టించండి",
+    note:
+      "Changed in ui-bug-05: drops the bracketed 'ఆటో ట్యాగ్‌లు B…-001…', which promised the " +
+      "old generated tags. The ear-tags box above it now says how blank tags are numbered.",
+  },
+  {
+    key: "purchases.earTags.label",
+    watch: "ఒక్కో లైన్‌కు",
+    note:
+      `${NEW_UI_BUG_05} Writes లైన్‌కు, while the arrival-weights help beside it writes ` +
+      "లైనుకు (purchases.form.weightsHelp_one): pick one spelling for both.",
+  },
+  {
+    key: "purchases.earTags.countMismatch",
+    note: `${NEW_UI_BUG_05} Shown when the number of tags is not the number of goats.`,
+  },
+  {
+    key: "purchases.earTags.pairing",
+    watch: "మొదటి బరువు మొదటి ట్యాగ్ ఉన్న మేకది",
+    note:
+      `${NEW_UI_BUG_05} The crew must read it as 'write the tags in the same order as the ` +
+      "weights: the first weight is the goat with the first tag'; a weight on the wrong goat " +
+      "skews its growth record.",
+  },
+  { key: "purchases.earTags.duplicate", note: NEW_UI_BUG_05 },
+  { key: "purchases.earTags.taken", note: NEW_UI_BUG_05 },
+  { key: "purchases.earTags.lineTooLong", note: NEW_UI_BUG_05 },
+  {
+    key: "purchases.earTags.needStubs",
+    note: `${NEW_UI_BUG_05} Mirrors purchases.validation.weightsNeedStubs.`,
+  },
+  {
+    key: "purchases.autoTags.label",
+    watch: "సంఖ్యలు ఇస్తుంది",
+    note:
+      `${NEW_UI_BUG_05} {batch} is filled with purchases.autoTags.batchNo (బ్యాచ్ నం. in angle ` +
+      "brackets), since a batch's number is known only once it is created: read the two together.",
+  },
+  { key: "purchases.autoTags.batchNo", note: NEW_UI_BUG_05 },
+  {
+    key: "serverErrors.tagReserved",
+    watch: "కొనుగోలు బ్యాచ్‌లకు మాత్రమే",
+    note:
+      `${NEW_UI_BUG_05} Shown when a typed tag (Add animal, a kid's tag at kidding, a batch's ` +
+      "ear tags) has the B12-01 shape the batches number their goats with.",
   },
   // ---- breeding-01 round 3: the kidding dialog's note ----
   {

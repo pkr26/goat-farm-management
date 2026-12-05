@@ -2053,13 +2053,12 @@ async def test_create_batch_stub_animals_shape(client: httpx.AsyncClient) -> Non
     )
     detail = await get_batch(client, headers, batch["id"])
     animals = detail["animals"]
-    tag_prefix = animals[0]["tag_number"].rsplit("-", 1)[0]
-    assert tag_prefix.startswith(f"B{batch['id']}-")
-    assert len(tag_prefix.removeprefix(f"B{batch['id']}-")) == 12
+    # ui-bug-05 re-baseline: batch goats are numbered B{id}-01 … (readable
+    # aloud, paintable on a goat), not B{id}-{12 hex nonce}-0001 ….
     assert [a["tag_number"] for a in animals] == [
-        f"{tag_prefix}-0001",
-        f"{tag_prefix}-0002",
-        f"{tag_prefix}-0003",
+        f"B{batch['id']}-01",
+        f"B{batch['id']}-02",
+        f"B{batch['id']}-03",
     ]
     for animal in animals:
         assert animal["sex"] == "F"
@@ -3010,9 +3009,9 @@ async def test_batch_detail_animals_ordered_by_tag(client: httpx.AsyncClient) ->
     detail = await get_batch(client, headers, batch["id"])
     tags = [a["tag_number"] for a in detail["animals"]]
     assert tags == sorted(tags)
-    tag_prefix = tags[0].rsplit("-", 1)[0]
-    assert tags[0] == f"{tag_prefix}-0001"
-    assert tags[-1] == f"{tag_prefix}-0012"
+    # ui-bug-05 re-baseline: B{id}-01 … B{id}-12 (was B{id}-{hex}-0001 …).
+    assert tags[0] == f"B{batch['id']}-01"
+    assert tags[-1] == f"B{batch['id']}-12"
 
 
 async def test_open_tasks_drop_as_protocol_duties_complete(client: httpx.AsyncClient) -> None:

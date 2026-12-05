@@ -61,12 +61,14 @@ from ..schemas.common import (
 )
 from ..schemas.health import HealthEventOut
 from ..services import (
+    TAG_RESERVED_DETAIL,
     IdempotencyKey,
     complete_task,
     create_purchase_batch,
     doe_has_open_breeding,
     execute_idempotent,
     generate_unique_tag,
+    is_reserved_batch_tag,
     lapse_policies_for_animal,
     lock_manual_task_queue,
     mark_aborted,
@@ -549,6 +551,12 @@ async def create_animal(
             ),
         )
     requested_tag = (payload.tag_number or "").strip()
+    if requested_tag and is_reserved_batch_tag(requested_tag):
+        # ui-bug-05: purchase batches number their goats B{batch id}-01 …,
+        # and batch ids are predictable. A tag of that shape entered here
+        # could pre-claim the next batch's numbers (or pass for a goat of
+        # that batch), so manual entry never takes it, in any case.
+        raise HTTPException(status_code=422, detail=TAG_RESERVED_DETAIL)
 
     async def mutate() -> AnimalOut:
         attempts = 1 if requested_tag else 2

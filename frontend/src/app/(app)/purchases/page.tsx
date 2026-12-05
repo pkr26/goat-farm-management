@@ -57,7 +57,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { ApiError } from "@/lib/api-client";
 import { useMutationError } from "@/lib/mutations";
 import { captureFarmScope } from "@/lib/farm-scope-guard";
-import { MAX_AGE_MONTHS, MAX_BATCH_COUNT, MAX_TRANSPORT_HOURS } from "@/lib/backend-caps";
+import {
+  MAX_AGE_MONTHS,
+  MAX_ANIMAL_TAG_LENGTH,
+  MAX_BATCH_COUNT,
+  MAX_TRANSPORT_HOURS,
+} from "@/lib/backend-caps";
 import { farmVocabulary } from "@/lib/farm-vocabulary";
 import { enumLabel } from "@/lib/enum-labels";
 import { useLanguage, useT, type TFn } from "@/lib/i18n";
@@ -109,6 +114,20 @@ function weightLines(raw: string | undefined): string[] {
     .filter((line) => line.length > 0);
 }
 
+/** One ear tag per non-empty line, trimmed (the server trims each tag the same
+ * way POST /api/animals trims one). Empty textarea → no lines. */
+function earTagLines(raw: string | undefined): string[] {
+  return (raw ?? "")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+}
+
+/** The shape purchase batches number their goats with (B12-01, ui-bug-05).
+ * The server refuses it for any typed tag (backend services/animals.py
+ * is_reserved_batch_tag), so the form says so before the review. */
+const BATCH_TAG_SHAPE = /^B[0-9]+-[0-9]+$/i;
+
 /** Credibility band for a single arrival weight: the species' adult scale
  * floors it above a typo'd 0 and caps it at the same max_adult_weight_kg the
  * average-weight field uses. */
@@ -152,6 +171,8 @@ const buildBatchSchema = (t: TFn, maxWeightKg: number) =>
     ),
     // One weight per line; parsed against `count` in the superRefine below.
     individual_weights: z.string().optional(),
+    // One ear tag per line, in the weights' order; blank → B<batch>-01 ….
+    ear_tags: z.string().optional(),
     total_price: optNum(
       z
         .number()
@@ -163,6 +184,49 @@ const buildBatchSchema = (t: TFn, maxWeightKg: number) =>
     create_animals: z.boolean(),
   })
   .superRefine((values, ctx) => {
+    // ui-bug-05: the goats' real ear tags, one per goat, mirroring the
+    // server's normalise_batch_ear_tags (count, length, reserved shape,
+    // entered twice letter case aside). A tag already on the farm is the
+    // server's to refuse; its sentence names the tag.
+    const tags = earTagLines(values.ear_tags);
+    if (tags.length > 0) {
+      if (!values.create_animals) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["ear_tags"],
+          message: t("purchases.earTags.needStubs"),
+        });
+      } else if (tags.length !== values.count) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["ear_tags"],
+          message: t("purchases.earTags.countMismatch", {
+            count: values.count,
+            got: tags.length,
+          }),
+        });
+      } else {
+        const seen = new Set<string>();
+        for (const [index, tag] of tags.entries()) {
+          let message: string | null = null;
+          if (tag.length > MAX_ANIMAL_TAG_LENGTH) {
+            message = t("purchases.earTags.lineTooLong", {
+              line: index + 1,
+              max: MAX_ANIMAL_TAG_LENGTH,
+            });
+          } else if (BATCH_TAG_SHAPE.test(tag)) {
+            message = t("serverErrors.tagReserved");
+          } else if (seen.has(tag.toLowerCase())) {
+            message = t("purchases.earTags.duplicate", { tag });
+          }
+          if (message !== null) {
+            ctx.addIssue({ code: "custom", path: ["ear_tags"], message });
+            break;
+          }
+          seen.add(tag.toLowerCase());
+        }
+      }
+    }
     const lines = weightLines(values.individual_weights);
     if (lines.length === 0) return;
     // Per-head arrival weights only make sense as a complete set written to
@@ -537,6 +601,8 @@ function PurchasesPageContent({ perms }: { perms: PermissionsState }) {
               weightLines(values.individual_weights).length > 0
                 ? weightLines(values.individual_weights).map(Number)
                 : null,
+            ear_tags:
+              earTagLines(values.ear_tags).length > 0 ? earTagLines(values.ear_tags) : null,
             total_price: values.total_price ?? null,
   notes: values.notes?.trim() ? values.notes.trim() : null,
             create_animals: values.create_animals,
@@ -1028,6 +1094,7 @@ function PurchasesPageContent({ perms }: { perms: PermissionsState }) {
                 )}
               </div>
             </div>
+            <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="individual_weights">{t("purchases.form.weights")}</Label>
               <Textarea
@@ -1051,6 +1118,34 @@ function PurchasesPageContent({ perms }: { perms: PermissionsState }) {
                   {errors.individual_weights.message}
                 </p>
               )}
+            </div>
+            {/* ui-bug-05: the goats' real ear tags, so the herd, the duty
+                titles and the health log name each goat by the tag in its
+                ear; left blank, the batch numbers them B<batch>-01 …. */}
+            <div className="space-y-1.5">
+              <Label htmlFor="ear_tags">{t("purchases.earTags.label")}</Label>
+              <Textarea
+                id="ear_tags"
+                data-testid="purchase-ear-tags"
+                rows={3}
+                disabled={!wCreateAnimals}
+                placeholder={"OSM-101\nOSM-102"}
+                aria-invalid={Boolean(errors.ear_tags) || undefined}
+                aria-describedby={
+                  errors.ear_tags ? "purchase-ear-tags-error" : "purchase-ear-tags-help"
+                }
+                {...register("ear_tags")}
+              />
+              <p id="purchase-ear-tags-help" className="text-xs text-muted-foreground">
+                {t("purchases.autoTags.label", { batch: t("purchases.autoTags.batchNo") })}{" "}
+                {t("purchases.earTags.pairing")}
+              </p>
+              {errors.ear_tags && (
+                <p id="purchase-ear-tags-error" role="alert" className="text-sm text-destructive">
+                  {errors.ear_tags.message}
+                </p>
+              )}
+            </div>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="seller_health_history">{t("purchases.form.history")}</Label>
