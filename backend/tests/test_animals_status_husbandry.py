@@ -42,14 +42,16 @@ async def make_animal(
     tag: str,
     *,
     sex: str = "F",
-    bucket: str = "FOUNDATION",
+    bucket: str | None = None,
     **overrides: object,
 ) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "tag_number": tag,
         "sex": sex,
         "source": "PURCHASED",
-        "current_bucket": bucket,
+        # A male is a finisher in MALE_KIDS: FOUNDATION, the doelings' pen,
+        # takes no new male (UI decision 7).
+        "current_bucket": bucket or ("MALE_KIDS" if sex == "M" else "FOUNDATION"),
         "historical_import_reason": "Existing-herd test fixture",
     } | overrides
     resp = await client.post("/api/animals", json=payload, headers=headers)

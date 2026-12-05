@@ -32,6 +32,7 @@ from ..models import (
     TransactionCategory,
     TransactionType,
     WeightRecord,
+    quarantine_release_step,
     quarantine_schedule,
 )
 from ..models.species import GOAT_PROFILE
@@ -175,7 +176,7 @@ _QUARANTINE_TITLE_PREFIX = re.compile(r"\A\[[^\]]*\]\s*")
 
 
 def _quarantine_title_phrase(title: str) -> str:
-    """Title without its bracketed batch/supplier prefix.
+    """Title without its bracketed batch/supplier prefix or release pens.
 
     The pristine-protocol shape check compares expected schedule titles with
     stored rows; titles built since RT-HIJ-3 carry ``[Batch #id]`` while
@@ -183,12 +184,16 @@ def _quarantine_title_phrase(title: str) -> str:
     (everything after the first bracketed prefix — mirroring the frontend
     task-prefill parser) keeps the check meaningful for both generations
     without weakening it: due dates, categories, count and all completion
-    metadata must still match exactly.
+    metadata must still match exactly. Likewise the day-45 release is
+    compared up to its step, not the pens it names (animals-01): the pens
+    are display, named at read time from the batch's quarantined animals,
+    so a male batch's pending release written before release by sex that
+    still names FOUNDATION leaves its batch just as pristine.
     """
     # ``\A`` holds only at the absolute string start under every flag, and the
     # pattern is at least two characters wide, so scanning resumes past the
     # replacement where it can never hold again: at most one match per title.
-    return _QUARANTINE_TITLE_PREFIX.sub("", title)
+    return quarantine_release_step(_QUARANTINE_TITLE_PREFIX.sub("", title))
 
 
 async def _lock_pristine_batch_protocol_for_quarantine_reentry(
@@ -453,6 +458,19 @@ async def create_animal(
             detail="An Idempotency-Key header is required for purchased-animal creation.",
         )
     initial_bucket = Bucket.QUARANTINE.value if managed_purchase else payload.current_bucket
+    if payload.source == "BORN" and initial_bucket == Bucket.QUARANTINE.value:
+        # animals-01 (fe-livestock-4): QUARANTINE is the 45-day protocol pen
+        # for bought stock, and an import owns no batch, so no protocol or
+        # release duty would ever run. A home-born kid left there ate the
+        # quarantine ration, could not be sold and could never reach its kid
+        # pen. A goat bought earlier may still be imported mid-quarantine.
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "A born-on-farm animal never enters purchase quarantine; "
+                "import it into its production bucket"
+            ),
+        )
     if historical_import_reason:
         # A direct import cannot fabricate a pregnancy, delivery or lactating
         # recovery state without its authoritative breeding/kidding records.

@@ -1361,6 +1361,9 @@ BUCKETS = [
 )
 def test_animal_create_valid_variants(field: str, value: object) -> None:
     payload = VALID_ANIMAL | {field: value}
+    if payload["sex"] == "M":
+        # FOUNDATION, the doelings' pen, takes no new male (UI decision 7).
+        payload["current_bucket"] = "MALE_KIDS"
     if field in {"birth_type", "birth_weight"} and value is not None:
         payload["source"] = "BORN"
     if payload["source"] == "BORN":
@@ -1407,6 +1410,8 @@ def test_animal_create_accepts_every_bucket(bucket: str) -> None:
         ("purchase_date", GUARANTEED_FUTURE),
         ("breed", "B" * 61),
         ("seller_name", "S" * 121),
+        # VALID_ANIMAL is in FOUNDATION, the doelings' pen (UI decision 7).
+        pytest.param("sex", "M", id="male-into-foundation"),
     ],
 )
 def test_animal_create_invalid_variants(field: str, value: object) -> None:
@@ -2388,7 +2393,7 @@ async def test_animal_notes_free_text_is_bounded(client: httpx.AsyncClient) -> N
             "tag_number": "BND-2",
             "sex": "M",
             "source": "PURCHASED",
-            "current_bucket": "FOUNDATION",
+            "current_bucket": "QUARANTINE",
             "notes": "జ" * 4_000,
         },
         headers=headers,
@@ -2401,7 +2406,7 @@ async def test_animal_notes_free_text_is_bounded(client: httpx.AsyncClient) -> N
             "tag_number": "BND-3",
             "sex": "M",
             "source": "PURCHASED",
-            "current_bucket": "FOUNDATION",
+            "current_bucket": "QUARANTINE",
             "notes": "జ" * 4_001,
         },
         headers=headers,

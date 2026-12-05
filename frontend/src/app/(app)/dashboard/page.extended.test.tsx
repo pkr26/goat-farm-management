@@ -282,8 +282,9 @@ describe("DashboardPage — first-run onboarding", () => {
     expect(
       screen.getByText("Welcome to your new farm"),
     ).toBeInTheDocument();
-    const addFirst = screen.getByRole("link", { name: "Add animal" });
-    expect(addFirst).toHaveAttribute("href", "/animals/new");
+    // animals-01: the owner's first step adds the goats already on the farm.
+    const addFirst = screen.getByRole("link", { name: "Add goats you own" });
+    expect(addFirst).toHaveAttribute("href", "/animals/new?mode=existing");
     expect(screen.getByRole("link", { name: "Open purchases" })).toHaveAttribute(
       "href",
       "/purchases",

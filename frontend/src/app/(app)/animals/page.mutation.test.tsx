@@ -145,6 +145,8 @@ describe("AnimalsPage mutation hardening", () => {
   async function openImportDialog(user: User, reason = "Paper herd register import") {
     const dialog = await openCreateDialog(user);
     await pickOption(user, within(dialog).getByLabelText("Source *"), "Historical born-on-farm import");
+    // animals-01: an import's bucket starts empty and must be chosen.
+    await pickOption(user, within(dialog).getByLabelText("Bucket *"), "Foundation");
     if (reason) await user.type(within(dialog).getByLabelText("Historical import reason *"), reason);
     return dialog;
   }
@@ -355,7 +357,7 @@ describe("AnimalsPage mutation hardening", () => {
       renderWithProviders(<AnimalsPage />);
       await screen.findByText("3 animals");
       const dialog = await openCreateDialog(user);
-      await pickOption(user, within(dialog).getByLabelText("Source *"), "Purchased");
+      await pickOption(user, within(dialog).getByLabelText("Source *"), "New purchase (arrives into quarantine)");
       const cases = [
         ["Date of birth", "2099-01-01", "create-dob-error"],
         ["Estimated DOB", "2099-01-01", "create-estimated-dob-error"],

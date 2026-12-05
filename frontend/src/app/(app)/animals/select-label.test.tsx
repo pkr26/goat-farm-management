@@ -101,6 +101,6 @@ describe("Select trigger labels (suspected bug: raw value shown instead of label
     const dialog = await screen.findByRole("dialog");
     const combos = within(dialog).getAllByRole("combobox");
     expect(combos[0]).toHaveTextContent("Female");
-    expect(combos[1]).toHaveTextContent("Purchased");
+    expect(combos[1]).toHaveTextContent("New purchase (arrives into quarantine)");
   });
 });

@@ -62,7 +62,7 @@ import { farmVocabulary } from "@/lib/farm-vocabulary";
 import { enumLabel } from "@/lib/enum-labels";
 import { useLanguage, useT, type TFn } from "@/lib/i18n";
 import { mapServerError } from "@/lib/server-error-phrases";
-import { resolveTaskTitle } from "@/lib/task-title";
+import { RELEASE_DUTY_KEYS, releasePens, resolveTaskTitle } from "@/lib/task-title";
 import { farmToday, formatDate, formatMoney } from "@/lib/format";
 import { invalidateFarmData } from "@/lib/query-invalidation";
 import { isPersistableNonnegativeMoney } from "@/lib/persisted-numbers";
@@ -247,6 +247,14 @@ function BatchDetailDialog({
   const detailSettling = query.isPlaceholderData;
   const detail = query.data?.status === 200 ? query.data.data : undefined;
   const openTasks = (detail?.tasks ?? []).filter((t) => t.status === "PENDING");
+  // animals-01 / UI-057: the pens the day-45 release sends this batch to,
+  // by sex, as its release duty names them (none for a batch with no stubs).
+  const releaseDuty = (detail?.tasks ?? []).find((t) => RELEASE_DUTY_KEYS.has(t.title_key ?? ""));
+  const releasePenText = releaseDuty
+    ? releasePens(releaseDuty)
+        .map((pen) => enumLabel("bucket", pen, language))
+        .join(", ")
+    : null;
   const detailLoading = batchId !== null && (query.isLoading || !detail);
 
   return (
@@ -279,6 +287,11 @@ function BatchDetailDialog({
                   ? ` · ${formatMoney(detail.batch.total_price)}`
                   : ""}
               </p>
+              {releasePenText && (
+                <p data-testid="batch-release-pen" className="text-sm font-medium">
+                  {t("purchases.releasePen", { pen: releasePenText })}
+                </p>
+              )}
 
               <section className="space-y-2">
                 <h3 className="font-medium">
@@ -809,6 +822,17 @@ function PurchasesPageContent({ perms }: { perms: PermissionsState }) {
                       })}
                 </dd>
               </dl>
+              {pendingBatch.create_animals && (
+                <p data-testid="purchase-review-release-pen" className="text-sm font-medium">
+                  {t("purchases.releasePen", {
+                    pen: enumLabel(
+                      "bucket",
+                      pendingBatch.sex === PurchaseBatchInSex.M ? "MALE_KIDS" : "FOUNDATION",
+                      language,
+                    ),
+                  })}
+                </p>
+              )}
               <p role="alert" className="text-sm font-medium text-destructive">
                 {t("purchases.review.noReversal")}
               </p>

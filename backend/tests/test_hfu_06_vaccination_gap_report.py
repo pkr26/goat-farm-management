@@ -1368,7 +1368,7 @@ async def test_a_single_dose_past_the_booster_rounds_is_listed_in_section_four(
     assert "  4. Single doses past the booster rounds: 3 (adults: 1)" in printed
     rows = _section(printed, "4. Single doses past the booster rounds")
     assert rows[:2] == [
-        'tag="BUCK-NODOB" bucket=FOUNDATION programme="FMD" dose=2026-03-02 booster=2026-03-27 '
+        'tag="BUCK-NODOB" bucket=MALE_KIDS programme="FMD" dose=2026-03-02 booster=2026-03-27 '
         "age_months=unknown next_herd_round=2027-03-01 series=fmd_vaccination_round age_unknown",
         'tag="GROW-PAST" bucket=MALE_KIDS programme="Enterotoxaemia (ET)" dose=2026-05-05 '
         "booster=2026-05-30 age_months=10 next_herd_round=2027-05-01 "
@@ -1455,7 +1455,7 @@ async def test_a_lone_dose_with_no_birth_date_is_flagged_and_counted_with_the_ad
     gaps, printed = await _report(script, farm_id)
 
     assert _section(printed, script["SECTION_BOOSTERS"]) == [
-        'tag="BUCK-NODOB" bucket=FOUNDATION programme="FMD" dose=2026-09-01 '
+        'tag="BUCK-NODOB" bucket=MALE_KIDS programme="FMD" dose=2026-09-01 '
         'booster=2026-09-26 age_months=unknown round="November 2026" age_unknown'
     ]
     (booster,) = gaps.boosters

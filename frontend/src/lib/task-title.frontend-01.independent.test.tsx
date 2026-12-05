@@ -70,7 +70,9 @@ describe("destination-pen duties from real backend payloads (no bucket arg)", ()
     // day-100 step-up is more concentrate (దాణా), not more fodder (పశుగ్రాసం).
     [PREGNANCY_LATE_DUTY, `${TAG} ను గర్భం B ${TE_PEN.to} మార్చండి (గర్భం 100వ రోజు — దాణా పెంపు)`],
     [RESTING_DUTY, `ప్రసవానంతర కోలుకోవడం తర్వాత ${TAG} ను విశ్రాంతి ${TE_PEN.to} మార్చండి`],
-    [RELEASE_DUTY, "[బ్యాచ్ #7] రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → ఫౌండేషన్ కు విడుదల"],
+    // animals-01-fu re-baseline: the release takes the pen word too
+    // ('ఫౌండేషన్ కు' left the case ending loose after the pen's name).
+    [RELEASE_DUTY, `[బ్యాచ్ #7] రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → ఫౌండేషన్ ${TE_PEN.to} విడుదల`],
     // Weaning now says మాన్పించండి (not 'remove the milk') and the dam is the
     // kids' mother; the destination pen word is unchanged.
     [WEAN_DUTY, `${TAG} పిల్లలకు పాలు మాన్పించండి; తల్లి మేక → విశ్రాంతి`],
@@ -107,7 +109,7 @@ describe("destination-pen duties from real backend payloads (no bucket arg)", ()
       ).toBe("Day 45: 10% zinc sulfate footbath → release to Foundation");
       expect(
         resolveTaskTitle({ title: RELEASE_DUTY.title, title_key: "quarantine_release", title_args }, "te"),
-      ).toBe("రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → ఫౌండేషన్ కు విడుదల");
+      ).toBe(`రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → ఫౌండేషన్ ${TE_PEN.to} విడుదల`);
     }
   });
 

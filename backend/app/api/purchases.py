@@ -33,9 +33,11 @@ from ..services import (
 )
 from ..utils import today
 from ._shared import (
+    RELEASE_PENS_LOAD,
     TASK_LOADS,
     animal_computed_facts,
     animal_out,
+    release_duty_display,
     task_out,
     unique_constraint_name,
     visible_to,
@@ -235,6 +237,13 @@ async def create_batch(
     )
 
 
+def quarantine_schedule_task_out(task: Task) -> QuarantineScheduleTaskOut:
+    """A non-attributed schedule row, its release duty naming its pens."""
+    out = QuarantineScheduleTaskOut.model_validate(task)
+    out.title, out.title_args = release_duty_display(task)
+    return out
+
+
 @router.get("/{batch_id}")
 async def batch_detail(
     batch_id: int,
@@ -261,8 +270,13 @@ async def batch_detail(
     if batch is None or batch.farm_id != farm.id:
         raise HTTPException(status_code=404, detail="Purchase batch not found")
     task_stmt = select(Task).where(Task.farm_id == farm.id, Task.purchase_batch_id == batch.id)
-    if "tasks.view" in perms:
-        task_stmt = task_stmt.options(*TASK_LOADS)
+    # The release duty names its pens for every reader of the schedule
+    # (animals-01-fu); the attribution loads stay with tasks.view.
+    task_stmt = (
+        task_stmt.options(*TASK_LOADS)
+        if "tasks.view" in perms
+        else task_stmt.options(RELEASE_PENS_LOAD)
+    )
     task_result = await db.execute(task_stmt.order_by(Task.due_date, Task.id))
     animal_stmt = select(Animal).where(Animal.purchase_batch_id == batch.id)
     animal_result = await db.execute(
@@ -305,7 +319,7 @@ async def batch_detail(
             (
                 task_out(task)
                 if "tasks.view" in perms and await visible_to(db, task, user, farm, membership)
-                else QuarantineScheduleTaskOut.model_validate(task)
+                else quarantine_schedule_task_out(task)
             )
             for task in tasks
         ],

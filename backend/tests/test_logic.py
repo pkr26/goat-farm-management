@@ -739,8 +739,10 @@ async def test_purchase_batch_sex_defaults_female_and_male_stays_out_of_doe_list
     await complete_quarantine_prerequisites(client, headers, buck_batch_id, detail["tasks"])
     resp = await client.post(f"/api/tasks/{release['id']}/complete", headers=headers)
     assert resp.status_code == 200, resp.text
+    # animals-01 / UI decision 7 re-baseline: bought males are released to
+    # MALE_KIDS (the fattening pen), never FOUNDATION among the doelings.
     assert all(
-        a["current_bucket"] == "FOUNDATION"
+        a["current_bucket"] == "MALE_KIDS"
         for a in (await client.get(f"/api/purchases/{buck_batch_id}", headers=headers)).json()[
             "animals"
         ]

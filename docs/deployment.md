@@ -347,6 +347,57 @@ SMS digest shows. Before anyone works such a round:
 Name the farm with `--farm-id` (repeatable). Use `--all-farms` only when the owner of
 every farm on the database has agreed.
 
+### Bought males released into Foundation, and goats stranded in Quarantine
+
+From this release the day-45 quarantine release moves a bought male to `MALE_KIDS` and a
+bought female to `FOUNDATION` (UI decision 7), and the release duty of a male batch names
+Male kids. Migration `c2e4a6b8d0f1` re-titles the still-pending release duties of male
+batches; it moves no animal. Two read-only queries list the animals the owner moves by
+hand after the rollout (`docker compose ... exec db psql ...`, or any read-only session):
+
+1. **Bought males the old release put among the doelings.** One may be a planned
+   breeding buck, so nothing moves them automatically. The owner moves each one on its
+   profile: to Male kids (the new manual `FOUNDATION -> MALE_KIDS` move) for fattening, or
+   to Breeding once it meets the sire gate (12 months, 25 kg).
+
+   ```sql
+   SELECT a.farm_id, a.id, a.tag_number, a.purchase_batch_id, a.purchase_date
+   FROM animals a
+   WHERE a.status = 'ACTIVE' AND a.sex = 'M' AND a.current_bucket = 'FOUNDATION'
+     AND a.purchase_batch_id IS NOT NULL
+   ORDER BY a.farm_id, a.purchase_batch_id, a.tag_number;
+   ```
+
+   From this release no male newly enters `FOUNDATION` (the server refuses it on import,
+   on a hand move and on a history override), but the males already there stay until they
+   are moved, so `ck_animals_bucket_sex` does not take `FOUNDATION` yet. Drop the
+   `a.purchase_batch_id IS NOT NULL` line to list every male still there, imports
+   included; when it returns no rows on every farm, a later revision can add
+   `FOUNDATION` to the constraint.
+
+2. **Goats the old Add animal dialog stranded in Quarantine.** A historical import owns
+   no purchase batch, so no protocol or release duty runs for it; a born-on-farm import
+   defaulted there. The right pen cannot be inferred, so the owner moves each one on its
+   profile: males to Male kids, females to Female kids or Foundation (the new manual
+   `QUARANTINE -> MALE_KIDS` / `QUARANTINE -> FEMALE_KIDS` moves serve only animals with
+   no batch).
+
+   ```sql
+   SELECT farm_id, id, tag_number, sex, source
+   FROM animals
+   WHERE status = 'ACTIVE' AND current_bucket = 'QUARANTINE' AND purchase_batch_id IS NULL
+   ORDER BY farm_id, tag_number;
+   ```
+
+   A kid born in quarantine to a bought doe is listed too: leave it, it leaves with her
+   batch's release (the move is refused while that release is pending). Goats an earlier
+   onboarding pushed through "New purchase"
+   as one-head batches dated in the past are listed by
+   `SELECT id, farm_id, date, created_at FROM purchase_batches WHERE count = 1 AND
+   created_at::date - date > 45;`. No clean repair exists for them yet (a batch void is
+   planned); while the farm's data is still pre-production, re-create them through "Already
+   on the farm – bought earlier".
+
 ## Proxy trust
 
 Run exactly one API process (see [Configuration](configuration.md)) behind a

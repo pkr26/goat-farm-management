@@ -354,13 +354,13 @@ describe("AnimalsPage extended", () => {
       await screen.findByText("1 animal");
       const dialog = await openCreateDialog(user);
       const source = within(dialog).getAllByRole("combobox")[1];
-      expect(source).toHaveTextContent("Purchased");
+      expect(source).toHaveTextContent("New purchase (arrives into quarantine)");
       await user.click(source);
       expect(
         screen.queryByRole("option", { name: "Historical born-on-farm import" }),
       ).not.toBeInTheDocument();
       // The listbox renders asynchronously after the trigger click.
-      expect(await screen.findByRole("option", { name: "Purchased" })).toBeInTheDocument();
+      expect(await screen.findByRole("option", { name: "New purchase (arrives into quarantine)" })).toBeInTheDocument();
     });
 
     // The managed-purchase cascade books a purchase behind the animal, so
@@ -375,7 +375,7 @@ describe("AnimalsPage extended", () => {
       await screen.findByText("1 animal");
       const dialog = await openCreateDialog(user);
       await user.click(within(dialog).getAllByRole("combobox")[1]);
-      expect(screen.queryByRole("option", { name: "Purchased" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("option", { name: "New purchase (arrives into quarantine)" })).not.toBeInTheDocument();
       expect(
         screen.queryByRole("option", { name: "Historical born-on-farm import" }),
       ).not.toBeInTheDocument();
@@ -421,7 +421,7 @@ describe("AnimalsPage extended", () => {
       // "Not recorded".
       expect(combos).toHaveLength(4);
       expect(combos[0]).toHaveTextContent("Female");
-      expect(combos[1]).toHaveTextContent("Purchased");
+      expect(combos[1]).toHaveTextContent("New purchase (arrives into quarantine)");
       expect(combos[2]).toHaveTextContent("Not recorded");
       expect(combos[3]).toHaveTextContent("Not recorded");
       expect(within(dialog).getByLabelText("Bucket *")).toHaveValue("Quarantine");
@@ -506,11 +506,13 @@ describe("AnimalsPage extended", () => {
       const dialog = await openCreateDialog(user);
       const sourceCombo = () => within(dialog).getAllByRole("combobox")[1];
       await user.type(within(dialog).getByLabelText(/tag number/i), "G-SOURCE-1");
-      await pickOption(user, sourceCombo(), "Purchased");
+      await pickOption(user, sourceCombo(), "New purchase (arrives into quarantine)");
       setDate(within(dialog).getByLabelText(/purchase date/i), "2026-01-15");
       setDate(within(dialog).getByLabelText(/purchase price/i), "12500");
       await user.type(within(dialog).getByLabelText(/seller name/i), "Old seller");
       await pickOption(user, sourceCombo(), "Historical born-on-farm import");
+      // animals-01: an import's bucket starts empty and must be chosen.
+      await pickOption(user, within(dialog).getByLabelText("Bucket *"), "Foundation");
       await user.type(
         within(dialog).getByLabelText("Historical import reason *"),
         "Imported from the paper herd register",
@@ -547,7 +549,7 @@ describe("AnimalsPage extended", () => {
       );
       await pickOption(user, within(dialog).getAllByRole("combobox")[5], "Twin");
       setDate(within(dialog).getByLabelText(/birth weight/i), "2.5");
-      await pickOption(user, within(dialog).getAllByRole("combobox")[1], "Purchased");
+      await pickOption(user, within(dialog).getAllByRole("combobox")[1], "New purchase (arrives into quarantine)");
       expect(within(dialog).queryByLabelText(/birth weight/i)).not.toBeInTheDocument();
       await user.click(within(dialog).getByRole("button", { name: "Save animal" }));
 
@@ -725,6 +727,8 @@ describe("AnimalsPage extended", () => {
         within(dialog).getAllByRole("combobox")[1],
         "Historical born-on-farm import",
       );
+      // animals-01: an import's bucket starts empty and must be chosen.
+      await pickOption(user, within(dialog).getByLabelText("Bucket *"), "Foundation");
       await user.type(
         within(dialog).getByLabelText("Historical import reason *"),
         "Exact date boundary fixture",
@@ -762,6 +766,8 @@ describe("AnimalsPage extended", () => {
         within(dialog).getAllByRole("combobox")[1],
         "Historical born-on-farm import",
       );
+      // animals-01: an import's bucket starts empty and must be chosen.
+      await pickOption(user, within(dialog).getByLabelText("Bucket *"), "Foundation");
       await user.type(
         within(dialog).getByLabelText("Historical import reason *"),
         "Complete optional-field fixture",

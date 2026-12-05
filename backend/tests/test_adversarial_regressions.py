@@ -295,7 +295,7 @@ async def test_sold_without_price_books_flagged_zero_row(
     client: httpx.AsyncClient,
 ) -> None:
     headers = await owner_with_farm(client, email="red-h3@farm.in", farm_name="Ledger Farm")
-    animal = await _adult(client, headers, "H3-GOAT", sex="M", bucket="FOUNDATION")
+    animal = await _adult(client, headers, "H3-GOAT", sex="M", bucket="MALE_KIDS")
 
     resp = await client.post(
         f"/api/animals/{animal['id']}/status",
@@ -311,7 +311,7 @@ async def test_sold_without_price_books_flagged_zero_row(
     assert "no price recorded" in sale_rows[0]["notes"]
 
     # Negative control: an explicit price still books the real amount.
-    priced = await _adult(client, headers, "H3-GOAT-2", sex="M", bucket="FOUNDATION")
+    priced = await _adult(client, headers, "H3-GOAT-2", sex="M", bucket="MALE_KIDS")
     resp = await client.post(
         f"/api/animals/{priced['id']}/status",
         json={"new_status": "SOLD", "sale_price": 4500.0},

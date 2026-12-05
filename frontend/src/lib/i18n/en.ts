@@ -466,6 +466,13 @@ const en = {
   "taskGen.quarantine_prerelease_review": "Day 30: fecal recheck + clinical review before release",
   "taskGen.quarantine_fmd_vaccine": "Day 40: vaccinate FMD (killed, SC)",
   "taskGen.quarantine_release": "Day 45: 10% zinc sulfate footbath → release to {bucket}",
+  // animals-01 / UI decision 7: bought males leave quarantine for Male kids,
+  // never the doelings' Foundation pen. The _males key is a male batch's
+  // release; _mixed renders a batch with both sexes in quarantine (from the
+  // duty's destinations, lib/task-title.ts).
+  "taskGen.quarantine_release_males": "Day 45: 10% zinc sulfate footbath → release to the Male kids pen",
+  "taskGen.quarantine_release_mixed":
+    "Day 45: 10% zinc sulfate footbath → females to the {female_bucket} pen, males to the {male_bucket} pen",
   // Localized month names for calendar-round titles ({month} args 1–12).
   "taskGen.month.1": "January",
   "taskGen.month.2": "February",
@@ -1808,9 +1815,14 @@ const en = {
   "dashboard.welcome.description":
     "Set up in three steps — everything else on this page fills in as you go.",
   "dashboard.welcome.step1Title": "Add your first animals",
+  // animals-01: the owner starts with the goats already on the farm (no
+  // quarantine); anyone else adding animals records new purchases.
   "dashboard.welcome.step1Description":
-    "Tag every goat you own — tags are how the whole farm connects.",
-  "dashboard.welcome.step1Cta": "Add animal",
+    "Add the goats you already own (no quarantine) — tags are how the whole farm connects.",
+  "dashboard.welcome.step1Cta": "Add goats you own",
+  "dashboard.welcome.step1NewPurchaseDescription":
+    "Add each goat as it is bought: it starts its 45-day quarantine. The owner adds the goats already on the farm.",
+  "dashboard.welcome.step1NewPurchaseCta": "Add animal",
   "dashboard.welcome.step2Title": "Record a purchase batch",
   "dashboard.welcome.step2Description":
     "Buying animals? A batch auto-creates their 45-day quarantine plan.",
@@ -2800,6 +2812,9 @@ const en = {
   "purchases.review.none": "None",
   "purchases.review.protocolTasks": "Protocol tasks",
   "purchases.review.quarantineSchedule": "45-day quarantine schedule",
+  // animals-01 / UI-057: where the day-45 release puts the batch (males to
+  // Male kids, females to Foundation), on the review and the batch detail.
+  "purchases.releasePen": "After quarantine: {pen}",
   "purchases.review.noneNoStubs": "None (no animal stubs)",
   "purchases.review.financeEntry": "Finance entry",
   "purchases.review.financeAmount": "{amount} ANIMAL_PURCHASE",
@@ -3212,9 +3227,21 @@ const en = {
   "animals.create.sexLabel": "Sex *",
   "animals.create.sourceLabel": "Source *",
   "animals.create.sourceBorn": "Historical born-on-farm import",
-  "animals.create.sourcePurchased": "Purchased",
+  // animals-01: the Source select is an entry mode. A new purchase gets its
+  // one-head batch and 45-day quarantine; the two "already on the farm" modes
+  // are owner-attested historical imports into a chosen pen, no quarantine.
+  "animals.create.sourcePurchased": "New purchase (arrives into quarantine)",
+  "animals.create.sourceExistingPurchased": "Already on the farm – bought earlier",
   "animals.create.noGrantHint":
-    "You cannot create animals directly: purchased entries need purchases.manage, and the historical born-on-farm import is owner-only. Ask the farm owner to record the purchase batch.",
+    "You cannot create animals directly: a new purchase needs purchases.manage, and adding goats already on the farm is owner-only. Ask the farm owner to record the purchase batch.",
+  "animals.create.chooseBucket": "Choose a bucket",
+  "animals.create.existingPurchasedNote":
+    "For a goat the farm bought before it used this app: it goes straight into the bucket you choose, with no quarantine duties. Only the owner can add one, and the reason is kept on its record.",
+  "animals.create.recentPurchaseHint":
+    "Bought in the last 45 days? Use 'New purchase' with the real purchase date, so its quarantine is tracked.",
+  "animals.create.historicalExpenseHint":
+    "A price books the purchase as an expense on the purchase date (leave it blank for no cost).",
+  "animals.create.saveAndAddAnother": "Save and add another",
   "animals.create.bucketLabel": "Bucket *",
   "animals.create.quarantineNote":
     "Purchased animals must enter quarantine. Complete the quarantine protocol before moving this animal into the production herd.",
@@ -3249,6 +3276,11 @@ const en = {
   "animals.validation.bucketSex": "Only {sex} animals may enter {bucket}",
   "animals.validation.sexMale": "male",
   "animals.validation.sexFemale": "female",
+  "animals.validation.chooseBucket": "Choose the bucket this animal is in",
+  "animals.validation.existingNoQuarantine":
+    "A goat already on the farm does not go into quarantine: choose the bucket it is in",
+  "animals.validation.historicalPriceNeedsDate":
+    "Enter the purchase date for this price: the expense is booked on that date",
   "animals.validation.importReasonRequired":
     "Explain why this historical animal is being imported",
   "animals.validation.workflowBuckets":

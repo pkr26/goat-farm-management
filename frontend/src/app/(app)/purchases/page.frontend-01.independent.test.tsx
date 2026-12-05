@@ -148,7 +148,9 @@ describe("purchase batch quarantine schedule (frontend-01, independent round 1)"
     expect(joined).toContain("ఎండు మేత మాత్రమే — దాణా/ధాన్యం అస్సలు పెట్టకండి");
     expect(joined).toContain("క్వారంటైన్ మేకల పనులు మిగతా అన్ని మేకల తర్వాత చివర్లో చేయండి");
     expect(joined).toContain("'మల పరీక్ష' ఆరోగ్య నమోదుగా");
-    expect(joined).toContain("రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → ఫౌండేషన్ కు విడుదల");
+    // animals-01-fu re-baseline: the release takes the pen word (దొడ్డికి),
+    // never a loose 'కు' after the pen's name.
+    expect(joined).toContain("రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → ఫౌండేషన్ దొడ్డికి విడుదల");
     // Every subcutaneous dose says so in Telugu.
     expect(joined.match(/చర్మం కింద/g)).toHaveLength(5);
     expect(joined).not.toMatch(/\bSC\b|FECAL_EXAM|FOUNDATION|దృఢమేత|కిల్డ్|చివరగా నడపండి/);

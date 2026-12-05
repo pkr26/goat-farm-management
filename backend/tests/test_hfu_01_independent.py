@@ -214,7 +214,8 @@ async def _farm(client: httpx.AsyncClient, *, created: date) -> tuple[Headers, i
 
 
 async def _adult(client: httpx.AsyncClient, headers: Headers, tag: str, **fields: str) -> int:
-    """A purchased adult in FOUNDATION (historical entry), no batch."""
+    """A purchased adult (historical entry), no batch: a doe in FOUNDATION,
+    a male in MALE_KIDS (the doelings' pen takes no new male)."""
     return json_int((await make_animal(client, headers, tag, **fields))["id"])
 
 

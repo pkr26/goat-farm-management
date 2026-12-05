@@ -555,7 +555,10 @@ const te: Partial<Record<MessageKey, string>> = {
   "taskGen.quarantine_goat_pox_vaccine": "రోజు 30: మేకల మశూచి (గోట్ పాక్స్) టీకా (లైవ్ వైరల్, చర్మం కింద)",
   "taskGen.quarantine_prerelease_review": "రోజు 30: విడుదలకు ముందు మళ్లీ మల పరీక్ష + క్లినికల్ సమీక్ష",
   "taskGen.quarantine_fmd_vaccine": "రోజు 40: FMD టీకా (నిష్క్రియ రకం, చర్మం కింద)",
-  "taskGen.quarantine_release": "రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → {bucket} కు విడుదల",
+  "taskGen.quarantine_release": "రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → {bucket} దొడ్డికి విడుదల",
+  "taskGen.quarantine_release_males": "రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → మగ పిల్లల దొడ్డికి విడుదల",
+  "taskGen.quarantine_release_mixed":
+    "రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → ఆడ మేకలు {female_bucket} దొడ్డికి, మగ మేకలు {male_bucket} దొడ్డికి విడుదల",
   "taskGen.month.1": "జనవరి",
   "taskGen.month.2": "ఫిబ్రవరి",
   "taskGen.month.3": "మార్చి",
@@ -1745,8 +1748,11 @@ const te: Partial<Record<MessageKey, string>> = {
     "మూడు అడుగుల్లో మొదలుపెట్టండి — ఈ పేజీలో మిగతావన్నీ మీరు వాడుతున్న కొద్దీ నిండుకుంటాయి.",
   "dashboard.welcome.step1Title": "మొదటి మేకలను చేర్చండి",
   "dashboard.welcome.step1Description":
-    "మీ దగ్గరున్న ప్రతి మేకకు ట్యాగ్ వేయండి — ట్యాగ్‌లే మొత్తం ఫారాన్ని కలుపుతాయి.",
-  "dashboard.welcome.step1Cta": "మేక చేర్చు",
+    "మీ దగ్గర ఇప్పటికే ఉన్న మేకలను చేర్చండి (క్వారంటైన్ లేదు) — ట్యాగ్‌లే మొత్తం ఫారాన్ని కలుపుతాయి.",
+  "dashboard.welcome.step1Cta": "ఉన్న మేకలను చేర్చండి",
+  "dashboard.welcome.step1NewPurchaseDescription":
+    "కొన్న ప్రతి మేకను కొన్నప్పుడే చేర్చండి: దానికి 45 రోజుల క్వారంటైన్ మొదలవుతుంది. ఫారంలో ఇప్పటికే ఉన్న మేకలను యజమాని చేరుస్తారు.",
+  "dashboard.welcome.step1NewPurchaseCta": "మేక చేర్చు",
   "dashboard.welcome.step2Title": "కొనుగోలు బ్యాచ్ నమోదు చేయండి",
   "dashboard.welcome.step2Description":
     "మేకలు కొంటున్నారా? ఒక బ్యాచ్ నమోదు చేస్తే వాటి 45 రోజుల క్వారంటైన్ ప్లాన్ వాటంతటవే సిద్ధమవుతుంది.",
@@ -2736,6 +2742,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "purchases.review.none": "ఏమీ లేవు",
   "purchases.review.protocolTasks": "ప్రోటోకాల్ పనులు",
   "purchases.review.quarantineSchedule": "45-రోజుల క్వారంటైన్ షెడ్యూల్",
+  "purchases.releasePen": "క్వారంటైన్ తర్వాత: {pen}",
   "purchases.review.noneNoStubs": "ఏమీ లేవు (మేక స్టబ్‌లు లేవు)",
   "purchases.review.financeEntry": "ఫైనాన్స్ ఎంట్రీ",
   "purchases.review.financeAmount": "{amount} మేక కొనుగోలు (ANIMAL_PURCHASE)",
@@ -3148,9 +3155,18 @@ const te: Partial<Record<MessageKey, string>> = {
   "animals.create.sexLabel": "లింగం *",
   "animals.create.sourceLabel": "మూలం *",
   "animals.create.sourceBorn": "చారిత్రక ఫారం-జన్మ దిగుమతి",
-  "animals.create.sourcePurchased": "కొనుగోలు చేయబడింది",
+  "animals.create.sourcePurchased": "కొత్తగా కొన్నది (క్వారంటైన్‌లోకి వస్తుంది)",
+  "animals.create.sourceExistingPurchased": "ఇప్పటికే ఫారంలో ఉంది – ముందే కొన్నది",
   "animals.create.noGrantHint":
-    "మీరు మేకలను నేరుగా సృష్టించలేరు: కొనుగోలు ఎంట్రీలకు purchases.manage అవసరం, మరియు చారిత్రక ఫారం-జన్మ దిగుమతి యజమానికి మాత్రమే. కొనుగోలు బ్యాచ్‌ను నమోదు చేయమని ఫారం యజమానిని అడగండి.",
+    "మీరు మేకలను నేరుగా చేర్చలేరు: కొత్త కొనుగోలుకు purchases.manage అవసరం, ఫారంలో ఇప్పటికే ఉన్న మేకలను యజమాని మాత్రమే చేర్చగలరు. కొనుగోలు బ్యాచ్‌ను నమోదు చేయమని ఫారం యజమానిని అడగండి.",
+  "animals.create.chooseBucket": "దొడ్డి ఎంచుకోండి",
+  "animals.create.existingPurchasedNote":
+    "ఈ యాప్ వాడకముందే ఫారం కొన్న మేక కోసం: మీరు ఎంచుకున్న దొడ్డిలోకి నేరుగా వెళ్తుంది, క్వారంటైన్ పనులు ఉండవు. యజమాని మాత్రమే చేర్చగలరు, కారణం దాని రికార్డులో ఉంటుంది.",
+  "animals.create.recentPurchaseHint":
+    "గత 45 రోజుల్లో కొన్నారా? అసలు కొనుగోలు తేదీతో 'కొత్తగా కొన్నది' ఎంచుకోండి, అప్పుడు దాని క్వారంటైన్ లెక్కలో ఉంటుంది.",
+  "animals.create.historicalExpenseHint":
+    "ధర రాస్తే కొనుగోలు తేదీన ఖర్చుగా నమోదవుతుంది (ఖర్చు వద్దంటే ఖాళీగా వదలండి).",
+  "animals.create.saveAndAddAnother": "సేవ్ చేసి ఇంకొకటి చేర్చండి",
   "animals.create.bucketLabel": "దొడ్డి *",
   "animals.create.quarantineNote":
     "కొనుగోలు చేసిన మేకలు క్వారంటైన్‌లోకి వెళ్లాలి. ఈ మేకను ఉత్పాదక మందలోకి తరలించే ముందు క్వారంటైన్ ప్రోటోకాల్ పూర్తి చేయండి.",
@@ -3185,6 +3201,11 @@ const te: Partial<Record<MessageKey, string>> = {
   "animals.validation.bucketSex": "{bucket}లోకి {sex} మేకలు మాత్రమే వెళ్లాలి",
   "animals.validation.sexMale": "మగ",
   "animals.validation.sexFemale": "ఆడ",
+  "animals.validation.chooseBucket": "ఈ మేక ఉన్న దొడ్డి ఎంచుకోండి",
+  "animals.validation.existingNoQuarantine":
+    "ఫారంలో ఇప్పటికే ఉన్న మేక క్వారంటైన్‌లోకి వెళ్లదు: అది ఉన్న దొడ్డి ఎంచుకోండి",
+  "animals.validation.historicalPriceNeedsDate":
+    "ఈ ధరకు కొనుగోలు తేదీ రాయండి: ఖర్చు ఆ తేదీన నమోదవుతుంది",
   "animals.validation.importReasonRequired":
     "ఈ చారిత్రక మేకను ఎందుకు దిగుమతి చేస్తున్నారో వివరించండి",
   "animals.validation.workflowBuckets":

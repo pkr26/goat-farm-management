@@ -156,7 +156,11 @@ describe("DashboardPage — first-run welcome card", () => {
     expect(screen.getByText("Add your first animals")).toBeInTheDocument();
     expect(screen.getByText("Record a purchase batch")).toBeInTheDocument();
     expect(screen.getByText("Log today's work")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Add animal" })).toHaveAttribute("href", "/animals/new");
+    // animals-01: the owner starts with the goats already on the farm.
+    expect(screen.getByRole("link", { name: "Add goats you own" })).toHaveAttribute(
+      "href",
+      "/animals/new?mode=existing",
+    );
     expect(screen.getByRole("link", { name: "Open purchases" })).toHaveAttribute(
       "href",
       "/purchases",
@@ -192,7 +196,9 @@ describe("DashboardPage — first-run welcome card", () => {
       http.get("/api/auth/permissions", () =>
         HttpResponse.json({
           is_owner: false,
-          permissions: ["dashboard.view", "animals.view", "purchases.view", "tasks.view"],
+          // animals-01-fu: step 2 needs purchases.manage (view alone, like the
+          // Vet's or the Auditor's, cannot record a batch).
+          permissions: ["dashboard.view", "animals.view", "purchases.manage", "tasks.view"],
         }),
       ),
       dashboardHandler(makePayload()),
@@ -211,7 +217,9 @@ describe("DashboardPage — first-run welcome card", () => {
 
     expect(screen.getByText("Welcome to your new farm")).toBeInTheDocument();
     expect(
-      screen.getByText("Tag every goat you own — tags are how the whole farm connects."),
+      screen.getByText(
+        "Add the goats you already own (no quarantine) — tags are how the whole farm connects.",
+      ),
     ).toBeInTheDocument();
     expect(
       screen.getByText("Buying animals? A batch auto-creates their 45-day quarantine plan."),

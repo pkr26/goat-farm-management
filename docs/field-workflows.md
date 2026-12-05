@@ -119,6 +119,33 @@ Farm-born kids get their own duties; they no longer wait for the next whole-herd
   after the review, the save is refused and nothing is written ("Some of these animals
   already have this product recorded for this date"): review the pen again.
 
+## Adding the goats you already own
+
+Start with the goats already on the farm, before recording any new purchase. On the
+dashboard's welcome card the owner's first step, "Add the goats you already own (no
+quarantine)", opens Add animal in "Already on the farm – bought earlier". "Save and add
+another" keeps the mode, pen, reason, seller and purchase date, so a register of 20–30
+goats goes in one after another (a bigger herd waits for the bulk import).
+
+- **Bought earlier**: enter the purchase date, and the price and seller if you have them.
+  A price books the purchase as an expense on that date (leave it blank for no cost). Pick
+  the goat's pen: there is no quarantine for it.
+- **Born here**: enter the date of birth (or an estimate) and pick its pen: Male kids or
+  Female kids for a grower, Foundation for a doeling, Breeding for a mature doe or buck
+  (12 months and 22 kg for a doe, 12 months and 25 kg for a buck).
+- **Bought in the last 45 days**: use "New purchase" with the real purchase date, so the
+  quarantine duties follow the days it still has to go.
+
+Bought goats leave quarantine on day 45 by sex: the duty reads "females to Foundation,
+males to Male kids" for a mixed batch, and the crew pens each group as it says. The Male
+kids pen's plan feeds a male over 3 months the 50:50 finisher from the day he arrives,
+twice the concentrate of the quarantine ration; the two-week 60:40 step-up for bought
+males is not in the app yet, so until it is, ask the vet how to step them up. A bought
+buck you keep for breeding stays in Male kids until he is 12 months and 25 kg, then moves
+to Breeding. A male bought before this release may still be in Foundation: the owner
+moves him to Male kids (or Breeding) from his profile ([Deployment](deployment.md#bought-males-released-into-foundation-and-goats-stranded-in-quarantine)
+lists them).
+
 ## Monthly weigh day
 
 Every 30 days the board gives the Animal Mover a "Monthly weighing round". Weigh before

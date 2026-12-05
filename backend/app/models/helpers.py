@@ -8,7 +8,8 @@ from datetime import date, timedelta
 from typing import TYPE_CHECKING, TypedDict
 
 from ..characters import FORBIDDEN_TEXT_CHARS
-from .enums import BreedingOutcome, ServiceOrigin, TaskCategory
+from .constants import QUARANTINE_RELEASE_MALES_TITLE_KEY, QUARANTINE_RELEASE_TITLE_KEY
+from .enums import BreedingOutcome, Bucket, ServiceOrigin, TaskCategory
 from .species import GOAT_PROFILE
 
 if TYPE_CHECKING:
@@ -157,7 +158,7 @@ _QUARANTINE_PROTOCOL = [
     (
         45,
         TaskCategory.BUCKET_MOVE,
-        "quarantine_release",
+        QUARANTINE_RELEASE_TITLE_KEY,
         "Day 45: 10% zinc sulfate footbath → release to FOUNDATION",
     ),
 ]
@@ -165,6 +166,70 @@ _QUARANTINE_PROTOCOL = [
 QUARANTINE_PROTOCOL = [
     (offset, category, title) for offset, category, _title_key, title in _QUARANTINE_PROTOCOL
 ]
+
+# The release duty's text before its pens (animals-01-fu). The pens follow
+# from quarantine_release_phrase; a legacy title keeps whatever prefix it has.
+_RELEASE_STEP = "Day 45: 10% zinc sulfate footbath → "
+
+
+def quarantine_release_bucket(sex: str | None) -> str:
+    """The pen the day-45 release moves a bought animal to, by sex.
+
+    animals-01 / UI decision 7: a bought male goes to MALE_KIDS, never into
+    FOUNDATION's 6-7-month doelings (Osmanabadi bucks reach puberty at about
+    6.5 months); a planned breeding buck goes on to BREEDING from there by
+    hand. Every other animal goes to FOUNDATION. (breeding-01 places a doe
+    bought in kid by gestation day and a dam that kidded in quarantine in
+    RECOVERY; services.tasks applies those first.)
+    """
+    return Bucket.MALE_KIDS.value if sex == "M" else Bucket.FOUNDATION.value
+
+
+def quarantine_release_destinations(sexes: Iterable[str | None]) -> list[str]:
+    """The sorted pens a release sends these animals to (animals-01-fu)."""
+    return sorted({quarantine_release_bucket(sex) for sex in sexes})
+
+
+def quarantine_release_phrase(destinations: Iterable[str]) -> str:
+    """The release duty's English text for its pens.
+
+    One pen reads "release to <PEN>"; FOUNDATION and MALE_KIDS together
+    read "females to FOUNDATION, males to MALE_KIDS". No pens (nobody left
+    in quarantine) keeps the legacy FOUNDATION text.
+    """
+    pens = set(destinations)
+    female_pen, male_pen = Bucket.FOUNDATION.value, Bucket.MALE_KIDS.value
+    if pens == {female_pen, male_pen}:
+        return f"{_RELEASE_STEP}females to {female_pen}, males to {male_pen}"
+    if pens == {male_pen}:
+        return f"{_RELEASE_STEP}release to {male_pen}"
+    return f"{_RELEASE_STEP}release to {female_pen}"
+
+
+def quarantine_release_step(title: str) -> str:
+    """``title`` up to its day-45 release step, without the pens it names.
+
+    The pens are display, not the duty's identity: the read path names them
+    from the batch's quarantined animals, a male batch's duty is generated
+    naming MALE_KIDS, and a pending duty generated before release by sex
+    (keyed, or keyless from before b7c1d5e9f3a2) still names FOUNDATION.
+    A title without the day-45 step is returned unchanged.
+    """
+    start = title.find(_RELEASE_STEP)
+    return title if start < 0 else title[: start + len(_RELEASE_STEP)]
+
+
+def quarantine_release_title(title: str, destinations: Iterable[str]) -> str:
+    """``title`` with its day-45 text naming ``destinations``.
+
+    The batch prefix the title carries ("[Batch #12] ", or a legacy
+    "[<supplier> #12] ") is kept. A title without the day-45 text is not a
+    protocol title this code wrote, so it is returned unchanged.
+    """
+    start = title.find(_RELEASE_STEP)
+    if start < 0:
+        return title
+    return f"{title[:start]}{quarantine_release_phrase(destinations)}"
 
 
 class QuarantineTaskSpec(TypedDict):
@@ -216,7 +281,15 @@ def quarantine_schedule(batch: PurchaseBatch) -> list[QuarantineTaskSpec]:
     """
     schedule: list[QuarantineTaskSpec] = []
     prefix = f"[Batch #{batch.id}] "
-    for day_offset, category, title_key, protocol_title in _QUARANTINE_PROTOCOL:
+    for day_offset, category, protocol_key, protocol_title in _QUARANTINE_PROTOCOL:
+        title_key = protocol_key
+        if title_key == QUARANTINE_RELEASE_TITLE_KEY and batch.sex == "M":
+            # animals-01 / UI decision 7: a male batch is released to
+            # MALE_KIDS. The pens actually named are read from the batch's
+            # quarantined animals when the duty is read (api._shared), since
+            # a sex can be corrected after purchase.
+            title_key = QUARANTINE_RELEASE_MALES_TITLE_KEY
+            protocol_title = quarantine_release_phrase([Bucket.MALE_KIDS.value])
         due_date = batch.date + timedelta(days=day_offset - 1)
         schedule.append(
             {

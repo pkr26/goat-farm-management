@@ -103,14 +103,15 @@ async def worker_headers(
 async def make_animal(
     client: httpx.AsyncClient, owner: dict[str, str], tag: str = "A-001", sex: str = "F"
 ) -> int:
-    """An ACTIVE purchased doe in FOUNDATION (v1 used a direct DB insert)."""
+    """An ACTIVE purchased doe in FOUNDATION, or a buck in BREEDING, the sire
+    pen: FOUNDATION takes no new male (v1 used a direct DB insert)."""
     resp = await client.post(
         "/api/animals",
         json={
             "tag_number": tag,
             "sex": sex,
             "source": "PURCHASED",
-            "current_bucket": "FOUNDATION",
+            "current_bucket": "BREEDING" if sex == "M" else "FOUNDATION",
             "historical_import_reason": "Existing-herd RBAC fixture",
             "date_of_birth": (today() - timedelta(days=400)).isoformat(),
             "weight_kg": 25.0,

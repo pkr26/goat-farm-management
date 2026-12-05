@@ -132,6 +132,10 @@ class AnimalCreateIn(StrictInputModel):
             raise ValueError("weight_date requires weight_kg")
         if self.current_bucket == "MALE_KIDS" and self.sex != "M":
             raise ValueError("Only male animals may enter MALE_KIDS")
+        if self.current_bucket == "FOUNDATION" and self.sex != "F":
+            # animals-01 / UI decision 7: the doelings' pen takes no new male
+            # (services.animals.bucket_transition_error).
+            raise ValueError("Only female animals may enter FOUNDATION")
         if self.current_bucket == "FEMALE_KIDS" and self.sex != "F":
             raise ValueError("Only female animals may enter FEMALE_KIDS")
         if self.current_bucket == "RESTING" and self.sex != "F":

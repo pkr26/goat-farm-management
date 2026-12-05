@@ -81,14 +81,15 @@ async def make_animal(
     headers: dict[str, str],
     tag: str,
     sex: str = "F",
-    bucket: str = "FOUNDATION",
+    bucket: str | None = None,
     **overrides: object,
 ) -> dict[str, Any]:
     payload = {
         "tag_number": tag,
         "sex": sex,
         "source": "PURCHASED",
-        "current_bucket": bucket,
+        # FOUNDATION, the doelings' pen, takes no new male (UI decision 7).
+        "current_bucket": bucket or ("MALE_KIDS" if sex == "M" else "FOUNDATION"),
     } | overrides
     if payload["source"] == "PURCHASED":
         payload.setdefault("historical_import_reason", "Existing-herd test fixture")
@@ -774,7 +775,7 @@ async def test_buck_minimums_and_candidate_contract_are_consistent(
         headers,
         "B-YOUNG",
         sex="M",
-        bucket="FOUNDATION",
+        bucket="MALE_KIDS",
         date_of_birth=iso(young_dob),
         weight_kg=30.0,
         weight_date=iso(young_dob),
@@ -785,7 +786,7 @@ async def test_buck_minimums_and_candidate_contract_are_consistent(
         headers,
         "B-LIGHT",
         sex="M",
-        bucket="FOUNDATION",
+        bucket="MALE_KIDS",
         date_of_birth=iso(old_dob),
         weight_kg=24.99,
         weight_date=iso(old_dob),
@@ -822,7 +823,7 @@ async def test_create_breeding_rejects_immature_or_light_buck(
         headers,
         "B-YOUNG",
         sex="M",
-        bucket="FOUNDATION",
+        bucket="MALE_KIDS",
         date_of_birth=iso(young_dob),
         weight_kg=30.0,
         weight_date=iso(young_dob),
@@ -833,7 +834,7 @@ async def test_create_breeding_rejects_immature_or_light_buck(
         headers,
         "B-LIGHT",
         sex="M",
-        bucket="FOUNDATION",
+        bucket="MALE_KIDS",
         date_of_birth=iso(old_dob),
         weight_kg=24.99,
         weight_date=iso(old_dob),

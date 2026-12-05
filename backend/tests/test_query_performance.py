@@ -57,9 +57,11 @@ async def make_animal(
     headers: dict[str, str],
     tag: str,
     sex: str = "F",
-    bucket: str = "FOUNDATION",
+    bucket: str | None = None,
     **overrides: object,
 ) -> dict[str, Any]:
+    # FOUNDATION, the doelings' pen, takes no new male (UI decision 7).
+    bucket = bucket or ("MALE_KIDS" if sex == "M" else "FOUNDATION")
     payload = {
         "tag_number": tag,
         "sex": sex,

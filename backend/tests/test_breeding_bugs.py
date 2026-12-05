@@ -462,7 +462,9 @@ async def test_history_override_round_trip_does_not_fake_weaning(
 ) -> None:
     headers = await owner_with_farm(client)
     doe, _buck, br = await pregnant_doe(client, headers, gestation_days=160)
-    record = await kid_on_ekd(client, headers, br, kids=[{"sex": "M"}, {"sex": "F"}])
+    # Kid A is the doeling: FOUNDATION, the doelings' pen, takes no male
+    # (UI decision 7), even by an override.
+    record = await kid_on_ekd(client, headers, br, kids=[{"sex": "F"}, {"sex": "M"}])
     kid_a_id = record["kids"][0]["animal_id"]
     kid_b_id = record["kids"][1]["animal_id"]
 

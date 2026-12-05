@@ -32,6 +32,9 @@ from ..models import (
     TaskCategory,
     TaskStatus,
     User,
+    quarantine_release_bucket,
+    quarantine_release_destinations,
+    quarantine_release_title,
     quarantine_schedule,
 )
 from ..utils import today, utcnow
@@ -247,7 +250,10 @@ async def _quarantine_release_targets(
       and weaning duties expect her;
     * a kid born in quarantine: RECOVERY with its dam while she is ACTIVE and
       goes (or already is) there, otherwise its kid pen by sex;
-    * everyone else: FOUNDATION, as before.
+    * every other bought animal by sex (animals-01 / UI decision 7): a male
+      to MALE_KIDS, never among FOUNDATION's doelings; a female to
+      FOUNDATION (quarantine_release_bucket, the rule the duty's title
+      names).
     """
     batch = (
         await db.execute(
@@ -311,7 +317,7 @@ async def _quarantine_release_targets(
             )
         else:
             targets[animal.id] = QuarantineReleaseTarget(
-                animal, Bucket.FOUNDATION.value, QUARANTINE_RELEASE_REASON
+                animal, quarantine_release_bucket(animal.sex), QUARANTINE_RELEASE_REASON
             )
     animals_by_id = {animal.id: animal for animal in locked_animals}
     for animal in releasing:
@@ -503,11 +509,13 @@ async def complete_task(
     reference_date: date | None = None,
 ) -> Task:
     """Mark done (attributed) and apply side effects:
-    - Day-45 quarantine BUCKET_MOVE (batch-linked) → release batch animals to FOUNDATION,
-      list them in the open whole-herd rounds and catch up the CCPP/HS the herd
-      had while they were in quarantine (hfu-02; the caller takes the manual-duty
-      queue mutex first, as the catch-up round and a recurring round's
-      successor are new tasks)
+    - Day-45 quarantine BUCKET_MOVE (batch-linked) → release batch animals by sex
+      (males to MALE_KIDS, females to FOUNDATION; breeding-01 places pregnant
+      does, dams that kidded there and kids born there), freeze the pens on the
+      duty's title_args/title (animals-01-fu), list them in the open whole-herd
+      rounds and catch up the CCPP/HS the herd had while they were in
+      quarantine (hfu-02; the caller takes the manual-duty queue mutex first,
+      as the catch-up round and a recurring round's successor are new tasks)
     - BUCKET_MOVE (animal-linked, pregnancy) → move doe to DELIVERY
     - BUCKET_MOVE (animal-linked, gestation day 100) → move doe PREGNANCY_EARLY
       to PREGNANCY_LATE (completes without moving when she is already past it)
@@ -730,6 +738,20 @@ async def complete_task(
     _clear_task_rejection(task)
 
     if task.category == TaskCategory.BUCKET_MOVE.value and task.purchase_batch_id is not None:
+        # animals-01-fu: the duty keeps the pens its release used, read from
+        # the same per-animal sex rule the read-time title uses, so a DONE
+        # release names what was done once its animals have left quarantine.
+        # Keyed or not: a release generated before title keys moves by sex
+        # all the same, so its title must not keep naming FOUNDATION alone.
+        released_sexes = [
+            planned.animal.sex
+            for planned in release_targets
+            if planned.animal.purchase_batch_id == task.purchase_batch_id
+        ]
+        if released_sexes and task.is_quarantine_release_duty:
+            destinations = quarantine_release_destinations(released_sexes)
+            task.title_args = {**task.title_args, "destinations": destinations}
+            task.title = quarantine_release_title(task.title, destinations)
         for planned in release_targets:
             move_animal(
                 db,

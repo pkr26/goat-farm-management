@@ -52,7 +52,9 @@ async def make_animal(
             "tag_number": tag,
             "sex": sex,
             "source": "PURCHASED",
-            "current_bucket": "FOUNDATION",
+            # Finishing males live in MALE_KIDS: FOUNDATION, the doelings'
+            # pen, takes no new male (UI decision 7).
+            "current_bucket": "MALE_KIDS" if sex == "M" else "FOUNDATION",
             "date_of_birth": date_of_birth,
             "historical_import_reason": "Bakrid advisory test fixture",
         },

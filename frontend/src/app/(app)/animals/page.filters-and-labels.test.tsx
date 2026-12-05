@@ -374,7 +374,7 @@ describe("AnimalsPage create dialog guards", () => {
         within(dialog).queryByLabelText("Historical import reason *"),
       ).not.toBeInTheDocument(),
     );
-    expect(within(dialog).getByLabelText("Source *")).toHaveTextContent("Purchased");
+    expect(within(dialog).getByLabelText("Source *")).toHaveTextContent("New purchase (arrives into quarantine)");
     expect(within(dialog).getByLabelText(/purchase price/i)).toBeInTheDocument();
   });
 

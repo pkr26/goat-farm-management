@@ -324,7 +324,10 @@ describe("worker tablet duty cards (frontend-01, independent round 1)", () => {
     expect(ppr).not.toMatch(/\bSC\b/);
 
     // frontend-04: batch duties lead with their batch label.
-    expect(await cardText(43)).toBe("[బ్యాచ్ #9] రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → ఫౌండేషన్ కు విడుదల");
+    // animals-01-fu re-baseline: the release takes the pen word (దొడ్డికి).
+    expect(await cardText(43)).toBe(
+      "[బ్యాచ్ #9] రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → ఫౌండేషన్ దొడ్డికి విడుదల",
+    );
 
     for (const id of [31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43]) {
       expect(await cardText(id), String(id)).not.toMatch(RAW_CODE);

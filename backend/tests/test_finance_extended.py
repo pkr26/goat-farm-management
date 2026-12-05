@@ -135,14 +135,15 @@ async def make_animal(
     headers: dict[str, str],
     tag: str = "A-001",
     sex: str = "F",
-    bucket: str = "FOUNDATION",
+    bucket: str | None = None,
     **overrides: object,
 ) -> dict[str, Any]:
     payload = {
         "tag_number": tag,
         "sex": sex,
         "source": "PURCHASED",
-        "current_bucket": bucket,
+        # FOUNDATION, the doelings' pen, takes no new male (UI decision 7).
+        "current_bucket": bucket or ("MALE_KIDS" if sex == "M" else "FOUNDATION"),
     } | overrides
     if payload["current_bucket"] == "BREEDING":
         dob = iso(today() - timedelta(days=400 if payload["sex"] == "F" else 500))
@@ -2416,12 +2417,13 @@ async def test_dashboard_excludes_non_active_from_buckets(client: httpx.AsyncCli
     owner = await owner_with_farm(client)
     keep = await make_animal(client, owner, tag="K-1", sex="F", bucket="FOUNDATION")
     sold = await make_animal(client, owner, tag="S-1", sex="F", bucket="FOUNDATION")
-    dead = await make_animal(client, owner, tag="D-1", sex="M", bucket="FOUNDATION")
+    dead = await make_animal(client, owner, tag="D-1", sex="M", bucket="MALE_KIDS")
     await change_status(client, owner, sold["id"], "SOLD")
     await change_status(client, owner, dead["id"], "DEAD")
     dash = await get_dashboard(client, owner)
     counts = {b["code"]: b["count"] for b in dash["buckets"]}
     assert counts["FOUNDATION"] == 1
+    assert counts["MALE_KIDS"] == 0
     assert dash["total_active"] == 1
     assert dash["sex_counts"] == {"M": 0, "F": 1}
     assert dash["status_totals"] == {"ACTIVE": 1, "SOLD": 1, "DEAD": 1}

@@ -45,14 +45,15 @@ async def make_animal(
     headers: Headers,
     tag: str = "A-001",
     sex: str = "F",
-    bucket: str = "FOUNDATION",
+    bucket: str | None = None,
     **overrides: object,
 ) -> dict[str, Any]:
     payload = {
         "tag_number": tag,
         "sex": sex,
         "source": "PURCHASED",
-        "current_bucket": bucket,
+        # FOUNDATION, the doelings' pen, takes no new male (UI decision 7).
+        "current_bucket": bucket or ("MALE_KIDS" if sex == "M" else "FOUNDATION"),
     } | overrides
     if payload["source"] == "PURCHASED":
         payload.setdefault("historical_import_reason", "Existing-herd test fixture")

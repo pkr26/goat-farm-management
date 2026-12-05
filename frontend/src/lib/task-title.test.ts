@@ -316,14 +316,24 @@ describe("quarantine duties name their purchase batch (frontend-04)", () => {
 
   it("labels exactly the eleven protocol keys, and every quarantine template", () => {
     expect(PROTOCOL).toHaveLength(11);
-    expect([...BATCH_DUTY_KEYS].sort()).toEqual(PROTOCOL.map(([, key]) => key).sort());
+    // animals-01 re-baseline: a male batch's day-45 release carries its own
+    // key (quarantine_release_males), a twelfth labelled key for the same
+    // eleventh protocol step.
+    expect([...BATCH_DUTY_KEYS].sort()).toEqual(
+      [...PROTOCOL.map(([, key]) => key), "quarantine_release_males"].sort(),
+    );
     // A new quarantine template in the catalog must join the labelled set.
     // hfu-02 re-baseline: the herd-level catch-up round a batch's release
     // issues is no protocol duty; its own text names the batch inline.
+    // animals-01-fu: quarantine_release_mixed is a render variant of the
+    // release (both sexes in quarantine), never a stored key; it takes the
+    // release duty's label.
     const catalogKeys = Object.keys(en)
       .filter((key) => key.startsWith("taskGen.quarantine_"))
       .map((key) => key.slice("taskGen.".length))
-      .filter((key) => key !== "quarantine_release_catch_up_round");
+      .filter(
+        (key) => key !== "quarantine_release_catch_up_round" && key !== "quarantine_release_mixed",
+      );
     expect(catalogKeys.sort()).toEqual([...BATCH_DUTY_KEYS].sort());
   });
 

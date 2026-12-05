@@ -75,6 +75,16 @@ def bucket_transition_error(
         return None
     if to_bucket == Bucket.MALE_KIDS.value and animal.sex != "M":
         return "Only male animals may enter MALE_KIDS"
+    if to_bucket == Bucket.FOUNDATION.value and animal.sex != "F":
+        # animals-01 / UI decision 7: FOUNDATION is the doelings' pen
+        # (purchased doelings of 6-7 months, own female kids). A fertile male
+        # there risks matings below the service gate and eats the doeling
+        # ration, so no male newly enters it in any context, an override
+        # included. A male an older release put there is not moved (he may be
+        # a planned sire): he stays until the owner moves him on to MALE_KIDS
+        # or BREEDING, so ck_animals_bucket_sex can only take FOUNDATION after
+        # that clean-up (docs/deployment.md).
+        return "Only female animals may enter FOUNDATION"
     if to_bucket == Bucket.FEMALE_KIDS.value and animal.sex != "F":
         return "Only female animals may enter FEMALE_KIDS"
     if to_bucket == Bucket.RESTING.value and animal.sex != "F":

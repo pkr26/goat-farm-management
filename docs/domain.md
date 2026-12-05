@@ -19,9 +19,41 @@ RECOVERY → RESTING → BREEDING …`
 Kids branch off at weaning (day 60) into `MALE_KIDS` (sold at 8–9 months, 24–28 kg) and
 `FEMALE_KIDS` (grown to breeding-ready). New purchases sit in `QUARANTINE` for a 45-day
 protocol (arrival inspection & rest/electrolytes → deworm → PPR → ET+TT → Goat Pox →
-fecal exams → FMD → footbath) before joining `FOUNDATION` (a doe recorded pregnant, a dam
-that kidded in quarantine and her kids, and orphaned kids born there are placed elsewhere:
-see [Pregnant arrivals and unrecorded services](#pregnant-arrivals-and-unrecorded-services)).
+fecal exams → FMD → footbath) before the day-45 release moves them **by sex**: a bought
+female joins `FOUNDATION` (the purchased-doeling pen) and a bought male `MALE_KIDS` (the
+fattening pen), never the doelings' pen, since Osmanabadi bucks reach puberty at about
+6.5 months (UI decision 7). A bought male kept as a sire goes on from `MALE_KIDS` to
+`BREEDING` by hand once he meets the sire gate. A doe recorded pregnant, a dam that kidded
+in quarantine and her kids, and orphaned kids born there are placed elsewhere: see
+[Pregnant arrivals and unrecorded services](#pregnant-arrivals-and-unrecorded-services).
+The release duty names its pens from the batch's goats still in quarantine when it is
+read ("females to Foundation, males to Male kids" for a mixed batch), and keeps the pens it
+used once done. `FOUNDATION` is the doelings' pen: no male newly enters it, by the release,
+an import, a hand move or the owner's history override ("Only female animals may enter
+FOUNDATION"). A male released into `FOUNDATION` before this rule stays until the owner moves
+him to `MALE_KIDS` (`FOUNDATION → MALE_KIDS`, males only) or `BREEDING`; once those have
+gone, the `ck_animals_bucket_sex` constraint can carry the rule too.
+
+**Three ways in.** The Add animal dialog has three entry modes:
+
+- **New purchase (arrives into quarantine)**: a goat bought now. It gets a one-head
+  purchase batch, the 45-day protocol from its purchase date and, when priced, an
+  `ANIMAL_PURCHASE` expense; it starts in `QUARANTINE`. A goat bought in the last 45 days
+  belongs here with its real purchase date, so its quarantine is tracked.
+- **Already on the farm – bought earlier** (owner only): an owner-attested historical
+  import, `PURCHASED` with a required reason, into the production bucket the owner
+  chooses. No batch and no quarantine protocol; an optional price books an
+  `ANIMAL_PURCHASE` expense on the purchase date (which a price requires), so it lands in
+  that past month's accounts.
+- **Already on the farm – born here** (owner only): `BORN` with a required reason, into its
+  production bucket. A born-on-farm animal never enters purchase quarantine: the server
+  refuses `QUARANTINE` for it (422).
+
+In both "already on the farm" modes the bucket starts empty and must be chosen; the choice
+excludes `QUARANTINE` and follows the animal's sex (`FOUNDATION` takes females only). An
+animal left in `QUARANTINE` with no purchase batch (an older import) can be moved by hand to
+the kid pen of its sex (`QUARANTINE → MALE_KIDS` / `FEMALE_KIDS`) or, a female, to
+`FOUNDATION`; a batch animal still leaves only through its batch's day-45 duty.
 The app auto-generates dated
 tasks for every transition: ultrasounds, return-to-heat watch, pre-kidding vaccines, the
 day-100 PREGNANCY_LATE move, birthing-kit check, the kidding-watch window, bucket moves,

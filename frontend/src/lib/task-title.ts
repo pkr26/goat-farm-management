@@ -28,6 +28,14 @@
  *   both languages, never as "MALE_KIDS". The duties whose text names a
  *   fixed destination pen (DESTINATION_BUCKETS) render that pen's label
  *   when the payload carries no `bucket` of its own.
+ * - The day-45 release (`quarantine_release`, and `quarantine_release_males`
+ *   for a male batch; animals-01 / UI decision 7) carries `destinations`,
+ *   the pens its batch's quarantined goats go to by sex, read by the server
+ *   when the duty is read: ["FOUNDATION"] renders the female text,
+ *   ["MALE_KIDS"] the male text and both together the
+ *   quarantine_release_mixed variant ("females to Foundation, males to Male
+ *   kids"). A payload without them (an older backend, or a batch with nobody
+ *   left in quarantine) renders the key's own pen.
  * - `batch_id` names the purchase batch of the eleven quarantine protocol
  *   duties (BATCH_DUTY_KEYS). Two batches in the ward share each day's text,
  *   so the title leads with the batch label (tasks.batchDutyTitle,
@@ -103,7 +111,42 @@ const DESTINATION_BUCKETS: Readonly<Record<string, string>> = {
   move_to_resting: "RESTING",
   wean_kids: "RESTING",
   quarantine_release: "FOUNDATION",
+  quarantine_release_males: "MALE_KIDS",
 };
+
+/** The day-45 release keys (backend models/constants.py
+ * QUARANTINE_RELEASE_TITLE_KEYS). */
+export const RELEASE_DUTY_KEYS: ReadonlySet<string> = new Set([
+  "quarantine_release",
+  "quarantine_release_males",
+]);
+const RELEASE_FEMALE_PEN = "FOUNDATION";
+const RELEASE_MALE_PEN = "MALE_KIDS";
+
+/** The pens a release duty's payload names, or undefined when it names
+ * none this catalog knows (sorted, FOUNDATION and/or MALE_KIDS only). */
+export function releaseDestinations(
+  args: Record<string, unknown> | null | undefined,
+): string[] | undefined {
+  const raw = args?.destinations;
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const pens = new Set<string>();
+  for (const pen of raw) {
+    if (pen !== RELEASE_FEMALE_PEN && pen !== RELEASE_MALE_PEN) return undefined;
+    pens.add(pen);
+  }
+  return [...pens].sort();
+}
+
+/** The pens a release duty sends its goats to: its payload's destinations,
+ * else the key's own pen (a male batch's MALE_KIDS, otherwise FOUNDATION). */
+export function releasePens(task: Pick<TaskTitleSource, "title_key" | "title_args">): string[] {
+  return (
+    releaseDestinations(task.title_args) ?? [
+      task.title_key === "quarantine_release_males" ? RELEASE_MALE_PEN : RELEASE_FEMALE_PEN,
+    ]
+  );
+}
 
 function destinationBucket(titleKey: string | null | undefined): string | undefined {
   return titleKey && Object.hasOwn(DESTINATION_BUCKETS, titleKey)
@@ -127,6 +170,7 @@ export const BATCH_DUTY_KEYS: ReadonlySet<string> = new Set([
   "quarantine_prerelease_review",
   "quarantine_fmd_vaccine",
   "quarantine_release",
+  "quarantine_release_males",
 ]);
 
 /** A batch id as text, or undefined unless it is a positive whole id
@@ -187,8 +231,28 @@ export function resolveTaskTitle(task: TaskTitleSource, language: Language): str
     }
     const args: Record<string, string | number> = {};
     for (const [name, value] of Object.entries(task.title_args ?? {})) {
-      if (value === null || value === undefined) continue;
+      if (value === null || value === undefined || name === "destinations") continue;
       args[name] = localizedArg(name, value, language);
+    }
+    // animals-01-fu: a release names the pens its goats go to by sex. A
+    // payload's own `bucket` (an older shape) still wins.
+    const releaseTo =
+      task.title_key && RELEASE_DUTY_KEYS.has(task.title_key) && String(args.bucket ?? "").trim() === ""
+        ? releaseDestinations(task.title_args)
+        : undefined;
+    if (releaseTo !== undefined) {
+      if (releaseTo.length === 2) {
+        key = `${TASKGEN_PREFIX}quarantine_release_mixed`;
+      } else if (releaseTo[0] === RELEASE_MALE_PEN) {
+        key = `${TASKGEN_PREFIX}quarantine_release_males`;
+      } else {
+        key = `${TASKGEN_PREFIX}quarantine_release`;
+        args.bucket = enumLabel("bucket", RELEASE_FEMALE_PEN, language);
+      }
+    }
+    if (key === `${TASKGEN_PREFIX}quarantine_release_mixed`) {
+      args.female_bucket = enumLabel("bucket", RELEASE_FEMALE_PEN, language);
+      args.male_bucket = enumLabel("bucket", RELEASE_MALE_PEN, language);
     }
     const destination = destinationBucket(task.title_key);
     if (destination !== undefined && String(args.bucket ?? "").trim() === "") {

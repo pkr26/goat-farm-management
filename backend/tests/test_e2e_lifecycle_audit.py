@@ -12,6 +12,7 @@ Written as an acceptance pass: each test asserts the *business* outcome
 """
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from datetime import date, timedelta
 from typing import Any
 
@@ -20,7 +21,7 @@ from sqlalchemy import select
 from sqlalchemy import update as sa_update
 
 from app.db import get_sessionmaker
-from app.models import BucketMove
+from app.models import Animal, BucketMove
 from app.utils import today, utcnow
 
 from .conftest import owner_with_farm, provisioned_worker_login
@@ -54,15 +55,17 @@ async def make_animal(
     tag: str,
     *,
     sex: str = "F",
-    bucket: str = "FOUNDATION",
+    bucket: str | None = None,
     dob_days: int = 800,
     weight_kg: float | None = 26.0,
 ) -> dict[str, Any]:
+    # A doe starts in FOUNDATION; a buck in BREEDING, the sire pen, since
+    # FOUNDATION (the doelings' pen) takes no new male (UI decision 7).
     payload: dict[str, Any] = {
         "tag_number": tag,
         "sex": sex,
         "source": "PURCHASED",
-        "current_bucket": bucket,
+        "current_bucket": bucket or ("BREEDING" if sex == "M" else "FOUNDATION"),
         "date_of_birth": iso(today() - timedelta(days=dob_days)),
         "historical_import_reason": "Lifecycle-audit fixture",
     }
@@ -871,26 +874,66 @@ async def test_manual_move_matrix_every_bucket_every_target(client: httpx.AsyncC
     """
     headers = await owner_with_farm(client)
 
-    async def check(animal: JsonObject, legal: set[str]) -> None:
+    async def check(
+        animal: JsonObject,
+        legal: set[str],
+        fresh: Callable[[str], Awaitable[JsonObject]] | None = None,
+    ) -> None:
+        """``fresh(tag)`` makes a twin for each legal target after the first,
+        for a bucket whose legal targets do not chain into one another."""
         current = animal["current_bucket"]
         # Illegal targets first: a legal move would change `current` and make
         # every later attempt assert against the wrong source bucket.
         ordered = [t for t in ALL_BUCKETS if t != current and t not in legal]
         ordered += [t for t in ALL_BUCKETS if t != current and t in legal]
+        moved = False
         for target in ordered:
-            resp = await try_move(client, headers, animal["id"], target)
+            mover = animal
+            if target in legal and moved and fresh is not None:
+                mover = await fresh(f"{animal['tag_number']}-{target}")
+            resp = await try_move(client, headers, mover["id"], target)
             if target in legal:
                 assert resp.status_code == 200, (target, resp.text)
+                moved = True
             else:
                 assert resp.status_code == 409, (target, resp.status_code, resp.text)
 
-    # QUARANTINE (historical import, no batch): only FOUNDATION.
-    quarantined = await make_animal(client, headers, "MX-Q-1", bucket="QUARANTINE")
-    await check(quarantined, {"FOUNDATION"})
+    # QUARANTINE (historical import, no batch): FOUNDATION, or the kid pen of
+    # its sex. animals-01 added the manual QUARANTINE -> FEMALE_KIDS /
+    # MALE_KIDS edges so an animal stranded there by the old create dialog's
+    # default (no batch, so no protocol and no release duty) can reach its kid
+    # pen; a batch animal still leaves only through its guarded duty
+    # (test_animals_01_existing_herd.py).
+    async def quarantined_doe(tag: str) -> JsonObject:
+        return await make_animal(client, headers, tag, bucket="QUARANTINE")
 
-    # FOUNDATION doe: only BREEDING (when eligible).
+    async def quarantined_buck(tag: str) -> JsonObject:
+        return await make_animal(client, headers, tag, sex="M", bucket="QUARANTINE")
+
+    await check(await quarantined_doe("MX-Q-1"), {"FOUNDATION", "FEMALE_KIDS"}, quarantined_doe)
+    # A buck's FOUNDATION refusal is the doelings' pen's sex guard (UI
+    # decision 7), still 409.
+    await check(await quarantined_buck("MX-Q-2"), {"MALE_KIDS"}, quarantined_buck)
+
+    # FOUNDATION doe: only BREEDING (when eligible). Her MALE_KIDS refusal is
+    # now the bucket's sex guard rather than a missing edge (still 409).
     foundation_doe = await make_animal(client, headers, "MX-F-1", bucket="FOUNDATION")
     await check(foundation_doe, {"BREEDING"})
+
+    # FOUNDATION buck released there before release-by-sex (UI decision 7):
+    # MALE_KIDS by hand (animals-01's FOUNDATION -> MALE_KIDS edge) and
+    # BREEDING when sire-ready. No male newly enters FOUNDATION, so the
+    # older release's placement is written directly.
+    async def foundation_buck(tag: str) -> JsonObject:
+        buck = await make_animal(client, headers, tag, sex="M", bucket="MALE_KIDS", weight_kg=32.0)
+        async with get_sessionmaker()() as db:
+            await db.execute(
+                sa_update(Animal).where(Animal.id == buck["id"]).values(current_bucket="FOUNDATION")
+            )
+            await db.commit()
+        return await get_animal(client, headers, int(buck["id"]))
+
+    await check(await foundation_buck("MX-M-0"), {"MALE_KIDS", "BREEDING"}, foundation_buck)
 
     # FEMALE_KIDS adult doe: FOUNDATION and BREEDING.
     female_kid = await make_animal(client, headers, "MX-F-2", bucket="FEMALE_KIDS")

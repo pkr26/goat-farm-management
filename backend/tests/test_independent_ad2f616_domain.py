@@ -149,7 +149,7 @@ async def test_sale_birth_estimate_respects_health_fact_and_is_atomic(
             "tag_number": "INDEPENDENT-HEALTH-AGE",
             "sex": "M",
             "source": "PURCHASED",
-            "current_bucket": "FOUNDATION",
+            "current_bucket": "MALE_KIDS",
             "historical_import_reason": "Unknown-age existing buck",
         },
     )

@@ -258,7 +258,7 @@ describe("AnimalsPage — contracts", () => {
     const dialog = await openCreateDialog(user);
 
     await user.click(within(dialog).getByLabelText("Source *"));
-    await user.click(await screen.findByRole("option", { name: "Purchased" }));
+    await user.click(await screen.findByRole("option", { name: "New purchase (arrives into quarantine)" }));
     // The historical-import reason input belongs to BORN imports only.
     expect(
       within(dialog).queryByLabelText("Historical import reason *"),
@@ -286,7 +286,7 @@ describe("AnimalsPage — contracts", () => {
 
     await user.click(within(dialog).getByLabelText("Source *"));
     expect(
-      await screen.findByRole("option", { name: "Purchased" }),
+      await screen.findByRole("option", { name: "New purchase (arrives into quarantine)" }),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("option", { name: "Historical born-on-farm import" }),
@@ -308,7 +308,7 @@ describe("AnimalsPage — contracts", () => {
     const dialog = await openCreateDialog(user);
 
     await user.click(within(dialog).getByLabelText("Source *"));
-    await user.click(await screen.findByRole("option", { name: "Purchased" }));
+    await user.click(await screen.findByRole("option", { name: "New purchase (arrives into quarantine)" }));
     await user.type(within(dialog).getByLabelText("Tag number"), "G-888");
     const submit = within(dialog).getByRole("button", { name: "Save animal" });
     await user.click(submit);
@@ -342,7 +342,7 @@ describe("AnimalsPage — contracts", () => {
     await screen.findAllByText("G-001");
     const dialog = await openCreateDialog(user);
     await user.click(within(dialog).getByLabelText("Source *"));
-    await user.click(await screen.findByRole("option", { name: "Purchased" }));
+    await user.click(await screen.findByRole("option", { name: "New purchase (arrives into quarantine)" }));
     await user.type(within(dialog).getByLabelText("Tag number"), "G-555");
     await user.click(within(dialog).getByRole("button", { name: "Save animal" }));
 
@@ -361,7 +361,7 @@ describe("AnimalsPage — contracts", () => {
     await screen.findAllByText("G-001");
     const dialog = await openCreateDialog(user);
     await user.click(within(dialog).getByLabelText("Source *"));
-    await user.click(await screen.findByRole("option", { name: "Purchased" }));
+    await user.click(await screen.findByRole("option", { name: "New purchase (arrives into quarantine)" }));
     await user.type(within(dialog).getByLabelText("Tag number"), "G-999");
     await user.click(within(dialog).getByRole("button", { name: "Save animal" }));
     await waitFor(() => expect(toastMocks.success).toHaveBeenCalledWith("Animal added."));

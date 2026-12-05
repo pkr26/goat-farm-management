@@ -45,7 +45,9 @@ async def make_animal(
         "tag_number": tag,
         "sex": sex,
         "source": "PURCHASED",
-        "current_bucket": "FOUNDATION",
+        # A buck lives in the sire pen: FOUNDATION, the doelings' pen, takes
+        # no new male (UI decision 7).
+        "current_bucket": "BREEDING" if sex == "M" else "FOUNDATION",
         "date_of_birth": iso(today() - timedelta(days=800)),
         "historical_import_reason": "Kidding-husbandry fixture",
         "weight_kg": 26.0 if sex == "F" else 32.0,

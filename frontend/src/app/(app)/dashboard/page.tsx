@@ -165,7 +165,7 @@ function DashboardPageContent({ perms }: { perms: PermissionsState }) {
   const femaleParentLabel =
     vocabulary.femaleAdult.charAt(0).toUpperCase() + vocabulary.femaleAdult.slice(1);
   const { farms, farmId } = useAuth();
-  const { can } = perms;
+  const { can, isOwner } = perms;
   const allowed = can("dashboard.view");
   const canViewAnimals = can("animals.view");
   const canViewBreeding = can("breeding.view");
@@ -334,22 +334,39 @@ function DashboardPageContent({ perms }: { perms: PermissionsState }) {
           </CardHeader>
           <CardContent className="grid gap-3 sm:grid-cols-3">
             {[
-              {
-                step: 1,
-                title: t("dashboard.welcome.step1Title"),
-                description: t("dashboard.welcome.step1Description"),
-                href: "/animals/new",
-                cta: t("dashboard.welcome.step1Cta"),
-                show: can("animals.create"),
-                icon: PawPrint,
-              },
+              // animals-01: the owner starts with the goats already on the
+              // farm, in "Already on the farm – bought earlier" (no
+              // quarantine); only the owner may add those, so anyone else is
+              // pointed at a new purchase.
+              isOwner
+                ? {
+                    step: 1,
+                    title: t("dashboard.welcome.step1Title"),
+                    description: t("dashboard.welcome.step1Description"),
+                    href: "/animals/new?mode=existing",
+                    cta: t("dashboard.welcome.step1Cta"),
+                    show: can("animals.create"),
+                    icon: PawPrint,
+                  }
+                : {
+                    step: 1,
+                    title: t("dashboard.welcome.step1Title"),
+                    description: t("dashboard.welcome.step1NewPurchaseDescription"),
+                    href: "/animals/new",
+                    cta: t("dashboard.welcome.step1NewPurchaseCta"),
+                    show: can("animals.create"),
+                    icon: PawPrint,
+                  },
               {
                 step: 2,
                 title: t("dashboard.welcome.step2Title"),
                 description: t("dashboard.welcome.step2Description"),
                 href: "/purchases",
                 cta: t("dashboard.welcome.step2Cta"),
-                show: can("purchases.view"),
+                // animals-01-fu: recording a batch needs purchases.manage; the
+                // Vet and the Auditor hold purchases.view only, and the
+                // Purchases page hides its create button from them.
+                show: can("purchases.manage"),
                 icon: ShoppingCart,
               },
               {

@@ -61,7 +61,7 @@ from ..schemas.summaries import (
 from ..services import actionable_pending_task_predicate, ready_to_move_suggestions, task_scope
 from ..services.dashboard import bakrid_hold_advisory
 from ..utils import today
-from ._shared import task_out
+from ._shared import RELEASE_PENS_LOAD, task_out
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"], responses=COMMON_ERROR_RESPONSES)
 
@@ -83,6 +83,7 @@ DASHBOARD_TASK_LOADS = (
     joinedload(Task.assigned_role),
     joinedload(Task.assigned_user),
     joinedload(Task.animal),
+    RELEASE_PENS_LOAD,
 )
 
 

@@ -1259,8 +1259,10 @@ async def test_a_kid_put_back_in_quarantine_is_an_ordinary_quarantined_animal(
     assert await plan_on(farm_id, today()) == [("DRY_ROUGHAGE_ONLY", "None", 1)]
     assert await plan_on(farm_id, today() + timedelta(days=5)) == [("MAINTENANCE_75_25", "None", 1)]
 
+    # A batchless animal leaves QUARANTINE by hand for the pen of its sex
+    # (animals-01); FOUNDATION, the doelings' pen, takes no male.
     back = await client.post(
-        f"/api/animals/{kid.id}/move", json={"to_bucket": "FOUNDATION"}, headers=owner
+        f"/api/animals/{kid.id}/move", json={"to_bucket": "MALE_KIDS"}, headers=owner
     )
     assert back.status_code == 200, back.text
 

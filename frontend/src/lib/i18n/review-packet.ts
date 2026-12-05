@@ -194,6 +194,25 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "kidding.dialog.outcomeNoteQuarantine",
   "kidding.dialog.parentsDamSire",
   "kidding.dialog.parentsDamOnly",
+  // animals-01: adding the goats already on the farm (three entry modes, no
+  // quarantine for them), the owner's first welcome step, and the pen a
+  // purchase batch goes to after quarantine (UI-057).
+  "animals.create.sourcePurchased",
+  "animals.create.sourceExistingPurchased",
+  "animals.create.noGrantHint",
+  "animals.create.chooseBucket",
+  "animals.create.existingPurchasedNote",
+  "animals.create.recentPurchaseHint",
+  "animals.create.historicalExpenseHint",
+  "animals.create.saveAndAddAnother",
+  "animals.validation.chooseBucket",
+  "animals.validation.existingNoQuarantine",
+  "animals.validation.historicalPriceNeedsDate",
+  "dashboard.welcome.step1Description",
+  "dashboard.welcome.step1Cta",
+  "dashboard.welcome.step1NewPurchaseDescription",
+  "dashboard.welcome.step1NewPurchaseCta",
+  "purchases.releasePen",
 ];
 
 /** One thing the reviewer must look at in one row. */
@@ -219,6 +238,10 @@ const NEW_BREEDING_02 =
 const NEW_BREEDING_09 =
   "New in breeding-09 (a breeding record with no herd buck: a legacy AI service or an " +
   "off-farm buck); no native speaker has read it.";
+const NEW_ANIMALS_01 =
+  "New in animals-01 (adding the goats already on the farm, and bought goats leaving " +
+  "quarantine by sex); no native speaker has read it.";
+const CHANGED_ANIMALS_01 = "Changed in animals-01; no native speaker has read it.";
 const NEW_BREEDING_01_KIDDING_NOTE =
   "New in breeding-01 round 3 (the kidding note for a doe bought in kid); no native speaker " +
   "has read it.";
@@ -343,11 +366,29 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
   },
   {
     key: "taskGen.quarantine_release",
-    watch: "{bucket} కు",
+    watch: "{bucket} దొడ్డికి",
     note:
-      "'{bucket} కు' leaves the case ending loose after the pen's name (it reads " +
-      "'ఫౌండేషన్ కు విడుదల'); the move duties say '{bucket} దొడ్డికి'. Option: " +
-      "'{bucket} దొడ్డికి విడుదల'.",
+      "Changed in animals-01-fu from '{bucket} కు', which left the case ending loose after the " +
+      "pen's name ('ఫౌండేషన్ కు విడుదల', and 'మగ పిల్లలు కు' for a plural label), to the move " +
+      "duties' '{bucket} దొడ్డికి'. It now names Foundation, for a batch of females; bought males " +
+      "go to Male kids (quarantine_release_males, _mixed).",
+  },
+  {
+    key: "taskGen.quarantine_release_males",
+    watch: "మగ పిల్లల దొడ్డికి",
+    note:
+      `${NEW_ANIMALS_01} A batch of bought males leaves quarantine for the Male kids pen, never ` +
+      "the doelings' Foundation pen. It writes the pen out as 'మగ పిల్లల దొడ్డికి' (of the male " +
+      "kids), while _mixed fills the pen's label, 'మగ పిల్లలు దొడ్డికి': pick one form for both.",
+  },
+  {
+    key: "taskGen.quarantine_release_mixed",
+    watch: "ఆడ మేకలు {female_bucket} దొడ్డికి, మగ మేకలు {male_bucket} దొడ్డికి",
+    note:
+      `${NEW_ANIMALS_01} A batch with both sexes: the crew pens the females and the males ` +
+      "apart, as it says. {female_bucket} and {male_bucket} are the pen labels (ఫౌండేషన్, మగ " +
+      "పిల్లలు), so the ending must read right after any label (frontend-03's pen word): " +
+      "'మగ మేకలు మగ పిల్లలు దొడ్డికి' repeats మగ; check it reads naturally.",
   },
   {
     key: "tasks.batchDutyTitle",
@@ -661,6 +702,40 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       "Changed in te-fu-02: adds what the English says and the Telugu dropped, the festival " +
       "price (పండుగ ధరకు) and that Telangana herds are readied for Bakrid.",
   },
+  // ---- animals-01: the goats already on the farm ----
+  {
+    key: "animals.create.sourcePurchased",
+    watch: "కొత్తగా కొన్నది",
+    note:
+      `${CHANGED_ANIMALS_01} The first entry mode (was 'కొనుగోలు చేయబడింది'): a goat bought now, ` +
+      "which starts its 45-day quarantine.",
+  },
+  {
+    key: "animals.create.sourceExistingPurchased",
+    watch: "ముందే కొన్నది",
+    note:
+      `${NEW_ANIMALS_01} The owner-only entry mode for a goat bought before the farm used the ` +
+      "app: no quarantine. It sits beside 'చారిత్రక ఫారం-జన్మ దిగుమతి' (sourceBorn, unchanged), " +
+      "which the owner may want to read 'ఇప్పటికే ఫారంలో ఉంది – ఇక్కడే పుట్టింది' to match.",
+  },
+  { key: "animals.create.noGrantHint", note: CHANGED_ANIMALS_01 },
+  { key: "animals.create.chooseBucket", note: NEW_ANIMALS_01 },
+  { key: "animals.create.existingPurchasedNote", note: NEW_ANIMALS_01 },
+  { key: "animals.create.recentPurchaseHint", note: NEW_ANIMALS_01 },
+  { key: "animals.create.historicalExpenseHint", note: NEW_ANIMALS_01 },
+  { key: "animals.create.saveAndAddAnother", note: NEW_ANIMALS_01 },
+  { key: "animals.validation.chooseBucket", note: NEW_ANIMALS_01 },
+  { key: "animals.validation.existingNoQuarantine", note: NEW_ANIMALS_01 },
+  { key: "animals.validation.historicalPriceNeedsDate", note: NEW_ANIMALS_01 },
+  { key: "dashboard.welcome.step1Description", note: CHANGED_ANIMALS_01 },
+  { key: "dashboard.welcome.step1Cta", note: CHANGED_ANIMALS_01 },
+  { key: "dashboard.welcome.step1NewPurchaseDescription", note: NEW_ANIMALS_01 },
+  { key: "dashboard.welcome.step1NewPurchaseCta", note: NEW_ANIMALS_01 },
+  {
+    key: "purchases.releasePen",
+    watch: "క్వారంటైన్ తర్వాత",
+    note: `${NEW_ANIMALS_01} {pen} is the pen label (మగ పిల్లలు for a batch of males, ఫౌండేషన్ otherwise).`,
+  },
   // ---- breeding-01 round 3: the kidding dialog's note ----
   {
     key: "kidding.dialog.outcomeNoteQuarantine",
@@ -811,6 +886,13 @@ function examples(): string[] {
     rendered("taskGen.move_to_pregnancy_late", { tag: "G-101", bucket: penLabel("PREGNANCY_LATE") }),
     rendered("taskGen.wean_kids", { tag: "G-101", bucket: penLabel("RESTING") }),
     rendered("tasks.batchDutyTitle", { batch_id: 12, title: releaseTitle }),
+    rendered("tasks.batchDutyTitle", {
+      batch_id: 13,
+      title: rendered("taskGen.quarantine_release_mixed", {
+        female_bucket: penLabel("FOUNDATION"),
+        male_bucket: penLabel("MALE_KIDS"),
+      }),
+    }),
     rendered("taskGen.young_stock_first_dose_round", {
       age_months: 3,
       month: TE["taskGen.month.12"] ?? EN["taskGen.month.12"],
