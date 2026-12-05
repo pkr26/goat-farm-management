@@ -60,7 +60,7 @@ correction.
   - [బ్యాచ్ #13] రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → ఆడ మేకలు ఫౌండేషన్ దొడ్డికి, మగ మేకలు మగ పిల్లలు దొడ్డికి విడుదల
   - మేక పిల్లలకు 3 నెలల మొదటి టీకాలు (డిసెంబర్ 2026): గాలికుంటు (FMD), PPR, మేకల మశూచి (గోట్ పాక్స్) — లిస్టులో ఉన్న పిల్లలకు మాత్రమే (ఇంకా వయసు రాని పిల్లలకు తర్వాతి నెలల రౌండ్లలో వేస్తారు)
 
-333 rows, 151 flagged.
+335 rows, 153 flagged.
 
 ## 1. Duty titles
 
@@ -456,3 +456,5 @@ Strings outside the sections above that a cluster added or changed (NATIVE_REVIE
 | `purchases.autoTags.label` | Leave blank to number them B{batch}-01, B{batch}-02 ... | ఖాళీగా వదిలితే యాప్ B{batch}-01, B{batch}-02 ... అని సంఖ్యలు ఇస్తుంది | New in ui-bug-05 (a purchase batch takes the goats' ear tags, or numbers them B12-01, B12-02 …); no native speaker has read it. {batch} is filled with purchases.autoTags.batchNo (బ్యాచ్ నం. in angle brackets), since a batch's number is known only once it is created: read the two together. |
 | `purchases.autoTags.batchNo` | \<batch no.> | \<బ్యాచ్ నం.> | New in ui-bug-05 (a purchase batch takes the goats' ear tags, or numbers them B12-01, B12-02 …); no native speaker has read it. |
 | `serverErrors.tagReserved` | Tags like B12-01 are reserved for purchase batches. | B12-01 లాంటి ట్యాగ్‌లు కొనుగోలు బ్యాచ్‌లకు మాత్రమే. | New in ui-bug-05 (a purchase batch takes the goats' ear tags, or numbers them B12-01, B12-02 …); no native speaker has read it. Shown when a typed tag (Add animal, a kid's tag at kidding, a batch's ear tags) has the B12-01 shape the batches number their goats with. |
+| `animals.filter.searchPlaceholder` | Search tag or name… | ట్యాగ్ లేదా పేరు వెతకండి… | Changed in ui-bug-06 from 'ట్యాగ్‌తో వెతకండి…' (search by tag): the box also finds a goat by name. The words are the animal picker's (picker.animal.searchPlaceholder); read both. |
+| `animals.list.sortNeedsOnePage` | Sorting works when the list fits on one page — filter by pen or male/female first. | జాబితా ఒకే పేజీలో సరిపోతేనే క్రమంలో అమర్చడం పనిచేస్తుంది — ముందుగా దొడ్డి లేదా మగ/ఆడ ద్వారా ఫిల్టర్ చేయండి. | New in ui-bug-06 (the Animals list shows the goats on the farm by default and sorts only a list that fits on one page); no native speaker has read it. Shown above the table when the list runs past one page and the Tag, Age and Weight headers stop sorting. 'క్రమంలో అమర్చడం' (arranging in order) stands for sorting, and 'ఫిల్టర్ చేయండి' keeps the English 'filter' the page's selects already use (animals.filter.byBucket); మగ/ఆడ are the sex filter's own labels. The crew must read it as 'pick a pen or male/female first, then sort'. |

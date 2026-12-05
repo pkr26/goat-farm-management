@@ -877,7 +877,7 @@ const en = {
   "animals.filter.allBuckets": "All buckets",
   "animals.filter.allStatuses": "All statuses",
   "animals.filter.bothSexes": "Both sexes",
-  "animals.filter.searchPlaceholder": "Search by tag…",
+  "animals.filter.searchPlaceholder": "Search tag or name…",
   "animals.empty.filteredTitle": "No animals match these filters.",
   "animals.empty.filteredDescription": "Try clearing the filters.",
   "animals.empty.clearFilters": "Clear filters",
@@ -3213,7 +3213,8 @@ const en = {
   "animals.list.title": "Herd",
   "animals.list.description_one": "{count} animal",
   "animals.list.description_many": "{count} animals",
-  "animals.list.sortedSuffix": " · sorted within the current page",
+  "animals.list.sortNeedsOnePage":
+    "Sorting works when the list fits on one page — filter by pen or male/female first.",
   "animals.list.loading": "Loading animals…",
   "animals.list.updating": "Updating animals…",
   "animals.list.loadFailed": "Could not load animals.",

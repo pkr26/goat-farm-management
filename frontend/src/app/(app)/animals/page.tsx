@@ -7,7 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { PawPrint, Search, SearchX } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "@/lib/toast";
 import { z } from "zod";
@@ -83,6 +83,11 @@ import { useSingleFlight } from "@/lib/use-single-flight";
 import { MAX_PAGE_OFFSET } from "@/lib/use-url-state";
 
 const ALL = "ALL";
+/** ui-bug-06: a bare /animals is the herd on the farm today. Sold, dead and
+ * culled goats keep their last pen, so an all-statuses default filled the pen
+ * rows (and the header count) with goats that have left. ?status=ALL still
+ * lists every status, for audits. */
+const DEFAULT_STATUS: string = ListAnimalsApiAnimalsGetStatus.ACTIVE;
 const PAGE_SIZE = 50;
 /** Mirrors backend/app/api/animals.py `q: Query(max_length=60)`. */
 const MAX_TAG_SEARCH = 60;
@@ -429,8 +434,9 @@ function pageFromSearchParams(searchParams: URLSearchParams): number {
 }
 
 // URL filter values are attacker-controlled: validate each against the
-// generated enum and fall back to ALL, never forwarding a hostile link's
-// garbage into a guaranteed-422 request (the finance ledger's pattern).
+// generated enum and fall back to the filter's default (ALL, or ACTIVE for
+// the status), never forwarding a hostile link's garbage into a
+// guaranteed-422 request (the finance ledger's pattern).
 function bucketFromSearchParams(searchParams: URLSearchParams): string {
   const raw = searchParams.get("bucket");
   const values = Object.values(ListAnimalsApiAnimalsGetBucket) as string[];
@@ -443,10 +449,13 @@ function sexFromSearchParams(searchParams: URLSearchParams): string {
   return raw && values.includes(raw) ? raw : ALL;
 }
 
+/** No status (or an invented one) is the active herd; `status=ALL` is the
+ * explicit every-status view. */
 function statusFromSearchParams(searchParams: URLSearchParams): string {
   const raw = searchParams.get("status");
+  if (raw === ALL) return ALL;
   const values = Object.values(ListAnimalsApiAnimalsGetStatus) as string[];
-  return raw && values.includes(raw) ? raw : ALL;
+  return raw && values.includes(raw) ? raw : DEFAULT_STATUS;
 }
 
 function animalListUrl({
@@ -473,7 +482,8 @@ function animalListUrl({
   };
   setFilter("bucket", bucket, ALL);
   setFilter("sex", sex, ALL);
-  setFilter("status", status, ALL);
+  // The default status stays out of the URL; ALL is written as status=ALL.
+  setFilter("status", status, DEFAULT_STATUS);
   setFilter("q", q.trim(), "");
   // `page` is the canonical browser state; the API offset is derived from it.
   params.delete("offset");
@@ -1231,8 +1241,9 @@ function AnimalsPageContent({ perms }: { perms: PermissionsState }) {
     new Map(),
   );
   const [page, setPage] = useState(() => pageFromSearchParams(searchParams));
-  /** Client-side sort of the fetched page — the API's recency order is the
-   * default; clicking a header sorts what you can see. */
+  /** Client-side sort of the fetched rows — the API's pen/tag order is the
+   * default. It runs only while those rows are the whole list (ui-bug-06):
+   * see `sortAvailable` below. */
   type SortColumn = "tag" | "age" | "weight";
   const [sortState, setSortState] = useState<{
     column: SortColumn;
@@ -1440,9 +1451,13 @@ function AnimalsPageContent({ perms }: { perms: PermissionsState }) {
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const pageOutOfRange = payload !== undefined && page > totalPages;
   /** Distinguishes "herd is empty" (offer the first entry) from "filters
-   * exclude everything" (offer to clear them). */
+   * exclude everything" (offer to clear them). The default status (ACTIVE) is
+   * not a filter: clearing filters returns to it. */
   const filtersActive =
-    bucket !== ALL || sex !== ALL || status !== ALL || debouncedQ.trim() !== "";
+    bucket !== ALL ||
+    sex !== ALL ||
+    status !== DEFAULT_STATUS ||
+    debouncedQ.trim() !== "";
 
   useEffect(() => {
     if (!query.isFetching) pageNavigationPending.current = false;
@@ -1501,7 +1516,7 @@ function AnimalsPageContent({ perms }: { perms: PermissionsState }) {
   function clearFilters() {
     setBucket(ALL);
     setSex(ALL);
-    setStatus(ALL);
+    setStatus(DEFAULT_STATUS);
     setQ("");
     setDebouncedQ("");
     setPage(1);
@@ -1510,7 +1525,7 @@ function AnimalsPageContent({ perms }: { perms: PermissionsState }) {
       paramsKey,
       bucket: ALL,
       sex: ALL,
-      status: ALL,
+      status: DEFAULT_STATUS,
       q: "",
       page: 1,
     };
@@ -1561,8 +1576,15 @@ function AnimalsPageContent({ perms }: { perms: PermissionsState }) {
 
 
   const dataLoading = query.isLoading || searchPending || pageOutOfRange;
-  const sort = sortState;
+  /** ui-bug-06: the sort runs in the browser over the rows on screen. When
+   * the result spans pages it would rank page 1 only (page 1's heaviest males
+   * are not the herd's), so the headers stand down with a hint to filter
+   * first. A chosen sort is kept and resumes once the list fits again. */
+  const sortAvailable = total <= PAGE_SIZE;
+  const sortHintId = useId();
+  const sort = sortAvailable ? sortState : null;
   const toggleSort = (column: string) => {
+    if (!sortAvailable) return;
     setSortState((prev) =>
       prev?.column === column
         ? prev.direction === "asc"
@@ -1707,6 +1729,20 @@ function AnimalsPageContent({ perms }: { perms: PermissionsState }) {
             <Button type="button" variant="outline" size="sm" onClick={clearFilters}>
               {t("animals.empty.clearFilters")}
             </Button>
+            {/* ui-bug-06: the default hides sold, dead and culled goats, so a
+             * search for a goat that has left finds nothing here. Widening
+             * to every status keeps the search and the other filters. */}
+            {status === DEFAULT_STATUS && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                data-testid="animals-empty-all-statuses"
+                onClick={() => changeFilter("status", ALL)}
+              >
+                {t("animals.filter.allStatuses")}
+              </Button>
+            )}
           </EmptyState>
         ) : (
           <EmptyState
@@ -1728,10 +1764,9 @@ function AnimalsPageContent({ perms }: { perms: PermissionsState }) {
         <DataTableCard
           title={t("animals.list.title")}
           description={
-            (payload.total === 1
+            payload.total === 1
               ? t("animals.list.description_one", { count: payload.total })
-              : t("animals.list.description_many", { count: payload.total })) +
-            (sort ? t("animals.list.sortedSuffix") : "")
+              : t("animals.list.description_many", { count: payload.total })
           }
         >
           {/* Below md the 8-column table becomes a card per animal — panning
@@ -1765,6 +1800,17 @@ function AnimalsPageContent({ perms }: { perms: PermissionsState }) {
             ))}
           </div>
           <div className="hidden md:block">
+            {/* The phone cards have no sort controls, so the hint lives with
+             * the table's headers. */}
+            {!sortAvailable && (
+              <p
+                id={sortHintId}
+                data-testid="animals-sort-hint"
+                className="mb-2 text-sm text-muted-foreground"
+              >
+                {t("animals.list.sortNeedsOnePage")}
+              </p>
+            )}
             <Table className="min-w-[760px]">
               <TableHeader>
                 <TableRow>
@@ -1773,6 +1819,8 @@ function AnimalsPageContent({ perms }: { perms: PermissionsState }) {
                     label={t("animals.list.colTag")}
                     direction={sort?.column === "tag" ? sort.direction : null}
                     onSort={toggleSort}
+                    disabled={!sortAvailable}
+                    disabledReasonId={sortHintId}
                   />
                   <TableHead>{t("animals.list.colName")}</TableHead>
                   <TableHead>{t("animals.list.colSex")}</TableHead>
@@ -1785,6 +1833,8 @@ function AnimalsPageContent({ perms }: { perms: PermissionsState }) {
                     className="text-right"
                     direction={sort?.column === "age" ? sort.direction : null}
                     onSort={toggleSort}
+                    disabled={!sortAvailable}
+                    disabledReasonId={sortHintId}
                   />
                   <SortableTableHead
                     column="weight"
@@ -1792,6 +1842,8 @@ function AnimalsPageContent({ perms }: { perms: PermissionsState }) {
                     className="text-right"
                     direction={sort?.column === "weight" ? sort.direction : null}
                     onSort={toggleSort}
+                    disabled={!sortAvailable}
+                    disabledReasonId={sortHintId}
                   />
                 </TableRow>
               </TableHeader>

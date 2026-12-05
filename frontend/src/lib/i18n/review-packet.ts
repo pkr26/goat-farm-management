@@ -226,6 +226,10 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "purchases.autoTags.label",
   "purchases.autoTags.batchNo",
   "serverErrors.tagReserved",
+  // ui-bug-06: the Animals list's search box, and the hint that stands its
+  // sort down while the list spans pages.
+  "animals.filter.searchPlaceholder",
+  "animals.list.sortNeedsOnePage",
 ];
 
 /** One thing the reviewer must look at in one row. */
@@ -261,6 +265,9 @@ const NEW_BREEDING_01_KIDDING_NOTE =
 const NEW_UI_BUG_05 =
   "New in ui-bug-05 (a purchase batch takes the goats' ear tags, or numbers them B12-01, " +
   "B12-02 …); no native speaker has read it.";
+const NEW_UI_BUG_06 =
+  "New in ui-bug-06 (the Animals list shows the goats on the farm by default and sorts only a " +
+  "list that fits on one page); no native speaker has read it.";
 const REWRITTEN_HFU_13 = "Rewritten in hfu-13 (CCPP/HS catch-up for a released batch); no native speaker has read it.";
 const KIDDING_WATCH_HEADING =
   "Heading 'పిల్లల గమనింపు' (watching the kids) for 'Kidding watch', while the duty chip says " +
@@ -800,6 +807,24 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
     note:
       `${NEW_UI_BUG_05} Shown when a typed tag (Add animal, a kid's tag at kidding, a batch's ` +
       "ear tags) has the B12-01 shape the batches number their goats with.",
+  },
+  // ---- ui-bug-06: the Animals list ----
+  {
+    key: "animals.filter.searchPlaceholder",
+    watch: "ట్యాగ్ లేదా పేరు",
+    note:
+      "Changed in ui-bug-06 from 'ట్యాగ్‌తో వెతకండి…' (search by tag): the box also finds a goat " +
+      "by name. The words are the animal picker's (picker.animal.searchPlaceholder); read both.",
+  },
+  {
+    key: "animals.list.sortNeedsOnePage",
+    watch: "క్రమంలో అమర్చడం",
+    note:
+      `${NEW_UI_BUG_06} Shown above the table when the list runs past one page and the Tag, ` +
+      "Age and Weight headers stop sorting. 'క్రమంలో అమర్చడం' (arranging in order) stands for " +
+      "sorting, and 'ఫిల్టర్ చేయండి' keeps the English 'filter' the page's selects already use " +
+      "(animals.filter.byBucket); మగ/ఆడ are the sex filter's own labels. The crew must read it " +
+      "as 'pick a pen or male/female first, then sort'.",
   },
   // ---- breeding-01 round 3: the kidding dialog's note ----
   {

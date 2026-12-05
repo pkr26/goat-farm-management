@@ -80,7 +80,7 @@ test.describe("farm switching", () => {
     await expect(page.getByText(farmName, { exact: true })).toBeVisible({
       timeout: 20_000,
     });
-    await page.getByPlaceholder("Search by tag…").fill(tagA);
+    await page.getByPlaceholder("Search tag or name…").fill(tagA);
     await expect(page.getByRole("link", { name: tagA, exact: true })).toBeVisible({
       timeout: 15_000,
     });

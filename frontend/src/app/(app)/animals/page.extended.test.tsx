@@ -246,20 +246,21 @@ describe("AnimalsPage extended", () => {
       expect(params.get("q")).toBe("G-77");
     });
 
-    it("sends no filter params when nothing is selected", async () => {
+    it("sends only the default ACTIVE status when nothing is selected", async () => {
       await renderLoaded();
       const params = seenParams[0];
       expect(params.get("bucket")).toBeNull();
       expect(params.get("sex")).toBeNull();
-      expect(params.get("status")).toBeNull();
-      expect(params.get("include_all_statuses")).toBe("true");
+      // ui-bug-06: a bare visit is the active herd, never every status.
+      expect(params.get("status")).toBe("ACTIVE");
+      expect(params.get("include_all_statuses")).toBeNull();
       expect(params.get("q")).toBeNull();
     });
 
     it("sends the trimmed search text as q", async () => {
       const user = userEvent.setup();
       await renderLoaded();
-      await user.type(screen.getByPlaceholderText("Search by tag…"), " G-9 ");
+      await user.type(screen.getByPlaceholderText("Search tag or name…"), " G-9 ");
       await waitFor(() => {
         expect(seenParams.at(-1)?.get("q")).toBe("G-9");
       });
@@ -268,7 +269,7 @@ describe("AnimalsPage extended", () => {
     it("drops the q param when the search box is cleared", async () => {
       const user = userEvent.setup();
       await renderLoaded();
-      const input = screen.getByPlaceholderText("Search by tag…");
+      const input = screen.getByPlaceholderText("Search tag or name…");
       await user.type(input, "G-9");
       await waitFor(() => expect(seenParams.at(-1)?.get("q")).toBe("G-9"));
       await user.clear(input);
@@ -278,7 +279,7 @@ describe("AnimalsPage extended", () => {
     it("debounces the search: one request after typing stops, none per keystroke", async () => {
       const user = userEvent.setup();
       await renderLoaded();
-      await user.type(screen.getByPlaceholderText("Search by tag…"), "G-9");
+      await user.type(screen.getByPlaceholderText("Search tag or name…"), "G-9");
       // No request has carried a q yet (debounce window still open)…
       expect(seenParams.some((p) => p.get("q") !== null)).toBe(false);
       // …then exactly one request fires with the settled value.

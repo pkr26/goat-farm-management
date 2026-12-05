@@ -117,12 +117,20 @@ export type SortDirection = "asc" | "desc"
  * proper aria-sort on the surrounding th; pass the active direction from the
  * page's sort state. Clicking cycles asc → desc → unsorted, so the
  * endpoints' default recency order stays reachable.
+ *
+ * `disabled` stands the sort down when it would mislead (ui-bug-06: a
+ * browser-side sort over one page of a longer list ranks that page only).
+ * The button stays focusable so a screen reader still finds it and hears
+ * why: it carries aria-disabled, ignores clicks, renders the neutral icon
+ * and is described by `disabledReasonId`, the element that says what to do.
  */
 function SortableTableHead({
   column,
   label,
   direction,
   onSort,
+  disabled = false,
+  disabledReasonId,
   className,
   ...props
 }: {
@@ -133,10 +141,14 @@ function SortableTableHead({
    * column) is active — renders the neutral two-arrow icon. */
   direction?: SortDirection | null
   onSort: (column: string) => void
+  /** The sort cannot run right now; clicks are ignored. */
+  disabled?: boolean
+  /** id of the visible text that explains why the sort is off. */
+  disabledReasonId?: string
 } & React.ComponentProps<"th">) {
-  const ariaSort =
-    direction === "asc" ? "ascending" : direction === "desc" ? "descending" : "none"
-  const Icon = direction === "asc" ? ArrowUp : direction === "desc" ? ArrowDown : ArrowDownUp
+  const shown = disabled ? null : direction
+  const ariaSort = shown === "asc" ? "ascending" : shown === "desc" ? "descending" : "none"
+  const Icon = shown === "asc" ? ArrowUp : shown === "desc" ? ArrowDown : ArrowDownUp
   return (
     <TableHead
       aria-sort={ariaSort}
@@ -145,8 +157,15 @@ function SortableTableHead({
     >
       <button
         type="button"
-        onClick={() => onSort(column)}
-        className="inline-flex h-9 items-center gap-1 rounded text-left font-medium text-inherit transition-colors hover:text-foreground"
+        aria-disabled={disabled ? true : undefined}
+        aria-describedby={disabled ? disabledReasonId : undefined}
+        onClick={() => {
+          if (!disabled) onSort(column)
+        }}
+        className={cn(
+          "inline-flex h-9 items-center gap-1 rounded text-left font-medium text-inherit transition-colors",
+          disabled ? "cursor-not-allowed opacity-60" : "hover:text-foreground",
+        )}
       >
         {label}
         <Icon aria-hidden="true" className="size-3.5 opacity-60" />

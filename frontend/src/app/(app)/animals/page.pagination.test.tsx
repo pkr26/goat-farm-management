@@ -137,7 +137,9 @@ describe("AnimalsPage finite pagination", () => {
     ).toBeInTheDocument();
     expect(seenParams[0].get("limit")).toBe("50");
     expect(seenParams[0].get("offset")).toBe("0");
-    expect(seenParams[0].get("include_all_statuses")).toBe("true");
+    // ui-bug-06: a bare visit pages through the active herd.
+    expect(seenParams[0].get("status")).toBe("ACTIVE");
+    expect(seenParams[0].get("include_all_statuses")).toBeNull();
     // Below md the herd renders a card list alongside the table, so a tag
     // matches both renderings — assert on the first occurrence.
     expect(screen.getAllByText("G-050")[0]).toBeInTheDocument();
@@ -233,10 +235,13 @@ describe("AnimalsPage finite pagination", () => {
     expect(await screen.findByText("Showing 1–50 of 100 animals")).toBeInTheDocument();
     expect(seenParams.at(-1)?.get("offset")).toBe("0");
     expect(seenParams.at(-1)?.get("bucket")).toBe("FEMALE_KIDS");
+    expect(seenParams.at(-1)?.get("status")).toBe("ACTIVE");
     const nextUrl = hrefParams(nav.replace);
     expect(nextUrl.get("bucket")).toBe("FEMALE_KIDS");
     expect(nextUrl.get("sex")).toBe("M");
-    expect(nextUrl.get("status")).toBe("ACTIVE");
+    // ui-bug-06: ACTIVE is the default, so the rewritten URL leaves it out
+    // (a bare URL means the same list); the request above still applies it.
+    expect(nextUrl.get("status")).toBeNull();
     expect(nextUrl.get("q")).toBe("G");
     expect(nextUrl.get("page")).toBeNull();
   });

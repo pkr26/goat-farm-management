@@ -29,7 +29,7 @@ test.describe("animals", () => {
     });
 
     // The new animal shows up in the list (search to be robust to existing data).
-    await page.getByPlaceholder("Search by tag…").fill(tag);
+    await page.getByPlaceholder("Search tag or name…").fill(tag);
     await expect(page.getByRole("link", { name: tag, exact: true })).toBeVisible();
 
     // Open its profile.
@@ -69,7 +69,7 @@ test.describe("animals", () => {
 
     // And the list shows the new bucket too.
     await page.goto("/animals");
-    await page.getByPlaceholder("Search by tag…").fill(tag);
+    await page.getByPlaceholder("Search tag or name…").fill(tag);
     const row = page.getByRole("row", { name: new RegExp(tag) });
     await expect(
       row.getByRole("cell", { name: "Breeding", exact: true }),

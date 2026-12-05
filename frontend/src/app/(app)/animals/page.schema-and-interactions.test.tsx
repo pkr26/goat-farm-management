@@ -459,7 +459,9 @@ describe("AnimalsPage — contracts", () => {
       const last = listQueries[listQueries.length - 1];
       expect(last.searchParams.get("bucket")).toBeNull();
       expect(last.searchParams.get("sex")).toBeNull();
-      expect(last.searchParams.get("status")).toBeNull();
+      // ui-bug-06: cleared means the default, the active herd.
+      expect(last.searchParams.get("status")).toBe("ACTIVE");
+      expect(last.searchParams.get("include_all_statuses")).toBeNull();
       expect(last.searchParams.get("q")).toBeNull();
     });
     // And no intermediate state may leak either: no URL write and no request
@@ -506,9 +508,9 @@ describe("AnimalsPage — contracts", () => {
     // Unknown age sorts as -1: before a zero-month kid, first ascending.
     await user.click(screen.getByRole("button", { name: "Age (mo)" }));
     await waitFor(() => expect(rowTags()).toEqual(["TAG-3", "TAG-4", "TAG-5", "TAG-2", "TAG-1"]));
-    expect(
-      screen.getByText("5 animals · sorted within the current page"),
-    ).toBeInTheDocument();
+    // ui-bug-06: the whole list is on screen, so the description is the
+    // count alone (no "sorted within the current page" caveat).
+    expect(screen.getByText("5 animals")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Age (mo)" }));
     await waitFor(() => expect(rowTags()).toEqual(["TAG-1", "TAG-2", "TAG-5", "TAG-4", "TAG-3"]));

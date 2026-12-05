@@ -921,7 +921,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "animals.filter.allBuckets": "అన్ని దొడ్లు",
   "animals.filter.allStatuses": "అన్ని స్థితులు",
   "animals.filter.bothSexes": "రెండు లింగాలు",
-  "animals.filter.searchPlaceholder": "ట్యాగ్‌తో వెతకండి…",
+  "animals.filter.searchPlaceholder": "ట్యాగ్ లేదా పేరు వెతకండి…",
   "animals.empty.filteredTitle": "ఈ ఫిల్టర్‌లకు సరిపోయే మేకలు లేవు.",
   "animals.empty.filteredDescription": "ఫిల్టర్‌లను తుడిచివేసి చూడండి.",
   "animals.empty.clearFilters": "ఫిల్టర్‌లు తుడిచివేయి",
@@ -3138,7 +3138,8 @@ const te: Partial<Record<MessageKey, string>> = {
   "animals.list.title": "మంద",
   "animals.list.description_one": "{count} మేక",
   "animals.list.description_many": "{count} మేకలు",
-  "animals.list.sortedSuffix": " · ప్రస్తుత పేజీలో క్రమబద్ధీకరించబడింది",
+  "animals.list.sortNeedsOnePage":
+    "జాబితా ఒకే పేజీలో సరిపోతేనే క్రమంలో అమర్చడం పనిచేస్తుంది — ముందుగా దొడ్డి లేదా మగ/ఆడ ద్వారా ఫిల్టర్ చేయండి.",
   "animals.list.loading": "మేకలు లోడ్ అవుతున్నాయి…",
   "animals.list.updating": "మేకలు నవీకరించబడుతున్నాయి…",
   "animals.list.loadFailed": "మేకలను లోడ్ చేయలేకపోయాము.",

@@ -85,12 +85,23 @@ describe("Select trigger labels (suspected bug: raw value shown instead of label
     expect(trigger).toHaveTextContent("Female");
   });
 
-  it("status filter shows 'All statuses' by default, not the raw 'ALL' sentinel", async () => {
+  it("status filter shows 'Active' by default (ui-bug-06), not the raw 'ACTIVE' code", async () => {
     renderWithProviders(<AnimalsPage />);
     await screen.findByText("1 animal");
-    expect(screen.getByLabelText("Filter animals by status")).toHaveTextContent(
-      "All statuses",
-    );
+    const trigger = screen.getByLabelText("Filter animals by status");
+    expect(trigger).toHaveTextContent("Active");
+    expect(trigger).not.toHaveTextContent("ACTIVE");
+  });
+
+  it("status filter shows 'All statuses' after picking it, not the raw 'ALL' sentinel", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<AnimalsPage />);
+    await screen.findByText("1 animal");
+    const trigger = screen.getByLabelText("Filter animals by status");
+    await user.click(trigger);
+    await user.click(await screen.findByRole("option", { name: "All statuses" }));
+    expect(trigger).toHaveTextContent("All statuses");
+    expect(trigger).not.toHaveTextContent("ALL");
   });
 
   it("create dialog defaults show 'Female' and 'Purchased', not raw enum values", async () => {

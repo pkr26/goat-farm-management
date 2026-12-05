@@ -199,16 +199,17 @@ describe("AnimalsPage mutation hardening", () => {
   });
 
   describe("URL filter validation", () => {
-    it("falls back to the unfiltered list for enum values a hostile link invents", async () => {
+    it("falls back to the default list for enum values a hostile link invents", async () => {
       nav.state.search = "bucket=GIBBERISH&sex=X&status=NOPE";
       renderWithProviders(<AnimalsPage />);
 
       expect(await screen.findByText("3 animals")).toBeInTheDocument();
       expect(seenParams[0].get("bucket")).toBeNull();
       expect(seenParams[0].get("sex")).toBeNull();
-      expect(seenParams[0].get("status")).toBeNull();
-      // Unfiltered still means the explicit include-all-statuses contract.
-      expect(seenParams[0].get("include_all_statuses")).toBe("true");
+      // ui-bug-06: the status default is the active herd, asked for by name;
+      // only an explicit status=ALL lifts it.
+      expect(seenParams[0].get("status")).toBe("ACTIVE");
+      expect(seenParams[0].get("include_all_statuses")).toBeNull();
     });
 
     it("queries a padded search deep link by its trimmed term", async () => {
@@ -516,18 +517,17 @@ describe("AnimalsPage mutation hardening", () => {
       expect(tableHead(6)).toHaveAttribute("aria-sort", "none");
     });
 
-    it("announces the within-page sort in the card description", async () => {
+    it("keeps the card description to the count when a whole-list sort runs", async () => {
+      // ui-bug-06: a sort runs only when every row is on screen, so there is
+      // no "within the current page" caveat left to announce.
       const user = userEvent.setup();
       renderWithProviders(<AnimalsPage />);
       await screen.findByText("3 animals");
-      expect(
-        screen.queryByText("3 animals · sorted within the current page"),
-      ).not.toBeInTheDocument();
 
       await user.click(within(tableHead(0)).getByRole("button"));
-      expect(
-        await screen.findByText("3 animals · sorted within the current page"),
-      ).toBeInTheDocument();
+      expect(tableHead(0)).toHaveAttribute("aria-sort", "ascending");
+      expect(screen.getByText("3 animals")).toBeInTheDocument();
+      expect(screen.queryByText(/sorted within/)).not.toBeInTheDocument();
     });
 
     it("sorts an unaged animal before an aged one on age", async () => {
