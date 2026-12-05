@@ -5249,7 +5249,7 @@
           "breeding"
         ],
         "summary": "Breeding Candidates",
-        "description": "Search a bounded page of animals eligible for the breeding form.\n\nThis domain-scoped summary deliberately does not grant access to the full\nanimal register. Eligibility, literal search, count, and pagination are\nevaluated in SQL; each selected row carries only its latest weight scalar.\n\n``as_of`` is the service date being entered (default: the farm's today).\nAge and weight are judged on it for both kinds, and a buck's herd status\nand holds too, so a buck sold, culled or dead after that date is listed\nwith ``departed_on``. A doe must still be in the herd now.\nThe date is bounded to the last maximum-gestation window, which stops\narbitrary historical scans.",
+        "description": "Search a bounded page of animals eligible for the breeding form.\n\nThis domain-scoped summary deliberately does not grant access to the full\nanimal register. Eligibility, literal search, count, and pagination are\nevaluated in SQL; each selected row carries only its latest weight scalar.\n\n``as_of`` is the service date being entered (default: the farm's today).\nAge and weight are judged on it for both kinds, and a buck's herd status\nand holds too, so a buck sold, culled or dead after that date is listed\nwith ``departed_on``. A doe must still be in the herd now.\nThe date is bounded to the last maximum-gestation window, which stops\narbitrary historical scans.\n\n``kind=pregnancy_record`` (breeding-01) lists the does a pregnancy from an\noff-farm or unrecorded service can be recorded for: live does with no open\nservice or pregnancy in QUARANTINE (of a purchase batch), FOUNDATION,\nFEMALE_KIDS, RESTING or BREEDING, with no age or weight gate.",
         "operationId": "breeding_candidates_api_breeding_candidates_get",
         "security": [
           {
@@ -5264,7 +5264,8 @@
             "schema": {
               "enum": [
                 "doe",
-                "buck"
+                "buck",
+                "pregnancy_record"
               ],
               "type": "string",
               "title": "Kind"
@@ -5512,6 +5513,199 @@
         ],
         "responses": {
           "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BreedingRecordOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/breeding/unrecorded-service": {
+      "post": {
+        "tags": [
+          "breeding"
+        ],
+        "summary": "Record Unrecorded Service",
+        "description": "Record a pregnancy from an off-farm or unrecorded service (breeding-01).\n\nA doe bought already in kid at the market, covered by the seller's or a\nneighbour's buck, or (owner only) found pregnant by a herd buck when an\nexisting herd is onboarded. The record starts CONFIRMED_PREGNANT on\n``confirmed_on`` from the estimated service date, with the pre-kidding\nduties none of which is dated in the past; outside quarantine the doe\nmoves at once to the pregnancy bucket of her gestation day.\n\nA manager (breeding.manage) may record it for a doe bought in kid: an\nestimate before her recorded purchase date, with no herd buck named.\nAnything else is the owner's decision (403) and is logged.",
+        "operationId": "record_unrecorded_service_api_breeding_unrecorded_service_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[\\x21-\\x7e]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnrecordedServicePregnancyIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
             "description": "Successful Response",
             "content": {
               "application/json": {
@@ -24880,6 +25074,41 @@
               }
             ],
             "title": "Departed On"
+          },
+          "purchase_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchase Date"
+          },
+          "current_bucket": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "QUARANTINE",
+                  "FOUNDATION",
+                  "BREEDING",
+                  "PREGNANCY_EARLY",
+                  "PREGNANCY_LATE",
+                  "DELIVERY",
+                  "RECOVERY",
+                  "RESTING",
+                  "MALE_KIDS",
+                  "FEMALE_KIDS"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Bucket"
           }
         },
         "type": "object",
@@ -25219,6 +25448,65 @@
               }
             ],
             "title": "Buck Tag"
+          },
+          "service_origin": {
+            "type": "string",
+            "enum": [
+              "HERD",
+              "EXTERNAL"
+            ],
+            "title": "Service Origin",
+            "default": "HERD"
+          },
+          "service_date_estimated": {
+            "type": "boolean",
+            "title": "Service Date Estimated",
+            "default": false
+          },
+          "external_sire_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Sire Note"
+          },
+          "external_sire_breed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Sire Breed"
+          },
+          "doe_current_bucket": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "QUARANTINE",
+                  "FOUNDATION",
+                  "BREEDING",
+                  "PREGNANCY_EARLY",
+                  "PREGNANCY_LATE",
+                  "DELIVERY",
+                  "RECOVERY",
+                  "RESTING",
+                  "MALE_KIDS",
+                  "FEMALE_KIDS"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doe Current Bucket"
           }
         },
         "type": "object",
@@ -39624,6 +39912,85 @@
           "pregnant"
         ],
         "title": "UltrasoundIn"
+      },
+      "UnrecordedServicePregnancyIn": {
+        "properties": {
+          "doe_id": {
+            "type": "integer",
+            "maximum": 4.611686018427388e+18,
+            "minimum": 1.0,
+            "title": "Doe Id"
+          },
+          "estimated_service_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Estimated Service Date"
+          },
+          "confirmed_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Confirmed On"
+          },
+          "kid_count": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 4.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kid Count"
+          },
+          "buck_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 4.611686018427388e+18,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buck Id"
+          },
+          "external_sire_note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Sire Note"
+          },
+          "external_sire_breed": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Sire Breed"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "doe_id",
+          "estimated_service_date",
+          "confirmed_on"
+        ],
+        "title": "UnrecordedServicePregnancyIn",
+        "description": "A pregnancy from an off-farm or unrecorded service (breeding-01).\n\nThe doe was bought already in kid, covered by the seller's or a\nneighbour's buck, or (owner only, ``buck_id``) found pregnant by a herd\nbuck when an existing herd is onboarded. The record starts confirmed on\n``confirmed_on`` from ``estimated_service_date``; the expected kidding is\nthe estimate + 150 days. A manager may record it only for a doe bought\nin kid (an estimate before her purchase date); anything else, and naming\na herd buck, is the owner's decision."
       },
       "UserOut": {
         "properties": {

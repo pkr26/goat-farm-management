@@ -78,6 +78,7 @@ from ..services import (
     require_purchase_before_recorded_facts,
     require_status_after_recorded_facts,
     schedule_quarantine_tasks,
+    schedule_remaining_pregnancy_moves,
     skip_litter_checks_without_survivors,
     skip_pending_tasks_for_animal,
 )
@@ -85,7 +86,12 @@ from ..services import (
 # Not re-exported from ``..services`` yet; imported from their modules so the
 # batch-duty sweep can run beside the per-animal one and the status sweep can
 # close a never-scanned service.
-from ..services.animals import canonicalize_breed, skip_pending_tasks_for_empty_batch
+from ..services.animals import (
+    canonicalize_breed,
+    pending_batch_release_clause,
+    quarantine_kids_of_batch_clause,
+    skip_pending_tasks_for_empty_batch,
+)
 from ..services.breeding import mark_unassessed
 from ..services.health_rounds import departure_may_close_recurring_round, leave_open_rounds
 from ..utils import MONEY_QUANTUM, money, today
@@ -918,6 +924,50 @@ async def move_bucket(
         )
     if (
         not payload.history_override
+        and animal.current_bucket == Bucket.QUARANTINE.value
+        and payload.to_bucket != Bucket.QUARANTINE.value
+        and animal.purchase_batch_id is None
+        and animal.dam_id is not None
+    ):
+        # breeding-01: a kid born in quarantine to a bought doe sits out her
+        # batch's 45 days and leaves with the batch's release (to RECOVERY
+        # with her, or to its kid pen if she is gone). A manual move would
+        # skip that biosecurity gate and leave the dam's litter split. A
+        # farm-born animal put into quarantine later (an owner's override,
+        # say to isolate a coughing grower) is no such kid, even when its dam
+        # was bought: it leaves by hand like any batchless animal there.
+        dam_batch_id = (
+            await db.execute(
+                select(Animal.purchase_batch_id).where(
+                    Animal.farm_id == farm.id, Animal.id == animal.dam_id
+                )
+            )
+        ).scalar_one_or_none()
+        waits_for_release = (
+            dam_batch_id is not None
+            and (
+                await db.execute(
+                    select(Animal.id).where(
+                        Animal.farm_id == farm.id,
+                        Animal.id == animal.id,
+                        quarantine_kids_of_batch_clause(dam_batch_id),
+                        # Only a pending release can take it out; with none
+                        # left it leaves by hand like any batchless animal.
+                        pending_batch_release_clause(farm.id, dam_batch_id),
+                    )
+                )
+            ).scalar_one_or_none()
+            is not None
+        )
+        if waits_for_release:
+            raise lifecycle_conflict(
+                detail=(
+                    "Kids born in quarantine leave it with their dam's purchase batch, "
+                    "through the guarded batch task"
+                ),
+            )
+    if (
+        not payload.history_override
         and animal.current_bucket == Bucket.RECOVERY.value
         and payload.to_bucket in {Bucket.MALE_KIDS.value, Bucket.FEMALE_KIDS.value}
         and animal.dam_id is not None
@@ -1052,6 +1102,11 @@ async def move_bucket(
             farm.id,
             animal.purchase_batch_id,
         )
+    left_quarantine = animal.current_bucket == Bucket.QUARANTINE.value and payload.to_bucket in {
+        Bucket.PREGNANCY_EARLY.value,
+        Bucket.PREGNANCY_LATE.value,
+        Bucket.DELIVERY.value,
+    }
     move_animal(
         db,
         animal,
@@ -1063,6 +1118,28 @@ async def move_bucket(
         facts=transition_facts,
         resting_since=resting_since,
     )
+    if left_quarantine and animal.sex == "F":
+        # breeding-01: a doe recorded pregnant in quarantine has no pen-move
+        # duties yet (her release schedules them). An owner correction that
+        # takes her straight to a pregnancy bucket schedules the ones still
+        # ahead, exactly as the release would.
+        open_pregnancy = (
+            await db.execute(
+                select(BreedingRecord)
+                .where(
+                    BreedingRecord.farm_id == farm.id,
+                    BreedingRecord.doe_id == animal.id,
+                    BreedingRecord.outcome == BreedingOutcome.CONFIRMED_PREGNANT.value,
+                    ~select(KiddingRecord.id)
+                    .where(KiddingRecord.breeding_record_id == BreedingRecord.id)
+                    .exists(),
+                )
+                .order_by(BreedingRecord.id.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if open_pregnancy is not None:
+            await schedule_remaining_pregnancy_moves(db, open_pregnancy, animal, reference_date)
     await db.commit()
     return await _animal_out(db, animal, today(farm.timezone), farm.timezone, perms)
 
@@ -1486,6 +1563,20 @@ async def _change_status_mutation(
         # "any active animal left?" check runs.
         await db.flush()
         await skip_pending_tasks_for_empty_batch(db, farm.id, animal.purchase_batch_id)
+    elif animal.dam_id is not None and animal.current_bucket == Bucket.QUARANTINE.value:
+        # breeding-01: a kid born in quarantine keeps its dam's batch release
+        # open (the release moves it on). If it was the last animal waiting
+        # for that release, the release has nobody left to move.
+        dam_batch_id = (
+            await db.execute(
+                select(Animal.purchase_batch_id).where(
+                    Animal.farm_id == farm.id, Animal.id == animal.dam_id
+                )
+            )
+        ).scalar_one_or_none()
+        if dam_batch_id is not None:
+            await db.flush()
+            await skip_pending_tasks_for_empty_batch(db, farm.id, dam_batch_id)
 
     if payload.new_status in SALE_CAPABLE_STATUSES:
         # Sale weight is recorded at the ledger's gram-derived precision so

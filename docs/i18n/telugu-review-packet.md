@@ -59,7 +59,7 @@ correction.
   - [బ్యాచ్ #12] రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → ఫౌండేషన్ కు విడుదల
   - మేక పిల్లలకు 3 నెలల మొదటి టీకాలు (డిసెంబర్ 2026): గాలికుంటు (FMD), PPR, మేకల మశూచి (గోట్ పాక్స్) — లిస్టులో ఉన్న పిల్లలకు మాత్రమే (ఇంకా వయసు రాని పిల్లలకు తర్వాతి నెలల రౌండ్లలో వేస్తారు)
 
-241 rows, 119 flagged.
+304 rows, 122 flagged.
 
 ## 1. Duty titles
 
@@ -363,3 +363,66 @@ Strings outside the sections above that a cluster added or changed (NATIVE_REVIE
 | `breeding.sire.offFarm` | Off-farm {noun} | బయటి {noun} | New in breeding-09 (a breeding record with no herd buck: a legacy AI service or an off-farm buck); no native speaker has read it. 'బయటి మగ మేక' (an outside buck): a seller's or a neighbour's buck, not one of the farm's own. Give the crew's word if they say it differently. |
 | `breeding.sire.offFarmPhrase` | an off-farm {noun} | బయటి {noun} | New in breeding-09 (a breeding record with no herd buck: a legacy AI service or an off-farm buck); no native speaker has read it. It fills {buck} in breeding.ultrasound.description, so the sentence reads '{date} న బయటి మగ మేకతో సంభోగం'. |
 | `breeding.ultrasound.descriptionSemen` | {female} {doeTag} · {method} on {date} · semen {noun}: {sire} | {female} {doeTag} · {date} న {method} · వీర్యం ఇచ్చిన {noun}: {sire} | New in breeding-09 (a breeding record with no herd buck: a legacy AI service or an off-farm buck); no native speaker has read it. {method} is the method label (enum method), which stays 'AI' / 'AI (సెక్స్డ్)' in English letters: confirm the crew reads AI, or give their word for artificial insemination. |
+| `breeding.sire.offFarmNamed` | Off-farm {noun}: {note} | బయటి {noun}: {note} |  |
+| `kidding.dialog.estimatedWindow` | Her service date is an estimate, so the kidding can be dated from her pregnancy confirmation ({from}) up to {to}. | దీని సంభోగం తేదీ అంచనా మాత్రమే, కాబట్టి ప్రసవ తేదీ గర్భం నిర్ధారించిన రోజు ({from}) నుండి {to} వరకు ఉండొచ్చు. |  |
+| `animalDetail.breeding.recordPregnancy` | Record pregnancy (bought pregnant / off-farm buck) | గర్భం నమోదు (చూడితో కొన్నది / బయటి మగ మేక) |  |
+| `breeding.pregnancy.open` | Bought pregnant / off-farm buck | చూడితో కొన్న మేక / బయటి మగ మేక |  |
+| `breeding.pregnancy.title` | Record a pregnancy from an off-farm or unrecorded service | బయటి మగ మేక లేదా నమోదు కాని సంభోగం వల్ల వచ్చిన గర్భం నమోదు చేయండి |  |
+| `breeding.pregnancy.description` | For a doe bought already pregnant, or covered by the seller's or a neighbour's buck. She is recorded pregnant from an estimated service date, and her pre-kidding duties start from today. | సంతలో చూడితో కొన్న ఆడ మేకకు, లేదా అమ్మినవారి / పక్కవారి మగ మేకతో సంభోగం అయిన ఆడ మేకకు. అంచనా సంభోగం తేదీ నుండి గర్భం నమోదు అవుతుంది; ప్రసవానికి ముందు చేయాల్సిన పనులు ఈరోజు నుండి మొదలవుతాయి. |  |
+| `breeding.pregnancy.doeLabel` | {noun} \* | {noun} \* |  |
+| `breeding.pregnancy.doeTitle` | Choose the pregnant {noun} | చూడి {noun}ను ఎంచుకోండి |  |
+| `breeding.pregnancy.prefillIneligible` | {tag} cannot be recorded pregnant now: this {noun} already has an open service or pregnancy, or is in a pen the record cannot start from. Choose another. | {tag}కు ఇప్పుడు గర్భం నమోదు చేయలేం: ఈ {noun}కు ఇప్పటికే ముగియని సంభోగం లేదా గర్భం ఉంది, లేదా ఈ నమోదు మొదలుపెట్టలేని దొడ్డిలో ఉంది. వేరేది ఎంచుకోండి. |  |
+| `breeding.pregnancy.confirmedOnLabel` | Pregnancy confirmed on \* | గర్భం నిర్ధారించిన తేదీ \* |  |
+| `breeding.pregnancy.confirmedOnHint` | The day she was found pregnant: the scan, or the vet's or seller's word checked when she arrived. Not before she was bought. | చూడి అని తెలిసిన రోజు: స్కాన్ చేసిన రోజు, లేదా మేక వచ్చినప్పుడు పశువైద్యుడు / అమ్మినవారు చెప్పింది సరిచూసిన రోజు. కొన్న తేదీకి ముందు ఉండకూడదు. |  |
+| `breeding.pregnancy.modeLabel` | How do you know when she was covered? \* | సంభోగం ఎప్పుడు అయిందో ఎలా తెలుసు? \* |  |
+| `breeding.pregnancy.mode.serviceDate` | Service date | సంభోగం తేదీ |  |
+| `breeding.pregnancy.mode.serviceDateHint` | The day she was covered, as seen or as the seller said | సంభోగం అయిన రోజు — మీరు చూసింది లేదా అమ్మినవారు చెప్పింది |  |
+| `breeding.pregnancy.mode.monthsPregnant` | Months pregnant | ఎన్ని నెలల చూడి |  |
+| `breeding.pregnancy.mode.monthsPregnantHint` | What the seller or the vet said, on the confirmation day | నిర్ధారించిన రోజున అమ్మినవారు లేదా పశువైద్యుడు చెప్పింది |  |
+| `breeding.pregnancy.mode.expectedKidding` | Expected kidding date | అంచనా ప్రసవ తేదీ |  |
+| `breeding.pregnancy.mode.expectedKiddingHint` | The kidding date the vet gave | పశువైద్యుడు చెప్పిన ప్రసవ తేదీ |  |
+| `breeding.pregnancy.mode.foetalAge` | Age at the scan | స్కాన్‌లో వయసు |  |
+| `breeding.pregnancy.mode.foetalAgeHint` | The age of the unborn kids the scan gave, in days | స్కాన్‌లో చెప్పిన కడుపులోని పిల్లల వయసు, రోజుల్లో |  |
+| `breeding.pregnancy.serviceDateLabel` | Service date \* | సంభోగం తేదీ \* |  |
+| `breeding.pregnancy.monthsLabel` | Months pregnant on the confirmation day \* | నిర్ధారించిన రోజున ఎన్ని నెలల చూడి \* |  |
+| `breeding.pregnancy.expectedKiddingLabel` | Expected kidding date \* | అంచనా ప్రసవ తేదీ \* |  |
+| `breeding.pregnancy.foetalAgeLabel` | Age of the unborn kids at the scan (days) \* | స్కాన్ రోజున కడుపులోని పిల్లల వయసు (రోజులు) \* |  |
+| `breeding.pregnancy.preview.title` | What will be recorded | ఏమి నమోదు అవుతుంది |  |
+| `breeding.pregnancy.preview.estimate` | Estimated service date: {date} | అంచనా సంభోగం తేదీ: {date} |  |
+| `breeding.pregnancy.preview.expectedKidding` | Expected kidding: {date} | అంచనా ప్రసవం: {date} |  |
+| `breeding.pregnancy.preview.gestationDay` | Day {day} of pregnancy today | ఈరోజు చూడి {day}వ రోజు |  |
+| `breeding.pregnancy.preview.staysInQuarantine` | She stays in quarantine. When her batch is released she goes to the pregnancy pen for her day of pregnancy then. | ఇది క్వారంటైన్‌లోనే ఉంటుంది. దాని బ్యాచ్ విడుదల అయినప్పుడు, అప్పటి చూడి రోజుకు తగిన గర్భం దొడ్డికి వెళ్తుంది. |  |
+| `breeding.pregnancy.preview.movesTo` | She moves to the {bucket} pen now. | ఇది ఇప్పుడే {bucket} దొడ్డికి మారుతుంది. |  |
+| `breeding.pregnancy.preview.duties` | Her pre-kidding duties (ET+TT vaccine, birthing kit, kidding watch) are added; none is dated before today. | ప్రసవానికి ముందు పనులు (ET+TT టీకా, జనన కిట్, ప్రసవ గమనింపు) జోడించబడతాయి; ఏదీ ఈరోజు కంటే ముందు తేదీతో ఉండదు. |  |
+| `breeding.pregnancy.kidCountLabel` | Kids detected | గుర్తించిన పిల్లలు |  |
+| `breeding.pregnancy.kidCountUnknown` | Not known | తెలియదు |  |
+| `breeding.pregnancy.sireLabel` | Which buck covered her? \* | ఏ మగ మేకతో సంభోగం అయింది? \* |  |
+| `breeding.pregnancy.sireOffFarm` | An off-farm {noun} (the seller's or a neighbour's) | బయటి {noun} (అమ్మినవారిది లేదా పక్కవారిది) |  |
+| `breeding.pregnancy.sireHerd` | Our herd {noun} (owner only) | మన మంద {noun} (యజమాని మాత్రమే) |  |
+| `breeding.pregnancy.sireNoteLabel` | About the {noun} (optional) | {noun} గురించి (ఐచ్ఛికం) |  |
+| `breeding.pregnancy.sireNotePlaceholder` | e.g. the seller's black buck | ఉదా: అమ్మినవారి నల్ల మగ మేక |  |
+| `breeding.pregnancy.sireBreedLabel` | Breed of the {noun} (optional) | {noun} జాతి (ఐచ్ఛికం) |  |
+| `breeding.pregnancy.buckLabel` | Herd {noun} \* | మంద {noun} \* |  |
+| `breeding.pregnancy.buckTitle` | Choose the herd {noun} who covered her | సంభోగం చేసిన మంద {noun}ను ఎంచుకోండి |  |
+| `breeding.pregnancy.buckHint` | Listed as of the estimated service date. Her kids are recorded as this {noun}'s. | అంచనా సంభోగం తేదీ నాటికి మందలో ఉన్నవి చూపిస్తాం. పిల్లలు ఈ {noun} పిల్లలుగా నమోదు అవుతాయి. |  |
+| `breeding.pregnancy.ownerOnly` | Only the farm owner can record this. A manager can record a pregnancy only for a doe bought already pregnant (covered before her purchase date), with no herd buck named. | దీన్ని ఫారం యజమాని మాత్రమే నమోదు చేయగలరు. మేనేజర్ చూడితో కొన్న ఆడ మేకకు (కొన్న తేదీకి ముందే సంభోగం అయినది), మంద మగ మేక పేరు పెట్టకుండా మాత్రమే గర్భం నమోదు చేయగలరు. |  |
+| `breeding.pregnancy.validation.selectDoe` | Select a {noun} | ఒక {noun}ను ఎంచుకోండి |  |
+| `breeding.pregnancy.validation.dateRequired` | Pick a valid date | చెల్లుబాటు అయ్యే తేదీ ఎంచుకోండి |  |
+| `breeding.pregnancy.validation.months` | Enter the months pregnant, for example 2 or 2.5 | ఎన్ని నెలల చూడో రాయండి, ఉదా 2 లేదా 2.5 |  |
+| `breeding.pregnancy.validation.foetalAge` | Enter the age in whole days | వయసును పూర్తి రోజుల్లో రాయండి |  |
+| `breeding.pregnancy.validation.afterConfirmation` | The service cannot be after the confirmation day | సంభోగం తేదీ నిర్ధారించిన రోజు తర్వాత ఉండకూడదు |  |
+| `breeding.pregnancy.validation.tooSoonToConfirm` | A pregnancy can be confirmed only from about {days} days after the service. Check the dates. | సంభోగం అయిన దాదాపు {days} రోజుల తర్వాతే గర్భం నిర్ధారించగలం. తేదీలు సరిచూడండి. |  |
+| `breeding.pregnancy.validation.tooLongAgo` | This puts the service more than {days} days ago, longer than any goat pregnancy. Check the estimate. | దీని ప్రకారం సంభోగం {days} రోజుల కంటే ముందే అయింది — ఏ మేక చూడి కూడా అంత కాలం ఉండదు. అంచనా సరిచూడండి. |  |
+| `breeding.pregnancy.validation.confirmedBeforePurchase` | The confirmation cannot be before she was bought ({date}) | కొన్న తేదీ ({date}) కంటే ముందు నిర్ధారణ ఉండకూడదు |  |
+| `breeding.pregnancy.validation.future` | Date can't be in the future | తేదీ భవిష్యత్తులో ఉండకూడదు |  |
+| `breeding.pregnancy.validation.selectBuck` | Select the herd {noun} | మంద {noun}ను ఎంచుకోండి |  |
+| `breeding.pregnancy.submit` | Record pregnancy | గర్భం నమోదు చేయండి |  |
+| `breeding.pregnancy.retry` | Retry record pregnancy | గర్భం నమోదు మళ్లీ ప్రయత్నించండి |  |
+| `breeding.pregnancy.toast` | Pregnancy recorded. | గర్భం నమోదు అయింది. |  |
+| `breeding.pregnancy.estimatedBadge` | Estimated date | అంచనా తేదీ |  |
+| `breeding.pregnancy.estimatedBadgeHint` | Service date estimated: a pregnancy recorded from an off-farm or unrecorded service | సంభోగం తేదీ అంచనా: బయటి మగ మేక లేదా నమోదు కాని సంభోగం వల్ల నమోదు చేసిన గర్భం |  |
+| `kidding.dialog.outcomeNoteWithDam` | Alive {youngPlural} are auto-created as animals (source BORN, {parents}, raised alongside the dam in the RECOVERY bucket). A weaning task is auto-created for {parturition} date + {days} days. | బతికున్న {youngPlural} స్వయంచాలకంగా మేకలుగా సృష్టించబడతాయి (మూలం BORN, {parents}, కోలుకునే దశ దొడ్డిలో తల్లితో పాటు పెరుగుతాయి). {parturition} తేదీ + {days} రోజులకు పాలు మాన్పించే పని స్వయంచాలకంగా సృష్టించబడుతుంది. | Changed in breeding-01 round 3: 'తల్లి/తండ్రి లింక్' became {parents}, filled by kidding.dialog.parentsDamSire or kidding.dialog.parentsDamOnly; read the note with each. |
+| `kidding.dialog.outcomeNotePens` | Alive {youngPlural} are auto-created as animals (source BORN, {parents}, raised in their sexed young-stock pens). A weaning task is auto-created for {parturition} date + {days} days. | బతికున్న {youngPlural} స్వయంచాలకంగా మేకలుగా సృష్టించబడతాయి (మూలం BORN, {parents}, మగ పిల్లల దొడ్డిలో, ఆడ పిల్లల దొడ్డిలో విడివిడిగా పెరుగుతాయి). {parturition} తేదీ + {days} రోజులకు పాలు మాన్పించే పని స్వయంచాలకంగా సృష్టించబడుతుంది. |  |
+| `kidding.dialog.outcomeNoteQuarantine` | Alive {youngPlural} are auto-created as animals (source BORN, {parents}). The dam is in quarantine, so they stay with her in the QUARANTINE bucket until her batch's quarantine release moves them with her to the RECOVERY bucket. Do not move them out before that. A weaning task is auto-created for {parturition} date + {days} days. | బతికున్న {youngPlural} స్వయంచాలకంగా మేకలుగా సృష్టించబడతాయి (మూలం BORN, {parents}). తల్లి క్వారంటైన్‌లో ఉంది కాబట్టి, దాని బ్యాచ్ క్వారంటైన్ విడుదల అయ్యే వరకు అవి తల్లితో పాటు క్వారంటైన్ దొడ్డిలో ఉంటాయి; విడుదల రోజున తల్లితో కలిసి కోలుకునే దశ దొడ్డికి వెళ్తాయి. అంతకు ముందు వాటిని బయటకు తీయకండి. {parturition} తేదీ + {days} రోజులకు పాలు మాన్పించే పని స్వయంచాలకంగా సృష్టించబడుతుంది. | New in breeding-01 round 3 (the kidding note for a doe bought in kid); no native speaker has read it. Shown when the dam (bought in kid) is still in her purchase quarantine. The crew must read it as 'keep the kids with her in the quarantine pen until the batch's release; do not take them out before it': taking them to the recovery pen early breaks the quarantine. |
+| `kidding.dialog.parentsDamSire` | dam/sire linked | తల్లి/తండ్రి లింక్ |  |
+| `kidding.dialog.parentsDamOnly` | dam linked; no herd buck is recorded as sire | తల్లి లింక్ మాత్రమే; తండ్రిగా మన మందలోని మగ మేక నమోదు కాలేదు | New in breeding-01 round 3 (the kidding note for a doe bought in kid); no native speaker has read it. Fills {parents} in the three kidding notes when the service names no herd buck (an off-farm buck, or an AI straw): the kids get their dam, and no sire, on record. |

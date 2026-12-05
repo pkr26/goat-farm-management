@@ -17,8 +17,14 @@ import { useLanguage } from "@/lib/i18n";
 
 /** A picked candidate. `departedOn` is set only for a buck listed for a
  *  backdated service who has since left the herd (sold, culled or died):
- *  only services dated before that day can be recorded for him. */
-export type BreedingCandidateOption = RemotePickerOption & { departedOn?: string };
+ *  only services dated before that day can be recorded for him. A doe picked
+ *  for a pregnancy from an off-farm or unrecorded service (breeding-01,
+ *  kind "pregnancy_record") carries her purchase date and pen. */
+export type BreedingCandidateOption = RemotePickerOption & {
+  departedOn?: string;
+  purchaseDate?: string | null;
+  currentBucket?: string | null;
+};
 
 /** The departure date a picked option carries, or null for an animal still in
  *  the herd. The option travels through RemotePicker as a plain
@@ -26,6 +32,23 @@ export type BreedingCandidateOption = RemotePickerOption & { departedOn?: string
 export function departedOnOf(option: RemotePickerOption | null | undefined): string | null {
   if (!option || !("departedOn" in option)) return null;
   return typeof option.departedOn === "string" ? option.departedOn : null;
+}
+
+/** The purchase date and pen a pregnancy-record option carries (breeding-01),
+ *  read back by shape like departedOnOf; nulls when the option has none. */
+export function pregnancyFactsOf(option: RemotePickerOption | null | undefined): {
+  purchaseDate: string | null;
+  currentBucket: string | null;
+} {
+  const purchaseDate =
+    option && "purchaseDate" in option && typeof option.purchaseDate === "string"
+      ? option.purchaseDate
+      : null;
+  const currentBucket =
+    option && "currentBucket" in option && typeof option.currentBucket === "string"
+      ? option.currentBucket
+      : null;
+  return { purchaseDate, currentBucket };
 }
 
 interface BreedingCandidatePickerProps {
@@ -69,6 +92,16 @@ function candidateOption(
   // A buck listed for a backdated service who has left the herd since: the
   // label says so (it stays on the closed trigger too), and the option keeps
   // the date so the form can drop him if the service date moves past it.
+  if (kind === "pregnancy_record") {
+    // breeding-01: the dialog needs her purchase date (who may record it)
+    // and her pen (a doe in quarantine stays there until her batch's release).
+    return {
+      value: String(candidate.id),
+      label: `${candidate.tag_number}${name}${age}`,
+      purchaseDate: candidate.purchase_date ?? null,
+      currentBucket: candidate.current_bucket ?? null,
+    };
+  }
   const departedOn = candidate.departed_on ?? null;
   if (departedOn) {
     return {
@@ -103,7 +136,7 @@ export function BreedingCandidatePicker({
   // Species nouns keep the goat vocabulary in one place.
   const vocabulary = farmVocabulary;
   const kindNoun =
-    kind === "doe" ? vocabulary.femaleAdultPlural : `${vocabulary.maleAdult}s`;
+    kind === "buck" ? `${vocabulary.maleAdult}s` : vocabulary.femaleAdultPlural;
   async function loadPage({
     query,
     offset,

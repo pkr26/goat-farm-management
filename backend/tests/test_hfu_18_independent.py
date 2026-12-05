@@ -433,12 +433,20 @@ def fed_recipes() -> dict[str, dict[str, set[tuple[int | None, int, bool]]]]:
             for age in ages:
                 born = None if age is None else reference - timedelta(days=age)
                 for with_dam in (False, True):
-                    recipe = recipe_for_context(
-                        bucket.value, born, reference, bucket_days, is_dependent_kid=with_dam
-                    )
-                    out.setdefault(recipe, {}).setdefault(bucket.value, set()).add(
-                        (age, bucket_days, with_dam)
-                    )
+                    # breeding-01: a doe late in pregnancy or nursing in
+                    # quarantine is a context of its own.
+                    for late_or_nursing in (False, True):
+                        recipe = recipe_for_context(
+                            bucket.value,
+                            born,
+                            reference,
+                            bucket_days,
+                            is_dependent_kid=with_dam,
+                            late_pregnant_or_nursing=late_or_nursing,
+                        )
+                        out.setdefault(recipe, {}).setdefault(bucket.value, set()).add(
+                            (age, bucket_days, with_dam)
+                        )
     return out
 
 
@@ -470,9 +478,11 @@ def test_the_ca_p_tables_fed_to_column_names_every_bucket_and_its_day_bounds() -
     assert "RESTING until day 10" in rows["MAINTENANCE_75_25"]
     quarantine = Bucket.QUARANTINE.value
     assert min(days for _a, days, _w in fed["MAINTENANCE_75_25"][quarantine]) == 3
-    # Only a kid with its dam in RECOVERY gets the creep feed.
-    assert set(fed["CREEP"]) == {Bucket.RECOVERY.value}
+    # Only a kid with its dam in RECOVERY, or (breeding-01) a kid born in
+    # quarantine, gets the creep feed.
+    assert set(fed["CREEP"]) == {Bucket.RECOVERY.value, quarantine}
     assert all(with_dam for _a, _d, with_dam in fed["CREEP"][Bucket.RECOVERY.value])
+    assert all(with_dam for _a, _d, with_dam in fed["CREEP"][quarantine])
 
 
 def book_ca_p(lines: list[tuple[str, float]]) -> float:
@@ -713,10 +723,12 @@ def test_q11_to_q13_are_whole_decisions_in_summary_order() -> None:
     the constants table say which decisions use them."""
     text = _page()
     sections = list(_decision_sections(text))
+    # breeding-01's Q14 follows them, before the known gap.
     assert sections[sections.index("Q10") + 1 : sections.index("Known gap")] == [
         "Q11",
         "Q12",
         "Q13",
+        "Q14",
     ]
     summary = re.findall(r"^\| \[(Q\d+|Known gap)\]\(#", text, re.M)
     assert summary == sections

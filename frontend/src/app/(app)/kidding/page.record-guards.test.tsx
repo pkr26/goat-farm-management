@@ -18,6 +18,7 @@ import type {
   KiddingRecordOut,
 } from "@/api/generated/models";
 import { addDays, farmToday, formatDate } from "@/lib/format";
+import { LANGUAGE_STORAGE_KEY, LanguageProvider, translate } from "@/lib/i18n";
 import { ALL_PERMISSIONS, permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
 
@@ -604,6 +605,142 @@ describe("KiddingPage branches", () => {
       ),
     ).toBeInTheDocument();
     expect(postBody).toBeNull();
+  });
+
+  it("anchors an estimated-date pregnancy's window on its confirmation (breeding-01)", async () => {
+    // A doe bought pregnant: the estimate implies a 70-day gestation today,
+    // which the 100-day floor would refuse; she was confirmed 40 days ago.
+    const confirmedOn = daysFromToday(-40);
+    payload.upcoming = [
+      {
+        ...UPCOMING_REC,
+        buck_id: null,
+        buck_tag: null,
+        breeding_date: daysFromToday(-70),
+        ultrasound_date: confirmedOn,
+        ultrasound_result_date: confirmedOn,
+        service_origin: "EXTERNAL",
+        service_date_estimated: true,
+      },
+    ];
+    const { user, dialog } = await openDialog();
+    const date = within(dialog).getByLabelText(/kidding date/i);
+    expect(date).toHaveAttribute("min", confirmedOn);
+    expect(date).toHaveAttribute("max", TODAY);
+    expect(within(dialog).getByTestId("kidding-estimated-window")).toHaveTextContent(
+      `from her pregnancy confirmation (${formatDate(confirmedOn)}) up to ${formatDate(addDays(confirmedOn, 200))}`,
+    );
+
+    fireEvent.change(date, { target: { value: daysFromToday(-41) } });
+    await user.click(within(dialog).getByRole("button", { name: "Save kidding" }));
+    expect(
+      await within(dialog).findByText(`Kidding date cannot be before ${formatDate(confirmedOn)}`),
+    ).toBeInTheDocument();
+    expect(postBody).toBeNull();
+
+    fireEvent.change(date, { target: { value: TODAY } });
+    await user.click(within(dialog).getByRole("button", { name: "Save kidding" }));
+    await waitFor(() => expect(postBody).toMatchObject({ date: TODAY }));
+  });
+
+  it("keeps the gestation band for an observed herd service", async () => {
+    const { dialog } = await openDialog();
+    expect(within(dialog).queryByTestId("kidding-estimated-window")).not.toBeInTheDocument();
+  });
+
+  // ---------- breeding-01: where the kids go, and who is linked ----------
+
+  /** A doe bought in kid from an off-farm buck, recorded on arrival. */
+  const boughtInKid = (doeBucket: BreedingRecordOut["doe_current_bucket"]) =>
+    makeBreeding({
+      id: 12,
+      buck_id: null,
+      buck_tag: null,
+      breeding_date: daysFromToday(-140),
+      ultrasound_date: daysFromToday(-20),
+      ultrasound_result_date: daysFromToday(-20),
+      expected_kidding_date: daysFromToday(10),
+      service_origin: "EXTERNAL",
+      service_date_estimated: true,
+      external_sire_note: "Seller's brown buck",
+      doe_current_bucket: doeBucket,
+    });
+
+  it("keeps a quarantined dam's kids with her in quarantine until the batch release", async () => {
+    // record_kidding leaves a dam in her purchase quarantine there and her
+    // kids are born into it; only the batch's day-45 release takes them all
+    // to RECOVERY. Telling the crew 'raised in the RECOVERY bucket' would
+    // send a newly bought litter into the herd's pen early.
+    payload.upcoming = [boughtInKid("QUARANTINE")];
+    const { dialog } = await openDialog();
+    const note = within(dialog).getByTestId("kidding-outcome-note");
+    expect(note).toHaveAttribute("data-quarantine", "true");
+    expect(note).toHaveTextContent(
+      "stay with her in the QUARANTINE bucket until her batch's quarantine release moves them " +
+        "with her to the RECOVERY bucket. Do not move them out before that.",
+    );
+    expect(note).not.toHaveTextContent(/raised alongside the dam in the RECOVERY bucket/);
+    // An off-farm buck is never linked as the kids' sire.
+    expect(note).toHaveTextContent("dam linked; no herd buck is recorded as sire");
+    expect(note).not.toHaveTextContent("dam/sire linked");
+  });
+
+  it("links only the dam for an off-farm service outside quarantine", async () => {
+    payload.upcoming = [boughtInKid("DELIVERY")];
+    const { dialog } = await openDialog();
+    const note = within(dialog).getByTestId("kidding-outcome-note");
+    expect(note).not.toHaveAttribute("data-quarantine");
+    expect(note).toHaveTextContent(
+      "(source BORN, dam linked; no herd buck is recorded as sire, raised alongside the dam in " +
+        "the RECOVERY bucket)",
+    );
+    expect(note).not.toHaveTextContent(/QUARANTINE/);
+  });
+
+  it("links dam and sire for a herd buck's service in the recovery pen", async () => {
+    payload.upcoming = [{ ...UPCOMING_REC, doe_current_bucket: "DELIVERY" }];
+    const { dialog } = await openDialog();
+    const note = within(dialog).getByTestId("kidding-outcome-note");
+    expect(note).toHaveTextContent(
+      "(source BORN, dam/sire linked, raised alongside the dam in the RECOVERY bucket)",
+    );
+    expect(note).not.toHaveAttribute("data-quarantine");
+  });
+
+  it("tells the crew in Telugu to keep a quarantined dam's kids in quarantine", async () => {
+    window.localStorage.setItem(LANGUAGE_STORAGE_KEY, "te");
+    payload.upcoming = [boughtInKid("QUARANTINE")];
+    try {
+      const user = userEvent.setup();
+      renderWithProviders(
+        <LanguageProvider>
+          <KiddingPage />
+        </LanguageProvider>,
+      );
+      const parturition = translate("te", "kidding.noun.parturition");
+      await screen.findByText(translate("te", "kidding.upcoming.title"));
+      await user.click(
+        desktopScope(card(translate("te", "kidding.upcoming.title"))).getByRole("button", {
+          name: translate("te", "kidding.record", { parturition }),
+        }),
+      );
+      const dialog = await screen.findByRole("dialog");
+      const note = within(dialog).getByTestId("kidding-outcome-note");
+      expect(note).toHaveTextContent(
+        translate("te", "kidding.dialog.outcomeNoteQuarantine", {
+          youngPlural: translate("te", "kidding.noun.youngPlural"),
+          parturition,
+          days: 60,
+          parents: translate("te", "kidding.dialog.parentsDamOnly"),
+        }),
+      );
+      // Never the recovery-pen sentence, and never a sire link.
+      expect(note).not.toHaveTextContent("కోలుకునే దశ దొడ్డిలో తల్లితో పాటు పెరుగుతాయి");
+      expect(note).not.toHaveTextContent(translate("te", "kidding.dialog.parentsDamSire"));
+    } finally {
+      window.localStorage.clear();
+      document.documentElement.lang = "en";
+    }
   });
 
   // ---------- dialog field wiring ----------

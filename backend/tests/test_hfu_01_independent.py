@@ -136,7 +136,9 @@ ET = "Enterotoxaemia (ET)"
 HS = "Haemorrhagic Septicaemia (HS)"
 PRE_KIDDING = "ET + TT pre-kidding"
 # hfu-18 added the ration decisions Q11-Q13 after Q10.
-DECISION_IDS = (*(f"Q{number}" for number in range(1, 14)), "Known gap")
+# breeding-01 added Q14 (does bought in kid: pre-kidding dates, the
+# quarantine protocol's doses and ration).
+DECISION_IDS = (*(f"Q{number}" for number in range(1, 15)), "Known gap")
 
 
 # ---------------------------------------------------------------------------

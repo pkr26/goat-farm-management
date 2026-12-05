@@ -26,6 +26,7 @@ from .enums import (
     BreedingOutcome,
     KiddingEase,
     KidStatus,
+    ServiceOrigin,
     Sex,
     sql_in_values,
 )
@@ -83,12 +84,36 @@ class BreedingRecord(Base):
             f"method IN ({sql_in_values(BreedingMethod)})",
             name="ck_breeding_records_method",
         ),
-        # Natural service names a herd sire; AI services may name the semen
-        # bull instead (or neither, when the straw identity was not recorded).
         CheckConstraint(
-            "(method <> 'NATURAL' OR (buck_id IS NOT NULL AND semen_sire_name IS NULL)) "
-            "AND (semen_sire_name IS NULL OR method IN ('AI', 'AI_SEXED'))",
+            f"service_origin IN ({sql_in_values(ServiceOrigin)})",
+            name="ck_breeding_records_service_origin",
+        ),
+        # A herd service names a herd sire (NATURAL); AI services may name the
+        # semen bull instead (or neither, when the straw identity was not
+        # recorded). An off-farm (EXTERNAL) service is NATURAL cover by the
+        # seller's or a neighbour's buck: no herd buck, no semen buck, and only
+        # it may carry the off-farm sire note and breed (breeding-01).
+        CheckConstraint(
+            "(service_origin = 'EXTERNAL' AND method = 'NATURAL' AND buck_id IS NULL "
+            "AND semen_sire_name IS NULL) OR "
+            "(service_origin = 'HERD' AND external_sire_note IS NULL "
+            "AND external_sire_breed IS NULL "
+            "AND (method <> 'NATURAL' OR (buck_id IS NOT NULL AND semen_sire_name IS NULL)) "
+            "AND (semen_sire_name IS NULL OR method IN ('AI', 'AI_SEXED')))",
             name="ck_breeding_records_sire_identity",
+        ),
+        # Nobody on the farm saw an off-farm service, so its date is always
+        # an estimate.
+        CheckConstraint(
+            "service_origin = 'HERD' OR service_date_estimated IS TRUE",
+            name="ck_breeding_records_estimated_origin",
+        ),
+        # An estimated service is recorded already confirmed pregnant: it
+        # never waits for a scan (PENDING), never fails one (FAILED) and is
+        # never closed unassessed. A loss makes it ABORTED.
+        CheckConstraint(
+            "service_date_estimated IS FALSE OR outcome IN ('CONFIRMED_PREGNANT', 'ABORTED')",
+            name="ck_breeding_records_estimated_outcome",
         ),
         CheckConstraint(
             f"outcome IN ({sql_in_values(BreedingOutcome)})",
@@ -180,10 +205,25 @@ class BreedingRecord(Base):
     # per-doe history probe plus the animals-FK enforcement scan.
     doe_id: Mapped[int] = mapped_column(ForeignKey("animals.id"))
     # Herd sire for NATURAL service. NULL is legal only for AI methods, where
-    # the sire is a semen bull named in semen_sire_name (or unrecorded).
+    # the sire is a semen bull named in semen_sire_name (or unrecorded), and
+    # for an off-farm (EXTERNAL) service, whose buck is not a herd animal.
     buck_id: Mapped[int | None] = mapped_column(ForeignKey("animals.id"), index=True)
     # Semen bull identity (name/bull code) for AI / sexed-semen services.
     semen_sire_name: Mapped[str | None] = mapped_column(String(120))
+    # breeding-01: HERD (a herd buck, or a legacy AI record) or EXTERNAL (the
+    # seller's or a neighbour's buck). See ServiceOrigin.
+    service_origin: Mapped[str] = mapped_column(
+        String(10), default=ServiceOrigin.HERD.value, server_default=text("'HERD'")
+    )
+    # The breeding_date is an estimate (a pregnancy recorded from the seller's
+    # "months pregnant", an expected kidding date or a scan's foetal age), not
+    # an observed service. Such a row is created CONFIRMED_PREGNANT and is
+    # left out of the conception KPIs, the buck's open-service count, the
+    # simulation calibration and the purchase-date chronology.
+    service_date_estimated: Mapped[bool] = mapped_column(default=False, server_default="false")
+    # What is known about an off-farm buck (EXTERNAL rows only).
+    external_sire_note: Mapped[str | None] = mapped_column(String(120))
+    external_sire_breed: Mapped[str | None] = mapped_column(String(80))
     breeding_date: Mapped[date]
     method: Mapped[str] = mapped_column(String(10), default=BreedingMethod.NATURAL.value)
     heat_cycle_number: Mapped[int] = mapped_column(default=1)

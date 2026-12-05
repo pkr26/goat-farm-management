@@ -328,6 +328,11 @@ _VOCABULARY_CONSTRAINT_SQL: dict[tuple[str, str], str] = {
         "'ANIMAL_STATUS_CHANGE', 'OTHER')"
     ),
     ("breeding_records", "ck_breeding_records_method"): "method IN ('NATURAL', 'AI', 'AI_SEXED')",
+    # breeding-01 (b3d5f7a9c1e4): who served the doe.
+    (
+        "breeding_records",
+        "ck_breeding_records_service_origin",
+    ): "service_origin IN ('HERD', 'EXTERNAL')",
     (
         "breeding_records",
         "ck_breeding_records_outcome",

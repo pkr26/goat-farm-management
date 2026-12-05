@@ -126,6 +126,74 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "breeding.sire.offFarm",
   "breeding.sire.offFarmPhrase",
   "breeding.ultrasound.descriptionSemen",
+  // breeding-01: a pregnancy from an off-farm or unrecorded service (a doe
+  // bought already pregnant), its kidding window and the profile's link.
+  "breeding.sire.offFarmNamed",
+  "kidding.dialog.estimatedWindow",
+  "animalDetail.breeding.recordPregnancy",
+  "breeding.pregnancy.open",
+  "breeding.pregnancy.title",
+  "breeding.pregnancy.description",
+  "breeding.pregnancy.doeLabel",
+  "breeding.pregnancy.doeTitle",
+  "breeding.pregnancy.prefillIneligible",
+  "breeding.pregnancy.confirmedOnLabel",
+  "breeding.pregnancy.confirmedOnHint",
+  "breeding.pregnancy.modeLabel",
+  "breeding.pregnancy.mode.serviceDate",
+  "breeding.pregnancy.mode.serviceDateHint",
+  "breeding.pregnancy.mode.monthsPregnant",
+  "breeding.pregnancy.mode.monthsPregnantHint",
+  "breeding.pregnancy.mode.expectedKidding",
+  "breeding.pregnancy.mode.expectedKiddingHint",
+  "breeding.pregnancy.mode.foetalAge",
+  "breeding.pregnancy.mode.foetalAgeHint",
+  "breeding.pregnancy.serviceDateLabel",
+  "breeding.pregnancy.monthsLabel",
+  "breeding.pregnancy.expectedKiddingLabel",
+  "breeding.pregnancy.foetalAgeLabel",
+  "breeding.pregnancy.preview.title",
+  "breeding.pregnancy.preview.estimate",
+  "breeding.pregnancy.preview.expectedKidding",
+  "breeding.pregnancy.preview.gestationDay",
+  "breeding.pregnancy.preview.staysInQuarantine",
+  "breeding.pregnancy.preview.movesTo",
+  "breeding.pregnancy.preview.duties",
+  "breeding.pregnancy.kidCountLabel",
+  "breeding.pregnancy.kidCountUnknown",
+  "breeding.pregnancy.sireLabel",
+  "breeding.pregnancy.sireOffFarm",
+  "breeding.pregnancy.sireHerd",
+  "breeding.pregnancy.sireNoteLabel",
+  "breeding.pregnancy.sireNotePlaceholder",
+  "breeding.pregnancy.sireBreedLabel",
+  "breeding.pregnancy.buckLabel",
+  "breeding.pregnancy.buckTitle",
+  "breeding.pregnancy.buckHint",
+  "breeding.pregnancy.ownerOnly",
+  "breeding.pregnancy.validation.selectDoe",
+  "breeding.pregnancy.validation.dateRequired",
+  "breeding.pregnancy.validation.months",
+  "breeding.pregnancy.validation.foetalAge",
+  "breeding.pregnancy.validation.afterConfirmation",
+  "breeding.pregnancy.validation.tooSoonToConfirm",
+  "breeding.pregnancy.validation.tooLongAgo",
+  "breeding.pregnancy.validation.confirmedBeforePurchase",
+  "breeding.pregnancy.validation.future",
+  "breeding.pregnancy.validation.selectBuck",
+  "breeding.pregnancy.submit",
+  "breeding.pregnancy.retry",
+  "breeding.pregnancy.toast",
+  "breeding.pregnancy.estimatedBadge",
+  "breeding.pregnancy.estimatedBadgeHint",
+  // breeding-01 round 3: the kidding dialog's note says where the kids go (in
+  // quarantine with a dam bought in kid until her batch's release) and links
+  // the sire only when a herd buck is recorded.
+  "kidding.dialog.outcomeNoteWithDam",
+  "kidding.dialog.outcomeNotePens",
+  "kidding.dialog.outcomeNoteQuarantine",
+  "kidding.dialog.parentsDamSire",
+  "kidding.dialog.parentsDamOnly",
 ];
 
 /** One thing the reviewer must look at in one row. */
@@ -151,6 +219,9 @@ const NEW_BREEDING_02 =
 const NEW_BREEDING_09 =
   "New in breeding-09 (a breeding record with no herd buck: a legacy AI service or an " +
   "off-farm buck); no native speaker has read it.";
+const NEW_BREEDING_01_KIDDING_NOTE =
+  "New in breeding-01 round 3 (the kidding note for a doe bought in kid); no native speaker " +
+  "has read it.";
 const REWRITTEN_HFU_13 = "Rewritten in hfu-13 (CCPP/HS catch-up for a released batch); no native speaker has read it.";
 const KIDDING_WATCH_HEADING =
   "Heading 'పిల్లల గమనింపు' (watching the kids) for 'Kidding watch', while the duty chip says " +
@@ -589,6 +660,31 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
     note:
       "Changed in te-fu-02: adds what the English says and the Telugu dropped, the festival " +
       "price (పండుగ ధరకు) and that Telangana herds are readied for Bakrid.",
+  },
+  // ---- breeding-01 round 3: the kidding dialog's note ----
+  {
+    key: "kidding.dialog.outcomeNoteQuarantine",
+    watch: "అంతకు ముందు వాటిని బయటకు తీయకండి",
+    note:
+      `${NEW_BREEDING_01_KIDDING_NOTE} Shown when the dam (bought in kid) is still in her ` +
+      "purchase quarantine. The crew must read it as 'keep the kids with her in the quarantine " +
+      "pen until the batch's release; do not take them out before it': taking them to the " +
+      "recovery pen early breaks the quarantine.",
+  },
+  {
+    key: "kidding.dialog.parentsDamOnly",
+    watch: "మగ మేక నమోదు కాలేదు",
+    note:
+      `${NEW_BREEDING_01_KIDDING_NOTE} Fills {parents} in the three kidding notes when the ` +
+      "service names no herd buck (an off-farm buck, or an AI straw): the kids get their dam, " +
+      "and no sire, on record.",
+  },
+  {
+    key: "kidding.dialog.outcomeNoteWithDam",
+    watch: "{parents}",
+    note:
+      "Changed in breeding-01 round 3: 'తల్లి/తండ్రి లింక్' became {parents}, filled by " +
+      "kidding.dialog.parentsDamSire or kidding.dialog.parentsDamOnly; read the note with each.",
   },
 ];
 

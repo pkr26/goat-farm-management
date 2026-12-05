@@ -102,11 +102,15 @@ async def test_breeding_output_validates_a_real_committed_record_and_its_wire_fa
             output = BreedingRecordOut.model_validate(record)
         except ValidationError as exc:
             pytest.fail(f"BreedingRecordOut rejected the real committed record: {exc}")
-        # Display tags are enriched separately by breeding_out; compare all
+        # Display tags and the doe's current pen (breeding-01: the kidding
+        # dialog says where her kids go) are enriched separately by
+        # breeding_out from the loaded doe and buck; compare all
         # persisted/public reproductive facts and the no-kidding default.
-        actual = output.model_dump(mode="json", exclude={"doe_tag", "buck_tag"})
-        expected = {key: value for key, value in wire.items() if key not in {"doe_tag", "buck_tag"}}
+        enriched = {"doe_tag", "buck_tag", "doe_current_bucket"}
+        actual = output.model_dump(mode="json", exclude=enriched)
+        expected = {key: value for key, value in wire.items() if key not in enriched}
         assert actual == expected
+    assert wire["doe_current_bucket"] == "BREEDING"
 
 
 async def test_loss_notes_are_trimmed_before_the_4000_character_admission_limit(

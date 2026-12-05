@@ -3,8 +3,10 @@
 import secrets
 from datetime import date, timedelta
 
-from sqlalchemy import Select, select, update
+from sqlalchemy import Select, and_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import InstrumentedAttribute
+from sqlalchemy.sql.elements import ColumnElement
 
 from ..models import (
     BREEDING_READY_BUCKETS,
@@ -14,6 +16,7 @@ from ..models import (
     BucketMove,
     PurchaseBatch,
     Task,
+    TaskCategory,
     TaskStatus,
 )
 from ..models.lifecycle import (
@@ -289,6 +292,108 @@ async def skip_pending_tasks_for_animal(
     )
 
 
+# Skip reason of a protocol duty the empty-batch sweep closes while kids born
+# in quarantine to the batch's departed animals still sit out the 45 days
+# (breeding-01). The release (services/tasks._guard_quarantine_release)
+# accepts such a prerequisite: nobody is left to dose.
+ORPHANED_QUARANTINE_KIDS_SKIP_REASON = (
+    "No bought animal of this batch is left in the herd; only kids born in quarantine remain"
+)
+
+
+def born_in_quarantine_clause(animal: type[Animal] = Animal) -> ColumnElement[bool]:
+    """``animal`` was born in QUARANTINE and has never left it (breeding-01).
+
+    Only a kidding sets ``dam_id``, and it records the newborn's birth move
+    (``from_bucket`` NULL) into the bucket it is born in. A kid born to a doe
+    in her purchase quarantine therefore has no other move into QUARANTINE.
+    Any later move in (an owner's history override that isolates a farm-born
+    grower in the quarantine pen, or a kid taken out and brought back) makes
+    it an ordinary quarantined animal: fed the quarantine ration and moved
+    like one, never a newborn waiting on its dam's batch release.
+    """
+    moved_in_later = (
+        select(BucketMove.id)
+        .where(
+            BucketMove.animal_id == animal.id,
+            BucketMove.to_bucket == Bucket.QUARANTINE.value,
+            BucketMove.from_bucket.is_not(None),
+        )
+        .exists()
+    )
+    return and_(
+        animal.current_bucket == Bucket.QUARANTINE.value,
+        animal.dam_id.is_not(None),
+        ~moved_in_later,
+    )
+
+
+def quarantine_kids_of_batch_clause(purchase_batch_id: int) -> ColumnElement[bool]:
+    """ACTIVE kids born in quarantine to a batch's animals (breeding-01).
+
+    They belong to no batch (a newborn is no purchase, and batch-scoped
+    protocol doses must never reach it), but they sit out the 45 days with
+    their dam and leave quarantine only through her batch's release. A
+    farm-born animal put into quarantine later is none of them
+    (born_in_quarantine_clause), even when its dam was bought.
+    """
+    batch_animal = select(Animal.id).where(Animal.purchase_batch_id == purchase_batch_id)
+    return and_(
+        Animal.status == AnimalStatus.ACTIVE.value,
+        Animal.purchase_batch_id.is_(None),
+        Animal.dam_id.in_(batch_animal),
+        born_in_quarantine_clause(),
+    )
+
+
+def pending_batch_release_clause(
+    farm_id: int | InstrumentedAttribute[int],
+    purchase_batch_id: int | InstrumentedAttribute[int | None],
+) -> ColumnElement[bool]:
+    """The purchase batch's day-45 release duty is still PENDING (breeding-01).
+
+    The release is the batch's one generated BUCKET_MOVE duty
+    (models.quarantine_schedule); services.tasks.complete_task treats every
+    batch-linked BUCKET_MOVE as it. Pass ``Animal.farm_id`` and
+    ``Animal.purchase_batch_id`` to correlate it with an outer animal query.
+    """
+    return (
+        select(Task.id)
+        .where(
+            Task.farm_id == farm_id,
+            Task.purchase_batch_id == purchase_batch_id,
+            Task.category == TaskCategory.BUCKET_MOVE.value,
+            Task.status == TaskStatus.PENDING.value,
+        )
+        .exists()
+    )
+
+
+async def awaits_batch_release(db: AsyncSession, animal: Animal) -> bool:
+    """Is ``animal`` sitting out its purchase batch's quarantine (breeding-01)?
+
+    True for an animal in QUARANTINE whose purchase batch's day-45 release is
+    still pending: that release, and nothing else, moves it and any kids born
+    to it there on (services.tasks._quarantine_release_targets). A home-bred
+    doe, or a bought one released long ago, that the owner put into the
+    quarantine pen by a history override (say to isolate a suspected
+    mastitis) is not: no release will ever come for her, so her kidding,
+    weaning and postpartum duties keep their ordinary rules.
+
+    The caller holds the animal's row lock. The release takes that lock
+    before it can close, so the PENDING read cannot go stale under it.
+    """
+    if animal.current_bucket != Bucket.QUARANTINE.value or animal.purchase_batch_id is None:
+        return False
+    return bool(
+        (
+            await db.execute(
+                select(pending_batch_release_clause(animal.farm_id, animal.purchase_batch_id))
+            )
+        ).scalar_one()
+    )
+
+
 async def skip_pending_tasks_for_empty_batch(
     db: AsyncSession,
     farm_id: int,
@@ -340,6 +445,31 @@ async def skip_pending_tasks_for_empty_batch(
     ).scalar_one_or_none()
     if still_active is not None:
         return 0
+    # breeding-01: kids born in quarantine to the batch's animals still sit
+    # out the 45 days and leave only through the release. Nobody is left to
+    # take the protocol's doses, so those close; the release stays.
+    kids_waiting = (
+        await db.execute(
+            select(Animal.id)
+            .where(Animal.farm_id == farm_id, quarantine_kids_of_batch_clause(batch_id))
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if kids_waiting is not None:
+        return await _skip_locked_pending_tasks(
+            db,
+            select(Task.id)
+            .where(
+                Task.farm_id == farm_id,
+                Task.purchase_batch_id == batch_id,
+                Task.status == TaskStatus.PENDING.value,
+                Task.category != TaskCategory.BUCKET_MOVE.value,
+            )
+            .order_by(Task.id)
+            .limit(batch_size)
+            .with_for_update(),
+            ORPHANED_QUARANTINE_KIDS_SKIP_REASON,
+        )
     return await _skip_locked_pending_tasks(
         db,
         select(Task.id)

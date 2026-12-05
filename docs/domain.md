@@ -19,7 +19,10 @@ RECOVERY → RESTING → BREEDING …`
 Kids branch off at weaning (day 60) into `MALE_KIDS` (sold at 8–9 months, 24–28 kg) and
 `FEMALE_KIDS` (grown to breeding-ready). New purchases sit in `QUARANTINE` for a 45-day
 protocol (arrival inspection & rest/electrolytes → deworm → PPR → ET+TT → Goat Pox →
-fecal exams → FMD → footbath) before joining `FOUNDATION`. The app auto-generates dated
+fecal exams → FMD → footbath) before joining `FOUNDATION` (a doe recorded pregnant, a dam
+that kidded in quarantine and her kids, and orphaned kids born there are placed elsewhere:
+see [Pregnant arrivals and unrecorded services](#pregnant-arrivals-and-unrecorded-services)).
+The app auto-generates dated
 tasks for every transition: ultrasounds, return-to-heat watch, pre-kidding vaccines, the
 day-100 PREGNANCY_LATE move, birthing-kit check, the kidding-watch window, bucket moves,
 weaning, post-kidding dam care and stall disinfection, each litter's coccidiosis and
@@ -52,6 +55,74 @@ treatment is a health event, and a suspected scheduled disease instead freezes t
 animal in place with a **movement restriction** (move, breeding, sale and cull all
 refuse, fail-closed) until a vet records a referenced clearance. The dashboard's
 *Movement restrictions* card is the farm-wide list of currently held animals.
+
+### Pregnant arrivals and unrecorded services
+
+A doe bought already in kid at the market, or covered by the seller's or a neighbour's
+buck, never had a service the farm could record (breeding-01). `POST
+/api/breeding/unrecorded-service` records her pregnancy directly as `CONFIRMED_PREGNANT`
+from an **estimated service date** (the breeding page's "Bought pregnant / off-farm buck"
+dialog, or the doe's profile, turns the service date, the seller's "months pregnant", an
+expected kidding date or a scan's foetal age into that date). The record keeps `method`
+NATURAL with `service_origin` EXTERNAL and no herd buck (an optional note and breed say
+what is known of the off-farm buck), or, owner only, HERD with a herd buck of any status
+when an existing herd is onboarded; `service_date_estimated` is true either way. The
+expected kidding is the estimate + 150 days and the confirmation day is its scan date.
+
+- **Who may record it.** A manager (`breeding.manage`) only for a doe bought in kid: an
+  estimate before her recorded purchase date, with no herd buck named. Any other case (a
+  service after her purchase, a doe with no purchase date, a named herd buck) is the
+  owner's decision and is logged. The herd-sire gates, the 1:20 buck cap, the inbreeding
+  fence and the purchase-date fence on the service date do not apply; the doe must be
+  ACTIVE, have no open service or pregnancy, be in QUARANTINE (of a purchase batch),
+  FOUNDATION, FEMALE_KIDS, RESTING or BREEDING, and the estimate must follow her birth,
+  her latest reproductive event and its voluntary waiting period, lie at least 25 days
+  before the confirmation and no more than 200 days ago; the confirmation cannot predate
+  her purchase. A doe in QUARANTINE with no batch release pending (one without a batch,
+  say a home-bred doe the owner isolated there) is moved out first, and one that kidded
+  in quarantine is recorded again only after her batch's release.
+- **Placement.** Outside quarantine she moves at once to the pen of her gestation day:
+  `PREGNANCY_EARLY` before day 100, `PREGNANCY_LATE` to day 134, `DELIVERY` from day 135.
+  In quarantine she stays until her batch's day-45 release, which places her the same way
+  on the release day.
+- **Duties.** The scan path's pre-kidding set, but none is dated before the day she is
+  recorded: the first ET+TT dose and the birthing-kit check move up to that day, the
+  booster keeps 15 days after the first dose and is dropped inside the last 14 days, only
+  the kidding-watch days still ahead are created, and no ultrasound or return-to-heat duty.
+  The day-100 and DELIVERY pen moves are created only while still ahead, and in quarantine
+  only at the release. The dates are vet sign-off item Q14 in
+  [Clinical sign-off](clinical-signoff.md).
+- **Kidding.** Her kidding window runs from the confirmation day to 200 days after it, not
+  from the estimate. A dam in her purchase quarantine, its release still pending, kids
+  there: she stays, her kids are born into
+  `QUARANTINE` (with her as dam, no sire unless an owner named a herd buck, and no purchase
+  batch, so the batch's protocol doses never reach them), and the batch release moves her
+  and them to `RECOVERY`, where her weaning or postpartum duty takes over (neither can be
+  completed or skipped while she still waits for the release). A dam in the quarantine pen
+  with no release pending (a home-bred doe the owner isolated there) is not such a dam:
+  she is moved out before she kids, and her weaning and postpartum duties keep the
+  ordinary rules (the weaning moves her `RECOVERY` kids to their pens and leaves her
+  where she is; `awaits_batch_release` in `backend/app/services/animals.py`). The kidding
+  dialog says where the kids go (`doe_current_bucket` on the kidding board) and links the
+  sire only when a herd buck is recorded. Kids whose dam died are released
+  to `MALE_KIDS` or `FEMALE_KIDS`. A kid born in quarantine cannot be moved out by hand,
+  and the release cannot be skipped while such kids remain; if their dam was the batch's
+  last bought animal, its protocol doses close (nobody is left to dose) and the release
+  still runs at day 45. A loss recorded in quarantine leaves her there with her
+  re-breeding prompt.
+- **Feeding in quarantine.** A kid born there that has never left is on the creep ramp; a
+  doe from gestation day 100, or nursing kids born there, gets `LACTATING_60_40` after the
+  dry-stover days 1–3, at the quarantine pen's amount (Q14). A farm-born animal put in the
+  quarantine pen later (an owner's override, say to isolate a coughing grower) is no such
+  kid: it gets the quarantine ration and can be moved out by hand, even when its dam was
+  bought (`born_in_quarantine_clause` in `backend/app/services/animals.py`).
+- **Counting.** Estimated and off-farm rows stay out of the conception and first-cycle
+  rates (dashboard reports, owner benchmarks), the buck's open-service count, the
+  simulation's conception and gestation-length calibration and the purchase-date
+  chronology (an estimate before her purchase does not freeze a purchase-date
+  correction). Her kidding, parity and litter count as usual, and a confirmed off-farm
+  pregnancy ends a run of failed herd services like any conception. The register marks
+  the date "Estimated date".
 
 ## Duties & verification
 

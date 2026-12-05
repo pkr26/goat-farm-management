@@ -14,6 +14,7 @@ from ..models import (
     KiddingRecord,
     WeightRecord,
 )
+from ..models.helpers import herd_recorded_service_clause
 from ..utils import today
 
 
@@ -157,7 +158,13 @@ async def require_purchase_before_recorded_facts(
     """
     breeding_facts = (
         select(
-            func.min(BreedingRecord.breeding_date).label("first_breeding_date"),
+            # breeding-01: an estimated service date (a doe bought in kid, a
+            # pregnancy found when a herd is onboarded) is no fact observed
+            # on this farm, so it never freezes the purchase date. Its
+            # confirmation is, and still binds through the result date.
+            func.min(BreedingRecord.breeding_date)
+            .filter(herd_recorded_service_clause())
+            .label("first_breeding_date"),
             func.min(BreedingRecord.ultrasound_result_date)
             .filter(BreedingRecord.doe_id == animal.id)
             .label("first_ultrasound_result_date"),

@@ -80,6 +80,18 @@ class BreedingMethod(str, enum.Enum):
     AI_SEXED = "AI_SEXED"  # sexed semen (~90% female)
 
 
+class ServiceOrigin(str, enum.Enum):
+    """Who served the doe (breeding-01).
+
+    HERD is one of the farm's own bucks (or, for a legacy AI record, a semen
+    buck). EXTERNAL is the seller's or a neighbour's buck: a pregnancy the
+    farm records from an estimated service date, never a herd animal.
+    """
+
+    HERD = "HERD"
+    EXTERNAL = "EXTERNAL"
+
+
 class BreedingOutcome(str, enum.Enum):
     PENDING = "PENDING"
     CONFIRMED_PREGNANT = "CONFIRMED_PREGNANT"

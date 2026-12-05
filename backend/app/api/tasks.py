@@ -69,6 +69,8 @@ from ..services import (
     task_scope,
     verify_task,
 )
+from ..services.animals import awaits_batch_release, quarantine_kids_of_batch_clause
+from ..services.kidding import DEPENDENT_KID_BUCKETS
 from ..utils import today
 from ._shared import TASK_LOADS, task_action_url, task_out, visible_to
 
@@ -215,7 +217,9 @@ async def _lock_completion_animals(
     the immutable target columns needed to acquire the canonical first locks.
     The caller locks and re-checks the Task afterwards. Every multi-animal
     scope uses one ordered SELECT so overlapping quarantine/weaning requests
-    cannot lock the same goats in opposite orders.
+    cannot lock the same goats in opposite orders. A batch release then takes
+    one more ordered SELECT for the kids born in quarantine that a kidding
+    committed while the first one waited (breeding-01).
     """
     if not 1 <= task_id <= MAX_INT32_ID:
         return []
@@ -234,15 +238,32 @@ async def _lock_completion_animals(
     batch_lock_id: int | None = None
     if target.category == TaskCategory.BUCKET_MOVE.value and target.purchase_batch_id is not None:
         batch_lock_id = int(target.purchase_batch_id)
-        animal_filter = and_(
-            Animal.purchase_batch_id == target.purchase_batch_id,
-            Animal.status == AnimalStatus.ACTIVE.value,
+        # The batch's ACTIVE animals and, in the same ordered statement, the
+        # kids born in quarantine to them (breeding-01): the release moves
+        # those too, and they belong to no batch.
+        animal_filter = or_(
+            and_(
+                Animal.purchase_batch_id == target.purchase_batch_id,
+                Animal.status == AnimalStatus.ACTIVE.value,
+            ),
+            quarantine_kids_of_batch_clause(batch_lock_id),
         )
     elif target.category == TaskCategory.WEANING.value and target.animal_id is not None:
         # Kids await weaning in RECOVERY with the dam; the completion's
         # weaning branch moves exactly those animals, and an animal the route
-        # never locked can never be moved by the completion.
-        young_buckets = (Bucket.RECOVERY.value,)
+        # never locked can never be moved by the completion. A litter born in
+        # quarantine waits in QUARANTINE until the batch release moves it to
+        # RECOVERY with the dam (breeding-01), so lock those kids too: when a
+        # release holds the dam and her kids while this statement waits, its
+        # snapshot still has them in QUARANTINE. Locked here, each kid row is
+        # re-checked at its committed RECOVERY version once the release
+        # commits, and the weaning takes the kids with their dam. Matching
+        # RECOVERY alone would return the released dam without them: she
+        # would rest and they would be left behind in RECOVERY. A dam still
+        # awaiting her batch's release is refused by the completion, and the
+        # weaning of any other dam moves only kids in RECOVERY, so a kid
+        # locked in QUARANTINE is never moved.
+        young_buckets = DEPENDENT_KID_BUCKETS
         animal_filter = or_(
             Animal.id == target.animal_id,
             and_(
@@ -267,6 +288,33 @@ async def _lock_completion_animals(
         ).scalars()
     )
 
+    if batch_lock_id is not None:
+        # breeding-01: the statement above finds its rows in the snapshot it
+        # started with. A kidding of a batch dam that held her row (kiddings
+        # lock the parents first) and committed while that statement waited
+        # for it hands back the dam re-checked, but never the kids it
+        # inserted: the release would move her to RECOVERY and leave them in
+        # QUARANTINE behind a DONE release duty. Now that every bought animal
+        # of the batch is locked, no further kid of theirs can be inserted
+        # (the kidding's parent lock and the kid's dam FK KEY SHARE both wait
+        # for this transaction), so one more statement, with a fresh
+        # snapshot, sees every kid born in quarantine to them. Rows already
+        # held are re-locked at no cost and merged by id.
+        late_kids = (
+            await db.execute(
+                select(Animal)
+                .where(
+                    Animal.farm_id == farm.id,
+                    quarantine_kids_of_batch_clause(batch_lock_id),
+                )
+                .order_by(Animal.id)
+                .with_for_update()
+            )
+        ).scalars()
+        by_id = {animal.id: animal for animal in locked_animals}
+        by_id.update({kid.id: kid for kid in late_kids})
+        locked_animals = [by_id[animal_id] for animal_id in sorted(by_id)]
+
     # Serialize against skip_pending_tasks_for_empty_batch, which locks
     # animal -> batch -> tasks (ascending id). This path then locks the
     # release duty — always the HIGHEST id in the protocol series — before
@@ -286,14 +334,21 @@ async def _lock_completion_animals(
 
 
 async def _batch_has_active_animal(db: AsyncSession, farm: Farm, purchase_batch_id: int) -> bool:
-    """Does the purchase batch still hold at least one ACTIVE animal?"""
+    """Does the purchase batch still hold at least one ACTIVE animal, or a
+    kid born in quarantine to one of its animals that only the batch's
+    release can move on (breeding-01)?"""
     remaining = (
         await db.execute(
             select(Animal.id)
             .where(
                 Animal.farm_id == farm.id,
-                Animal.purchase_batch_id == purchase_batch_id,
-                Animal.status == AnimalStatus.ACTIVE.value,
+                or_(
+                    and_(
+                        Animal.purchase_batch_id == purchase_batch_id,
+                        Animal.status == AnimalStatus.ACTIVE.value,
+                    ),
+                    quarantine_kids_of_batch_clause(purchase_batch_id),
+                ),
             )
             .limit(1)
         )
@@ -889,6 +944,30 @@ async def skip(
             raise lifecycle_conflict(
                 detail=(
                     "Quarantine protocol duties cannot be skipped; complete the required workflow"
+                ),
+            )
+        linked_dam = next(
+            (animal for animal in locked_animals if animal.id == task.animal_id),
+            None,
+        )
+        if (
+            task.auto_generated
+            and task.category in (TaskCategory.WEANING.value, TaskCategory.BUCKET_MOVE.value)
+            and task.breeding_record_id is not None
+            and linked_dam is not None
+            and await awaits_batch_release(db, linked_dam)
+        ):
+            # breeding-01: a dam that kidded in her purchase quarantine. Her
+            # weaning (or, with no kid left, postpartum) duty is what takes
+            # her and her litter out of RECOVERY once the batch release has
+            # put them there; skipping it now would strand them there for
+            # good. A home-bred or released dam the owner put in the
+            # quarantine pen by override has no release coming, so her duties
+            # keep the ordinary skip rules below.
+            raise lifecycle_conflict(
+                detail=(
+                    "This duty moves the dam and her kids on after their quarantine "
+                    "release; complete it once they are released"
                 ),
             )
         if (

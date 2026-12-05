@@ -8,6 +8,13 @@ import { describe, expect, it } from "vitest";
 
 import { MAX_PAGE_OFFSET } from "./use-url-state";
 import { farmVocabulary } from "./farm-vocabulary";
+import {
+  GESTATION_DAYS,
+  MAX_GESTATION_DAYS,
+  MIN_CONFIRMATION_GESTATION_DAYS,
+  PREGNANCY_LATE_DAY,
+  PREPARTUM_MOVE_LEAD_DAYS,
+} from "./pregnancy-estimate";
 
 const backendConstant = (file: string, name: string): number => {
   const source = readFileSync(
@@ -34,6 +41,18 @@ describe("frontend mirrors of backend constants", () => {
     // 422'd on submit.
     expect(farmVocabulary.facts.minBreedingAgeMonths).toBe(
       backendConstant("models/species.py", "min_breeding_age_months"),
+    );
+  });
+
+  it("the pregnancy estimate helper's numbers match the species profile (breeding-01)", () => {
+    expect(GESTATION_DAYS).toBe(backendConstant("models/species.py", "gestation_days"));
+    expect(MAX_GESTATION_DAYS).toBe(backendConstant("models/species.py", "max_gestation_days"));
+    expect(PREGNANCY_LATE_DAY).toBe(backendConstant("models/species.py", "pregnancy_late_day"));
+    expect(PREPARTUM_MOVE_LEAD_DAYS).toBe(
+      backendConstant("models/species.py", "prepartum_move_lead_days"),
+    );
+    expect(MIN_CONFIRMATION_GESTATION_DAYS).toBe(
+      backendConstant("services/breeding.py", "MIN_CONFIRMATION_GESTATION_DAYS"),
     );
   });
 });

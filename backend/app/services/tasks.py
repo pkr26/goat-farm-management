@@ -40,8 +40,17 @@ from ._common import (
     _clear_task_rejection,
     _schedule_rebreed,
 )
-from .animals import bucket_transition_error, move_animal
-from .breeding import PREGNANCY_LATE_MOVE_DAYS_BEFORE_EKD
+from .animals import (
+    ORPHANED_QUARANTINE_KIDS_SKIP_REASON,
+    awaits_batch_release,
+    bucket_transition_error,
+    move_animal,
+)
+from .breeding import (
+    PREGNANCY_LATE_MOVE_DAYS_BEFORE_EKD,
+    pregnancy_bucket_for,
+    schedule_remaining_pregnancy_moves,
+)
 from .health_rounds import add_released_animals_to_open_rounds
 
 # Namespace for the per-farm manual-duty-queue mutex. Advisory lock keys are
@@ -164,15 +173,29 @@ async def _guard_quarantine_release(
             )
         ).scalars()
     )
+    # breeding-01: once no bought animal of the batch is left, the sweep
+    # closes its protocol doses (nobody can be dosed) but keeps this release
+    # for the kids born in quarantine; such a prerequisite is accepted.
+    no_bought_animal_left = not any(
+        animal.purchase_batch_id == task.purchase_batch_id
+        and animal.status == AnimalStatus.ACTIVE.value
+        for animal in locked_animals
+    )
     incomplete = [
         item
         for item in prerequisites
         if item.status not in (TaskStatus.DONE.value, TaskStatus.VERIFIED.value)
+        and not (
+            no_bought_animal_left
+            and item.status == TaskStatus.SKIPPED.value
+            and item.skip_reason == ORPHANED_QUARANTINE_KIDS_SKIP_REASON
+        )
     ]
     if incomplete:
         raise ValueError("All recorded quarantine prerequisite tasks must be completed first")
     # The router locks every ACTIVE animal in the batch, including animals an
-    # owner historically reclassified out of QUARANTINE. That wider lock set
+    # owner historically reclassified out of QUARANTINE, and every kid born in
+    # quarantine to the batch's animals (breeding-01). That wider lock set
     # closes the gap where such an animal could race back into QUARANTINE after
     # the target snapshot but before the release committed, leaving it stranded
     # behind an already-DONE release duty. Only the animals actually awaiting
@@ -186,6 +209,133 @@ async def _guard_quarantine_release(
             "Quarantine release is blocked by a recorded movement restriction or disease hold"
         )
     return animals
+
+
+QUARANTINE_RELEASE_REASON = "45-day quarantine complete"
+
+
+class QuarantineReleaseTarget:
+    """Where the day-45 release puts one animal, and why (breeding-01)."""
+
+    __slots__ = ("animal", "bucket", "pregnancy", "reason")
+
+    def __init__(
+        self,
+        animal: Animal,
+        bucket: str,
+        reason: str,
+        pregnancy: BreedingRecord | None = None,
+    ) -> None:
+        self.animal = animal
+        self.bucket = bucket
+        self.reason = reason
+        self.pregnancy = pregnancy
+
+
+async def _quarantine_release_targets(
+    db: AsyncSession,
+    task: Task,
+    releasing: list[Animal],
+    locked_animals: list[Animal],
+    on_date: date,
+) -> list[QuarantineReleaseTarget]:
+    """Where the batch release puts each animal awaiting it (breeding-01).
+
+    * a bought doe with an open pregnancy: the pregnancy bucket of her
+      gestation day on the release date (pregnancy_bucket_for);
+    * a bought doe that kidded in quarantine: RECOVERY, where her postpartum
+      and weaning duties expect her;
+    * a kid born in quarantine: RECOVERY with its dam while she is ACTIVE and
+      goes (or already is) there, otherwise its kid pen by sex;
+    * everyone else: FOUNDATION, as before.
+    """
+    batch = (
+        await db.execute(
+            select(PurchaseBatch).where(
+                PurchaseBatch.id == task.purchase_batch_id,
+                PurchaseBatch.farm_id == task.farm_id,
+            )
+        )
+    ).scalar_one()
+    bought_doe_ids = [
+        animal.id
+        for animal in releasing
+        if animal.sex == "F" and animal.purchase_batch_id == task.purchase_batch_id
+    ]
+    open_pregnancy: dict[int, BreedingRecord] = {}
+    kidded_here: set[int] = set()
+    if bought_doe_ids:
+        for record in (
+            await db.execute(
+                select(BreedingRecord)
+                .outerjoin(KiddingRecord, KiddingRecord.breeding_record_id == BreedingRecord.id)
+                .where(
+                    BreedingRecord.farm_id == task.farm_id,
+                    BreedingRecord.doe_id.in_(bought_doe_ids),
+                    BreedingRecord.outcome == BreedingOutcome.CONFIRMED_PREGNANT.value,
+                    KiddingRecord.id.is_(None),
+                )
+                .order_by(BreedingRecord.id)
+            )
+        ).scalars():
+            open_pregnancy[record.doe_id] = record
+        kidded_here = set(
+            (
+                await db.execute(
+                    select(KiddingRecord.doe_id).where(
+                        KiddingRecord.farm_id == task.farm_id,
+                        KiddingRecord.doe_id.in_(bought_doe_ids),
+                        KiddingRecord.date >= batch.date,
+                    )
+                )
+            ).scalars()
+        )
+    targets: dict[int, QuarantineReleaseTarget] = {}
+    for animal in releasing:
+        if animal.purchase_batch_id != task.purchase_batch_id:
+            continue
+        if animal.id in kidded_here:
+            targets[animal.id] = QuarantineReleaseTarget(
+                animal,
+                Bucket.RECOVERY.value,
+                f"{QUARANTINE_RELEASE_REASON} — kidded in quarantine",
+            )
+        elif animal.id in open_pregnancy:
+            pregnancy = open_pregnancy[animal.id]
+            gestation_day = (on_date - pregnancy.breeding_date).days
+            targets[animal.id] = QuarantineReleaseTarget(
+                animal,
+                pregnancy_bucket_for(gestation_day),
+                f"{QUARANTINE_RELEASE_REASON} — pregnant, gestation day {gestation_day}",
+                pregnancy,
+            )
+        else:
+            targets[animal.id] = QuarantineReleaseTarget(
+                animal, Bucket.FOUNDATION.value, QUARANTINE_RELEASE_REASON
+            )
+    animals_by_id = {animal.id: animal for animal in locked_animals}
+    for animal in releasing:
+        if animal.id in targets:
+            continue
+        dam = animals_by_id.get(animal.dam_id) if animal.dam_id is not None else None
+        dam_target = targets.get(dam.id) if dam is not None else None
+        dam_in_recovery = dam is not None and (
+            (dam_target is not None and dam_target.bucket == Bucket.RECOVERY.value)
+            or (dam_target is None and dam.current_bucket == Bucket.RECOVERY.value)
+        )
+        if dam is not None and dam.status == AnimalStatus.ACTIVE.value and dam_in_recovery:
+            targets[animal.id] = QuarantineReleaseTarget(
+                animal,
+                Bucket.RECOVERY.value,
+                f"{QUARANTINE_RELEASE_REASON} — with its dam",
+            )
+        else:
+            targets[animal.id] = QuarantineReleaseTarget(
+                animal,
+                Bucket.MALE_KIDS.value if animal.sex == "M" else Bucket.FEMALE_KIDS.value,
+                f"{QUARANTINE_RELEASE_REASON} — dam no longer with it, early wean",
+            )
+    return [targets[animal.id] for animal in releasing]
 
 
 async def _litter_has_surviving_kid(
@@ -381,6 +531,7 @@ async def complete_task(
     affected_animals = locked_animals or []
     animals_by_id = {animal.id: animal for animal in affected_animals}
     release_animals: list[Animal] | None = None
+    release_targets: list[QuarantineReleaseTarget] = []
     movement_animal: Animal | None = None
     postpartum_doe: Animal | None = None
     day100_doe: Animal | None = None
@@ -405,6 +556,21 @@ async def complete_task(
         if locked_animals is None:
             raise ValueError("Task completion animals were not pre-locked")
         release_animals = await _guard_quarantine_release(db, task, affected_animals)
+        # breeding-01: each animal goes where it belongs (a pregnant doe by
+        # gestation day, a dam that kidded here to RECOVERY with her kids, an
+        # orphaned kid to its kid pen). Every move is checked before any is
+        # made, so the release is all or nothing.
+        release_targets = await _quarantine_release_targets(
+            db, task, release_animals, affected_animals, resolved_movement_date
+        )
+        for planned in release_targets:
+            if error := bucket_transition_error(
+                planned.animal,
+                planned.bucket,
+                context="quarantine_release",
+                reference_date=resolved_movement_date,
+            ):
+                raise ValueError(error)
     elif task.category == TaskCategory.BUCKET_MOVE.value:
         if locked_animals is None:
             raise ValueError("Task completion animals were not pre-locked")
@@ -473,6 +639,18 @@ async def complete_task(
         weaning_doe = animals_by_id.get(task.animal_id) if task.animal_id is not None else None
         if weaning_doe is None or weaning_doe.farm_id != task.farm_id:
             raise ValueError("The animal linked to this weaning duty is unavailable")
+        if await awaits_batch_release(db, weaning_doe):
+            # breeding-01: a dam that kidded in her purchase quarantine keeps
+            # her kids there until her batch's release moves them to RECOVERY;
+            # weaning before it would close this duty and move nobody,
+            # stranding the litter. A home-bred or released dam the owner put
+            # in the quarantine pen by override has no release coming: her
+            # weaning runs as before, moving her RECOVERY kids to their pens
+            # and leaving her where she is.
+            raise ValueError(
+                "The dam and her kids are still in quarantine — complete the batch's "
+                "quarantine release first"
+            )
         weaning_kids = [
             animal
             for animal in affected_animals
@@ -552,16 +730,29 @@ async def complete_task(
     _clear_task_rejection(task)
 
     if task.category == TaskCategory.BUCKET_MOVE.value and task.purchase_batch_id is not None:
-        for animal in release_animals or []:
+        for planned in release_targets:
             move_animal(
                 db,
-                animal,
-                Bucket.FOUNDATION.value,
-                "45-day quarantine complete",
+                planned.animal,
+                planned.bucket,
+                planned.reason,
                 created_by_id=user.id if user else None,
                 context="quarantine_release",
                 reference_date=resolved_movement_date,
             )
+            if planned.pregnancy is not None:
+                # Her pen moves waited for the release; the ones still ahead
+                # of her gestation day are scheduled now.
+                await schedule_remaining_pregnancy_moves(
+                    db, planned.pregnancy, planned.animal, resolved_movement_date
+                )
+        # The bought animals rejoin the herd's rounds; kids born here were
+        # never outside them (a batchless animal is a round member).
+        release_animals = [
+            animal
+            for animal in release_animals or []
+            if animal.purchase_batch_id == task.purchase_batch_id
+        ]
         if release_animals:
             # hfu-02: the released animals rejoin the herd's rounds — every
             # open whole-herd round lists them, and a CCPP/HS round the herd

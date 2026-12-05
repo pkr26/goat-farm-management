@@ -51,6 +51,7 @@ day if the herd is already recorded.
 | [Q11](#q11-limestone-for-the-maintenance-ration-maintenance_75_25) MAINTENANCE_75_25 limestone: the bucks' ration at about 1.2:1 Ca:P, with no floor | No date: the daily ration | Vet | Open |
 | [Q12](#q12-calcium-and-phosphorus-for-male-kids-61-to-90-days-old) Male kids 61–90 days old: their ration's Ca:P, about 1.8:1, against the 2.0:1 male floor | No date: the daily ration | Vet | Open |
 | [Q13](#q13-dry-matter-intake-and-reference-weights) Dry-matter intake and reference weights behind every automatic ration | No date: every automatic ration | Nutritionist | Open |
+| [Q14](#q14-does-bought-in-kid-and-pregnancies-from-unrecorded-services) Does bought in kid: pre-kidding dose dates, the quarantine protocol's doses and ration for a pregnant arrival | The first doe recorded pregnant from an off-farm or unrecorded service | Vet, nutritionist | Open |
 | [Known gap](#known-gap-a-vet-set-next-due-date-on-an-already-primed-animal) Vet date on a primed animal | The first such date | Owner, vet | Open |
 
 ## Replaces items 5 and 6 of the health-03 hand-off
@@ -152,10 +153,10 @@ book values, to confirm with a feed-lab Ca + P test (Q11, Q12).
 | Recipe | Ca:P | Floor | Limestone (kg per 100 kg as fed) | Fed to |
 | --- | --- | --- | --- | --- |
 | FATTENING_50_50 | 2.20 | 2.0 | 1.5 | MALE_KIDS from day 91 (or of unknown age) |
-| LACTATING_60_40 | 1.82 | 1.5 | 1.0 | FOUNDATION, PREGNANCY_LATE, DELIVERY, RECOVERY (the does), FEMALE_KIDS, MALE_KIDS days 61–90 |
+| LACTATING_60_40 | 1.82 | 1.5 | 1.0 | FOUNDATION, PREGNANCY_LATE, DELIVERY, RECOVERY (the does), FEMALE_KIDS, MALE_KIDS days 61–90, QUARANTINE (a doe from gestation day 100, or nursing kids born there, after the dry-stover days 1–3) |
 | MAINTENANCE_75_25 | 1.21 | none | none | BREEDING (the bucks, and the does), QUARANTINE after the dry-stover days 1–3, PREGNANCY_EARLY, RESTING until day 10 |
 | FLUSH_70_30 | 1.51 | 1.5 | 0.5 | RESTING from day 10 |
-| CREEP | 1.60 | 1.5 | 1.5 | RECOVERY (the kids with their dam) |
+| CREEP | 1.60 | 1.5 | 1.5 | RECOVERY (the kids with their dam), QUARANTINE (kids born there) |
 <!-- /checked:ca-p -->
 
 **Dry-matter intake and reference weights** (`BUCKET_DMI_PCT_BW`, `BUCKET_REFERENCE_WEIGHT_KG`
@@ -642,8 +643,8 @@ Ca:P is about 1.8:1 (the recipes page shows 1.82), above its own floor of 1.5:1 
 concentrate (`MIN_CA_P_MALE_RATION` in `backend/app/models/feed_rules.py`), which only the
 finisher is held to. It carries salt and 1.0 kg of limestone per 100 kg but no urine
 acidifier, because does eat it too: it is also the ration of FOUNDATION (released
-purchases, males among them), PREGNANCY_LATE, DELIVERY, RECOVERY (the does) and
-FEMALE_KIDS.
+purchases, males among them), PREGNANCY_LATE, DELIVERY, RECOVERY (the does),
+FEMALE_KIDS and, in QUARANTINE, a doe late in pregnancy or nursing kids born there (Q14).
 
 **Options.**
 
@@ -702,6 +703,51 @@ is often 15–20%, which would make the true as-fed need higher.
 **Who decides.** A nutritionist, with the owner.
 
 **Answer.** Open. A feeding follow-up changes the values.
+
+### Q14. Does bought in kid and pregnancies from unrecorded services
+
+**Current behaviour.** A doe bought already pregnant, or covered by the seller's or a
+neighbour's buck, is recorded as a confirmed pregnancy from an estimated service date
+(`record_unrecorded_service_pregnancy` in `backend/app/services/breeding.py`, breeding-01).
+She gets the scan path's pre-kidding duties (`_schedule_pregnancy_duties` in
+`backend/app/services/breeding.py`), but none is dated before the day she is recorded:
+
+- The first ET + TT dose is due 40 days before the expected kidding, or on the day she is
+  recorded if that is later.
+- The booster is due 25 days before the expected kidding, but no sooner than 15 days after
+  the first dose (`PRE_KIDDING_BOOSTER_GAP_DAYS` in `backend/app/services/breeding.py`). It
+  is dropped when that leaves it inside the last 14 days before the expected kidding
+  (`PRE_KIDDING_BOOSTER_MIN_LEAD_DAYS` in `backend/app/services/breeding.py`). A doe
+  recorded at gestation day 122 or later gets one dose, due that day.
+- The birthing-kit check moves up to the day she is recorded; only the kidding-watch days
+  still ahead are created. The kidding due date is never moved.
+- A confirmation must come at least 25 days after the estimated service
+  (`MIN_CONFIRMATION_GESTATION_DAYS` in `backend/app/services/breeding.py`).
+
+A doe still in quarantine also follows her purchase batch's 45-day protocol
+(`_QUARANTINE_PROTOCOL` in `backend/app/models/helpers.py`), and nothing links it to her
+pregnancy: the day-4 deworming (albendazole), the day-10 PPR and day-30 Goat Pox live
+vaccines, and the day-20 ET + Tetanus dose, which can fall within days of her pre-kidding
+ET + TT. In quarantine, a doe from gestation day 100, or nursing kids born there, is fed
+LACTATING_60_40 after the dry-stover days 1–3, at the quarantine bucket's amount, and a kid
+born there gets the creep ramp (`recipe_for_context` in `backend/app/models/feed_rules.py`).
+
+**Options.**
+
+- Confirm these dates and doses.
+- Change the pre-kidding rule for a late arrival: for example, give no first dose in the
+  last 14 days, or count the quarantine's day-20 ET + Tetanus dose as the first pre-kidding
+  dose (a follow-up then skips the duplicate).
+- Leave a doe recorded pregnant out of the quarantine's albendazole and live-vaccine doses,
+  or give them on the vet's word only.
+- Feed a pregnant or nursing doe in quarantine the PREGNANCY_LATE or RECOVERY amount rather
+  than the quarantine amount.
+
+**Deadline.** The first doe recorded pregnant from an off-farm or unrecorded service.
+
+**Who decides.** The farm vet (the doses), with a nutritionist (the quarantine ration).
+
+**Answer.** Open.
 
 ### Known gap. A vet-set next-due date on an already primed animal
 

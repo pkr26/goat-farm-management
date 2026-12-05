@@ -18,6 +18,10 @@ TransitionContext = Literal[
     "history_override",
     "breeding",
     "ultrasound",
+    # breeding-01: a pregnancy recorded from an off-farm or unrecorded service
+    # places the doe by gestation day (services.breeding
+    # .record_unrecorded_service_pregnancy). Workflow-only.
+    "pregnancy_record",
     "quarantine_release",
     "delivery",
     "kidding",
@@ -39,12 +43,40 @@ LEGAL_BUCKET_TRANSITIONS: dict[tuple[str, str], frozenset[str]] = {
     # protocol series and no release duty were ever generated for it) which
     # would otherwise be stuck in the bucket for good.
     (Bucket.QUARANTINE.value, Bucket.FOUNDATION.value): frozenset({"manual", "quarantine_release"}),
+    # breeding-01: the batch release places each animal where it belongs. A
+    # doe bought in kid goes to the pregnancy bucket of her gestation day, a
+    # dam that kidded in quarantine to RECOVERY with the kids born there, and
+    # a kid born there whose dam is gone to its kid pen. Release-only: a kid
+    # born in quarantine cannot be moved out by hand, and a batch animal
+    # leaves only through the guarded day-45 duty.
+    (Bucket.QUARANTINE.value, Bucket.PREGNANCY_EARLY.value): frozenset({"quarantine_release"}),
+    (Bucket.QUARANTINE.value, Bucket.PREGNANCY_LATE.value): frozenset({"quarantine_release"}),
+    (Bucket.QUARANTINE.value, Bucket.DELIVERY.value): frozenset({"quarantine_release"}),
+    (Bucket.QUARANTINE.value, Bucket.RECOVERY.value): frozenset({"quarantine_release"}),
+    (Bucket.QUARANTINE.value, Bucket.MALE_KIDS.value): frozenset({"quarantine_release"}),
+    (Bucket.QUARANTINE.value, Bucket.FEMALE_KIDS.value): frozenset({"quarantine_release"}),
     (Bucket.FOUNDATION.value, Bucket.BREEDING.value): frozenset({"manual", "breeding"}),
     (Bucket.FEMALE_KIDS.value, Bucket.FOUNDATION.value): frozenset({"manual"}),
     (Bucket.FEMALE_KIDS.value, Bucket.BREEDING.value): frozenset({"manual", "breeding"}),
     (Bucket.MALE_KIDS.value, Bucket.BREEDING.value): frozenset({"manual"}),
     (Bucket.RESTING.value, Bucket.BREEDING.value): frozenset({"manual", "breeding"}),
-    (Bucket.BREEDING.value, Bucket.PREGNANCY_EARLY.value): frozenset({"ultrasound"}),
+    (Bucket.BREEDING.value, Bucket.PREGNANCY_EARLY.value): frozenset(
+        {"ultrasound", "pregnancy_record"}
+    ),
+    # breeding-01: a pregnancy from an off-farm or unrecorded service places a
+    # doe outside the reproductive workflow by gestation day. Workflow-only;
+    # no manual edge, so the manual move matrix is unchanged.
+    (Bucket.BREEDING.value, Bucket.PREGNANCY_LATE.value): frozenset({"pregnancy_record"}),
+    (Bucket.BREEDING.value, Bucket.DELIVERY.value): frozenset({"pregnancy_record"}),
+    (Bucket.FOUNDATION.value, Bucket.PREGNANCY_EARLY.value): frozenset({"pregnancy_record"}),
+    (Bucket.FOUNDATION.value, Bucket.PREGNANCY_LATE.value): frozenset({"pregnancy_record"}),
+    (Bucket.FOUNDATION.value, Bucket.DELIVERY.value): frozenset({"pregnancy_record"}),
+    (Bucket.FEMALE_KIDS.value, Bucket.PREGNANCY_EARLY.value): frozenset({"pregnancy_record"}),
+    (Bucket.FEMALE_KIDS.value, Bucket.PREGNANCY_LATE.value): frozenset({"pregnancy_record"}),
+    (Bucket.FEMALE_KIDS.value, Bucket.DELIVERY.value): frozenset({"pregnancy_record"}),
+    (Bucket.RESTING.value, Bucket.PREGNANCY_EARLY.value): frozenset({"pregnancy_record"}),
+    (Bucket.RESTING.value, Bucket.PREGNANCY_LATE.value): frozenset({"pregnancy_record"}),
+    (Bucket.RESTING.value, Bucket.DELIVERY.value): frozenset({"pregnancy_record"}),
     (Bucket.PREGNANCY_EARLY.value, Bucket.PREGNANCY_LATE.value): frozenset({"manual"}),
     (Bucket.PREGNANCY_EARLY.value, Bucket.DELIVERY.value): frozenset({"delivery"}),
     (Bucket.PREGNANCY_LATE.value, Bucket.DELIVERY.value): frozenset({"manual", "delivery"}),

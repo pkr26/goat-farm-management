@@ -243,6 +243,33 @@ describe("AnimalProfilePage guards", () => {
       expect(notes).toHaveClass("text-muted-foreground");
     });
 
+    it("links a doe bought pregnant to the pregnancy record dialog (breeding-01)", async () => {
+      useProfileHandler(
+        profileWith({ current_bucket: "QUARANTINE", source: "PURCHASED", is_currently_pregnant: false }),
+      );
+      await renderProfile();
+      expect(screen.getByTestId("animal-record-pregnancy")).toHaveAttribute(
+        "href",
+        "/breeding?record_pregnancy=1&tag=G-001",
+      );
+    });
+
+    it("offers no pregnancy record for a doe already pregnant, a buck, or without breeding.manage", async () => {
+      // ANIMAL is in PREGNANCY_EARLY already.
+      const first = await renderProfile();
+      expect(screen.queryByTestId("animal-record-pregnancy")).not.toBeInTheDocument();
+      first.unmount();
+      useProfileHandler(profileWith({ sex: "M", current_bucket: "FOUNDATION" }));
+      const second = await renderProfile();
+      expect(screen.queryByTestId("animal-record-pregnancy")).not.toBeInTheDocument();
+      second.unmount();
+      server.use(permissionsHandler(["animals.view", "breeding.view"]));
+      useProfileHandler(profileWith({ current_bucket: "FOUNDATION" }));
+      await renderProfile();
+      expect(screen.getByText(/Breeding history/)).toBeInTheDocument();
+      expect(screen.queryByTestId("animal-record-pregnancy")).not.toBeInTheDocument();
+    });
+
     it("shows the breeding empty state instead of an empty list", async () => {
       await renderProfile();
 

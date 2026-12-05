@@ -205,3 +205,37 @@ describe("BreedingPage records with no herd buck — Telugu", () => {
     );
   });
 });
+
+describe("BreedingPage pregnancy from an off-farm or unrecorded service — Telugu (breeding-01)", () => {
+  it("renders the dialog's labels, modes and errors in Telugu", async () => {
+    window.localStorage.setItem(LANGUAGE_STORAGE_KEY, "te");
+    const user = userEvent.setup();
+    renderWithProviders(
+      <LanguageProvider>
+        <BreedingPage />
+      </LanguageProvider>,
+    );
+    await user.click(
+      await screen.findByRole("button", { name: translate("te", "breeding.pregnancy.open") }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: translate("te", "breeding.pregnancy.title"),
+    });
+    expect(within(dialog).getByRole("button", { name: "ఆడ మేక *" })).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(translate("te", "breeding.pregnancy.mode.monthsPregnant")),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByLabelText(translate("te", "breeding.pregnancy.confirmedOnLabel")),
+    ).toBeInTheDocument();
+    await user.click(
+      within(dialog).getByRole("button", { name: translate("te", "breeding.pregnancy.submit") }),
+    );
+    expect(
+      await within(dialog).findByText(
+        translate("te", "breeding.pregnancy.validation.selectDoe", { noun: "ఆడ మేక" }),
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByText("Record pregnancy")).not.toBeInTheDocument();
+  });
+});

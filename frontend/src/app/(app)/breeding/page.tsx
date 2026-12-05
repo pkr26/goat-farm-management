@@ -4,7 +4,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
-import { CircleCheckBig, Clock, HeartHandshake, Plus } from "lucide-react";
+import { Baby, CircleCheckBig, Clock, HeartHandshake, Plus } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
@@ -33,6 +33,10 @@ import { PermissionGate } from "@/components/permission-gate";
 import { StaleDataNotice } from "@/components/stale-data-notice";
 import { PaginationControls } from "@/components/pagination-controls";
 import { StatusBadge } from "@/components/status-badge";
+import {
+  UnrecordedPregnancyDialog,
+  type PregnancyDoePrefill,
+} from "@/components/unrecorded-pregnancy-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -117,6 +121,28 @@ function OutcomeBadge({ outcome, language }: { outcome: string; language: Langua
       {enumLabel("outcome", outcome, language)}
     </StatusBadge>
   );
+}
+
+/** breeding-01: a pregnancy recorded from an off-farm or unrecorded service
+ * carries an estimated service date, not an observed one. */
+function EstimatedDateBadge({ record }: { record: BreedingRecordOut }) {
+  const t = useT();
+  if (!record.service_date_estimated) return null;
+  return (
+    <Badge
+      variant="secondary"
+      data-testid="breeding-estimated-badge"
+      title={t("breeding.pregnancy.estimatedBadgeHint")}
+      className="ml-1.5"
+    >
+      {t("breeding.pregnancy.estimatedBadge")}
+    </Badge>
+  );
+}
+
+/** The register's cycle cell: an estimated pregnancy is no herd heat cycle. */
+function cycleText(record: BreedingRecordOut): string {
+  return record.service_date_estimated ? "—" : String(record.heat_cycle_number);
 }
 
 /** breeding-09 (fe-livestock-7): the register's sire. Only a herd buck has a
@@ -1023,6 +1049,7 @@ function BreedingPageContent({ perms }: { perms: PermissionsState }) {
   const canManage = can("breeding.manage");
   const canViewAnimals = can("animals.view");
   const [newOpen, setNewOpen] = useState(false);
+  const [pregnancyOpen, setPregnancyOpen] = useState(false);
   const [ultrasoundFor, setUltrasoundFor] = useState<BreedingRecordOut | null>(null);
   const [lossFor, setLossFor] = useState<BreedingRecordOut | null>(null);
   // Remember which URL intent was dismissed, not a page-lifetime boolean:
@@ -1034,6 +1061,21 @@ function BreedingPageContent({ perms }: { perms: PermissionsState }) {
   // to window.location during the first render.
   const searchParams = useSearchParams();
   const requestedUltrasoundId = parsePositiveId(searchParams.get("ultrasound_id"));
+  // breeding-01: the animal profile's "record pregnancy" link names the doe.
+  const requestedPregnancyDoeId = parsePositiveId(searchParams.get("record_pregnancy"));
+  const requestedPregnancyTag = searchParams.get("tag")?.trim() ?? "";
+  const pregnancyPrefill: PregnancyDoePrefill | null =
+    requestedPregnancyDoeId !== null && requestedPregnancyTag
+      ? { id: requestedPregnancyDoeId, tag: requestedPregnancyTag }
+      : null;
+  const [dismissedPregnancyLink, setDismissedPregnancyLink] = useState<number | null>(null);
+  const pregnancyLinkOpen =
+    canManage &&
+    pregnancyPrefill !== null &&
+    dismissedPregnancyLink !== pregnancyPrefill.id &&
+    !newOpen &&
+    !ultrasoundFor &&
+    !lossFor;
   const [offset, setOffset] = useState(0);
   const limit = 50;
   const query = useBreedingListApiBreedingGet(
@@ -1080,6 +1122,7 @@ function BreedingPageContent({ perms }: { perms: PermissionsState }) {
     dismissedPrefillId !== requestedUltrasoundId &&
     !lossFor &&
     !newOpen &&
+    !pregnancyOpen &&
     requestedRecord?.outcome === "PENDING"
       ? requestedRecord
       : null;
@@ -1198,10 +1241,20 @@ function BreedingPageContent({ perms }: { perms: PermissionsState }) {
         description={t("breeding.description")}
         actions={
           canManage ? (
-            <Button onClick={() => setNewOpen(true)}>
-              <Plus />
-              {t("breeding.add")}
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="outline"
+                data-testid="record-pregnancy-open"
+                onClick={() => setPregnancyOpen(true)}
+              >
+                <Baby />
+                {t("breeding.pregnancy.open")}
+              </Button>
+              <Button onClick={() => setNewOpen(true)}>
+                <Plus />
+                {t("breeding.add")}
+              </Button>
+            </div>
           ) : undefined
         }
       />
@@ -1273,7 +1326,10 @@ function BreedingPageContent({ perms }: { perms: PermissionsState }) {
             {payload.records.map((r) => (
               <div key={r.id} className="space-y-2 rounded-xl border bg-card p-3 shadow-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-medium">{formatDate(r.breeding_date)}</span>
+                  <span className="font-medium">
+                    {formatDate(r.breeding_date)}
+                    <EstimatedDateBadge record={r} />
+                  </span>
                   <OutcomeBadge outcome={r.outcome} language={language} />
                 </div>
                 <p className="text-sm">
@@ -1288,7 +1344,7 @@ function BreedingPageContent({ perms }: { perms: PermissionsState }) {
                   <SireLabel record={r} canViewAnimals={canViewAnimals} />
                 </p>
                 <p className="text-xs text-muted-foreground tabular-nums">
-                  {t("breeding.card.cycle", { number: r.heat_cycle_number })} ·{" "}
+                  {t("breeding.card.cycle", { number: cycleText(r) })} ·{" "}
                   {r.ultrasound_done ? (
                     <>{t("breeding.card.ultrasoundDone")}</>
                   ) : r.ultrasound_date ? (
@@ -1354,7 +1410,10 @@ function BreedingPageContent({ perms }: { perms: PermissionsState }) {
             <TableBody>
               {payload.records.map((r) => (
                 <TableRow key={r.id}>
-                  <TableCell>{formatDate(r.breeding_date)}</TableCell>
+                  <TableCell>
+                    {formatDate(r.breeding_date)}
+                    <EstimatedDateBadge record={r} />
+                  </TableCell>
                   <TableCell>
                     {canViewAnimals ? (
                       <Link href={`/animals/${r.doe_id}`} className="text-primary underline">
@@ -1367,7 +1426,7 @@ function BreedingPageContent({ perms }: { perms: PermissionsState }) {
                   <TableCell>
                     <SireLabel record={r} canViewAnimals={canViewAnimals} />
                   </TableCell>
-                  <TableCell>{r.heat_cycle_number}</TableCell>
+                  <TableCell>{cycleText(r)}</TableCell>
                   <TableCell>
                     {r.ultrasound_done ? (
                       <span className="inline-flex items-center gap-1 text-success">
@@ -1432,6 +1491,19 @@ function BreedingPageContent({ perms }: { perms: PermissionsState }) {
         </DataTableCard>
       )}
 
+      {canManage && (
+        <UnrecordedPregnancyDialog
+          key={pregnancyLinkOpen ? `link-${pregnancyPrefill?.id}` : "header"}
+          open={pregnancyOpen || pregnancyLinkOpen}
+          onOpenChange={(open) => {
+            setPregnancyOpen(open);
+            if (!open && pregnancyPrefill !== null) setDismissedPregnancyLink(pregnancyPrefill.id);
+          }}
+          isOwner={perms.isOwner}
+          prefill={pregnancyLinkOpen ? pregnancyPrefill : null}
+          onSaved={refresh}
+        />
+      )}
       {canManage && (
         <NewBreedingDialog
           open={newOpen}

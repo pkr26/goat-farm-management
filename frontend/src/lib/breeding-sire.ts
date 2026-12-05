@@ -30,7 +30,8 @@ export interface SireDisplay {
 export type SireFields = Pick<
   BreedingRecordOut,
   "buck_id" | "buck_tag" | "method" | "semen_sire_name"
->;
+> &
+  Partial<Pick<BreedingRecordOut, "external_sire_note" | "external_sire_breed">>;
 
 /** The semen buck's recorded name, or null when none (or only blanks) was kept. */
 export function semenSireName(record: Pick<BreedingRecordOut, "semen_sire_name">): string | null {
@@ -57,9 +58,16 @@ export function sireDisplay(record: SireFields, t: TFn, language: Language): Sir
       methodLabel,
     };
   }
+  // breeding-01: what the farm knows about an off-farm buck (the seller's
+  // buck, a neighbour's) is free text the owner or manager typed.
+  const note = record.external_sire_note?.trim() || null;
+  const breed = record.external_sire_breed?.trim() || null;
+  const named = note
+    ? t("breeding.sire.offFarmNamed", { noun: t("breeding.noun.male"), note })
+    : t("breeding.sire.offFarm", { noun: t("breeding.noun.male") });
   return {
     kind: "offFarm",
-    label: t("breeding.sire.offFarm", { noun: t("breeding.noun.male") }),
+    label: breed ? `${named} · ${breed}` : named,
     href: null,
     methodLabel: null,
   };

@@ -4,8 +4,10 @@ import secrets
 from datetime import date, timedelta
 from typing import TypedDict
 
-from sqlalchemy import func, literal, select
+from sqlalchemy import and_, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import InstrumentedAttribute
+from sqlalchemy.sql.elements import ColumnElement
 
 from ..models import (
     HISTORY_OVERRIDE_REASON_PREFIX,
@@ -35,7 +37,12 @@ from ._common import (
     _load_doe,
     _pending_tasks_for,
 )
-from .animals import _tag_exists, move_animal
+from .animals import (
+    _tag_exists,
+    awaits_batch_release,
+    born_in_quarantine_clause,
+    move_animal,
+)
 
 # Per-litter early-life parasite checks (health-03). Plain HEALTH_CHECK
 # duties linked to the pregnancy, not to the dam: the dam's death or sale
@@ -49,6 +56,51 @@ KID_LITTER_CHECK_KEYS = (KID_COCCIDIOSIS_CHECK_KEY, KID_WEANING_PARASITE_CHECK_K
 # kidding pen from about 3 weeks): the template catalogue's anti-coccidial
 # drench is due at 1 month. The check precedes the peak.
 KID_COCCIDIOSIS_CHECK_DAY = 28
+
+
+# Where a kid lives with its dam until weaning: RECOVERY, or QUARANTINE for a
+# litter born to a doe still in her purchase quarantine (breeding-01).
+DEPENDENT_KID_BUCKETS = (Bucket.RECOVERY.value, Bucket.QUARANTINE.value)
+
+
+def left_dams_care_clause(
+    animal_id: ColumnElement[int] | InstrumentedAttribute[int] | int,
+) -> ColumnElement[bool]:
+    """A recorded move that took ``animal_id`` out of its dam's care.
+
+    Out of RECOVERY (weaning, an orphan's early wean), or out of QUARANTINE to
+    anywhere but RECOVERY: the batch release moves a dam's quarantine-born
+    kids to RECOVERY with her (breeding-01), which is no weaning, while an
+    orphan's release to the kid pens is. History overrides are corrections,
+    never proof of weaning.
+    """
+    return and_(
+        BucketMove.animal_id == animal_id,
+        or_(
+            BucketMove.from_bucket == Bucket.RECOVERY.value,
+            and_(
+                BucketMove.from_bucket == Bucket.QUARANTINE.value,
+                BucketMove.to_bucket != Bucket.RECOVERY.value,
+            ),
+        ),
+        func.coalesce(BucketMove.reason, "").not_like(f"{HISTORY_OVERRIDE_REASON_PREFIX}%"),
+    )
+
+
+def _in_dams_care_clause() -> ColumnElement[bool]:
+    """``Animal`` is a kid still in its dam's care, waiting for its weaning.
+
+    In RECOVERY with no recorded move out of her care (left_dams_care_clause),
+    or born in her purchase quarantine and never out of it since
+    (born_in_quarantine_clause, breeding-01). A kid an owner put into the
+    quarantine pen by a history override is neither: as before breeding-01,
+    only RECOVERY holds the litter of a dam outside her batch quarantine.
+    """
+    left_care = select(BucketMove.id).where(left_dams_care_clause(Animal.id)).correlate(Animal)
+    return or_(
+        and_(Animal.current_bucket == Bucket.RECOVERY.value, ~left_care.exists()),
+        born_in_quarantine_clause(),
+    )
 
 
 class InputShapeError(ValueError):
@@ -117,13 +169,40 @@ async def record_kidding(
         raise ValueError(f"{doe.tag_number} is {doe.status.lower()} — cannot record a kidding")
     profile = GOAT_PROFILE
     gestation = (kidding_date - br.breeding_date).days
-    if not profile.min_gestation_days <= gestation <= profile.max_gestation_days:
+    if br.service_date_estimated:
+        # breeding-01: the service date is an estimate (the seller's "months
+        # pregnant", an expected date, a scan's foetal age), often weeks off.
+        # The kidding is anchored on what the farm did observe, the
+        # confirmation: on or after it and within the longest goat gestation
+        # of it. The 100-day floor would refuse a real kidding whenever the
+        # estimate was too late.
+        confirmed_on = br.ultrasound_result_date or br.breeding_date
+        latest = confirmed_on + timedelta(days=profile.max_gestation_days)
+        if not confirmed_on <= kidding_date <= latest:
+            raise InputShapeError(
+                f"A kidding for this pregnancy (confirmed {confirmed_on.isoformat()}, "
+                "service date estimated) must be dated from its confirmation to "
+                f"{profile.max_gestation_days} days after it ({latest.isoformat()})"
+            )
+    elif not profile.min_gestation_days <= gestation <= profile.max_gestation_days:
         # As deterministic an input-shape error as an over-cap litter: the request's own date is
         # absurd, no raced state is involved.
         raise InputShapeError(
             f"Delivery date implies a {gestation}-day gestation — goat "
             f"gestation is ~{profile.gestation_days} days (accepted window "
             f"{profile.min_gestation_days}–{profile.max_gestation_days} days)"
+        )
+    # breeding-01: a doe bought in kid can deliver during her 45-day
+    # quarantine. She and her kids stay there (the kids are born into it) and
+    # her purchase batch's release moves them on together. A doe in the
+    # quarantine pen with no release pending (a home-bred doe, or one released
+    # long ago, isolated there by an owner's override) has nothing to move
+    # her kids out, so, as before breeding-01, she is moved out first.
+    in_quarantine = doe.current_bucket == Bucket.QUARANTINE.value
+    if in_quarantine and not await awaits_batch_release(db, doe):
+        raise ValueError(
+            f"{doe.tag_number} is in quarantine with no purchase-batch release pending — "
+            "move her out of quarantine before recording the kidding"
         )
     # A doe cannot deliver before the scan that confirmed she was carrying.
     # The loss path enforces the same ordering (mark_aborted plus the
@@ -268,8 +347,9 @@ async def record_kidding(
         # retain an Animal record in DEAD state for lineage and mortality
         # traceability, while keeping it out of the active herd.
         if kid["status"] != KidStatus.STILLBORN.value:
-            # Kids stay with the doe in RECOVERY until weaning.
-            born_bucket = Bucket.RECOVERY.value
+            # Kids stay with the doe in RECOVERY until weaning (in quarantine
+            # while she is there, breeding-01).
+            born_bucket = Bucket.QUARANTINE.value if in_quarantine else Bucket.RECOVERY.value
             animal = Animal(
                 farm_id=farm.id,
                 tag_number=tag,
@@ -310,19 +390,22 @@ async def record_kidding(
             entry.animal_id = animal.id
 
     # Doe goes to RECOVERY (fresh pen) whether she was in DELIVERY or still
-    # in PREGNANCY_LATE.
-    move_animal(
-        db,
-        doe,
-        Bucket.RECOVERY.value,
-        "Kidded",
-        created_by_id=created_by_id,
-        context="kidding",
-        reference_date=kidding_date,
-        # Delivery is an authoritative lifecycle fact. A hold remains active,
-        # but it must not leave the doe classified as pregnant after delivery.
-        allow_restricted_reclassification=True,
-    )
+    # in PREGNANCY_LATE. A doe still in quarantine stays there with her kids
+    # until her batch's release (breeding-01).
+    if not in_quarantine:
+        move_animal(
+            db,
+            doe,
+            Bucket.RECOVERY.value,
+            "Kidded",
+            created_by_id=created_by_id,
+            context="kidding",
+            reference_date=kidding_date,
+            # Delivery is an authoritative lifecycle fact. A hold remains
+            # active, but it must not leave the doe classified as pregnant
+            # after delivery.
+            allow_restricted_reclassification=True,
+        )
 
     # Locked + re-checked like the leftover skip below: a concurrent user-skip
     # of the KIDDING_DUE duty (the skip endpoint allows form-linked duties)
@@ -586,22 +669,18 @@ async def replan_dam_after_last_kid_death(
     # round-trip the birth bucket without the kid ever weaning. So the test
     # is "left the birth cohort for any reason that is not a history
     # override". Kids are born into RECOVERY (with the dam) and only the
-    # weaning duty (or a manual move) ever takes them out.
-    if child.current_bucket != Bucket.RECOVERY.value:
+    # weaning duty (or a manual move) ever takes them out. A dam that kids in
+    # her purchase quarantine (breeding-01) keeps her kids there until her
+    # batch's release moves them to RECOVERY with her, which is no weaning;
+    # a kid an owner later put in the quarantine pen is no such kid.
+    if child.current_bucket not in DEPENDENT_KID_BUCKETS:
         return False
-    birth_cohorts = (Bucket.RECOVERY.value,)
-    weaned_out = (
+    in_dams_care = (
         await db.execute(
-            select(BucketMove.id)
-            .where(
-                BucketMove.animal_id == child.id,
-                BucketMove.from_bucket.in_(birth_cohorts),
-                func.coalesce(BucketMove.reason, "").not_like(f"{HISTORY_OVERRIDE_REASON_PREFIX}%"),
-            )
-            .limit(1)
+            select(Animal.id).where(Animal.id == child.id, _in_dams_care_clause()).limit(1)
         )
     ).scalar_one_or_none()
-    if weaned_out is not None:
+    if in_dams_care is None:
         return False
     entry = (
         await db.execute(
@@ -664,11 +743,14 @@ async def replan_dam_after_last_kid_death(
 
     now = utcnow()
 
-    if (
-        dam is None
-        or dam.status != AnimalStatus.ACTIVE.value
-        or dam.current_bucket != Bucket.RECOVERY.value
-    ):
+    if dam is None or dam.status != AnimalStatus.ACTIVE.value:
+        return False
+    # Her litter's plan runs from RECOVERY, or from her purchase quarantine
+    # while its release is pending (breeding-01): the release takes her to
+    # RECOVERY, where the postpartum duty below moves her on. A dam the owner
+    # isolated in the quarantine pen by override keeps the plan she has, as
+    # before breeding-01: her weaning duty still completes from there.
+    if dam.current_bucket != Bucket.RECOVERY.value and not await awaits_batch_release(db, dam):
         return False
 
     for task in await _pending_tasks_for(
@@ -708,17 +790,7 @@ async def replan_dam_after_last_kid_death(
                 Animal.dam_id == dam.id,
                 Animal.id != child.id,
                 Animal.status == AnimalStatus.ACTIVE.value,
-                Animal.current_bucket == Bucket.RECOVERY.value,
-                ~select(BucketMove.id)
-                .where(
-                    BucketMove.animal_id == Animal.id,
-                    BucketMove.from_bucket == Bucket.RECOVERY.value,
-                    func.coalesce(BucketMove.reason, "").not_like(
-                        f"{HISTORY_OVERRIDE_REASON_PREFIX}%"
-                    ),
-                )
-                .correlate(Animal)
-                .exists(),
+                _in_dams_care_clause(),
             )
             .limit(1)
         )

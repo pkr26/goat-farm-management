@@ -144,10 +144,25 @@ def recipe_for_context(
     bucket_days: int,
     *,
     is_dependent_kid: bool = False,
+    late_pregnant_or_nursing: bool = False,
 ) -> str:
-    """Recipe rules over only the four fields today's plan actually needs."""
+    """Recipe rules over only the four fields today's plan actually needs.
+
+    breeding-01 (quarantine): a doe bought in kid can be late in pregnancy
+    or kid during her 45 days. ``is_dependent_kid`` there is a young kid born
+    in quarantine that has never left it (its creep line, never the adult
+    ration or the arrival stover); a farm-born animal put into quarantine
+    later is not one. ``late_pregnant_or_nursing`` is a doe at gestation day
+    100 or later, or nursing kids born there, who gets the late-pregnancy and
+    lactation ration of PREGNANCY_LATE and RECOVERY once the arrival rest
+    days (dry roughage only) are over.
+    """
     if bucket == Bucket.QUARANTINE.value:
-        return DRY_ROUGHAGE if bucket_days < 3 else "MAINTENANCE_75_25"
+        if is_dependent_kid:
+            return "CREEP"
+        if bucket_days < 3:
+            return DRY_ROUGHAGE
+        return "LACTATING_60_40" if late_pregnant_or_nursing else "MAINTENANCE_75_25"
     if bucket == Bucket.RECOVERY.value and is_dependent_kid:
         # A kid still with its dam gets the creep line, never the doe's full
         # lactating TMR (~4-5x a kid's intake) — weaning overdue included
@@ -523,8 +538,9 @@ def recipe_has_urinary_acidifier(ingredients: Iterable[str]) -> bool:
 #   ~10-day dry-off), on the postpartum exit when her kids died (in full
 #   milk) and after an abortion (a late one can bring her into milk).
 # - QUARANTINE and FOUNDATION: every purchased animal passes QUARANTINE and
-#   is released to FOUNDATION, and the purchase records no pregnancy, so a
-#   doe bought in kid (common at Telangana markets) carries it through both.
+#   was released to FOUNDATION. A doe bought in kid (common at Telangana
+#   markets) is now recorded pregnant (breeding-01) and can kid in
+#   quarantine, and one not yet recorded carries her pregnancy through both.
 # Not included: MALE_KIDS holds males only (bucket_transition_error refuses
 # a female) and is the finisher's own pen; FEMALE_KIDS holds weaned females
 # that were never served (a service first moves a doe to BREEDING) and have

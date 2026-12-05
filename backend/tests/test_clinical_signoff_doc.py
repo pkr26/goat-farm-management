@@ -154,7 +154,9 @@ REQUIRED_CONSTANTS = frozenset(
 )
 # hfu-18 added Q11 (MAINTENANCE_75_25 limestone), Q12 (the 61-90-day male
 # ration's Ca:P) and Q13 (intake percentages and reference weights).
-DECISIONS = (*(f"Q{number}" for number in range(1, 14)), "Known gap")
+# breeding-01 added Q14 (does bought in kid: pre-kidding dates, the quarantine
+# protocol's doses and ration).
+DECISIONS = (*(f"Q{number}" for number in range(1, 15)), "Known gap")
 DECISION_FIELDS = ("Current behaviour", "Options", "Deadline", "Who decides", "Answer")
 
 # The sign-off item that replaces items 5 and 6 of the health-03 hand-off.
@@ -904,8 +906,9 @@ def test_the_intro_counts_the_checked_tables() -> None:
 
 def buckets_fed_each_recipe() -> dict[str, frozenset[str]]:
     """Every bucket recipe_for_context feeds each recipe to, over the days in
-    the bucket, a male kid's age either side of day 90, an unknown age and
-    a kid still with its dam."""
+    the bucket, a male kid's age either side of day 90, an unknown age, a
+    kid still with its dam and (breeding-01) a doe late in pregnancy or
+    nursing in quarantine."""
     reference = date(2027, 1, 1)
     fed: dict[str, set[str]] = {}
     ages = (None, GOAT_PROFILE.weaning_days + 1, 90, 91, 400)
@@ -914,10 +917,16 @@ def buckets_fed_each_recipe() -> dict[str, frozenset[str]]:
             for age_days in ages:
                 born = None if age_days is None else reference - timedelta(days=age_days)
                 for dependent in (False, True):
-                    recipe = recipe_for_context(
-                        bucket.value, born, reference, bucket_days, is_dependent_kid=dependent
-                    )
-                    fed.setdefault(recipe, set()).add(bucket.value)
+                    for late_or_nursing in (False, True):
+                        recipe = recipe_for_context(
+                            bucket.value,
+                            born,
+                            reference,
+                            bucket_days,
+                            is_dependent_kid=dependent,
+                            late_pregnant_or_nursing=late_or_nursing,
+                        )
+                        fed.setdefault(recipe, set()).add(bucket.value)
     return {recipe: frozenset(buckets) for recipe, buckets in fed.items()}
 
 
@@ -1272,3 +1281,42 @@ def test_the_domain_models_core_vaccines_state_the_et_hs_rounds_age_gate() -> No
         f"HS (first dose {hs_age:g} months) (the May ET + HS round lists kids from {gate} months; "
         "see [Clinical sign-off](clinical-signoff.md#q5-hs-and-ccpp-for-kids) Q5)"
     ) in domain
+
+
+def test_q14_states_the_pregnant_arrival_rules_the_code_applies() -> None:
+    """breeding-01. Q14's numbers are the constants the late-recorded
+    pregnancy's duty dates use, and its one-dose threshold is what those
+    constants give."""
+    from app.services.breeding import (
+        MIN_CONFIRMATION_GESTATION_DAYS,
+        PRE_KIDDING_BOOSTER_GAP_DAYS,
+        PRE_KIDDING_BOOSTER_LEAD_DAYS,
+        PRE_KIDDING_BOOSTER_MIN_LEAD_DAYS,
+        PRE_KIDDING_VACCINE_LEAD_DAYS,
+    )
+
+    current = squash(decision_fields("Q14")["Current behaviour"])
+    for phrase in (
+        f"due {PRE_KIDDING_VACCINE_LEAD_DAYS} days before the expected kidding",
+        f"due {PRE_KIDDING_BOOSTER_LEAD_DAYS} days before the expected kidding",
+        f"no sooner than {PRE_KIDDING_BOOSTER_GAP_DAYS} days after the first dose",
+        f"inside the last {PRE_KIDDING_BOOSTER_MIN_LEAD_DAYS} days before the expected kidding",
+        f"at least {MIN_CONFIRMATION_GESTATION_DAYS} days after the estimated service",
+        "LACTATING_60_40 after the dry-stover days 1–3",
+    ):
+        assert phrase in current, f"Q14 lacks {phrase!r}"
+    # The first gestation day at which the booster no longer fits.
+    gestation = GOAT_PROFILE.gestation_days
+    one_dose_from = next(
+        day
+        for day in range(gestation)
+        if max(
+            gestation - PRE_KIDDING_BOOSTER_LEAD_DAYS - day,
+            max(gestation - PRE_KIDDING_VACCINE_LEAD_DAYS - day, 0) + PRE_KIDDING_BOOSTER_GAP_DAYS,
+        )
+        > gestation - PRE_KIDDING_BOOSTER_MIN_LEAD_DAYS - day
+    )
+    assert f"recorded at gestation day {one_dose_from} or later gets one dose" in current
+    fed = buckets_fed_each_recipe()
+    assert Bucket.QUARANTINE.value in fed["LACTATING_60_40"]
+    assert Bucket.QUARANTINE.value in fed["CREEP"]

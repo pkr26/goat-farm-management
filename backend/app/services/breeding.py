@@ -26,12 +26,15 @@ from ..models import (
     HealthEvent,
     KiddingRecord,
     MovementRestrictionAction,
+    ServiceOrigin,
+    Task,
     TaskCategory,
     TaskStatus,
     WeightRecord,
     expected_kidding_date,
     planned_ultrasound_date,
 )
+from ..models.helpers import herd_recorded_service_clause
 from ..models.species import GOAT_PROFILE
 from ..utils import DEFAULT_BUSINESS_TIMEZONE, add_months, today, utcnow
 from ._common import (
@@ -43,7 +46,7 @@ from ._common import (
     _pending_tasks_for,
     _schedule_rebreed,
 )
-from .animals import move_animal
+from .animals import awaits_batch_release, move_animal, pending_batch_release_clause
 from .health import PRE_KIDDING_VACCINE_TITLE
 from .kidding import LitterSizeError
 
@@ -60,7 +63,9 @@ class BreedingChronologyError(ValueError):
 
 logger = logging.getLogger(__name__)
 
-BreedingCandidateKind = Literal["doe", "buck"]
+# "pregnancy_record" lists the does a pregnancy from an off-farm or
+# unrecorded service can be recorded for (breeding-01).
+BreedingCandidateKind = Literal["doe", "buck", "pregnancy_record"]
 
 # Upper bound of BreedingRecord.heat_cycle_number (ck_breeding_records_heat_cycle
 # and the BreedingCreateIn Field bound both cap the column at 99).
@@ -79,6 +84,40 @@ EARLIEST_RETURN_TO_HEAT_DAYS = 18
 # generator here and the completion guard in services/tasks.py can never
 # disagree about which day the duty stands for.
 PREGNANCY_LATE_MOVE_DAYS_BEFORE_EKD = GOAT_PROFILE.gestation_days - GOAT_PROFILE.pregnancy_late_day
+# Gestation day of the DELIVERY move (EKD - 15 = day 135 for goats).
+DELIVERY_MOVE_GESTATION_DAY = GOAT_PROFILE.gestation_days - GOAT_PROFILE.prepartum_move_lead_days
+
+# Pre-kidding ET+TT: the first dose is due 40 days before the expected
+# kidding and its booster 25 days before, 15 days apart (the seeded template
+# promises two doses 15 days apart). The scan path dates them exactly there.
+PRE_KIDDING_VACCINE_LEAD_DAYS = 40
+PRE_KIDDING_BOOSTER_LEAD_DAYS = 25
+PRE_KIDDING_BOOSTER_GAP_DAYS = PRE_KIDDING_VACCINE_LEAD_DAYS - PRE_KIDDING_BOOSTER_LEAD_DAYS
+# breeding-01: a pregnancy recorded late (a doe bought in kid) dates no duty in
+# the past. Its booster still follows the first dose by the template's 15 days,
+# and is dropped when that would leave it inside the last 14 days before the
+# expected kidding, too late to raise the colostrum's antibodies (vet sign-off
+# item, docs/clinical-signoff.md).
+PRE_KIDDING_BOOSTER_MIN_LEAD_DAYS = 14
+
+# breeding-01: the earliest a pregnancy can be confirmed after its service
+# (transrectal ultrasound from about day 25). A "confirmation" closer to the
+# estimated service date describes no observable pregnancy.
+MIN_CONFIRMATION_GESTATION_DAYS = 25
+
+# Buckets a doe may be in when a pregnancy from an off-farm or unrecorded
+# service is recorded: a bought doe still in quarantine, or any doe outside
+# the reproductive workflow (pregnancy, delivery and recovery buckets already
+# carry a pregnancy or a litter; MALE_KIDS holds males only).
+UNRECORDED_SERVICE_BUCKETS: frozenset[str] = frozenset(
+    {
+        Bucket.QUARANTINE.value,
+        Bucket.FOUNDATION.value,
+        Bucket.FEMALE_KIDS.value,
+        Bucket.RESTING.value,
+        Bucket.BREEDING.value,
+    }
+)
 
 
 # ``tasks.title`` is VARCHAR(MAX_TASK_TITLE_LENGTH): a generated title that
@@ -88,6 +127,20 @@ PREGNANCY_LATE_MOVE_DAYS_BEFORE_EKD = GOAT_PROFILE.gestation_days - GOAT_PROFILE
 def _fit_generated_title(prefix: str, tag: str, suffix: str) -> str:
     budget = MAX_TASK_TITLE_LENGTH - len(prefix) - len(suffix)
     return f"{prefix}{tag[: max(budget, 0)]}{suffix}"
+
+
+def pregnancy_bucket_for(gestation_day: int) -> str:
+    """The pregnancy bucket a doe belongs in on ``gestation_day`` (breeding-01).
+
+    The same calendar the scan path's pen-move duties walk: PREGNANCY_EARLY
+    until gestation day 100 (the ration step-up), PREGNANCY_LATE until day 135
+    (EKD - 15, the move to the kidding pen), DELIVERY from then on.
+    """
+    if gestation_day < GOAT_PROFILE.pregnancy_late_day:
+        return Bucket.PREGNANCY_EARLY.value
+    if gestation_day < DELIVERY_MOVE_GESTATION_DAY:
+        return Bucket.PREGNANCY_LATE.value
+    return Bucket.DELIVERY.value
 
 
 def _latest_weight_as_of(reference_date: date) -> ColumnElement[float]:
@@ -307,7 +360,6 @@ def _candidate_filters(
             _latest_weight_as_of(reference_date) >= profile.min_sire_breeding_weight_kg,
         )
 
-    age_cutoff = add_months(reference_date, -profile.min_breeding_age_months)
     unresolved_pregnancy = (
         select(BreedingRecord.id)
         .outerjoin(KiddingRecord, KiddingRecord.breeding_record_id == BreedingRecord.id)
@@ -325,6 +377,40 @@ def _candidate_filters(
         .correlate(Animal)
         .exists()
     )
+    if kind == "pregnancy_record":
+        # A pregnancy is a fact, not a mating decision: no age, weight or
+        # hold gate, only a live doe who carries no open service or pregnancy
+        # yet, in a bucket the record can start from. A doe in quarantine must
+        # belong to a purchase batch whose release is still pending, which
+        # places her (and any kids she has there); one with no release coming
+        # (entered straight into quarantine, or isolated there by an owner's
+        # override) is moved out first (record_unrecorded_service_pregnancy).
+        kidded_since_purchase = (
+            select(KiddingRecord.id)
+            .where(
+                KiddingRecord.farm_id == farm_id,
+                KiddingRecord.doe_id == Animal.id,
+                KiddingRecord.date >= Animal.purchase_date,
+            )
+            .correlate(Animal)
+            .exists()
+        )
+        return (
+            Animal.farm_id == farm_id,
+            Animal.status == AnimalStatus.ACTIVE.value,
+            Animal.sex == "F",
+            Animal.current_bucket.in_(sorted(UNRECORDED_SERVICE_BUCKETS)),
+            or_(
+                Animal.current_bucket != Bucket.QUARANTINE.value,
+                and_(
+                    Animal.purchase_batch_id.is_not(None),
+                    pending_batch_release_clause(Animal.farm_id, Animal.purchase_batch_id),
+                    ~kidded_since_purchase,
+                ),
+            ),
+            ~unresolved_pregnancy,
+        )
+    age_cutoff = add_months(reference_date, -profile.min_breeding_age_months)
     return (
         Animal.farm_id == farm_id,
         Animal.status == AnimalStatus.ACTIVE.value,
@@ -543,7 +629,8 @@ async def _buck_open_service_count(db: AsyncSession, farm_id: int, buck_id: int)
     The SPEC's 1-buck-per-20-does mating policy is enforced on this counter:
     a sire whose open services already equal ``BUCK_DOE_RATIO`` is over-used,
     concentrating genetics and overworking the buck. The count is bounded by
-    the ratio check itself, so it stays a cheap aggregate.
+    the ratio check itself, so it stays a cheap aggregate. Only services
+    observed on the farm count (``herd_recorded_service_clause``).
     """
     count = (
         await db.execute(
@@ -553,6 +640,10 @@ async def _buck_open_service_count(db: AsyncSession, farm_id: int, buck_id: int)
             .where(
                 BreedingRecord.farm_id == farm_id,
                 BreedingRecord.buck_id == buck_id,
+                # An owner-recorded pregnancy by a herd buck from an estimated
+                # date (breeding-01, onboarding) is a service from the past,
+                # not current work for the buck.
+                herd_recorded_service_clause(),
                 or_(
                     BreedingRecord.outcome == BreedingOutcome.PENDING.value,
                     and_(
@@ -891,6 +982,443 @@ async def create_breeding_record(
     return br
 
 
+async def _add_pen_move_duty(
+    db: AsyncSession, br: BreedingRecord, doe: Animal, ekd: date, *, to_late: bool
+) -> None:
+    """One pregnancy pen-move duty: the gestation-day-100 ration step-up
+    (PREGNANCY_LATE, EKD - 50) or the move to the kidding pen (DELIVERY,
+    EKD - 15). services/tasks.complete_task recognises each by its due date,
+    so the date is always the exact calendar one, never clamped."""
+    if to_late:
+        # Ration step-up at gestation day 100 (EKD - 50): the EARLY->LATE pen
+        # move the seeded bucket definitions promise. Kept breeding-linked so
+        # the kidding-time sweep (and mark_aborted) cancels it if the doe
+        # delivers or the pregnancy is lost first.
+        due = ekd - timedelta(days=PREGNANCY_LATE_MOVE_DAYS_BEFORE_EKD)
+        await _add_task(
+            db,
+            br.farm_id,
+            f"Move {doe.tag_number} to PREGNANCY_LATE (gestation day 100 — ration step-up)",
+            due,
+            TaskCategory.BUCKET_MOVE,
+            animal_id=doe.id,
+            breeding_record_id=br.id,
+            title_key="move_to_pregnancy_late",
+            title_args={"tag": doe.tag_number, "due_date": due.isoformat()},
+        )
+        return
+    due = ekd - timedelta(days=GOAT_PROFILE.prepartum_move_lead_days)
+    await _add_task(
+        db,
+        br.farm_id,
+        f"Move {doe.tag_number} to DELIVERY (kidding in ~2 weeks)",
+        due,
+        TaskCategory.BUCKET_MOVE,
+        animal_id=doe.id,
+        breeding_record_id=br.id,
+        title_key="move_to_delivery",
+        title_args={
+            "tag": doe.tag_number,
+            "kidding_date": ekd.isoformat(),
+            "due_date": due.isoformat(),
+        },
+    )
+
+
+async def _schedule_pregnancy_duties(
+    db: AsyncSession,
+    br: BreedingRecord,
+    doe: Animal,
+    ekd: date,
+    *,
+    as_of: date | None = None,
+    defer_pen_moves: bool = False,
+) -> None:
+    """The pre-kidding duty set of a confirmed pregnancy.
+
+    Vaccines (ET+TT and its booster), the DELIVERY move, the day-100
+    PREGNANCY_LATE move, the birthing-kit check, a daily kidding watch over
+    the last week and the kidding due date.
+
+    The scan path (``as_of`` None) dates every duty on its calendar day and
+    creates them in exactly this order (pinned by
+    test_mutation38_livestock_pregnancy_duty_calendar).
+
+    A pregnancy recorded late from an off-farm or unrecorded service
+    (breeding-01) passes ``as_of``, the day it is recorded, and nothing is
+    dated before it: the first ET+TT dose and the kit check move up to
+    ``as_of``; the booster still follows the first dose by
+    PRE_KIDDING_BOOSTER_GAP_DAYS and is dropped when that leaves it within
+    PRE_KIDDING_BOOSTER_MIN_LEAD_DAYS of the expected kidding; only the watch
+    days still ahead are created; and a pen move is created only while it is
+    still ahead (a doe already past it is placed in its bucket directly).
+    ``defer_pen_moves`` (a doe in quarantine) creates no pen move at all: the
+    quarantine release places her and schedules the ones then still ahead
+    (schedule_remaining_pregnancy_moves). The kidding due date is never
+    moved: an overdue one is the honest signal that she is past her date.
+    """
+    profile = GOAT_PROFILE
+    vaccine_due = ekd - timedelta(days=PRE_KIDDING_VACCINE_LEAD_DAYS)
+    calendar_booster_due = ekd - timedelta(days=PRE_KIDDING_BOOSTER_LEAD_DAYS)
+    booster_due: date | None = calendar_booster_due
+    kit_due = ekd - timedelta(days=profile.birthing_kit_lead_days)
+    if as_of is not None:
+        vaccine_due = max(vaccine_due, as_of)
+        spaced_booster_due = max(
+            calendar_booster_due, vaccine_due + timedelta(days=PRE_KIDDING_BOOSTER_GAP_DAYS)
+        )
+        booster_due = (
+            None
+            if spaced_booster_due > ekd - timedelta(days=PRE_KIDDING_BOOSTER_MIN_LEAD_DAYS)
+            else spaced_booster_due
+        )
+        kit_due = max(kit_due, as_of)
+    await _add_task(
+        db,
+        br.farm_id,
+        f"{PRE_KIDDING_VACCINE_TITLE}: {doe.tag_number}",
+        vaccine_due,
+        TaskCategory.VACCINE,
+        animal_id=doe.id,
+        breeding_record_id=br.id,
+        title_key="pre_kidding_vaccine",
+        title_args={
+            "tag": doe.tag_number,
+            "due_date": vaccine_due.isoformat(),
+        },
+    )
+    # The seeded ET+TT template promises two doses 15 days apart;
+    # the booster closes that gap (primary + booster pre-kidding).
+    if booster_due is not None:
+        await _add_task(
+            db,
+            br.farm_id,
+            f"{PRE_KIDDING_VACCINE_TITLE} booster: {doe.tag_number}",
+            booster_due,
+            TaskCategory.VACCINE,
+            animal_id=doe.id,
+            breeding_record_id=br.id,
+            title_key="pre_kidding_vaccine_booster",
+            title_args={
+                "tag": doe.tag_number,
+                "due_date": booster_due.isoformat(),
+            },
+        )
+    if not defer_pen_moves:
+        delivery_move_due = ekd - timedelta(days=profile.prepartum_move_lead_days)
+        late_move_due = ekd - timedelta(days=PREGNANCY_LATE_MOVE_DAYS_BEFORE_EKD)
+        if as_of is None or delivery_move_due > as_of:
+            await _add_pen_move_duty(db, br, doe, ekd, to_late=False)
+        if as_of is None or late_move_due > as_of:
+            await _add_pen_move_duty(db, br, doe, ekd, to_late=True)
+    # The birthing kit must exist before the first kid does. The checklist
+    # is the duty's operational content, so the tag is the fitted part (see
+    # _fit_generated_title) and the due date is the compact farm-facing
+    # date the task board already sorts on.
+    await _add_task(
+        db,
+        br.farm_id,
+        _fit_generated_title(
+            "Birthing kit check: ",
+            doe.tag_number,
+            f" due {ekd.strftime('%d-%m')} — 7% iodine+cup, towels, disinfected "
+            "scissors, lubricant, gloves, lamp, thermometer, tube+syringe, "
+            "colostrum+electrolytes, weigh sling, ear tags+applicator",
+        ),
+        kit_due,
+        TaskCategory.BIRTHING_KIT,
+        animal_id=doe.id,
+        breeding_record_id=br.id,
+        title_key="birthing_kit_check",
+        title_args={
+            "tag": doe.tag_number,
+            "kidding_date": ekd.isoformat(),
+            "due_date": kit_due.isoformat(),
+        },
+    )
+    # One watch duty per day across the final week: the kidding window
+    # opens at 145 days (EKD − 5), and the signs (udder fill, tail-head
+    # ligaments, vulva discharge) are only meaningful as a daily look.
+    # The due-day duty additionally carries the dystocia escalation rule
+    # (assist after 30 min of straining without progress; vet if not
+    # corrected in 15–20 min) — the one day labor can actually start.
+    for watch_offset in range(profile.kidding_watch_start_days, -1, -1):
+        watch_due = ekd - timedelta(days=watch_offset)
+        if as_of is not None and watch_due < as_of:
+            continue
+        if watch_offset == 0:
+            watch_suffix = (
+                f" (due {ekd.strftime('%d-%m')}) — labor watch through the night; "
+                "assist after 30 min straining w/o progress; "
+                "call vet if 15–20 min unresolved"
+            )
+        else:
+            watch_suffix = (
+                f" (due {ekd.strftime('%d-%m')}) — check udder fill, tail-head "
+                "ligaments, vulva discharge"
+            )
+        await _add_task(
+            db,
+            br.farm_id,
+            _fit_generated_title("Kidding watch: ", doe.tag_number, watch_suffix),
+            watch_due,
+            TaskCategory.KIDDING_WATCH,
+            animal_id=doe.id,
+            breeding_record_id=br.id,
+            title_key="kidding_watch",
+            title_args={
+                "tag": doe.tag_number,
+                "kidding_date": ekd.isoformat(),
+                "days_before": watch_offset,
+                "due_date": watch_due.isoformat(),
+            },
+        )
+    await _add_task(
+        db,
+        br.farm_id,
+        f"Kidding due: {doe.tag_number}",
+        ekd,
+        TaskCategory.KIDDING_DUE,
+        animal_id=doe.id,
+        breeding_record_id=br.id,
+        title_key="kidding_due",
+        title_args={"tag": doe.tag_number, "due_date": ekd.isoformat()},
+    )
+
+
+async def schedule_remaining_pregnancy_moves(
+    db: AsyncSession, br: BreedingRecord, doe: Animal, as_of: date
+) -> None:
+    """Create the pen-move duties still ahead of ``as_of`` for a pregnancy
+    whose moves were deferred while the doe was in quarantine (breeding-01).
+
+    Called by the quarantine release once it has placed her by gestation day
+    (pregnancy_bucket_for): the day-100 step-up while she is still before day
+    100, the DELIVERY move while she is still before day 135. A move duty
+    this pregnancy already has (in any state) is never added twice.
+    """
+    if br.expected_kidding_date is None:
+        return
+    ekd = br.expected_kidding_date
+    existing = set(
+        (
+            await db.execute(
+                select(Task.title_key).where(
+                    Task.farm_id == br.farm_id,
+                    Task.breeding_record_id == br.id,
+                    Task.category == TaskCategory.BUCKET_MOVE.value,
+                )
+            )
+        ).scalars()
+    )
+    if (
+        "move_to_delivery" not in existing
+        and ekd - timedelta(days=GOAT_PROFILE.prepartum_move_lead_days) > as_of
+    ):
+        await _add_pen_move_duty(db, br, doe, ekd, to_late=False)
+    if (
+        "move_to_pregnancy_late" not in existing
+        and ekd - timedelta(days=PREGNANCY_LATE_MOVE_DAYS_BEFORE_EKD) > as_of
+    ):
+        await _add_pen_move_duty(db, br, doe, ekd, to_late=True)
+
+
+async def _kidded_since_purchase(db: AsyncSession, doe: Animal) -> bool:
+    """Whether a bought doe has a kidding dated on or after her purchase."""
+    if doe.purchase_date is None:
+        return False
+    found = (
+        await db.execute(
+            select(KiddingRecord.id)
+            .where(
+                KiddingRecord.farm_id == doe.farm_id,
+                KiddingRecord.doe_id == doe.id,
+                KiddingRecord.date >= doe.purchase_date,
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    return found is not None
+
+
+async def record_unrecorded_service_pregnancy(
+    db: AsyncSession,
+    farm: Farm,
+    doe: Animal,
+    buck: Animal | None,
+    *,
+    estimated_service_date: date,
+    confirmed_on: date,
+    recorded_on: date,
+    kid_count: int | None,
+    external_sire_note: str | None,
+    external_sire_breed: str | None,
+    has_open_breeding: bool,
+    created_by_id: int | None = None,
+) -> BreedingRecord:
+    """Record a pregnancy from an off-farm or unrecorded service (breeding-01).
+
+    A doe bought already in kid, covered by the seller's or a neighbour's
+    buck (``buck`` None: an EXTERNAL service), or found pregnant by a herd
+    buck when an existing herd is onboarded (``buck`` set, owner only: a HERD
+    service with an estimated date). The row is created CONFIRMED_PREGNANT on
+    ``confirmed_on`` (its scan, or the seller's word checked on arrival) with
+    the expected kidding ``estimated_service_date`` + 150 days.
+
+    Deliberately not applied: the herd-sire gates (the buck need not be
+    ACTIVE, weighed or in a breeding bucket), the 1:20 buck cap, the
+    inbreeding fence (the mating already happened) and the purchase-date
+    fence on the service date (a doe bought in kid was served before she
+    arrived). Applied: a live doe in a bucket the record can start from, no
+    open service or pregnancy, a service after her birth and after her
+    latest reproductive event and its voluntary waiting period, a
+    confirmation on or after her purchase and at least
+    MIN_CONFIRMATION_GESTATION_DAYS after the service, and a service no
+    longer ago than the longest goat gestation.
+
+    Outside quarantine she moves at once to the pregnancy bucket of her
+    gestation day on ``recorded_on``; in quarantine she stays, and the batch
+    release places her. The caller holds the doe's (and the buck's) row lock
+    and decides who may record it (api/breeding.py).
+    """
+    profile = GOAT_PROFILE
+    if doe.sex != "F":
+        raise ValueError(f"{doe.tag_number} is not a doe — only a doe can carry a pregnancy")
+    if doe.status != AnimalStatus.ACTIVE.value:
+        raise ValueError(f"{doe.tag_number} is {doe.status.lower()} — cannot record a pregnancy")
+    if doe.current_bucket not in UNRECORDED_SERVICE_BUCKETS:
+        raise ValueError(
+            f"{doe.tag_number} is in {doe.current_bucket} — a pregnancy can be recorded "
+            "only for a doe in QUARANTINE, FOUNDATION, FEMALE_KIDS, RESTING or BREEDING"
+        )
+    if doe.current_bucket == Bucket.QUARANTINE.value and not await awaits_batch_release(db, doe):
+        # No batch release will ever place her or any kids she has in
+        # quarantine (a home-bred doe the owner isolated there, say); the
+        # move out of quarantine is open to her.
+        raise ValueError(
+            f"{doe.tag_number} is in quarantine with no purchase-batch release pending — move "
+            "her out of quarantine first, then record the pregnancy"
+        )
+    if has_open_breeding:
+        raise ValueError(f"{doe.tag_number} already has an unresolved breeding/pregnancy")
+    if doe.current_bucket == Bucket.QUARANTINE.value and await _kidded_since_purchase(db, doe):
+        # She kidded during her quarantine: her batch's release takes her (and
+        # her kids) to RECOVERY, whose weaning or postpartum duty is her way
+        # on. A new pregnancy is recorded after that release.
+        raise ValueError(
+            f"{doe.tag_number} kidded during her quarantine — record a new pregnancy after "
+            "her batch's quarantine release"
+        )
+    if buck is not None and (buck.sex != "M" or buck.id == doe.id):
+        raise ValueError("The named herd sire must be a buck")
+    if estimated_service_date > confirmed_on:
+        raise BreedingChronologyError(
+            "The pregnancy cannot be confirmed before its estimated service date"
+        )
+    if (confirmed_on - estimated_service_date).days < MIN_CONFIRMATION_GESTATION_DAYS:
+        raise BreedingChronologyError(
+            "A pregnancy can be confirmed only from about day "
+            f"{MIN_CONFIRMATION_GESTATION_DAYS} after the service — check the "
+            "estimated service date"
+        )
+    if (recorded_on - estimated_service_date).days > profile.max_gestation_days:
+        raise BreedingChronologyError(
+            f"An estimated service more than {profile.max_gestation_days} days ago is "
+            "longer than any goat gestation — check the estimate"
+        )
+    for animal, role in ((doe, "Doe"), (buck, "Buck")):
+        if (
+            animal is not None
+            and animal.effective_dob is not None
+            and estimated_service_date <= animal.effective_dob
+        ):
+            raise BreedingChronologyError(
+                f"{role} breeding chronology cannot predate its recorded birth date"
+            )
+    if doe.purchase_date is not None and confirmed_on < doe.purchase_date:
+        raise BreedingChronologyError(
+            "The pregnancy confirmation cannot predate the doe's recorded purchase date"
+        )
+    latest_boundary = await _latest_doe_reproductive_boundary(db, farm.id, doe.id)
+    if latest_boundary is not None and estimated_service_date <= latest_boundary:
+        raise ValueError(
+            f"The estimated service must be after {doe.tag_number}'s latest reproductive "
+            f"event on {latest_boundary.isoformat()}"
+        )
+    latest_calving = await _latest_kidding_date(db, farm.id, doe.id)
+    if latest_calving is not None:
+        vwp_floor = latest_calving + timedelta(days=profile.voluntary_waiting_days)
+        if estimated_service_date < vwp_floor:
+            raise ValueError(
+                f"{doe.tag_number} is inside the {profile.voluntary_waiting_days}-day "
+                f"voluntary waiting period after her {profile.parturition} on "
+                f"{latest_calving.isoformat()} — the estimated service cannot be "
+                f"before {vwp_floor.isoformat()}"
+            )
+    if kid_count is not None and not 1 <= kid_count <= profile.max_litter_size:
+        raise LitterSizeError(
+            f"A goat pregnancy cannot carry more than "
+            f"{profile.max_litter_size} kids (detected {kid_count})"
+        )
+
+    ekd = expected_kidding_date(estimated_service_date)
+    br = BreedingRecord(
+        farm_id=farm.id,
+        doe_id=doe.id,
+        buck_id=buck.id if buck is not None else None,
+        semen_sire_name=None,
+        service_origin=(
+            ServiceOrigin.HERD.value if buck is not None else ServiceOrigin.EXTERNAL.value
+        ),
+        service_date_estimated=True,
+        external_sire_note=(external_sire_note or "").strip() or None if buck is None else None,
+        external_sire_breed=(external_sire_breed or "").strip() or None if buck is None else None,
+        breeding_date=estimated_service_date,
+        method=BreedingMethod.NATURAL.value,
+        # No herd cycle: the service happened off the farm's record.
+        heat_cycle_number=1,
+        ultrasound_date=confirmed_on,
+        ultrasound_result_date=confirmed_on,
+        ultrasound_done=True,
+        pregnant=True,
+        kid_count_detected=kid_count,
+        expected_kidding_date=ekd,
+        outcome=BreedingOutcome.CONFIRMED_PREGNANT.value,
+        created_by_id=created_by_id,
+    )
+    db.add(br)
+    await db.flush()
+    doe.cull_candidate = False  # she conceived — previous failures forgiven
+    # A pending re-breeding prompt is answered: she is pregnant.
+    for task in await _pending_tasks_for(
+        db, farm.id, for_update=True, animal_id=doe.id, category=TaskCategory.REBREED.value
+    ):
+        if task.status == TaskStatus.PENDING.value:
+            task.status = TaskStatus.DONE.value
+            task.completed_by_id = created_by_id
+            task.completed_at = utcnow()
+            _clear_task_rejection(task)
+    in_quarantine = doe.current_bucket == Bucket.QUARANTINE.value
+    if not in_quarantine:
+        move_animal(
+            db,
+            doe,
+            pregnancy_bucket_for((recorded_on - estimated_service_date).days),
+            "Pregnancy recorded (off-farm or unrecorded service)",
+            created_by_id=created_by_id,
+            context="pregnancy_record",
+            reference_date=recorded_on,
+            # Like the scan path: the pregnancy fact and its feed/lifecycle
+            # cohort are committed together, a hold or not.
+            allow_restricted_reclassification=True,
+        )
+    await _schedule_pregnancy_duties(
+        db, br, doe, ekd, as_of=recorded_on, defer_pen_moves=in_quarantine
+    )
+    await db.flush()
+    return br
+
+
 async def record_ultrasound_result(
     db: AsyncSession,
     br: BreedingRecord,
@@ -1048,139 +1576,7 @@ async def record_ultrasound_result(
             # be committed atomically in the same transaction.
             allow_restricted_reclassification=True,
         )
-        await _add_task(
-            db,
-            br.farm_id,
-            f"{PRE_KIDDING_VACCINE_TITLE}: {doe.tag_number}",
-            ekd - timedelta(days=40),
-            TaskCategory.VACCINE,
-            animal_id=doe.id,
-            breeding_record_id=br.id,
-            title_key="pre_kidding_vaccine",
-            title_args={
-                "tag": doe.tag_number,
-                "due_date": (ekd - timedelta(days=40)).isoformat(),
-            },
-        )
-        # The seeded ET+TT template promises two doses 15 days apart;
-        # the booster closes that gap (primary + booster pre-kidding).
-        await _add_task(
-            db,
-            br.farm_id,
-            f"{PRE_KIDDING_VACCINE_TITLE} booster: {doe.tag_number}",
-            ekd - timedelta(days=25),
-            TaskCategory.VACCINE,
-            animal_id=doe.id,
-            breeding_record_id=br.id,
-            title_key="pre_kidding_vaccine_booster",
-            title_args={
-                "tag": doe.tag_number,
-                "due_date": (ekd - timedelta(days=25)).isoformat(),
-            },
-        )
-        await _add_task(
-            db,
-            br.farm_id,
-            f"Move {doe.tag_number} to DELIVERY (kidding in ~2 weeks)",
-            ekd - timedelta(days=15),
-            TaskCategory.BUCKET_MOVE,
-            animal_id=doe.id,
-            breeding_record_id=br.id,
-            title_key="move_to_delivery",
-            title_args={
-                "tag": doe.tag_number,
-                "kidding_date": ekd.isoformat(),
-                "due_date": (ekd - timedelta(days=15)).isoformat(),
-            },
-        )
-        # Ration step-up at gestation day 100 (EKD − 50): the EARLY→LATE pen
-        # move the seeded bucket definitions promise. Kept breeding-linked so
-        # the kidding-time sweep (and mark_aborted) cancels it if the doe
-        # delivers or the pregnancy is lost first.
-        await _add_task(
-            db,
-            br.farm_id,
-            f"Move {doe.tag_number} to PREGNANCY_LATE (gestation day 100 — ration step-up)",
-            ekd - timedelta(days=PREGNANCY_LATE_MOVE_DAYS_BEFORE_EKD),
-            TaskCategory.BUCKET_MOVE,
-            animal_id=doe.id,
-            breeding_record_id=br.id,
-            title_key="move_to_pregnancy_late",
-            title_args={
-                "tag": doe.tag_number,
-                "due_date": (ekd - timedelta(days=PREGNANCY_LATE_MOVE_DAYS_BEFORE_EKD)).isoformat(),
-            },
-        )
-        # The birthing kit must exist before the first kid does. The checklist
-        # is the duty's operational content, so the tag is the fitted part (see
-        # _fit_generated_title) and the due date is the compact farm-facing
-        # date the task board already sorts on.
-        await _add_task(
-            db,
-            br.farm_id,
-            _fit_generated_title(
-                "Birthing kit check: ",
-                doe.tag_number,
-                f" due {ekd.strftime('%d-%m')} — 7% iodine+cup, towels, disinfected "
-                "scissors, lubricant, gloves, lamp, thermometer, tube+syringe, "
-                "colostrum+electrolytes, weigh sling, ear tags+applicator",
-            ),
-            ekd - timedelta(days=profile.birthing_kit_lead_days),
-            TaskCategory.BIRTHING_KIT,
-            animal_id=doe.id,
-            breeding_record_id=br.id,
-            title_key="birthing_kit_check",
-            title_args={
-                "tag": doe.tag_number,
-                "kidding_date": ekd.isoformat(),
-                "due_date": (ekd - timedelta(days=profile.birthing_kit_lead_days)).isoformat(),
-            },
-        )
-        # One watch duty per day across the final week: the kidding window
-        # opens at 145 days (EKD − 5), and the signs (udder fill, tail-head
-        # ligaments, vulva discharge) are only meaningful as a daily look.
-        # The due-day duty additionally carries the dystocia escalation rule
-        # (assist after 30 min of straining without progress; vet if not
-        # corrected in 15–20 min) — the one day labor can actually start.
-        for watch_offset in range(profile.kidding_watch_start_days, -1, -1):
-            if watch_offset == 0:
-                watch_suffix = (
-                    f" (due {ekd.strftime('%d-%m')}) — labor watch through the night; "
-                    "assist after 30 min straining w/o progress; "
-                    "call vet if 15–20 min unresolved"
-                )
-            else:
-                watch_suffix = (
-                    f" (due {ekd.strftime('%d-%m')}) — check udder fill, tail-head "
-                    "ligaments, vulva discharge"
-                )
-            await _add_task(
-                db,
-                br.farm_id,
-                _fit_generated_title("Kidding watch: ", doe.tag_number, watch_suffix),
-                ekd - timedelta(days=watch_offset),
-                TaskCategory.KIDDING_WATCH,
-                animal_id=doe.id,
-                breeding_record_id=br.id,
-                title_key="kidding_watch",
-                title_args={
-                    "tag": doe.tag_number,
-                    "kidding_date": ekd.isoformat(),
-                    "days_before": watch_offset,
-                    "due_date": (ekd - timedelta(days=watch_offset)).isoformat(),
-                },
-            )
-        await _add_task(
-            db,
-            br.farm_id,
-            f"Kidding due: {doe.tag_number}",
-            ekd,
-            TaskCategory.KIDDING_DUE,
-            animal_id=doe.id,
-            breeding_record_id=br.id,
-            title_key="kidding_due",
-            title_args={"tag": doe.tag_number, "due_date": ekd.isoformat()},
-        )
+        await _schedule_pregnancy_duties(db, br, doe, ekd)
     else:
         br.outcome = BreedingOutcome.FAILED.value
         # Sessions run autoflush=False: flush so _update_cull_candidate's
@@ -1304,18 +1700,23 @@ async def mark_aborted(
     br.loss_recorded_at = utcnow()
     doe = await _load_doe(db, br)
     if doe.status == AnimalStatus.ACTIVE.value:
-        move_animal(
-            db,
-            doe,
-            Bucket.RESTING.value,
-            "Pregnancy aborted",
-            created_by_id=recorded_by_id,
-            context="abortion",
-            reference_date=loss_date,
-            # This is a domain reclassification caused by the recorded loss,
-            # not a health clearance or an operator-requested movement.
-            allow_restricted_reclassification=True,
-        )
+        # breeding-01: a doe bought in kid who loses the pregnancy while still
+        # in quarantine stays there (the batch release decides where she goes,
+        # and QUARANTINE has no RESTING exit); her rest still starts at the
+        # loss, so the re-breeding prompt below is scheduled all the same.
+        if doe.current_bucket != Bucket.QUARANTINE.value:
+            move_animal(
+                db,
+                doe,
+                Bucket.RESTING.value,
+                "Pregnancy aborted",
+                created_by_id=recorded_by_id,
+                context="abortion",
+                reference_date=loss_date,
+                # This is a domain reclassification caused by the recorded
+                # loss, not a health clearance or an operator-requested move.
+                allow_restricted_reclassification=True,
+            )
         # an abortion is the third RESTING entry, and the only one that never prompted the next
         # service — the doe silently dropped off the breeding board. Her rest starts at the loss, so
         # the re-breeding duty follows the same flush window as weaning and the no-survivor

@@ -2,7 +2,7 @@
 
 import math
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
 from typing import Any
 
@@ -16,6 +16,8 @@ from ..models import (
     SHIFT_SPLIT,
     Animal,
     AnimalStatus,
+    BreedingOutcome,
+    BreedingRecord,
     Bucket,
     BucketDefinition,
     BucketFeedSetting,
@@ -30,6 +32,7 @@ from ..models import (
     FeedRecipe,
     FeedRecipeLine,
     IngredientCategory,
+    KiddingRecord,
     Sex,
     Transaction,
     TransactionCategory,
@@ -61,6 +64,7 @@ from ..models.feed_rules import (
 )
 from ..models.species import GOAT_PROFILE
 from ..utils import DEFAULT_BUSINESS_TIMEZONE, MONEY_QUANTUM, money, today, utcnow
+from .animals import born_in_quarantine_clause
 from .feed_reorder import sync_feed_reorder_duty
 
 KG_QUANTUM = Decimal("0.001")
@@ -419,10 +423,53 @@ async def feeding_plan_with_rations(
             )
         ),
     )
+    # breeding-01: a doe bought in kid can be late in pregnancy, or kid,
+    # during her 45-day quarantine. A young kid born there that has never
+    # left it (born_in_quarantine_clause) is on creep with or without its
+    # dam, never on the adult ration or the arrival stover. A farm-born
+    # animal put into quarantine later (an owner's override, say to isolate
+    # a coughing grower) is no such kid: it gets the quarantine ration, as
+    # before. A doe nursing kids born there, or at gestation day 100 or
+    # later of an open pregnancy, gets the late-pregnancy and lactation
+    # ration once the arrival rest days are over (recipe_for_context twin).
+    quarantine_kid = and_(born_in_quarantine_clause(), age_days < DEPENDENT_KID_MAX_AGE_DAYS)
+    nursing_kid = aliased(Animal)
+    nursing_in_quarantine = exists(
+        select(1).where(
+            nursing_kid.dam_id == Animal.id,
+            nursing_kid.farm_id == farm.id,
+            nursing_kid.status == AnimalStatus.ACTIVE.value,
+            born_in_quarantine_clause(nursing_kid),
+            func.coalesce(
+                ref - func.coalesce(nursing_kid.date_of_birth, nursing_kid.estimated_dob), 999
+            )
+            < DEPENDENT_KID_MAX_AGE_DAYS,
+        )
+    )
+    late_pregnancy = exists(
+        select(1)
+        .select_from(BreedingRecord)
+        .outerjoin(KiddingRecord, KiddingRecord.breeding_record_id == BreedingRecord.id)
+        .where(
+            BreedingRecord.farm_id == farm.id,
+            BreedingRecord.doe_id == Animal.id,
+            BreedingRecord.outcome == BreedingOutcome.CONFIRMED_PREGNANT.value,
+            KiddingRecord.id.is_(None),
+            BreedingRecord.breeding_date <= ref - timedelta(days=GOAT_PROFILE.pregnancy_late_day),
+        )
+    )
     recipe_code = case(
+        (
+            (bucket == Bucket.QUARANTINE.value) & quarantine_kid,
+            "CREEP",
+        ),
         (
             (bucket == Bucket.QUARANTINE.value) & (bucket_days < 3),
             DRY_ROUGHAGE,
+        ),
+        (
+            (bucket == Bucket.QUARANTINE.value) & or_(late_pregnancy, nursing_in_quarantine),
+            "LACTATING_60_40",
         ),
         (bucket == Bucket.QUARANTINE.value, "MAINTENANCE_75_25"),
         (

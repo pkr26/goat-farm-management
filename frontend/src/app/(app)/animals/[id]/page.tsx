@@ -82,6 +82,19 @@ import { usePermissions, type PermissionsState } from "@/lib/use-permissions";
 import { useSingleFlight } from "@/lib/use-single-flight";
 import { cn } from "@/lib/utils";
 
+
+/** Pens a doe can be recorded pregnant from after an off-farm or unrecorded
+ * service (breeding-01; backend UNRECORDED_SERVICE_BUCKETS). A doe in
+ * quarantine must belong to a purchase batch; the breeding page's picker
+ * leaves out one that does not. */
+const PREGNANCY_RECORD_BUCKETS: ReadonlySet<string> = new Set([
+  "QUARANTINE",
+  "FOUNDATION",
+  "FEMALE_KIDS",
+  "RESTING",
+  "BREEDING",
+]);
+
 const BUCKETS = Object.values(MoveInToBucket);
 /** Coded mortality causes (StatusChangeInMortalityCauseCode): the select
  * offers them in the wire enum's order, labelled through the enum catalog. */
@@ -1663,6 +1676,14 @@ function ProfileBody({
   const canViewHealth = can("health.view");
   const canManageHealth = can("health.manage");
   const canViewBreeding = can("breeding.view");
+  // breeding-01: a doe bought already pregnant (or covered by an off-farm
+  // buck) is recorded pregnant from the breeding page; the link names her.
+  const canRecordPregnancy =
+    can("breeding.manage") &&
+    active &&
+    a.sex === "F" &&
+    !a.is_currently_pregnant &&
+    PREGNANCY_RECORD_BUCKETS.has(a.current_bucket);
   const canViewFinance = can("finance.view");
   // Weight, move, status and restriction clearance all mutate the same animal
   // lifecycle. One synchronous lock prevents a dismissed slow dialog from
@@ -2202,7 +2223,20 @@ function ProfileBody({
         )}
 
         {canViewBreeding && (
-          <DataTableCard title={t("animalDetail.breeding.title", { count: profile.breedings_total })}>
+          <DataTableCard
+            title={t("animalDetail.breeding.title", { count: profile.breedings_total })}
+            actions={
+              canRecordPregnancy ? (
+                <Link
+                  data-testid="animal-record-pregnancy"
+                  href={`/breeding?record_pregnancy=${a.id}&tag=${encodeURIComponent(a.tag_number)}`}
+                  className="text-sm text-primary underline"
+                >
+                  {t("animalDetail.breeding.recordPregnancy")}
+                </Link>
+              ) : undefined
+            }
+          >
             {profile.breedings.length === 0 ? (
               <EmptyState
                 icon={GitBranch}

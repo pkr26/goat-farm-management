@@ -13,7 +13,7 @@ from datetime import date, timedelta
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import ScalarSelect, Select, func, or_, select
+from sqlalchemy import ScalarSelect, Select, and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 from sqlalchemy.sql.elements import ColumnElement
@@ -35,7 +35,11 @@ from ..models import (
     WeightRecord,
 )
 from ..models.finance import INSURANCE_STATUS_ACTIVE
-from ..models.helpers import ASSESSED_OUTCOMES, CONCEIVED_OUTCOMES
+from ..models.helpers import (
+    ASSESSED_OUTCOMES,
+    CONCEIVED_OUTCOMES,
+    herd_recorded_service_clause,
+)
 from ..schemas.common import COMMON_ERROR_RESPONSES
 from ..schemas.dashboard import (
     BreedingStatsOut,
@@ -640,8 +644,12 @@ async def reports(db: DbSession, farm: CurrentFarm, perms: REPORTS_PERM) -> Repo
 
     # --- breeding performance ----------------------------------------------
     # Mirrors models.helpers.conception_rate — same predicates, same result.
-    completed = BreedingRecord.outcome.in_(sorted(ASSESSED_OUTCOMES))
-    conceived = BreedingRecord.outcome.in_(sorted(CONCEIVED_OUTCOMES))
+    # breeding-01: only services the farm observed count toward conception;
+    # a pregnancy recorded from an off-farm or estimated service is born
+    # confirmed. total_records and the kidding/litter figures keep every row.
+    herd_service = herd_recorded_service_clause()
+    completed = and_(BreedingRecord.outcome.in_(sorted(ASSESSED_OUTCOMES)), herd_service)
+    conceived = and_(BreedingRecord.outcome.in_(sorted(CONCEIVED_OUTCOMES)), herd_service)
     first_cycle = BreedingRecord.heat_cycle_number == 1
     (
         total_records,

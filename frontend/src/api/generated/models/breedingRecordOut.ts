@@ -4,9 +4,11 @@
  * Goat Farm Management API
  * OpenAPI spec version: 2.0.0
  */
+import type { BreedingRecordOutDoeCurrentBucket } from './breedingRecordOutDoeCurrentBucket';
 import type { BreedingRecordOutLossCause } from './breedingRecordOutLossCause';
 import type { BreedingRecordOutMethod } from './breedingRecordOutMethod';
 import type { BreedingRecordOutOutcome } from './breedingRecordOutOutcome';
+import type { BreedingRecordOutServiceOrigin } from './breedingRecordOutServiceOrigin';
 
 export interface BreedingRecordOut {
   id: number;
@@ -32,4 +34,9 @@ export interface BreedingRecordOut {
   has_kidding?: boolean;
   doe_tag?: string | null;
   buck_tag?: string | null;
+  service_origin?: BreedingRecordOutServiceOrigin;
+  service_date_estimated?: boolean;
+  external_sire_note?: string | null;
+  external_sire_breed?: string | null;
+  doe_current_bucket?: BreedingRecordOutDoeCurrentBucket;
 }

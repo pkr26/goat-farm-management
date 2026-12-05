@@ -1,7 +1,9 @@
-"""Breeding: records list/detail, add breeding, ultrasound result, abort."""
+"""Breeding: records list/detail, add breeding, ultrasound result, abort, and
+a pregnancy from an off-farm or unrecorded service (breeding-01)."""
 
+import logging
 from datetime import date, timedelta
-from typing import Annotated, Literal
+from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import func, select
@@ -12,6 +14,7 @@ from sqlalchemy.orm import selectinload
 from ..deps import CurrentFarm, CurrentUser, DbSession, require_perm
 from ..models import Animal, AnimalStatus, BreedingOutcome, BreedingRecord, Farm
 from ..models.species import GOAT_PROFILE
+from ..schemas.animals import BucketStr
 from ..schemas.breeding import (
     BreedingCandidateAvailabilityOut,
     BreedingCandidateListOut,
@@ -21,6 +24,7 @@ from ..schemas.breeding import (
     BreedingRecordOut,
     PregnancyLossIn,
     UltrasoundIn,
+    UnrecordedServicePregnancyIn,
 )
 from ..schemas.common import (
     COMMON_ERROR_RESPONSES,
@@ -44,6 +48,7 @@ from ..services import (
     is_buck_breeding_candidate,
     mark_aborted,
     record_ultrasound_result,
+    record_unrecorded_service_pregnancy,
     require_farm_not_future,
     sire_in_herd_on,
 )
@@ -51,6 +56,8 @@ from ..utils import today
 from ._shared import breeding_out
 
 router = APIRouter(prefix="/api/breeding", tags=["breeding"], responses=COMMON_ERROR_RESPONSES)
+
+logger = logging.getLogger(__name__)
 
 NOT_FOUND = "Breeding record not found"
 
@@ -60,6 +67,17 @@ NOT_FOUND = "Breeding record not found"
 # language, so change both together.
 SIRE_LEFT_HERD_DETAIL = (
     "{tag} left the herd on {date} — only services dated before that can be recorded"
+)
+
+# 403 from POST /api/breeding/unrecorded-service (breeding-01): a manager may
+# record a pregnancy only for a doe bought in kid, served before her recorded
+# purchase date. A service after it, or on a doe with no purchase date, is an
+# on-farm mating the herd-sire gates never saw, and naming a herd buck writes
+# lineage; both are the owner's decision.
+UNRECORDED_SERVICE_OWNER_ONLY_DETAIL = (
+    "Only the farm owner can record this pregnancy: a manager can record one only for "
+    "a doe bought already pregnant (a service before her purchase date) and with no "
+    "herd buck named"
 )
 
 # History and candidate identities are independently paginated. The history
@@ -182,7 +200,7 @@ async def breeding_candidates(
     db: DbSession,
     farm: CurrentFarm,
     _perms: Annotated[set[str], Depends(require_perm("breeding.manage"))],
-    kind: Literal["doe", "buck"],
+    kind: Literal["doe", "buck", "pregnancy_record"],
     q: Annotated[PostgresText | None, Query(max_length=60)] = None,
     limit: Annotated[int, Query(ge=1, le=BREEDING_CANDIDATE_MAX_LIMIT)] = (
         BREEDING_CANDIDATE_DEFAULT_LIMIT
@@ -202,6 +220,11 @@ async def breeding_candidates(
     with ``departed_on``. A doe must still be in the herd now.
     The date is bounded to the last maximum-gestation window, which stops
     arbitrary historical scans.
+
+    ``kind=pregnancy_record`` (breeding-01) lists the does a pregnancy from an
+    off-farm or unrecorded service can be recorded for: live does with no open
+    service or pregnancy in QUARANTINE (of a purchase batch), FOUNDATION,
+    FEMALE_KIDS, RESTING or BREEDING, with no age or weight gate.
     """
     farm_today = today(farm.timezone)
     if as_of is not None:
@@ -240,6 +263,9 @@ async def breeding_candidates(
                 departed_on=(
                     animal.status_date if animal.status != AnimalStatus.ACTIVE.value else None
                 ),
+                purchase_date=animal.purchase_date,
+                # CHECK-constrained to the Bucket vocabulary (ck_animals_current_bucket).
+                current_bucket=cast(BucketStr, animal.current_bucket),
             )
             for animal, latest_weight_kg in page
         ],
@@ -420,6 +446,146 @@ async def create_breeding(
         farm_id=farm.id,
         actor_id=user.id,
         operation="POST /api/breeding",
+        payload=payload,
+        path_identity={},
+        success_status=201,
+        response_type=BreedingRecordOut,
+        mutate=mutate,
+    )
+
+
+@router.post("/unrecorded-service", status_code=201)
+async def record_unrecorded_service(
+    payload: UnrecordedServicePregnancyIn,
+    response: Response,
+    db: DbSession,
+    user: CurrentUser,
+    farm: CurrentFarm,
+    perms: Annotated[set[str], Depends(require_perm("breeding.manage"))],
+    idempotency_key: IdempotencyKey = None,
+) -> BreedingRecordOut:
+    """Record a pregnancy from an off-farm or unrecorded service (breeding-01).
+
+    A doe bought already in kid at the market, covered by the seller's or a
+    neighbour's buck, or (owner only) found pregnant by a herd buck when an
+    existing herd is onboarded. The record starts CONFIRMED_PREGNANT on
+    ``confirmed_on`` from the estimated service date, with the pre-kidding
+    duties none of which is dated in the past; outside quarantine the doe
+    moves at once to the pregnancy bucket of her gestation day.
+
+    A manager (breeding.manage) may record it for a doe bought in kid: an
+    estimate before her recorded purchase date, with no herd buck named.
+    Anything else is the owner's decision (403) and is logged.
+    """
+    try:
+        require_farm_not_future(payload.estimated_service_date, farm, "estimated_service_date")
+        require_farm_not_future(payload.confirmed_on, farm, "confirmed_on")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    if payload.doe_id > MAX_INT32_ID or (
+        payload.buck_id is not None and payload.buck_id > MAX_INT32_ID
+    ):
+        raise HTTPException(status_code=404, detail="Doe or buck not found")
+
+    async def mutate() -> BreedingRecordOut:
+        # Doe (and buck) rows locked FOR UPDATE in ascending id order, like
+        # POST /api/breeding: a concurrent sale, death or second record of
+        # this doe serializes here and re-reads the committed state below.
+        participant_ids = {payload.doe_id}
+        if payload.buck_id is not None:
+            participant_ids.add(payload.buck_id)
+        candidate_ids = sorted(participant_ids)
+        locked_ids = list(
+            (
+                await db.execute(
+                    select(Animal.id)
+                    .where(Animal.farm_id == farm.id, Animal.id.in_(candidate_ids))
+                    .order_by(Animal.id)
+                    .with_for_update()
+                )
+            ).scalars()
+        )
+        if locked_ids != candidate_ids:
+            raise HTTPException(status_code=404, detail="Doe or buck not found")
+        animals = {
+            animal.id: animal
+            for animal in (
+                await db.execute(
+                    select(Animal).where(Animal.farm_id == farm.id, Animal.id.in_(candidate_ids))
+                )
+            ).scalars()
+        }
+        doe = animals[payload.doe_id]
+        buck = animals.get(payload.buck_id) if payload.buck_id is not None else None
+        is_owner = user.id == farm.owner_id
+        bought_in_kid = (
+            doe.purchase_date is not None and payload.estimated_service_date < doe.purchase_date
+        )
+        owner_decision = buck is not None or not bought_in_kid
+        if owner_decision and not is_owner:
+            raise HTTPException(status_code=403, detail=UNRECORDED_SERVICE_OWNER_ONLY_DETAIL)
+        doe_tag = doe.tag_number  # capture pre-rollback: rollback expires ORM attrs
+        try:
+            br = await record_unrecorded_service_pregnancy(
+                db,
+                farm,
+                doe,
+                buck,
+                estimated_service_date=payload.estimated_service_date,
+                confirmed_on=payload.confirmed_on,
+                recorded_on=today(farm.timezone),
+                kid_count=payload.kid_count,
+                external_sire_note=payload.external_sire_note,
+                external_sire_breed=payload.external_sire_breed,
+                has_open_breeding=await doe_has_open_breeding(db, farm.id, doe.id),
+                created_by_id=user.id,
+            )
+            br_id = br.id
+        except (BreedingChronologyError, LitterSizeError) as exc:
+            # Deterministic facts about the request's own dates and counts.
+            await db.rollback()
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        except ValueError as exc:
+            # The doe's lifecycle state (not a doe, not in the herd, wrong
+            # bucket, an open pregnancy, her latest reproductive event).
+            await db.rollback()
+            raise lifecycle_conflict(detail=str(exc)) from None
+        except IntegrityError:
+            await db.rollback()
+            raise lifecycle_conflict(
+                detail=f"{doe_tag} already has an unresolved breeding/pregnancy",
+            ) from None
+        if owner_decision:
+            # Like the cull-rule override: an owner-only record that bypassed
+            # the herd-sire gates leaves an auditable trail of who made it.
+            logger.warning(
+                "Unrecorded-service pregnancy: owner %s recorded a %s pregnancy for doe %s "
+                "(farm %s) from an estimated service on %s%s",
+                user.id,
+                "herd-buck" if buck is not None else "post-purchase off-farm",
+                doe_tag,
+                farm.id,
+                payload.estimated_service_date.isoformat(),
+                f" by buck {buck.tag_number}" if buck is not None else "",
+            )
+        refreshed = await db.execute(
+            select(BreedingRecord)
+            .options(
+                selectinload(BreedingRecord.doe),
+                selectinload(BreedingRecord.buck),
+                selectinload(BreedingRecord.kidding_record),
+            )
+            .where(BreedingRecord.id == br_id)
+        )
+        return breeding_out(refreshed.scalar_one())
+
+    return await execute_idempotent(
+        db,
+        http_response=response,
+        key=idempotency_key,
+        farm_id=farm.id,
+        actor_id=user.id,
+        operation="POST /api/breeding/unrecorded-service",
         payload=payload,
         path_identity={},
         success_status=201,

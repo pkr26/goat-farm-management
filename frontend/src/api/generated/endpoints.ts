@@ -186,6 +186,7 @@ import type {
   TransactionIn,
   TransactionOut,
   UltrasoundIn,
+  UnrecordedServicePregnancyIn,
   UserOut,
   WeightIn,
   WeightRecordOut,
@@ -5161,6 +5162,11 @@ export const getBreedingCandidatesApiBreedingCandidatesGetUrl = (params: Breedin
  * with ``departed_on``. A doe must still be in the herd now.
  * The date is bounded to the last maximum-gestation window, which stops
  * arbitrary historical scans.
+ *
+ * ``kind=pregnancy_record`` (breeding-01) lists the does a pregnancy from an
+ * off-farm or unrecorded service can be recorded for: live does with no open
+ * service or pregnancy in QUARANTINE (of a purchase batch), FOUNDATION,
+ * FEMALE_KIDS, RESTING or BREEDING, with no age or weight gate.
  * @summary Breeding Candidates
  */
 export const breedingCandidatesApiBreedingCandidatesGet = async (params: BreedingCandidatesApiBreedingCandidatesGetParams, options?: Parameters<typeof customInstance>[1]): Promise<breedingCandidatesApiBreedingCandidatesGetResponse> => {
@@ -5422,6 +5428,158 @@ export function useGetBreedingRecordApiBreedingRecordIdGet<TData = Awaited<Retur
 
 
 
+
+export type recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse201 = {
+  data: BreedingRecordOut
+  status: 201
+}
+
+export type recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type recordUnrecordedServiceApiBreedingUnrecordedServicePostResponseSuccess = (recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse201) & {
+  headers: Headers;
+};
+export type recordUnrecordedServiceApiBreedingUnrecordedServicePostResponseError = (recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse400 | recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse401 | recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse403 | recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse404 | recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse409 | recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse413 | recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse414 | recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse422 | recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse429 | recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse500 | recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse503) & {
+  headers: Headers;
+};
+
+export type recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse = (recordUnrecordedServiceApiBreedingUnrecordedServicePostResponseSuccess | recordUnrecordedServiceApiBreedingUnrecordedServicePostResponseError)
+
+export const getRecordUnrecordedServiceApiBreedingUnrecordedServicePostUrl = () => {
+
+
+
+
+  return `/api/breeding/unrecorded-service`
+}
+
+/**
+ * Record a pregnancy from an off-farm or unrecorded service (breeding-01).
+ *
+ * A doe bought already in kid at the market, covered by the seller's or a
+ * neighbour's buck, or (owner only) found pregnant by a herd buck when an
+ * existing herd is onboarded. The record starts CONFIRMED_PREGNANT on
+ * ``confirmed_on`` from the estimated service date, with the pre-kidding
+ * duties none of which is dated in the past; outside quarantine the doe
+ * moves at once to the pregnancy bucket of her gestation day.
+ *
+ * A manager (breeding.manage) may record it for a doe bought in kid: an
+ * estimate before her recorded purchase date, with no herd buck named.
+ * Anything else is the owner's decision (403) and is logged.
+ * @summary Record Unrecorded Service
+ */
+export const recordUnrecordedServiceApiBreedingUnrecordedServicePost = async (unrecordedServicePregnancyIn: UnrecordedServicePregnancyIn, options?: Parameters<typeof customInstance>[1]): Promise<recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse> => {
+
+  return customInstance<recordUnrecordedServiceApiBreedingUnrecordedServicePostResponse>(getRecordUnrecordedServiceApiBreedingUnrecordedServicePostUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(unrecordedServicePregnancyIn)
+  }
+);}
+
+
+
+
+
+export const getRecordUnrecordedServiceApiBreedingUnrecordedServicePostMutationOptions = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof recordUnrecordedServiceApiBreedingUnrecordedServicePost>>, TError,{data: UnrecordedServicePregnancyIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof recordUnrecordedServiceApiBreedingUnrecordedServicePost>>, TError,{data: UnrecordedServicePregnancyIn}, TContext> => {
+
+const mutationKey = ['recordUnrecordedServiceApiBreedingUnrecordedServicePost'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof recordUnrecordedServiceApiBreedingUnrecordedServicePost>>, {data: UnrecordedServicePregnancyIn}> = (props) => {
+          const {data} = props ?? {};
+
+          return  recordUnrecordedServiceApiBreedingUnrecordedServicePost(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RecordUnrecordedServiceApiBreedingUnrecordedServicePostMutationResult = NonNullable<Awaited<ReturnType<typeof recordUnrecordedServiceApiBreedingUnrecordedServicePost>>>
+    export type RecordUnrecordedServiceApiBreedingUnrecordedServicePostMutationBody = UnrecordedServicePregnancyIn
+    export type RecordUnrecordedServiceApiBreedingUnrecordedServicePostMutationError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+    /**
+ * @summary Record Unrecorded Service
+ */
+export const useRecordUnrecordedServiceApiBreedingUnrecordedServicePost = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof recordUnrecordedServiceApiBreedingUnrecordedServicePost>>, TError,{data: UnrecordedServicePregnancyIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof recordUnrecordedServiceApiBreedingUnrecordedServicePost>>,
+        TError,
+        {data: UnrecordedServicePregnancyIn},
+        TContext
+      > => {
+      return useMutation(getRecordUnrecordedServiceApiBreedingUnrecordedServicePostMutationOptions(options), queryClient);
+    }
 
 export type submitUltrasoundApiBreedingRecordIdUltrasoundPostResponse200 = {
   data: BreedingRecordOut

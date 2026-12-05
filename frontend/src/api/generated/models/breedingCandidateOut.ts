@@ -4,6 +4,7 @@
  * Goat Farm Management API
  * OpenAPI spec version: 2.0.0
  */
+import type { BreedingCandidateOutCurrentBucket } from './breedingCandidateOutCurrentBucket';
 
 /**
  * Minimum animal identity and readiness context needed by breeding pickers.
@@ -16,4 +17,6 @@ export interface BreedingCandidateOut {
   latest_weight_kg: number | null;
   cull_candidate?: boolean;
   departed_on?: string | null;
+  purchase_date?: string | null;
+  current_bucket?: BreedingCandidateOutCurrentBucket;
 }
