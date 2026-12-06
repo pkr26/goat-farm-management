@@ -60,7 +60,7 @@ correction.
   - [బ్యాచ్ #13] రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → ఆడ మేకలు ఫౌండేషన్ దొడ్డికి, మగ మేకలు మగ పిల్లలు దొడ్డికి విడుదల
   - మేక పిల్లలకు 3 నెలల మొదటి టీకాలు (డిసెంబర్ 2026): గాలికుంటు (FMD), PPR, మేకల మశూచి (గోట్ పాక్స్) — లిస్టులో ఉన్న పిల్లలకు మాత్రమే (ఇంకా వయసు రాని పిల్లలకు తర్వాతి నెలల రౌండ్లలో వేస్తారు)
 
-399 rows, 217 flagged.
+402 rows, 220 flagged.
 
 ## 1. Duty titles
 
@@ -522,3 +522,6 @@ Strings outside the sections above that a cluster added or changed (NATIVE_REVIE
 | `tasks.form.ownerOnlyNote` | Only you will see this duty. It will not reach any tablet. | ఈ పని మీకు మాత్రమే కనిపిస్తుంది. ఏ టాబ్లెట్‌కూ వెళ్లదు. | New in duties-03 (the New-duty dialog names who does the duty; the Farm Manager sees the whole team's duties); no native speaker has read it. Shown only to the owner, who left both pickers empty: the duty stays on the owner's own list and no worker's tablet gets it. |
 | `tasks.form.cannotComplete` | This role cannot complete duties. | ఈ పాత్ర పనులను పూర్తి చేయలేదు. | New in duties-03 (the New-duty dialog names who does the duty; the Farm Manager sees the whole team's duties); no native speaker has read it. Beside a greyed-out role (the read-only Auditor) and its workers. 'చేయలేదు' can also read as the past 'did not complete'; an option is 'ఈ పాత్రలోని వారు పనులను పూర్తి చేయలేరు' (the people in this role cannot complete duties). |
 | `tasks.toast.createdFor` | Duty created for {assignee}. | {assignee} కోసం పని సృష్టించబడింది. | New in duties-03 (the New-duty dialog names who does the duty; the Farm Manager sees the whole team's duties); no native speaker has read it. {assignee} is a worker's name or a role name (Cleaner, Feeder) as the farm stored it, often in English. |
+| `dashboard.ultrasounds.withheldTitle` | Ultrasounds require breeding access. | అల్ట్రాసౌండ్‌లకు breeding యాక్సెస్ అవసరం. | Changed in ui-bug-07 from 'tasks' to 'breeding' access: the dashboard's Ultrasounds card now lists every pregnancy scan on the farm for whoever may see breeding records, like the Kiddings card beside it (dashboard.kiddings.withheldTitle / withheldDescription, whose wording these copy). No native speaker has read it. |
+| `dashboard.ultrasounds.withheldDescription` | Ask an admin to grant breeding.view to see pregnancy-check scans due here. | గడువులోని గర్భ పరీక్షలు ఇక్కడ కనిపించాలంటే అడ్మిన్‌ను అడగండి breeding.view అనుమతి ఇవ్వమని. | Changed in ui-bug-07 from 'tasks' to 'breeding' access: the dashboard's Ultrasounds card now lists every pregnancy scan on the farm for whoever may see breeding records, like the Kiddings card beside it (dashboard.kiddings.withheldTitle / withheldDescription, whose wording these copy). No native speaker has read it. |
+| `dashboard.ultrasounds.emptyDescription` | Pregnancy-check scans scheduled in the next 7 days appear here. | తర్వాతి 7 రోజుల్లో వాయిదా వేయబడిన గర్భ పరీక్షలు ఇక్కడ కనిపిస్తాయి. | Unchanged; seen while reading ui-bug-07's card. 'వాయిదా వేయబడిన' means postponed, but the English says scans scheduled in the next 7 days. An option is 'తర్వాతి 7 రోజుల్లో చేయాల్సిన గర్భ పరీక్షలు ఇక్కడ కనిపిస్తాయి' (pregnancy checks to be done in the next 7 days). |

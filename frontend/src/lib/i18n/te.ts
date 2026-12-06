@@ -1805,9 +1805,9 @@ const te: Partial<Record<MessageKey, string>> = {
   "dashboard.breedingLink": "సంతానోత్పత్తి",
   "dashboard.ultrasounds.titleCount": "7 రోజుల్లో గడువు అయ్యే అల్ట్రాసౌండ్‌లు ({count})",
   "dashboard.ultrasounds.title": "7 రోజుల్లో గడువు అయ్యే అల్ట్రాసౌండ్‌లు",
-  "dashboard.ultrasounds.withheldTitle": "అల్ట్రాసౌండ్‌లకు tasks యాక్సెస్ అవసరం.",
+  "dashboard.ultrasounds.withheldTitle": "అల్ట్రాసౌండ్‌లకు breeding యాక్సెస్ అవసరం.",
   "dashboard.ultrasounds.withheldDescription":
-    "గడువులోని గర్భ పరీక్షలు ఇక్కడ కనిపించాలంటే అడ్మిన్‌ను అడగండి tasks.view అనుమతి ఇవ్వమని.",
+    "గడువులోని గర్భ పరీక్షలు ఇక్కడ కనిపించాలంటే అడ్మిన్‌ను అడగండి breeding.view అనుమతి ఇవ్వమని.",
   "dashboard.ultrasounds.empty": "గడువులో ఏ అల్ట్రాసౌండ్‌లు లేవు.",
   "dashboard.ultrasounds.emptyDescription":
     "తర్వాతి 7 రోజుల్లో వాయిదా వేయబడిన గర్భ పరీక్షలు ఇక్కడ కనిపిస్తాయి.",

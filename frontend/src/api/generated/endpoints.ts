@@ -13699,14 +13699,18 @@ export const getDashboardApiDashboardGetUrl = () => {
  * use ``recent_weights_limit``. The dedicated tasks, breeding and animals
  * pages remain the full paginated/history views.
  *
- * Sections carrying a breeding-programme judgement — kiddings due, cull
- * candidates and the suggestions derived from breeding readiness or an open
- * pregnancy — need ``breeding.view`` (suggestions additionally
- * ``animals.view``, since every one names the animal and its exact weight),
+ * Sections carrying a breeding-programme judgement — kiddings due,
+ * ultrasounds due, cull candidates and the suggestions derived from
+ * breeding readiness or an open pregnancy — need ``breeding.view``
+ * (suggestions additionally ``animals.view``, since every one names the
+ * animal and its exact weight),
  * the same permissions that govern ``cull_candidate`` / ``is_breeding_ready``
  * / ``is_currently_pregnant`` in ``animal_out``. A caller without a section's
  * gate gets an empty list and a null total rather than a 403, so the page
- * still renders for e.g. the cleaner preset.
+ * still renders for e.g. the cleaner preset. Kiddings and ultrasounds due are
+ * farm-wide: the scans are read from every pending ULTRASOUND duty on the
+ * farm, not from the caller's duty board, which only the task sections
+ * (``tasks.view``) follow.
  *
  * The herd-summary block — bucket occupancy (the breeding-programme buckets
  * among them), the active total and the sex split — restate animal-register

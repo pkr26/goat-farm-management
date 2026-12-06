@@ -311,6 +311,11 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "tasks.form.ownerOnlyNote",
   "tasks.form.cannotComplete",
   "tasks.toast.createdFor",
+  // ui-bug-07: the dashboard's Ultrasounds card follows breeding access, like
+  // the Kiddings card beside it, and its empty-state line.
+  "dashboard.ultrasounds.withheldTitle",
+  "dashboard.ultrasounds.withheldDescription",
+  "dashboard.ultrasounds.emptyDescription",
 ];
 
 /** One thing the reviewer must look at in one row. */
@@ -355,6 +360,11 @@ const NEW_DUTIES_01 =
 const NEW_DUTIES_03 =
   "New in duties-03 (the New-duty dialog names who does the duty; the Farm Manager sees the " +
   "whole team's duties); no native speaker has read it.";
+const CHANGED_UI_BUG_07 =
+  "Changed in ui-bug-07 from 'tasks' to 'breeding' access: the dashboard's Ultrasounds card " +
+  "now lists every pregnancy scan on the farm for whoever may see breeding records, like the " +
+  "Kiddings card beside it (dashboard.kiddings.withheldTitle / withheldDescription, whose " +
+  "wording these copy). No native speaker has read it.";
 const REWRITTEN_HFU_13 = "Rewritten in hfu-13 (CCPP/HS catch-up for a released batch); no native speaker has read it.";
 const KIDDING_WATCH_HEADING =
   "Heading 'పిల్లల గమనింపు' (watching the kids) for 'Kidding watch', while the duty chip says " +
@@ -1113,6 +1123,17 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
     note:
       `${NEW_DUTIES_03} {assignee} is a worker's name or a role name (Cleaner, Feeder) as the ` +
       "farm stored it, often in English.",
+  },
+  // ---- ui-bug-07: the dashboard's Ultrasounds card ----
+  { key: "dashboard.ultrasounds.withheldTitle", note: CHANGED_UI_BUG_07 },
+  { key: "dashboard.ultrasounds.withheldDescription", note: CHANGED_UI_BUG_07 },
+  {
+    key: "dashboard.ultrasounds.emptyDescription",
+    watch: "వాయిదా వేయబడిన",
+    note:
+      "Unchanged; seen while reading ui-bug-07's card. 'వాయిదా వేయబడిన' means postponed, but " +
+      "the English says scans scheduled in the next 7 days. An option is 'తర్వాతి 7 రోజుల్లో " +
+      "చేయాల్సిన గర్భ పరీక్షలు ఇక్కడ కనిపిస్తాయి' (pregnancy checks to be done in the next 7 days).",
   },
   // ---- feeding-fu-03: the two Add stock hints ----
   {

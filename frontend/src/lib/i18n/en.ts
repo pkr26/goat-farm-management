@@ -1879,9 +1879,10 @@ const en = {
   "dashboard.breedingLink": "Breeding",
   "dashboard.ultrasounds.titleCount": "Ultrasounds due in 7 days ({count})",
   "dashboard.ultrasounds.title": "Ultrasounds due in 7 days",
-  "dashboard.ultrasounds.withheldTitle": "Ultrasounds require tasks access.",
+  // ui-bug-07: the card is a farm-wide breeding section, like Kiddings.
+  "dashboard.ultrasounds.withheldTitle": "Ultrasounds require breeding access.",
   "dashboard.ultrasounds.withheldDescription":
-    "Ask an admin to grant tasks.view to see pregnancy-check scans due here.",
+    "Ask an admin to grant breeding.view to see pregnancy-check scans due here.",
   "dashboard.ultrasounds.empty": "No ultrasounds due.",
   "dashboard.ultrasounds.emptyDescription":
     "Pregnancy-check scans scheduled in the next 7 days appear here.",
