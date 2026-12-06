@@ -132,7 +132,11 @@ type AddStockValues = z.output<ReturnType<typeof buildAddStockSchema>>;
  * expense, so the per-kg price field is offered only to whoever records money
  * — the owner or a finance.manage holder (`canPrice`, ui-bug-03); the API
  * refuses a price from anyone else with 403. Everyone else receives the
- * quantity, and the hint says who prices the bill. */
+ * quantity, and the hint says who records the bill under Finance. The
+ * pricer's hint (feeding-fu-03) keeps this dialog to feed arriving now: a
+ * delivery the crew already added is priced as a Feed expense under Finance,
+ * since adding it again would overstate stock on hand and hold back the
+ * FEED_REORDER duty. */
 function AddStockDialog({
   item,
   canPrice,

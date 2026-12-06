@@ -133,7 +133,8 @@ describe("the packet's coverage", () => {
     const mapping = readFileSync(join(FRONTEND, "src", "lib", "server-error-phrases.ts"), "utf8");
     const named = [...mapping.matchAll(/"((?:serverErrors|health)\.[\w.]+)"/g)].map((match) => match[1]!);
     // The rest of the mapping: sign-in, sessions, generic families and the
-    // feeding and kidding refusals, outside this packet's scope.
+    // feeding and kidding refusals, outside the refusals section (the feeding
+    // ones are under Other keys since feeding-fu-03).
     const outOfScope = new Set([
       "serverErrors.sessionExpired",
       "serverErrors.permissionDenied",
@@ -325,6 +326,117 @@ describe("te-fu-02's additions to the packet", () => {
     expect(gate).toContain(deworm.alternative);
     const glossary = packet.slice(packet.indexOf("## The glossary in force"), packet.indexOf("## How to read a row"));
     expect(glossary).toContain(`Deworming: ${deworm.word}`);
+  });
+});
+
+describe("feeding-fu-03's additions to the packet", () => {
+  /** Every te string batch 4's late clusters (ui-bug-02, ui-bug-03, ui-bug-04,
+   *  feeding-05, feeding-fu-02) added or changed outside the duty titles,
+   *  then the two hints feeding-fu-03 changed. */
+  const BATCH_4_LATE = [
+    "worker.loadFailed.title",
+    "worker.loadFailed.description",
+    "serverErrors.feedPriceNeedsFinance",
+    "feedingInventory.priceHint",
+    "feeding.dispensedToast",
+    "feeding.overPlan.confirm",
+    "feeding.overPlan.yes",
+    "feeding.overPlan.change",
+    "feeding.entry.undo",
+    "feeding.entry.correct",
+    "feeding.entry.voided",
+    "feeding.entry.summary",
+    "feeding.log.col.actions",
+    "feeding.void.title",
+    "feeding.void.description",
+    "feeding.void.reasonLabel",
+    "feeding.void.defaultReason",
+    "feeding.void.reasonRequired",
+    "feeding.void.confirm",
+    "feeding.void.cancelling",
+    "feeding.void.keep",
+    "feeding.void.toast",
+    "feeding.correct.title",
+    "feeding.correct.original",
+    "feeding.correct.description",
+    "feeding.correct.onlyCancel",
+    "feeding.correct.submit",
+    "serverErrors.feedingVoidNotAllowed",
+    "serverErrors.feedingAlreadyCancelled",
+    "feedingInventory.col.reorderAt",
+    "feedingInventory.cardMeta",
+    "feedingInventory.cardMetaNoAlerts",
+    "tasks.feedStockAutoClosed",
+    "tasks.openStock",
+    "feedingInventory.reorder.noAlerts",
+    "feedingInventory.reorder.edit",
+    "feedingInventory.reorder.editAria",
+    "feedingInventory.reorder.title",
+    "feedingInventory.reorder.hint",
+    "feedingInventory.reorder.label",
+    "feedingInventory.reorder.save",
+    "feedingInventory.reorder.saving",
+    "feedingInventory.reorder.savedToast",
+    "feedingInventory.reorder.offToast",
+    "feedingInventory.lowFilter.showing",
+    "feedingInventory.lowFilter.showAll",
+    "feedingInventory.lowFilter.empty",
+    "feedingInventory.validation.levelRequired",
+    "feedingInventory.validation.levelPositive",
+    "feedingInventory.validation.levelMax",
+    "feedingInventory.validation.levelGrams",
+    "feeding.ration.statusAutomatic",
+    "feeding.ration.idleDescription",
+    "feedingInventory.addStockHint",
+  ] as const;
+
+  it("enters every string batch 4's late clusters and feeding-fu-03 added or changed, each flagged", () => {
+    for (const key of BATCH_4_LATE) {
+      expect(NATIVE_REVIEW_EXTRA_KEYS, key).toContain(key);
+      expect(ROW_BY_KEY.get(key)?.te, key).toBeDefined();
+      expect(flagNotes(key), key).not.toBe("");
+    }
+    // Their duty titles are in the duty titles section.
+    for (const key of ["taskGen.feed_reorder_group", "taskGen.feed_reorder_group_one"] as const) {
+      expect(NATIVE_REVIEW_EXTRA_KEYS, key).not.toContain(key);
+      expect(ROW_BY_KEY.has(key), key).toBe(true);
+    }
+  });
+
+  it("puts the four plain-imperative buttons to the reviewer together", () => {
+    for (const key of ["feeding.entry.undo", "feeding.entry.correct", "common.cancel", "common.retry"] as const) {
+      const notes = flagNotes(key);
+      expect(notes, key).toContain("Button register");
+      for (const other of ["feeding.entry.undo", "feeding.entry.correct", "common.cancel", "common.retry"]) {
+        expect(notes, `${key} names ${other}`).toContain(other);
+      }
+    }
+    expect(ROW_BY_KEY.get("feeding.entry.correct")?.te).toBe("సరిచేయి");
+    expect(flagNotes("feeding.entry.correct")).toContain("Dispensing history");
+  });
+
+  it("flags the kilo verb agreement in the cancel toast", () => {
+    expect(ROW_BY_KEY.get("feeding.void.toast")?.te).toContain("చేరింది");
+    expect(flagNotes("feeding.void.toast")).toContain("Verb agreement");
+    expect(flagNotes("feeding.void.toast")).toContain("కిలోలు");
+  });
+
+  it("flags the two Add stock hints with what each reader must take from them", () => {
+    const addStock = ROW_BY_KEY.get("feedingInventory.addStockHint");
+    expect(addStock?.te).toBe(te["feedingInventory.addStockHint"]);
+    expect(addStock?.te).toContain("మళ్ళీ చేర్చకండి");
+    expect(flagNotes("feedingInventory.addStockHint")).toContain("feeding-fu-03");
+    expect(flagNotes("feedingInventory.addStockHint")).toContain("do not add it again");
+    expect(ROW_BY_KEY.get("feedingInventory.priceHint")?.te).toContain("ఆర్థికం");
+    expect(flagNotes("feedingInventory.priceHint")).toContain("feeding-fu-03");
+    expect(flagNotes("feedingInventory.priceHint")).toContain("ధరను వారే నమోదు చేస్తారు");
+  });
+
+  it("writes the new rows into the committed packet", () => {
+    const packet = readFileSync(PACKET_FILE, "utf8");
+    for (const key of ["feeding.entry.correct", "feedingInventory.addStockHint", "feeding.void.toast"]) {
+      expect(packet, key).toContain(`| \`${key}\` |`);
+    }
   });
 });
 

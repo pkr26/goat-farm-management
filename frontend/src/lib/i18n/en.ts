@@ -2057,12 +2057,14 @@ const en = {
   "feedingInventory.stockOnHand": "Stock on hand",
   "feedingInventory.addStock": "Add stock",
   "feedingInventory.addStockTitle": "Add stock — {ingredient}",
+  // feeding-fu-03: Add stock is for feed arriving now; a delivery the crew
+  // already added is priced as a Feed expense under Finance, not added twice.
   "feedingInventory.addStockHint":
-    "Adding stock with a price books a FEED expense automatically.",
+    "For feed arriving now. A price books a Feed expense. If the crew already added this delivery, do not add it again: record the bill under Finance as a Feed expense.",
   "feedingInventory.qtyLabel": "Quantity (kg) *",
   "feedingInventory.priceLabel": "Price per kg (₹, optional)",
   // ui-bug-03: shown instead of the price field to whoever cannot record money.
-  "feedingInventory.priceHint": "Give the bill to the owner or accountant. They enter the price.",
+  "feedingInventory.priceHint": "Give the bill to the owner or accountant. They record it under Finance.",
   "feedingInventory.adding": "Adding…",
   "feedingInventory.add": "Add",
   "feedingInventory.stockAddedToast": "Stock added — {ingredient} is now at {kg} kg.",

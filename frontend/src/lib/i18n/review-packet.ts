@@ -236,6 +236,74 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "tasks.recurConfirm.body",
   "tasks.recurConfirm.reworkBody",
   "tasks.recurConfirm.verifyNote",
+  // Batch 4's late clusters, entered by feeding-fu-03 (te-fu-01 was already
+  // running when they landed). Their two taskGen.feed_reorder_group titles
+  // are in the duty titles section.
+  // ui-bug-02: the worker board's load error.
+  "worker.loadFailed.title",
+  "worker.loadFailed.description",
+  // ui-bug-03: only whoever records money prices a feed delivery.
+  "serverErrors.feedPriceNeedsFinance",
+  // ui-bug-04: undo or correct a feeding entry, and the over-plan check.
+  "feeding.dispensedToast",
+  "feeding.overPlan.confirm",
+  "feeding.overPlan.yes",
+  "feeding.overPlan.change",
+  "feeding.entry.undo",
+  "feeding.entry.correct",
+  "feeding.entry.voided",
+  "feeding.entry.summary",
+  "feeding.log.col.actions",
+  "feeding.void.title",
+  "feeding.void.description",
+  "feeding.void.reasonLabel",
+  "feeding.void.defaultReason",
+  "feeding.void.reasonRequired",
+  "feeding.void.confirm",
+  "feeding.void.cancelling",
+  "feeding.void.keep",
+  "feeding.void.toast",
+  "feeding.correct.title",
+  "feeding.correct.original",
+  "feeding.correct.description",
+  "feeding.correct.onlyCancel",
+  "feeding.correct.submit",
+  "serverErrors.feedingVoidNotAllowed",
+  "serverErrors.feedingAlreadyCancelled",
+  // The two buttons that share feeding.entry.undo / feeding.entry.correct's
+  // plain imperative: the reviewer decides the four together.
+  "common.cancel",
+  "common.retry",
+  // feeding-05: the feed-stock alert level and the Manager's Feed stock duty.
+  "feedingInventory.col.reorderAt",
+  "feedingInventory.cardMeta",
+  "feedingInventory.cardMetaNoAlerts",
+  "tasks.feedStockAutoClosed",
+  "tasks.openStock",
+  "feedingInventory.reorder.noAlerts",
+  "feedingInventory.reorder.edit",
+  "feedingInventory.reorder.editAria",
+  "feedingInventory.reorder.title",
+  "feedingInventory.reorder.hint",
+  "feedingInventory.reorder.label",
+  "feedingInventory.reorder.save",
+  "feedingInventory.reorder.saving",
+  "feedingInventory.reorder.savedToast",
+  "feedingInventory.reorder.offToast",
+  "feedingInventory.lowFilter.showing",
+  "feedingInventory.lowFilter.showAll",
+  "feedingInventory.lowFilter.empty",
+  "feedingInventory.validation.levelRequired",
+  "feedingInventory.validation.levelPositive",
+  "feedingInventory.validation.levelMax",
+  "feedingInventory.validation.levelGrams",
+  // feeding-fu-02: the ration editor's status lines.
+  "feeding.ration.statusAutomatic",
+  "feeding.ration.idleDescription",
+  // feeding-fu-03: Add stock is for feed arriving now; the crew's bill is
+  // recorded under Finance (ui-bug-03's priceHint, changed here).
+  "feedingInventory.addStockHint",
+  "feedingInventory.priceHint",
 ];
 
 /** One thing the reviewer must look at in one row. */
@@ -301,6 +369,33 @@ const NAVEL_DIP =
   `The dip word ${DIP.word} (frontend-03 glossary), as in kidding.dialog.navelLabel (section 9): ` +
   "confirm the crew says ముంచడం for dipping the navel cord in iodine.";
 const FINANCE_WORD = "Changed in te-fu-02 from 'ఫైనాన్స్' to the page title's word, ఆర్థికం.";
+const NEW_UI_BUG_02 = "New in ui-bug-02 (the worker board's load error); no native speaker has read it.";
+const NEW_UI_BUG_03 =
+  "New in ui-bug-03 (only whoever records money prices a feed delivery); no native speaker has " +
+  "read it.";
+const NEW_UI_BUG_04 =
+  "New in ui-bug-04 (undo or correct a feeding entry, the over-plan check); no native speaker " +
+  "has read it.";
+const NEW_FEEDING_05 =
+  "New in feeding-05 (the feed-stock alert level and the Farm Manager's Feed stock duty); no " +
+  "native speaker has read it.";
+const CHANGED_FEEDING_05 =
+  "Changed in feeding-05 from the refill level 'తిరిగి నింపు స్థాయి' to the alert level " +
+  "'హెచ్చరిక స్థాయి'; no native speaker has read it.";
+const CHANGED_FEEDING_FU_02 = "Changed in feeding-fu-02 (the ration editor's copy); no native speaker has read it.";
+const BUTTON_REGISTER =
+  "Button register: te.ts's header asks for the respectful imperative on a button (సేవ్ " +
+  "చేయండి), but feeding.entry.undo 'రద్దు చేయి', feeding.entry.correct 'సరిచేయి', " +
+  "common.cancel 'రద్దు చేయి' and common.retry 'మళ్ళీ ప్రయత్నించు' use the plain form. " +
+  "Decide the four together (for example రద్దు చేయండి, సరిచేయండి, మళ్ళీ ప్రయత్నించండి); " +
+  "feeding-fu-03 left them unchanged. worker.loadFailed.description quotes the Retry button " +
+  "('మళ్ళీ ప్రయత్నించు నొక్కండి'): change it with common.retry.";
+const KILO_AGREEMENT =
+  "Verb agreement: the plural 'కిలోలు' takes the singular verb here, while " +
+  "feedingInventory.stockAddedToast says '{kg} కిలోలు ఉన్నాయి' in the plural. Decide " +
+  "feeding.void.toast ('కిలోలు … చేరింది', or చేరాయి), feeding.void.description " +
+  "('కిలోలు … చేరుతుంది', or చేరతాయి) and feeding.dispensedToast ('కిలోలు నమోదైంది', or " +
+  "నమోదయ్యాయి) together.";
 
 /** The suspects, in the order the packet lists them. */
 export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
@@ -883,6 +978,117 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
     note:
       "Changed in breeding-01 round 3: 'తల్లి/తండ్రి లింక్' became {parents}, filled by " +
       "kidding.dialog.parentsDamSire or kidding.dialog.parentsDamOnly; read the note with each.",
+  },
+  // ---- batch 4's late clusters (entered by feeding-fu-03) ----
+  { key: "worker.loadFailed.title", note: NEW_UI_BUG_02 },
+  {
+    key: "worker.loadFailed.description",
+    watch: "మళ్ళీ ప్రయత్నించు నొక్కండి",
+    note:
+      `${NEW_UI_BUG_02} It names the tablet's Retry button by its label, common.retry: if the ` +
+      "button register question changes that label, change this sentence with it.",
+  },
+  { key: "serverErrors.feedPriceNeedsFinance", note: NEW_UI_BUG_03 },
+  {
+    key: "feeding.dispensedToast",
+    note:
+      "Changed in ui-bug-04 from 'మేత నమోదు అయింది.' (feeding recorded) to name the pen, shift, " +
+      "ration and kg recorded; no native speaker has read it.",
+  },
+  ...(
+    [
+      "feeding.overPlan.confirm",
+      "feeding.overPlan.yes",
+      "feeding.overPlan.change",
+      "feeding.entry.undo",
+      "feeding.entry.correct",
+      "feeding.entry.voided",
+      "feeding.entry.summary",
+      "feeding.log.col.actions",
+      "feeding.void.title",
+      "feeding.void.description",
+      "feeding.void.reasonLabel",
+      "feeding.void.defaultReason",
+      "feeding.void.reasonRequired",
+      "feeding.void.confirm",
+      "feeding.void.cancelling",
+      "feeding.void.keep",
+      "feeding.void.toast",
+      "feeding.correct.title",
+      "feeding.correct.original",
+      "feeding.correct.description",
+      "feeding.correct.onlyCancel",
+      "feeding.correct.submit",
+      "serverErrors.feedingVoidNotAllowed",
+      "serverErrors.feedingAlreadyCancelled",
+    ] as const
+  ).map((key) => ({ key, note: NEW_UI_BUG_04 })),
+  {
+    key: "feeding.entry.correct",
+    watch: "సరిచేయి",
+    note:
+      `${BUTTON_REGISTER} Since feeding-fu-03 this button is also on every Dispensing history ` +
+      "row the owner or the Farm Manager may correct, read out with the entry and its date.",
+  },
+  { key: "feeding.entry.undo", watch: "రద్దు చేయి", note: BUTTON_REGISTER },
+  { key: "common.cancel", watch: "రద్దు చేయి", note: BUTTON_REGISTER },
+  { key: "common.retry", watch: "మళ్ళీ ప్రయత్నించు", note: BUTTON_REGISTER },
+  { key: "feeding.void.toast", watch: "చేరింది", note: KILO_AGREEMENT },
+  { key: "feeding.void.description", watch: "చేరుతుంది", note: KILO_AGREEMENT },
+  { key: "feeding.dispensedToast", watch: "నమోదైంది", note: KILO_AGREEMENT },
+  ...(["feedingInventory.col.reorderAt", "feedingInventory.cardMeta"] as const).map((key) => ({
+    key,
+    watch: "హెచ్చరిక",
+    note: CHANGED_FEEDING_05,
+  })),
+  ...(
+    [
+      "feedingInventory.cardMetaNoAlerts",
+      "tasks.feedStockAutoClosed",
+      "tasks.openStock",
+      "feedingInventory.reorder.noAlerts",
+      "feedingInventory.reorder.edit",
+      "feedingInventory.reorder.editAria",
+      "feedingInventory.reorder.title",
+      "feedingInventory.reorder.hint",
+      "feedingInventory.reorder.label",
+      "feedingInventory.reorder.save",
+      "feedingInventory.reorder.saving",
+      "feedingInventory.reorder.savedToast",
+      "feedingInventory.reorder.offToast",
+      "feedingInventory.lowFilter.showing",
+      "feedingInventory.lowFilter.showAll",
+      "feedingInventory.lowFilter.empty",
+      "feedingInventory.validation.levelRequired",
+      "feedingInventory.validation.levelPositive",
+      "feedingInventory.validation.levelMax",
+      "feedingInventory.validation.levelGrams",
+    ] as const
+  ).map((key) => ({ key, note: NEW_FEEDING_05 })),
+  ...(["feeding.ration.statusAutomatic", "feeding.ration.idleDescription"] as const).map((key) => ({
+    key,
+    note: CHANGED_FEEDING_FU_02,
+  })),
+  // ---- feeding-fu-03: the two Add stock hints ----
+  {
+    key: "feedingInventory.addStockHint",
+    watch: "మళ్ళీ చేర్చకండి",
+    note:
+      "Changed in feeding-fu-03; no native speaker has read it. Shown to the owner (and whoever " +
+      "records money) in Add stock. They must read it as 'this is for feed arriving now; if the " +
+      "crew already added this delivery, do not add it again: record the bill on the ఆర్థికం " +
+      "page (nav.finance) as a Feed (మేత) expense'. Adding it twice overstates the stock and can " +
+      "keep the Feed stock duty closed. Check సరుకు for a delivery and సిబ్బంది for the crew: " +
+      "both are new to the catalog, which says కార్మికులు for the workers elsewhere.",
+  },
+  {
+    key: "feedingInventory.priceHint",
+    watch: "ఆర్థికం",
+    note:
+      "Changed in feeding-fu-03 from 'ధరను వారే నమోదు చేస్తారు' (they enter the price), which " +
+      "sent the owner to Add stock and so to adding the crew's delivery twice. Shown to the crew " +
+      "in Add stock instead of the price: they must read it as 'give the bill to the owner or " +
+      "accountant; they record it on the ఆర్థికం page'.",
   },
 ];
 

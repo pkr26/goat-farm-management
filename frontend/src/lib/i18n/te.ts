@@ -1985,10 +1985,10 @@ const te: Partial<Record<MessageKey, string>> = {
   "feedingInventory.addStock": "నిల్వ చేర్చు",
   "feedingInventory.addStockTitle": "నిల్వ చేర్చు — {ingredient}",
   "feedingInventory.addStockHint":
-    "ధరతో కూడిన నిల్వ చేర్పు మేత (FEED) ఖర్చును ఆటోమేటిగ్గా నమోదు చేస్తుంది.",
+    "ఇప్పుడు వచ్చిన మేతకే దీన్ని వాడండి. ధర వేస్తే మేత (FEED) ఖర్చు నమోదవుతుంది. ఈ సరుకును సిబ్బంది ఇప్పటికే చేర్చి ఉంటే మళ్ళీ చేర్చకండి: బిల్లును ఆర్థికం విభాగంలో మేత ఖర్చుగా నమోదు చేయండి.",
   "feedingInventory.qtyLabel": "పరిమాణం (కిలోలు) *",
   "feedingInventory.priceLabel": "కిలోకు ధర (₹, ఐచ్ఛికం)",
-  "feedingInventory.priceHint": "బిల్లును యజమానికి లేదా అకౌంటెంట్‌కు ఇవ్వండి. ధరను వారే నమోదు చేస్తారు.",
+  "feedingInventory.priceHint": "బిల్లును యజమానికి లేదా అకౌంటెంట్‌కు ఇవ్వండి. వారు దాన్ని ఆర్థికం విభాగంలో నమోదు చేస్తారు.",
   "feedingInventory.adding": "చేరుస్తోంది…",
   "feedingInventory.add": "చేర్చు",
   "feedingInventory.stockAddedToast": "నిల్వ చేరింది — {ingredient} ఇప్పుడు {kg} కిలోలు ఉన్నాయి.",

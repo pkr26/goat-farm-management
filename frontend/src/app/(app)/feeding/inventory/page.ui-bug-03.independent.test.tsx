@@ -45,8 +45,9 @@ const MANAGER = ["dashboard.view", "feeding.view", "feeding.manage", "feeding.ra
 const ACCOUNTANT = ["dashboard.view", "animals.view", "feeding.view", "finance.view", "finance.manage"];
 const STORE_KEEPER = ["feeding.view", "feeding.manage", "finance.view", "finance.manage"];
 
-const HINT_EN = "Give the bill to the owner or accountant. They enter the price.";
-const HINT_TE = "బిల్లును యజమానికి లేదా అకౌంటెంట్‌కు ఇవ్వండి. ధరను వారే నమోదు చేస్తారు.";
+// feeding-fu-03: the bill is recorded under Finance (ఆర్థికం).
+const HINT_EN = "Give the bill to the owner or accountant. They record it under Finance.";
+const HINT_TE = "బిల్లును యజమానికి లేదా అకౌంటెంట్‌కు ఇవ్వండి. వారు దాన్ని ఆర్థికం విభాగంలో నమోదు చేస్తారు.";
 const PRICE_REFUSED = "Only someone who records money can enter a feed price";
 
 const ITEM = {
@@ -129,7 +130,8 @@ describe("ui-bug-03 independent: who may price a feed delivery", () => {
     await user.click(within(tableRow()).getByRole("button", { name: "Add stock" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByLabelText(/Price per kg/)).toBeInTheDocument();
-    expect(dialog).toHaveTextContent("Adding stock with a price books a FEED expense automatically.");
+    // feeding-fu-03: the note also keeps a delivery the crew already added out.
+    expect(dialog).toHaveTextContent("For feed arriving now. A price books a Feed expense.");
     await user.type(within(dialog).getByLabelText(/Quantity \(kg\)/), "25");
     await user.click(within(dialog).getByRole("button", { name: "Add" }));
     await waitFor(() => expect(bodies).toEqual([{ qty_kg: 25, price_per_kg: null }]));

@@ -1108,6 +1108,32 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
   });
   const entrySummary = (entry: FeedingRecordOut) => t("feeding.entry.summary", entryVars(entry));
 
+  /** Correct on a Dispensing history row (feeding-fu-03). Today's entries
+   *  list only entries dated today, so an entry from an earlier day, or a
+   *  backdated one, is corrected or cancelled here by whoever holds
+   *  feeding.rations (the owner, the Farm Manager), as the API allows on any
+   *  day. No Undo here: the author's same-day Undo is in Today's entries, and
+   *  the API refuses the author on any other day. The correction is recorded
+   *  for the entry's own date. */
+  const canCorrectHistory = canManage && canSetRations;
+  function historyCorrectButton(record: FeedingRecordOut, touch: boolean) {
+    return (
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        // ≥44px on the below-md cards; compact in the md table row.
+        className={touch ? "min-h-11 px-4" : undefined}
+        data-testid={`history-correct-${record.id}`}
+        aria-label={`${t("feeding.entry.correct")}: ${entrySummary(record)}, ${formatDate(record.date, language)}`}
+        disabled={voidFlight.pending || dispenseFlight.pending}
+        onClick={() => openCorrect(record)}
+      >
+        {t("feeding.entry.correct")}
+      </Button>
+    );
+  }
+
   /** The identity an over-plan confirmation is good for: the entry being
    *  corrected, the ration, the shift, the stored kg and the date. */
   function overPlanKey(
@@ -1966,6 +1992,11 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                     >
                       {formatPersistedKg(record.qty_kg)} kg
                     </span>
+                    {canCorrectHistory && !voided && (
+                      <div className="flex w-full justify-end">
+                        {historyCorrectButton(record, true)}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -1979,6 +2010,9 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                   <TableHead>{t("feeding.log.col.bucket")}</TableHead>
                   <TableHead>{t("feeding.log.col.recipe")}</TableHead>
                   <TableHead className="text-right">{t("feeding.log.col.qty")}</TableHead>
+                  {canCorrectHistory && (
+                    <TableHead className="text-right">{t("feeding.log.col.actions")}</TableHead>
+                  )}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -2013,6 +2047,11 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                       <TableCell className="text-right tabular-nums">
                         <span className={struck}>{formatPersistedKg(record.qty_kg)}</span>
                       </TableCell>
+                      {canCorrectHistory && (
+                        <TableCell className="text-right">
+                          {!voided && historyCorrectButton(record, false)}
+                        </TableCell>
+                      )}
                     </TableRow>
                   );
                 })}
