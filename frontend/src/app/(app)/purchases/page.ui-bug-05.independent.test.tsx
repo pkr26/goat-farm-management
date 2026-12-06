@@ -22,6 +22,7 @@ import { LANGUAGE_STORAGE_KEY, LanguageProvider, translate } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
 import { server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { scoped } from "@/test/toast-scope";
 
 import PurchasesPage from "./page";
 
@@ -251,7 +252,7 @@ describe("new purchase batch: ear tags (ui-bug-05 independent)", () => {
         name: translate("te", "purchases.review.confirm"),
       }),
     );
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(telugu));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(telugu, scoped("purchases:create")));
   });
 
   it("refuses the reserved shape in Telugu before the review", async () => {
@@ -302,6 +303,7 @@ describe("new purchase batch: fixing a refused ear tag (ui-bug-05 independent, r
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
         "Ear tag osm-12 is already on a goat of this farm. Check the tag.",
+        scoped("purchases:create"),
       ),
     );
     expect(toast.success).not.toHaveBeenCalled();
@@ -347,6 +349,7 @@ describe("new purchase batch: fixing a refused ear tag (ui-bug-05 independent, r
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
         "One of these ear tags was just used on this farm — please retry.",
+        scoped("purchases:create"),
       ),
     );
     expect(within(dialog).getByText("Review purchase consequences")).toBeInTheDocument();

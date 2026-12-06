@@ -249,7 +249,7 @@ export function UnrecordedPregnancyDialog({
           },
         });
         if (!stillOwnsFarm()) return;
-        toast.success(t("breeding.pregnancy.toast"));
+        toast.success(t("breeding.pregnancy.toast"), { scope: `breeding:pregnancy:${effectiveDoeId}` });
         reset();
         onOpenChange(false);
         onSaved();
@@ -257,7 +257,9 @@ export function UnrecordedPregnancyDialog({
         if (!stillOwnsFarm()) return;
         const message = mutationErrorMessage(err);
         setFormError(message);
-        toast.error(message);
+        // ui-bug-02-fu: this doe's pregnancy saved on a later try settles this
+        // failure; another doe's does not.
+        toast.error(message, { scope: `breeding:pregnancy:${effectiveDoeId}` });
       }
     });
   }

@@ -471,7 +471,12 @@ export function WorkerShell({ children }: { children: ReactNode }) {
             </Button>
           </div>
         </div>
-        {!perms.loading && perms.isError && (
+        {/* On the duty board itself the board shows this failure in place of
+         * the duties, with the tablet's large Retry (ui-bug-02-fu D2), so the
+         * header leaves it out there: one alert, not two. The board's
+         * change-password screen shows no duties, so it keeps this one. */}
+        {!perms.loading && perms.isError &&
+          !(pathname === "/worker" && !user.must_change_password) && (
           <ErrorState
             variant="inline"
             className="mt-2"

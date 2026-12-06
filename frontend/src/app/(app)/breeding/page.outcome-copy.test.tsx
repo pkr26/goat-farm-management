@@ -15,6 +15,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BreedingRecordOut } from "@/api/generated/models";
 import { ALL_PERMISSIONS, permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { scoped } from "@/test/toast-scope";
 import { addDays, farmToday } from "@/lib/format";
 
 import BreedingPage from "./page";
@@ -404,7 +405,7 @@ describe("BreedingPage copy and write bookkeeping", () => {
 
     release();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(toast.success).toHaveBeenCalledWith("Breeding saved.");
+    expect(toast.success).toHaveBeenCalledWith("Breeding saved.", scoped("breeding:create"));
   });
 
   it("forgets a failed save once the dialog is dismissed and reopened", async () => {
@@ -459,7 +460,7 @@ describe("BreedingPage copy and write bookkeeping", () => {
     await user.click(within(dialog).getByRole("button", { name: "Save breeding" }));
 
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("Something went wrong");
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Something went wrong"));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Something went wrong", scoped("breeding:create")));
     expect(
       within(dialog).getByRole("button", { name: "Retry save breeding" }),
     ).toBeInTheDocument();
@@ -592,14 +593,14 @@ describe("BreedingPage copy and write bookkeeping", () => {
     await user.click(within(dialog).getByRole("button", { name: "Save result" }));
 
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("scanner result conflict");
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("scanner result conflict"));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("scanner result conflict", scoped("breeding:ultrasound")));
 
     await user.click(within(dialog).getByRole("button", { name: "Retry save result" }));
     await waitFor(() => expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument());
     expect(within(dialog).getByRole("button", { name: "Saving…" })).toBeDisabled();
 
     release();
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Ultrasound result saved."));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Ultrasound result saved.", scoped("breeding:ultrasound")));
   });
 
   // ---------- Pregnancy loss ----------
@@ -705,7 +706,7 @@ describe("BreedingPage copy and write bookkeeping", () => {
       // The dialog saves over fetch; a native form post would reload the app.
       expect(submissions.map((event) => event.defaultPrevented)).toEqual([true]);
       await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-      expect(toast.success).toHaveBeenCalledWith("Pregnancy loss recorded.");
+      expect(toast.success).toHaveBeenCalledWith("Pregnancy loss recorded.", scoped("breeding:loss"));
     } finally {
       document.removeEventListener("submit", capture);
     }
@@ -728,7 +729,7 @@ describe("BreedingPage copy and write bookkeeping", () => {
     await user.click(within(dialog).getByRole("button", { name: "Record pregnancy loss" }));
 
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("kidding already recorded");
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("kidding already recorded"));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("kidding already recorded", scoped("breeding:loss")));
 
     await user.click(within(dialog).getByRole("button", { name: "Retry record loss" }));
     await waitFor(() => expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument());

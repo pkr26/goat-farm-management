@@ -20,6 +20,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { scoped } from "@/test/toast-scope";
 
 import FeedingPage from "./page";
 
@@ -230,7 +231,7 @@ describe("feeding-02 bucket ration editor", () => {
     await waitFor(() =>
       expect(settingsBodies).toEqual([{ bucket: "RECOVERY", daily_kg_per_head: 2 }]),
     );
-    expect(toast.success).toHaveBeenCalledWith("Saved: Recovery is fixed at 2.0 kg/head (1 head).");
+    expect(toast.success).toHaveBeenCalledWith("Saved: Recovery is fixed at 2.0 kg/head (1 head).", scoped("feeding:ration"));
   });
 
   it("pre-fills Breeding from the does, not the buck line with its supplement", async () => {
@@ -271,6 +272,7 @@ describe("feeding-02 bucket ration editor", () => {
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith(
         "Breeding is back on the automatic ration (22 head).",
+        scoped("feeding:ration"),
       ),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -357,7 +359,7 @@ describe("feeding-02 bucket ration editor", () => {
     const dialog = await openRation(user, "Breeding");
     await user.click(within(dialog).getByRole("button", { name: "Reset to automatic" }));
     await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith("Breeding was already on the automatic ration."),
+      expect(toast.success).toHaveBeenCalledWith("Breeding was already on the automatic ration.", scoped("feeding:ration")),
     );
     expect(toast.error).not.toHaveBeenCalled();
   });

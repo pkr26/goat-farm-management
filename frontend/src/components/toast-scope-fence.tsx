@@ -5,7 +5,9 @@ import { useEffect, useRef } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { toast } from "@/lib/toast";
 
-/** Closes every open error toast. */
+/** Closes every open error toast. sonner's getToasts() can still list an
+ *  error that `toast.dismiss()` closed (see lib/toast.ts); closing that one
+ *  again by its id does nothing. */
 export function dismissErrorToasts(): void {
   for (const item of toast.getToasts()) {
     if ("type" in item && item.type === "error") toast.dismiss(item.id);

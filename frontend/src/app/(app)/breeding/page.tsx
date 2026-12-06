@@ -347,7 +347,7 @@ function NewBreedingDialog({
         // The write belongs to the farm it was addressed to; the completion
         // must not toast/close/invalidate on a different farm's UI (M-2).
         if (!stillOwnsFarm()) return;
-        toast.success(t("breeding.toast.saved"));
+        toast.success(t("breeding.toast.saved"), { scope: `breeding:create:${values.doe_id}` });
         reset(breedingDefaults());
         // Clear the lifted labels alongside the form values, or the next
         // breeding would open showing the animals this one used.
@@ -369,14 +369,16 @@ function NewBreedingDialog({
             setError(field as FieldPath<BreedingValues>, { type: "server", message }),
           BREEDING_FORM_FIELDS,
         );
+        // ui-bug-02-fu: this doe's breeding saved on a later try settles this
+        // failure; another doe's does not.
         if (unmapped.length === apiValidationErrors(err).length) {
           const message = mutationErrorMessage(err);
           setFormError(message);
-          toast.error(message);
+          toast.error(message, { scope: `breeding:create:${values.doe_id}` });
         } else if (unmapped.length > 0) {
           const message = unmapped.map((issue) => issue.msg).join("; ");
           setFormError(message);
-          toast.error(message);
+          toast.error(message, { scope: `breeding:create:${values.doe_id}` });
         }
       }
     });
@@ -732,7 +734,7 @@ function UltrasoundDialog({
         },
       });
       if (!stillOwnsFarm()) return;
-      toast.success(t("breeding.toast.ultrasoundSaved"));
+      toast.success(t("breeding.toast.ultrasoundSaved"), { scope: `breeding:ultrasound:${record.id}` });
       onClose();
       onSaved();
     } catch (err) {
@@ -741,7 +743,8 @@ function UltrasoundDialog({
       if (!stillOwnsFarm()) return;
       const message = mutationErrorMessage(err);
       setFormError(message);
-      toast.error(message);
+      // ui-bug-02-fu: this scan saved on a later try settles this failure.
+      toast.error(message, { scope: `breeding:ultrasound:${record.id}` });
     } finally {
       saveLock.current = false;
       setSaving(false);
@@ -913,7 +916,7 @@ function PregnancyLossDialog({
           },
         });
         if (!stillOwnsFarm()) return;
-        toast.success(t("breeding.toast.lossRecorded"));
+        toast.success(t("breeding.toast.lossRecorded"), { scope: `breeding:loss:${record.id}` });
         onClose();
         onSaved();
       } catch (err) {
@@ -922,7 +925,8 @@ function PregnancyLossDialog({
         if (!stillOwnsFarm()) return;
         const message = mutationErrorMessage(err);
         setFormError(message);
-        toast.error(message);
+        // ui-bug-02-fu: this loss saved on a later try settles this failure.
+        toast.error(message, { scope: `breeding:loss:${record.id}` });
       }
     });
   }

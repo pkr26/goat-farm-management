@@ -16,6 +16,7 @@ import { enumLabel } from "@/lib/enum-labels";
 import { addDays, farmToday } from "@/lib/format";
 import { ALL_PERMISSIONS, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { scoped } from "@/test/toast-scope";
 
 import FeedingPage from "./page";
 
@@ -323,7 +324,7 @@ describe("FeedingPage kg/head editor", () => {
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
 
     await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith("Saved: Breeding is fixed at 12.346 kg/head (20 head)."),
+      expect(toast.success).toHaveBeenCalledWith("Saved: Breeding is fixed at 12.346 kg/head (20 head).", scoped("feeding:ration")),
     );
   });
 
@@ -343,7 +344,7 @@ describe("FeedingPage kg/head editor", () => {
     await user.type(input, "1.8");
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Something went wrong"));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Something went wrong", scoped("feeding:ration")));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
@@ -464,7 +465,7 @@ describe("FeedingPage dispensing form", () => {
 
     // ui-bug-04: the toast names what was recorded.
     await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith("Recorded 3.0 kg Lactating 60/40 → Breeding, Morning"),
+      expect(toast.success).toHaveBeenCalledWith("Recorded 3.0 kg Lactating 60/40 → Breeding, Morning", scoped("feeding:dispense")),
     );
     expect(dispenseCalls).toBe(1);
   });

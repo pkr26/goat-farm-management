@@ -478,7 +478,10 @@ describe("WorkerShell chrome", () => {
     await waitFor(() => expect(screen.queryByText("Offline")).not.toBeInTheDocument());
   });
 
+  // ui-bug-02-fu D2: on the duty board (/worker) the board shows this failure
+  // in place of the duties; the header keeps it on every other worker page.
   it("surfaces a permissions failure instead of a silent header", async () => {
+    navState.pathname = "/worker/elsewhere";
     server.use(
       http.get("/api/auth/permissions", () =>
         HttpResponse.json({ detail: "permissions unavailable" }, { status: 503 }),
@@ -490,6 +493,7 @@ describe("WorkerShell chrome", () => {
   });
 
   it("makes the permissions failure an error state whose Retry reloads permissions (ui-bug-02)", async () => {
+    navState.pathname = "/worker/elsewhere";
     let available = false;
     let readsAfterRetry = 0;
     server.use(
@@ -510,6 +514,34 @@ describe("WorkerShell chrome", () => {
     await user.click(within(alert).getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
     expect(readsAfterRetry).toBeGreaterThan(0);
+  });
+
+  it("leaves a permissions failure on the duty board to the board, so it shows once (ui-bug-02-fu)", async () => {
+    let reads = 0;
+    server.use(
+      http.get("/api/auth/permissions", () => {
+        reads += 1;
+        return HttpResponse.json({ detail: "permissions unavailable" }, { status: 503 });
+      }),
+    );
+    renderShell();
+
+    await screen.findByTestId("end-shift");
+    await waitFor(() => expect(reads).toBeGreaterThan(0));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("keeps the header's permissions failure on the board's change-password screen (ui-bug-02-fu)", async () => {
+    authState.user = { id: 7, email: "pin@farm.in", name: "Pin Worker", must_change_password: true };
+    server.use(
+      http.get("/api/auth/permissions", () =>
+        HttpResponse.json({ detail: "permissions unavailable" }, { status: 503 }),
+      ),
+    );
+    renderShell();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Something went wrong");
   });
 
   it("marks the document as the worker touch surface only while mounted (ui-bug-02)", async () => {

@@ -718,7 +718,8 @@ describe("KiddingPage mutation hardening", () => {
     resolvePost(HttpResponse.json(makeKidding({ id: 99 }), { status: 201 }));
 
     await waitFor(() => expect(toastMock.error).not.toHaveBeenCalled());
-    expect(toastMock.success).not.toHaveBeenCalledWith("Delivery recorded.");
+    // ui-bug-02-fu: the toast now carries its scope; check the message alone.
+    expect(toastMock.success.mock.calls.map(([message]) => message)).not.toContain("Delivery recorded.");
   });
 });
 

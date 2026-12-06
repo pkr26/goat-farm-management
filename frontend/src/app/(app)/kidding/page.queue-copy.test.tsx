@@ -16,6 +16,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BreedingRecordOut, KiddingRecordOut } from "@/api/generated/models";
 import { permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { scoped } from "@/test/toast-scope";
 import { addDays, farmToday, formatDate } from "@/lib/format";
 
 import KiddingPage from "./page";
@@ -669,7 +670,7 @@ describe("KiddingPage copy and field wiring", () => {
     const { user, dialog } = await openDialog();
     await user.click(within(dialog).getByRole("button", { name: "Save kidding" }));
 
-    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Delivery recorded."));
+    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Delivery recorded.", scoped("kidding")));
     expect(toastMock.error).not.toHaveBeenCalled();
   });
 
@@ -679,7 +680,7 @@ describe("KiddingPage copy and field wiring", () => {
     await user.click(within(dialog).getByRole("button", { name: "Save kidding" }));
 
     expect(await within(dialog).findByText("Something went wrong")).toBeInTheDocument();
-    await waitFor(() => expect(toastMock.error).toHaveBeenCalledWith("Something went wrong"));
+    await waitFor(() => expect(toastMock.error).toHaveBeenCalledWith("Something went wrong", scoped("kidding")));
     expect(toastMock.success).not.toHaveBeenCalled();
   });
 });

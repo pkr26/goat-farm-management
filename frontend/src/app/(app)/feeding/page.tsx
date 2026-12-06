@@ -469,6 +469,8 @@ function BucketRationDialog({ ration }: { ration: BucketRation }) {
   const resetMutation = useResetSettingApiFeedingSettingsBucketDelete();
   const rationFlight = useSingleFlight();
   const bucketLabel = enumLabel("bucket", ration.bucket, language);
+  // ui-bug-02-fu: a save or a reset of this pen's ration settles its failure.
+  const scope = `feeding:ration:${ration.bucket}`;
   const settingSchema = useMemo(() => buildSettingSchema(t), [t]);
   const prefillKg = ration.prefillKg;
   const {
@@ -544,14 +546,14 @@ function BucketRationDialog({ ration }: { ration: BucketRation }) {
                 kg: formatPersistedKg(grams(stored + ration.supplementKg)),
               })
             : null;
-        toast.success(bucks ? `${saved} ${bucks}` : saved);
+        toast.success(bucks ? `${saved} ${bucks}` : saved, { scope });
         reset({ daily_kg_per_head: stored });
         setRestoreChosen(false);
         invalidateFarmData(queryClient);
         setOpen(false);
       } catch (err) {
         if (!farmScope()) return;
-        toast.error(mutationErrorMessage(err, t("common.somethingWentWrong")));
+        toast.error(mutationErrorMessage(err, t("common.somethingWentWrong")), { scope });
       }
     });
   }
@@ -566,16 +568,17 @@ function BucketRationDialog({ ration }: { ration: BucketRation }) {
           ration.heads > 0
             ? t("feeding.ration.resetToast", { bucket: bucketLabel, count: ration.heads })
             : t("feeding.ration.resetToastEmpty", { bucket: bucketLabel }),
+          { scope },
         );
       } catch (err) {
         if (!farmScope()) return;
         // Another operator reset it first: the bucket is where this one
         // wanted it, so refresh instead of reporting a failure.
         if (!(err instanceof ApiError && err.status === 404)) {
-          toast.error(mutationErrorMessage(err, t("common.somethingWentWrong")));
+          toast.error(mutationErrorMessage(err, t("common.somethingWentWrong")), { scope });
           return;
         }
-        toast.success(t("feeding.ration.alreadyAutomatic", { bucket: bucketLabel }));
+        toast.success(t("feeding.ration.alreadyAutomatic", { bucket: bucketLabel }), { scope });
       }
       // The bucket is automatic now: drop any typed draft, so the next open
       // shows the automatic amount even if the refetch leaves it unchanged.
@@ -861,6 +864,21 @@ const buildDispenseSchema = (t: TFn) =>
   });
 type DispenseInput = z.input<ReturnType<typeof buildDispenseSchema>>;
 type DispenseValues = z.output<ReturnType<typeof buildDispenseSchema>>;
+
+/**
+ * ui-bug-02-fu: the toast scope of one save, so a failure closes once the
+ * same save goes through on a later try (lib/toast.ts). A new dispensing is
+ * the ration, pen, shift and day it records: a fixed amount saved on the
+ * retry settles it, while another pen's or ration's save leaves it open. An
+ * Undo or a Correct is the entry it cancels.
+ */
+function dispenseScope(values: Pick<DispenseValues, "bucket" | "shift" | "recipe_code" | "date">): string {
+  return `feeding:dispense:${values.date || farmToday()}:${values.shift}:${values.bucket}:${values.recipe_code}`;
+}
+
+function entryScope(entry: Pick<FeedingRecordOut, "id">): string {
+  return `feeding:entry:${entry.id}`;
+}
 
 function FeedingPageContent({ perms }: { perms: PermissionsState }) {
   const mutationErrorMessage = useMutationError();
@@ -1191,8 +1209,10 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
     return t("feeding.dispensedToast", entryVars({ ...values, qty_kg: storedKg }));
   }
 
-  function voidErrorToast(err: unknown) {
-    toast.error(mutationErrorMessage(err, t("common.somethingWentWrong")));
+  function voidErrorToast(err: unknown, entry: FeedingRecordOut) {
+    toast.error(mutationErrorMessage(err, t("common.somethingWentWrong")), {
+      scope: entryScope(entry),
+    });
     // Cancelled elsewhere first: show it as cancelled.
     if (err instanceof ApiError && err.status === 409) invalidateFarmData(queryClient);
   }
@@ -1208,11 +1228,13 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
         result.status === 200 && typeof result.data?.restored_kg === "number"
           ? result.data.restored_kg
           : entry.qty_kg;
-      toast.success(t("feeding.void.toast", { qty: formatPersistedKg(restored) }));
+      toast.success(t("feeding.void.toast", { qty: formatPersistedKg(restored) }), {
+        scope: entryScope(entry),
+      });
       invalidateFarmData(queryClient);
       return true;
     } catch (err) {
-      if (farmScope()) voidErrorToast(err);
+      if (farmScope()) voidErrorToast(err, entry);
       return false;
     }
   }
@@ -1312,6 +1334,7 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
               : quantizePersistedKg(values.qty_kg);
           toast.success(
             `${t("feeding.void.toast", { qty: formatPersistedKg(restored) })} ${dispensedToast(values, recorded)}`,
+            { scope: entryScope(entry) },
           );
         } else {
           const result = await dispenseMutation.mutateAsync({
@@ -1322,7 +1345,7 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
             result.status === 201 && typeof result.data?.qty_kg === "number"
               ? result.data.qty_kg
               : quantizePersistedKg(values.qty_kg);
-          toast.success(dispensedToast(values, stored));
+          toast.success(dispensedToast(values, stored), { scope: dispenseScope(values) });
         }
         setOverPlan(null);
         invalidateFarmData(queryClient);
@@ -1339,8 +1362,12 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
           const refused = acidifierPairKey(values.bucket, values.recipe_code);
           setRefusedAcidifierPairs((pairs) => new Set(pairs).add(refused));
         }
-        if (entry) voidErrorToast(err);
-        else toast.error(mutationErrorMessage(err, t("common.somethingWentWrong")));
+        if (entry) voidErrorToast(err, entry);
+        else {
+          toast.error(mutationErrorMessage(err, t("common.somethingWentWrong")), {
+            scope: dispenseScope(values),
+          });
+        }
       }
     });
   }

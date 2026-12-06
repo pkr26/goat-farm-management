@@ -18,6 +18,14 @@ import { useAuth } from "@/lib/auth-context";
  * the object without re-subscribing a second query observer. */
 export type PermissionsState = {
   loading: boolean;
+  /** The read answered with a permission set, so `can()` is the account's
+   * real grant. False while it loads, while it waits for the network and
+   * after it failed: the empty set then is not a denial (ui-bug-02-fu). */
+  answered: boolean;
+  /** No answer yet and the read is waiting for the network: TanStack Query
+   * pauses an offline read (or its retry after a dropped signal) instead of
+   * failing it, and `loading` and `isError` are both false meanwhile. */
+  waitingForNetwork: boolean;
   isError: boolean;
   error: unknown;
   refetch: ReturnType<typeof usePermissionsApiAuthPermissionsGet>["refetch"];
@@ -43,6 +51,8 @@ export function usePermissions(): PermissionsState {
     // that window as "loaded" let every page flash "You don't have access"
     // for a beat before the real answer arrived.
     loading: query.isLoading || farmId === null,
+    answered: payload !== undefined,
+    waitingForNetwork: query.isPending && query.fetchStatus === "paused",
     isError: query.isError,
     error: query.error,
     refetch: query.refetch,

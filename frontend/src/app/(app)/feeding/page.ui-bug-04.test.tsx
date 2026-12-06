@@ -25,6 +25,7 @@ import { addDays, farmToday } from "@/lib/format";
 import { toast } from "@/lib/toast";
 import { permissionsHandler, server, TEST_USER } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { scoped } from "@/test/toast-scope";
 
 import FeedingPage from "./page";
 
@@ -248,7 +249,7 @@ describe("ui-bug-04: Undo and Correct on today's entries", () => {
     await waitFor(() => expect(voidCalls).toHaveLength(1));
     expect(voidCalls[0]).toEqual({ id: "1", body: { reason: "Entered by mistake" } });
     await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith("Entry cancelled; 144.0 kg returned to stock."),
+      expect(toast.success).toHaveBeenCalledWith("Entry cancelled; 144.0 kg returned to stock.", scoped("feeding:entry")),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
@@ -296,6 +297,7 @@ describe("ui-bug-04: Undo and Correct on today's entries", () => {
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
         "Only a manager can cancel another worker's entry or one from an earlier day.",
+        scoped("feeding:entry"),
       ),
     );
     expect(toast.success).not.toHaveBeenCalled();
@@ -339,6 +341,7 @@ describe("ui-bug-04: Undo and Correct on today's entries", () => {
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith(
         "Entry cancelled; 144.0 kg returned to stock. Recorded 14.4 kg Maintenance 75:25 → Breeding, Morning",
+        scoped("feeding:entry"),
       ),
     );
   });
@@ -372,6 +375,7 @@ describe("ui-bug-04: what the save toast says, and the over-plan check", () => {
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith(
         "Recorded 12.0 kg Maintenance 75:25 → Breeding, Morning",
+        scoped("feeding:dispense"),
       ),
     );
     expect(dispenseBodies).toHaveLength(1);

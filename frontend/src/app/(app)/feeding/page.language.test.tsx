@@ -15,6 +15,7 @@ import { TE_PEN } from "@/lib/i18n/te-glossary";
 import { MIN_PERSISTED_KG_MESSAGE } from "@/lib/persisted-numbers";
 import { renderWithProviders } from "@/test/render";
 import { server } from "@/test/msw-server";
+import { scoped } from "@/test/toast-scope";
 
 import FeedingPage from "./page";
 
@@ -140,6 +141,7 @@ describe("FeedingPage language wiring", () => {
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith(
         `${enumLabel("bucket", "QUARANTINE", "te")} — ${enumLabel("shift", "MORNING", "te")}: పొడి గ్రాసం మాత్రమే 5.0 కిలోలు నమోదైంది`,
+        scoped("feeding:dispense"),
       ),
     );
   });
@@ -366,6 +368,7 @@ describe("FeedingPage language wiring", () => {
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith(
         `${breeding} ${TE_PEN.one} మళ్లీ ఆటోమేటిక్ మేతకు మారింది (మేకల సంఖ్య 22).`,
+        scoped("feeding:ration"),
       ),
     );
   });

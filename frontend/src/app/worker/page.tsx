@@ -9,7 +9,7 @@
  * duties deep-link to their form with ?returnTo=/worker.
  */
 
-import { AlertTriangle, Check, ClipboardList, ExternalLink, KeyRound, WifiOff, X } from "lucide-react";
+import { AlertTriangle, Check, ClipboardList, ExternalLink, KeyRound, TriangleAlert, WifiOff, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -130,6 +130,52 @@ export function DutyCard({
   );
 }
 
+/**
+ * A board that failed to load (UI-069): never the "no duties" state, and
+ * never advice the worker cannot act on. When the server answered, the
+ * signal is fine: the failure says what the server said and to tell the
+ * manager if Retry keeps failing (ui-bug-02-fu R1). A request that never
+ * reached the server, or a tablet that is offline, keeps the no-signal icon
+ * and "Check the signal".
+ *
+ * A 401 is not "the server answered": api-client retries every 401 after a
+ * token refresh, and a refresh the server refused signs the tablet out
+ * (this board unmounts). A 401 that reaches here therefore means the
+ * refresh never got through (a dropped signal, the "unavailable" outcome):
+ * the session is still held and Retry works once the signal is back, so
+ * "Your session ended — sign in again" would send the worker to a PIN
+ * sign-in that cannot work offline.
+ */
+function BoardLoadFailure({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  const t = useT();
+  const online = typeof navigator === "undefined" || navigator.onLine;
+  if (error instanceof ApiError && error.status !== 401 && online) {
+    return (
+      <ErrorState
+        icon={TriangleAlert}
+        title={t("worker.loadFailed.title")}
+        description={
+          <>
+            <span className="block">{mapServerError(t, error.detail, error.status, error.code)}</span>
+            <span className="block">{t("worker.loadFailed.server")}</span>
+          </>
+        }
+        onRetry={onRetry}
+        retrySize="large"
+      />
+    );
+  }
+  return (
+    <ErrorState
+      icon={WifiOff}
+      title={t("worker.loadFailed.title")}
+      description={t("worker.loadFailed.description")}
+      onRetry={onRetry}
+      retrySize="large"
+    />
+  );
+}
+
 function WorkerBoardContent({ perms }: { perms: PermissionsState }) {
   const t = useT();
   const { language } = useLanguage();
@@ -168,6 +214,36 @@ function WorkerBoardContent({ perms }: { perms: PermissionsState }) {
     }).catch(() => {});
   }, [payload, query.isError, user, farmId, farms, canComplete, language, t]);
 
+  // Permissions that have not answered are not "no duty access"
+  // (ui-bug-02-fu D2): usePermissions gives an empty set while they load,
+  // while the read waits for the signal and after it failed, and the advice
+  // to ask a manager replaced the whole board, today's vaccination duty
+  // included, whenever a reconnect's permissions read failed or paused. The
+  // worker shell leaves this failure to the board on /worker, so it is one
+  // alert, with the tablet's large Retry.
+  const loadingLine = (
+    <div className="space-y-6">
+      <PageHeader title={t("worker.title")} description={t("worker.description")} />
+      <p role="status" aria-live="polite" className="text-muted-foreground">
+        {t("common.loading")}
+      </p>
+    </div>
+  );
+  if (perms.loading) return loadingLine;
+  if (perms.isError || perms.waitingForNetwork) {
+    // A read paused for the signal has no error: it shows the no-signal
+    // failure, and TanStack resumes it by itself when the signal returns.
+    return (
+      <div className="space-y-6">
+        <PageHeader title={t("worker.title")} description={t("worker.description")} />
+        <BoardLoadFailure
+          error={perms.isError ? perms.error : null}
+          onRetry={() => void perms.refetch()}
+        />
+      </div>
+    );
+  }
+  if (!perms.answered) return loadingLine;
   if (!allowed) {
     // The tablet HAS a farm — this account simply lacks tasks.view. The old "No farm on
     // this tablet" copy sent workers re-pinning a healthy tablet instead of asking for
@@ -193,6 +269,10 @@ function WorkerBoardContent({ perms }: { perms: PermissionsState }) {
     // try block, so Complete/Skip silently no-opped. The helper falls back to
     // getRandomValues.
     const idempotencyKey = randomIdempotencyKey();
+    // ui-bug-02-fu: this duty's toasts share one scope, so its refusal closes
+    // once Done or Skip on THIS duty goes through (or is saved to send), while
+    // Done on another duty leaves it on screen.
+    const scope = `task:${task.id}`;
     // The skip reason is user-authored content (like a typed reason): persist it in the
     // device's language rather than a fixed English string.
     const body = kind === "skip" ? JSON.stringify({ reason: t("worker.skipReason") }) : undefined;
@@ -224,8 +304,8 @@ function WorkerBoardContent({ perms }: { perms: PermissionsState }) {
       // board under the new scope violates the fence contract every other write surface
       // follows. The write itself is safe (it carried the captured X-Farm-Id).
       if (farmScope()) {
-        if (kind === "complete") toast.success(t("worker.completedToast"));
-        else toast.success(t("worker.skippedToast"));
+        if (kind === "complete") toast.success(t("worker.completedToast"), { scope });
+        else toast.success(t("worker.skippedToast"), { scope });
         await query.refetch();
       }
     } catch (error) {
@@ -238,7 +318,7 @@ function WorkerBoardContent({ perms }: { perms: PermissionsState }) {
         return;
       }
       if (operation === null) {
-        rollback(); toast.error(t(error instanceof OutboxReviewRequiredError ? "worker.receipts.review" : "worker.queueFull"));
+        rollback(); toast.error(t(error instanceof OutboxReviewRequiredError ? "worker.receipts.review" : "worker.queueFull"), { scope });
       } else if (error instanceof ApiError && error.status >= 400 && error.status < 500 &&
         ![401, 408, 429].includes(error.status)) {
         await settleWorkerOperation(operation.id, "review", error.status === 409 ? "conflict" : "rejected", error.status);
@@ -250,8 +330,9 @@ function WorkerBoardContent({ perms }: { perms: PermissionsState }) {
           error instanceof ApiError
             ? mapServerError(t, error.detail, error.status, error.code)
             : t("worker.genericError"),
+          { scope },
         );
-      } else toast.info(t("worker.queuedToast"));
+      } else toast.info(t("worker.queuedToast"), { scope });
     } finally {
       setBusyIds((prev) => {
         const next = new Set(prev);
@@ -306,14 +387,8 @@ function WorkerBoardContent({ perms }: { perms: PermissionsState }) {
         </p>
       ) : !payload ? (
         // A failed board must never pass for "no duties" (UI-069): its own
-        // title, a no-signal icon and the tablet's large Retry.
-        <ErrorState
-          icon={WifiOff}
-          title={t("worker.loadFailed.title")}
-          description={t("worker.loadFailed.description")}
-          onRetry={() => void query.refetch()}
-          retrySize="large"
-        />
+        // title, an icon that says why and the tablet's large Retry.
+        <BoardLoadFailure error={query.error} onRetry={() => void query.refetch()} />
       ) : overdue.length + today.length === 0 ? (
         <EmptyState
           icon={ClipboardList}

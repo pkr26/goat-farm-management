@@ -15,6 +15,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { addDays, farmToday } from "@/lib/format";
 import { permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { scoped } from "@/test/toast-scope";
 
 import FeedingPage from "./page";
 
@@ -583,7 +584,7 @@ describe("FeedingPage ration editor branches", () => {
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
 
     await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith("Saved: Breeding is fixed at 3.0 kg/head (20 head)."),
+      expect(toast.success).toHaveBeenCalledWith("Saved: Breeding is fixed at 3.0 kg/head (20 head).", scoped("feeding:ration")),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
@@ -623,7 +624,7 @@ describe("FeedingPage ration editor branches", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
     release?.();
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("ration is locked"));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("ration is locked", scoped("feeding:ration")));
     const trigger = screen.getByRole("button", { name: "Daily ration — Breeding" });
     await waitFor(() => expect(trigger).toBeEnabled());
 

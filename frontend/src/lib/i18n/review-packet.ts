@@ -316,6 +316,10 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "dashboard.ultrasounds.withheldTitle",
   "dashboard.ultrasounds.withheldDescription",
   "dashboard.ultrasounds.emptyDescription",
+  // ui-bug-02-fu: the duty board the server refused to load, and the name a
+  // screen reader gives the toaster.
+  "worker.loadFailed.server",
+  "common.notifications",
 ];
 
 /** One thing the reviewer must look at in one row. */
@@ -390,6 +394,9 @@ const NAVEL_DIP =
   "confirm the crew says ముంచడం for dipping the navel cord in iodine.";
 const FINANCE_WORD = "Changed in te-fu-02 from 'ఫైనాన్స్' to the page title's word, ఆర్థికం.";
 const NEW_UI_BUG_02 = "New in ui-bug-02 (the worker board's load error); no native speaker has read it.";
+const NEW_UI_BUG_02_FU =
+  "New in ui-bug-02-fu (the duty board the server refused to load; the worker reads it under " +
+  "'పనులు లోడ్ కాలేదు' and the server's own words); no native speaker has read it.";
 const NEW_UI_BUG_03 =
   "New in ui-bug-03 (only whoever records money prices a feed delivery); no native speaker has " +
   "read it.";
@@ -1155,6 +1162,23 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       "sent the owner to Add stock and so to adding the crew's delivery twice. Shown to the crew " +
       "in Add stock instead of the price: they must read it as 'give the bill to the owner or " +
       "accountant; they record it on the ఆర్థికం page'.",
+  },
+  // ---- ui-bug-02-fu: the board the server refused to load, the toaster's name ----
+  {
+    key: "worker.loadFailed.server",
+    watch: "మళ్ళీ ప్రయత్నించు నొక్కండి",
+    note:
+      `${NEW_UI_BUG_02_FU} The worker must read it as 'the signal is fine, the server sent an ` +
+      "error: tap Retry, and tell the manager if it keeps failing'. 'ఇలాగే జరిగితే' (if it " +
+      "happens like this) carries 'keeps happening'; 'ఇలాగే జరుగుతూ ఉంటే' says it more " +
+      "plainly. It names the Retry button by its label, common.retry: change it with that " +
+      "label if the button register question changes it.",
+  },
+  {
+    key: "common.notifications",
+    note:
+      "New in ui-bug-02-fu: read aloud by a screen reader as the name of the toast area, " +
+      "followed by its shortcut (alt+T). The same word as team.notifications.action.",
   },
 ];
 

@@ -15,6 +15,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { scoped } from "@/test/toast-scope";
 
 import FinancePage from "./page";
 
@@ -500,6 +501,7 @@ describe("FinancePage correction dialog copy", () => {
     expect(correctionBody).toMatchObject({ reason: "Recount at weighbridge" });
     expect(toastMock.success).toHaveBeenCalledWith(
       "Correction recorded. The original entry remains in the audit trail.",
+      scoped("finance:correct"),
     );
   });
 
@@ -523,7 +525,7 @@ describe("FinancePage correction dialog copy", () => {
     await user.click(within(dialog).getByRole("button", { name: "Record correction" }));
 
     expect(await within(dialog).findByText("transaction is already voided")).toBeInTheDocument();
-    expect(toastMock.error).toHaveBeenCalledWith("transaction is already voided");
+    expect(toastMock.error).toHaveBeenCalledWith("transaction is already voided", scoped("finance:correct"));
     expect(
       within(dialog).getByRole("button", { name: "Retry correction" }),
     ).toBeInTheDocument();
@@ -642,7 +644,7 @@ describe("FinancePage new transaction copy", () => {
     await user.click(within(dialog).getByRole("button", { name: "Add transaction" }));
 
     expect(await within(dialog).findByText("Something went wrong")).toBeInTheDocument();
-    await waitFor(() => expect(toastMock.error).toHaveBeenCalledWith("Something went wrong"));
+    await waitFor(() => expect(toastMock.error).toHaveBeenCalledWith("Something went wrong", scoped("finance:new")));
   });
 
   it("labels the add button while saving, clearing the previous failure", async () => {
@@ -662,7 +664,7 @@ describe("FinancePage new transaction copy", () => {
     await user.click(within(dialog).getByRole("button", { name: "Add transaction" }));
 
     expect(await within(dialog).findByText("database locked")).toBeInTheDocument();
-    expect(toastMock.error).toHaveBeenCalledWith("database locked");
+    expect(toastMock.error).toHaveBeenCalledWith("database locked", scoped("finance:new"));
 
     rejectNext = false;
     await user.click(within(dialog).getByRole("button", { name: "Retry add transaction" }));
@@ -671,7 +673,7 @@ describe("FinancePage new transaction copy", () => {
 
     release();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(toastMock.success).toHaveBeenCalledWith("Transaction saved.");
+    expect(toastMock.success).toHaveBeenCalledWith("Transaction saved.", scoped("finance:new"));
   });
 });
 

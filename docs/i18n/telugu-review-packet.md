@@ -60,7 +60,7 @@ correction.
   - [బ్యాచ్ #13] రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → ఆడ మేకలు ఫౌండేషన్ దొడ్డికి, మగ మేకలు మగ పిల్లలు దొడ్డికి విడుదల
   - మేక పిల్లలకు 3 నెలల మొదటి టీకాలు (డిసెంబర్ 2026): గాలికుంటు (FMD), PPR, మేకల మశూచి (గోట్ పాక్స్) — లిస్టులో ఉన్న పిల్లలకు మాత్రమే (ఇంకా వయసు రాని పిల్లలకు తర్వాతి నెలల రౌండ్లలో వేస్తారు)
 
-402 rows, 220 flagged.
+404 rows, 222 flagged.
 
 ## 1. Duty titles
 
@@ -525,3 +525,5 @@ Strings outside the sections above that a cluster added or changed (NATIVE_REVIE
 | `dashboard.ultrasounds.withheldTitle` | Ultrasounds require breeding access. | అల్ట్రాసౌండ్‌లకు breeding యాక్సెస్ అవసరం. | Changed in ui-bug-07 from 'tasks' to 'breeding' access: the dashboard's Ultrasounds card now lists every pregnancy scan on the farm for whoever may see breeding records, like the Kiddings card beside it (dashboard.kiddings.withheldTitle / withheldDescription, whose wording these copy). No native speaker has read it. |
 | `dashboard.ultrasounds.withheldDescription` | Ask an admin to grant breeding.view to see pregnancy-check scans due here. | గడువులోని గర్భ పరీక్షలు ఇక్కడ కనిపించాలంటే అడ్మిన్‌ను అడగండి breeding.view అనుమతి ఇవ్వమని. | Changed in ui-bug-07 from 'tasks' to 'breeding' access: the dashboard's Ultrasounds card now lists every pregnancy scan on the farm for whoever may see breeding records, like the Kiddings card beside it (dashboard.kiddings.withheldTitle / withheldDescription, whose wording these copy). No native speaker has read it. |
 | `dashboard.ultrasounds.emptyDescription` | Pregnancy-check scans scheduled in the next 7 days appear here. | తర్వాతి 7 రోజుల్లో వాయిదా వేయబడిన గర్భ పరీక్షలు ఇక్కడ కనిపిస్తాయి. | Unchanged; seen while reading ui-bug-07's card. 'వాయిదా వేయబడిన' means postponed, but the English says scans scheduled in the next 7 days. An option is 'తర్వాతి 7 రోజుల్లో చేయాల్సిన గర్భ పరీక్షలు ఇక్కడ కనిపిస్తాయి' (pregnancy checks to be done in the next 7 days). |
+| `worker.loadFailed.server` | The server answered with an error. Tap Retry; if it keeps happening, tell the manager. | సర్వర్ లోపం చూపింది. మళ్ళీ ప్రయత్నించు నొక్కండి; ఇలాగే జరిగితే మేనేజర్‌కు చెప్పండి. | New in ui-bug-02-fu (the duty board the server refused to load; the worker reads it under 'పనులు లోడ్ కాలేదు' and the server's own words); no native speaker has read it. The worker must read it as 'the signal is fine, the server sent an error: tap Retry, and tell the manager if it keeps failing'. 'ఇలాగే జరిగితే' (if it happens like this) carries 'keeps happening'; 'ఇలాగే జరుగుతూ ఉంటే' says it more plainly. It names the Retry button by its label, common.retry: change it with that label if the button register question changes it. |
+| `common.notifications` | Notifications | నోటిఫికేషన్లు | New in ui-bug-02-fu: read aloud by a screen reader as the name of the toast area, followed by its shortcut (alt+T). The same word as team.notifications.action. |

@@ -13,6 +13,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 import { permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { scoped } from "@/test/toast-scope";
 import { addDays, farmToday } from "@/lib/format";
 
 import FeedingPage from "./page";
@@ -962,7 +963,7 @@ describe("FeedingPage dispense dialog", () => {
     await waitFor(() => expect(dispenseCalls).toBe(1));
     // Error path only toasts; the dialog must stay open for correction.
     expect(screen.getByRole("dialog")).toBeInTheDocument();
-    expect(toast.error).toHaveBeenCalledWith("insufficient feed mixed");
+    expect(toast.error).toHaveBeenCalledWith("insufficient feed mixed", scoped("feeding:dispense"));
   });
 });
 
@@ -1049,7 +1050,7 @@ describe("FeedingPage kg/head override dialog", () => {
     await user.type(input, "1.8");
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("ration is locked"));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("ration is locked", scoped("feeding:ration")));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(input).toHaveValue(1.8);
   });

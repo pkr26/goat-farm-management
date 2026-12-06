@@ -30,6 +30,7 @@ import { LANGUAGE_STORAGE_KEY, LanguageProvider } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
 import { permissionsHandler, server, TEST_USER } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { scoped } from "@/test/toast-scope";
 
 import FeedingPage from "./page";
 
@@ -303,6 +304,7 @@ describe("feeding-fu-03: Correct in the Dispensing history", () => {
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith(
         "Entry cancelled; 144.0 kg returned to stock. Recorded 14.4 kg Maintenance 75:25 → Breeding, Morning",
+        scoped("feeding:entry"),
       ),
     );
 
@@ -337,7 +339,7 @@ describe("feeding-fu-03: Correct in the Dispensing history", () => {
     await waitFor(() => expect(voidCalls).toHaveLength(1));
     expect(voidCalls[0]).toEqual({ id: "22", body: { reason: "Entered by mistake" } });
     await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith("Entry cancelled; 144.0 kg returned to stock."),
+      expect(toast.success).toHaveBeenCalledWith("Entry cancelled; 144.0 kg returned to stock.", scoped("feeding:entry")),
     );
     await waitFor(() =>
       expect(within(historyCards()).getByText("Cancelled: Entered by mistake")).toBeInTheDocument(),

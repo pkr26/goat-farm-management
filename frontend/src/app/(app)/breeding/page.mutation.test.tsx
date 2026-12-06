@@ -699,7 +699,8 @@ describe("BreedingPage mutation hardening", () => {
     resolvePost(HttpResponse.json(makeRecord({ id: 99 }), { status: 201 }));
 
     await waitFor(() => expect(toastMock.error).not.toHaveBeenCalled());
-    expect(toastMock.success).not.toHaveBeenCalledWith("Breeding saved.");
+    // ui-bug-02-fu: the toast now carries its scope; check the message alone.
+    expect(toastMock.success.mock.calls.map(([message]) => message)).not.toContain("Breeding saved.");
   });
 
   it("silences the ultrasound-result continuation after a farm switch", async () => {
@@ -730,7 +731,10 @@ describe("BreedingPage mutation hardening", () => {
     resolvePost(HttpResponse.json(makeRecord({ id: 1, ultrasound_done: true })));
 
     await waitFor(() => expect(toastMock.error).not.toHaveBeenCalled());
-    expect(toastMock.success).not.toHaveBeenCalledWith("Ultrasound result saved.");
+    // ui-bug-02-fu: the toast now carries its scope; check the message alone.
+    expect(toastMock.success.mock.calls.map(([message]) => message)).not.toContain(
+      "Ultrasound result saved.",
+    );
   });
 
   it("silences the pregnancy-loss continuation after a farm switch", async () => {
@@ -759,7 +763,10 @@ describe("BreedingPage mutation hardening", () => {
     resolvePost(HttpResponse.json(makeRecord({ id: 2, outcome: "ABORTED" })));
 
     await waitFor(() => expect(toastMock.error).not.toHaveBeenCalled());
-    expect(toastMock.success).not.toHaveBeenCalledWith("Pregnancy loss recorded.");
+    // ui-bug-02-fu: the toast now carries its scope; check the message alone.
+    expect(toastMock.success.mock.calls.map(([message]) => message)).not.toContain(
+      "Pregnancy loss recorded.",
+    );
   });
 });
 

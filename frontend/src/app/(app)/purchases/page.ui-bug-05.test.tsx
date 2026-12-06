@@ -14,6 +14,7 @@ import { toast } from "@/lib/toast";
 import { LANGUAGE_STORAGE_KEY, LanguageProvider, translate } from "@/lib/i18n";
 import { server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { scoped } from "@/test/toast-scope";
 
 import PurchasesPage from "./page";
 
@@ -226,6 +227,7 @@ describe("new purchase batch: ear tags (ui-bug-05)", () => {
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
         "Ear tag TG-55 is already on a goat of this farm. Check the tag.",
+        scoped("purchases:create"),
       ),
     );
   });

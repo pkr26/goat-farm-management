@@ -13,6 +13,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { scoped } from "@/test/toast-scope";
 import { farmToday } from "@/lib/format";
 
 import PurchasesPage from "./page";
@@ -637,7 +638,7 @@ describe("PurchasesPage new-batch dialog", () => {
 
     await waitFor(() => expect(postCalls).toBe(1));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
-    expect(toast.error).toHaveBeenCalledWith("duplicate batch");
+    expect(toast.error).toHaveBeenCalledWith("duplicate batch", scoped("purchases:create"));
   });
 
   it("does not reopen a new batch form while a dismissed create is still in flight", async () => {

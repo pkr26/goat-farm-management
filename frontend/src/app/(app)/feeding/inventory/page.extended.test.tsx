@@ -12,6 +12,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { scoped } from "@/test/toast-scope";
 
 import InventoryPage from "./page";
 
@@ -406,7 +407,7 @@ describe("InventoryPage add-stock dialog", () => {
 
     await waitFor(() => expect(addCalls).toBe(1));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
-    expect(toast.error).toHaveBeenCalledWith("cannot add stock");
+    expect(toast.error).toHaveBeenCalledWith("cannot add stock", scoped("inventory:add"));
   });
 
   it("does not reopen the same stock form while its dismissed write is pending", async () => {
@@ -617,6 +618,6 @@ describe("InventoryPage mix-batch dialog", () => {
     await waitFor(() => expect(mixCalls).toBe(1));
     expect(within(dialog).queryByText(/Cannot mix/)).not.toBeInTheDocument();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
-    expect(toast.error).toHaveBeenCalledWith("boom");
+    expect(toast.error).toHaveBeenCalledWith("boom", scoped("inventory:mix"));
   });
 });

@@ -34,6 +34,7 @@ import { LANGUAGE_STORAGE_KEY, LanguageProvider } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
 import { permissionsHandler, server, TEST_USER } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { scoped } from "@/test/toast-scope";
 
 import FeedingPage from "./page";
 
@@ -593,6 +594,7 @@ describe("feeding-fu-03 (independent): refusals from the history", () => {
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
         "Only a manager can cancel another worker's entry or one from an earlier day.",
+        scoped("feeding:entry"),
       ),
     );
     expect(toast.success).not.toHaveBeenCalled();
@@ -617,7 +619,7 @@ describe("feeding-fu-03 (independent): refusals from the history", () => {
     const before = historyRequests;
     await user.click(within(dialog).getByTestId("correct-only-cancel"));
     await user.click(within(dialog).getByRole("button", { name: "Cancel entry" }));
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("This entry was already cancelled."));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("This entry was already cancelled.", scoped("feeding:entry")));
     await waitFor(() => expect(historyRequests).toBeGreaterThan(before));
     await waitFor(() =>
       expect(within(historySection()).queryAllByTestId("history-correct-52")).toHaveLength(0),

@@ -22,6 +22,8 @@ const en = {
   "theme.toLight": "Switch to light theme",
   "theme.toDark": "Switch to dark theme",
   "common.close": "Close",
+  // The toaster's landmark name, read before its hotkey (sonner's region).
+  "common.notifications": "Notifications",
   "common.yes": "Yes",
   "common.no": "No",
   "common.areYouSure": "Are you sure?",
@@ -1657,6 +1659,8 @@ const en = {
   // UI-069: the board failed to load. It names the Retry button it sits above.
   "worker.loadFailed.title": "Duties could not load",
   "worker.loadFailed.description": "This is not an empty list. Check the signal and tap Retry.",
+  // ui-bug-02-fu: the server answered with an error, so the signal is fine.
+  "worker.loadFailed.server": "The server answered with an error. Tap Retry; if it keeps happening, tell the manager.",
   "worker.complete": "Done",
   "worker.skip": "Skip",
   "worker.openForm": "Open form",

@@ -28,6 +28,7 @@ import { LanguageProvider, LANGUAGE_STORAGE_KEY } from "@/lib/i18n";
 import { TE_PEN } from "@/lib/i18n/te-glossary";
 import { server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { scoped } from "@/test/toast-scope";
 
 import FeedingPage from "./page";
 
@@ -379,6 +380,7 @@ describe("A. the ammonium-chloride finisher and does", () => {
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
         `నమోదు కాలేదు: ఈ మేతలో అమ్మోనియం క్లోరైడ్ ఉంది, ఈ ${TE_PEN.in} చూడి మేకలు లేదా పాలిచ్చే మేకలు ఉండొచ్చు. నిజంగానే పెట్టి ఉంటే, నిర్ధారణ పెట్టెను టిక్ చేసి మళ్లీ నమోదు చేయండి.`,
+        scoped("feeding:dispense"),
       ),
     );
   });
@@ -493,7 +495,7 @@ describe("C. the ration dialog never fixes a bucket by accident", () => {
     expect(dialog).toHaveTextContent("Now fixed by the farm at 1.9 kg/head since 24 Nov 2026.");
     await user.click(within(dialog).getByRole("button", { name: "Reset to automatic" }));
     await waitFor(() => expect(deletes).toEqual(["PREGNANCY_EARLY"]));
-    expect(toast.success).toHaveBeenCalledWith("Pregnancy A is back on the automatic ration.");
+    expect(toast.success).toHaveBeenCalledWith("Pregnancy A is back on the automatic ration.", scoped("feeding:ration"));
     await waitFor(() => expect(screen.queryByTestId("ration-idle")).toBeNull());
   });
 
@@ -522,7 +524,7 @@ describe("C. the ration dialog never fixes a bucket by accident", () => {
     await waitFor(() =>
       expect(settingsBodies).toEqual([{ bucket: "FOUNDATION", daily_kg_per_head: 1.05 }]),
     );
-    expect(toast.success).toHaveBeenCalledWith("Saved: Foundation is fixed at 1.05 kg/head.");
+    expect(toast.success).toHaveBeenCalledWith("Saved: Foundation is fixed at 1.05 kg/head.", scoped("feeding:ration"));
   });
 
   it("offers a buck-only bucket's archived value back, and says what the bucks get", async () => {
@@ -544,6 +546,7 @@ describe("C. the ration dialog never fixes a bucket by accident", () => {
     );
     expect(toast.success).toHaveBeenCalledWith(
       "Saved: Breeding is fixed at 2.0 kg/head. Bucks (1) get 2.5 kg/head with their breeding-season supplement.",
+      scoped("feeding:ration"),
     );
   });
 });
@@ -602,6 +605,7 @@ describe("D. accurate scope and status copy", () => {
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith(
         `సేవ్ అయింది: ఇకపై ${maleKids} ${TE_PEN.in} ఒక్కో మేకకు రోజుకు 1.0 కిలో (మేకల సంఖ్య 1).`,
+        scoped("feeding:ration"),
       ),
     );
   });

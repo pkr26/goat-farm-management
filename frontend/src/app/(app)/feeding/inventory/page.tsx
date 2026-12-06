@@ -57,6 +57,7 @@ import {
 import { ApiError } from "@/lib/api-client";
 import { useMutationError } from "@/lib/mutations";
 import { captureFarmScope } from "@/lib/farm-scope-guard";
+import { useDraftScope } from "@/lib/draft-scope";
 import { formatMoney } from "@/lib/format";
 import { useT, type TFn } from "@/lib/i18n";
 import { LOW_STOCK_PARAM } from "@/lib/feed-reorder";
@@ -152,6 +153,11 @@ function AddStockDialog({
   const t = useT();
   const mut = useAddStockApiFeedingInventoryItemIdAddPost();
   const addFlight = useSingleFlight();
+  // ui-bug-02-fu: the delivery this dialog holds. Saving it on a later try
+  // settles its failure. The form keeps it across a close and reopen, so it
+  // is a new delivery only once a save clears the form or the page is opened
+  // again; another delivery's success never closes this one's failure.
+  const draft = useDraftScope(`inventory:add:${item.id}`);
   const addStockSchema = useMemo(() => buildAddStockSchema(t), [t]);
   const {
     register,
@@ -163,6 +169,7 @@ function AddStockDialog({
   async function onSubmit(values: AddStockValues) {
     await addFlight.run(async () => {
       const farmScope = captureFarmScope();
+      const scope = draft.current();
       try {
         const res = await mut.mutateAsync({
           itemId: item.id,
@@ -184,13 +191,15 @@ function AddStockDialog({
                 kg: formatPersistedKg(res.data.qty_on_hand),
               })
             : t("feedingInventory.stockAddedSimpleToast", { ingredient: item.ingredient }),
+          { scope },
         );
         invalidateFarmData(queryClient);
         reset();
+        draft.renew();
         setOpen(false);
       } catch (err) {
         if (!farmScope()) return;
-        toast.error(mutationErrorMessage(err));
+        toast.error(mutationErrorMessage(err), { scope });
       }
     });
   }
@@ -325,6 +334,8 @@ function ReorderLevelDialog({ item, touch = false }: { item: FeedInventoryOut; t
   const t = useT();
   const mut = useUpdateInventoryItemApiFeedingInventoryItemIdPatch();
   const flight = useSingleFlight();
+  // ui-bug-02-fu: an alert level saved on a later try settles its failure.
+  const scope = `inventory:reorder:${item.id}`;
   const schema = useMemo(() => buildReorderSchema(t), [t]);
   const current = item.reorder_level === null ? "" : String(item.reorder_level);
   const {
@@ -358,13 +369,14 @@ function ReorderLevelDialog({ item, touch = false }: { item: FeedInventoryOut; t
                 ingredient: item.ingredient,
                 kg: formatPersistedKg(stored),
               }),
+          { scope },
         );
         // The level moves the low flag and the manager's duty: refetch both.
         invalidateFarmData(queryClient);
         setOpen(false);
       } catch (err) {
         if (!farmScope()) return;
-        toast.error(mutationErrorMessage(err));
+        toast.error(mutationErrorMessage(err), { scope });
       }
     });
   }
@@ -495,6 +507,10 @@ function MixBatchDialog({
     defaultValues: { recipe_code: "", batches: 1 },
   });
   const wRecipeCode = useWatch({ control, name: "recipe_code" });
+  // ui-bug-02-fu: the mix this dialog holds. A mix typed after the reset on
+  // open is a new one, so its success never closes an earlier mix's failure.
+  const draft = useDraftScope("inventory:mix");
+  const renewDraft = draft.renew;
   // The openers reset the form, which clears react-hook-form's `isSubmitting`
   // — the submit button's only in-flight guard — and blanks recipe_code so the
   // retyped request body no longer matches the in-flight one's Idempotency-Key.
@@ -502,21 +518,27 @@ function MixBatchDialog({
   // mounted for the whole page, so the draft resets on every closed→open
   // transition (previously the trigger button did this before opening). A
   // stale shortage cannot survive that transition: every close path runs the
-  // Dialog onOpenChange below, which clears it.
+  // Dialog onOpenChange below, which clears it. The reset also starts a new
+  // entry for the toast scope (ui-bug-02-fu).
   useEffect(() => {
     if (open) {
       reset({ recipe_code: "", batches: 1 });
+      renewDraft();
     }
-  }, [open, reset]);
+  }, [open, reset, renewDraft]);
 
   async function onSubmit(values: MixValues) {
     await mixFlight.run(async () => {
       const farmScope = captureFarmScope();
       setShortage(null);
+      // ui-bug-02-fu: this ration's mix made on a later try from this dialog
+      // settles its failure; another ration's, or a mix typed after the
+      // dialog was opened again, does not.
+      const scope = `${draft.current()}:${values.recipe_code}`;
       try {
         await mut.mutateAsync({ data: { recipe_code: values.recipe_code, batch_kg: values.batches * 100 } });
         if (!farmScope()) return;
-        toast.success(t("feedingInventory.mixedToast", { kg: values.batches * 100 }));
+        toast.success(t("feedingInventory.mixedToast", { kg: values.batches * 100 }), { scope });
         invalidateFarmData(queryClient);
         reset();
         onOpenChange(false);
@@ -526,7 +548,7 @@ function MixBatchDialog({
         if (err instanceof ApiError && err.status === 400) {
           setShortage(mapServerError(t, err.detail, err.status, err.code));
         } else {
-          toast.error(mutationErrorMessage(err));
+          toast.error(mutationErrorMessage(err), { scope });
         }
       }
     });

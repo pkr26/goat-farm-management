@@ -18,6 +18,7 @@ import { LANGUAGE_STORAGE_KEY, LanguageProvider } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
 import { permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { scoped } from "@/test/toast-scope";
 
 import InventoryPage from "./page";
 
@@ -188,6 +189,7 @@ describe("ui-bug-03 independent: who may price a feed delivery", () => {
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
         "మేత ధరను డబ్బు లెక్కలు నమోదు చేసేవారు మాత్రమే నమోదు చేయగలరు.",
+        scoped("inventory:add"),
       ),
     );
     expect(toast.success).not.toHaveBeenCalled();

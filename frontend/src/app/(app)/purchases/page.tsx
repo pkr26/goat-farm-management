@@ -57,6 +57,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ApiError } from "@/lib/api-client";
 import { useMutationError } from "@/lib/mutations";
 import { captureFarmScope } from "@/lib/farm-scope-guard";
+import { useDraftScope } from "@/lib/draft-scope";
 import {
   MAX_AGE_MONTHS,
   MAX_ANIMAL_TAG_LENGTH,
@@ -475,6 +476,12 @@ function PurchasesPageContent({ perms }: { perms: PermissionsState }) {
   /** Open/submit cycle fence: a late success must not close/reset a dialog
    *  the operator has since reopened and re-filled (finance addAttempt). */
   const createAttempt = useRef(0);
+  /** ui-bug-02-fu: the toast scope of the batch the New batch dialog holds.
+   *  Confirming it again settles its failure; a batch typed after the dialog
+   *  was opened again (it resets on open) does not. The review step shows no
+   *  failure of its own, so that toast is the only sign a batch was never
+   *  created. */
+  const createDraft = useDraftScope("purchases:create");
   // F-7: the list page and the open batch detail live in the URL, so
   // refresh and shared links reopen the same view. State stays the source of
   // truth; edits write through with defaults stripped. The URL is only ever
@@ -583,6 +590,9 @@ function PurchasesPageContent({ perms }: { perms: PermissionsState }) {
     await createFlight.run(async () => {
       const farmScope = captureFarmScope();
       const attempt = ++createAttempt.current;
+      // Captured now: a save that lands after the dialog was opened again
+      // still settles its own batch's failure.
+      const scope = createDraft.current();
       try {
         await createMutation.mutateAsync({
           data: {
@@ -609,7 +619,7 @@ function PurchasesPageContent({ perms }: { perms: PermissionsState }) {
           },
         });
         if (!farmScope()) return;
-        toast.success(t("purchases.toast.created"));
+        toast.success(t("purchases.toast.created"), { scope });
         invalidateFarmData(queryClient);
         if (createAttempt.current !== attempt) return;
         setOpen(false);
@@ -622,7 +632,9 @@ function PurchasesPageContent({ perms }: { perms: PermissionsState }) {
         });
       } catch (err) {
         if (createAttempt.current !== attempt || !farmScope()) return;
-        toast.error(mutationErrorMessage(err));
+        // ui-bug-02-fu: this batch created on a later try settles this
+        // failure; another batch typed into a fresh dialog does not.
+        toast.error(mutationErrorMessage(err), { scope });
       }
     });
   }
@@ -667,6 +679,7 @@ function PurchasesPageContent({ perms }: { perms: PermissionsState }) {
       create_animals: true,
     });
     setPendingBatch(null);
+    createDraft.renew();
     setOpen(true);
   }
 

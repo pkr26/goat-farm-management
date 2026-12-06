@@ -14,6 +14,7 @@ import type { BreedingRecordOut, KiddingListOut } from "@/api/generated/models";
 import { addDays, farmToday } from "@/lib/format";
 import { server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { scoped } from "@/test/toast-scope";
 
 import KiddingPage from "./page";
 
@@ -124,6 +125,7 @@ describe("kidding: a kid tag in the batch shape (ui-bug-05 independent)", () => 
     await waitFor(() =>
       expect(toastMock.error).toHaveBeenCalledWith(
         "Tags like B12-01 are reserved for purchase batches.",
+        scoped("kidding"),
       ),
     );
     expect(screen.getByRole("dialog")).toBeInTheDocument();

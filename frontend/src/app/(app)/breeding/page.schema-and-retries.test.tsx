@@ -15,6 +15,7 @@ import { buildBreedingSchema, default as BreedingPage } from "./page";
 import KiddingPage from "@/app/(app)/kidding/page";
 import { buildKiddingSchema } from "@/app/(app)/kidding/page";
 import { settle } from "@/test/settle";
+import { scoped } from "@/test/toast-scope";
 
 /** English resolver for direct schema-level assertions (the pages build
  * their schemas from the active language). */
@@ -329,7 +330,7 @@ describe("BreedingPage — contracts", () => {
       releaseSave();
       await settle(30);
     });
-    await waitFor(() => expect(toastMocks.success).toHaveBeenCalledWith("Breeding saved."));
+    await waitFor(() => expect(toastMocks.success).toHaveBeenCalledWith("Breeding saved.", scoped("breeding:create")));
     expect(savedBody).toMatchObject({ doe_id: 10, buck_id: 20 });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
@@ -377,7 +378,7 @@ describe("BreedingPage — contracts", () => {
       await within(dialog).findByText("unknown field; second unknown"),
     ).toBeInTheDocument();
     await waitFor(() =>
-      expect(toastMocks.error).toHaveBeenCalledWith("unknown field; second unknown"),
+      expect(toastMocks.error).toHaveBeenCalledWith("unknown field; second unknown", scoped("breeding:create")),
     );
     expect(
       within(dialog).queryByText(/The server rejected these values/),
@@ -513,7 +514,7 @@ describe("BreedingPage — contracts", () => {
       expect(ultrasoundBody).toMatchObject({ pregnant: true, date: TODAY, kid_count: 2 }),
     );
     await waitFor(() =>
-      expect(toastMocks.success).toHaveBeenCalledWith("Ultrasound result saved."),
+      expect(toastMocks.success).toHaveBeenCalledWith("Ultrasound result saved.", scoped("breeding:ultrasound")),
     );
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "Ultrasound result" })).not.toBeInTheDocument(),

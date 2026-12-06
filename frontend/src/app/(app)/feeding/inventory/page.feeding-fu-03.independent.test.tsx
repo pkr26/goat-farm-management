@@ -26,6 +26,7 @@ import { LANGUAGE_STORAGE_KEY, LanguageProvider } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
 import { permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { scoped } from "@/test/toast-scope";
 
 import InventoryPage from "./page";
 
@@ -182,7 +183,7 @@ describe("feeding-fu-03 (independent): Add stock still records feed arriving now
     await user.click(within(dialog).getByRole("button", { name: "Add" }));
     await waitFor(() => expect(bodies).toEqual([{ qty_kg: 40, price_per_kg: null }]));
     await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith("Stock added — Groundnut cake is now at 120.0 kg."),
+      expect(toast.success).toHaveBeenCalledWith("Stock added — Groundnut cake is now at 120.0 kg.", scoped("inventory:add")),
     );
   });
 

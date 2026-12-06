@@ -16,6 +16,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { LANGUAGE_STORAGE_KEY, LanguageProvider } from "@/lib/i18n";
 import { permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { scoped } from "@/test/toast-scope";
 
 import InventoryPage from "./page";
 
@@ -148,6 +149,7 @@ describe("ui-bug-03: who may price a feed delivery", () => {
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
         "Only someone who records money can enter a feed price.",
+        scoped("inventory:add"),
       ),
     );
   });

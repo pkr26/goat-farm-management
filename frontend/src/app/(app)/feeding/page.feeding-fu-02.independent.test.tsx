@@ -28,6 +28,7 @@ import { LanguageProvider, LANGUAGE_STORAGE_KEY } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
 import { server, TEST_USER } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { scoped } from "@/test/toast-scope";
 
 import FeedingPage from "./page";
 
@@ -469,7 +470,7 @@ describe("8. the 422 brings up the confirmation", () => {
         qty_kg: 4,
       },
     });
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(TOAST_EN));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(TOAST_EN, scoped("feeding:entry")));
     const warning = await within(dialog).findByTestId("dispense-acidifier-warning");
     expect(warning).toHaveTextContent(
       "Fattening 50:50 contains ammonium chloride, a urine acidifier meant for male kids. Pregnancy B can hold pregnant or nursing does, and they must not eat it.",
@@ -526,7 +527,7 @@ describe("8. the 422 brings up the confirmation", () => {
     await pick(user, dialog, 2, "Fattening 50:50");
     await user.type(within(dialog).getByLabelText("పరిమాణం (కి.గ్రా) *"), "3");
     await user.click(within(dialog).getByRole("button", { name: "నమోదు చేయండి" }));
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(TOAST_TE));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(TOAST_TE, scoped("feeding:dispense")));
     const warning = await within(dialog).findByTestId("dispense-acidifier-warning");
     expect(warning).toHaveTextContent("జాగ్రత్త: Fattening 50:50 మేతలో అమ్మోనియం క్లోరైడ్ ఉంది");
     expect(warning).toHaveTextContent("గర్భం B దొడ్డిలో చూడి మేకలు లేదా పాలిచ్చే మేకలు ఉండొచ్చు");

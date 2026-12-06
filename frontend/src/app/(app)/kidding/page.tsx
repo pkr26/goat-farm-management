@@ -449,7 +449,7 @@ function RecordKiddingDialog({
           },
         });
         if (!stillOwnsFarm()) return;
-        toast.success(t("kidding.toast.recorded"));
+        toast.success(t("kidding.toast.recorded"), { scope: `kidding:${breeding.id}` });
         onClose();
         onSaved();
       } catch (err) {
@@ -458,7 +458,9 @@ function RecordKiddingDialog({
         if (!stillOwnsFarm()) return;
         const message = mutationErrorMessage(err);
         setFormError(message);
-        toast.error(message);
+        // ui-bug-02-fu: this pregnancy's kidding saved on a later try settles
+        // this failure.
+        toast.error(message, { scope: `kidding:${breeding.id}` });
       }
     });
   }

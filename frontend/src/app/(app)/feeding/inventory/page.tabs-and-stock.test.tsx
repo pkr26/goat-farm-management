@@ -13,6 +13,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { scoped } from "@/test/toast-scope";
 
 import InventoryPage from "./page";
 
@@ -367,6 +368,7 @@ describe("InventoryPage add-stock submission", () => {
     await waitFor(() => expect(addCalls).toBe(1));
     expect(toast.success).toHaveBeenCalledWith(
       "Stock added — Crushed maize is now at 1,234.5 kg.",
+      scoped("inventory:add"),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
@@ -384,7 +386,7 @@ describe("InventoryPage add-stock submission", () => {
     await user.click(within(dialog).getByRole("button", { name: "Add" }));
 
     await waitFor(() => expect(addCalls).toBe(1));
-    expect(toast.success).toHaveBeenCalledWith("Stock added — Crushed maize.");
+    expect(toast.success).toHaveBeenCalledWith("Stock added — Crushed maize.", scoped("inventory:add"));
     expect(toast.error).not.toHaveBeenCalled();
   });
 
@@ -400,7 +402,7 @@ describe("InventoryPage add-stock submission", () => {
     await user.type(within(dialog).getByLabelText(/Quantity \(kg\)/), "10");
     await user.click(within(dialog).getByRole("button", { name: "Add" }));
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Something went wrong"));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Something went wrong", scoped("inventory:add")));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
@@ -601,7 +603,7 @@ describe("InventoryPage mix-batch dialog", () => {
     await user.click(within(dialog).getByRole("button", { name: "Mix batch" }));
 
     await waitFor(() => expect(mixCalls).toBe(1));
-    expect(toast.success).toHaveBeenCalledWith("Mixed 300 kg — inventory decremented.");
+    expect(toast.success).toHaveBeenCalledWith("Mixed 300 kg — inventory decremented.", scoped("inventory:mix"));
     await waitFor(() => expect(inventoryCalls).toBeGreaterThan(callsBefore));
   });
 
@@ -621,7 +623,7 @@ describe("InventoryPage mix-batch dialog", () => {
     expect(await within(dialog).findByText(/Cannot mix — insufficient stock/)).toBeInTheDocument();
 
     await user.click(within(dialog).getByRole("button", { name: "Mix batch" }));
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("boom"));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("boom", scoped("inventory:mix")));
     expect(within(dialog).queryByText(/Cannot mix/)).not.toBeInTheDocument();
   });
 

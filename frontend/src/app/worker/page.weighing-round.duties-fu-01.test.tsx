@@ -17,6 +17,7 @@ import { LANGUAGE_STORAGE_KEY, LanguageProvider, translate } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
 import { permissionsHandler, server } from "@/test/msw-server";
 import { createTestQueryClient, renderWithProviders } from "@/test/render";
+import { scoped } from "@/test/toast-scope";
 
 import WorkerBoardPage from "./page";
 
@@ -150,9 +151,11 @@ describe("a bare Done on the weighing round (duties-fu-01)", () => {
       await waitFor(() =>
         expect(toast.error).toHaveBeenCalledWith(
           translate(language, "serverErrors.weighingNeedsWeights"),
+          scoped("task"),
         ),
       );
-      expect(toast.error).not.toHaveBeenCalledWith(
+      // ui-bug-02-fu: the toast now carries its scope; check the message alone.
+      expect(vi.mocked(toast.error).mock.calls.map(([message]) => message)).not.toContain(
         translate(language, "serverErrors.lifecycleConflict"),
       );
       expect(toast.success).not.toHaveBeenCalled();
