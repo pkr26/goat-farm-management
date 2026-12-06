@@ -255,8 +255,12 @@ class Task(Base):
     )
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
 
-    # Recurring duty: on completion the next occurrence is spawned this many
-    # days after the current due_date (e.g. 1 = daily cleaning).
+    # Recurring duty (e.g. 1 = daily cleaning): the next occurrence is created
+    # when an occurrence is first completed or skipped, this many days after
+    # max(due_date, the work day it was completed or skipped on). Only the
+    # latest occurrence continues a series; verification checks the work and
+    # never delays the schedule (duties-01, services/tasks.py
+    # spawn_next_occurrence).
     recur_days: Mapped[int | None]
     # Stable identity for one recurrence chain. Title/assignment are editable
     # display data and cannot safely distinguish two otherwise identical

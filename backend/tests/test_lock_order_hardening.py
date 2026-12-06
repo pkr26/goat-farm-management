@@ -738,9 +738,10 @@ async def test_recompleted_overdue_occurrences_atomically_share_one_successor(
         assert rejected.status_code == 200, rejected.text
 
     # Both requests start concurrently, but recurring transitions serialize on
-    # Farm before Task. They therefore cannot deadlock with review rejection —
-    # and CLEANING completions spawn nothing at all: the successor is minted
-    # on verification, the terminal transition.
+    # Farm before Task. They therefore cannot deadlock with review rejection.
+    # duties-01: completion schedules a successor again, but only from the
+    # series' latest occurrence, so whichever order the two complete in, the
+    # older one adds nothing and the newer one schedules the single successor.
     async with second_client() as first_client, second_client() as second_client_instance:
         first = asyncio.create_task(
             first_client.post(f"/api/tasks/{occurrence_ids[0]}/complete", headers=owner)
@@ -768,11 +769,12 @@ async def test_recompleted_overdue_occurrences_atomically_share_one_successor(
     assert [task.status for task in rows] == [
         TaskStatus.DONE.value,
         TaskStatus.DONE.value,
+        TaskStatus.PENDING.value,
     ]
+    assert rows[-1].due_date == today() + timedelta(days=1)
 
-    # Concurrent verifications are where the successor race lives now: both
-    # anchor on max(due, today) — the same date — so the series dedup must
-    # collapse them to a single PENDING successor without deadlocking.
+    # Concurrent verifications serialize the same way and, the series already
+    # continuing, add nothing: still a single PENDING successor, no deadlock.
     async with second_client() as first_client, second_client() as second_client_instance:
         first = asyncio.create_task(
             first_client.post(f"/api/tasks/{occurrence_ids[0]}/verify", headers=owner)

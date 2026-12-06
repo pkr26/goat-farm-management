@@ -287,6 +287,10 @@ const te: Partial<Record<MessageKey, string>> = {
   "tasks.recurConfirm.confirm": "పనిని పూర్తి చేయండి",
   "tasks.recurConfirm.invalid":
     "పునరావృత వివరాలు అందుబాటులో లేవు. ఈ పనిని పూర్తి చేయడానికి ముందు బోర్డును రిఫ్రెష్ చేయండి.",
+  "tasks.recurConfirm.reworkBody":
+    "ఈ పనిని మళ్లీ చేయమని తిరిగి పంపారు. మళ్లీ పూర్తి చేసినా తర్వాతి పనుల తేదీలు మారవు.",
+  "tasks.recurConfirm.verifyNote":
+    "ఈ శుభ్రం చేసే పనిని సూపర్‌వైజర్ తర్వాత తనిఖీ చేస్తారు; ఆ తనిఖీ వల్ల తర్వాతి పని తేదీ మారదు.",
 
   "tasks.toast.completed": "పని పూర్తయింది.",
   "tasks.toast.skipped": "పని వదిలివేయబడింది.",

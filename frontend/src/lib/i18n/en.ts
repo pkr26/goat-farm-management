@@ -173,6 +173,10 @@ const en = {
   "tasks.recurConfirm.confirm": "Complete duty",
   "tasks.recurConfirm.invalid":
     "Recurring details are unavailable. Refresh the board before completing this duty.",
+  "tasks.recurConfirm.reworkBody":
+    "This duty was sent back for rework. Completing it again keeps the existing schedule.",
+  "tasks.recurConfirm.verifyNote":
+    "A supervisor still checks this cleaning. The check does not change the next date.",
 
   "tasks.toast.completed": "Task completed.",
   "tasks.toast.skipped": "Task skipped.",

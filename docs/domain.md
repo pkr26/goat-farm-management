@@ -161,10 +161,12 @@ expected kidding is the estimate + 150 days and the confirmation day is its scan
 - Auto-generated tasks (ultrasound, vaccine, bucket move, weaning, …) are assigned to
   the matching preset role automatically; owners can also create safe manual
   FEED/CLEANING/OTHER duties assigned to a role or a specific worker, with optional
-  recurrence (`repeats every N days` — completing one schedules the next). Outstanding
-  manual duties are capped per farm (5,000 by default) so a compromised task creator
-  cannot grow the queue without bound; completed/skipped history and generated workflow
-  duties do not count.
+  recurrence (`repeats every N days`). Completing or skipping an occurrence schedules
+  the next one, N days after the later of its due date and the farm day it was
+  completed or skipped on; only the latest occurrence continues a series (duties-01).
+  Outstanding manual duties are capped per farm (5,000 by default) so a compromised task
+  creator cannot grow the queue without bound; completed/skipped history and generated
+  workflow duties do not count.
 - **Cadence rounds**: the background maintenance worker materializes the farm's
   recurring husbandry calendar; task-board reads do not create duties. The calendar
   includes vaccination rounds by season (FMD Sep/Mar, ET+HS pre-monsoon, Goat Pox Nov,
@@ -413,6 +415,11 @@ expected kidding is the estimate + 150 days and the confirmation day is its scan
   verification* tab until a `tasks.verify` holder **verifies** them (→ VERIFIED,
   attributed) or **rejects** them with a note, which sends them back to the worker's
   list. Someone other than the completer must verify (the farm owner is exempt).
+  Verification checks the work without delaying the schedule: a recurring cleaning's
+  next occurrence already exists from its completion, so a daily scrub verified the
+  next morning stays daily. A rejected occurrence returns to the worker with the
+  verifier's note, next to the series' next occurrence, and creates no extra one:
+  redoing or skipping it adds no date (duties-01).
 - Form-linked duties (ultrasound, kidding, vaccines) can only be completed through their
   record forms, not the task list's complete button.
 - Key records (bucket moves, health events, feeding, weights, breedings, kiddings,

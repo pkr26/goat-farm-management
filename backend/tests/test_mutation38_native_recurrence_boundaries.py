@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError, MultipleResultsFound
 
 import app.utils as utils
@@ -237,6 +237,12 @@ async def test_native_review_repairs_retained_personal_role_before_pending_succe
         assert original.completed_at is not None and original.completed_by_id == worker_id
         completed_at, series = original.completed_at, original.recurring_series_id
         await db.execute(update(Task).where(Task.id == original.id).values(assigned_role_id=None))
+        # duties-01: completion now schedules the successor. Remove it to leave
+        # the shape a completion before that fix left (the latest occurrence
+        # DONE with no successor), which the review still continues.
+        await db.execute(
+            delete(Task).where(Task.recurring_series_id == series, Task.id != original.id)
+        )
         await db.commit()
     async with get_sessionmaker()() as db:
         farm = await db.get(Farm, int(headers["X-Farm-Id"]))

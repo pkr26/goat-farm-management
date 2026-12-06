@@ -100,12 +100,17 @@ export function RowActions({
   const safeAction = safeAppPath(task.action_url);
   const permittedAction = permittedTaskActionPath(task.action_url, can);
   const actionButtonClass = touch ? "h-11 px-4" : undefined;
-  /** Completing a recurring duty immediately spawns its successor — a
-   * one-tap destructive-ish action requires a confirmation
-   * that states the next occurrence date (max(due, today) + N days, the
-   * backend's own anchor, computed locally). */
+  /** Completing a recurring duty immediately schedules its successor, for
+   * every category (duties-01) — a one-tap destructive-ish action requires a
+   * confirmation that states the next occurrence date (max(due, today) + N
+   * days, the backend's own anchor, computed locally). A cleaning still
+   * waits for a supervisor's check, which no longer moves that date. A duty
+   * sent back for rework already scheduled its successor when it was first
+   * completed, so completing it again promises no new date. */
   const recurrenceDays = task.recur_days;
   const needsRecurringConfirm = recurrenceDays !== null;
+  const isRework = Boolean(task.rejected_at);
+  const awaitsSupervisorCheck = task.category === "CLEANING";
   // Public query-cache consumers can supply an invalid in-memory interval.
   // addDays deliberately degrades such input to its anchor, which cannot
   // support a promise that completing this duty creates a successor there.
@@ -399,20 +404,33 @@ export function RowActions({
                 <DialogTitle>{t("tasks.recurConfirm.title")}</DialogTitle>
               </DialogHeader>
               <p className="text-sm text-muted-foreground" role={recurrenceIsValid ? undefined : "alert"}>
-                {recurrenceIsValid ? t("tasks.recurConfirm.body", {
-                  days: recurrenceDays,
-                  /* Mirror the backend's anchor (services/tasks.py:
-                     recurrence_anchor = max(due_date, today)): an overdue
-                     duty's successor spawns from the farm's today, not from
-                     the stale due date the old copy stated. */
-                  date: formatDate(
-                    addDays(
-                      task.due_date > farmToday() ? task.due_date : farmToday(),
-                      recurrenceDays,
-                    ),
-                  ),
-                }) : t("tasks.recurConfirm.invalid")}
+                {!recurrenceIsValid
+                  ? t("tasks.recurConfirm.invalid")
+                  : isRework
+                    ? t("tasks.recurConfirm.reworkBody")
+                    : t("tasks.recurConfirm.body", {
+                        days: recurrenceDays,
+                        /* Mirror the backend's anchor (services/tasks.py
+                           spawn_next_occurrence: max(due_date, the work
+                           day)): an overdue duty's successor is scheduled
+                           from the farm's today, not from the stale due
+                           date the old copy stated. */
+                        date: formatDate(
+                          addDays(
+                            task.due_date > farmToday() ? task.due_date : farmToday(),
+                            recurrenceDays,
+                          ),
+                        ),
+                      })}
               </p>
+              {recurrenceIsValid && awaitsSupervisorCheck && (
+                <p
+                  className="text-sm text-muted-foreground"
+                  data-testid={`recur-verify-note-${task.id}`}
+                >
+                  {t("tasks.recurConfirm.verifyNote")}
+                </p>
+              )}
               {actionError?.action === "complete" && (
                 <p role="alert" className="text-sm text-destructive">
                   {actionError.message} {t("tasks.actionErrorSuffix")}

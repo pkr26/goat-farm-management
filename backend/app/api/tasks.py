@@ -60,9 +60,9 @@ from ..services import (
     complete_task,
     create_manual_task,
     execute_idempotent,
-    find_live_recurring_successor,
     guard_manual_task_capacity_locked,
     lock_manual_task_queue,
+    recurring_successor_needed,
     reject_task,
     resolve_personal_task_role_fallback,
     skip_task,
@@ -118,8 +118,9 @@ WEIGHING_NEEDS_WEIGHTS_DETAIL = (
 async def _guard_manual_task_capacity_locked(db: AsyncSession, farm: Farm) -> None:
     """Bound outstanding manual duties while the caller holds the Farm lock.
 
-    Creation, verification rejection, and the successor a verification spawns
-    can each add one PENDING manual row.
+    Creation, verification rejection, and the successor a verification of a
+    legacy occurrence (completed before duties-01, with none yet) spawns can
+    each add one PENDING manual row.
     Requiring their shared Farm lock before any Task lock makes the count/update
     invariant concurrency-safe and keeps recurring completion's successor
     insert on the same canonical Farm -> Animal -> Task lock path.
@@ -1018,6 +1019,8 @@ async def skip(
                         ),
                     )
         try:
+            # A recurring series continues from the skip day: skip_task
+            # anchors on the farm's business date when no date is passed.
             await skip_task(db, task, user, payload.reason)
         except ValueError as exc:
             await db.rollback()
@@ -1054,12 +1057,13 @@ async def verify(
     # into the original response instead of an unrecoverable bare 409 "not awaiting verification".
 
     async def mutate() -> TaskOut:
-        # Verifying a recurring verification-required duty is the transition that
-        # spawns its successor (see verify_task) — completion cannot, because a
-        # reject can reopen it. The successor insert takes FK KEY SHARE on the
-        # linked animal, so this route follows the same canonical FARM -> ANIMAL
-        # -> TASK lock order as complete/skip; locking the Task row first would
-        # invert against animal-first writes (sales, status sweeps) and deadlock.
+        # Completion schedules a recurring duty's next occurrence (duties-01),
+        # so verifying one normally adds nothing. A legacy occurrence completed
+        # before that fix still has no successor and gets it here (see
+        # verify_task). That insert takes FK KEY SHARE on the linked animal, so
+        # this route follows the same canonical FARM -> ANIMAL -> TASK lock
+        # order as complete/skip; locking the Task row first would invert
+        # against animal-first writes (sales, status sweeps) and deadlock.
         await _lock_farm_for_recurring_transition(db, farm, task_id)
         locked_animals = await _lock_completion_animals(db, farm, task_id)
         task = await _get_task(db, farm, task_id, for_update=True)
@@ -1081,15 +1085,15 @@ async def verify(
                 for animal in locked_animals
             )
         )
-        live_successor = await find_live_recurring_successor(db, task) if spawn_successor else None
-        if spawn_successor and not task.auto_generated and live_successor is None:
+        needs_insert = spawn_successor and await recurring_successor_needed(db, task)
+        if needs_insert and not task.auto_generated:
             # Unlike completion/skip, verification does not close a PENDING row to
             # pay for the successor it spawns — the occurrence being verified is
             # already DONE — so a genuinely net-new manual PENDING row is bounded
             # exactly like creation and rejection, under the same held Farm lock.
-            # A retained occurrence may already have produced the series' one live
-            # successor; reusing that row consumes no slot and must remain possible
-            # even when the queue is currently full.
+            # An occurrence whose series already continues (every occurrence
+            # completed since duties-01) inserts nothing; verifying it consumes
+            # no slot and must remain possible even when the queue is full.
             await _guard_manual_task_capacity_locked(db, farm)
         try:
             await verify_task(db, task, user, spawn_successor=spawn_successor)

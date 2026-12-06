@@ -398,6 +398,50 @@ hand after the rollout (`docker compose ... exec db psql ...`, or any read-only 
    planned); while the farm's data is still pre-production, re-create them through "Already
    on the farm – bought earlier".
 
+### Recurring cleaning duties waiting on verification
+
+From this release a recurring duty's next occurrence is created when an occurrence is
+first completed or skipped, for every category (duties-01). A recurring `CLEANING`
+duty used to get its next occurrence only when a supervisor verified the previous one,
+dated from the verification day, so a series whose latest occurrence still awaits
+verification has no pending duty: the cleaner's board shows nothing for it. Migration
+`d6a8c0e2f4b7` gives each such series (latest occurrence `DONE` in `CLEANING`, linked to
+no animal or to an active one) one pending occurrence, due `recur_days` after the farm
+day the work was done but never before the farm's today, so the rollout sends no burst
+of overdue SMS. Cleanings already missed are not recreated. Its downgrade deliberately
+leaves these occurrences in place: the previous release treats them as the series' live
+occurrence.
+
+Rehearse on a restored copy before the rollout and record the count (any read-only
+session); the upgrade inserts this many rows:
+
+```sql
+WITH farm_zone AS (
+    SELECT f.id AS farm_id,
+           COALESCE((SELECT z.name FROM pg_timezone_names z WHERE z.name = f.timezone LIMIT 1),
+                    'Asia/Kolkata') AS tz
+    FROM farms f
+),
+latest AS (
+    SELECT DISTINCT ON (t.farm_id, t.recurring_series_id) t.*
+    FROM tasks t
+    WHERE t.recurring_series_id IS NOT NULL
+    ORDER BY t.farm_id, t.recurring_series_id, t.due_date DESC, t.id DESC
+)
+SELECT count(*)
+FROM latest l
+JOIN farm_zone z ON z.farm_id = l.farm_id
+LEFT JOIN farm_memberships m ON m.farm_id = l.farm_id AND m.user_id = l.assigned_user_id
+WHERE l.status = 'DONE' AND l.category = 'CLEANING' AND l.completed_at IS NOT NULL
+  AND l.recur_days BETWEEN 1 AND 3650
+  AND (l.animal_id IS NULL OR EXISTS (
+        SELECT 1 FROM animals a
+        WHERE a.id = l.animal_id AND a.farm_id = l.farm_id AND a.status = 'ACTIVE'))
+  AND (l.assigned_user_id IS NULL OR COALESCE(l.assigned_role_id, m.role_id) IS NOT NULL)
+  AND GREATEST(l.due_date, ((l.completed_at AT TIME ZONE 'UTC') AT TIME ZONE z.tz)::date)
+      <= DATE '9999-12-31' - l.recur_days;
+```
+
 ## Proxy trust
 
 Run exactly one API process (see [Configuration](configuration.md)) behind a

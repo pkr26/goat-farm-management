@@ -42,9 +42,19 @@ async def test_reviewed_linked_recurrence_continues_only_while_its_animal_is_act
         assert original is not None and original.status == "DONE"
         completed_by, completed_at = original.completed_by_id, original.completed_at
         rows = list(
-            (await db.execute(select(Task).where(Task.recurring_series_id == series_id))).scalars()
+            (
+                await db.execute(
+                    select(Task)
+                    .where(Task.recurring_series_id == series_id)
+                    .order_by(Task.due_date, Task.id)
+                )
+            ).scalars()
         )
-        assert [row.id for row in rows] == [duty["id"]]
+        # duties-01: the completion already scheduled the next occurrence;
+        # the review that follows adds nothing to the series.
+        assert len(rows) == 2 and rows[0].id == duty["id"]
+        assert rows[1].status == "PENDING"
+        successor_id = rows[1].id
     if departure:
         departed = await client.post(
             f"/api/animals/{animal_id}/status", json={"new_status": "DEAD"}, headers=owner
@@ -72,7 +82,10 @@ async def test_reviewed_linked_recurrence_continues_only_while_its_animal_is_act
         assert (reviewed.completed_by_id, reviewed.completed_at) == (completed_by, completed_at)
         pending = [row for row in rows if row.status == "PENDING"]
         assert len(pending) == (0 if departure else 1), [(row.id, row.status) for row in rows]
-        assert len(rows) == (1 if departure else 2)
+        # Departed: the animal's status sweep skipped the scheduled successor,
+        # and the review regrew nothing.
+        assert [row.id for row in rows] == [duty["id"], successor_id]
+        assert rows[1].status == ("SKIPPED" if departure else "PENDING")
         if pending:
             assert pending[0].animal_id == animal_id
             assert pending[0].recur_days == 1

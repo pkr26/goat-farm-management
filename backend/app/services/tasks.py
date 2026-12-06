@@ -37,7 +37,7 @@ from ..models import (
     quarantine_release_title,
     quarantine_schedule,
 )
-from ..utils import today, utcnow
+from ..utils import business_date, today, utcnow
 from ._common import (
     REBREED_AFTER_RESTING_DAYS,
     _clear_task_rejection,
@@ -523,12 +523,14 @@ async def complete_task(
     - WEANING → kids to MALE_KIDS/FEMALE_KIDS by sex, dam to RESTING
     - a doe's RESTING exit (weaning, no-survivor postpartum) schedules her
       REBREED prompt (re-dating any pending one instead of duplicating)
-    - recurring duty (recur_days) → spawn the next occurrence (but a
-      verification-required category spawns on verify/skip, its terminal
-      transitions, never here — see the guard below)
+    - recurring duty (recur_days) → schedule the next occurrence, recur_days
+      after max(due_date, the completion work day ``reference_date``), when
+      this is the series' latest occurrence (duties-01; see
+      spawn_next_occurrence)
 
     For categories needing verification (CLEANING) DONE means "awaiting
-    verification" — a tasks.verify holder turns it into VERIFIED.
+    verification" — a tasks.verify holder turns it into VERIFIED. The review
+    checks the work; it never holds back or re-dates the schedule.
 
     Idempotent: acting on a task that is not PENDING is a no-op, so a replayed
     completion (double submit, health form posting an old task_id) cannot
@@ -890,16 +892,15 @@ async def complete_task(
                         movement_date + timedelta(days=REBREED_AFTER_RESTING_DAYS),
                     )
 
-    if task.recur_days and not task.needs_verification:
-        # For verification-required categories DONE is NOT terminal: a reject
-        # can send this occurrence back to PENDING, and a spawn here plus a
-        # reject → re-action on a later business day anchors a SECOND
-        # successor on a different due date — which the
-        # (farm_id, recurring_series_id, due_date) dedup can never collapse —
-        # permanently doubling the series' cadence. Those series spawn their
-        # successor on the terminal transitions instead: verify_task and
-        # skip_task.
-        await spawn_next_occurrence(db, task)
+    if task.recur_days:
+        # Every recurring category, CLEANING included: the work was done
+        # today, so tomorrow's occurrence must exist whether or not a
+        # supervisor has checked it yet (duties-01: spawning only at
+        # verification, dated from the verification day, turned a daily scrub
+        # verified next morning into an every-other-day one). A reject that
+        # reopens this occurrence cannot fork the series: a later occurrence
+        # now exists, so its re-completion or skip adds nothing.
+        await spawn_next_occurrence(db, task, anchor_date=reference_date)
 
     await db.flush()
     return task
@@ -941,7 +942,13 @@ async def resolve_personal_task_role_fallback(db: AsyncSession, task: Task) -> i
 
 
 async def find_live_recurring_successor(db: AsyncSession, task: Task) -> Task | None:
-    """Return another PENDING occurrence in this task's recurrence series."""
+    """Return the earliest PENDING occurrence of this task's series due after it.
+
+    Only a LATER row can be this occurrence's successor. An earlier PENDING
+    row is an older occurrence still open (sent back for rework, or legacy
+    history), never the next one: counting it made a rejected occurrence
+    stand in for the successor of a newer one and stall the series.
+    """
     if task.recurring_series_id is None:
         return None
     return (
@@ -951,6 +958,7 @@ async def find_live_recurring_successor(db: AsyncSession, task: Task) -> Task | 
                 Task.farm_id == task.farm_id,
                 Task.recurring_series_id == task.recurring_series_id,
                 Task.id != task.id,
+                Task.due_date > task.due_date,
                 Task.status == TaskStatus.PENDING.value,
             )
             .order_by(Task.due_date, Task.id)
@@ -959,17 +967,58 @@ async def find_live_recurring_successor(db: AsyncSession, task: Task) -> Task | 
     ).scalar_one_or_none()
 
 
-async def spawn_next_occurrence(db: AsyncSession, task: Task) -> Task:
-    """Create the next occurrence of a recurring duty: same assignment and
-    category, due recur_days after max(the current due_date, the farm's
-    business date), fresh PENDING state. Callers serialize recurring
-    transitions with ``lock_manual_task_queue`` before taking Animal/Task row
-    locks. Reuse any already-live successor for the series, then also dedupe on
-    (farm_id, recurring_series_id, due_date) via uq_task_recurring_series_due,
-    so two occurrences of one series acted on concurrently (both anchoring on
-    the same date) don't pile up duplicates, and two serialized actions that
-    straddle a farm-local midnight do not mint successors on two different
-    dates. Two same-titled parallel series stay independent."""
+async def _series_continues_after(db: AsyncSession, task: Task) -> bool:
+    """Does the series already hold an occurrence due after this one (any status)?"""
+    if task.recurring_series_id is None:
+        return False
+    later = await db.execute(
+        select(Task.id)
+        .where(
+            Task.farm_id == task.farm_id,
+            Task.recurring_series_id == task.recurring_series_id,
+            Task.id != task.id,
+            Task.due_date > task.due_date,
+        )
+        .limit(1)
+    )
+    return later.first() is not None
+
+
+async def recurring_successor_needed(db: AsyncSession, task: Task) -> bool:
+    """Would acting on this occurrence insert its series' next row?
+
+    True when the duty recurs with a valid interval and is the latest
+    occurrence of its series (no row of the series is due after it). The
+    verify route asks before spending a manual-duty capacity slot: since
+    duties-01 a reviewed occurrence already has its successor, so only a
+    legacy occurrence completed before the fix still inserts one there.
+    """
+    if task.recur_days is None or not 1 <= task.recur_days <= MAX_RECUR_DAYS:
+        return False
+    return not await _series_continues_after(db, task)
+
+
+async def spawn_next_occurrence(
+    db: AsyncSession, task: Task, *, anchor_date: date | None = None
+) -> Task:
+    """Continue a recurring duty's series from this occurrence.
+
+    Only the latest occurrence of a series continues it (duties-01). When the
+    series already holds a row due after this one, nothing is inserted: the
+    earliest later PENDING row is returned (or the task itself when every
+    later row is closed). This is the anti-fork rule: an older occurrence a
+    supervisor sent back, then redone or skipped, adds no second date.
+
+    Otherwise insert the next occurrence: same assignment and category, fresh
+    PENDING state, due recur_days after max(the current due_date,
+    ``anchor_date``), where ``anchor_date`` is the work day the occurrence
+    was completed or skipped on (the farm's business date when omitted).
+    Callers serialize recurring transitions with ``lock_manual_task_queue``
+    before taking Animal/Task row locks. The insert still dedupes on
+    (farm_id, recurring_series_id, due_date) via uq_task_recurring_series_due
+    as a backstop, so a concurrent writer that raced past the latest-row
+    check cannot pile up duplicates. Two same-titled parallel series stay
+    independent."""
     if task.recur_days is None or not 1 <= task.recur_days <= MAX_RECUR_DAYS:
         return task  # absurd recurrence (legacy data): don't explode date math
     if task.recurring_series_id is None:
@@ -977,20 +1026,26 @@ async def spawn_next_occurrence(db: AsyncSession, task: Task) -> Task:
         # imports/tests built directly from metadata remain safe.
         task.recurring_series_id = str(uuid4())
     # Sessions disable autoflush. Persist the caller's terminal transition
-    # before looking for another PENDING occurrence in the series; otherwise a
-    # caller closing multiple retained occurrences in one transaction can see
-    # its own just-closed row through the database predicate and mistakenly
-    # treat that stale version as the live successor.
+    # before looking at the rest of the series; otherwise a caller closing
+    # multiple retained occurrences in one transaction can see its own
+    # just-closed row through the database predicate and mistakenly treat
+    # that stale version as the live successor.
     await db.flush()
     live_successor = await find_live_recurring_successor(db, task)
     if live_successor is not None:
         return live_successor
-    # Anchor the next occurrence on max(due, today): otherwise a worker who
-    # catches up 10 daily-cleaning tasks after leave spawns 10 already-overdue
-    # rows in a cascade, one per completion.
-    farm = await db.get(Farm, task.farm_id)
-    business_today = today(farm.timezone) if farm is not None else today()
-    recurrence_anchor = max(task.due_date, business_today)
+    if await _series_continues_after(db, task):
+        # A newer occurrence exists and is already closed: the series went on
+        # from it, not from this older one.
+        return task
+    # Anchor on max(due, the work day): otherwise a worker who catches up 10
+    # daily-cleaning tasks after leave spawns 10 already-overdue rows in a
+    # cascade, one per completion. The work day, not the day anyone reviews
+    # the work, so a supervisor's delay never stretches the cadence.
+    if anchor_date is None:
+        farm = await db.get(Farm, task.farm_id)
+        anchor_date = today(farm.timezone) if farm is not None else today()
+    recurrence_anchor = max(task.due_date, anchor_date)
     if recurrence_anchor > date.max - timedelta(days=task.recur_days):
         raise ValueError("Recurring duty cannot schedule a representable next date")
     due = recurrence_anchor + timedelta(days=task.recur_days)
@@ -1048,9 +1103,17 @@ async def spawn_next_occurrence(db: AsyncSession, task: Task) -> Task:
     ).scalar_one()
 
 
-async def skip_task(db: AsyncSession, task: Task, user: User, reason: str | None = None) -> Task:
+async def skip_task(
+    db: AsyncSession,
+    task: Task,
+    user: User,
+    reason: str | None = None,
+    *,
+    reference_date: date | None = None,
+) -> Task:
     """User skips a PENDING duty → SKIPPED, attributed; a recurring duty's
-    series continues."""
+    series continues from the skip day (``reference_date``, the farm's
+    business date when omitted)."""
     task.status = TaskStatus.SKIPPED.value
     task.skipped_by_id = user.id
     task.skipped_at = utcnow()
@@ -1058,7 +1121,7 @@ async def skip_task(db: AsyncSession, task: Task, user: User, reason: str | None
     _clear_task_rejection(task)
     if task.recur_days:
         # A skipped occurrence must not kill the series.
-        await spawn_next_occurrence(db, task)
+        await spawn_next_occurrence(db, task, anchor_date=reference_date)
     await db.flush()
     return task
 
@@ -1072,17 +1135,20 @@ async def verify_task(
 ) -> Task:
     """Verifier confirms a DONE duty → VERIFIED (final state).
 
-    A recurring verification-required occurrence spawns its successor HERE,
-    on its terminal transition, not on completion: DONE for those categories
-    only means "awaiting verification", so a completion-time spawn plus a
-    reject → re-action on a later business day minted a second successor with
-    a different due date that the series dedup could not collapse (the series'
-    cadence doubled forever). Callers that can spawn must take the canonical
-    FARM -> ANIMAL -> TASK locks first — the successor insert takes FK KEY
-    SHARE on the linked animal. ``spawn_successor`` lets the route withhold
-    the spawn (e.g. the linked animal is no longer active, so the swept series
-    must not regrow an unactionable PENDING row); ``None`` means "spawn
-    whenever the duty recurs".
+    Verification checks the work; it does not drive the schedule. Since
+    duties-01 a recurring occurrence's successor is created when the
+    occurrence is first completed (or skipped), so verifying one adds
+    nothing: spawn_next_occurrence finds the later row and stops. Only a
+    legacy occurrence completed before that fix (latest in its series, no
+    successor) still continues its series here, dated from the day the work
+    was done, never the review day: a next-morning review of a daily scrub
+    must not push the series a day later each time. Callers that can spawn
+    must take the canonical FARM -> ANIMAL -> TASK locks first — the
+    successor insert takes FK KEY SHARE on the linked animal.
+    ``spawn_successor`` lets the route withhold the spawn (e.g. the linked
+    animal is no longer active, so the swept series must not regrow an
+    unactionable PENDING row); ``None`` means "spawn whenever the duty
+    recurs".
     """
     task.status = TaskStatus.VERIFIED.value
     task.verified_by_id = user.id
@@ -1091,7 +1157,15 @@ async def verify_task(
     if spawn_successor is None:
         spawn_successor = task.recur_days is not None
     if task.recur_days and spawn_successor:
-        await spawn_next_occurrence(db, task)
+        work_day: date | None = None
+        if task.completed_at is not None:
+            farm = await db.get(Farm, task.farm_id)
+            work_day = (
+                business_date(task.completed_at, farm.timezone)
+                if farm is not None
+                else business_date(task.completed_at)
+            )
+        await spawn_next_occurrence(db, task, anchor_date=work_day)
     await db.flush()
     return task
 

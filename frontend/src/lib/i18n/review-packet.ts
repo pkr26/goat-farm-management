@@ -230,6 +230,12 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   // sort down while the list spans pages.
   "animals.filter.searchPlaceholder",
   "animals.list.sortNeedsOnePage",
+  // duties-01: completing a recurring duty schedules the next one, a
+  // supervisor's check of a cleaning no longer holds it back, and a duty sent
+  // back for rework keeps the schedule.
+  "tasks.recurConfirm.body",
+  "tasks.recurConfirm.reworkBody",
+  "tasks.recurConfirm.verifyNote",
 ];
 
 /** One thing the reviewer must look at in one row. */
@@ -268,6 +274,9 @@ const NEW_UI_BUG_05 =
 const NEW_UI_BUG_06 =
   "New in ui-bug-06 (the Animals list shows the goats on the farm by default and sorts only a " +
   "list that fits on one page); no native speaker has read it.";
+const NEW_DUTIES_01 =
+  "New in duties-01 (a recurring cleaning keeps its daily schedule while it waits for the " +
+  "supervisor's check); no native speaker has read it.";
 const REWRITTEN_HFU_13 = "Rewritten in hfu-13 (CCPP/HS catch-up for a released batch); no native speaker has read it.";
 const KIDDING_WATCH_HEADING =
   "Heading 'పిల్లల గమనింపు' (watching the kids) for 'Kidding watch', while the duty chip says " +
@@ -843,6 +852,30 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       `${NEW_BREEDING_01_KIDDING_NOTE} Fills {parents} in the three kidding notes when the ` +
       "service names no herd buck (an off-farm buck, or an AI straw): the kids get their dam, " +
       "and no sire, on record.",
+  },
+  // ---- duties-01: the recurring-duty confirmation ----
+  {
+    key: "tasks.recurConfirm.body",
+    note:
+      "Unchanged, and now true for cleaning too: completing a recurring duty schedules the next " +
+      "one on {date}. Shown above tasks.recurConfirm.verifyNote for a cleaning duty; read the " +
+      "two together.",
+  },
+  {
+    key: "tasks.recurConfirm.reworkBody",
+    watch: "తిరిగి పంపారు",
+    note:
+      `${NEW_DUTIES_01} Shown instead of tasks.recurConfirm.body when the supervisor sent the ` +
+      "duty back. The crew must read it as 'do it again; the next days' duties stay as they " +
+      "are', not that the schedule was cancelled.",
+  },
+  {
+    key: "tasks.recurConfirm.verifyNote",
+    watch: "సూపర్‌వైజర్",
+    note:
+      `${NEW_DUTIES_01} 'సూపర్‌వైజర్' is the loanword for whoever verifies (the Cleaner ` +
+      "Manager or the owner); if the crew says మేనేజర్ for that person, use it. The crew must " +
+      "read it as 'the check comes later and does not move the next cleaning'.",
   },
   {
     key: "kidding.dialog.outcomeNoteWithDam",
