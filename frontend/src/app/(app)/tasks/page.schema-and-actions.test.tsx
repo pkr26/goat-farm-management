@@ -106,6 +106,14 @@ const TEAM_PAYLOAD = {
   permission_labels: {},
 };
 
+/** The dialog's directory for the same team (GET /api/tasks/assignees,
+ *  duties-03). */
+const ASSIGNEES_PAYLOAD = {
+  roles: [{ id: 2, code: "VET", name: "Vet", can_complete: true }],
+  members: [{ user_id: 9, label: "Raju", role_id: 2, role_name: "Vet" }],
+  category_roles: {},
+};
+
 function boardPayload(extra: Record<string, unknown> = {}) {
   return {
     today: [],
@@ -139,6 +147,7 @@ beforeEach(() => {
   server.use(
     http.get("/api/tasks", () => HttpResponse.json(boardPayload())),
     http.get("/api/team", () => HttpResponse.json(TEAM_PAYLOAD)),
+    http.get("/api/tasks/assignees", () => HttpResponse.json(ASSIGNEES_PAYLOAD)),
     http.post("/api/tasks/:taskId/:action", ({ params }) => {
       actionCalls.push({ action: String(params.action), taskId: String(params.taskId) });
       return HttpResponse.json(makeTask({ id: Number(params.taskId) }));
@@ -1330,32 +1339,9 @@ describe("TasksPage create dialog — contracts", () => {
     expect(pickerDialog).toBeInTheDocument();
   });
 
+  // duties-03: the directory (GET /api/tasks/assignees) carries exactly the
+  // live roles and the active workers; the dialog lists them as given.
   it("lists exactly the team's roles and active workers in the assignment selects", async () => {
-    server.use(
-      http.get("/api/team", () =>
-        HttpResponse.json({
-          ...TEAM_PAYLOAD,
-          roles: [
-            ...TEAM_PAYLOAD.roles,
-            ...([] as typeof TEAM_PAYLOAD.roles),
-          ],
-          memberships: [
-            ...TEAM_PAYLOAD.memberships,
-            {
-              id: 2,
-              user_id: 10,
-              email: "inactive@goatfarm.test",
-              name: "Kiran",
-              role_id: 2,
-              role_name: "Vet",
-              is_active: false,
-              can_reset_password: true,
-              reset_password_block_reason: null,
-            },
-          ],
-        }),
-      ),
-    );
     const user = userEvent.setup();
     renderWithProviders(<TasksPage />);
     const dialog = await openCreateDialog(user);

@@ -159,9 +159,13 @@ expected kidding is the estimate + 150 days and the confirmation day is its scan
 ## Duties & verification
 
 - Auto-generated tasks (ultrasound, vaccine, bucket move, weaning, …) are assigned to
-  the matching preset role automatically; owners can also create safe manual
-  FEED/CLEANING/OTHER duties assigned to a role or a specific worker, with optional
-  recurrence (`repeats every N days`). Completing or skipping an occurrence schedules
+  the matching preset role automatically; owners and duty creators can also create safe
+  manual FEED/CLEANING/OTHER duties assigned to a role or a specific worker, with optional
+  recurrence (`repeats every N days`). A creator who is not the owner must assign a role
+  or a worker, and the assignee's role must be able to see and complete duties
+  (duties-03); the New-duty dialog preselects the role the category routes to (Feed →
+  Feeder, Cleaning → Cleaner). An unassigned duty is the owner's own to-do: only the
+  owner sees it and it reaches no tablet. Completing or skipping an occurrence schedules
   the next one, N days after the later of its due date and the farm day it was
   completed or skipped on; only the latest occurrence continues a series (duties-01).
   Outstanding manual duties are capped per farm (5,000 by default) so a compromised task
@@ -410,7 +414,10 @@ expected kidding is the estimate + 150 days and the confirmation day is its scan
   cursor; crashes repeat idempotent work. An hourly scan is marked complete only after
   exhausting its farm rotation.
 - Workers see only duties assigned to their role or to them; completing a duty stamps
-  `completed_by`/`completed_at` — who did what is recorded.
+  `completed_by`/`completed_at` — who did what is recorded. The Farm Manager
+  (`tasks.view_all`, duties-03) sees the whole team's open, overdue and finished duties on
+  the duty board and the dashboard, and may complete or skip one for the crew (recorded
+  as theirs); their tablet board still shows only their own.
 - **Cleaning verification loop**: CLEANING duties marked done wait in the *Awaiting
   verification* tab until a `tasks.verify` holder **verifies** them (→ VERIFIED,
   attributed) or **rejects** them with a note, which sends them back to the worker's

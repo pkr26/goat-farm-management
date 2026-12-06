@@ -59,6 +59,13 @@ const FEEDING_ALREADY_VOIDED_DETAIL = "This feeding entry was already cancelled"
 const WEIGHING_NEEDS_WEIGHTS_DETAIL =
   "Record the weights first (animal page › Record weight), or skip this round with a reason";
 
+/** 400s from POST /api/tasks (backend api/tasks.py ASSIGNMENT_REQUIRED_DETAIL
+ *  and CANNOT_COMPLETE_DETAIL, duties-03): anyone but the owner names a role or
+ *  a worker for a new duty, and that role (or the worker's) must be able to
+ *  complete duties. The New-duty dialog shows the same sentences inline. */
+const ASSIGNMENT_REQUIRED_DETAIL = "Choose a role or a worker for this duty";
+const CANNOT_COMPLETE_DETAIL = "This role cannot complete duties";
+
 /** 409 from POST /api/health/events/preview: a whole-bucket review of more
  *  than 250 animals. Since hfu-10 the health page asks for a pen-set review
  *  whenever a product is named, so it gets this only without one (old clients
@@ -172,6 +179,9 @@ const PHRASES: Record<string, Parameters<TFn>[0]> = {
   // duties-fu-01: a bare Done on the weighing round says what to record
   // first, rather than the generic lifecycle sentence.
   [WEIGHING_NEEDS_WEIGHTS_DETAIL]: "serverErrors.weighingNeedsWeights",
+  // duties-03: a new duty reaches someone who can close it.
+  [ASSIGNMENT_REQUIRED_DETAIL]: "tasks.form.assignmentRequired",
+  [CANNOT_COMPLETE_DETAIL]: "tasks.form.cannotComplete",
   // hfu-10: a pen above 250 is recorded in sets tracked by the product, so
   // the way forward is to name it, not "a limit for this farm is full".
   [BULK_BUCKET_SCOPE_CAP_DETAIL]: "health.validation.productForPenSets",

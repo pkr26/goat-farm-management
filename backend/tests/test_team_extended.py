@@ -95,6 +95,8 @@ PRESET_PERMS: dict[str, set[str]] = {
         # ui-bug-03: pen rations are the manager's decision.
         "feeding.rations",
         "tasks.view",
+        # duties-03 (UI-003): the manager sees the whole team's duties.
+        "tasks.view_all",
         "tasks.create",
         "tasks.complete",
         "tasks.verify",
@@ -184,6 +186,7 @@ ALL_PERMS = {
     "feeding.manage",
     "feeding.rations",
     "tasks.view",
+    "tasks.view_all",
     "tasks.create",
     "tasks.complete",
     "tasks.verify",
@@ -744,7 +747,8 @@ async def test_permissions_owner_has_everything(client: httpx.AsyncClient) -> No
     assert body["is_owner"] is True
     assert set(body["permissions"]) == ALL_PERMS
     assert body["permissions"] == sorted(body["permissions"])
-    assert len(body["permissions"]) == 28  # full catalog size (feeding.rations: ui-bug-03)
+    # full catalog size (feeding.rations: ui-bug-03; tasks.view_all: duties-03)
+    assert len(body["permissions"]) == 29
 
 
 @pytest.mark.parametrize("role_code", sorted(PRESET_PERMS))
@@ -2604,7 +2608,10 @@ async def test_delete_custom_role_rejects_pending_assigned_duties(
     client: httpx.AsyncClient,
 ) -> None:
     owner = await owner_with_farm(client)
-    role = await create_custom_role(client, owner, "Seasonal Helper", ["tasks.view"])
+    # duties-03: a duty goes only to a role that can see and complete it.
+    role = await create_custom_role(
+        client, owner, "Seasonal Helper", ["tasks.view", "tasks.complete"]
+    )
     duty = await client.post(
         "/api/tasks",
         json={
@@ -2635,7 +2642,10 @@ async def test_delete_custom_role_rejects_done_duty_awaiting_verification(
 ) -> None:
     """Finding #6: DONE cleaning is actionable until it is verified."""
     owner = await owner_with_farm(client)
-    role = await create_custom_role(client, owner, "Verification Anchor", ["tasks.view"])
+    # duties-03: a duty goes only to a role that can see and complete it.
+    role = await create_custom_role(
+        client, owner, "Verification Anchor", ["tasks.view", "tasks.complete"]
+    )
     duty = await create_duty(client, owner, "Verify this pen", rid=role["id"])
     completed = await client.post(f"/api/tasks/{duty['id']}/complete", headers=owner)
     assert completed.status_code == 200, completed.text
@@ -2691,7 +2701,8 @@ async def test_delete_role_with_members_rejected_then_allowed(client: httpx.Asyn
 async def test_delete_role_preserves_historical_duty_attribution(client: httpx.AsyncClient) -> None:
     """A role tombstone remains the immutable relationship target for duties."""
     owner = await owner_with_farm(client)
-    role = await create_custom_role(client, owner, "Helper", ["tasks.view"])
+    # duties-03: a duty goes only to a role that can see and complete it.
+    role = await create_custom_role(client, owner, "Helper", ["tasks.view", "tasks.complete"])
     duty = await create_duty(client, owner, "Odd job", rid=role["id"])
     assert duty["assigned_role_id"] == role["id"]
     skipped = await client.post(

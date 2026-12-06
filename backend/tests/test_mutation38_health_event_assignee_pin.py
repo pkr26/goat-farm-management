@@ -37,9 +37,13 @@ async def test_linked_health_evidence_pins_the_named_assignee_during_peer_fallba
 ) -> None:
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
-    peer, peer_id = await worker_headers(client, owner, "MANAGER", "event-peer@farm.in")
+    # Two Veterinarians: the peer may record against the named vet's duty only
+    # through the fallback window this test pins. (A Farm Manager holds
+    # tasks.view_all since duties-03, which reaches every team duty without
+    # depending on the assignee's state, so it takes no assignee pin.)
+    peer, peer_id = await worker_headers(client, owner, "VET", "event-peer@farm.in")
     _assignee_headers, assignee_id = await worker_headers(
-        client, owner, "MANAGER", "event-assignee@farm.in"
+        client, owner, "VET", "event-assignee@farm.in"
     )
     animal = await make_animal(client, owner, "EVENT-FALLBACK-ANIMAL")
     async with get_sessionmaker()() as db:

@@ -52,6 +52,7 @@ export const ALL_PERMISSIONS = [
   "feeding.manage",
   "feeding.rations",
   "tasks.view",
+  "tasks.view_all",
   "tasks.create",
   "tasks.complete",
   "tasks.verify",
@@ -89,6 +90,24 @@ export const SCHEDULE_TEMPLATES = [
     next_due_short_gap_days: 14, booster_round: false,
   },
 ];
+
+/** GET /api/tasks/assignees as a seeded farm answers it: the preset roles
+ *  (the Auditor cannot complete duties), two workers, and the roles Feed and
+ *  Cleaning duties route to. */
+export const TASK_ASSIGNEES = {
+  roles: [
+    { id: 11, name: "Farm Manager", code: "MANAGER", can_complete: true },
+    { id: 12, name: "Feeder", code: "FEEDER", can_complete: true },
+    { id: 13, name: "Cleaner", code: "CLEANER", can_complete: true },
+    { id: 14, name: "Auditor (read-only)", code: "VIEWER", can_complete: false },
+  ],
+  members: [
+    { user_id: 21, label: "Ravi", role_id: 12, role_name: "Feeder" },
+    { user_id: 22, label: "Sravan", role_id: 13, role_name: "Cleaner" },
+    { user_id: 23, label: "Lakshmi", role_id: 14, role_name: "Auditor (read-only)" },
+  ],
+  category_roles: { FEED: 12, CLEANING: 13 },
+};
 
 export const server = setupServer(
   http.post("/api/auth/refresh", () =>
@@ -128,4 +147,6 @@ export const server = setupServer(
   http.get("/api/auth/permissions", () =>
     HttpResponse.json({ is_owner: true, permissions: ALL_PERMISSIONS }),
   ),
+  // The New-duty dialog's directory (GET /api/tasks/assignees, duties-03).
+  http.get("/api/tasks/assignees", () => HttpResponse.json(TASK_ASSIGNEES)),
 );

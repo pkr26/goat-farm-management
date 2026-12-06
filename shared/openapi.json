@@ -9484,7 +9484,7 @@
           "tasks"
         ],
         "summary": "Create Task",
-        "description": "Create a manual duty with explicit, farm-scoped assignments.\n\nAssignment is operational state, not optional enrichment.  Silently\ndropping an invalid worker or role leaves an apparently successful duty\nvisible only to the owner, so reject stale, inactive, and cross-farm\nreferences instead.",
+        "description": "Create a manual duty with explicit, farm-scoped assignments.\n\nAssignment is operational state, not optional enrichment.  Silently\ndropping an invalid worker or role leaves an apparently successful duty\nvisible only to the owner, so reject stale, inactive, and cross-farm\nreferences instead. For the same reason (duties-03) anyone but the owner\nnames a role or a worker (400 otherwise; GET /api/tasks/assignees lists\nthem), and the role, or the worker's role, must hold tasks.view and\ntasks.complete, so no duty reaches only people who cannot close it. An\nunassigned duty is the owner's own to-do.",
         "operationId": "create_task_api_tasks_post",
         "security": [
           {
@@ -9671,13 +9671,177 @@
         }
       }
     },
+    "/api/tasks/assignees": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "List Task Assignees",
+        "description": "Who a new duty can be given to: the New-duty dialog's directory.\n\nDeclared before GET /{task_id}, so 'assignees' is never read as an id.\nEvery tasks.create holder reads it: the Farm Manager creates duties but\nholds no team.manage, and GET /api/team (which carries emails and\ncredentials state) is behind team.manage. Live roles come with whether\ntheir members can complete duties; members are the active workers of a\nlive role on a live account, named by assignee_label, never by email or\nphone. category_roles names the role a generated duty of each manual\ncategory routes to (TASK_CATEGORY_ROLE_MAP), for the dialog to preselect.",
+        "operationId": "list_task_assignees_api_tasks_assignees_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskAssigneesOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/tasks/{task_id}": {
       "get": {
         "tags": [
           "tasks"
         ],
         "summary": "Get Task",
-        "description": "Resolve one visible farm task independently of bounded tab pages.",
+        "description": "Resolve one visible farm task independently of bounded tab pages.\n\nA tasks.view_all holder resolves any team duty (duties-03): the deep link\nthe board and the health form follow.",
         "operationId": "get_task_api_tasks__task_id__get",
         "security": [
           {
@@ -38701,6 +38865,104 @@
           "p_eighty"
         ],
         "title": "TargetRisk"
+      },
+      "TaskAssigneeMemberOut": {
+        "properties": {
+          "user_id": {
+            "type": "integer",
+            "title": "User Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "role_id": {
+            "type": "integer",
+            "title": "Role Id"
+          },
+          "role_name": {
+            "type": "string",
+            "title": "Role Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_id",
+          "label",
+          "role_id",
+          "role_name"
+        ],
+        "title": "TaskAssigneeMemberOut",
+        "description": "An active worker in a live role. Named, never by email or phone."
+      },
+      "TaskAssigneeRoleOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "can_complete": {
+            "type": "boolean",
+            "title": "Can Complete"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "code",
+          "can_complete"
+        ],
+        "title": "TaskAssigneeRoleOut",
+        "description": "A live role a duty can be given to (duties-03)."
+      },
+      "TaskAssigneesOut": {
+        "properties": {
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/TaskAssigneeRoleOut"
+            },
+            "type": "array",
+            "title": "Roles"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/TaskAssigneeMemberOut"
+            },
+            "type": "array",
+            "title": "Members"
+          },
+          "category_roles": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Category Roles"
+          }
+        },
+        "type": "object",
+        "required": [
+          "roles",
+          "members",
+          "category_roles"
+        ],
+        "title": "TaskAssigneesOut",
+        "description": "The New-duty dialog's directory, for every tasks.create holder."
       },
       "TaskCreateIn": {
         "properties": {

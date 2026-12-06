@@ -40,6 +40,13 @@ PERMISSIONS: list[tuple[str, str]] = [
     # on the day it is dated.
     ("feeding.rations", "Set pen daily rations, correct any feeding entry"),
     ("tasks.view", "View assigned duties"),
+    # duties-03 (UI-003): the Farm Manager's supervisory view of every duty
+    # assigned to a role or a worker (services.tasks.task_scope and its twin
+    # api._shared.visible_to). Its own right, never derived from tasks.verify
+    # (the Cleaner Manager reviews cleaning, he does not watch the feeders) or
+    # tasks.create. The tablet board (GET /api/tasks?view=worker) and the
+    # morning SMS digest keep the holder's own duties.
+    ("tasks.view_all", "See the whole team's duties"),
     ("tasks.create", "Create & assign duties"),
     ("tasks.complete", "Complete duties"),
     ("tasks.verify", "Verify completed duties"),
@@ -52,6 +59,10 @@ PERMISSIONS: list[tuple[str, str]] = [
 ]
 
 ALL_PERMISSIONS: set[str] = {code for code, _ in PERMISSIONS}
+
+# The supervisory duty view (duties-03); the one code task_scope and
+# visible_to widen on.
+TASKS_VIEW_ALL = "tasks.view_all"
 
 # An action permission is not usable unless its module can also be viewed.
 # The frontend mirrors this mapping for immediate editor feedback, while the
@@ -67,6 +78,7 @@ PERMISSION_DEPENDENCIES: dict[str, str] = {
     "purchases.manage": "purchases.view",
     "feeding.manage": "feeding.view",
     "feeding.rations": "feeding.view",
+    "tasks.view_all": "tasks.view",
     "tasks.create": "tasks.view",
     "tasks.complete": "tasks.view",
     "tasks.verify": "tasks.view",
@@ -87,7 +99,10 @@ PERMISSION_GROUPS: list[tuple[str, list[str]]] = [
     ("Health", ["health.view", "health.manage"]),
     ("Purchases", ["purchases.view", "purchases.manage"]),
     ("Feeding", ["feeding.view", "feeding.manage", "feeding.rations"]),
-    ("Tasks / duties", ["tasks.view", "tasks.create", "tasks.complete", "tasks.verify"]),
+    (
+        "Tasks / duties",
+        ["tasks.view", "tasks.view_all", "tasks.create", "tasks.complete", "tasks.verify"],
+    ),
     ("Finance", ["finance.view", "finance.manage"]),
     ("Simulation", ["simulation.view", "simulation.manage"]),
     ("Reports", ["reports.view"]),
@@ -117,7 +132,8 @@ ROLE_PRESETS: list[RolePreset] = [
         "name": "Farm Manager",
         "description": (
             "Runs day-to-day operations end to end: herd, breeding, health, feeding, "
-            "purchases and duties. No payroll, simulations or team admin."
+            "purchases and duties, and sees the whole team's duties. No payroll, "
+            "simulations or team admin."
         ),
         "permissions": [
             "dashboard.view",
@@ -140,6 +156,8 @@ ROLE_PRESETS: list[RolePreset] = [
             # Existing farms got it through migration 424858f3be22.
             "feeding.rations",
             "tasks.view",
+            # Existing farms got it through migration e4b6d8f0a2c5 (duties-03).
+            "tasks.view_all",
             "tasks.create",
             "tasks.complete",
             "tasks.verify",

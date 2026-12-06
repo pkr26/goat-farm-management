@@ -3,6 +3,7 @@
 # MAX_RECUR_DAYS lives in models.py.
 
 from collections.abc import Sequence
+from collections.abc import Set as AbstractSet
 from datetime import date, timedelta
 from uuid import uuid4
 
@@ -37,6 +38,7 @@ from ..models import (
     quarantine_release_title,
     quarantine_schedule,
 )
+from ..permissions import TASKS_VIEW_ALL
 from ..utils import business_date, today, utcnow
 from ._common import (
     REBREED_AFTER_RESTING_DAYS,
@@ -1217,24 +1219,50 @@ async def create_manual_task(
     return task
 
 
-async def task_scope(db: AsyncSession, farm: Farm, user: User) -> Select[tuple[Task]]:
+def team_duty_clause() -> ColumnElement[bool]:
+    """A duty somebody on the team was given: a role, a worker, or both.
+
+    What a ``tasks.view_all`` holder sees farm-wide (duties-03). The rest, an
+    unassigned duty, is the owner's own to-do ("Only you will see this
+    duty"): since duties-03 only the owner creates one.
+    """
+    return or_(Task.assigned_role_id.is_not(None), Task.assigned_user_id.is_not(None))
+
+
+async def task_scope(
+    db: AsyncSession,
+    farm: Farm,
+    user: User,
+    *,
+    perms: AbstractSet[str] | None = None,
+) -> Select[tuple[Task]]:
     """Base select of tasks visible to this user on this farm.
 
     TWIN IMPLEMENTATION — this SQL predicate and the row-at-a-time evaluator
     ``app/api/_shared.py::visible_to`` encode ONE contract: role duties,
-    personal duties, and the fallback-visibility-while-assignee-unavailable
+    personal duties, the fallback-visibility-while-assignee-unavailable
     window (the ``assignee_is_available`` EXISTS below is mirrored there as
-    the assignee membership + user-tombstone lookups). The engines cannot be
-    merged without a behavioral rewrite (one builds sets in SQL, one
-    evaluates a single row under optional FOR UPDATE pins), so
-    ``tests/test_task_visibility_parity.py`` enumerates every DB-reachable
-    task/assignee/membership combination and fails on any disagreement.
-    Change the contract here → change the twin and the parity matrix too.
+    the assignee membership + user-tombstone lookups), and the supervisory
+    team view. The engines cannot be merged without a behavioral rewrite
+    (one builds sets in SQL, one evaluates a single row under optional FOR
+    UPDATE pins), so ``tests/test_task_visibility_parity.py`` enumerates
+    every DB-reachable task/assignee/membership/permission combination and
+    fails on any disagreement. Change the contract here → change the twin
+    and the parity matrix too.
 
     Owner sees everything. A worker sees role-only duties for their role and
     duties assigned to them personally. A named assignment falls back to its
     recorded role only after that assignee is inactive or tombstoned;
     unassigned duties stay owner-visible only.
+
+    ``perms`` is the caller's effective permission set. With
+    ``tasks.view_all`` (the Farm Manager's "See the whole team's duties",
+    duties-03) and an active membership, the caller sees every duty assigned
+    to a role or a worker (team_duty_clause), still not the owner's
+    unassigned to-dos. Omitted (None) means the caller's OWN duties whatever
+    they hold: the tablet board (GET /api/tasks?view=worker) and the morning
+    SMS digest read it that way on purpose. tasks.verify and tasks.create
+    never widen the scope.
 
     Returns the Select (query builder), not rows: callers add ordering /
     pagination and execute it themselves
@@ -1251,6 +1279,8 @@ async def task_scope(db: AsyncSession, farm: Farm, user: User) -> Select[tuple[T
         )
     )
     membership = result.scalars().first()
+    if membership is not None and perms is not None and TASKS_VIEW_ALL in perms:
+        return stmt.where(team_duty_clause())
     conditions = [Task.assigned_user_id == user.id]
     if membership and membership.role_id:
         assignee_is_available = (

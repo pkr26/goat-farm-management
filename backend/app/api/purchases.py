@@ -335,7 +335,8 @@ async def batch_detail(
         tasks=[
             (
                 task_out(task)
-                if "tasks.view" in perms and await visible_to(db, task, user, farm, membership)
+                if "tasks.view" in perms
+                and await visible_to(db, task, user, farm, membership, perms=perms)
                 else quarantine_schedule_task_out(task)
             )
             for task in tasks

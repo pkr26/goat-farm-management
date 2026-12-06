@@ -155,3 +155,38 @@ class TaskTabsOut(BaseModel):
     completed_total: int
     completed_limit: int
     completed_offset: int
+
+
+class TaskAssigneeRoleOut(BaseModel):
+    """A live role a duty can be given to (duties-03)."""
+
+    id: int
+    name: str
+    # Preset key (MANAGER, CLEANER, ...); null for a custom role.
+    code: str | None
+    # The role holds tasks.view and tasks.complete: its members see the duty
+    # and can close it. POST /api/tasks refuses a role (or a worker in a role)
+    # that cannot.
+    can_complete: bool
+
+
+class TaskAssigneeMemberOut(BaseModel):
+    """An active worker in a live role. Named, never by email or phone."""
+
+    user_id: int
+    # api._shared.assignee_label: the worker's name, or "Worker #<id>".
+    label: str
+    role_id: int
+    role_name: str
+
+
+class TaskAssigneesOut(BaseModel):
+    """The New-duty dialog's directory, for every tasks.create holder."""
+
+    roles: list[TaskAssigneeRoleOut]
+    members: list[TaskAssigneeMemberOut]
+    # Manual category -> the live role a generated duty of that category
+    # routes to (TASK_CATEGORY_ROLE_MAP: FEED -> Feeder, CLEANING -> Cleaner),
+    # when that role can complete duties. The dialog preselects it; OTHER has
+    # no routed role.
+    category_roles: dict[str, int]

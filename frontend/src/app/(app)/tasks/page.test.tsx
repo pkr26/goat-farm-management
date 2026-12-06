@@ -294,7 +294,9 @@ describe("TasksPage deterministic 409 guards", () => {
 // (optional) team directory was loading or erroring, so a team.manage holder
 // could not create even an intentionally unassigned duty during a /api/team
 // outage while a less-privileged user could. The load state now only gates a
-// submit that actually chose an assignment.
+// submit that actually chose an assignment. Since duties-03 the directory is
+// GET /api/tasks/assignees, and only the owner may leave a duty unassigned
+// (their own to-do), so this is the owner's path.
 
 describe("TasksPage create-duty gating during a team outage", () => {
   let createBody: Record<string, unknown> | null;
@@ -323,7 +325,7 @@ describe("TasksPage create-duty gating during a team outage", () => {
           completed_offset: 0,
         }),
       ),
-      http.get("/api/team", () =>
+      http.get("/api/tasks/assignees", () =>
         HttpResponse.json({ detail: "team directory unavailable" }, { status: 503 }),
       ),
       http.get("/api/animals", () =>
@@ -336,7 +338,7 @@ describe("TasksPage create-duty gating during a team outage", () => {
     );
   });
 
-  it("still creates an unassigned duty while /api/team is erroring", async () => {
+  it("still creates the owner's unassigned duty while the directory is erroring", async () => {
     const user = userEvent.setup();
     renderWithProviders(<TasksPage />);
     await screen.findByRole("tab", { name: "Today (0)" });

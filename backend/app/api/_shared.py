@@ -38,6 +38,7 @@ from ..models import (
     quarantine_release_title,
 )
 from ..models.species import GOAT_PROFILE
+from ..permissions import TASKS_VIEW_ALL
 from ..schemas.animals import AnimalOut, BucketStr
 from ..schemas.breeding import (
     BreedingMethodStr,
@@ -463,33 +464,47 @@ async def visible_to(
     farm: Farm,
     membership: FarmMembership | None,
     *,
+    perms: Set[str] | None = None,
     lock_assignee: bool = False,
 ) -> bool:
     """Return the object-level equivalent of ``services.tasks.task_scope``.
 
     TWIN IMPLEMENTATION — this row-at-a-time evaluator and the SQL predicate
     in ``app/services/tasks.py::task_scope`` encode ONE contract: role duties,
-    personal duties, and the fallback-visibility-while-assignee-unavailable
+    personal duties, the fallback-visibility-while-assignee-unavailable
     window (including the nested assignee-availability EXISTS mirrored here
-    as the assignee membership + user-tombstone lookups). The engines cannot
-    be merged without a behavioral rewrite (one builds sets in SQL, one
-    evaluates a single row under optional FOR UPDATE pins), so
-    ``tests/test_task_visibility_parity.py`` enumerates every DB-reachable
-    task/assignee/membership combination and fails on any disagreement.
-    Change the contract here → change the twin and the parity matrix too.
+    as the assignee membership + user-tombstone lookups), and the
+    supervisory team view. The engines cannot be merged without a behavioral
+    rewrite (one builds sets in SQL, one evaluates a single row under
+    optional FOR UPDATE pins), so ``tests/test_task_visibility_parity.py``
+    enumerates every DB-reachable task/assignee/membership/permission
+    combination and fails on any disagreement. Change the contract here →
+    change the twin and the parity matrix too.
+
+    ``perms`` is the caller's effective permission set: with
+    ``tasks.view_all`` (duties-03) and an active membership, every duty
+    assigned to a role or a worker is the caller's to see and, on the
+    complete/skip/record routes, to close (recorded as completed_by, as the
+    owner is). The owner's unassigned to-dos stay the owner's. Omitted (None)
+    means the caller's own duties, as task_scope.
 
     A role stored beside a named worker is a continuity fallback, not a second
     live assignment. Same-role peers see it only after the assignee becomes
     inactive or their global account is tombstoned. ``lock_assignee`` pins the
     Membership then User rows for mutations, so reactivation/deactivation and
     account deletion serialize on one defensible authorization decision. This
-    lock order matches worker lifecycle routes.
+    lock order matches worker lifecycle routes. The team view does not depend
+    on the assignee's state, so it takes no assignee locks.
     """
     if farm.owner_id == user.id:
         return True
     if task.assigned_user_id == user.id:
         return True
-    if membership is None or membership.role_id is None:
+    if membership is None:
+        return False
+    if perms is not None and TASKS_VIEW_ALL in perms:
+        return task.assigned_role_id is not None or task.assigned_user_id is not None
+    if membership.role_id is None:
         return False
     if task.assigned_user_id is None:
         return task.assigned_role_id == membership.role_id

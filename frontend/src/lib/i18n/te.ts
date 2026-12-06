@@ -297,11 +297,12 @@ const te: Partial<Record<MessageKey, string>> = {
   "tasks.toast.verified": "పని ధృవీకరించబడింది.",
   "tasks.toast.sentBack": "పని తిరిగి పంపబడింది.",
   "tasks.toast.created": "పని సృష్టించబడింది.",
+  "tasks.toast.createdFor": "{assignee} కోసం పని సృష్టించబడింది.",
   "tasks.newDuty": "కొత్త పని",
 
   // New-duty dialog.
   "tasks.form.intro":
-    "పాత్రకు (ఆ పాత్ర ఉన్న ప్రతి ఒక్కరూ చూస్తారు) లేదా ఒక నిర్దిష్ట కార్మికుడికి అప్పగించండి. రోజువారీ శుభ్రం లాంటి పునరావృత పనుల కోసం \"ప్రతి ఎన్ని రోజులకు\" సెట్ చేయండి — ఒకటి పూర్తయితే తర్వాతది షెడ్యూల్ అవుతుంది.",
+    "పాత్రకు (ఆ పాత్ర ఉన్న ప్రతి ఒక్కరూ చూస్తారు) లేదా ఒక నిర్దిష్ట కార్మికుడికి అప్పగించండి; వర్గాన్ని బట్టి మామూలుగా చేసే పాత్ర ముందే ఎంచుకోబడుతుంది, కావాలంటే మార్చవచ్చు. రోజువారీ శుభ్రం లాంటి పునరావృత పనుల కోసం \"ప్రతి ఎన్ని రోజులకు\" సెట్ చేయండి — ఒకటి పూర్తయితే తర్వాతది షెడ్యూల్ అవుతుంది.",
   "tasks.form.titleLabel": "శీర్షిక *",
   "tasks.form.titlePlaceholder": "ఉదా: సంతానోత్పత్తి దొడ్డిలో నీళ్ల తొట్లు శుభ్రం చేయడం",
   "tasks.form.titleRequired": "శీర్షిక అవసరం",
@@ -326,8 +327,9 @@ const te: Partial<Record<MessageKey, string>> = {
   "tasks.form.retryAssignments": "కేటాయింపులను మళ్లీ ప్రయత్నించు",
   "tasks.form.assignToRole": "పాత్రకు అప్పగించు",
   "tasks.form.assignToWorker": "లేదా కార్మికుడికి అప్పగించు",
-  "tasks.form.workerFallback": "కార్మికుడు",
-  "tasks.form.noTeamAccess": "మీకు బృందం యాక్సెస్ లేదు — ఈ పని ఎవరికీ అప్పగించకుండా సృష్టించబడుతుంది.",
+  "tasks.form.assignmentRequired": "ఈ పనికి ఒక పాత్ర లేదా కార్మికుడిని ఎంచుకోండి.",
+  "tasks.form.ownerOnlyNote": "ఈ పని మీకు మాత్రమే కనిపిస్తుంది. ఏ టాబ్లెట్‌కూ వెళ్లదు.",
+  "tasks.form.cannotComplete": "ఈ పాత్ర పనులను పూర్తి చేయలేదు.",
   "tasks.form.createErrorSuffix": "పని వివరాలను సరిచూసి, మళ్లీ ప్రయత్నించండి.",
   "tasks.form.creating": "సృష్టిస్తోంది…",
   "tasks.form.retryCreate": "సృష్టింపును మళ్లీ ప్రయత్నించు",

@@ -168,6 +168,7 @@ import type {
   SimulationResult,
   StatusChangeIn,
   StockAddIn,
+  TaskAssigneesOut,
   TaskCreateIn,
   TaskOut,
   TaskRejectIn,
@@ -8747,7 +8748,11 @@ export const getCreateTaskApiTasksPostUrl = () => {
  * Assignment is operational state, not optional enrichment.  Silently
  * dropping an invalid worker or role leaves an apparently successful duty
  * visible only to the owner, so reject stale, inactive, and cross-farm
- * references instead.
+ * references instead. For the same reason (duties-03) anyone but the owner
+ * names a role or a worker (400 otherwise; GET /api/tasks/assignees lists
+ * them), and the role, or the worker's role, must hold tasks.view and
+ * tasks.complete, so no duty reaches only people who cannot close it. An
+ * unassigned duty is the owner's own to-do.
  * @summary Create Task
  */
 export const createTaskApiTasksPost = async (taskCreateIn: TaskCreateIn, options?: Parameters<typeof customInstance>[1]): Promise<createTaskApiTasksPostResponse> => {
@@ -8809,6 +8814,186 @@ export const useCreateTaskApiTasksPost = <TError = ErrorType<ErrorOut | RequestV
       > => {
       return useMutation(getCreateTaskApiTasksPostMutationOptions(options), queryClient);
     }
+
+export type listTaskAssigneesApiTasksAssigneesGetResponse200 = {
+  data: TaskAssigneesOut
+  status: 200
+}
+
+export type listTaskAssigneesApiTasksAssigneesGetResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type listTaskAssigneesApiTasksAssigneesGetResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type listTaskAssigneesApiTasksAssigneesGetResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type listTaskAssigneesApiTasksAssigneesGetResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type listTaskAssigneesApiTasksAssigneesGetResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type listTaskAssigneesApiTasksAssigneesGetResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type listTaskAssigneesApiTasksAssigneesGetResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type listTaskAssigneesApiTasksAssigneesGetResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type listTaskAssigneesApiTasksAssigneesGetResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type listTaskAssigneesApiTasksAssigneesGetResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type listTaskAssigneesApiTasksAssigneesGetResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type listTaskAssigneesApiTasksAssigneesGetResponseSuccess = (listTaskAssigneesApiTasksAssigneesGetResponse200) & {
+  headers: Headers;
+};
+export type listTaskAssigneesApiTasksAssigneesGetResponseError = (listTaskAssigneesApiTasksAssigneesGetResponse400 | listTaskAssigneesApiTasksAssigneesGetResponse401 | listTaskAssigneesApiTasksAssigneesGetResponse403 | listTaskAssigneesApiTasksAssigneesGetResponse404 | listTaskAssigneesApiTasksAssigneesGetResponse409 | listTaskAssigneesApiTasksAssigneesGetResponse413 | listTaskAssigneesApiTasksAssigneesGetResponse414 | listTaskAssigneesApiTasksAssigneesGetResponse422 | listTaskAssigneesApiTasksAssigneesGetResponse429 | listTaskAssigneesApiTasksAssigneesGetResponse500 | listTaskAssigneesApiTasksAssigneesGetResponse503) & {
+  headers: Headers;
+};
+
+export type listTaskAssigneesApiTasksAssigneesGetResponse = (listTaskAssigneesApiTasksAssigneesGetResponseSuccess | listTaskAssigneesApiTasksAssigneesGetResponseError)
+
+export const getListTaskAssigneesApiTasksAssigneesGetUrl = () => {
+
+
+
+
+  return `/api/tasks/assignees`
+}
+
+/**
+ * Who a new duty can be given to: the New-duty dialog's directory.
+ *
+ * Declared before GET /{task_id}, so 'assignees' is never read as an id.
+ * Every tasks.create holder reads it: the Farm Manager creates duties but
+ * holds no team.manage, and GET /api/team (which carries emails and
+ * credentials state) is behind team.manage. Live roles come with whether
+ * their members can complete duties; members are the active workers of a
+ * live role on a live account, named by assignee_label, never by email or
+ * phone. category_roles names the role a generated duty of each manual
+ * category routes to (TASK_CATEGORY_ROLE_MAP), for the dialog to preselect.
+ * @summary List Task Assignees
+ */
+export const listTaskAssigneesApiTasksAssigneesGet = async ( options?: Parameters<typeof customInstance>[1]): Promise<listTaskAssigneesApiTasksAssigneesGetResponse> => {
+
+  return customInstance<listTaskAssigneesApiTasksAssigneesGetResponse>(getListTaskAssigneesApiTasksAssigneesGetUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListTaskAssigneesApiTasksAssigneesGetQueryKey = () => {
+    return [
+    `/api/tasks/assignees`
+    ] as const;
+    }
+
+
+export const getListTaskAssigneesApiTasksAssigneesGetQueryOptions = <TData = Awaited<ReturnType<typeof listTaskAssigneesApiTasksAssigneesGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTaskAssigneesApiTasksAssigneesGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListTaskAssigneesApiTasksAssigneesGetQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listTaskAssigneesApiTasksAssigneesGet>>> = ({ signal }) => listTaskAssigneesApiTasksAssigneesGet({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listTaskAssigneesApiTasksAssigneesGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListTaskAssigneesApiTasksAssigneesGetQueryResult = NonNullable<Awaited<ReturnType<typeof listTaskAssigneesApiTasksAssigneesGet>>>
+export type ListTaskAssigneesApiTasksAssigneesGetQueryError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+
+export function useListTaskAssigneesApiTasksAssigneesGet<TData = Awaited<ReturnType<typeof listTaskAssigneesApiTasksAssigneesGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTaskAssigneesApiTasksAssigneesGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listTaskAssigneesApiTasksAssigneesGet>>,
+          TError,
+          Awaited<ReturnType<typeof listTaskAssigneesApiTasksAssigneesGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListTaskAssigneesApiTasksAssigneesGet<TData = Awaited<ReturnType<typeof listTaskAssigneesApiTasksAssigneesGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTaskAssigneesApiTasksAssigneesGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listTaskAssigneesApiTasksAssigneesGet>>,
+          TError,
+          Awaited<ReturnType<typeof listTaskAssigneesApiTasksAssigneesGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListTaskAssigneesApiTasksAssigneesGet<TData = Awaited<ReturnType<typeof listTaskAssigneesApiTasksAssigneesGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTaskAssigneesApiTasksAssigneesGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List Task Assignees
+ */
+
+export function useListTaskAssigneesApiTasksAssigneesGet<TData = Awaited<ReturnType<typeof listTaskAssigneesApiTasksAssigneesGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTaskAssigneesApiTasksAssigneesGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListTaskAssigneesApiTasksAssigneesGetQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export type getTaskApiTasksTaskIdGetResponse200 = {
   data: TaskOut
@@ -8889,6 +9074,9 @@ export const getGetTaskApiTasksTaskIdGetUrl = (taskId: number,) => {
 
 /**
  * Resolve one visible farm task independently of bounded tab pages.
+ *
+ * A tasks.view_all holder resolves any team duty (duties-03): the deep link
+ * the board and the health form follow.
  * @summary Get Task
  */
 export const getTaskApiTasksTaskIdGet = async (taskId: number, options?: Parameters<typeof customInstance>[1]): Promise<getTaskApiTasksTaskIdGetResponse> => {

@@ -88,6 +88,24 @@ from an earlier day"). The cancel returns exactly the stock the entry debited an
 the entry in history with its reason; a correction records the replacement for the same
 date in the same transaction.
 
+Who sees which duty (duties-03; ISO/IEC 27001:2022 A.5.15 and A.5.18, OWASP ASVS 5.0
+8.2.2). A worker sees the duties of their own role and those assigned to them personally.
+The farm-wide supervisory view is its own permission, "See the whole team's duties"
+(`tasks.view_all`, which needs `tasks.view`), held by the Farm Manager preset only. It
+is never implied by "Verify completed duties" (`tasks.verify`, which the Cleaner Manager
+holds for cleaning reviews) or by "Create & assign duties" (`tasks.create`). Its holder
+sees every duty assigned to a role or a worker on the duty board, the dashboard and a
+duty's own link, and may complete or skip one, or close a vaccine or deworming duty
+through the health form; the record names them as the one who did it, as it names the
+owner. Their tablet board (`GET /api/tasks?view=worker`) and morning SMS digest still list
+only their own duties, and a duty nobody is assigned to stays the owner's own to-do,
+visible to the owner alone. Only the owner creates such a duty: anyone else must give a new
+duty to a role or a worker (`GET /api/tasks/assignees`, for `tasks.create` holders, names
+the farm's live roles and active workers without emails), and every assignee's role must
+hold `tasks.view` and `tasks.complete`. Farms seeded before this release received
+`tasks.view_all` through Alembic revision `e4b6d8f0a2c5`. It applied to every live Farm
+Manager role that held `tasks.view`; custom roles are not granted it.
+
 ## Legacy password imports
 
 Legacy `pbkdf2_sha256$iterations$salt_hex$digest_hex` password hashes (pre-migration

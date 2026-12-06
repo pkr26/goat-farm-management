@@ -154,9 +154,13 @@ async def test_round_start_pins_the_inactive_named_assignee_during_peer_fallback
 ) -> None:
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
-    peer, _peer_id = await worker_headers(client, owner, "MANAGER", "round-peer@farm.in")
+    # Two Veterinarians: the peer may start the named vet's round only through
+    # the fallback window this test pins. (A Farm Manager holds tasks.view_all
+    # since duties-03, which reaches every team duty without depending on the
+    # assignee's state, so it takes no assignee pin.)
+    peer, _peer_id = await worker_headers(client, owner, "VET", "round-peer@farm.in")
     _assignee_headers, assignee_id = await worker_headers(
-        client, owner, "MANAGER", "round-assignee@farm.in"
+        client, owner, "VET", "round-assignee@farm.in"
     )
     await make_animal(client, owner, "ROUND-FALLBACK-ANIMAL")
     task_id = await _herd_duty(farm_id, worker_id=assignee_id)

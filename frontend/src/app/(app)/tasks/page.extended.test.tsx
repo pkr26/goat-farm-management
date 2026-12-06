@@ -149,6 +149,18 @@ const TEAM_PAYLOAD = {
   permission_labels: {},
 };
 
+/** The New-duty dialog's directory for the same team (GET /api/tasks/assignees,
+ *  duties-03): the server lists active workers of live roles only, so the
+ *  deactivated Ex Worker is not in it. */
+const ASSIGNEES_PAYLOAD = {
+  roles: [
+    { id: 2, code: "VET", name: "Vet", can_complete: true },
+    { id: 3, code: "MOVER", name: "Mover", can_complete: true },
+  ],
+  members: [{ user_id: 9, label: "Raju", role_id: 2, role_name: "Vet" }],
+  category_roles: {},
+};
+
 type TabsPayload = {
   today: TaskOut[];
   overdue: TaskOut[];
@@ -211,6 +223,7 @@ async function pickOption(user: User, trigger: HTMLElement, name: string | RegEx
 describe("TasksPage (extended)", () => {
   let listCalls: number;
   let teamCalls: number;
+  let assigneeCalls: number;
   let payload: TabsPayload;
   let actionCalls: { action: string; taskId: string; body: unknown }[];
   let createBody: Record<string, unknown> | null;
@@ -218,6 +231,7 @@ describe("TasksPage (extended)", () => {
   beforeEach(() => {
     listCalls = 0;
     teamCalls = 0;
+    assigneeCalls = 0;
     payload = fullPayload();
     actionCalls = [];
     createBody = null;
@@ -229,6 +243,10 @@ describe("TasksPage (extended)", () => {
       http.get("/api/team", () => {
         teamCalls += 1;
         return HttpResponse.json(TEAM_PAYLOAD);
+      }),
+      http.get("/api/tasks/assignees", () => {
+        assigneeCalls += 1;
+        return HttpResponse.json(ASSIGNEES_PAYLOAD);
       }),
       http.get("/api/animals", () =>
         HttpResponse.json({
@@ -935,7 +953,7 @@ describe("TasksPage (extended)", () => {
 
   it("assigns to a role, clearing any worker, and posts the role id", async () => {
     const { user, dialog } = await openDialog();
-    expect(teamCalls).toBeGreaterThanOrEqual(1);
+    expect(assigneeCalls).toBeGreaterThanOrEqual(1);
     await user.type(within(dialog).getByLabelText(/title/i), "Herd check");
 
     const roleSelect = () => within(dialog).getByRole("combobox", { name: /assign to role/i });
@@ -954,6 +972,8 @@ describe("TasksPage (extended)", () => {
     expect(createBody).toMatchObject({ assigned_role_id: 2, assigned_user_id: null });
   });
 
+  // The server lists active workers of live roles only (GET /api/tasks/assignees,
+  // duties-03); the dialog offers exactly the directory's workers.
   it("lists only active workers in the worker select", async () => {
     const { user, dialog } = await openDialog();
     const workerSelect = within(dialog).getByRole("combobox", { name: /assign to worker/i });
@@ -998,11 +1018,11 @@ describe("TasksPage (extended)", () => {
   it("announces assignment lookup failures without blocking unassigned creation", async () => {
     let attempts = 0;
     server.use(
-      http.get("/api/team", () => {
+      http.get("/api/tasks/assignees", () => {
         attempts += 1;
         return attempts === 1
           ? HttpResponse.json({ detail: "team directory unavailable" }, { status: 503 })
-          : HttpResponse.json(TEAM_PAYLOAD);
+          : HttpResponse.json(ASSIGNEES_PAYLOAD);
       }),
     );
     const { user, dialog } = await openDialog();
@@ -1010,8 +1030,8 @@ describe("TasksPage (extended)", () => {
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "team directory unavailable",
     );
-    // Assignment is optional: with no role/worker chosen the duty submits
-    // unassigned, so a broken team directory must not block the button.
+    // The owner may leave the duty unassigned (an owner-only to-do), so a
+    // broken directory must not block the owner's button.
     expect(within(dialog).getByRole("button", { name: "Create duty" })).toBeEnabled();
     await user.click(within(dialog).getByRole("button", { name: "Retry assignments" }));
 
@@ -1020,12 +1040,18 @@ describe("TasksPage (extended)", () => {
     expect(within(dialog).getByRole("button", { name: "Create duty" })).toBeEnabled();
   });
 
-  it("shows the unassigned note and skips the team fetch without team.manage", async () => {
+  // duties-03 (be-tasks-2): a duty creator without team.manage (the Farm
+  // Manager) used to get "the duty will be created unassigned" and no pickers;
+  // he now assigns from the duty directory and never fetches /api/team.
+  it("offers the assignment pickers without team.manage and skips the team fetch", async () => {
     server.use(permissionsHandler(["tasks.view", "tasks.create", "tasks.complete"]));
     const { dialog } = await openDialog();
+    expect(await within(dialog).findByLabelText("Assign to role")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("or assign to worker")).toBeInTheDocument();
     expect(
-      within(dialog).getByText(/the duty will be created unassigned/),
+      within(dialog).getByText("Choose a role or a worker for this duty."),
     ).toBeInTheDocument();
+    expect(assigneeCalls).toBeGreaterThanOrEqual(1);
     expect(teamCalls).toBe(0);
   });
 

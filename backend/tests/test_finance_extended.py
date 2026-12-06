@@ -2963,8 +2963,9 @@ async def test_dashboard_task_rows_require_tasks_view_and_skip_task_scope(
     dashboard_only = await worker_headers(
         client, owner, dashboard_only_id, "dashboard-only@farm.in"
     )
+    # duties-03: a duty goes only to a role that can see and complete it.
     task_reader_id = await custom_role_id(
-        client, owner, "Assigned Task Reader", ["dashboard.view", "tasks.view"]
+        client, owner, "Assigned Task Reader", ["dashboard.view", "tasks.view", "tasks.complete"]
     )
     task_reader = await worker_headers(
         client, owner, task_reader_id, "dashboard-task-reader@farm.in"

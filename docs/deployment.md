@@ -442,6 +442,44 @@ WHERE l.status = 'DONE' AND l.category = 'CLEANING' AND l.completed_at IS NOT NU
       <= DATE '9999-12-31' - l.recur_days;
 ```
 
+### Duties nobody could see (duties-03)
+
+Before this release anyone holding "Create & assign duties" (`tasks.create`) without the
+team roster, the Farm Manager above all, could create a duty with no role and no worker.
+Such a duty is visible to the owner only: it vanished from its creator's board and reached
+no tablet. From this release `POST /api/tasks` refuses it (400) for everyone but the owner,
+and the New-duty dialog lists the roles and workers (`GET /api/tasks/assignees`) for every
+duty creator. Migration `e4b6d8f0a2c5` hands each such duty back to the person who created
+it, as a personal duty in their current role: a manual duty still `PENDING`, with no role
+and no worker, created by someone other than the farm's owner whose account is not deleted
+and who still holds an active membership on that farm in a live role that can see and
+complete duties. The owner's own to-dos stay the owner's. A hidden duty whose creator has
+left, lost their role or cannot complete duties stays with the owner; the migration log
+lists each one (`duties-03: review task id=…`) so the owner can reassign or close it. The
+downgrade leaves the handed-back duties with their creators: the previous release shows
+them to the creator and the owner as ordinary personal duties.
+
+The same migration grants "See the whole team's duties" (`tasks.view_all`) to every live
+Farm Manager role that holds "View assigned duties" (`tasks.view`); see
+[Authentication](authentication.md#permissions).
+
+Rehearse on a restored copy before the rollout, record the count (any read-only session)
+and share it with the owner; the upgrade hands back this many duties:
+
+```sql
+SELECT count(*)
+FROM tasks t, farms f, farm_memberships m, users u, roles r
+WHERE t.status = 'PENDING' AND t.auto_generated IS FALSE
+  AND t.assigned_role_id IS NULL AND t.assigned_user_id IS NULL
+  AND t.created_by_id IS NOT NULL AND f.id = t.farm_id
+  AND t.created_by_id <> f.owner_id
+  AND m.farm_id = t.farm_id AND m.user_id = t.created_by_id AND m.is_active IS TRUE
+  AND u.id = t.created_by_id AND u.deleted_at IS NULL
+  AND r.id = m.role_id AND r.farm_id = t.farm_id AND r.deleted_at IS NULL
+  AND r.permissions @> CAST('["tasks.view"]' AS jsonb)
+  AND r.permissions @> CAST('["tasks.complete"]' AS jsonb);
+```
+
 ## Proxy trust
 
 Run exactly one API process (see [Configuration](configuration.md)) behind a

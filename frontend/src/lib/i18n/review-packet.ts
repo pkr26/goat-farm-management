@@ -304,6 +304,13 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   // recorded under Finance (ui-bug-03's priceHint, changed here).
   "feedingInventory.addStockHint",
   "feedingInventory.priceHint",
+  // duties-03: the New-duty dialog names who does the duty (the category
+  // preselects its role), and the owner's own to-do reaches no tablet.
+  "tasks.form.intro",
+  "tasks.form.assignmentRequired",
+  "tasks.form.ownerOnlyNote",
+  "tasks.form.cannotComplete",
+  "tasks.toast.createdFor",
 ];
 
 /** One thing the reviewer must look at in one row. */
@@ -345,6 +352,9 @@ const NEW_UI_BUG_06 =
 const NEW_DUTIES_01 =
   "New in duties-01 (a recurring cleaning keeps its daily schedule while it waits for the " +
   "supervisor's check); no native speaker has read it.";
+const NEW_DUTIES_03 =
+  "New in duties-03 (the New-duty dialog names who does the duty; the Farm Manager sees the " +
+  "whole team's duties); no native speaker has read it.";
 const REWRITTEN_HFU_13 = "Rewritten in hfu-13 (CCPP/HS catch-up for a released batch); no native speaker has read it.";
 const KIDDING_WATCH_HEADING =
   "Heading 'పిల్లల గమనింపు' (watching the kids) for 'Kidding watch', while the duty chip says " +
@@ -1069,6 +1079,41 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
     key,
     note: CHANGED_FEEDING_FU_02,
   })),
+  // ---- duties-03: who a new duty goes to ----
+  {
+    key: "tasks.form.intro",
+    watch: "ముందే ఎంచుకోబడుతుంది",
+    note:
+      "Changed in duties-03; no native speaker has read it. Added: the category picks the role " +
+      "that usually does it (Cleaning → Cleaner, Feeding → Feeder), and it can be changed. Check " +
+      "'మామూలుగా చేసే పాత్ర' (the role that usually does it).",
+  },
+  {
+    key: "tasks.form.assignmentRequired",
+    note:
+      `${NEW_DUTIES_03} Shown to the Farm Manager under Assignment until he picks a role or a ` +
+      "worker; the server's refusal reads the same.",
+  },
+  {
+    key: "tasks.form.ownerOnlyNote",
+    note:
+      `${NEW_DUTIES_03} Shown only to the owner, who left both pickers empty: the duty stays on ` +
+      "the owner's own list and no worker's tablet gets it.",
+  },
+  {
+    key: "tasks.form.cannotComplete",
+    watch: "చేయలేదు",
+    note:
+      `${NEW_DUTIES_03} Beside a greyed-out role (the read-only Auditor) and its workers. ` +
+      "'చేయలేదు' can also read as the past 'did not complete'; an option is 'ఈ పాత్రలోని వారు " +
+      "పనులను పూర్తి చేయలేరు' (the people in this role cannot complete duties).",
+  },
+  {
+    key: "tasks.toast.createdFor",
+    note:
+      `${NEW_DUTIES_03} {assignee} is a worker's name or a role name (Cleaner, Feeder) as the ` +
+      "farm stored it, often in English.",
+  },
   // ---- feeding-fu-03: the two Add stock hints ----
   {
     key: "feedingInventory.addStockHint",

@@ -297,7 +297,12 @@ async def dashboard(
     overdue_tasks_total: int | None = None
     ultrasounds_due_total: int | None = None
     if "tasks.view" in perms:
-        pending = (await task_scope(db, farm, user)).where(actionable_pending_task_predicate())
+        # The duty board's scope: a tasks.view_all holder (the Farm Manager,
+        # duties-03) counts the whole team's open and overdue duties, so the
+        # panel never says "Nothing due today" while the crew is behind.
+        pending = (await task_scope(db, farm, user, perms=perms)).where(
+            actionable_pending_task_predicate()
+        )
         todays_tasks, todays_tasks_total = await _task_preview(
             db,
             pending,

@@ -814,7 +814,10 @@ async def test_manual_role_task_share_lock_serializes_role_delete(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     owner = await owner_with_farm(client)
-    role = await custom_role(client, owner, "Manual Assignment Race")
+    # duties-03: a duty goes only to a role that can see and complete it.
+    role = await custom_role(
+        client, owner, "Manual Assignment Race", ["tasks.view", "tasks.complete"]
+    )
 
     entered_create = asyncio.Event()
     release_create = asyncio.Event()
@@ -1201,7 +1204,10 @@ async def test_recurring_role_completion_vs_role_delete_has_no_cycle(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     owner = await owner_with_farm(client)
-    role = await custom_role(client, owner, "Recurring Assignment Race")
+    # duties-03: a duty goes only to a role that can see and complete it.
+    role = await custom_role(
+        client, owner, "Recurring Assignment Race", ["tasks.view", "tasks.complete"]
+    )
     created = await client.post(
         "/api/tasks",
         json={

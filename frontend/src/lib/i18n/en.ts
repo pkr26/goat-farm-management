@@ -183,11 +183,12 @@ const en = {
   "tasks.toast.verified": "Task verified.",
   "tasks.toast.sentBack": "Task sent back.",
   "tasks.toast.created": "Duty created.",
+  "tasks.toast.createdFor": "Duty created for {assignee}.",
   "tasks.newDuty": "New duty",
 
   // New-duty dialog (labels, help text and inline validation).
   "tasks.form.intro":
-    "Assign to a role (everyone with that role sees it) or to one specific worker. Set \"repeats every\" for recurring duties like daily cleaning — completing one schedules the next.",
+    "Assign to a role (everyone with that role sees it) or to one specific worker; the category picks its usual role, and you can change it. Set \"repeats every\" for recurring duties like daily cleaning — completing one schedules the next.",
   "tasks.form.titleLabel": "Title *",
   "tasks.form.titlePlaceholder": "e.g. Clean water troughs in BREEDING pen",
   "tasks.form.titleRequired": "Title is required",
@@ -214,8 +215,11 @@ const en = {
   "tasks.form.retryAssignments": "Retry assignments",
   "tasks.form.assignToRole": "Assign to role",
   "tasks.form.assignToWorker": "or assign to worker",
-  "tasks.form.workerFallback": "worker",
-  "tasks.form.noTeamAccess": "You don't have team access — the duty will be created unassigned.",
+  // duties-03 (UI-070): anyone but the owner names who does the duty; the
+  // owner's unassigned duty is their own to-do.
+  "tasks.form.assignmentRequired": "Choose a role or a worker for this duty.",
+  "tasks.form.ownerOnlyNote": "Only you will see this duty. It will not reach any tablet.",
+  "tasks.form.cannotComplete": "This role cannot complete duties.",
   "tasks.form.createErrorSuffix": "Check the duty details, then try again.",
   "tasks.form.creating": "Creating…",
   "tasks.form.retryCreate": "Retry create",

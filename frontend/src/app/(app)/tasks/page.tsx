@@ -14,6 +14,7 @@ import { z } from "zod";
 
 import {
   useCreateTaskApiTasksPost,
+  useListTaskAssigneesApiTasksAssigneesGet,
   useListTasksApiTasksGet,
   useTeamPageApiTeamGet,
 } from "@/api/generated/endpoints";
@@ -538,8 +539,15 @@ function TaskTable({
 /** Duty form schema is rebuilt per language so inline validation messages
  * follow the worker's chosen language (server-side 422s stay English — the
  * backend has no i18n contract yet). Exported for direct schema-level
- * testing of the inline gates. */
-export function makeDutySchema(t: TFn) {
+ * testing of the inline gates.
+ *
+ * `assignmentRequired` (duties-03): anyone but the owner gives the duty to a
+ * role or a worker — the API refuses an unassigned duty from them (400), since
+ * an unassigned duty is the owner's own to-do that reaches no tablet. */
+export function makeDutySchema(
+  t: TFn,
+  { assignmentRequired = false }: { assignmentRequired?: boolean } = {},
+) {
   return z
     .object({
       title: z
@@ -575,6 +583,17 @@ export function makeDutySchema(t: TFn) {
       animal_id: z.string().optional(),
     })
     .superRefine((values, ctx) => {
+      if (
+        assignmentRequired &&
+        (values.assigned_role_id || NONE) === NONE &&
+        (values.assigned_user_id || NONE) === NONE
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["assigned_role_id"],
+          message: t("tasks.form.assignmentRequired"),
+        });
+      }
       if (!values.recur_days || !/^\d+$/.test(values.recur_days)) return;
       const recurrenceDays = Number(values.recur_days);
       if (!Number.isInteger(recurrenceDays) || recurrenceDays < 1 || recurrenceDays > MAX_RECUR_DAYS) {
@@ -751,12 +770,15 @@ function TasksPageContent({ perms }: { perms: PermissionsState }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [payload, tab, canVerify]);
 
-  const teamQuery = useTeamPageApiTeamGet({
-    query: { enabled: canCreate && canSeeTeam && open },
+  // The New-duty dialog's directory (duties-03): every tasks.create holder
+  // reads the live roles and active workers, named without emails. It used to
+  // be /api/team, behind team.manage, so the Farm Manager could not assign
+  // anyone and each duty he created reached no worker.
+  const assigneesQuery = useListTaskAssigneesApiTasksAssigneesGet({
+    query: { enabled: canCreate && open },
   });
-  // Completed-by name resolution shares the /api/team query key (and its
-  // cache) with the create dialog above. /api/team requires team.manage, so
-  // workers get no resolution at all — the Finished cell then renders only
+  // Completed-by name resolution uses /api/team, which requires team.manage,
+  // so workers get no resolution at all — the Finished cell then renders only
   // the timestamp, never a raw user id. The fetch waits until the Completed
   // tab actually shows rows; no other tab pays for it.
   const completedRows = payload?.completed ?? [];
@@ -771,31 +793,33 @@ function TasksPageContent({ perms }: { perms: PermissionsState }) {
   );
   const resolveMemberName = (id: number | null): string | null =>
     id === null ? null : (memberNames.get(id) ?? null);
-  const team = teamQuery.data?.status === 200 ? teamQuery.data.data : undefined;
+  const directory =
+    assigneesQuery.data?.status === 200 ? assigneesQuery.data.data : undefined;
+  /** Roles whose members can see and close a duty; the API refuses the rest. */
+  const completingRoleIds = new Set(
+    (directory?.roles ?? []).filter((r) => r.can_complete).map((r) => r.id),
+  );
+  const workerLabel = (m: { label: string; role_name: string }) =>
+    `${m.label} (${m.role_name})`;
   /** value → label maps for the root `items` prop: without it, Base UI's
    * Select.Value renders the raw value in the closed trigger. */
   const roleItems: Record<string, string> = {
     [NONE]: t("common.none"),
-    ...Object.fromEntries((team?.roles ?? []).map((r) => [String(r.id), r.name])),
+    ...Object.fromEntries((directory?.roles ?? []).map((r) => [String(r.id), r.name])),
   };
   const workerItems: Record<string, string> = {
     [NONE]: t("common.none"),
     ...Object.fromEntries(
-      (team?.memberships ?? [])
-        .filter((m) => m.is_active)
-        .map((m) => [
-          String(m.user_id),
-          `${m.name ?? m.email} (${m.role_name ?? t("tasks.form.workerFallback")})`,
-        ]),
+      (directory?.members ?? []).map((m) => [String(m.user_id), workerLabel(m)]),
     ),
   };
   /** value → label map for the category select (language-aware). */
   const categoryItems: Record<string, string> = Object.fromEntries(
     CATEGORIES.map((c) => [c, enumLabel("taskCategory", c, language)]),
   );
-  // Rendered only under the `team && !teamQuery.isError` gate inside the dialog.
-  const roleSelectOptions = team?.roles ?? [];
-  const workerSelectOptions = (team?.memberships ?? []).filter((m) => m.is_active);
+  // Rendered only under the `directory && !assigneesQuery.isError` gate inside the dialog.
+  const roleSelectOptions = directory?.roles ?? [];
+  const workerSelectOptions = directory?.members ?? [];
   const createMutation = useCreateTaskApiTasksPost();
   const createFlight = useSingleFlight();
   /** Identifies one open/submit cycle of this never-unmounting dialog, so a
@@ -803,13 +827,20 @@ function TasksPageContent({ perms }: { perms: PermissionsState }) {
    *  reopened) it cannot close or reset the fresh session — the finance
    *  add-dialog's attempt fence. */
   const createAttempt = useRef(0);
-  const dutySchema = useMemo(() => makeDutySchema(t), [t]);
+  // Anyone but the owner names who does the duty (duties-03).
+  const assignmentRequired = !isOwner;
+  const dutySchema = useMemo(
+    () => makeDutySchema(t, { assignmentRequired }),
+    [t, assignmentRequired],
+  );
   const {
     register,
     handleSubmit,
     reset,
     control,
     setValue,
+    trigger,
+    clearErrors,
     formState: { errors, isSubmitting },
   } = useForm<DutyValues>({
     resolver: zodResolver(dutySchema),
@@ -819,20 +850,37 @@ function TasksPageContent({ perms }: { perms: PermissionsState }) {
   const wAssignedUserId = useWatch({ control, name: "assigned_user_id" });
   const wCategory = useWatch({ control, name: "category" });
   const wAnimalId = useWatch({ control, name: "animal_id" });
-  // Assignment is optional (both selects default to NONE and submit as null),
-  // so the team directory's load state only matters once the user has actually
-  // chosen a role/worker from it. Blocking every submit on a failing /api/team
-  // would stop a team.manage holder from creating the same unassigned duty a
-  // less-privileged user (who never fetches the team) creates freely.
+  // The owner may leave both selects at NONE (an owner-only to-do), so the
+  // directory's load state only matters once a role/worker is chosen from it:
+  // a failing directory must not stop the owner's own to-do. Anyone else must
+  // choose (the schema blocks the submit and the dialog says so).
   const assignmentChosen =
     (wAssignedRoleId || NONE) !== NONE || (wAssignedUserId || NONE) !== NONE;
+  /** The category preselects the role its generated duties route to (Feed →
+   * Feeder, Cleaning → Cleaner; Other has none) until the user picks a role or
+   * a worker themselves (UI-070). Reset with the dialog. */
+  const assignmentPicked = useRef(false);
+  const categoryRoleId = directory?.category_roles[wCategory];
+  useEffect(() => {
+    if (!open || !directory || assignmentPicked.current) return;
+    const preset =
+      categoryRoleId !== undefined && completingRoleIds.has(categoryRoleId)
+        ? String(categoryRoleId)
+        : NONE;
+    if ((wAssignedRoleId || NONE) === preset && (wAssignedUserId || NONE) === NONE) return;
+    setValue("assigned_role_id", preset);
+    setValue("assigned_user_id", NONE);
+    if (preset !== NONE) clearErrors("assigned_role_id");
+    // completingRoleIds is derived from `directory` on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, directory, categoryRoleId, wAssignedRoleId, wAssignedUserId, setValue, clearErrors]);
 
   async function createDuty(values: DutyValues) {
     setCreateError(null);
     const farmScope = captureFarmScope();
     const attempt = ++createAttempt.current;
     try {
-      await createMutation.mutateAsync({
+      const created = await createMutation.mutateAsync({
         data: {
           title: values.title.trim(),
           due_date: values.due_date,
@@ -847,11 +895,18 @@ function TasksPageContent({ perms }: { perms: PermissionsState }) {
       // dialog has since done — unless the farm changed, in which case this
       // continuation belongs to the previous farm's UI.
       if (!farmScope()) return;
-      toast.success(t("tasks.toast.created"));
+      // Name who the duty went to, as the server stored it (a worker, else
+      // the role); the owner's own to-do has neither.
+      const createdTask = created.status === 201 ? created.data : undefined;
+      const assignee = createdTask?.assigned_user_name ?? createdTask?.assigned_role_name;
+      toast.success(
+        assignee ? t("tasks.toast.createdFor", { assignee }) : t("tasks.toast.created"),
+      );
       invalidateFarmData(queryClient);
       if (createAttempt.current !== attempt) return;
       setOpen(false);
       reset(dutyDefaults());
+      assignmentPicked.current = false;
     } catch (err) {
       if (!farmScope() || createAttempt.current !== attempt) return;
       const message = mutationErrorMessage(err, t("common.somethingWentWrong"));
@@ -987,6 +1042,7 @@ function TasksPageContent({ perms }: { perms: PermissionsState }) {
             <Button
               onClick={() => {
                 reset(dutyDefaults());
+                assignmentPicked.current = false;
                 setCreateError(null);
                 setOpen(true);
               }}
@@ -1172,54 +1228,80 @@ function TasksPageContent({ perms }: { perms: PermissionsState }) {
                 </p>
               )}
             </div>
-            {canSeeTeam ? (
-              <div className="space-y-2">
-                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                  {t("tasks.form.assignment")}
-                </p>
-                {teamQuery.isLoading && (
-                  <InlineLoading>{t("tasks.form.loadingAssignments")}</InlineLoading>
-                )}
-                {teamQuery.isError && (
-                  <div
-                    role="alert"
-                    className="space-y-2 rounded-lg border border-destructive/40 p-3 text-sm"
+            <div className="space-y-2" data-testid="duty-assignment">
+              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                {t("tasks.form.assignment")}
+              </p>
+              {assigneesQuery.isLoading && (
+                <InlineLoading>{t("tasks.form.loadingAssignments")}</InlineLoading>
+              )}
+              {assigneesQuery.isError && (
+                <div
+                  role="alert"
+                  className="space-y-2 rounded-lg border border-destructive/40 p-3 text-sm"
+                >
+                  <p className="text-destructive">
+                    {assigneesQuery.error instanceof ApiError
+                      ? mapServerError(
+                          t,
+                          assigneesQuery.error.detail,
+                          assigneesQuery.error.status,
+                          assigneesQuery.error.code,
+                        )
+                      : t("tasks.form.assignmentsFailed")}
+                  </p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void assigneesQuery.refetch()}
                   >
-                    <p className="text-destructive">
-                      {teamQuery.error instanceof ApiError
-                        ? mapServerError(t, teamQuery.error.detail, teamQuery.error.status, teamQuery.error.code)
-                        : t("tasks.form.assignmentsFailed")}
-                    </p>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => void teamQuery.refetch()}
-                    >
-                      {t("tasks.form.retryAssignments")}
-                    </Button>
-                  </div>
-                )}
-                {team && !teamQuery.isError && (
-                  <div className="grid gap-3 sm:grid-cols-2">
+                    {t("tasks.form.retryAssignments")}
+                  </Button>
+                </div>
+              )}
+              {directory && !assigneesQuery.isError && (
+                <div className="grid gap-3 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <Label htmlFor="duty-role">{t("tasks.form.assignToRole")}</Label>
                     <Select
                       value={wAssignedRoleId || NONE}
                       onValueChange={(v) => {
-                        setValue("assigned_role_id", v);
+                        assignmentPicked.current = true;
+                        setValue("assigned_role_id", v, {
+                          shouldValidate: Boolean(errors.assigned_role_id),
+                        });
                         if (v !== NONE) setValue("assigned_user_id", NONE);
                       }}
                       items={roleItems}
                     >
-                      <SelectTrigger id="duty-role" className="w-full">
+                      <SelectTrigger
+                        id="duty-role"
+                        className="w-full"
+                        aria-invalid={Boolean(errors.assigned_role_id) || undefined}
+                        aria-describedby={
+                          assignmentRequired && !assignmentChosen
+                            ? "duty-assignment-required"
+                            : undefined
+                        }
+                      >
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value={NONE}>{t("common.none")}</SelectItem>
                         {roleSelectOptions.map((r) => (
-                          <SelectItem key={r.id} value={String(r.id)}>
+                          <SelectItem
+                            key={r.id}
+                            value={String(r.id)}
+                            disabled={!r.can_complete}
+                            data-testid={`duty-role-option-${r.id}`}
+                          >
                             {r.name}
+                            {!r.can_complete && (
+                              <span className="text-xs text-muted-foreground">
+                                {t("tasks.form.cannotComplete")}
+                              </span>
+                            )}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -1230,8 +1312,15 @@ function TasksPageContent({ perms }: { perms: PermissionsState }) {
                     <Select
                       value={wAssignedUserId || NONE}
                       onValueChange={(v) => {
+                        assignmentPicked.current = true;
                         setValue("assigned_user_id", v);
-                        if (v !== NONE) setValue("assigned_role_id", NONE);
+                        if (v !== NONE) {
+                          setValue("assigned_role_id", NONE, {
+                            shouldValidate: Boolean(errors.assigned_role_id),
+                          });
+                        } else if (errors.assigned_role_id) {
+                          void trigger("assigned_role_id");
+                        }
                       }}
                       items={workerItems}
                     >
@@ -1240,23 +1329,54 @@ function TasksPageContent({ perms }: { perms: PermissionsState }) {
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value={NONE}>{t("common.none")}</SelectItem>
-                        {workerSelectOptions.map((m) => (
-                          <SelectItem key={m.id} value={String(m.user_id)}>
-                            {m.name ?? m.email} (
-                            {m.role_name ?? t("tasks.form.workerFallback")})
-                          </SelectItem>
-                        ))}
+                        {workerSelectOptions.map((m) => {
+                          const canComplete = completingRoleIds.has(m.role_id);
+                          return (
+                            <SelectItem
+                              key={m.user_id}
+                              value={String(m.user_id)}
+                              disabled={!canComplete}
+                              data-testid={`duty-worker-option-${m.user_id}`}
+                            >
+                              {workerLabel(m)}
+                              {!canComplete && (
+                                <span className="text-xs text-muted-foreground">
+                                  {t("tasks.form.cannotComplete")}
+                                </span>
+                              )}
+                            </SelectItem>
+                          );
+                        })}
                       </SelectContent>
                     </Select>
                   </div>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                {t("tasks.form.noTeamAccess")}
-              </p>
-            )}
+                </div>
+              )}
+              {/* Nobody chosen: anyone but the owner must choose (the API
+               * refuses it); the owner is told the duty stays theirs alone. */}
+              {!assignmentChosen &&
+                (assignmentRequired ? (
+                  <p
+                    id="duty-assignment-required"
+                    data-testid="duty-assignment-required"
+                    role={errors.assigned_role_id ? "alert" : undefined}
+                    className={
+                      errors.assigned_role_id
+                        ? "text-sm text-destructive"
+                        : "text-sm text-muted-foreground"
+                    }
+                  >
+                    {t("tasks.form.assignmentRequired")}
+                  </p>
+                ) : (
+                  <p
+                    data-testid="duty-owner-only-note"
+                    className="text-sm text-muted-foreground"
+                  >
+                    {t("tasks.form.ownerOnlyNote")}
+                  </p>
+                ))}
+            </div>
             {createError && (
               <p role="alert" className="text-sm text-destructive">
                 {createError} {t("tasks.form.createErrorSuffix")}
@@ -1268,9 +1388,7 @@ function TasksPageContent({ perms }: { perms: PermissionsState }) {
                 disabled={
                   isSubmitting ||
                   createFlight.pending ||
-                  (canSeeTeam &&
-                    assignmentChosen &&
-                    (teamQuery.isLoading || teamQuery.isError))
+                  (assignmentChosen && (assigneesQuery.isLoading || assigneesQuery.isError))
                 }
               >
                 {isSubmitting || createFlight.pending

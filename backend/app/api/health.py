@@ -400,11 +400,14 @@ async def _writable_round_task(
     task_id: int,
     user: CurrentUser,
     membership: CurrentMembership,
+    perms: set[str],
 ) -> Task:
     task = await _round_task(db, farm, task_id, lock=True)
     if task.status != TaskStatus.PENDING.value:
         raise lifecycle_conflict(detail="Only a pending health round can change")
-    if not await visible_to(db, task, user, farm, membership, lock_assignee=True):
+    # The duty board's rule (duties-03: a tasks.view_all holder may act on a
+    # team duty, as the owner may).
+    if not await visible_to(db, task, user, farm, membership, perms=perms, lock_assignee=True):
         raise HTTPException(status_code=403, detail="This duty is not assigned to you")
     return task
 
@@ -416,7 +419,7 @@ async def start_health_round(
     farm: CurrentFarm,
     user: CurrentUser,
     membership: CurrentMembership,
-    _perms: MANAGE,
+    perms: MANAGE,
 ) -> HealthRoundOut:
     # Snapshot foreign keys take Animal KEY SHARE locks. Acquire them before
     # the Task, matching lifecycle writers, so another pen's status/event
@@ -428,7 +431,7 @@ async def start_health_round(
         .order_by(Animal.id)
         .with_for_update(read=True, key_share=True)
     )
-    task = await _writable_round_task(db, farm, task_id, user, membership)
+    task = await _writable_round_task(db, farm, task_id, user, membership, perms)
     if task.due_date > today(farm.timezone):
         # A snapshot declares today's cohort and pre-credits today's doses: a
         # round due later would declare it early. The same due-date fence as
@@ -454,6 +457,7 @@ async def _change_round_targets(
     farm: CurrentFarm,
     user: CurrentUser,
     membership: CurrentMembership,
+    perms: set[str],
     *,
     exclude: bool,
 ) -> HealthRoundOut:
@@ -474,7 +478,7 @@ async def _change_round_targets(
     )
     if len(animals) != len(payload.animal_ids):
         raise HTTPException(status_code=404, detail="Round animal not found")
-    task = await _writable_round_task(db, farm, task_id, user, membership)
+    task = await _writable_round_task(db, farm, task_id, user, membership, perms)
     round_ = await db.get(HealthRound, task.id)
     if exclude and task.due_date > today(farm.timezone):
         # An exclusion can itself finish the round. Apply the same due-date
@@ -571,9 +575,11 @@ async def add_health_round_targets(
     farm: CurrentFarm,
     user: CurrentUser,
     membership: CurrentMembership,
-    _perms: MANAGE,
+    perms: MANAGE,
 ) -> HealthRoundOut:
-    return await _change_round_targets(task_id, payload, db, farm, user, membership, exclude=False)
+    return await _change_round_targets(
+        task_id, payload, db, farm, user, membership, perms, exclude=False
+    )
 
 
 @router.post("/rounds/{task_id}/exclusions")
@@ -584,9 +590,11 @@ async def exclude_health_round_targets(
     farm: CurrentFarm,
     user: CurrentUser,
     membership: CurrentMembership,
-    _perms: MANAGE,
+    perms: MANAGE,
 ) -> HealthRoundOut:
-    return await _change_round_targets(task_id, payload, db, farm, user, membership, exclude=True)
+    return await _change_round_targets(
+        task_id, payload, db, farm, user, membership, perms, exclude=True
+    )
 
 
 def _event_out(event: HealthEvent) -> HealthEventOut:
@@ -1528,6 +1536,7 @@ async def _record_event_mutation(
     user: CurrentUser,
     farm: CurrentFarm,
     membership: CurrentMembership,
+    perms: set[str],
 ) -> HealthEventMutationOut:
     """One HealthEvent row per targeted ACTIVE animal.
 
@@ -1717,7 +1726,9 @@ async def _record_event_mutation(
             raise lifecycle_conflict(detail="Linked health task is not pending or compatible")
         # Same assignment rule as the duties page — the record form is not a
         # backdoor around task RBAC. The 403 aborts before the event is saved.
-        if not await visible_to(db, task, user, farm, membership, lock_assignee=True):
+        # A tasks.view_all holder (duties-03) may close a team duty here, as
+        # on the duty board.
+        if not await visible_to(db, task, user, farm, membership, perms=perms, lock_assignee=True):
             raise HTTPException(status_code=403, detail="This duty is not assigned to you")
         if task.category != payload.type:
             raise HTTPException(
@@ -1908,7 +1919,7 @@ async def record_event(
     user: CurrentUser,
     farm: CurrentFarm,
     membership: CurrentMembership,
-    _perms: MANAGE,
+    perms: MANAGE,
     idempotency_key: IdempotencyKey = None,
 ) -> HealthEventMutationOut:
     """Record an individual event or an exact reviewed bulk target snapshot.
@@ -1918,7 +1929,7 @@ async def record_event(
     """
 
     async def mutate() -> HealthEventMutationOut:
-        return await _record_event_mutation(payload, db, user, farm, membership)
+        return await _record_event_mutation(payload, db, user, farm, membership, perms)
 
     result = await execute_idempotent(
         db,

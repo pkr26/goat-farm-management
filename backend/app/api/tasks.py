@@ -5,10 +5,15 @@ manual duty creation.
 Port of v1 app/routers/tasks.py. Workers see only duties assigned to their
 role or to them personally (the owner sees everything); only the actionable
 awaiting-review queue is farm-wide for tasks.verify holders. Completed
-history remains assignment-scoped. Duties whose completion means recording data (ULTRASOUND,
-KIDDING_DUE, VACCINE, DEWORMING) must be closed through their linked form,
-not the bare complete endpoint. The generated monthly weighing round closes
-only once a weight has been recorded for it (or is skipped with a reason).
+history remains assignment-scoped. A tasks.view_all holder (the Farm Manager,
+duties-03) sees and may close every duty assigned to a role or a worker,
+except on the tablet board (view=worker), which stays their own. A duty
+created by anyone but the owner names a role or a worker that can complete
+it; an unassigned duty is the owner's own to-do. Duties whose completion
+means recording data (ULTRASOUND, KIDDING_DUE, VACCINE, DEWORMING) must be
+closed through their linked form, not the bare complete endpoint. The
+generated monthly weighing round closes only once a weight has been recorded
+for it (or is skipped with a reason).
 """
 
 from datetime import timedelta
@@ -37,6 +42,7 @@ from ..models import (
     User,
     WeightRecord,
 )
+from ..permissions import task_role_codes
 from ..schemas.common import (
     COMMON_ERROR_RESPONSES,
     MAX_INT32_ID,
@@ -46,6 +52,10 @@ from ..schemas.common import (
     standing_quota,
 )
 from ..schemas.tasks import (
+    ManualTaskCategoryStr,
+    TaskAssigneeMemberOut,
+    TaskAssigneeRoleOut,
+    TaskAssigneesOut,
     TaskCompleteIn,
     TaskCreateIn,
     TaskOut,
@@ -72,7 +82,7 @@ from ..services import (
 from ..services.animals import awaits_batch_release, quarantine_kids_of_batch_clause
 from ..services.kidding import DEPENDENT_KID_BUCKETS
 from ..utils import today
-from ._shared import TASK_LOADS, task_action_url, task_out, visible_to
+from ._shared import TASK_LOADS, assignee_label, task_action_url, task_out, visible_to
 
 router = APIRouter(prefix="/api/tasks", tags=["tasks"], responses=COMMON_ERROR_RESPONSES)
 
@@ -109,6 +119,27 @@ WEIGHING_EVIDENCE_LEAD_DAYS = 7
 WEIGHING_NEEDS_WEIGHTS_DETAIL = (
     "Record the weights first (animal page › Record weight), or skip this round with a reason"
 )
+
+# 400s from POST /api/tasks (duties-03), byte-pinned in the frontend's
+# server-error-phrases.ts (tasks.form.assignmentRequired, .cannotComplete).
+# Anyone but the owner names who does the duty: an unassigned duty is the
+# owner's own to-do, so a manager's used to vanish from his board and reach
+# no worker (be-tasks-2).
+ASSIGNMENT_REQUIRED_DETAIL = "Choose a role or a worker for this duty"
+# A role (or a worker's role) without tasks.view + tasks.complete would get a
+# duty nobody it reaches can close (the read-only Auditor holds no complete).
+CANNOT_COMPLETE_DETAIL = "This role cannot complete duties"
+# What a role needs to see and close a duty.
+DUTY_ASSIGNEE_PERMISSIONS = frozenset({"tasks.view", "tasks.complete"})
+# The categories a manual duty may take (schemas.tasks.ManualTaskCategoryStr).
+MANUAL_TASK_CATEGORIES: tuple[ManualTaskCategoryStr, ...] = ("FEED", "CLEANING", "OTHER")
+
+
+def role_can_complete_duties(role: Role) -> bool:
+    """The role's members can see and close a duty (permission_set is empty
+    for a tombstoned role)."""
+    return role.permission_set() >= DUTY_ASSIGNEE_PERMISSIONS
+
 
 # Display enrichment loads (TASK_LOADS), task_action_url, task_out and
 # visible_to live in `._shared` — single source of truth shared
@@ -433,7 +464,11 @@ async def list_tasks(
     clients. Interactive clients select one tab, while the worker board uses the
     two-page ``worker`` view."""
     now = today(farm.timezone)
-    scoped = await task_scope(db, farm, user)
+    # The tablet board (view=worker) is always the caller's own duties, so a
+    # Farm Manager or Cleaner Manager on the shed tablet never gets the whole
+    # farm's. Every other view is the caller's full scope: the whole team's
+    # duties for a tasks.view_all holder (duties-03).
+    scoped = await task_scope(db, farm, user, perms=None if view == "worker" else perms)
     pending = scoped.where(actionable_pending_task_predicate()).options(*TASK_LOADS)
 
     # Only the actionable review queue is farm-wide for tasks.verify holders.
@@ -616,18 +651,94 @@ async def list_tasks(
     )
 
 
+@router.get("/assignees")
+async def list_task_assignees(
+    db: DbSession,
+    farm: CurrentFarm,
+    _perms: CREATE,
+) -> TaskAssigneesOut:
+    """Who a new duty can be given to: the New-duty dialog's directory.
+
+    Declared before GET /{task_id}, so 'assignees' is never read as an id.
+    Every tasks.create holder reads it: the Farm Manager creates duties but
+    holds no team.manage, and GET /api/team (which carries emails and
+    credentials state) is behind team.manage. Live roles come with whether
+    their members can complete duties; members are the active workers of a
+    live role on a live account, named by assignee_label, never by email or
+    phone. category_roles names the role a generated duty of each manual
+    category routes to (TASK_CATEGORY_ROLE_MAP), for the dialog to preselect.
+    """
+    roles = list(
+        (
+            await db.execute(
+                select(Role)
+                .where(Role.farm_id == farm.id, Role.deleted_at.is_(None))
+                .order_by(Role.name, Role.id)
+            )
+        ).scalars()
+    )
+    member_rows = (
+        await db.execute(
+            select(User, FarmMembership.role_id, Role.name)
+            .join(FarmMembership, FarmMembership.user_id == User.id)
+            .join(Role, Role.id == FarmMembership.role_id)
+            .where(
+                FarmMembership.farm_id == farm.id,
+                FarmMembership.is_active.is_(True),
+                User.deleted_at.is_(None),
+                Role.farm_id == farm.id,
+                Role.deleted_at.is_(None),
+            )
+            .order_by(User.name.asc().nulls_last(), User.id)
+        )
+    ).all()
+    completing_by_code = {
+        role.code: role.id for role in roles if role.code and role_can_complete_duties(role)
+    }
+    category_roles: dict[str, int] = {}
+    for category in MANUAL_TASK_CATEGORIES:
+        for code in task_role_codes(category):
+            if code in completing_by_code:
+                category_roles[category] = completing_by_code[code]
+                break
+    return TaskAssigneesOut(
+        roles=[
+            TaskAssigneeRoleOut(
+                id=role.id,
+                name=role.name,
+                code=role.code,
+                can_complete=role_can_complete_duties(role),
+            )
+            for role in roles
+        ],
+        members=[
+            TaskAssigneeMemberOut(
+                user_id=member.id,
+                label=assignee_label(member) or f"Worker #{member.id}",
+                role_id=member_role_id,
+                role_name=role_name,
+            )
+            for member, member_role_id, role_name in member_rows
+        ],
+        category_roles=category_roles,
+    )
+
+
 @router.get("/{task_id}")
 async def get_task(
     task_id: int,
     db: DbSession,
     user: CurrentUser,
     farm: CurrentFarm,
-    _perms: VIEW,
+    perms: VIEW,
 ) -> TaskOut:
-    """Resolve one visible farm task independently of bounded tab pages."""
+    """Resolve one visible farm task independently of bounded tab pages.
+
+    A tasks.view_all holder resolves any team duty (duties-03): the deep link
+    the board and the health form follow."""
     if not 1 <= task_id <= MAX_INT32_ID:
         raise HTTPException(status_code=404, detail="Task not found")
-    scoped = (await task_scope(db, farm, user)).options(*TASK_LOADS)
+    scoped = (await task_scope(db, farm, user, perms=perms)).options(*TASK_LOADS)
     task = (await db.execute(scoped.where(Task.id == task_id))).scalar_one_or_none()
     if task is None:
         # Missing, cross-farm and assignment-inaccessible tasks deliberately
@@ -652,13 +763,23 @@ async def create_task(
     Assignment is operational state, not optional enrichment.  Silently
     dropping an invalid worker or role leaves an apparently successful duty
     visible only to the owner, so reject stale, inactive, and cross-farm
-    references instead.
+    references instead. For the same reason (duties-03) anyone but the owner
+    names a role or a worker (400 otherwise; GET /api/tasks/assignees lists
+    them), and the role, or the worker's role, must hold tasks.view and
+    tasks.complete, so no duty reaches only people who cannot close it. An
+    unassigned duty is the owner's own to-do.
     """
 
     async def mutate() -> TaskOut:
         title = payload.title.strip()
         if not title:
             raise HTTPException(status_code=400, detail="Title is required")
+        if (
+            payload.assigned_role_id is None
+            and payload.assigned_user_id is None
+            and farm.owner_id != user.id
+        ):
+            raise HTTPException(status_code=400, detail=ASSIGNMENT_REQUIRED_DETAIL)
         # Every distinct-key creation takes the farm row before counting. Two
         # requests at the boundary cannot both observe the final free slot.
         await _guard_manual_task_capacity_locked(db, farm)
@@ -733,6 +854,7 @@ async def create_task(
             worker_membership.role_id if worker_membership is not None else None
         )
         role_id = None
+        role: Role | None = None
         if effective_role_id is not None:
             role = (
                 (
@@ -767,6 +889,13 @@ async def create_task(
                 status_code=400,
                 detail="Assigned worker does not hold the assigned role",
             )
+        # The role is held FOR SHARE above, so a concurrent edit of its
+        # permissions serializes with this check. A worker with no role at all
+        # holds no permission either.
+        if (role is not None and not role_can_complete_duties(role)) or (
+            worker_membership is not None and role is None
+        ):
+            raise HTTPException(status_code=400, detail=CANNOT_COMPLETE_DETAIL)
 
         try:
             task = await create_manual_task(
@@ -840,7 +969,9 @@ async def complete(
         except ValueError as exc:
             await db.rollback()
             raise lifecycle_conflict(detail=str(exc)) from None
-        if not await visible_to(db, task, user, farm, membership, lock_assignee=True):
+        # A tasks.view_all holder may close a team duty (duties-03) and is
+        # recorded as the one who did it, as the owner is.
+        if not await visible_to(db, task, user, farm, membership, perms=perms, lock_assignee=True):
             raise HTTPException(status_code=403, detail="This duty is not assigned to you")
         # Form-linked duties (see task_action_url) must be closed via their
         # form — a bare call would skip recording the ultrasound/kidding/health
@@ -924,7 +1055,9 @@ async def skip(
         except ValueError as exc:
             await db.rollback()
             raise lifecycle_conflict(detail=str(exc)) from None
-        if not await visible_to(db, task, user, farm, membership, lock_assignee=True):
+        # A tasks.view_all holder may close a team duty (duties-03) and is
+        # recorded as the one who did it, as the owner is.
+        if not await visible_to(db, task, user, farm, membership, perms=perms, lock_assignee=True):
             raise HTTPException(status_code=403, detail="This duty is not assigned to you")
         if task.recur_days is not None and task.due_date > today(farm.timezone):
             raise lifecycle_conflict(detail="This duty is not due yet")
