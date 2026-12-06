@@ -22,8 +22,10 @@ from ..models.feed_rules import (
 from ..schemas.animals import BucketStr
 from ..schemas.common import (
     COMMON_ERROR_RESPONSES,
+    FEED_SHORTAGE_REASON,
     MAX_INT32_ID,
     MAX_PAGE_OFFSET,
+    ReasonedHTTPException,
     lifecycle_conflict,
 )
 from ..schemas.feeding import (
@@ -213,6 +215,28 @@ async def reset_setting(
     await db.commit()
 
 
+def _feed_shortage_refusal(exc: InsufficientFeedError) -> HTTPException:
+    """400 for a dispense the stock cannot cover, with the same English detail.
+
+    Short ready-mixed stock also carries FEED_SHORTAGE {recipe_code,
+    needed_kg, available_kg} (frontend-02, UI-017): the dispense dialog
+    shows the translated sentence in place, with a way to mix more. The
+    direct-fed dry roughage is short of an ingredient, not of a mix, so it
+    keeps the bare detail."""
+    if exc.recipe_code is None or exc.needed_kg is None or exc.available_kg is None:
+        return HTTPException(status_code=400, detail=str(exc))
+    return ReasonedHTTPException(
+        400,
+        detail=str(exc),
+        reason=FEED_SHORTAGE_REASON,
+        params={
+            "recipe_code": exc.recipe_code,
+            "needed_kg": float(exc.needed_kg),
+            "available_kg": float(exc.available_kg),
+        },
+    )
+
+
 @router.post("/dispense", status_code=201)
 async def dispense(
     payload: DispenseIn,
@@ -273,7 +297,9 @@ async def dispense(
             )
         except AcidifierForDoesError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from None
-        except (InsufficientFeedError, ValueError) as exc:
+        except InsufficientFeedError as exc:
+            raise _feed_shortage_refusal(exc) from None
+        except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from None
         return FeedingRecordOut.model_validate(record)
 
@@ -371,7 +397,9 @@ async def void_record(
             )
         except AcidifierForDoesError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from None
-        except (InsufficientFeedError, ValueError) as exc:
+        except InsufficientFeedError as exc:
+            raise _feed_shortage_refusal(exc) from None
+        except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from None
         return FeedingVoidOut(
             voided=FeedingRecordOut.model_validate(record),

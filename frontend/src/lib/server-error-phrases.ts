@@ -1,22 +1,138 @@
 /**
  * Server-error mapping.
  *
- * The backend attaches a machine-readable `code` to the four highest-stakes
- * statuses — 401 UNAUTHENTICATED, 403 PERMISSION_DENIED, 422
- * VALIDATION_ERROR, 429 RATE_LIMITED — and those codes render through the
- * language catalog here, so a Telugu worker sees Telugu where it matters
- * most regardless of the English `detail` wording.
+ * Resolution order (mapServerError):
  *
- * Below that, the historically pinned byte-exact English phrases keep
- * mapping specific domain sentences (duty conflicts, PIN errors, …) that
- * have no status-level code; anything unmapped passes the server text
- * through unchanged. When a pinned backend message changes wording, its
- * mapping breaks loudly in the suite below — update the entry and both
- * catalogs in the same change.
+ * 1. The refusal's `reason` and `params` (frontend-02, UI-025 / UI-017): RFC
+ *    9457 extension members the backend sends on the refusals that name a
+ *    specific cause — a medicine withdrawal and its last day, a movement
+ *    restriction, a batch quarantine and its release date, a pregnancy-pen
+ *    move without a pregnancy, an illegal pen move and the pens allowed, a
+ *    ready-mix shortage and its kg, an owner's blocked account deletion. The
+ *    sentence is the catalog's, with dates through the farm date formatter,
+ *    pens through enumLabel and recipes through the caller's recipe label.
+ * 2. The historically pinned byte-exact English phrases and the pinned
+ *    sentence shapes (duty conflicts, PIN errors, …).
+ * 3. The machine-readable `code`: the four status classes (401
+ *    UNAUTHENTICATED, 403 PERMISSION_DENIED, 422 VALIDATION_ERROR, 429
+ *    RATE_LIMITED) and the 409 conflict families (LIFECYCLE_CONFLICT,
+ *    STANDING_QUOTA_CONFLICT, STALE_STATE_CONFLICT), each to its family
+ *    sentence — the only answer for a refusal that names no reason.
+ * 4. Status-shaped rules for code-less responses (proxies, older deploys).
+ * 5. Anything still unmapped passes the server text through unchanged
+ *    (mapWorkerServerError gives the worker tablet a localized sentence with
+ *    a short code instead).
+ *
+ * When a pinned backend message changes wording, its mapping breaks loudly in
+ * the suite below — update the entry and both catalogs in the same change.
  */
 
+import { enumLabel } from "@/lib/enum-labels";
 import { formatDate } from "@/lib/format";
 import type { TFn } from "@/lib/i18n";
+import { formatPersistedKg } from "@/lib/persisted-numbers";
+
+/** A refusal's parameters, as api-client's ApiError keeps them. */
+export type ServerErrorParams = Readonly<Record<string, string | number | readonly string[]>>;
+
+/** What a surface knows about a refusal beyond its detail, status and code. */
+export interface ServerErrorContext {
+  /** The backend's reason code (ApiError.reason). */
+  reason?: string | null;
+  /** The reason's parameters (ApiError.params). */
+  params?: ServerErrorParams | null;
+  /** A feed recipe's display name for its code (the feeding page's catalog);
+   *  without one the code itself shows. */
+  recipeLabel?: (code: string) => string;
+}
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** An ISO date parameter in the farm's date format, or null. */
+function dateParam(params: ServerErrorParams | null | undefined, name: string): string | null {
+  const value = params?.[name];
+  if (typeof value !== "string" || !ISO_DATE.test(value)) return null;
+  const formatted = formatDate(value);
+  return formatted === "—" ? null : formatted;
+}
+
+function textParam(params: ServerErrorParams | null | undefined, name: string): string | null {
+  const value = params?.[name];
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+function kgParam(params: ServerErrorParams | null | undefined, name: string): number | null {
+  const value = params?.[name];
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+function listParam(
+  params: ServerErrorParams | null | undefined,
+  name: string,
+): readonly string[] | null {
+  const value = params?.[name];
+  return Array.isArray(value) && value.every((item) => typeof item === "string") ? value : null;
+}
+
+/** The catalog sentence for a refusal's reason (frontend-02), or null when
+ *  the reason is unknown or its parameters cannot fill the sentence: the
+ *  caller then falls back to the phrases and the family code, never to a
+ *  half-filled sentence. */
+function reasonSentence(t: TFn, context: ServerErrorContext): string | null {
+  const { reason, params } = context;
+  switch (reason) {
+    case "WITHDRAWAL": {
+      const until = dateParam(params, "until");
+      return until === null ? null : t("serverErrors.withdrawal", { until });
+    }
+    case "MOVEMENT_RESTRICTED":
+      return t("serverErrors.movementRestricted");
+    case "IN_QUARANTINE": {
+      const releaseDate = dateParam(params, "release_date");
+      if (releaseDate !== null) return t("serverErrors.inQuarantine", { release_date: releaseDate });
+      // No release date at all: a batchless animal in the quarantine pen
+      // (backend api/animals.py _quarantine_sale_reason), moved out by hand.
+      // A date that is there but unreadable is not that case.
+      return params?.release_date === undefined ? t("serverErrors.inQuarantinePen") : null;
+    }
+    case "NOT_PREGNANT":
+      return t("serverErrors.notPregnant");
+    case "ILLEGAL_MOVE": {
+      const from = textParam(params, "from");
+      const to = textParam(params, "to");
+      const allowed = listParam(params, "allowed");
+      if (from === null || to === null || allowed === null) return null;
+      const pens = { from: enumLabel("bucket", from), to: enumLabel("bucket", to) };
+      if (allowed.length === 0) return t("serverErrors.illegalMoveNoneAllowed", pens);
+      return t("serverErrors.illegalMove", {
+        ...pens,
+        allowed: allowed.map((pen) => enumLabel("bucket", pen)).join(", "),
+      });
+    }
+    case "FEED_SHORTAGE": {
+      const recipeCode = textParam(params, "recipe_code");
+      const needed = kgParam(params, "needed_kg");
+      const available = kgParam(params, "available_kg");
+      if (recipeCode === null || needed === null || available === null) return null;
+      return t("serverErrors.feedShortage", {
+        mix: context.recipeLabel?.(recipeCode) ?? recipeCode,
+        available: formatPersistedKg(available),
+        needed: formatPersistedKg(needed),
+      });
+    }
+    case "OWNER_DELETE_BLOCKED":
+      return t("serverErrors.ownerDeleteBlocked");
+    default:
+      return null;
+  }
+}
+
+/** The reason's sentence alone (frontend-02), or null: for a surface that
+ *  shows a known refusal in place (the dispense dialog's shortage) and
+ *  everything else its usual way. */
+export function serverReasonMessage(t: TFn, context: ServerErrorContext): string | null {
+  return context.reason ? reasonSentence(t, context) : null;
+}
 
 /** 409 from POST /api/health/rounds/{id}/targets (backend api/health.py
  *  QUARANTINE_ROUND_ADDITION_DETAIL, hfu-04): the picked animal is a purchase
@@ -229,14 +345,13 @@ const PATTERN_PHRASES: ReadonlyArray<{
   },
 ];
 
-// Status-shaped rules where the exact string is less stable than the shape. The backend
-// code (checked first) already covers the common shapes; these catch code-less
-// responses (proxies, older deploys) with matching text. 409 carries no machine code
-// (the backend reserves codes for 401/403/422/429), and since the A3 convention made
-// every wrong-lifecycle answer a 409, the RECURRING lifecycle shapes get targeted rules
-// — never a blanket rule: a specific 409 ("Owned farms block account deletion.") is
-// more actionable than any generic conflict sentence, so unmapped specifics still pass
-// through.
+// Status-shaped rules where the exact string is less stable than the shape.
+// The backend code (checked first) covers every coded response; these catch
+// code-less responses (proxies, older deploys) with matching text. Since the
+// A3 convention every wrong-lifecycle answer is a 409 carrying the
+// LIFECYCLE_CONFLICT family code, so its specific causes travel as reasons
+// (frontend-02) rather than as rules here: an unmapped specific 409 with no
+// code still passes through.
 const STATUS_RULES: Array<{
   status: number;
   test: RegExp;
@@ -250,25 +365,36 @@ const STATUS_RULES: Array<{
   { status: 429, test: /.*/, key: "serverErrors.tooManyAttempts" },
 ];
 
-/** Translate one backend error into the active language, or pass it through.
- * Resolution order: byte-pinned PHRASES first (a specific, actionable
- * sentence like "Task is not pending" always beats its family generic), then
- * the pinned sentence shapes (PATTERN_PHRASES), then the machine-readable
- * code (family generic — stable across wording),
- * then status-shaped rules, then passthrough of the specific detail. */
-export function mapServerError(
+/** The specific answer: the reason, then the pinned phrases and shapes. */
+function specificServerError(
   t: TFn,
   detail: string,
-  status?: number,
-  code?: string | null,
-): string {
+  context: ServerErrorContext | undefined,
+): string | null {
+  if (context?.reason) {
+    const sentence = reasonSentence(t, context);
+    if (sentence !== null) return sentence;
+  }
   const exact = PHRASES[detail];
   if (exact !== undefined) return t(exact);
   for (const pattern of PATTERN_PHRASES) {
     const match = pattern.test.exec(detail);
     if (match) return pattern.vars ? t(pattern.key, pattern.vars(match)) : t(pattern.key);
   }
-  if (code !== undefined && code !== null) {
+  return null;
+}
+
+/** The family answer: the code's sentence, then the status-shaped rules.
+ *  `lifecycleFamily: false` leaves out the LIFECYCLE_CONFLICT sentence
+ *  ("refresh and try again"), which no worker can act on. */
+function familyServerError(
+  t: TFn,
+  detail: string,
+  status: number | undefined,
+  code: string | null | undefined,
+  lifecycleFamily = true,
+): string | null {
+  if (code !== undefined && code !== null && (lifecycleFamily || code !== "LIFECYCLE_CONFLICT")) {
     const byCode = CODES[code];
     if (byCode !== undefined) return t(byCode);
   }
@@ -277,5 +403,47 @@ export function mapServerError(
       if (rule.status === status && rule.test.test(detail)) return t(rule.key);
     }
   }
-  return detail;
+  return null;
+}
+
+/** Translate one backend error into the active language, or pass it through.
+ * Resolution order: the refusal's reason (frontend-02: a cause the server
+ * named, with its parameters), then byte-pinned PHRASES (a specific,
+ * actionable sentence like "Task is not pending" always beats its family
+ * generic), then the pinned sentence shapes (PATTERN_PHRASES), then the
+ * machine-readable code (family generic — stable across wording), then
+ * status-shaped rules, then passthrough of the specific detail.
+ *
+ * Pass the ApiError itself as `context` (it carries `reason` and `params`),
+ * or an object adding the page's `recipeLabel`. */
+export function mapServerError(
+  t: TFn,
+  detail: string,
+  status?: number,
+  code?: string | null,
+  context?: ServerErrorContext,
+): string {
+  return (
+    specificServerError(t, detail, context) ?? familyServerError(t, detail, status, code) ?? detail
+  );
+}
+
+/** The worker tablet's version (frontend-02, UI-025): the same specific
+ * answers, but a refusal the board has no sentence for — an unknown detail,
+ * or only the lifecycle family's "refresh and try again" — becomes the
+ * localized "Not saved — tell the manager (E409)". The Telugu-first board
+ * never shows the server's English; the raw detail stays on the review
+ * receipt for the manager. */
+export function mapWorkerServerError(
+  t: TFn,
+  detail: string,
+  status: number,
+  code?: string | null,
+  context?: ServerErrorContext,
+): string {
+  return (
+    specificServerError(t, detail, context) ??
+    familyServerError(t, detail, status, code, false) ??
+    t("worker.unknownError", { code: `E${status}` })
+  );
 }

@@ -3,7 +3,7 @@
 import re
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Annotated, Literal, cast
+from typing import Annotated, Literal, TypedDict, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import func, literal, or_, select
@@ -54,8 +54,13 @@ from ..schemas.animals import (
 )
 from ..schemas.common import (
     COMMON_ERROR_RESPONSES,
+    IN_QUARANTINE_REASON,
     MAX_INT32_ID,
     MAX_PAGE_OFFSET,
+    MOVEMENT_RESTRICTED_REASON,
+    NOT_PREGNANT_REASON,
+    WITHDRAWAL_REASON,
+    ErrorParams,
     PostgresText,
     lifecycle_conflict,
 )
@@ -76,7 +81,6 @@ from ..services import (
     place_movement_restriction,
     replan_dam_after_last_kid_death,
     require_animal_event_chronology,
-    require_bucket_transition,
     require_farm_not_future,
     require_purchase_before_recorded_facts,
     require_status_after_recorded_facts,
@@ -90,8 +94,10 @@ from ..services import (
 # batch-duty sweep can run beside the per-animal one and the status sweep can
 # close a never-scanned service.
 from ..services.animals import (
+    bucket_transition_refusal,
     canonicalize_breed,
     pending_batch_release_clause,
+    pending_batch_release_date,
     quarantine_kids_of_batch_clause,
     skip_pending_tasks_for_empty_batch,
 )
@@ -906,6 +912,58 @@ async def animal_profile(
     )
 
 
+class _ReasonArgs(TypedDict, total=False):
+    reason: str
+    params: ErrorParams
+
+
+def _in_quarantine_reason(release_date: date | None) -> _ReasonArgs:
+    """frontend-02: IN_QUARANTINE with the batch release's due date. Without
+    a pending release there is no date, and nothing a client could say
+    beyond the family code, so no reason is sent."""
+    if release_date is None:
+        return {}
+    return {"reason": IN_QUARANTINE_REASON, "params": {"release_date": release_date.isoformat()}}
+
+
+async def _quarantine_sale_reason(db: AsyncSession, animal: Animal) -> _ReasonArgs:
+    """Why a quarantine-pen animal cannot be sold (frontend-02).
+
+    A batch animal, or a kid born in quarantine to one, sits out the batch's
+    45 days: the reason names the pending release's due date. A batchless
+    animal in the pen (a historical import, an owner's isolation) owns no
+    release and is moved out by hand: IN_QUARANTINE without a date. A batch
+    animal whose release is no longer pending gets no reason (it is stuck
+    behind the guarded batch task; the family code stays the answer).
+    """
+    batch_id = animal.purchase_batch_id
+    if batch_id is None and animal.dam_id is not None:
+        dam_batch_id = (
+            await db.execute(
+                select(Animal.purchase_batch_id).where(
+                    Animal.farm_id == animal.farm_id, Animal.id == animal.dam_id
+                )
+            )
+        ).scalar_one_or_none()
+        if (
+            dam_batch_id is not None
+            and (
+                await db.execute(
+                    select(Animal.id).where(
+                        Animal.farm_id == animal.farm_id,
+                        Animal.id == animal.id,
+                        quarantine_kids_of_batch_clause(dam_batch_id),
+                    )
+                )
+            ).scalar_one_or_none()
+            is not None
+        ):
+            batch_id = dam_batch_id
+    if batch_id is None:
+        return {"reason": IN_QUARANTINE_REASON}
+    return _in_quarantine_reason(await pending_batch_release_date(db, animal.farm_id, batch_id))
+
+
 @router.post("/{animal_id}/move")
 async def move_bucket(
     animal_id: int,
@@ -939,11 +997,16 @@ async def move_bucket(
         # to BREEDING/KIDS/RESTING are the same biosecurity bypass. The check
         # locks Batch -> Tasks under the animal lock already held here.
         if not payload.history_override:
+            # frontend-02: name the day the batch release is due. With no
+            # release pending (an owner skipped it) there is no date to give,
+            # so the refusal keeps its family code alone.
+            release_date = await pending_batch_release_date(db, farm.id, animal.purchase_batch_id)
             raise lifecycle_conflict(
                 detail=(
                     "Purchased quarantine animals must leave quarantine through "
                     "the guarded batch task"
                 ),
+                **_in_quarantine_reason(release_date),
             )
         await _lock_pristine_batch_protocol_for_quarantine_reentry(
             db, farm.id, animal.purchase_batch_id
@@ -985,11 +1048,14 @@ async def move_bucket(
             ).scalar_one_or_none()
             is not None
         )
-        if waits_for_release:
+        if waits_for_release and dam_batch_id is not None:
             raise lifecycle_conflict(
                 detail=(
                     "Kids born in quarantine leave it with their dam's purchase batch, "
                     "through the guarded batch task"
+                ),
+                **_in_quarantine_reason(
+                    await pending_batch_release_date(db, farm.id, dam_batch_id)
                 ),
             )
     if (
@@ -1058,20 +1124,23 @@ async def move_bucket(
                 )
             )
         ).scalar_one_or_none()
-    try:
-        require_bucket_transition(
-            animal,
-            payload.to_bucket,
-            context=context,
-            reference_date=reference_date,
-            facts=transition_facts,
-            resting_since=resting_since,
-            # The BREEDING-entry gate inside enforces the goat thresholds
-            # (12 months / 22 kg), keeping juveniles out of the breeding
-            # pool.
+    refusal = bucket_transition_refusal(
+        animal,
+        payload.to_bucket,
+        context=context,
+        reference_date=reference_date,
+        facts=transition_facts,
+        resting_since=resting_since,
+        # The BREEDING-entry gate inside enforces the goat thresholds
+        # (12 months / 22 kg), keeping juveniles out of the breeding
+        # pool.
+    )
+    if refusal is not None:
+        # frontend-02: a movement hold and an illegal pen move carry their
+        # reason (ILLEGAL_MOVE lists the pens a manual move can reach).
+        raise lifecycle_conflict(
+            detail=refusal.detail, reason=refusal.reason, params=refusal.params
         )
-    except ValueError as exc:
-        raise lifecycle_conflict(detail=str(exc)) from None
     if (
         not payload.history_override
         and animal.sex == "F"
@@ -1087,7 +1156,9 @@ async def move_bucket(
         and payload.to_bucket in {Bucket.PREGNANCY_LATE.value, Bucket.DELIVERY.value}
         and not computed.is_currently_pregnant
     ):
-        raise lifecycle_conflict(detail="Pregnancy movement requires a live pregnancy")
+        raise lifecycle_conflict(
+            detail="Pregnancy movement requires a live pregnancy", reason=NOT_PREGNANT_REASON
+        )
     if (
         payload.history_override
         and animal.sex == "F"
@@ -1275,6 +1346,7 @@ async def _change_status_mutation(
                 "Sale/cull is blocked by an active movement restriction; "
                 "record an authorised health clearance first"
             ),
+            reason=MOVEMENT_RESTRICTED_REASON,
         )
     status_date = payload.date or today(farm.timezone)
     try:
@@ -1305,6 +1377,8 @@ async def _change_status_mutation(
         if withdrawal is not None:
             raise lifecycle_conflict(
                 detail=f"Sale/cull is blocked by medicine withdrawal through {withdrawal}",
+                reason=WITHDRAWAL_REASON,
+                params={"until": withdrawal.isoformat()},
             )
     status_note_advisories: list[str] = []
     if payload.new_status == AnimalStatus.SOLD.value:
@@ -1318,6 +1392,7 @@ async def _change_status_mutation(
                     f"{animal.tag_number} is still in the 45-day quarantine protocol — "
                     "complete or skip the protocol before selling"
                 ),
+                **(await _quarantine_sale_reason(db, animal)),
             )
         # Meat-sale window: a male kid below the SPEC's minimum sale age
         # cannot be liquidated as meat stock — regardless of bucket, so an

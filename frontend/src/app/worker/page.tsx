@@ -30,7 +30,7 @@ import { randomIdempotencyKey } from "@/lib/idempotent-request";
 import { useLanguage, useT } from "@/lib/i18n";
 import { OutboxReviewRequiredError, persistWorkerOperation, settleWorkerOperation, type WorkerOperation } from "@/lib/worker-outbox";
 import { withReturnTo } from "@/lib/permission-navigation";
-import { mapServerError } from "@/lib/server-error-phrases";
+import { mapServerError, mapWorkerServerError } from "@/lib/server-error-phrases";
 import { permittedTaskActionPath, taskSkipUnavailable } from "@/lib/task-action-access";
 import { applyOptimisticTaskPatch } from "@/lib/task-optimistic";
 import { resolveTaskTitle } from "@/lib/task-title";
@@ -156,7 +156,7 @@ function BoardLoadFailure({ error, onRetry }: { error: unknown; onRetry: () => v
         title={t("worker.loadFailed.title")}
         description={
           <>
-            <span className="block">{mapServerError(t, error.detail, error.status, error.code)}</span>
+            <span className="block">{mapServerError(t, error.detail, error.status, error.code, error)}</span>
             <span className="block">{t("worker.loadFailed.server")}</span>
           </>
         }
@@ -321,15 +321,19 @@ function WorkerBoardContent({ perms }: { perms: PermissionsState }) {
         rollback(); toast.error(t(error instanceof OutboxReviewRequiredError ? "worker.receipts.review" : "worker.queueFull"), { scope });
       } else if (error instanceof ApiError && error.status >= 400 && error.status < 500 &&
         ![401, 408, 429].includes(error.status)) {
-        await settleWorkerOperation(operation.id, "review", error.status === 409 ? "conflict" : "rejected", error.status);
+        // The server's own words stay on the review receipt for the manager.
+        await settleWorkerOperation(
+          operation.id, "review", error.status === 409 ? "conflict" : "rejected", error.status,
+          error.detail,
+        );
         rollback();
-        // Route the server's answer through the error mapper — the common duty
-        // rejections ("Task is not pending", "not due yet", …) have Telugu phrases, and
-        // this Telugu-first surface must not render raw English prose.
+        // Route the server's answer through the worker's error mapper — the common
+        // duty rejections ("Task is not pending", "not due yet", …) and the reasons
+        // the server names have Telugu sentences, and this Telugu-first surface never
+        // renders raw English prose: an answer it has no sentence for reads "Not
+        // saved — tell the manager (E409)" (frontend-02, UI-025).
         toast.error(
-          error instanceof ApiError
-            ? mapServerError(t, error.detail, error.status, error.code)
-            : t("worker.genericError"),
+          mapWorkerServerError(t, error.detail, error.status, error.code, error),
           { scope },
         );
       } else toast.info(t("worker.queuedToast"), { scope });

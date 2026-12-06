@@ -205,7 +205,7 @@ export function HealthRoundProgress({
         setQuarantineAck(false);
       }
       setError(err instanceof ApiError
-        ? mapServerError(t, err.detail, err.status, err.code)
+        ? mapServerError(t, err.detail, err.status, err.code, err)
         : t("common.somethingWentWrong"));
     }
   }

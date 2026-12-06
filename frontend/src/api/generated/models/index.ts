@@ -108,6 +108,7 @@ export * from './dispenseInBucket';
 export * from './dispenseInShift';
 export * from './dispensingAggregateOut';
 export * from './errorOut';
+export * from './errorOutParams';
 export * from './eventFill';
 export * from './exportDatasetApiScreeningExportGetParams';
 export * from './exportDatasetApiScreeningExportGetVetStatus';

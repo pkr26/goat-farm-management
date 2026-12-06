@@ -219,7 +219,7 @@ function formatPlanClass(
 }
 
 function errorMessage(t: TFn, err: unknown, fallback: string): string {
-  return err instanceof ApiError ? mapServerError(t, err.detail, err.status, err.code) : fallback;
+  return err instanceof ApiError ? mapServerError(t, err.detail, err.status, err.code, err) : fallback;
 }
 
 const ACTION_ICONS: Record<PlannerActionKind, LucideIcon> = {

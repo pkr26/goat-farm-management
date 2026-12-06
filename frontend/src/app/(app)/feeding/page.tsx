@@ -74,7 +74,11 @@ import { useMutationError } from "@/lib/mutations";
 import { captureFarmScope } from "@/lib/farm-scope-guard";
 import { farmToday, formatDate, formatNumber } from "@/lib/format";
 import { useLanguage, useT, type TFn } from "@/lib/i18n";
-import { ACIDIFIER_FOR_DOES_DETAIL, mapServerError } from "@/lib/server-error-phrases";
+import {
+  ACIDIFIER_FOR_DOES_DETAIL,
+  mapServerError,
+  serverReasonMessage,
+} from "@/lib/server-error-phrases";
 import { invalidateFarmData } from "@/lib/query-invalidation";
 import {
   formatPersistedKg,
@@ -914,6 +918,16 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
   const { get: getUrl, getNumber: getUrlNumber, set: setUrlState, searchParams } =
     useUrlState();
   const [dispenseOpen, setDispenseOpen] = useState(false);
+  /** A dispense or correction refused for short ready-mixed stock
+   *  (FEED_SHORTAGE, frontend-02 / UI-017), shown in the dialog with a way
+   *  to mix more instead of a toast that vanishes. */
+  const [dispenseShortage, setDispenseShortage] = useState<string | null>(null);
+  /** Whether the dispense dialog is open when an answer lands: one closed
+   *  mid-flight has nowhere to show the shortage, so it toasts. */
+  const dispenseOpenRef = useRef(false);
+  useEffect(() => {
+    dispenseOpenRef.current = dispenseOpen;
+  }, [dispenseOpen]);
   const [historyOffset, setHistoryOffset] = useState(() =>
     getUrlNumber("offset", 0, 0, MAX_PAGE_OFFSET),
   );
@@ -1272,6 +1286,7 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
     setCorrectReasonMissing(false);
     setOnlyCancel(false);
     setOverPlan(null);
+    setDispenseShortage(null);
     setDispenseOpen(true);
   }
 
@@ -1317,6 +1332,7 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
     const acknowledgement = acknowledgementNeeded ? { acidifier_acknowledged: true } : {};
     await dispenseFlight.run(async () => {
       const farmScope = captureFarmScope();
+      setDispenseShortage(null);
       try {
         if (entry) {
           // Correct: cancel and replace in one request, for the entry's date.
@@ -1361,6 +1377,18 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
           // bucket: show the warning and the confirmation the toast asks for.
           const refused = acidifierPairKey(values.bucket, values.recipe_code);
           setRefusedAcidifierPairs((pairs) => new Set(pairs).add(refused));
+        }
+        // frontend-02 (UI-017): short ready-mixed stock is said in the dialog,
+        // with the mix's name and both kg, and a Mix feed link. Nothing was
+        // recorded or cancelled; the entry is still in the form to send again.
+        const shortage =
+          err instanceof ApiError && err.reason === "FEED_SHORTAGE"
+            ? serverReasonMessage(t, { reason: err.reason, params: err.params, recipeLabel })
+            : null;
+        if (shortage !== null) {
+          if (dispenseOpenRef.current) setDispenseShortage(shortage);
+          else toast.error(shortage, { scope: entry ? entryScope(entry) : dispenseScope(values) });
+          return;
         }
         if (entry) voidErrorToast(err, entry);
         else {
@@ -1497,6 +1525,7 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                 });
                 setCorrecting(null);
                 setOverPlan(null);
+                setDispenseShortage(null);
                 setDispenseOpen(true);
               }}
             >
@@ -2098,7 +2127,13 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
         )}
       </DataTableCard>
 
-      <Dialog open={dispenseOpen} onOpenChange={setDispenseOpen}>
+      <Dialog
+        open={dispenseOpen}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setDispenseShortage(null);
+          setDispenseOpen(nextOpen);
+        }}
+      >
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>
@@ -2383,6 +2418,28 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                     {t("feeding.overPlan.change")}
                   </Button>
                 </div>
+              </div>
+            )}
+            {dispenseShortage && !(correcting && onlyCancel) && (
+              <div
+                role="alert"
+                data-testid="dispense-shortage"
+                data-tone="destructive"
+                className="space-y-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm"
+              >
+                <p className="flex gap-2 font-medium text-destructive">
+                  <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                  <span>{dispenseShortage}</span>
+                </p>
+                {canManage && (
+                  <Link
+                    href="/feeding/inventory"
+                    data-testid="dispense-mix-feed"
+                    className={buttonVariants({ variant: "outline", size: "sm" })}
+                  >
+                    {t("feeding.dispense.mixFeed")}
+                  </Link>
+                )}
               </div>
             )}
             <DialogFooter>

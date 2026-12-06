@@ -27396,6 +27396,47 @@
               }
             ],
             "title": "Code"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "params": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Params"
           }
         },
         "type": "object",
@@ -27403,7 +27444,7 @@
           "detail"
         ],
         "title": "ErrorOut",
-        "description": "Documented shape of every raised-error response ({\"detail\": ...}).\n\n``code`` is present on the four status-derived classes above and on the\ncoded 409 families (LIFECYCLE_CONFLICT / STANDING_QUOTA_CONFLICT /\nSTALE_STATE_CONFLICT \u2014 absent otherwise) so localized clients never have\nto parse ``detail`` prose."
+        "description": "Documented shape of every raised-error response ({\"detail\": ...}).\n\n``code`` is present on the four status-derived classes above and on the\ncoded 409 families (LIFECYCLE_CONFLICT / STANDING_QUOTA_CONFLICT /\nSTALE_STATE_CONFLICT \u2014 absent otherwise) so localized clients never have\nto parse ``detail`` prose. ``reason`` and ``params`` (frontend-02) are\npresent only on the refusals that name a specific, known cause; clients\nthat do not know a reason fall back to ``code`` and ``detail``."
       },
       "EventFill": {
         "properties": {

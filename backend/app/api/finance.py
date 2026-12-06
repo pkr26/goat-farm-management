@@ -28,6 +28,7 @@ from ..schemas.common import (
     COMMON_ERROR_RESPONSES,
     MAX_INT32_ID,
     MAX_PAGE_OFFSET,
+    WITHDRAWAL_REASON,
     lifecycle_conflict,
 )
 from ..schemas.finance import (
@@ -414,6 +415,8 @@ async def _reconcile_source_record(
         if withdrawal is not None:
             raise lifecycle_conflict(
                 detail=f"Sale/cull is blocked by medicine withdrawal through {withdrawal}",
+                reason=WITHDRAWAL_REASON,
+                params={"until": withdrawal.isoformat()},
             )
         if payload.date != animal.status_date:
             # That same status_date also dated the orphan early-wean of this

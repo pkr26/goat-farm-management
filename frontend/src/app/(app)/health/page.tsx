@@ -1271,7 +1271,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
           ) return;
           const message =
             err instanceof ApiError
-              ? mapServerError(t, err.detail, err.status, err.code)
+              ? mapServerError(t, err.detail, err.status, err.code, err)
               : t("health.toast.reviewFailed");
           // Inline only: the open dialog renders this beside the submit
           // button — the same sentence as a toast read as two failures.
@@ -1443,7 +1443,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
               // (a pen, a batch, a treatment, a linked duty): say where it is.
               HEALTH_BEFORE_PURCHASE_PATTERN.test(err.detail) && !beforePurchaseApplies(values)
               ? t("serverErrors.healthBeforePurchaseOther")
-              : mapServerError(t, err.detail, err.status, err.code)
+              : mapServerError(t, err.detail, err.status, err.code, err)
             : t("health.toast.saveFailed");
         // Inline only (the dialog owns the failure surface; see the review
         // path above).

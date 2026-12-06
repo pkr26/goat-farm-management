@@ -3,8 +3,9 @@
 import re
 import secrets
 from datetime import date, timedelta
+from typing import NamedTuple
 
-from sqlalchemy import Select, and_, select, update
+from sqlalchemy import Select, and_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy.sql.elements import ColumnElement
@@ -26,6 +27,11 @@ from ..models.lifecycle import (
     TransitionFacts,
 )
 from ..models.species import GOAT_PROFILE
+from ..schemas.common import (
+    ILLEGAL_MOVE_REASON,
+    MOVEMENT_RESTRICTED_REASON,
+    ErrorParams,
+)
 from ..utils import utcnow
 
 
@@ -40,6 +46,71 @@ def canonicalize_breed(value: str) -> str:
     return " ".join(value.split()).title()
 
 
+def _bucket_sex_error(sex: str | None, to_bucket: str) -> str | None:
+    """The pen's sex guard: why an animal of ``sex`` may not enter ``to_bucket``."""
+    if to_bucket == Bucket.MALE_KIDS.value and sex != "M":
+        return "Only male animals may enter MALE_KIDS"
+    if to_bucket == Bucket.FOUNDATION.value and sex != "F":
+        # animals-01 / UI decision 7: FOUNDATION is the doelings' pen
+        # (purchased doelings of 6-7 months, own female kids). A fertile male
+        # there risks matings below the service gate and eats the doeling
+        # ration, so no male newly enters it in any context, an override
+        # included. A male an older release put there is not moved (he may be
+        # a planned sire): he stays until the owner moves him on to MALE_KIDS
+        # or BREEDING, so ck_animals_bucket_sex can only take FOUNDATION after
+        # that clean-up (docs/deployment.md).
+        return "Only female animals may enter FOUNDATION"
+    if to_bucket == Bucket.FEMALE_KIDS.value and sex != "F":
+        return "Only female animals may enter FEMALE_KIDS"
+    if to_bucket == Bucket.RESTING.value and sex != "F":
+        return "Only female animals may enter RESTING"
+    if (
+        to_bucket
+        in {
+            Bucket.PREGNANCY_EARLY.value,
+            Bucket.PREGNANCY_LATE.value,
+            Bucket.DELIVERY.value,
+        }
+        and sex != "F"
+    ):
+        return f"Only female animals may enter {to_bucket}"
+    return None
+
+
+_BUCKET_ORDER = {bucket.value: index for index, bucket in enumerate(Bucket)}
+
+
+def manual_move_targets(animal: Animal) -> list[str]:
+    """The pens a manual move can take ``animal`` to from its current pen.
+
+    frontend-02: the ILLEGAL_MOVE refusal lists them. Read straight from
+    LEGAL_BUCKET_TRANSITIONS (animals-01's edges included) and filtered by
+    the pens' sex guards, in the Bucket enum's order. Factual gates the move
+    checks afterwards (the breeding age and weight, the rest-and-flush
+    window, a live pregnancy) are not applied: they refuse with their own
+    sentence.
+    """
+    return sorted(
+        (
+            target
+            for (source, target), contexts in LEGAL_BUCKET_TRANSITIONS.items()
+            if source == animal.current_bucket
+            and "manual" in contexts
+            and _bucket_sex_error(animal.sex, target) is None
+        ),
+        key=lambda target: _BUCKET_ORDER.get(target, len(_BUCKET_ORDER)),
+    )
+
+
+class TransitionRefusal(NamedTuple):
+    """Why a lifecycle move is blocked: the English sentence, and for the
+    refusals a client can explain (frontend-02) the reason code and params."""
+
+    detail: str
+    reason: str | None = None
+    params: ErrorParams | None = None
+
+
 def bucket_transition_error(
     animal: Animal,
     to_bucket: str,
@@ -52,6 +123,30 @@ def bucket_transition_error(
     resting_since: date | None = None,
     allow_restricted_reclassification: bool = False,
 ) -> str | None:
+    """Return the model-level reason a lifecycle move must be blocked
+    (bucket_transition_refusal's English sentence)."""
+    refusal = bucket_transition_refusal(
+        animal,
+        to_bucket,
+        context=context,
+        reference_date=reference_date,
+        facts=facts,
+        resting_since=resting_since,
+        allow_restricted_reclassification=allow_restricted_reclassification,
+    )
+    return refusal.detail if refusal is not None else None
+
+
+def bucket_transition_refusal(
+    animal: Animal,
+    to_bucket: str,
+    *,
+    context: TransitionContext = "manual",
+    reference_date: date,
+    facts: TransitionFacts | None = None,
+    resting_since: date | None = None,
+    allow_restricted_reclassification: bool = False,
+) -> TransitionRefusal | None:
     """Return the model-level reason a lifecycle move must be blocked.
 
     The checks are deliberately factual rather than clinical: manual moves
@@ -67,46 +162,35 @@ def bucket_transition_error(
     supply it.
     """
     if animal.status != AnimalStatus.ACTIVE.value:
-        return f"{animal.tag_number} is {animal.status.lower()} — cannot move buckets"
+        return TransitionRefusal(
+            f"{animal.tag_number} is {animal.status.lower()} — cannot move buckets"
+        )
     if (
         animal.movement_restricted or animal.suspected_scheduled_disease
     ) and not allow_restricted_reclassification:
-        return f"{animal.tag_number} has a recorded movement restriction or disease hold"
+        return TransitionRefusal(
+            f"{animal.tag_number} has a recorded movement restriction or disease hold",
+            MOVEMENT_RESTRICTED_REASON,
+        )
     if animal.current_bucket == to_bucket:
         return None
-    if to_bucket == Bucket.MALE_KIDS.value and animal.sex != "M":
-        return "Only male animals may enter MALE_KIDS"
-    if to_bucket == Bucket.FOUNDATION.value and animal.sex != "F":
-        # animals-01 / UI decision 7: FOUNDATION is the doelings' pen
-        # (purchased doelings of 6-7 months, own female kids). A fertile male
-        # there risks matings below the service gate and eats the doeling
-        # ration, so no male newly enters it in any context, an override
-        # included. A male an older release put there is not moved (he may be
-        # a planned sire): he stays until the owner moves him on to MALE_KIDS
-        # or BREEDING, so ck_animals_bucket_sex can only take FOUNDATION after
-        # that clean-up (docs/deployment.md).
-        return "Only female animals may enter FOUNDATION"
-    if to_bucket == Bucket.FEMALE_KIDS.value and animal.sex != "F":
-        return "Only female animals may enter FEMALE_KIDS"
-    if to_bucket == Bucket.RESTING.value and animal.sex != "F":
-        return "Only female animals may enter RESTING"
-    if (
-        to_bucket
-        in {
-            Bucket.PREGNANCY_EARLY.value,
-            Bucket.PREGNANCY_LATE.value,
-            Bucket.DELIVERY.value,
-        }
-        and animal.sex != "F"
-    ):
-        return f"Only female animals may enter {to_bucket}"
+    if sex_error := _bucket_sex_error(animal.sex, to_bucket):
+        return TransitionRefusal(sex_error)
     if context == "history_override":
         return None
     allowed_contexts = LEGAL_BUCKET_TRANSITIONS.get((animal.current_bucket, to_bucket))
     if allowed_contexts is None or context not in allowed_contexts:
-        return (
-            f"Illegal lifecycle transition {animal.current_bucket} → {to_bucket}; "
-            "use the required breeding, health, kidding or quarantine workflow"
+        return TransitionRefusal(
+            (
+                f"Illegal lifecycle transition {animal.current_bucket} → {to_bucket}; "
+                "use the required breeding, health, kidding or quarantine workflow"
+            ),
+            ILLEGAL_MOVE_REASON,
+            {
+                "from": animal.current_bucket,
+                "to": to_bucket,
+                "allowed": manual_move_targets(animal),
+            },
         )
     when = reference_date
     if to_bucket == Bucket.BREEDING.value:
@@ -125,7 +209,7 @@ def bucket_transition_error(
                 # "breeding" contexts reach here (history_override returned
                 # above), and RESTING → BREEDING is the sole legal RESTING exit.
                 earliest = resting_since + timedelta(days=profile.min_rest_flush_days)
-                return (
+                return TransitionRefusal(
                     f"{animal.tag_number} has been in RESTING for "
                     f"{max((when - resting_since).days, 0)} of the "
                     f"{profile.min_rest_flush_days}-day rest-and-flush window "
@@ -149,7 +233,7 @@ def bucket_transition_error(
                     and not is_currently_pregnant
                 )
             if not eligible:
-                return f"{animal.tag_number} is not eligible to enter BREEDING"
+                return TransitionRefusal(f"{animal.tag_number} is not eligible to enter BREEDING")
         # A mature buck must be able to graduate from MALE_KIDS into the
         # candidate bucket; actual breeding selection separately requires
         # current_bucket FOUNDATION/BREEDING via is_buck_eligible_on().
@@ -169,7 +253,7 @@ def bucket_transition_error(
                     and latest_weight_kg >= profile.min_sire_breeding_weight_kg
                 )
             if not ready:
-                return f"{animal.tag_number} is not eligible to enter BREEDING"
+                return TransitionRefusal(f"{animal.tag_number} is not eligible to enter BREEDING")
     return None
 
 
@@ -378,6 +462,25 @@ def pending_batch_release_clause(
         )
         .exists()
     )
+
+
+async def pending_batch_release_date(
+    db: AsyncSession, farm_id: int, purchase_batch_id: int
+) -> date | None:
+    """The due date of the purchase batch's pending day-45 release duty, or
+    None when no release is pending (frontend-02: the IN_QUARANTINE refusal
+    names it). A plain read: it takes no task lock."""
+    due: date | None = (
+        await db.execute(
+            select(func.min(Task.due_date)).where(
+                Task.farm_id == farm_id,
+                Task.purchase_batch_id == purchase_batch_id,
+                Task.category == TaskCategory.BUCKET_MOVE.value,
+                Task.status == TaskStatus.PENDING.value,
+            )
+        )
+    ).scalar_one_or_none()
+    return due
 
 
 async def awaits_batch_release(db: AsyncSession, animal: Animal) -> bool:

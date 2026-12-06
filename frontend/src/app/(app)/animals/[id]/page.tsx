@@ -7,7 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ArrowLeft, ArrowLeftRight, Baby, GitBranch, HeartPulse, Scale } from "lucide-react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "@/lib/toast";
 import { z } from "zod";
@@ -235,7 +235,7 @@ function AddWeightDialog({
         if (!farmScope()) return;
         toast.error(
           err instanceof ApiError
-            ? mapServerError(t, err.detail, err.status, err.code)
+            ? mapServerError(t, err.detail, err.status, err.code, err)
             : t("common.somethingWentWrong"),
         );
       }
@@ -407,7 +407,7 @@ function EditPhenotypeDialog({
         if (!farmScope()) return;
         setSaveError(
           err instanceof ApiError
-            ? mapServerError(t, err.detail, err.status, err.code)
+            ? mapServerError(t, err.detail, err.status, err.code, err)
             : t("common.somethingWentWrong"),
         );
       }
@@ -510,6 +510,14 @@ function MoveBucketDialog({
   profileSettling: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  /** The server's refusal of this move, shown in the dialog (frontend-02). */
+  const [serverError, setServerError] = useState<string | null>(null);
+  /** Whether the dialog is open when an answer lands: a write dismissed
+   *  mid-flight has no dialog to show its refusal in, so it toasts. */
+  const openRef = useRef(false);
+  useEffect(() => {
+    openRef.current = open;
+  }, [open]);
   const { language } = useLanguage();
   const t = useT();
   const mut = useMoveBucketApiAnimalsAnimalIdMovePost();
@@ -526,6 +534,7 @@ function MoveBucketDialog({
     if (profileSettling) return;
     await actionFlight.run(async () => {
       const farmScope = captureFarmScope();
+      setServerError(null);
       try {
         await mut.mutateAsync({
           animalId,
@@ -541,11 +550,17 @@ function MoveBucketDialog({
         onDone();
       } catch (err) {
         if (!farmScope()) return;
-        toast.error(
+        // frontend-02 (UI-025): the server's refusal — a movement hold, an
+        // illegal pen move with the pens allowed, a batch quarantine — stays
+        // next to the form it refused, in the active language. A dropped
+        // connection is no refusal, and a dismissed dialog cannot show one:
+        // both keep the toast.
+        const message =
           err instanceof ApiError
-            ? mapServerError(t, err.detail, err.status, err.code)
-            : t("common.somethingWentWrong"),
-        );
+            ? mapServerError(t, err.detail, err.status, err.code, err)
+            : t("common.somethingWentWrong");
+        if (err instanceof ApiError && openRef.current) setServerError(message);
+        else toast.error(message);
       }
     });
   }
@@ -554,7 +569,10 @@ function MoveBucketDialog({
     <Dialog
       open={open}
       onOpenChange={(nextOpen) => {
-        if (!nextOpen) reset();
+        if (!nextOpen) {
+          reset();
+          setServerError(null);
+        }
         setOpen(nextOpen);
       }}
     >
@@ -562,7 +580,10 @@ function MoveBucketDialog({
         size="sm"
         variant="outline"
         disabled={actionFlight.pending || profileSettling}
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          setServerError(null);
+          setOpen(true);
+        }}
       >
         {t("animalDetail.actions.moveBucket")}
       </Button>
@@ -570,7 +591,12 @@ function MoveBucketDialog({
         <DialogHeader>
           <DialogTitle>{t("animalDetail.actions.moveBucket")}</DialogTitle>
         </DialogHeader>
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-3" noValidate>
+        <form
+          // Bound at submit time: onSubmit reads the dialog-open ref (frontend-02).
+          onSubmit={(event) => void handleSubmit(onSubmit)(event)}
+          className="space-y-3"
+          noValidate
+        >
           <fieldset
             disabled={isSubmitting || actionFlight.pending || profileSettling}
             className="contents"
@@ -630,6 +656,15 @@ function MoveBucketDialog({
               </p>
             )}
           </div>
+          {serverError && (
+            <p
+              role="alert"
+              data-testid="move-server-error"
+              className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive"
+            >
+              {serverError}
+            </p>
+          )}
           <DialogFooter>
             <Button
               type="submit"
@@ -801,6 +836,14 @@ function StatusDialog({
   profileSettling: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  /** The server's refusal of this status change, shown in the dialog
+   *  (frontend-02): a sale held by a medicine withdrawal names its last day. */
+  const [serverError, setServerError] = useState<string | null>(null);
+  /** Whether the dialog is open when an answer lands (see MoveBucketDialog). */
+  const openRef = useRef(false);
+  useEffect(() => {
+    openRef.current = open;
+  }, [open]);
   const { language } = useLanguage();
   const t = useT();
   const mut = useChangeStatusApiAnimalsAnimalIdStatusPost();
@@ -862,6 +905,7 @@ function StatusDialog({
     if (profileSettling) return;
     await actionFlight.run(async () => {
       const farmScope = captureFarmScope();
+      setServerError(null);
       try {
         await mut.mutateAsync({
           animalId,
@@ -938,11 +982,17 @@ function StatusDialog({
         onDone();
       } catch (err) {
         if (!farmScope()) return;
-        toast.error(
+        // frontend-02 (UI-025): a sale or cull the server refuses — a medicine
+        // withdrawal and its last day, a movement hold, a batch quarantine —
+        // is explained next to the form, in the active language, not in a
+        // toast that vanishes. A dropped connection, or a refusal landing
+        // after the dialog was dismissed, keeps the toast.
+        const message =
           err instanceof ApiError
-            ? mapServerError(t, err.detail, err.status, err.code)
-            : t("common.somethingWentWrong"),
-        );
+            ? mapServerError(t, err.detail, err.status, err.code, err)
+            : t("common.somethingWentWrong");
+        if (err instanceof ApiError && openRef.current) setServerError(message);
+        else toast.error(message);
       }
     });
   }
@@ -951,7 +1001,10 @@ function StatusDialog({
     <Dialog
       open={open}
       onOpenChange={(nextOpen) => {
-        if (!nextOpen) reset();
+        if (!nextOpen) {
+          reset();
+          setServerError(null);
+        }
         setOpen(nextOpen);
       }}
     >
@@ -959,7 +1012,10 @@ function StatusDialog({
         size="sm"
         variant="outline"
         disabled={actionFlight.pending || profileSettling}
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          setServerError(null);
+          setOpen(true);
+        }}
       >
         {t("animalDetail.actions.changeStatus")}
       </Button>
@@ -967,7 +1023,12 @@ function StatusDialog({
         <DialogHeader>
           <DialogTitle>{t("animalDetail.actions.changeStatus")}</DialogTitle>
         </DialogHeader>
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-3" noValidate>
+        <form
+          // Bound at submit time: onSubmit reads the dialog-open ref (frontend-02).
+          onSubmit={(event) => void handleSubmit(onSubmit)(event)}
+          className="space-y-3"
+          noValidate
+        >
           <fieldset
             disabled={isSubmitting || actionFlight.pending || profileSettling}
             className="contents"
@@ -1378,6 +1439,15 @@ function StatusDialog({
               </p>
             )}
           </div>
+          {serverError && (
+            <p
+              role="alert"
+              data-testid="status-server-error"
+              className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive"
+            >
+              {serverError}
+            </p>
+          )}
           <DialogFooter>
             <Button
               type="submit"
@@ -1443,12 +1513,12 @@ function ClearRestrictionDialog({
         if (!farmScope()) return;
         if (caught instanceof ApiError && caught.status === 409) {
           setConflictedVersion(restrictionVersion);
-          setError(`${mapServerError(t, caught.detail, caught.status, caught.code)} ${t("animalDetail.clearance.refreshingEpisode")}`);
+          setError(`${mapServerError(t, caught.detail, caught.status, caught.code, caught)} ${t("animalDetail.clearance.refreshingEpisode")}`);
           onDone();
         } else {
           setError(
             caught instanceof ApiError
-              ? mapServerError(t, caught.detail, caught.status, caught.code)
+              ? mapServerError(t, caught.detail, caught.status, caught.code, caught)
               : t("animalDetail.clearance.failed"),
           );
         }

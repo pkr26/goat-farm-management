@@ -85,7 +85,7 @@ export default function RegisterPage() {
         // dev-flavoured copy.
         setServerError(
           err instanceof ApiError
-            ? mapServerError(t, err.detail, err.status, err.code)
+            ? mapServerError(t, err.detail, err.status, err.code, err)
             : t("register.networkError"),
         );
       }

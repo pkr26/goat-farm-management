@@ -325,6 +325,31 @@ describe("WorkerShell review receipt resolution", () => {
     expect(screen.queryByTestId("worker-retry-review-review-receipt-1")).toBeNull();
   });
 
+  it("keeps the refusal's short code and the server's own words on the review receipt (frontend-02)", async () => {
+    const record: WorkerOperation = {
+      ...pendingRecords(1)[0]!,
+      id: "review-receipt-2",
+      state: "review",
+      reason: "conflict",
+      status: 409,
+      detail: "Weaning is blocked by an active movement hold on this kid",
+      settledAt: Date.now(),
+    };
+    startWorkersMock.mockImplementation((_getScope: unknown, onChange: (items: WorkerOperation[]) => void) => {
+      onChange([record]); return vi.fn();
+    });
+    const user = userEvent.setup(); renderShell();
+    await user.click(await screen.findByText("Saved duties and delivery receipts"));
+    const detail = screen.getByTestId("worker-receipt-detail-review-receipt-2");
+    expect(detail).toHaveTextContent(
+      "E409 · Weaning is blocked by an active movement hold on this kid",
+    );
+    // The English words are marked as English for a Telugu screen reader.
+    expect(detail.querySelector("[lang='en']")).toHaveTextContent(
+      "Weaning is blocked by an active movement hold on this kid",
+    );
+  });
+
   it("requires confirmation before dismissing a review receipt", async () => {
     showReviewReceipt();
     const user = userEvent.setup(); renderShell();

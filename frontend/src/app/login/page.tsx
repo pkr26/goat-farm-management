@@ -181,7 +181,7 @@ function LoginPageContent() {
               ? mfaToken !== null
                 ? t("login.totpCodeInvalid")
                 : t("login.invalidCredentials")
-              : mapServerError(t, err.detail, err.status, err.code)
+              : mapServerError(t, err.detail, err.status, err.code, err)
             : t("login.networkError"),
         );
       }

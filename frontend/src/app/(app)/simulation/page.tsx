@@ -677,7 +677,7 @@ function formatFigure(key: string, value: number | string): string {
 
 
 function errorMessage(t: TFn, err: unknown, fallback: string): string {
-  return err instanceof ApiError ? mapServerError(t, err.detail, err.status, err.code) : fallback;
+  return err instanceof ApiError ? mapServerError(t, err.detail, err.status, err.code, err) : fallback;
 }
 
 function localizedVerdict(verdict: string, t: TFn, language: "en" | "te"): string {

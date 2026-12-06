@@ -85,6 +85,7 @@ from ..schemas.common import (
     COMMON_ERROR_RESPONSES,
     JSON_CONTENT_TYPE_ERROR_RESPONSE,
     MAX_INT32_ID,
+    OWNER_DELETE_BLOCKED_REASON,
     lifecycle_conflict,
     stale_state_conflict,
     standing_quota,
@@ -2179,6 +2180,7 @@ async def delete_account(
                     "Account deletion is unavailable while this account owns a farm; "
                     "transfer ownership to a password-enabled active team member first."
                 ),
+                reason=OWNER_DELETE_BLOCKED_REASON,
             )
 
         # User.deleted_at is the synchronous authorization barrier. Retained

@@ -450,13 +450,26 @@ function parseRetryAfterSeconds(value: string | null): number | null {
   return Number.isFinite(seconds) && seconds >= 0 ? Math.min(seconds, 3600) : null;
 }
 
+/** The values a refusal's sentence needs (frontend-02): ISO dates, pen
+ *  codes, kg. Only strings, finite numbers and string lists survive. */
+export type ApiErrorParams = Readonly<Record<string, string | number | readonly string[]>>;
+
 export class ApiError extends Error {
   status: number;
   detail: string;
-  /** Machine-readable error code the backend attaches to the four
-   *  highest-stakes statuses (401/403/422/429 — see server-error-phrases);
-   *  null when the response carried none (other statuses, proxy pages). */
+  /** Machine-readable error code: the status-derived classes (401/403/422/
+   *  429) and the 409 conflict families (LIFECYCLE_CONFLICT,
+   *  STANDING_QUOTA_CONFLICT, STALE_STATE_CONFLICT) — see
+   *  server-error-phrases; null when the response carried none (other
+   *  statuses, proxy pages). */
   readonly code: string | null;
+  /** Why the server refused (frontend-02): a stable reason code such as
+   *  WITHDRAWAL or FEED_SHORTAGE, sent only by the refusals that name one;
+   *  null otherwise. server-error-phrases turns it into a sentence. */
+  readonly reason: string | null;
+  /** The reason's parameters (the withdrawal's last day, the pens, the kg);
+   *  null when the response carried none. */
+  readonly params: ApiErrorParams | null;
   /** Structured FastAPI 422 issues, preserved next to the flattened
    *  `detail` sentence so form surfaces can map them onto their inputs.
    *  Empty for every other error shape/status. */
@@ -473,6 +486,8 @@ export class ApiError extends Error {
     validationIssues: ApiValidationIssue[] = [],
     code: string | null = null,
     retryAfterSeconds: number | null = null,
+    reason: string | null = null,
+    params: ApiErrorParams | null = null,
   ) {
     super(detail);
     this.status = status;
@@ -480,6 +495,8 @@ export class ApiError extends Error {
     this.validationIssues = validationIssues;
     this.code = code;
     this.retryAfterSeconds = retryAfterSeconds;
+    this.reason = reason;
+    this.params = params;
   }
 }
 
@@ -490,6 +507,34 @@ function extractErrorCode(body: unknown): string | null {
     if (typeof code === "string" && code.length > 0) return code;
   }
   return null;
+}
+
+/** The refusal's `reason` member (frontend-02), when it is a non-empty string. */
+function extractErrorReason(body: unknown): string | null {
+  if (body && typeof body === "object" && "reason" in body) {
+    const reason = (body as { reason: unknown }).reason;
+    if (typeof reason === "string" && reason.length > 0) return reason;
+  }
+  return null;
+}
+
+/** The refusal's `params` member (frontend-02): an object whose string,
+ *  finite-number and string-list values are kept; anything else is dropped,
+ *  and an object with nothing left is null. */
+function extractErrorParams(body: unknown): ApiErrorParams | null {
+  if (!body || typeof body !== "object" || !("params" in body)) return null;
+  const raw = (body as { params: unknown }).params;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const params: Record<string, string | number | readonly string[]> = {};
+  for (const [name, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (name === "__proto__" || name === "constructor" || name === "prototype") continue;
+    if (typeof value === "string" || (typeof value === "number" && Number.isFinite(value))) {
+      params[name] = value;
+    } else if (Array.isArray(value) && value.every((item) => typeof item === "string")) {
+      params[name] = [...(value as string[])];
+    }
+  }
+  return Object.keys(params).length > 0 ? params : null;
 }
 
 /** One FastAPI validation error entry: `loc` is the JSON path of the
@@ -970,6 +1015,9 @@ async function apiResponseOnce(
       resp.status === 422 ? extractValidationIssues(body) : [],
       extractErrorCode(body),
       parseRetryAfterSeconds(resp.headers.get("Retry-After")),
+      extractErrorReason(body),
+      // Parameters mean something only beside the reason they fill in.
+      extractErrorReason(body) === null ? null : extractErrorParams(body),
     );
   }
   // Fully consume and validate protected successful JSON bodies before their

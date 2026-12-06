@@ -1670,6 +1670,9 @@ const en = {
   "worker.offlineDraftSaved": "Draft saved — sign in as this worker to review and confirm it before sending.",
   "worker.queueFull": "Too many saved duties — reconnect before saving more.",
   "worker.genericError": "Something went wrong.",
+  // frontend-02: a refusal the board has no sentence for; {code} is E and
+  // the HTTP status (E409). The server's own words stay on the receipt.
+  "worker.unknownError": "Not saved — tell the manager ({code})",
   "worker.staleBoard": "Could not refresh duties. Showing the board last checked {date}. Actions remain available and are saved on this tablet for server reconciliation.",
   "worker.staleActionSuffix": "saved against the last checked board",
   "worker.dutyDiscarded": "Shift or farm changed — this saved duty was not sent.",
@@ -1752,6 +1755,24 @@ const en = {
   "serverErrors.lifecycleConflict": "This action no longer matches the current state — refresh and try again.",
   "serverErrors.quotaExceeded": "A limit for this farm is full — finish or clear existing items first.",
   "serverErrors.staleState": "This changed elsewhere — reload the latest version and try again.",
+  // frontend-02: a refusal's reason code with its parameters
+  // (lib/server-error-phrases.ts reasonSentence).
+  "serverErrors.withdrawal": "Sale or cull is blocked: medicine withdrawal until {until}.",
+  "serverErrors.movementRestricted":
+    "Blocked by a movement restriction. Record a health clearance first.",
+  "serverErrors.inQuarantine":
+    "This goat is in quarantine until {release_date}; it leaves through the batch release duty.",
+  "serverErrors.inQuarantinePen":
+    "This goat is still in the quarantine pen, so it cannot be sold. Move it out of quarantine first.",
+  "serverErrors.notPregnant":
+    "This doe has no live pregnancy, so she cannot move to a pregnancy pen.",
+  "serverErrors.illegalMove": "{from} cannot move to {to}. Allowed: {allowed}.",
+  "serverErrors.illegalMoveNoneAllowed":
+    "{from} cannot move to {to}. No pen can be chosen by hand from {from}.",
+  "serverErrors.feedShortage":
+    "Only {available} kg of {mix} is mixed; this needs {needed} kg. Mix more first.",
+  "serverErrors.ownerDeleteBlocked":
+    "You own a farm, so this account cannot be deleted. First transfer the farm to an active team member who signs in with a password (Team page).",
   // hfu-10: the pen write would record a product twice the same day.
   // hfu-16: the record route's next-due confirmation and the chronology
   // refusal of a date before the purchase date.
@@ -3198,6 +3219,8 @@ const en = {
   "feeding.dispense.dateLabel": "Date",
   "feeding.dispense.recipePlaceholder": "recipe…",
   "feeding.dispense.dryRoughage": "Dry roughage only",
+  // frontend-02: beside a ready-mix shortage in the dispense dialog.
+  "feeding.dispense.mixFeed": "Mix feed",
 
   // ---------- feeding validation (plan + inventory shared floors) ----------
   // kgMin stays byte-identical to MIN_PERSISTED_KG_MESSAGE (lib/persisted-numbers.ts)

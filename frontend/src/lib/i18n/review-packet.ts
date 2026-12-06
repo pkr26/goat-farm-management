@@ -51,6 +51,17 @@ export const NATIVE_REVIEW_REFUSAL_KEYS: readonly MessageKey[] = [
   "serverErrors.notDueYet",
   "serverErrors.weighingNeedsWeights",
   "serverErrors.alreadyTerminal",
+  // frontend-02: the herd, feed and account refusals the server names with a
+  // reason code and its parameters.
+  "serverErrors.withdrawal",
+  "serverErrors.movementRestricted",
+  "serverErrors.inQuarantine",
+  "serverErrors.inQuarantinePen",
+  "serverErrors.notPregnant",
+  "serverErrors.illegalMove",
+  "serverErrors.illegalMoveNoneAllowed",
+  "serverErrors.feedShortage",
+  "serverErrors.ownerDeleteBlocked",
 ];
 
 /** Keys outside the sections below that still need the native review. A
@@ -320,6 +331,10 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   // screen reader gives the toaster.
   "worker.loadFailed.server",
   "common.notifications",
+  // frontend-02: the board's sentence for a refusal it cannot explain, and
+  // the dispense dialog's way to mix more after a ready-mix shortage.
+  "worker.unknownError",
+  "feeding.dispense.mixFeed",
 ];
 
 /** One thing the reviewer must look at in one row. */
@@ -410,6 +425,13 @@ const CHANGED_FEEDING_05 =
   "Changed in feeding-05 from the refill level 'తిరిగి నింపు స్థాయి' to the alert level " +
   "'హెచ్చరిక స్థాయి'; no native speaker has read it.";
 const CHANGED_FEEDING_FU_02 = "Changed in feeding-fu-02 (the ration editor's copy); no native speaker has read it.";
+const NEW_FRONTEND_02 =
+  "New in frontend-02 (the server's real refusal reason, in place of 'refresh and try again'); " +
+  "no native speaker has read it.";
+const MIX_VERB =
+  "The mixing verb: frontend-02's sentences say 'కలపండి' / 'కలిపి ఉంది' (mix), while Feed " +
+  "stock says 'మిక్స్ చేయి' (feedingInventory.mixBatch, mixTitle, mixFirstBatch). Pick one " +
+  "verb for the crew and change the others with it.";
 const BUTTON_REGISTER =
   "Button register: te.ts's header asks for the respectful imperative on a button (సేవ్ " +
   "చేయండి), but feeding.entry.undo 'రద్దు చేయి', feeding.entry.correct 'సరిచేయి', " +
@@ -1180,6 +1202,62 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       "New in ui-bug-02-fu: read aloud by a screen reader as the name of the toast area, " +
       "followed by its shortcut (alt+T). The same word as team.notifications.action.",
   },
+  // ---- frontend-02: the refusal's real reason ----
+  {
+    key: "serverErrors.withdrawal",
+    watch: "{until} వరకు",
+    note:
+      `${NEW_FRONTEND_02} Shown when a sale or cull is refused. {until} is the LAST withdrawal ` +
+      "day, and that day is still blocked (the sale can go the next day). Check that " +
+      "'{until} వరకు' reads as 'up to and including'; if not, an option is '{until} తో సహా " +
+      "(ఆ రోజు కూడా)'. The English 'until' has the same question for the owner.",
+  },
+  { key: "serverErrors.movementRestricted", note: NEW_FRONTEND_02 },
+  {
+    key: "serverErrors.inQuarantine",
+    note:
+      `${NEW_FRONTEND_02} {release_date} is the day the batch's day-45 release duty is due ` +
+      "(బ్యాచ్ విడుదల పని).",
+  },
+  {
+    key: "serverErrors.inQuarantinePen",
+    note:
+      `${NEW_FRONTEND_02} For a goat in the quarantine pen that belongs to no purchase batch (an ` +
+      "old goat entered there): it is moved out by hand before it can be sold.",
+  },
+  { key: "serverErrors.notPregnant", note: NEW_FRONTEND_02 },
+  {
+    key: "serverErrors.illegalMove",
+    watch: "{to}కి",
+    note:
+      `${NEW_FRONTEND_02} {from}, {to} and {allowed} are pen names (bucket labels: ` +
+      "'ఫౌండేషన్', 'ప్రసూతి', 'గర్భం B'); {allowed} is a comma list. The case ending is glued to " +
+      "the label: 'ప్రసూతికి', but 'గర్భం Bకి'. Check both read naturally.",
+  },
+  { key: "serverErrors.illegalMoveNoneAllowed", note: NEW_FRONTEND_02 },
+  {
+    key: "serverErrors.feedShortage",
+    watch: "కలిపి ఉంది",
+    note:
+      `${NEW_FRONTEND_02} Shown in the dispense dialog: {mix} is the ration's name (often ` +
+      `English, 'Maintenance 75:25'), {available} and {needed} are kg. ${MIX_VERB}`,
+  },
+  {
+    key: "serverErrors.ownerDeleteBlocked",
+    watch: "బృందం పేజీ",
+    note:
+      `${NEW_FRONTEND_02} Shown to a farm owner who tries to delete their account. 'బృందం పేజీ' ` +
+      "names the Team page by its menu label (nav.team).",
+  },
+  {
+    key: "worker.unknownError",
+    watch: "నమోదు కాలేదు",
+    note:
+      `${NEW_FRONTEND_02} The tablet's toast when the server refuses a duty action it has no ` +
+      "sentence for; {code} is 'E' and the error number (E409), left in Latin letters for the " +
+      "manager. The worker must read it as 'it was not saved: tell the manager'.",
+  },
+  { key: "feeding.dispense.mixFeed", watch: "కలపండి", note: `${NEW_FRONTEND_02} ${MIX_VERB}` },
 ];
 
 /** One row of the packet. */

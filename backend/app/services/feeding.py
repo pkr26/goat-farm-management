@@ -818,8 +818,26 @@ async def feeding_plan_with_rations(
 
 
 class InsufficientFeedError(Exception):
-    def __init__(self, shortages: list[str]):
+    """Stock is short. ``shortages`` are the English lines of the detail.
+
+    A dispense refused for short ready-mixed stock also names the recipe and
+    the kg needed and on hand (frontend-02, UI-017), so the API can send the
+    FEED_SHORTAGE reason a client translates; the ingredient shortages of a
+    mix and of the direct-fed dry roughage leave them None.
+    """
+
+    def __init__(
+        self,
+        shortages: list[str],
+        *,
+        recipe_code: str | None = None,
+        needed_kg: Decimal | None = None,
+        available_kg: Decimal | None = None,
+    ):
         self.shortages = shortages
+        self.recipe_code = recipe_code
+        self.needed_kg = needed_kg
+        self.available_kg = available_kg
         super().__init__("; ".join(shortages))
 
 
@@ -1090,7 +1108,10 @@ async def record_dispensing(
         )
         if stock is None or available < requested:
             raise InsufficientFeedError(
-                [f"{recipe_code}: need {requested:.3f} kg ready feed, have {available:.3f} kg"]
+                [f"{recipe_code}: need {requested:.3f} kg ready feed, have {available:.3f} kg"],
+                recipe_code=recipe_code,
+                needed_kg=requested,
+                available_kg=available,
             )
         stock.qty_on_hand = float(
             (available - requested).quantize(KG_QUANTUM, rounding=ROUND_HALF_UP)

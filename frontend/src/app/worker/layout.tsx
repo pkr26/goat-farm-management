@@ -494,6 +494,13 @@ export function WorkerShell({ children }: { children: ReactNode }) {
             {receipts.slice(-20).reverse().map((record) => <li key={record.id} className="rounded border p-3 text-sm">
               <p>{t("worker.receipts.task", { id: record.path.match(/\/tasks\/(\d+)/)?.[1] ?? record.id })} · {t(`worker.receipts.${record.state}`)}</p>
               <p className="text-muted-foreground">{formatFarmDateTime(new Date(record.queuedAt).toISOString())}</p>
+              {/* frontend-02: the board's toast said "tell the manager (E409)"; the
+               * receipt keeps that code and the server's own words for the manager. */}
+              {record.state === "review" && typeof record.status === "number" && record.detail &&
+                <p className="break-words text-xs text-muted-foreground"
+                  data-testid={`worker-receipt-detail-${record.id}`}>
+                  E{record.status} · <span lang="en">{record.detail}</span>
+                </p>}
               {record.state === "review" && record.reason === "offline-untrusted" &&
                 <div className="mt-2 flex flex-wrap gap-2">
                   <Button variant="outline" className="h-11"

@@ -1607,6 +1607,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "worker.offlineDraftSaved": "డ్రాఫ్ట్ సేవ్ అయింది — పంపే ముందు ఇదే కార్మికుడిగా లాగిన్ అయి సమీక్షించి నిర్ధారించండి.",
   "worker.queueFull": "సేవ్ చేసిన పనులు చాలా ఉన్నాయి — మళ్లీ కనెక్ట్ అయ్యాక ఇంకా సేవ్ చేయండి.",
   "worker.genericError": "ఏదో తప్పు జరిగింది.",
+  "worker.unknownError": "నమోదు కాలేదు — మేనేజర్‌కు చెప్పండి ({code})",
   "worker.staleBoard": "పనులను రిఫ్రెష్ చేయలేకపోయాం. {date}కి చివరిసారి తనిఖీ చేసిన బోర్డు చూపిస్తున్నాం. చర్యలు అందుబాటులో ఉంటాయి; సర్వర్‌తో సరిపోల్చడానికి ఈ టాబ్లెట్‌లో సేవ్ అవుతాయి.",
   "worker.staleActionSuffix": "చివరిసారి తనిఖీ చేసిన బోర్డుకు సేవ్ చేయబడుతుంది",
   "worker.dutyDiscarded": "షిఫ్ట్ లేదా ఫారం మారింది — ఈ సేవ్ చేసిన పని పంపబడలేదు.",
@@ -1689,6 +1690,23 @@ const te: Partial<Record<MessageKey, string>> = {
   "serverErrors.lifecycleConflict": "ఈ చర్య ప్రస్తుత స్థితికి సరిపోదు — రిఫ్రెష్ చేసి మళ్లీ ప్రయత్నించండి.",
   "serverErrors.quotaExceeded": "ఈ ఫారం యొక్క పరిమితి నిండింది — ముందు ఉన్న అంశాలను పూర్తి చేయండి లేదా తొలగించండి.",
   "serverErrors.staleState": "ఇది ఇతర చోట మారింది — తాజా వెర్షన్‌ను రీలోడ్ చేసి మళ్లీ ప్రయత్నించండి.",
+  // frontend-02: a refusal's reason code with its parameters
+  // (lib/server-error-phrases.ts reasonSentence).
+  "serverErrors.withdrawal": "అమ్మకం లేదా తొలగింపు నిలిపివేయబడింది: మందు అవశేష కాలం {until} వరకు.",
+  "serverErrors.movementRestricted": "కదలిక నిషేధం ఉంది. ముందుగా ఆరోగ్య అనుమతి నమోదు చేయండి.",
+  "serverErrors.inQuarantine":
+    "ఈ మేక {release_date} వరకు క్వారంటైన్‌లో ఉంది; బ్యాచ్ విడుదల పని ద్వారానే బయటకు వస్తుంది.",
+  "serverErrors.inQuarantinePen":
+    "ఈ మేక ఇంకా క్వారంటైన్ దొడ్డిలో ఉంది, కాబట్టి అమ్మలేరు. ముందుగా దాన్ని క్వారంటైన్ నుండి బయటకు మార్చండి.",
+  "serverErrors.notPregnant":
+    "ఈ ఆడ మేకకు ప్రస్తుతం గర్భం లేదు, కాబట్టి గర్భిణీ దొడ్డికి మార్చలేరు.",
+  "serverErrors.illegalMove": "{from} నుండి {to}కి మార్చలేరు. అనుమతించినవి: {allowed}.",
+  "serverErrors.illegalMoveNoneAllowed":
+    "{from} నుండి {to}కి మార్చలేరు. {from} నుండి చేతితో మార్చగలిగే దొడ్డి ఏదీ లేదు.",
+  "serverErrors.feedShortage":
+    "{mix} {available} కిలోలు మాత్రమే కలిపి ఉంది; దీనికి {needed} కిలోలు కావాలి. ముందుగా ఇంకా కలపండి.",
+  "serverErrors.ownerDeleteBlocked":
+    "మీరు ఫారం యజమాని, కాబట్టి ఈ ఖాతాను తొలగించలేరు. ముందుగా పాస్‌వర్డ్‌తో ప్రవేశించే క్రియాశీల సభ్యునికి ఫారం యాజమాన్యం బదిలీ చేయండి (బృందం పేజీ).",
   "serverErrors.nextDueShortGap":
     "తదుపరి తేదీ ఈ మోతాదుకు చాలా దగ్గరగా ఉంది. తేదీని సరిచూడండి; పశువైద్యుడే చెప్పి ఉంటే నిర్ధారణను టిక్ చేయండి.",
   "serverErrors.healthBeforePurchase":
@@ -3118,6 +3136,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "feeding.dispense.dateLabel": "తేదీ",
   "feeding.dispense.recipePlaceholder": "రెసిపీ…",
   "feeding.dispense.dryRoughage": "పొడి గ్రాసం మాత్రమే",
+  "feeding.dispense.mixFeed": "మేత కలపండి",
 
   // ---------- feeding validation (plan + inventory shared floors) ----------
   "feeding.validation.pickRecipe": "రెసిపీని ఎంచుకోండి",
