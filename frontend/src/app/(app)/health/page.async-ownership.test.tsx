@@ -19,6 +19,7 @@ import type {
 } from "@/api/generated/models";
 import { server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { chooseEventType } from "@/test/explicit-choices";
 import { setCurrentFarmId } from "@/lib/api-client";
 import { enumLabel } from "@/lib/enum-labels";
 import { farmToday } from "@/lib/format";
@@ -261,7 +262,10 @@ describe("HealthPage async ownership guards", () => {
     renderWithProviders(<HealthPage />);
     await screen.findByText("Event log");
     await user.click(await screen.findByRole("button", { name: "Add event" }));
-    return { user, dialog: await screen.findByRole("dialog", { name: "Add health event" }) };
+    const dialog = await screen.findByRole("dialog", { name: "Add health event" });
+    // breeding-04: the record type is chosen (Vaccination was the old default).
+    await chooseEventType(user, dialog);
+    return { user, dialog };
   }
 
   async function openBucketDialog(bucket = "BREEDING") {

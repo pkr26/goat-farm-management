@@ -150,13 +150,17 @@ REQUIRED_CONSTANTS = frozenset(
         # hfu-18: the two Ca:P floors Q11 and Q12 weigh the rations against.
         "MIN_CA_P_MALE_RATION",
         "MIN_CA_P_RATION",
+        # breeding-04: Q15's recheck interval and its gestation-day cap.
+        "RECHECK_DEFAULT_DAYS",
+        "RECHECK_LATEST_GESTATION_DAY",
     }
 )
 # hfu-18 added Q11 (MAINTENANCE_75_25 limestone), Q12 (the 61-90-day male
 # ration's Ca:P) and Q13 (intake percentages and reference weights).
 # breeding-01 added Q14 (does bought in kid: pre-kidding dates, the quarantine
-# protocol's doses and ration).
-DECISIONS = (*(f"Q{number}" for number in range(1, 15)), "Known gap")
+# protocol's doses and ration). breeding-04 added Q15 (the pregnancy recheck
+# after a scan that could not tell).
+DECISIONS = (*(f"Q{number}" for number in range(1, 16)), "Known gap")
 DECISION_FIELDS = ("Current behaviour", "Options", "Deadline", "Who decides", "Answer")
 
 # The sign-off item that replaces items 5 and 6 of the health-03 hand-off.

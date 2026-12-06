@@ -337,6 +337,19 @@ _VOCABULARY_CONSTRAINT_SQL: dict[tuple[str, str], str] = {
         "breeding_records",
         "ck_breeding_records_outcome",
     ): "outcome IN ('PENDING', 'CONFIRMED_PREGNANT', 'FAILED', 'ABORTED', 'UNASSESSED')",
+    # breeding-04 (f2a4c6e8b0d3): the breeding record audit trail.
+    (
+        "breeding_record_audit",
+        "ck_breeding_record_audit_action",
+    ): "action IN ('RESULT_CORRECTED', 'RECHECK_SCHEDULED')",
+    (
+        "breeding_record_audit",
+        "ck_breeding_record_audit_from_outcome",
+    ): "from_outcome IN ('PENDING', 'CONFIRMED_PREGNANT', 'FAILED', 'ABORTED', 'UNASSESSED')",
+    (
+        "breeding_record_audit",
+        "ck_breeding_record_audit_to_outcome",
+    ): "to_outcome IN ('PENDING', 'CONFIRMED_PREGNANT', 'FAILED', 'ABORTED', 'UNASSESSED')",
     (
         "kidding_records",
         "ck_kidding_records_ease",

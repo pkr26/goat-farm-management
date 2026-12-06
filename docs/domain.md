@@ -156,6 +156,44 @@ expected kidding is the estimate + 150 days and the confirmation day is its scan
   pregnancy ends a run of failed herd services like any conception. The register marks
   the date "Estimated date".
 
+### Pregnancy checks
+
+A pregnancy check has three answers, and the scan dialog pre-selects none of them
+(breeding-04, UI-024): **Pregnant** (with the kid count, 1–4, also unselected),
+**Not pregnant**, or **Not sure — check again**. Saving without an answer saves nothing.
+`POST /api/breeding/{id}/ultrasound` takes `result` (`PREGNANT`, `NOT_PREGNANT` or
+`INCONCLUSIVE`); the older `pregnant` boolean is still accepted, and a request that sends
+both must make them agree (422 otherwise).
+
+- **Pregnant / Not pregnant** close the service as before: `CONFIRMED_PREGNANT` with the
+  pre-kidding duties, or `FAILED` with the cull check. Neither can be changed afterwards
+  (the owner's audited correction is planned as breeding-04 phase B).
+- **Not sure** (or `POST /api/breeding/{id}/recheck`, `breeding.manage`) keeps the service
+  `PENDING`: nothing counts as a failed service, the doe stays in her pen and her
+  return-to-heat watch stays open. The current pregnancy-check duty closes (done, by whoever
+  recorded the scan), a new one ("Pregnancy check again") is due on `recheck_on`, by default
+  14 days after the scan and never later than day 60 after the service, and the record's
+  planned check date moves to it. A pregnant result is still accepted from the first planned
+  check (day 32), so a pregnancy seen before the recheck day is recorded on the day it was
+  seen. "Not sure" is accepted only from the first planned check: before it no scan can see a
+  pregnancy and that check is itself the next look, so an earlier "Not sure" is refused (422)
+  and never closes the day-32 check unperformed (a doe back in heat is still recorded as not
+  pregnant on the day seen). From day 60 "Not sure" is refused, since a scan can tell by
+  then. A scan dated on or before the last "Not sure" is refused as a replay. The numbers are
+  vet sign-off item Q15 in [Clinical sign-off](clinical-signoff.md).
+- **Audit trail.** Each recheck writes a `RECHECK_SCHEDULED` row to `breeding_record_audit`:
+  the scan date, the new check date, the planned date it replaced, the duties it closed, an
+  optional reason and who recorded it. The table is append-only (a trigger refuses every
+  update, and every delete while the record a row describes still exists), so the history
+  leaves only with its breeding record when a farm's data is purged. `RESULT_CORRECTED`
+  rows are reserved for the owner's correction (phase B).
+
+The kidding and health forms pre-fill nothing a worker might save unread either: the
+kidding dialog opens with as many kid rows as the scan saw (one when it gave no count), and
+each kid's sex (male/female) and status (alive, stillborn, died) and the ease of the birth
+are chosen, never pre-selected. A health record's type starts empty; only a linked
+vaccination or deworming duty chooses it.
+
 ## Duties & verification
 
 - Auto-generated tasks (ultrasound, vaccine, bucket move, weaning, …) are assigned to
@@ -593,7 +631,8 @@ Both are skipped automatically once no kid of the litter is left in the herd.
 ## Application husbandry defaults
 
 - Gestation **150 days** (kidding window 145–155); ultrasound scan at breeding + 32
-  days; heat cycle 21 days. Kidding records are accepted only within 100–200 days of the
+  days, a scan that could not tell checked again 14 days later (no later than day 60);
+  heat cycle 21 days. Kidding records are accepted only within 100–200 days of the
   breeding date.
 - Breeding-ready doe: female, ≥12 months, ≥22 kg, not pregnant, in FOUNDATION /
   FEMALE_KIDS / RESTING. Two consecutive failed cycles → cull candidate.

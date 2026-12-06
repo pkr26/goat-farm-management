@@ -882,60 +882,76 @@ describe("BreedingPage", () => {
   // REGRESSION — with the scan due, the dialog used to open with "Pregnant —
   // confirmed" already checked and kid count prefilled to 2, so an operator
   // recording a NEGATIVE scan who trusted the prefill silently booked a false
-  // confirmed pregnancy (bucket move + follow-up tasks). A diagnostic outcome
-  // now always starts neutral: unchecked, no kid count, until chosen.
-  it("describes the record and starts with no pre-checked pregnancy outcome", async () => {
+  // confirmed pregnancy (bucket move + follow-up tasks). breeding-04: the
+  // outcome is an explicit choice of three with nothing selected, and an
+  // untouched save posts nothing.
+  it("describes the record and starts with no pre-selected pregnancy outcome", async () => {
     const { dialog } = await openUltrasound();
     expect(
       within(dialog).getByText(/Doe G-010 · bred 1 Jul 2026 by G-020/),
     ).toBeInTheDocument();
     expect(within(dialog).getByText(/planned scan 2 Aug 2026/)).toBeInTheDocument();
-    expect(within(dialog).getByRole("checkbox")).not.toBeChecked();
+    for (const radio of within(dialog).getAllByRole("radio")) expect(radio).not.toBeChecked();
     expect(within(dialog).queryByText("Kid count detected")).not.toBeInTheDocument();
   });
 
-  it("posts a not-pregnant result when the operator saves without checking the box", async () => {
+  it("posts nothing when the operator saves without choosing a result (breeding-04)", async () => {
     const { user, dialog } = await openUltrasound();
     await user.click(within(dialog).getByRole("button", { name: "Save result" }));
 
-    await waitFor(() => expect(ultrasoundBody).not.toBeNull());
-    expect(ultrasoundBody).toEqual({ pregnant: false, date: farmToday(), kid_count: null });
+    expect(await within(dialog).findByText("Choose the scan result.")).toBeInTheDocument();
+    expect(ultrasoundBody).toBeNull();
   });
 
-  it("saves a pregnant result with the default kid count of 2 once checked", async () => {
+  it("posts a not-pregnant result once Not pregnant is chosen", async () => {
     const { user, dialog } = await openUltrasound();
-    await user.click(within(dialog).getByRole("checkbox"));
-    // The twins default appears only after the explicit positive choice.
-    expect(within(dialog).getByText("Kid count detected")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("radio", { name: "Not pregnant" }));
     await user.click(within(dialog).getByRole("button", { name: "Save result" }));
 
     await waitFor(() => expect(ultrasoundBody).not.toBeNull());
-    expect(ultrasoundBody).toEqual({ pregnant: true, date: farmToday(), kid_count: 2 });
+    expect(ultrasoundBody).toEqual({ result: "NOT_PREGNANT", date: farmToday() });
+  });
+
+  it("saves a pregnant result with the kid count the operator chose", async () => {
+    const { user, dialog } = await openUltrasound();
+    await user.click(within(dialog).getByRole("radio", { name: "Pregnant" }));
+    // The kid count appears only after the explicit positive choice, unset.
+    expect(within(dialog).getByText("Kid count detected")).toBeInTheDocument();
+    for (const count of ["1", "2", "3", "4"]) {
+      expect(within(dialog).getByRole("radio", { name: count })).not.toBeChecked();
+    }
+    await user.click(within(dialog).getByRole("radio", { name: "2" }));
+    await user.click(within(dialog).getByRole("button", { name: "Save result" }));
+
+    await waitFor(() => expect(ultrasoundBody).not.toBeNull());
+    expect(ultrasoundBody).toEqual({ result: "PREGNANT", date: farmToday(), kid_count: 2 });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await waitFor(() => expect(listCalls).toBeGreaterThanOrEqual(2));
   });
 
   it("saves the selected kid count when changed", async () => {
     const { user, dialog } = await openUltrasound();
-    await user.click(within(dialog).getByRole("checkbox"));
-    await pickOption(user, within(dialog).getByRole("combobox"), "3");
+    await user.click(within(dialog).getByRole("radio", { name: "Pregnant" }));
+    await user.click(within(dialog).getByRole("radio", { name: "2" }));
+    await user.click(within(dialog).getByRole("radio", { name: "3" }));
     await user.click(within(dialog).getByRole("button", { name: "Save result" }));
 
     await waitFor(() => expect(ultrasoundBody).not.toBeNull());
-    expect(ultrasoundBody).toEqual({ pregnant: true, date: farmToday(), kid_count: 3 });
+    expect(ultrasoundBody).toEqual({ result: "PREGNANT", date: farmToday(), kid_count: 3 });
   });
 
   it("rejects a pregnant result date before the planned scan date", async () => {
     const { user, dialog } = await openUltrasound();
-    await user.click(within(dialog).getByRole("checkbox"));
+    await user.click(within(dialog).getByRole("radio", { name: "Pregnant" }));
+    await user.click(within(dialog).getByRole("radio", { name: "2" }));
     fireEvent.change(within(dialog).getByLabelText("Result date *"), {
       target: { value: "2026-08-01" },
     });
+    await user.click(within(dialog).getByRole("button", { name: "Save result" }));
 
     expect(
-      within(dialog).getByText("Result date cannot be before 2 Aug 2026"),
+      await within(dialog).findByText("Result date cannot be before 2 Aug 2026"),
     ).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Save result" })).toBeDisabled();
     expect(ultrasoundBody).toBeNull();
   });
 
@@ -954,7 +970,7 @@ describe("BreedingPage", () => {
   it("records an early not-pregnant result for a doe back in heat", async () => {
     const { user, dialog } = await openEarlyUltrasound();
 
-    expect(within(dialog).getByRole("checkbox")).not.toBeChecked();
+    for (const radio of within(dialog).getAllByRole("radio")) expect(radio).not.toBeChecked();
     expect(within(dialog).queryByText("Kid count detected")).not.toBeInTheDocument();
     expect(within(dialog).getByLabelText("Result date *")).toHaveAttribute(
       "min",
@@ -962,60 +978,53 @@ describe("BreedingPage", () => {
     );
     expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
 
+    await user.click(within(dialog).getByRole("radio", { name: "Not pregnant" }));
     await user.click(within(dialog).getByRole("button", { name: "Save result" }));
     await waitFor(() => expect(ultrasoundBody).not.toBeNull());
-    expect(ultrasoundBody).toEqual({ pregnant: false, date: TODAY, kid_count: null });
+    expect(ultrasoundBody).toEqual({ result: "NOT_PREGNANT", date: TODAY });
   });
 
   it("still holds a pregnant result back to the planned scan date", async () => {
     const { user, dialog } = await openEarlyUltrasound();
-    await user.click(within(dialog).getByRole("checkbox"));
+    await user.click(within(dialog).getByRole("radio", { name: "Pregnant" }));
+    await user.click(within(dialog).getByRole("radio", { name: "1" }));
+    await user.click(within(dialog).getByRole("button", { name: "Save result" }));
 
     expect(
-      within(dialog).getByText(
+      await within(dialog).findByText(
         `Result date cannot be before ${formatDate(HEAT_RETURN_REC.ultrasound_date)}`,
       ),
     ).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Save result" })).toBeDisabled();
     expect(ultrasoundBody).toBeNull();
   });
 
   it("rejects a not-pregnant result that predates the breeding date", async () => {
-    const { dialog } = await openEarlyUltrasound();
+    const { user, dialog } = await openEarlyUltrasound();
+    await user.click(within(dialog).getByRole("radio", { name: "Not pregnant" }));
     fireEvent.change(within(dialog).getByLabelText("Result date *"), {
       target: { value: addDays(HEAT_RETURN_REC.breeding_date, -1) },
     });
+    await user.click(within(dialog).getByRole("button", { name: "Save result" }));
 
     expect(
-      within(dialog).getByText(
+      await within(dialog).findByText(
         `Result date cannot be before ${formatDate(HEAT_RETURN_REC.breeding_date)}`,
       ),
     ).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Save result" })).toBeDisabled();
     expect(ultrasoundBody).toBeNull();
   });
 
-  it("hides the kid count and posts kid_count null when unchecked again", async () => {
+  it("hides the kid count and posts no kid_count when the answer changes to Not pregnant", async () => {
     const { user, dialog } = await openUltrasound();
-    await user.click(within(dialog).getByRole("checkbox"));
+    await user.click(within(dialog).getByRole("radio", { name: "Pregnant" }));
+    await user.click(within(dialog).getByRole("radio", { name: "3" }));
     expect(within(dialog).getByText("Kid count detected")).toBeInTheDocument();
-    await user.click(within(dialog).getByRole("checkbox"));
+    await user.click(within(dialog).getByRole("radio", { name: "Not pregnant" }));
     expect(within(dialog).queryByText("Kid count detected")).not.toBeInTheDocument();
 
     await user.click(within(dialog).getByRole("button", { name: "Save result" }));
     await waitFor(() => expect(ultrasoundBody).not.toBeNull());
-    expect(ultrasoundBody).toEqual({ pregnant: false, date: farmToday(), kid_count: null });
-  });
-
-  it("clears a hidden kid count instead of restoring stale data", async () => {
-    const { user, dialog } = await openUltrasound();
-    await user.click(within(dialog).getByRole("checkbox"));
-    await pickOption(user, within(dialog).getByRole("combobox"), "3");
-    await user.click(within(dialog).getByRole("checkbox"));
-    expect(within(dialog).queryByRole("combobox")).not.toBeInTheDocument();
-
-    await user.click(within(dialog).getByRole("checkbox"));
-    expect(within(dialog).getByRole("combobox")).toHaveTextContent("2");
+    expect(ultrasoundBody).toEqual({ result: "NOT_PREGNANT", date: farmToday() });
   });
 
   it("Cancel closes the dialog without posting", async () => {
@@ -1032,9 +1041,11 @@ describe("BreedingPage", () => {
       ),
     );
     const { user, dialog } = await openUltrasound();
+    await user.click(within(dialog).getByRole("radio", { name: "Not pregnant" }));
     await user.click(within(dialog).getByRole("button", { name: "Save result" }));
 
-    await waitFor(() => expect(listCalls).toBe(1));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("too early for a scan");
+    expect(listCalls).toBe(1);
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
@@ -1049,11 +1060,14 @@ describe("BreedingPage", () => {
       }),
     );
     const { user, dialog } = await openUltrasound();
+    await user.click(within(dialog).getByRole("radio", { name: "Not pregnant" }));
     await user.click(within(dialog).getByRole("button", { name: "Save result" }));
 
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "scanner result conflict",
     );
+    // The retry keeps the chosen answer.
+    expect(within(dialog).getByRole("radio", { name: "Not pregnant" })).toBeChecked();
     await user.click(within(dialog).getByRole("button", { name: "Retry save result" }));
     await waitFor(() => expect(calls).toBe(2));
   });
@@ -1288,7 +1302,7 @@ describe("BreedingPage", () => {
       renderWithProviders(<BreedingPage />);
 
       const dialog = await screen.findByRole("dialog", { name: "Ultrasound result" });
-      expect(within(dialog).getByRole("checkbox")).not.toBeChecked();
+      for (const radio of within(dialog).getAllByRole("radio")) expect(radio).not.toBeChecked();
     });
 
     it("opens the dialog when only the router knows the param, not window.location", async () => {

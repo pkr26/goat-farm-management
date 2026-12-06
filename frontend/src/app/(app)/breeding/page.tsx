@@ -21,8 +21,10 @@ import {
 } from "@/api/generated/endpoints";
 import {
   PregnancyLossInCause,
+  UltrasoundInResult,
   type BreedingCandidateAvailabilityOut,
   type BreedingRecordOut,
+  type UltrasoundIn,
 } from "@/api/generated/models";
 import { BreedingCandidatePicker, departedOnOf } from "@/components/breeding-candidate-picker";
 import type { RemotePickerOption } from "@/components/remote-picker";
@@ -39,7 +41,6 @@ import {
 } from "@/components/unrecorded-pregnancy-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -73,10 +74,18 @@ import {
   } from "@/lib/api-client";
 import { semenSireName, sireDisplay } from "@/lib/breeding-sire";
 import { enumLabel } from "@/lib/enum-labels";
-import { useLanguage, useT, type Language, type TFn } from "@/lib/i18n";
+import { useLanguage, useT, type Language, type MessageKey, type TFn } from "@/lib/i18n";
 import { mapServerError } from "@/lib/server-error-phrases";
 import { useMutationError } from "@/lib/mutations";
 import { addDays, daysBetween, farmToday, formatDate } from "@/lib/format";
+import {
+  RECHECK_DEFAULT_DAYS,
+  RECHECK_LATEST_GESTATION_DAY,
+  defaultRecheckDate,
+  firstPlannedCheckDate,
+  latestRecheckDate,
+  plannedCheckDate,
+} from "@/lib/pregnancy-recheck";
 import { captureFarmScope } from "@/lib/farm-scope-guard";
 import { invalidateFarmData } from "@/lib/query-invalidation";
 import { farmVocabulary } from "@/lib/farm-vocabulary";
@@ -625,7 +634,129 @@ function NewBreedingDialog({
   );
 }
 
-/** PENDING → record the ultrasound result (pregnant checkbox + kid count). */
+/** breeding-04 (UI-024): the three answers of a pregnancy check. Nothing is
+ * pre-selected (GOV.UK Design System, Radios): a pre-filled answer saved
+ * unread becomes a permanent record — "not pregnant" closes the service
+ * FAILED, runs the cull check and reopens the doe for breeding. */
+const SCAN_RESULTS = [
+  { value: UltrasoundInResult.PREGNANT, labelKey: "breeding.scan.result.pregnant" },
+  { value: UltrasoundInResult.NOT_PREGNANT, labelKey: "breeding.scan.result.notPregnant" },
+  { value: UltrasoundInResult.INCONCLUSIVE, labelKey: "breeding.scan.result.notSure" },
+] as const satisfies readonly { value: string; labelKey: MessageKey }[];
+type ScanResult = (typeof SCAN_RESULTS)[number]["value"];
+
+interface ScanValues {
+  /** "" (or null, a radio group with nothing checked) until the worker chooses. */
+  result: ScanResult | "" | null;
+  date: string;
+  /** "1".."4", only for Pregnant; "" or null until chosen. */
+  kidCount: string | null;
+  /** Only for Not sure: the day to check again. */
+  recheckOn: string;
+}
+
+/** The scan dialog's rules, mirroring record_ultrasound_result() and
+ * schedule_recheck() (services/breeding.py). Exported for direct testing. */
+export function buildScanSchema(t: TFn, record: BreedingRecordOut, maxLitterSize: number) {
+  return z
+    .object({
+      // A radio group with nothing checked reads as null.
+      result: z
+        .enum(["", ...SCAN_RESULTS.map((option) => option.value)] as ["", ...ScanResult[]])
+        .nullable(),
+      date: z.string(),
+      kidCount: z.string().nullable(),
+      recheckOn: z.string(),
+    })
+    .superRefine((values, ctx) => {
+      const issue = (path: keyof ScanValues, message: string) =>
+        ctx.addIssue({ code: "custom", path: [path], message });
+      if (!values.result) issue("result", t("breeding.scan.result.required"));
+      // Every answer falls on/after the breeding date and on/before today.
+      if (!values.date) {
+        issue("date", t("breeding.ultrasound.validation.required"));
+        return;
+      }
+      if (values.date > farmToday()) {
+        issue("date", t("breeding.ultrasound.validation.future"));
+        return;
+      }
+      if (values.date < record.breeding_date) {
+        issue(
+          "date",
+          t("breeding.ultrasound.validation.tooEarly", { date: formatDate(record.breeding_date) }),
+        );
+        return;
+      }
+      // Pregnant and Not sure wait for the service's first planned check
+      // (day 32): before it no scan can see a pregnancy. A "not sure" recheck
+      // moves the planned check later, never this floor.
+      const firstCheck = firstPlannedCheckDate(record);
+      if (values.result === UltrasoundInResult.PREGNANT) {
+        if (firstCheck !== null && values.date < firstCheck) {
+          issue(
+            "date",
+            t("breeding.ultrasound.validation.tooEarly", { date: formatDate(firstCheck) }),
+          );
+        }
+        const count = Number(values.kidCount);
+        if (!Number.isInteger(count) || count < 1 || count > maxLitterSize) {
+          issue(
+            "kidCount",
+            t("breeding.ultrasound.validation.youngCount", { young: t("breeding.noun.young") }),
+          );
+        }
+      } else if (values.result === UltrasoundInResult.NOT_PREGNANT) {
+        // A negative is observable on the service day or the day after (the
+        // service failed in front of the crew), or from ~day 18 (back in
+        // heat) — never in the gap between (the server 409s it).
+        const gapDays = daysBetween(record.breeding_date, values.date);
+        if (gapDays > STANDING_HEAT_DAYS && gapDays < EARLIEST_RETURN_TO_HEAT_DAYS) {
+          issue(
+            "date",
+            t("breeding.ultrasound.validation.unobservable", {
+              days: gapDays,
+              earliest: EARLIEST_RETURN_TO_HEAT_DAYS,
+            }),
+          );
+        }
+      } else if (values.result === UltrasoundInResult.INCONCLUSIVE) {
+        const latest = latestRecheckDate(record.breeding_date);
+        const notSureFloor = firstCheck ?? plannedCheckDate(record.breeding_date);
+        if (values.date < notSureFloor) {
+          // The planned check is itself the "check again": a "not sure" before
+          // it would close that check unperformed (the server 422s it).
+          issue(
+            "result",
+            t("breeding.scan.validation.notSureTooEarly", {
+              date: formatDate(notSureFloor),
+              days: daysBetween(record.breeding_date, notSureFloor),
+            }),
+          );
+        } else if (values.date >= latest) {
+          issue(
+            "result",
+            t("breeding.scan.validation.recheckClosed", { days: RECHECK_LATEST_GESTATION_DAY }),
+          );
+        } else if (!values.recheckOn) {
+          issue("recheckOn", t("breeding.scan.validation.recheckRequired"));
+        } else if (values.recheckOn <= values.date) {
+          issue("recheckOn", t("breeding.scan.validation.recheckAfterScan"));
+        } else if (values.recheckOn > latest) {
+          issue(
+            "recheckOn",
+            t("breeding.scan.validation.recheckTooLate", {
+              date: formatDate(latest),
+              days: RECHECK_LATEST_GESTATION_DAY,
+            }),
+          );
+        }
+      }
+    });
+}
+
+/** PENDING → record the pregnancy check: Pregnant (with the kid count), Not
+ * pregnant, or Not sure — check again (with the day to check again). */
 function UltrasoundDialog({
   record,
   onClose,
@@ -666,75 +797,83 @@ function UltrasoundDialog({
               ? herdBuckTag
               : t("breeding.sire.offFarmPhrase", { noun: t("breeding.noun.male") }),
         });
-  // A diagnostic outcome is never pre-filled: pre-checking "pregnant" lets an
-  // operator who trusts the form save a negative scan as a confirmed pregnancy,
-  // which moves the doe to PREGNANCY_EARLY and spawns pre-kidding follow-up
-  // tasks (record_ultrasound_result). The checkbox therefore always starts
-  // unchecked and the twins kid-count default only appears once the operator
-  // explicitly checks it.
-  const [pregnant, setPregnant] = useState(false);
-  const [kidCount, setKidCount] = useState("");
-  const [resultDate, setResultDate] = useState(farmToday());
   const [saving, setSaving] = useState(false);
   const saveLock = useRef(false);
   const [formError, setFormError] = useState<string | null>(null);
   const mutation = useSubmitUltrasoundApiBreedingRecordIdUltrasoundPost();
-  // Mirrors record_ultrasound_result(): every result must fall on/after the
-  // breeding date and on/before today, but only a POSITIVE one has to wait for
-  // the planned scan. A doe back in standing heat at the ~21-day cycle is
-  // evidence the service failed, so her NOT-pregnant result is recordable the
-  // day it was observed instead of being backdated to a fictitious day-32 scan.
-  const earliestResultDate = pregnant
-    ? (record.ultrasound_date ?? record.breeding_date)
-    : record.breeding_date;
-  // …but "the day it was observed" still has to be a day on which the failure
-  // IS observable: the service itself (day 0/1) or the return to heat (~day
-  // 18 on). The server rejects the gap between them with a 409, so bound it
-  // here rather than after the operator has saved.
-  const negativeResultGapDays =
-    !pregnant && resultDate ? daysBetween(record.breeding_date, resultDate) : null;
-  const inUnobservableNegativeWindow = negativeResultGapDays !== null && negativeResultGapDays > STANDING_HEAT_DAYS && negativeResultGapDays < EARLIEST_RETURN_TO_HEAT_DAYS;
-  const resultDateError = !resultDate
-    ? t("breeding.ultrasound.validation.required")
-    : resultDate < earliestResultDate
-      ? t("breeding.ultrasound.validation.tooEarly", { date: formatDate(earliestResultDate) })
-      : resultDate > farmToday()
-        ? t("breeding.ultrasound.validation.future")
-        : inUnobservableNegativeWindow
-          ? t("breeding.ultrasound.validation.unobservable", {
-              days: negativeResultGapDays ?? 0,
-              earliest: EARLIEST_RETURN_TO_HEAT_DAYS,
-            })
-          : null;
   // Species litter cap (goat scans reach 4) mirrors
   // backend SpeciesProfile.max_litter_size — the server 422s past the cap.
-  const detectedOptions = Array.from(
-    { length: vocabulary.facts.maxLitterSize },
-    (_, index) => String(index + 1),
+  const maxLitterSize = vocabulary.facts.maxLitterSize;
+  const detectedOptions = Array.from({ length: maxLitterSize }, (_, index) => String(index + 1));
+  const resolver = useMemo(
+    () => zodResolver(buildScanSchema(t, record, maxLitterSize)),
+    [t, record, maxLitterSize],
   );
-  const kidCountError = pregnant && !detectedOptions.includes(kidCount)
-    ? t("breeding.ultrasound.validation.youngCount", { young: t("breeding.noun.young") })
-    : null;
+  const {
+    register,
+    handleSubmit,
+    control,
+    getValues,
+    setValue,
+    formState: { errors, dirtyFields },
+  } = useForm<ScanValues>({
+    resolver,
+    // No error on open: a field is checked once it is left, or on Save.
+    mode: "onTouched",
+    defaultValues: { result: "", date: farmToday(), kidCount: "", recheckOn: "" },
+  });
+  const result = useWatch({ control, name: "result" });
+  const scanDate = useWatch({ control, name: "date" });
+  const latestRecheck = latestRecheckDate(record.breeding_date);
+  // Pregnant and Not sure wait for the first planned check (as the schema).
+  const firstCheck = firstPlannedCheckDate(record);
+  const scanDateMin =
+    result === UltrasoundInResult.PREGNANT
+      ? (firstCheck ?? record.breeding_date)
+      : result === UltrasoundInResult.INCONCLUSIVE
+        ? (firstCheck ?? plannedCheckDate(record.breeding_date))
+        : record.breeding_date;
+  const idPrefix = `ultrasound-${record.id}`;
 
-  async function onSubmit() {
-    if (resultDateError || kidCountError || saveLock.current) return;
+  /** Not sure: the day to check again follows the scan date (14 days on,
+   *  capped at day 60) until the worker picks one. */
+  function followScanDate(nextResult: string | null, scanDate: string) {
+    if (nextResult !== UltrasoundInResult.INCONCLUSIVE || !scanDate) return;
+    if (dirtyFields.recheckOn) return;
+    setValue("recheckOn", defaultRecheckDate(record.breeding_date, scanDate));
+  }
+
+  /** A new answer: a kid count belongs to Pregnant only, so leaving it
+   *  clears the count instead of keeping a hidden choice that would come
+   *  back if Pregnant is chosen again. */
+  function answerChanged(nextResult: string) {
+    if (nextResult !== UltrasoundInResult.PREGNANT) setValue("kidCount", "");
+    followScanDate(nextResult, getValues("date"));
+  }
+
+  async function submitScan(values: ScanValues) {
+    if (!values.result || saveLock.current) return;
     saveLock.current = true;
     setSaving(true);
     setFormError(null);
-      // Same-farm fence: the write keeps its captured X-Farm-Id, but this
-      // continuation must not touch another farm's UI (M-2).
-      const stillOwnsFarm = captureFarmScope();
+    // Same-farm fence: the write keeps its captured X-Farm-Id, but this
+    // continuation must not touch another farm's UI (M-2).
+    const stillOwnsFarm = captureFarmScope();
+    const data: UltrasoundIn =
+      values.result === UltrasoundInResult.PREGNANT
+        ? { result: values.result, date: values.date, kid_count: Number(values.kidCount) }
+        : values.result === UltrasoundInResult.INCONCLUSIVE
+          ? { result: values.result, date: values.date, recheck_on: values.recheckOn }
+          : { result: values.result, date: values.date };
     try {
-      await mutation.mutateAsync({
-        recordId: record.id,
-        data: {
-          pregnant,
-          date: resultDate,
-          kid_count: pregnant ? Number(kidCount) : null,
-        },
-      });
+      await mutation.mutateAsync({ recordId: record.id, data });
       if (!stillOwnsFarm()) return;
-      toast.success(t("breeding.toast.ultrasoundSaved"), { scope: `breeding:ultrasound:${record.id}` });
+      toast.success(
+        values.result === UltrasoundInResult.INCONCLUSIVE
+          ? t("breeding.toast.recheckPlanned", { date: formatDate(values.recheckOn) })
+          : t("breeding.toast.ultrasoundSaved"),
+        { scope: `breeding:ultrasound:${record.id}` },
+      );
       onClose();
       onSaved();
     } catch (err) {
@@ -765,104 +904,186 @@ function UltrasoundDialog({
               : ""}
           </DialogDescription>
         </DialogHeader>
-        {formError && (
-          <p role="alert" className="text-sm text-destructive">
-            {formError}
-          </p>
-        )}
-        <div className="space-y-4">
-          <div className="space-y-1.5">
-            <Label htmlFor={`ultrasound-result-date-${record.id}`}>
-              {t("breeding.ultrasound.resultDateLabel")}
-            </Label>
-            <Input
-              id={`ultrasound-result-date-${record.id}`}
-              type="date"
-              min={earliestResultDate}
-              max={farmToday()}
-              required
-              disabled={saving}
-              value={resultDate}
-              aria-invalid={Boolean(resultDateError) || undefined}
-              aria-describedby={resultDateError ? `ultrasound-result-date-${record.id}-error` : undefined}
-              onChange={(event) => setResultDate(event.target.value)}
-            />
-            {resultDateError && (
-              <p
-                id={`ultrasound-result-date-${record.id}-error`}
-                role="alert"
-                className="text-sm text-destructive"
-              >
-                {resultDateError}
-              </p>
-            )}
-            <p className="text-xs text-muted-foreground">
-              {t("breeding.ultrasound.dateExplainer", {
-                date: formatDate(record.ultrasound_date),
-                days: EARLIEST_RETURN_TO_HEAT_DAYS,
-                female: t("breeding.noun.female"),
-              })}
+        <form
+          onSubmit={(event) => void handleSubmit(submitScan)(event)}
+          noValidate
+          className="space-y-4"
+        >
+          {formError && (
+            <p role="alert" className="text-sm text-destructive">
+              {formError}
             </p>
-          </div>
-          <div className="flex items-center gap-2">
-            {/* onSubmit reads pregnant/resultDate/kidCount from the closure it
-                was created in, so a change made after the click is not in the
-                in-flight body — yet the dialog closes showing it, and the doe
-                is recorded with the value the operator no longer sees. */}
-            <Checkbox
-              id="pregnant"
-              disabled={saving}
-              checked={pregnant}
-              onCheckedChange={(checked) => {
-                const selected = checked === true;
-                setPregnant(selected);
-                setKidCount(selected ? "2" : "");
-              }}
-            />
-            <Label htmlFor="pregnant">{t("breeding.ultrasound.pregnantLabel")}</Label>
-          </div>
-          {pregnant && (
-            <div className="space-y-1.5">
-              <Label htmlFor={`ultrasound-kid-count-${record.id}`}>
-                {t("breeding.ultrasound.youngCountLabel", { young: t("breeding.noun.youngCap") })}
-              </Label>
-              <Select
-                value={kidCount}
-                disabled={saving}
-                onValueChange={(v) => setKidCount(String(v))}
-              >
-                <SelectTrigger id={`ultrasound-kid-count-${record.id}`}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {detectedOptions.map((n) => (
-                    <SelectItem key={n} value={n}>
-                      {n}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {/* kidCountError's value is unreachable through the dialog (see
-                  its disable above); the submit guard and the disabled button
-                  carry the defense, so no dead alert paragraph renders. */}
-            </div>
           )}
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose} disabled={saving}>
-            {t("common.cancel")}
-          </Button>
-          <Button
-            onClick={onSubmit}
-            disabled={saving || Boolean(resultDateError) || Boolean(kidCountError)}
-          >
-            {saving
-              ? t("breeding.form.saving")
-              : formError
-                ? t("breeding.ultrasound.retrySubmit")
-                : t("breeding.ultrasound.submit")}
-          </Button>
-        </DialogFooter>
+          {/* Disabled while the save is in flight: handleSubmit froze the
+              values at the click, so a change made now would not be in the
+              request, yet the dialog would close showing it. */}
+          <fieldset disabled={saving} className="space-y-4">
+            <fieldset
+              className="space-y-2"
+              aria-describedby={errors.result ? `${idPrefix}-result-error` : undefined}
+            >
+              <legend className="mb-2 text-sm font-medium">
+                {t("breeding.scan.result.legend")}
+              </legend>
+              <div className="grid gap-2 sm:grid-cols-3">
+                {SCAN_RESULTS.map(({ value, labelKey }) => (
+                  <label
+                    key={value}
+                    className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border p-2.5 text-sm font-medium transition has-[input:checked]:border-primary has-[input:checked]:bg-primary/5"
+                  >
+                    <input
+                      type="radio"
+                      value={value}
+                      data-testid={`scan-result-${value}`}
+                      className="accent-primary"
+                      {...register("result", {
+                        onChange: (event: { target: { value: string } }) =>
+                          answerChanged(event.target.value),
+                      })}
+                    />
+                    {t(labelKey)}
+                  </label>
+                ))}
+              </div>
+              {errors.result && (
+                <p id={`${idPrefix}-result-error`} role="alert" className="text-sm text-destructive">
+                  {errors.result.message}
+                </p>
+              )}
+            </fieldset>
+            {result === UltrasoundInResult.PREGNANT && (
+              <fieldset
+                className="space-y-2"
+                aria-describedby={errors.kidCount ? `${idPrefix}-kid-count-error` : undefined}
+              >
+                <legend className="mb-2 text-sm font-medium">
+                  {t("breeding.ultrasound.youngCountLabel", {
+                    young: t("breeding.noun.youngCap"),
+                  })}
+                </legend>
+                <div className="flex gap-2">
+                  {detectedOptions.map((count) => (
+                    <label
+                      key={count}
+                      className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-3 text-sm font-medium tabular-nums has-[input:checked]:border-primary has-[input:checked]:bg-primary/5"
+                    >
+                      <input
+                        type="radio"
+                        value={count}
+                        data-testid={`scan-kid-count-${count}`}
+                        className="accent-primary"
+                        {...register("kidCount")}
+                      />
+                      {count}
+                    </label>
+                  ))}
+                </div>
+                {errors.kidCount && (
+                  <p
+                    id={`${idPrefix}-kid-count-error`}
+                    role="alert"
+                    className="text-sm text-destructive"
+                  >
+                    {errors.kidCount.message}
+                  </p>
+                )}
+              </fieldset>
+            )}
+            <div className="space-y-1.5">
+              <Label htmlFor={`ultrasound-result-date-${record.id}`}>
+                {t("breeding.ultrasound.resultDateLabel")}
+              </Label>
+              <Input
+                id={`ultrasound-result-date-${record.id}`}
+                type="date"
+                min={scanDateMin}
+                max={farmToday()}
+                required
+                aria-invalid={Boolean(errors.date) || undefined}
+                aria-describedby={
+                  errors.date
+                    ? `ultrasound-result-date-${record.id}-error`
+                    : result === UltrasoundInResult.NOT_PREGNANT
+                      ? `${idPrefix}-negative-explainer`
+                      : undefined
+                }
+                {...register("date", {
+                  onChange: (event: { target: { value: string } }) =>
+                    followScanDate(getValues("result"), event.target.value),
+                })}
+              />
+              {errors.date && (
+                <p
+                  id={`ultrasound-result-date-${record.id}-error`}
+                  role="alert"
+                  className="text-sm text-destructive"
+                >
+                  {errors.date.message}
+                </p>
+              )}
+              {result === UltrasoundInResult.NOT_PREGNANT && (
+                <p
+                  id={`${idPrefix}-negative-explainer`}
+                  data-testid="scan-negative-explainer"
+                  className="text-xs text-muted-foreground"
+                >
+                  {t("breeding.ultrasound.dateExplainer", {
+                    date: formatDate(record.ultrasound_date),
+                    days: EARLIEST_RETURN_TO_HEAT_DAYS,
+                    female: t("breeding.noun.female"),
+                  })}
+                </p>
+              )}
+            </div>
+            {result === UltrasoundInResult.INCONCLUSIVE && (
+              <div className="space-y-1.5">
+                <Label htmlFor={`${idPrefix}-recheck-on`}>{t("breeding.scan.recheckOn")}</Label>
+                <Input
+                  id={`${idPrefix}-recheck-on`}
+                  type="date"
+                  min={scanDate ? addDays(scanDate, 1) : undefined}
+                  max={latestRecheck}
+                  required
+                  aria-invalid={Boolean(errors.recheckOn) || undefined}
+                  aria-describedby={
+                    errors.recheckOn
+                      ? `${idPrefix}-recheck-on-error ${idPrefix}-recheck-hint`
+                      : `${idPrefix}-recheck-hint`
+                  }
+                  {...register("recheckOn")}
+                />
+                {errors.recheckOn && (
+                  <p
+                    id={`${idPrefix}-recheck-on-error`}
+                    role="alert"
+                    className="text-sm text-destructive"
+                  >
+                    {errors.recheckOn.message}
+                  </p>
+                )}
+                <p id={`${idPrefix}-recheck-hint`} className="text-xs text-muted-foreground">
+                  {t("breeding.scan.recheckHint", {
+                    days: RECHECK_DEFAULT_DAYS,
+                    date: formatDate(latestRecheck),
+                    max: RECHECK_LATEST_GESTATION_DAY,
+                  })}
+                </p>
+              </div>
+            )}
+          </fieldset>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
+              {t("common.cancel")}
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving
+                ? t("breeding.form.saving")
+                : formError
+                  ? t("breeding.ultrasound.retrySubmit")
+                  : t("breeding.ultrasound.submit")}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

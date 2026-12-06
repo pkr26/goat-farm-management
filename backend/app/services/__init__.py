@@ -94,6 +94,7 @@ from .animals import (
 )
 from .breeding import (
     BreedingChronologyError,
+    RecheckDateError,
     breeding_candidate_counts,
     breeding_candidate_page,
     breeding_weights_as_of,
@@ -106,6 +107,7 @@ from .breeding import (
     pregnancy_bucket_for,
     record_ultrasound_result,
     record_unrecorded_service_pregnancy,
+    schedule_recheck,
     schedule_remaining_pregnancy_moves,
     sire_in_herd_on,
 )
@@ -237,6 +239,7 @@ __all__ = [
     "LitterSizeError",
     "ManualTaskCapacityError",
     "PurchaseBatch",
+    "RecheckDateError",
     "RequiredIdempotencyKey",
     "RetentionSummary",
     "Role",
@@ -308,6 +311,7 @@ __all__ = [
     "resolve_personal_task_role_fallback",
     "run_retention_sweep",
     "schedule_quarantine_tasks",
+    "schedule_recheck",
     "schedule_remaining_pregnancy_moves",
     "set_daily_kg_per_head",
     "sire_in_herd_on",

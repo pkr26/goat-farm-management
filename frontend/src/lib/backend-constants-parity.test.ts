@@ -15,6 +15,7 @@ import {
   PREGNANCY_LATE_DAY,
   PREPARTUM_MOVE_LEAD_DAYS,
 } from "./pregnancy-estimate";
+import { RECHECK_DEFAULT_DAYS, RECHECK_LATEST_GESTATION_DAY } from "./pregnancy-recheck";
 
 const backendConstant = (file: string, name: string): number => {
   const source = readFileSync(
@@ -53,6 +54,23 @@ describe("frontend mirrors of backend constants", () => {
     );
     expect(MIN_CONFIRMATION_GESTATION_DAYS).toBe(
       backendConstant("services/breeding.py", "MIN_CONFIRMATION_GESTATION_DAYS"),
+    );
+  });
+
+  it("the planned pregnancy check day matches the species profile (breeding-04)", () => {
+    // firstPlannedCheckDate() floors Pregnant and Not sure at this day, as
+    // first_planned_check_date() does on the server.
+    expect(farmVocabulary.facts.pregnancyCheckDays).toBe(
+      backendConstant("models/species.py", "pregnancy_check_after_service_days"),
+    );
+  });
+
+  it("the pregnancy recheck's numbers match the breeding service (breeding-04)", () => {
+    expect(RECHECK_DEFAULT_DAYS).toBe(
+      backendConstant("services/breeding.py", "RECHECK_DEFAULT_DAYS"),
+    );
+    expect(RECHECK_LATEST_GESTATION_DAY).toBe(
+      backendConstant("services/breeding.py", "RECHECK_LATEST_GESTATION_DAY"),
     );
   });
 });

@@ -25,6 +25,7 @@ import { LANGUAGE_STORAGE_KEY, LanguageProvider } from "@/lib/i18n";
 import { TE_PEN } from "@/lib/i18n/te-glossary";
 import { server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { chooseEventType } from "@/test/explicit-choices";
 
 import HealthPage from "./page";
 
@@ -170,7 +171,10 @@ describe("HealthPage herd round recorded in sets, independent (health-05)", () =
     renderWithProviders(<HealthPage />);
     await screen.findByText("Event log");
     await user.click(await screen.findByRole("button", { name: "Add event" }));
-    return screen.findByRole("dialog", { name: "Add health event" });
+    const dialog = await screen.findByRole("dialog", { name: "Add health event" });
+    // breeding-04: the record type is chosen (Vaccination was the old default).
+    await chooseEventType(user, dialog);
+    return dialog;
   }
 
   async function linkRound(user: User, dialog: HTMLElement) {

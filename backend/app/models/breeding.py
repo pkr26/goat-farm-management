@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
     CheckConstraint,
@@ -16,12 +16,14 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ..db import Base
 from ..utils import utcnow
 from .constants import PREGNANCY_LOSS_CAUSES
 from .enums import (
+    BreedingAuditAction,
     BreedingMethod,
     BreedingOutcome,
     KiddingEase,
@@ -252,6 +254,108 @@ class BreedingRecord(Base):
         foreign_keys="KiddingRecord.breeding_record_id",
         uselist=False,
     )
+
+
+class BreedingRecordAudit(Base):
+    """Append-only history of a breeding record's pregnancy-check facts
+    (breeding-04).
+
+    RECHECK_SCHEDULED: a check that could not tell (an inconclusive scan,
+    ``evidence_date``) moved the planned check to ``recheck_on``; the record
+    stayed PENDING. ``previous_values`` keeps the planned date it replaced and
+    the ULTRASOUND duties it closed. RESULT_CORRECTED is reserved for the
+    owner's audited correction of a recorded result (phase B; nothing writes
+    it yet), with its required reason and the later open service it may close
+    (``superseded_record_id``).
+
+    The trigger installed by revision f2a4c6e8b0d3 refuses every UPDATE and
+    every DELETE while the record it describes still exists, so the history
+    leaves only with its record (a farm purge deletes breeding records, and
+    these rows go with them through the cascading foreign keys).
+    """
+
+    __tablename__ = "breeding_record_audit"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["farm_id", "breeding_record_id"],
+            ["breeding_records.farm_id", "breeding_records.id"],
+            name="fk_breeding_record_audit_record",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["farm_id", "superseded_record_id"],
+            ["breeding_records.farm_id", "breeding_records.id"],
+            name="fk_breeding_record_audit_superseded",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            f"action IN ({sql_in_values(BreedingAuditAction)})",
+            name="ck_breeding_record_audit_action",
+        ),
+        CheckConstraint(
+            f"from_outcome IN ({sql_in_values(BreedingOutcome)})",
+            name="ck_breeding_record_audit_from_outcome",
+        ),
+        CheckConstraint(
+            f"to_outcome IN ({sql_in_values(BreedingOutcome)})",
+            name="ck_breeding_record_audit_to_outcome",
+        ),
+        CheckConstraint(
+            "jsonb_typeof(previous_values) = 'object'",
+            name="ck_breeding_record_audit_previous_values",
+        ),
+        CheckConstraint(
+            "reason IS NULL OR (btrim(reason) <> '' AND char_length(reason) <= 4000)",
+            name="ck_breeding_record_audit_reason",
+        ),
+        # A recheck leaves the record open and names its new check day, after
+        # the scan that could not tell; a correction names why.
+        CheckConstraint(
+            "(action = 'RECHECK_SCHEDULED' AND from_outcome = 'PENDING' "
+            "AND to_outcome = 'PENDING' AND recheck_on IS NOT NULL "
+            "AND recheck_on > evidence_date AND superseded_record_id IS NULL) OR "
+            "(action = 'RESULT_CORRECTED' AND recheck_on IS NULL AND reason IS NOT NULL)",
+            name="ck_breeding_record_audit_shape",
+        ),
+        CheckConstraint(
+            "superseded_record_id IS NULL OR superseded_record_id <> breeding_record_id",
+            name="ck_breeding_record_audit_superseded_other",
+        ),
+        Index(
+            "ix_breeding_record_audit_farm_record",
+            "farm_id",
+            "breeding_record_id",
+            "id",
+        ),
+        Index(
+            "ix_breeding_record_audit_farm_superseded",
+            "farm_id",
+            "superseded_record_id",
+            postgresql_where=text("superseded_record_id IS NOT NULL"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farms.id"))
+    breeding_record_id: Mapped[int]
+    action: Mapped[str] = mapped_column(String(20))
+    from_outcome: Mapped[str] = mapped_column(String(20))
+    to_outcome: Mapped[str] = mapped_column(String(20))
+    # The facts the action replaced (a recheck: the planned check date and
+    # the closed duties' ids), as JSON-safe values.
+    previous_values: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, default=dict, server_default=text("'{}'::jsonb")
+    )
+    # The day of the observation the action rests on (a recheck: the scan
+    # that could not tell).
+    evidence_date: Mapped[date]
+    recheck_on: Mapped[date | None]
+    reason: Mapped[str | None] = mapped_column(Text)
+    actor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    acted_at: Mapped[datetime] = mapped_column(
+        default=utcnow, server_default=text("timezone('UTC', now())")
+    )
+    superseded_record_id: Mapped[int | None]
 
 
 class KiddingRecord(Base):

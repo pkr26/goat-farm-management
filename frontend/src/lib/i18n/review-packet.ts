@@ -335,6 +335,28 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   // the dispense dialog's way to mix more after a ready-mix shortage.
   "worker.unknownError",
   "feeding.dispense.mixFeed",
+  // breeding-04 (UI-024): the pregnancy check's three answers and its
+  // recheck, and no pre-selected answer on a kidding or health record. The
+  // recheck duty's title (taskGen.pregnancy_recheck) is in the duty titles.
+  "breeding.scan.result.legend",
+  "breeding.scan.result.pregnant",
+  "breeding.scan.result.notPregnant",
+  "breeding.scan.result.notSure",
+  "breeding.scan.result.required",
+  "breeding.scan.recheckOn",
+  "breeding.scan.recheckHint",
+  "breeding.scan.validation.recheckRequired",
+  "breeding.scan.validation.recheckAfterScan",
+  "breeding.scan.validation.recheckTooLate",
+  "breeding.scan.validation.recheckClosed",
+  "breeding.scan.validation.notSureTooEarly",
+  "breeding.toast.recheckPlanned",
+  "kidding.form.choose",
+  "kidding.easeRequired",
+  "kidding.kid.sexRequired",
+  "kidding.kid.statusRequired",
+  "health.form.typePlaceholder",
+  "health.form.typeRequired",
 ];
 
 /** One thing the reviewer must look at in one row. */
@@ -445,6 +467,10 @@ const KILO_AGREEMENT =
   "feeding.void.toast ('కిలోలు … చేరింది', or చేరాయి), feeding.void.description " +
   "('కిలోలు … చేరుతుంది', or చేరతాయి) and feeding.dispensedToast ('కిలోలు నమోదైంది', or " +
   "నమోదయ్యాయి) together.";
+
+const NEW_BREEDING_04 =
+  "New in breeding-04 (a pregnancy check answered Pregnant, Not pregnant or Not sure — check " +
+  "again; nothing pre-selected on kidding and health records); no native speaker has read it.";
 
 /** The suspects, in the order the packet lists them. */
 export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
@@ -1258,6 +1284,64 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       "manager. The worker must read it as 'it was not saved: tell the manager'.",
   },
   { key: "feeding.dispense.mixFeed", watch: "కలపండి", note: `${NEW_FRONTEND_02} ${MIX_VERB}` },
+  // ---- breeding-04: the scan's three answers, no pre-filled kidding or health answers ----
+  {
+    key: "taskGen.pregnancy_recheck",
+    watch: "మళ్లీ",
+    note:
+      `${NEW_BREEDING_04} The vet's duty after a scan that could not tell. It follows ` +
+      "taskGen.pregnancy_check ('గర్భ పరీక్ష', 'జత' for bred); check 'మునుపటి స్కాన్‌లో " +
+      "ఖచ్చితంగా తెలియలేదు' reads as 'the last scan was not sure'.",
+  },
+  {
+    key: "breeding.scan.result.notSure",
+    watch: "ఖచ్చితంగా తెలియదు",
+    note:
+      `${NEW_BREEDING_04} The third answer of the scan: the worker must read it as 'the scan ` +
+      "could not tell; check her again', never as 'not pregnant'. The design draft (UI audit) " +
+      "wrote 'తెలియదు, మళ్లీ చూడాలి' without ఖచ్చితంగా.",
+  },
+  { key: "breeding.scan.result.pregnant", note: NEW_BREEDING_04 },
+  { key: "breeding.scan.result.notPregnant", note: NEW_BREEDING_04 },
+  { key: "breeding.scan.result.required", note: NEW_BREEDING_04 },
+  {
+    key: "breeding.scan.recheckHint",
+    watch: "జత తర్వాత",
+    note:
+      `${NEW_BREEDING_04} {days} is 14, {max} is 60 and {date} the last day a recheck may be ` +
+      "planned. 'జత' (bred) follows taskGen.pregnancy_check.",
+  },
+  { key: "breeding.scan.validation.recheckClosed", note: NEW_BREEDING_04 },
+  {
+    key: "breeding.scan.validation.notSureTooEarly",
+    watch: "చాలా ముందే",
+    note:
+      `${NEW_BREEDING_04} Shown when 'Not sure' is chosen for a scan before the planned ` +
+      "pregnancy check ({date}, day {days} = 32 after the service): it must read as 'too early, " +
+      "no scan can show a pregnancy before that check', not as 'not pregnant'. 'జత' (bred) and " +
+      "'గర్భ పరీక్ష' follow taskGen.pregnancy_check.",
+  },
+  { key: "breeding.toast.recheckPlanned", note: NEW_BREEDING_04 },
+  {
+    key: "kidding.easeRequired",
+    watch: "ఈత",
+    note:
+      `${NEW_BREEDING_04} It says ఈత (the farm word for an animal giving birth), while the ` +
+      "field it sits under is 'ప్రసవ సుగమత' (kidding.form.ease) and the catalog's kidding noun " +
+      "is ప్రసవం (kidding.noun.parturition). Pick one word for the crew and change the others " +
+      "with it.",
+  },
+  {
+    key: "kidding.kid.statusRequired",
+    watch: "చనిపోయి పుట్టింది",
+    note:
+      `${NEW_BREEDING_04} It names the three choices in plain words, while the options read ` +
+      "'బతికుంది', 'మృత జననం' and 'మరణించింది' (kidStatus enum labels). Check a worker matches " +
+      "'చనిపోయి పుట్టింది' to 'మృత జననం' and 'తర్వాత చనిపోయింది' to 'మరణించింది', or align " +
+      "the option labels with this sentence.",
+  },
+  { key: "kidding.kid.sexRequired", note: NEW_BREEDING_04 },
+  { key: "health.form.typeRequired", note: NEW_BREEDING_04 },
 ];
 
 /** One row of the packet. */

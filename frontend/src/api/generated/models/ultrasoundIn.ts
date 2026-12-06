@@ -4,9 +4,12 @@
  * Goat Farm Management API
  * OpenAPI spec version: 2.0.0
  */
+import type { UltrasoundInResult } from './ultrasoundInResult';
 
 export interface UltrasoundIn {
-  pregnant: boolean;
+  result?: UltrasoundInResult;
+  pregnant?: boolean | null;
   date?: string | null;
   kid_count?: number | null;
+  recheck_on?: string | null;
 }

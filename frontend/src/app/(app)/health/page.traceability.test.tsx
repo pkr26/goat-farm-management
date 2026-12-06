@@ -18,6 +18,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import type { HealthEventOut, TaskOut } from "@/api/generated/models";
 import { server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { chooseEventType } from "@/test/explicit-choices";
 import { farmToday } from "@/lib/format";
 
 import HealthPage from "./page";
@@ -248,7 +249,10 @@ describe("HealthPage traceability cell and event targets", () => {
     const user = userEvent.setup();
     await renderLoaded();
     await user.click(screen.getByRole("button", { name: "Add event" }));
-    return { user, dialog: await screen.findByRole("dialog") };
+    const dialog = await screen.findByRole("dialog");
+    // breeding-04: the record type is chosen (Vaccination was the old default).
+    await chooseEventType(user, dialog);
+    return { user, dialog };
   }
 
   // ---------- event log: traceability & holds column ----------
@@ -474,6 +478,8 @@ describe("HealthPage traceability cell and event targets", () => {
     await within(screen.getByRole("table")).findByText("PPR vaccine");
     await user.click(screen.getByRole("button", { name: "Add event" }));
     const dialog = await screen.findByRole("dialog");
+    // breeding-04: the record type is chosen (Vaccination was the old default).
+    await chooseEventType(user, dialog);
     await user.click(within(dialog).getByRole("radio", { name: "Whole bucket" }));
     await pickOption(
       user,
@@ -519,6 +525,8 @@ describe("HealthPage traceability cell and event targets", () => {
     renderWithProviders(<HealthPage />);
     const dialog = await screen.findByRole("dialog");
     const user = userEvent.setup();
+    // breeding-04: an animal deep link with no duty chooses no type.
+    await chooseEventType(user, dialog);
 
     await user.click(within(dialog).getByRole("button", { name: "Save event" }));
     await writeStarted;

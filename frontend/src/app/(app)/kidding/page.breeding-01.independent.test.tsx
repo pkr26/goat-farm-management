@@ -24,6 +24,7 @@ import { addDays, farmToday, formatDate } from "@/lib/format";
 import { LANGUAGE_STORAGE_KEY, LanguageProvider, translate } from "@/lib/i18n";
 import { server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { chooseKiddingAnswers } from "@/test/explicit-choices";
 
 import KiddingPage from "./page";
 
@@ -152,6 +153,8 @@ describe("KiddingPage — an estimated-date pregnancy (breeding-01, independent)
   it("caps the window at the confirmation + 200 days and opens on a date it accepts", async () => {
     renderWithProviders(<KiddingPage />);
     const { user, dialog } = await openDialog("Record kidding", "Upcoming (next 30 days)");
+    // breeding-04: the ease and each kid's sex and status are answered.
+    await chooseKiddingAnswers(user, dialog);
 
     const date = within(dialog).getByLabelText(/kidding date/i);
     expect(date).toHaveAttribute("min", CONFIRMED_ON);

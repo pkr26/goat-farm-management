@@ -206,7 +206,10 @@ function buildEventSchema(t: TFn) {
     bucket: z.string().optional(),
     purchase_batch_id: z.string().optional(),
     date: z.string().optional(),
+    // breeding-04 (UI-024): "" until chosen. A health record cannot be
+    // edited, so only a linked duty may pre-select the type (applyTask).
     type: z.enum([
+      "",
       "VACCINE",
       "DEWORMING",
       "TREATMENT",
@@ -265,6 +268,9 @@ function buildEventSchema(t: TFn) {
     // Validate every dependent date against that effective value rather than
     // letting blank-date submissions pass here and fail at the endpoint.
     const eventDate = v.date || farmToday();
+    if (v.type === "") {
+      ctx.addIssue({ code: "custom", path: ["type"], message: t("health.form.typeRequired") });
+    }
     if (v.scope === "animal" && positiveIdString(v.animal_id) === null) {
       ctx.addIssue({ code: "custom", path: ["animal_id"], message: t("health.validation.pickAnimal") });
     }
@@ -434,7 +440,8 @@ function eventDefaults(): EventValues {
     bucket: "",
     purchase_batch_id: "",
     date: farmToday(),
-    type: "VACCINE",
+    // breeding-04 (UI-024): no default type; a linked duty may choose one.
+    type: "",
     product_name: "",
     disease_target: "",
     dose: "",
@@ -474,7 +481,7 @@ function holdsPrefill(current: string | undefined, prefilled: string | undefined
 
 /** hfu-10: the event an unlinked pen review is for. */
 interface PenRepeatReview {
-  type: EventValues["type"];
+  type: Exclude<EventValues["type"], "">;
   /** The event date the review checked (the form's, or the farm's today). */
   date: string;
   /** The product name, trimmed. */
@@ -494,6 +501,8 @@ function penRepeatReview(
 ): PenRepeatReview | null {
   if (values.scope !== "bucket") return null;
   if (values.task_id && values.task_id !== NONE) return null;
+  // No type chosen yet (breeding-04): nothing to review against.
+  if (values.type === "") return null;
   const product = (values.product_name ?? "").trim();
   if (!product) return null;
   return { type: values.type, date: values.date || farmToday(), product, include };
@@ -1003,7 +1012,8 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     if (resetTaskScope && prev.scope && getValues("scope") === prev.scope) {
       changeScope("animal", true);
     }
-    if (prev.type && getValues("type") === prev.type) setValue("type", "VACCINE");
+    // The type the duty chose goes with it: back to no type, never a default.
+    if (prev.type && getValues("type") === prev.type) setValue("type", "");
     if (holdsPrefill(getValues("product_name"), prev.product_name)) {
       setValue("product_name", "");
     }
@@ -1153,6 +1163,9 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     // The record button is disabled while a round edit is pending; this
     // also refuses a programmatic or racing submit of the stale cohort.
     if (roundPanelShown && roundEditPendingRef.current) return;
+    // The schema refuses a record with no type (breeding-04); this narrows it.
+    const eventType = values.type;
+    if (eventType === "") return;
     // hfu-16: a next-due date close to the dose waits for "The vet set this
     // date" (the button waits too), reviews included: the date goes to every
     // animal of a reviewed set.
@@ -1297,7 +1310,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
           : null,
       // hfu-10: a pen treatment is recorded for the date its review checked.
       date: values.date || repeat?.date || null,
-      type: values.type,
+      type: eventType,
       product_name: values.product_name?.trim() || null,
       disease_target: values.disease_target?.trim() || null,
       dose: values.dose?.trim() || null,
@@ -2230,7 +2243,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
               <div className="space-y-1.5">
                 <Label htmlFor="event-type">{t("health.form.typeLabel")}</Label>
                 <Select
-                  value={wType}
+                  value={wType || null}
                   onValueChange={(v) => {
                     penReviewFieldChanged();
                     // hfu-16: the seller's-dose box is for a vaccine or
@@ -2240,8 +2253,15 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                   }}
                   items={eventTypeItems(language)}
                 >
-                  <SelectTrigger id="event-type" className="w-full">
-                    <SelectValue />
+                  <SelectTrigger
+                    id="event-type"
+                    className="w-full"
+                    aria-invalid={Boolean(errors.type) || undefined}
+                    aria-describedby={errors.type ? "event-type-error" : undefined}
+                  >
+                    {/* breeding-04 (UI-024): nothing chosen until the worker
+                        (or a linked duty) chooses. */}
+                    <SelectValue placeholder={t("health.form.typePlaceholder")} />
                   </SelectTrigger>
                   <SelectContent>
                     {EVENT_TYPES.map((t) => (
@@ -2251,6 +2271,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                     ))}
                   </SelectContent>
                 </Select>
+                <FieldError id="event-type-error" message={errors.type?.message} />
               </div>
               {beforePurchaseShown ? (
                 <div className="space-y-1 sm:col-span-2">

@@ -384,16 +384,19 @@ describe("BreedingPage branches", () => {
     "refuses a not-pregnant result %i days after the service",
     async (gapDays) => {
       listPayload.records = [gapRecord(gapDays)];
-      const { dialog } = await openUltrasound(`G-3${gapDays}`);
+      const { user, dialog } = await openUltrasound(`G-3${gapDays}`);
+      // breeding-04: nothing is judged before the operator answers and saves.
+      expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+      await user.click(within(dialog).getByRole("radio", { name: "Not pregnant" }));
+      await user.click(within(dialog).getByRole("button", { name: "Save result" }));
 
-      expect(within(dialog).getByRole("alert")).toHaveTextContent(
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent(
         `A not-pregnant result ${gapDays} days after service is not observable — record it on the service day or the day after, or from day 18 (return to heat).`,
       );
       expect(within(dialog).getByLabelText("Result date *")).toHaveAttribute(
         "aria-invalid",
         "true",
       );
-      expect(within(dialog).getByRole("button", { name: "Save result" })).toBeDisabled();
       expect(ultrasoundBody).toBeNull();
     },
   );
@@ -404,12 +407,13 @@ describe("BreedingPage branches", () => {
       listPayload.records = [gapRecord(gapDays)];
       const { user, dialog } = await openUltrasound(`G-3${gapDays}`);
 
+      await user.click(within(dialog).getByRole("radio", { name: "Not pregnant" }));
       expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
       expect(within(dialog).getByLabelText("Result date *")).not.toHaveAttribute("aria-invalid");
       await user.click(within(dialog).getByRole("button", { name: "Save result" }));
 
       await waitFor(() => expect(ultrasoundBody).not.toBeNull());
-      expect(ultrasoundBody).toEqual({ pregnant: false, date: TODAY, kid_count: null });
+      expect(ultrasoundBody).toEqual({ result: "NOT_PREGNANT", date: TODAY });
     },
   );
 
@@ -420,32 +424,34 @@ describe("BreedingPage branches", () => {
       makeRecord({ id: 210, doe_tag: "G-210", breeding_date: addDays(TODAY, -5), ultrasound_date: TODAY }),
     ];
     const { user, dialog } = await openUltrasound("G-210");
-    await user.click(within(dialog).getByRole("checkbox"));
+    await user.click(within(dialog).getByRole("radio", { name: "Pregnant" }));
+    await user.click(within(dialog).getByRole("radio", { name: "2" }));
 
     // A result on (not after) the planned scan date is in time.
-    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Save result" }));
-
     await waitFor(() => expect(ultrasoundBody).not.toBeNull());
-    expect(ultrasoundBody).toEqual({ pregnant: true, date: TODAY, kid_count: 2 });
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    expect(ultrasoundBody).toEqual({ result: "PREGNANT", date: TODAY, kid_count: 2 });
   });
 
   it("rejects an ultrasound result dated in the future", async () => {
     listPayload.records = [gapRecord(40)];
-    const { dialog } = await openUltrasound("G-340");
+    const { user, dialog } = await openUltrasound("G-340");
+    await user.click(within(dialog).getByRole("radio", { name: "Not pregnant" }));
     fireEvent.change(within(dialog).getByLabelText("Result date *"), {
       target: { value: addDays(TODAY, 1) },
     });
+    await user.click(within(dialog).getByRole("button", { name: "Save result" }));
 
-    expect(within(dialog).getByRole("alert")).toHaveTextContent(
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "Result date can't be in the future",
     );
-    expect(within(dialog).getByRole("button", { name: "Save result" })).toBeDisabled();
     expect(ultrasoundBody).toBeNull();
   });
 
   it("single-flights a double-click on Save result", async () => {
     const { user, dialog } = await openUltrasound();
+    await user.click(within(dialog).getByRole("radio", { name: "Not pregnant" }));
 
     await user.dblClick(within(dialog).getByRole("button", { name: "Save result" }));
 
@@ -454,7 +460,8 @@ describe("BreedingPage branches", () => {
   });
 
   it("ignores a second Save result that lands before the first one renders", async () => {
-    const { dialog } = await openUltrasound();
+    const { user, dialog } = await openUltrasound();
+    await user.click(within(dialog).getByRole("radio", { name: "Not pregnant" }));
     const save = within(dialog).getByRole("button", { name: "Save result" });
 
     // Both clicks are delivered in one commit, so the second still sees an
@@ -479,11 +486,12 @@ describe("BreedingPage branches", () => {
       }),
     );
     const { user, dialog } = await openUltrasound();
+    await user.click(within(dialog).getByRole("radio", { name: "Not pregnant" }));
     await user.click(within(dialog).getByRole("button", { name: "Save result" }));
 
     expect(await within(dialog).findByRole("button", { name: "Saving…" })).toBeDisabled();
     expect(within(dialog).getByLabelText("Result date *")).toBeDisabled();
-    expect(within(dialog).getByRole("checkbox")).toHaveAttribute("aria-disabled", "true");
+    for (const radio of within(dialog).getAllByRole("radio")) expect(radio).toBeDisabled();
 
     await user.keyboard("{Escape}");
     expect(screen.getByRole("dialog", { name: "Ultrasound result" })).toBeInTheDocument();
@@ -759,6 +767,7 @@ describe("BreedingPage branches", () => {
     renderWithProviders(<BreedingPage />);
 
     const dialog = await screen.findByRole("dialog", { name: "Ultrasound result" });
+    await user.click(within(dialog).getByRole("radio", { name: "Not pregnant" }));
     await user.click(within(dialog).getByRole("button", { name: "Save result" }));
     await waitFor(() => expect(ultrasoundBody).not.toBeNull());
 

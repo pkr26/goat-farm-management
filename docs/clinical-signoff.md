@@ -52,6 +52,7 @@ day if the herd is already recorded.
 | [Q12](#q12-calcium-and-phosphorus-for-male-kids-61-to-90-days-old) Male kids 61–90 days old: their ration's Ca:P, about 1.8:1, against the 2.0:1 male floor | No date: the daily ration | Vet | Open |
 | [Q13](#q13-dry-matter-intake-and-reference-weights) Dry-matter intake and reference weights behind every automatic ration | No date: every automatic ration | Nutritionist | Open |
 | [Q14](#q14-does-bought-in-kid-and-pregnancies-from-unrecorded-services) Does bought in kid: pre-kidding dose dates, the quarantine protocol's doses and ration for a pregnant arrival | The first doe recorded pregnant from an off-farm or unrecorded service | Vet, nutritionist | Open |
+| [Q15](#q15-pregnancy-recheck-after-a-scan-that-could-not-tell) Pregnancy recheck: 14 days after a scan that could not tell, no later than day 60 | The first scan recorded "Not sure — check again" | Vet | Open |
 | [Known gap](#known-gap-a-vet-set-next-due-date-on-an-already-primed-animal) Vet date on a primed animal | The first such date | Owner, vet | Open |
 
 ## Replaces items 5 and 6 of the health-03 hand-off
@@ -90,6 +91,8 @@ is [Q5](#q5-hs-and-ccpp-for-kids).
 | `KID_COCCIDIOSIS_CHECK_DAY` | `28` | `backend/app/services/kidding.py` | Carried over |
 | `MIN_CA_P_MALE_RATION` | `2.0` | `backend/app/models/feed_rules.py` | Q11, Q12 |
 | `MIN_CA_P_RATION` | `1.5` | `backend/app/models/feed_rules.py` | Q11, Q12 |
+| `RECHECK_DEFAULT_DAYS` | `14` | `backend/app/services/breeding.py` | Q15 |
+| `RECHECK_LATEST_GESTATION_DAY` | `60` | `backend/app/services/breeding.py` | Q15 |
 <!-- /checked:constants -->
 
 **Seeded vaccine templates** (`VACCINE_TEMPLATES` in `backend/app/seed.py`: the
@@ -746,6 +749,40 @@ born there gets the creep ramp (`recipe_for_context` in `backend/app/models/feed
 **Deadline.** The first doe recorded pregnant from an off-farm or unrecorded service.
 
 **Who decides.** The farm vet (the doses), with a nutritionist (the quarantine ration).
+
+**Answer.** Open.
+
+### Q15. Pregnancy recheck after a scan that could not tell
+
+**Current behaviour.** A pregnancy check now has three answers: Pregnant, Not pregnant,
+or Not sure — check again (breeding-04). Nothing is pre-selected. "Not sure" leaves the
+service open: nothing counts as a failed service, the doe stays where she is, and her
+return-to-heat watch stays open. The current pregnancy-check duty closes, and a new one is
+due `RECHECK_DEFAULT_DAYS` (14) days after the scan, but never later than gestation day
+`RECHECK_LATEST_GESTATION_DAY` (60) (`schedule_recheck` in
+`backend/app/services/breeding.py`). The planned check date moves to the new day, but a
+pregnant result is still accepted from the first planned check (day 32), so a pregnancy seen
+before the recheck day is recorded on the day it was seen. "Not sure" is accepted only from
+the first planned check (day 32): before it no scan can see a pregnancy, and that check is
+itself the next look. From day 60 "Not sure" is refused: by then a scan is expected to answer
+pregnant or not. A doe can be rechecked more than once until then.
+
+The evidence behind the numbers: transabdominal scanning is about 87.5% accurate at days
+25–28 and close to 100% at days 35–38 (Mali et al. 2019), and most accurate after day 45
+(Merck Veterinary Manual). The planned first check stays at day 32
+(`planned_ultrasound_date` in `backend/app/models/helpers.py`).
+
+**Options.**
+
+- Confirm 14 days and day 60.
+- A recheck on a fixed gestation day instead (for example day 45, as the finding
+  recommends), whatever the date of the scan that could not tell.
+- Move the planned first check to day 35–45 for a transabdominal scan, keeping day 30–32
+  for a transrectal probe.
+
+**Deadline.** The first scan recorded "Not sure — check again".
+
+**Who decides.** The farm vet.
 
 **Answer.** Open.
 

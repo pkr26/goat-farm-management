@@ -16,6 +16,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BreedingRecordOut, KiddingRecordOut } from "@/api/generated/models";
 import { permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { chooseKiddingAnswers } from "@/test/explicit-choices";
 import { scoped } from "@/test/toast-scope";
 import { addDays, farmToday, formatDate } from "@/lib/format";
 
@@ -435,13 +436,18 @@ describe("KiddingPage copy and field wiring", () => {
 
   // ---------- record dialog ----------
 
-  async function openDialog() {
+  /** breeding-04: the operator answers the ease and each kid's sex and
+   *  status (the old pre-filled Normal / Female / Alive) unless `answered`
+   *  is false. */
+  async function openDialog({ answered = true }: { answered?: boolean } = {}) {
     const user = userEvent.setup();
     await renderLoaded();
     await user.click(
       desktopScope(card("Upcoming (next 30 days)")).getByRole("button", { name: "Record kidding" }),
     );
-    return { user, dialog: await screen.findByRole("dialog") };
+    const dialog = await screen.findByRole("dialog");
+    if (answered) await chooseKiddingAnswers(user, dialog);
+    return { user, dialog };
   }
 
   it("describes an untagged doe by id and omits an unknown detected-kid count", async () => {

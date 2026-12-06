@@ -136,6 +136,7 @@ import type {
   PurchaseBatchOut,
   ReadinessStatusOut,
   ReadinessUnavailableOut,
+  RecheckIn,
   RecipeListOut,
   RegisterIn,
   ReportsOut,
@@ -5660,6 +5661,14 @@ export const getSubmitUltrasoundApiBreedingRecordIdUltrasoundPostUrl = (recordId
 }
 
 /**
+ * Record a pregnancy check's answer.
+ *
+ * PREGNANT and NOT_PREGNANT (or the legacy ``pregnant`` boolean) close the
+ * service as before. INCONCLUSIVE ("not sure — check again", breeding-04)
+ * keeps it open and plans the next check exactly like POST
+ * /api/breeding/{id}/recheck: the current check duty closes, a new one is
+ * due on ``recheck_on`` (default 14 days after the scan, never after day 60
+ * from the service) and an audit row is written.
  * @summary Submit Ultrasound
  */
 export const submitUltrasoundApiBreedingRecordIdUltrasoundPost = async (recordId: number,
@@ -5721,6 +5730,160 @@ export const useSubmitUltrasoundApiBreedingRecordIdUltrasoundPost = <TError = Er
         TContext
       > => {
       return useMutation(getSubmitUltrasoundApiBreedingRecordIdUltrasoundPostMutationOptions(options), queryClient);
+    }
+
+export type schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse200 = {
+  data: BreedingRecordOut
+  status: 200
+}
+
+export type schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponseSuccess = (schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse200) & {
+  headers: Headers;
+};
+export type schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponseError = (schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse400 | schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse401 | schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse403 | schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse404 | schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse409 | schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse413 | schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse414 | schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse422 | schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse429 | schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse500 | schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse503) & {
+  headers: Headers;
+};
+
+export type schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse = (schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponseSuccess | schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponseError)
+
+export const getSchedulePregnancyRecheckApiBreedingRecordIdRecheckPostUrl = (recordId: number,) => {
+
+
+
+
+  return `/api/breeding/${recordId}/recheck`
+}
+
+/**
+ * A pregnancy check that could not tell: check again later (breeding-04).
+ *
+ * For a service still waiting for its check (PENDING). The current
+ * pregnancy-check duty closes DONE, a new one is due on ``recheck_on``
+ * (default 14 days after the scan ``date``, never after day 60 from the
+ * service), the planned check date moves to it, and a RECHECK_SCHEDULED
+ * audit row keeps the date it replaced and the reason. The service stays
+ * PENDING: nothing counts as a failed service and the doe stays where she
+ * is. 409 for a service already answered, a doe no longer in the herd, or a
+ * scan date not after the last recheck's; 422 for dates outside the window:
+ * a scan before the first planned check (day 32, which is itself the next
+ * look) or from day 60, or a check-again day not after the scan or past
+ * day 60.
+ * @summary Schedule Pregnancy Recheck
+ */
+export const schedulePregnancyRecheckApiBreedingRecordIdRecheckPost = async (recordId: number,
+    recheckIn: RecheckIn, options?: Parameters<typeof customInstance>[1]): Promise<schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse> => {
+
+  return customInstance<schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse>(getSchedulePregnancyRecheckApiBreedingRecordIdRecheckPostUrl(recordId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(recheckIn)
+  }
+);}
+
+
+
+
+
+export const getSchedulePregnancyRecheckApiBreedingRecordIdRecheckPostMutationOptions = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof schedulePregnancyRecheckApiBreedingRecordIdRecheckPost>>, TError,{recordId: number;data: RecheckIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof schedulePregnancyRecheckApiBreedingRecordIdRecheckPost>>, TError,{recordId: number;data: RecheckIn}, TContext> => {
+
+const mutationKey = ['schedulePregnancyRecheckApiBreedingRecordIdRecheckPost'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof schedulePregnancyRecheckApiBreedingRecordIdRecheckPost>>, {recordId: number;data: RecheckIn}> = (props) => {
+          const {recordId,data} = props ?? {};
+
+          return  schedulePregnancyRecheckApiBreedingRecordIdRecheckPost(recordId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SchedulePregnancyRecheckApiBreedingRecordIdRecheckPostMutationResult = NonNullable<Awaited<ReturnType<typeof schedulePregnancyRecheckApiBreedingRecordIdRecheckPost>>>
+    export type SchedulePregnancyRecheckApiBreedingRecordIdRecheckPostMutationBody = RecheckIn
+    export type SchedulePregnancyRecheckApiBreedingRecordIdRecheckPostMutationError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+    /**
+ * @summary Schedule Pregnancy Recheck
+ */
+export const useSchedulePregnancyRecheckApiBreedingRecordIdRecheckPost = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof schedulePregnancyRecheckApiBreedingRecordIdRecheckPost>>, TError,{recordId: number;data: RecheckIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof schedulePregnancyRecheckApiBreedingRecordIdRecheckPost>>,
+        TError,
+        {recordId: number;data: RecheckIn},
+        TContext
+      > => {
+      return useMutation(getSchedulePregnancyRecheckApiBreedingRecordIdRecheckPostMutationOptions(options), queryClient);
     }
 
 export type abortPregnancyApiBreedingRecordIdAbortPostResponse200 = {

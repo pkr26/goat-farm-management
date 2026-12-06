@@ -17,9 +17,11 @@ from ..models import (
     PREGNANCY_LOSS_CAUSES,
     Animal,
     AnimalStatus,
+    BreedingAuditAction,
     BreedingMethod,
     BreedingOutcome,
     BreedingRecord,
+    BreedingRecordAudit,
     Bucket,
     BucketMove,
     Farm,
@@ -58,6 +60,16 @@ class BreedingChronologyError(ValueError):
     A deterministic chronology fact about the request, not a raced lifecycle
     state — routers map it to 422 like every other chronology fence, while
     genuine state conflicts stay 409.
+    """
+
+
+class RecheckDateError(ValueError):
+    """A recheck's scan date or check-again date outside its window
+    (breeding-04): before the service, on or after the last day a recheck
+    may be planned for, or a check-again day not after the scan.
+
+    A deterministic fact about the request's own dates — routers map it to
+    422; a recheck refused by the record's state stays a 409.
     """
 
 
@@ -104,6 +116,17 @@ PRE_KIDDING_BOOSTER_MIN_LEAD_DAYS = 14
 # (transrectal ultrasound from about day 25). A "confirmation" closer to the
 # estimated service date describes no observable pregnancy.
 MIN_CONFIRMATION_GESTATION_DAYS = 25
+
+# breeding-04: a pregnancy check that could not tell (an inconclusive scan) is
+# checked again RECHECK_DEFAULT_DAYS after that scan, and never later than
+# gestation day RECHECK_LATEST_GESTATION_DAY: transabdominal scanning is about
+# 87.5% accurate at days 25-28 and close to certain from day 35-45 (Mali et
+# al. 2019; Merck Vet Manual), so by day 60 a scan answers pregnant or not and
+# the service must not stay open on "not sure". Both numbers are domain
+# choices awaiting the vet's sign-off (docs/clinical-signoff.md, Q15); the
+# frontend mirrors them (frontend/src/lib/pregnancy-recheck.ts).
+RECHECK_DEFAULT_DAYS = 14
+RECHECK_LATEST_GESTATION_DAY = 60
 
 # Buckets a doe may be in when a pregnancy from an off-farm or unrecorded
 # service is recorded: a bought doe still in quarantine, or any doe outside
@@ -1498,17 +1521,25 @@ async def record_ultrasound_result(
                 "of the service and the next heat cannot return before "
                 f"~{EARLIEST_RETURN_TO_HEAT_DAYS} days"
             )
-    if br.ultrasound_date is not None and result_date < br.ultrasound_date:
+    first_check = first_planned_check_date(br)
+    if pregnant and first_check is not None and result_date < first_check:
         # A scan cannot confirm a pregnancy before the planned check window, so
-        # a positive result still has to wait for it. A NEGATIVE result can be
-        # factual much earlier: the heat cycle is ~21 days, and a doe seen back
-        # in standing heat is evidence the service did not hold. Recording that
-        # brings the cycle's check forward to the day it was actually observed
-        # instead of forcing the operator to falsify a day-32 scan date (which
-        # then pushed the true re-service ~12 days late, shifting the expected
-        # kidding date and every duty derived from it).
-        if pregnant:
-            raise ValueError("Ultrasound result cannot predate its planned check date")
+        # a positive result still has to wait for it. The window is the
+        # service's FIRST planned check (day 32): a "not sure" recheck moves
+        # the record's planned check later, never this floor (breeding-04),
+        # so a pregnancy seen between day 32 and the recheck day is recorded
+        # on the day it was seen.
+        raise ValueError("Ultrasound result cannot predate its planned check date")
+    if br.ultrasound_date is not None and result_date < br.ultrasound_date:
+        # A NEGATIVE result can be factual well before the planned check: the
+        # heat cycle is ~21 days, and a doe seen back in standing heat is
+        # evidence the service did not hold. Recording that brings the cycle's
+        # check forward to the day it was actually observed instead of forcing
+        # the operator to falsify a day-32 scan date (which then pushed the
+        # true re-service ~12 days late, shifting the expected kidding date
+        # and every duty derived from it). A positive result reaches here only
+        # after a recheck moved the planned check past the first one; it too
+        # brings the check forward to the day of the scan.
         br.ultrasound_date = result_date
     br.ultrasound_done = True
     br.ultrasound_result_date = result_date
@@ -1585,6 +1616,187 @@ async def record_ultrasound_result(
         await db.flush()
         await _update_cull_candidate(db, doe, failed_limit=profile.failed_services_before_cull)
 
+    await db.flush()
+    return br
+
+
+def first_planned_check_date(br: BreedingRecord) -> date | None:
+    """The service's first planned pregnancy check (breeding-04).
+
+    Every herd service is created with its check planned on
+    ``planned_ultrasound_date`` (day 32), and a "not sure" recheck only ever
+    moves ``ultrasound_date`` later than that day (schedule_recheck refuses a
+    "not sure" scan before it), so the earlier of the two is the check the
+    service was first planned for. It is the earliest day a scan may answer
+    Pregnant or Not sure: before it no scan can see a pregnancy, and the
+    planned check is itself the next look.
+
+    None for a legacy row with no planned check: a pregnant result has no
+    planned check to wait for there, as before breeding-04.
+    """
+    if br.ultrasound_date is None:
+        return None
+    return min(br.ultrasound_date, planned_ultrasound_date(br.breeding_date))
+
+
+def latest_recheck_date(breeding_date: date) -> date:
+    """The last day a pregnancy recheck may be planned for (breeding-04)."""
+    return breeding_date + timedelta(days=RECHECK_LATEST_GESTATION_DAY)
+
+
+def default_recheck_date(breeding_date: date, scan_date: date) -> date:
+    """RECHECK_DEFAULT_DAYS after the scan that could not tell, capped at
+    latest_recheck_date (breeding-04)."""
+    return min(scan_date + timedelta(days=RECHECK_DEFAULT_DAYS), latest_recheck_date(breeding_date))
+
+
+async def schedule_recheck(
+    db: AsyncSession,
+    br: BreedingRecord,
+    *,
+    scan_date: date,
+    recheck_on: date | None,
+    reason: str | None,
+    actor_id: int | None,
+) -> BreedingRecord:
+    """A pregnancy check that could not tell (breeding-04): check again later.
+
+    The service stays PENDING — "not sure" is neither a conception nor a
+    failure, so nothing reaches the cull streak, the heat-cycle count or the
+    doe's pen. The current pregnancy-check duty closes DONE (the scan was
+    done), attributed to the actor; a new one is created on ``recheck_on``
+    (default RECHECK_DEFAULT_DAYS after the scan, never after gestation day
+    RECHECK_LATEST_GESTATION_DAY), and the record's planned check date moves
+    to it. A pregnant result is still accepted from the service's first
+    planned check (first_planned_check_date), so a pregnancy seen before the
+    recheck day is recorded on the day it was seen. The return-to-heat watch
+    stays open: it is answered by the eventual result. A RECHECK_SCHEDULED
+    audit row keeps the planned date it replaced, the duties it closed and
+    the reason.
+
+    "Not sure" is an answer to the planned check or a later scan: a scan
+    dated before the first planned check is refused (RecheckDateError, 422),
+    so the day-32 check is never closed unperformed and no recheck falls on
+    or before it. A scan dated on or after day RECHECK_LATEST_GESTATION_DAY
+    is refused too: by then a scan can tell.
+
+    A scan date that is not after the last recheck's scan is refused (409):
+    it is a replay of a recorded "not sure" (a double submit), or an older
+    observation entered after a newer one.
+
+    The caller holds the doe's and the breeding row's FOR UPDATE locks
+    (animal → breeding → task is the canonical lock order).
+    """
+    if br.outcome != BreedingOutcome.PENDING.value:
+        raise ValueError(
+            "Only a service still waiting for its pregnancy check can be checked again"
+        )
+    doe = await _load_doe(db, br)
+    if doe.status != AnimalStatus.ACTIVE.value:
+        raise ValueError(
+            f"{doe.tag_number} is {doe.status.lower()} — cannot plan another pregnancy check"
+        )
+    latest = latest_recheck_date(br.breeding_date)
+    first_check = first_planned_check_date(br) or planned_ultrasound_date(br.breeding_date)
+    if scan_date < br.breeding_date:
+        raise RecheckDateError("The scan date cannot be before the breeding date")
+    if scan_date < first_check:
+        # Before the first planned check no scan can see a pregnancy, and that
+        # check is already the "check again": a "not sure" now would close it
+        # unperformed and plan a check on a day no scan can tell, from which a
+        # pregnant result would then be accepted. A doe seen back in heat is
+        # recorded as not pregnant instead.
+        raise RecheckDateError(
+            f"The pregnancy check is planned for {first_check.isoformat()} (day "
+            f"{(first_check - br.breeding_date).days} after the service); a scan "
+            "before it cannot be recorded as not sure — wait for that check"
+        )
+    if scan_date >= latest:
+        raise RecheckDateError(
+            f"A pregnancy check can be planned again only until day "
+            f"{RECHECK_LATEST_GESTATION_DAY} after the service ({latest.isoformat()}); "
+            "by then a scan can tell — record pregnant or not pregnant"
+        )
+    target = (
+        recheck_on if recheck_on is not None else default_recheck_date(br.breeding_date, scan_date)
+    )
+    if target <= scan_date:
+        raise RecheckDateError("The next pregnancy check must come after the scan date")
+    if target > latest:
+        raise RecheckDateError(
+            f"Check again no later than {latest.isoformat()} (day "
+            f"{RECHECK_LATEST_GESTATION_DAY} after the service)"
+        )
+    last_scan = await db.scalar(
+        select(func.max(BreedingRecordAudit.evidence_date)).where(
+            BreedingRecordAudit.farm_id == br.farm_id,
+            BreedingRecordAudit.breeding_record_id == br.id,
+            BreedingRecordAudit.action == BreedingAuditAction.RECHECK_SCHEDULED.value,
+        )
+    )
+    if last_scan is not None and scan_date <= last_scan:
+        raise ValueError(
+            f"A recheck was already planned after a scan on {last_scan.isoformat()} — "
+            "record the next check's result, dated after it"
+        )
+
+    closed_task_ids: list[int] = []
+    # Locked + re-checked like record_ultrasound_result: a concurrently
+    # committed close of the duty must survive.
+    for task in await _pending_tasks_for(
+        db,
+        br.farm_id,
+        for_update=True,
+        breeding_record_id=br.id,
+        category=TaskCategory.ULTRASOUND.value,
+    ):
+        if task.status == TaskStatus.PENDING.value:
+            task.status = TaskStatus.DONE.value
+            task.completed_by_id = actor_id
+            task.completed_at = utcnow()
+            _clear_task_rejection(task)
+            closed_task_ids.append(task.id)
+    previous_check = br.ultrasound_date
+    br.ultrasound_date = target
+    await _add_task(
+        db,
+        br.farm_id,
+        _fit_generated_title(
+            "Pregnancy check again: ",
+            doe.tag_number,
+            f" (bred {br.breeding_date.strftime('%d-%m')}; last scan not sure)",
+        ),
+        target,
+        TaskCategory.ULTRASOUND,
+        animal_id=doe.id,
+        breeding_record_id=br.id,
+        title_key="pregnancy_recheck",
+        title_args={
+            "tag": doe.tag_number,
+            "breeding_date": br.breeding_date.isoformat(),
+            "due_date": target.isoformat(),
+        },
+    )
+    clean_reason = (reason or "").strip() or None
+    db.add(
+        BreedingRecordAudit(
+            farm_id=br.farm_id,
+            breeding_record_id=br.id,
+            action=BreedingAuditAction.RECHECK_SCHEDULED.value,
+            from_outcome=BreedingOutcome.PENDING.value,
+            to_outcome=BreedingOutcome.PENDING.value,
+            previous_values={
+                "ultrasound_date": (
+                    previous_check.isoformat() if previous_check is not None else None
+                ),
+                "closed_task_ids": sorted(closed_task_ids),
+            },
+            evidence_date=scan_date,
+            recheck_on=target,
+            reason=clean_reason,
+            actor_id=actor_id,
+        )
+    )
     await db.flush()
     return br
 

@@ -391,6 +391,9 @@ const en = {
   // that name a fixed destination pen get it from the renderer when the
   // payload carries none (lib/task-title.ts DESTINATION_BUCKETS).
   "taskGen.pregnancy_check": "Pregnancy check: {tag} (bred {breeding_date})",
+  // breeding-04: the next check after a scan that could not tell.
+  "taskGen.pregnancy_recheck":
+    "Pregnancy check again: {tag} (bred {breeding_date}; last scan not sure)",
   "taskGen.return_to_heat_watch":
     "Return-to-heat watch: {tag} — days 18–21 post-service; a standing heat means the service failed; record the observation early",
   "taskGen.pre_kidding_vaccine": "Pre-kidding ET+TT vaccine: {tag}",
@@ -658,6 +661,9 @@ const en = {
   "health.form.includeSameDayRepeats": "Include them: this is a second dose the same day",
   "health.form.dateLabel": "Date (defaults to today)",
   "health.form.typeLabel": "Type",
+  // breeding-04 (UI-024): no type is pre-selected; only a linked duty chooses one.
+  "health.form.typePlaceholder": "Choose the type",
+  "health.form.typeRequired": "Choose the type of record.",
   "health.form.productNameLabel": "Product name",
   "health.form.productNamePlaceholder": "e.g. PPR vaccine",
   "health.form.diseaseTargetLabel": "Disease target",
@@ -3474,7 +3480,6 @@ const en = {
   "breeding.ultrasound.resultDateLabel": "Result date *",
   "breeding.ultrasound.dateExplainer":
     "Planned check: {date}. A pregnant result needs that scan. A not-pregnant one is recordable on the service day or the day after (the service was watched and failed), or from day {days} onwards ({female} back in heat) — not in the gap between, where neither is observable. Use the actual historical date for backdated entry.",
-  "breeding.ultrasound.pregnantLabel": "Pregnant — confirmed",
   "breeding.ultrasound.youngCountLabel": "{young} count detected",
   "breeding.ultrasound.submit": "Save result",
   "breeding.ultrasound.retrySubmit": "Retry save result",
@@ -3485,6 +3490,24 @@ const en = {
     "A not-pregnant result {days} days after service is not observable — record it on the service day or the day after, or from day {earliest} (return to heat).",
   "breeding.ultrasound.validation.youngCount": "Select the detected {young} count",
   "breeding.toast.ultrasoundSaved": "Ultrasound result saved.",
+  // breeding-04 (UI-024): the scan's three answers, none pre-selected.
+  "breeding.scan.result.legend": "Scan result *",
+  "breeding.scan.result.pregnant": "Pregnant",
+  "breeding.scan.result.notPregnant": "Not pregnant",
+  "breeding.scan.result.notSure": "Not sure — check again",
+  "breeding.scan.result.required": "Choose the scan result.",
+  "breeding.scan.recheckOn": "Check again on",
+  "breeding.scan.recheckHint":
+    "Usually {days} days after this scan, and no later than {date} (day {max} after the service).",
+  "breeding.scan.validation.recheckRequired": "Choose the day to check again.",
+  "breeding.scan.validation.recheckAfterScan": "Check again on a day after the scan.",
+  "breeding.scan.validation.recheckTooLate":
+    "Check again no later than {date} (day {days} after the service).",
+  "breeding.scan.validation.recheckClosed":
+    "By day {days} a scan can tell — choose Pregnant or Not pregnant.",
+  "breeding.scan.validation.notSureTooEarly":
+    "Too early: no scan can tell before the pregnancy check on {date} (day {days} after the service).",
+  "breeding.toast.recheckPlanned": "Saved as not sure — check again on {date}.",
   "breeding.loss.title": "Record pregnancy loss",
   "breeding.loss.description":
     "{female} {doeTag} · bred {date}. This closes the pregnancy and retains an auditable reason.",
@@ -3616,6 +3639,11 @@ const en = {
   "kidding.history.navelNo": "navel dipped no",
   "kidding.history.damRejected": "dam rejected",
   "kidding.form.ease": "Ease",
+  // breeding-04 (UI-024): ease, sex and status start unselected.
+  "kidding.form.choose": "Choose",
+  "kidding.easeRequired": "Choose how the birth went.",
+  "kidding.kid.sexRequired": "Choose male or female.",
+  "kidding.kid.statusRequired": "Choose alive, stillborn or died.",
   "kidding.form.placenta": "Placenta passed",
   "kidding.form.notRecorded": "Not recorded",
   "kidding.form.mastitis": "Mastitis suspected",

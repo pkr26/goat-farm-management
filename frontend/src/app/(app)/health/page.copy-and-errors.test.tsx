@@ -20,6 +20,7 @@ import type {
 } from "@/api/generated/models";
 import { server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { chooseEventType } from "@/test/explicit-choices";
 import { addDays, farmToday } from "@/lib/format";
 
 import HealthPage from "./page";
@@ -255,7 +256,10 @@ describe("HealthPage copy and error wiring", () => {
     renderWithProviders(<HealthPage />);
     await screen.findByText("Event log");
     await user.click(await screen.findByRole("button", { name: "Add event" }));
-    return { user, dialog: await screen.findByRole("dialog", { name: "Add health event" }) };
+    const dialog = await screen.findByRole("dialog", { name: "Add health event" });
+    // breeding-04: the record type is chosen (Vaccination was the old default).
+    await chooseEventType(user, dialog);
+    return { user, dialog };
   }
 
   async function openAdvanced(user: User, dialog: HTMLElement) {
@@ -455,8 +459,11 @@ describe("HealthPage copy and error wiring", () => {
     window.history.replaceState({}, "", "/health?animal_id=3");
     renderWithProviders(<HealthPage />);
     const dialog = await screen.findByRole("dialog", { name: "Add health event" });
+    const user = userEvent.setup();
+    // breeding-04: an animal deep link with no duty chooses no type.
+    await chooseEventType(user, dialog);
 
-    await userEvent.setup().click(within(dialog).getByRole("button", { name: "Save event" }));
+    await user.click(within(dialog).getByRole("button", { name: "Save event" }));
 
     await waitFor(() => expect(postBody).not.toBeNull());
     await waitFor(() => expect(replaceMock).toHaveBeenCalledWith("/health"));

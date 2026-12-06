@@ -138,7 +138,8 @@ PRE_KIDDING = "ET + TT pre-kidding"
 # hfu-18 added the ration decisions Q11-Q13 after Q10.
 # breeding-01 added Q14 (does bought in kid: pre-kidding dates, the
 # quarantine protocol's doses and ration).
-DECISION_IDS = (*(f"Q{number}" for number in range(1, 15)), "Known gap")
+# breeding-04 added Q15 (the pregnancy recheck after a scan that could not tell).
+DECISION_IDS = (*(f"Q{number}" for number in range(1, 16)), "Known gap")
 
 
 # ---------------------------------------------------------------------------

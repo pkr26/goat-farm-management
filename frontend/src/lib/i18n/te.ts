@@ -488,6 +488,8 @@ const te: Partial<Record<MessageKey, string>> = {
 
   // ---------- generated duty titles (taskGen) ----------
   "taskGen.pregnancy_check": "గర్భ పరీక్ష: {tag} (జత {breeding_date})",
+  "taskGen.pregnancy_recheck":
+    "గర్భ పరీక్ష మళ్లీ: {tag} (జత {breeding_date}; మునుపటి స్కాన్‌లో ఖచ్చితంగా తెలియలేదు)",
   "taskGen.return_to_heat_watch":
     "మళ్లీ ఎదకు వస్తుందేమో గమనించండి: {tag} — జత అయిన తర్వాత 18–21 రోజుల్లో; మళ్లీ ఎదకు వచ్చి మేకపోతును ఎక్కనిస్తే జత విఫలమైంది; చూసినది వెంటనే నమోదు చేయండి",
   "taskGen.pre_kidding_vaccine": "ప్రసూతికి ముందు ET+TT టీకా: {tag}",
@@ -723,6 +725,8 @@ const te: Partial<Record<MessageKey, string>> = {
   "health.form.includeSameDayRepeats": "వాటినీ చేర్చండి: ఇది అదే రోజు రెండో మోతాదు",
   "health.form.dateLabel": "తేదీ (ఖాళీ ఉంటే ఈ రోజు)",
   "health.form.typeLabel": "రకం",
+  "health.form.typePlaceholder": "రకం ఎంచుకోండి",
+  "health.form.typeRequired": "నమోదు రకాన్ని ఎంచుకోండి.",
   "health.form.productNameLabel": "మందు పేరు",
   "health.form.productNamePlaceholder": "ఉదా: PPR టీకా",
   "health.form.diseaseTargetLabel": "లక్ష్య వ్యాధి",
@@ -3379,7 +3383,6 @@ const te: Partial<Record<MessageKey, string>> = {
   "breeding.ultrasound.resultDateLabel": "ఫలిత తేదీ *",
   "breeding.ultrasound.dateExplainer":
     "ప్రణాళిక తనిఖీ: {date}. గర్భం ఫలితానికి ఆ స్కాన్ అవసరం. గర్భం లేని ఫలితం సేవ రోజున లేదా మరుసటి రోజు నమోదు చేయవచ్చు (సేవ గమనించబడి విఫలమైంది), లేదా {days} రోజు నుండి ({female} మళ్లీ ఎదకు వస్తుంది) — వాటి మధ్య ఖాళీలో కాదు, ఎందుకంటే అక్కడ రెండూ గమనించలేము. బ్యాక్‌డేటెడ్ ఎంట్రీకి అసలు చారిత్రక తేదీ వాడండి.",
-  "breeding.ultrasound.pregnantLabel": "గర్భం — ధృవీకరించబడింది",
   "breeding.ultrasound.youngCountLabel": "{young} సంఖ్య గుర్తించబడింది",
   "breeding.ultrasound.submit": "ఫలితం సేవ్ చేయండి",
   "breeding.ultrasound.retrySubmit": "ఫలితం సేవ్ మళ్లీ ప్రయత్నించండి",
@@ -3390,6 +3393,23 @@ const te: Partial<Record<MessageKey, string>> = {
     "సేవ తర్వాత {days} రోజులకు గర్భం లేని ఫలితం గమనించలేనిది — దాన్ని సేవ రోజున లేదా మరుసటి రోజు, లేదా {earliest} రోజు నుండి (మళ్లీ ఎదకు రావడం) నమోదు చేయండి.",
   "breeding.ultrasound.validation.youngCount": "గుర్తించిన {young} సంఖ్య ఎంచుకోండి",
   "breeding.toast.ultrasoundSaved": "అల్ట్రాసౌండ్ ఫలితం సేవ్ అయింది.",
+  "breeding.scan.result.legend": "స్కాన్ ఫలితం *",
+  "breeding.scan.result.pregnant": "గర్భం ఉంది",
+  "breeding.scan.result.notPregnant": "గర్భం లేదు",
+  "breeding.scan.result.notSure": "ఖచ్చితంగా తెలియదు — మళ్లీ చూడాలి",
+  "breeding.scan.result.required": "స్కాన్ ఫలితాన్ని ఎంచుకోండి.",
+  "breeding.scan.recheckOn": "మళ్లీ చూడాల్సిన తేదీ",
+  "breeding.scan.recheckHint":
+    "సాధారణంగా ఈ స్కాన్ తర్వాత {days} రోజులకు; {date} (జత తర్వాత {max}వ రోజు) దాటకూడదు.",
+  "breeding.scan.validation.recheckRequired": "మళ్లీ చూడాల్సిన తేదీ ఎంచుకోండి.",
+  "breeding.scan.validation.recheckAfterScan": "మళ్లీ చూడాల్సిన తేదీ స్కాన్ తేదీ తర్వాత ఉండాలి.",
+  "breeding.scan.validation.recheckTooLate":
+    "{date} (జత తర్వాత {days}వ రోజు) లోపే మళ్లీ చూడాలి.",
+  "breeding.scan.validation.recheckClosed":
+    "{days}వ రోజుకి స్కాన్‌లో తెలిసిపోతుంది — గర్భం ఉంది లేదా గర్భం లేదు ఎంచుకోండి.",
+  "breeding.scan.validation.notSureTooEarly":
+    "ఇది చాలా ముందే: {date}న (జత తర్వాత {days}వ రోజు) జరిగే గర్భ పరీక్షకు ముందు ఏ స్కాన్‌లోనూ గర్భం తెలియదు.",
+  "breeding.toast.recheckPlanned": "ఖచ్చితంగా తెలియదు అని నమోదైంది — {date}న మళ్లీ చూడాలి.",
   "breeding.loss.title": "గర్భ నష్టం నమోదు చేయండి",
   "breeding.loss.description":
     "{female} {doeTag} · {date} న సంభోగం. ఇది గర్భాన్ని మూసివేసి, ధృవీకరించగల కారణాన్ని నిలుపుతుంది.",
@@ -3521,6 +3541,11 @@ const te: Partial<Record<MessageKey, string>> = {
   "kidding.history.navelNo": "బొడ్డు తాడు అయోడిన్‌లో ముంచలేదు",
   "kidding.history.damRejected": "తల్లి తిరస్కరించింది",
   "kidding.form.ease": "ప్రసవ సుగమత",
+  "kidding.form.choose": "ఎంచుకోండి",
+  "kidding.easeRequired": "ఈత ఎలా జరిగిందో ఎంచుకోండి.",
+  "kidding.kid.sexRequired": "మగ లేదా ఆడ ఎంచుకోండి.",
+  "kidding.kid.statusRequired":
+    "బతికి ఉంది, చనిపోయి పుట్టింది లేదా తర్వాత చనిపోయింది — ఎంచుకోండి.",
   "kidding.form.placenta": "మాయ పడింది",
   "kidding.form.notRecorded": "నమోదు కాలేదు",
   "kidding.form.mastitis": "పొదుగు వాపు (మాస్టైటిస్) అనుమానం",

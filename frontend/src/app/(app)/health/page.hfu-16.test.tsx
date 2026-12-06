@@ -24,6 +24,7 @@ import { LANGUAGE_STORAGE_KEY, LanguageProvider, translate } from "@/lib/i18n";
 import { NEXT_DUE_SHORT_GAP_DETAIL } from "@/lib/server-error-phrases";
 import { server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { chooseEventType, chooseEventTypeTelugu } from "@/test/explicit-choices";
 
 import HealthPage from "./page";
 
@@ -145,6 +146,8 @@ describe("HealthPage recording doses (hfu-16)", () => {
     await screen.findByText("Event log");
     await user.click(screen.getByRole("button", { name: "Add event" }));
     const dialog = await screen.findByRole("dialog");
+    // breeding-04: the record type is chosen (Vaccination was the old default).
+    await chooseEventType(user, dialog);
     await pickOption(user, within(dialog).getByRole("button", { name: "Animal *" }), /G-003/);
     return { user, dialog };
   }
@@ -386,6 +389,8 @@ describe("HealthPage recording doses (hfu-16)", () => {
       </LanguageProvider>,
     );
     const dialog = await screen.findByRole("dialog", { name: TE("health.form.title") });
+    // breeding-04: an animal deep link with no duty chooses no type.
+    await chooseEventTypeTelugu(user, dialog);
     expect(
       within(dialog).getByRole("checkbox", { name: TE("health.form.givenBeforePurchase") }),
     ).toBeInTheDocument();

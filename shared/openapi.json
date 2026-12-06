@@ -5850,6 +5850,7 @@
           "breeding"
         ],
         "summary": "Submit Ultrasound",
+        "description": "Record a pregnancy check's answer.\n\nPREGNANT and NOT_PREGNANT (or the legacy ``pregnant`` boolean) close the\nservice as before. INCONCLUSIVE (\"not sure \u2014 check again\", breeding-04)\nkeeps it open and plans the next check exactly like POST\n/api/breeding/{id}/recheck: the current check duty closes, a new one is\ndue on ``recheck_on`` (default 14 days after the scan, never after day 60\nfrom the service) and an audit row is written.",
         "operationId": "submit_ultrasound_api_breeding__record_id__ultrasound_post",
         "security": [
           {
@@ -5882,6 +5883,189 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/UltrasoundIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BreedingRecordOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/breeding/{record_id}/recheck": {
+      "post": {
+        "tags": [
+          "breeding"
+        ],
+        "summary": "Schedule Pregnancy Recheck",
+        "description": "A pregnancy check that could not tell: check again later (breeding-04).\n\nFor a service still waiting for its check (PENDING). The current\npregnancy-check duty closes DONE, a new one is due on ``recheck_on``\n(default 14 days after the scan ``date``, never after day 60 from the\nservice), the planned check date moves to it, and a RECHECK_SCHEDULED\naudit row keeps the date it replaced and the reason. The service stays\nPENDING: nothing counts as a failed service and the doe stays where she\nis. 409 for a service already answered, a doe no longer in the herd, or a\nscan date not after the last recheck's; 422 for dates outside the window:\na scan before the first planned check (day 32, which is itself the next\nlook) or from day 60, or a check-again day not after the scan or past\nday 60.",
+        "operationId": "schedule_pregnancy_recheck_api_breeding__record_id__recheck_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "record_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Record Id"
+            }
+          },
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecheckIn"
               }
             }
           }
@@ -35147,6 +35331,50 @@
         ],
         "title": "ReadinessUnavailableOut"
       },
+      "RecheckIn": {
+        "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "recheck_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recheck On"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "RecheckIn",
+        "description": "A pregnancy check that could not tell: check again later (breeding-04)."
+      },
       "RecipeListOut": {
         "properties": {
           "recipes": {
@@ -40196,8 +40424,31 @@
       },
       "UltrasoundIn": {
         "properties": {
+          "result": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "PREGNANT",
+                  "NOT_PREGNANT",
+                  "INCONCLUSIVE"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
           "pregnant": {
-            "type": "boolean",
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Pregnant"
           },
           "date": {
@@ -40224,13 +40475,22 @@
               }
             ],
             "title": "Kid Count"
+          },
+          "recheck_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recheck On"
           }
         },
         "additionalProperties": false,
         "type": "object",
-        "required": [
-          "pregnant"
-        ],
         "title": "UltrasoundIn"
       },
       "UnrecordedServicePregnancyIn": {

@@ -723,7 +723,8 @@ describe("BreedingPage mutation hardening", () => {
       within(rowOf("Pending")).getByRole("button", { name: "Ultrasound result" }),
     );
     const dialog = await screen.findByRole("dialog", { name: "Ultrasound result" });
-    await user.click(within(dialog).getByRole("checkbox"));
+    await user.click(within(dialog).getByRole("radio", { name: "Pregnant" }));
+    await user.click(within(dialog).getByRole("radio", { name: "2" }));
     await user.click(within(dialog).getByRole("button", { name: "Save result" }));
     await waitFor(() => expect(resolvePost).toBeDefined());
 

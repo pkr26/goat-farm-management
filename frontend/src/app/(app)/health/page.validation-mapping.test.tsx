@@ -14,6 +14,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import type { AnimalOut, HealthEventOut, TaskOut } from "@/api/generated/models";
 import { server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { chooseEventType } from "@/test/explicit-choices";
 import { farmToday } from "@/lib/format";
 
 import HealthPage from "./page";
@@ -225,7 +226,10 @@ describe("HealthPage 422 field mapping", () => {
     renderWithProviders(<HealthPage />);
     await screen.findByText("Event log");
     await user.click(screen.getByRole("button", { name: "Add event" }));
-    return { user, dialog: await screen.findByRole("dialog") };
+    const dialog = await screen.findByRole("dialog");
+    // breeding-04: the record type is chosen (Vaccination was the old default).
+    await chooseEventType(user, dialog);
+    return { user, dialog };
   }
 
   async function saveWith422(

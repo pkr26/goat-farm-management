@@ -24,6 +24,7 @@ import { LANGUAGE_STORAGE_KEY, LanguageProvider } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
 import { server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { chooseEventTypeTelugu } from "@/test/explicit-choices";
 
 import HealthPage from "./page";
 
@@ -396,6 +397,8 @@ describe("HealthPage pen treatment recorded in sets (hfu-10)", () => {
     await screen.findByText("నమోదుల చిట్టా");
     await user.click(await screen.findByRole("button", { name: "నమోదు చేర్చు" }));
     const dialog = await screen.findByRole("dialog", { name: "ఆరోగ్య నమోదు చేర్చు" });
+    // breeding-04: the record type is chosen (టీకా was the old default).
+    await chooseEventTypeTelugu(user, dialog);
     await user.click(within(dialog).getByRole("radio", { name: "మొత్తం దొడ్డి" }));
     await pickOption(user, within(dialog).getByRole("combobox", { name: "దొడ్డి *" }), "మగ పిల్లలు");
     await user.type(within(dialog).getByLabelText("మందు పేరు"), PRODUCT);

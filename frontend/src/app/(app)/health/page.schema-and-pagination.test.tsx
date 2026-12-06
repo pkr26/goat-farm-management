@@ -9,6 +9,7 @@ import { MAX_WITHDRAWAL_DAYS } from "@/lib/backend-caps";
 import { addDays, farmToday } from "@/lib/format";
 import { server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { chooseEventType } from "@/test/explicit-choices";
 
 import { eventSchema, default as HealthPage } from "./page";
 import { settle } from "@/test/settle";
@@ -379,7 +380,10 @@ describe("HealthPage dialog — contracts", () => {
     renderWithProviders(<HealthPage />);
     await screen.findByText("Event log");
     await user.click(screen.getByRole("button", { name: "Add event" }));
-    return { user, dialog: await screen.findByRole("dialog") };
+    const dialog = await screen.findByRole("dialog");
+    // breeding-04: the record type is chosen (Vaccination was the old default).
+    await chooseEventType(user, dialog);
+    return { user, dialog };
   }
 
   async function pickOption(
@@ -536,6 +540,8 @@ describe("HealthPage dialog — contracts", () => {
     expect(
       await within(dialog).findByRole("button", { name: "Save event" }),
     ).toBeInTheDocument();
+    // breeding-04: the duty's type went with it; the operator chooses again.
+    await chooseEventType(user, dialog);
 
     // Retargeting a bulk scope through its picker must clear the preview via
     // the same helper — this path has no other clear (no duty attached, no

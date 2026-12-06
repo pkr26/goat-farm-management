@@ -32,6 +32,7 @@ import { LANGUAGE_STORAGE_KEY, LanguageProvider, translate } from "@/lib/i18n";
 import { NEXT_DUE_SHORT_GAP_DETAIL } from "@/lib/server-error-phrases";
 import { server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { chooseEventType, chooseEventTypeTelugu } from "@/test/explicit-choices";
 
 import HealthPage from "./page";
 
@@ -184,6 +185,8 @@ describe("HealthPage recording doses, independent cases (hfu-16)", () => {
     await screen.findByText("Event log");
     await user.click(screen.getByRole("button", { name: "Add event" }));
     const dialog = await screen.findByRole("dialog");
+    // breeding-04: the record type is chosen (Vaccination was the old default).
+    await chooseEventType(user, dialog);
     if (animal !== null) {
       await pickOption(user, within(dialog).getByRole("button", { name: "Animal *" }), animal);
     }
@@ -459,6 +462,8 @@ describe("HealthPage recording doses, independent cases (hfu-16)", () => {
       </LanguageProvider>,
     );
     const dialog = await screen.findByRole("dialog", { name: TE("health.form.title") });
+    // breeding-04: an animal deep link with no duty chooses no type.
+    await chooseEventTypeTelugu(user, dialog);
     fireEvent.change(within(dialog).getByLabelText(TE("health.form.dateLabel")), {
       target: { value: "2026-09-15" },
     });
@@ -509,6 +514,8 @@ describe("HealthPage recording doses, independent cases (hfu-16)", () => {
     // record just saved, not for this one.
     await user.click(screen.getByRole("button", { name: "Add event" }));
     const next = await screen.findByRole("dialog");
+    // breeding-04: every new record's type is chosen afresh.
+    await chooseEventType(user, next);
     await pickOption(user, within(next).getByRole("button", { name: "Animal *" }), /G-004/);
     await enterVetDate(user, next, { programme: /^FMD/, date: "2026-11-28", nextDue: "2026-11-30" });
     const box = await within(next).findByRole("checkbox", { name: CONFIRM_BOX });
@@ -592,6 +599,8 @@ describe("HealthPage recording doses, independent cases (hfu-16)", () => {
       </LanguageProvider>,
     );
     const dialog = await screen.findByRole("dialog", { name: TE("health.form.title") });
+    // breeding-04: an animal deep link with no duty chooses no type.
+    await chooseEventTypeTelugu(user, dialog);
     expect(within(dialog).getByText(TE("health.form.givenBeforePurchaseHint"))).toBeInTheDocument();
     fireEvent.change(within(dialog).getByLabelText(TE("health.form.dateLabel")), {
       target: { value: "2026-11-20" },

@@ -20,6 +20,7 @@ import { addDays, farmToday } from "@/lib/format";
 import { toast } from "@/lib/toast";
 import { server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { chooseKiddingAnswers } from "@/test/explicit-choices";
 
 import KiddingPage from "./page";
 
@@ -169,7 +170,10 @@ async function openKidding(
 ): Promise<HTMLElement> {
   const row = within(table).getByText(doeTag).closest("tr") as HTMLElement;
   await user.click(within(row).getByRole("button", { name: "Record kidding" }));
-  return await screen.findByRole("dialog");
+  const dialog = await screen.findByRole("dialog");
+  // breeding-04: the ease and each kid's sex and status are answered.
+  await chooseKiddingAnswers(user, dialog);
+  return dialog;
 }
 
 function typeKidTag(dialog: HTMLElement, tag: string) {
@@ -211,7 +215,9 @@ describe("kidding: only the same pregnancy's save settles its failure (ui-bug-02
     await waitFor(() => expect(posts).toHaveLength(3));
     expect(posts[2]).toMatchObject({ breeding_record_id: 12 });
     await waitFor(() => expect(errorToasts()).toHaveLength(0));
-  });
+    // breeding-04: three dialogs, each answering the ease and every kid's sex
+    // and status, take longer than the default 5 s.
+  }, 20_000);
 
   it("closes the refusal when the retry in the same dialog saves with a fixed tag", async () => {
     const user = userEvent.setup();
@@ -231,5 +237,7 @@ describe("kidding: only the same pregnancy's save settles its failure (ui-bug-02
     // Nothing comes back after the confirmation's own lifetime.
     await new Promise((resolve) => setTimeout(resolve, 500));
     expect(errorToasts()).toHaveLength(0);
-  });
+    // breeding-04: answering the ease and each kid's sex and status adds
+    // several picker round-trips; allow more than the default 5 s.
+  }, 20_000);
 });

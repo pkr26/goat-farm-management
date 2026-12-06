@@ -14,6 +14,7 @@ import type { BreedingRecordOut, KiddingListOut } from "@/api/generated/models";
 import { addDays, farmToday } from "@/lib/format";
 import { server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { chooseKiddingAnswers } from "@/test/explicit-choices";
 import { scoped } from "@/test/toast-scope";
 
 import KiddingPage from "./page";
@@ -115,6 +116,8 @@ describe("kidding: a kid tag in the batch shape (ui-bug-05 independent)", () => 
     const table = upcoming.querySelector('[class~="md:block"] table') as HTMLElement;
     await user.click(within(table).getByRole("button", { name: "Record kidding" }));
     const dialog = await screen.findByRole("dialog");
+    // breeding-04: the ease and each kid's sex and status are answered.
+    await chooseKiddingAnswers(user, dialog);
 
     fireEvent.change(within(dialog).getByLabelText("Kid 1 tag (auto if blank)"), {
       target: { value: "B5-01" },

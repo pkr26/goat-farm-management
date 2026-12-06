@@ -158,8 +158,12 @@ def test_the_revision_chains_onto_the_current_head() -> None:
     assert migration.down_revision == PARENT
     assert migration.GRANT == GRANT
     assert migration.PRESET == "MANAGER"
-    heads = ScriptDirectory(str(BACKEND_DIR / "alembic")).get_heads()
-    assert heads == [REVISION]
+    # A later revision may follow it (breeding-04's f2a4c6e8b0d3 does): it
+    # stays in the single head's history.
+    script = ScriptDirectory(str(BACKEND_DIR / "alembic"))
+    heads = script.get_heads()
+    assert len(heads) == 1, heads
+    assert REVISION in {rev.revision for rev in script.iterate_revisions(heads[0], "base")}
 
 
 async def test_the_upgrade_grants_managers_and_hands_hidden_duties_back(
@@ -397,7 +401,8 @@ async def test_through_alembic_the_manager_sees_his_hidden_duty_and_the_team(
 
         await _alembic("upgrade", "head")
         version = await _direct("SELECT version_num FROM alembic_version")
-        assert [row["version_num"] for row in version] == [REVISION]
+        heads = ScriptDirectory(str(BACKEND_DIR / "alembic")).get_heads()
+        assert [row["version_num"] for row in version] == heads
         assert await board_ids() == {team_duty.json()["id"], hidden}
     finally:
         await get_engine().dispose()

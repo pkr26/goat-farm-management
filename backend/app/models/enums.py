@@ -103,6 +103,19 @@ class BreedingOutcome(str, enum.Enum):
     UNASSESSED = "UNASSESSED"
 
 
+class BreedingAuditAction(str, enum.Enum):
+    """What a breeding_record_audit row records (breeding-04).
+
+    RECHECK_SCHEDULED: a pregnancy check that could not tell (an inconclusive
+    scan) moved the planned check to a later day; the record stays PENDING.
+    RESULT_CORRECTED: the owner's audited correction of a recorded result
+    (breeding-04 phase B); no code writes it yet.
+    """
+
+    RESULT_CORRECTED = "RESULT_CORRECTED"
+    RECHECK_SCHEDULED = "RECHECK_SCHEDULED"
+
+
 class KiddingEase(str, enum.Enum):
     NORMAL = "NORMAL"
     ASSISTED = "ASSISTED"

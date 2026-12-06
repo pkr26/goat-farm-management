@@ -19,6 +19,7 @@ import type {
 } from "@/api/generated/models";
 import { server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { chooseEventType } from "@/test/explicit-choices";
 import { enumLabel } from "@/lib/enum-labels";
 import { addDays, farmToday, formatDate } from "@/lib/format";
 
@@ -268,11 +269,10 @@ describe("HealthPage dialog state ownership", () => {
   async function openDialog() {
     const { user, view } = await renderLoaded();
     await user.click(screen.getByRole("button", { name: "Add event" }));
-    return {
-      user,
-      view,
-      dialog: await screen.findByRole("dialog", { name: "Add health event" }),
-    };
+    const dialog = await screen.findByRole("dialog", { name: "Add health event" });
+    // breeding-04: the record type is chosen (Vaccination was the old default).
+    await chooseEventType(user, dialog);
+    return { user, view, dialog };
   }
 
   function saveButton(dialog: HTMLElement) {
@@ -965,6 +965,8 @@ describe("HealthPage dialog state ownership", () => {
     const user = userEvent.setup();
     renderWithProviders(<HealthPage />);
     const dialog = await screen.findByRole("dialog", { name: "Add health event" });
+    // breeding-04: an animal deep link with no duty chooses no type.
+    await chooseEventType(user, dialog);
 
     await user.click(saveButton(dialog));
     await write.reached;
@@ -995,6 +997,8 @@ describe("HealthPage dialog state ownership", () => {
     const user = userEvent.setup();
     const view = renderWithProviders(<HealthPage />);
     const dialog = await screen.findByRole("dialog", { name: "Add health event" });
+    // breeding-04: an animal deep link with no duty chooses no type.
+    await chooseEventType(user, dialog);
 
     await user.click(saveButton(dialog));
     await write.reached;

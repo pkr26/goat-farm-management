@@ -111,7 +111,9 @@ const DUE_LIST_LIMIT = 25;
 const buildKidSchema = (t: TFn, vocabulary: FarmVocabulary) =>
   z.object({
     tag: z.string().max(50, t("kidding.validation.tagMax", { max: 50 })).optional(),
-    sex: z.enum(["M", "F"]),
+    // breeding-04 (UI-024): "" until the worker chooses. A kid's sex cannot
+    // be edited after the save, so nothing is pre-selected.
+    sex: z.enum(["", "M", "F"]),
     birth_weight: z
       .number()
       .min(
@@ -129,7 +131,7 @@ const buildKidSchema = (t: TFn, vocabulary: FarmVocabulary) =>
         }),
       )
       .nullish(),
-    status: z.enum(KID_STATUSES),
+    status: z.enum(["", ...KID_STATUSES]),
     // Required exactly when the kid died, mirroring KidIn (schemas/kidding.py).
     mortality_reported_at: z.string().optional(),
     // Neonatal care facts; "unrecorded" → null (KidIn colostrum_within_2h /
@@ -152,7 +154,8 @@ export function buildKiddingSchema(t: TFn, vocabulary: FarmVocabulary) {
           t("kidding.validation.dateInvalid"),
         )
         .refine((s) => s <= farmToday(), t("kidding.validation.dateFuture")),
-      ease: z.enum(EASES),
+      // breeding-04 (UI-024): "" until the worker chooses.
+      ease: z.enum(["", ...EASES]),
       // Postpartum care facts, mirroring KiddingCreateIn: placenta_passed is
       // tri-state ("unrecorded" → null); mastitis_suspected defaults false.
       placenta: z.enum(TRI_STATES),
@@ -183,6 +186,27 @@ export function buildKiddingSchema(t: TFn, vocabulary: FarmVocabulary) {
         ),
     })
     .superRefine((values, ctx) => {
+      // breeding-04 (UI-024): a kidding record cannot be edited, so the ease
+      // and each kid's sex and status are explicit choices.
+      if (values.ease === "") {
+        ctx.addIssue({ code: "custom", path: ["ease"], message: t("kidding.easeRequired") });
+      }
+      values.kids.forEach((kid, index) => {
+        if (kid.sex === "") {
+          ctx.addIssue({
+            code: "custom",
+            path: ["kids", index, "sex"],
+            message: t("kidding.kid.sexRequired"),
+          });
+        }
+        if (kid.status === "") {
+          ctx.addIssue({
+            code: "custom",
+            path: ["kids", index, "status"],
+            message: t("kidding.kid.statusRequired"),
+          });
+        }
+      });
       // Mirrors services/kidding.py: a died kid needs a mortality date that is on
       // or after the kidding date and not in the future.
       values.kids.forEach((kid, index) => {
@@ -261,7 +285,7 @@ function buildKiddingSchemaFor(
 function kidErrorMessage(
   errors: FieldErrors<KiddingValues>,
   index: number,
-  field: "tag" | "birth_weight" | "mortality_reported_at",
+  field: "tag" | "sex" | "status" | "birth_weight" | "mortality_reported_at",
 ): string | undefined {
   return errors.kids?.[index]?.[field]?.message;
 }
@@ -309,17 +333,34 @@ function isDiedKid(
   return values?.[index]?.status === "DIED";
 }
 
+/** A new kid row: nothing about the kid is pre-selected (breeding-04). */
 function emptyKid(): KiddingValues["kids"][number] {
   return {
     tag: "",
-    sex: "F",
+    sex: "",
     birth_weight: null,
-    status: "ALIVE",
+    status: "",
     mortality_reported_at: "",
     colostrum: "unrecorded",
     navel: "unrecorded",
     dam_rejected: false,
   };
+}
+
+/** The kid rows a dialog opens with: as many as the scan saw (1-4), else
+ * one (breeding-04; it used to pre-fill twins whatever the scan said). */
+function initialKidRows(detected: number | null | undefined, maxLitterSize: number) {
+  const rows =
+    typeof detected === "number" && Number.isInteger(detected) && detected >= 1
+      ? Math.min(detected, maxLitterSize)
+      : 1;
+  return Array.from({ length: rows }, emptyKid);
+}
+
+/** A choice the schema has already required (superRefine above). */
+function chosen<T extends string>(value: T | ""): T {
+  if (value === "") throw new Error("kidding: an unchosen value passed validation");
+  return value;
 }
 
 /** Tri-state select value → wire boolean (null = not recorded). */
@@ -393,12 +434,13 @@ function RecordKiddingDialog({
       // case immediately made the untouched form invalid, even though the
       // input itself correctly advertised the earlier ceiling.
       date: latestKiddingDate,
-      ease: "NORMAL",
+      // breeding-04 (UI-024): no pre-selected ease; it is the worker's answer.
+      ease: "",
       placenta: "unrecorded",
       mastitis_suspected: false,
       notes: "",
-      // Goat kiddings norm to twins (v1 parity).
-      kids: [emptyKid(), emptyKid()],
+      // As many rows as the scan saw (1-4), else one; never pre-filled twins.
+      kids: initialKidRows(breeding.kid_count_detected, vocabulary.facts.maxLitterSize),
     },
   });
   const { fields, append, remove } = useFieldArray({ control, name: "kids" });
@@ -416,7 +458,7 @@ function RecordKiddingDialog({
           data: {
             breeding_record_id: breeding.id,
             date: values.date,
-            ease: values.ease,
+            ease: chosen(values.ease),
             placenta_passed: triStateToBool(values.placenta),
             mastitis_suspected: values.mastitis_suspected,
           notes: values.notes?.trim() ? values.notes.trim() : null,
@@ -427,7 +469,7 @@ function RecordKiddingDialog({
               if (k.status === "STILLBORN") {
                 return {
                   tag: k.tag?.trim() ? k.tag.trim() : null,
-                  sex: k.sex,
+                  sex: chosen(k.sex),
                   birth_weight: k.birth_weight ?? null,
                   status: k.status,
                   mortality_reported_at: null,
@@ -435,9 +477,9 @@ function RecordKiddingDialog({
               }
               return {
                 tag: k.tag?.trim() ? k.tag.trim() : null,
-                sex: k.sex,
+                sex: chosen(k.sex),
                 birth_weight: k.birth_weight ?? null,
-                status: k.status,
+                status: chosen(k.status),
                 // KidIn forbids the date unless the kid died, so never send a stale one.
                 mortality_reported_at:
                   k.status === "DIED" ? (k.mortality_reported_at ?? null) : null,
@@ -541,13 +583,18 @@ function RecordKiddingDialog({
                 name="ease"
                 render={({ field }) => (
                   <Select
-                    value={field.value}
+                    value={field.value || null}
                     disabled={isSubmitting || createFlight.pending}
                     onValueChange={field.onChange}
                     items={easeItems(language)}
                   >
-                    <SelectTrigger id="kidding-ease" className="w-full">
-                      <SelectValue />
+                    <SelectTrigger
+                      id="kidding-ease"
+                      className="w-full"
+                      aria-invalid={Boolean(errors.ease) || undefined}
+                      aria-describedby={errors.ease ? "kidding-ease-error" : undefined}
+                    >
+                      <SelectValue placeholder={t("kidding.form.choose")} />
                     </SelectTrigger>
                     <SelectContent>
                       {EASES.map((e) => (
@@ -559,6 +606,11 @@ function RecordKiddingDialog({
                   </Select>
                 )}
               />
+              {errors.ease && (
+                <p id="kidding-ease-error" role="alert" className="text-sm text-destructive">
+                  {errors.ease.message}
+                </p>
+              )}
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="kidding-placenta">{t("kidding.form.placenta")}</Label>
@@ -684,17 +736,37 @@ function RecordKiddingDialog({
                     control={control}
                     name={`kids.${index}.sex`}
                     render={({ field: f }) => (
-                      <Select value={f.value} onValueChange={f.onChange} items={kidSexItems(language)}>
-                        <SelectTrigger id={`kid-${field.id}-sex`} size="sm">
-                          <SelectValue />
+                      <Select
+                        value={f.value || null}
+                        onValueChange={f.onChange}
+                        items={kidSexItems(language)}
+                      >
+                        <SelectTrigger
+                          id={`kid-${field.id}-sex`}
+                          size="sm"
+                          aria-invalid={Boolean(errors.kids?.[index]?.sex) || undefined}
+                          aria-describedby={
+                            errors.kids?.[index]?.sex ? `kid-${field.id}-sex-error` : undefined
+                          }
+                        >
+                          <SelectValue placeholder={t("kidding.form.choose")} />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="F">{kidSexItems(language).F}</SelectItem>
                           <SelectItem value="M">{kidSexItems(language).M}</SelectItem>
+                          <SelectItem value="F">{kidSexItems(language).F}</SelectItem>
                         </SelectContent>
                       </Select>
                     )}
                   />
+                  {errors.kids?.[index]?.sex && (
+                    <p
+                      id={`kid-${field.id}-sex-error`}
+                      role="alert"
+                      className="text-sm text-destructive"
+                    >
+                      {kidErrorMessage(errors, index, "sex")}
+                    </p>
+                  )}
                 </div>
                 <div className="space-y-1">
                   <Label htmlFor={`kid-${field.id}-weight`} className="text-xs">
@@ -741,7 +813,7 @@ function RecordKiddingDialog({
                     name={`kids.${index}.status`}
                     render={({ field: f }) => (
                       <Select
-                        value={f.value}
+                        value={f.value || null}
                         onValueChange={(v) => {
                           f.onChange(v);
                           // Only a died kid may carry a mortality date.
@@ -760,8 +832,17 @@ function RecordKiddingDialog({
                         }}
                         items={kidStatusItems(language)}
                       >
-                        <SelectTrigger id={`kid-${field.id}-status`} size="sm">
-                          <SelectValue />
+                        <SelectTrigger
+                          id={`kid-${field.id}-status`}
+                          size="sm"
+                          aria-invalid={Boolean(errors.kids?.[index]?.status) || undefined}
+                          aria-describedby={
+                            errors.kids?.[index]?.status
+                              ? `kid-${field.id}-status-error`
+                              : undefined
+                          }
+                        >
+                          <SelectValue placeholder={t("kidding.form.choose")} />
                         </SelectTrigger>
                         <SelectContent>
                           {KID_STATUSES.map((s) => (
@@ -773,6 +854,15 @@ function RecordKiddingDialog({
                       </Select>
                     )}
                   />
+                  {errors.kids?.[index]?.status && (
+                    <p
+                      id={`kid-${field.id}-status-error`}
+                      role="alert"
+                      className="text-sm text-destructive"
+                    >
+                      {kidErrorMessage(errors, index, "status")}
+                    </p>
+                  )}
                 </div>
                 <Button
                   type="button"

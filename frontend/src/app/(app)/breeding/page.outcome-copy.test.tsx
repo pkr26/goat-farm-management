@@ -493,53 +493,64 @@ describe("BreedingPage copy and write bookkeeping", () => {
   // heat with a 409: nothing could have been seen there. The dialog has to
   // name the day it counted, and reopen on both observable edges.
   it("explains the days after service on which a failure is not observable", async () => {
-    const { dialog } = await openUltrasound(HEAT_RETURN_REC);
+    const { user, dialog } = await openUltrasound(HEAT_RETURN_REC);
     const resultDate = within(dialog).getByLabelText("Result date *");
-    const save = within(dialog).getByRole("button", { name: "Save result" });
     const day = (offset: number) => addDays(HEAT_RETURN_REC.breeding_date, offset);
 
     // Today is day 20 — the doe is back in heat, so the failure is visible.
     expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
-    expect(save).toBeEnabled();
+    // breeding-04: the window bounds a not-pregnant answer, chosen explicitly;
+    // a date is judged once it has been left (react-hook-form onTouched).
+    await user.click(within(dialog).getByRole("radio", { name: "Not pregnant" }));
 
     fireEvent.change(resultDate, { target: { value: day(17) } });
-    expect(within(dialog).getByRole("alert")).toHaveTextContent(
+    fireEvent.blur(resultDate);
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "A not-pregnant result 17 days after service is not observable — record it on the " +
         "service day or the day after, or from day 18 (return to heat).",
     );
-    expect(save).toBeDisabled();
 
     fireEvent.change(resultDate, { target: { value: day(2) } });
-    expect(within(dialog).getByRole("alert")).toHaveTextContent(
-      "A not-pregnant result 2 days after service is not observable",
+    await waitFor(() =>
+      expect(within(dialog).getByRole("alert")).toHaveTextContent(
+        "A not-pregnant result 2 days after service is not observable",
+      ),
     );
 
     // Both edges of the gap are recordable: the watched service and the
     // earliest return to heat.
     fireEvent.change(resultDate, { target: { value: day(1) } });
-    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument());
     fireEvent.change(resultDate, { target: { value: day(18) } });
-    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
-    expect(save).toBeEnabled();
+    await waitFor(() => expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument());
+    await user.click(within(dialog).getByRole("button", { name: "Save result" }));
+    await waitFor(() =>
+      expect(ultrasoundBody).toEqual({ result: "NOT_PREGNANT", date: day(18) }),
+    );
   });
 
   it("requires a result date, refuses a future one, and labels the field", async () => {
-    const { dialog } = await openUltrasound();
+    const { user, dialog } = await openUltrasound();
     const resultDate = within(dialog).getByLabelText("Result date *");
-    const save = within(dialog).getByRole("button", { name: "Save result" });
+    await user.click(within(dialog).getByRole("radio", { name: "Not pregnant" }));
 
     fireEvent.change(resultDate, { target: { value: "" } });
-    expect(within(dialog).getByRole("alert")).toHaveTextContent("Result date is required");
+    fireEvent.blur(resultDate);
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Result date is required");
     expect(resultDate).toHaveAttribute("aria-describedby", "ultrasound-result-date-1-error");
     expect(resultDate).toHaveAccessibleDescription("Result date is required");
     expect(resultDate).toHaveAttribute("aria-invalid", "true");
-    expect(save).toBeDisabled();
 
     fireEvent.change(resultDate, { target: { value: addDays(TODAY, 1) } });
+    await waitFor(() =>
+      expect(within(dialog).getByRole("alert")).toHaveTextContent(
+        "Result date can't be in the future",
+      ),
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Save result" }));
     expect(within(dialog).getByRole("alert")).toHaveTextContent(
       "Result date can't be in the future",
     );
-    expect(save).toBeDisabled();
     expect(ultrasoundBody).toBeNull();
   });
 
@@ -553,26 +564,21 @@ describe("BreedingPage copy and write bookkeeping", () => {
 
   it("offers each detectable kid count and saves a singleton", async () => {
     const { user, dialog } = await openUltrasound();
-    await user.click(within(dialog).getByRole("checkbox"));
+    await user.click(within(dialog).getByRole("radio", { name: "Pregnant" }));
 
-    const kidCount = within(dialog).getByLabelText("Kid count detected");
-    expect(kidCount).toHaveTextContent("2");
-    await user.click(kidCount);
-    // Goat litter cap is 4 (SpeciesProfile.max_litter_size); a larger
-    // session would offer only 1–2.
-    expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual([
-      "1",
-      "2",
-      "3",
-      "4",
-    ]);
+    // Goat litter cap is 4 (SpeciesProfile.max_litter_size); none is
+    // pre-selected (breeding-04).
+    const kidCount = within(dialog).getByRole("group", { name: "Kid count detected" });
+    const counts = within(kidCount).getAllByRole("radio");
+    expect(counts.map((radio) => radio.getAttribute("value"))).toEqual(["1", "2", "3", "4"]);
+    for (const radio of counts) expect(radio).not.toBeChecked();
 
-    await user.click(screen.getByRole("option", { name: "1" }));
+    await user.click(within(kidCount).getByRole("radio", { name: "1" }));
     expect(within(dialog).queryByText("Select the detected kid count")).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Save result" }));
 
     await waitFor(() =>
-      expect(ultrasoundBody).toEqual({ pregnant: true, date: TODAY, kid_count: 1 }),
+      expect(ultrasoundBody).toEqual({ result: "PREGNANT", date: TODAY, kid_count: 1 }),
     );
   });
 
@@ -590,6 +596,7 @@ describe("BreedingPage copy and write bookkeeping", () => {
       }),
     );
     const { user, dialog } = await openUltrasound();
+    await user.click(within(dialog).getByRole("radio", { name: "Not pregnant" }));
     await user.click(within(dialog).getByRole("button", { name: "Save result" }));
 
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("scanner result conflict");

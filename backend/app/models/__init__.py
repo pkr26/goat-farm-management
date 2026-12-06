@@ -14,7 +14,7 @@ from .animals import (
     BucketMove,
     WeightRecord,
 )
-from .breeding import BreedingRecord, KiddingRecord, KidEntry
+from .breeding import BreedingRecord, BreedingRecordAudit, KiddingRecord, KidEntry
 from .constants import (
     BREEDING_READY_BUCKETS,
     BUCK_DOE_RATIO,
@@ -61,6 +61,7 @@ from .enums import (
     AnimalSource,
     AnimalStatus,
     BirthType,
+    BreedingAuditAction,
     BreedingMethod,
     BreedingOutcome,
     Bucket,
@@ -182,9 +183,11 @@ __all__ = [
     "AnimalStatus",
     "Base",
     "BirthType",
+    "BreedingAuditAction",
     "BreedingMethod",
     "BreedingOutcome",
     "BreedingRecord",
+    "BreedingRecordAudit",
     "Bucket",
     "BucketDefinition",
     "BucketFeedSetting",
