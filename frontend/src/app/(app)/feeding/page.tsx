@@ -73,7 +73,7 @@ import { useAuth } from "@/lib/auth-context";
 import { useMutationError } from "@/lib/mutations";
 import { captureFarmScope } from "@/lib/farm-scope-guard";
 import { farmToday, formatDate, formatNumber } from "@/lib/format";
-import { useLanguage, useT, type TFn } from "@/lib/i18n";
+import { useLanguage, useT, type MessageKey, type TFn } from "@/lib/i18n";
 import {
   ACIDIFIER_FOR_DOES_DETAIL,
   mapServerError,
@@ -123,7 +123,34 @@ function planLineId(line: PlanLineOut): string {
   );
 }
 
+/** feeding-fu-05: the label of a quarantined doe's amount-class line, by the
+ *  pen whose amount she eats (one doe, then several). */
+const AMOUNT_CLASS_LABEL_KEYS: Readonly<Record<string, readonly [MessageKey, MessageKey]>> = {
+  RECOVERY: ["feeding.plan.segmentClass.RECOVERYOne", "feeding.plan.segmentClass.RECOVERY"],
+  PREGNANCY_LATE: [
+    "feeding.plan.segmentClass.PREGNANCY_LATEOne",
+    "feeding.plan.segmentClass.PREGNANCY_LATE",
+  ],
+  DELIVERY: ["feeding.plan.segmentClass.DELIVERYOne", "feeding.plan.segmentClass.DELIVERY"],
+};
+
+/** The pen whose ration a line follows (feeding-fu-05): a quarantined doe
+ *  nursing or late in pregnancy eats her amount class's ration, every other
+ *  line its own pen's. */
+function rationBucketOf(line: PlanLineOut): string {
+  return line.segment === PlanLineOutSegment.AMOUNT_CLASS && line.amount_class
+    ? line.amount_class
+    : line.bucket;
+}
+
 function segmentLabel(line: PlanLineOut, language: "en" | "te", t: TFn): string {
+  if (line.segment === PlanLineOutSegment.AMOUNT_CLASS && line.amount_class) {
+    const pen = enumLabel("bucket", line.amount_class, language);
+    const keys = Object.hasOwn(AMOUNT_CLASS_LABEL_KEYS, line.amount_class)
+      ? AMOUNT_CLASS_LABEL_KEYS[line.amount_class]
+      : undefined;
+    return keys ? t(line.heads === 1 ? keys[0] : keys[1], { pen }) : pen;
+  }
   if (line.segment === "FEMALE") return enumLabel("sex", "F", language);
   if (line.segment === "MALE") return enumLabel("sex", "M", language);
   if (line.segment === "CREEP_BAND") {
@@ -259,17 +286,34 @@ type BucketRation = {
   prefillKg: number;
   /** The adult automatic amount: what the editor re-opens on after a reset. */
   automaticKg: number;
+  /** feeding-fu-05: the pens whose amount some of this pen's own animals eat
+   *  instead (quarantined does nursing or late in pregnancy), so its ration
+   *  does not reach them. */
+  otherPenAmounts: string[];
 };
 
+/** Each pen's ration, from the lines that follow it: its own lines, and the
+ *  quarantine amount-class lines of its class (feeding-fu-05: a fixed
+ *  RECOVERY ration feeds a nursing doe in quarantine, so the RECOVERY dialog
+ *  lists and previews her line, and the QUARANTINE dialog does not). A pen
+ *  with no line that follows it (creep kids only) has no ration here. */
 function bucketRations(lines: PlanLineOut[]): Map<string, BucketRation> {
   const byBucket = new Map<string, PlanLineOut[]>();
+  const creepBuckets = new Set<string>();
+  const otherPens = new Map<string, Set<string>>();
   for (const line of lines) {
-    byBucket.set(line.bucket, [...(byBucket.get(line.bucket) ?? []), line]);
+    if (!followsBucketRation(line)) {
+      creepBuckets.add(line.bucket);
+      continue;
+    }
+    const rationBucket = rationBucketOf(line);
+    if (rationBucket !== line.bucket) {
+      otherPens.set(line.bucket, (otherPens.get(line.bucket) ?? new Set()).add(rationBucket));
+    }
+    byBucket.set(rationBucket, [...(byBucket.get(rationBucket) ?? []), line]);
   }
   const rations = new Map<string, BucketRation>();
-  for (const [bucket, bucketLines] of byBucket) {
-    const following = bucketLines.filter(followsBucketRation);
-    if (following.length === 0) continue;
+  for (const [bucket, following] of byBucket) {
     const fixedLine = following.find(isFixedLine);
     const fixedKg = fixedLine
       ? (fixedLine.setting_kg_per_head ??
@@ -294,8 +338,14 @@ function bucketRations(lines: PlanLineOut[]): Map<string, BucketRation> {
       lines: following,
       heads: following.reduce((sum, line) => sum + line.heads, 0),
       buckHeads: buck?.heads ?? 0,
-      editable: editableLines.length > 0 || fixedLine !== undefined || archivedKg != null,
-      hasCreep: bucketLines.some((line) => !followsBucketRation(line)),
+      // An amount-class line is not edited itself, but its class pen's
+      // ration is what feeds it: that ration stays reachable.
+      editable:
+        editableLines.length > 0 ||
+        following.some((line) => rationBucketOf(line) !== line.bucket) ||
+        fixedLine !== undefined ||
+        archivedKg != null,
+      hasCreep: creepBuckets.has(bucket),
       weighed: following.some((line) => positive(line.mean_weight_kg)),
       supplementKg: positive(buck?.supplement_kg) ? buck.supplement_kg : null,
       fixedKg,
@@ -303,6 +353,7 @@ function bucketRations(lines: PlanLineOut[]): Map<string, BucketRation> {
       archivedKg,
       prefillKg: fixedKg ?? adultKg,
       automaticKg: fixedKg == null ? adultKg : automaticKg,
+      otherPenAmounts: [...(otherPens.get(bucket) ?? [])].sort(),
     });
   }
   return rations;
@@ -329,6 +380,7 @@ function idleBucketRation(row: BucketRationSettingOut): BucketRation {
         : null,
     prefillKg: fixedKg ?? row.default_kg_per_head,
     automaticKg: row.default_kg_per_head,
+    otherPenAmounts: [],
   };
 }
 
@@ -436,6 +488,25 @@ function RationCreepRamp({ t }: { t: TFn }) {
   );
 }
 
+/** feeding-fu-05 (D2): under the quarantine dry-stover line, the does on it
+ *  at gestation day 100 or more. The rest days' stover is the protocol (the
+ *  vet's call), so the crew is told what to watch for and whom to ask. */
+function LatePregnantRest({ line, t }: { line: PlanLineOut; t: TFn }) {
+  const count = line.late_pregnant_heads;
+  if (!positive(count)) return null;
+  return (
+    <span
+      data-testid="plan-late-pregnant-rest"
+      data-tone="warning"
+      className="mt-1 block text-xs font-medium text-warning-tint-foreground"
+    >
+      {t(count === 1 ? "feeding.plan.latePregnantRestOne" : "feeding.plan.latePregnantRest", {
+        count,
+      })}
+    </span>
+  );
+}
+
 
 
 const buildSettingSchema = (t: TFn) =>
@@ -451,19 +522,41 @@ const buildSettingSchema = (t: TFn) =>
 type SettingInput = z.input<ReturnType<typeof buildSettingSchema>>;
 type SettingValues = z.output<ReturnType<typeof buildSettingSchema>>;
 
-function rationLineLabel(line: PlanLineOut, language: "en" | "te", t: TFn): string {
-  return `${line.recipe_name} (${segmentLabel(line, language, t)})`;
+/** A line in a pen's ration dialog. A quarantine amount-class line in its
+ *  class pen's dialog (feeding-fu-05) names the pen it is fed in. */
+function rationLineLabel(
+  line: PlanLineOut,
+  rationBucket: string,
+  language: "en" | "te",
+  t: TFn,
+): string {
+  const label = `${line.recipe_name} (${segmentLabel(line, language, t)})`;
+  return line.bucket === rationBucket
+    ? label
+    : `${enumLabel("bucket", line.bucket, language)} — ${label}`;
 }
 
 /** The bucket's farm ration (feeding.rations): fix one per-head amount for
  *  every animal of the bucket that is not on creep feed, or reset it to
  *  automatic. Lives on the bucket card, never on a plan line — a line's own
- *  kg/head is not the bucket's ration on creep or buck lines.
+ *  kg/head is not the bucket's ration on creep or buck lines. feeding-fu-05:
+ *  the quarantine does nursing or late in pregnancy follow their class pen's
+ *  ration, so they are in that pen's dialog (named with the pen they are in)
+ *  and not in the quarantine pen's, which says so.
  *
  *  Saving is only possible once the amount differs from the current one (or
  *  the archived value was chosen): the input is pre-filled, so opening the
  *  dialog and pressing Save must never silently fix an automatic bucket. */
-function BucketRationDialog({ ration }: { ration: BucketRation }) {
+function BucketRationDialog({
+  ration,
+  showPen = false,
+}: {
+  ration: BucketRation;
+  /** The button names its pen: the dialog of another pen's ration shown on
+   *  this card (feeding-fu-05: the RECOVERY ration of a nursing doe in
+   *  quarantine when no Recovery card is on the plan). */
+  showPen?: boolean;
+}) {
   const mutationErrorMessage = useMutationError();
   const [open, setOpen] = useState(false);
   // The archived legacy value was chosen on purpose: saving it is a real
@@ -640,7 +733,7 @@ function BucketRationDialog({ ration }: { ration: BucketRation }) {
         disabled={rationFlight.pending}
         onClick={() => setOpen(true)}
       >
-        {t("feeding.ration.open")}
+        {showPen ? t("feeding.dailyRation", { bucket: bucketLabel }) : t("feeding.ration.open")}
       </Button>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
@@ -651,6 +744,13 @@ function BucketRationDialog({ ration }: { ration: BucketRation }) {
               showsCreepScope ? t("feeding.ration.scopeCreep") : null,
               ration.supplementKg != null
                 ? t("feeding.ration.scopeBuck", { kg: formatNumber(ration.supplementKg) })
+                : null,
+              ration.otherPenAmounts.length > 0
+                ? t("feeding.ration.scopeAmountClass", {
+                    pens: ration.otherPenAmounts
+                      .map((pen) => enumLabel("bucket", pen, language))
+                      .join(", "),
+                  })
                 : null,
             ]
               .filter((sentence): sentence is string => sentence !== null)
@@ -683,7 +783,7 @@ function BucketRationDialog({ ration }: { ration: BucketRation }) {
                   })
                 : "—";
               const vars = {
-                label: rationLineLabel(line, language, t),
+                label: rationLineLabel(line, ration.bucket, language, t),
                 kg: formatPersistedKg(automaticKg),
                 dm: dmKg,
               };
@@ -783,7 +883,7 @@ function BucketRationDialog({ ration }: { ration: BucketRation }) {
               )}
               {preview.map(({ line, toKg, change, belowNeed }) => {
                 const vars = {
-                  label: rationLineLabel(line, language, t),
+                  label: rationLineLabel(line, ration.bucket, language, t),
                   heads: line.heads,
                   from: formatPersistedKg(line.kg_per_head),
                   to: formatPersistedKg(toKg),
@@ -1470,6 +1570,16 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
     }
   }
   const rationsByBucket = bucketRations(payload.lines);
+  // feeding-fu-05: a pen whose ration feeds only quarantine amount-class lines
+  // (no card of its own today) is edited from the card of the pen they are in.
+  const cardBuckets = new Set(payload.lines.map((line) => line.bucket));
+  const otherPenRationsByCard = new Map<string, BucketRation[]>();
+  for (const ration of rationsByBucket.values()) {
+    if (cardBuckets.has(ration.bucket)) continue;
+    for (const pen of new Set(ration.lines.map((line) => line.bucket))) {
+      otherPenRationsByCard.set(pen, [...(otherPenRationsByCard.get(pen) ?? []), ration]);
+    }
+  }
   // A bucket the farm fixed (or whose archived value awaits restore) but with
   // no animals on today's plan has no card above: list it on its own so its
   // ration can still be checked, reset or restored before animals arrive.
@@ -1629,6 +1739,14 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                           <BucketRationDialog ration={ration} />
                         </div>
                       )}
+                      {canSetRations &&
+                        (otherPenRationsByCard.get(bucketName) ?? [])
+                          .filter((other) => other.editable)
+                          .map((other) => (
+                            <div key={other.bucket} className="mt-2">
+                              <BucketRationDialog ration={other} showPen />
+                            </div>
+                          ))}
                     </div>
                   );
                 })}
@@ -1675,6 +1793,7 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                     </p>
                     {!followsBucketRation(line) && <RationCreepRamp t={t} />}
                     <RationBelowNeed line={line} t={t} />
+                    <LatePregnantRest line={line} t={t} />
                     {planLineNotes(line, t).map((note) => (
                       <p key={note} className="mt-1 text-xs text-muted-foreground tabular-nums">
                         {note}
@@ -1753,6 +1872,7 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                         </span>
                       ))}
                       <RationBelowNeed line={line} t={t} />
+                      <LatePregnantRest line={line} t={t} />
                     </TableCell>
                     <TableCell className="text-right tabular-nums">{line.heads}</TableCell>
                     <TableCell className="text-right tabular-nums">

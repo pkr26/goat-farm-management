@@ -524,8 +524,13 @@ async def test_plan_response_shape(client: httpx.AsyncClient) -> None:
         "supplement_kg",
         "archived_setting_kg_per_head",
         "archived_setting_at",
+        # feeding-fu-05: a quarantined doe's amount class and the late-
+        # pregnant does on the quarantine stover line (both null here).
+        "amount_class",
+        "late_pregnant_heads",
     }
     assert line["weaning_overdue"] is False
+    assert (line["amount_class"], line["late_pregnant_heads"]) == (None, None)
     assert (line["editable"], line["setting_source"]) == (True, "default")
     assert line["automatic_kg_per_head"] == line["kg_per_head"]
     shift = line["shifts"][0]

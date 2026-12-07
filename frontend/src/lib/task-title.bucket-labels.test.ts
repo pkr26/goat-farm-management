@@ -139,6 +139,9 @@ describe("bucket args in generated duty titles", () => {
       count: 3,
       policy_number: "P-1",
       days_before: 3,
+      // feeding-fu-05: the arrival-rest duty's late-pregnant clause
+      // (taskGen.quarantine_rest_late_pregnant) is filled with the tags.
+      tags: "G-7, G-8",
     };
     const problems: string[] = [];
     for (const key of keys) {

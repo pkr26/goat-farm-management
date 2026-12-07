@@ -394,6 +394,20 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "purchases.detail.purposeSire",
   "serverErrors.retainAsSireMale",
   "serverErrors.sirePurposeMale",
+  // feeding-fu-05: quarantined does nursing or late in pregnancy eat on a plan
+  // line of their own at another pen's amount; the stover line warns about
+  // late-pregnant arrivals; the quarantine pen's ration dialog says it does
+  // not reach them. (The rest duty's clause, taskGen.quarantine_rest_late_
+  // pregnant, is in the duty titles.)
+  "feeding.plan.segmentClass.RECOVERY",
+  "feeding.plan.segmentClass.RECOVERYOne",
+  "feeding.plan.segmentClass.PREGNANCY_LATE",
+  "feeding.plan.segmentClass.PREGNANCY_LATEOne",
+  "feeding.plan.segmentClass.DELIVERY",
+  "feeding.plan.segmentClass.DELIVERYOne",
+  "feeding.plan.latePregnantRest",
+  "feeding.plan.latePregnantRestOne",
+  "feeding.ration.scopeAmountClass",
 ];
 
 /** One thing the reviewer must look at in one row. */
@@ -522,6 +536,21 @@ const NEW_UI_BUG_08 =
 const NEW_DECISION_7_EXTRAS =
   "New in decision-7-extras (UI decision 7: bought males' step-up into Male kids, and males " +
   "kept for breeding); no native speaker has read it.";
+const NEW_FEEDING_FU_05 =
+  "New in feeding-fu-05 (quarantined does nursing or late in pregnancy are fed their own " +
+  "class's amount; a late-pregnant arrival is flagged on the dry-stover rest days); no " +
+  "native speaker has read it.";
+const FEEDING_FU_05_CLASS_LABEL =
+  `${NEW_FEEDING_FU_05} The feeding plan's label for a line of quarantined does, inside the ` +
+  "brackets after the mix's name; {pen} is the pen whose amount they eat (enum bucket.*). The " +
+  "crew must take from it 'these does are still in quarantine, but they get that pen's " +
+  "amount'. 'మోతాదు' (amount) follows feeding.ration.scope.";
+const PREGNANCY_TOXAEMIA =
+  "'చూడి విషరోగం' is a coined rendering of 'pregnancy toxaemia' (ketosis of a doe late in " +
+  "pregnancy): check that the crew and the vet say it this way, or give the word they use " +
+  "(for example 'చూడి మేకల కీటోసిస్'). '100వ రోజు దాటినవి' reads 'past day 100' while the " +
+  "English says 'day 100 or more' (day 100 itself counts): an option is '100వ రోజు లేదా ఆ " +
+  "తర్వాత'.";
 
 const FEED_REORDER_FU_01 =
   "Shown under a Buy feed duty the app closed by itself, on the Farm Manager's Completed " +
@@ -529,6 +558,64 @@ const FEED_REORDER_FU_01 =
 
 /** The suspects, in the order the packet lists them. */
 export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
+  { key: "feeding.plan.segmentClass.RECOVERY", watch: "పాలిచ్చే మేకలు", note: FEEDING_FU_05_CLASS_LABEL },
+  { key: "feeding.plan.segmentClass.RECOVERYOne", watch: "పాలిచ్చే మేక", note: FEEDING_FU_05_CLASS_LABEL },
+  {
+    key: "feeding.plan.segmentClass.PREGNANCY_LATE",
+    watch: "చివరి దశ చూడి",
+    note: FEEDING_FU_05_CLASS_LABEL,
+  },
+  {
+    key: "feeding.plan.segmentClass.PREGNANCY_LATEOne",
+    watch: "చివరి దశ చూడి",
+    note: FEEDING_FU_05_CLASS_LABEL,
+  },
+  {
+    key: "feeding.plan.segmentClass.DELIVERY",
+    watch: "ఈతకు దగ్గరైన",
+    note:
+      `${FEEDING_FU_05_CLASS_LABEL} 'ఈతకు దగ్గరైన' (near kidding): does from gestation day 135, ` +
+      "the Delivery pen's amount.",
+  },
+  {
+    key: "feeding.plan.segmentClass.DELIVERYOne",
+    watch: "ఈతకు దగ్గరైన",
+    note:
+      `${FEEDING_FU_05_CLASS_LABEL} 'ఈతకు దగ్గరైన' (near kidding): does from gestation day 135, ` +
+      "the Delivery pen's amount.",
+  },
+  {
+    key: "feeding.plan.latePregnantRest",
+    watch: "చూడి విషరోగం",
+    note:
+      `${NEW_FEEDING_FU_05} Shown under the quarantine dry-stover line on the arrival rest ` +
+      "days. The crew must take from it 'watch these does for pregnancy toxaemia and ask the " +
+      `vet about concentrate; do not change the feed on your own'. ${PREGNANCY_TOXAEMIA}`,
+  },
+  {
+    key: "feeding.plan.latePregnantRestOne",
+    watch: "చూడి విషరోగం",
+    note: `${NEW_FEEDING_FU_05} The one-doe form of feeding.plan.latePregnantRest. ${PREGNANCY_TOXAEMIA}`,
+  },
+  {
+    key: "feeding.ration.scopeAmountClass",
+    watch: "ఇది మారదు",
+    note:
+      `${NEW_FEEDING_FU_05} In the quarantine pen's Daily ration dialog: the amount typed ` +
+      "there does not reach its nursing or late-pregnant does, who get their own pen's amount " +
+      "({pens}, the pen names), changed in that pen's Daily ration ('రోజువారీ మేత', " +
+      "feeding.ration.open).",
+  },
+  {
+    key: "taskGen.quarantine_rest_late_pregnant",
+    watch: "చివరి దశ చూడి:",
+    note:
+      `${NEW_FEEDING_FU_05} Added after the arrival-rest duty's title (taskGen.quarantine_rest) ` +
+      "when does recorded there are at gestation day 100 or more; {tags} are their ear tags. " +
+      "The crew must take from it 'these does are late in pregnancy: ask the vet about " +
+      "concentrate on the rest days'. It follows the title's own 'దాణా/ధాన్యం అస్సలు " +
+      "పెట్టకండి', so it must not read as permission to feed concentrate.",
+  },
   // ---- duty titles ----
   {
     key: "taskGen.move_to_pregnancy_late",

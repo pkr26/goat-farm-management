@@ -8,7 +8,11 @@ from datetime import date, timedelta
 from typing import TYPE_CHECKING, TypedDict
 
 from ..characters import FORBIDDEN_TEXT_CHARS
-from .constants import QUARANTINE_RELEASE_MALES_TITLE_KEY, QUARANTINE_RELEASE_TITLE_KEY
+from .constants import (
+    QUARANTINE_RELEASE_MALES_TITLE_KEY,
+    QUARANTINE_RELEASE_TITLE_KEY,
+    QUARANTINE_REST_TITLE_KEY,
+)
 from .enums import BreedingOutcome, Bucket, ServiceOrigin, TaskCategory
 from .species import GOAT_PROFILE
 
@@ -113,7 +117,7 @@ _QUARANTINE_PROTOCOL = [
     (
         1,
         TaskCategory.QUARANTINE,
-        "quarantine_rest",
+        QUARANTINE_REST_TITLE_KEY,
         "Days 1–3: rest, electrolyte/jaggery water, dry roughage only, zero grain",
     ),
     (

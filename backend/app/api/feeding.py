@@ -188,7 +188,10 @@ async def save_setting(
     every plan line of the bucket that is not creep feed — segments ALL,
     FEMALE and STEP_UP, weighed or not; in MALE_KIDS and FEMALE_KIDS that is every weaned
     kid. Breeding bucks get it plus their supplement; kid creep feed keeps
-    following the age ramp. The change is attributed to the caller and
+    following the age ramp. A RECOVERY, PREGNANCY_LATE or DELIVERY amount
+    also fixes the QUARANTINE plan line of that amount class (segment
+    AMOUNT_CLASS: quarantined does nursing or late in pregnancy), and a
+    QUARANTINE amount does not reach those does. The change is attributed to the caller and
     recorded in the bucket's ration history; re-saving the current value
     changes nothing. ``DELETE /api/feeding/settings/{bucket}`` returns the
     bucket to the automatic ration.

@@ -45,6 +45,12 @@
  *   herd-level catch-up round a batch's release issues (hfu-02,
  *   quarantine_release_catch_up_round) is not a protocol duty: its own text
  *   names the batch ("batch #12"), so it takes no prefix.
+ * - The arrival-rest duty (`quarantine_rest`) may carry
+ *   `late_pregnant_tags` (feeding-fu-05): the ear tags of the does recorded
+ *   there at gestation day 100 or more. A non-empty list renders
+ *   taskGen.quarantine_rest_late_pregnant after the title (" — late
+ *   pregnant: G-1, G-2; ask the vet about concentrate"), before the batch
+ *   label wraps it.
  */
 
 import { enumLabel } from "@/lib/enum-labels";
@@ -121,6 +127,8 @@ export const RELEASE_DUTY_KEYS: ReadonlySet<string> = new Set([
   "quarantine_release_males",
 ]);
 const RELEASE_FEMALE_PEN = "FOUNDATION";
+/** The arrival-rest duty (backend models/constants.py QUARANTINE_REST_TITLE_KEY). */
+const QUARANTINE_REST_KEY = "quarantine_rest";
 const RELEASE_MALE_PEN = "MALE_KIDS";
 
 /** The pens a release duty's payload names, or undefined when it names
@@ -146,6 +154,21 @@ export function releasePens(task: Pick<TaskTitleSource, "title_key" | "title_arg
       task.title_key === "quarantine_release_males" ? RELEASE_MALE_PEN : RELEASE_FEMALE_PEN,
     ]
   );
+}
+
+/** The late-pregnant does an arrival-rest duty names (feeding-fu-05): its
+ * payload's non-blank tags, deduplicated in order, or undefined when none. */
+export function latePregnantTags(
+  args: Record<string, unknown> | null | undefined,
+): string[] | undefined {
+  const raw = args?.late_pregnant_tags;
+  if (!Array.isArray(raw)) return undefined;
+  const tags = [
+    ...new Set(
+      raw.filter((tag): tag is string => typeof tag === "string").map((tag) => tag.trim()),
+    ),
+  ].filter((tag) => tag !== "");
+  return tags.length > 0 ? tags : undefined;
 }
 
 function destinationBucket(titleKey: string | null | undefined): string | undefined {
@@ -231,7 +254,14 @@ export function resolveTaskTitle(task: TaskTitleSource, language: Language): str
     }
     const args: Record<string, string | number> = {};
     for (const [name, value] of Object.entries(task.title_args ?? {})) {
-      if (value === null || value === undefined || name === "destinations") continue;
+      if (
+        value === null ||
+        value === undefined ||
+        name === "destinations" ||
+        name === "late_pregnant_tags"
+      ) {
+        continue;
+      }
       args[name] = localizedArg(name, value, language);
     }
     // animals-01-fu: a release names the pens its goats go to by sex. A
@@ -258,7 +288,15 @@ export function resolveTaskTitle(task: TaskTitleSource, language: Language): str
     if (destination !== undefined && String(args.bucket ?? "").trim() === "") {
       args.bucket = enumLabel("bucket", destination, language);
     }
-    const rendered = translate(language, key as MessageKey, args);
+    const lateTags =
+      task.title_key === QUARANTINE_REST_KEY ? latePregnantTags(task.title_args) : undefined;
+    const rendered =
+      translate(language, key as MessageKey, args) +
+      (lateTags === undefined
+        ? ""
+        : translate(language, "taskGen.quarantine_rest_late_pregnant", {
+            tags: lateTags.join(", "),
+          }));
     if (!task.title_key || !BATCH_DUTY_KEYS.has(task.title_key)) return rendered;
     // The args name the batch the backend titled the duty with; older
     // payloads without the arg fall back to the duty's own batch link.

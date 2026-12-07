@@ -327,12 +327,16 @@ describe("quarantine duties name their purchase batch (frontend-04)", () => {
     // issues is no protocol duty; its own text names the batch inline.
     // animals-01-fu: quarantine_release_mixed is a render variant of the
     // release (both sexes in quarantine), never a stored key; it takes the
-    // release duty's label.
+    // release duty's label. feeding-fu-05: quarantine_rest_late_pregnant is
+    // a clause rendered after the rest duty's title, never a stored key.
     const catalogKeys = Object.keys(en)
       .filter((key) => key.startsWith("taskGen.quarantine_"))
       .map((key) => key.slice("taskGen.".length))
       .filter(
-        (key) => key !== "quarantine_release_catch_up_round" && key !== "quarantine_release_mixed",
+        (key) =>
+          key !== "quarantine_release_catch_up_round" &&
+          key !== "quarantine_release_mixed" &&
+          key !== "quarantine_rest_late_pregnant",
       );
     expect(catalogKeys.sort()).toEqual([...BATCH_DUTY_KEYS].sort());
   });

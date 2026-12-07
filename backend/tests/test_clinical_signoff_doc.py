@@ -58,10 +58,12 @@ from app.models import (
 )
 from app.models.enums import Bucket
 from app.models.feed_rules import (
+    AMOUNT_CLASS_DELIVERY_GESTATION_DAY,
     BUCK_BREEDING_SUPPLEMENT_KG,
     BUCKET_DMI_PCT_BW,
     BUCKET_PRIMARY_RECIPE,
     BUCKET_REFERENCE_WEIGHT_KG,
+    DRY_ROUGHAGE,
     GOAT_BUCKET_KG_PER_HEAD,
     INGREDIENT_BOOK_VALUES,
     LIMESTONE_INGREDIENT,
@@ -72,9 +74,12 @@ from app.models.feed_rules import (
     RECIPE_MIN_CA_P,
     SEEDED_RECIPE_DM_FRACTION,
     IngredientBookValues,
+    amount_class_for,
+    as_fed_at_equal_dm,
     dm_scaled_as_fed_kg,
     recipe_for_context,
     recipe_minerals,
+    seeded_flat_kg,
 )
 from app.models.helpers import _QUARANTINE_PROTOCOL
 from app.models.species import GOAT_PROFILE
@@ -1386,7 +1391,9 @@ def test_the_domain_models_core_vaccines_state_the_et_hs_rounds_age_gate() -> No
 def test_q14_states_the_pregnant_arrival_rules_the_code_applies() -> None:
     """breeding-01. Q14's numbers are the constants the late-recorded
     pregnancy's duty dates use, and its one-dose threshold is what those
-    constants give."""
+    constants give. feeding-fu-05: its quarantine ration amounts are the
+    amount classes' seeded amounts and intakes, the stover days' amount is
+    the seeded stover amount, and the options name what is still asked."""
     from app.services.breeding import (
         MIN_CONFIRMATION_GESTATION_DAYS,
         PRE_KIDDING_BOOSTER_GAP_DAYS,
@@ -1420,3 +1427,62 @@ def test_q14_states_the_pregnant_arrival_rules_the_code_applies() -> None:
     fed = buckets_fed_each_recipe()
     assert Bucket.QUARANTINE.value in fed["LACTATING_60_40"]
     assert Bucket.QUARANTINE.value in fed["CREEP"]
+
+    # feeding-fu-05: the quarantine 60:40 lines are fed their amount class's
+    # amount and intake, and the stover days are unchanged (the vet's call).
+    quarantine = Bucket.QUARANTINE.value
+    nursing = amount_class_for(quarantine, nursing=True, gestation_day=None)
+    near = amount_class_for(
+        quarantine, nursing=False, gestation_day=AMOUNT_CLASS_DELIVERY_GESTATION_DAY
+    )
+    late = amount_class_for(
+        quarantine, nursing=False, gestation_day=GOAT_PROFILE.pregnancy_late_day
+    )
+    assert (nursing, near, late) == ("RECOVERY", "DELIVERY", "PREGNANCY_LATE")
+    assert nursing is not None and near is not None and late is not None
+    lactating = SEEDED_RECIPE_DM_FRACTION["LACTATING_60_40"]
+    maintenance = SEEDED_RECIPE_DM_FRACTION[BUCKET_PRIMARY_RECIPE[quarantine]]
+    old_amount = as_fed_at_equal_dm(GOAT_BUCKET_KG_PER_HEAD[quarantine], maintenance, lactating)
+    stover = seeded_flat_kg(quarantine, DRY_ROUGHAGE)
+    for phrase in (
+        "The quarantine LACTATING_60_40 lines use the RECOVERY, PREGNANCY_LATE or DELIVERY amount",
+        f"the RECOVERY amount, {GOAT_BUCKET_KG_PER_HEAD[nursing]:g} kg "
+        f"({BUCKET_DMI_PCT_BW[nursing]:.1f}% of body weight when weighed)",
+        f"a doe from gestation day {AMOUNT_CLASS_DELIVERY_GESTATION_DAY} of her open pregnancy: "
+        f"the DELIVERY amount, {GOAT_BUCKET_KG_PER_HEAD[near]:g} kg "
+        f"({BUCKET_DMI_PCT_BW[near]:.1f}%)",
+        f"a doe from gestation day {GOAT_PROFILE.pregnancy_late_day}: the PREGNANCY_LATE "
+        f"amount, {GOAT_BUCKET_KG_PER_HEAD[late]:g} kg ({BUCKET_DMI_PCT_BW[late]:.1f}%)",
+        "Each line follows that pen's fixed farm ration, never the quarantine pen's.",
+        f"{GOAT_BUCKET_KG_PER_HEAD[quarantine]:g} kg of MAINTENANCE_75_25 "
+        f"({BUCKET_DMI_PCT_BW[quarantine]:.1f}%), about {old_amount:g} kg of LACTATING_60_40",
+        f"dry stover only on days 1–3, at the quarantine pen's {stover:g} kg",
+        "`note_late_pregnant_arrival` in `backend/app/services/breeding.py`",
+    ):
+        assert phrase in current, f"Q14 lacks {phrase!r}"
+    options = squash(decision_fields("Q14")["Options"])
+    for phrase in (
+        "go back to the quarantine amount",
+        f"A doe at gestation day {GOAT_PROFILE.pregnancy_late_day} or more on arrival gets dry "
+        f"stover only on days 1-3, at QUARANTINE's {stover:g} kg: give her concentrate during "
+        "the rest days?",
+        "a quarantined dam whose kids were all stillborn or died is fed the quarantine "
+        "maintenance ration (she is not nursing), while RECOVERY would keep her on 60:40: "
+        "confirm",
+    ):
+        assert phrase in options, f"Q14 options lack {phrase!r}"
+    # The option it replaced is now the current behaviour.
+    assert "the PREGNANCY_LATE or RECOVERY amount rather than" not in options
+    # The day-4 step from the zero-grain rest to the class amount.
+    (tmr,) = [lines for code, _n, _d, lines in FEED_RECIPES if code == "LACTATING_60_40"]
+    concentrate = sum((Decimal(str(kg)) for _i, kg, cat in tmr if cat == "CONCENTRATE"), Decimal(0))
+    share = concentrate / sum((Decimal(str(kg)) for _i, kg, _cat in tmr), Decimal(0))
+    classes = [GOAT_BUCKET_KG_PER_HEAD[c] for c in (nursing, near, late)]
+    low = (Decimal(str(min(classes))) * share).quantize(Decimal("0.01"))
+    high = (Decimal(str(max(classes))) * share).quantize(Decimal("0.01"))
+    before = (Decimal(str(old_amount)) * share).quantize(Decimal("0.01"))
+    assert (
+        f"{low}–{high} kg of concentrate a day ({share * 100:.0f}% of the 60:40 as fed), where "
+        f"the quarantine amount gave {before} kg, after three days without grain"
+    ) in options
+    assert stover == 0.85 and old_amount == 1.15

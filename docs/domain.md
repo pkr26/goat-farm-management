@@ -149,7 +149,10 @@ expected kidding is the estimate + 150 days and the confirmation day is its scan
   re-breeding prompt.
 - **Feeding in quarantine.** A kid born there that has never left is on the creep ramp; a
   doe from gestation day 100, or nursing kids born there, gets `LACTATING_60_40` after the
-  dry-stover days 1–3, at the quarantine pen's amount (Q14). A farm-born animal put in the
+  dry-stover days 1–3, at the RECOVERY amount when nursing, the DELIVERY amount from
+  gestation day 135 and the PREGNANCY_LATE amount otherwise (feeding-fu-05, Q14). A
+  late-pregnant arrival still eats the dry stover on days 1–3; the plan's stover line counts
+  her and her batch's arrival-rest duty names her. A farm-born animal put in the
   quarantine pen later (an owner's override, say to isolate a coughing grower) is no such
   kid: it gets the quarantine ration and can be moved out by hand, even when its dam was
   bought (`born_in_quarantine_clause` in `backend/app/services/animals.py`).
@@ -697,6 +700,11 @@ Both are skipped automatically once no kid of the litter is left in the herd.
   his own (segment STEP_UP), before the finisher; a grower imported straight into MALE_KIDS
   is on the finisher from day one ([Clinical sign-off](clinical-signoff.md) Q16); creep
   feed ramps 0.1/0.2/0.3 kg by age band from day 14.
+  In QUARANTINE a doe on `LACTATING_60_40` (nursing kids born there, or at gestation day
+  100 or more) is fed on a plan line of her own (segment AMOUNT_CLASS) at the RECOVERY,
+  PREGNANCY_LATE (day 100–134) or DELIVERY (day 135 on) amount and dry-matter intake,
+  following that pen's fixed farm ration and never QUARANTINE's
+  ([Clinical sign-off](clinical-signoff.md) Q14).
   Kids with their dam in RECOVERY are creep-fed until they actually leave RECOVERY
   (bounded at the 12-month first-service age, so a young mother is never read as a
   kid): past day 60 (weaning duty late, or weak kids held back) they stay on the 0.3 kg
@@ -734,7 +742,9 @@ Both are skipped automatically once no kid of the litter is left in the herd.
   crew sees the "Fixed by farm" badge but neither the dialog nor the empty-bucket list
   below. It replaces the automatic amount on every line of
   that bucket that is not creep feed, weighed or not (in MALE_KIDS and FEMALE_KIDS that is
-  every weaned kid), the same kg on each of the bucket's recipes; breeding bucks get it
+  every weaned kid), the same kg on each of the bucket's recipes, and on the QUARANTINE
+  amount-class lines of its class (a fixed QUARANTINE ration does not reach those does; the
+  class pen's dialog lists them); breeding bucks get it
   plus their +0.5 kg supplement (once); kid creep lines never change — they follow the
   age ramp. Plan lines are not editable one by one. A fixed line is badged "Fixed by farm" and warned when it
   supplies under 85% of its dry-matter need (the weighed line's intake target, else the

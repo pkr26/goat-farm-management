@@ -15,6 +15,7 @@ from ..models import (
     BUCK_DOE_RATIO,
     MAX_TASK_TITLE_LENGTH,
     PREGNANCY_LOSS_CAUSES,
+    QUARANTINE_REST_TITLE_KEY,
     Animal,
     AnimalStatus,
     BreedingAuditAction,
@@ -1246,6 +1247,67 @@ async def schedule_remaining_pregnancy_moves(
         await _add_pen_move_duty(db, br, doe, ekd, to_late=True)
 
 
+# feeding-fu-05 (D2): the batch's arrival-rest duty names the does recorded
+# in quarantine at gestation day 100 or more, so the crew watches them on
+# the dry-stover days and asks the vet about concentrate (Q14). The list is
+# deduplicated, in the order the does were recorded, and stops growing at
+# this many tags (the feeding plan's stover line still counts every
+# late-pregnant doe on it).
+QUARANTINE_REST_LATE_PREGNANT_TAGS_MAX = 20
+
+
+async def note_late_pregnant_arrival(db: AsyncSession, doe: Animal, *, gestation_day: int) -> bool:
+    """Name ``doe`` on her purchase batch's PENDING arrival-rest duty
+    (``title_args.late_pregnant_tags``) when she is in QUARANTINE at
+    ``gestation_day`` 100 (pregnancy_late_day) or later. Returns whether a
+    duty changed.
+
+    A closed rest duty, a doe outside quarantine or with no purchase batch,
+    a tag already listed and a full list change nothing. The English
+    ``title`` keeps the protocol's own text: the pristine-protocol check of
+    a quarantine re-entry compares it (api/animals.py), and the clients
+    render the clause from the args (taskGen.quarantine_rest_late_pregnant).
+    The caller holds the doe's row lock; the duty rows are locked here,
+    after it (animal -> breeding -> task, the canonical order)."""
+    if (
+        doe.current_bucket != Bucket.QUARANTINE.value
+        or doe.purchase_batch_id is None
+        or gestation_day < GOAT_PROFILE.pregnancy_late_day
+    ):
+        return False
+    duties = (
+        (
+            await db.execute(
+                select(Task)
+                .where(
+                    Task.farm_id == doe.farm_id,
+                    Task.purchase_batch_id == doe.purchase_batch_id,
+                    Task.title_key == QUARANTINE_REST_TITLE_KEY,
+                    Task.status == TaskStatus.PENDING.value,
+                )
+                .order_by(Task.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    changed = False
+    for duty in duties:
+        args = dict(duty.title_args or {})
+        raw = args.get("late_pregnant_tags")
+        tags = [tag for tag in raw if isinstance(tag, str)] if isinstance(raw, list) else []
+        if doe.tag_number in tags or len(tags) >= QUARANTINE_REST_LATE_PREGNANT_TAGS_MAX:
+            continue
+        args["late_pregnant_tags"] = [*tags, doe.tag_number]
+        duty.title_args = args
+        changed = True
+    if changed:
+        await db.flush()
+    return changed
+
+
 async def _kidded_since_purchase(db: AsyncSession, doe: Animal) -> bool:
     """Whether a bought doe has a kidding dated on or after her purchase."""
     if doe.purchase_date is None:
@@ -1301,8 +1363,11 @@ async def record_unrecorded_service_pregnancy(
 
     Outside quarantine she moves at once to the pregnancy bucket of her
     gestation day on ``recorded_on``; in quarantine she stays, and the batch
-    release places her. The caller holds the doe's (and the buck's) row lock
-    and decides who may record it (api/breeding.py).
+    release places her. In quarantine at gestation day 100 or more she is
+    also named on her batch's open arrival-rest duty
+    (``note_late_pregnant_arrival``, feeding-fu-05). The caller holds the
+    doe's (and the buck's) row lock and decides who may record it
+    (api/breeding.py).
     """
     profile = GOAT_PROFILE
     if doe.sex != "F":
@@ -1438,6 +1503,12 @@ async def record_unrecorded_service_pregnancy(
     await _schedule_pregnancy_duties(
         db, br, doe, ekd, as_of=recorded_on, defer_pen_moves=in_quarantine
     )
+    if in_quarantine:
+        # feeding-fu-05 (D2): a late-pregnant arrival is named on her batch's
+        # arrival-rest duty while it is still open.
+        await note_late_pregnant_arrival(
+            db, doe, gestation_day=(recorded_on - estimated_service_date).days
+        )
     await db.flush()
     return br
 

@@ -358,6 +358,8 @@ const te: Partial<Record<MessageKey, string>> = {
     "తల్లి దగ్గర ఉన్న పిల్లలకు ఇది వర్తించదు: వాటి క్రీప్ దాణా వయసు ప్రకారమే పెరుగుతుంది.",
   "feeding.ration.scopeBuck":
     "మేకపోతులకు ఈ మోతాదు మీద సంభోగ కాలం అదనపు {kg} కిలో దాణా కలుపుతారు.",
+  "feeding.ration.scopeAmountClass":
+    "ఇక్కడ పాలిచ్చే, చివరి దశ చూడి మేకలకు ఇది మారదు: వాటికి వాటి సొంత దొడ్డి మోతాదు ({pens}) ఇస్తారు; అది ఆ దొడ్డి రోజువారీ మేతలోనే మారుతుంది.",
   "feeding.ration.statusAutomatic":
     "ఇప్పుడు ఆటోమేటిక్: ఈ దొడ్డికి ఉన్న మామూలు మోతాదు, పొడి పదార్థం లెక్కతో. ఇక్కడ బరువు తూచిన పెద్ద మేక గానీ పాలు మానిన పిల్ల గానీ ఇంకా లేదు.",
   "feeding.ration.statusAutomaticWeighed":
@@ -557,6 +559,7 @@ const te: Partial<Record<MessageKey, string>> = {
     "రోజు 0–1: రాక పరీక్ష — నీరు తగ్గడం (చర్మం/చిగుళ్లు), గాయాలు, కుంటి నడక, జ్వరం; అనారోగ్య మేకలను వెంటనే విడదీయండి; క్వారంటైన్ మేకల పనులు మిగతా అన్ని మేకల తర్వాత చివర్లో చేయండి (వాటికే వేరు బూట్లు/పనిముట్లు)",
   "taskGen.quarantine_rest":
     "రోజులు 1–3: విశ్రాంతి, ఎలక్ట్రోలైట్/బెల్లం నీళ్లు, ఎండు మేత మాత్రమే — దాణా/ధాన్యం అస్సలు పెట్టకండి",
+  "taskGen.quarantine_rest_late_pregnant": " — చివరి దశ చూడి: {tags}; దాణా గురించి పశువైద్యుడిని అడగండి",
   "taskGen.quarantine_deworm": "రోజు 4: నులిపురుగుల మందు — ఆల్బెండజోల్/క్లోసాంటెల్ నోటి ద్వారా + ఇవెర్మెక్టిన్ ఇంజెక్షన్ చర్మం కింద",
   "taskGen.quarantine_liver_tonic": "రోజులు 5–9: నీటిలో లివర్ టానిక్ + విటమిన్ AD3E ఇంజెక్షన్",
   "taskGen.quarantine_ppr_vaccine": "రోజు 10: PPR టీకా (లైవ్ వైరల్, చర్మం కింద)",
@@ -3109,6 +3112,16 @@ const te: Partial<Record<MessageKey, string>> = {
   "feeding.plan.segmentAll": "అన్ని మేకలు",
   "feeding.plan.segmentCreep": "క్రీప్ వయస్సు విభాగం {band}",
   "feeding.plan.segmentStepUp": "కొత్తగా చేరినవి (మొదటి 14 రోజులు: దాణా క్రమంగా పెంచాలి)",
+  "feeding.plan.segmentClass.RECOVERY": "పాలిచ్చే మేకలు ({pen} మోతాదు)",
+  "feeding.plan.segmentClass.RECOVERYOne": "పాలిచ్చే మేక ({pen} మోతాదు)",
+  "feeding.plan.segmentClass.PREGNANCY_LATE": "చివరి దశ చూడి మేకలు ({pen} మోతాదు)",
+  "feeding.plan.segmentClass.PREGNANCY_LATEOne": "చివరి దశ చూడి మేక ({pen} మోతాదు)",
+  "feeding.plan.segmentClass.DELIVERY": "ఈతకు దగ్గరైన మేకలు ({pen} మోతాదు)",
+  "feeding.plan.segmentClass.DELIVERYOne": "ఈతకు దగ్గరైన మేక ({pen} మోతాదు)",
+  "feeding.plan.latePregnantRest":
+    "ఇక్కడ {count} చివరి దశ చూడి మేకలు ఉన్నాయి (100వ రోజు దాటినవి): చూడి విషరోగం (నీరసం, మేత మానడం, తూలడం) గమనించండి; విశ్రాంతి రోజుల్లో దాణా అవసరమా అని పశువైద్యుడిని అడగండి.",
+  "feeding.plan.latePregnantRestOne":
+    "ఇక్కడ {count} చివరి దశ చూడి మేక ఉంది (100వ రోజు దాటినది): చూడి విషరోగం (నీరసం, మేత మానడం, తూలడం) గమనించండి; విశ్రాంతి రోజుల్లో దాణా అవసరమా అని పశువైద్యుడిని అడగండి.",
   "feeding.plan.doneSuffix": " · పూర్తైంది",
   "feeding.plan.done": "పూర్తైంది",
   "feeding.plan.col.bucket": "దొడ్డి",

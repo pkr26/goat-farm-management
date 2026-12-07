@@ -11351,7 +11351,7 @@
           "feeding"
         ],
         "summary": "Save Setting",
-        "description": "Fix the daily ration (kg as fed per head) of one bucket's animals that\nare not on creep feed.\n\nRequires ``feeding.rations`` (the farm manager's and the owner's;\n``feeding.manage`` alone, the feed crew's, is refused).\n\nThe amount replaces the automatic (dry-matter, weight-based) ration on\nevery plan line of the bucket that is not creep feed \u2014 segments ALL,\nFEMALE and STEP_UP, weighed or not; in MALE_KIDS and FEMALE_KIDS that is every weaned\nkid. Breeding bucks get it plus their supplement; kid creep feed keeps\nfollowing the age ramp. The change is attributed to the caller and\nrecorded in the bucket's ration history; re-saving the current value\nchanges nothing. ``DELETE /api/feeding/settings/{bucket}`` returns the\nbucket to the automatic ration.",
+        "description": "Fix the daily ration (kg as fed per head) of one bucket's animals that\nare not on creep feed.\n\nRequires ``feeding.rations`` (the farm manager's and the owner's;\n``feeding.manage`` alone, the feed crew's, is refused).\n\nThe amount replaces the automatic (dry-matter, weight-based) ration on\nevery plan line of the bucket that is not creep feed \u2014 segments ALL,\nFEMALE and STEP_UP, weighed or not; in MALE_KIDS and FEMALE_KIDS that is every weaned\nkid. Breeding bucks get it plus their supplement; kid creep feed keeps\nfollowing the age ramp. A RECOVERY, PREGNANCY_LATE or DELIVERY amount\nalso fixes the QUARANTINE plan line of that amount class (segment\nAMOUNT_CLASS: quarantined does nursing or late in pregnancy), and a\nQUARANTINE amount does not reach those does. The change is attributed to the caller and\nrecorded in the bucket's ration history; re-saving the current value\nchanges nothing. ``DELETE /api/feeding/settings/{bucket}`` returns the\nbucket to the automatic ration.",
         "operationId": "save_setting_api_feeding_settings_post",
         "security": [
           {
@@ -34139,7 +34139,8 @@
               "FEMALE",
               "MALE",
               "CREEP_BAND",
-              "STEP_UP"
+              "STEP_UP",
+              "AMOUNT_CLASS"
             ],
             "title": "Segment"
           },
@@ -34336,6 +34337,28 @@
               }
             ],
             "title": "Archived Setting At"
+          },
+          "amount_class": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Class"
+          },
+          "late_pregnant_heads": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Late Pregnant Heads"
           }
         },
         "type": "object",

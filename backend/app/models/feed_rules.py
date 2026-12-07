@@ -179,7 +179,8 @@ def recipe_for_context(
     later is not one. ``late_pregnant_or_nursing`` is a doe at gestation day
     100 or later, or nursing kids born there, who gets the late-pregnancy and
     lactation ration of PREGNANCY_LATE and RECOVERY once the arrival rest
-    days (dry roughage only) are over.
+    days (dry roughage only) are over; how much of it she gets is her amount
+    class (``amount_class_for``, feeding-fu-05).
 
     ``moved_in`` (decision-7-extras) is False only when the animal's latest
     placement is its own creation (an import's first BucketMove, from no
@@ -215,6 +216,62 @@ def recipe_for_context(
             return "LACTATING_60_40"
         return "FATTENING_50_50"
     return "MAINTENANCE_75_25"
+
+
+# feeding-fu-05: the pens whose amount a quarantined doe on LACTATING_60_40
+# is fed (her "amount class"), and the gestation day she counts as near
+# kidding: the DELIVERY move, EKD - 15 = day 135 for goats (the same number
+# as services.breeding.DELIVERY_MOVE_GESTATION_DAY, which this pure module
+# cannot import; a test pins them together). Every class's primary recipe
+# is LACTATING_60_40, so its seeded amount needs no conversion.
+AMOUNT_CLASS_BUCKETS: tuple[str, ...] = (
+    Bucket.PREGNANCY_LATE.value,
+    Bucket.DELIVERY.value,
+    Bucket.RECOVERY.value,
+)
+AMOUNT_CLASS_DELIVERY_GESTATION_DAY = (
+    GOAT_PROFILE.gestation_days - GOAT_PROFILE.prepartum_move_lead_days
+)
+
+
+def amount_class_for(
+    bucket: str,
+    *,
+    nursing: bool,
+    gestation_day: int | None,
+    recipe_code: str | None = None,
+) -> str | None:
+    """The pen whose amount a quarantined doe on LACTATING_60_40 is fed
+    (feeding-fu-05), or ``None`` when she is fed her own pen's amount.
+
+    In QUARANTINE a doe nursing kids born there (``nursing``) is fed the
+    RECOVERY amount; a doe at gestation day AMOUNT_CLASS_DELIVERY_GESTATION_DAY
+    (135) or later of her open pregnancy the DELIVERY amount; from gestation
+    day 100 (pregnancy_late_day) the PREGNANCY_LATE amount: the class's seeded
+    kg, its dry-matter intake when weighed, and its pen's fixed farm ration,
+    never QUARANTINE's. ``gestation_day`` is None when she has no open
+    confirmed pregnancy. Nothing outside QUARANTINE is classed: there the pen
+    is the class. The classes are what put her on LACTATING_60_40 in the first
+    place (``recipe_for_context``'s ``late_pregnant_or_nursing``), so a
+    caller that passes ``recipe_code`` gets None for any other recipe: the
+    dry-stover rest days and a kid's creep line keep their own amounts.
+
+    The SQL twin is ``amount_class`` in
+    ``services.feeding.feeding_plan_with_rations``.
+    """
+    if bucket != Bucket.QUARANTINE.value:
+        return None
+    if recipe_code is not None and recipe_code != "LACTATING_60_40":
+        return None
+    if nursing:
+        return Bucket.RECOVERY.value
+    if gestation_day is None:
+        return None
+    if gestation_day >= AMOUNT_CLASS_DELIVERY_GESTATION_DAY:
+        return Bucket.DELIVERY.value
+    if gestation_day >= GOAT_PROFILE.pregnancy_late_day:
+        return Bucket.PREGNANCY_LATE.value
+    return None
 
 
 # ---------------------------------------------------------------------------

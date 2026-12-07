@@ -588,7 +588,9 @@ different dry matter:
   61–90-day LACTATING_60_40 0.56 kg (the automatic amount there is 0.90 kg).
 
 The dialog's preview shows each line's kg, and a fixed line that supplies under 85% of its
-dry-matter need is flagged.
+dry-matter need is flagged. In QUARANTINE, the lines of does nursing or late in pregnancy
+follow the RECOVERY, PREGNANCY_LATE or DELIVERY ration instead (Q14), and those pens'
+dialogs list them.
 
 **Options.**
 
@@ -737,19 +739,44 @@ A doe still in quarantine also follows her purchase batch's 45-day protocol
 pregnancy: the day-4 deworming (albendazole), the day-10 PPR and day-30 Goat Pox live
 vaccines, and the day-20 ET + Tetanus dose, which can fall within days of her pre-kidding
 ET + TT. In quarantine, a doe from gestation day 100, or nursing kids born there, is fed
-LACTATING_60_40 after the dry-stover days 1–3, at the quarantine bucket's amount, and a kid
-born there gets the creep ramp (`recipe_for_context` in `backend/app/models/feed_rules.py`).
+LACTATING_60_40 after the dry-stover days 1–3, and a kid born there gets the creep ramp
+(`recipe_for_context` in `backend/app/models/feed_rules.py`).
+
+The quarantine LACTATING_60_40 lines use the RECOVERY, PREGNANCY_LATE or DELIVERY amount
+(feeding-fu-05, `amount_class_for` in `backend/app/models/feed_rules.py`), each on a plan
+line of its own:
+
+- a doe nursing kids born there: the RECOVERY amount, 1.9 kg (4.0% of body weight when
+  weighed);
+- a doe from gestation day 135 of her open pregnancy: the DELIVERY amount, 1.85 kg (3.5%);
+- a doe from gestation day 100: the PREGNANCY_LATE amount, 1.8 kg (3.5%).
+
+Each line follows that pen's fixed farm ration, never the quarantine pen's. The quarantine
+amount they replaced was 1.25 kg of MAINTENANCE_75_25 (3.0%), about 1.15 kg of
+LACTATING_60_40 at equal dry matter. A doe at gestation day 100 or more on arrival still
+gets dry stover only on days 1–3, at the quarantine pen's 0.85 kg: the feeding plan's
+stover line counts her, and her batch's arrival-rest duty names her when she is recorded
+pregnant while it is still open (`note_late_pregnant_arrival` in
+`backend/app/services/breeding.py`).
 
 **Options.**
 
-- Confirm these dates and doses.
+- Confirm these dates, doses and amounts.
 - Change the pre-kidding rule for a late arrival: for example, give no first dose in the
   last 14 days, or count the quarantine's day-20 ET + Tetanus dose as the first pre-kidding
   dose (a follow-up then skips the duplicate).
 - Leave a doe recorded pregnant out of the quarantine's albendazole and live-vaccine doses,
   or give them on the vet's word only.
-- Feed a pregnant or nursing doe in quarantine the PREGNANCY_LATE or RECOVERY amount rather
-  than the quarantine amount.
+- Feed a pregnant or nursing doe in quarantine as before feeding-fu-05: go back to the
+  quarantine amount (about 1.15 kg of LACTATING_60_40, 3.0% of body weight when weighed).
+- A doe at gestation day 100 or more on arrival gets dry stover only on days 1-3, at
+  QUARANTINE's 0.85 kg: give her concentrate during the rest days?
+- From day 4 a doe on one of these lines gets her class's whole amount at once:
+  0.72–0.76 kg of concentrate a day (40% of the 60:40 as fed), where the quarantine amount
+  gave 0.46 kg, after three days without grain. Step her up over a few days instead?
+- Also to confirm (P2): a quarantined dam whose kids were all stillborn or died is fed the
+  quarantine maintenance ration (she is not nursing), while RECOVERY would keep her on
+  60:40: confirm.
 
 **Deadline.** The first doe recorded pregnant from an off-farm or unrecorded service.
 

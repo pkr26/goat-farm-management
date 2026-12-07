@@ -1201,8 +1201,19 @@ async def test_feeding_plan_feeds_quarantined_dams_and_kids(client: httpx.AsyncC
     assert kidded.status_code == 201, kidded.text
 
     lines = [line for line in await plan_lines(client, owner) if line["bucket"] == "QUARANTINE"]
-    heads = {line["recipe_code"]: line["heads"] for line in lines}
+    heads: dict[str, int] = {}
+    for line in lines:
+        heads[str(line["recipe_code"])] = heads.get(str(line["recipe_code"]), 0) + int(
+            line["heads"]
+        )
     assert heads.get("LACTATING_60_40") == 2, lines  # the late-pregnant doe and the dam
+    # feeding-fu-05: each is fed her own class's amount, on a line of her own.
+    classes = {
+        line["amount_class"]: line["heads"]
+        for line in lines
+        if line["recipe_code"] == "LACTATING_60_40"
+    }
+    assert classes == {"PREGNANCY_LATE": 1, "RECOVERY": 1}, lines
     assert heads.get("MAINTENANCE_75_25") == 2, lines  # the early-pregnant and the open doe
     assert heads.get("CREEP") == 2, lines  # the two kids, 20 days old
     assert plain  # the open doe is the fourth head

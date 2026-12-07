@@ -253,6 +253,10 @@ const en = {
     "Kids still with their mothers are not included: their creep feed keeps following the age ramp.",
   "feeding.ration.scopeBuck":
     "Bucks get this amount plus their {kg} kg breeding-season supplement.",
+  // feeding-fu-05: the quarantine pen's dialog, when nursing or late-pregnant
+  // does there eat another pen's amount ({pens}).
+  "feeding.ration.scopeAmountClass":
+    "Nursing and late-pregnant does here are not changed by it: they get their own pen's amount ({pens}), which is set on that pen's Daily ration.",
   "feeding.ration.statusAutomatic":
     "Now automatic: the standard amount for this bucket, on a dry-matter basis. No weighed adult or weaned animal here yet.",
   "feeding.ration.statusAutomaticWeighed":
@@ -474,6 +478,9 @@ const en = {
     "Day 0–1: arrival inspection — dehydration (skin tent/gums), injuries, lameness, temperature; isolate sick immediately; handle quarantine animals LAST (dedicated boots/tools)",
   "taskGen.quarantine_rest":
     "Days 1–3: rest, electrolyte/jaggery water, dry roughage only, zero grain",
+  // feeding-fu-05: after the rest duty's title, the does recorded there late
+  // in pregnancy ({tags}, the duty's title_args.late_pregnant_tags).
+  "taskGen.quarantine_rest_late_pregnant": " — late pregnant: {tags}; ask the vet about concentrate",
   "taskGen.quarantine_deworm": "Day 4: deworm — Albendazole/Closantel oral + Ivermectin SC",
   "taskGen.quarantine_liver_tonic": "Days 5–9: liver tonic in water + Vitamin AD3E injection",
   "taskGen.quarantine_ppr_vaccine": "Day 10: vaccinate PPR (live viral, SC)",
@@ -3200,6 +3207,19 @@ const en = {
   "feeding.plan.segmentCreep": "creep band {band}",
   // decision-7-extras: the males moved into Male kids, on their 14-day step-up.
   "feeding.plan.segmentStepUp": "Moved in (first 14 days: step-up before the finisher)",
+  // feeding-fu-05: quarantined does nursing or late in pregnancy, fed the
+  // amount of the pen named in {pen} (the plan line's amount_class).
+  "feeding.plan.segmentClass.RECOVERY": "Nursing does ({pen} amount)",
+  "feeding.plan.segmentClass.RECOVERYOne": "Nursing doe ({pen} amount)",
+  "feeding.plan.segmentClass.PREGNANCY_LATE": "Late-pregnant does ({pen} amount)",
+  "feeding.plan.segmentClass.PREGNANCY_LATEOne": "Late-pregnant doe ({pen} amount)",
+  "feeding.plan.segmentClass.DELIVERY": "Does near kidding ({pen} amount)",
+  "feeding.plan.segmentClass.DELIVERYOne": "Doe near kidding ({pen} amount)",
+  // feeding-fu-05: under the quarantine dry-stover line (arrival rest days).
+  "feeding.plan.latePregnantRest":
+    "{count} late-pregnant does here (day 100 or more): watch for pregnancy toxaemia (dull, off feed, unsteady) and ask the vet whether they need concentrate on the rest days.",
+  "feeding.plan.latePregnantRestOne":
+    "{count} late-pregnant doe here (day 100 or more): watch her for pregnancy toxaemia (dull, off feed, unsteady) and ask the vet whether she needs concentrate on the rest days.",
   "feeding.plan.doneSuffix": " · Done",
   "feeding.plan.done": "Done",
   "feeding.plan.col.bucket": "Bucket",
