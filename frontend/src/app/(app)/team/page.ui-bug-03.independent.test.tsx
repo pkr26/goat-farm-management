@@ -35,10 +35,13 @@ beforeAll(() => {
   });
 });
 
+// The server's catalogue labels (feed-reorder-fu-01: feeding.rations names
+// alert levels and the void's real rule).
 const LABELS = {
   "feeding.view": "View feeding plan, recipes, inventory",
   "feeding.manage": "Record dispensing, mix batches, receive stock",
-  "feeding.rations": "Set pen daily rations",
+  "feeding.rations":
+    "Set pen daily rations and feed-stock alert levels; with Record dispensing, correct any feeding entry",
 };
 
 const ROLE_MANAGER = {
@@ -120,13 +123,13 @@ describe("ui-bug-03 independent: editing a role that sets rations", () => {
     expect(box("feeding.view")).toBeChecked();
     expect(box("feeding.view")).toHaveAttribute("aria-disabled", "true");
     expect(dialog).toHaveTextContent(
-      "Required by Record dispensing, mix batches, receive stock, Set pen daily rations.",
+      `Required by Record dispensing, mix batches, receive stock, ${LABELS["feeding.rations"]}.`,
     );
 
     // Crew work off: rations alone still holds the view.
     await user.click(box("feeding.manage"));
     expect(box("feeding.view")).toHaveAttribute("aria-disabled", "true");
-    expect(dialog).toHaveTextContent("Required by Set pen daily rations.");
+    expect(dialog).toHaveTextContent(`Required by ${LABELS["feeding.rations"]}.`);
 
     // Rations off too: the view is free.
     await user.click(box("feeding.rations"));

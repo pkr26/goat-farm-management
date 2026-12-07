@@ -619,7 +619,16 @@ async def update_inventory_item(
     if item is None or item.farm_id != farm.id:
         raise HTTPException(status_code=404, detail="Feed inventory item not found")
     item.reorder_level = payload.reorder_level
-    await sync_feed_reorder_duty(db, farm.id, today(farm.timezone), timezone_name=farm.timezone)
+    # A closure here records the cause 'alert_level' (feed-reorder-fu-01): the
+    # edit, not a delivery, emptied the low set, and the ingredient whose
+    # alert was turned off may still be at 0 kg.
+    await sync_feed_reorder_duty(
+        db,
+        farm.id,
+        today(farm.timezone),
+        timezone_name=farm.timezone,
+        closed_by="alert_level",
+    )
     out = FeedInventoryOut.model_validate(item)
     await db.commit()
     return out

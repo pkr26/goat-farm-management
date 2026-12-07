@@ -68,6 +68,10 @@ SERVER_ERROR_PHRASES_TS = (
 )
 
 MIGRATION_FILE = "424858f3be22_feeding_rations_permission.py"
+RATIONS_LABEL = (
+    "Set pen daily rations and feed-stock alert levels; with Record dispensing, "
+    "correct any feeding entry"
+)
 REVISION = "424858f3be22"
 PARENT = "7c3a5e9b1d24"
 
@@ -83,7 +87,8 @@ def test_feeding_rations_is_a_catalog_permission_of_its_own() -> None:
     labels = dict(PERMISSIONS)
     # ui-bug-04: the same holder corrects any feeding entry, and the role
     # editor says so.
-    assert labels["feeding.rations"] == "Set pen daily rations, correct any feeding entry"
+    # feed-reorder-fu-01: the label names alert levels and the void's real rule.
+    assert labels["feeding.rations"] == RATIONS_LABEL
     # The crew's permission no longer claims to "add stock": it receives it,
     # and the price belongs to whoever records money.
     assert labels["feeding.manage"] == "Record dispensing, mix batches, receive stock"
@@ -235,10 +240,7 @@ async def test_the_role_editor_requires_the_feeding_view_for_rations(
     assert refused.status_code == 400, refused.text
     assert refused.json()["detail"] == "Permission 'feeding.rations' requires 'feeding.view'."
     team = (await client.get("/api/team", headers=owner)).json()
-    assert (
-        team["permission_labels"]["feeding.rations"]
-        == "Set pen daily rations, correct any feeding entry"
-    )
+    assert team["permission_labels"]["feeding.rations"] == RATIONS_LABEL
     feeding_group = next(g for g in team["permission_groups"] if g["group"] == "Feeding")
     assert feeding_group["codes"] == ["feeding.view", "feeding.manage", "feeding.rations"]
 
@@ -649,10 +651,11 @@ async def test_the_grant_reaches_live_managers_who_set_rations_and_never_a_feede
                 migration_log.messages
             )
 
-            # The downgrade returns every row to what the older release knows:
-            # the code leaves every role that holds it (it is not in that
-            # catalog), and each changed revision moves on once more so a
-            # role form opened in between is refused, not replayed.
+            # The downgrade takes the code from the rows the upgrade gives it
+            # back to (live Managers with crew feeding work: here every
+            # holder; feed-reorder-fu-01 keeps it on the others), and each
+            # changed revision moves on once more so a role form opened in
+            # between is refused, not replayed.
             await connection.run_sync(_migration, "downgrade")
             downgraded = await connection.run_sync(_roles)
             carriers = {k for k, v in after.items() if "feeding.rations" in v[1]}

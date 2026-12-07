@@ -12,7 +12,12 @@ Feeder, and it lives with the stock:
 - the count follows the low set, and the title never freezes quantities;
 - when nothing is low the pending duty closes by itself — DONE with no
   completing user, the convention of every duty the app closes on evidence
-  (a herd round its coverage completes), plus a system note in its args;
+  (a herd round its coverage completes), plus a system note and its cause in
+  its args (feed-reorder-fu-01): ``closure`` 'stock' when a stock change or
+  the sweep found nothing low, 'alert_level' when a changed or cleared alert
+  level did. Nothing being low is not stock being fine: an ingredient whose
+  alert was just turned off may be at 0 kg, so neither note says the stock
+  is above its level;
 - a reminder the manager marked Done or Skipped himself is not issued again
   the same farm day, even while stock stays low (the next day it is).
 
@@ -22,6 +27,7 @@ new farm gets no reminders until the manager sets levels for what it stocks.
 """
 
 from datetime import date, datetime, time, timedelta
+from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import and_, case, func, literal, or_, select
@@ -35,7 +41,16 @@ FEED_REORDER_TITLE_KEY = "feed_reorder_group"
 # The retired per-ingredient reminder (category FEED, routed to the Feeder);
 # migration e9c1a3b5d7f2 skipped every pending one.
 LEGACY_FEED_REORDER_TITLE_KEY = "feed_reorder"
-FEED_REORDER_AUTO_CLOSE_NOTE = "Stock is above the alert level"
+# The app's closing notes (title_args.system_note), by cause (title_args.closure).
+# Clients render their own localized line from ``closure``; a row closed before
+# feed-reorder-fu-01 has no closure and reads neutrally.
+FEED_REORDER_AUTO_CLOSE_NOTE = "Nothing is below its alert level"
+FEED_REORDER_LEVEL_CLOSE_NOTE = "Closed after an alert level was changed or turned off"
+FeedReorderClosure = Literal["stock", "alert_level"]
+_CLOSE_NOTES: dict[FeedReorderClosure, str] = {
+    "stock": FEED_REORDER_AUTO_CLOSE_NOTE,
+    "alert_level": FEED_REORDER_LEVEL_CLOSE_NOTE,
+}
 # Serializes every sync of one farm's reminder (sweep and request paths), so
 # two concurrent restocks cannot both miss the pending row or both count the
 # other's change as uncommitted. Advisory keys are global to the database.
@@ -123,6 +138,7 @@ async def sync_feed_reorder_duty(
     reference: date,
     *,
     timezone_name: str | None = None,
+    closed_by: FeedReorderClosure = "stock",
 ) -> bool:
     """Bring the farm's one grouped reorder duty in step with its stock.
 
@@ -131,7 +147,12 @@ async def sync_feed_reorder_duty(
     transaction after its stock change and never commits; returns whether it
     changed a duty. Lock order: the caller's stock rows, then the per-farm
     reminder advisory lock, then the pending duty row.
+
+    ``closed_by`` is the cause recorded if this call closes the duty: the
+    alert-level PATCH passes 'alert_level'; every stock path and the sweep
+    keep the default 'stock'.
     """
+    note = _CLOSE_NOTES[closed_by]
     # Sessions run autoflush=False: the caller's balance change must reach
     # the database before the count below reads it.
     await db.flush()
@@ -168,7 +189,8 @@ async def sync_feed_reorder_duty(
         _clear_task_rejection(pending)
         pending.title_args = {
             **(pending.title_args or {}),
-            "system_note": FEED_REORDER_AUTO_CLOSE_NOTE,
+            "system_note": note,
+            "closure": closed_by,
         }
         await db.flush()
         return True

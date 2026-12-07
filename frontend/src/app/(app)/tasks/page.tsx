@@ -68,7 +68,7 @@ import { MAX_TASK_TITLE_LENGTH, MAX_RECUR_DAYS } from "@/lib/backend-caps";
 import { useAuth } from "@/lib/auth-context";
 import { addDays, daysBetween, farmToday, formatDate, formatFarmDateTime } from "@/lib/format";
 import { invalidateFarmData } from "@/lib/query-invalidation";
-import { closedByStockRecovery } from "@/lib/feed-reorder";
+import { closedByAlertLevelChange, closedByStockRecovery } from "@/lib/feed-reorder";
 import { withReturnTo } from "@/lib/permission-navigation";
 import { useLanguage, useT, type TFn } from "@/lib/i18n";
 import { mapServerError } from "@/lib/server-error-phrases";
@@ -335,7 +335,11 @@ function TaskTable({
                 )}
                 {completedTab && closedByStockRecovery(task) && (
                   <p data-testid={`auto-closed-${task.id}`} className="text-xs text-muted-foreground">
-                    {t("tasks.feedStockAutoClosed")}
+                    {t(
+                      closedByAlertLevelChange(task)
+                        ? "tasks.feedStockAutoClosedLevel"
+                        : "tasks.feedStockAutoClosed",
+                    )}
                   </p>
                 )}
               </div>
@@ -457,7 +461,11 @@ function TaskTable({
                           data-testid={`auto-closed-${t2.id}`}
                           className="text-xs text-muted-foreground"
                         >
-                          {t("tasks.feedStockAutoClosed")}
+                          {t(
+                            closedByAlertLevelChange(t2)
+                              ? "tasks.feedStockAutoClosedLevel"
+                              : "tasks.feedStockAutoClosed",
+                          )}
                         </span>
                       </>
                     )}

@@ -34,11 +34,19 @@ PERMISSIONS: list[tuple[str, str]] = [
     # Split off feeding.manage (ui-bug-03, UI-019): a pen's fixed daily ration
     # changes what every adult in it is fed, so it is the manager's decision,
     # not a crew right. Putting a price on received stock books an expense and
-    # needs finance.manage (api/feeding.py add_stock, UI-063). It also lets
-    # its holder cancel or correct any feeding entry, any day (ui-bug-04,
-    # POST /api/feeding/records/{id}/void); the crew only undoes its own entry
-    # on the day it is dated.
-    ("feeding.rations", "Set pen daily rations, correct any feeding entry"),
+    # needs finance.manage (api/feeding.py add_stock, UI-063). It also sets or
+    # clears each ingredient's feed-stock alert level (feeding-05, PATCH
+    # /api/feeding/inventory/{item_id}), which drives the Farm Manager's Buy
+    # feed duty and the feed-reorder SMS. Together with feeding.manage ("Record
+    # dispensing", which the void route itself requires) it lets its holder
+    # cancel or correct any feeding entry, any day (ui-bug-04, POST
+    # /api/feeding/records/{id}/void); the crew only undoes its own entry on
+    # the day it is dated. The label says so (feed-reorder-fu-01).
+    (
+        "feeding.rations",
+        "Set pen daily rations and feed-stock alert levels; with Record dispensing, "
+        "correct any feeding entry",
+    ),
     ("tasks.view", "View assigned duties"),
     # duties-03 (UI-003): the Farm Manager's supervisory view of every duty
     # assigned to a role or a worker (services.tasks.task_scope and its twin

@@ -50,8 +50,10 @@ from .test_feeding_extended import make_animal, worker_headers
 from .test_notifications import DEFAULTS, RecordingProvider, _membership_id, _recipient, midday
 
 GROUP_KEY = "feed_reorder_group"
-# The system note of the app's own closure (spec text, pinned literally).
-AUTO_CLOSE_NOTE = "Stock is above the alert level"
+# The system note of the app's own closure on a stock change (spec text,
+# pinned literally; feed-reorder-fu-01 replaced "Stock is above the alert
+# level", which an alert turned off at 0 kg made false).
+AUTO_CLOSE_NOTE = "Nothing is below its alert level"
 MAIZE = "Crushed maize"
 SOYA = "Soya DOC"
 STOVER = "Dry jowar stover"
@@ -255,6 +257,7 @@ async def test_restocking_recounts_and_then_closes_in_the_same_request(
     assert duty.completed_at is not None
     assert duty.skip_reason is None
     assert duty.title_args["system_note"] == AUTO_CLOSE_NOTE
+    assert duty.title_args["closure"] == "stock"
 
     # Nothing low: later sweeps issue nothing new.
     await _sweep(farm_id)
@@ -611,7 +614,7 @@ async def test_feed_reorder_sms_ignores_null_levels_and_honours_edited_ones(
         )
     assert sent == 1
     [message] = [body for _to, body in provider.sent]
-    assert "1 feed items below reorder level (Salt)" in message
+    assert "1 feed item below its alert level (Salt)" in message
 
 
 # ---------------------------------------------------------------------------

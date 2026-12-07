@@ -132,7 +132,12 @@ const en = {
   "tasks.sentBack": "Sent back: {note}",
   "tasks.skipReasonLabel": "Reason: {reason}",
   // feeding-05: the grouped feed reminder closes itself once nothing is low.
-  "tasks.feedStockAutoClosed": "Closed by the app: stock is above the alert level",
+  // feed-reorder-fu-01: nothing low is not stock being fine (an alert turned
+  // off at 0 kg also empties the low set), so the note never says the stock
+  // is above its level; a closure after an alert-level change says so.
+  "tasks.feedStockAutoClosed": "Closed by the app: nothing is below its alert level now",
+  "tasks.feedStockAutoClosedLevel":
+    "Closed by the app after an alert level was changed or turned off — check the stock before you stop buying",
   "tasks.viaRole": "via {role}",
   "tasks.awaitingMarker": "awaiting",
   "tasks.by": "by {name}",

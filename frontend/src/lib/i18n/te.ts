@@ -246,7 +246,9 @@ const te: Partial<Record<MessageKey, string>> = {
   "tasks.daysLate": "({days} రోజులు ఆలస్యం)",
   "tasks.sentBack": "తిరిగి పంపబడింది: {note}",
   "tasks.skipReasonLabel": "కారణం: {reason}",
-  "tasks.feedStockAutoClosed": "యాప్ దీన్ని మూసేసింది: నిల్వ హెచ్చరిక స్థాయి కంటే ఎక్కువ ఉంది",
+  "tasks.feedStockAutoClosed": "యాప్ దీన్ని మూసేసింది: ఇప్పుడు ఏ రకమూ హెచ్చరిక స్థాయి కంటే తక్కువ లేదు",
+  "tasks.feedStockAutoClosedLevel":
+    "హెచ్చరిక స్థాయిని మార్చినందుకు లేదా ఆపినందుకు యాప్ దీన్ని మూసేసింది — కొనడం ఆపే ముందు నిల్వ చూడండి",
   "tasks.viaRole": "{role} ద్వారా",
   "tasks.awaitingMarker": "వేచివుంది",
   "tasks.by": "{name} చేత",

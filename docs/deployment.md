@@ -480,6 +480,13 @@ WHERE t.status = 'PENDING' AND t.auto_generated IS FALSE
   AND r.permissions @> CAST('["tasks.complete"]' AS jsonb);
 ```
 
+### Feed-stock alerts turned off by the upgrade
+
+After upgrading, open Feeding › Inventory: any ingredient you still buy that shows No alerts
+needs an alert level. The upgrade turned alerts off for ingredients with no stock and no
+priced purchase on record, including deliveries received without a price. The migration
+log names them, one line per farm (`feeding-05: farm_id=…: alerts turned off …`).
+
 ## Proxy trust
 
 Run exactly one API process (see [Configuration](configuration.md)) behind a

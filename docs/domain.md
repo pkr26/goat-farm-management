@@ -242,9 +242,12 @@ vaccination or deworming duty chooses it.
   level", routed to the Farm Manager (never the Feeder). Receiving stock, mixing, dry
   roughage dispensing or its cancel, a feed-purchase quantity correction and a changed
   level update its count in the same transaction; when nothing is low it closes itself
-  (DONE with no completing user). A reminder the manager marks Done or Skipped is not
-  issued again that farm day; the next day it is, if stock is still low. Its "Open stock"
-  link shows only the low items (`/feeding/inventory?low=1`).
+  (DONE with no completing user) and records why (`title_args.closure`): `stock` ("nothing
+  is below its alert level") or `alert_level` (an alert level was changed or turned off, so
+  the manager checks the stock before he stops buying). Neither says the stock is fine: an
+  ingredient whose alert was just turned off may be at 0 kg. A reminder the manager marks
+  Done or Skipped is not issued again that farm day; the next day it is, if stock is still
+  low. Its "Open stock" link shows only the low items (`/feeding/inventory?low=1`).
 - **Who a herd round targets**: every ACTIVE animal except a purchase batch's animals
   still in QUARANTINE. Those follow their batch's 45-day protocol (day-4 deworming,
   day-10 PPR, day-20 ET+TT, day-30 Goat Pox, day-40 FMD), so a round never asks for a

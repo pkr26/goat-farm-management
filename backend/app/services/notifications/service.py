@@ -858,10 +858,15 @@ async def feed_reorder_daily(
     if not rows:
         return 0
     names = ", ".join(str(row[0]) for row in rows[:5])
-    message = (
-        f"Herdly: {total} feed items below reorder level ({names}"
-        f"{'…' if total > 5 else ''}). Order feed."
-    )
+    # The alert-level wording of the stock page and the Buy feed duty
+    # (feed-reorder-fu-01), singular for one item.
+    if total == 1:
+        message = f"Herdly: 1 feed item below its alert level ({names}). Order feed."
+    else:
+        message = (
+            f"Herdly: {total} feed items below their alert level ({names}"
+            f"{'…' if total > 5 else ''}). Order feed."
+        )
     payload = f"feed-reorder:{reference.isoformat()}:{total}"
     return await notify_alert_class(
         db,

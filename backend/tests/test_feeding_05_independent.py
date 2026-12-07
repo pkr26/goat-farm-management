@@ -49,7 +49,8 @@ from .test_feeding_extended import make_animal, worker_headers
 from .test_notifications import DEFAULTS, RecordingProvider, _membership_id, _recipient, midday
 
 GROUP_KEY = "feed_reorder_group"
-AUTO_CLOSE_NOTE = "Stock is above the alert level"
+# feed-reorder-fu-01: the stock closure's note (was "Stock is above the alert level").
+AUTO_CLOSE_NOTE = "Nothing is below its alert level"
 GREEN = "Super Napier green fodder"
 STOVER = "Dry jowar stover"
 HAULMS = "Groundnut haulms"
@@ -388,6 +389,7 @@ async def test_the_feeders_delivery_closes_the_managers_reminder_she_never_sees(
     [closed] = await _duties(farm_id)
     assert (closed.status, closed.completed_by_id) == ("DONE", None)
     assert closed.title_args.get("system_note") == AUTO_CLOSE_NOTE
+    assert closed.title_args.get("closure") == "stock"
 
     # Not on her history either; it is the manager's role duty.
     history = await client.get("/api/tasks", params={"view": "completed"}, headers=feeder)
@@ -557,7 +559,7 @@ async def test_duty_count_stock_flags_and_sms_agree_at_the_boundaries(
         )
     assert sent == 1
     [(_phone, message)] = provider.sent
-    assert "3 feed items below reorder level (DORB, Dry jowar stover, Soya DOC)" in message
+    assert "3 feed items below their alert level (DORB, Dry jowar stover, Soya DOC)" in message
 
 
 async def test_every_ingredient_low_is_one_reminder_counting_twelve(

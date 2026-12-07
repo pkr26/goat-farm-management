@@ -289,7 +289,6 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "feedingInventory.col.reorderAt",
   "feedingInventory.cardMeta",
   "feedingInventory.cardMetaNoAlerts",
-  "tasks.feedStockAutoClosed",
   "tasks.openStock",
   "feedingInventory.reorder.noAlerts",
   "feedingInventory.reorder.edit",
@@ -375,6 +374,10 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "kidding.picker.empty",
   "kidding.picker.gestationDay",
   "kidding.row.recordLoss",
+  // feed-reorder-fu-01: the Buy feed duty's closing note says why the app
+  // closed it (nothing low any more, or an alert level changed or turned off).
+  "tasks.feedStockAutoClosed",
+  "tasks.feedStockAutoClosedLevel",
 ];
 
 /** One thing the reviewer must look at in one row. */
@@ -499,6 +502,10 @@ const BREEDING_05_AFTER_CEILING =
 const NEW_UI_BUG_08 =
   "New in ui-bug-08 (Record kidding from the Kidding page's header for any confirmed " +
   "pregnancy, and Record loss on an overdue row); no native speaker has read it.";
+
+const FEED_REORDER_FU_01 =
+  "Shown under a Buy feed duty the app closed by itself, on the Farm Manager's Completed " +
+  "tab. No native speaker has read it.";
 
 /** The suspects, in the order the packet lists them. */
 export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
@@ -1147,7 +1154,6 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
   ...(
     [
       "feedingInventory.cardMetaNoAlerts",
-      "tasks.feedStockAutoClosed",
       "tasks.openStock",
       "feedingInventory.reorder.noAlerts",
       "feedingInventory.reorder.edit",
@@ -1460,6 +1466,27 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       "'she cannot still be carrying now', and 'పాత గర్భ పరీక్ష నమోదు' as 'you are entering " +
       "an old check late'. {date} is her expected kidding day: the latest allowed, not the day " +
       "to enter. Wording follows breeding.ultrasound.validation.pregnantAfterDue.",
+  },
+  {
+    key: "tasks.feedStockAutoClosed",
+    watch: "ఏ రకమూ",
+    note:
+      "Changed in feed-reorder-fu-01 from 'నిల్వ హెచ్చరిక స్థాయి కంటే ఎక్కువ ఉంది' (stock is " +
+      "above the alert level), which was wrong when an alert turned off at 0 kg closed the duty. " +
+      `${FEED_REORDER_FU_01} It must read 'no item is below its alert level now', never 'the ` +
+      "stock is fine'. రకం / రకాలు (item) follows the duty title taskGen.feed_reorder_group; " +
+      "the wording follows feedingInventory.lowFilter.empty.",
+  },
+  {
+    key: "tasks.feedStockAutoClosedLevel",
+    watch: "ఆపినందుకు",
+    note:
+      `New in feed-reorder-fu-01. ${FEED_REORDER_FU_01} The manager must take from it: 'someone ` +
+      "changed or turned off an alert level, so this reminder closed; look at the stock before " +
+      "you stop buying'. 'ఆపినందుకు' (turned off) follows feedingInventory.reorder.offToast " +
+      "('హెచ్చరికలు ఆపేశాం'); if 'హెచ్చరిక స్థాయిని … ఆపినందుకు' reads oddly, an option is " +
+      "'హెచ్చరిక స్థాయిని మార్చినందుకు లేదా హెచ్చరికలు ఆపినందుకు'. 'నిల్వ చూడండి' is also the " +
+      "Open stock link's label (tasks.openStock).",
   },
 ];
 
