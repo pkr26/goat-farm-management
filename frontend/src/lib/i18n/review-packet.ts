@@ -357,6 +357,17 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "kidding.kid.statusRequired",
   "health.form.typePlaceholder",
   "health.form.typeRequired",
+  // breeding-05: a pregnancy check result or loss cannot be dated after the
+  // service + 200 days (the longest goat gestation).
+  "breeding.ultrasound.validation.afterCeiling",
+  "breeding.ultrasound.ceilingHint",
+  "breeding.loss.validation.afterCeiling",
+  "breeding.loss.ceilingHint",
+  "breeding.loss.ceilingHintEstimated",
+  // breeding-05 (r1): past day 200 a Pregnant answer stops at her expected
+  // kidding day.
+  "breeding.ultrasound.validation.pregnantAfterDue",
+  "breeding.ultrasound.ceilingHintPregnant",
 ];
 
 /** One thing the reviewer must look at in one row. */
@@ -471,6 +482,12 @@ const KILO_AGREEMENT =
 const NEW_BREEDING_04 =
   "New in breeding-04 (a pregnancy check answered Pregnant, Not pregnant or Not sure — check " +
   "again; nothing pre-selected on kidding and health records); no native speaker has read it.";
+const NEW_BREEDING_05 =
+  "New in breeding-05 (a pregnancy check or loss cannot be dated after day 200 from the " +
+  "service, the longest a goat carries); no native speaker has read it.";
+const BREEDING_05_AFTER_CEILING =
+  `${NEW_BREEDING_05} It copies kidding.validation.dateAfterWindow ('గర్భకాలం {days} రోజులు ` +
+  "మించింది'), so change them together.";
 
 /** The suspects, in the order the packet lists them. */
 export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
@@ -1342,6 +1359,58 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
   },
   { key: "kidding.kid.sexRequired", note: NEW_BREEDING_04 },
   { key: "health.form.typeRequired", note: NEW_BREEDING_04 },
+  // ---- breeding-05: a pregnancy check or loss stops at day 200 ----
+  { key: "breeding.ultrasound.validation.afterCeiling", note: BREEDING_05_AFTER_CEILING },
+  { key: "breeding.loss.validation.afterCeiling", note: BREEDING_05_AFTER_CEILING },
+  {
+    key: "breeding.ultrasound.ceilingHint",
+    watch: "అసలు రోజునే",
+    note:
+      `${NEW_BREEDING_05} Shown when a service waiting for its pregnancy check is more than ` +
+      "200 days old: {date} is day 200 after the service. The worker must read it as 'enter " +
+      "the real day she was checked, on or before {date}', not as 'enter {date}'. 'జత' (bred) " +
+      "and 'గర్భ పరీక్ష' follow taskGen.pregnancy_check.",
+  },
+  {
+    key: "breeding.loss.ceilingHint",
+    watch: "దొంగ చూడి",
+    note:
+      `${NEW_BREEDING_05} 'దొంగ చూడి' for a false pregnancy (a doe that looks pregnant but ` +
+      "never kids): confirm the crew says it, or give their word. 'అసలు చూడి కాకపోతే' must " +
+      "read as 'if she was never really pregnant'. 'చూడి' (pregnant) follows " +
+      "breeding.pregnancy.open and 'జత' (bred) taskGen.pregnancy_check.",
+  },
+  {
+    key: "breeding.loss.ceilingHintEstimated",
+    watch: "ఈనే అవకాశం",
+    note:
+      `${NEW_BREEDING_05} Shown instead of breeding.loss.ceilingHint for a doe bought in kid ` +
+      "(an estimated service date) who can still kid: the worker must read 'ఇది ఇంకా ఈనే " +
+      "అవకాశం ఉంది' as 'she may still kid, so do not close a live pregnancy'. 'సంభోగం తేదీ " +
+      "అంచనా మాత్రమే' follows kidding.dialog.estimatedWindow; 'దొంగ చూడి' as in " +
+      "breeding.loss.ceilingHint.",
+  },
+  {
+    key: "breeding.ultrasound.validation.pregnantAfterDue",
+    watch: "ముందు ప్రసవం నమోదు కాదు",
+    note:
+      `${NEW_BREEDING_05} Shown when a worker answers 'గర్భం ఉంది' (Pregnant) for a service ` +
+      "more than 200 days old with a date after {date}, her expected kidding day (day 150). " +
+      "The worker must read it as 'a kidding cannot be recorded before the scan date, so give " +
+      "the real day of the check', not as 'enter {date}'. 'అంచనా ప్రసవ తేదీ' follows " +
+      "breeding.pregnancy.expectedKiddingLabel; 'జత' (bred) and 'గర్భ పరీక్ష' as in " +
+      "breeding.ultrasound.ceilingHint.",
+  },
+  {
+    key: "breeding.ultrasound.ceilingHintPregnant",
+    watch: "పాత గర్భ పరీక్ష నమోదు",
+    note:
+      `${NEW_BREEDING_05} Shown instead of breeding.ultrasound.ceilingHint once Pregnant is ` +
+      "picked for a service more than 200 days old. 'మేక ఇప్పుడు చూడితో ఉండదు' must read as " +
+      "'she cannot still be carrying now', and 'పాత గర్భ పరీక్ష నమోదు' as 'you are entering " +
+      "an old check late'. {date} is her expected kidding day: the latest allowed, not the day " +
+      "to enter. Wording follows breeding.ultrasound.validation.pregnantAfterDue.",
+  },
 ];
 
 /** One row of the packet. */

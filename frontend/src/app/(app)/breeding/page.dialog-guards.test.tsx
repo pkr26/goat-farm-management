@@ -85,6 +85,20 @@ function makeRecord(overrides: Partial<BreedingRecordOut>): BreedingRecordOut {
 }
 
 const PENDING_REC = makeRecord({ id: 1 });
+/** breeding-05: a pregnancy inside its 200-day window on any day the suite
+ *  runs, for the checks that need today itself to be a valid loss date (the
+ *  fixed 2026 PREGNANT_REC runs past day 200 on 17 Jan 2027). */
+const RECENT_PREGNANT_REC = makeRecord({
+  id: 2,
+  doe_tag: "G-002",
+  breeding_date: addDays(TODAY, -100),
+  ultrasound_date: addDays(TODAY, -68),
+  ultrasound_done: true,
+  pregnant: true,
+  kid_count_detected: 2,
+  expected_kidding_date: addDays(TODAY, 50),
+  outcome: "CONFIRMED_PREGNANT",
+});
 const PREGNANT_REC = makeRecord({
   id: 2,
   doe_tag: "G-002",
@@ -524,7 +538,7 @@ describe("BreedingPage branches", () => {
   });
 
   it("rejects a loss date in the future", async () => {
-    const { dialog } = await openLoss();
+    const { dialog } = await openLoss(RECENT_PREGNANT_REC);
     const lossDate = within(dialog).getByLabelText("Loss date *");
     fireEvent.change(lossDate, { target: { value: addDays(TODAY, 1) } });
 
@@ -579,7 +593,7 @@ describe("BreedingPage branches", () => {
   });
 
   it("ignores a submit event that arrives while the facts are invalid", async () => {
-    const { user, dialog } = await openLoss();
+    const { user, dialog } = await openLoss(RECENT_PREGNANT_REC);
     const lossDate = within(dialog).getByLabelText("Loss date *");
     fireEvent.change(lossDate, { target: { value: "" } });
 

@@ -16,6 +16,7 @@ import type { AnimalOut, BreedingRecordOut } from "@/api/generated/models";
 import { permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
 import { addDays, farmToday, formatDate } from "@/lib/format";
+import { farmVocabulary } from "@/lib/farm-vocabulary";
 
 import BreedingPage from "./page";
 
@@ -135,6 +136,26 @@ function makeRecord(overrides: Partial<BreedingRecordOut>): BreedingRecordOut {
 }
 
 const PENDING_REC = makeRecord({ id: 1 });
+/** breeding-05: a service inside its 200-day window on any day the suite runs,
+ *  for the Pregnant saves. Once PENDING_REC's fixed 2026 service runs past day
+ *  200 (from 18 Jan 2027) the dialog opens on day 200, and a Pregnant answer
+ *  dated there is refused (latestPregnantScanDate stops at her expected
+ *  kidding day), so a Pregnant save from PENDING_REC would post nothing. */
+const RECENT_PENDING_REC = makeRecord({
+  id: 1,
+  breeding_date: addDays(TODAY, -40),
+  ultrasound_date: addDays(TODAY, -8),
+});
+/** breeding-05: the scan and loss dialogs open on today, or on the service +
+ *  200 days (the longest goat gestation) once a fixture's fixed 2026 service
+ *  has run past it, so these assertions hold on any day the suite runs. Use it
+ *  only for a Not-pregnant result or a loss: a Pregnant result past day 200
+ *  cannot be dated on that day (see RECENT_PENDING_REC). */
+function dialogOpeningDate(bred: string): string {
+  const today = farmToday();
+  const ceiling = addDays(bred, farmVocabulary.facts.gestationWindowDays.max);
+  return ceiling < today ? ceiling : today;
+}
 const PREGNANT_REC = makeRecord({
   id: 2,
   ultrasound_done: true,
@@ -870,6 +891,17 @@ describe("BreedingPage", () => {
     return { user, dialog: await screen.findByRole("dialog") };
   }
 
+  /** The ultrasound dialog of a service inside its window on any run date,
+   *  so it opens on today whatever day the suite runs (breeding-05). */
+  async function openRecentUltrasound() {
+    const user = userEvent.setup();
+    listPayload.records = [RECENT_PENDING_REC];
+    renderWithProviders(<BreedingPage />);
+    const row = (await (await tableScope()).findByText("Pending")).closest("tr") as HTMLElement;
+    await user.click(within(row).getByRole("button", { name: "Ultrasound result" }));
+    return { user, dialog: await screen.findByRole("dialog") };
+  }
+
   it("dismisses an unsubmitted ultrasound dialog with Escape", async () => {
     const { user } = await openUltrasound();
 
@@ -909,11 +941,14 @@ describe("BreedingPage", () => {
     await user.click(within(dialog).getByRole("button", { name: "Save result" }));
 
     await waitFor(() => expect(ultrasoundBody).not.toBeNull());
-    expect(ultrasoundBody).toEqual({ result: "NOT_PREGNANT", date: farmToday() });
+    expect(ultrasoundBody).toEqual({
+      result: "NOT_PREGNANT",
+      date: dialogOpeningDate(PENDING_REC.breeding_date),
+    });
   });
 
   it("saves a pregnant result with the kid count the operator chose", async () => {
-    const { user, dialog } = await openUltrasound();
+    const { user, dialog } = await openRecentUltrasound();
     await user.click(within(dialog).getByRole("radio", { name: "Pregnant" }));
     // The kid count appears only after the explicit positive choice, unset.
     expect(within(dialog).getByText("Kid count detected")).toBeInTheDocument();
@@ -924,20 +959,20 @@ describe("BreedingPage", () => {
     await user.click(within(dialog).getByRole("button", { name: "Save result" }));
 
     await waitFor(() => expect(ultrasoundBody).not.toBeNull());
-    expect(ultrasoundBody).toEqual({ result: "PREGNANT", date: farmToday(), kid_count: 2 });
+    expect(ultrasoundBody).toEqual({ result: "PREGNANT", date: TODAY, kid_count: 2 });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await waitFor(() => expect(listCalls).toBeGreaterThanOrEqual(2));
   });
 
   it("saves the selected kid count when changed", async () => {
-    const { user, dialog } = await openUltrasound();
+    const { user, dialog } = await openRecentUltrasound();
     await user.click(within(dialog).getByRole("radio", { name: "Pregnant" }));
     await user.click(within(dialog).getByRole("radio", { name: "2" }));
     await user.click(within(dialog).getByRole("radio", { name: "3" }));
     await user.click(within(dialog).getByRole("button", { name: "Save result" }));
 
     await waitFor(() => expect(ultrasoundBody).not.toBeNull());
-    expect(ultrasoundBody).toEqual({ result: "PREGNANT", date: farmToday(), kid_count: 3 });
+    expect(ultrasoundBody).toEqual({ result: "PREGNANT", date: TODAY, kid_count: 3 });
   });
 
   it("rejects a pregnant result date before the planned scan date", async () => {
@@ -1024,7 +1059,10 @@ describe("BreedingPage", () => {
 
     await user.click(within(dialog).getByRole("button", { name: "Save result" }));
     await waitFor(() => expect(ultrasoundBody).not.toBeNull());
-    expect(ultrasoundBody).toEqual({ result: "NOT_PREGNANT", date: farmToday() });
+    expect(ultrasoundBody).toEqual({
+      result: "NOT_PREGNANT",
+      date: dialogOpeningDate(PENDING_REC.breeding_date),
+    });
   });
 
   it("Cancel closes the dialog without posting", async () => {
@@ -1100,7 +1138,7 @@ describe("BreedingPage", () => {
 
     await waitFor(() => expect(abortCalls).toBe(1));
     expect(abortBody).toEqual({
-      loss_date: TODAY,
+      loss_date: dialogOpeningDate(PREGNANT_REC.breeding_date),
       cause: "DISEASE",
       notes: "Lab-confirmed infection",
     });

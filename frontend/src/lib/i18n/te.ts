@@ -3392,6 +3392,14 @@ const te: Partial<Record<MessageKey, string>> = {
   "breeding.ultrasound.validation.unobservable":
     "సేవ తర్వాత {days} రోజులకు గర్భం లేని ఫలితం గమనించలేనిది — దాన్ని సేవ రోజున లేదా మరుసటి రోజు, లేదా {earliest} రోజు నుండి (మళ్లీ ఎదకు రావడం) నమోదు చేయండి.",
   "breeding.ultrasound.validation.youngCount": "గుర్తించిన {young} సంఖ్య ఎంచుకోండి",
+  "breeding.ultrasound.validation.afterCeiling":
+    "ఫలిత తేదీ {date} తర్వాత ఉండకూడదు (గర్భకాలం {days} రోజులు మించింది)",
+  "breeding.ultrasound.ceilingHint":
+    "ఏ మేక చూడి కూడా {days} రోజులకు మించి ఉండదు, కాబట్టి ఈ జతకు ఫలిత తేదీ {date} (జత తర్వాత {days}వ రోజు) దాటకూడదు. గర్భ పరీక్ష చేసిన అసలు రోజునే నమోదు చేయండి.",
+  "breeding.ultrasound.validation.pregnantAfterDue":
+    "గర్భం ఉంది అని నమోదు చేస్తే, ఫలిత తేదీ {date} (జత తర్వాత {dueDay}వ రోజు, అంచనా ప్రసవ తేదీ) దాటకూడదు. గర్భ పరీక్ష తేదీ కంటే ముందు ప్రసవం నమోదు కాదు, కాబట్టి పరీక్ష చేసిన అసలు రోజునే నమోదు చేయండి.",
+  "breeding.ultrasound.ceilingHintPregnant":
+    "ఈ జత జరిగి {max} రోజులు దాటింది, కాబట్టి మేక ఇప్పుడు చూడితో ఉండదు; ఇది పాత గర్భ పరీక్ష నమోదు. పరీక్షలో చూడి అని తేలిన అసలు రోజునే నమోదు చేయండి, అది {date} (జత తర్వాత {dueDay}వ రోజు, అంచనా ప్రసవ తేదీ) దాటకూడదు. ఆ పరీక్ష రోజు నుండే ప్రసవం నమోదు చేయవచ్చు.",
   "breeding.toast.ultrasoundSaved": "అల్ట్రాసౌండ్ ఫలితం సేవ్ అయింది.",
   "breeding.scan.result.legend": "స్కాన్ ఫలితం *",
   "breeding.scan.result.pregnant": "గర్భం ఉంది",
@@ -3422,6 +3430,12 @@ const te: Partial<Record<MessageKey, string>> = {
   "breeding.loss.validation.tooEarly": "నష్ట తేదీ {date} కంటే ముందు ఉండకూడదు",
   "breeding.loss.validation.future": "నష్ట తేదీ భవిష్యత్తులో ఉండకూడదు",
   "breeding.loss.validation.notesTooLong": "గమనికలు {max} అక్షరాలు మించకూడదు",
+  "breeding.loss.validation.afterCeiling":
+    "నష్ట తేదీ {date} తర్వాత ఉండకూడదు (గర్భకాలం {days} రోజులు మించింది)",
+  "breeding.loss.ceilingHint":
+    "ఏ మేక చూడి కూడా {days} రోజులకు మించి ఉండదు, కాబట్టి ఈ చూడికి నష్ట తేదీ {date} (నమోదైన జత తర్వాత {days}వ రోజు) దాటకూడదు. మేక అసలు చూడి కాకపోతే (దొంగ చూడి), ఆ విషయం గమనికల్లో రాయండి.",
+  "breeding.loss.ceilingHintEstimated":
+    "దీని సంభోగం తేదీ అంచనా మాత్రమే. నష్ట తేదీ మాత్రం {date} (ఆ అంచనా తేదీ తర్వాత {days}వ రోజు) దాటకూడదు. ఇది ఇంకా ఈనే అవకాశం ఉంది: {kiddingTo} వరకు ప్రసవం నమోదు చేయవచ్చు. మేక అసలు చూడి కాకపోతే (దొంగ చూడి), ఆ విషయం గమనికల్లో రాయండి.",
   "breeding.toast.lossRecorded": "గర్భ నష్టం నమోదు అయింది.",
   "breeding.pregnancy.open": "చూడితో కొన్న మేక / బయటి మగ మేక",
   "breeding.pregnancy.title": "బయటి మగ మేక లేదా నమోదు కాని సంభోగం వల్ల వచ్చిన గర్భం నమోదు చేయండి",

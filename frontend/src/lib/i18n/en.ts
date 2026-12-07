@@ -3489,6 +3489,19 @@ const en = {
   "breeding.ultrasound.validation.unobservable":
     "A not-pregnant result {days} days after service is not observable — record it on the service day or the day after, or from day {earliest} (return to heat).",
   "breeding.ultrasound.validation.youngCount": "Select the detected {young} count",
+  // breeding-05: no result can be dated after the service + 200 days (the
+  // longest goat gestation); the server refuses it.
+  "breeding.ultrasound.validation.afterCeiling":
+    "Result date cannot be after {date} (gestation over {days} days)",
+  "breeding.ultrasound.ceilingHint":
+    "No goat pregnancy lasts longer than {days} days, so a result for this service can be dated no later than {date}, day {days} after it. Enter the day she was actually checked.",
+  // breeding-05 (r1): past day 200 a Pregnant answer is an old scan entered
+  // late; her kidding cannot be recorded before it, so it stops at her
+  // expected kidding day, never on the day-200 date the box opened on.
+  "breeding.ultrasound.validation.pregnantAfterDue":
+    "A pregnant result here must be dated on or before {date}, her expected kidding day (day {dueDay} after the service). Her kidding cannot be recorded before the scan date, so enter the day she was actually scanned.",
+  "breeding.ultrasound.ceilingHintPregnant":
+    "Day {max} after this service has passed, so she is no longer carrying and this records an old scan. Enter the day she was actually scanned pregnant, on or before {date}, her expected kidding day (day {dueDay}). Her kidding can be recorded only from that day on.",
   "breeding.toast.ultrasoundSaved": "Ultrasound result saved.",
   // breeding-04 (UI-024): the scan's three answers, none pre-selected.
   "breeding.scan.result.legend": "Scan result *",
@@ -3520,6 +3533,15 @@ const en = {
   "breeding.loss.validation.tooEarly": "Loss date cannot be before {date}",
   "breeding.loss.validation.future": "Loss date can't be in the future",
   "breeding.loss.validation.notesTooLong": "Notes cannot exceed {max} characters",
+  // breeding-05: no loss can be dated after the recorded service + 200 days.
+  "breeding.loss.validation.afterCeiling":
+    "Loss date cannot be after {date} (gestation over {days} days)",
+  "breeding.loss.ceilingHint":
+    "No goat pregnancy lasts longer than {days} days, so a loss on this pregnancy can be dated no later than {date}, day {days} after the recorded service. If she was never really pregnant (a false pregnancy), say so in the notes.",
+  // breeding-05: a pregnancy recorded from an estimated service date
+  // (breeding-01) can still kid up to 200 days after its confirmation.
+  "breeding.loss.ceilingHintEstimated":
+    "Her service date is only an estimate. A loss can still be dated no later than {date}, day {days} after it, but she may yet kid: a kidding can be recorded up to {kiddingTo}. If she was never really pregnant (a false pregnancy), say so in the notes.",
   "breeding.toast.lossRecorded": "Pregnancy loss recorded.",
   "breeding.pregnancy.open": "Bought pregnant / off-farm buck",
   "breeding.pregnancy.title": "Record a pregnancy from an off-farm or unrecorded service",

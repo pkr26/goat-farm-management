@@ -18,7 +18,7 @@ import type { AnimalOut, BreedingRecordOut } from "@/api/generated/models";
 import { useAuth } from "@/lib/auth-context";
 import { permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
-import { farmToday } from "@/lib/format";
+import { addDays, farmToday, formatDate } from "@/lib/format";
 
 import { translate, type TFn } from "@/lib/i18n";
 
@@ -149,6 +149,24 @@ function makeRecord(overrides: Partial<BreedingRecordOut>): BreedingRecordOut {
 }
 
 const PENDING_REC = makeRecord({ id: 1 });
+/** breeding-05: a service inside its 200-day window on any day the suite runs,
+ *  for a Pregnant save. Once PENDING_REC's fixed 2026 service runs past day 200
+ *  (from 18 Jan 2027) the dialog opens on day 200, and a Pregnant answer dated
+ *  there is refused (latestPregnantScanDate stops at her expected kidding day). */
+const RECENT_PENDING_REC = makeRecord({
+  id: 1,
+  breeding_date: addDays(TODAY, -40),
+  ultrasound_date: addDays(TODAY, -8),
+});
+/** breeding-05: the scan and loss dialogs open on today, or on the service +
+ *  200 days (the longest goat gestation) once a fixture's fixed 2026 service
+ *  has run past it, so these assertions hold on any day the suite runs. Use it
+ *  only for a Not-pregnant result or a loss (see RECENT_PENDING_REC). */
+function dialogOpeningDate(bred: string): string {
+  const today = farmToday();
+  const ceiling = addDays(bred, farmVocabulary.facts.gestationWindowDays.max);
+  return ceiling < today ? ceiling : today;
+}
 const PREGNANT_REC = makeRecord({
   id: 2,
   ultrasound_done: true,
@@ -478,7 +496,7 @@ describe("BreedingPage mutation hardening", () => {
 
     await waitFor(() => expect(abortBody).not.toBeNull());
     expect(abortBody).toMatchObject({
-      loss_date: TODAY,
+      loss_date: dialogOpeningDate(PREGNANT_REC.breeding_date),
       cause: "TRAUMA",
       notes: null,
     });
@@ -710,6 +728,10 @@ describe("BreedingPage mutation hardening", () => {
         resolvePost = resolve;
       })),
     );
+    // A service inside its window on any run date: past day 200 the dialog
+    // opens on that day, where a Pregnant answer is refused and nothing is
+    // posted (breeding-05).
+    listPayload.records = [RECENT_PENDING_REC, PREGNANT_REC];
     const user = userEvent.setup();
     renderWithProviders(
       <>
@@ -717,7 +739,7 @@ describe("BreedingPage mutation hardening", () => {
         <BreedingPage />
       </>,
     );
-    await screen.findAllByText("1 Jul 2026");
+    await screen.findAllByText(formatDate(RECENT_PENDING_REC.breeding_date));
 
     await user.click(
       within(rowOf("Pending")).getByRole("button", { name: "Ultrasound result" }),

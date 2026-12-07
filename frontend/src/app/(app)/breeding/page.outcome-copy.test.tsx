@@ -17,6 +17,7 @@ import { ALL_PERMISSIONS, permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
 import { scoped } from "@/test/toast-scope";
 import { addDays, farmToday } from "@/lib/format";
+import { farmVocabulary } from "@/lib/farm-vocabulary";
 
 import BreedingPage from "./page";
 
@@ -93,6 +94,36 @@ function makeRecord(overrides: Partial<BreedingRecordOut>): BreedingRecordOut {
 }
 
 const PENDING_REC = makeRecord({ id: 1 });
+/** breeding-05: the scan and loss dialogs open on today, or on the service +
+ *  200 days (the longest goat gestation) once a fixture's fixed 2026 service
+ *  has run past it, so these assertions hold on any day the suite runs. Use it
+ *  only for a Not-pregnant result or a loss: a Pregnant result past day 200
+ *  cannot be dated on that day (latestPregnantScanDate stops at her expected
+ *  kidding day), so a Pregnant save uses RECENT_PENDING_REC. */
+function dialogOpeningDate(bred: string): string {
+  const today = farmToday();
+  const ceiling = addDays(bred, farmVocabulary.facts.gestationWindowDays.max);
+  return ceiling < today ? ceiling : today;
+}
+/** breeding-05: a service and a pregnancy inside the 200-day window on any day
+ *  the suite runs, for the checks of a date after today and for a Pregnant
+ *  save dated today (the fixed 2026 records run past day 200 on 17 Jan 2027,
+ *  when the limit is that day). */
+const RECENT_PENDING_REC = makeRecord({
+  id: 1,
+  breeding_date: addDays(TODAY, -40),
+  ultrasound_date: addDays(TODAY, -8),
+});
+const RECENT_PREGNANT_REC = makeRecord({
+  id: 2,
+  breeding_date: addDays(TODAY, -100),
+  ultrasound_date: addDays(TODAY, -68),
+  ultrasound_done: true,
+  pregnant: true,
+  kid_count_detected: 2,
+  expected_kidding_date: addDays(TODAY, 50),
+  outcome: "CONFIRMED_PREGNANT",
+});
 const PREGNANT_REC = makeRecord({
   id: 2,
   ultrasound_done: true,
@@ -530,7 +561,7 @@ describe("BreedingPage copy and write bookkeeping", () => {
   });
 
   it("requires a result date, refuses a future one, and labels the field", async () => {
-    const { user, dialog } = await openUltrasound();
+    const { user, dialog } = await openUltrasound(RECENT_PENDING_REC);
     const resultDate = within(dialog).getByLabelText("Result date *");
     await user.click(within(dialog).getByRole("radio", { name: "Not pregnant" }));
 
@@ -563,7 +594,9 @@ describe("BreedingPage copy and write bookkeeping", () => {
   });
 
   it("offers each detectable kid count and saves a singleton", async () => {
-    const { user, dialog } = await openUltrasound();
+    // A service inside its window on any run date: past day 200 the dialog
+    // opens on that day, where a Pregnant answer is refused (breeding-05).
+    const { user, dialog } = await openUltrasound(RECENT_PENDING_REC);
     await user.click(within(dialog).getByRole("radio", { name: "Pregnant" }));
 
     // Goat litter cap is 4 (SpeciesProfile.max_litter_size); none is
@@ -622,7 +655,7 @@ describe("BreedingPage copy and write bookkeeping", () => {
   }
 
   it("requires a loss date, refuses a future one, and labels the field", async () => {
-    const { dialog } = await openPregnancyLoss();
+    const { dialog } = await openPregnancyLoss(RECENT_PREGNANT_REC);
     const lossDate = within(dialog).getByLabelText("Loss date *");
     const record = within(dialog).getByRole("button", { name: "Record pregnancy loss" });
 
@@ -706,7 +739,7 @@ describe("BreedingPage copy and write bookkeeping", () => {
 
       await waitFor(() => expect(abortCalls).toBe(1));
       expect(abortBody).toEqual({
-        loss_date: TODAY,
+        loss_date: dialogOpeningDate(PREGNANT_REC.breeding_date),
         cause: "UNKNOWN",
         notes: "Observed at dawn",
       });

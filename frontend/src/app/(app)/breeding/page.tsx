@@ -79,6 +79,13 @@ import { mapServerError } from "@/lib/server-error-phrases";
 import { useMutationError } from "@/lib/mutations";
 import { addDays, daysBetween, farmToday, formatDate } from "@/lib/format";
 import {
+  gestationCeiling,
+  latestPregnancyFactDate,
+  latestPregnantScanDate,
+  pastGestationCeiling,
+} from "@/lib/gestation-ceiling";
+import { GESTATION_DAYS } from "@/lib/pregnancy-estimate";
+import {
   RECHECK_DEFAULT_DAYS,
   RECHECK_LATEST_GESTATION_DAY,
   defaultRecheckDate,
@@ -677,8 +684,20 @@ export function buildScanSchema(t: TFn, record: BreedingRecordOut, maxLitterSize
         issue("date", t("breeding.ultrasound.validation.required"));
         return;
       }
-      if (values.date > farmToday()) {
-        issue("date", t("breeding.ultrasound.validation.future"));
+      // breeding-05: and on/before the service + 200 days (the longest goat
+      // gestation): record_ultrasound_result() refuses a later result. Read
+      // at validation time, so a dialog held open across midnight checks
+      // against the farm's new day.
+      if (values.date > latestPregnancyFactDate(record.breeding_date)) {
+        issue(
+          "date",
+          pastGestationCeiling(record.breeding_date)
+            ? t("breeding.ultrasound.validation.afterCeiling", {
+                date: formatDate(gestationCeiling(record.breeding_date)),
+                days: farmVocabulary.facts.gestationWindowDays.max,
+              })
+            : t("breeding.ultrasound.validation.future"),
+        );
         return;
       }
       if (values.date < record.breeding_date) {
@@ -693,10 +712,25 @@ export function buildScanSchema(t: TFn, record: BreedingRecordOut, maxLitterSize
       // moves the planned check later, never this floor.
       const firstCheck = firstPlannedCheckDate(record);
       if (values.result === UltrasoundInResult.PREGNANT) {
+        // breeding-05: past day 200 she can no longer be carrying, so a
+        // Pregnant answer is an old scan entered late, and the date box only
+        // holds the last day a result can be dated. Her kidding cannot be
+        // recorded before the confirmation (record_kidding()), so a Pregnant
+        // result dated after her expected kidding day would pin her kids'
+        // birth to that late day: ask for the day she was really scanned.
+        const latestPregnant = latestPregnantScanDate(record.breeding_date);
         if (firstCheck !== null && values.date < firstCheck) {
           issue(
             "date",
             t("breeding.ultrasound.validation.tooEarly", { date: formatDate(firstCheck) }),
+          );
+        } else if (values.date > latestPregnant) {
+          issue(
+            "date",
+            t("breeding.ultrasound.validation.pregnantAfterDue", {
+              date: formatDate(latestPregnant),
+              dueDay: GESTATION_DAYS,
+            }),
           );
         }
         const count = Number(values.kidCount);
@@ -820,7 +854,14 @@ function UltrasoundDialog({
     resolver,
     // No error on open: a field is checked once it is left, or on Save.
     mode: "onTouched",
-    defaultValues: { result: "", date: farmToday(), kidCount: "", recheckOn: "" },
+    // breeding-05: a service past day 200 opens on its last possible day,
+    // not on a today the server always refuses (as RecordKiddingDialog).
+    defaultValues: {
+      result: "",
+      date: latestPregnancyFactDate(record.breeding_date),
+      kidCount: "",
+      recheckOn: "",
+    },
   });
   const result = useWatch({ control, name: "result" });
   const scanDate = useWatch({ control, name: "date" });
@@ -834,6 +875,27 @@ function UltrasoundDialog({
         ? (firstCheck ?? plannedCheckDate(record.breeding_date))
         : record.breeding_date;
   const idPrefix = `ultrasound-${record.id}`;
+  // breeding-05: computed on every render, never memoised on the day the
+  // dialog opened, so the cap moves with the farm's day across midnight and
+  // stops at the service + 200 days.
+  // A Pregnant answer past day 200 stops at her expected kidding day (as the
+  // schema): the picker must not offer the placeholder it opened on.
+  const latestScanDate =
+    result === UltrasoundInResult.PREGNANT
+      ? latestPregnantScanDate(record.breeding_date)
+      : latestPregnancyFactDate(record.breeding_date);
+  const scanPastCeiling = pastGestationCeiling(record.breeding_date);
+  const scanDateDescribedBy =
+    [
+      errors.date
+        ? `ultrasound-result-date-${record.id}-error`
+        : result === UltrasoundInResult.NOT_PREGNANT
+          ? `${idPrefix}-negative-explainer`
+          : null,
+      scanPastCeiling ? `${idPrefix}-ceiling-hint` : null,
+    ]
+      .filter(Boolean)
+      .join(" ") || undefined;
 
   /** Not sure: the day to check again follows the scan date (14 days on,
    *  capped at day 60) until the worker picks one. */
@@ -997,16 +1059,10 @@ function UltrasoundDialog({
                 id={`ultrasound-result-date-${record.id}`}
                 type="date"
                 min={scanDateMin}
-                max={farmToday()}
+                max={latestScanDate}
                 required
                 aria-invalid={Boolean(errors.date) || undefined}
-                aria-describedby={
-                  errors.date
-                    ? `ultrasound-result-date-${record.id}-error`
-                    : result === UltrasoundInResult.NOT_PREGNANT
-                      ? `${idPrefix}-negative-explainer`
-                      : undefined
-                }
+                aria-describedby={scanDateDescribedBy}
                 {...register("date", {
                   onChange: (event: { target: { value: string } }) =>
                     followScanDate(getValues("result"), event.target.value),
@@ -1019,6 +1075,24 @@ function UltrasoundDialog({
                   className="text-sm text-destructive"
                 >
                   {errors.date.message}
+                </p>
+              )}
+              {scanPastCeiling && (
+                <p
+                  id={`${idPrefix}-ceiling-hint`}
+                  data-testid="scan-ceiling-hint"
+                  className="text-xs text-muted-foreground"
+                >
+                  {result === UltrasoundInResult.PREGNANT
+                    ? t("breeding.ultrasound.ceilingHintPregnant", {
+                        date: formatDate(latestScanDate),
+                        dueDay: GESTATION_DAYS,
+                        max: farmVocabulary.facts.gestationWindowDays.max,
+                      })
+                    : t("breeding.ultrasound.ceilingHint", {
+                        date: formatDate(gestationCeiling(record.breeding_date)),
+                        days: farmVocabulary.facts.gestationWindowDays.max,
+                      })}
                 </p>
               )}
               {result === UltrasoundInResult.NOT_PREGNANT && (
@@ -1104,7 +1178,23 @@ function PregnancyLossDialog({
   const t = useT();
   const mutationErrorMessage = useMutationError();
   const earliestLossDate = record.ultrasound_result_date && record.ultrasound_result_date > record.breeding_date ? record.ultrasound_result_date : record.breeding_date;
-  const [lossDate, setLossDate] = useState(farmToday());
+  // breeding-05: mark_aborted() refuses a loss after the recorded service +
+  // 200 days (an estimated service's too: breeding-01 anchors only its
+  // kidding window on the confirmation). Computed on every render, never
+  // memoised on the day the dialog opened, so the cap moves with the farm's
+  // day across midnight; the default is the open day's latest date.
+  const latestLossDate = latestPregnancyFactDate(record.breeding_date);
+  const lossPastCeiling = pastGestationCeiling(record.breeding_date);
+  // An estimated service date can be weeks off (a seller's "four months
+  // pregnant"), so past day 200 from it she may still be carrying: her
+  // kidding window runs to 200 days after the confirmation (record_kidding,
+  // RecordKiddingDialog). Say so rather than "no pregnancy lasts longer".
+  const kiddingWindowEnd =
+    record.service_date_estimated && record.ultrasound_result_date
+      ? gestationCeiling(record.ultrasound_result_date)
+      : null;
+  const mayStillKid = kiddingWindowEnd !== null && kiddingWindowEnd >= farmToday();
+  const [lossDate, setLossDate] = useState(() => latestPregnancyFactDate(record.breeding_date));
   const [cause, setCause] = useState<PregnancyLossInCause>(PregnancyLossInCause.UNKNOWN);
   const [notes, setNotes] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
@@ -1112,9 +1202,21 @@ function PregnancyLossDialog({
     ? t("breeding.loss.validation.required")
     : lossDate < earliestLossDate
       ? t("breeding.loss.validation.tooEarly", { date: formatDate(earliestLossDate) })
-      : lossDate > farmToday()
-        ? t("breeding.loss.validation.future")
+      : lossDate > latestLossDate
+        ? lossPastCeiling
+          ? t("breeding.loss.validation.afterCeiling", {
+              date: formatDate(gestationCeiling(record.breeding_date)),
+              days: farmVocabulary.facts.gestationWindowDays.max,
+            })
+          : t("breeding.loss.validation.future")
         : null;
+  const lossDateDescribedBy =
+    [
+      lossDateError ? `pregnancy-loss-date-error-${record.id}` : null,
+      lossPastCeiling ? `pregnancy-loss-ceiling-hint-${record.id}` : null,
+    ]
+      .filter(Boolean)
+      .join(" ") || undefined;
   const notesError =
     notes.length > 4_000 ? t("breeding.loss.validation.notesTooLong", { max: 4_000 }) : null;
   const saving = mutation.isPending || saveFlight.pending;
@@ -1180,10 +1282,10 @@ function PregnancyLossDialog({
               id={`pregnancy-loss-date-${record.id}`}
               type="date"
               min={earliestLossDate}
-              max={farmToday()}
+              max={latestLossDate}
               value={lossDate}
               aria-invalid={Boolean(lossDateError) || undefined}
-              aria-describedby={lossDateError ? `pregnancy-loss-date-error-${record.id}` : undefined}
+              aria-describedby={lossDateDescribedBy}
               onChange={(event) => setLossDate(event.target.value)}
             />
             {lossDateError && (
@@ -1193,6 +1295,28 @@ function PregnancyLossDialog({
                 className="text-sm text-destructive"
               >
                 {lossDateError}
+              </p>
+            )}
+            {lossPastCeiling && (
+              <p
+                id={`pregnancy-loss-ceiling-hint-${record.id}`}
+                data-testid="loss-ceiling-hint"
+                className="text-xs text-muted-foreground"
+              >
+                {/* breeding-05: a pregnancy that never was (a false pregnancy)
+                    is closed here today, with a note. When the owner's
+                    "not pregnant" correction (breeding-04 phase B) lands,
+                    point this hint at it instead. */}
+                {mayStillKid
+                  ? t("breeding.loss.ceilingHintEstimated", {
+                      date: formatDate(gestationCeiling(record.breeding_date)),
+                      days: farmVocabulary.facts.gestationWindowDays.max,
+                      kiddingTo: formatDate(kiddingWindowEnd),
+                    })
+                  : t("breeding.loss.ceilingHint", {
+                      date: formatDate(gestationCeiling(record.breeding_date)),
+                      days: farmVocabulary.facts.gestationWindowDays.max,
+                    })}
               </p>
             )}
           </div>

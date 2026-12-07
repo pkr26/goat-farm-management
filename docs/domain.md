@@ -633,7 +633,15 @@ Both are skipped automatically once no kid of the litter is left in the herd.
 - Gestation **150 days** (kidding window 145–155); ultrasound scan at breeding + 32
   days, a scan that could not tell checked again 14 days later (no later than day 60);
   heat cycle 21 days. Kidding records are accepted only within 100–200 days of the
-  breeding date.
+  breeding date. A pregnancy check result or a pregnancy loss can be dated no later than
+  200 days after the breeding date (the longest goat gestation), an estimated service
+  date included; once a pregnancy has run past that day, the Ultrasound result and
+  Record loss dialogs open on it, cap their date there and say why, and for a doe whose
+  service date is an estimate they add that she may still kid until 200 days after her
+  confirmation (breeding-05). Past that day she can no longer be carrying, so a Pregnant
+  answer is an old scan entered late: the dialog takes it only up to her expected kidding
+  day (breeding + 150), never on the day-200 date it opened on, because her kidding cannot
+  be recorded before the confirmation.
 - Breeding-ready doe: female, ≥12 months, ≥22 kg, not pregnant, in FOUNDATION /
   FEMALE_KIDS / RESTING. Two consecutive failed cycles → cull candidate.
 - Weaning at day 60 (doe → RESTING; kids → MALE_KIDS / FEMALE_KIDS by sex). A doe must
