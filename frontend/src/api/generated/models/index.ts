@@ -198,6 +198,8 @@ export * from './kiddingCreateIn';
 export * from './kiddingCreateInEase';
 export * from './kiddingListApiKiddingGetParams';
 export * from './kiddingListOut';
+export * from './kiddingPregnanciesApiKiddingPregnanciesGetParams';
+export * from './kiddingPregnancyListOut';
 export * from './kiddingRecordOut';
 export * from './kiddingRecordOutEase';
 export * from './kidEntryOut';

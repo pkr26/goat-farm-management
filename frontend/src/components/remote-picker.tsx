@@ -1,6 +1,6 @@
 "use client";
 
-import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { Check, ChevronsUpDown, Search } from "lucide-react";
 
@@ -63,6 +63,12 @@ interface RemotePickerProps {
   pageSize?: number;
   disabled?: boolean;
   className?: string;
+  /** "field" (default): a form control showing the chosen option.
+   *  "action": a plain action button, such as a page header's "Record
+   *  kidding", that always reads `placeholder`, with `icon` before it, and
+   *  only opens the picker; the caller acts on the choice. */
+  appearance?: "field" | "action";
+  icon?: ReactNode;
   "aria-invalid"?: boolean;
   "aria-describedby"?: string;
 }
@@ -101,6 +107,8 @@ export function RemotePicker(props: RemotePickerProps) {
     pageSize = 50,
     disabled = false,
     className,
+    appearance = "field",
+    icon,
     "aria-invalid": ariaInvalid,
     "aria-describedby": ariaDescribedBy,
   } = props;
@@ -137,13 +145,15 @@ export function RemotePicker(props: RemotePickerProps) {
     if (!disabled || !nextOpen) setOpen(nextOpen);
   }
 
+  const isAction = appearance === "action";
+
   return (
     <>
       <Button
         id={id}
         type="button"
-        variant="outline"
-        className={cn("w-full justify-between font-normal", className)}
+        variant={isAction ? "default" : "outline"}
+        className={cn(!isAction && "w-full justify-between font-normal", className)}
         disabled={disabled}
         // APG dialog-picker pattern: a plain button that opens a dialog. Not
         // role="combobox" — the trigger is not editable, so the combobox
@@ -152,16 +162,30 @@ export function RemotePicker(props: RemotePickerProps) {
         aria-expanded={open && !disabled}
         aria-controls={dialogId}
         aria-invalid={ariaInvalid || undefined}
-        aria-describedby={[ariaDescribedBy, valueId].filter(Boolean).join(" ")}
+        // An action button's label is its own text; only a field describes
+        // itself by the chosen value.
+        aria-describedby={
+          isAction ? ariaDescribedBy : [ariaDescribedBy, valueId].filter(Boolean).join(" ")
+        }
         onClick={() => changeOpen(true)}
       >
-        <span
-          id={valueId}
-          className={cn("min-w-0 truncate", !currentOption && "text-muted-foreground")}
-        >
-          {currentOption?.label ?? (value ? t("picker.remote.selectedItem", { value }) : placeholder)}
-        </span>
-        <ChevronsUpDown className="text-muted-foreground" />
+        {isAction ? (
+          <>
+            {icon}
+            <span>{placeholder}</span>
+          </>
+        ) : (
+          <>
+            <span
+              id={valueId}
+              className={cn("min-w-0 truncate", !currentOption && "text-muted-foreground")}
+            >
+              {currentOption?.label ??
+                (value ? t("picker.remote.selectedItem", { value }) : placeholder)}
+            </span>
+            <ChevronsUpDown className="text-muted-foreground" />
+          </>
+        )}
       </Button>
 
       <Dialog open={dialogOpen} onOpenChange={changeOpen}>

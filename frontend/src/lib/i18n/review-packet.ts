@@ -368,6 +368,13 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   // kidding day.
   "breeding.ultrasound.validation.pregnantAfterDue",
   "breeding.ultrasound.ceilingHintPregnant",
+  // ui-bug-08 (UI-033): the Kidding page's header Record kidding picks any
+  // confirmed pregnancy, and an overdue row records a loss.
+  "kidding.header.record",
+  "kidding.picker.title",
+  "kidding.picker.empty",
+  "kidding.picker.gestationDay",
+  "kidding.row.recordLoss",
 ];
 
 /** One thing the reviewer must look at in one row. */
@@ -488,6 +495,10 @@ const NEW_BREEDING_05 =
 const BREEDING_05_AFTER_CEILING =
   `${NEW_BREEDING_05} It copies kidding.validation.dateAfterWindow ('గర్భకాలం {days} రోజులు ` +
   "మించింది'), so change them together.";
+
+const NEW_UI_BUG_08 =
+  "New in ui-bug-08 (Record kidding from the Kidding page's header for any confirmed " +
+  "pregnancy, and Record loss on an overdue row); no native speaker has read it.";
 
 /** The suspects, in the order the packet lists them. */
 export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
@@ -1400,6 +1411,45 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       "the real day of the check', not as 'enter {date}'. 'అంచనా ప్రసవ తేదీ' follows " +
       "breeding.pregnancy.expectedKiddingLabel; 'జత' (bred) and 'గర్భ పరీక్ష' as in " +
       "breeding.ultrasound.ceilingHint.",
+  },
+  // ---- ui-bug-08: Record kidding from the header, Record loss on an overdue row ----
+  {
+    key: "kidding.header.record",
+    watch: "ఈత",
+    note:
+      `${NEW_UI_BUG_08} The header button says ఈత, like kidding.easeRequired, while the ` +
+      "queue rows' button on the same page reads 'ప్రసవం నమోదు చేయండి' (kidding.record with " +
+      "kidding.noun.parturition). Both open the same kidding form: the header one first asks " +
+      "which doe. Pick one word for the crew and change the others with it (see " +
+      "kidding.easeRequired).",
+  },
+  {
+    key: "kidding.picker.title",
+    watch: "ఈనింది",
+    note:
+      `${NEW_UI_BUG_08} The picker's question, 'which doe gave birth?'. ఆడ మేక follows ` +
+      "kidding.noun.female; ఈనింది is the verb of ఈత.",
+  },
+  {
+    key: "kidding.picker.gestationDay",
+    watch: "{day}వ రోజు",
+    note:
+      `${NEW_UI_BUG_08} Shown on each doe in the picker after 'అంచనా {date} ·' ` +
+      "(kidding.table.expected): the day of her pregnancy counted from the service, for " +
+      "example 'అంచనా 20 జన 2027 · 105వ రోజు'. Check the crew reads it as the pregnancy " +
+      "day, not a calendar date.",
+  },
+  {
+    key: "kidding.picker.empty",
+    note: `${NEW_UI_BUG_08} Also shown when a search in the picker finds no doe.`,
+  },
+  {
+    key: "kidding.row.recordLoss",
+    watch: "గర్భ నష్టం",
+    note:
+      `${NEW_UI_BUG_08} The overdue row's button. It matches the form it opens ` +
+      "(breeding.loss.title), while the Breeding register's own button for the same form " +
+      "(breeding.actions.recordLoss) reads 'నష్టం నమోదు చేయండి'.",
   },
   {
     key: "breeding.ultrasound.ceilingHintPregnant",

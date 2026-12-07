@@ -130,3 +130,15 @@ class KiddingListOut(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class KiddingPregnancyListOut(BaseModel):
+    """GET /api/kidding/pregnancies (ui-bug-08): one page of the confirmed
+    pregnancies still waiting for their kidding, whatever the expected date,
+    ordered by it. The Kidding page's "Record kidding" picker reads it, so a
+    doe that kids before she enters the 30-day Upcoming queue can be recorded."""
+
+    pregnancies: list[BreedingRecordOut]
+    total: int
+    limit: int
+    offset: int

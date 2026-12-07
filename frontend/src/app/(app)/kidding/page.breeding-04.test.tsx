@@ -128,8 +128,11 @@ describe("breeding-04: Record kidding pre-fills nothing", () => {
   async function openDialog() {
     const user = userEvent.setup();
     renderWithProviders(<KiddingPage />);
-    await screen.findByText("Upcoming (next 30 days)");
-    const [button] = await screen.findAllByRole("button", { name: "Record kidding" });
+    const upcoming = (await screen.findByText("Upcoming (next 30 days)")).closest(
+      "[data-slot='card']",
+    ) as HTMLElement;
+    // ui-bug-08: the header's Record kidding is a doe picker; the row's opens this pregnancy.
+    const [button] = within(upcoming).getAllByRole("button", { name: "Record kidding" });
     await user.click(button);
     return { user, dialog: await screen.findByRole("dialog") };
   }

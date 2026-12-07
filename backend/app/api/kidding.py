@@ -1,10 +1,11 @@
-"""Kidding: upcoming/overdue due list, history, record a kidding."""
+"""Kidding: upcoming/overdue due list, history, every pregnancy awaiting its
+kidding (the page's picker), one pregnancy for a deep link, record a kidding."""
 
 from datetime import timedelta
 from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 from sqlalchemy.sql.elements import ColumnElement
@@ -24,12 +25,14 @@ from ..schemas.common import (
     COMMON_ERROR_RESPONSES,
     MAX_INT32_ID,
     MAX_PAGE_OFFSET,
+    PostgresText,
     lifecycle_conflict,
 )
 from ..schemas.kidding import (
     KiddingCreateIn,
     KiddingEaseStr,
     KiddingListOut,
+    KiddingPregnancyListOut,
     KiddingRecordOut,
     KidEntryOut,
 )
@@ -52,6 +55,43 @@ NOT_FOUND = "Breeding record not found"
 ALREADY_KIDDED = "This pregnancy already has a kidding record"
 DUE_DEFAULT_LIMIT = 30
 DUE_MAX_LIMIT = 100
+# The picker's search box: a doe's tag or name (breeding candidates' bound).
+PREGNANCY_SEARCH_MAX_LENGTH = 60
+
+
+def _awaiting_kidding(farm_id: int) -> Select[tuple[BreedingRecord]]:
+    """Confirmed pregnancies still waiting for their kidding.
+
+    The due queues, the picker (ui-bug-08) and the deep link share this one
+    definition, so every pregnancy the picker lists opens through
+    GET /pregnancies/{id}, and the queues and the picker never disagree.
+    """
+    return (
+        select(BreedingRecord)
+        .join(Animal, BreedingRecord.doe_id == Animal.id)
+        .outerjoin(
+            KiddingRecord,
+            KiddingRecord.breeding_record_id == BreedingRecord.id,
+        )
+        .where(
+            BreedingRecord.farm_id == farm_id,
+            BreedingRecord.outcome == BreedingOutcome.CONFIRMED_PREGNANT.value,
+            BreedingRecord.expected_kidding_date.is_not(None),
+            # Defensive: a sold/dead doe's pregnancy is auto-resolved on the
+            # status change, but legacy phantom rows must never list here.
+            Animal.status == AnimalStatus.ACTIVE.value,
+            KiddingRecord.id.is_(None),
+        )
+    )
+
+
+# The out-builder reads the doe, buck and kidding record: async sessions
+# forbid implicit lazy loads.
+_PREGNANCY_LOADS = (
+    selectinload(BreedingRecord.doe),
+    selectinload(BreedingRecord.buck),
+    selectinload(BreedingRecord.kidding_record),
+)
 
 
 def _kidding_out(record: KiddingRecord) -> KiddingRecordOut:
@@ -90,35 +130,14 @@ async def kidding_list(
 ) -> KiddingListOut:
     now = today(farm.timezone)
     horizon = now + timedelta(days=30)
-    awaiting_where = (
-        BreedingRecord.farm_id == farm.id,
-        BreedingRecord.outcome == BreedingOutcome.CONFIRMED_PREGNANT.value,
-        BreedingRecord.expected_kidding_date.is_not(None),
-        # Defensive: a sold/dead doe's pregnancy is auto-resolved on the
-        # status change, but legacy phantom rows must never list here.
-        Animal.status == AnimalStatus.ACTIVE.value,
-        KiddingRecord.id.is_(None),
-    )
 
     async def due_page(
         *date_predicates: ColumnElement[bool], page_limit: int, page_offset: int
     ) -> tuple[list[BreedingRecord], int]:
-        joins = (
-            select(BreedingRecord)
-            .join(Animal, BreedingRecord.doe_id == Animal.id)
-            .outerjoin(
-                KiddingRecord,
-                KiddingRecord.breeding_record_id == BreedingRecord.id,
-            )
-            .where(*awaiting_where, *date_predicates)
-        )
+        joins = _awaiting_kidding(farm.id).where(*date_predicates)
         total = (await db.execute(select(func.count()).select_from(joins.subquery()))).scalar_one()
         rows = await db.execute(
-            joins.options(
-                selectinload(BreedingRecord.doe),
-                selectinload(BreedingRecord.buck),
-                selectinload(BreedingRecord.kidding_record),
-            )
+            joins.options(*_PREGNANCY_LOADS)
             .order_by(BreedingRecord.expected_kidding_date, BreedingRecord.id)
             .offset(page_offset)
             .limit(page_limit)
@@ -167,6 +186,49 @@ async def kidding_list(
     )
 
 
+@router.get("/pregnancies")
+async def kidding_pregnancies(
+    db: DbSession,
+    farm: CurrentFarm,
+    perms: Annotated[set[str], Depends(require_perm("kidding.view"))],
+    q: Annotated[PostgresText | None, Query(max_length=PREGNANCY_SEARCH_MAX_LENGTH)] = None,
+    limit: Annotated[int, Query(ge=1, le=DUE_MAX_LIMIT)] = DUE_DEFAULT_LIMIT,
+    offset: Annotated[int, Query(ge=0, le=MAX_PAGE_OFFSET)] = 0,
+) -> KiddingPregnancyListOut:
+    """Every confirmed pregnancy still waiting for its kidding (ui-bug-08).
+
+    Unlike the due queues, any expected date lists: a doe that kids early,
+    before her pregnancy enters the 30-day Upcoming queue, must still be
+    recordable from the Kidding page. Ordered by the expected kidding date;
+    ``q`` matches the doe's tag or name as literal text. Each row resolves
+    through GET /pregnancies/{id}, which the page opens the dialog from.
+    """
+    stmt = _awaiting_kidding(farm.id)
+    needle = (q or "").strip()
+    if needle:
+        escaped = needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        pattern = f"%{escaped}%"
+        stmt = stmt.where(
+            or_(
+                Animal.tag_number.ilike(pattern, escape="\\"),
+                Animal.name.ilike(pattern, escape="\\"),
+            )
+        )
+    total = (await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one()
+    rows = await db.execute(
+        stmt.options(*_PREGNANCY_LOADS)
+        .order_by(BreedingRecord.expected_kidding_date, BreedingRecord.id)
+        .offset(offset)
+        .limit(limit)
+    )
+    return KiddingPregnancyListOut(
+        pregnancies=[breeding_out(r) for r in rows.scalars()],
+        total=int(total),
+        limit=limit,
+        offset=offset,
+    )
+
+
 @router.get("/pregnancies/{breeding_record_id}")
 async def kidding_pregnancy(
     breeding_record_id: int,
@@ -179,25 +241,9 @@ async def kidding_pregnancy(
         raise HTTPException(status_code=404, detail=NOT_FOUND)
     record = (
         await db.execute(
-            select(BreedingRecord)
-            .join(Animal, BreedingRecord.doe_id == Animal.id)
-            .outerjoin(
-                KiddingRecord,
-                KiddingRecord.breeding_record_id == BreedingRecord.id,
-            )
-            .options(
-                selectinload(BreedingRecord.doe),
-                selectinload(BreedingRecord.buck),
-                selectinload(BreedingRecord.kidding_record),
-            )
-            .where(
-                BreedingRecord.id == breeding_record_id,
-                BreedingRecord.farm_id == farm.id,
-                BreedingRecord.outcome == BreedingOutcome.CONFIRMED_PREGNANT.value,
-                BreedingRecord.expected_kidding_date.is_not(None),
-                Animal.status == AnimalStatus.ACTIVE.value,
-                KiddingRecord.id.is_(None),
-            )
+            _awaiting_kidding(farm.id)
+            .options(*_PREGNANCY_LOADS)
+            .where(BreedingRecord.id == breeding_record_id)
         )
     ).scalar_one_or_none()
     if record is None:

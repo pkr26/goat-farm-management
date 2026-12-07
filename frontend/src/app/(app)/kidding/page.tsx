@@ -6,13 +6,14 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Baby, CalendarClock, Plus, X } from "lucide-react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { Controller, useFieldArray, useForm, useWatch, type FieldErrors } from "react-hook-form";
 import { toast } from "@/lib/toast";
 import { z } from "zod";
 
 import {
+  kiddingPregnanciesApiKiddingPregnanciesGet,
   useCreateKiddingApiKiddingPost,
   useKiddingPregnancyApiKiddingPregnanciesBreedingRecordIdGet,
   useKiddingListApiKiddingGet,
@@ -22,6 +23,12 @@ import { DataTableCard } from "@/components/data-table-card";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { PermissionGate } from "@/components/permission-gate";
+import { PregnancyLossDialog } from "@/components/pregnancy-loss-dialog";
+import {
+  RemotePicker,
+  type RemotePickerLoadArgs,
+  type RemotePickerPage,
+} from "@/components/remote-picker";
 import { StaleDataNotice } from "@/components/stale-data-notice";
 import { PageSkeleton } from "@/components/skeletons";
 import { farmVocabulary, type FarmVocabulary } from "@/lib/farm-vocabulary";
@@ -1107,6 +1114,72 @@ function kiddingCareFacts(kidding: KiddingRecordOut, t: TFn): string | null {
   return facts.length > 0 ? facts.join(" · ") : null;
 }
 
+/** The header's "Record kidding" (ui-bug-08): a picker of every confirmed
+ * pregnancy still waiting for its kidding, whatever its expected date
+ * (GET /api/kidding/pregnancies), so a doe that kids before she enters the
+ * 30-day Upcoming queue can still be recorded. Each option shows the tag, the
+ * expected date and the gestation day; the page opens the dialog for the
+ * chosen pregnancy through its ?breeding_id= deep link. */
+function RecordKiddingPicker({ onChoose }: { onChoose: (breedingId: number) => void }) {
+  // One language for the catalog text and the dates inside it.
+  const { t, language } = useLanguage();
+  const femaleNounCap = t("kidding.noun.femaleCap");
+
+  async function loadPage({
+    query,
+    offset,
+    limit,
+    signal,
+  }: RemotePickerLoadArgs): Promise<RemotePickerPage> {
+    const response = await kiddingPregnanciesApiKiddingPregnanciesGet(
+      { q: query || undefined, limit, offset },
+      { signal },
+    );
+    if (response.status !== 200) throw new Error("Could not load confirmed pregnancies.");
+    // Gestation day on the farm's calendar: days since the (recorded or
+    // estimated) service, the same count record_kidding checks the band on.
+    const today = farmToday();
+    return {
+      options: response.data.pregnancies.map((r) => ({
+        value: String(r.id),
+        label: r.doe_tag || `${femaleNounCap} #${r.doe_id}`,
+        description: `${t("kidding.table.expected")} ${formatDate(r.expected_kidding_date, language)} · ${t(
+          "kidding.picker.gestationDay",
+          { day: daysBetween(r.breeding_date, today) },
+        )}`,
+      })),
+      total: response.data.total,
+      nextOffset: offset + response.data.pregnancies.length,
+    };
+  }
+
+  return (
+    <RemotePicker
+      id="kidding-record-picker"
+      appearance="action"
+      icon={<Baby />}
+      // An action, not a field: it never holds a choice, so it always reads
+      // "Record kidding" and the page acts on each pick.
+      value=""
+      onValueChange={(value) => {
+        const breedingId = parsePositiveId(value);
+        if (breedingId !== null) onChoose(breedingId);
+      }}
+      placeholder={t("kidding.header.record")}
+      dialogTitle={t("kidding.picker.title")}
+      dialogDescription={t("picker.animal.dialogDescription")}
+      searchLabel={t("picker.animal.searchLabel")}
+      searchPlaceholder={t("picker.animal.searchPlaceholder")}
+      searchMaxLength={60}
+      emptyMessage={t("kidding.picker.empty")}
+      sourcePath="/api/kidding/pregnancies"
+      // The option text is built in the reader's language.
+      cacheKey={["kidding-pregnancy-picker", language]}
+      loadPage={loadPage}
+    />
+  );
+}
+
 function KiddingPageContent({ perms }: { perms: PermissionsState }) {
   const queryClient = useQueryClient();
   const { language } = useLanguage();
@@ -1115,9 +1188,14 @@ function KiddingPageContent({ perms }: { perms: PermissionsState }) {
   const { can } = perms;
   const allowed = can("kidding.view");
   const canManage = can("kidding.manage");
+  // POST /api/breeding/{id}/abort is guarded by breeding.manage, not a
+  // kidding permission: only offer the loss where it can be saved.
+  const canRecordLoss = can("breeding.manage");
   const canViewAnimals = can("animals.view");
   const canViewBreeding = can("breeding.view");
   const [recordFor, setRecordFor] = useState<BreedingRecordOut | null>(null);
+  const [lossFor, setLossFor] = useState<BreedingRecordOut | null>(null);
+  const router = useRouter();
   // Scope dismissal to one URL intent. A query-only navigation can reuse this
   // component for a different pregnancy and must still open its dialog.
   const [dismissedPrefillId, setDismissedPrefillId] = useState<number | null>(null);
@@ -1170,6 +1248,9 @@ function KiddingPageContent({ perms }: { perms: PermissionsState }) {
     prefillRecordQuery.error.status === 404;
   const deepLinkedRecord =
     canManage &&
+    // A deep link that resolves while the loss dialog is open waits for it
+    // to close rather than stacking a second dialog on top.
+    lossFor === null &&
     dismissedPrefillId !== requestedBreedingId &&
     requestedRecord?.outcome === "CONFIRMED_PREGNANT" &&
     !requestedRecord.has_kidding
@@ -1219,6 +1300,18 @@ function KiddingPageContent({ perms }: { perms: PermissionsState }) {
 
   function refresh() {
     invalidateFarmData(queryClient);
+  }
+
+  /** The header picker's choice goes through the deep link (?breeding_id=),
+   * which opens the dialog whether or not the pregnancy is on a loaded page. */
+  function openPregnancy(breedingId: number) {
+    // The same doe chosen again after her dialog was cancelled: the URL does
+    // not change, so lift the dismissal. Another doe's id is a new intent and
+    // leaves it alone (clearing it first would flash the old doe's dialog).
+    if (breedingId === dismissedPrefillId) setDismissedPrefillId(null);
+    const params = new URLSearchParams(searchParams.toString());
+    params.set("breeding_id", String(breedingId));
+    router.replace(`/kidding?${params.toString()}`, { scroll: false });
   }
 
   if (query.isLoading || !payload) {
@@ -1272,6 +1365,23 @@ function KiddingPageContent({ perms }: { perms: PermissionsState }) {
     );
   }
 
+  /** An overdue doe has often aborted unseen (ui-bug-08): record the loss
+   * here instead of hunting for her in the Breeding register. */
+  function lossButton(r: BreedingRecordOut, touch = false) {
+    if (!canRecordLoss) return null;
+    return (
+      <Button
+        variant="destructive"
+        size="sm"
+        className={touch ? "h-11 px-4" : undefined}
+        disabled={queuesSettling}
+        onClick={() => setLossFor(r)}
+      >
+        {t("kidding.row.recordLoss")}
+      </Button>
+    );
+  }
+
   /** Doe link-or-text, shared by the below-md cards (the tables inline the
    * same link). */
   function doeCell(doeId: number, doeTag: string | null | undefined) {
@@ -1290,6 +1400,7 @@ function KiddingPageContent({ perms }: { perms: PermissionsState }) {
       <PageHeader
         title={t("kidding.title")}
         description={t("kidding.description", { parturition: t("kidding.noun.parturition") })}
+        actions={canManage ? <RecordKiddingPicker onChoose={openPregnancy} /> : undefined}
       />
 
       {queuesSettling && (
@@ -1371,7 +1482,12 @@ function KiddingPageContent({ perms }: { perms: PermissionsState }) {
                     </span>
                   )}
                 </p>
-                {recordButton(r, true)}
+                {(canManage || canRecordLoss) && (
+                  <div className="flex flex-wrap gap-2">
+                    {recordButton(r, true)}
+                    {lossButton(r, true)}
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -1411,7 +1527,12 @@ function KiddingPageContent({ perms }: { perms: PermissionsState }) {
                       </span>
                     )}
                   </TableCell>
-                  <TableCell className="text-right">{recordButton(r)}</TableCell>
+                  <TableCell className="text-right">
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      {recordButton(r)}
+                      {lossButton(r)}
+                    </div>
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -1647,6 +1768,14 @@ function KiddingPageContent({ perms }: { perms: PermissionsState }) {
             }
             setRecordFor(null);
           }}
+          onSaved={refresh}
+        />
+      )}
+      {lossFor && (
+        <PregnancyLossDialog
+          key={lossFor.id}
+          record={lossFor}
+          onClose={() => setLossFor(null)}
           onSaved={refresh}
         />
       )}

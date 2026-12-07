@@ -3499,6 +3499,13 @@ const te: Partial<Record<MessageKey, string>> = {
   "kidding.loading": "{parturition} డేటా లోడ్ అవుతోంది…",
   "kidding.updating": "{parturition} క్యూలు నవీకరించబడుతున్నాయి…",
   "kidding.record": "{parturition} నమోదు చేయండి",
+  // ui-bug-08: the header's Record kidding picks any confirmed pregnancy, and
+  // an overdue row records a loss.
+  "kidding.header.record": "ఈత నమోదు చేయండి",
+  "kidding.picker.title": "ఏ ఆడ మేక ఈనింది?",
+  "kidding.picker.empty": "నిర్ధారించిన గర్భాలు లేవు.",
+  "kidding.picker.gestationDay": "{day}వ రోజు",
+  "kidding.row.recordLoss": "గర్భ నష్టం నమోదు చేయండి",
   "kidding.error.loadFailed": "{parturition} డేటా లోడ్ చేయలేకపోయాం.",
   "kidding.error.retry": "{parturition} డేటా మళ్లీ ప్రయత్నించండి",
   "kidding.error.loadLinkedFailed": "లింక్ చేసిన గర్భం లోడ్ చేయలేకపోయాం.",

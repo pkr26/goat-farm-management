@@ -3605,6 +3605,13 @@ const en = {
   "kidding.loading": "Loading {parturition} data…",
   "kidding.updating": "Updating {parturition} queues…",
   "kidding.record": "Record {parturition}",
+  // ui-bug-08: the header's Record kidding picks any confirmed pregnancy, and
+  // an overdue row records a loss.
+  "kidding.header.record": "Record kidding",
+  "kidding.picker.title": "Which doe kidded?",
+  "kidding.picker.empty": "No confirmed pregnancies.",
+  "kidding.picker.gestationDay": "Day {day}",
+  "kidding.row.recordLoss": "Record loss",
   "kidding.error.loadFailed": "Could not load {parturition} data.",
   "kidding.error.retry": "Retry {parturition} data",
   "kidding.error.loadLinkedFailed": "Could not load the linked pregnancy.",

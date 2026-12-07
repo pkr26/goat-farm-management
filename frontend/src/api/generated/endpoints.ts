@@ -97,6 +97,8 @@ import type {
   KiddingCreateIn,
   KiddingListApiKiddingGetParams,
   KiddingListOut,
+  KiddingPregnanciesApiKiddingPregnanciesGetParams,
+  KiddingPregnancyListOut,
   KiddingRecordOut,
   LifetimePnlOut,
   ListAnimalsApiAnimalsGetParams,
@@ -6343,6 +6345,190 @@ export const useCreateKiddingApiKiddingPost = <TError = ErrorType<ErrorOut | Req
       > => {
       return useMutation(getCreateKiddingApiKiddingPostMutationOptions(options), queryClient);
     }
+
+export type kiddingPregnanciesApiKiddingPregnanciesGetResponse200 = {
+  data: KiddingPregnancyListOut
+  status: 200
+}
+
+export type kiddingPregnanciesApiKiddingPregnanciesGetResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type kiddingPregnanciesApiKiddingPregnanciesGetResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type kiddingPregnanciesApiKiddingPregnanciesGetResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type kiddingPregnanciesApiKiddingPregnanciesGetResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type kiddingPregnanciesApiKiddingPregnanciesGetResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type kiddingPregnanciesApiKiddingPregnanciesGetResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type kiddingPregnanciesApiKiddingPregnanciesGetResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type kiddingPregnanciesApiKiddingPregnanciesGetResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type kiddingPregnanciesApiKiddingPregnanciesGetResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type kiddingPregnanciesApiKiddingPregnanciesGetResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type kiddingPregnanciesApiKiddingPregnanciesGetResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type kiddingPregnanciesApiKiddingPregnanciesGetResponseSuccess = (kiddingPregnanciesApiKiddingPregnanciesGetResponse200) & {
+  headers: Headers;
+};
+export type kiddingPregnanciesApiKiddingPregnanciesGetResponseError = (kiddingPregnanciesApiKiddingPregnanciesGetResponse400 | kiddingPregnanciesApiKiddingPregnanciesGetResponse401 | kiddingPregnanciesApiKiddingPregnanciesGetResponse403 | kiddingPregnanciesApiKiddingPregnanciesGetResponse404 | kiddingPregnanciesApiKiddingPregnanciesGetResponse409 | kiddingPregnanciesApiKiddingPregnanciesGetResponse413 | kiddingPregnanciesApiKiddingPregnanciesGetResponse414 | kiddingPregnanciesApiKiddingPregnanciesGetResponse422 | kiddingPregnanciesApiKiddingPregnanciesGetResponse429 | kiddingPregnanciesApiKiddingPregnanciesGetResponse500 | kiddingPregnanciesApiKiddingPregnanciesGetResponse503) & {
+  headers: Headers;
+};
+
+export type kiddingPregnanciesApiKiddingPregnanciesGetResponse = (kiddingPregnanciesApiKiddingPregnanciesGetResponseSuccess | kiddingPregnanciesApiKiddingPregnanciesGetResponseError)
+
+export const getKiddingPregnanciesApiKiddingPregnanciesGetUrl = (params?: KiddingPregnanciesApiKiddingPregnanciesGetParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/kidding/pregnancies?${stringifiedParams}` : `/api/kidding/pregnancies`
+}
+
+/**
+ * Every confirmed pregnancy still waiting for its kidding (ui-bug-08).
+ *
+ * Unlike the due queues, any expected date lists: a doe that kids early,
+ * before her pregnancy enters the 30-day Upcoming queue, must still be
+ * recordable from the Kidding page. Ordered by the expected kidding date;
+ * ``q`` matches the doe's tag or name as literal text. Each row resolves
+ * through GET /pregnancies/{id}, which the page opens the dialog from.
+ * @summary Kidding Pregnancies
+ */
+export const kiddingPregnanciesApiKiddingPregnanciesGet = async (params?: KiddingPregnanciesApiKiddingPregnanciesGetParams, options?: Parameters<typeof customInstance>[1]): Promise<kiddingPregnanciesApiKiddingPregnanciesGetResponse> => {
+
+  return customInstance<kiddingPregnanciesApiKiddingPregnanciesGetResponse>(getKiddingPregnanciesApiKiddingPregnanciesGetUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getKiddingPregnanciesApiKiddingPregnanciesGetQueryKey = (params?: KiddingPregnanciesApiKiddingPregnanciesGetParams,) => {
+    return [
+    `/api/kidding/pregnancies`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getKiddingPregnanciesApiKiddingPregnanciesGetQueryOptions = <TData = Awaited<ReturnType<typeof kiddingPregnanciesApiKiddingPregnanciesGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(params?: KiddingPregnanciesApiKiddingPregnanciesGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof kiddingPregnanciesApiKiddingPregnanciesGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getKiddingPregnanciesApiKiddingPregnanciesGetQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof kiddingPregnanciesApiKiddingPregnanciesGet>>> = ({ signal }) => kiddingPregnanciesApiKiddingPregnanciesGet(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof kiddingPregnanciesApiKiddingPregnanciesGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type KiddingPregnanciesApiKiddingPregnanciesGetQueryResult = NonNullable<Awaited<ReturnType<typeof kiddingPregnanciesApiKiddingPregnanciesGet>>>
+export type KiddingPregnanciesApiKiddingPregnanciesGetQueryError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+
+export function useKiddingPregnanciesApiKiddingPregnanciesGet<TData = Awaited<ReturnType<typeof kiddingPregnanciesApiKiddingPregnanciesGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params: undefined |  KiddingPregnanciesApiKiddingPregnanciesGetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof kiddingPregnanciesApiKiddingPregnanciesGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof kiddingPregnanciesApiKiddingPregnanciesGet>>,
+          TError,
+          Awaited<ReturnType<typeof kiddingPregnanciesApiKiddingPregnanciesGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useKiddingPregnanciesApiKiddingPregnanciesGet<TData = Awaited<ReturnType<typeof kiddingPregnanciesApiKiddingPregnanciesGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params?: KiddingPregnanciesApiKiddingPregnanciesGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof kiddingPregnanciesApiKiddingPregnanciesGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof kiddingPregnanciesApiKiddingPregnanciesGet>>,
+          TError,
+          Awaited<ReturnType<typeof kiddingPregnanciesApiKiddingPregnanciesGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useKiddingPregnanciesApiKiddingPregnanciesGet<TData = Awaited<ReturnType<typeof kiddingPregnanciesApiKiddingPregnanciesGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params?: KiddingPregnanciesApiKiddingPregnanciesGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof kiddingPregnanciesApiKiddingPregnanciesGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Kidding Pregnancies
+ */
+
+export function useKiddingPregnanciesApiKiddingPregnanciesGet<TData = Awaited<ReturnType<typeof kiddingPregnanciesApiKiddingPregnanciesGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params?: KiddingPregnanciesApiKiddingPregnanciesGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof kiddingPregnanciesApiKiddingPregnanciesGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getKiddingPregnanciesApiKiddingPregnanciesGetQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export type kiddingPregnancyApiKiddingPregnanciesBreedingRecordIdGetResponse200 = {
   data: BreedingRecordOut
