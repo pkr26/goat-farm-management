@@ -9259,7 +9259,7 @@
           "health"
         ],
         "summary": "Preview Bulk Event Targets",
-        "description": "Return the exact, bounded active-animal snapshot a bulk write must present.\n\nWith allow_partial, a started herd round's preview returns the first\nset of the animals still needing the component, in animal-id order, and\nhas_more when more remain after it (health-05).\n\nAn unlinked bucket review with repeat_check leaves out (and counts) the\nanimals already recorded with that type and product on that date, and\nwith allow_partial returns the pen in sets the same way (hfu-10).\n\nA linked batch protocol duty's review lists in already_dosed the batch's\nquarantine animals that already had its vaccine since arrival (hfu-17):\nleft out of the set for a single-programme duty (every one of them: an\nempty set, which closes the duty), kept and marked for ET + Tetanus.",
+        "description": "Return the exact, bounded active-animal snapshot a bulk write must present.\n\nWith allow_partial, a started herd round's preview returns the first\nset of the animals still needing the component, in animal-id order, and\nhas_more when more remain after it (health-05).\n\nAn unlinked bucket review with repeat_check leaves out (and counts) the\nanimals already recorded with that type and product on that date, and\nwith allow_partial returns the pen in sets the same way (hfu-10).\n\nSuch a review (without include_same_day_repeats) also reports, for the\nanimals it lists, the latest dose of the same type and product within 7\ndays of its date, before or after it (recent_doses: the write then needs\nrecent_dose_acknowledged) and the other products of that type recorded on\nits date (same_day_other_products, only reported) (health-fu-02).\n\nA linked batch protocol duty's review lists in already_dosed the batch's\nquarantine animals that already had its vaccine since arrival (hfu-17):\nleft out of the set for a single-programme duty (every one of them: an\nempty set, which closes the duty), kept and marked for ET + Tetanus.",
         "operationId": "preview_bulk_event_targets_api_health_events_preview_post",
         "security": [
           {
@@ -29748,6 +29748,22 @@
             "type": "array",
             "title": "Already Dosed",
             "default": []
+          },
+          "recent_doses": {
+            "items": {
+              "$ref": "#/components/schemas/RecentDoseOut"
+            },
+            "type": "array",
+            "title": "Recent Doses",
+            "default": []
+          },
+          "same_day_other_products": {
+            "items": {
+              "$ref": "#/components/schemas/SameDayOtherProductOut"
+            },
+            "type": "array",
+            "title": "Same Day Other Products",
+            "default": []
           }
         },
         "type": "object",
@@ -30134,6 +30150,11 @@
           "same_day_repeat_acknowledged": {
             "type": "boolean",
             "title": "Same Day Repeat Acknowledged",
+            "default": false
+          },
+          "recent_dose_acknowledged": {
+            "type": "boolean",
+            "title": "Recent Dose Acknowledged",
             "default": false
           },
           "next_due_short_acknowledged": {
@@ -35625,6 +35646,31 @@
         ],
         "title": "ReadinessUnavailableOut"
       },
+      "RecentDoseOut": {
+        "properties": {
+          "animal_id": {
+            "type": "integer",
+            "title": "Animal Id"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "product_name": {
+            "type": "string",
+            "title": "Product Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "animal_id",
+          "date",
+          "product_name"
+        ],
+        "title": "RecentDoseOut",
+        "description": "health-fu-02: a pen-set review's animal that already has the product\nrecorded (same type) within 7 days of the review's date, before or after\nit."
+      },
       "RecheckIn": {
         "properties": {
           "date": {
@@ -36636,6 +36682,25 @@
         "type": "object",
         "title": "SalesAssumptions",
         "description": "Market prices, seasonality and selling costs (\u20b9).\n\nThe twelve monthly multipliers are indexed by calendar month (January at\nindex 0). ``festival_sale_months`` is indexed by simulation month instead,\nbecause Eid al-Adha moves through the Gregorian calendar. The legacy\n``eid_month`` input remains supported for existing saved scenarios."
+      },
+      "SameDayOtherProductOut": {
+        "properties": {
+          "animal_id": {
+            "type": "integer",
+            "title": "Animal Id"
+          },
+          "product_name": {
+            "type": "string",
+            "title": "Product Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "animal_id",
+          "product_name"
+        ],
+        "title": "SameDayOtherProductOut",
+        "description": "health-fu-02: a pen-set review's animal with another product of the\nsame type recorded on the review's date (set 2 typed another way)."
       },
       "ScenarioCompareOut": {
         "properties": {

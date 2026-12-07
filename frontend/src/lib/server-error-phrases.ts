@@ -186,7 +186,7 @@ const CANNOT_COMPLETE_DETAIL = "This role cannot complete duties";
  *  than 250 animals. Since hfu-10 the health page asks for a pen-set review
  *  whenever a product is named, so it gets this only without one (old clients
  *  still get it for every pen above 250). */
-const BULK_BUCKET_SCOPE_CAP_DETAIL =
+export const BULK_BUCKET_SCOPE_CAP_DETAIL =
   "Bulk health scope exceeds 250 animals; split it into smaller reviewed sets";
 
 /** 409 from POST /api/health/events (backend api/health.py
@@ -195,6 +195,16 @@ const BULK_BUCKET_SCOPE_CAP_DETAIL =
  *  second dose the same day. The health page clears the review on it. */
 const SAME_DAY_REPEAT_DETAIL =
   "Some of these animals already have this product recorded for this date; review again";
+
+/** 409 from POST /api/health/events (backend api/health.py RECENT_DOSE_DETAIL,
+ *  health-fu-02): a target animal of an unlinked pen write has this product
+ *  recorded (same type) within 7 days of the event date (before or after it:
+ *  the crew's case is a dose in the last 7 days), and the write did
+ *  not say the vet ordered the repeat (recent_dose_acknowledged). The health
+ *  page clears the review on it, so the next one shows the flagged animals
+ *  and the box. */
+export const RECENT_DOSE_DETAIL =
+  "Some of these animals already have this product recorded in the last 7 days; confirm the vet ordered a repeat";
 
 /** 409 from POST /api/health/events/preview (backend api/health.py
  *  SAME_DAY_REPEAT_SCOPE_DETAIL, hfu-10): a "second dose the same day" review
@@ -318,6 +328,8 @@ const PHRASES: Record<string, Parameters<TFn>[0]> = {
   [BULK_BUCKET_SCOPE_CAP_DETAIL]: "health.validation.productForPenSets",
   [SAME_DAY_REPEAT_DETAIL]: "serverErrors.sameDayRepeat",
   [SAME_DAY_REPEAT_SCOPE_DETAIL]: "health.validation.repeatPenTooLarge",
+  // health-fu-02: the set's animals had this medicine in the last 7 days.
+  [RECENT_DOSE_DETAIL]: "serverErrors.recentDose",
   // hfu-16: the health form's next-due confirmation.
   [NEXT_DUE_SHORT_GAP_DETAIL]: "serverErrors.nextDueShortGap",
   // ui-bug-05: a typed tag in the batches' B12-01 shape, on the add-animal,

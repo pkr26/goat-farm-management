@@ -41,6 +41,7 @@ export const NATIVE_REVIEW_REFUSAL_KEYS: readonly MessageKey[] = [
   "serverErrors.quarantineRoundAddition",
   "serverErrors.nothingLeftToRecord",
   "serverErrors.sameDayRepeat",
+  "serverErrors.recentDose",
   "serverErrors.nextDueShortGap",
   "serverErrors.healthBeforePurchase",
   "serverErrors.healthBeforePurchaseOther",
@@ -96,6 +97,18 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "health.form.alreadyDosedAll",
   "health.form.closeDutyAlreadyDosed",
   "health.toast.dutyClosedAlreadyDosed",
+  // health-fu-02: a pen set continued another day or retyped under another
+  // name, a pen with nothing left, and the exam's name box.
+  "health.form.recentDoseWarning",
+  "health.form.recentDoseWarningOne",
+  "health.form.recentDoseRow",
+  "health.form.useRecentDate",
+  "health.form.useRecentDateHint",
+  "health.form.recentDoseAck",
+  "health.form.otherProductSameDay",
+  "health.form.otherProductSameDayOne",
+  "health.form.nothingLeft",
+  "health.form.productOrCheck",
   // te-fu-01: changed here.
   "purchases.dialog.createAnimalsHint",
   "pagination.records",
@@ -427,6 +440,9 @@ const CHANGED_HFU_04 = "Rewritten in hfu-04; no native speaker has read it.";
 const NEW_HFU_10 = "New in hfu-10 (pen treatments in sets); no native speaker has read it.";
 const NEW_HFU_16 = "New in hfu-16 (vet next-due date, seller's dose); no native speaker has read it.";
 const NEW_HFU_17 = "New in hfu-17 (batch duty already dosed); no native speaker has read it.";
+const NEW_HEALTH_FU_02 =
+  "New in health-fu-02 (a pen treatment's set continued another day, or typed under another " +
+  "name, lists animals already dosed); no native speaker has read it.";
 const NEW_BREEDING_02 =
   "New in breeding-02 (late-entered services by a buck sold, culled or dead since); no native " +
   "speaker has read it. 'మంద నుండి వెళ్లిపోయింది' (left the herd) follows health.round.targetLeft.";
@@ -811,6 +827,14 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
   { key: "serverErrors.quarantineRoundAddition", note: NEW_HFU_04 },
   { key: "serverErrors.nothingLeftToRecord", note: NEW_HFU_17 },
   { key: "serverErrors.sameDayRepeat", note: NEW_HFU_10 },
+  {
+    key: "serverErrors.recentDose",
+    watch: "పెట్టెను టిక్ చేయండి",
+    note:
+      `${NEW_HEALTH_FU_02} The save was refused: some animals had this medicine in the last 7 ` +
+      "days. The crew must take from it 'check the date first; tick the box only if the vet " +
+      "said to give it again', never 'tick the box and save'.",
+  },
   { key: "serverErrors.nextDueShortGap", note: NEW_HFU_16 },
   { key: "serverErrors.healthBeforePurchase", note: NEW_HFU_16 },
   { key: "serverErrors.healthBeforePurchaseOther", note: NEW_HFU_16 },
@@ -933,6 +957,64 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
   { key: "health.form.alreadyDosedAll", note: NEW_HFU_17 },
   { key: "health.form.closeDutyAlreadyDosed", note: NEW_HFU_17 },
   { key: "health.toast.dutyClosedAlreadyDosed", note: NEW_HFU_17 },
+  {
+    key: "health.form.recentDoseWarning",
+    watch: "వేయమంటేనే",
+    note:
+      `${NEW_HEALTH_FU_02} Shown above the pen's list when animals in it already had this ` +
+      "medicine within a few days of the date in the box. One sentence: every such goat, and " +
+      "the latest of their dates (each goat's row shows its own). The crew must take from " +
+      "it: 'these were dosed on that date; if you are finishing that job, change the date " +
+      "to it; dose them again only if the vet said so'. 'వేయమంటేనే' (only if he tells you to " +
+      "give) follows the vet word 'పశువైద్యుడు' of the other health warnings.",
+  },
+  { key: "health.form.recentDoseWarningOne", note: NEW_HEALTH_FU_02 },
+  {
+    key: "health.form.recentDoseRow",
+    watch: "వేశారు",
+    note:
+      `${NEW_HEALTH_FU_02} The mark beside one goat's tag in the list: it was already given ` +
+      "this medicine on that date. Same verb as health.form.alreadyDosedLeftOut ('వేశారు').",
+  },
+  {
+    key: "health.form.useRecentDate",
+    watch: "వాడండి",
+    note:
+      `${NEW_HEALTH_FU_02} A button: it puts that date in the date box so the treatment is ` +
+      "finished on its own date. If 'తేదీ వాడండి' reads oddly, an option is '{date} తేదీ పెట్టండి'.",
+  },
+  {
+    key: "health.form.useRecentDateHint",
+    watch: "మందు అవశేష కాలం",
+    note:
+      `${NEW_HEALTH_FU_02} Under the button: the set is then saved under the earlier date, so ` +
+      "the withdrawal end date must still be counted from the day the goats are dosed. The " +
+      "withdrawal word follows the glossary (TE_CORE_TERMS.withdrawal).",
+  },
+  {
+    key: "health.form.recentDoseAck",
+    watch: "మళ్లీ వేయమన్నారు",
+    note:
+      `${NEW_HEALTH_FU_02} The tick box that lets the set be saved. It must read as the vet's ` +
+      "order (a repeat, or the next dose of a course), not as 'I have checked'.",
+  },
+  {
+    key: "health.form.otherProductSameDay",
+    watch: "తప్పుకుంటాయి",
+    note:
+      `${NEW_HEALTH_FU_02} Information only (no tick): the same goats have another medicine ` +
+      "name recorded that day. 'తప్పుకుంటాయి' (drop out of the list): if it reads oddly, an " +
+      "option is 'అప్పుడు అవి లిస్టులో ఉండవు'.",
+  },
+  { key: "health.form.otherProductSameDayOne", note: NEW_HEALTH_FU_02 },
+  { key: "health.form.nothingLeft", note: NEW_HEALTH_FU_02 },
+  {
+    key: "health.form.productOrCheck",
+    watch: "పరీక్ష",
+    note:
+      `${NEW_HEALTH_FU_02} The name box's label for a clinical exam or a dung check: పరీక్ష ` +
+      "follows the exam labels (eventType.EXAM, eventType.FECAL_EXAM).",
+  },
   {
     key: "purchases.dialog.createAnimalsHint",
     watch: "మేకల మశూచి",

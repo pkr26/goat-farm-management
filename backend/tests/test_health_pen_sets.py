@@ -401,18 +401,29 @@ async def test_an_unlinked_pen_write_that_repeats_the_same_day_is_refused_withou
         assert refused.json()["detail"] == health_api.SAME_DAY_REPEAT_DETAIL
     assert await _events_per_animal(farm_id) == dict.fromkeys(pen, 1)
 
-    # Another product, another type or another day is not a repeat.
+    # Another product or another type is not a repeat.
     for other in (
         _pen_record(reviewed[:1], product_name="Meloxicam"),
         _pen_record(reviewed[:1], type="VITAMIN", withdrawal_until=None),
-        _pen_record(
-            reviewed[:1],
-            date=_iso(today() - timedelta(days=1)),
-            withdrawal_until=_iso(today() + timedelta(days=27)),
-        ),
     ):
         accepted = await _record(client, owner, other)
         assert accepted.status_code == 201, accepted.text
+    # Another day is not a same-day repeat, but since health-fu-02 a dose of
+    # the product within 7 days of it (here the day after) needs the vet's
+    # word: without recent_dose_acknowledged the set dated back would record
+    # the animal dosed today a second time.
+    another_day = _pen_record(
+        reviewed[:1],
+        date=_iso(today() - timedelta(days=1)),
+        withdrawal_until=_iso(today() + timedelta(days=27)),
+    )
+    refused_recent = await _record(client, owner, another_day)
+    assert refused_recent.status_code == 409, refused_recent.text
+    assert refused_recent.json()["detail"] == health_api.RECENT_DOSE_DETAIL
+    accepted_recent = await _record(
+        client, owner, {**another_day, "recent_dose_acknowledged": True}
+    )
+    assert accepted_recent.status_code == 201, accepted_recent.text
 
     # A pen write without a product has nothing to compare: unchanged.
     for _ in (1, 2):

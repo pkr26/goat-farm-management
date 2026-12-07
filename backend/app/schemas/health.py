@@ -354,6 +354,25 @@ class AlreadyDosedOut(BaseModel):
     left_out: bool
 
 
+class RecentDoseOut(BaseModel):
+    """health-fu-02: a pen-set review's animal that already has the product
+    recorded (same type) within 7 days of the review's date, before or after
+    it."""
+
+    animal_id: int
+    # The latest such dose, and the product name as it was recorded.
+    date: dt.date
+    product_name: str
+
+
+class SameDayOtherProductOut(BaseModel):
+    """health-fu-02: a pen-set review's animal with another product of the
+    same type recorded on the review's date (set 2 typed another way)."""
+
+    animal_id: int
+    product_name: str
+
+
 class HealthBulkTargetPreviewOut(BaseModel):
     scope: Literal["bucket", "batch"]
     bucket: "BucketStr | None"
@@ -394,6 +413,16 @@ class HealthBulkTargetPreviewOut(BaseModel):
     # and the writer accepts the set without them. left_out false: the
     # ET + Tetanus duty keeps them listed for its tetanus (ask the vet).
     already_dosed: list[AlreadyDosedOut] = []
+    # health-fu-02, set by a review with repeat_check (and not
+    # include_same_day_repeats), for the animals it lists (animal-id order):
+    # those with the same type and product recorded within 7 days of its
+    # date, before or after it (each one's latest such dose), and those with
+    # another product of the same type recorded on its date (one row per
+    # animal and product).
+    # The first needs recent_dose_acknowledged on the write; the second is
+    # only reported.
+    recent_doses: list[RecentDoseOut] = []
+    same_day_other_products: list[SameDayOtherProductOut] = []
 
 
 class MovementRestrictionActionOut(BaseModel):
@@ -513,6 +542,13 @@ class HealthEventIn(StrictInputModel):
     # a target animal already has that product recorded for the same type and
     # date, unless this says it is a real second dose the same day.
     same_day_repeat_acknowledged: StrictBool = False
+    # health-fu-02: an unlinked bucket write naming a product is refused (409)
+    # when a target animal has that product recorded for the same type within
+    # 7 days of the event date (before or after it), unless this says the vet
+    # ordered the repeat (or the next dose of a course).
+    # same_day_repeat_acknowledged (a vet-ordered second dose the same day)
+    # covers it too.
+    recent_dose_acknowledged: StrictBool = False
     # hfu-16: a VACCINE or DEWORMING next_due_date closer to the dose than the
     # programme's earliest booster ask (its booster interval less the cohort
     # lead, at least 14 days) is refused (409) unless this says the vet really

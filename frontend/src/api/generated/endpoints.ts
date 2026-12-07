@@ -8598,6 +8598,12 @@ export const getPreviewBulkEventTargetsApiHealthEventsPreviewPostUrl = () => {
  * animals already recorded with that type and product on that date, and
  * with allow_partial returns the pen in sets the same way (hfu-10).
  *
+ * Such a review (without include_same_day_repeats) also reports, for the
+ * animals it lists, the latest dose of the same type and product within 7
+ * days of its date, before or after it (recent_doses: the write then needs
+ * recent_dose_acknowledged) and the other products of that type recorded on
+ * its date (same_day_other_products, only reported) (health-fu-02).
+ *
  * A linked batch protocol duty's review lists in already_dosed the batch's
  * quarantine animals that already had its vaccine since arrival (hfu-17):
  * left out of the set for a single-programme duty (every one of them: an

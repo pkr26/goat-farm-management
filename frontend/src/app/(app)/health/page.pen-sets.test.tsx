@@ -265,12 +265,17 @@ describe("HealthPage pen treatment recorded in sets (hfu-10)", () => {
   it("without a product, a pen above 250 asks for the product instead of 'a limit is full'", async () => {
     const { user, dialog } = await openPenTreatment(null);
     await user.click(review(dialog));
-    const alert = await within(dialog).findByRole("alert");
-    expect(alert).toHaveTextContent(
-      "Enter the product name: a pen of more than 250 animals is recorded in sets, "
-        + "and the product is how the sets are tracked.",
-    );
-    expect(alert).not.toHaveTextContent("A limit for this farm is full");
+    // health-fu-02: the banner and the product box both say it.
+    const alerts = await within(dialog).findAllByRole("alert");
+    expect(alerts).toHaveLength(2);
+    for (const alert of alerts) {
+      expect(alert).toHaveTextContent(
+        "Enter the product name: a pen of more than 250 animals is recorded in sets, "
+          + "and the product is how the sets are tracked.",
+      );
+      expect(alert).not.toHaveTextContent("A limit for this farm is full");
+    }
+    expect(within(dialog).getByLabelText("Product name")).toHaveAttribute("aria-invalid", "true");
     expect(previewBodies).toEqual([{ scope: "bucket", bucket: "MALE_KIDS" }]);
 
     // Naming the product turns the next review into a set review.

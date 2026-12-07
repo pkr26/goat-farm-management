@@ -721,6 +721,21 @@ const te: Partial<Record<MessageKey, string>> = {
     "ఇక్కడ {count} మేకకు {date} న {product} ఇప్పటికే నమోదైంది; దాన్ని ఈ లిస్టులో చేర్చలేదు.",
   "health.form.alreadyRecordedLeftOutOpen":
     "ఇక్కడ {date} న {product} ఇప్పటికే నమోదైన మేకలను ఈ లిస్టులో చేర్చలేదు.",
+  "health.form.recentDoseWarning":
+    "వీటిలో {count} మేకలకు {date} న {product} ఇప్పటికే నమోదైంది. ఆ చికిత్స పూర్తి చేస్తుంటే, తేదీని {date} గా మార్చండి. పశువైద్యుడు మళ్లీ వేయమంటేనే మళ్లీ వేయండి.",
+  "health.form.recentDoseWarningOne":
+    "వీటిలో {count} మేకకు {date} న {product} ఇప్పటికే నమోదైంది. ఆ చికిత్స పూర్తి చేస్తుంటే, తేదీని {date} గా మార్చండి. పశువైద్యుడు మళ్లీ వేయమంటేనే మళ్లీ వేయండి.",
+  "health.form.recentDoseRow": "{date} న {product} వేశారు",
+  "health.form.useRecentDate": "{date} తేదీ వాడండి",
+  "health.form.useRecentDateHint":
+    "అప్పుడు ఈ విడత {date} తేదీతో నమోదవుతుంది. ఈ రోజు వేస్తుంటే, మందు అవశేష కాలం ముగిసే తేదీని {date} నుంచి కాదు, ఈ రోజు నుంచి లెక్కించండి.",
+  "health.form.recentDoseAck": "పశువైద్యుడు మళ్లీ వేయమన్నారు (లేదా కోర్సులో తర్వాతి మోతాదు)",
+  "health.form.otherProductSameDay":
+    "వీటిలో {count} మేకలకు {date} న {other} నమోదై ఉంది. అదే మందు అయితే, ఆ పేరునే టైప్ చేయండి; అప్పుడు అవి లిస్టు నుండి తప్పుకుంటాయి.",
+  "health.form.otherProductSameDayOne":
+    "వీటిలో {count} మేకకు {date} న {other} నమోదై ఉంది. అదే మందు అయితే, ఆ పేరునే టైప్ చేయండి; అప్పుడు అది లిస్టు నుండి తప్పుకుంటుంది.",
+  "health.form.nothingLeft":
+    "నమోదు చేయాల్సింది ఏమీ లేదు: ఇక్కడి ప్రతి మేకకు {date} న {product} ఇప్పటికే నమోదైంది.",
   "health.form.alreadyDosedLeftOut": "{tag} కు {date} న ఇప్పటికే {component} వేశారు: ఈ నమోదులో చేర్చలేదు.",
   "health.form.alreadyDosedMarked":
     "{tag} కు {date} న ఇప్పటికే {component} వేశారు; ఈ పని ధనుర్వాతం టీకా కూడా వేస్తుంది. వేసే ముందు పశువైద్యుడిని అడగండి.",
@@ -733,6 +748,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "health.form.typePlaceholder": "రకం ఎంచుకోండి",
   "health.form.typeRequired": "నమోదు రకాన్ని ఎంచుకోండి.",
   "health.form.productNameLabel": "మందు పేరు",
+  "health.form.productOrCheck": "మందు లేదా పరీక్ష పేరు",
   "health.form.productNamePlaceholder": "ఉదా: PPR టీకా",
   "health.form.diseaseTargetLabel": "లక్ష్య వ్యాధి",
   "health.form.doseLabel": "మోతాదు",
@@ -1733,6 +1749,8 @@ const te: Partial<Record<MessageKey, string>> = {
     "ఈ తేదీ ఇక్కడి ఒక మేకను కొన్న తేదీ కంటే ముందుది. అమ్మకందారు వేసిన టీకా లేదా నులిపురుగుల మందు మోతాదుకే కొన్న తేదీ కంటే ముందు తేదీ వేయవచ్చు: ఆ ఒక్క మేకకే, 'ఈ మేకను కొనక ముందే వేశారు' ను టిక్ చేసి నమోదు చేయండి.",
   "serverErrors.sameDayRepeat":
     "ఈ మేకల్లో కొన్నింటికి ఈ తేదీన ఈ మందు ఇప్పటికే నమోదైంది. దొడ్డిలో మేకలను మళ్లీ సమీక్షించండి.",
+  "serverErrors.recentDose":
+    "నమోదు కాలేదు: వీటిలో కొన్ని మేకలకు గత 7 రోజుల్లో ఇదే మందు నమోదై ఉంది. తేదీ సరిచూడండి; పశువైద్యుడు మళ్లీ వేయమంటేనే పెట్టెను టిక్ చేయండి.",
   "serverErrors.alreadyTerminal": "ఈ జంతువు ఇప్పటికే అమ్ముడైంది, చనిపోయింది లేదా తీసివేయబడింది — బోర్డును రిఫ్రెష్ చేయండి.",
   "serverErrors.sireLeftHerd":
     "{tag} {date}న మంద నుండి వెళ్లిపోయింది. ఆ రోజు కంటే ముందు తేదీ ఉన్న సంతానోత్పత్తులు మాత్రమే దాని పేరు మీద నమోదు చేయవచ్చు: సంతానోత్పత్తి తేదీ సరిచూడండి, లేదా సంతానోత్పత్తికి వాడిన మగ మేకను ఎంచుకోండి.",

@@ -113,11 +113,30 @@ Farm-born kids get their own duties; they no longer wait for the next whole-herd
   with the same pen, type, date and product: the animals already recorded drop out, so
   check the left-out count before dosing. Finish the pen's sets on the same date: on
   another date nobody drops out, because a dose on another day is another treatment.
-  Tick "Include them: this is a second dose the same day" only when the vet ordered a
-  real second dose that day; it lists every animal of the pen again, so it covers at
-  most 250 animals at once. If another tablet recorded some of the listed animals
-  after the review, the save is refused and nothing is written ("Some of these animals
-  already have this product recorded for this date"): review the pen again.
+  The review warns you when that happens. A dialog reopened the next day shows that
+  day's date, so if animals the review lists already have the product recorded within
+  7 days of its date (before or after it), a red warning above the list says how many
+  and when ("250 of these animals already have Oxytetracycline LA recorded on 29 Nov
+  2026"), each of them is marked in the list with its own date, and Confirm stays
+  disabled. When the marked dates differ, the warning names the latest one. To finish
+  that treatment, press "Use 29 Nov 2026": the date box takes that date, and the next
+  review leaves out the animals already recorded for it and warns about any animal
+  dosed in the days after it (a sick kid treated on its own). The set is then saved
+  under that date, so count its withdrawal date from the day you actually dose it. Tick
+  "The vet ordered this repeat (or the next dose of a course)" only when the vet
+  ordered those animals dosed again; a save without it is refused ("Not saved: some of
+  these animals already have this medicine recorded in the last 7 days"). If the listed
+  animals have another product
+  name of the same type recorded for the date ("Oxytet LA" for "Oxytetracycline LA"),
+  the review says so: if it is the same medicine, type that name so they drop out. A
+  pen whose animals all have the product recorded for the date says "Nothing left to
+  record" and cannot be confirmed. For a clinical exam or a dung check the box is named
+  "Product or check name". Tick "Include them: this is a second dose the same day"
+  only when the vet ordered a real second dose that day; it lists every animal of the
+  pen again, so it covers at most 250 animals at once. If another tablet recorded some
+  of the listed animals after the review, the save is refused and nothing is written
+  ("Some of these animals already have this product recorded for this date"): review
+  the pen again.
 
 ## Adding the goats you already own
 

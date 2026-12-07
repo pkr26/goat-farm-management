@@ -8,7 +8,9 @@ import type { AlreadyDosedOut } from './alreadyDosedOut';
 import type { AnimalIdentityOut } from './animalIdentityOut';
 import type { HealthBulkTargetPreviewOutBucket } from './healthBulkTargetPreviewOutBucket';
 import type { HealthBulkTargetPreviewOutScope } from './healthBulkTargetPreviewOutScope';
+import type { RecentDoseOut } from './recentDoseOut';
 import type { RoundAskOut } from './roundAskOut';
+import type { SameDayOtherProductOut } from './sameDayOtherProductOut';
 
 export interface HealthBulkTargetPreviewOut {
   scope: HealthBulkTargetPreviewOutScope;
@@ -26,4 +28,6 @@ export interface HealthBulkTargetPreviewOut {
   already_recorded_count?: number | null;
   target_animal_also_asked_by?: RoundAskOut[][];
   already_dosed?: AlreadyDosedOut[];
+  recent_doses?: RecentDoseOut[];
+  same_day_other_products?: SameDayOtherProductOut[];
 }

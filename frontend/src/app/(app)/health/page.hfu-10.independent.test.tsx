@@ -442,10 +442,16 @@ describe("HealthPage pen treatment in sets, independent cases (hfu-10)", () => {
         + "and are left out.",
     );
     const confirm = within(dialog).getByRole("button", { name: /Confirm for 0 animals/ });
+    // health-fu-02: the review says nothing is left, and its button is
+    // disabled (it used to send an empty set the server refused).
+    expect(within(dialog).getByTestId("health-nothing-left")).toHaveTextContent(
+      `Nothing left to record: every animal here already has ${PRODUCT} recorded for `
+        + `${formatDate(farmToday())}.`,
+    );
+    expect(confirm).toBeDisabled();
     await user.click(confirm);
     // Whatever the dialog says, no animal gets a second record.
-    await waitFor(() => expect(within(dialog).queryByRole("button", { name: /Confirm for 0/ }))
-      .not.toBeInTheDocument());
+    expect(recordBodies).toEqual([]);
     expect(
       recordBodies.filter((body) => ((body.expected_animal_ids ?? []) as number[]).length > 0),
     ).toEqual([]);
@@ -473,11 +479,16 @@ describe("HealthPage pen treatment in sets, independent cases (hfu-10)", () => {
 
     // No product: the pen-sets prompt, never the quota sentence.
     await user.click(reviewTe());
-    const prompt = await within(dialog).findByRole("alert");
-    expect(prompt).toHaveTextContent(
-      "మందు పేరు రాయండి: 250 కంటే ఎక్కువ మేకలు ఉన్న దొడ్డిలో నమోదును విడతలుగా చేస్తారు",
-    );
-    expect(prompt).not.toHaveTextContent("పరిమితి నిండింది");
+    // health-fu-02: the banner and the product box both say it.
+    const prompts = await within(dialog).findAllByRole("alert");
+    expect(prompts).toHaveLength(2);
+    for (const prompt of prompts) {
+      expect(prompt).toHaveTextContent(
+        "మందు పేరు రాయండి: 250 కంటే ఎక్కువ మేకలు ఉన్న దొడ్డిలో నమోదును విడతలుగా చేస్తారు",
+      );
+      expect(prompt).not.toHaveTextContent("పరిమితి నిండింది");
+    }
+    expect(within(dialog).getByLabelText("మందు పేరు")).toHaveAttribute("aria-invalid", "true");
 
     await user.type(within(dialog).getByLabelText("మందు పేరు"), PRODUCT);
     await user.click(reviewTe());

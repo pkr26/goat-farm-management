@@ -236,8 +236,30 @@ vaccination or deworming duty chooses it.
   `allow_partial`) therefore returns a bucket's animals still needing the component in
   sets of 250 in animal-id order, with `has_more` and the number still needing it
   (`matching_count`, counted up to 10,000), instead of refusing the bucket; each recorded
-  set drops out of the next review. An unlinked or batch-protocol review stays one exact
-  whole-scope snapshot. The monthly weighing round has no target list, but it completes
+  set drops out of the next review. An unlinked pen review that names its event's type,
+  date and product (`repeat_check`, hfu-10) is reviewed the same way in sets of 250: the
+  animals already recorded with that product (same type, same date) are left out and
+  counted (`already_recorded_count`), and the writer refuses a set that would record it
+  twice the same day unless `same_day_repeat_acknowledged` (a vet-ordered second dose,
+  reviewed as one whole set of at most 250). Since a set is tracked by its date, such a
+  review also flags, for the animals it lists, the latest dose of the same type and
+  product within 7 days of its date, before or after it (`recent_doses`: a set continued
+  another day, or a review dated back behind a dose already recorded) and the other
+  products of that type recorded on its date (`same_day_other_products`: set 2 typed
+  another way); the writer refuses a recent dose without `recent_dose_acknowledged` (the
+  vet ordered the repeat, or the next dose of a course), while another product is only
+  reported (health-fu-02). The window looks both ways because the client's "Use <date>"
+  moves the review back to a flagged dose's date: a review that looked only back from
+  there would list the animals dosed after it as not yet recorded. The client names only
+  the latest flagged date for the same reason. The 7 days are a warning window, not a
+  clinical repeat interval.
+  An unlinked review without a product, and an unlinked batch review, stays one exact
+  whole-scope snapshot. A batch protocol duty's review is the batch's whole quarantine
+  set less the animals that already had a single-programme duty's vaccine since arrival
+  (`already_dosed`, each one listed as left out; a batch every animal of which had it
+  reviews as an empty set, which closes the duty with no new record), and the ET +
+  Tetanus duty keeps them listed and marked for its tetanus (hfu-17). The monthly
+  weighing round has no target list, but it completes
   only once the farm holds a weight dated from 7 days before its due date up to today;
   until then `POST /api/tasks/{id}/complete` answers 409, and skipping it with a reason
   stays open (duties-fu-01).

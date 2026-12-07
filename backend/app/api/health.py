@@ -3,7 +3,7 @@ batch), per-animal vaccination schedule from seeded templates.
 
 Port of v1 app/routers/health.py."""
 
-from datetime import date
+from datetime import date, timedelta
 from typing import Annotated, NamedTuple, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -61,7 +61,9 @@ from ..schemas.health import (
     MovementRestrictionActionOut,
     MovementRestrictionClearIn,
     MovementRestrictionHistoryOut,
+    RecentDoseOut,
     RoundAskOut,
+    SameDayOtherProductOut,
     ScheduleOut,
     ScheduleRowOut,
     ScheduleTemplateListOut,
@@ -169,6 +171,31 @@ NOTHING_LEFT_TO_RECORD_DETAIL = (
 SAME_DAY_REPEAT_SCOPE_DETAIL = (
     f"A second dose the same day can be reviewed for at most {MAX_BULK_BUCKET_TARGETS} "
     "animals of a pen at once"
+)
+
+
+# health-fu-02: a pen treatment's sets are tracked by their date (hfu-10), so a
+# set continued on another day, or a set whose product is typed another way,
+# lists animals already dosed as "not yet recorded". A pen-set review reports
+# the animals with the same type and product recorded within
+# RECENT_DOSE_WINDOW_DAYS of its date, on either side (the date itself is
+# hfu-10's same-day repeat), and the writer refuses them without
+# recent_dose_acknowledged. Both sides, because a review dated before a dose
+# already recorded (the client's "Use <date>" moves the date box back to a
+# flagged dose's date; a set saved under yesterday after another tablet saved
+# it under today) would otherwise list the animals dosed after its date as
+# not yet recorded. This is a warning window for a set continued a few days
+# late or early, NOT a clinical repeat interval: a course the vet orders days
+# apart (an LA antibiotic every 3 days) falls inside it and is recorded with
+# the box ticked.
+RECENT_DOSE_WINDOW_DAYS = 7
+# Byte-pinned by the client (serverErrors.recentDose), which clears the review
+# so the next one shows the flagged animals and the box. "In the last 7 days"
+# is the crew's case (the doses are behind today); the window itself is the
+# 7 days either side of the event date.
+RECENT_DOSE_DETAIL = (
+    "Some of these animals already have this product recorded in the last "
+    f"{RECENT_DOSE_WINDOW_DAYS} days; confirm the vet ordered a repeat"
 )
 
 
@@ -1011,6 +1038,85 @@ class _BulkTargetSnapshot(NamedTuple):
     already_recorded_count: int | None = 0
     # hfu-17: a linked batch duty's animals that already had its vaccine.
     already_dosed: tuple[AlreadyDosedOut, ...] = ()
+    # health-fu-02: a pen-set review's animals with this product recorded in
+    # the days around its date, or another product recorded on it.
+    recent_doses: tuple[RecentDoseOut, ...] = ()
+    same_day_other_products: tuple[SameDayOtherProductOut, ...] = ()
+
+
+def _recent_dose_clause(
+    farm_id: int, animal_ids: list[int], event_type: str, on: date, product_name: str
+) -> ColumnElement[bool]:
+    """health-fu-02: an event of this type and product (_same_product) for one
+    of these animals, dated within RECENT_DOSE_WINDOW_DAYS of `on`, before or
+    after it (`on` itself is hfu-10's same-day repeat). After it too: a review
+    or write dated before a dose already recorded must not list or record
+    that animal again."""
+    window = timedelta(days=RECENT_DOSE_WINDOW_DAYS)
+    return and_(
+        HealthEvent.farm_id == farm_id,
+        HealthEvent.animal_id.in_(animal_ids),
+        HealthEvent.type == event_type,
+        HealthEvent.date >= on - window,
+        HealthEvent.date <= on + window,
+        HealthEvent.date != on,
+        _same_product(product_name),
+    )
+
+
+async def _pen_set_dose_report(
+    db: DbSession,
+    farm_id: int,
+    animal_ids: list[int],
+    *,
+    event_type: str,
+    on: date,
+    product_name: str,
+) -> tuple[tuple[RecentDoseOut, ...], tuple[SameDayOtherProductOut, ...]]:
+    """health-fu-02: for a pen-set review's listed animals (at most one set),
+    each one's latest dose of this type and product in the window around `on`
+    (_recent_dose_clause, so it may be after `on`), and the other named
+    products of this type recorded on `on` (once per animal and product,
+    matched like _same_product). One statement."""
+    if not animal_ids:
+        return (), ()
+    named = func.btrim(func.coalesce(HealthEvent.product_name, "")) != ""
+    rows = (
+        await db.execute(
+            select(HealthEvent.animal_id, HealthEvent.date, HealthEvent.product_name)
+            .where(
+                or_(
+                    _recent_dose_clause(farm_id, animal_ids, event_type, on, product_name),
+                    and_(
+                        HealthEvent.farm_id == farm_id,
+                        HealthEvent.animal_id.in_(animal_ids),
+                        HealthEvent.type == event_type,
+                        HealthEvent.date == on,
+                        named,
+                        ~_same_product(product_name),
+                    ),
+                )
+            )
+            .order_by(HealthEvent.animal_id, HealthEvent.date.desc(), HealthEvent.id.desc())
+        )
+    ).all()
+    recent: dict[int, RecentDoseOut] = {}
+    others: dict[tuple[int, str], SameDayOtherProductOut] = {}
+    for animal_id, dose_date, dose_product in rows:
+        if animal_id is None or dose_product is None:
+            continue
+        if dose_date != on:
+            # Rows come newest first per animal: the first is its latest.
+            recent.setdefault(
+                animal_id,
+                RecentDoseOut(animal_id=animal_id, date=dose_date, product_name=dose_product),
+            )
+        else:
+            others.setdefault(
+                (animal_id, dose_product.strip().lower()),
+                SameDayOtherProductOut(animal_id=animal_id, product_name=dose_product),
+            )
+    return tuple(recent.values()), tuple(others.values())
 
 
 async def _bulk_target_snapshot(
@@ -1247,6 +1353,22 @@ async def _bulk_target_snapshot(
             )
     ids = [int(row.id) for row in rows]
     ages = [animal.age_months_on(reference_date) for animal in rows]
+    recent_doses: tuple[RecentDoseOut, ...] = ()
+    same_day_other_products: tuple[SameDayOtherProductOut, ...] = ()
+    if repeat is not None and not target.include_same_day_repeats:
+        # health-fu-02: the listed animals dosed with this product in the days
+        # around the review's date (a set continued another day, or a review
+        # dated before a dose already recorded), or with another product of
+        # this type on it (set 2 typed another way). A same-day repeat review
+        # is the vet's own repeat: nothing to flag.
+        recent_doses, same_day_other_products = await _pen_set_dose_report(
+            db,
+            farm_id,
+            ids,
+            event_type=repeat.type,
+            on=repeat.date,
+            product_name=repeat.product_name,
+        )
     also_asked_by: list[list[RoundAskOut]] = []
     if herd_round is not None and target.round_component is not None:
         # Another open round asking the same animal for the same vaccine,
@@ -1271,6 +1393,8 @@ async def _bulk_target_snapshot(
         also_asked_by=also_asked_by,
         already_recorded_count=already_recorded_count,
         already_dosed=already_dosed,
+        recent_doses=recent_doses,
+        same_day_other_products=same_day_other_products,
     )
 
 
@@ -1290,6 +1414,12 @@ async def preview_bulk_event_targets(
     An unlinked bucket review with repeat_check leaves out (and counts) the
     animals already recorded with that type and product on that date, and
     with allow_partial returns the pen in sets the same way (hfu-10).
+
+    Such a review (without include_same_day_repeats) also reports, for the
+    animals it lists, the latest dose of the same type and product within 7
+    days of its date, before or after it (recent_doses: the write then needs
+    recent_dose_acknowledged) and the other products of that type recorded on
+    its date (same_day_other_products, only reported) (health-fu-02).
 
     A linked batch protocol duty's review lists in already_dosed the batch's
     quarantine animals that already had its vaccine since arrival (hfu-17):
@@ -1317,6 +1447,8 @@ async def preview_bulk_event_targets(
         already_recorded_count=snapshot.already_recorded_count,
         target_animal_also_asked_by=snapshot.also_asked_by,
         already_dosed=list(snapshot.already_dosed),
+        recent_doses=list(snapshot.recent_doses),
+        same_day_other_products=list(snapshot.same_day_other_products),
     )
 
 
@@ -1840,6 +1972,29 @@ async def _record_event_mutation(
         ).scalar_one_or_none()
         if repeated is not None:
             raise stale_state_conflict(detail=SAME_DAY_REPEAT_DETAIL)
+        if not payload.recent_dose_acknowledged:
+            # health-fu-02: under the same locks, an animal with this product
+            # recorded within the days around the event date (a set continued
+            # another day lists the animals dosed the day before; a set dated
+            # back lists those dosed after its date) needs the vet's word that
+            # this is a repeat. Refuses the whole set.
+            recent = (
+                await db.execute(
+                    select(HealthEvent.id)
+                    .where(
+                        _recent_dose_clause(
+                            farm.id,
+                            [animal.id for animal in animals],
+                            payload.type,
+                            event_date,
+                            product_name,
+                        )
+                    )
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+            if recent is not None:
+                raise lifecycle_conflict(detail=RECENT_DOSE_DETAIL)
 
     tags = {animal.id: animal.tag_number for animal in animals}
     events = await record_health_event(

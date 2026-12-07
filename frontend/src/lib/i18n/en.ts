@@ -664,6 +664,24 @@ const en = {
     "{count} animal here already has {product} recorded for {date} and is left out.",
   "health.form.alreadyRecordedLeftOutOpen":
     "Animals here that already have {product} recorded for {date} are left out.",
+  // health-fu-02: a pen-set review listing animals that already have the
+  // product recorded within 7 days of its date (a set continued another
+  // day), or another product the same day (set 2 typed another way).
+  "health.form.recentDoseWarning":
+    "{count} of these animals already have {product} recorded on {date}. If you are finishing that treatment, set the date to {date}. Dose them again only if the vet ordered a repeat.",
+  "health.form.recentDoseWarningOne":
+    "{count} of these animals already has {product} recorded on {date}. If you are finishing that treatment, set the date to {date}. Dose it again only if the vet ordered a repeat.",
+  "health.form.recentDoseRow": "had {product} on {date}",
+  "health.form.useRecentDate": "Use {date}",
+  "health.form.useRecentDateHint":
+    "This set is then saved under {date}. If you dose it today, count its withdrawal date from today, not from {date}.",
+  "health.form.recentDoseAck": "The vet ordered this repeat (or the next dose of a course)",
+  "health.form.otherProductSameDay":
+    "{count} of these animals have {other} recorded for {date}. If it is the same medicine, type that name so they drop out.",
+  "health.form.otherProductSameDayOne":
+    "{count} of these animals has {other} recorded for {date}. If it is the same medicine, type that name so it drops out.",
+  "health.form.nothingLeft":
+    "Nothing left to record: every animal here already has {product} recorded for {date}.",
   "health.form.alreadyDosedLeftOut": "{tag} already had {component} on {date}: left out of this record.",
   "health.form.alreadyDosedMarked":
     "{tag} already had {component} on {date}; this duty also gives Tetanus. Ask the vet before dosing it.",
@@ -677,6 +695,9 @@ const en = {
   "health.form.typePlaceholder": "Choose the type",
   "health.form.typeRequired": "Choose the type of record.",
   "health.form.productNameLabel": "Product name",
+  // health-fu-02: an exam or dung check names the check it was (a pen's sets
+  // are tracked by this name).
+  "health.form.productOrCheck": "Product or check name",
   "health.form.productNamePlaceholder": "e.g. PPR vaccine",
   "health.form.diseaseTargetLabel": "Disease target",
   "health.form.doseLabel": "Dose",
@@ -1813,6 +1834,10 @@ const en = {
     "This date is before an animal here was bought. Only a vaccine or deworming dose the seller gave can be dated before the purchase: record it for that one animal with 'Given before this animal was bought' ticked.",
   "serverErrors.sameDayRepeat":
     "Some of these animals already have this product recorded for this date. Review the pen again.",
+  // health-fu-02: a pen set whose animals have the product recorded within 7
+  // days of its date, without the vet's tick.
+  "serverErrors.recentDose":
+    "Not saved: some of these animals already have this medicine recorded in the last 7 days. Check the date; tick the box only if the vet ordered a repeat.",
   "serverErrors.alreadyTerminal": "This animal is already sold, dead or culled — refresh the board.",
   // breeding-02: a service dated on or after the day its buck left the herd.
   "serverErrors.sireLeftHerd":

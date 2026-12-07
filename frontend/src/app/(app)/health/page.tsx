@@ -104,6 +104,7 @@ import { invalidateFarmData } from "@/lib/query-invalidation";
 import { isPersistableNonnegativeMoney } from "@/lib/persisted-numbers";
 import { permittedAppPath, withReturnTo } from "@/lib/permission-navigation";
 import {
+  BULK_BUCKET_SCOPE_CAP_DETAIL,
   HEALTH_BEFORE_PURCHASE_PATTERN,
   mapServerError,
   NEXT_DUE_SHORT_GAP_DETAIL,
@@ -737,6 +738,11 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
   /** hfu-10: the type, date and product the live review checked for (an
    *  unlinked pen review), set with every review so the two never disagree. */
   const [reviewedRepeat, setReviewedRepeat] = useState<PenRepeatReview | null>(null);
+  /** health-fu-02: the review whose recent doses the operator confirmed the
+   *  vet ordered again (health.form.recentDoseAck). A tick belongs to that one
+   *  review: any new or cleared review needs it ticked again. */
+  const [recentDoseAckFor, setRecentDoseAckFor] =
+    useState<HealthBulkTargetPreviewOut | null>(null);
   /** hfu-16: the record (nextDueKey) the server refused because its next-due
    *  date is close to the dose. The confirmation box shows for it even when
    *  the programme list could not tell (not loaded, or an older server). */
@@ -913,6 +919,8 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     setSavedChunk(null);
     // hfu-10: the reset clears a second-dose choice with the other fields.
     setReviewedRepeat(null);
+    // health-fu-02: and a repeat confirmed for a review of the old session.
+    setRecentDoseAckFor(null);
     // hfu-16: so does a next-due confirmation and its refusal.
     setNextDueRefusedKey(null);
     setNextDueAckKey(null);
@@ -925,6 +933,17 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
   function penRepeatChanged() {
     setBulkPreview(null);
     setValue("include_same_day_repeats", false);
+  }
+
+  /** health-fu-02: "Use <date>" on a review that lists animals already given
+   *  the product within a few days of its date: finish that treatment on
+   *  its own date (the latest flagged one, so no dose sits after it).
+   *  The review checked another date, so it is cleared; the next one leaves
+   *  out the animals already recorded for this date. */
+  function applyRecentDate(date: string) {
+    setRecordError(null);
+    setValue("date", date, { shouldValidate: true });
+    penRepeatChanged();
   }
 
   /** hfu-10: the date, type or product box changed. In a whole-bucket event
@@ -1184,6 +1203,9 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     let closesAlreadyDosed = false;
     /** hfu-10: the unlinked pen treatment this event is (null otherwise). */
     const repeat = penRepeatReview(values, values.include_same_day_repeats === true);
+    /** health-fu-02: the operator confirmed the vet ordered the repeat for
+     *  the reviewed animals given this product in the days around. */
+    let recentDoseAcknowledged = false;
     if (values.scope !== "animal") {
       const selectedBatchId = values.purchase_batch_id
         ? Number(values.purchase_batch_id)
@@ -1289,12 +1311,27 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
           // Inline only: the open dialog renders this beside the submit
           // button — the same sentence as a toast read as two failures.
           setRecordError(message);
+          // health-fu-02: a pen above 250 needs the product name to be
+          // recorded in sets: mark the box the sentence asks for.
+          if (err instanceof ApiError && err.detail === BULK_BUCKET_SCOPE_CAP_DETAIL) {
+            setError("product_name", { type: "server", message }, { shouldFocus: true });
+          }
         }
         return;
       }
       reviewedAnimalIds = bulkPreview.target_animal_ids;
       moreToReview = (herdRoundDutyLinked || repeat !== null) && bulkPreview.has_more === true;
       closesAlreadyDosed = closesDutyAlreadyDosed(bulkPreview);
+      // health-fu-02: an empty review (every animal of the pen already has
+      // it recorded) has nothing to record; the button waits too. Only a
+      // batch duty whose animals all had its vaccine closes with an empty set.
+      if (reviewedAnimalIds.length === 0 && !closesAlreadyDosed) return;
+      // health-fu-02: listed animals given this product in the days around
+      // wait for the vet's tick on this very review (the button waits too).
+      if ((bulkPreview.recent_doses ?? []).length > 0) {
+        if (recentDoseAckFor !== bulkPreview) return;
+        recentDoseAcknowledged = true;
+      }
     }
     const payload: HealthEventIn = {
       scope: values.scope,
@@ -1341,6 +1378,9 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
       // hfu-10: the operator ticked "a second dose the same day" for this
       // review; without it the server refuses an animal recorded already.
       ...(repeat?.include ? { same_day_repeat_acknowledged: true } : {}),
+      // health-fu-02: the operator ticked "The vet ordered this repeat" for
+      // the animals this review flagged; without it the server refuses them.
+      ...(recentDoseAcknowledged ? { recent_dose_acknowledged: true } : {}),
       // hfu-16: the operator confirmed the vet set this close next-due date.
       ...(nextDueConfirmed ? { next_due_short_acknowledged: true } : {}),
       // hfu-16: a dose the seller gave, dated before the purchase date. Sent
@@ -1542,6 +1582,48 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
    *  animals out, and kept on screen while ticked so it can be unticked. */
   const sameDayRepeatToggleShown =
     currentRepeat !== null && (includeSameDayRepeats || leftOutShown);
+  /** health-fu-02: the live review's animals with this product recorded
+   *  within 7 days of its date, before or after it (a set continued another
+   *  day, or a review dated back), each with its latest such dose. */
+  const recentDoses = scope !== "animal" && bulkPreview !== null ? bulkPreview.recent_doses ?? [] : [];
+  const recentDoseByAnimal = new Map(recentDoses.map((dose) => [dose.animal_id, dose] as const));
+  /** health-fu-02: the latest of those doses. The warning and "Use <date>"
+   *  name only it (each row shows its own date): a review moved to an older
+   *  date would list the animals dosed after it again. */
+  const latestRecentDoseDate = recentDoses.reduce<string | null>(
+    (latest, dose) => (latest === null || dose.date > latest ? dose.date : latest),
+    null,
+  );
+  const recentDoseAcked = bulkPreview !== null && recentDoseAckFor === bulkPreview;
+  const recentDoseBlocking = recentDoses.length > 0 && !recentDoseAcked;
+  /** health-fu-02: the live review's animals with another product of this
+   *  type recorded on its date (set 2 typed another way), per product. */
+  const otherProductsSameDay = (() => {
+    const rows = scope !== "animal" && bulkPreview !== null
+      ? bulkPreview.same_day_other_products ?? []
+      : [];
+    const byProduct = new Map<string, { name: string; animals: Set<number> }>();
+    for (const row of rows) {
+      const key = row.product_name.trim().toLowerCase();
+      const entry = byProduct.get(key) ?? { name: row.product_name.trim(), animals: new Set<number>() };
+      entry.animals.add(row.animal_id);
+      byProduct.set(key, entry);
+    }
+    return [...byProduct.entries()].map(([key, entry]) => ({
+      key, name: entry.name, count: entry.animals.size,
+    }));
+  })();
+  /** health-fu-02: a bulk review listing nobody records nothing (a batch duty
+   *  every animal of which already had its vaccine closes, the exception). */
+  const nothingToRecord =
+    scope !== "animal" && bulkPreview !== null && bulkPreview.target_count === 0
+    && !closingAlreadyDosed;
+  /** health-fu-02: an exam or a dung check has no medicine: its pen sets are
+   *  tracked by the check's name. */
+  const productFieldLabel =
+    wType === "EXAM" || wType === "FECAL_EXAM"
+      ? t("health.form.productOrCheck")
+      : t("health.form.productNameLabel");
   /** hfu-16: the next-due date on screen, and whether it needs the vet's
    *  confirmation before saving. */
   const currentNextDue = {
@@ -1581,6 +1663,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     [
       roundEditBlocking ? "round-pending-hint" : null,
       nextDueConfirmBlocking ? "next-due-short-warning" : null,
+      recentDoseBlocking ? "recent-dose-warning" : null,
     ]
       .filter((id): id is string => id !== null)
       .join(" ") || undefined;
@@ -2030,6 +2113,78 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                 {savedChunk.costCleared ? ` ${t("health.form.chunkCostCleared")}` : null}
               </p>
             ) : null}
+            {scope !== "animal" && bulkPreview && latestRecentDoseDate !== null ? (
+              // health-fu-02: listed animals were given this product in the
+              // days around the review's date: a set continued another day
+              // lists the animals dosed then as not yet recorded. One
+              // sentence: every flagged animal, and the latest date.
+              <div
+                data-testid="health-recent-doses"
+                data-tone="destructive"
+                className="space-y-2 rounded-lg border border-destructive/40 p-3 text-sm"
+              >
+                <div
+                  role="alert"
+                  id="recent-dose-warning"
+                  data-testid="health-recent-dose-warning"
+                  className="space-y-1 font-medium text-destructive"
+                >
+                  <p>
+                    {t(
+                      recentDoses.length === 1
+                        ? "health.form.recentDoseWarningOne"
+                        : "health.form.recentDoseWarning",
+                      {
+                        count: recentDoses.length,
+                        product: reviewedRepeat?.product ?? wProductName?.trim() ?? "",
+                        date: formatDate(latestRecentDoseDate, language),
+                      },
+                    )}
+                  </p>
+                </div>
+                <div className="space-y-1">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    data-testid="health-use-recent-date"
+                    onClick={() => applyRecentDate(latestRecentDoseDate)}
+                  >
+                    {t("health.form.useRecentDate", {
+                      date: formatDate(latestRecentDoseDate, language),
+                    })}
+                  </Button>
+                  {latestRecentDoseDate < farmToday() ? (
+                    // A set saved under an earlier day: its withdrawal still
+                    // counts from the day it is dosed. (A review dated back
+                    // can flag today's doses: "Use <today>" needs no hint.)
+                    <p
+                      data-testid="health-use-recent-date-hint"
+                      className="text-xs text-muted-foreground"
+                    >
+                      {t("health.form.useRecentDateHint", {
+                        date: formatDate(latestRecentDoseDate, language),
+                      })}
+                    </p>
+                  ) : null}
+                </div>
+                <div className="flex items-start gap-2">
+                  <Checkbox
+                    id="recent_dose_acknowledged"
+                    data-testid="health-recent-dose-ack"
+                    checked={recentDoseAcked}
+                    aria-describedby="recent-dose-warning"
+                    onCheckedChange={(checked) => {
+                      setRecordError(null);
+                      setRecentDoseAckFor(checked === true ? bulkPreview : null);
+                    }}
+                  />
+                  <Label htmlFor="recent_dose_acknowledged" className="font-normal">
+                    {t("health.form.recentDoseAck")}
+                  </Label>
+                </div>
+              </div>
+            ) : null}
             {scope !== "animal" && bulkPreview && (
               <div
                 role="status"
@@ -2093,6 +2248,30 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                           })}
                   </p>
                 ) : null}
+                {otherProductsSameDay.length > 0 && reviewedRepeat ? (
+                  // health-fu-02: another name for this type recorded on the
+                  // date: if it is the same medicine, its name drops them out.
+                  <div
+                    data-testid="health-other-product-same-day"
+                    data-tone="info"
+                    className="mt-1 space-y-0.5 font-medium"
+                  >
+                    {otherProductsSameDay.map((group) => (
+                      <p key={group.key}>
+                        {t(
+                          group.count === 1
+                            ? "health.form.otherProductSameDayOne"
+                            : "health.form.otherProductSameDay",
+                          {
+                            count: group.count,
+                            other: group.name,
+                            date: formatDate(reviewedRepeat.date, language),
+                          },
+                        )}
+                      </p>
+                    ))}
+                  </div>
+                ) : null}
                 {leftOutDoses.length > 0 ? (
                   // hfu-17: animals that already had this duty's vaccine
                   // (the vet ordered it through a herd round) are left out
@@ -2135,6 +2314,8 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                       // hfu-17: the ET + Tetanus duty keeps an animal that
                       // already had ET, for its tetanus: ask the vet.
                       const marked = markedDoses.get(animal.id);
+                      // health-fu-02: given this product in the days around.
+                      const recent = recentDoseByAnimal.get(animal.id);
                       return (
                         <li key={animal.id}>
                           <span className="font-medium">{animal.tag_number}</span>
@@ -2155,6 +2336,18 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                               ))}
                             </span>
                           ) : null}
+                          {recent ? (
+                            <span
+                              data-testid={`reviewed-recent-dose-${animal.id}`}
+                              data-tone="destructive"
+                              className="block font-medium text-destructive"
+                            >
+                              {t("health.form.recentDoseRow", {
+                                product: recent.product_name,
+                                date: formatDate(recent.date, language),
+                              })}
+                            </span>
+                          ) : null}
                           {marked ? (
                             <span
                               data-testid={`reviewed-already-dosed-${animal.id}`}
@@ -2172,6 +2365,15 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                       );
                     })}
                   </ul>
+                ) : leftOutShown && reviewedRepeat ? (
+                  // health-fu-02: an empty pen review because every animal
+                  // already has it recorded for this date.
+                  <p data-testid="health-nothing-left" className="mt-2 font-medium">
+                    {t("health.form.nothingLeft", {
+                      product: reviewedRepeat.product,
+                      date: formatDate(reviewedRepeat.date, language),
+                    })}
+                  </p>
                 ) : (
                   <EmptyState
                     icon={SearchX}
@@ -2311,7 +2513,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                 </div>
               ) : null}
               <div className="space-y-1.5">
-                <Label htmlFor="product_name">{t("health.form.productNameLabel")}</Label>
+                <Label htmlFor="product_name">{productFieldLabel}</Label>
                 <Input
                   id="product_name"
                   maxLength={120}
@@ -2755,7 +2957,9 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                   eventSubmission.pending ||
                   previewMutation.isPending ||
                   roundEditBlocking ||
-                  nextDueConfirmBlocking
+                  nextDueConfirmBlocking ||
+                  recentDoseBlocking ||
+                  nothingToRecord
                 }
                 aria-describedby={submitDescribedBy}
               >
