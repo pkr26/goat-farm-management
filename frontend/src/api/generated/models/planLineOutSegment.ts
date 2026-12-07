@@ -13,4 +13,5 @@ export const PlanLineOutSegment = {
   FEMALE: 'FEMALE',
   MALE: 'MALE',
   CREEP_BAND: 'CREEP_BAND',
+  STEP_UP: 'STEP_UP',
 } as const;

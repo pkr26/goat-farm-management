@@ -129,6 +129,9 @@ function segmentLabel(line: PlanLineOut, language: "en" | "te", t: TFn): string 
   if (line.segment === "CREEP_BAND") {
     return line.creep_band || t("feeding.plan.segmentAll");
   }
+  // decision-7-extras: males moved into Male kids, on their first 14 days of
+  // 60:40 before the finisher. Same ration (allocation) as the ALL line.
+  if (line.segment === PlanLineOutSegment.STEP_UP) return t("feeding.plan.segmentStepUp");
   if (line.creep_band) return line.creep_band;
   return t("feeding.plan.segmentAll");
 }
@@ -1833,6 +1836,11 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
             resting: enumLabel("bucket", "RESTING", language),
             maintenance: t("feeding.phase.maintenance"),
             flush: t("feeding.phase.flush"),
+            maleKids: enumLabel("bucket", "MALE_KIDS", language),
+            frameBuilder: t("feeding.frameBuilder"),
+            fattening: t("feeding.fattening"),
+          })}{" "}
+          {t("feeding.rotationNoteStepUp", {
             maleKids: enumLabel("bucket", "MALE_KIDS", language),
             frameBuilder: t("feeding.frameBuilder"),
             fattening: t("feeding.fattening"),

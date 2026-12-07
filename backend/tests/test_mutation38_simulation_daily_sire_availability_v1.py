@@ -12,8 +12,12 @@ from app.simulation.daily_ops import DailyOpsInput, run_daily_ops
     [
         ("M", "BREEDING", 12, "standing"),
         ("M", "BREEDING", 11, "future"),
-        ("M", "FOUNDATION", 11, "future"),
-        ("M", "QUARANTINE", 11, "future"),
+        # decision-7-extras: a male kept for breeding is the future sire (a
+        # start male cannot stand in FOUNDATION); an unkept bought male is
+        # released to MALE_KIDS and sold at the meat age.
+        ("M", "MALE_KIDS-KEPT", 11, "future"),
+        ("M", "QUARANTINE-KEPT", 11, "future"),
+        ("M", "QUARANTINE", 11, "unavailable-home"),
         ("M", "MALE_KIDS", 8, "unavailable-home"),
         ("F", "BREEDING", 24, "unavailable"),
     ],
@@ -30,7 +34,15 @@ def test_real_starter_sire_advice_agrees_with_sex_age_and_supported_bucket(
                 "start_date": "2026-01-01",
                 "horizon_days": 7,
                 "seed": 37,
-                "animals": [{"tag": "ONLY", "sex": sex, "bucket": bucket, "age_months": age}],
+                "animals": [
+                    {
+                        "tag": "ONLY",
+                        "sex": sex,
+                        "bucket": bucket.removesuffix("-KEPT"),
+                        "age_months": age,
+                        "retain_as_sire": bucket.endswith("-KEPT"),
+                    }
+                ],
                 "params": {
                     "conception_rate": 1.0,
                     "litter_size_mean": 1.0,

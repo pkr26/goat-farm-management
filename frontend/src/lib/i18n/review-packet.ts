@@ -378,6 +378,22 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   // closed it (nothing low any more, or an alert level changed or turned off).
   "tasks.feedStockAutoClosed",
   "tasks.feedStockAutoClosedLevel",
+  // decision-7-extras (UI decision 7): the moved-in males' 14-day step-up line
+  // on the feeding plan, and the kept-for-breeding flag (a male batch bought
+  // as breeding bucks, and the profile's Keep / Stop action and badge).
+  "feeding.plan.segmentStepUp",
+  "feeding.rotationNoteStepUp",
+  "animals.retainAsSire.badge",
+  "animals.retainAsSire.keep",
+  "animals.retainAsSire.stop",
+  "animals.retainAsSire.keepBody",
+  "animals.retainAsSire.stopBody",
+  "purchases.dialog.purpose",
+  "purchases.dialog.purposeFattening",
+  "purchases.dialog.purposeSire",
+  "purchases.detail.purposeSire",
+  "serverErrors.retainAsSireMale",
+  "serverErrors.sirePurposeMale",
 ];
 
 /** One thing the reviewer must look at in one row. */
@@ -502,6 +518,10 @@ const BREEDING_05_AFTER_CEILING =
 const NEW_UI_BUG_08 =
   "New in ui-bug-08 (Record kidding from the Kidding page's header for any confirmed " +
   "pregnancy, and Record loss on an overdue row); no native speaker has read it.";
+
+const NEW_DECISION_7_EXTRAS =
+  "New in decision-7-extras (UI decision 7: bought males' step-up into Male kids, and males " +
+  "kept for breeding); no native speaker has read it.";
 
 const FEED_REORDER_FU_01 =
   "Shown under a Buy feed duty the app closed by itself, on the Farm Manager's Completed " +
@@ -1487,6 +1507,42 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       "('హెచ్చరికలు ఆపేశాం'); if 'హెచ్చరిక స్థాయిని … ఆపినందుకు' reads oddly, an option is " +
       "'హెచ్చరిక స్థాయిని మార్చినందుకు లేదా హెచ్చరికలు ఆపినందుకు'. 'నిల్వ చూడండి' is also the " +
       "Open stock link's label (tasks.openStock).",
+  },
+  {
+    key: "feeding.plan.segmentStepUp",
+    watch: "దాణా క్రమంగా పెంచాలి",
+    note:
+      `${NEW_DECISION_7_EXTRAS} The feeding plan's label for males just moved into the Male ` +
+      "kids pen (bought males after quarantine): their first 14 days on the 60:40 mix, before " +
+      "the 50:50 finisher. The crew must take from it 'these newcomers stay on the gentler mix " +
+      "for two weeks; no finisher yet'. If 'దాణా క్రమంగా పెంచాలి' (raise the feed step by step) " +
+      "reads as 'add a little every day', an option is 'మొదటి 14 రోజులు 60:40 దాణా, తర్వాతే " +
+      "ఫ్యాటెనింగ్ దాణా'.",
+  },
+  {
+    key: "animals.retainAsSire.badge",
+    watch: "సంతానోత్పత్తికి",
+    note:
+      `${NEW_DECISION_7_EXTRAS} The badge on a buck the owner keeps as a future sire (the ` +
+      "animals list and his profile), and the root of the Keep / Stop action and its " +
+      "confirmations. సంతానోత్పత్తి is the Breeding pen's own label (enum bucket.BREEDING); if " +
+      "the crew says it another way for a buck, an option is 'మేకపోతుగా ఉంచినది'.",
+  },
+  {
+    key: "purchases.dialog.purposeFattening",
+    watch: "మాంసానికి",
+    note:
+      `${NEW_DECISION_7_EXTRAS} The default answer to 'What are they for?' on a male batch. ` +
+      "Bakrid buyers buy live goats; if 'మాంసానికి' (for meat) reads wrong for that market, an " +
+      "option is 'పెంచి అమ్మడానికి' (to raise and sell).",
+  },
+  {
+    key: "serverErrors.sirePurposeMale",
+    watch: "మేకపోతులుగా",
+    note:
+      `${NEW_DECISION_7_EXTRAS} Shown only if a female batch is sent as breeding bucks (the ` +
+      "form hides the choice for a female batch). మేకపోతు (buck) follows purchases.dialog." +
+      "purposeSire and purchases.detail.purposeSire.",
   },
 ];
 

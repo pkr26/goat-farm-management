@@ -308,7 +308,8 @@ def test_two_failed_services_follow_the_real_next_heat_and_cull_policy() -> None
 
 
 def test_native_standing_head_day_cap_accepts_exact_capacity_and_rejects_one_less() -> None:
-    payload = _input([_animal("D1"), _animal("B1", sex="M")], 7)
+    # decision-7-extras: a start male cannot stand in FOUNDATION.
+    payload = _input([_animal("D1"), _animal("B1", sex="M", bucket="BREEDING")], 7)
     capacity = len(payload.animals) * payload.horizon_days
     assert len(_completed(payload, cap=capacity).days) == payload.horizon_days
     with pytest.raises(DailyOpsResultCapExceeded) as rejected:

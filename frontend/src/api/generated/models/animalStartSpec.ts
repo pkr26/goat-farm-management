@@ -30,4 +30,5 @@ export interface AnimalStartSpec {
   days_in_bucket?: number;
   bred_days_ago?: number | null;
   dependent_kid?: boolean;
+  retain_as_sire?: boolean;
 }

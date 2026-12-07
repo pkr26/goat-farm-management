@@ -238,6 +238,21 @@ export const EAR_TAG_COUNT_PATTERN = /^Enter exactly (\d+) ear tags, one per goa
 export const EAR_TAG_TWICE_PATTERN = /^Ear tag '(.+)' is entered twice$/;
 export const EAR_TAG_TAKEN_PATTERN = /^Ear tag '(.+)' already exists on this farm$/;
 
+/** 422 from PATCH /api/animals/{id} (backend api/animals.py
+ *  RETAIN_AS_SIRE_NEEDS_MALE_DETAIL, decision-7-extras): a female cannot be
+ *  kept for breeding. */
+export const RETAIN_AS_SIRE_NEEDS_MALE_DETAIL = "Only a male can be kept for breeding.";
+
+/** 422 from POST /api/purchases/new (backend schemas/purchases.py
+ *  SIRE_PURPOSE_NEEDS_MALES_DETAIL, decision-7-extras): a female batch bought
+ *  as breeding bucks. The schema's validator sends it inside the validation
+ *  list, which api-client folds into "The server rejected these values (Value
+ *  error, …)", so the sentence is matched wherever it stands. */
+export const SIRE_PURPOSE_NEEDS_MALES_DETAIL =
+  "Only a batch of males can be bought as breeding bucks.";
+export const SIRE_PURPOSE_NEEDS_MALES_PATTERN =
+  /(?:^|Value error, )Only a batch of males can be bought as breeding bucks\./;
+
 /** 422 from POST /api/health/rounds/{id}/start (backend services/health_rounds.py
  *  ROUND_HAS_NO_MEMBERS_DETAIL): nobody the round's rule admits is on the farm. */
 const ROUND_HAS_NO_MEMBERS_DETAIL =
@@ -308,6 +323,9 @@ const PHRASES: Record<string, Parameters<TFn>[0]> = {
   // ui-bug-05: a typed tag in the batches' B12-01 shape, on the add-animal,
   // kidding and batch forms.
   [TAG_RESERVED_DETAIL]: "serverErrors.tagReserved",
+  // decision-7-extras: only a male (or a batch of males) is kept for breeding.
+  [RETAIN_AS_SIRE_NEEDS_MALE_DETAIL]: "serverErrors.retainAsSireMale",
+  [SIRE_PURPOSE_NEEDS_MALES_DETAIL]: "serverErrors.sirePurposeMale",
 };
 
 // Pinned sentence shapes that interpolate a value (an animal's tag), checked
@@ -343,6 +361,8 @@ const PATTERN_PHRASES: ReadonlyArray<{
     key: "purchases.earTags.taken",
     vars: (match) => ({ tag: match[1] }),
   },
+  // decision-7-extras: the batch form's purpose, refused for a female batch.
+  { test: SIRE_PURPOSE_NEEDS_MALES_PATTERN, key: "serverErrors.sirePurposeMale" },
 ];
 
 // Status-shaped rules where the exact string is less stable than the shape.

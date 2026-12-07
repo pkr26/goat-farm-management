@@ -149,14 +149,19 @@ class AnimalCreateIn(StrictInputModel):
 
 
 class AnimalUpdateIn(StrictInputModel):
-    """Owner edit of the phenotype record (pure-line tracking).
+    """Owner edit of the phenotype record (pure-line tracking) and of the
+    kept-for-breeding flag.
 
-    Both fields are nullable on purpose: omitted leaves the stored value,
-    explicit null clears it (unrecorded again).
+    The phenotype fields are nullable on purpose: omitted leaves the stored
+    value, explicit null clears it (unrecorded again). ``retain_as_sire``
+    (decision-7-extras) is true or false only: omitted leaves it unchanged,
+    null is refused, and true on a female is refused (422).
     """
 
     coat_color: CoatColorStr | None = None
     horned: StrictBool | None = None
+    # Omitted leaves the stored flag unchanged (the default is never written).
+    retain_as_sire: StrictBool = False
 
 
 class AnimalOut(BaseModel):
@@ -196,6 +201,8 @@ class AnimalOut(BaseModel):
     purchase_price: float | None
     seller_name: str | None
     cull_candidate: bool
+    # decision-7-extras: a male kept for breeding, out of the sale suggestions.
+    retain_as_sire: bool = False
     movement_restricted: bool
     restriction_reason: str | None
     suspected_scheduled_disease: bool

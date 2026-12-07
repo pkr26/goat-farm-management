@@ -486,6 +486,112 @@ function EditPhenotypeDialog({
   );
 }
 
+/**
+ * decision-7-extras: keep a live male for breeding, or stop. A kept male is
+ * never suggested for sale or counted for the Bakrid hold, and the dashboard
+ * suggests Breeding at 12 months and 25 kg. One confirmation, then a PATCH of
+ * {retain_as_sire} alone (the phenotype stays as it is).
+ */
+function RetainAsSireDialog({
+  animal,
+  onDone,
+  actionFlight,
+  profileSettling,
+}: {
+  animal: AnimalProfileOut["animal"];
+  onDone: () => void;
+  actionFlight: ProfileActionFlight;
+  profileSettling: boolean;
+}) {
+  const t = useT();
+  const queryClient = useQueryClient();
+  const mut = useUpdateAnimalApiAnimalsAnimalIdPatch();
+  const [open, setOpen] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const kept = animal.retain_as_sire === true;
+  const actionLabel = kept ? t("animals.retainAsSire.stop") : t("animals.retainAsSire.keep");
+
+  async function save() {
+    if (profileSettling) return;
+    await actionFlight.run(async () => {
+      const farmScope = captureFarmScope();
+      setSaveError(null);
+      try {
+        await mut.mutateAsync({ animalId: animal.id, data: { retain_as_sire: !kept } });
+        if (!farmScope()) return;
+        setOpen(false);
+        invalidateFarmData(queryClient);
+        onDone();
+      } catch (err) {
+        if (!farmScope()) return;
+        setSaveError(
+          err instanceof ApiError
+            ? mapServerError(t, err.detail, err.status, err.code, err)
+            : t("common.somethingWentWrong"),
+        );
+      }
+    });
+  }
+
+  return (
+    <>
+      <Button
+        variant="outline"
+        size="sm"
+        data-testid="retain-as-sire-action"
+        disabled={profileSettling}
+        onClick={() => {
+          setSaveError(null);
+          setOpen(true);
+        }}
+      >
+        {actionLabel}
+      </Button>
+      <Dialog
+        open={open}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen && actionFlight.pending) return;
+          setOpen(nextOpen);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{actionLabel}</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            {kept
+              ? t("animals.retainAsSire.stopBody", { tag: animal.tag_number })
+              : t("animals.retainAsSire.keepBody", { tag: animal.tag_number })}
+          </p>
+          {saveError && (
+            <p role="alert" className="text-sm text-destructive">
+              {saveError}
+            </p>
+          )}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={actionFlight.pending}
+              onClick={() => setOpen(false)}
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              type="button"
+              data-testid="retain-as-sire-confirm"
+              disabled={actionFlight.pending || profileSettling}
+              onClick={() => void save()}
+            >
+              {actionFlight.pending ? t("common.loading") : actionLabel}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
 function buildMoveSchema(t: TFn) {
   return z.object({
     to_bucket: z.enum(BUCKETS as [string, ...string[]]),
@@ -1793,6 +1899,11 @@ function ProfileBody({
               <StatusBadge status={a.status}>
                 {enumLabel("status", a.status, language)}
               </StatusBadge>
+              {a.sex === "M" && a.retain_as_sire === true && (
+                <StatusBadge status="RETAINED_SIRE" data-testid="retain-as-sire-badge">
+                  {t("animals.retainAsSire.badge")}
+                </StatusBadge>
+              )}
             </span>
           }
           description={`${a.breed} · ${a.sex === "F" ? enumLabel("sex", "F", language) : enumLabel("sex", "M", language)} · ${enumLabel("bucket", a.current_bucket, language)}`}
@@ -1829,6 +1940,14 @@ function ProfileBody({
                 )}
                 {can("animals.create") && (
                   <EditPhenotypeDialog
+                    animal={a}
+                    onDone={refresh}
+                    actionFlight={actionFlight}
+                    profileSettling={profileSettling}
+                  />
+                )}
+                {can("animals.create") && a.sex === "M" && (
+                  <RetainAsSireDialog
                     animal={a}
                     onDone={refresh}
                     actionFlight={actionFlight}

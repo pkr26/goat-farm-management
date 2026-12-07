@@ -64,6 +64,15 @@ class Sex(str, enum.Enum):
     F = "F"
 
 
+class PurchasePurpose(str, enum.Enum):
+    """What a purchase batch was bought for (decision-7-extras). A batch of
+    males bought as BREEDING_SIRE creates its animals kept for breeding
+    (``Animal.retain_as_sire``), out of the sale suggestions."""
+
+    FATTENING = "FATTENING"
+    BREEDING_SIRE = "BREEDING_SIRE"
+
+
 class BirthType(str, enum.Enum):
     SINGLE = "SINGLE"
     TWIN = "TWIN"

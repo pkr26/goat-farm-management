@@ -70,13 +70,18 @@ from ..models.feed_rules import (
     DRY_ROUGHAGE,
     GOAT_BUCKET_KG_PER_HEAD,
     GOAT_BUILDING_NAMES,
+    MALE_KIDS_STEP_UP_DAYS,
     RECIPE_DISPLAY,
     creep_band_label,
     creep_daily_kg,
     recipe_for_context,
     seeded_flat_kg,
 )
-from ..models.helpers import QUARANTINE_PROTOCOL
+from ..models.helpers import (
+    QUARANTINE_PROTOCOL,
+    quarantine_release_bucket,
+    quarantine_release_phrase,
+)
 from ..models.lifecycle import LEGAL_BUCKET_TRANSITIONS
 from ..models.species import GOAT_PROFILE
 from ..permissions import TASK_CATEGORY_ROLE_MAP
@@ -86,7 +91,12 @@ from .results import MetricExplanation
 # 1.2.0: per-head rations are sized on dry matter (feeding-01) — the seeded
 # bucket rates changed and a bucket's secondary recipe (quarantine stover,
 # the RESTING flush, frame-builder kids) carries the primary recipe's DM.
-DAILY_OPS_MODEL_VERSION = "1.2.0"
+# 1.3.0 (decision-7-extras, UI decision 7): the day-45 release sends a male to
+# MALE_KIDS, where a male over 90 days moved in eats the 60:40 for his first
+# 14 days; a start animal may be kept for breeding (retain_as_sire): never
+# sold, and graduated from MALE_KIDS to BREEDING at the sire age; FOUNDATION
+# takes no start male.
+DAILY_OPS_MODEL_VERSION = "1.3.0"
 
 _PROFILE = GOAT_PROFILE
 
@@ -160,8 +170,11 @@ BucketCode = Literal[
     "FEMALE_KIDS",
 ]
 
+# FOUNDATION (decision-7-extras): a start animal is an import, and the live
+# import refuses a male entering the doelings' pen (UI decision 7).
 FEMALE_ONLY_BUCKETS = frozenset(
     {
+        Bucket.FOUNDATION.value,
         Bucket.FEMALE_KIDS.value,
         Bucket.RESTING.value,
         Bucket.PREGNANCY_EARLY.value,
@@ -237,9 +250,15 @@ class AnimalStartSpec(BaseModel):
     # Marks an unweaned kid housed with its dam in RECOVERY (goat farms):
     # its ration is the CREEP line, not the doe's lactating TMR.
     dependent_kid: bool = False
+    # decision-7-extras: a male kept for breeding (the live
+    # Animal.retain_as_sire). He is never sold at the meat age, and leaves
+    # MALE_KIDS for BREEDING at the sire age gate.
+    retain_as_sire: bool = False
 
     @model_validator(mode="after")
     def _check_sex_and_state(self) -> AnimalStartSpec:
+        if self.retain_as_sire and self.sex != "M":
+            raise ValueError("Only a male can be kept for breeding (retain_as_sire)")
         if self.bucket in MALE_ONLY_BUCKETS and self.sex != "M":
             raise ValueError("Only male animals may start in MALE_KIDS")
         if self.bucket in FEMALE_ONLY_BUCKETS and self.sex != "F":
@@ -579,6 +598,12 @@ class _Animal:
     born_in_sim: bool = False
     dam_tag: str | None = None
     dependent_kid: bool = False
+    # decision-7-extras: False while the animal stands where it started (an
+    # import's own placement, or its birth); True once a move ran. A male
+    # over 90 days moved into MALE_KIDS starts the 14-day 60:40 step-up
+    # (models.feed_rules.male_kids_step_up), as the live plan does.
+    moved_in: bool = False
+    retain_as_sire: bool = False
     quarantine_arrival_day: int | None = None
     # The protocol carries same-day duties (arrival inspection + rest on day
     # 1, Goat Pox + fecal recheck on day 30), so the dedupe key is the step,
@@ -671,6 +696,7 @@ class _DailyOpsRun:
                 bred_day=bred_day,
                 pregnant=pregnant,
                 dependent_kid=spec.dependent_kid,
+                retain_as_sire=spec.retain_as_sire,
                 postpartum_due_day=postpartum_due,
                 milestone_floor=(spec.bred_days_ago if spec.bred_days_ago is not None else -1)
                 if pregnant
@@ -752,6 +778,7 @@ class _DailyOpsRun:
         )
         animal.bucket = to_bucket
         animal.entered_day = day
+        animal.moved_in = True
         if to_bucket == Bucket.RESTING.value:
             animal.rebreed_from_day = day + _RESTING_FLUSH_DAYS
 
@@ -800,6 +827,7 @@ class _DailyOpsRun:
                 self.payload.start_date + timedelta(days=day - 1),
                 animal.bucket_days(day),
                 is_dependent_kid=animal.dependent_kid,
+                moved_in=animal.moved_in,
             )
             band: str | None = None
             if recipe == "CREEP":
@@ -987,19 +1015,24 @@ class _DailyOpsRun:
                     continue
                 animal.quarantine_steps_fired.add((offset, title))
                 if offset == 45:
+                    # animals-01 / UI decision 7: by sex, as the live release
+                    # does (a male to MALE_KIDS, a female to FOUNDATION), and
+                    # the step's text names that pen as the live duty does.
+                    destination = quarantine_release_bucket(animal.sex)
                     self._record(
                         day,
                         TIME_DUTIES,
                         "BUCKET_MOVE",
                         animal.bucket,
                         [animal.tag],
-                        f"Release {animal.tag} to FOUNDATION — {title}",
+                        f"Release {animal.tag} to {destination} — "
+                        f"{quarantine_release_phrase([destination])}",
                         "Day 45 of the quarantine protocol: footbath then release.",
                     )
                     self._move(
                         animal,
                         day,
-                        Bucket.FOUNDATION.value,
+                        destination,
                         "quarantine_release",
                         "45-day quarantine protocol complete",
                     )
@@ -1212,13 +1245,20 @@ class _DailyOpsRun:
     # -- phase 4: lifecycle events --------------------------------------------------
 
     def _breeding(self, day: int) -> None:
-        # Young sires graduate out of FOUNDATION into the breeding pen at the
-        # sire age gate — the mirror of the doe graduation below, and the only
-        # path that can put a buck into BREEDING mid-run (without it a herd
-        # that starts with no standing buck can never breed, however many
-        # growers mature).
+        # A male kept for breeding (retain_as_sire, decision-7-extras)
+        # graduates out of MALE_KIDS into the breeding pen at the sire age
+        # gate (the legal manual MALE_KIDS -> BREEDING edge) — the mirror of
+        # the doe graduation below, and the only path that can put a buck
+        # into BREEDING mid-run (without it a herd that starts with no
+        # standing buck can never breed, however many growers mature). No
+        # male stands in FOUNDATION any more: a start male cannot, and the
+        # release sends males to MALE_KIDS.
         for animal in sorted(self._active(), key=lambda a: a.tag):
-            if animal.sex != "M" or animal.bucket != Bucket.FOUNDATION.value:
+            if (
+                animal.sex != "M"
+                or not animal.retain_as_sire
+                or animal.bucket != Bucket.MALE_KIDS.value
+            ):
                 continue
             if animal.age_months(day) < _PROFILE.min_sire_breeding_age_months:
                 continue
@@ -1239,8 +1279,8 @@ class _DailyOpsRun:
                 animal,
                 day,
                 Bucket.BREEDING.value,
-                "breeding",
-                f"Sire age reached (~{animal.age_months(day):.1f} months)",
+                "manual",
+                f"Kept for breeding: sire age reached (~{animal.age_months(day):.1f} months)",
             )
         # Collect eligible does WITHOUT moving anyone yet: operationally the
         # breeding record (which needs a sire) is what moves a doe into
@@ -1573,6 +1613,9 @@ class _DailyOpsRun:
         for animal in sorted(self._active(), key=lambda a: a.tag):
             if animal.sex != "M" or animal.bucket != Bucket.MALE_KIDS.value:
                 continue
+            if animal.retain_as_sire:
+                # Kept for breeding: never sold for meat (decision-7-extras).
+                continue
             if animal.age_months(day) >= self.params.male_sale_age_months:
                 self._record(
                     day,
@@ -1891,8 +1934,10 @@ def _build_notes(result: DailyOpsResult, run: _DailyOpsRun) -> list[str]:
             "the 24–28 kg weight band is not modelled."
         ),
         (
-            "Quarantine follows the seeded 45-day protocol; "
-            "day-45 release moves the animal to FOUNDATION."
+            "Quarantine follows the seeded 45-day protocol; the day-45 release moves a "
+            "female to FOUNDATION and a male to MALE_KIDS, where a male over 3 months "
+            f"eats the 60:40 mix for his first {MALE_KIDS_STEP_UP_DAYS} days before "
+            "the 50:50 finisher."
         ),
         (
             "A failed scan re-serves the doe on her next heat (21 days); "
@@ -1900,8 +1945,10 @@ def _build_notes(result: DailyOpsResult, run: _DailyOpsRun) -> list[str]:
         ),
     ]
     # Judged on the START state (a buck that matured during the run did not
-    # stand at the start): BREEDING bucks stand, and FOUNDATION/QUARANTINE
-    # growers are the only paths that can still put one in BREEDING.
+    # stand at the start): BREEDING bucks stand, and a young BREEDING buck or
+    # a male kept for breeding in MALE_KIDS or QUARANTINE (released to
+    # MALE_KIDS, then graduated at the sire age) are the only paths that can
+    # still put one in BREEDING.
     standing_buck = any(
         spec.sex == "M"
         and spec.bucket == Bucket.BREEDING.value
@@ -1911,32 +1958,37 @@ def _build_notes(result: DailyOpsResult, run: _DailyOpsRun) -> list[str]:
     if not standing_buck:
         future_buck = any(
             spec.sex == "M"
-            and spec.bucket
-            in (Bucket.BREEDING.value, Bucket.FOUNDATION.value, Bucket.QUARANTINE.value)
+            and (
+                spec.bucket == Bucket.BREEDING.value
+                or (
+                    spec.retain_as_sire
+                    and spec.bucket in (Bucket.MALE_KIDS.value, Bucket.QUARANTINE.value)
+                )
+            )
             for spec in run.payload.animals
         )
         notes.append(
             "No buck stood in BREEDING at the start — services begin once a young "
             "sire reaches the "
-            f"{GOAT_PROFILE.min_sire_breeding_age_months}-month age gate (Foundation "
-            "growers graduate into the breeding pen)."
+            f"{GOAT_PROFILE.min_sire_breeding_age_months}-month age gate (a male kept "
+            "for breeding graduates from Male kids into the breeding pen)."
             if future_buck
             else "No buck in this herd — no does can be served this run."
         )
-        # Male kids are never that replacement sire: the exits model force-sells
-        # every male kid entering the meat window (male_sale_age_months = 8,
-        # below the 12-month sire gate), so the MALE_KIDS -> BREEDING edge of
-        # the legal bucket graph is unreachable in the simulator and a herd
-        # whose only males are kids stays sterile for the whole run. Say the
-        # limitation out loud instead of letting the kids on the board read as
-        # future sires.
+        # An unretained male is never that replacement sire: the exits model
+        # sells every male in MALE_KIDS entering the meat window
+        # (male_sale_age_months = 8, below the 12-month sire gate), a bought
+        # male released there too, so a herd whose only males are unretained
+        # kids or arrivals stays sterile for the whole run. Say so instead of
+        # letting them read as future sires.
         if not future_buck and any(
-            spec.sex == "M" and spec.bucket == Bucket.MALE_KIDS.value
+            spec.sex == "M" and spec.bucket in (Bucket.MALE_KIDS.value, Bucket.QUARANTINE.value)
             for spec in run.payload.animals
         ):
             notes.append(
-                "Home-born males are sold at the meat age; the simulator does not "
-                "retain a kid as a replacement sire."
+                "Home-born males are sold at the meat age, and bought males released to "
+                "MALE_KIDS too; the simulator keeps a male as a replacement sire only "
+                "when he is marked retain_as_sire."
             )
     return notes
 

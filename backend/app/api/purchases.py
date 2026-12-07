@@ -205,6 +205,7 @@ async def create_batch(
                 seller_health_history=(payload.seller_health_history or "").strip() or None,
                 individual_weights_kg=payload.individual_weights_kg,
                 ear_tags=payload.ear_tags,
+                purpose=payload.purpose,
             )
             # Inside the try: deferred stub inserts can surface their unique
             # violations here rather than after the handlers.

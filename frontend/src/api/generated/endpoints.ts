@@ -3901,11 +3901,15 @@ export const getUpdateAnimalApiAnimalsAnimalIdPatchUrl = (animalId: number,) => 
 }
 
 /**
- * Edit the phenotype record (coat colour / horns) of a live animal.
+ * Edit the phenotype record (coat colour / horns) of a live animal, or
+ * whether a male is kept for breeding.
  *
  * Only fields present in the payload are written; an explicit null clears
- * the stored value back to unrecorded. Identity, provenance and lifecycle
- * fields stay with their authoritative endpoints.
+ * the stored phenotype value back to unrecorded. ``retain_as_sire``
+ * (decision-7-extras) keeps a male out of the dashboard's sale suggestions
+ * and the Bakrid hold count, and has the dashboard suggest BREEDING at the
+ * sire age and weight; it is refused (422) for a female. Identity,
+ * provenance and lifecycle fields stay with their authoritative endpoints.
  * @summary Update Animal
  */
 export const updateAnimalApiAnimalsAnimalIdPatch = async (animalId: number,
@@ -10344,8 +10348,8 @@ export const getSaveSettingApiFeedingSettingsPostUrl = () => {
  * ``feeding.manage`` alone, the feed crew's, is refused).
  *
  * The amount replaces the automatic (dry-matter, weight-based) ration on
- * every plan line of the bucket that is not creep feed — segments ALL and
- * FEMALE, weighed or not; in MALE_KIDS and FEMALE_KIDS that is every weaned
+ * every plan line of the bucket that is not creep feed — segments ALL,
+ * FEMALE and STEP_UP, weighed or not; in MALE_KIDS and FEMALE_KIDS that is every weaned
  * kid. Breeding bucks get it plus their supplement; kid creep feed keeps
  * following the age ramp. The change is attributed to the caller and
  * recorded in the bucket's ration history; re-saving the current value

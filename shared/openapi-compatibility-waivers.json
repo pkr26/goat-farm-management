@@ -35,6 +35,13 @@
       "change_suffix": ": new response enum values: ['FEED_REORDER']",
       "expected_matches": 10,
       "reason": "feeding-05 (be-feeding-purchases-3, UI-010) adds the FEED_REORDER duty category: one grouped 'Buy feed' reminder for the Farm Manager replaces the per-ingredient FEED reorder duties on the Feeder's board. Every duty response's category enum gains the one value; the regenerated client renders it (enum label 'Feed stock', taskGen.feed_reorder_group) and older clients fall back to the English title. Bound to these exact before/after bytes: any later contract change must re-bind candidate_sha256."
+    },
+    {
+      "baseline_sha256": "4d383b7ad7c6da76491ce12408faea77ff2dfea2f096d88d1c4512a820a915e7",
+      "candidate_sha256": "9e8b05344cb4c917e5a3f1493461c9bad0398f176e02e63fe578b02555b4a3f1",
+      "change_suffix": ": new response enum values: ['STEP_UP']",
+      "expected_matches": 1,
+      "reason": "decision-7-extras (UI decision 7) adds the STEP_UP plan-line segment: the males over 90 days old in their first 14 days in MALE_KIDS after a move in eat LACTATING_60_40 on a line of their own (own heads and mean weight; allocation_id shared with the ALL line of the same ration). Only GET /api/feeding/plan's PlanLineOut.segment gains the value; the regenerated client labels it (feeding.plan.segmentStepUp) and an older client falls back to its 'all animals' label for an unknown segment. Bound to these exact before/after bytes: any later contract change must re-bind candidate_sha256."
     }
   ]
 }

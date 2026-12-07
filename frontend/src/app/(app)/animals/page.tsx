@@ -1781,9 +1781,16 @@ function AnimalsPageContent({ perms }: { perms: PermissionsState }) {
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-medium" dir="auto">{a.tag_number}</span>
-                  <StatusBadge status={a.status}>
-                    {enumLabel("status", a.status, language)}
-                  </StatusBadge>
+                  <span className="inline-flex flex-wrap items-center justify-end gap-1">
+                    {a.sex === "M" && a.retain_as_sire === true && (
+                      <StatusBadge status="RETAINED_SIRE" data-testid={`retain-as-sire-badge-${a.id}`}>
+                        {t("animals.retainAsSire.badge")}
+                      </StatusBadge>
+                    )}
+                    <StatusBadge status={a.status}>
+                      {enumLabel("status", a.status, language)}
+                    </StatusBadge>
+                  </span>
                 </div>
                 {a.name && <p className="text-sm text-muted-foreground">{a.name}</p>}
                 <p className="mt-1 text-xs text-muted-foreground">
@@ -1857,6 +1864,16 @@ function AnimalsPageContent({ perms }: { perms: PermissionsState }) {
                       >
                         <span dir="auto">{a.tag_number}</span>
                       </Link>
+                      {/* decision-7-extras: a male kept for breeding. */}
+                      {a.sex === "M" && a.retain_as_sire === true && (
+                        <StatusBadge
+                          status="RETAINED_SIRE"
+                          className="ms-2"
+                          data-testid={`retain-as-sire-row-badge-${a.id}`}
+                        >
+                          {t("animals.retainAsSire.badge")}
+                        </StatusBadge>
+                      )}
                     </TableCell>
                     <TableCell dir="auto">{a.name ?? "—"}</TableCell>
                     <TableCell>{enumLabel("sex", a.sex, language)}</TableCell>

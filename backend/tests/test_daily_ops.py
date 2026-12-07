@@ -6,7 +6,8 @@ of truth (not from the implementation):
 * GOAT_PROFILE: gestation 150d, pregnancy check +32d, pregnancy-late day 100,
   prepartum lead 15d, weaning day 60, postpartum recovery 14d.
 * Seed/protocol: quarantine protocol steps land on days 1 (×2)/4/5/10/13/20/
-  30 (×2)/40/45 of the stay, release to FOUNDATION on day 45; pre-kidding
+  30 (×2)/40/45 of the stay, release on day 45 by sex (a female to
+  FOUNDATION, a male to MALE_KIDS); pre-kidding
   ET+TT vaccine at EKD−40 and booster at EKD−25 (EKD = service + 150).
 * Feed: 40/20/40 shift split; per-head rates are the seeded defaults sized on
   dry matter (GOAT_BUCKET_KG_PER_HEAD, kg as fed of each bucket's primary
@@ -1194,10 +1195,12 @@ def test_rejects_male_in_recovery_without_dependent_kid() -> None:
     AnimalStartSpec(tag="K1", sex="M", bucket="RECOVERY", age_months=1, dependent_kid=True)
 
 
-def test_sire_graduates_from_foundation_and_serves_same_day() -> None:
-    """A Foundation grower past the 12-month sire gate graduates into the
-    breeding pen (context 'breeding') and covers a waiting doe the same day:
-    the graduation runs before the bucks are collected."""
+def test_sire_graduates_from_male_kids_and_serves_same_day() -> None:
+    """A male kept for breeding past the 12-month sire gate graduates from
+    MALE_KIDS into the breeding pen (the manual MALE_KIDS -> BREEDING edge;
+    decision-7-extras: no male stands in FOUNDATION any more) and covers a
+    waiting doe the same day: the graduation runs before the bucks are
+    collected."""
     result = run_daily_ops(
         DailyOpsInput(
             start_date=date(2026, 9, 3),
@@ -1205,21 +1208,24 @@ def test_sire_graduates_from_foundation_and_serves_same_day() -> None:
             seed=1,
             animals=[
                 _doe(),
-                AnimalStartSpec(tag="G1", sex="M", bucket="FOUNDATION", age_months=13),
+                AnimalStartSpec(
+                    tag="G1", sex="M", bucket="MALE_KIDS", age_months=13, retain_as_sire=True
+                ),
             ],
             params=_quiet_params(),
         )
     )
-    assert _moves_of(result, "G1") == [(1, "FOUNDATION", "BREEDING", "breeding")]
+    assert _moves_of(result, "G1") == [(1, "MALE_KIDS", "BREEDING", "manual")]
     assert any("Graduate G1 to BREEDING" in h for _, _, h in _tasks_on(result, 1))
     assert result.totals.services == 1
     assert any(t.headline == "Breed D1 — sire G1" for t in result.days[0].tasks)
 
 
-def test_foundation_male_waits_for_the_sire_age_gate() -> None:
-    """An 11-month grower (dob day -334: 11 × 30.44 = 334.84 → 335) reaches
-    12 months (365.28 days) on day 32 — no service before, graduation and
-    service on the day itself."""
+def test_kept_male_waits_for_the_sire_age_gate() -> None:
+    """An 11-month male kept for breeding (dob day -334: 11 × 30.44 = 334.84
+    → 335) is never sold at the meat age and reaches 12 months (365.28 days)
+    on day 32 — no service before, graduation and service on the day
+    itself."""
     result = run_daily_ops(
         DailyOpsInput(
             start_date=date(2026, 9, 3),
@@ -1227,21 +1233,26 @@ def test_foundation_male_waits_for_the_sire_age_gate() -> None:
             seed=1,
             animals=[
                 _doe(),
-                AnimalStartSpec(tag="G1", sex="M", bucket="FOUNDATION", age_months=11),
+                AnimalStartSpec(
+                    tag="G1", sex="M", bucket="MALE_KIDS", age_months=11, retain_as_sire=True
+                ),
             ],
             params=_quiet_params(),
         )
     )
-    assert _moves_of(result, "G1") == [(32, "FOUNDATION", "BREEDING", "breeding")]
+    assert _moves_of(result, "G1") == [(32, "MALE_KIDS", "BREEDING", "manual")]
     assert result.totals.services == 1
     assert any(t.headline == "Breed D1 — sire G1" for t in result.days[31].tasks)
     assert all("Breed D1" not in t.headline for record in result.days[:31] for t in record.tasks)
 
 
 def test_quarantined_male_releases_then_graduates_same_day() -> None:
-    """A mature male finishing quarantine (protocol day 45 on day 1) is
-    released to FOUNDATION in the 09:00 round and graduates to BREEDING in
-    the same day's breeding phase — the two hops land on one day, in order."""
+    """A mature male bought to keep for breeding, finishing quarantine
+    (protocol day 45 on day 1), is released to MALE_KIDS in the 09:00 round
+    (animals-01: by sex) and graduates to BREEDING in the same day's
+    breeding phase — the two hops land on one day, in order. A bought male
+    not kept for breeding is released to MALE_KIDS too, and sold there at the
+    meat age."""
     result = run_daily_ops(
         DailyOpsInput(
             start_date=date(2026, 9, 3),
@@ -1254,15 +1265,25 @@ def test_quarantined_male_releases_then_graduates_same_day() -> None:
                     bucket="QUARANTINE",
                     age_months=24,
                     days_in_bucket=44,
-                )
+                    retain_as_sire=True,
+                ),
+                AnimalStartSpec(
+                    tag="Q2",
+                    sex="M",
+                    bucket="QUARANTINE",
+                    age_months=24,
+                    days_in_bucket=44,
+                ),
             ],
             params=_quiet_params(),
         )
     )
     assert _moves_of(result, "Q1") == [
-        (1, "QUARANTINE", "FOUNDATION", "quarantine_release"),
-        (1, "FOUNDATION", "BREEDING", "breeding"),
+        (1, "QUARANTINE", "MALE_KIDS", "quarantine_release"),
+        (1, "MALE_KIDS", "BREEDING", "manual"),
     ]
+    assert _moves_of(result, "Q2") == [(1, "QUARANTINE", "MALE_KIDS", "quarantine_release")]
+    assert _journey(result, "Q2").exit_kind == "SOLD"
 
 
 def test_no_buck_note_distinguishes_future_sires_from_no_male() -> None:
@@ -1272,7 +1293,12 @@ def test_no_buck_note_distinguishes_future_sires_from_no_male() -> None:
         DailyOpsInput(
             start_date=date(2026, 9, 3),
             horizon_days=7,
-            animals=[_doe(), AnimalStartSpec(tag="G1", sex="M", bucket="FOUNDATION", age_months=6)],
+            animals=[
+                _doe(),
+                AnimalStartSpec(
+                    tag="G1", sex="M", bucket="MALE_KIDS", age_months=6, retain_as_sire=True
+                ),
+            ],
             params=_quiet_params(),
         )
     )
@@ -1302,12 +1328,11 @@ def test_no_buck_note_distinguishes_future_sires_from_no_male() -> None:
 
 
 def test_male_kids_are_flagged_as_never_becoming_the_replacement_sire() -> None:
-    """The exits model force-sells every male kid entering the meat window
-    (male_sale_age_months = 8, below the 12-month sire gate), so the
-    MALE_KIDS -> BREEDING edge of the legal bucket graph is unreachable in
-    the simulator: a herd whose only males are kids stays sterile for the
-    whole run. The notes must say so instead of letting the kids read as
-    future sires."""
+    """The exits model sells every male kid entering the meat window
+    (male_sale_age_months = 8, below the 12-month sire gate) unless he is
+    kept for breeding (retain_as_sire, decision-7-extras): a herd whose only
+    males are unkept kids stays sterile for the whole run. The notes must say
+    so instead of letting the kids read as future sires."""
     kids_only = run_daily_ops(
         DailyOpsInput(
             start_date=date(2026, 9, 3),
@@ -1320,22 +1345,24 @@ def test_male_kids_are_flagged_as_never_becoming_the_replacement_sire() -> None:
         )
     )
     assert any("No buck in this herd" in note for note in kids_only.notes)
-    assert any("does not retain a kid as a replacement sire" in note for note in kids_only.notes)
-    # The limitation note is about the KID pen: a herd with a Foundation
-    # grower (a reachable future sire) keeps the ordinary future-sire note
-    # and carries no kid-retention caveat.
+    assert any("only when he is marked retain_as_sire" in note for note in kids_only.notes)
+    # A herd with a kid kept for breeding (a reachable future sire) keeps the
+    # ordinary future-sire note and carries no kid-retention caveat.
     with_grower = run_daily_ops(
         DailyOpsInput(
             start_date=date(2026, 9, 3),
             horizon_days=7,
-            animals=[_doe(), AnimalStartSpec(tag="G1", sex="M", bucket="FOUNDATION", age_months=6)],
+            animals=[
+                _doe(),
+                AnimalStartSpec(
+                    tag="G1", sex="M", bucket="MALE_KIDS", age_months=6, retain_as_sire=True
+                ),
+            ],
             params=_quiet_params(),
         )
     )
     assert any("No buck stood in BREEDING" in note for note in with_grower.notes)
-    assert not any(
-        "does not retain a kid as a replacement sire" in note for note in with_grower.notes
-    )
+    assert not any("only when he is marked retain_as_sire" in note for note in with_grower.notes)
 
 
 # ---------------------------------------------------------------------------
@@ -1487,14 +1514,24 @@ def test_recovery_starter_male_kid_weans_by_age() -> None:
     assert hazard.totals.deaths == 0
     # At 91 days he is past creep, so there is no morning ration; immediately
     # after weaning the afternoon/night rounds feed his actual destination.
+    # decision-7-extras: weaned into MALE_KIDS past day 90, he starts the
+    # 14-day step-up on the 60:40 (0.90 kg: the 0.85 kg 50:50 seeded rate's
+    # dry matter) and takes the finisher on his 14th day in the pen.
     day1_feed = hazard.days[0].feeding
     assert len(day1_feed) == 1
     assert day1_feed[0].building == "MALE_KIDS"
+    assert day1_feed[0].recipe == "LACTATING_60_40"
     assert day1_feed[0].morning_kg == 0
-    # 20% / 40% shares of the 0.85 kg FATTENING_50_50 seeded rate.
-    assert day1_feed[0].afternoon_kg == pytest.approx(0.17)
-    assert day1_feed[0].night_kg == pytest.approx(0.34)
-    day2 = [line for line in hazard.days[1].feeding if line.building == "MALE_KIDS"]
-    assert len(day2) == 1
-    assert (day2[0].recipe, day2[0].heads) == ("FATTENING_50_50", 1)
-    assert day2[0].kg_per_head == pytest.approx(0.85)
+    # 20% / 40% shares of the 0.90 kg LACTATING_60_40 rate.
+    assert day1_feed[0].afternoon_kg == pytest.approx(0.18)
+    assert day1_feed[0].night_kg == pytest.approx(0.36)
+    for step_up_day in (2, 14):
+        stepping = [
+            line for line in hazard.days[step_up_day - 1].feeding if line.building == "MALE_KIDS"
+        ]
+        assert [(line.recipe, line.heads) for line in stepping] == [("LACTATING_60_40", 1)]
+        assert stepping[0].kg_per_head == pytest.approx(0.9)
+    day15 = [line for line in hazard.days[14].feeding if line.building == "MALE_KIDS"]
+    assert len(day15) == 1
+    assert (day15[0].recipe, day15[0].heads) == ("FATTENING_50_50", 1)
+    assert day15[0].kg_per_head == pytest.approx(0.85)

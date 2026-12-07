@@ -63,8 +63,13 @@ weaning parasite checks, the kids' first vaccinations and boosters (see
 
 **Sires are terminal residents of `BREEDING`.** A retained buck is promoted from
 `MALE_KIDS` into `BREEDING` (12+ months, 25+ kg) and lives there for his whole working
-life — the graph deliberately offers no bucket exit, because does cycle through the pens
-while the buck stays with them. "Buck rotation" is a *herd* decision, not a move: rotate
+life. "Retained" is a recorded fact (`animals.retain_as_sire`, decision-7-extras): set on
+every animal of a male purchase batch bought as `BREEDING_SIRE`, or by hand from a male's
+page ("Keep for breeding"). A kept male is never suggested for sale nor counted for the
+Bakrid hold, and at 12 months and 25 kg the dashboard suggests the `MALE_KIDS → BREEDING`
+move (breeding.view holders only); the flag stays with him after he moves. In
+`BREEDING` the graph deliberately offers no bucket exit, because does cycle through the
+pens while the buck stays with them. "Buck rotation" is a *herd* decision, not a move: rotate
 a sire out by selling/culling him and restocking (exactly what the planning engine's
 `buck_rotation_years` models); the owner-only history override exists for audited
 corrections, and an inbreeding fence refuses parent-offspring and full-sibling pairings.
@@ -686,7 +691,12 @@ Both are skipped automatically once no kid of the litter is left in the herd.
   other recipe (quarantine days 1–3: 0.85 kg dry stover). Every plan line shows the dry
   matter it carries; breeding bucks carry a +0.5 kg supplement line. RESTING switches
   MAINTENANCE_75_25 → FLUSH_70_30 at day 10; MALE_KIDS switch LACTATING_60_40 →
-  FATTENING_50_50 at day 91; creep feed ramps 0.1/0.2/0.3 kg by age band from day 14.
+  FATTENING_50_50 at day 91, except that a male over 90 days moved into MALE_KIDS (the
+  day-45 quarantine release, a move out of FOUNDATION, a late or orphan weaning) eats
+  LACTATING_60_40 for his first 14 days there (`MALE_KIDS_STEP_UP_DAYS`), on a plan line of
+  his own (segment STEP_UP), before the finisher; a grower imported straight into MALE_KIDS
+  is on the finisher from day one ([Clinical sign-off](clinical-signoff.md) Q16); creep
+  feed ramps 0.1/0.2/0.3 kg by age band from day 14.
   Kids with their dam in RECOVERY are creep-fed until they actually leave RECOVERY
   (bounded at the 12-month first-service age, so a young mother is never read as a
   kid): past day 60 (weaning duty late, or weak kids held back) they stay on the 0.3 kg

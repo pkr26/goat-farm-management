@@ -12,8 +12,12 @@ from app.simulation.daily_ops import DailyOpsInput, run_daily_ops
     [
         ("M", "BREEDING", 12, "standing"),
         ("M", "BREEDING", 11, "future"),
-        ("M", "FOUNDATION", 11, "future"),
-        ("M", "QUARANTINE", 11, "future"),
+        # decision-7-extras: a male kept for breeding is the future sire (a
+        # start male cannot stand in FOUNDATION); an unkept bought male is
+        # released to MALE_KIDS and sold at the meat age.
+        ("M", "MALE_KIDS-KEPT", 11, "future"),
+        ("M", "QUARANTINE-KEPT", 11, "future"),
+        ("M", "QUARANTINE", 11, "unavailable-home"),
         ("M", "MALE_KIDS", 8, "unavailable-home"),
         ("F", "BREEDING", 24, "unavailable"),
     ],
@@ -30,7 +34,15 @@ def test_real_starter_sire_advice_agrees_with_sex_age_and_supported_bucket(
                 "start_date": "2026-01-01",
                 "horizon_days": 7,
                 "seed": 37,
-                "animals": [{"tag": "ONLY", "sex": sex, "bucket": bucket, "age_months": age}],
+                "animals": [
+                    {
+                        "tag": "ONLY",
+                        "sex": sex,
+                        "bucket": bucket.removesuffix("-KEPT"),
+                        "age_months": age,
+                        "retain_as_sire": bucket.endswith("-KEPT"),
+                    }
+                ],
                 "params": {
                     "conception_rate": 1.0,
                     "litter_size_mean": 1.0,
@@ -60,8 +72,9 @@ def test_real_starter_sire_advice_agrees_with_sex_age_and_supported_bucket(
 
 
 def test_actual_future_sire_and_meat_male_coexist_without_a_sterile_herd_warning() -> None:
-    # A male being sold for meat does not prevent a different young foundation
-    # sire from maturing and serving an actual eligible doe later in the run.
+    # A male being sold for meat does not prevent a different young sire kept
+    # for breeding from maturing and serving an actual eligible doe later in
+    # the run (decision-7-extras: he graduates from MALE_KIDS).
     payload = DailyOpsInput.model_validate_json(
         json.dumps(
             {
@@ -69,7 +82,13 @@ def test_actual_future_sire_and_meat_male_coexist_without_a_sterile_herd_warning
                 "horizon_days": 70,
                 "seed": 37,
                 "animals": [
-                    {"tag": "YOUNG-SIRE", "sex": "M", "bucket": "FOUNDATION", "age_months": 11},
+                    {
+                        "tag": "YOUNG-SIRE",
+                        "sex": "M",
+                        "bucket": "MALE_KIDS",
+                        "age_months": 11,
+                        "retain_as_sire": True,
+                    },
                     {"tag": "MEAT-MALE", "sex": "M", "bucket": "MALE_KIDS", "age_months": 8},
                     {"tag": "READY-DOE", "sex": "F", "bucket": "FOUNDATION", "age_months": 24},
                 ],
@@ -96,7 +115,7 @@ def test_actual_future_sire_and_meat_male_coexist_without_a_sterile_herd_warning
     doe = journeys["READY-DOE"]
     assert meat.final_status == "SOLD" and meat.exit_day == 1
     assert sire.final_status == "ACTIVE" and sire.final_bucket == "BREEDING"
-    assert any(hop.context == "breeding" and hop.to_bucket == "BREEDING" for hop in sire.hops)
+    assert any(hop.context == "manual" and hop.to_bucket == "BREEDING" for hop in sire.hops)
     assert doe.final_status == "ACTIVE" and doe.final_bucket == "PREGNANCY_EARLY"
     assert result.totals.services == 1 and result.totals.conceptions == 1
     assert any("No buck stood in BREEDING at the start" in note for note in result.notes)

@@ -49,6 +49,7 @@ from ..models.feed_rules import (
     DRY_ROUGHAGE_DM_FRACTION,
     DRY_ROUGHAGE_INGREDIENT,
     GOAT_BUCKET_KG_PER_HEAD,
+    MALE_KIDS_STEP_UP_DAYS,
     OVERDUE_CREEP_BAND,
     PREGNANT_OR_LACTATING_DOE_BUCKETS,
     RECIPE_DISPLAY,
@@ -177,21 +178,25 @@ def recipe_for_animal(
     ``bucket_days``; otherwise date-sensitive buckets read the animal's loaded
     bucket history. ``is_dependent_kid`` marks an unweaned kid still with its
     dam in RECOVERY (goat farms) — its ration is the CREEP line, not the
-    lactating-doe TMR."""
+    lactating-doe TMR. In MALE_KIDS the step-up (decision-7-extras) reads the
+    latest bucket move: a real move in (``from_bucket`` set) starts it, an
+    import's own first placement (or no recorded move) does not."""
     ref = ref or today(timezone_name)
     bucket = animal.current_bucket
-    if bucket in (Bucket.QUARANTINE.value, Bucket.RESTING.value):
+    if bucket in (Bucket.QUARANTINE.value, Bucket.RESTING.value, Bucket.MALE_KIDS.value):
         bucket_days = (
             animal.days_in_current_bucket_on(ref, timezone_name)
             if bucket_days is None
             else bucket_days
         )
+    latest_move = animal.last_bucket_move
     return recipe_for_context(
         bucket,
         animal.effective_dob,
         ref,
         bucket_days or 0,
         is_dependent_kid=is_dependent_kid,
+        moved_in=latest_move is not None and latest_move.from_bucket is not None,
     )
 
 
@@ -340,11 +345,12 @@ async def feeding_plan(
 async def feeding_plan_with_rations(
     db: AsyncSession, farm: Farm, ref: date | None = None
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Today's plan: one line per (bucket, recipe, creep band, breeding sex)
-    with headcount, per-head kg as fed and the 40/20/40 shift split; and the
-    farm's ration settings, one row per bucket that has a fixed setting or an
-    archived value to restore, whether or not it has animals today (a bucket
-    with no animals has no line, yet its setting must stay resettable).
+    """Today's plan: one line per (bucket, recipe, creep band, breeding sex,
+    MALE_KIDS step-up) with headcount, per-head kg as fed and the 40/20/40
+    shift split; and the farm's ration settings, one row per bucket that has a
+    fixed setting or an archived value to restore, whether or not it has
+    animals today (a bucket with no animals has no line, yet its setting must
+    stay resettable).
 
     The AUTOMATIC ration is planned on a dry-matter basis. When any animal on
     a line at least weaning_days old (or of unknown age) is weighed, the
@@ -357,12 +363,12 @@ async def feeding_plan_with_rations(
     default converted to the line's recipe at equal dry matter.
 
     A farm setting for the bucket FIXES the per-head amount (kg as fed) of
-    its adult lines — segments ALL and FEMALE, weighed or not — and the
-    BREEDING buck line is that amount plus its supplement, added once.
+    its adult lines — segments ALL, FEMALE and STEP_UP, weighed or not —
+    and the BREEDING buck line is that amount plus its supplement, added once.
     Creep lines never read it: they follow the age ramp. Every line reports
-    whether it is editable (ALL/FEMALE only), where its amount came from,
-    the automatic amount, its dry matter per head, its recipe's DM % and,
-    when weighed, its dry-matter target. A bucket whose setting was archived
+    whether it is editable (ALL/FEMALE/STEP_UP only), where its amount came
+    from, the automatic amount, its dry matter per head, its recipe's DM %
+    and, when weighed, its dry-matter target. A bucket whose setting was archived
     by the feeding-02 migration, and not acted on since, offers the archived
     value for restore."""
     ref = ref or today(farm.timezone)
@@ -370,7 +376,7 @@ async def feeding_plan_with_rations(
     # animal. The previous selectinload hydrated every historical BucketMove,
     # so memory and wire volume grew with the farm's lifetime movement count.
     latest_move = (
-        select(BucketMove.effective_date)
+        select(BucketMove.effective_date, BucketMove.from_bucket)
         .where(BucketMove.animal_id == Animal.id)
         .order_by(BucketMove.moved_at.desc(), BucketMove.id.desc())
         .limit(1)
@@ -458,6 +464,19 @@ async def feeding_plan_with_rations(
             BreedingRecord.breeding_date <= ref - timedelta(days=GOAT_PROFILE.pregnancy_late_day),
         )
     )
+    # decision-7-extras (UI decision 7): a male over 90 days old MOVED INTO
+    # MALE_KIDS (the latest move came from a bucket: the day-45 release, the
+    # FOUNDATION clean-up move, a late or orphan weaning) eats the
+    # frame-builder 60:40 for his first MALE_KIDS_STEP_UP_DAYS days there
+    # before the 50:50 finisher. An import's own first placement (from no
+    # bucket) is no move in: a grower entered at go-live is already on the
+    # finisher. The pure twin is models.feed_rules.male_kids_step_up.
+    step_up = and_(
+        bucket == Bucket.MALE_KIDS.value,
+        latest_move.c.from_bucket.is_not(None),
+        bucket_days < MALE_KIDS_STEP_UP_DAYS,
+        age_days > 90,
+    )
     recipe_code = case(
         (
             (bucket == Bucket.QUARANTINE.value) & quarantine_kid,
@@ -501,6 +520,7 @@ async def feeding_plan_with_rations(
             (bucket == Bucket.MALE_KIDS.value) & (age_days <= 90),
             "LACTATING_60_40",
         ),
+        (step_up, "LACTATING_60_40"),
         (bucket == Bucket.MALE_KIDS.value, "FATTENING_50_50"),
         else_="MAINTENANCE_75_25",
     )
@@ -532,6 +552,10 @@ async def feeding_plan_with_rations(
             recipe_code.label("recipe_code"),
             creep_band.label("creep_band"),
             breeding_sex.label("breeding_sex"),
+            # The step-up males price their own line: averaged with the
+            # 61-90-day home kids on the same 60:40, 25 kg bought males and
+            # 14 kg kids would under-feed the males and over-feed the kids.
+            func.coalesce(step_up, False).label("step_up"),
             latest_weight.c.weight_kg.label("weight_kg"),
             age_days.label("age_days"),
         )
@@ -550,6 +574,7 @@ async def feeding_plan_with_rations(
                 contexts.c.recipe_code,
                 contexts.c.creep_band,
                 contexts.c.breeding_sex,
+                contexts.c.step_up,
                 func.count().label("heads"),
                 # The line's OWN mean latest weight, over the animals that
                 # have a weighing (avg skips NULLs; NULL when none is
@@ -578,6 +603,7 @@ async def feeding_plan_with_rations(
                 contexts.c.recipe_code,
                 contexts.c.creep_band,
                 contexts.c.breeding_sex,
+                contexts.c.step_up,
             )
             .order_by(contexts.c.bucket, contexts.c.recipe_code)
         )
@@ -644,9 +670,10 @@ async def feeding_plan_with_rations(
         and change_bucket not in setting_by_bucket
     }
     lines = []
-    for bucket_code, recipe_code, band, sex, heads, line_mean in sorted(
+    for bucket_code, recipe_code, band, sex, stepping_up, heads, line_mean in sorted(
         groups,
-        key=lambda row: (order.get(row[0], 99), row[1], row[3] or ""),
+        # The ALL line before the step-up line of the same ration.
+        key=lambda row: (order.get(row[0], 99), row[1], row[3] or "", bool(row[4])),
     ):
         note: str | None = None
         weaning_overdue = False
@@ -729,6 +756,13 @@ async def feeding_plan_with_rations(
         elif recipe_code == "CREEP":
             segment = "CREEP_BAND"
             segment_identity = f"creep:{band}"
+        elif stepping_up:
+            # decision-7-extras: the males moved in, on their first
+            # MALE_KIDS_STEP_UP_DAYS days of 60:40. Dispensing still knows
+            # the ration by bucket and recipe, so allocation_id is shared
+            # with the ALL line of the same ration.
+            segment = "STEP_UP"
+            segment_identity = "stepup"
         else:
             segment = "ALL"
             segment_identity = "all"
@@ -769,8 +803,9 @@ async def feeding_plan_with_rations(
                 "weaning_overdue": weaning_overdue,
                 # Only a bucket-rate line can be edited: a creep line shows the
                 # age-ramp allowance and the buck line the base + supplement,
-                # neither of which is the bucket's setting.
-                "editable": segment in ("ALL", "FEMALE"),
+                # neither of which is the bucket's setting. The step-up line
+                # follows the bucket's setting like the ALL lines.
+                "editable": segment in ("ALL", "FEMALE", "STEP_UP"),
                 "setting_source": "override" if setting is not None else "default",
                 "setting_kg_per_head": (setting.daily_kg_per_head if setting is not None else None),
                 "setting_updated_at": setting.updated_at if setting is not None else None,

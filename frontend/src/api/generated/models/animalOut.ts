@@ -44,6 +44,7 @@ export interface AnimalOut {
   purchase_price: number | null;
   seller_name: string | null;
   cull_candidate: boolean;
+  retain_as_sire?: boolean;
   movement_restricted: boolean;
   restriction_reason: string | null;
   suspected_scheduled_disease: boolean;

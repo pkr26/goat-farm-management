@@ -3695,7 +3695,7 @@
           "animals"
         ],
         "summary": "Update Animal",
-        "description": "Edit the phenotype record (coat colour / horns) of a live animal.\n\nOnly fields present in the payload are written; an explicit null clears\nthe stored value back to unrecorded. Identity, provenance and lifecycle\nfields stay with their authoritative endpoints.",
+        "description": "Edit the phenotype record (coat colour / horns) of a live animal, or\nwhether a male is kept for breeding.\n\nOnly fields present in the payload are written; an explicit null clears\nthe stored phenotype value back to unrecorded. ``retain_as_sire``\n(decision-7-extras) keeps a male out of the dashboard's sale suggestions\nand the Bakrid hold count, and has the dashboard suggest BREEDING at the\nsire age and weight; it is refused (422) for a female. Identity,\nprovenance and lifecycle fields stay with their authoritative endpoints.",
         "operationId": "update_animal_api_animals__animal_id__patch",
         "security": [
           {
@@ -11351,7 +11351,7 @@
           "feeding"
         ],
         "summary": "Save Setting",
-        "description": "Fix the daily ration (kg as fed per head) of one bucket's animals that\nare not on creep feed.\n\nRequires ``feeding.rations`` (the farm manager's and the owner's;\n``feeding.manage`` alone, the feed crew's, is refused).\n\nThe amount replaces the automatic (dry-matter, weight-based) ration on\nevery plan line of the bucket that is not creep feed \u2014 segments ALL and\nFEMALE, weighed or not; in MALE_KIDS and FEMALE_KIDS that is every weaned\nkid. Breeding bucks get it plus their supplement; kid creep feed keeps\nfollowing the age ramp. The change is attributed to the caller and\nrecorded in the bucket's ration history; re-saving the current value\nchanges nothing. ``DELETE /api/feeding/settings/{bucket}`` returns the\nbucket to the automatic ration.",
+        "description": "Fix the daily ration (kg as fed per head) of one bucket's animals that\nare not on creep feed.\n\nRequires ``feeding.rations`` (the farm manager's and the owner's;\n``feeding.manage`` alone, the feed crew's, is refused).\n\nThe amount replaces the automatic (dry-matter, weight-based) ration on\nevery plan line of the bucket that is not creep feed \u2014 segments ALL,\nFEMALE and STEP_UP, weighed or not; in MALE_KIDS and FEMALE_KIDS that is every weaned\nkid. Breeding bucks get it plus their supplement; kid creep feed keeps\nfollowing the age ramp. The change is attributed to the caller and\nrecorded in the bucket's ration history; re-saving the current value\nchanges nothing. ``DELETE /api/feeding/settings/{bucket}`` returns the\nbucket to the automatic ration.",
         "operationId": "save_setting_api_feeding_settings_post",
         "security": [
           {
@@ -24858,6 +24858,11 @@
             "type": "boolean",
             "title": "Cull Candidate"
           },
+          "retain_as_sire": {
+            "type": "boolean",
+            "title": "Retain As Sire",
+            "default": false
+          },
           "movement_restricted": {
             "type": "boolean",
             "title": "Movement Restricted"
@@ -25220,6 +25225,11 @@
             "type": "boolean",
             "title": "Dependent Kid",
             "default": false
+          },
+          "retain_as_sire": {
+            "type": "boolean",
+            "title": "Retain As Sire",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -25263,12 +25273,17 @@
               }
             ],
             "title": "Horned"
+          },
+          "retain_as_sire": {
+            "type": "boolean",
+            "title": "Retain As Sire",
+            "default": false
           }
         },
         "additionalProperties": false,
         "type": "object",
         "title": "AnimalUpdateIn",
-        "description": "Owner edit of the phenotype record (pure-line tracking).\n\nBoth fields are nullable on purpose: omitted leaves the stored value,\nexplicit null clears it (unrecorded again)."
+        "description": "Owner edit of the phenotype record (pure-line tracking) and of the\nkept-for-breeding flag.\n\nThe phenotype fields are nullable on purpose: omitted leaves the stored\nvalue, explicit null clears it (unrecorded again). ``retain_as_sire``\n(decision-7-extras) is true or false only: omitted leaves it unchanged,\nnull is refused, and true on a female is refused (422)."
       },
       "AnnualPLRow": {
         "properties": {
@@ -28640,7 +28655,7 @@
             "maximum": 50.0,
             "exclusiveMinimum": 0.0,
             "title": "Daily Kg Per Head",
-            "description": "Fixed daily ration, kg as fed per head, for every animal of the bucket that is not on creep feed (plan segments ALL and FEMALE, weighed or not; in MALE_KIDS and FEMALE_KIDS that is every weaned kid). Breeding bucks get this plus their supplement; kid creep feed is never changed."
+            "description": "Fixed daily ration, kg as fed per head, for every animal of the bucket that is not on creep feed (plan segments ALL, FEMALE and STEP_UP, weighed or not; in MALE_KIDS and FEMALE_KIDS that is every weaned kid). Breeding bucks get this plus their supplement; kid creep feed is never changed."
           }
         },
         "additionalProperties": false,
@@ -34123,7 +34138,8 @@
               "ALL",
               "FEMALE",
               "MALE",
-              "CREEP_BAND"
+              "CREEP_BAND",
+              "STEP_UP"
             ],
             "title": "Segment"
           },
@@ -35106,6 +35122,15 @@
             "title": "Sex",
             "default": "F"
           },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "FATTENING",
+              "BREEDING_SIRE"
+            ],
+            "title": "Purpose",
+            "default": "FATTENING"
+          },
           "avg_age_months": {
             "anyOf": [
               {
@@ -35341,6 +35366,15 @@
               }
             ],
             "title": "Total Price"
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "FATTENING",
+              "BREEDING_SIRE"
+            ],
+            "title": "Purpose",
+            "default": "FATTENING"
           },
           "notes": {
             "anyOf": [

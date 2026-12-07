@@ -142,7 +142,9 @@ def test_equal_daily_mortality_probability_retains_the_first_day_animal() -> Non
     annual_probability = 1.0 - (1.0 - daily_probability) ** 365
     assert 1.0 - (1.0 - annual_probability) ** (1.0 / 365) == daily_probability
     result = _run(
-        [{"tag": "M1", "sex": "M", "bucket": "FOUNDATION", "age_months": 0}],
+        # decision-7-extras: a start male cannot stand in FOUNDATION; BREEDING
+        # faces the same adult hazard.
+        [{"tag": "M1", "sex": "M", "bucket": "BREEDING", "age_months": 0}],
         seed=31,
         adult_annual_mortality=annual_probability,
     )

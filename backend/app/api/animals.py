@@ -115,6 +115,8 @@ from ._shared import (
 router = APIRouter(prefix="/api/animals", tags=["animals"], responses=COMMON_ERROR_RESPONSES)
 
 NOT_FOUND = "Animal not found"
+# decision-7-extras: the frontend maps this sentence (server-error-phrases.ts).
+RETAIN_AS_SIRE_NEEDS_MALE_DETAIL = "Only a male can be kept for breeding."
 PROFILE_HISTORY_DEFAULT_LIMIT = 25
 PROFILE_HISTORY_MAX_LIMIT = 100
 SALE_CAPABLE_STATUSES = frozenset({AnimalStatus.SOLD.value, AnimalStatus.CULLED.value})
@@ -732,20 +734,28 @@ async def update_animal(
     farm: CurrentFarm,
     perms: Annotated[set[str], Depends(require_perm("animals.create"))],
 ) -> AnimalOut:
-    """Edit the phenotype record (coat colour / horns) of a live animal.
+    """Edit the phenotype record (coat colour / horns) of a live animal, or
+    whether a male is kept for breeding.
 
     Only fields present in the payload are written; an explicit null clears
-    the stored value back to unrecorded. Identity, provenance and lifecycle
-    fields stay with their authoritative endpoints.
+    the stored phenotype value back to unrecorded. ``retain_as_sire``
+    (decision-7-extras) keeps a male out of the dashboard's sale suggestions
+    and the Bakrid hold count, and has the dashboard suggest BREEDING at the
+    sire age and weight; it is refused (422) for a female. Identity,
+    provenance and lifecycle fields stay with their authoritative endpoints.
     """
     animal = await _get_animal(db, farm.id, animal_id, for_update=True)
     if animal.status != AnimalStatus.ACTIVE.value:
         raise lifecycle_conflict(detail=f"{animal.tag_number} is {animal.status.lower()}")
     supplied = payload.model_fields_set
+    if "retain_as_sire" in supplied and payload.retain_as_sire and animal.sex != "M":
+        raise HTTPException(status_code=422, detail=RETAIN_AS_SIRE_NEEDS_MALE_DETAIL)
     if "coat_color" in supplied:
         animal.coat_color = payload.coat_color
     if "horned" in supplied:
         animal.horned = payload.horned
+    if "retain_as_sire" in supplied:
+        animal.retain_as_sire = payload.retain_as_sire
     await db.commit()
     return await _animal_out(db, animal, today(farm.timezone), farm.timezone, perms)
 

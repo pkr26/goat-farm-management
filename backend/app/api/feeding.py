@@ -185,8 +185,8 @@ async def save_setting(
     ``feeding.manage`` alone, the feed crew's, is refused).
 
     The amount replaces the automatic (dry-matter, weight-based) ration on
-    every plan line of the bucket that is not creep feed — segments ALL and
-    FEMALE, weighed or not; in MALE_KIDS and FEMALE_KIDS that is every weaned
+    every plan line of the bucket that is not creep feed — segments ALL,
+    FEMALE and STEP_UP, weighed or not; in MALE_KIDS and FEMALE_KIDS that is every weaned
     kid. Breeding bucks get it plus their supplement; kid creep feed keeps
     following the age ramp. The change is attributed to the caller and
     recorded in the bucket's ration history; re-saving the current value

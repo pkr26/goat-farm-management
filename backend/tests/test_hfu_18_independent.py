@@ -53,6 +53,7 @@ from app.models.feed_rules import (
     GOAT_BUCKET_KG_PER_HEAD,
     INGREDIENT_BOOK_VALUES,
     LIMESTONE_INGREDIENT,
+    MALE_KIDS_STEP_UP_DAYS,
     MIN_CA_P_MALE_RATION,
     MIN_CA_P_RATION,
     recipe_for_context,
@@ -426,7 +427,10 @@ async def test_the_ca_p_table_is_what_the_recipes_api_shows_a_new_farm(
 
 def fed_recipes() -> dict[str, dict[str, set[tuple[int | None, int, bool]]]]:
     """recipe -> bucket -> every (age, days in bucket, with dam) it is fed,
-    over ages 0-800 days (and unknown) and 0-200 days in the bucket."""
+    over ages 0-800 days (and unknown) and 0-200 days in the bucket, to an
+    animal whose placement is its own entry (decision-7-extras: a male over
+    90 days moved into MALE_KIDS steps up on the 60:40 first; that case is
+    checked on its own below)."""
     reference = date(2027, 1, 1)
     out: dict[str, dict[str, set[tuple[int | None, int, bool]]]] = {}
     ages: list[int | None] = [None, *range(0, 801)]
@@ -445,6 +449,7 @@ def fed_recipes() -> dict[str, dict[str, set[tuple[int | None, int, bool]]]]:
                             bucket_days,
                             is_dependent_kid=with_dam,
                             late_pregnant_or_nursing=late_or_nursing,
+                            moved_in=False,
                         )
                         out.setdefault(recipe, {}).setdefault(bucket.value, set()).add(
                             (age, bucket_days, with_dam)
@@ -471,7 +476,29 @@ def test_the_ca_p_tables_fed_to_column_names_every_bucket_and_its_day_bounds() -
     assert min(age for age in finisher_ages if age is not None) == 91
     assert None in finisher_ages and None not in lactating_ages
     assert "MALE_KIDS from day 91 (or of unknown age)" in rows["FATTENING_50_50"]
-    assert "MALE_KIDS days 61–90" in rows["LACTATING_60_40"]
+    assert (
+        "MALE_KIDS from weaning (day 60, or earlier for an early-weaned kid) to day 90"
+        in rows["LACTATING_60_40"]
+    )
+    # decision-7-extras: a male over 90 days moved in eats the 60:40 for his
+    # first MALE_KIDS_STEP_UP_DAYS days, the finisher from the next.
+    reference = date(2027, 1, 1)
+    for age in (None, 91, 240, 800):
+        born = None if age is None else reference - timedelta(days=age)
+        for days in range(MALE_KIDS_STEP_UP_DAYS):
+            assert recipe_for_context(male_kids, born, reference, days) == "LACTATING_60_40"
+        assert (
+            recipe_for_context(male_kids, born, reference, MALE_KIDS_STEP_UP_DAYS)
+            == "FATTENING_50_50"
+        )
+    assert (
+        f"a male moved in over 90 days old for his first {MALE_KIDS_STEP_UP_DAYS} days there"
+        in rows["LACTATING_60_40"]
+    )
+    assert (
+        f"a male moved in over 90 days old from his {MALE_KIDS_STEP_UP_DAYS + 1}th day there"
+        in rows["FATTENING_50_50"]
+    )
 
     resting = Bucket.RESTING.value
     assert min(days for _a, days, _w in fed["FLUSH_70_30"][resting]) == 10
@@ -725,13 +752,15 @@ def test_q11_to_q13_are_whole_decisions_in_summary_order() -> None:
     the constants table say which decisions use them."""
     text = _page()
     sections = list(_decision_sections(text))
-    # breeding-01's Q14 and breeding-04's Q15 follow them, before the known gap.
+    # breeding-01's Q14, breeding-04's Q15 and decision-7-extras' Q16 follow
+    # them, before the known gap.
     assert sections[sections.index("Q10") + 1 : sections.index("Known gap")] == [
         "Q11",
         "Q12",
         "Q13",
         "Q14",
         "Q15",
+        "Q16",
     ]
     summary = re.findall(r"^\| \[(Q\d+|Known gap)\]\(#", text, re.M)
     assert summary == sections

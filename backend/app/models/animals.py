@@ -215,6 +215,11 @@ class Animal(Base):
             "restriction_version >= 0",
             name="ck_animals_restriction_version",
         ),
+        # decision-7-extras: only a male can be kept for breeding.
+        CheckConstraint(
+            "NOT retain_as_sire OR sex = 'M'",
+            name="ck_animals_retain_as_sire_male",
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -262,6 +267,14 @@ class Animal(Base):
     # derived sale price (weight × rate) must be paise-exact.
     sale_weight_kg: Mapped[Decimal | None] = mapped_column(Numeric(8, 2))
     cull_candidate: Mapped[bool] = mapped_column(default=False)
+    # decision-7-extras (UI decision 7): a male the owner keeps as a future
+    # sire. The dashboard never suggests him for sale nor counts him for the
+    # Bakrid hold; at the sire age and weight it suggests moving him to
+    # BREEDING instead. Set on a BREEDING_SIRE purchase batch's animals, or by
+    # hand (PATCH /api/animals/{id}); the flag stays when he moves.
+    retain_as_sire: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
     # A movement hold is deliberately a factual operational state, not a
     # diagnosis or treatment instruction.  It lets task and sale/release
     # workflows fail closed when a farm has recorded a restriction or a
@@ -636,7 +649,7 @@ class BucketFeedSetting(Base):
     """A farm's fixed per-head daily ration (kg AS FED) for one bucket.
 
     It replaces the automatic amount on the bucket's ADULT plan lines
-    (segments ALL and FEMALE), weighed or not; the BREEDING buck line is this
+    (segments ALL, FEMALE and STEP_UP), weighed or not; the BREEDING buck line is this
     amount plus its supplement. Creep lines never read it (they follow the
     age ramp). Without a row the bucket is automatic. Every real change is
     attributed here and appended to ``BucketFeedSettingHistory``.

@@ -21,6 +21,7 @@ from ..models import (
     Farm,
     KidEntry,
     PurchaseBatch,
+    PurchasePurpose,
     TaskCategory,
     Transaction,
     TransactionCategory,
@@ -206,6 +207,7 @@ async def create_purchase_batch(
     seller_health_history: str | None = None,
     individual_weights_kg: list[float] | None = None,
     ear_tags: Sequence[str] | None = None,
+    purpose: str = PurchasePurpose.FATTENING.value,
 ) -> PurchaseBatch:
     """Create a purchase batch, optionally stub N animals into QUARANTINE,
     auto-generate the 45-day quarantine task schedule, and book the expense.
@@ -214,13 +216,22 @@ async def create_purchase_batch(
     books a flagged ₹0 expense (never invisible inventory).
 
     The stubs take ``ear_tags`` (one per goat, in order) when given, and are
-    otherwise numbered B{batch id}-01, B{batch id}-02 … (ui-bug-05)."""
+    otherwise numbered B{batch id}-01, B{batch id}-02 … (ui-bug-05).
+
+    ``purpose`` (decision-7-extras): a BREEDING_SIRE batch (males only)
+    creates its stubs kept for breeding (``retain_as_sire``)."""
     if count < 1:
         raise ValueError("Batch count must be at least 1")
     if count > MAX_BATCH_COUNT:
         raise ValueError(f"Batch count is capped at {MAX_BATCH_COUNT} per batch")
     if sex not in ("M", "F"):
         raise ValueError("Batch sex must be M or F")
+    if purpose not in {member.value for member in PurchasePurpose}:
+        raise ValueError("Batch purpose must be FATTENING or BREEDING_SIRE")
+    if purpose == PurchasePurpose.BREEDING_SIRE.value and sex != "M":
+        # Mirrors ck_purchase_batches_purpose (the schema refuses it first).
+        raise ValueError("Only a batch of males can be bought as breeding bucks.")
+    keep_for_breeding = purpose == PurchasePurpose.BREEDING_SIRE.value
     if total_price is not None and total_price < 0:
         raise ValueError("Total price cannot be negative")
     if avg_age_months is not None and not 0 <= avg_age_months <= MAX_AGE_MONTHS:
@@ -256,6 +267,7 @@ async def create_purchase_batch(
         avg_age_months=avg_age_months,
         avg_weight_kg=avg_weight_kg,
         total_price=exact_total_price,
+        purpose=purpose,
         notes=notes or None,
         created_by_id=created_by_id,
     )
@@ -298,6 +310,7 @@ async def create_purchase_batch(
                 purchase_price=per_head_price,
                 seller_name=supplier or None,
                 purchase_batch_id=batch.id,
+                retain_as_sire=keep_for_breeding,
                 estimated_dob=(
                     # `is not None`: a 0-month (newborn) average age means the
                     # batch date itself, not "unknown age" — age-based vaccine

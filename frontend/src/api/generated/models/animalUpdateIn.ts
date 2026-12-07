@@ -7,12 +7,16 @@
 import type { AnimalUpdateInCoatColor } from './animalUpdateInCoatColor';
 
 /**
- * Owner edit of the phenotype record (pure-line tracking).
+ * Owner edit of the phenotype record (pure-line tracking) and of the
+ * kept-for-breeding flag.
  *
- * Both fields are nullable on purpose: omitted leaves the stored value,
- * explicit null clears it (unrecorded again).
+ * The phenotype fields are nullable on purpose: omitted leaves the stored
+ * value, explicit null clears it (unrecorded again). ``retain_as_sire``
+ * (decision-7-extras) is true or false only: omitted leaves it unchanged,
+ * null is refused, and true on a female is refused (422).
  */
 export interface AnimalUpdateIn {
   coat_color?: AnimalUpdateInCoatColor;
   horned?: boolean | null;
+  retain_as_sire?: boolean;
 }

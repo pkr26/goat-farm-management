@@ -176,9 +176,9 @@ class FeedSettingIn(StrictInputModel):
             le=50,
             description=(
                 "Fixed daily ration, kg as fed per head, for every animal of the bucket that is "
-                "not on creep feed (plan segments ALL and FEMALE, weighed or not; in MALE_KIDS "
-                "and FEMALE_KIDS that is every weaned kid). Breeding bucks get this plus their "
-                "supplement; kid creep feed is never changed."
+                "not on creep feed (plan segments ALL, FEMALE and STEP_UP, weighed or not; in "
+                "MALE_KIDS and FEMALE_KIDS that is every weaned kid). Breeding bucks get this "
+                "plus their supplement; kid creep feed is never changed."
             ),
         ),
         AfterValidator(_quantity_kg_precision),
@@ -348,7 +348,11 @@ class PlanLineOut(BaseModel):
     # aggregated once across every segment sharing it.
     line_id: str
     allocation_id: str
-    segment: Literal["ALL", "FEMALE", "MALE", "CREEP_BAND"]
+    # STEP_UP (decision-7-extras): the males over 90 days old in their first
+    # 14 days in MALE_KIDS after a move in, on LACTATING_60_40 before the
+    # finisher. Their line has its own heads and mean weight, and shares
+    # ``allocation_id`` with the ALL line of the same ration.
+    segment: Literal["ALL", "FEMALE", "MALE", "CREEP_BAND", "STEP_UP"]
     bucket: str
     recipe_code: str
     recipe_name: str
@@ -383,10 +387,10 @@ class PlanLineOut(BaseModel):
     # English text; clients localize from this flag.
     weaning_overdue: bool = False
     # The farm ration (feeding-02). A bucket setting FIXES the per-head kg of
-    # the bucket's adult lines (segments ALL and FEMALE, weighed or not); the
+    # the bucket's adult lines (segments ALL, FEMALE and STEP_UP, weighed or not); the
     # MALE buck line is that amount plus ``supplement_kg``; CREEP_BAND lines
-    # never follow it. ``editable`` is true only on ALL/FEMALE lines — the
-    # only lines whose own kg/head is the bucket's setting. On a line that
+    # never follow it. ``editable`` is true only on ALL/FEMALE/STEP_UP lines —
+    # the only lines whose own kg/head is the bucket's setting. On a line that
     # follows a setting ``setting_source`` is "override" and ``basis`` is
     # "flat"; ``mean_weight_kg`` and ``dmi_target_kg_per_head`` are still
     # reported when the line is weighed, so a fixed amount below the line's

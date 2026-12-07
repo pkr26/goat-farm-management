@@ -65,6 +65,7 @@ from app.models.feed_rules import (
     GOAT_BUCKET_KG_PER_HEAD,
     INGREDIENT_BOOK_VALUES,
     LIMESTONE_INGREDIENT,
+    MALE_KIDS_STEP_UP_DAYS,
     MIN_CA_P_MALE_RATION,
     MIN_CA_P_RATION,
     MINERAL_MIX_INGREDIENT,
@@ -153,14 +154,17 @@ REQUIRED_CONSTANTS = frozenset(
         # breeding-04: Q15's recheck interval and its gestation-day cap.
         "RECHECK_DEFAULT_DAYS",
         "RECHECK_LATEST_GESTATION_DAY",
+        # decision-7-extras: Q16's step-up of a male moved into MALE_KIDS.
+        "MALE_KIDS_STEP_UP_DAYS",
     }
 )
 # hfu-18 added Q11 (MAINTENANCE_75_25 limestone), Q12 (the 61-90-day male
 # ration's Ca:P) and Q13 (intake percentages and reference weights).
 # breeding-01 added Q14 (does bought in kid: pre-kidding dates, the quarantine
 # protocol's doses and ration). breeding-04 added Q15 (the pregnancy recheck
-# after a scan that could not tell).
-DECISIONS = (*(f"Q{number}" for number in range(1, 16)), "Known gap")
+# after a scan that could not tell). decision-7-extras added Q16 (the bought
+# males' step-up into Male kids).
+DECISIONS = (*(f"Q{number}" for number in range(1, 17)), "Known gap")
 DECISION_FIELDS = ("Current behaviour", "Options", "Deadline", "Who decides", "Answer")
 
 # The sign-off item that replaces items 5 and 6 of the health-03 hand-off.
@@ -1061,30 +1065,45 @@ def test_q11_states_the_maintenance_rations_ca_p_and_who_eats_it_bucks_first(
 def test_q12_states_the_male_grower_rations_ca_p_against_the_male_floor() -> None:
     """hfu-18 D2. Intact male kids eat LACTATING_60_40 from weaning to day
     90, about 1.8:1, above its 1.5 floor but below the 2.0:1 the code asks of
-    a ration fed to intact males (only the finisher is held to it)."""
+    a ration fed to intact males (only the finisher, at 2.2:1, is held to
+    it). decision-7-extras: the scan starts at the weaning day itself (the
+    rule is age <= 90, so an early-weaned kid too), and a male over 90 days
+    moved into MALE_KIDS eats it for his first MALE_KIDS_STEP_UP_DAYS days."""
     code = "LACTATING_60_40"
     reference = date(2027, 1, 1)
     male_kids = Bucket.MALE_KIDS.value
+    weaning = GOAT_PROFILE.weaning_days
     on_lactating = [
         age
-        for age in range(GOAT_PROFILE.weaning_days + 1, 200)
+        for age in range(weaning, 200)
         if recipe_for_context(male_kids, reference - timedelta(days=age), reference, 30) == code
     ]
-    first, last = GOAT_PROFILE.weaning_days + 1, max(on_lactating)
-    assert on_lactating == list(range(first, last + 1)), on_lactating
+    last = max(on_lactating)
+    assert on_lactating == list(range(weaning, last + 1)), on_lactating
     finisher = recipe_for_context(male_kids, reference - timedelta(days=last + 1), reference, 30)
     assert RECIPE_MIN_CA_P[finisher] == MIN_CA_P_MALE_RATION
     ratio = ca_p(RECIPE_LINES[code])
     assert MIN_CA_P_RATION <= ratio < MIN_CA_P_MALE_RATION
     assert RECIPE_MIN_CA_P[code] == MIN_CA_P_RATION
+    finisher_ratio = ca_p(RECIPE_LINES[finisher]).quantize(Decimal("0.1"))
+    # A stepped-up male: 8 months old, moved in, on 60:40 for his first days.
+    bought = add_months(reference, -8)
+    for days_in_pen in range(MALE_KIDS_STEP_UP_DAYS):
+        assert recipe_for_context(male_kids, bought, reference, days_in_pen) == code
+    assert recipe_for_context(male_kids, bought, reference, MALE_KIDS_STEP_UP_DAYS) == finisher
 
     name = re.sub(r"^\[[^\]]+\]\([^)]*\)\s*", "", summary_cells(signoff_text(), "Q12")[0])
-    assert name.startswith(f"Male kids {first}–{last} days old"), name
+    from_weaning = f"from weaning (day {weaning}, or earlier for an early-weaned kid) to day {last}"
+    assert name.startswith(f"Male kids {from_weaning}"), name
+    assert f"a moved-in male's first {MALE_KIDS_STEP_UP_DAYS} days" in name, name
     fields = decision_fields("Q12")
     current = fields["Current behaviour"]
     for phrase in (
-        f"from day {first} to day {last}",
+        from_weaning,
         f"{finisher} from day {last + 1}",
+        f"also eats it for his first {MALE_KIDS_STEP_UP_DAYS} days there (Q16)",
+        f"the finisher is {finisher_ratio}:1 (floor {MIN_CA_P_MALE_RATION}:1)",
+        "FOUNDATION (released females)",
         f"about {ratio.quantize(Decimal('0.1'))}:1 (the recipes page shows {page_ca_p(ratio)})",
         f"its own floor of {MIN_CA_P_RATION}:1",
         f"the {MIN_CA_P_MALE_RATION}:1 the code asks of a ration fed to intact males",
@@ -1093,12 +1112,89 @@ def test_q12_states_the_male_grower_rations_ca_p_against_the_male_floor() -> Non
         assert phrase in current, f"Q12 Current behaviour lacks {phrase!r}"
     assert set(named_buckets(current)) >= buckets_fed_each_recipe()[code], current
 
+    assert "males among them" not in current, current
+    rows = {row[0]: row[4] for row in checked_rows("ca-p")}
+    assert f"MALE_KIDS {from_weaning}" in rows[code], rows[code]
+
     options = fields["Options"]
     raised = least_limestone(code, MIN_CA_P_MALE_RATION)
     assert (
         f"raising its limestone from {limestone_kg(code)} to {raised} kg per 100 kg as fed, in "
         f"place of crushed maize, brings it to about {about_ca_p(with_limestone(code, raised))}:1"
     ) in options, options
+    assert f"before the finisher's {finisher_ratio}:1 (floor {MIN_CA_P_MALE_RATION}:1)" in options
+
+
+def _concentrate_share(code: str) -> Decimal:
+    """kg of concentrate per kg of a seeded recipe as fed."""
+    (lines,) = [lines for recipe, _name, _description, lines in FEED_RECIPES if recipe == code]
+    total = sum((Decimal(str(kg)) for _ingredient, kg, _category in lines), Decimal(0))
+    concentrate = sum(
+        (Decimal(str(kg)) for _ingredient, kg, category in lines if category == "CONCENTRATE"),
+        Decimal(0),
+    )
+    return concentrate / total
+
+
+def _concentrate_kg(weight_kg: int, bucket: str, recipe: str) -> str:
+    """kg of concentrate a head from the dry matter (weight x the bucket's
+    intake / the recipe's dry matter, before the plan's 0.05 kg grid)."""
+    dry_matter = Decimal(weight_kg) * Decimal(str(BUCKET_DMI_PCT_BW[bucket])) / 100
+    as_fed = dry_matter / SEEDED_RECIPE_DM_FRACTION[recipe]
+    return str((as_fed * _concentrate_share(recipe)).quantize(Decimal("0.01"), ROUND_HALF_UP))
+
+
+def test_q16_states_the_bought_males_step_up_and_its_questions() -> None:
+    """decision-7-extras (UI decision 7). A male over 90 days old moved into
+    MALE_KIDS eats LACTATING_60_40 for MALE_KIDS_STEP_UP_DAYS days, then the
+    finisher. The page's concentrate figures for a 25 kg male are the code's
+    intake and dry-matter tables over the seeded recipes."""
+    reference = date(2027, 1, 1)
+    bought = add_months(reference, -8)
+    male_kids = Bucket.MALE_KIDS.value
+    assert MALE_KIDS_STEP_UP_DAYS == 14
+    assert recipe_for_context(male_kids, bought, reference, 13) == "LACTATING_60_40"
+    assert recipe_for_context(male_kids, bought, reference, 14) == "FATTENING_50_50"
+    assert recipe_for_context(male_kids, bought, reference, 0, moved_in=False) == (
+        "FATTENING_50_50"
+    )
+    quarantine = _concentrate_kg(25, Bucket.QUARANTINE.value, "MAINTENANCE_75_25")
+    step_up = _concentrate_kg(25, male_kids, "LACTATING_60_40")
+    finisher = _concentrate_kg(25, male_kids, "FATTENING_50_50")
+    foundation = _concentrate_kg(25, Bucket.FOUNDATION.value, "LACTATING_60_40")
+    assert (quarantine, step_up, finisher, foundation) == ("0.31", "0.53", "0.62", "0.53")
+
+    fields = decision_fields("Q16")
+    current = fields["Current behaviour"]
+    for phrase in (
+        "`MALE_KIDS_STEP_UP_DAYS` and `male_kids_step_up` in `backend/app/models/feed_rules.py`",
+        "`quarantine_release_bucket` in `backend/app/models/helpers.py`",
+        f"eats LACTATING_60_40 for his first {MALE_KIDS_STEP_UP_DAYS} days there",
+        f"about {quarantine} kg a head (the quarantine 75:25 at "
+        f"{BUCKET_DMI_PCT_BW[Bucket.QUARANTINE.value]}% dry-matter intake)",
+        f"about {step_up} kg (60:40 at {BUCKET_DMI_PCT_BW[male_kids]}%) on release day",
+        f"about {finisher} kg (50:50 at {BUCKET_DMI_PCT_BW[male_kids]}%) on his "
+        f"{MALE_KIDS_STEP_UP_DAYS + 1}th day",
+        "segment STEP_UP",
+        "is on the finisher from his first day",
+        "Weigh each male at release",
+    ):
+        assert phrase in current, f"Q16 Current behaviour lacks {phrase!r}"
+    options = fields["Options"]
+    for phrase in (
+        f"(a) Is {MALE_KIDS_STEP_UP_DAYS} days right",
+        "Gradual ration step-ups, held until the ET course is complete",
+        "(b) A male kept for breeding eats the finisher, with ammonium chloride",
+        f"(c) A female released to Foundation goes from 75:25 at 3.0% to 60:40 at 3.5% "
+        f"overnight, about {quarantine} to {foundation} kg of concentrate for a 25 kg doe",
+    ):
+        assert phrase in options, f"Q16 Options lack {phrase!r}"
+    assert fields["Deadline"].startswith("The next male batch's release")
+    assert "the next female batch's release" in fields["Deadline"]
+    assert fields["Who decides"].startswith("The farm vet, with a nutritionist")
+    assert fields["Answer"].startswith("Open")
+    cells = summary_cells(signoff_text(), "Q16")
+    assert cells[2:] == ["Vet, nutritionist", "Open"], cells
 
 
 async def test_stated_intake_values_equal_the_code() -> None:

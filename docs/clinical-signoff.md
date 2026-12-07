@@ -49,10 +49,11 @@ day if the herd is already recorded.
 | [Q9](#q9-female_kids-and-the-urine-acidifier) FEMALE_KIDS and the urine acidifier | No date: the next record | Vet | Open |
 | [Q10](#q10-a-fixed-ration-across-a-buckets-recipes) Fixed ration across recipes | No date: any fixed ration | Owner, nutritionist | Open |
 | [Q11](#q11-limestone-for-the-maintenance-ration-maintenance_75_25) MAINTENANCE_75_25 limestone: the bucks' ration at about 1.2:1 Ca:P, with no floor | No date: the daily ration | Vet | Open |
-| [Q12](#q12-calcium-and-phosphorus-for-male-kids-61-to-90-days-old) Male kids 61–90 days old: their ration's Ca:P, about 1.8:1, against the 2.0:1 male floor | No date: the daily ration | Vet | Open |
+| [Q12](#q12-calcium-and-phosphorus-for-male-kids-from-weaning-to-day-90) Male kids from weaning (day 60, or earlier for an early-weaned kid) to day 90, and a moved-in male's first 14 days: their ration's Ca:P, about 1.8:1, against the 2.0:1 male floor | No date: the daily ration | Vet | Open |
 | [Q13](#q13-dry-matter-intake-and-reference-weights) Dry-matter intake and reference weights behind every automatic ration | No date: every automatic ration | Nutritionist | Open |
 | [Q14](#q14-does-bought-in-kid-and-pregnancies-from-unrecorded-services) Does bought in kid: pre-kidding dose dates, the quarantine protocol's doses and ration for a pregnant arrival | The first doe recorded pregnant from an off-farm or unrecorded service | Vet, nutritionist | Open |
 | [Q15](#q15-pregnancy-recheck-after-a-scan-that-could-not-tell) Pregnancy recheck: 14 days after a scan that could not tell, no later than day 60 | The first scan recorded "Not sure — check again" | Vet | Open |
+| [Q16](#q16-bought-males-step-up-into-male-kids) Bought males' step-up into Male kids: 60:40 for their first 14 days, then the finisher | The next male batch's release; for (c), the next female batch's release | Vet, nutritionist | Open |
 | [Known gap](#known-gap-a-vet-set-next-due-date-on-an-already-primed-animal) Vet date on a primed animal | The first such date | Owner, vet | Open |
 
 ## Replaces items 5 and 6 of the health-03 hand-off
@@ -93,6 +94,7 @@ is [Q5](#q5-hs-and-ccpp-for-kids).
 | `MIN_CA_P_RATION` | `1.5` | `backend/app/models/feed_rules.py` | Q11, Q12 |
 | `RECHECK_DEFAULT_DAYS` | `14` | `backend/app/services/breeding.py` | Q15 |
 | `RECHECK_LATEST_GESTATION_DAY` | `60` | `backend/app/services/breeding.py` | Q15 |
+| `MALE_KIDS_STEP_UP_DAYS` | `14` | `backend/app/models/feed_rules.py` | Q16 |
 <!-- /checked:constants -->
 
 **Seeded vaccine templates** (`VACCINE_TEMPLATES` in `backend/app/seed.py`: the
@@ -155,8 +157,8 @@ book values, to confirm with a feed-lab Ca + P test (Q11, Q12).
 <!-- checked:ca-p -->
 | Recipe | Ca:P | Floor | Limestone (kg per 100 kg as fed) | Fed to |
 | --- | --- | --- | --- | --- |
-| FATTENING_50_50 | 2.20 | 2.0 | 1.5 | MALE_KIDS from day 91 (or of unknown age) |
-| LACTATING_60_40 | 1.82 | 1.5 | 1.0 | FOUNDATION, PREGNANCY_LATE, DELIVERY, RECOVERY (the does), FEMALE_KIDS, MALE_KIDS days 61–90, QUARANTINE (a doe from gestation day 100, or nursing kids born there, after the dry-stover days 1–3) |
+| FATTENING_50_50 | 2.20 | 2.0 | 1.5 | MALE_KIDS from day 91 (or of unknown age), a male moved in over 90 days old from his 15th day there |
+| LACTATING_60_40 | 1.82 | 1.5 | 1.0 | FOUNDATION, PREGNANCY_LATE, DELIVERY, RECOVERY (the does), FEMALE_KIDS, MALE_KIDS from weaning (day 60, or earlier for an early-weaned kid) to day 90 and a male moved in over 90 days old for his first 14 days there, QUARANTINE (a doe from gestation day 100, or nursing kids born there, after the dry-stover days 1–3) |
 | MAINTENANCE_75_25 | 1.21 | none | none | BREEDING (the bucks, and the does), QUARANTINE after the dry-stover days 1–3, PREGNANCY_EARLY, RESTING until day 10 |
 | FLUSH_70_30 | 1.51 | 1.5 | 0.5 | RESTING from day 10 |
 | CREEP | 1.60 | 1.5 | 1.5 | RECOVERY (the kids with their dam), QUARANTINE (kids born there) |
@@ -636,18 +638,20 @@ above eat it every day.
 
 **Answer.** Open. A feeding follow-up changes the recipe and its floor.
 
-### Q12. Calcium and phosphorus for male kids 61 to 90 days old
+### Q12. Calcium and phosphorus for male kids from weaning to day 90
 
 **Current behaviour.** Weaned male kids in MALE_KIDS eat LACTATING_60_40, the
-frame-builder ration, from day 61 to day 90 and FATTENING_50_50 from day 91
-(`recipe_for_context` in `backend/app/models/feed_rules.py`). LACTATING_60_40's book-value
-Ca:P is about 1.8:1 (the recipes page shows 1.82), above its own floor of 1.5:1 in
-`RECIPE_MIN_CA_P`, but below the 2.0:1 the code asks of a ration fed to intact males on
-concentrate (`MIN_CA_P_MALE_RATION` in `backend/app/models/feed_rules.py`), which only the
-finisher is held to. It carries salt and 1.0 kg of limestone per 100 kg but no urine
+frame-builder ration, from weaning (day 60, or earlier for an early-weaned kid) to day 90
+and FATTENING_50_50 from day 91 (`recipe_for_context` in
+`backend/app/models/feed_rules.py`). A male over 90 days old moved into MALE_KIDS also eats
+it for his first 14 days there (Q16). LACTATING_60_40's book-value Ca:P is about 1.8:1 (the
+recipes page shows 1.82), above its own floor of 1.5:1 in `RECIPE_MIN_CA_P`, but below the
+2.0:1 the code asks of a ration fed to intact males on concentrate (`MIN_CA_P_MALE_RATION`
+in `backend/app/models/feed_rules.py`), which only the finisher is held to: the finisher is
+2.2:1 (floor 2.0:1). It carries salt and 1.0 kg of limestone per 100 kg but no urine
 acidifier, because does eat it too: it is also the ration of FOUNDATION (released
-purchases, males among them), PREGNANCY_LATE, DELIVERY, RECOVERY (the does),
-FEMALE_KIDS and, in QUARANTINE, a doe late in pregnancy or nursing kids born there (Q14).
+females), PREGNANCY_LATE, DELIVERY, RECOVERY (the does), FEMALE_KIDS and, in QUARANTINE,
+a doe late in pregnancy or nursing kids born there (Q14).
 
 **Options.**
 
@@ -656,10 +660,11 @@ FEMALE_KIDS and, in QUARANTINE, a doe late in pregnancy or nursing kids born the
   above then gets it, the late-pregnant and nursing does included.
 - Give the male kids their own grower ration from weaning to day 90, at 2.0:1 or more (a
   new recipe and its allocation rule).
-- Keep it: the male kids spend about 30 days at about 1.8:1 before the finisher's 2.0:1.
+- Keep it: the male kids spend about 30 days at about 1.8:1, and a moved-in male his first
+  14 days, before the finisher's 2.2:1 (floor 2.0:1).
 
-**Deadline.** None on the calendar. It applies every day to the male kids 61 to 90 days
-old.
+**Deadline.** None on the calendar. It applies every day to the male kids from weaning to
+day 90, and to a moved-in male's first 14 days in MALE_KIDS.
 
 **Who decides.** The farm vet, with a feed-lab Ca + P test of the mix.
 
@@ -783,6 +788,39 @@ The evidence behind the numbers: transabdominal scanning is about 87.5% accurate
 **Deadline.** The first scan recorded "Not sure — check again".
 
 **Who decides.** The farm vet.
+
+**Answer.** Open.
+
+### Q16. Bought males' step-up into Male kids
+
+**Current behaviour.** Since animals-01 the day-45 release sends a bought male to MALE_KIDS
+(`quarantine_release_bucket` in `backend/app/models/helpers.py`). A male over 90 days old
+moved into MALE_KIDS (that release, the move out of FOUNDATION for a male released there
+before release by sex, a late weaning or an orphan weaning) eats LACTATING_60_40 for his
+first 14 days there (`MALE_KIDS_STEP_UP_DAYS` and `male_kids_step_up` in
+`backend/app/models/feed_rules.py`), then FATTENING_50_50, the finisher that carries the
+ammonium chloride. The plan shows the moved-in males on a line of their own (segment
+STEP_UP), sized on their own mean weight. A grower entered straight into MALE_KIDS (an
+import at go-live) is on the finisher from his first day. For a 25 kg male, concentrate goes
+from about 0.31 kg a head (the quarantine 75:25 at 3.0% dry-matter intake) to about 0.53 kg
+(60:40 at 3.5%) on release day, and to about 0.62 kg (50:50 at 3.5%) on his 15th day in
+the pen (worked from the dry matter, before the plan rounds each ration to 0.05 kg).
+Weigh each male at release, so his ration and his fattening record start from a real
+weight.
+
+**Options.** Questions for the vet and the nutritionist:
+
+- (a) Is 14 days right, and should the finisher wait until his ET course is complete? The
+  planner row "Gradual ration step-ups, held until the ET course is complete" would replace
+  this with blended lines.
+- (b) A male kept for breeding eats the finisher, with ammonium chloride, from day 15 until
+  he moves to Breeding at 12 months. Keep that, or give him 60:40 while he is kept?
+- (c) A female released to Foundation goes from 75:25 at 3.0% to 60:40 at 3.5% overnight,
+  about 0.31 to 0.53 kg of concentrate for a 25 kg doe. Does she need a step too?
+
+**Deadline.** The next male batch's release; for (c), the next female batch's release.
+
+**Who decides.** The farm vet, with a nutritionist.
 
 **Answer.** Open.
 

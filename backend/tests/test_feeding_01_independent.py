@@ -953,10 +953,12 @@ async def test_historical_reference_date_uses_only_readings_up_to_that_day(
 # The daily simulation twin
 # ---------------------------------------------------------------------------
 def test_simulated_feed_manifest_orders_the_unweighed_plan_rates() -> None:
-    """The ops simulation (model 1.2.0) feeds each pen the same seeded,
-    DM-consistent rate the live plan orders for an unweighed pen, including
-    the stover days, the flush and the frame-builder 60:40."""
-    assert DAILY_OPS_MODEL_VERSION == "1.2.0"
+    """The ops simulation (model 1.3.0 since decision-7-extras: release by
+    sex, the male step-up and kept sires; the rates are 1.2.0's) feeds each
+    pen the same seeded, DM-consistent rate the live plan orders for an
+    unweighed pen, including the stover days, the flush and the
+    frame-builder 60:40."""
+    assert DAILY_OPS_MODEL_VERSION == "1.3.0"
     animals = [
         AnimalStartSpec(tag="Q0", sex="F", bucket="QUARANTINE", age_months=7, days_in_bucket=0),
         AnimalStartSpec(tag="Q5", sex="F", bucket="QUARANTINE", age_months=7, days_in_bucket=5),

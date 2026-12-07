@@ -874,6 +874,8 @@ const en = {
   "feeding.fattening": "fattening",
   "feeding.rotationNote":
     "{resting} switches {maintenance} → {flush} at day 10; {maleKids} {frameBuilder} → {fattening} at day 91.",
+  "feeding.rotationNoteStepUp":
+    "A male over 3 months moved into {maleKids} eats the {frameBuilder} mix for his first 14 days there, then the {fattening} mix.",
 
   // ---------- animal phenotype ----------
   "animals.coatColor": "Coat colour",
@@ -885,6 +887,13 @@ const en = {
   "animals.horned": "Horned",
   "animals.editPhenotype": "Edit phenotype",
   "animals.phenotypeSaved": "Phenotype saved.",
+  // decision-7-extras: a male kept for breeding is never suggested for sale.
+  "animals.retainAsSire.badge": "Kept for breeding",
+  "animals.retainAsSire.keep": "Keep for breeding",
+  "animals.retainAsSire.stop": "Stop keeping for breeding",
+  "animals.retainAsSire.keepBody":
+    "The app stops suggesting {tag} for sale. Move him to the Breeding pen when he is 12 months old and 25 kg; the dashboard reminds you.",
+  "animals.retainAsSire.stopBody": "{tag} can be suggested for sale again.",
   "animals.notRecorded": "Not recorded",
   "common.unknown": "Unknown",
   "charts.distribution": "Distribution: {items}",
@@ -1804,6 +1813,9 @@ const en = {
   // ui-bug-05: a typed tag in a purchase batch's B12-01 shape (an animal, a
   // kid, a batch's ear tags).
   "serverErrors.tagReserved": "Tags like B12-01 are reserved for purchase batches.",
+  // decision-7-extras: the kept-for-breeding refusals (a female, a female batch).
+  "serverErrors.retainAsSireMale": "Only a male can be kept for breeding.",
+  "serverErrors.sirePurposeMale": "Only a batch of males can be bought as breeding bucks.",
   "serverErrors.notAssigned": "This duty is not assigned to you.",
   "serverErrors.taskNotPending": "This duty is already closed.",
   "serverErrors.useLinkedForm": "Close this duty through its linked form.",
@@ -2814,6 +2826,7 @@ const en = {
   "purchases.detail.colDue": "Due",
   "purchases.detail.colTask": "Task",
   "purchases.detail.paginationLabel": "animals",
+  "purchases.detail.purposeSire": "Bought as breeding bucks",
   "purchases.dialog.title": "New purchase batch",
   "purchases.dialog.createAnimalsHint":
     "Animal stubs and the 45-day, 11-step quarantine protocol (arrival inspection → rest/electrolytes → deworm → liver tonic+AD3E → PPR → ET+TT → Goat Pox → FMD → day-13 fecal → day-30 fecal recheck → day-45 footbath/release) will be auto-created. ",
@@ -2821,6 +2834,10 @@ const en = {
     "With animal-stub creation off, this records only the batch and any purchase expense; it creates no quarantine protocol tasks. ",
   "purchases.dialog.expenseHint":
     "An ANIMAL_PURCHASE expense is booked when a total price is provided.",
+  // decision-7-extras: a male batch is for fattening (the default) or kept as sires.
+  "purchases.dialog.purpose": "What are they for?",
+  "purchases.dialog.purposeFattening": "Fattening for sale",
+  "purchases.dialog.purposeSire": "Breeding bucks to keep",
   "purchases.form.sectionTitle": "Batch details",
   "purchases.form.date": "Date *",
   "purchases.form.supplier": "Supplier",
@@ -3181,6 +3198,8 @@ const en = {
   "feeding.plan.sharedSegments": "shared across {count} segments",
   "feeding.plan.segmentAll": "all animals",
   "feeding.plan.segmentCreep": "creep band {band}",
+  // decision-7-extras: the males moved into Male kids, on their 14-day step-up.
+  "feeding.plan.segmentStepUp": "Moved in (first 14 days: step-up before the finisher)",
   "feeding.plan.doneSuffix": " · Done",
   "feeding.plan.done": "Done",
   "feeding.plan.col.bucket": "Bucket",

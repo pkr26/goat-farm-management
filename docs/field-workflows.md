@@ -148,12 +148,16 @@ batches"). Goats bought before this release keep their long B12-dc391be343a9-000
 they cannot be renamed yet.
 
 Bought goats leave quarantine on day 45 by sex: the duty reads "females to Foundation,
-males to Male kids" for a mixed batch, and the crew pens each group as it says. The Male
-kids pen's plan feeds a male over 3 months the 50:50 finisher from the day he arrives,
-twice the concentrate of the quarantine ration; the two-week 60:40 step-up for bought
-males is not in the app yet, so until it is, ask the vet how to step them up. A bought
-buck you keep for breeding stays in Male kids until he is 12 months and 25 kg, then moves
-to Breeding. A male bought before this release may still be in Foundation: the owner
+males to Male kids" for a mixed batch, and the crew pens each group as it says. Weigh each
+male as he is released, so his ration and his fattening record start from a real weight.
+The Male kids plan feeds a male over 3 months the 60:40 mix for his first 14 days there,
+on a line of its own ("Moved in (first 14 days: step-up before the finisher)"), then the
+50:50 finisher: his concentrate rises in two steps instead of doubling overnight. The vet
+and a nutritionist still have to confirm the 14 days ([Clinical sign-off](clinical-signoff.md)
+Q16). Buying bucks to keep? Choose "Breeding bucks to keep" on the batch form, or "Keep for
+breeding" on a male's page: the dashboard then never suggests him for sale, and suggests
+Breeding once he is 12 months and 25 kg. A kept buck stays in Male kids until then, then
+moves to Breeding. A male bought before this release may still be in Foundation: the owner
 moves him to Male kids (or Breeding) from his profile ([Deployment](deployment.md#bought-males-released-into-foundation-and-goats-stranded-in-quarantine)
 lists them).
 

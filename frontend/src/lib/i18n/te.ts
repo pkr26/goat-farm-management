@@ -912,6 +912,8 @@ const te: Partial<Record<MessageKey, string>> = {
   "feeding.fattening": "కొవ్వు పెంపు",
   "feeding.rotationNote":
     "{resting} 10వ రోజున {maintenance} → {flush} కు మారుతుంది; {maleKids} 91వ రోజున {frameBuilder} → {fattening} కు.",
+  "feeding.rotationNoteStepUp":
+    "3 నెలలు దాటిన మగ మేక {maleKids}కి కొత్తగా వస్తే, అక్కడ మొదటి 14 రోజులు {frameBuilder} దాణా, తర్వాత {fattening} దాణా.",
 
   // ---------- animal phenotype ----------
   "animals.coatColor": "వెంట్రుకల రంగు",
@@ -923,6 +925,13 @@ const te: Partial<Record<MessageKey, string>> = {
   "animals.horned": "కొమ్ములు",
   "animals.editPhenotype": "లక్షణాలు సవరించండి",
   "animals.phenotypeSaved": "లక్షణాలు సేవ్ అయ్యాయి.",
+  // decision-7-extras: సంతానోత్పత్తికి ఉంచిన మగ మేకను అమ్మకానికి సూచించరు.
+  "animals.retainAsSire.badge": "సంతానోత్పత్తికి ఉంచినది",
+  "animals.retainAsSire.keep": "సంతానోత్పత్తికి ఉంచండి",
+  "animals.retainAsSire.stop": "సంతానోత్పత్తికి ఉంచడం ఆపండి",
+  "animals.retainAsSire.keepBody":
+    "{tag}ను అమ్మకానికి సూచించడం యాప్ ఆపుతుంది. 12 నెలల వయసు, 25 కిలోల బరువు వచ్చినప్పుడు సంతానోత్పత్తి దొడ్డికి మార్చండి; డాష్‌బోర్డ్ గుర్తు చేస్తుంది.",
+  "animals.retainAsSire.stopBody": "{tag}ను మళ్లీ అమ్మకానికి సూచించవచ్చు.",
   "animals.notRecorded": "నమోదు లేదు",
   "common.unknown": "తెలియదు",
   "charts.distribution": "పంపిణీ: {items}",
@@ -1725,6 +1734,8 @@ const te: Partial<Record<MessageKey, string>> = {
   "serverErrors.sireLeftHerd":
     "{tag} {date}న మంద నుండి వెళ్లిపోయింది. ఆ రోజు కంటే ముందు తేదీ ఉన్న సంతానోత్పత్తులు మాత్రమే దాని పేరు మీద నమోదు చేయవచ్చు: సంతానోత్పత్తి తేదీ సరిచూడండి, లేదా సంతానోత్పత్తికి వాడిన మగ మేకను ఎంచుకోండి.",
   "serverErrors.tagReserved": "B12-01 లాంటి ట్యాగ్‌లు కొనుగోలు బ్యాచ్‌లకు మాత్రమే.",
+  "serverErrors.retainAsSireMale": "మగ మేకను మాత్రమే సంతానోత్పత్తికి ఉంచగలరు.",
+  "serverErrors.sirePurposeMale": "మగ మేకల బ్యాచ్‌నే సంతానోత్పత్తి మేకపోతులుగా కొనగలరు.",
   "serverErrors.notAssigned": "ఈ పని మీకు కేటాయించలేదు.",
   "serverErrors.taskNotPending": "ఈ పని ఇప్పటికే మూసివేయబడింది.",
   "serverErrors.useLinkedForm": "ఈ పనిని మూసివేయాలంటే దాని వివరాలు నమోదు చేయండి.",
@@ -2727,6 +2738,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "purchases.detail.colDue": "గడువు",
   "purchases.detail.colTask": "పని",
   "purchases.detail.paginationLabel": "మేకలు",
+  "purchases.detail.purposeSire": "సంతానోత్పత్తి మేకపోతులుగా కొన్నవి",
   "purchases.dialog.title": "కొత్త కొనుగోలు బ్యాచ్",
   "purchases.dialog.createAnimalsHint":
     "మేక స్టబ్‌లు మరియు 45-రోజుల, 11-దశల క్వారంటైన్ ప్రోటోకాల్ (రాక తనిఖీ → విశ్రాంతి/ఎలక్ట్రోలైట్లు → నులిపురుగుల మందు → లివర్ టానిక్+AD3E → PPR → ET+TT → మేకల మశూచి → FMD → 13వ రోజు మల పరీక్ష → 30వ రోజు మల పరీక్ష → 45వ రోజు పాద స్నానం/విడుదల) ఆటోమేటిక్‌గా సృష్టించబడతాయి. ",
@@ -2734,6 +2746,9 @@ const te: Partial<Record<MessageKey, string>> = {
     "మేక స్టబ్ సృష్టి ఆఫ్‌లో ఉన్నప్పుడు, ఇది బ్యాచ్ మరియు కొనుగోలు ఖర్చును మాత్రమే నమోదు చేస్తుంది; క్వారంటైన్ ప్రోటోకాల్ పనులు సృష్టించబడవు. ",
   "purchases.dialog.expenseHint":
     "మొత్తం ధర ఇస్తే మేక కొనుగోలు (ANIMAL_PURCHASE) ఖర్చు నమోదవుతుంది.",
+  "purchases.dialog.purpose": "వీటిని దేనికి కొన్నారు?",
+  "purchases.dialog.purposeFattening": "పెంచి మాంసానికి అమ్మడానికి",
+  "purchases.dialog.purposeSire": "సంతానోత్పత్తికి ఉంచే మేకపోతులు",
   "purchases.form.sectionTitle": "బ్యాచ్ వివరాలు",
   "purchases.form.date": "తేదీ *",
   "purchases.form.supplier": "సరఫరాదారు",
@@ -3093,6 +3108,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "feeding.plan.sharedSegments": "{count} విభాగాలకు ఉమ్మడిగా",
   "feeding.plan.segmentAll": "అన్ని మేకలు",
   "feeding.plan.segmentCreep": "క్రీప్ వయస్సు విభాగం {band}",
+  "feeding.plan.segmentStepUp": "కొత్తగా చేరినవి (మొదటి 14 రోజులు: దాణా క్రమంగా పెంచాలి)",
   "feeding.plan.doneSuffix": " · పూర్తైంది",
   "feeding.plan.done": "పూర్తైంది",
   "feeding.plan.col.bucket": "దొడ్డి",

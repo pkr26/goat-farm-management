@@ -17,7 +17,11 @@ import {
   useCreateBatchApiPurchasesNewPost,
   useListBatchesApiPurchasesGet,
 } from "@/api/generated/endpoints";
-import { PurchaseBatchInSex } from "@/api/generated/models";
+import {
+  PurchaseBatchInPurpose,
+  PurchaseBatchInSex,
+  PurchaseBatchOutPurpose,
+} from "@/api/generated/models";
 import { DataTableCard } from "@/components/data-table-card";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
@@ -164,6 +168,9 @@ const buildBatchSchema = (t: TFn, maxWeightKg: number) =>
       .min(1, t("purchases.validation.countMin"))
       .max(MAX_BATCH_COUNT, t("purchases.validation.countMax", { max: MAX_BATCH_COUNT })),
     sex: z.enum([PurchaseBatchInSex.F, PurchaseBatchInSex.M]),
+    // decision-7-extras: what a male batch is for (sent for a male batch
+    // only; FATTENING is the server's default).
+    purpose: z.enum([PurchaseBatchInPurpose.FATTENING, PurchaseBatchInPurpose.BREEDING_SIRE]),
     avg_age_months: optNum(
       z.number().min(0, t("purchases.validation.nonnegative")).max(MAX_AGE_MONTHS, t("purchases.validation.ageMax", { max: MAX_AGE_MONTHS })),
     ),
@@ -352,6 +359,11 @@ function BatchDetailDialog({
                   ? ` · ${formatMoney(detail.batch.total_price)}`
                   : ""}
               </p>
+              {detail.batch.purpose === PurchaseBatchOutPurpose.BREEDING_SIRE && (
+                <p data-testid="batch-purpose-sire" className="text-sm font-medium">
+                  {t("purchases.detail.purposeSire")}
+                </p>
+              )}
               {releasePenText && (
                 <p data-testid="batch-release-pen" className="text-sm font-medium">
                   {t("purchases.releasePen", { pen: releasePenText })}
@@ -574,10 +586,12 @@ function PurchasesPageContent({ perms }: { perms: PermissionsState }) {
       date: farmToday(),
       count: 1,
       sex: PurchaseBatchInSex.F,
+      purpose: PurchaseBatchInPurpose.FATTENING,
       create_animals: true,
     },
   });
   const wCreateAnimals = useWatch({ control, name: "create_animals" });
+  const wSex = useWatch({ control, name: "sex" });
   // z.coerce.number() types the pre-parse input as unknown; the field only
   // ever holds the numeric string the number input yields.
   const wCount = useWatch({ control, name: "count" }) as number | undefined;
@@ -605,6 +619,8 @@ function PurchasesPageContent({ perms }: { perms: PermissionsState }) {
               : null,
             count: values.count,
             sex: values.sex,
+            // decision-7-extras: only a male batch says what it is for.
+            ...(values.sex === PurchaseBatchInSex.M ? { purpose: values.purpose } : {}),
             avg_age_months: values.avg_age_months ?? null,
             avg_weight_kg: values.avg_weight_kg ?? null,
             individual_weights_kg:
@@ -628,6 +644,7 @@ function PurchasesPageContent({ perms }: { perms: PermissionsState }) {
           date: farmToday(),
           count: 1,
           sex: PurchaseBatchInSex.F,
+          purpose: PurchaseBatchInPurpose.FATTENING,
           create_animals: true,
         });
       } catch (err) {
@@ -676,6 +693,7 @@ function PurchasesPageContent({ perms }: { perms: PermissionsState }) {
       date: farmToday(),
       count: 1,
       sex: PurchaseBatchInSex.F,
+      purpose: PurchaseBatchInPurpose.FATTENING,
       create_animals: true,
     });
     setPendingBatch(null);
@@ -901,6 +919,12 @@ function PurchasesPageContent({ perms }: { perms: PermissionsState }) {
                       })}
                 </dd>
               </dl>
+              {pendingBatch.sex === PurchaseBatchInSex.M &&
+                pendingBatch.purpose === PurchaseBatchInPurpose.BREEDING_SIRE && (
+                  <p data-testid="purchase-review-purpose" className="text-sm font-medium">
+                    {t("purchases.detail.purposeSire")}
+                  </p>
+                )}
               {pendingBatch.create_animals && (
                 <p data-testid="purchase-review-release-pen" className="text-sm font-medium">
                   {t("purchases.releasePen", {
@@ -1056,6 +1080,48 @@ function PurchasesPageContent({ perms }: { perms: PermissionsState }) {
                   )}
                 />
               </div>
+              {wSex === PurchaseBatchInSex.M && (
+                // decision-7-extras: bucks bought to keep are never suggested
+                // for sale. "Fattening for sale" is the server's default.
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label id="purchase-purpose-label">{t("purchases.dialog.purpose")}</Label>
+                  <Controller
+                    control={control}
+                    name="purpose"
+                    render={({ field }) => (
+                      <div
+                        role="radiogroup"
+                        aria-labelledby="purchase-purpose-label"
+                        className="grid gap-2 sm:grid-cols-2"
+                      >
+                        {(
+                          [
+                            [PurchaseBatchInPurpose.FATTENING, "purchases.dialog.purposeFattening"],
+                            [PurchaseBatchInPurpose.BREEDING_SIRE, "purchases.dialog.purposeSire"],
+                          ] as const
+                        ).map(([value, labelKey]) => (
+                          <label
+                            key={value}
+                            className="flex cursor-pointer items-start gap-2 rounded-lg border p-2.5 text-left transition has-[input:checked]:border-primary"
+                          >
+                            <input
+                              type="radio"
+                              name={field.name}
+                              value={value}
+                              data-testid={`purchase-purpose-${value}`}
+                              checked={field.value === value}
+                              onChange={() => field.onChange(value)}
+                              onBlur={field.onBlur}
+                              className="mt-1 accent-primary"
+                            />
+                            <span className="text-sm">{t(labelKey)}</span>
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                  />
+                </div>
+              )}
               <div className="space-y-1.5">
                 <Label htmlFor="avg_age_months">{t("purchases.form.avgAge")}</Label>
                 <Input

@@ -24,6 +24,9 @@ from .tasks import TaskOut
 # ``ck_purchase_batches_transport_hours`` (0–240). Ten days in transit is
 # already extreme; a larger number is a data-entry slip, not a shipment.
 MAX_TRANSPORT_HOURS = 240
+# decision-7-extras: a female batch cannot be bought as breeding bucks. The
+# frontend maps this sentence (server-error-phrases.ts).
+SIRE_PURPOSE_NEEDS_MALES_DETAIL = "Only a batch of males can be bought as breeding bucks."
 
 
 class PurchaseBatchIn(StrictInputModel):
@@ -38,6 +41,11 @@ class PurchaseBatchIn(StrictInputModel):
     )
     count: StrictInt = Field(ge=1, le=MAX_BATCH_COUNT)
     sex: Literal["M", "F"] = "F"  # stub-animal sex (a bought buck is not a doe)
+    # decision-7-extras: what the batch is for. BREEDING_SIRE (males only)
+    # creates its animals kept for breeding (AnimalOut.retain_as_sire): the
+    # dashboard never suggests them for sale and, at the sire age and weight,
+    # suggests moving them to BREEDING.
+    purpose: Literal["FATTENING", "BREEDING_SIRE"] = "FATTENING"
     avg_age_months: (
         Annotated[
             float,
@@ -94,6 +102,14 @@ class PurchaseBatchIn(StrictInputModel):
         return self
 
     @model_validator(mode="after")
+    def _breeding_bucks_are_males(self) -> "PurchaseBatchIn":
+        """Only a batch of males is kept for breeding (the
+        ck_purchase_batches_purpose CHECK holds the same rule)."""
+        if self.purpose == "BREEDING_SIRE" and self.sex != "M":
+            raise ValueError(SIRE_PURPOSE_NEEDS_MALES_DETAIL)
+        return self
+
+    @model_validator(mode="after")
     def _ear_tags_need_stubs(self) -> "PurchaseBatchIn":
         """Ear tags without stub animals have nowhere to be written. Their
         count, blanks, reserved shape and duplicates are checked by the
@@ -118,6 +134,8 @@ class PurchaseBatchOut(BaseModel):
     avg_age_months: float | None
     avg_weight_kg: float | None
     total_price: float | None
+    # decision-7-extras: FATTENING or BREEDING_SIRE (bucks kept for breeding).
+    purpose: Literal["FATTENING", "BREEDING_SIRE"] = "FATTENING"
     notes: str | None
     created_at: dt.datetime
     created_by_id: int | None
