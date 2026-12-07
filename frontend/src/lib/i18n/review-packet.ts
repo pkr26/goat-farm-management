@@ -458,6 +458,11 @@ const CHANGED_UI_BUG_07 =
   "Kiddings card beside it (dashboard.kiddings.withheldTitle / withheldDescription, whose " +
   "wording these copy). No native speaker has read it.";
 const REWRITTEN_HFU_13 = "Rewritten in hfu-13 (CCPP/HS catch-up for a released batch); no native speaker has read it.";
+const CHANGED_HEALTH_FU_01 =
+  "Changed in health-fu-01: the catch-up round after release lists only the goats old enough " +
+  "for the round (a kid below its age gate is on none), so the note adds 'వయసు సరిపోయిన " +
+  "వాటికి' / 'వయసు సరిపోతే' (for those old enough / if it is old enough), as the open-round " +
+  "note already says 'వయసు సరిపోయిన మేకలు'. No native speaker has read it.";
 const KIDDING_WATCH_HEADING =
   "Heading 'పిల్లల గమనింపు' (watching the kids) for 'Kidding watch', while the duty chip says " +
   "'పిల్లల కోసం గమనింపు' (taskCategory.KIDDING_WATCH) and the owner's overview 'కిడ్డింగ్ వాచ్' " +
@@ -753,6 +758,8 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
   { key: "health.round.quarantineNoteOne", note: REWRITTEN_HFU_13 },
   { key: "health.round.quarantineNoteClosed", note: NEW_HFU_02 },
   { key: "health.round.quarantineNoteClosedOne", note: NEW_HFU_02 },
+  { key: "health.round.quarantineNoteClosed", watch: "వయసు సరిపోయిన వాటికి", note: CHANGED_HEALTH_FU_01 },
+  { key: "health.round.quarantineNoteClosedOne", watch: "వయసు సరిపోతే", note: CHANGED_HEALTH_FU_01 },
   { key: "health.round.quarantineNoteLater", note: NEW_HFU_02 },
   { key: "health.round.quarantineNoteLaterOne", note: NEW_HFU_02 },
   {

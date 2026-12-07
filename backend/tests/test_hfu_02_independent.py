@@ -13,10 +13,10 @@ aims at what a narrower test would miss:
 * batch animals a source round already listed (added by hand), dead batch
   animals, an open round's own age gate, an operator's own entry kept;
 * two batches, two farms, a MOVER (no health permission) releasing;
-* an open round asking the same dose taking the batch with no catch-up
-  round (hfu-13 re-baseline; the partial case, where both ask and credit
-  each other, is in test_hfu_13_release_catch_up.py), a merged two-source
-  catch-up recorded component by component;
+* the catch-up round and an open round asking the same dose crediting each
+  other (health-fu-01 restored this after hfu-13's D4 rule had left the
+  dose to the open round alone), a merged two-source catch-up recorded
+  component by component;
 * protocol-only rounds that owe nothing;
 * the release queueing behind the manual-duty mutex a round start holds, so
   a round declared concurrently still takes the batch;
@@ -828,15 +828,16 @@ async def test_a_mover_releases_and_the_joins_are_attributed_to_the_mover(
 # ---------------------------------------------------------------------------
 # What the catch-up round asks, and how it is recorded
 # ---------------------------------------------------------------------------
-async def test_an_open_round_asking_the_same_dose_takes_the_batch_with_no_catch_up(
+async def test_catch_up_and_an_open_round_asking_the_same_dose_credit_each_other(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A vet's CCPP camp duty is still open at release while the January CCPP
     round closed during quarantine: the release lists the batch in the camp
-    round. hfu-13 re-baseline (D4): the camp round now asks every released
-    animal for CCPP, so the release issues no catch-up round for it (before,
-    both duties asked the batch for one CCPP dose). One CCPP dose through the
-    camp round covers the batch, so nobody doses it twice."""
+    round and issues a catch-up round. One CCPP dose through the catch-up
+    round must count for the camp round too, so nobody doses the batch twice.
+    health-fu-01 re-baseline, back to hfu-02's expectation: hfu-13's D4 rule
+    issued no catch-up here (the camp round asked every released animal), so
+    a skip of the camp duty left nothing asking the batch for CCPP."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     await herd(client, headers, "ADULT", 2)
@@ -859,17 +860,16 @@ async def test_an_open_round_asking_the_same_dose_takes_the_batch_with_no_catch_
 
     await release(client, headers, monkeypatch, release_id, RELEASE_DUE)
 
-    assert await catch_ups(farm_id) == []
+    (catch_up,) = await catch_ups(farm_id)
     assert set(arrivals) <= set(await targets(camp))
     assert await asked_in_pen(client, headers, camp, "CCPP") == sorted([newcomer, *arrivals])
-    events = await dose_round(client, headers, camp, "CCPP", RELEASE_DUE + timedelta(days=1))
-    assert len(events) == 4
-    assert (await task_row(camp)).status == "DONE"
+    events = await dose_round(client, headers, catch_up.id, "CCPP", RELEASE_DUE + timedelta(days=1))
+    assert len(events) == 3
+    assert (await task_row(catch_up.id)).status == "DONE"
     camp_coverage = await coverage(camp)
-    assert {camp_coverage[(animal_id, "CCPP")] for animal_id in [newcomer, *arrivals]} == set(
-        events
-    )
-    assert await catch_ups(farm_id) == []
+    assert {camp_coverage[(animal_id, "CCPP")] for animal_id in arrivals} == set(events)
+    assert await asked_in_pen(client, headers, camp, "CCPP") == [newcomer]
+    assert (await task_row(camp)).status == "PENDING"
 
 
 async def test_two_closed_rounds_merge_into_one_catch_up_recorded_component_by_component(

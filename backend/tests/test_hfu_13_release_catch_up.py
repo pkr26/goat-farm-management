@@ -17,7 +17,10 @@ quarantine animals by the day it closed (a SKIPPED round, which the herd sat
 out too, by its snapshot day) and says a SKIPPED round leaves them to a later
 round. When an open whole-herd round declaring the component lists every
 released animal (last year's CCPP round still PENDING), the release joins
-them there and issues no second CCPP duty.
+them there and still issues the catch-up round (health-fu-01 re-baseline:
+hfu-13's D4 rule left the dose to that round alone, and a skip of it left
+the batch unasked until the next cycle); a dose recorded in either counts in
+both.
 
 Every business date is pinned through ``FarmCalendar`` (the farm's ``today``
 in every app module), snapshots through a pinned ``utcnow`` in
@@ -446,7 +449,8 @@ async def test_a_started_round_the_herd_skipped_leaves_the_batch_to_a_later_roun
 
 
 # ---------------------------------------------------------------------------
-# D4: last year's round still open asks the same dose
+# D4 (reverted by health-fu-01): last year's round still open asks the same
+# dose, and the catch-up round asks it too
 # ---------------------------------------------------------------------------
 @dataclass
 class TwoSeasons:
@@ -513,9 +517,15 @@ async def last_years_ccpp_round_still_open(
     [date(2026, 12, 20), BOUGHT],
     ids=["bought-before-this-years-round", "bought-while-this-years-round-was-open"],
 )
-async def test_an_open_round_asking_the_same_dose_takes_the_batch_without_a_second_ccpp_duty(
+async def test_an_open_round_asking_the_same_dose_takes_the_batch_and_the_catch_up_still_asks(
     client: httpx.AsyncClient, calendar: FarmCalendar, bought: date
 ) -> None:
+    """The release joins the batch to last year's open CCPP round, and
+    still issues the CCPP catch-up for this year's closed round.
+    health-fu-01 re-baseline: under hfu-13's D4 rule the open round took the
+    batch with no catch-up round, so a skip of that year-old overdue duty
+    left nothing asking the batch for CCPP until the next January
+    (test_health_fu_01_release_catch_up.py)."""
     seasons = await last_years_ccpp_round_still_open(client, calendar, bought)
     await release_batch(
         client, seasons.headers, calendar, seasons.farm_id, seasons.batch_id, RELEASED
@@ -526,21 +536,28 @@ async def test_an_open_round_asking_the_same_dose_takes_the_batch_without_a_seco
     for animal_id in seasons.arrivals:
         assert joined[animal_id].inclusion_reason == release_reason(seasons.batch_id)
     assert (await task_row(seasons.last_year)).status == "PENDING"
-    assert await catch_up_rounds(seasons.farm_id) == []
+    (catch_up,) = await catch_up_rounds(seasons.farm_id)
+    assert catch_up.title_args is not None
+    assert catch_up.title_args["components"] == ["CCPP"]
+    assert catch_up.title_args["source_task_ids"] == [seasons.this_year]
+    assert set(await targets(catch_up.id)) == set(seasons.arrivals)
     ccpp_duties = [
         task
         for task in await farm_tasks(seasons.farm_id)
         if task.status == "PENDING" and task.category == "VACCINE" and task.animal_id is None
     ]
-    assert [task.id for task in ccpp_duties] == [seasons.last_year]
+    assert [task.id for task in ccpp_duties] == sorted([seasons.last_year, catch_up.id])
 
 
-async def test_an_open_round_settles_only_its_own_component_of_a_merged_catch_up(
+async def test_an_open_round_settles_no_component_of_a_merged_catch_up(
     client: httpx.AsyncClient, calendar: FarmCalendar
 ) -> None:
-    """The open CCPP round takes the batch for CCPP; an ET + HS round that
-    closed during the quarantine still owes the batch HS, so the catch-up
-    asks HS alone and names only the round that gave it."""
+    """The open CCPP round takes the batch for CCPP; this year's CCPP round
+    and an ET + HS round both closed during the quarantine, so the catch-up
+    asks CCPP and HS and names both sources, at the more inclusive age gate
+    (CCPP's none). health-fu-01 re-baseline: under hfu-13's D4 rule the open
+    round settled CCPP and the catch-up asked HS alone, from the ET + HS
+    round only, gated at 4 months."""
     seasons = await last_years_ccpp_round_still_open(client, calendar, date(2026, 12, 20))
     calendar.day = date(2027, 1, 12)
     et_hs = await herd_round(
@@ -569,10 +586,10 @@ async def test_an_open_round_settles_only_its_own_component_of_a_merged_catch_up
 
     (catch_up,) = await catch_up_rounds(seasons.farm_id)
     assert catch_up.title_args is not None
-    assert catch_up.title_args["components"] == [HS]
-    assert catch_up.title_args["source_task_ids"] == [et_hs]
-    assert catch_up.title_args["min_age_months"] == 4
-    assert await required_components(catch_up.id) == [HS]
+    assert catch_up.title_args["components"] == ["CCPP", HS]
+    assert catch_up.title_args["source_task_ids"] == sorted([seasons.this_year, et_hs])
+    assert catch_up.title_args["min_age_months"] is None
+    assert await required_components(catch_up.id) == ["CCPP", HS]
     assert set(await targets(catch_up.id)) == set(seasons.arrivals)
     assert set(seasons.arrivals) <= set(await targets(seasons.last_year))
 

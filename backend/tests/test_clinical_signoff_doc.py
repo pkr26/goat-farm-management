@@ -1486,3 +1486,32 @@ def test_q14_states_the_pregnant_arrival_rules_the_code_applies() -> None:
         f"the quarantine amount gave {before} kg, after three days without grain"
     ) in options
     assert stover == 0.85 and old_amount == 1.15
+
+
+def test_q7_says_an_open_round_and_the_catch_up_both_ask_and_what_closed_means() -> None:
+    """health-fu-01. hfu-13's D4 rule left a vaccine to an open whole-herd
+    round that asked every released animal for it, with no catch-up round;
+    when that round was last year's, still open for one straggler, a skip
+    left the batch unasked until the next cycle. The release now issues the
+    catch-up all the same, so Q7 and domain.md say both duties ask and one
+    dose counts for both. The source rule reads the day the round closed in
+    the app, so both say a round dosed before the arrival but recorded after
+    it counts as open on the arrival day."""
+    current = decision_fields("Q7")["Current behaviour"]
+    domain = squash((DOCS / "domain.md").read_text(encoding="utf-8"))
+    for page, text in (("Q7", current), ("domain.md", domain)):
+        assert "is left to that round instead of a" not in text, page
+        assert "already asks every released animal for" not in text, page
+    assert (
+        "If an open whole-herd round (for example last year's, still open) also lists the "
+        "batch, both duties ask, and a dose recorded in either counts for both."
+    ) in current
+    closed_means = (
+        "so a round dosed before the arrival but recorded after it counts as open on the "
+        "arrival day: an early ask, never a missed one."
+    )
+    assert "Closed means the day the round's last dose was recorded in the app" in current
+    assert closed_means in current
+    assert "also lists the batch, both duties ask, and a dose recorded in either" in domain
+    assert "the day the round's last dose was recorded in the app" in domain
+    assert closed_means in domain

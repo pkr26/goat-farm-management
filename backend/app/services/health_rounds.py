@@ -27,13 +27,16 @@ arrival, or open on its arrival and closed before the release, hfu-13) and
 closed DONE has given the herd a dose the batch never had: for what the
 protocol does not give (CCPP, HS as seeded) the release issues one
 herd-level catch-up round (QUARANTINE_CATCH_UP_ROUND_KEY) listing only that
-batch's animals, unless an open whole-herd round already asks every
-released animal for it (last year's round still PENDING). Without it a
-batch that sat out the 1 January CCPP or 1 May ET + HS round waited a year
-for the dose. Young-stock course rounds are left alone (next month's course
-round takes released stock), as are SKIPPED rounds (the herd skipped the
-dose too) and rounds declared and closed before the batch arrived (any
-later purchase waits for the next cycle).
+batch's animals. Without it a batch that sat out the 1 January CCPP or
+1 May ET + HS round waited a year for the dose. An open whole-herd round
+that also lists the batch (last year's, still PENDING for one straggler)
+does not replace it (health-fu-01): nothing ties that round to the source's
+cycle, and a skip of it would leave the batch unasked until the next one.
+Both duties ask, and a dose recorded in either counts in the other
+(credit_open_rounds). Young-stock course rounds are left alone (next
+month's course round takes released stock), as are SKIPPED rounds (the
+herd skipped the dose too) and rounds declared and closed before the batch
+arrived (any later purchase waits for the next cycle).
 
 Departures (hfu-07, leave_open_rounds). An animal that dies, is sold or is
 culled leaves every open herd round that still asks it for a dose: the
@@ -1509,18 +1512,18 @@ async def add_released_animals_to_open_rounds(
       animal gave the herd a dose the batch never had. One herd-level
       catch-up round per release asks the components the protocol never
       gives (CCPP, HS) of the batch's animals outside quarantine that such a
-      round did not list, gated like its source round. A component an open
-      whole-herd round now asks every released animal for (just listed
-      above, or listed before and not excluded: last year's CCPP round still
-      PENDING) is left to that round instead of a second duty asking the
-      batch for the same dose; one that asks only some of them leaves the
-      component owed, and a dose recorded in either round counts in both
-      (credit_open_rounds). It is due on ``release_day`` and
-      pre-credited; nothing is issued when nothing is owed or nobody passes
-      the gate, and never twice for a batch. Before hfu-13 only a round
-      declared after the arrival counted: a batch bought while the 1 January
-      CCPP round was still open got its CCPP only if the herd was still
-      being dosed at release.
+      round did not list, gated like its source round. An open whole-herd
+      round that also lists them (just listed above, or listed before: last
+      year's CCPP round still PENDING) leaves the component owed all the
+      same (health-fu-01): that round may be skipped as an overdue duty, and
+      a skip asks nothing again. Both duties then ask, each names the other
+      on the animal's row (other_rounds_asking), and a dose recorded in
+      either counts in the other (credit_open_rounds). It is due on
+      ``release_day`` and pre-credited; nothing is issued when nothing is
+      owed or nobody passes the gate, and never twice for a batch. Before
+      hfu-13 only a round declared after the arrival counted: a batch
+      bought while the 1 January CCPP round was still open got its CCPP
+      only if the herd was still being dosed at release.
 
     Lock order: the caller holds the batch's ANIMAL rows and the release
     TASK (and the per-farm manual-duty queue mutex, taken first by the
@@ -1532,9 +1535,6 @@ async def add_released_animals_to_open_rounds(
     if not released:
         return []
     completed: list[Task] = []
-    # hfu-13 (D4): per component, the released animals an open whole-herd
-    # round declaring it now lists (and has not excluded).
-    asked_by_open_rounds: dict[str, set[int]] = {}
     candidate_ids = list(
         (
             await db.execute(
@@ -1625,25 +1625,6 @@ async def add_released_animals_to_open_rounds(
                     )
                 ).scalars()
             )
-            # Who this round now asks among the released: those just added
-            # and those listed before (a vet-ordered addition during
-            # quarantine) that the round has not excluded.
-            listed_here = set(
-                (
-                    await db.execute(
-                        select(HealthRoundTarget.animal_id).where(
-                            HealthRoundTarget.task_id == task.id,
-                            HealthRoundTarget.animal_id.in_(released),
-                            ~exists().where(
-                                HealthRoundExclusion.task_id == HealthRoundTarget.task_id,
-                                HealthRoundExclusion.animal_id == HealthRoundTarget.animal_id,
-                            ),
-                        )
-                    )
-                ).scalars()
-            )
-            for component in round_.required_components:
-                asked_by_open_rounds.setdefault(component, set()).update(listed_here)
             if not added:
                 continue
             await precredit_round_coverage(
@@ -1657,9 +1638,7 @@ async def add_released_animals_to_open_rounds(
             )
             if await round_is_complete(db, round_):
                 completed.append(task)
-    catch_up = await _issue_quarantine_catch_up_round(
-        db, farm_id, batch_id, released, release_day, asked_by_open_rounds
-    )
+    catch_up = await _issue_quarantine_catch_up_round(db, farm_id, batch_id, released, release_day)
     if catch_up is not None:
         catch_up_round = await db.get(HealthRound, catch_up.id)
         if catch_up_round is not None and await round_is_complete(db, catch_up_round):
@@ -1673,7 +1652,6 @@ async def _issue_quarantine_catch_up_round(
     batch_id: int,
     released: Sequence[int],
     release_day: date,
-    asked_by_open_rounds: dict[str, set[int]],
 ) -> Task | None:
     """The catch-up round of add_released_animals_to_open_rounds, if owed.
 
@@ -1686,11 +1664,6 @@ async def _issue_quarantine_catch_up_round(
     batch gets the dose. A round declared and closed before the arrival
     gave the herd its dose before the batch came: the batch waits for the
     next cycle, like any later purchase. A SKIPPED round is never a source.
-
-    ``asked_by_open_rounds`` maps a component to the released animals an
-    open whole-herd round declaring it lists after the release's joins: a
-    component every released animal is so asked for is left to that round
-    (hfu-13, D4), and a source owing nothing else is not a source.
     """
     already = (
         await db.execute(
@@ -1759,10 +1732,6 @@ async def _issue_quarantine_catch_up_round(
     if not sources:
         return None
     released_set = set(released)
-    # D4: a component an open round now asks every released animal for.
-    left_to_open_rounds = {
-        component for component, asked in asked_by_open_rounds.items() if asked >= released_set
-    }
     listed: dict[int, set[int]] = {}
     for task_id, animal_id in (
         await db.execute(
@@ -1780,7 +1749,7 @@ async def _issue_quarantine_catch_up_round(
         missing = [
             name
             for name in round_.required_components
-            if name not in QUARANTINE_PROTOCOL_PROGRAMMES and name not in left_to_open_rounds
+            if name not in QUARANTINE_PROTOCOL_PROGRAMMES
         ]
         if not missing or listed.get(task.id, set()) >= released_set:
             continue

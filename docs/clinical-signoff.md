@@ -491,13 +491,16 @@ catch-up round on the board on release day for what the protocol does not give (
 listing only the batch's animals past that round's age gate (hfu-02, the first option
 below). Ran while they were on the farm means declared (farm-local snapshot date) on or
 after their arrival, or declared earlier and still open on the arrival day, closing on or
-after it (hfu-13). A round declared and closed before they arrived gives them nothing: they
-wait for its next cycle, like any later purchase. A vaccine an open whole-herd round
-already asks every released animal for (last year's CCPP round still open) is left to that
-round instead of a second duty. Example: a batch bought on 20 December sits out the
-1 January CCPP round; if that round is still open on 2 February the release lists the
-batch in it, and if it closed on 10 January the release puts a CCPP catch-up round on the
-board on 2 February, 5 days after the day-40 FMD dose. Worked example for a batch bought
+after it (hfu-13). Closed means the day the round's last dose was recorded in the app (or
+the last animal it still asked was excluded), so a round dosed before the arrival but
+recorded after it counts as open on the arrival day: an early ask, never a missed one. A
+round declared and closed before they arrived gives them nothing: they wait for its next
+cycle, like any later purchase. If an open whole-herd round (for example last year's,
+still open) also lists the batch, both duties ask, and a dose recorded in either counts for
+both. Example: a batch bought on 20 December sits out the 1 January CCPP round; if that
+round is still open on 2 February the release lists the batch in it, and if it closed on
+10 January the release puts a CCPP catch-up round on the board on 2 February, 5 days after
+the day-40 FMD dose. Worked example for a batch bought
 while the round is open: the CCPP round is declared on 1 January 2027, a batch is bought on
 5 January, the herd's last dose closes the round on 10 January, and the batch is released
 on 19 February: the release puts a CCPP catch-up round on the board on 19 February.

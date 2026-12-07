@@ -290,18 +290,22 @@ vaccination or deworming duty chooses it.
   farm means declared (its snapshot date, farm time) on or after the batch's arrival, or
   declared earlier but still open on the arrival day and closed (farm time) on or after
   it (hfu-13): how fast the herd was dosed must not decide whether the batch gets the
-  dose. The release then puts one catch-up round on the duty board, due that day
+  dose. Closed means the day the round's last dose was recorded in the app (or the last
+  animal it still asked was excluded), so a round dosed before the arrival but recorded
+  after it counts as open on the arrival day: an early ask, never a missed one. The
+  release then puts one catch-up round on the duty board, due that day
   (`quarantine_release_catch_up_round`, "Catch-up after quarantine (batch #N)"). It asks
   only for what the protocol does not give (CCPP, HS as seeded), and only the batch's
   animals that round did not list, past that round's age gate (ET + HS: 4 months).
   Example: the CCPP round is declared on 1 January, a batch is bought on 5 January, the
   herd's last dose closes the round on 10 January, and the batch is released on
-  19 February: the release puts a CCPP catch-up round on the board on 19 February. A
-  vaccine an open whole-herd round already asks every released animal for (last year's
-  CCPP round still open, which the release joins) is left to that round instead of a
-  second duty asking the batch for the same dose; if that round asks only some of them,
-  the catch-up round still asks for it, and a dose recorded in either round counts in
-  both. A batch gets at most one such round, and a replayed release adds nothing.
+  19 February: the release puts a CCPP catch-up round on the board on 19 February. If
+  an open whole-herd round (for example last year's CCPP round, still open for one
+  animal never dosed, which the release joins) also lists the batch, both duties ask,
+  and a dose recorded in either counts for both (`credit_open_rounds`); each round's row
+  names the other (also asked by), so give it once. The catch-up round is issued all the
+  same (health-fu-01): skipping that overdue round must not leave the batch unasked until
+  the next cycle. A batch gets at most one such round, and a replayed release adds nothing.
   Nothing is caught up for a SKIPPED round (the herd skipped it too), for a round
   declared and closed before the batch arrived (they wait for the next cycle, like any
   later purchase), or for a young-stock course round (the next month's course round
@@ -309,8 +313,8 @@ vaccination or deworming duty chooses it.
   The round panel's note says which case applies (`quarantine_joins_on_release` on the
   progress read): an open whole-herd round takes them on release (those old enough for
   it), or, if it closes first, the release puts a catch-up round on the board; a DONE or
-  VERIFIED one points to the catch-up round and counts the batches bought by the day it
-  closed; a SKIPPED, young-stock or catch-up round leaves them to a later round. Their
+  VERIFIED one points to the catch-up round, for those old enough, and counts the
+  batches bought by the day it closed; a SKIPPED, young-stock or catch-up round leaves them to a later round. Their
   protocol's single FMD, ET+TT or Goat Pox dose needs a booster on the date the animal's schedule
   page shows (the dose plus the template's booster interval, 3.5 weeks as seeded: about
   day 45 of quarantine for ET+TT, day 55 for Goat Pox, day 65 for FMD). Until that date

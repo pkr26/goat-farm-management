@@ -18,9 +18,10 @@ the progress read) and aims at what the implementer's own tests leave out:
 * a source round that listed one batch animal by the vet's order;
 * a SKIPPED round with a batch bought after its snapshot;
 * D4: an open round of another programme settles nothing; an open round
-  that already lists every batch animal (the vet's additions) settles the
-  vaccine although the release adds no one; an open ET + HS round that
-  leaves a young kid out still leaves HS owed, and one dose counts in both;
+  that already lists every batch animal (the vet's additions) settles
+  nothing either (health-fu-01 re-baseline: under D4 it settled the
+  vaccine); an open ET + HS round that leaves a young kid out still leaves
+  HS owed, and one dose counts in both;
 * repeated cadence sweeps after the release;
 * the herd's last dose closing a round declared before the arrival while
   the release waits behind it on the round's row.
@@ -518,7 +519,8 @@ async def test_a_round_skipped_after_a_purchase_promises_nothing_and_owes_nothin
 
 
 # ---------------------------------------------------------------------------
-# D4: what an open round settles, and what it does not
+# D4: what an open round settles, and what it does not (health-fu-01: an
+# open round settles nothing; the catch-up asks and one dose counts in both)
 # ---------------------------------------------------------------------------
 async def test_an_open_round_of_another_programme_settles_no_ccpp(
     client: httpx.AsyncClient, calendar: FarmCalendar
@@ -566,13 +568,15 @@ async def last_years_ccpp_round(
     return adults, last_year
 
 
-async def test_an_open_round_the_vet_already_listed_the_batch_on_settles_ccpp(
+async def test_an_open_round_the_vet_already_listed_the_batch_on_still_leaves_the_catch_up(
     client: httpx.AsyncClient, calendar: FarmCalendar
 ) -> None:
     """The vet put all three batch animals on last year's still-open CCPP
     round during the quarantine. The release adds no one there (all listed),
-    yet that round still asks each of them for CCPP, so this year's round,
-    closed during the quarantine, owes no second CCPP duty."""
+    and that round still asks each of them for CCPP; this year's round,
+    closed during the quarantine, still gets its CCPP catch-up round, so a
+    skip of last year's overdue round cannot leave the batch unasked.
+    health-fu-01 re-baseline: under hfu-13's D4 rule no catch-up was issued."""
     calendar.day = date(2026, 1, 1)
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
@@ -597,7 +601,11 @@ async def test_an_open_round_the_vet_already_listed_the_batch_on_settles_ccpp(
     # Still the vet's additions: the release had no one left to add.
     for animal_id in arrivals:
         assert listed[animal_id].inclusion_reason != release_reason(batch_id)
-    assert await catch_up_rounds(farm_id) == []
+    (catch_up,) = await catch_up_rounds(farm_id)
+    assert catch_up.title_args is not None
+    assert catch_up.title_args["components"] == ["CCPP"]
+    assert catch_up.title_args["source_task_ids"] == [this_year]
+    assert set(await targets(catch_up.id)) == set(arrivals)
     assert (await task_row(last_year)).status == "PENDING"
 
 

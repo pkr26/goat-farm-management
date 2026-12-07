@@ -63,7 +63,9 @@ const baseRound = {
 // The spec's copy, verbatim (hfu-02 EXPECTED (c)). hfu-13 re-baseline: the
 // open-round copy is hfu-13's (STRINGS): only those old enough join, and
 // only while the round is still open at release; a round that closed first
-// is caught up instead. The closed-round copy is unchanged.
+// is caught up instead. health-fu-01 re-baseline: the closed-round copy
+// adds "for those old enough" (a kid below the round's age gate is on no
+// catch-up round).
 const SPEC = {
   openEn: (count: number) =>
     `${count} animals in purchase-batch quarantine are not on this list: their batch's 45-day schedule vaccinates them. If this round is still open when the batch is released, those old enough join it automatically and their quarantine doses are counted; if it has closed by then, the release puts a catch-up round on the duty board for any CCPP or HS this round gave. Do not add them before release.`,
@@ -74,9 +76,9 @@ const SPEC = {
   openOneTe:
     "కొనుగోలు బ్యాచ్ క్వారంటైన్‌లో ఉన్న 1 మేక ఈ లిస్టులో లేదు: దానికి బ్యాచ్ 45 రోజుల షెడ్యూల్ ప్రకారం టీకాలు వేస్తారు. బ్యాచ్ విడుదలయ్యే నాటికి ఈ రౌండ్ ఇంకా తెరిచి ఉంటే, వయసు సరిపోతే అది ఇందులో ఆటోమేటిక్‌గా చేరుతుంది, క్వారంటైన్ మోతాదులు లెక్కలోకి వస్తాయి; అప్పటికే రౌండ్ ముగిసి ఉంటే, ఈ రౌండ్ వేసిన CCPP లేదా HS కోసం విడుదల రోజున ఒక క్యాచ్-అప్ రౌండ్ పనుల బోర్డులో వస్తుంది. విడుదలకు ముందు దాన్ని చేర్చకండి.",
   closedEn: (count: number) =>
-    `${count} animals in purchase-batch quarantine were not on this list: their batch's schedule vaccinates them. If this round gave a vaccine their schedule does not give (CCPP, HS), their release puts a catch-up round on the duty board.`,
+    `${count} animals in purchase-batch quarantine were not on this list: their batch's schedule vaccinates them. If this round gave a vaccine their schedule does not give (CCPP, HS), their release puts a catch-up round on the duty board for those old enough.`,
   closedTe: (count: number) =>
-    `కొనుగోలు బ్యాచ్ క్వారంటైన్‌లో ఉన్న ${count} మేకలు ఈ లిస్టులో లేవు: వాటికి బ్యాచ్ షెడ్యూల్ ప్రకారం టీకాలు వేస్తారు. షెడ్యూల్‌లో లేని టీకా (CCPP, HS) ఈ రౌండ్‌లో వేసి ఉంటే, అవి విడుదలైనప్పుడు ఒక క్యాచ్-అప్ రౌండ్ పనుల బోర్డులో వస్తుంది.`,
+    `కొనుగోలు బ్యాచ్ క్వారంటైన్‌లో ఉన్న ${count} మేకలు ఈ లిస్టులో లేవు: వాటికి బ్యాచ్ షెడ్యూల్ ప్రకారం టీకాలు వేస్తారు. షెడ్యూల్‌లో లేని టీకా (CCPP, HS) ఈ రౌండ్‌లో వేసి ఉంటే, అవి విడుదలైనప్పుడు, వయసు సరిపోయిన వాటికి ఒక క్యాచ్-అప్ రౌండ్ పనుల బోర్డులో వస్తుంది.`,
 };
 
 function renderPanel(payload: Record<string, unknown>, language: "en" | "te" = "en") {
