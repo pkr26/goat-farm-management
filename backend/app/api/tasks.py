@@ -108,9 +108,11 @@ FORM_LINKED_TASK_CATEGORIES = frozenset(
 )
 
 # The monthly herd weighing round (services/cadence.py
-# ``monthly_weighing_round``) closes on weights, not on a bare Done: it
+# ``monthly_weighing_round``), and since duties-fu-03 any manual herd-level
+# WEIGHING duty, closes on weights, not on a bare Done: it
 # completes only once the farm holds at least one weight dated from this many
-# days before the round's due date up to today. The lead takes a farm that
+# days before the round's due date up to today (before today instead, for a
+# one-off manual duty closed ahead of its due date). The lead takes a farm that
 # weighs a few days before the sweep issues the round. Skipping with a reason
 # stays open, so a farm with a broken scale closes the round honestly.
 WEIGHING_EVIDENCE_LEAD_DAYS = 7
@@ -389,10 +391,11 @@ async def _batch_has_active_animal(db: AsyncSession, farm: Farm, purchase_batch_
 
 
 def _is_herd_weighing_round(task: Task) -> bool:
-    """The generated herd-level weighing round (no animal, no purchase batch)."""
+    """A herd-level weighing duty (no animal, no purchase batch): the monthly
+    round the cadence sweep issues, or a manual one (duties-fu-03). A manual
+    duty weighing one animal is not bound to the farm's weights."""
     return (
-        task.auto_generated
-        and task.category == TaskCategory.WEIGHING.value
+        task.category == TaskCategory.WEIGHING.value
         and task.animal_id is None
         and task.purchase_batch_id is None
     )
@@ -403,18 +406,26 @@ async def _farm_has_round_weights(db: AsyncSession, farm: Farm, task: Task) -> b
 
     The window runs from WEIGHING_EVIDENCE_LEAD_DAYS before the round's due
     date through the farm's today, so an overdue round takes weights recorded
-    after its due date. This is an evidence floor (one weight), not a
-    coverage check. The probe is tenant-scoped by farm_id and lock-free: no
+    after its due date. A one-off manual duty may be closed before its due
+    date (complete() fences only generated and repeating duties), so the
+    window starts from the earlier of the due date and today: a duty weighed
+    ten days early takes the weights of the last WEIGHING_EVIDENCE_LEAD_DAYS
+    instead of an empty window no weight could ever fill. The generated round
+    and repeating occurrences reach this check only once due, where the
+    earlier date is the due date. This is an evidence floor (one weight), not
+    a coverage check. The probe is tenant-scoped by farm_id and lock-free: no
     API route or retention pass deletes a weight record, so one seen here
     stays.
     """
+    farm_today = today(farm.timezone)
+    window_start = min(task.due_date, farm_today) - timedelta(days=WEIGHING_EVIDENCE_LEAD_DAYS)
     probe = (
         await db.execute(
             select(WeightRecord.id)
             .where(
                 WeightRecord.farm_id == farm.id,
-                WeightRecord.date >= task.due_date - timedelta(days=WEIGHING_EVIDENCE_LEAD_DAYS),
-                WeightRecord.date <= today(farm.timezone),
+                WeightRecord.date >= window_start,
+                WeightRecord.date <= farm_today,
             )
             .limit(1)
         )
@@ -991,10 +1002,12 @@ async def complete(
             farm.timezone
         ):
             raise lifecycle_conflict(detail="This duty is not due yet")
-        # The herd weighing round records weights: a bare Done with none
+        # A herd weighing duty records weights: a bare Done with none
         # recorded would close it with weight_records unchanged, so rations,
         # the 22 kg doeling and 24 kg sale lines keep reading old weights.
         # Skip (with a reason) remains the honest close when it cannot be done.
+        # The tablet answers this refusal with its own sentence (hand the
+        # weigh sheet to the manager), since it has no animal pages.
         if _is_herd_weighing_round(task) and not await _farm_has_round_weights(db, farm, task):
             raise lifecycle_conflict(detail=WEIGHING_NEEDS_WEIGHTS_DETAIL)
         try:

@@ -1754,6 +1754,10 @@ const en = {
   // frontend-02: a refusal the board has no sentence for; {code} is E and
   // the HTTP status (E409). The server's own words stay on the receipt.
   "worker.unknownError": "Not saved — tell the manager ({code})",
+  // duties-fu-03: the weighing round refused for missing weights. The tablet
+  // has no animal pages, so the weigh sheet goes to the manager.
+  "worker.weighingNeedsWeights":
+    "No weights are recorded for this round yet. Give the weigh sheet to the manager; after the weights are entered, tap Done again. If nobody could weigh, tell the manager.",
   "worker.staleBoard": "Could not refresh duties. Showing the board last checked {date}. Actions remain available and are saved on this tablet for server reconciliation.",
   "worker.staleActionSuffix": "saved against the last checked board",
   "worker.dutyDiscarded": "Shift or farm changed — this saved duty was not sent.",

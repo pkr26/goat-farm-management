@@ -262,7 +262,14 @@ vaccination or deworming duty chooses it.
   weighing round has no target list, but it completes
   only once the farm holds a weight dated from 7 days before its due date up to today;
   until then `POST /api/tasks/{id}/complete` answers 409, and skipping it with a reason
-  stays open (duties-fu-01).
+  stays open (duties-fu-01). The same holds for a manual herd-level `WEIGHING` duty (no
+  animal, no purchase batch); a one-off one closed before its due date takes a weight dated
+  from 7 days before today, since its due date's window would still be empty. A weighing
+  duty linked to one animal still closes with a bare Done (duties-fu-03). The worker tablet,
+  which has no animal pages, answers that 409 with its own sentence: give the weigh sheet to
+  the manager, then tap Done again. That second
+  Done retries the refused Done's review receipt with its original `Idempotency-Key`
+  (`retryWorkerReviewReceiptFor`); every other review receipt still refuses a fresh action.
 - **Feed reorder reminder** (feeding-05): an ingredient is *low* while an alert level is
   set and its stock is strictly below it (`FeedInventory.below_reorder_level`; the stock
   page, the duty and the `FEED_REORDER` SMS share this one rule). New ingredients carry

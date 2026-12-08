@@ -35,7 +35,9 @@ export const REVIEW_PACKET_PATH = "docs/i18n/telugu-review-packet.md";
 
 /** The serverErrors sentences of the health and duty refusals: what a worker
  * reads when the server refuses a health record, a herd-round change or a
- * duty action (lib/server-error-phrases.ts maps the backend's wording here). */
+ * duty action (lib/server-error-phrases.ts maps the backend's wording here),
+ * and the tablet's own sentence for a refusal it answers differently
+ * (duties-fu-03: worker.weighingNeedsWeights, beside the web board's). */
 export const NATIVE_REVIEW_REFUSAL_KEYS: readonly MessageKey[] = [
   // Health records and herd rounds.
   "serverErrors.quarantineRoundAddition",
@@ -54,6 +56,9 @@ export const NATIVE_REVIEW_REFUSAL_KEYS: readonly MessageKey[] = [
   "serverErrors.useLinkedForm",
   "serverErrors.notDueYet",
   "serverErrors.weighingNeedsWeights",
+  // duties-fu-03: the tablet's answer to the same refusal (no animal pages
+  // there: the weigh sheet goes to the manager).
+  "worker.weighingNeedsWeights",
   "serverErrors.alreadyTerminal",
   // frontend-02: the herd, feed and account refusals the server names with a
   // reason code and its parameters.
@@ -596,6 +601,10 @@ const NEW_HEALTH_FU_03 =
 const ET_SAME_WORD =
   "'ET' stays in Latin letters, as in taskGen.pre_kidding_vaccine and the herd-round ET + HS " +
   "titles; if the crew says it another way (ఎంటిరోటాక్సిమియా), change every ET row together.";
+
+const NEW_DUTIES_FU_03 =
+  "New in duties-fu-03 (the tablet's answer to a weighing round refused because no weight is " +
+  "recorded yet); no native speaker has read it.";
 
 const FEED_REORDER_FU_01 =
   "Shown under a Buy feed duty the app closed by itself, on the Farm Manager's Completed " +
@@ -1846,6 +1855,19 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       "option is 'పెంచి అమ్మడానికి' (to raise and sell).",
   },
   {
+    key: "worker.weighingNeedsWeights",
+    watch: "బరువుల కాగితాన్ని",
+    note:
+      `${NEW_DUTIES_FU_03} The Animal Mover reads it on the tablet after tapping Done on the ` +
+      "weigh-day round. He must take from it: 'the weights are not in the app yet; give the " +
+      "paper weigh sheet to the manager and tap ‘పూర్తయింది’ again once they are entered; if " +
+      "nobody could weigh, tell the manager', never 'skip the round'. 'బరువుల కాగితం' (the weigh " +
+      "sheet) is a coined phrase: if the crew says it another way (for example 'బరువుల షీట్'), " +
+      "use their word. ‘పూర్తయింది’ is the Done button's label (worker.complete): change this " +
+      "sentence with it. 'తూకం వేయలేకపోతే' (could not weigh) sits beside బరువు (weight): check " +
+      "that both read naturally.",
+  },
+  {
     key: "serverErrors.sirePurposeMale",
     watch: "మేకపోతులుగా",
     note:
@@ -1921,7 +1943,8 @@ export function reviewSections(): readonly Section[] {
       title: "Health and duty refusals",
       about:
         "What the worker reads when the server refuses a health record, a herd-round change or a " +
-        "duty action (serverErrors.*).",
+        "duty action (serverErrors.*), and the tablet's own sentence for a weighing round with " +
+        "no weights yet (worker.weighingNeedsWeights).",
       rows: NATIVE_REVIEW_REFUSAL_KEYS.map(catalogRow),
     },
     {

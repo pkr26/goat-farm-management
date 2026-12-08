@@ -442,6 +442,35 @@ WHERE l.status = 'DONE' AND l.category = 'CLEANING' AND l.completed_at IS NOT NU
       <= DATE '9999-12-31' - l.recur_days;
 ```
 
+In the same session, count the recurring series that no completion can continue. Only the
+latest occurrence of a series continues it (duties-01): when a later occurrence is already
+closed (`DONE`, `VERIFIED` or `SKIPPED`), completing or skipping an earlier pending one
+adds no next occurrence. A series whose latest pending occurrence has a later closed one
+and no later pending one therefore stops after that pending occurrence, with no notice.
+The query is read-only and changes nothing; expect 0, and share any other count with the
+owner, who re-creates each such duty as a new repeating duty:
+
+```sql
+WITH latest_pending AS (
+    SELECT DISTINCT ON (t.farm_id, t.recurring_series_id)
+           t.farm_id, t.recurring_series_id, t.due_date
+    FROM tasks t
+    WHERE t.recurring_series_id IS NOT NULL AND t.recur_days IS NOT NULL
+      AND t.status = 'PENDING'
+    ORDER BY t.farm_id, t.recurring_series_id, t.due_date DESC, t.id DESC
+)
+SELECT count(*)
+FROM latest_pending p
+WHERE EXISTS (
+        SELECT 1 FROM tasks c
+        WHERE c.farm_id = p.farm_id AND c.recurring_series_id = p.recurring_series_id
+          AND c.due_date > p.due_date AND c.status IN ('DONE', 'VERIFIED', 'SKIPPED'))
+  AND NOT EXISTS (
+        SELECT 1 FROM tasks n
+        WHERE n.farm_id = p.farm_id AND n.recurring_series_id = p.recurring_series_id
+          AND n.due_date > p.due_date AND n.status = 'PENDING');
+```
+
 ### Duties nobody could see (duties-03)
 
 Before this release anyone holding "Create & assign duties" (`tasks.create`) without the

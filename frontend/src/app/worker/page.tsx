@@ -28,15 +28,33 @@ import { captureFarmScope } from "@/lib/farm-scope-guard";
 import { farmToday, formatDate, formatFarmDateTime } from "@/lib/format";
 import { randomIdempotencyKey } from "@/lib/idempotent-request";
 import { useLanguage, useT } from "@/lib/i18n";
-import { OutboxReviewRequiredError, persistWorkerOperation, settleWorkerOperation, type WorkerOperation } from "@/lib/worker-outbox";
+import {
+  OutboxReviewRequiredError,
+  persistWorkerOperation,
+  retryWorkerReviewReceiptFor,
+  settleWorkerOperation,
+  type WorkerOperation,
+} from "@/lib/worker-outbox";
 import { withReturnTo } from "@/lib/permission-navigation";
-import { mapServerError, mapWorkerServerError } from "@/lib/server-error-phrases";
+import {
+  isWeighingNeedsWeightsRefusal,
+  mapServerError,
+  mapWorkerServerError,
+} from "@/lib/server-error-phrases";
 import { permittedTaskActionPath, taskSkipUnavailable } from "@/lib/task-action-access";
 import { applyOptimisticTaskPatch } from "@/lib/task-optimistic";
 import { resolveTaskTitle } from "@/lib/task-title";
 import { usePermissions, type PermissionsState } from "@/lib/use-permissions";
 import { saveOfflineShift } from "@/lib/worker-offline-shift";
 import { useQueryClient } from "@tanstack/react-query";
+
+/** duties-fu-03: the review receipt a weighing round's "no weights yet" 409
+ *  leaves. It is the one refusal whose tablet sentence says to tap Done again
+ *  (worker.weighingNeedsWeights), so Done on that duty retries it. */
+function isWeighingRefusalReceipt(receipt: WorkerOperation): boolean {
+  return receipt.status === 409 && receipt.reason === "conflict" &&
+    typeof receipt.detail === "string" && isWeighingNeedsWeightsRefusal(receipt.detail);
+}
 
 export function DutyCard({
   task,
@@ -292,7 +310,22 @@ function WorkerBoardContent({ perms }: { perms: PermissionsState }) {
       // reload or handover must still have the original replay key.
       operation = await persistWorkerOperation(path, body, {
         actorScope: String(user.id), farmScope: String(farmId),
-      }, idempotencyKey);
+      }, idempotencyKey).catch(async (error: unknown) => {
+        // duties-fu-03: a Done the server refused because the weighing round
+        // has no weights yet is kept as a review receipt, and a receipt makes
+        // the outbox refuse a fresh Done on this duty. The tablet's sentence
+        // tells the Mover to tap Done again once the manager has entered the
+        // weigh sheet, so that tap retries the saved Done itself, with its
+        // original Idempotency-Key ("Retry saved action" from the card). Any
+        // other receipt still needs review first.
+        if (kind === "complete" && error instanceof OutboxReviewRequiredError) {
+          const retried = await retryWorkerReviewReceiptFor(
+            requestScope, path, body, isWeighingRefusalReceipt,
+          );
+          if (retried !== null) return retried;
+        }
+        throw error;
+      });
       await apiFetch(path, {
         method: "POST",
         body,
@@ -332,8 +365,16 @@ function WorkerBoardContent({ perms }: { perms: PermissionsState }) {
         // the server names have Telugu sentences, and this Telugu-first surface never
         // renders raw English prose: an answer it has no sentence for reads "Not
         // saved — tell the manager (E409)" (frontend-02, UI-025).
+        // duties-fu-03: the weighing round refused for missing weights. The
+        // shared sentence says to open each animal (no animal pages here) or to
+        // skip (one tap here, with a fixed reason, and the weigh sheet is never
+        // entered), so the tablet says to hand the sheet to the manager and
+        // tap Done again once it is entered; that Done retries this receipt
+        // (see the persist step above).
         toast.error(
-          mapWorkerServerError(t, error.detail, error.status, error.code, error),
+          isWeighingNeedsWeightsRefusal(error.detail)
+            ? t("worker.weighingNeedsWeights")
+            : mapWorkerServerError(t, error.detail, error.status, error.code, error),
           { scope },
         );
       } else toast.info(t("worker.queuedToast"), { scope });

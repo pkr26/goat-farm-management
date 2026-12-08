@@ -248,7 +248,13 @@ today; Done before that is refused with "Record the weights first", and the roun
 open. If the round cannot be done (the scale is broken), skip it with a reason instead of
 tapping Done. The worker tablet's duty board has no weight entry yet: until "Weigh a pen"
 (UI-015) ships, write the weights on the weigh sheet and ask a manager to record them and
-close the round on the web app.
+close the round on the web app. Done on the tablet before the weights are entered is
+refused with "No weights are recorded for this round yet. Give the weigh sheet to the
+manager", and the round stays on the board; once the manager has entered the sheet, Done
+on the tablet closes it too (the tablet resends the refused Done, kept as a review receipt,
+with its original key). If nobody could weigh, the Mover tells the manager, who skips the
+round on the web app with the real reason (the tablet's Skip records only "Skipped on the
+tablet").
 
 ## Going live with health records
 
@@ -420,7 +426,10 @@ cards, and a transactional IndexedDB outbox. Each manual completion or skip is c
 on the device before its first request and retains one `Idempotency-Key` across retries.
 The UI acknowledges saving only after storage commits. Storage/capacity failures refuse
 the new action while preserving existing work. Successful replies become receipts;
-conflicts and other definitive rejections remain visible for review. Operations older
+conflicts and other definitive rejections remain visible for review, and a duty with one
+refuses a fresh action until it is retried or dismissed; the one exception is a weighing
+round refused for missing weights, where Done on the card retries the refused Done itself
+(duties-fu-03). Operations older
 than 72 hours require review and are never silently expired. PIN model:
 
 - One-time setup runs on the tablet: `/worker/login` offers "Set up this tablet", where

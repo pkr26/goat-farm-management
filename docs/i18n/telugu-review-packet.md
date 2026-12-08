@@ -60,7 +60,7 @@ correction.
   - [బ్యాచ్ #13] రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → ఆడ మేకలు ఫౌండేషన్ దొడ్డికి, మగ మేకలు మగ పిల్లలు దొడ్డికి విడుదల
   - మేక పిల్లలకు 3 నెలల మొదటి టీకాలు (డిసెంబర్ 2026): గాలికుంటు (FMD), PPR, మేకల మశూచి (గోట్ పాక్స్) — లిస్టులో ఉన్న పిల్లలకు మాత్రమే (ఇంకా వయసు రాని పిల్లలకు తర్వాతి నెలల రౌండ్లలో వేస్తారు)
 
-496 rows, 298 flagged.
+497 rows, 299 flagged.
 
 ## 1. Duty titles
 
@@ -213,7 +213,7 @@ No keys yet. They join this section when a change adds them.
 
 ## 5. Health and duty refusals
 
-What the worker reads when the server refuses a health record, a herd-round change or a duty action (serverErrors.*).
+What the worker reads when the server refuses a health record, a herd-round change or a duty action (serverErrors.*), and the tablet's own sentence for a weighing round with no weights yet (worker.weighingNeedsWeights).
 
 | Key | English | Telugu | Flag |
 | --- | --- | --- | --- |
@@ -231,6 +231,7 @@ What the worker reads when the server refuses a health record, a herd-round chan
 | `serverErrors.useLinkedForm` | Close this duty through its linked form. | ఈ పనిని మూసివేయాలంటే దాని వివరాలు నమోదు చేయండి. |  |
 | `serverErrors.notDueYet` | This duty is not due yet. | ఈ పని గడువు ఇంకా రాలేదు. |  |
 | `serverErrors.weighingNeedsWeights` | Record the weights first: open each animal and use Record weight. If the round cannot be done, skip it with a reason. | ముందు బరువులు నమోదు చేయండి: ప్రతి మేక పేజీ తెరిచి "బరువు నమోదు చేయండి" వాడండి. రౌండ్ చేయలేకపోతే, కారణం రాసి వదిలేయండి. |  |
+| `worker.weighingNeedsWeights` | No weights are recorded for this round yet. Give the weigh sheet to the manager; after the weights are entered, tap Done again. If nobody could weigh, tell the manager. | ఈ రౌండ్‌కు ఇంకా బరువులు నమోదు కాలేదు. బరువుల కాగితాన్ని మేనేజర్‌కు ఇవ్వండి; బరువులు నమోదు అయిన తర్వాత మళ్లీ ‘పూర్తయింది’ నొక్కండి. ఎవరూ తూకం వేయలేకపోతే, మేనేజర్‌కు చెప్పండి. | New in duties-fu-03 (the tablet's answer to a weighing round refused because no weight is recorded yet); no native speaker has read it. The Animal Mover reads it on the tablet after tapping Done on the weigh-day round. He must take from it: 'the weights are not in the app yet; give the paper weigh sheet to the manager and tap ‘పూర్తయింది’ again once they are entered; if nobody could weigh, tell the manager', never 'skip the round'. 'బరువుల కాగితం' (the weigh sheet) is a coined phrase: if the crew says it another way (for example 'బరువుల షీట్'), use their word. ‘పూర్తయింది’ is the Done button's label (worker.complete): change this sentence with it. 'తూకం వేయలేకపోతే' (could not weigh) sits beside బరువు (weight): check that both read naturally. |
 | `serverErrors.alreadyTerminal` | This animal is already sold, dead or culled — refresh the board. | ఈ జంతువు ఇప్పటికే అమ్ముడైంది, చనిపోయింది లేదా తీసివేయబడింది — బోర్డును రిఫ్రెష్ చేయండి. |  |
 | `serverErrors.withdrawal` | Sale or cull is blocked: medicine withdrawal until {until}. | అమ్మకం లేదా తొలగింపు నిలిపివేయబడింది: మందు అవశేష కాలం {until} వరకు. | New in frontend-02 (the server's real refusal reason, in place of 'refresh and try again'); no native speaker has read it. Shown when a sale or cull is refused. {until} is the LAST withdrawal day, and that day is still blocked (the sale can go the next day). Check that '{until} వరకు' reads as 'up to and including'; if not, an option is '{until} తో సహా (ఆ రోజు కూడా)'. The English 'until' has the same question for the owner. |
 | `serverErrors.movementRestricted` | Blocked by a movement restriction. Record a health clearance first. | కదలిక నిషేధం ఉంది. ముందుగా ఆరోగ్య అనుమతి నమోదు చేయండి. | New in frontend-02 (the server's real refusal reason, in place of 'refresh and try again'); no native speaker has read it. |

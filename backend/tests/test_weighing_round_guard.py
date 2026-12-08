@@ -13,6 +13,10 @@ batch) now completes only once the farm has at least one weight dated from
 WEIGHING_EVIDENCE_LEAD_DAYS before its due date up to today. Skipping it
 with a reason stays open, so a farm with a broken scale closes the round
 honestly.
+
+duties-fu-03: the guard covers any herd-level WEIGHING duty (no animal, no
+purchase batch), a manual one included, and a Farm Manager who sees the whole
+team's duties closes the Mover's round on the web once the weights are in.
 """
 
 from __future__ import annotations
@@ -27,11 +31,13 @@ from sqlalchemy import func, select, update
 
 from app.api.tasks import WEIGHING_EVIDENCE_LEAD_DAYS, WEIGHING_NEEDS_WEIGHTS_DETAIL
 from app.db import get_sessionmaker
-from app.models import Farm, Task, TaskStatus, WeightRecord
+from app.models import Farm, Task, TaskCategory, TaskStatus, WeightRecord
 from app.services.cadence import ensure_cadence_tasks
+from app.services.tasks import create_manual_task
 from app.utils import today
 
 from .conftest import owner_with_farm
+from .test_tasks_extended import role_id, worker_headers
 from .type_helpers import JsonObject, json_int, json_object, json_objects
 
 SERVER_ERROR_PHRASES_TS = (
@@ -395,8 +401,9 @@ async def test_a_refused_done_is_not_replayed_after_the_weights_arrive(
     client: httpx.AsyncClient,
 ) -> None:
     """The tablet keeps one Idempotency-Key per logical action. A refused
-    Done is a settled answer for that key; once the weights are recorded a
-    NEW Done (a new key) closes the round."""
+    Done is rolled back with its key's claim, so it settles nothing for that
+    key and is never replayed: once the weights are recorded a new Done closes
+    the round, with a new key (here) or with the same key (next test)."""
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     grower = await _grower(client, owner, "NZB-801")
@@ -414,6 +421,175 @@ async def test_a_refused_done_is_not_replayed_after_the_weights_arrive(
         headers=owner | {"Idempotency-Key": "weigh-done-2"},
     )
     assert second.status_code == 200, second.text
+
+
+async def test_the_same_key_done_closes_the_round_once_the_weights_arrive(
+    client: httpx.AsyncClient,
+) -> None:
+    """duties-fu-03: the tablet's saved Done is retried from its review
+    receipt (Retry resends it with the original key K) after the manager has
+    entered the weigh sheet. The refusal under K was rolled back, so K runs
+    afresh and closes the round; only that success is replayed for K."""
+    owner = await owner_with_farm(client)
+    farm_id = int(owner["X-Farm-Id"])
+    grower = await _grower(client, owner, "NZB-802")
+    await _run_cadence(farm_id)
+    duty = await _weighing_round(client, owner)
+    keyed = owner | {"Idempotency-Key": "weigh-done-same"}
+
+    first = await client.post(f"/api/tasks/{duty['id']}/complete", headers=keyed)
+    _refused_for_missing_weights(first)
+    assert await _status(json_int(duty["id"])) == TaskStatus.PENDING.value
+
+    await _weigh(client, owner, grower, 19.2)
+    second = await client.post(f"/api/tasks/{duty['id']}/complete", headers=keyed)
+    assert second.status_code == 200, second.text
+    assert second.json()["status"] == TaskStatus.DONE.value
+    assert "Idempotency-Replayed" not in second.headers
+    assert await _status(json_int(duty["id"])) == TaskStatus.DONE.value
+
+    replay = await client.post(f"/api/tasks/{duty['id']}/complete", headers=keyed)
+    assert replay.status_code == 200, replay.text
+    assert replay.headers.get("Idempotency-Replayed") == "true"
+    assert replay.json()["status"] == TaskStatus.DONE.value
+
+
+# ---------------------------------------------------------------------------
+# duties-fu-03: a manual herd-level weighing duty, and the manager's close
+# ---------------------------------------------------------------------------
+
+
+async def _manual_weighing_duty(
+    farm_id: int,
+    role_id: int,
+    *,
+    animal_id: int | None = None,
+    due_in_days: int = 0,
+) -> int:
+    """A manual WEIGHING duty as an older client or a hand-entered row left it:
+    POST /api/tasks offers only FEED, CLEANING and OTHER, so it is written
+    through the service the route uses."""
+    async with get_sessionmaker()() as db:
+        farm = await db.get(Farm, farm_id)
+        assert farm is not None
+        task = await create_manual_task(
+            db,
+            farm,
+            "Weigh the growers before the morning feed",
+            today(farm.timezone) + timedelta(days=due_in_days),
+            TaskCategory.WEIGHING.value,
+            animal_id=animal_id,
+            assigned_role_id=role_id,
+            created_by_id=farm.owner_id,
+        )
+        await db.commit()
+        assert task.auto_generated is False
+        return task.id
+
+
+@pytest.mark.usefixtures("_clear_pin_limiters")
+async def test_a_manual_herd_weighing_duty_also_needs_a_weight(
+    client: httpx.AsyncClient,
+) -> None:
+    owner = await owner_with_farm(client)
+    farm_id = int(owner["X-Farm-Id"])
+    tablet = await _mover_tablet(client, owner)
+    grower = await _grower(client, owner, "NZB-911")
+    task_id = await _manual_weighing_duty(farm_id, await role_id(client, owner, "MOVER"))
+
+    refused = await client.post(f"/api/tasks/{task_id}/complete", headers=tablet)
+    _refused_for_missing_weights(refused)
+    assert await _status(task_id) == TaskStatus.PENDING.value
+    _refused_for_missing_weights(await client.post(f"/api/tasks/{task_id}/complete", headers=owner))
+
+    await _weigh(client, tablet, grower, 17.6)
+    done = await client.post(f"/api/tasks/{task_id}/complete", headers=tablet)
+    assert done.status_code == 200, done.text
+    assert done.json()["status"] == TaskStatus.DONE.value
+    assert await _status(task_id) == TaskStatus.DONE.value
+
+
+async def test_a_manual_weighing_duty_for_one_animal_completes_as_before(
+    client: httpx.AsyncClient,
+) -> None:
+    """Only the herd-level duty is bound to the farm's weights: a duty linked
+    to one animal closes with a bare Done, as it did before duties-fu-03."""
+    owner = await owner_with_farm(client)
+    farm_id = int(owner["X-Farm-Id"])
+    grower = await _grower(client, owner, "NZB-912")
+    task_id = await _manual_weighing_duty(
+        farm_id, await role_id(client, owner, "MOVER"), animal_id=grower
+    )
+    assert await _weight_rows(farm_id) == 0
+
+    done = await client.post(f"/api/tasks/{task_id}/complete", headers=owner)
+
+    assert done.status_code == 200, done.text
+    assert done.json()["status"] == TaskStatus.DONE.value
+    assert await _weight_rows(farm_id) == 0
+
+
+async def test_a_manual_herd_duty_closed_early_takes_the_last_seven_days_weights(
+    client: httpx.AsyncClient,
+) -> None:
+    """A one-off manual duty may be closed before its due date. Due ten days
+    ahead, its window would run from three days ahead to today if it started
+    from the due date: empty, so no weight could ever close it. It starts from
+    the earlier of the due date and today instead: a weight from eight days
+    ago is too old, one from exactly seven days ago counts."""
+    owner = await owner_with_farm(client)
+    farm_id = int(owner["X-Farm-Id"])
+    grower = await _grower(client, owner, "NZB-914")
+    task_id = await _manual_weighing_duty(
+        farm_id, await role_id(client, owner, "MOVER"), due_in_days=10
+    )
+    day = await _farm_today(farm_id)
+    _refused_for_missing_weights(await client.post(f"/api/tasks/{task_id}/complete", headers=owner))
+
+    await _weigh(
+        client, owner, grower, 17.1, on=day - timedelta(days=WEIGHING_EVIDENCE_LEAD_DAYS + 1)
+    )
+    _refused_for_missing_weights(await client.post(f"/api/tasks/{task_id}/complete", headers=owner))
+    assert await _status(task_id) == TaskStatus.PENDING.value
+
+    await _weigh(client, owner, grower, 17.4, on=day - timedelta(days=WEIGHING_EVIDENCE_LEAD_DAYS))
+    done = await client.post(f"/api/tasks/{task_id}/complete", headers=owner)
+
+    assert done.status_code == 200, done.text
+    assert done.json()["status"] == TaskStatus.DONE.value
+    assert await _status(task_id) == TaskStatus.DONE.value
+
+
+@pytest.mark.usefixtures("_clear_pin_limiters")
+async def test_a_farm_manager_closes_the_movers_round_once_a_weight_is_recorded(
+    client: httpx.AsyncClient,
+) -> None:
+    """The tablet tells the Mover to hand the weigh sheet to the manager. The
+    Farm Manager (tasks.view_all, duties-03) enters a weight on the web and
+    closes the Mover's round himself, recorded as the one who did it."""
+    owner = await owner_with_farm(client)
+    farm_id = int(owner["X-Farm-Id"])
+    tablet = await _mover_tablet(client, owner)
+    grower = await _grower(client, owner, "NZB-913")
+    await _run_cadence(farm_id)
+    duty = await _weighing_round(client, tablet)
+    manager, manager_id = await worker_headers(
+        client, owner, "MANAGER", "weigh-sheet-manager@farm.in", name="Srinivas"
+    )
+    _refused_for_missing_weights(
+        await client.post(f"/api/tasks/{duty['id']}/complete", headers=tablet)
+    )
+    _refused_for_missing_weights(
+        await client.post(f"/api/tasks/{duty['id']}/complete", headers=manager)
+    )
+
+    await _weigh(client, manager, grower, 18.9)
+    done = await client.post(f"/api/tasks/{duty['id']}/complete", headers=manager)
+
+    assert done.status_code == 200, done.text
+    assert done.json()["status"] == TaskStatus.DONE.value
+    assert done.json()["completed_by_id"] == manager_id
+    assert await _status(json_int(duty["id"])) == TaskStatus.DONE.value
 
 
 def test_the_refusal_sentence_is_pinned_for_the_frontend() -> None:
@@ -439,3 +615,11 @@ def test_the_field_workflows_explain_weigh_day() -> None:
     # The tablet board cannot record weights yet: a manager closes the round.
     assert "ask a manager to record them and close the round" in flat
     assert '"Weigh a pen" (UI-015)' in flat
+    # duties-fu-03: the tablet's refusal (worker.weighingNeedsWeights) says
+    # the same, and the real skip reason is the manager's.
+    assert "Give the weigh sheet to the manager" in flat
+    assert "who skips the round on the web app with the real reason" in flat
+    # The tablet's second Done resends the refused Done with its original key
+    # (test_the_same_key_done_closes_the_round_once_the_weights_arrive).
+    assert "Done on the tablet closes it too" in flat
+    assert "with its original key" in flat

@@ -399,6 +399,51 @@ export async function resolveWorkerReviewReceipt(
   return resolved;
 }
 
+/** Retry, from the duty card itself, the review receipt that holds this exact
+ * action (same live actor/farm, path and body) when `eligible` accepts it,
+ * and return it back in "pending" with its original request and idempotency
+ * key, or null when there is no such receipt. This is resolveWorkerReviewReceipt's
+ * "retry" (the worker's tap is the explicit decision), for a refusal the
+ * caller told the worker to answer by tapping the same action again
+ * (duties-fu-03: the weighing round refused until its weights are entered).
+ * Offline drafts are never matched: they need the original worker's
+ * confirmation. Every other receipt keeps refusing a fresh action. */
+export async function retryWorkerReviewReceiptFor(
+  scope: RequestScope, path: string, body: string | undefined,
+  eligible: (receipt: WorkerOperation) => boolean,
+): Promise<WorkerOperation | null> {
+  assertCleanupScope(scope);
+  const retried = await transaction<WorkerOperation | null>((tx, finish) => {
+    assertCleanupScope(scope);
+    const store = tx.objectStore("operations");
+    const request = store.getAll();
+    request.onsuccess = () => {
+      try { assertCleanupScope(scope); }
+      catch { tx.abort(); return; }
+      const receipt = (request.result as WorkerOperation[]).find((item) => item.state === "review" &&
+        item.actorScope === scope.actorScope && item.farmScope === scope.farmScope &&
+        item.path === path && item.body === (body ?? null));
+      if (receipt === undefined || receipt.reason === "offline-untrusted" ||
+        !isOfflineQueueableMutation(receipt.path, receipt.method) || !eligible(receipt)) {
+        finish(null); return;
+      }
+      const pending: WorkerOperation = {
+        ...receipt,
+        state: "pending",
+        reason: undefined,
+        status: undefined,
+        detail: undefined,
+        settledAt: undefined,
+        lastRetriedAt: Date.now(),
+      };
+      store.put(pending);
+      finish(pending);
+    };
+  });
+  if (retried !== null) changed();
+  return retried;
+}
+
 /** A review receipt keeps at most this many characters of the server's
  *  detail: enough for any refusal sentence, bounded for the device store. */
 export const MAX_RECEIPT_DETAIL = 500;

@@ -970,7 +970,13 @@ async def find_live_recurring_successor(db: AsyncSession, task: Task) -> Task | 
 
 
 async def _series_continues_after(db: AsyncSession, task: Task) -> bool:
-    """Does the series already hold an occurrence due after this one (any status)?"""
+    """Does the series already hold an occurrence due after this one (any status)?
+
+    "After" is by due date. A future due-date edit (duties-04 phase B) must
+    not move an occurrence before a later closed occurrence of its series, or
+    this rule must change: otherwise completing the moved occurrence adds no
+    next one and the series stops with no notice. docs/deployment.md's
+    stalled-series count lists such series (duties-fu-03)."""
     if task.recurring_series_id is None:
         return False
     later = await db.execute(

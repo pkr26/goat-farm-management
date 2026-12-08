@@ -35,6 +35,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { ApiError } from "@/lib/api-client";
 import { MAX_RECUR_DAYS } from "@/lib/backend-caps";
 import { captureFarmScope } from "@/lib/farm-scope-guard";
 import { isFeedReorderDuty, LOW_STOCK_PATH } from "@/lib/feed-reorder";
@@ -43,6 +44,7 @@ import { useT } from "@/lib/i18n";
 import { useMutationError } from "@/lib/mutations";
 import { withReturnTo } from "@/lib/permission-navigation";
 import { invalidateFarmData } from "@/lib/query-invalidation";
+import { isWeighingNeedsWeightsRefusal } from "@/lib/server-error-phrases";
 import {
   permittedTaskActionPath,
   taskFormNotDueYet,
@@ -84,6 +86,10 @@ export function RowActions({
   const [actionError, setActionError] = useState<{
     action: "complete" | "skip" | "verify" | "reject";
     message: string;
+    /** Whether trying the same action again can succeed. The weighing
+     *  round refused for missing weights cannot until a weight is recorded
+     *  (duties-fu-03), so it is not offered as a retry. */
+    retryable: boolean;
   } | null>(null);
   const completeMutation = useCompleteApiTasksTaskIdCompletePost();
   const skipMutation = useSkipApiTasksTaskIdSkipPost();
@@ -126,7 +132,8 @@ export function RowActions({
     error: unknown,
   ) {
     const message = mutationErrorMessage(error, t("common.somethingWentWrong"));
-    setActionError({ action, message });
+    const retryable = !(error instanceof ApiError && isWeighingNeedsWeightsRefusal(error.detail));
+    setActionError({ action, message, retryable });
     toast.error(message);
   }
 
@@ -311,7 +318,7 @@ export function RowActions({
                 needsRecurringConfirm ? setRecurringConfirmOpen(true) : void completeTask()
               }
             >
-              {actionError?.action === "complete"
+              {actionError?.action === "complete" && actionError.retryable
                 ? t("tasks.retryComplete")
                 : t("tasks.complete")}
             </Button>
@@ -333,7 +340,8 @@ export function RowActions({
         </div>
         {actionError?.action === "complete" && !recurringConfirmOpen && (
           <p role="alert" className="text-sm text-destructive">
-            {actionError.message} {t("tasks.actionErrorSuffix")}
+            {actionError.message}
+            {actionError.retryable ? ` ${t("tasks.actionErrorSuffix")}` : null}
           </p>
         )}
         <Dialog
@@ -433,7 +441,8 @@ export function RowActions({
               )}
               {actionError?.action === "complete" && (
                 <p role="alert" className="text-sm text-destructive">
-                  {actionError.message} {t("tasks.actionErrorSuffix")}
+                  {actionError.message}
+                  {actionError.retryable ? ` ${t("tasks.actionErrorSuffix")}` : null}
                 </p>
               )}
               <DialogFooter>

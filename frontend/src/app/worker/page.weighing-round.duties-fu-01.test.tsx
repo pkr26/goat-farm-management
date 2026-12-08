@@ -3,7 +3,10 @@
  * monthly weighing round before any weight is recorded. The server refuses
  * it (409, backend api/tasks.py WEIGHING_NEEDS_WEIGHTS_DETAIL); the card
  * must come back open, not struck through as done, and the toast must tell
- * him in his language what to record first, not "refresh and try again".
+ * him in his language what to do, not "refresh and try again". Since
+ * duties-fu-03 that is the tablet's own sentence (worker.weighingNeedsWeights:
+ * give the weigh sheet to the manager), not the web board's "open each animal"
+ * (page.weighing-round.duties-fu-03.test.tsx covers it in full).
  */
 
 import { screen, waitFor } from "@testing-library/react";
@@ -141,7 +144,7 @@ function renderBoardIn(language: "en" | "te") {
 
 describe("a bare Done on the weighing round (duties-fu-01)", () => {
   it.each(["te", "en"] as const)(
-    "is refused with the record-the-weights instruction and leaves the round open (%s)",
+    "is refused with the hand-the-sheet-to-the-manager instruction and leaves the round open (%s)",
     async (language) => {
       const user = userEvent.setup();
       renderBoardIn(language);
@@ -150,9 +153,12 @@ describe("a bare Done on the weighing round (duties-fu-01)", () => {
 
       await waitFor(() =>
         expect(toast.error).toHaveBeenCalledWith(
-          translate(language, "serverErrors.weighingNeedsWeights"),
+          translate(language, "worker.weighingNeedsWeights"),
           scoped("task"),
         ),
+      );
+      expect(vi.mocked(toast.error).mock.calls.map(([message]) => message)).not.toContain(
+        translate(language, "serverErrors.weighingNeedsWeights"),
       );
       // ui-bug-02-fu: the toast now carries its scope; check the message alone.
       expect(vi.mocked(toast.error).mock.calls.map(([message]) => message)).not.toContain(

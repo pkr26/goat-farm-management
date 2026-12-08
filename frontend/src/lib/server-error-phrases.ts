@@ -213,9 +213,19 @@ const FEEDING_ALREADY_VOIDED_DETAIL = "This feeding entry was already cancelled"
 
 /** 409 from POST /api/tasks/{task_id}/complete (backend api/tasks.py
  *  WEIGHING_NEEDS_WEIGHTS_DETAIL, duties-fu-01): the monthly weighing round
- *  was closed with no weight recorded for it. Skip with a reason stays open. */
+ *  (or, since duties-fu-03, a manual herd-level weighing duty) was closed with
+ *  no weight recorded for it. Skip with a reason stays open. */
 const WEIGHING_NEEDS_WEIGHTS_DETAIL =
   "Record the weights first (animal page › Record weight), or skip this round with a reason";
+
+/** Whether a refusal is the weighing round's "no weights yet" 409
+ *  (duties-fu-03). The worker tablet answers it with its own sentence
+ *  (worker.weighingNeedsWeights: hand the weigh sheet to the manager), since
+ *  it has no animal pages; the web board keeps serverErrors.weighingNeedsWeights
+ *  and does not offer it as a retry. */
+export function isWeighingNeedsWeightsRefusal(detail: string): boolean {
+  return detail === WEIGHING_NEEDS_WEIGHTS_DETAIL;
+}
 
 /** 400s from POST /api/tasks (backend api/tasks.py ASSIGNMENT_REQUIRED_DETAIL
  *  and CANNOT_COMPLETE_DETAIL, duties-03): anyone but the owner names a role or

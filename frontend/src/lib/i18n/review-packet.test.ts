@@ -129,7 +129,14 @@ describe("the packet's coverage", () => {
   });
 
   it("lists the health and duty refusals, and every herd-round or health sentence the server mapping names", () => {
-    expect(NATIVE_REVIEW_REFUSAL_KEYS.every((key) => key.startsWith("serverErrors."))).toBe(true);
+    // duties-fu-03: besides the serverErrors sentences, the tablet's own
+    // answer to the weighing refusal sits beside the web board's.
+    const tabletRefusals = new Set<string>(["worker.weighingNeedsWeights"]);
+    expect(
+      NATIVE_REVIEW_REFUSAL_KEYS.filter(
+        (key) => !key.startsWith("serverErrors.") && !tabletRefusals.has(key),
+      ),
+    ).toEqual([]);
     const mapping = readFileSync(join(FRONTEND, "src", "lib", "server-error-phrases.ts"), "utf8");
     const named = [...mapping.matchAll(/"((?:serverErrors|health)\.[\w.]+)"/g)].map((match) => match[1]!);
     // The rest of the mapping: sign-in, sessions, generic families and the
