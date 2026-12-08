@@ -1,6 +1,7 @@
 """Health / vaccination schedule."""
 
 import re
+from collections.abc import Sequence
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
@@ -15,6 +16,7 @@ from ..models import (
     HealthEventType,
     MovementRestrictionAction,
     Task,
+    TaskCategory,
     Transaction,
     TransactionCategory,
     TransactionType,
@@ -151,6 +153,121 @@ def title_gives_tetanus(title: str) -> bool:
     other alias rule.
     """
     return _has_alias(_words(protocol_phrase_of(title)), "tt", "tetanus", "tetanus toxoid")
+
+
+# health-fu-03: the seeded programmes whose dose gives enterotoxaemia (ET)
+# toxoid: the herd's ET (the quarantine's day-20 ET + Tetanus duty, the May
+# ET + HS round, the kids' 4-month course) and the pre-kidding ET + TT.
+ET_TEMPLATE = "Enterotoxaemia (ET)"
+PRE_KIDDING_ET_TEMPLATE = "ET + TT pre-kidding"
+ET_TEMPLATES: frozenset[str] = frozenset({ET_TEMPLATE, PRE_KIDDING_ET_TEMPLATE})
+# Two ET doses this close together are a double dose, not a course: the kids'
+# ET booster comes 18 or more days after the first dose (young_stock) and the
+# pre-kidding booster is scheduled 15 days after the first (services/breeding
+# PRE_KIDDING_BOOSTER_GAP_DAYS). A pregnant arrival's pre-kidding ET + TT can
+# fall within days of her batch's day-20 ET + Tetanus, so the recording guard
+# (api/health.py ET_REPEAT_DETAIL), the batch review's PRE_KIDDING_ET mark and
+# the pre-kidding duty's clause use this window. A warning window pending the
+# vet's word (docs/clinical-signoff.md Q14), not a label interval.
+ET_REPEAT_WINDOW_DAYS = 14
+# The pre-kidding booster duty keeps its date when the first dose is given
+# late (the record route refuses a linked dose before its due date, so the
+# first dose is only ever late), and the batch's day-20 ET + Tetanus can be
+# given in place of the first dose. A dose recorded from the booster duty is
+# her course's second dose, not a repeat, when the course's only ET dose came
+# at least this many days before it: a first dose up to 5 days late leaves
+# the booster on its own day (api/health.nearest_et_doses). Closer than this,
+# or a third ET dose in the course, the guard still asks for the vet's word.
+# A course spacing pending the vet's word (Q14), not a label interval.
+ET_COURSE_BOOSTER_MIN_GAP_DAYS = 10
+PRE_KIDDING_BOOSTER_TITLE_KEY = "pre_kidding_vaccine_booster"
+
+
+def is_pre_kidding_booster_duty(task: Task) -> bool:
+    """The pre-kidding ET + TT booster duty (services/breeding
+    _schedule_pregnancy_duties): by its title key, or for a row stored before
+    title keys by its English title (as health_rounds.pregnancy_notes reads a
+    pre-kidding duty)."""
+    if task.category != TaskCategory.VACCINE.value:
+        return False
+    if task.title_key is not None:
+        return task.title_key == PRE_KIDDING_BOOSTER_TITLE_KEY
+    return task.title.startswith(f"{PRE_KIDDING_VACCINE_TITLE} booster")
+
+
+def dose_gives_et(
+    *,
+    template_name: str | None,
+    schedule_template_name: str | None,
+    product_name: str | None,
+    disease_target: str | None,
+) -> bool:
+    """A VACCINE dose that gives ET (health-fu-03): its linked template is an
+    ET programme; with no linked template, its recorded template name is one,
+    or its product or target text names ET the way the schedule's
+    compatibility match reads a pre-linkage row (_legacy_event_matches)."""
+    if template_name is not None:
+        return template_name in ET_TEMPLATES
+    return any(
+        _legacy_event_matches(
+            name,
+            event_type=HealthEventType.VACCINE.value,
+            schedule_template_name=schedule_template_name,
+            product_name=product_name,
+            disease_target=disease_target,
+        )
+        for name in sorted(ET_TEMPLATES)
+    )
+
+
+async def et_dose_dates(
+    db: AsyncSession,
+    *,
+    farm_id: int,
+    animal_ids: Sequence[int],
+    start: date,
+    end: date,
+) -> dict[int, list[date]]:
+    """Each animal's ET-giving VACCINE dose dates (dose_gives_et) from
+    ``start`` through ``end``, newest first, one entry per dose (health-fu-03).
+
+    One statement over these animals' VACCINE events in the window. The
+    hfu-09 void (deferred) is not in this tree: every recorded event is live
+    here. When it lands, its live-event filter belongs in this query.
+    """
+    ids = sorted(set(animal_ids))
+    if not ids or start > end:
+        return {}
+    rows = await db.execute(
+        select(
+            HealthEvent.animal_id,
+            HealthEvent.date,
+            VaccineTemplate.name,
+            HealthEvent.schedule_template_name,
+            HealthEvent.product_name,
+            HealthEvent.disease_target,
+        )
+        .outerjoin(VaccineTemplate, VaccineTemplate.id == HealthEvent.schedule_template_id)
+        .where(
+            HealthEvent.farm_id == farm_id,
+            HealthEvent.animal_id.in_(ids),
+            HealthEvent.type == HealthEventType.VACCINE.value,
+            HealthEvent.date >= start,
+            HealthEvent.date <= end,
+        )
+        .order_by(HealthEvent.animal_id, HealthEvent.date.desc(), HealthEvent.id.desc())
+    )
+    found: dict[int, list[date]] = {}
+    for animal_id, dose_day, template_name, recorded_name, product, target in rows.all():
+        if animal_id is None or not dose_gives_et(
+            template_name=template_name,
+            schedule_template_name=recorded_name,
+            product_name=product,
+            disease_target=target,
+        ):
+            continue
+        found.setdefault(animal_id, []).append(dose_day)
+    return found
 
 
 def template_name_for_task(title: str, category: str) -> str | None:

@@ -51,6 +51,18 @@
  *   taskGen.quarantine_rest_late_pregnant after the title (" — late
  *   pregnant: G-1, G-2; ask the vet about concentrate"), before the batch
  *   label wraps it.
+ * - The pre-kidding ET + TT duty and its booster (`pre_kidding_vaccine`,
+ *   `pre_kidding_vaccine_booster`) may carry one of `batch_et_due` or
+ *   `recent_et_dose` (health-fu-03), ISO dates: her batch's day-20
+ *   ET + Tetanus falls within 14 days of this dose (render
+ *   taskGen.pre_kidding_vaccine_batch_et, "give one dose"), or she had an ET
+ *   dose within 14 days of it (taskGen.pre_kidding_vaccine_recent_et, "ask the
+ *   vet first"). The server rewrites them whenever an ET dose is recorded for
+ *   her, so a dose given after the duty was created is named too. A value
+ *   that is not an ISO date renders nothing.
+ * - The vet's check of an ET dose recorded as already given
+ *   (`et_repeat_vet_check`, health-fu-03) carries `dose_date` and
+ *   `other_date`, rendered as dates like every `*_date`.
  */
 
 import { enumLabel } from "@/lib/enum-labels";
@@ -129,6 +141,13 @@ export const RELEASE_DUTY_KEYS: ReadonlySet<string> = new Set([
 const RELEASE_FEMALE_PEN = "FOUNDATION";
 /** The arrival-rest duty (backend models/constants.py QUARANTINE_REST_TITLE_KEY). */
 const QUARANTINE_REST_KEY = "quarantine_rest";
+/** The pre-kidding ET + TT duty and its booster (backend services/breeding.py). */
+const PRE_KIDDING_KEYS: ReadonlySet<string> = new Set([
+  "pre_kidding_vaccine",
+  "pre_kidding_vaccine_booster",
+]);
+/** health-fu-03: the args that name a pre-kidding duty's ET overlap. */
+const PRE_KIDDING_ET_ARGS: readonly string[] = ["batch_et_due", "recent_et_dose"];
 const RELEASE_MALE_PEN = "MALE_KIDS";
 
 /** The pens a release duty's payload names, or undefined when it names
@@ -169,6 +188,29 @@ export function latePregnantTags(
     ),
   ].filter((tag) => tag !== "");
   return tags.length > 0 ? tags : undefined;
+}
+
+/** health-fu-03: the clause a pre-kidding ET + TT duty renders after its
+ * title: her batch's ET + Tetanus date (batch_et_due) wins over a recent ET
+ * dose (recent_et_dose); "" when it carries neither as an ISO date. */
+export function preKiddingEtClause(
+  task: Pick<TaskTitleSource, "title_key" | "title_args">,
+  language: Language,
+): string {
+  if (!task.title_key || !PRE_KIDDING_KEYS.has(task.title_key)) return "";
+  const batchDue = task.title_args?.batch_et_due;
+  if (typeof batchDue === "string" && ISO_DATE.test(batchDue)) {
+    return translate(language, "taskGen.pre_kidding_vaccine_batch_et", {
+      date: formatDate(batchDue, language),
+    });
+  }
+  const recent = task.title_args?.recent_et_dose;
+  if (typeof recent === "string" && ISO_DATE.test(recent)) {
+    return translate(language, "taskGen.pre_kidding_vaccine_recent_et", {
+      date: formatDate(recent, language),
+    });
+  }
+  return "";
 }
 
 function destinationBucket(titleKey: string | null | undefined): string | undefined {
@@ -258,7 +300,8 @@ export function resolveTaskTitle(task: TaskTitleSource, language: Language): str
         value === null ||
         value === undefined ||
         name === "destinations" ||
-        name === "late_pregnant_tags"
+        name === "late_pregnant_tags" ||
+        PRE_KIDDING_ET_ARGS.includes(name)
       ) {
         continue;
       }
@@ -296,7 +339,8 @@ export function resolveTaskTitle(task: TaskTitleSource, language: Language): str
         ? ""
         : translate(language, "taskGen.quarantine_rest_late_pregnant", {
             tags: lateTags.join(", "),
-          }));
+          })) +
+      preKiddingEtClause(task, language);
     if (!task.title_key || !BATCH_DUTY_KEYS.has(task.title_key)) return rendered;
     // The args name the batch the backend titled the duty with; older
     // payloads without the arg fall back to the duty's own batch link.

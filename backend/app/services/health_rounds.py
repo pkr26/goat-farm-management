@@ -130,7 +130,12 @@ from ..models import (
 )
 from ..utils import add_months, business_date, today, utcnow
 from ._common import _add_task
+from .breeding import open_pregnancy_days
 from .health import (
+    ET_REPEAT_WINDOW_DAYS,
+    ET_TEMPLATE,
+    PRE_KIDDING_ET_TEMPLATE,
+    PRE_KIDDING_VACCINE_TITLE,
     QUARANTINE_CATCH_UP_ROUND_KEY,
     YOUNG_STOCK_ROUND_KEYS,
     _booster_interval,
@@ -660,6 +665,155 @@ async def batch_duty_doses(
         BatchDutyDose(animal_id=animal_id, animal_tag=tag, component=component, date=dose_day)
         for animal_id, tag, component, dose_day in rows.all()
     ]
+
+
+def batch_duty_dose_templates(templates: Sequence[str], combined: bool) -> tuple[str, ...]:
+    """The programmes whose doses since arrival a batch duty's review reports
+    (batch_duty_doses): the duty's own, and for the day-20 ET + Tetanus duty
+    (``combined``) also the pre-kidding ET + TT (health-fu-03). A pregnant
+    arrival's pre-kidding dose gave her ET and tetanus, so the duty keeps her
+    listed and marks her "had pre-kidding ET + TT on <date>", as it marks a
+    herd round's ET dose (hfu-17); the record route refuses a second ET dose
+    within ET_REPEAT_WINDOW_DAYS unmarked."""
+    if combined and ET_TEMPLATE in templates:
+        return (*templates, PRE_KIDDING_ET_TEMPLATE)
+    return tuple(templates)
+
+
+# health-fu-03: the pregnancy marks on a dosing list (the batch duty review,
+# and a herd round's read and pen review). Nobody is left out: the vet decides
+# per animal (docs/clinical-signoff.md Q14), and a herd round's exclusion with
+# a reason works as before.
+PregnancyNoteKind = Literal["NO_BENZIMIDAZOLE", "LIVE_VACCINE", "PRE_KIDDING_ET"]
+PREGNANCY_NOTE_KINDS: tuple[PregnancyNoteKind, ...] = (
+    "NO_BENZIMIDAZOLE",
+    "LIVE_VACCINE",
+    "PRE_KIDDING_ET",
+)
+# Benzimidazoles (albendazole) are labelled against use in early pregnancy:
+# a doe below this gestation day on the dose day is marked on the
+# quarantine's day-4 deworming and every herd deworming round. A label
+# caution pending the vet's word (Q14), not a clinical rule this code
+# derives.
+NO_BENZIMIDAZOLE_BEFORE_GESTATION_DAY = 45
+# The quarantine protocol's live vaccines (day-10 PPR, day-30 Goat Pox): a
+# pregnant doe is marked at any gestation day, so the vet decides.
+LIVE_VACCINE_PROGRAMMES: frozenset[str] = frozenset({"PPR", "Goat Pox"})
+_PRE_KIDDING_KEYS = ("pre_kidding_vaccine", "pre_kidding_vaccine_booster")
+
+
+@dataclass(frozen=True)
+class PregnancyNote:
+    """One pregnancy mark on one listed animal (health-fu-03).
+
+    ``due_date`` is the pending pre-kidding ET + TT duty's date on a
+    PRE_KIDDING_ET mark, else None.
+    """
+
+    animal_id: int
+    animal_tag: str
+    gestation_day: int
+    kind: PregnancyNoteKind
+    due_date: date | None = None
+
+
+def pregnancy_note_kinds(
+    programmes: Sequence[str], *, batch_duty: bool
+) -> frozenset[PregnancyNoteKind]:
+    """The marks a dosing list of these programmes carries (health-fu-03).
+
+    NO_BENZIMIDAZOLE on any deworming list (the quarantine's day-4 duty and
+    every herd deworming round); LIVE_VACCINE on a purchase batch's protocol
+    duties only (its day-10 PPR and day-30 Goat Pox); PRE_KIDDING_ET on any
+    list giving ET: the batch's day-20 ET + Tetanus, and a herd round's ET
+    (the May ET + HS round, an ET booster round), which can come days before
+    a doe's pre-kidding ET + TT.
+    """
+    kinds: set[PregnancyNoteKind] = set()
+    if "Deworming" in programmes:
+        kinds.add("NO_BENZIMIDAZOLE")
+    if batch_duty and LIVE_VACCINE_PROGRAMMES.intersection(programmes):
+        kinds.add("LIVE_VACCINE")
+    if ET_TEMPLATE in programmes:
+        kinds.add("PRE_KIDDING_ET")
+    return frozenset(kinds)
+
+
+async def pregnancy_notes(
+    db: AsyncSession,
+    *,
+    farm_id: int,
+    animals: Sequence[tuple[int, str]],
+    kinds: frozenset[PregnancyNoteKind],
+    on: date,
+) -> list[PregnancyNote]:
+    """The pregnancy marks of these listed animals (id, tag) on dose day ``on``.
+
+    Only does with an open pregnancy on ``on`` are marked
+    (services/breeding.open_pregnancy_days, estimated service dates
+    included):
+
+    - NO_BENZIMIDAZOLE: below NO_BENZIMIDAZOLE_BEFORE_GESTATION_DAY;
+    - LIVE_VACCINE: at any gestation day;
+    - PRE_KIDDING_ET: with a PENDING pre-kidding ET + TT duty (or its
+      booster) due within ET_REPEAT_WINDOW_DAYS of ``on``, either side, or
+      overdue (an open duty can still be given any day now); the note
+      carries the earliest such duty's date.
+
+    In animal order (as given), then kind order. At most two statements.
+    """
+    if not kinds or not animals:
+        return []
+    days = await open_pregnancy_days(db, farm_id, [animal_id for animal_id, _tag in animals], on)
+    if not days:
+        return []
+    pre_kidding: dict[int, date] = {}
+    if "PRE_KIDDING_ET" in kinds:
+        rows = await db.execute(
+            select(Task.animal_id, func.min(Task.due_date))
+            .where(
+                Task.farm_id == farm_id,
+                Task.animal_id.in_(sorted(days)),
+                Task.status == TaskStatus.PENDING.value,
+                Task.category == TaskCategory.VACCINE.value,
+                or_(
+                    Task.title_key.in_(_PRE_KIDDING_KEYS),
+                    and_(
+                        Task.title_key.is_(None),
+                        Task.title.startswith(PRE_KIDDING_VACCINE_TITLE, autoescape=True),
+                    ),
+                ),
+                Task.due_date <= on + timedelta(days=ET_REPEAT_WINDOW_DAYS),
+            )
+            .group_by(Task.animal_id)
+        )
+        pre_kidding = {animal_id: due for animal_id, due in rows.all() if animal_id is not None}
+    notes: list[PregnancyNote] = []
+    for animal_id, tag in animals:
+        gestation_day = days.get(animal_id)
+        if gestation_day is None:
+            continue
+        for kind in PREGNANCY_NOTE_KINDS:
+            if kind not in kinds:
+                continue
+            due: date | None = None
+            if kind == "NO_BENZIMIDAZOLE":
+                if gestation_day >= NO_BENZIMIDAZOLE_BEFORE_GESTATION_DAY:
+                    continue
+            elif kind == "PRE_KIDDING_ET":
+                due = pre_kidding.get(animal_id)
+                if due is None:
+                    continue
+            notes.append(
+                PregnancyNote(
+                    animal_id=animal_id,
+                    animal_tag=tag,
+                    gestation_day=gestation_day,
+                    kind=kind,
+                    due_date=due,
+                )
+            )
+    return notes
 
 
 @dataclass(frozen=True)

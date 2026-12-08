@@ -407,6 +407,15 @@ const en = {
     "Return-to-heat watch: {tag} — days 18–21 post-service; a standing heat means the service failed; record the observation early",
   "taskGen.pre_kidding_vaccine": "Pre-kidding ET+TT vaccine: {tag}",
   "taskGen.pre_kidding_vaccine_booster": "Pre-kidding ET+TT vaccine booster: {tag}",
+  // health-fu-03: rendered after a pre-kidding ET + TT duty's title when its
+  // batch's day-20 ET + Tetanus falls within 14 days of it, or when the doe
+  // had an ET dose in the 14 days before it.
+  "taskGen.pre_kidding_vaccine_batch_et": " (her batch's ET + Tetanus is due {date}: give one dose)",
+  "taskGen.pre_kidding_vaccine_recent_et": " (had ET on {date}: ask the vet first)",
+  // health-fu-03: the vet's check of an ET dose recorded as already given
+  // within 14 days of another ET dose, without the vet's order.
+  "taskGen.et_repeat_vet_check":
+    "Vet check: {tag} had an ET dose on {dose_date} not ordered by the vet, within 14 days of the ET dose on {other_date}",
   "taskGen.move_to_delivery": "Move {tag} to {bucket} (kidding in ~2 weeks)",
   "taskGen.move_to_pregnancy_late":
     "Move {tag} to {bucket} (gestation day 100 — ration step-up)",
@@ -688,6 +697,30 @@ const en = {
   "health.form.alreadyDosedAll":
     "Every animal of this batch already had {component}. Confirming closes this duty without a new record; leave the cost empty.",
   "health.form.closeDutyAlreadyDosed": "Close this duty",
+  // health-fu-03: closing a batch duty every animal already had writes no
+  // record, so nothing typed below the review is kept.
+  "health.form.closeSavesNothing": "Nothing typed below is saved: this only closes the duty.",
+  // health-fu-03: a second ET-giving dose within 14 days of another (the
+  // herd's ET, the quarantine's day-20 ET + Tetanus, the pre-kidding
+  // ET + TT) is saved only with this box ticked.
+  "health.form.etRepeatAck": "The vet ordered another ET dose",
+  // health-fu-03: the honest other answer: the dose was given already, and
+  // no vet ordered it. The record is saved as given and the vet gets a
+  // check duty (taskGen.et_repeat_vet_check).
+  "health.form.etRepeatGiven": "Already given, not on the vet's order: save it and ask the vet to check",
+  // health-fu-03: a pregnant doe's row on a dosing list (the batch duty
+  // review, a herd round's panel and pen review). {day} is her gestation day
+  // on the dose day, {date} her pending pre-kidding ET + TT duty's date or
+  // the date of the dose she already had.
+  "health.review.pregnantNoBenzimidazole":
+    "Pregnant (day {day}): no albendazole. Use the closantel option, or ask the vet.",
+  "health.review.pregnantLiveVaccine": "Pregnant (day {day}): ask the vet before this live vaccine.",
+  "health.review.preKiddingEtOverlap":
+    "Pregnant: her pre-kidding ET + TT is due on {date}. Give one ET dose, record it once, and ask the vet which.",
+  "health.review.hadPreKiddingEt": "Had pre-kidding ET + TT on {date}",
+  // health-fu-03: a listed animal with an ET-giving dose within 14 days of
+  // the record's date, before anyone doses ({date} is that dose's date).
+  "health.review.recentEt": "Had an ET dose on {date}: no second ET dose unless the vet orders it.",
   "health.form.includeSameDayRepeats": "Include them: this is a second dose the same day",
   "health.form.dateLabel": "Date (defaults to today)",
   "health.form.typeLabel": "Type",
@@ -1838,6 +1871,13 @@ const en = {
   // days of its date, without the vet's tick.
   "serverErrors.recentDose":
     "Not saved: some of these animals already have this medicine recorded in the last 7 days. Check the date; tick the box only if the vet ordered a repeat.",
+  // health-fu-03: an ET-giving record for animals that had an ET dose within
+  // 14 days of its date, without the vet's tick. {tag} is one tag, or several
+  // that had it the same day; the Many form lists each with its own date.
+  "serverErrors.etRepeat":
+    "Not saved: {tag} had an ET dose on {date}. Tick a box below: the vet ordered another, or it was already given.",
+  "serverErrors.etRepeatMany":
+    "Not saved: these animals had an ET dose within 14 days of this date: {animals}. Tick a box below: the vet ordered another, or it was already given.",
   "serverErrors.alreadyTerminal": "This animal is already sold, dead or culled — refresh the board.",
   // breeding-02: a service dated on or after the day its buck left the herd.
   "serverErrors.sireLeftHerd":
@@ -3915,6 +3955,7 @@ const en = {
   "health.round.exclusion": "Exclusion reason",
   "health.round.targetLeft": "Left the herd: {status}",
   "health.round.exclude": "Exclude selected targets",
+  "health.round.excludeAllDoses": "An exclusion covers every dose of this round ({components}): none can be recorded for the selected animals afterwards. Record the doses the vet still wants them to have first, then exclude them.",
   "health.round.add": "Add an animal to this round",
   "health.round.addAnimal": "Animal to add",
   "health.round.reason": "Reason for cohort change",

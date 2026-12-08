@@ -444,8 +444,12 @@ describe("HealthPage dialog branches", () => {
     expect(within(dialog).getByLabelText("Type")).toHaveTextContent("Deworming");
     await user.click(within(dialog).getByRole("button", { name: "Review target animals" }));
 
+    // health-fu-03: a linked batch duty's review is made for the date box
+    // (today by default): the doses dated after it do not count.
     await waitFor(() =>
-      expect(previewBodies).toEqual([{ scope: "batch", purchase_batch_id: 2, task_id: 6 }]),
+      expect(previewBodies).toEqual([
+        { scope: "batch", purchase_batch_id: 2, task_id: 6, event_date: TODAY },
+      ]),
     );
   });
 

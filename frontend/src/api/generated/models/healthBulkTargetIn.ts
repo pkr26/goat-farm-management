@@ -20,4 +20,5 @@ export interface HealthBulkTargetIn {
   allow_partial?: boolean;
   repeat_check?: HealthRepeatCheckIn | null;
   include_same_day_repeats?: boolean;
+  event_date?: string | null;
 }

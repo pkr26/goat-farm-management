@@ -213,6 +213,10 @@ ILLEGAL_MOVE_REASON = "ILLEGAL_MOVE"
 # {recipe_code, needed_kg, available_kg}: ready-mixed stock is short (400).
 FEED_SHORTAGE_REASON = "FEED_SHORTAGE"
 OWNER_DELETE_BLOCKED_REASON = "OWNER_DELETE_BLOCKED"
+# health-fu-03 (409): a VACCINE record giving ET for animals that had an ET
+# dose within 14 days of its date. {tags: the animals' tags, dates: each one's
+# ISO dose date (aligned with tags), more: how many more were not listed}.
+ET_REPEAT_REASON = "ET_REPEAT"
 
 ErrorParamValue = str | int | float | list[str]
 ErrorParams = dict[str, ErrorParamValue]

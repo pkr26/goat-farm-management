@@ -498,6 +498,10 @@ const te: Partial<Record<MessageKey, string>> = {
     "మళ్లీ ఎదకు వస్తుందేమో గమనించండి: {tag} — జత అయిన తర్వాత 18–21 రోజుల్లో; మళ్లీ ఎదకు వచ్చి మేకపోతును ఎక్కనిస్తే జత విఫలమైంది; చూసినది వెంటనే నమోదు చేయండి",
   "taskGen.pre_kidding_vaccine": "ప్రసూతికి ముందు ET+TT టీకా: {tag}",
   "taskGen.pre_kidding_vaccine_booster": "ప్రసూతికి ముందు ET+TT టీకా బూస్టర్: {tag}",
+  "taskGen.pre_kidding_vaccine_batch_et": " (దీని బ్యాచ్ ET + ధనుర్వాతం టీకా {date} న ఉంది: ఒక్క మోతాదే వేయండి)",
+  "taskGen.pre_kidding_vaccine_recent_et": " ({date} న ET వేశారు: ముందు పశువైద్యుడిని అడగండి)",
+  "taskGen.et_repeat_vet_check":
+    "పశువైద్యుడు చూడాలి: {tag}కు {other_date} న ET వేసిన 14 రోజుల లోపే, {dose_date} న పశువైద్యుడు చెప్పకుండా మరో ET మోతాదు వేశారు",
   "taskGen.move_to_delivery": "{tag} ను {bucket} దొడ్డికి మార్చండి (సుమారు 2 వారాల్లో ప్రసవం)",
   "taskGen.move_to_pregnancy_late":
     "{tag} ను {bucket} దొడ్డికి మార్చండి (గర్భం 100వ రోజు — దాణా పెంపు)",
@@ -742,6 +746,16 @@ const te: Partial<Record<MessageKey, string>> = {
   "health.form.alreadyDosedAll":
     "ఈ బ్యాచ్‌లోని ప్రతి మేకకు ఇప్పటికే {component} వేశారు. నిర్ధారిస్తే కొత్త నమోదు లేకుండానే ఈ పని ముగుస్తుంది; ఖర్చు ఖాళీగా వదలండి.",
   "health.form.closeDutyAlreadyDosed": "ఈ పనిని ముగించండి",
+  "health.form.closeSavesNothing": "కింద రాసినది ఏదీ సేవ్ కాదు: ఇది పనిని మూసివేస్తుంది మాత్రమే.",
+  "health.form.etRepeatAck": "పశువైద్యుడు మరో ET మోతాదు వేయమన్నారు",
+  "health.form.etRepeatGiven": "ఇప్పటికే వేశారు, పశువైద్యుడు చెప్పలేదు: నమోదు చేసి పశువైద్యుడిని చూడమనండి",
+  "health.review.pregnantNoBenzimidazole":
+    "చూడి ({day}వ రోజు): ఆల్బెండజోల్ వద్దు. క్లోసాంటెల్ వాడండి, లేదా పశువైద్యుడిని అడగండి.",
+  "health.review.pregnantLiveVaccine": "చూడి ({day}వ రోజు): ఈ లైవ్ టీకా వేసే ముందు పశువైద్యుడిని అడగండి.",
+  "health.review.preKiddingEtOverlap":
+    "చూడి: దీనికి ప్రసూతికి ముందు ET+TT టీకా {date} న ఉంది. ఒక్క ET మోతాదే వేయండి, ఒక్కసారే నమోదు చేయండి; ఏది వేయాలో పశువైద్యుడిని అడగండి.",
+  "health.review.hadPreKiddingEt": "{date} న ప్రసూతికి ముందు ET+TT వేశారు",
+  "health.review.recentEt": "{date} న ET మోతాదు వేశారు: పశువైద్యుడు చెప్పకపోతే మరో ET మోతాదు వేయవద్దు.",
   "health.form.includeSameDayRepeats": "వాటినీ చేర్చండి: ఇది అదే రోజు రెండో మోతాదు",
   "health.form.dateLabel": "తేదీ (ఖాళీ ఉంటే ఈ రోజు)",
   "health.form.typeLabel": "రకం",
@@ -1751,6 +1765,10 @@ const te: Partial<Record<MessageKey, string>> = {
     "ఈ మేకల్లో కొన్నింటికి ఈ తేదీన ఈ మందు ఇప్పటికే నమోదైంది. దొడ్డిలో మేకలను మళ్లీ సమీక్షించండి.",
   "serverErrors.recentDose":
     "నమోదు కాలేదు: వీటిలో కొన్ని మేకలకు గత 7 రోజుల్లో ఇదే మందు నమోదై ఉంది. తేదీ సరిచూడండి; పశువైద్యుడు మళ్లీ వేయమంటేనే పెట్టెను టిక్ చేయండి.",
+  "serverErrors.etRepeat":
+    "నమోదు కాలేదు: {tag}కు {date} న ET మోతాదు వేశారు. కింద ఒక పెట్టెను టిక్ చేయండి: పశువైద్యుడు మరో మోతాదు వేయమన్నారు, లేదా ఇప్పటికే వేశారు.",
+  "serverErrors.etRepeatMany":
+    "నమోదు కాలేదు: ఈ మేకలకు ఈ తేదీకి 14 రోజుల లోపే ET మోతాదు వేశారు: {animals}. కింద ఒక పెట్టెను టిక్ చేయండి: పశువైద్యుడు మరో మోతాదు వేయమన్నారు, లేదా ఇప్పటికే వేశారు.",
   "serverErrors.alreadyTerminal": "ఈ జంతువు ఇప్పటికే అమ్ముడైంది, చనిపోయింది లేదా తీసివేయబడింది — బోర్డును రిఫ్రెష్ చేయండి.",
   "serverErrors.sireLeftHerd":
     "{tag} {date}న మంద నుండి వెళ్లిపోయింది. ఆ రోజు కంటే ముందు తేదీ ఉన్న సంతానోత్పత్తులు మాత్రమే దాని పేరు మీద నమోదు చేయవచ్చు: సంతానోత్పత్తి తేదీ సరిచూడండి, లేదా సంతానోత్పత్తికి వాడిన మగ మేకను ఎంచుకోండి.",
@@ -3789,6 +3807,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "health.round.exclusion": "మినహాయింపు కారణం",
   "health.round.targetLeft": "మంద నుండి వెళ్లిపోయింది: {status}",
   "health.round.exclude": "ఎంచుకున్న మేకలను మినహాయించండి",
+  "health.round.excludeAllDoses": "మినహాయింపు ఈ రౌండ్‌లోని అన్ని మోతాదులకూ వర్తిస్తుంది ({components}): ఆ తర్వాత ఎంచుకున్న మేకలకు ఏ మోతాదూ నమోదు కాదు. పశువైద్యుడు ఇంకా వేయమన్న మోతాదులను ముందు నమోదు చేసి, ఆ తర్వాతే మినహాయించండి.",
   "health.round.add": "ఈ రౌండ్‌లో ఒక మేకను చేర్చండి",
   "health.round.addAnimal": "చేర్చాల్సిన మేక",
   "health.round.reason": "మంద మార్పుకు కారణం",

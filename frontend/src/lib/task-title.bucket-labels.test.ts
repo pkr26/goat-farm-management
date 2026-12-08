@@ -142,6 +142,14 @@ describe("bucket args in generated duty titles", () => {
       // feeding-fu-05: the arrival-rest duty's late-pregnant clause
       // (taskGen.quarantine_rest_late_pregnant) is filled with the tags.
       tags: "G-7, G-8",
+      // health-fu-03: the pre-kidding duty's ET clauses
+      // (taskGen.pre_kidding_vaccine_batch_et / _recent_et) are filled with
+      // a date.
+      date: "2026-11-26",
+      // health-fu-03 round 3: the vet's check of an ET dose already given
+      // (taskGen.et_repeat_vet_check) names both dose dates.
+      dose_date: "2026-11-26",
+      other_date: "2026-11-21",
     };
     const problems: string[] = [];
     for (const key of keys) {

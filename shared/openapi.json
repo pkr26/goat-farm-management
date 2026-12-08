@@ -9253,13 +9253,274 @@
         }
       }
     },
+    "/api/health/events/et-repeat-check": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Et Repeat Check",
+        "description": "health-fu-03: before a one-animal vaccine record is saved (and before\nthe dose is given), the ET dose the record route would refuse it for.\n\nRead as the record route reads it: the record gives ET by its linked duty\n(``task_id``, that animal's own PENDING vaccine duty), its schedule\ntemplate, or with neither by its product or target text; the dose is any\nET-giving dose of the animal within ET_REPEAT_WINDOW_DAYS of ``on`` (the\nrecord's date; default the farm's today), with the pre-kidding booster\nduty's course rule (services/breeding.et_doses_near). ``gives_et`` false,\nor an empty list: nothing to ask. An animal not on this farm, a date in\nthe future, or a template the record would refuse reads as nothing to\nask; the record route still decides.",
+        "operationId": "et_repeat_check_api_health_events_et_repeat_check_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "animal_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Animal Id"
+            }
+          },
+          {
+            "name": "on",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "On"
+            }
+          },
+          {
+            "name": "task_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 2147483647,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "schedule_template_name",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Schedule Template Name"
+            }
+          },
+          {
+            "name": "product_name",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Product Name"
+            }
+          },
+          {
+            "name": "disease_target",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Disease Target"
+            }
+          },
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EtRepeatCheckOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/health/events/preview": {
       "post": {
         "tags": [
           "health"
         ],
         "summary": "Preview Bulk Event Targets",
-        "description": "Return the exact, bounded active-animal snapshot a bulk write must present.\n\nWith allow_partial, a started herd round's preview returns the first\nset of the animals still needing the component, in animal-id order, and\nhas_more when more remain after it (health-05).\n\nAn unlinked bucket review with repeat_check leaves out (and counts) the\nanimals already recorded with that type and product on that date, and\nwith allow_partial returns the pen in sets the same way (hfu-10).\n\nSuch a review (without include_same_day_repeats) also reports, for the\nanimals it lists, the latest dose of the same type and product within 7\ndays of its date, before or after it (recent_doses: the write then needs\nrecent_dose_acknowledged) and the other products of that type recorded on\nits date (same_day_other_products, only reported) (health-fu-02).\n\nA linked batch protocol duty's review lists in already_dosed the batch's\nquarantine animals that already had its vaccine since arrival (hfu-17):\nleft out of the set for a single-programme duty (every one of them: an\nempty set, which closes the duty), kept and marked for ET + Tetanus.",
+        "description": "Return the exact, bounded active-animal snapshot a bulk write must present.\n\nWith allow_partial, a started herd round's preview returns the first\nset of the animals still needing the component, in animal-id order, and\nhas_more when more remain after it (health-05).\n\nAn unlinked bucket review with repeat_check leaves out (and counts) the\nanimals already recorded with that type and product on that date, and\nwith allow_partial returns the pen in sets the same way (hfu-10).\n\nSuch a review (without include_same_day_repeats) also reports, for the\nanimals it lists, the latest dose of the same type and product within 7\ndays of its date, before or after it (recent_doses: the write then needs\nrecent_dose_acknowledged) and the other products of that type recorded on\nits date (same_day_other_products, only reported) (health-fu-02).\n\nA linked batch protocol duty's review lists in already_dosed the batch's\nquarantine animals that already had its vaccine since arrival (hfu-17):\nleft out of the set for a single-programme duty (every one of them: an\nempty set, which closes the duty), kept and marked for ET + Tetanus. The\nET + Tetanus duty also reports a pregnant arrival's pre-kidding ET + TT\n(health-fu-03). Only doses dated up to event_date (the record's date,\ndefault today) count, as in the record route.\n\nhealth-fu-03: pregnancy_notes marks the listed does with an open\npregnancy on that date: NO_BENZIMIDAZOLE below gestation day 45 on a\ndeworming list (the quarantine's day-4 duty, a herd deworming round's\npen), LIVE_VACCINE on the quarantine's PPR and Goat Pox duties, and\nPRE_KIDDING_ET on its ET + Tetanus duty and a herd round's ET pen when\nher pre-kidding ET + TT is pending within 14 days. Nobody is left out for\nit. A review whose record gives ET (a herd round's ET, the ET + Tetanus\nduty, a pen-set review of a vaccine whose product names ET) lists in\nrecent_et_doses the listed animals with an ET dose within 14 days of its\ndate: the write then needs et_repeat_acknowledged or\net_repeat_already_given.",
         "operationId": "preview_bulk_event_targets_api_health_events_preview_post",
         "security": [
           {
@@ -27850,6 +28111,53 @@
         "title": "ErrorOut",
         "description": "Documented shape of every raised-error response ({\"detail\": ...}).\n\n``code`` is present on the four status-derived classes above and on the\ncoded 409 families (LIFECYCLE_CONFLICT / STANDING_QUOTA_CONFLICT /\nSTALE_STATE_CONFLICT \u2014 absent otherwise) so localized clients never have\nto parse ``detail`` prose. ``reason`` and ``params`` (frontend-02) are\npresent only on the refusals that name a specific, known cause; clients\nthat do not know a reason fall back to ``code`` and ``detail``."
       },
+      "EtDoseOut": {
+        "properties": {
+          "animal_id": {
+            "type": "integer",
+            "title": "Animal Id"
+          },
+          "animal_tag": {
+            "type": "string",
+            "title": "Animal Tag"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          }
+        },
+        "type": "object",
+        "required": [
+          "animal_id",
+          "animal_tag",
+          "date"
+        ],
+        "title": "EtDoseOut",
+        "description": "health-fu-03: a listed animal with an ET-giving dose (the herd's ET or\nthe pre-kidding ET + TT) within 14 days of the review's date, before or\nafter it (the dose nearest that date). A record giving ET then needs\net_repeat_acknowledged (the vet ordered another dose) or\net_repeat_already_given (it was given without the vet's order)."
+      },
+      "EtRepeatCheckOut": {
+        "properties": {
+          "gives_et": {
+            "type": "boolean",
+            "title": "Gives Et"
+          },
+          "recent_et_doses": {
+            "items": {
+              "$ref": "#/components/schemas/EtDoseOut"
+            },
+            "type": "array",
+            "title": "Recent Et Doses",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "gives_et"
+        ],
+        "title": "EtRepeatCheckOut",
+        "description": "health-fu-03: GET /api/health/events/et-repeat-check, for a one-animal\nvaccine record before it is saved (and before the dose is given): the\nET dose the record route would refuse it for (ET_REPEAT), or an empty\nlist. The form then shows the mark and asks whether the vet ordered\nanother dose or it was already given."
+      },
       "EventFill": {
         "properties": {
           "month": {
@@ -29588,6 +29896,18 @@
             "type": "boolean",
             "title": "Include Same Day Repeats",
             "default": false
+          },
+          "event_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Date"
           }
         },
         "additionalProperties": false,
@@ -29763,6 +30083,22 @@
             },
             "type": "array",
             "title": "Same Day Other Products",
+            "default": []
+          },
+          "pregnancy_notes": {
+            "items": {
+              "$ref": "#/components/schemas/PregnancyNoteOut"
+            },
+            "type": "array",
+            "title": "Pregnancy Notes",
+            "default": []
+          },
+          "recent_et_doses": {
+            "items": {
+              "$ref": "#/components/schemas/EtDoseOut"
+            },
+            "type": "array",
+            "title": "Recent Et Doses",
             "default": []
           }
         },
@@ -30165,6 +30501,16 @@
           "given_before_purchase": {
             "type": "boolean",
             "title": "Given Before Purchase",
+            "default": false
+          },
+          "et_repeat_acknowledged": {
+            "type": "boolean",
+            "title": "Et Repeat Acknowledged",
+            "default": false
+          },
+          "et_repeat_already_given": {
+            "type": "boolean",
+            "title": "Et Repeat Already Given",
             "default": false
           }
         },
@@ -30877,6 +31223,13 @@
             },
             "type": "array",
             "title": "Also Asked By"
+          },
+          "pregnancy_notes": {
+            "items": {
+              "$ref": "#/components/schemas/PregnancyNoteOut"
+            },
+            "type": "array",
+            "title": "Pregnancy Notes"
           }
         },
         "type": "object",
@@ -34993,6 +35346,52 @@
         ],
         "title": "PregnancyLossIn",
         "description": "Auditable facts required to close a confirmed pregnancy as lost."
+      },
+      "PregnancyNoteOut": {
+        "properties": {
+          "animal_id": {
+            "type": "integer",
+            "title": "Animal Id"
+          },
+          "animal_tag": {
+            "type": "string",
+            "title": "Animal Tag"
+          },
+          "gestation_day": {
+            "type": "integer",
+            "title": "Gestation Day"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "NO_BENZIMIDAZOLE",
+              "LIVE_VACCINE",
+              "PRE_KIDDING_ET"
+            ],
+            "title": "Kind"
+          },
+          "due_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Date"
+          }
+        },
+        "type": "object",
+        "required": [
+          "animal_id",
+          "animal_tag",
+          "gestation_day",
+          "kind"
+        ],
+        "title": "PregnancyNoteOut",
+        "description": "health-fu-03: a pregnant doe on a dosing list, and what to watch.\n\nkind NO_BENZIMIDAZOLE: a deworming list (the quarantine's day-4 duty, a\nherd deworming round) and the doe is below gestation day 45 on the dose\nday: no albendazole. LIVE_VACCINE: the quarantine's day-10 PPR or day-30\nGoat Pox, at any gestation day: ask the vet first. PRE_KIDDING_ET: a list\ngiving ET (the quarantine's day-20 ET + Tetanus, a herd round's ET), and\nher pre-kidding ET + TT duty is PENDING and due on due_date, within 14\ndays of the dose day (or overdue): one ET dose, recorded once. Nobody is\nleft off the list; the vet decides."
       },
       "ProjectCostBreakdown": {
         "properties": {

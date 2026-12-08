@@ -321,6 +321,11 @@ async def test_every_listed_programme_is_refused_under_its_listed_threshold(
                 given,
                 event_type=str(row["event_type"]),
                 vet_next_due=given + timedelta(days=threshold),
+                # health-fu-03: this animal gets every programme on one day,
+                # so its second ET-giving programme (ET, the pre-kidding
+                # ET + TT) is a second ET dose that day, which now needs the
+                # vet's word. The next-due threshold is what is tested here.
+                et_repeat_acknowledged=True,
             ),
         )
         assert edge.status_code == 201, (name, edge.text)

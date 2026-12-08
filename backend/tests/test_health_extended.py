@@ -1862,7 +1862,8 @@ async def test_schedule_et_tt_abbreviation_matches_et_template(client: httpx.Asy
         row = row_by_name(schedule, name)
         assert row["last_done"] == iso(today()), name
         assert row["status"] == "DONE", name
-    # A labelled event files exactly where it was told to.
+    # A labelled event files exactly where it was told to. (health-fu-03: a
+    # second ET-giving dose the same day is recorded only on the vet's word.)
     await record_event(
         client,
         headers,
@@ -1870,6 +1871,7 @@ async def test_schedule_et_tt_abbreviation_matches_et_template(client: httpx.Asy
         type="VACCINE",
         product_name="ET + TT",
         schedule_template_name="Enterotoxaemia (ET)",
+        et_repeat_acknowledged=True,
     )
     schedule = await get_schedule(client, headers, animal["id"])
     et = row_by_name(schedule, "Enterotoxaemia (ET)")

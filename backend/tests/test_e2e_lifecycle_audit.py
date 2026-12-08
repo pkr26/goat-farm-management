@@ -359,7 +359,12 @@ async def test_golden_path_full_doe_cycle(client: httpx.AsyncClient) -> None:
     )
     assert len(vax) == 2 and delivery["status"] == "PENDING" and due_task["status"] == "PENDING"
 
-    # -- close both vaccine duties through the health form (the only legal way)
+    # -- close both vaccine duties through the health form (the only legal way),
+    # each on its own due date, 15 days apart: health-fu-03 refuses a second
+    # ET dose within 14 days of another unless the vet ordered it, so both on
+    # one day would need that tick. (The booster duty after a first dose a few
+    # days late is the course's second dose and is saved:
+    # test_health_fu_03_pregnant_arrivals.)
     for task in vax:
         resp = await health_event(
             client,
@@ -369,6 +374,7 @@ async def test_golden_path_full_doe_cycle(client: httpx.AsyncClient) -> None:
             type="VACCINE",
             product_name="ET+Tetanus",
             task_id=task["id"],
+            date=task["due_date"],
         )
         assert resp.status_code == 201, resp.text
         assert (await find_task(client, headers, id=task["id"]))["status"] == "DONE"

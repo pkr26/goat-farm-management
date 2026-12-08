@@ -1026,10 +1026,16 @@ async def _pre_kidding_duties(farm_id: int, breeding_id: int) -> list[Task]:
 
 
 async def _record_pre_kidding(
-    client: httpx.AsyncClient, headers: Headers, doe: int, duty: Task, on: date
+    client: httpx.AsyncClient,
+    headers: Headers,
+    doe: int,
+    duty: Task,
+    on: date,
+    **extra: object,
 ) -> JsonObject:
     """Close a pre-kidding duty the way the health form does: one animal,
-    ET + TT, linked to the duty."""
+    ET + TT, linked to the duty. ``extra`` joins the record (health-fu-03:
+    et_repeat_acknowledged)."""
     response = await client.post(
         "/api/health/events",
         json={
@@ -1039,6 +1045,7 @@ async def _record_pre_kidding(
             "disease_target": "ET + TT",
             "task_id": duty.id,
             "date": on.isoformat(),
+            **extra,
         },
         headers=headers,
     )
@@ -1113,8 +1120,23 @@ async def test_q4_a_real_pregnancy_due_20_may_gets_four_et_containing_doses_in_s
     assert not {doe, primed} & await _covered(et_hs.id, ET)
     pen = await _bucket_of(doe)
     assert await _bucket_of(primed) == pen
-    recorded = await record_round_component(
+    # health-fu-03: 1 May is six days after both does' 25 April pre-kidding
+    # booster, so the round's ET is refused for them unless the vet ordered
+    # it (et_repeat_acknowledged); Q4's example is the dose given on that
+    # order.
+    refused = await record_round_component(
         client, headers, et_hs.id, bucket=pen, component=ET, on=date(2026, 5, 1)
+    )
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["reason"] == "ET_REPEAT"
+    recorded = await record_round_component(
+        client,
+        headers,
+        et_hs.id,
+        bucket=pen,
+        component=ET,
+        on=date(2026, 5, 1),
+        et_repeat_acknowledged=True,
     )
     assert recorded.status_code == 201, recorded.text
     assert {doe, primed} <= await _covered(et_hs.id, ET)
@@ -1177,8 +1199,21 @@ async def test_q4_a_second_pre_kidding_dose_just_after_1_may_still_makes_four_ov
     assert doe in await round_target_ids(et_hs.id)
     await _record_pre_kidding(client, headers, doe, second, second.due_date)
     assert doe not in await _covered(et_hs.id, ET)
-    recorded = await record_round_component(
+    # health-fu-03: the day after her 2 May pre-kidding dose, the round's ET
+    # is recorded only on the vet's order (et_repeat_acknowledged).
+    refused = await record_round_component(
         client, headers, et_hs.id, bucket=await _bucket_of(doe), component=ET, on=date(2026, 5, 3)
+    )
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["reason"] == "ET_REPEAT"
+    recorded = await record_round_component(
+        client,
+        headers,
+        et_hs.id,
+        bucket=await _bucket_of(doe),
+        component=ET,
+        on=date(2026, 5, 3),
+        et_repeat_acknowledged=True,
     )
     assert recorded.status_code == 201, recorded.text
 
@@ -1605,7 +1640,12 @@ async def test_q4_a_pregnant_does_one_recent_et_dose_gets_the_december_booster_r
     duties = await _pre_kidding_duties(farm_id, breeding)
     assert [duty.due_date for duty in duties] == [date(2026, 11, 10), date(2026, 11, 25)]
     for duty in duties:
-        event = await _record_pre_kidding(client, headers, doe, duty, duty.due_date)
+        # health-fu-03: 10 November is nine days after her 1 November camp
+        # ET dose, so the farm records it on the vet's order
+        # (et_repeat_acknowledged); 25 November is 15 days after that.
+        event = await _record_pre_kidding(
+            client, headers, doe, duty, duty.due_date, et_repeat_acknowledged=True
+        )
         assert event["schedule_template_name"] == PRE_KIDDING
     await age_animal_introduction(farm_id, date(2026, 11, 1))
     assert await _bucket_of(doe) in ("PREGNANCY_EARLY", "PREGNANCY_LATE")

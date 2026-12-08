@@ -180,6 +180,60 @@ moves to Breeding. A male bought before this release may still be in Foundation:
 moves him to Male kids (or Breeding) from his profile ([Deployment](deployment.md#bought-males-released-into-foundation-and-goats-stranded-in-quarantine)
 lists them).
 
+## A pregnant doe in quarantine
+
+A doe bought in kid and recorded pregnant on arrival (Breeding › Record a pregnancy from an
+off-farm service) still follows her batch's quarantine duties: no duty leaves her out. The
+review of each batch duty marks her row with what to watch, in yellow, and the vet decides
+for her ([Clinical sign-off](clinical-signoff.md) Q14):
+
+- **Day 4, deworming.** "Pregnant (day 32): no albendazole. Use the closantel option, or
+  ask the vet." She is marked while she is below day 45 of her pregnancy on the date of the
+  record. Albendazole is labelled against use in early pregnancy: give her the closantel
+  and ivermectin the duty names, without the albendazole, or what the vet says. A herd
+  deworming round marks such a doe the same way, on its round panel and its pen review; to
+  leave her out of a round, exclude her with a reason as usual (that leaves her out of every
+  dose the round gives).
+- **Day 10 PPR and day 30 Goat Pox.** "Pregnant (day 95): ask the vet before this live
+  vaccine." Every pregnant doe is marked, whatever her day.
+- **Day 20, ET + Tetanus.** A doe recorded at about day 77 to 121 of her pregnancy has her
+  pre-kidding ET + TT (or its booster) due within two weeks of this dose. Her row says
+  "Pregnant: her pre-kidding ET + TT is due on …. Give one ET dose, record it once, and ask
+  the vet which", and her pre-kidding duty on the board says "(her batch's ET + Tetanus is
+  due …: give one dose)". If she already had her pre-kidding dose, her row says "Had
+  pre-kidding ET + TT on …". Once the batch's ET + Tetanus is recorded for her, her
+  pre-kidding duty says "(had ET on …: ask the vet first)" instead.
+- **A second ET dose within two weeks is not saved** ("Not saved: B12-03 had an ET dose on
+  …"): ET from the batch's day-20 duty, a herd round (the May ET + HS round, an ET booster
+  round) or the pre-kidding dose, within 14 days of another. The review of such a duty or
+  round marks the goat before anyone doses ("Had an ET dose on …: no second ET dose unless
+  the vet orders it") and Confirm waits for an answer. A one-animal record (her pre-kidding
+  duty, or an ET vaccine typed for one goat) shows the same line and the boxes as soon as
+  the goat and the vaccine are filled in, before Save. If the vet orders another ET dose,
+  tick "The vet ordered another ET dose". If the dose was already given and no vet ordered
+  it, tick "Already given, not on the vet's order": the record is saved as it happened and
+  the vet gets a "Vet check" duty for that goat. Never tick the vet's box when no vet
+  ordered it. If the vet says no second ET in a herd round, leave her out of the round
+  with a reason, but only after recording the round's
+  other vaccines for her: leaving her out of a round leaves her out of every vaccine in it,
+  and the round can then close without them. For the May ET + HS round, record the HS for
+  her pen first, then leave her out, then record the ET for the rest of the pen. The round
+  panel says so when you select a goat to leave out. A pregnant doe whose pre-kidding
+  ET + TT is due within two weeks is marked on a herd round's ET too ("Pregnant: her
+  pre-kidding ET + TT is due on …"). A pre-kidding duty within two weeks of an ET dose says
+  so on the board: "(had ET on …: ask the vet first)", including an ET dose recorded after
+  the duty was created (a herd round's or the batch's).
+- **Her pre-kidding booster is saved on its day.** The booster is the second dose of her
+  pre-kidding course, not a second ET dose. Record it from its duty on the board. If her
+  first pre-kidding dose was given a few days late, or the batch's day-20 ET + Tetanus was
+  given in its place, the booster is still saved on its own day, as long as that one dose
+  came at least 10 days before. Closer than 10 days, or when she has already had two ET
+  doses, the app asks for the vet's word as above.
+- **A batch duty is recorded for every goat it lists**, her included: the app cannot yet
+  record a batch dose without one goat. If the vet keeps her off a batch dose, give the
+  others their dose and tell the manager before recording the duty: how such a doe is
+  recorded is the vet's open question (Q14).
+
 ## Monthly weigh day
 
 Every 30 days the board gives the Animal Mover a "Monthly weighing round". Weigh before

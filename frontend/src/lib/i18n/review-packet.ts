@@ -45,6 +45,9 @@ export const NATIVE_REVIEW_REFUSAL_KEYS: readonly MessageKey[] = [
   "serverErrors.nextDueShortGap",
   "serverErrors.healthBeforePurchase",
   "serverErrors.healthBeforePurchaseOther",
+  // health-fu-03: a second ET dose within 14 days, saved only on the vet's tick.
+  "serverErrors.etRepeat",
+  "serverErrors.etRepeatMany",
   // Duties.
   "serverErrors.notAssigned",
   "serverErrors.taskNotPending",
@@ -421,6 +424,19 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "feeding.plan.latePregnantRest",
   "feeding.plan.latePregnantRestOne",
   "feeding.ration.scopeAmountClass",
+  // health-fu-03: a pregnant doe's marks on a dosing list (the batch duty
+  // review, a herd round's panel and pen review), an animal with an ET dose
+  // within 14 days, the vet's tick for another ET dose, and the close of a
+  // batch duty every animal already had. (The pre-kidding duty's clauses,
+  // taskGen.pre_kidding_vaccine_batch_et / _recent_et, are in the duty titles.)
+  "health.review.pregnantNoBenzimidazole",
+  "health.review.pregnantLiveVaccine",
+  "health.review.preKiddingEtOverlap",
+  "health.review.hadPreKiddingEt",
+  "health.review.recentEt",
+  "health.form.etRepeatAck",
+  "health.form.etRepeatGiven",
+  "health.form.closeSavesNothing",
 ];
 
 /** One thing the reviewer must look at in one row. */
@@ -573,12 +589,118 @@ const PREGNANCY_TOXAEMIA =
   "English says 'day 100 or more' (day 100 itself counts): an option is '100వ రోజు లేదా ఆ " +
   "తర్వాత'.";
 
+const NEW_HEALTH_FU_03 =
+  "New in health-fu-03 (a doe bought in kid on her batch's quarantine duties: no unmarked " +
+  "albendazole in early pregnancy, live vaccines flagged for the vet, one ET dose where her " +
+  "pre-kidding ET + TT meets the batch's day-20 ET + Tetanus); no native speaker has read it.";
+const ET_SAME_WORD =
+  "'ET' stays in Latin letters, as in taskGen.pre_kidding_vaccine and the herd-round ET + HS " +
+  "titles; if the crew says it another way (ఎంటిరోటాక్సిమియా), change every ET row together.";
+
 const FEED_REORDER_FU_01 =
   "Shown under a Buy feed duty the app closed by itself, on the Farm Manager's Completed " +
   "tab. No native speaker has read it.";
 
 /** The suspects, in the order the packet lists them. */
 export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
+  {
+    key: "health.review.pregnantNoBenzimidazole",
+    watch: "క్లోసాంటెల్ వాడండి",
+    note:
+      `${NEW_HEALTH_FU_03} The mark beside a doe below gestation day 45 on the day-4 deworming ` +
+      "and on herd deworming rounds. The crew must take from it 'give her the duty's " +
+      "closantel option (with the ivermectin), never the albendazole, or ask the vet': " +
+      "'క్లోసాంటెల్ వాడండి' must not read as 'closantel only, skip the ivermectin'. " +
+      "{day} is her gestation day ('{day}వ రోజు').",
+  },
+  {
+    key: "health.review.pregnantLiveVaccine",
+    watch: "లైవ్ టీకా",
+    note:
+      `${NEW_HEALTH_FU_03} On the day-10 PPR and day-30 Goat Pox lists. 'లైవ్ టీకా' ` +
+      "transliterates 'live vaccine', as the duty titles say 'లైవ్ వైరల్' " +
+      "(taskGen.quarantine_ppr_vaccine): if the crew does not know the word, an option is " +
+      "'బతికున్న వైరస్ టీకా'; change it with the duty titles.",
+  },
+  {
+    key: "health.review.preKiddingEtOverlap",
+    watch: "ఒక్క ET మోతాదే",
+    note:
+      `${NEW_HEALTH_FU_03} On the day-20 ET + Tetanus list, for a doe whose pre-kidding ` +
+      "ET + TT falls within 14 days. It must read 'give her one ET dose, not two; record it " +
+      `once; the vet says which'. ${ET_SAME_WORD}`,
+  },
+  { key: "health.review.hadPreKiddingEt", note: `${NEW_HEALTH_FU_03} ${ET_SAME_WORD}` },
+  {
+    key: "health.review.recentEt",
+    watch: "మరో ET మోతాదు వేయవద్దు",
+    note:
+      `${NEW_HEALTH_FU_03} Not in the cluster's string list: the mark beside an animal that had ` +
+      "an ET dose within 14 days, shown before anyone doses (a herd round's ET, the batch's " +
+      `ET + Tetanus). 'పశువైద్యుడు చెప్పకపోతే' reads 'unless the vet says so'. ${ET_SAME_WORD}`,
+  },
+  {
+    key: "health.form.etRepeatAck",
+    watch: "మరో ET మోతాదు వేయమన్నారు",
+    note:
+      `${NEW_HEALTH_FU_03} The tick box that lets a second ET dose within 14 days be saved. ` +
+      "It must read as the vet's order, not as 'I have checked' (as health.form.recentDoseAck).",
+  },
+  {
+    key: "health.form.etRepeatGiven",
+    watch: "పశువైద్యుడు చెప్పలేదు",
+    note:
+      `${NEW_HEALTH_FU_03} The other tick box under a second ET dose within 14 days (round 3): ` +
+      "the dose was already given and no vet ordered it; the record is saved and the vet gets " +
+      "a check duty (taskGen.et_repeat_vet_check). It must read as an honest 'we already gave " +
+      "it', never as permission to give another dose. 'చూడమనండి' asks the vet to look at her.",
+  },
+  {
+    key: "taskGen.et_repeat_vet_check",
+    watch: "పశువైద్యుడు చూడాలి",
+    note:
+      `${NEW_HEALTH_FU_03} Round 3: the vet's duty after an ET dose was recorded as already ` +
+      "given within 14 days of another, without the vet's order. {other_date} is the earlier " +
+      `(or other) ET dose, {dose_date} the one just recorded. ${ET_SAME_WORD}`,
+  },
+  {
+    key: "health.form.closeSavesNothing",
+    watch: "సేవ్ కాదు",
+    note:
+      `${NEW_HEALTH_FU_03} Shown when a batch duty every animal already had is closed with no ` +
+      "record. 'సేవ్' is the app's save word (health.form.save); 'మూసివేస్తుంది' (closes) " +
+      "follows tasks.* where a duty is closed.",
+  },
+  {
+    key: "serverErrors.etRepeat",
+    watch: "నమోదు కాలేదు",
+    note:
+      `${NEW_HEALTH_FU_03} The refusal of a second ET dose within 14 days. '{tag}కు' attaches ` +
+      "the case ending to a tag (or several tags joined by commas): check it reads naturally " +
+      "after a tag like B12-03. Round 3 changed its last sentence: tick one of the two boxes " +
+      "below (the vet ordered another, or it was already given).",
+  },
+  {
+    key: "serverErrors.etRepeatMany",
+    watch: "14 రోజుల లోపే",
+    note:
+      `${NEW_HEALTH_FU_03} Not in the cluster's string list: the same refusal when the animals ` +
+      "had their ET doses on different days ({animals} lists each tag with its date).",
+  },
+  {
+    key: "taskGen.pre_kidding_vaccine_batch_et",
+    watch: "ఒక్క మోతాదే వేయండి",
+    note:
+      `${NEW_HEALTH_FU_03} Rendered after a pre-kidding ET + TT duty's title when her batch's ` +
+      "ET + Tetanus falls within 14 days of it: 'give one dose' of the two, not both.",
+  },
+  {
+    key: "taskGen.pre_kidding_vaccine_recent_et",
+    watch: "ముందు పశువైద్యుడిని అడగండి",
+    note:
+      `${NEW_HEALTH_FU_03} Rendered after a pre-kidding ET + TT duty's title when she had an ` +
+      "ET dose in the 14 days before it.",
+  },
   { key: "feeding.plan.segmentClass.RECOVERY", watch: "పాలిచ్చే మేకలు", note: FEEDING_FU_05_CLASS_LABEL },
   { key: "feeding.plan.segmentClass.RECOVERYOne", watch: "పాలిచ్చే మేక", note: FEEDING_FU_05_CLASS_LABEL },
   {
@@ -799,6 +921,17 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
     }),
   ),
   { key: "health.round.quarantineAddOverlap", note: NEW_HFU_17 },
+  {
+    key: "health.round.excludeAllDoses",
+    watch: "ఆ తర్వాతే మినహాయించండి",
+    note:
+      `${NEW_HEALTH_FU_03} Added in its review round: shown above Exclude when animals are ` +
+      "selected on a round of two or more doses (the ET + HS round). It must read 'excluding " +
+      "her leaves her out of every dose of this round: record the doses the vet still wants " +
+      "first, then exclude her', so a doe the vet keeps off a second ET still gets her HS. " +
+      "'వర్తిస్తుంది' (applies to) is written Telugu: if the crew does not say it, an option " +
+      "is 'మినహాయిస్తే ఈ రౌండ్‌లోని ఏ మోతాదూ ఆ మేకలకు నమోదు కాదు'.",
+  },
   {
     key: "health.round.quarantineAddConfirm",
     watch: "పశువైద్యుడు",

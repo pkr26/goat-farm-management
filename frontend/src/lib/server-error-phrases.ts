@@ -122,9 +122,51 @@ function reasonSentence(t: TFn, context: ServerErrorContext): string | null {
     }
     case "OWNER_DELETE_BLOCKED":
       return t("serverErrors.ownerDeleteBlocked");
+    case "ET_REPEAT":
+      return etRepeatSentence(t, params);
     default:
       return null;
   }
+}
+
+/** health-fu-03: the ET_REPEAT refusal's sentence. params.tags and
+ *  params.dates are aligned (each animal's ET dose nearest the record's
+ *  date), params.more counts the animals past the server's bound. One date
+ *  for all reads "{tag} had an ET dose on {date}"; several list each animal
+ *  with its own date. Null when the parameters cannot fill it. */
+function etRepeatSentence(t: TFn, params: ServerErrorParams | null | undefined): string | null {
+  const tags = listParam(params, "tags");
+  const dates = listParam(params, "dates");
+  if (tags === null || dates === null || tags.length === 0 || tags.length !== dates.length) {
+    return null;
+  }
+  if (!dates.every((date) => ISO_DATE.test(date))) return null;
+  const more = params?.more;
+  const tail = typeof more === "number" && more > 0 ? ", …" : "";
+  if (dates.every((date) => date === dates[0])) {
+    return t("serverErrors.etRepeat", { tag: `${tags.join(", ")}${tail}`, date: formatDate(dates[0]) });
+  }
+  return t("serverErrors.etRepeatMany", {
+    animals: `${tags.map((tag, index) => `${tag} (${formatDate(dates[index])})`).join(", ")}${tail}`,
+  });
+}
+
+/** 409 from POST /api/health/events (backend api/health.py ET_REPEAT_DETAIL,
+ *  health-fu-03): an ET-giving record for animals that had an ET dose within
+ *  14 days of its date, without et_repeat_acknowledged. The detail names each
+ *  animal and date ("B9-01 on 2026-05-10, B9-02 on 2026-05-11 and 3 more"); the
+ *  reason ET_REPEAT carries them as params. The health page shows its box. */
+export const ET_REPEAT_PATTERN =
+  /^Already had an ET dose within 14 days of this date: (.+)\. Record it again with et_repeat_acknowledged only if the vet ordered another dose$/;
+
+/** Whether a refusal is the ET-repeat 409 (by its reason, or its pinned
+ *  detail from a server path that drops the reason). */
+export function isEtRepeatRefusal(
+  detail: string,
+  status: number | undefined,
+  context?: ServerErrorContext,
+): boolean {
+  return status === 409 && (context?.reason === "ET_REPEAT" || ET_REPEAT_PATTERN.test(detail));
 }
 
 /** The reason's sentence alone (frontend-02), or null: for a surface that
@@ -375,6 +417,13 @@ const PATTERN_PHRASES: ReadonlyArray<{
   },
   // decision-7-extras: the batch form's purpose, refused for a female batch.
   { test: SIRE_PURPOSE_NEEDS_MALES_PATTERN, key: "serverErrors.sirePurposeMale" },
+  // health-fu-03: the ET-repeat refusal without its reason (the reason's
+  // sentence comes first); the animals and their ISO dates as sent.
+  {
+    test: ET_REPEAT_PATTERN,
+    key: "serverErrors.etRepeatMany",
+    vars: (match) => ({ animals: match[1] }),
+  },
 ];
 
 // Status-shaped rules where the exact string is less stable than the shape.

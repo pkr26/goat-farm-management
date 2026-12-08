@@ -17,7 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useLanguage, type TFn, type Language } from "@/lib/i18n";
 import type { MessageKey } from "@/lib/i18n/en";
-import type { HealthRoundOut, RoundAskOut } from "@/api/generated/models";
+import type { HealthRoundOut, PregnancyNoteOut, RoundAskOut } from "@/api/generated/models";
 import { useEnumLabel } from "@/lib/enum-labels";
 import { formatDate } from "@/lib/format";
 import { ApiError } from "@/lib/api-client";
@@ -86,6 +86,26 @@ export function alsoAskedByText(ask: RoundAskOut, t: TFn, language: Language): s
     });
   }
   return t("health.round.alsoAskedBy", { round: resolveTaskTitle(ask, language), component });
+}
+
+/** health-fu-03: a pregnant doe's mark on a dosing list (the batch duty
+ *  review, this panel and a herd round's pen review): no albendazole below
+ *  gestation day 45, ask the vet before a live vaccine, or one ET dose with
+ *  her pending pre-kidding ET + TT. An unknown kind (a newer server) renders
+ *  nothing rather than a wrong instruction. */
+export function pregnancyNoteText(note: PregnancyNoteOut, t: TFn, language: Language): string | null {
+  switch (note.kind) {
+    case "NO_BENZIMIDAZOLE":
+      return t("health.review.pregnantNoBenzimidazole", { day: note.gestation_day });
+    case "LIVE_VACCINE":
+      return t("health.review.pregnantLiveVaccine", { day: note.gestation_day });
+    case "PRE_KIDDING_ET":
+      return note.due_date
+        ? t("health.review.preKiddingEtOverlap", { date: formatDate(note.due_date, language) })
+        : null;
+    default:
+      return null;
+  }
 }
 
 /** The programmes a purchase batch's quarantine protocol gives (backend
@@ -217,6 +237,14 @@ export function HealthRoundProgress({
     : [];
   const quarantineDescribedBy = protocolOverlap.length > 0
     ? `${quarantineWarningId} ${quarantineOverlapId}` : quarantineWarningId;
+  /** health-fu-03 R1: an exclusion has no component (HealthRoundExclusion is
+   *  keyed on the round and the animal), so in a round of two or more doses
+   *  it leaves the selected animals out of all of them. Said before Exclude,
+   *  for a doe the vet keeps off a second ET in the ET + HS round: her HS is
+   *  recorded first. */
+  const excludeAllDosesShown = selected.length > 0 && round !== undefined
+    && round.required_components.length > 1;
+  const excludeAllDosesId = `round-exclude-all-doses-${taskId}`;
   /** Enter in the shared reason field runs the one action it can mean, and
    *  nothing when both or neither are being prepared. It is decided by what is
    *  prepared, not by what is ready: an addition still waiting for the vet's
@@ -308,6 +336,18 @@ export function HealthRoundProgress({
                   {t("health.round.coveredEarlier", { components: target.earlier_dose_components
                     .map((item) => programmeLabel(item, language)).join(", ") })}</p>
               ) : null}
+              {target.pregnancy_notes?.map((note) => {
+                // health-fu-03: a pregnant doe on a deworming round: no
+                // albendazole below day 45 (the vet decides; exclude her with
+                // a reason to leave her out).
+                const text = pregnancyNoteText(note, t, language);
+                return text === null ? null : (
+                  <p key={note.kind} data-testid={`round-target-pregnancy-${target.animal_id}-${note.kind}`}
+                    data-tone="warning" role="note"
+                    className="rounded border border-warning/50 bg-warning-tint px-2 py-1 font-medium text-warning-tint-foreground dark:border-warning/40">
+                    {text}</p>
+                );
+              })}
               {target.also_asked_by?.length ? (
                 <div data-testid={`round-target-also-asked-${target.animal_id}`} data-tone="warning"
                   className="space-y-1 font-medium text-warning-tint-foreground">
@@ -363,11 +403,18 @@ export function HealthRoundProgress({
             <Input id={`round-reason-${taskId}`} data-testid="round-reason" value={reason} maxLength={2000}
               disabled={busy} onKeyDown={onReasonKeyDown}
               onChange={(event) => { setReason(event.target.value); reportEdit({ reason: event.target.value }); }} />
+            {excludeAllDosesShown ? (
+              <p id={excludeAllDosesId} data-testid="round-exclude-all-doses" data-tone="warning" role="note"
+                className="rounded border border-warning/50 bg-warning-tint px-2 py-1 font-medium text-warning-tint-foreground dark:border-warning/40">
+                {t("health.round.excludeAllDoses", { components: round.required_components
+                  .map((item) => programmeLabel(item, language)).join(", ") })}</p>
+            ) : null}
             <div className="flex flex-wrap gap-2">
               <Button type="button" variant="outline" data-testid="round-add" disabled={busy || !canAdd}
                 aria-describedby={quarantineAdd && !quarantineAck ? quarantineDescribedBy : undefined}
                 onClick={() => void change("add")}>{t("health.round.add")}</Button>
               <Button type="button" variant="outline" data-testid="round-exclude" disabled={busy || !canExclude}
+                aria-describedby={excludeAllDosesShown ? excludeAllDosesId : undefined}
                 onClick={() => void change("exclude")}>{t("health.round.exclude")}</Button>
             </div>
           </> : null}

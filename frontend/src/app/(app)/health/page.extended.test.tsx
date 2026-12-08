@@ -1177,9 +1177,10 @@ describe("HealthPage", () => {
     expect(await within(dialog).findByRole("status")).toHaveTextContent(
       "Reviewed target snapshot: 2 active animals",
     );
+    // health-fu-03: a linked batch duty's review carries the date box.
     expect(deferredBodies).toEqual([
-      { scope: "batch", purchase_batch_id: 2, task_id: 6 },
-      { scope: "batch", purchase_batch_id: 2, task_id: 16 },
+      { scope: "batch", purchase_batch_id: 2, task_id: 6, event_date: TODAY },
+      { scope: "batch", purchase_batch_id: 2, task_id: 16, event_date: TODAY },
     ]);
   });
 
@@ -1573,8 +1574,9 @@ describe("HealthPage", () => {
       type: "DEWORMING",
       task_id: 6,
     });
+    // health-fu-03: a linked batch duty's review carries the date box.
     expect(previewBodies).toEqual([
-      { scope: "batch", purchase_batch_id: 2, task_id: 6 },
+      { scope: "batch", purchase_batch_id: 2, task_id: 6, event_date: TODAY },
     ]);
   });
 

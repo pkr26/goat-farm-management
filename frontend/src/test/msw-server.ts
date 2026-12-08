@@ -123,6 +123,11 @@ export const server = setupServer(
   http.get("/api/health/schedule-templates", () =>
     HttpResponse.json({ templates: SCHEDULE_TEMPLATES }),
   ),
+  // health-fu-03: a one-animal vaccine record's ET-repeat check finds no
+  // recent ET dose unless a test says otherwise.
+  http.get("/api/health/events/et-repeat-check", () =>
+    HttpResponse.json({ gives_et: false, recent_et_doses: [] }),
+  ),
   // A freshly linked herd duty has no round snapshot until explicit start.
   // Tests exercising coverage override this with their declared cohort.
   http.get("/api/health/rounds/:taskId", ({ params }) => HttpResponse.json({

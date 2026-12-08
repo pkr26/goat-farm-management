@@ -1,6 +1,7 @@
 """Breeding."""
 
 import logging
+from collections.abc import Sequence
 from datetime import date, datetime, time, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -50,7 +51,15 @@ from ._common import (
     _schedule_rebreed,
 )
 from .animals import awaits_batch_release, move_animal, pending_batch_release_clause
-from .health import PRE_KIDDING_VACCINE_TITLE
+from .health import (
+    ET_COURSE_BOOSTER_MIN_GAP_DAYS,
+    ET_REPEAT_WINDOW_DAYS,
+    ET_TEMPLATE,
+    PRE_KIDDING_BOOSTER_TITLE_KEY,
+    PRE_KIDDING_VACCINE_TITLE,
+    et_dose_dates,
+    template_names_for_task,
+)
 from .kidding import LitterSizeError
 
 
@@ -636,6 +645,42 @@ async def doe_has_open_breeding(db: AsyncSession, farm_id: int, doe_id: int) -> 
     return existing_id is not None
 
 
+async def open_pregnancy_days(
+    db: AsyncSession, farm_id: int, animal_ids: Sequence[int], on_date: date
+) -> dict[int, int]:
+    """Gestation day on ``on_date`` of each ACTIVE doe's open pregnancy (health-fu-03).
+
+    An open pregnancy is a CONFIRMED_PREGNANT breeding record with no kidding
+    (the records feeding's late_pregnancy reads), served on or before
+    ``on_date``; an estimated service date (breeding-01) counts like a
+    recorded one. A doe with more than one such record is read from the
+    latest service. Animals that are not ACTIVE does with an open pregnancy
+    are absent from the result. One statement for the whole set.
+    """
+    ids = sorted(set(animal_ids))
+    if not ids:
+        return {}
+    rows = await db.execute(
+        select(BreedingRecord.doe_id, func.max(BreedingRecord.breeding_date))
+        .join(
+            Animal,
+            and_(Animal.id == BreedingRecord.doe_id, Animal.farm_id == BreedingRecord.farm_id),
+        )
+        .outerjoin(KiddingRecord, KiddingRecord.breeding_record_id == BreedingRecord.id)
+        .where(
+            BreedingRecord.farm_id == farm_id,
+            BreedingRecord.doe_id.in_(ids),
+            BreedingRecord.outcome == BreedingOutcome.CONFIRMED_PREGNANT.value,
+            BreedingRecord.breeding_date <= on_date,
+            KiddingRecord.id.is_(None),
+            Animal.status == AnimalStatus.ACTIVE.value,
+            Animal.sex == "F",
+        )
+        .group_by(BreedingRecord.doe_id)
+    )
+    return {doe_id: (on_date - served).days for doe_id, served in rows.all()}
+
+
 async def _latest_kidding_date(db: AsyncSession, farm_id: int, doe_id: int) -> date | None:
     """The doe's most recent calving/kidding date (for the voluntary waiting period)."""
     return (
@@ -1049,6 +1094,264 @@ async def _add_pen_move_duty(
     )
 
 
+# health-fu-03: the pre-kidding ET + TT duty and its booster, by title key
+# (a row stored before title keys renders no ET clause, so it is not kept
+# current), and the title_args keys of their ET clause.
+PRE_KIDDING_TITLE_KEYS: tuple[str, ...] = ("pre_kidding_vaccine", PRE_KIDDING_BOOSTER_TITLE_KEY)
+PRE_KIDDING_ET_CLAUSE_KEYS: tuple[str, ...] = ("batch_et_due", "recent_et_dose")
+
+
+async def et_doses_near(
+    db: AsyncSession,
+    farm_id: int,
+    animal_ids: Sequence[int],
+    on: date,
+    *,
+    course_booster_due: date | None = None,
+) -> dict[int, date]:
+    """health-fu-03: each of these animals with an ET-giving dose within
+    ET_REPEAT_WINDOW_DAYS of ``on``, before or after it, and that dose (the
+    nearest; the earlier on a tie). One statement. What the record route's
+    ET-repeat guard refuses (api/health.py ET_REPEAT_DETAIL), and what the
+    pre-kidding duties' ``recent_et_dose`` clause names before anyone doses.
+
+    ``course_booster_due``: the record closes a pre-kidding ET + TT booster
+    duty due that day (is_pre_kidding_booster_duty), the second dose of her
+    course, scheduled PRE_KIDDING_BOOSTER_GAP_DAYS after the first dose's due
+    date. Its date never moves, and a linked first dose is never early, so a
+    first dose given even a day late would leave the booster within the
+    window. An animal is not listed when her course so far holds ONE ET dose,
+    dated ET_COURSE_BOOSTER_MIN_GAP_DAYS or more before ``on``: the first dose
+    given late, or the batch or herd ET dose given in its place. The course
+    runs from ET_REPEAT_WINDOW_DAYS before the first dose's due date (a
+    stand-in dose can come that much before it, as the duty's batch_et_due
+    clause reads the overlap) through the window after ``on``. A closer dose,
+    a dose after ``on``, or a second earlier one (this booster would be her
+    third ET dose) still lists her.
+    """
+    window = timedelta(days=ET_REPEAT_WINDOW_DAYS)
+    start = on - window
+    if course_booster_due is not None:
+        start = min(
+            start,
+            course_booster_due - timedelta(days=PRE_KIDDING_BOOSTER_GAP_DAYS) - window,
+        )
+    doses = await et_dose_dates(
+        db, farm_id=farm_id, animal_ids=animal_ids, start=start, end=on + window
+    )
+    found: dict[int, date] = {}
+    for animal_id, days in doses.items():
+        near = [day for day in days if abs((day - on).days) <= ET_REPEAT_WINDOW_DAYS]
+        if not near:
+            continue
+        if (
+            course_booster_due is not None
+            and len(days) == 1
+            and (on - days[0]).days >= ET_COURSE_BOOSTER_MIN_GAP_DAYS
+        ):
+            continue
+        found[animal_id] = min(near, key=lambda day: (abs((day - on).days), day))
+    return found
+
+
+async def _pre_kidding_et_overlap(
+    db: AsyncSession,
+    doe: Animal,
+    duties: Sequence[tuple[date, bool]],
+    *,
+    as_of: date | None,
+) -> list[dict[str, str]]:
+    """The ET clause of each pre-kidding ET + TT duty (due date, is it the
+    booster), in the given order (health-fu-03).
+
+    A pregnant arrival's pre-kidding dose can fall within days of her batch's
+    day-20 ET + Tetanus (at gestation day 90 on arrival both are due on about
+    quarantine day 20), and a herd ET round (the May ET + HS round, a monthly
+    ET booster round) can come days before it, and nothing linked them, so
+    the crew gave both. Each duty's ``title_args`` carry one of these (the
+    clients render the clause, taskGen.pre_kidding_vaccine_batch_et /
+    _recent_et), read for the day the duty can next be given: its due date,
+    or ``as_of`` when it is overdue.
+
+    - ``recent_et_dose``: the ET-giving dose (dose_gives_et: the batch
+      duty's, a herd round's, a pre-kidding one) the record route would
+      refuse this duty's dose for (et_doses_near, with the booster's course
+      rule): the vet decides whether to give this one.
+    - ``batch_et_due``: otherwise, she is in her purchase batch's quarantine,
+      and a PENDING batch duty giving ET (the day-20 ET + Tetanus) is due
+      within ET_REPEAT_WINDOW_DAYS of that day, either side. An overdue batch
+      duty counts from ``as_of``, the earliest day it can still be given.
+      Give one dose.
+
+    Written when the duties are scheduled, and again whenever an ET-giving
+    dose is recorded for her (refresh_pre_kidding_et_clauses, from the record
+    route), so the board names a dose recorded after the duty was created,
+    and a batch dose already given no longer reads "give one dose". The
+    English titles keep their text.
+    """
+    if not duties:
+        return []
+    window = timedelta(days=ET_REPEAT_WINDOW_DAYS)
+
+    def next_day(due: date) -> date:
+        return max(due, as_of) if as_of is not None else due
+
+    batch_et_dues: list[date] = []
+    if doe.current_bucket == Bucket.QUARANTINE.value and doe.purchase_batch_id is not None:
+        batch_et_dues = [
+            due
+            for title, category, due in (
+                await db.execute(
+                    select(Task.title, Task.category, Task.due_date)
+                    .where(
+                        Task.farm_id == doe.farm_id,
+                        Task.purchase_batch_id == doe.purchase_batch_id,
+                        Task.status == TaskStatus.PENDING.value,
+                        Task.category == TaskCategory.VACCINE.value,
+                    )
+                    .order_by(Task.due_date, Task.id)
+                )
+            ).all()
+            if ET_TEMPLATE in template_names_for_task(title, category)
+        ]
+    clauses: list[dict[str, str]] = []
+    for due, booster in duties:
+        day = next_day(due)
+        recent = (
+            await et_doses_near(
+                db,
+                doe.farm_id,
+                [doe.id],
+                day,
+                course_booster_due=due if booster else None,
+            )
+        ).get(doe.id)
+        if recent is not None:
+            clauses.append({"recent_et_dose": recent.isoformat()})
+            continue
+        overlapping = [
+            batch_due for batch_due in batch_et_dues if abs(next_day(batch_due) - day) <= window
+        ]
+        clauses.append({"batch_et_due": overlapping[0].isoformat()} if overlapping else {})
+    return clauses
+
+
+async def pending_pre_kidding_task_ids(
+    db: AsyncSession, farm_id: int, animal_ids: Sequence[int]
+) -> list[int]:
+    """health-fu-03: the PENDING pre-kidding ET + TT duties (and boosters) of
+    these animals, by title key, in ascending id: the record route locks them
+    with its other tasks, after the animals, before an ET-giving dose
+    refreshes their clause (refresh_pre_kidding_et_clauses)."""
+    ids = sorted(set(animal_ids))
+    if not ids:
+        return []
+    return list(
+        (
+            await db.execute(
+                select(Task.id)
+                .where(
+                    Task.farm_id == farm_id,
+                    Task.animal_id.in_(ids),
+                    Task.status == TaskStatus.PENDING.value,
+                    Task.category == TaskCategory.VACCINE.value,
+                    Task.title_key.in_(PRE_KIDDING_TITLE_KEYS),
+                )
+                .order_by(Task.id)
+            )
+        ).scalars()
+    )
+
+
+async def refresh_pre_kidding_et_clauses(
+    db: AsyncSession, tasks: Sequence[Task], *, on: date
+) -> None:
+    """health-fu-03: rewrite the ET clause of these pre-kidding ET + TT duties
+    (locked by the caller) from the current doses and batch duties, as of the
+    farm's business day ``on`` (_pre_kidding_et_overlap). The record route
+    calls it after an ET-giving dose is recorded for their does: a herd
+    round's ET, the batch's ET + Tetanus, a pre-kidding dose. A duty no longer
+    PENDING, or not a pre-kidding duty, is left alone. title_args is
+    reassigned, never mutated in place, so the change is flushed.
+
+    hfu-09 (deferred) hand-off: a voided ET dose must call this again for its
+    animal, so a clause naming that dose is dropped.
+    """
+    by_doe: dict[int, list[Task]] = {}
+    for task in tasks:
+        if (
+            task.status != TaskStatus.PENDING.value
+            or task.category != TaskCategory.VACCINE.value
+            or task.title_key not in PRE_KIDDING_TITLE_KEYS
+            or task.animal_id is None
+        ):
+            continue
+        by_doe.setdefault(task.animal_id, []).append(task)
+    for doe_id, doe_tasks in sorted(by_doe.items()):
+        doe = await db.get(Animal, doe_id)
+        if doe is None:
+            continue
+        clauses = await _pre_kidding_et_overlap(
+            db,
+            doe,
+            [
+                (task.due_date, task.title_key == PRE_KIDDING_BOOSTER_TITLE_KEY)
+                for task in doe_tasks
+            ],
+            as_of=on,
+        )
+        for task, clause in zip(doe_tasks, clauses, strict=True):
+            kept = {
+                key: value
+                for key, value in (task.title_args or {}).items()
+                if key not in PRE_KIDDING_ET_CLAUSE_KEYS
+            }
+            refreshed = {**kept, **clause}
+            if refreshed != task.title_args:
+                task.title_args = refreshed
+
+
+# health-fu-03: the vet's check of an ET dose given within
+# ET_REPEAT_WINDOW_DAYS of another without the vet's order, recorded as
+# already given (HealthEventIn.et_repeat_already_given). A HEALTH_CHECK duty
+# routes to the farm's VET preset role.
+ET_REPEAT_VET_CHECK_TITLE_KEY = "et_repeat_vet_check"
+
+
+async def add_et_repeat_vet_check(
+    db: AsyncSession,
+    farm_id: int,
+    animal: Animal,
+    *,
+    dose_day: date,
+    other_day: date,
+    due: date,
+) -> Task:
+    """health-fu-03: flag for the vet an ET dose recorded as already given
+    within ET_REPEAT_WINDOW_DAYS of another ET dose: one HEALTH_CHECK duty
+    for the animal, due ``due`` (the farm's business day), naming both dose
+    dates. The crew records the truth, and the vet decides what follows (the
+    pre-kidding booster, an adverse-reaction watch)."""
+    return await _add_task(
+        db,
+        farm_id,
+        (
+            f"Vet check: {animal.tag_number} had an ET dose on {dose_day.isoformat()} "
+            f"not ordered by the vet, within {ET_REPEAT_WINDOW_DAYS} days of the ET dose "
+            f"on {other_day.isoformat()}"
+        )[:MAX_TASK_TITLE_LENGTH],
+        due,
+        TaskCategory.HEALTH_CHECK,
+        animal_id=animal.id,
+        title_key=ET_REPEAT_VET_CHECK_TITLE_KEY,
+        title_args={
+            "tag": animal.tag_number,
+            "dose_date": dose_day.isoformat(),
+            "other_date": other_day.isoformat(),
+        },
+    )
+
+
 async def _schedule_pregnancy_duties(
     db: AsyncSession,
     br: BreedingRecord,
@@ -1097,6 +1400,12 @@ async def _schedule_pregnancy_duties(
             else spaced_booster_due
         )
         kit_due = max(kit_due, as_of)
+    et_overlap = await _pre_kidding_et_overlap(
+        db,
+        doe,
+        [(vaccine_due, False)] + ([] if booster_due is None else [(booster_due, True)]),
+        as_of=as_of,
+    )
     await _add_task(
         db,
         br.farm_id,
@@ -1109,6 +1418,7 @@ async def _schedule_pregnancy_duties(
         title_args={
             "tag": doe.tag_number,
             "due_date": vaccine_due.isoformat(),
+            **et_overlap[0],
         },
     )
     # The seeded ET+TT template promises two doses 15 days apart;
@@ -1122,10 +1432,11 @@ async def _schedule_pregnancy_duties(
             TaskCategory.VACCINE,
             animal_id=doe.id,
             breeding_record_id=br.id,
-            title_key="pre_kidding_vaccine_booster",
+            title_key=PRE_KIDDING_BOOSTER_TITLE_KEY,
             title_args={
                 "tag": doe.tag_number,
                 "due_date": booster_due.isoformat(),
+                **et_overlap[1],
             },
         )
     if not defer_pen_moves:

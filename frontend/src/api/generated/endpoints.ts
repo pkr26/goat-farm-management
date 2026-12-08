@@ -53,6 +53,8 @@ import type {
   DeleteScenarioApiSimulationScenariosScenarioIdDeleteParams,
   DispenseIn,
   ErrorOut,
+  EtRepeatCheckApiHealthEventsEtRepeatCheckGetParams,
+  EtRepeatCheckOut,
   ExportDatasetApiScreeningExportGetParams,
   FarmCalibrationApiSimulationCalibrationGetParams,
   FarmCalibrationOut,
@@ -8510,6 +8512,195 @@ export const useRecordEventApiHealthEventsPost = <TError = ErrorType<ErrorOut | 
       return useMutation(getRecordEventApiHealthEventsPostMutationOptions(options), queryClient);
     }
 
+export type etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse200 = {
+  data: EtRepeatCheckOut
+  status: 200
+}
+
+export type etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type etRepeatCheckApiHealthEventsEtRepeatCheckGetResponseSuccess = (etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse200) & {
+  headers: Headers;
+};
+export type etRepeatCheckApiHealthEventsEtRepeatCheckGetResponseError = (etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse400 | etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse401 | etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse403 | etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse404 | etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse409 | etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse413 | etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse414 | etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse422 | etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse429 | etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse500 | etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse503) & {
+  headers: Headers;
+};
+
+export type etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse = (etRepeatCheckApiHealthEventsEtRepeatCheckGetResponseSuccess | etRepeatCheckApiHealthEventsEtRepeatCheckGetResponseError)
+
+export const getEtRepeatCheckApiHealthEventsEtRepeatCheckGetUrl = (params: EtRepeatCheckApiHealthEventsEtRepeatCheckGetParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/health/events/et-repeat-check?${stringifiedParams}` : `/api/health/events/et-repeat-check`
+}
+
+/**
+ * health-fu-03: before a one-animal vaccine record is saved (and before
+ * the dose is given), the ET dose the record route would refuse it for.
+ *
+ * Read as the record route reads it: the record gives ET by its linked duty
+ * (``task_id``, that animal's own PENDING vaccine duty), its schedule
+ * template, or with neither by its product or target text; the dose is any
+ * ET-giving dose of the animal within ET_REPEAT_WINDOW_DAYS of ``on`` (the
+ * record's date; default the farm's today), with the pre-kidding booster
+ * duty's course rule (services/breeding.et_doses_near). ``gives_et`` false,
+ * or an empty list: nothing to ask. An animal not on this farm, a date in
+ * the future, or a template the record would refuse reads as nothing to
+ * ask; the record route still decides.
+ * @summary Et Repeat Check
+ */
+export const etRepeatCheckApiHealthEventsEtRepeatCheckGet = async (params: EtRepeatCheckApiHealthEventsEtRepeatCheckGetParams, options?: Parameters<typeof customInstance>[1]): Promise<etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse> => {
+
+  return customInstance<etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse>(getEtRepeatCheckApiHealthEventsEtRepeatCheckGetUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getEtRepeatCheckApiHealthEventsEtRepeatCheckGetQueryKey = (params?: EtRepeatCheckApiHealthEventsEtRepeatCheckGetParams,) => {
+    return [
+    `/api/health/events/et-repeat-check`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getEtRepeatCheckApiHealthEventsEtRepeatCheckGetQueryOptions = <TData = Awaited<ReturnType<typeof etRepeatCheckApiHealthEventsEtRepeatCheckGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(params: EtRepeatCheckApiHealthEventsEtRepeatCheckGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof etRepeatCheckApiHealthEventsEtRepeatCheckGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getEtRepeatCheckApiHealthEventsEtRepeatCheckGetQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof etRepeatCheckApiHealthEventsEtRepeatCheckGet>>> = ({ signal }) => etRepeatCheckApiHealthEventsEtRepeatCheckGet(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof etRepeatCheckApiHealthEventsEtRepeatCheckGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type EtRepeatCheckApiHealthEventsEtRepeatCheckGetQueryResult = NonNullable<Awaited<ReturnType<typeof etRepeatCheckApiHealthEventsEtRepeatCheckGet>>>
+export type EtRepeatCheckApiHealthEventsEtRepeatCheckGetQueryError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+
+export function useEtRepeatCheckApiHealthEventsEtRepeatCheckGet<TData = Awaited<ReturnType<typeof etRepeatCheckApiHealthEventsEtRepeatCheckGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params: EtRepeatCheckApiHealthEventsEtRepeatCheckGetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof etRepeatCheckApiHealthEventsEtRepeatCheckGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof etRepeatCheckApiHealthEventsEtRepeatCheckGet>>,
+          TError,
+          Awaited<ReturnType<typeof etRepeatCheckApiHealthEventsEtRepeatCheckGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useEtRepeatCheckApiHealthEventsEtRepeatCheckGet<TData = Awaited<ReturnType<typeof etRepeatCheckApiHealthEventsEtRepeatCheckGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params: EtRepeatCheckApiHealthEventsEtRepeatCheckGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof etRepeatCheckApiHealthEventsEtRepeatCheckGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof etRepeatCheckApiHealthEventsEtRepeatCheckGet>>,
+          TError,
+          Awaited<ReturnType<typeof etRepeatCheckApiHealthEventsEtRepeatCheckGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useEtRepeatCheckApiHealthEventsEtRepeatCheckGet<TData = Awaited<ReturnType<typeof etRepeatCheckApiHealthEventsEtRepeatCheckGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params: EtRepeatCheckApiHealthEventsEtRepeatCheckGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof etRepeatCheckApiHealthEventsEtRepeatCheckGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Et Repeat Check
+ */
+
+export function useEtRepeatCheckApiHealthEventsEtRepeatCheckGet<TData = Awaited<ReturnType<typeof etRepeatCheckApiHealthEventsEtRepeatCheckGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params: EtRepeatCheckApiHealthEventsEtRepeatCheckGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof etRepeatCheckApiHealthEventsEtRepeatCheckGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getEtRepeatCheckApiHealthEventsEtRepeatCheckGetQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
 export type previewBulkEventTargetsApiHealthEventsPreviewPostResponse200 = {
   data: HealthBulkTargetPreviewOut
   status: 200
@@ -8607,7 +8798,22 @@ export const getPreviewBulkEventTargetsApiHealthEventsPreviewPostUrl = () => {
  * A linked batch protocol duty's review lists in already_dosed the batch's
  * quarantine animals that already had its vaccine since arrival (hfu-17):
  * left out of the set for a single-programme duty (every one of them: an
- * empty set, which closes the duty), kept and marked for ET + Tetanus.
+ * empty set, which closes the duty), kept and marked for ET + Tetanus. The
+ * ET + Tetanus duty also reports a pregnant arrival's pre-kidding ET + TT
+ * (health-fu-03). Only doses dated up to event_date (the record's date,
+ * default today) count, as in the record route.
+ *
+ * health-fu-03: pregnancy_notes marks the listed does with an open
+ * pregnancy on that date: NO_BENZIMIDAZOLE below gestation day 45 on a
+ * deworming list (the quarantine's day-4 duty, a herd deworming round's
+ * pen), LIVE_VACCINE on the quarantine's PPR and Goat Pox duties, and
+ * PRE_KIDDING_ET on its ET + Tetanus duty and a herd round's ET pen when
+ * her pre-kidding ET + TT is pending within 14 days. Nobody is left out for
+ * it. A review whose record gives ET (a herd round's ET, the ET + Tetanus
+ * duty, a pen-set review of a vaccine whose product names ET) lists in
+ * recent_et_doses the listed animals with an ET dose within 14 days of its
+ * date: the write then needs et_repeat_acknowledged or
+ * et_repeat_already_given.
  * @summary Preview Bulk Event Targets
  */
 export const previewBulkEventTargetsApiHealthEventsPreviewPost = async (healthBulkTargetIn: HealthBulkTargetIn, options?: Parameters<typeof customInstance>[1]): Promise<previewBulkEventTargetsApiHealthEventsPreviewPostResponse> => {

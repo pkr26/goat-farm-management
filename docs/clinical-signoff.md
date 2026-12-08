@@ -95,6 +95,8 @@ is [Q5](#q5-hs-and-ccpp-for-kids).
 | `RECHECK_DEFAULT_DAYS` | `14` | `backend/app/services/breeding.py` | Q15 |
 | `RECHECK_LATEST_GESTATION_DAY` | `60` | `backend/app/services/breeding.py` | Q15 |
 | `MALE_KIDS_STEP_UP_DAYS` | `14` | `backend/app/models/feed_rules.py` | Q16 |
+| `ET_REPEAT_WINDOW_DAYS` | `14` | `backend/app/services/health.py` | Q4, Q14 |
+| `ET_COURSE_BOOSTER_MIN_GAP_DAYS` | `10` | `backend/app/services/health.py` | Q14 |
 <!-- /checked:constants -->
 
 **Seeded vaccine templates** (`VACCINE_TEMPLATES` in `backend/app/seed.py`: the
@@ -335,7 +337,15 @@ Example: a doe expected to kid on 20 May 2027 gets her two pre-kidding doses on 
 recorded ET dose, its booster is due 25 days later and the 1 June ET booster round asks
 for it. That is four ET-containing doses in about seven weeks: three in the last six
 weeks of pregnancy and one about two weeks after kidding. A doe whose second pre-kidding
-dose falls just after 1 May also gets four, over about six weeks.
+dose falls just after 1 May also gets four, over about six weeks. Since health-fu-03 a
+dose giving ET within 14 days of another ET-giving dose, before or after it, is saved only
+with "The vet ordered another ET dose" or "Already given, not on the vet's order" ticked
+(the second gives the vet a check duty) (`ET_REPEAT_WINDOW_DAYS` in
+`backend/app/services/health.py`), and the round's review names such a doe before anyone
+doses: here the 1 May dose, six days after her second pre-kidding dose. Leaving her out of
+the round instead leaves her out of every vaccine in it (`HealthRoundExclusion` in
+`backend/app/models/health.py` has no component), so where the vet says no second ET the
+round's HS is recorded for her pen first and she is left out before its ET is recorded.
 
 The monthly ET booster round (`_booster_due` in `backend/app/services/young_stock.py`)
 also counts only the ET template, and `round_eligibility_clause` in
@@ -738,10 +748,45 @@ She gets the scan path's pre-kidding duties (`_schedule_pregnancy_duties` in
   (`MIN_CONFIRMATION_GESTATION_DAYS` in `backend/app/services/breeding.py`).
 
 A doe still in quarantine also follows her purchase batch's 45-day protocol
-(`_QUARANTINE_PROTOCOL` in `backend/app/models/helpers.py`), and nothing links it to her
-pregnancy: the day-4 deworming (albendazole), the day-10 PPR and day-30 Goat Pox live
-vaccines, and the day-20 ET + Tetanus dose, which can fall within days of her pre-kidding
-ET + TT. In quarantine, a doe from gestation day 100, or nursing kids born there, is fed
+(`_QUARANTINE_PROTOCOL` in `backend/app/models/helpers.py`): the day-4 deworming
+(albendazole), the day-10 PPR and day-30 Goat Pox live vaccines, and the day-20 ET + Tetanus
+dose, which can fall within days of her pre-kidding ET + TT (recorded on arrival at about
+gestation day 77 to 121). No duty leaves her out; the duty's review marks her instead
+(health-fu-03, `pregnancy_notes` in `backend/app/services/health_rounds.py`), and the vet
+decides:
+
+- On the day-4 deworming, and on every herd deworming round, a doe below gestation day 45
+  on the dose day is marked "no albendazole: use the closantel option, or ask the vet"
+  (`NO_BENZIMIDAZOLE_BEFORE_GESTATION_DAY`).
+- On the day-10 PPR and day-30 Goat Pox, a pregnant doe is marked at any gestation day: ask
+  the vet before this live vaccine.
+- On the day-20 ET + Tetanus, a doe whose pre-kidding ET + TT is pending and due within 14
+  days of the dose day, or overdue, is marked with its date: give one ET dose and record it
+  once. A herd round's ET (the May ET + HS round, an ET booster round) marks her the same way.
+  Her pre-kidding duty names an ET dose she had within 14 days of the day it can next be
+  given, or else the batch's ET + Tetanus date when the two fall within 14 days of each other
+  (`_pre_kidding_et_overlap` in `backend/app/services/breeding.py`). The clause is written
+  when the duty is scheduled and again whenever an ET dose is recorded for her
+  (`refresh_pre_kidding_et_clauses`), so a herd round's or the batch's ET dose given since
+  is named on the board before her pre-kidding dose, and a batch dose already given no longer
+  reads "give one dose". A pre-kidding dose she already had is marked on the batch review
+  with its date.
+- A second ET dose (the herd's ET, or the pre-kidding ET + TT) within 14 days of another,
+  before or after it (`ET_REPEAT_WINDOW_DAYS` in `backend/app/services/health.py`), is saved
+  only with one of two boxes ticked: "The vet ordered another ET dose", or "Already given,
+  not on the vet's order", which saves the dose as given and gives the vet a check duty for
+  the animal (`add_et_repeat_vet_check` in `backend/app/services/breeding.py`). A one-animal
+  record shows the dose and the boxes before it is saved; a batch duty is recorded for every
+  animal it lists, so the box covers the batch.
+- The pre-kidding booster recorded from its duty is her course's second dose, not a repeat:
+  its date does not move when the first dose is given late, so it is saved without the box
+  when the only ET dose of her course came at least 10 days before it
+  (`ET_COURSE_BOOSTER_MIN_GAP_DAYS` in `backend/app/services/health.py`). That is a first
+  dose given up to 5 days late, or the batch's day-20 ET + Tetanus given in place of the
+  first dose. A booster closer than that, or one that would be her third ET dose, still
+  needs the box.
+
+In quarantine, a doe from gestation day 100, or nursing kids born there, is fed
 LACTATING_60_40 after the dry-stover days 1–3, and a kid born there gets the creep ramp
 (`recipe_for_context` in `backend/app/models/feed_rules.py`).
 
@@ -770,6 +815,10 @@ pregnant while it is still open (`note_late_pregnant_arrival` in
   dose (a follow-up then skips the duplicate).
 - Leave a doe recorded pregnant out of the quarantine's albendazole and live-vaccine doses,
   or give them on the vet's word only.
+- The pre-kidding booster after a late first dose: confirm that 10 days after the first dose
+  is still a course, or move the booster to 15 days after a late first dose instead. Confirm
+  too that the batch's day-20 ET + Tetanus given in place of her first pre-kidding dose
+  counts as that first dose for the booster.
 - Feed a pregnant or nursing doe in quarantine as before feeding-fu-05: go back to the
   quarantine amount (about 1.15 kg of LACTATING_60_40, 3.0% of body weight when weighed).
 - A doe at gestation day 100 or more on arrival gets dry stover only on days 1-3, at
