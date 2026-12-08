@@ -200,6 +200,11 @@ def test_the_docs_give_the_owner_the_same_keep_listed_advice() -> None:
         "On a line with departed_added_by_hand=, exclude each of those animals on the round "
         "panel before you run --apply (or re-run it)"
     ) in deployment
+    # health-fu-05 R12: the go-live checklist's dry-run names the animals too,
+    # so the owner consents from the tags, as in the deployment notes.
+    workflows = _squash((REPO_ROOT / "docs" / "field-workflows.md").read_text(encoding="utf-8"))
+    for text in (workflows, deployment):
+        assert "python scripts/repair_round_quarantine_targets.py --farm-id 7 --verbose" in text
 
 
 # ---------------------------------------------------------------------------
@@ -731,7 +736,8 @@ async def test_verbose_lists_the_tags_of_every_pass_and_writes_nothing(
 
     assert lines[0] == _line(farm_id, task_id, credited=1, age_gate=1, suffix=TITLE)
     details = lines[1:]
-    assert "  credited: VERB-DOSED (PPR)" in details
+    # health-fu-05 R9: each credit names its dose's date.
+    assert f"  credited: VERB-DOSED (PPR, {(today() - timedelta(days=20)).isoformat()})" in details
     assert "  age_gate_excluded: VERB-KID" in details
     assert "  departed_excluded: none" in details
     assert "  quarantine_excluded: none" in details

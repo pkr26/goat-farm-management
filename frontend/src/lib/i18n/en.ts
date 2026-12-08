@@ -3971,6 +3971,7 @@ const en = {
   "health.round.targetLeft": "Left the herd: {status}",
   "health.round.exclude": "Exclude selected targets",
   "health.round.excludeAllDoses": "An exclusion covers every dose of this round ({components}): none can be recorded for the selected animals afterwards. Record the doses the vet still wants them to have first, then exclude them.",
+  "health.round.excludeAlsoStops": "Excluding {tag} also stops this round asking for {components}.",
   "health.round.add": "Add an animal to this round",
   "health.round.addAnimal": "Animal to add",
   "health.round.reason": "Reason for cohort change",

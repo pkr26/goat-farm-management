@@ -667,7 +667,10 @@ def test_the_checklist_records_a_sellers_dose_on_the_new_release() -> None:
         "As soon as the dose is recorded, each open round that lists the animal credits it by "
         "that rule: a kids' round stops asking for it",
         "tell the crew not to dose that animal in those rounds",
-        'with the reason "Given by the seller on <date>"',
+        # health-fu-05 D2: the reason names only the claimed vaccine, after the
+        # round's other vaccines are recorded (an exclusion stops them all).
+        "exclude it with a reason naming only the claimed vaccine",
+        'with the reason "PPR given by the seller on <date>, no card"',
     ):
         assert sentence in seller, sentence
     # The on-farm doses still go in before the upgrade, in their own paragraph.

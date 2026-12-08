@@ -17,8 +17,9 @@ file does not pin:
 * the age gate reads the estimated birth date and stops on the exact
   first-dose day; it never touches a young-stock course round, whose kids
   are below the age on purpose;
-* an under-age dose recorded before the upgrade is credited, and the kids'
-  course still doses the kid at the first-dose age;
+* an under-age dose recorded before the upgrade is not credited (health-fu-05:
+  no valid dose for the course); the age gate leaves the kid to the kids'
+  course, which doses it at the first-dose age;
 * partially dosed, culled and hand-excluded departures; farm scope and owner
   attribution per farm; closed rounds untouched; repeat runs on later days.
 
@@ -730,14 +731,15 @@ async def test_a_young_stock_course_round_is_never_age_gated(
     assert all(" age_gate_excluded=0 " in line for line in lines), lines
 
 
-async def test_an_under_age_dose_from_before_the_upgrade_is_credited_and_the_course_redoses(
+async def test_an_under_age_dose_from_before_the_upgrade_is_left_to_the_course_which_redoses(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A kid born 1 Oct 2025 had PPR at 19 days (off-round, before the
-    upgrade). The repair credits that real dose to the herd round instead of
-    excluding the kid, so the round stops asking; the dose is no valid
-    primary dose, so the January 3-month kids' round still lists the kid and
-    asks it for PPR."""
+    upgrade). The dose is no valid primary dose (the course counts PPR from
+    2025-12-18), so the repair no longer credits it (health-fu-05 R8; before,
+    today's window credited it): the age gate excludes the one-month-old
+    kid instead, the round closes, and the January 3-month kids' round still
+    lists the kid and asks it for PPR."""
     script = _load()
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
@@ -754,9 +756,9 @@ async def test_an_under_age_dose_from_before_the_upgrade_is_credited_and_the_cou
 
     _totals, lines = await _run(script, [farm_id], apply=True)
 
-    assert lines == [_line(farm_id, task_id, credited=1, completes=True)]
-    assert (kid, "PPR", early) in await _coverage(task_id)
-    assert await _exclusions(task_id) == {}
+    assert lines == [_line(farm_id, task_id, age_gate=1, completes=True)]
+    assert [row for row in await _coverage(task_id) if row[2] == early] == []
+    assert await _exclusions(task_id) == {kid: (script["AGE_GATE_REASON"], owner_id)}
     task = await _task(task_id)
     assert (task.status, task.completed_by_id) == ("DONE", owner_id)
 

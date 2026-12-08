@@ -17,7 +17,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useLanguage, type TFn, type Language } from "@/lib/i18n";
 import type { MessageKey } from "@/lib/i18n/en";
-import type { HealthRoundOut, PregnancyNoteOut, RoundAskOut } from "@/api/generated/models";
+import type {
+  HealthRoundOut, HealthRoundTargetOut, PregnancyNoteOut, RoundAskOut,
+} from "@/api/generated/models";
 import { useEnumLabel } from "@/lib/enum-labels";
 import { formatDate } from "@/lib/format";
 import { ApiError } from "@/lib/api-client";
@@ -115,6 +117,35 @@ const QUARANTINE_PROTOCOL_PROGRAMMES: ReadonlySet<string> = new Set([
   "Deworming", "PPR", "Enterotoxaemia (ET)", "Goat Pox", "FMD",
 ]);
 
+/** A ticked target as the panel last saw it: its tag and the components
+ *  already recorded for it (health-fu-05). Kept for a selection made on
+ *  another page of the target list. */
+type SelectedTarget = { tag: string; covered: readonly string[] };
+
+/** health-fu-05: an exclusion is per round and animal, not per component
+ *  (the server drops every component of the round for an excluded target),
+ *  so excluding an animal that still lacks two or more of the round's
+ *  components stops the round asking for each of them, not only the one the
+ *  operator meant (a seller's unproven PPR in the 3-month kids' round would
+ *  silently cost the grower his FMD and Goat Pox). One entry per such
+ *  selected animal, its missing components in the round's order. A target
+ *  on the current page is read fresh; one ticked on another page as it was
+ *  when ticked. */
+export function excludeAlsoStops(
+  required: readonly string[],
+  selected: readonly number[],
+  onPage: readonly HealthRoundTargetOut[],
+  seen: Readonly<Record<number, SelectedTarget>>,
+): { animalId: number; tag: string; components: string[] }[] {
+  return selected.flatMap((animalId) => {
+    const row = onPage.find((target) => target.animal_id === animalId);
+    const target = row ? { tag: row.animal_tag, covered: row.covered_components } : seen[animalId];
+    if (target === undefined) return [];
+    const missing = required.filter((component) => !target.covered.includes(component));
+    return missing.length > 1 ? [{ animalId, tag: target.tag, components: missing }] : [];
+  });
+}
+
 /** A ticked target, a chosen arrival or a reason is a cohort change the
  *  operator has started but not saved. Whitespace cannot change the cohort. */
 function cohortEditPending(selected: number[], arrival: string, reason: string): boolean {
@@ -146,6 +177,8 @@ export function HealthRoundProgress({
   const queryClient = useQueryClient();
   const [offset, setOffset] = useState(0);
   const [selected, setSelected] = useState<number[]>([]);
+  /** The ticked targets as last seen (health-fu-05's also-stops warning). */
+  const [selectedSeen, setSelectedSeen] = useState<Record<number, SelectedTarget>>({});
   const [arrival, setArrival] = useState("");
   /** The picked animal, when the picker knows it (hfu-04). */
   const [arrivalChoice, setArrivalChoice] = useState<HealthAnimalChoice | null>(null);
@@ -206,6 +239,7 @@ export function HealthRoundProgress({
       invalidateFarmData(queryClient);
       if (!mounted.current) return;
       setSelected([]);
+      setSelectedSeen({});
       setArrival("");
       setArrivalChoice(null);
       setQuarantineRefused(false);
@@ -245,6 +279,13 @@ export function HealthRoundProgress({
   const excludeAllDosesShown = selected.length > 0 && round !== undefined
     && round.required_components.length > 1;
   const excludeAllDosesId = `round-exclude-all-doses-${taskId}`;
+  const alsoStops = round === undefined
+    ? [] : excludeAlsoStops(round.required_components, selected, round.targets, selectedSeen);
+  const excludeAlsoStopsId = `round-exclude-also-stops-${taskId}`;
+  const excludeDescribedBy = [
+    ...(excludeAllDosesShown ? [excludeAllDosesId] : []),
+    ...(alsoStops.length > 0 ? [excludeAlsoStopsId] : []),
+  ].join(" ");
   /** Enter in the shared reason field runs the one action it can mean, and
    *  nothing when both or neither are being prepared. It is decided by what is
    *  prepared, not by what is ready: an addition still waiting for the vet's
@@ -315,6 +356,16 @@ export function HealthRoundProgress({
                       ? [...selected, target.animal_id]
                       : selected.filter((id) => id !== target.animal_id);
                     setSelected(next);
+                    const checked = event.target.checked;
+                    setSelectedSeen((seen) => {
+                      const nextSeen = { ...seen };
+                      if (checked) {
+                        nextSeen[target.animal_id] = { tag: target.animal_tag, covered: target.covered_components };
+                      } else {
+                        delete nextSeen[target.animal_id];
+                      }
+                      return nextSeen;
+                    });
                     reportEdit({ selected: next });
                   }} />
                 <span className="font-medium">{target.animal_tag}</span>
@@ -409,12 +460,24 @@ export function HealthRoundProgress({
                 {t("health.round.excludeAllDoses", { components: round.required_components
                   .map((item) => programmeLabel(item, language)).join(", ") })}</p>
             ) : null}
+            {alsoStops.length > 0 ? (
+              // health-fu-05: said before Exclude, per animal, naming every
+              // component the exclusion stops this round asking it for.
+              <div id={excludeAlsoStopsId} data-testid="round-exclude-also-stops" data-tone="warning" role="note"
+                className="space-y-1 rounded border border-warning/50 bg-warning-tint px-2 py-1 font-medium text-warning-tint-foreground dark:border-warning/40">
+                {alsoStops.map((entry) => (
+                  <p key={entry.animalId} data-testid={`round-exclude-also-stops-${entry.animalId}`}>
+                    {t("health.round.excludeAlsoStops", { tag: entry.tag, components: entry.components
+                      .map((item) => programmeLabel(item, language)).join(", ") })}</p>
+                ))}
+              </div>
+            ) : null}
             <div className="flex flex-wrap gap-2">
               <Button type="button" variant="outline" data-testid="round-add" disabled={busy || !canAdd}
                 aria-describedby={quarantineAdd && !quarantineAck ? quarantineDescribedBy : undefined}
                 onClick={() => void change("add")}>{t("health.round.add")}</Button>
               <Button type="button" variant="outline" data-testid="round-exclude" disabled={busy || !canExclude}
-                aria-describedby={excludeAllDosesShown ? excludeAllDosesId : undefined}
+                aria-describedby={excludeDescribedBy || undefined}
                 onClick={() => void change("exclude")}>{t("health.round.exclude")}</Button>
             </div>
           </> : null}

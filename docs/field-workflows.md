@@ -299,10 +299,18 @@ its order, is in [Deployment](deployment.md#vaccination-records-at-go-live)):
    If the seller's card shows a meat withdrawal date, enter the card's withdrawal date on
    the record: one still running after you bought the animal then holds its sale and
    cull until that date, like a withdrawal the farm sets. A seller's dose with no card
-   or no reliable date is not recorded: once the
-   sweep has put the kids' rounds on the board, exclude the animal from each kids' round
-   that lists it, with the reason "Given by the seller on <date>", and list it for the
-   vet, who decides whether to give the dose again.
+   or no reliable date is not recorded: once the sweep has put the kids' rounds on the
+   board, exclude the animal from each round that lists it for that vaccine: the kids' round
+   and any herd round its row's ‘also asked by’ note names (on the kids' round panel, “Also
+   on “<round>” for <vaccine>” under the animal's tag). An exclusion leaves the animal out
+   of every vaccine that round asks: give and record the round's other vaccines through the
+   round first, then exclude it with a reason naming only the claimed vaccine, or ask the
+   vet about all of them. For example, a grower in the 3-month kids' round (FMD, PPR and
+   Goat Pox) whose seller says he gave PPR but has no card: record his FMD and Goat Pox
+   through the round, then exclude him with the reason "PPR given by the seller on <date>,
+   no card". If you select him for exclusion while he still lacks more than one of the
+   round's vaccines, the round panel warns which vaccines the exclusion also stops. List
+   the animal for the vet, who decides whether to give the dose again.
 2. **Settle the rounds opened before the upgrade.** Run the repair as a dry-run, go
    through its report with the owner (see
    [Deployment](deployment.md#herd-rounds-opened-before-the-upgrade)), and run it with
@@ -311,11 +319,14 @@ its order, is in [Deployment](deployment.md#vaccination-records-at-go-live)):
    ```bash
    docker compose --env-file /secure/goatfarm.production.env \
      -f docker-compose.production.yml run --rm --no-deps migrate \
-     python scripts/repair_round_quarantine_targets.py --farm-id 7
+     python scripts/repair_round_quarantine_targets.py --farm-id 7 --verbose
    docker compose --env-file /secure/goatfarm.production.env \
      -f docker-compose.production.yml run --rm --no-deps migrate \
      python scripts/repair_round_quarantine_targets.py --farm-id 7 --apply
    ```
+
+   `--verbose` lists, under each round's line, the tags of the animals each pass would
+   credit or exclude, each credit with its vaccine and the date of the dose it counts.
 
 3. **Run the gap report** once the first sweep has put this month's rounds on the board.
    It writes nothing:
@@ -334,15 +345,20 @@ its order, is in [Deployment](deployment.md#vaccination-records-at-go-live)):
    round's series; `next_sweep=True` means the next cadence sweep issues that herd round
    today. A line marked `adult` is an animal over 12 months old, and `age_unknown` one
    with no recorded birth date. A line with `excluded_from=` also names the latest round
-   of that vaccine that listed the animal and left it out: its month, its `series=` and
-   `excluded_reason=`, the reason recorded (late pregnancy, sick on the day). That round
-   may still be open, or closed (done or skipped) if it was due on or after
-   `catch_up_from=`: a round closes once every animal it asks is vaccinated or left out,
-   and the vet's decision still stands. On a Missed by the kids' course line,
+   of that vaccine that listed the animal and left it out: its month, its series
+   (`excluded_series=`) and `excluded_reason=`, the reason recorded (late pregnancy, sick
+   on the day). That round may still be open, or closed (done or skipped) if it was due
+   on or after `catch_up_from=`: a round closes once every animal it asks is vaccinated or
+   left out, and the vet's decision still stands. On a Missed by the kids' course line,
    `excluded_vaccine=` after it names another vaccine the animal was left out of, which
    the kids' round for that line would also ask (its FMD line, when it was left out of
    the Goat Pox round). A line with `excluded_from=` was excluded on purpose: do not add
-   it to another round; ask the vet.
+   it to another round; ask the vet. An `excluded_reason=` ending “repair, approved by the
+   farm owner)” was recorded by the go-live repair (step 2), not by the vet: it left a kid
+   out of a herd round because it was too young for it, or a batch arrival whose
+   quarantine protocol gives that dose. There is no vet's hold to keep, but the line still
+   offers no round to add the animal to: record a dose it already had, or vaccinate it as
+   the vet advises. The First doses list never shows such a reason.
 
    - **Missed by the kids' course**: animals with no recorded valid dose of the vaccine
      that no open round asks for and no kids' round will list. These are growers past
@@ -367,8 +383,8 @@ its order, is in [Deployment](deployment.md#vaccination-records-at-go-live)):
        line's vaccine. Its recorded doses are credited and the round asks only for what
        is missing; its booster round follows in a later month. A line with no `add_to=`
        has no such round to add it to (no kid was due, the round is closed, the animal
-       is on its list but excluded, it is an adult, or it is marked `excluded_from=`):
-       use one of the other two;
+       is on its list but excluded, or it is marked `excluded_from=`): use one of the
+       other two;
      - or vaccinate it as the vet advises and record the dose on the animal.
 
      A single earlier dose of FMD, ET or Goat Pox, once recorded, needs its booster, and
@@ -383,7 +399,16 @@ its order, is in [Deployment](deployment.md#vaccination-records-at-go-live)):
      month's kids' round when the sweep has not put it on the board yet, or next
      month's. If any of them was vaccinated before the app, record that dose with its
      real date before the crew works the round, or the kid is vaccinated again (a dose
-     the seller gave as in step 1).
+     the seller gave as in step 1). A kids' round that left the animal out on purpose
+     (a vet's hold such as "Weak, vet to see", or a seller's dose with no card) does not
+     stop a herd round that still lists it from asking: a kid in its last catch-up month
+     is on every round that would ask it, and a grower can be on a herd round opened
+     before the upgrade. Its line then names both rounds. On a line with
+     `excluded_from=`, the round in `round=` still asks: ask the vet before the crew works
+     it, and if the hold stands, exclude the animal from that round too, with the same
+     reason. As in step 1, an exclusion leaves the animal out of every vaccine that round
+     asks: first record through the round any of its other vaccines the vet still wants
+     given.
    - **Booster rounds this month or next**: animals with exactly one recorded valid dose
      of FMD, ET or Goat Pox whose booster date falls in this or next month's booster
      round, and the round that asks for the booster (`round=`, as above). `round=none`
@@ -405,8 +430,9 @@ its order, is in [Deployment](deployment.md#vaccination-records-at-go-live)):
      1st), with no open round asking for the booster. No booster round will ever list
      them: `next_herd_round=` is their first ask, often months away (for a grower's ET
      the 1 May ET + HS round). For each line, ask the vet whether to give the booster
-     now, and record it when given. Adults are not listed one by one: the list ends
-     with their count, by vaccine, and whether they get the booster is the vet's call
+     now, and record it when given. Adults are not listed one by one: the header counts
+     their doses (`adult doses:`), the list ends with their count, by vaccine, and
+     whether they get the booster is the vet's call
      ([Clinical sign-off](clinical-signoff.md#q2-boosters-for-animals-whose-only-recorded-dose-is-their-first-in-the-app)).
 
    Run the report again after recording or adding, and act on any new line: a dose

@@ -3812,6 +3812,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "health.round.targetLeft": "మంద నుండి వెళ్లిపోయింది: {status}",
   "health.round.exclude": "ఎంచుకున్న మేకలను మినహాయించండి",
   "health.round.excludeAllDoses": "మినహాయింపు ఈ రౌండ్‌లోని అన్ని మోతాదులకూ వర్తిస్తుంది ({components}): ఆ తర్వాత ఎంచుకున్న మేకలకు ఏ మోతాదూ నమోదు కాదు. పశువైద్యుడు ఇంకా వేయమన్న మోతాదులను ముందు నమోదు చేసి, ఆ తర్వాతే మినహాయించండి.",
+  "health.round.excludeAlsoStops": "ఈ రౌండ్ నుండి {tag}ను మినహాయిస్తే, ఈ రౌండ్ {components} కూడా అడగదు.",
   "health.round.add": "ఈ రౌండ్‌లో ఒక మేకను చేర్చండి",
   "health.round.addAnimal": "చేర్చాల్సిన మేక",
   "health.round.reason": "మంద మార్పుకు కారణం",

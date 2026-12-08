@@ -611,6 +611,10 @@ const CHANGED_HEALTH_FU_04 =
   "Rewritten in health-fu-04 (a seller's dose: only a bought animal's, dated before its " +
   "purchase, and it keeps the card's withdrawal date); no native speaker has read it.";
 
+const NEW_HEALTH_FU_05 =
+  "New in health-fu-05 (an exclusion leaves an animal out of every vaccine its round still " +
+  "asks: the panel names them before Exclude); no native speaker has read it.";
+
 const NEW_DUTIES_FU_03 =
   "New in duties-fu-03 (the tablet's answer to a weighing round refused because no weight is " +
   "recorded yet); no native speaker has read it.";
@@ -949,6 +953,18 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       "first, then exclude her', so a doe the vet keeps off a second ET still gets her HS. " +
       "'వర్తిస్తుంది' (applies to) is written Telugu: if the crew does not say it, an option " +
       "is 'మినహాయిస్తే ఈ రౌండ్‌లోని ఏ మోతాదూ ఆ మేకలకు నమోదు కాదు'.",
+  },
+  {
+    key: "health.round.excludeAlsoStops",
+    watch: "మినహాయిస్తే",
+    note:
+      `${NEW_HEALTH_FU_05} Shown above Exclude, one line per selected animal that still lacks ` +
+      "two or more of the round's vaccines, which {components} lists (a grower in the 3-month " +
+      "kids' round: FMD, PPR and Goat Pox). It must read 'if you exclude G-101 from this " +
+      "round, this round stops asking for FMD, PPR and Goat Pox too', so a seller's unproven " +
+      "PPR does not cost him his FMD and Goat Pox. The spec's draft said 'తీసేస్తే' (remove); " +
+      "'మినహాయిస్తే' matches the Exclude button ('మినహాయించండి'). Check the ending after " +
+      "{tag} ('{tag}ను').",
   },
   {
     key: "health.round.quarantineAddConfirm",

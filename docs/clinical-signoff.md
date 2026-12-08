@@ -119,9 +119,9 @@ is the repeat interval times `PRECREDIT_REPEAT_FRACTION` (Q1).
 <!-- /checked:templates -->
 
 **Whole-herd rounds** (`_CALENDAR_ROUNDS` in `backend/app/services/cadence.py`, plus the
-annual PPR round). The age gate leaves out animals with a known birth date younger than
-that. "Leaves animals to the kids' rounds" means the round also leaves out an animal the
-young-stock rounds will give that dose; see the
+annual PPR round). The age gate leaves out animals with a known or estimated birth date
+younger than that. "Leaves animals to the kids' rounds" means the round also leaves out an
+animal the young-stock rounds will give that dose; see the
 [domain model](domain.md#young-stock-course). "No" means every animal the gate admits is
 listed.
 
@@ -946,5 +946,7 @@ The clinical and owner items of the health-02 and health-03 hand-off lists now l
   no one's name on it; and `backend/scripts/repair_round_quarantine_targets.py --apply`
   needs the owner's consent before it runs on the farm's data, because every exclusion,
   skip and completion it records is attributed to the owner. The repair settles each
-  pre-fix round with the rules the code holds on the day it runs: Q1's credit window and
-  the Q5 and Q6 age gates. A later answer does not reopen a round the repair settled.
+  pre-fix round with the rules the code holds on the day it runs: Q1's credit window,
+  credit_open_rounds' rule for each dose given on or after a round's due date, and the Q5
+  and Q6 age gates; open rounds also get the fixed code's title. A later answer does not
+  reopen a round the repair settled.

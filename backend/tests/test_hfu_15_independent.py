@@ -357,7 +357,8 @@ async def test_the_spec_doe_has_no_line_that_offers_a_round(
         assert row.endswith(" adult"), row
     (pox,) = [row for row in late if 'programme="Goat Pox"' in row]
     assert (
-        'excluded_from="November 2026" series=goat_pox_round excluded_reason="late pregnancy"'
+        'excluded_from="November 2026" excluded_series=goat_pox_round '
+        'excluded_reason="late pregnancy"'
     ) in pox
     assert not [row for row in late if "excluded_from=" in row and row is not pox]
     tags = [row.split()[0] for row in rows]
@@ -464,7 +465,7 @@ async def test_a_booster_excluded_from_its_own_booster_round_offers_no_round(
     (sick_row,) = _lines_for(rows, "GROW-SICK")
     assert " round=none " in sick_row
     assert (
-        f'excluded_from="November 2026" series={BOOSTER} excluded_reason="Sick on the day"'
+        f'excluded_from="November 2026" excluded_series={BOOSTER} excluded_reason="Sick on the day"'
     ) in sick_row
     assert "add_to=" not in sick_row
     late = boosters[(doe, ET)]
@@ -514,7 +515,7 @@ async def test_section_four_starts_the_day_before_the_catch_up_window(
         "booster=2026-07-03 age_months=9 next_herd_round=2027-05-01 "
         "series=et_hs_premonsoon_round"
     ]
-    assert _header(printed, SECTION_FOUR) == f"  {SECTION_FOUR}: 1 (adults: 0)"
+    assert _header(printed, SECTION_FOUR) == f"  {SECTION_FOUR}: 1 (adult doses: 0)"
 
 
 async def test_section_four_follows_the_vets_next_due_date(
@@ -670,7 +671,7 @@ async def test_section_four_waits_while_an_open_round_asks_and_names_an_exclusio
     assert _lines_for(_section(printed, SECTION_FOUR), "GROW-POX") == [
         'tag="GROW-POX" bucket=MALE_KIDS programme="Goat Pox" dose=2026-04-10 '
         "booster=2026-05-05 age_months=10 next_herd_round=2027-11-01 series=goat_pox_round "
-        'excluded_from="November 2026" series=goat_pox_round '
+        'excluded_from="November 2026" excluded_series=goat_pox_round '
         'excluded_reason="Off feed, vet to see"'
     ]
 
@@ -683,8 +684,8 @@ async def test_section_four_counts_adults_by_animal_and_by_vaccine(
     """Before any sweep (no round open): DOE-A has lone FMD and ET doses
     and DOE-B a lone Goat Pox dose, all with old booster dates; GROW-X a
     lone ET. The adults are counted, not listed: two animals, by vaccine in
-    course order, and the header agrees. main() counts every dose and the
-    adults' doses among them."""
+    course order, and the header counts their three doses. main() counts
+    every dose and the adults' doses among them."""
     script = _load()
     headers, farm_id = await _farm(client)
     doe_a = json_int(
@@ -701,7 +702,9 @@ async def test_section_four_counts_adults_by_animal_and_by_vaccine(
 
     gaps, printed = await _report(script, farm_id)
 
-    assert _header(printed, SECTION_FOUR) == f"  {SECTION_FOUR}: 4 (adults: 2)"
+    # health-fu-05 R16: the header counts doses, the adults' among them (DOE-A's
+    # FMD and ET, DOE-B's Goat Pox); the closing line counts the two adults.
+    assert _header(printed, SECTION_FOUR) == f"  {SECTION_FOUR}: 4 (adult doses: 3)"
     rows = _section(printed, SECTION_FOUR)
     assert rows[0].startswith('tag="GROW-X" ')
     (count,) = rows[1:]
@@ -730,7 +733,7 @@ async def test_an_estimated_birth_date_is_a_known_age(client: httpx.AsyncClient)
     line in November's booster round shows her age and adult, not
     age_unknown. NODOB has neither date: age_unknown on both of its lines
     (a section-3 booster and a section-4 past dose), counted in section 4's
-    header as no adult, listed line by line."""
+    header as no adult's dose, listed line by line."""
     script = _load()
     headers, farm_id = await _farm(client)
     est = json_int(
@@ -752,7 +755,7 @@ async def test_an_estimated_birth_date_is_a_known_age(client: httpx.AsyncClient)
     (past_row,) = _lines_for(_section(printed, SECTION_FOUR), "NODOB")
     assert 'programme="Enterotoxaemia (ET)"' in past_row
     assert "age_months=unknown" in past_row and past_row.endswith(" age_unknown")
-    assert _header(printed, SECTION_FOUR) == f"  {SECTION_FOUR}: 1 (adults: 0)"
+    assert _header(printed, SECTION_FOUR) == f"  {SECTION_FOUR}: 1 (adult doses: 0)"
 
 
 # ---------------------------------------------------------------------------
@@ -1047,14 +1050,14 @@ async def test_r2_a_skipped_rounds_exclusion_holds_back_the_kids_round_that_woul
     quoted = '"దగ్గు ఉంది, \\"డాక్టర్\\" చూడాలి"'
     (ppr_row,) = [row for row in rows if 'programme="PPR"' in row]
     assert (
-        f'excluded_from="November 2026" series=ppr_vaccination_round excluded_reason={quoted}'
-        in ppr_row
+        'excluded_from="November 2026" excluded_series=ppr_vaccination_round '
+        f"excluded_reason={quoted}" in ppr_row
     ), ppr_row
     assert "add_to=" not in ppr_row and "excluded_vaccine=" not in ppr_row
     (fmd_row,) = [row for row in rows if 'programme="FMD"' in row]
     assert "add_to=" not in fmd_row, fmd_row
     assert fmd_row.endswith(
-        f'excluded_from="November 2026" series=ppr_vaccination_round '
+        f'excluded_from="November 2026" excluded_series=ppr_vaccination_round '
         f'excluded_reason={quoted} excluded_vaccine="PPR"'
     ), fmd_row
     (et_row,) = [row for row in rows if f'programme="{ET}"' in row]
@@ -1129,7 +1132,8 @@ async def test_r2_last_months_kids_round_exclusion_still_holds_the_grower_back(
         if 'programme="FMD"' in line
     ]
     assert (
-        f'excluded_from="October 2026" series={FIRST_DOSE} excluded_reason="Sick, vet to see"'
+        f'excluded_from="October 2026" excluded_series={FIRST_DOSE} '
+        'excluded_reason="Sick, vet to see"'
     ) in row
     assert "add_to=" not in row
     assert all(item.add_to is None for item in gaps.missed if item.animal_id == grower)

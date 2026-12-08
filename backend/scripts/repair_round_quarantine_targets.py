@@ -35,7 +35,12 @@ transaction, it runs these passes in order:
    health event. A booster programme's lone dose (the protocol's single FMD,
    ET+TT or Goat Pox dose) counts only while its booster date is still
    ahead; from that date the round's dose is the booster. A round whose duty
-   no longer names a programme is not credited.
+   no longer names a programme is not credited. Outside a young-stock round
+   (whose course rule already checks this), a kids' course programme's
+   latest dose given before the course counts it (14 days before the
+   first-dose age, by a known or estimated birth date) is no valid dose and
+   is not credited, and such an under-age dose does not prime a later lone
+   dose whose booster date has come.
 
    A whole-herd round is then credited, programme by programme, with the
    doses recorded before the upgrade that were given on or after its due
@@ -101,15 +106,19 @@ transaction, it runs these passes in order:
    template (from its month and year), and a round from before title keys
    whose programmes gate by age has its "— all animals" replaced by
    "— listed animals only (young kids get it in the kids' rounds)", keeping
-   the year the cadence's legacy occurrence probe reads. A title is never
-   changed in a way that changes the programmes the title maps to.
+   the year the cadence's legacy occurrence probe reads. A round that also
+   asks a programme the kids' rounds do not give (HS in the ET + HS round)
+   names the vaccines that gate it instead: "— listed animals only (kids too
+   young for ET get it in the kids' rounds)". A title is never changed in a
+   way that changes the programmes the title maps to.
 
 A target added on purpose with an inclusion reason (by hand, or by a batch
 release) is never excluded, whatever its status, age or bucket: that
 attributed decision is the owner's to revisit. One that has since left the
-herd is reported (``departed_added_by_hand``) so the owner can exclude it on
-the round panel. Pass 2 credits its recorded doses like any target's, as the
-addition route does.
+herd and still lacks a dose after pass 2 is reported
+(``departed_added_by_hand``) so the owner can exclude it on the round
+panel. Pass 2 credits its recorded doses like any target's, as the addition
+route does.
 
 A round not due yet is left unchanged, like the API's due-date fence on
 exclusions and linked evidence (it cannot be worked before its due date
@@ -121,7 +130,8 @@ Dry-run by default: each round's passes run under the same locks as
 ``--apply`` and are then rolled back, so the report is exactly what
 ``--apply`` would record at that moment and nothing is written. One line is
 printed per round that would change, or that needs the owner's decision;
-``--verbose`` adds, under it, the tags each pass credits or excludes.
+``--verbose`` adds, under it, the tags each pass credits or excludes (each
+credit with its vaccine and the date of the dose it points at).
 ``--apply`` records the changes, one transaction per round, in the canonical
 FARM queue -> ANIMAL(id) -> TASK lock order, deciding again under those
 locks. Re-running it is a no-op, and a run that stops part-way keeps the
@@ -152,7 +162,7 @@ from pathlib import Path
 
 import asyncpg
 from sqlalchemy import and_, exists, func, select
-from sqlalchemy.exc import DBAPIError, InterfaceError
+from sqlalchemy.exc import DBAPIError, InterfaceError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -255,6 +265,12 @@ BOOSTER_ONLY_ADVICE = (
 # "— all animals" led the crew to dose whole pens, kids included).
 LEGACY_ALL_ANIMALS = "— all animals"
 LISTED_ANIMALS_ONLY = "— listed animals only (young kids get it in the kids' rounds)"
+# health-fu-05: a round that also asks a programme the kids' rounds do not
+# give (young_stock_gap: HS in the ET + HS round) names the course vaccines
+# that gate it, as the keyed ET + HS template does.
+LISTED_ANIMALS_GATED_BY = (
+    "— listed animals only (kids too young for {vaccines} get it in the kids' rounds)"
+)
 _LISTED_ANIMALS_SHORT = "— listed animals only"
 _MAX_INT4 = 2**31 - 1
 
@@ -276,13 +292,15 @@ def _current_title_templates() -> dict[tuple[str, str], dict[int, str]]:
 _CURRENT_TITLES = _current_title_templates()
 # A connection or query failure ends in one line, not a traceback: asyncpg
 # raises its own errors while connecting (a missing database, a refused
-# password), SQLAlchemy wraps those of a running statement.
+# password), SQLAlchemy wraps those of a running statement, and raises its
+# own (a pool timeout) outside DBAPIError.
 _RUN_ERRORS: tuple[type[BaseException], ...] = (
     OSError,
     ValueError,
     RuntimeError,
     DBAPIError,
     InterfaceError,
+    SQLAlchemyError,
     asyncpg.PostgresError,
     asyncpg.InterfaceError,
 )
@@ -656,6 +674,114 @@ def _schedule_next_due(
     return add_months(dose_day, repeat_months)
 
 
+async def _validly_dosed(
+    db: AsyncSession,
+    farm_id: int,
+    programme: CourseProgramme,
+    *,
+    day: date,
+    animal_ids: list[int],
+    birth: dict[int, date | None],
+) -> list[int]:
+    """The animals whose latest dose of a kids' course programme today's
+    window may credit (pass 2's first half, health-fu-05).
+
+    precredit_recent_coverage credits a target's latest dose of the template
+    with no course-validity check, and counts any earlier dose as priming
+    a lone one. The course (young_stock._valid_dose) counts a dose only from
+    ``VALID_DOSE_EARLY_DAYS`` before the first-dose age, so an animal is left
+    out when its latest dose (on or before ``day``) is older than that, and,
+    for a booster programme, when that dose had no valid dose before it, no
+    vet-set next-due date, and its booster date has come: an under-age dose
+    does not prime it, so the round's dose is that booster. Animals with no
+    dose are left out (nothing to credit); the window, type and vet-date
+    rules stay precredit_recent_coverage's.
+    """
+    if not animal_ids:
+        return []
+    doses = (
+        await db.execute(
+            select(HealthEvent.animal_id, HealthEvent.date, HealthEvent.next_due_date)
+            .where(
+                HealthEvent.farm_id == farm_id,
+                HealthEvent.schedule_template_id == programme.template_id,
+                HealthEvent.animal_id.in_(sorted(set(animal_ids))),
+                HealthEvent.date <= day,
+            )
+            .order_by(HealthEvent.animal_id, HealthEvent.date, HealthEvent.id)
+        )
+    ).all()
+    history: dict[int, list[tuple[date, date | None]]] = defaultdict(list)
+    for animal_id, dose_day, next_due in doses:
+        history[int(animal_id)].append((dose_day, next_due))
+    creditable: list[int] = []
+    for animal, animal_doses in sorted(history.items()):
+        *earlier, (dose_day, next_due) = animal_doses
+        valid_from = _valid_from(birth.get(animal), programme)
+        if valid_from is None:
+            creditable.append(animal)  # no birth date to check: any dose counts
+            continue
+        if dose_day < valid_from:
+            continue  # an under-age dose: no valid dose for the course
+        primed = any(prior >= valid_from for prior, _next_due in earlier)
+        if (
+            programme.booster_days
+            and next_due is None
+            and not primed
+            and dose_day + timedelta(days=programme.booster_days) <= day
+        ):
+            continue  # a lone valid dose whose booster has come
+        creditable.append(animal)
+    return creditable
+
+
+async def _credit_todays_window(
+    db: AsyncSession,
+    cohort: RoundCohort,
+    round_: HealthRound,
+    category: str,
+    *,
+    day: date,
+    animal_ids: list[int],
+    credited_at: datetime,
+) -> None:
+    """Pass 2's first half: the round's own pre-credit on today's window.
+
+    A young-stock round's course rule already checks each dose's validity.
+    Any other round is credited component by component: a kids' course
+    programme only for the animals _validly_dosed keeps (health-fu-05: an
+    under-age PPR dose in today's window no longer closes a pre-fix round
+    for a kid the kids' course can no longer take), every other programme
+    (HS, CCPP, deworming) for every open target, as before.
+    """
+    if cohort.young_stock is not None:
+        await precredit_round_coverage(
+            db, cohort, round_, category, day, credited_at=credited_at, animal_ids=animal_ids
+        )
+        return
+    course = {programme.name: programme for programme in await load_course(db)}
+    birth = await _birth_dates(db, round_.farm_id, animal_ids)
+    for name in round_.required_components:
+        programme = course.get(name)
+        owed = (
+            animal_ids
+            if programme is None
+            else await _validly_dosed(
+                db, round_.farm_id, programme, day=day, animal_ids=animal_ids, birth=birth
+            )
+        )
+        if owed:
+            await precredit_round_coverage(
+                db,
+                cohort,
+                _component_view(round_, name),
+                category,
+                day,
+                credited_at=credited_at,
+                animal_ids=owed,
+            )
+
+
 async def _credit_doses_since_due(
     db: AsyncSession,
     cohort: RoundCohort,
@@ -842,22 +968,48 @@ def _keyed_title(task: Task) -> str | None:
     return template.format(month=month, year=year)
 
 
+def _short_programme_name(name: str) -> str:
+    """A programme as a title names it: its abbreviation when the template
+    name ends with one in brackets ("Enterotoxaemia (ET)" -> "ET")."""
+    if name.endswith(")") and " (" in name:
+        return name[name.rindex(" (") + 2 : -1]
+    return name
+
+
+def _listed_animals_qualifier(cohort: RoundCohort) -> str:
+    """What replaces "— all animals" (pass 6). A round with a programme the
+    kids' rounds do not give (young_stock_gap: HS in the ET + HS round) names
+    the course vaccines that gate it, since young kids get only those in the
+    kids' rounds; any other gated round keeps the general wording."""
+    if not cohort.young_stock_gap:
+        return LISTED_ANIMALS_ONLY
+    gating = [
+        _short_programme_name(name)
+        for name in cohort.components
+        if name not in cohort.young_stock_gap
+    ]
+    vaccines = gating[0] if len(gating) == 1 else f"{', '.join(gating[:-1])} and {gating[-1]}"
+    return LISTED_ANIMALS_GATED_BY.format(vaccines=vaccines)
+
+
 def _repaired_title(task: Task, cohort: RoundCohort) -> str | None:
     """The title the fixed code gives this open round, or None to keep it (pass 6).
 
     A calendar or PPR round gets its title key's current template. A round
     from before title keys (title_key NULL, so every surface shows the stored
     title) whose programmes gate by age has its "— all animals" replaced by
-    "— listed animals only (young kids get it in the kids' rounds)"; the
-    year stays, so the cadence's legacy occurrence probe still finds it. A
-    round no course programme gates (CCPP, HS, deworming) keeps its words:
-    the kids' rounds do not give those. The new title must fit the column
-    and map to the same programmes the old one did.
+    "— listed animals only (young kids get it in the kids' rounds)", or, for
+    a round that also asks a programme the kids' rounds do not give (HS in
+    the ET + HS round), "— listed animals only (kids too young for ET get it
+    in the kids' rounds)"; the year stays, so the cadence's legacy occurrence
+    probe still finds it. A round no course programme gates (CCPP, HS,
+    deworming) keeps its words: the kids' rounds do not give those. The new
+    title must fit the column and map to the same programmes the old one did.
     """
     if task.title_key is not None:
         title = _keyed_title(task)
     elif LEGACY_ALL_ANIMALS in task.title and cohort.min_age_months:
-        title = task.title.replace(LEGACY_ALL_ANIMALS, LISTED_ANIMALS_ONLY)
+        title = task.title.replace(LEGACY_ALL_ANIMALS, _listed_animals_qualifier(cohort))
         if len(title) > MAX_TASK_TITLE_LENGTH:
             title = task.title.replace(LEGACY_ALL_ANIMALS, _LISTED_ANIMALS_SHORT)
     else:
@@ -880,6 +1032,28 @@ async def _tags(db: AsyncSession, farm_id: int, animal_ids: Collection[int]) -> 
         )
     )
     return {int(animal_id): str(tag) for animal_id, tag in rows.all()}
+
+
+async def _credited_dose_days(
+    db: AsyncSession, task_id: int, units: Collection[tuple[int, str]]
+) -> dict[tuple[int, str], date]:
+    """The date of the dose each new coverage row points at (--verbose)."""
+    if not units:
+        return {}
+    wanted = set(units)
+    rows = await db.execute(
+        select(HealthRoundCoverage.animal_id, HealthRoundCoverage.component, HealthEvent.date)
+        .join(HealthEvent, HealthEvent.id == HealthRoundCoverage.health_event_id)
+        .where(
+            HealthRoundCoverage.task_id == task_id,
+            HealthRoundCoverage.animal_id.in_(sorted({animal_id for animal_id, _ in wanted})),
+        )
+    )
+    return {
+        (int(animal_id), str(component)): dose_day
+        for animal_id, component, dose_day in rows.all()
+        if (int(animal_id), str(component)) in wanted
+    }
 
 
 def _tag_list(tags: dict[int, str], animal_ids: Collection[int]) -> str:
@@ -922,10 +1096,6 @@ async def _run_passes(
     set can only shrink before the passes run.
     """
     repair = RoundRepair(farm.id, task.id, not_due=task.due_date > day)
-    added_and_gone = [
-        animal_id for animal_id, _status in await _departed_targets(db, round_, added_by_hand=True)
-    ]
-    repair.departed_added_by_hand = len(added_and_gone)
 
     # 1. Targets that left the herd.
     departed = [
@@ -950,14 +1120,14 @@ async def _run_passes(
         if uncovered:
             before = await _coverage_units(db, task.id)
             credited_at = utcnow()
-            await precredit_round_coverage(
+            await _credit_todays_window(
                 db,
                 cohort,
                 round_,
                 task.category,
-                day,
-                credited_at=credited_at,
+                day=day,
                 animal_ids=uncovered,
+                credited_at=credited_at,
             )
             await _credit_doses_since_due(
                 db,
@@ -974,6 +1144,13 @@ async def _run_passes(
             )
             credited = sorted((await _coverage_units(db, task.id)) - before)
             repair.credited = len(credited)
+
+    # Added with a reason and gone since: never excluded here, so reported
+    # for the owner, unless pass 2 just credited what they lacked.
+    added_and_gone = [
+        animal_id for animal_id, _status in await _departed_targets(db, round_, added_by_hand=True)
+    ]
+    repair.departed_added_by_hand = len(added_and_gone)
 
     # 3. Batch quarantine (health-02).
     plan = await _plan_round(db, farm, task, round_, settled, day)
@@ -1053,8 +1230,15 @@ async def _run_passes(
                 *added_and_gone,
             },
         )
+        dose_days = await _credited_dose_days(db, task.id, credited)
+
+        def dose_day(unit: tuple[int, str]) -> str:
+            found = dose_days.get(unit)
+            return found.isoformat() if found is not None else "date unknown"
+
         units = ", ".join(
-            f"{tags.get(animal_id, f'#{animal_id}')} ({component})"
+            f"{tags.get(animal_id, f'#{animal_id}')} ({component}, "
+            f"{dose_day((animal_id, component))})"
             for animal_id, component in sorted(
                 credited, key=lambda unit: (tags.get(unit[0], ""), unit[1])
             )
@@ -1299,10 +1483,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     if totals.rounds_manual:
         print(
-            f"{totals.rounds_manual} round(s) need a manual decision and were left unchanged: "
-            "they list purchase-batch arrivals still in quarantine, and the quarantine "
-            "protocol never gives CCPP or HS and gives only a priming dose of FMD, ET and "
-            "Goat Pox.",
+            f"{totals.rounds_manual} round(s) need a manual decision about their "
+            "purchase-batch arrivals, which were left listed; the other changes on their "
+            "lines were recorded (--apply) or would be (dry-run). The arrivals are still in "
+            "quarantine, and the quarantine protocol never gives CCPP or HS and gives only a "
+            "priming dose of FMD, ET and Goat Pox.",
             file=sys.stderr,
         )
         keep_listed = totals.rounds_manual_keep_listed

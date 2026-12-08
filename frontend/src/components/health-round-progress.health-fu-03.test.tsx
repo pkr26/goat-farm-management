@@ -156,7 +156,10 @@ describe("leaving an animal out of a round of two or more doses (health-fu-03 R1
         + "Record the doses the vet still wants them to have first, then exclude them.",
     );
     expect(hint).toHaveAttribute("data-tone", "warning");
-    expect(screen.getByTestId("round-exclude").getAttribute("aria-describedby")).toBe(hint.id);
+    // health-fu-05: Exclude is also described by the also-stops line (the doe
+    // still lacks both ET and HS), so the round-wide note is one of its notes.
+    expect((screen.getByTestId("round-exclude").getAttribute("aria-describedby") ?? "").split(" "))
+      .toContain(hint.id);
     await user.click(screen.getByTestId("round-target-5"));
     expect(screen.queryByTestId("round-exclude-all-doses")).not.toBeInTheDocument();
   });

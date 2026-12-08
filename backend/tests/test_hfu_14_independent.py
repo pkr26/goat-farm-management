@@ -776,7 +776,8 @@ async def test_verbose_with_apply_names_every_pass_and_records_it(
     )
     new_title = (await _task(task_id)).title
     assert lines[1:] == [
-        "  credited: H14-V-DOSED (PPR)",
+        # health-fu-05 R9: each credit names its dose's date.
+        f"  credited: H14-V-DOSED (PPR, {(today() - timedelta(days=20)).isoformat()})",
         "  departed_excluded: H14-V-DEAD",
         f"  quarantine_excluded: {arrival_tag}",
         "  age_gate_excluded: none",
@@ -1227,7 +1228,7 @@ async def test_r2_verbose_names_the_credits_of_both_halves_of_pass_two(
 
     assert lines == [
         _line(farm_id, task_id, credited=2, completes=True),
-        f"  credited: H14R2-VB-DOE ({ET}), H14R2-VB-DOE ({HS})",
+        f"  credited: H14R2-VB-DOE ({ET}, 2026-11-01), H14R2-VB-DOE ({HS}, 2026-05-20)",
         "  departed_excluded: none",
         "  quarantine_excluded: none",
         "  age_gate_excluded: none",
@@ -1385,14 +1386,14 @@ async def test_r3_the_owners_go_live_run_through_main_over_both_halves_of_pass_t
     out, err = capsys.readouterr()
     rows = out.splitlines()
     assert rows[rows.index(et_hs_line) + 1 : rows.index(et_hs_line) + 6] == [
-        f"  credited: H14R3-GL-PRIMED ({ET}), H14R3-GL-PRIMED ({HS})",
+        f"  credited: H14R3-GL-PRIMED ({ET}, 2026-05-12), H14R3-GL-PRIMED ({HS}, 2026-05-12)",
         "  departed_excluded: none",
         "  quarantine_excluded: none",
         "  age_gate_excluded: H14R3-GL-KID",
         f"  quarantine_left_listed: {arrival_tags}",
     ]
     assert rows[rows.index(fmd_line) + 1 : rows.index(fmd_line) + 6] == [
-        "  credited: H14R3-GL-PRIMED (FMD)",
+        "  credited: H14R3-GL-PRIMED (FMD, 2026-09-03)",
         "  departed_excluded: none",
         "  quarantine_excluded: none",
         "  age_gate_excluded: H14R3-GL-KID",
@@ -1492,8 +1493,9 @@ async def test_r3_a_legacy_et_hs_round_keeps_both_programmes_and_its_occurrence(
     """An ET + HS round from before title keys ("ET + HS pre-monsoon round
     (2026) — all animals", title_key NULL, due 2026-05-01) is still open on
     2026-12-10 for an undosed doe. Its title becomes "— listed animals only
-    (young kids get it in the kids' rounds)", which every surface shows for
-    an unkeyed round. It still maps to both programmes, the round still asks
+    (kids too young for ET get it in the kids' rounds)" (health-fu-05: the
+    kids' rounds give ET, not HS, as the keyed title says), which every
+    surface shows for an unkeyed round. It still maps to both programmes, the round still asks
     the doe for both, and the cadence's legacy probe still finds the May 2026
     occurrence, so no second ET + HS round is declared for that month."""
     script = _load()
@@ -1508,7 +1510,10 @@ async def test_r3_a_legacy_et_hs_round_keeps_both_programmes_and_its_occurrence(
 
     assert lines == [_line(farm_id, task_id, suffix=TITLE)]
     task = await _task(task_id)
-    assert task.title == f"ET + HS pre-monsoon round (2026) {LONG_QUALIFIER}"
+    assert task.title == (
+        "ET + HS pre-monsoon round (2026) — listed animals only "
+        "(kids too young for ET get it in the kids' rounds)"
+    )
     assert task.title_key is None
     assert programme_components_for_task(task) == (ET, HS)
     assert template_names_for_task(task.title, task.category) == (ET, HS)

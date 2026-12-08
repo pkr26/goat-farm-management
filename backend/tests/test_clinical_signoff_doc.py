@@ -1353,8 +1353,11 @@ def test_the_intro_and_carried_over_state_when_rounds_come_and_what_the_repair_s
     carried = squash(text.split("\n## Carried over from the earlier hand-offs\n", 1)[1])
     for phrase in (
         "`backend/scripts/repair_round_quarantine_targets.py --apply`",
+        # health-fu-05: the note also names the since-due credit and the title pass.
         "The repair settles each pre-fix round with the rules the code holds on the day it "
-        "runs: Q1's credit window and the Q5 and Q6 age gates.",
+        "runs: Q1's credit window, credit_open_rounds' rule for each dose given on or after a "
+        "round's due date, and the Q5 and Q6 age gates; open rounds also get the fixed code's "
+        "title.",
         "A later answer does not reopen a round the repair settled",
     ):
         assert phrase in carried, f"Carried over lacks {phrase!r}"

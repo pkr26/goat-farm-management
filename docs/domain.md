@@ -449,7 +449,8 @@ vaccination or deworming duty chooses it.
      dose, its booster date has come (the round's dose is then that overdue dose). A
      kids' course dose (FMD, PPR, Goat Pox, ET) given more than 14 days before the
      first-dose age, by a known or estimated birth date, is no valid dose and is not
-     credited this way;
+     credited, by today's window or since the due date, nor does it prime a later lone
+     dose whose booster date has come;
   3. settles batch quarantine arrivals. Exclusions are permanent, so it acts only on a
      round the protocol fully settles (PPR or deworming): owner-attributed exclusions for
      the arrivals still in quarantine, or a skip when the round's whole cohort is in
@@ -473,8 +474,11 @@ vaccination or deworming duty chooses it.
      current title ("FMD vaccination round (September 2026) — listed animals only (young
      kids get it in the kids' rounds); …"), and a round from before title keys whose
      vaccine gates by age "— listed animals only (young kids get it in the kids' rounds)"
-     in place of "— all animals", keeping its year. A CCPP, HS or deworming round from
-     before title keys keeps its words: the kids' rounds do not give those.
+     in place of "— all animals", keeping its year. An ET + HS round from before title
+     keys gets "— listed animals only (kids too young for ET get it in the kids'
+     rounds)", as the current ET + HS title says: the kids' rounds give ET, not HS. A
+     CCPP, HS or deworming round from before title keys keeps its words: the kids' rounds
+     do not give those.
 
   Every exclusion, skip and completion is attributed to the owner. A target added with a
   reason (by hand or at a batch release) is never excluded; one that has since left the
@@ -539,9 +543,11 @@ and PPR, Goat Pox and FMD at about 4 months, so expect the vet to change them.
   with: an animal registered, or a lone dose recorded, after the month's round was
   declared is not on it, and no kids' or booster round asks for that dose when next
   month's window does not reach it. At go-live,
-  `backend/scripts/report_vaccination_gaps.py` lists both kinds of gap, with the next
-  whole-herd round and the open round to add the animal to, and the round that asks
-  for each other dose due this or next month (see
+  `backend/scripts/report_vaccination_gaps.py` lists four things: first doses no round
+  will ask; first doses due this or next month, with the round that asks; boosters due,
+  with the round that asks; and lone doses past the booster rounds. It offers a round to
+  add an animal to only for a grower or kid not excluded on purpose, and names a round's
+  deliberate exclusion on any line it bears on (see
   [Field workflows](field-workflows.md#going-live-with-health-records)).
 - **Valid dose.** A dose counts for the course only if it was given no earlier than 14
   days before the programme's first-dose age; a 2-month FMD dose is not a first dose. An

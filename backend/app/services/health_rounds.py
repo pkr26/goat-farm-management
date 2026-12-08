@@ -50,10 +50,10 @@ Young stock (health-03). The young-stock cohorts are defined in
 services/young_stock.py; this module decides who each round asks, programme
 by programme, so that no animal loses a dose to another round:
 
-* Age gate. A whole-herd round leaves out an animal with a known birth date
-  younger than the largest first-dose age among the round's *course*
-  programmes (FMD, PPR, Goat Pox at 3 months; ET at 4): the course doses it
-  at that age. A programme outside the course (HS, CCPP, deworming) adds no
+* Age gate. A whole-herd round leaves out an animal with a known or
+  estimated birth date younger than the largest first-dose age among the
+  round's *course* programmes (FMD, PPR, Goat Pox at 3 months; ET at 4): the
+  course doses it at that age. A programme outside the course (HS, CCPP, deworming) adds no
   gate, because nothing else would ever give the kid that dose: the ET + HS
   round is gated at 4 months (ET's age), the CCPP and deworming rounds keep
   every age, as before health-03.

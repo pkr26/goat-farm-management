@@ -60,7 +60,7 @@ correction.
   - [బ్యాచ్ #13] రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → ఆడ మేకలు ఫౌండేషన్ దొడ్డికి, మగ మేకలు మగ పిల్లలు దొడ్డికి విడుదల
   - మేక పిల్లలకు 3 నెలల మొదటి టీకాలు (డిసెంబర్ 2026): గాలికుంటు (FMD), PPR, మేకల మశూచి (గోట్ పాక్స్) — లిస్టులో ఉన్న పిల్లలకు మాత్రమే (ఇంకా వయసు రాని పిల్లలకు తర్వాతి నెలల రౌండ్లలో వేస్తారు)
 
-498 rows, 300 flagged.
+499 rows, 301 flagged.
 
 ## 1. Duty titles
 
@@ -164,6 +164,7 @@ The herd-round panel on the health page (health.round.*): who a round lists, and
 | `health.round.targetLeft` | Left the herd: {status} | మంద నుండి వెళ్లిపోయింది: {status} | New in hfu-07. 'మంద నుండి వెళ్లిపోయింది' (left the herd) is a soft euphemism for a dead animal; confirm the crew reads it as dead, sold or culled ({status} is మరణించింది, అమ్మబడింది or తొలగించబడింది). · 'నుండి' is the written form; Telangana speech says 'నుంచి', and te.ts writes both. Pick one for the catalog (te-fu-02). |
 | `health.round.exclude` | Exclude selected targets | ఎంచుకున్న మేకలను మినహాయించండి |  |
 | `health.round.excludeAllDoses` | An exclusion covers every dose of this round ({components}): none can be recorded for the selected animals afterwards. Record the doses the vet still wants them to have first, then exclude them. | మినహాయింపు ఈ రౌండ్‌లోని అన్ని మోతాదులకూ వర్తిస్తుంది ({components}): ఆ తర్వాత ఎంచుకున్న మేకలకు ఏ మోతాదూ నమోదు కాదు. పశువైద్యుడు ఇంకా వేయమన్న మోతాదులను ముందు నమోదు చేసి, ఆ తర్వాతే మినహాయించండి. | New in health-fu-03 (a doe bought in kid on her batch's quarantine duties: no unmarked albendazole in early pregnancy, live vaccines flagged for the vet, one ET dose where her pre-kidding ET + TT meets the batch's day-20 ET + Tetanus); no native speaker has read it. Added in its review round: shown above Exclude when animals are selected on a round of two or more doses (the ET + HS round). It must read 'excluding her leaves her out of every dose of this round: record the doses the vet still wants first, then exclude her', so a doe the vet keeps off a second ET still gets her HS. 'వర్తిస్తుంది' (applies to) is written Telugu: if the crew does not say it, an option is 'మినహాయిస్తే ఈ రౌండ్‌లోని ఏ మోతాదూ ఆ మేకలకు నమోదు కాదు'. |
+| `health.round.excludeAlsoStops` | Excluding {tag} also stops this round asking for {components}. | ఈ రౌండ్ నుండి {tag}ను మినహాయిస్తే, ఈ రౌండ్ {components} కూడా అడగదు. | New in health-fu-05 (an exclusion leaves an animal out of every vaccine its round still asks: the panel names them before Exclude); no native speaker has read it. Shown above Exclude, one line per selected animal that still lacks two or more of the round's vaccines, which {components} lists (a grower in the 3-month kids' round: FMD, PPR and Goat Pox). It must read 'if you exclude G-101 from this round, this round stops asking for FMD, PPR and Goat Pox too', so a seller's unproven PPR does not cost him his FMD and Goat Pox. The spec's draft said 'తీసేస్తే' (remove); 'మినహాయిస్తే' matches the Exclude button ('మినహాయించండి'). Check the ending after {tag} ('{tag}ను'). |
 | `health.round.add` | Add an animal to this round | ఈ రౌండ్‌లో ఒక మేకను చేర్చండి | Rewritten in hfu-04; no native speaker has read it. |
 | `health.round.addAnimal` | Animal to add | చేర్చాల్సిన మేక | Rewritten in hfu-04; no native speaker has read it. |
 | `health.round.reason` | Reason for cohort change | మంద మార్పుకు కారణం |  |

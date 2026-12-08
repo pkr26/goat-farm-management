@@ -283,7 +283,14 @@ one-off steps run in this order; the farm side is the
    purpose (`excluded_from=`, with the reason; the round still open, or closed and due
    on or after this month's catch-up window start), nor a kids' round that would also
    ask it for a vaccine it was so excluded from (`excluded_vaccine=`), nor for an
-   adult's missing first dose.
+   adult's missing first dose. A first dose's line names such a hold too when the round
+   that asks is another one (a herd round still listing a kid whose kids' round left it
+   out for the vet): ask the vet before the crew works that round, and if the hold
+   stands, exclude the animal there too, after recording through the round any of its
+   other vaccines the vet still wants given. The
+   excluding round's series is `excluded_series=`; an `excluded_reason=` ending
+   "repair, approved by the farm owner)" was recorded by the repair (step 3), not by the
+   vet.
    Name the farm with `--farm-id` (repeatable), or use `--all-farms`. Run it again after
    the owner has recorded or added what it listed, and act on any new line.
 
@@ -300,7 +307,8 @@ SMS digest shows. Before anyone works such a round:
 
 1. Run the dry-run for the farm. It writes nothing. In the production topology, borrow
    the one-shot `migrate` service (`--verbose` adds, under each round's line, the tags of
-   the animals each pass would credit or exclude):
+   the animals each pass would credit or exclude, each credit with its vaccine and the
+   date of the dose it counts):
 
    ```bash
    docker compose --env-file /secure/goatfarm.production.env \
@@ -331,7 +339,11 @@ SMS digest shows. Before anyone works such a round:
      or Goat Pox, excluding the arrivals is safe: their protocol gives the priming dose
      and the young-stock booster rounds ask for the booster after release. Dosing them
      through the round after release, on or after the booster date on the animal's
-     vaccination schedule, is also fine.
+     vaccination schedule, is also fine. Arrival kids under 4 months were left out of the
+     ET + HS round by the age gate: they get ET from the kids' rounds and HS at the next
+     May round ([Clinical sign-off](clinical-signoff.md#q5-hs-and-ccpp-for-kids), Q5).
+     The repair's other passes (credit, departures, the age gate, the title) still run on
+     a manual round; only its arrivals are left listed for this decision.
    - `departed_added_by_hand=`: the round lists an animal that has left the herd but was
      added with a reason (by hand or at a batch release), which the repair never
      excludes. On a line with `departed_added_by_hand=`, exclude each of those animals
@@ -397,6 +409,38 @@ hand after the rollout (`docker compose ... exec db psql ...`, or any read-only 
    created_at::date - date > 45;`. No clean repair exists for them yet (a batch void is
    planned); while the farm's data is still pre-production, re-create them through "Already
    on the farm – bought earlier".
+
+### Batches in quarantine with no release duty
+
+A purchase batch's goats leave quarantine only through the batch's day-45 release duty
+(an owner's history override works only while none of the batch's protocol duties has
+been worked). A goat in quarantine whose batch has no pending release can therefore
+neither be moved out, nor recorded pregnant, nor kid there in the app. Normal use cannot
+produce this: every new batch gets its release, and the release cannot be skipped while
+goats remain in quarantine. Legacy data, or a release closed by hand in the database,
+can. Before go-live, list such batches with this read-only query
+(`docker compose ... exec db psql ...`, or any read-only session):
+
+```sql
+SELECT a.farm_id, a.purchase_batch_id, count(*) AS goats_in_quarantine,
+       string_agg(a.tag_number, ', ' ORDER BY a.tag_number) AS tags
+FROM animals a
+WHERE a.status = 'ACTIVE' AND a.current_bucket = 'QUARANTINE'
+  AND a.purchase_batch_id IS NOT NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM tasks t
+    WHERE t.farm_id = a.farm_id AND t.purchase_batch_id = a.purchase_batch_id
+      AND t.category = 'BUCKET_MOVE' AND t.auto_generated AND t.status = 'PENDING'
+  )
+GROUP BY a.farm_id, a.purchase_batch_id
+ORDER BY a.farm_id, a.purchase_batch_id;
+```
+
+It should return no rows. Give any it lists to the farm owner, batch by batch with its
+tags: there is no in-app repair for them yet, so each needs a data fix agreed with the
+owner before the farm relies on those goats' records. Kids born in quarantine to such a
+batch's does are stuck with them, though the query does not list them (they carry no
+batch of their own).
 
 ### Recurring cleaning duties waiting on verification
 

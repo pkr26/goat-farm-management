@@ -338,7 +338,7 @@ def _months_after(months: int, days: int = 0) -> ColumnElement[date]:
 
 
 def below_first_dose_age(age_months: int, snapshot_day: date) -> ColumnElement[bool]:
-    """A known birth date less than ``age_months`` before ``snapshot_day``."""
+    """A known or estimated birth date less than ``age_months`` before ``snapshot_day``."""
     return and_(_dob().is_not(None), _months_after(age_months) > snapshot_day)
 
 
