@@ -7,11 +7,12 @@
  * mark_aborted() (backend/app/services/breeding.py) refuse a date after the
  * recorded service date + 200, and the DB CHECKs
  * ck_breeding_records_result_within_max_gestation and
- * ck_breeding_loss_within_max_gestation hold the same line. The service date
- * is the record's breeding_date, estimated or not: a pregnancy recorded from
- * an off-farm or unrecorded service (breeding-01) has its kidding window
- * anchored on the confirmation, but its loss still stops at breeding_date +
- * 200 on the server.
+ * ck_breeding_loss_within_max_gestation hold the same line. A pregnancy
+ * recorded from an off-farm or unrecorded service (breeding-01) is the one
+ * exception, for its loss: its service date is only an estimate, so its
+ * kidding window and, since breeding-fu-01, its loss window both run to 200
+ * days after its confirmation (lossCeilingAnchor). A pregnancy check result
+ * is never entered for such a record (it is created already confirmed).
  *
  * The dialogs default to, and cap their date at, the earlier of today and
  * that day. Call these on every render, not memoised on the day a dialog
@@ -23,6 +24,19 @@
 import { farmVocabulary } from "@/lib/farm-vocabulary";
 import { addDays, farmToday } from "@/lib/format";
 import { expectedKiddingFrom } from "@/lib/pregnancy-estimate";
+
+/** The day a pregnancy's loss window counts from (breeding-fu-01): its
+ * confirmation when the service date is an estimate (as record_kidding()
+ * and mark_aborted() anchor it), otherwise the recorded service date. */
+export function lossCeilingAnchor(record: {
+  breeding_date: string;
+  service_date_estimated?: boolean | null;
+  ultrasound_result_date?: string | null;
+}): string {
+  return record.service_date_estimated && record.ultrasound_result_date
+    ? record.ultrasound_result_date
+    : record.breeding_date;
+}
 
 /** The recorded service date + the longest goat gestation (ISO dates). */
 export function gestationCeiling(breedingDate: string): string {

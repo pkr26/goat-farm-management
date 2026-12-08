@@ -105,6 +105,15 @@ NATURAL with `service_origin` EXTERNAL and no herd buck (an optional note and br
 what is known of the off-farm buck), or, owner only, HERD with a herd buck of any status
 when an existing herd is onboarded; `service_date_estimated` is true either way. The
 expected kidding is the estimate + 150 days and the confirmation day is its scan date.
+The owner names the herd sire from every male of the farm born before the estimate and in
+the herd on it (ACTIVE, or sold, culled or dead strictly after it), in any pen and with no
+age, weight or hold gate, each listed with his status and departure date
+(`kind=herd_sire_of_record`, breeding-fu-01), because an onboarded buck's only weight is
+dated at the import and the mating picker hid him; the record refuses (409) a buck who was
+not in the herd on the estimate, with no purchase-date fence (a doe can be bought with the
+buck that covered her). The dialog asks the owner to check the doe and the estimate when
+she would have been under about 5 months old on it, and its POST carries an
+Idempotency-Key, so a retry replays the first record instead of a 409.
 
 - **Who may record it.** A manager (`breeding.manage`) only for a doe bought in kid: an
   estimate before her recorded purchase date, with no herd buck named. Any other case (a
@@ -130,7 +139,10 @@ expected kidding is the estimate + 150 days and the confirmation day is its scan
   only at the release. The dates are vet sign-off item Q14 in
   [Clinical sign-off](clinical-signoff.md).
 - **Kidding.** Her kidding window runs from the confirmation day to 200 days after it, not
-  from the estimate. A dam in her purchase quarantine, its release still pending, kids
+  from the estimate, and so does her loss window (`mark_aborted` and
+  `ck_breeding_loss_within_max_gestation`, breeding-fu-01): a loss is accepted for as long
+  as a kidding is, and the Record loss dialog caps her date at the earlier of today and
+  the confirmation + 200. A dam in her purchase quarantine, its release still pending, kids
   there: she stays, her kids are born into
   `QUARANTINE` (with her as dam, no sire unless an owner named a herd buck, and no purchase
   batch, so the batch's protocol doses never reach them), and the batch release moves her
@@ -146,7 +158,9 @@ expected kidding is the estimate + 150 days and the confirmation day is its scan
   and the release cannot be skipped while such kids remain; if their dam was the batch's
   last bought animal, its protocol doses close (nobody is left to dose) and the release
   still runs at day 45. A loss recorded in quarantine leaves her there with her
-  re-breeding prompt.
+  re-breeding prompt. An owner's override takes a doe recorded pregnant out of quarantine
+  only to the pen of her gestation day (never to BREEDING, which only a PENDING service
+  keeps), and schedules the pen moves still ahead, as the release would (breeding-fu-01).
 - **Feeding in quarantine.** A kid born there that has never left is on the creep ramp; a
   doe from gestation day 100, or nursing kids born there, gets `LACTATING_60_40` after the
   dry-stover days 1–3, at the RECOVERY amount when nursing, the DELIVERY amount from
@@ -690,11 +704,11 @@ Both are skipped automatically once no kid of the litter is left in the herd.
   days, a scan that could not tell checked again 14 days later (no later than day 60);
   heat cycle 21 days. Kidding records are accepted only within 100–200 days of the
   breeding date. A pregnancy check result or a pregnancy loss can be dated no later than
-  200 days after the breeding date (the longest goat gestation), an estimated service
-  date included; once a pregnancy has run past that day, the Ultrasound result and
-  Record loss dialogs open on it, cap their date there and say why, and for a doe whose
-  service date is an estimate they add that she may still kid until 200 days after her
-  confirmation (breeding-05). Past that day she can no longer be carrying, so a Pregnant
+  200 days after the breeding date (the longest goat gestation), except that the loss of a
+  pregnancy recorded from an estimated service date counts from its confirmation, like its
+  kidding (breeding-fu-01); once a pregnancy has run past that day, the Ultrasound result
+  and Record loss dialogs open on it, cap their date there and say why (breeding-05).
+  Past that day she can no longer be carrying, so a Pregnant
   answer is an old scan entered late: the dialog takes it only up to her expected kidding
   day (breeding + 150), never on the day-200 date it opened on, because her kidding cannot
   be recorded before the confirmation.

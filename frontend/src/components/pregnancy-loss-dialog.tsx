@@ -36,10 +36,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { enumLabel } from "@/lib/enum-labels";
 import { farmVocabulary } from "@/lib/farm-vocabulary";
 import { captureFarmScope } from "@/lib/farm-scope-guard";
-import { farmToday, formatDate } from "@/lib/format";
+import { formatDate } from "@/lib/format";
 import {
   gestationCeiling,
   latestPregnancyFactDate,
+  lossCeilingAnchor,
   pastGestationCeiling,
 } from "@/lib/gestation-ceiling";
 import { useLanguage, useT, type Language } from "@/lib/i18n";
@@ -78,22 +79,21 @@ export function PregnancyLossDialog({
   const mutationErrorMessage = useMutationError();
   const earliestLossDate = record.ultrasound_result_date && record.ultrasound_result_date > record.breeding_date ? record.ultrasound_result_date : record.breeding_date;
   // breeding-05: mark_aborted() refuses a loss after the recorded service +
-  // 200 days (an estimated service's too: breeding-01 anchors only its
-  // kidding window on the confirmation). Computed on every render, never
-  // memoised on the day the dialog opened, so the cap moves with the farm's
-  // day across midnight; the default is the open day's latest date.
-  const latestLossDate = latestPregnancyFactDate(record.breeding_date);
-  const lossPastCeiling = pastGestationCeiling(record.breeding_date);
-  // An estimated service date can be weeks off (a seller's "four months
-  // pregnant"), so past day 200 from it she may still be carrying: her
-  // kidding window runs to 200 days after the confirmation (record_kidding,
-  // RecordKiddingDialog). Say so rather than "no pregnancy lasts longer".
-  const kiddingWindowEnd =
-    record.service_date_estimated && record.ultrasound_result_date
-      ? gestationCeiling(record.ultrasound_result_date)
-      : null;
-  const mayStillKid = kiddingWindowEnd !== null && kiddingWindowEnd >= farmToday();
-  const [lossDate, setLossDate] = useState(() => latestPregnancyFactDate(record.breeding_date));
+  // 200 days. breeding-fu-01: a pregnancy recorded from an estimated service
+  // date (a seller's "six months pregnant", often weeks off) counts from its
+  // confirmation instead, like its kidding window (record_kidding,
+  // RecordKiddingDialog), so a loss is accepted for as long as a kidding is.
+  // Computed on every render, never memoised on the day the dialog opened,
+  // so the cap moves with the farm's day across midnight; the default is the
+  // open day's latest date.
+  const lossAnchor = lossCeilingAnchor(record);
+  const anchoredOnConfirmation = Boolean(
+    record.service_date_estimated && record.ultrasound_result_date,
+  );
+  const lossCeiling = gestationCeiling(lossAnchor);
+  const latestLossDate = latestPregnancyFactDate(lossAnchor);
+  const lossPastCeiling = pastGestationCeiling(lossAnchor);
+  const [lossDate, setLossDate] = useState(() => latestPregnancyFactDate(lossCeilingAnchor(record)));
   const [cause, setCause] = useState<PregnancyLossInCause>(PregnancyLossInCause.UNKNOWN);
   const [notes, setNotes] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
@@ -104,7 +104,7 @@ export function PregnancyLossDialog({
       : lossDate > latestLossDate
         ? lossPastCeiling
           ? t("breeding.loss.validation.afterCeiling", {
-              date: formatDate(gestationCeiling(record.breeding_date)),
+              date: formatDate(lossCeiling),
               days: farmVocabulary.facts.gestationWindowDays.max,
             })
           : t("breeding.loss.validation.future")
@@ -205,15 +205,16 @@ export function PregnancyLossDialog({
                 {/* breeding-05: a pregnancy that never was (a false pregnancy)
                     is closed here today, with a note. When the owner's
                     "not pregnant" correction (breeding-04 phase B) lands,
-                    point this hint at it instead. */}
-                {mayStillKid
-                  ? t("breeding.loss.ceilingHintEstimated", {
-                      date: formatDate(gestationCeiling(record.breeding_date)),
+                    point this hint at it instead. breeding-fu-01: an
+                    estimated service's limit counts from its confirmation,
+                    the day her kidding window ends too. */}
+                {anchoredOnConfirmation
+                  ? t("breeding.loss.estimatedWindow", {
+                      date: formatDate(lossCeiling),
                       days: farmVocabulary.facts.gestationWindowDays.max,
-                      kiddingTo: formatDate(kiddingWindowEnd),
                     })
                   : t("breeding.loss.ceilingHint", {
-                      date: formatDate(gestationCeiling(record.breeding_date)),
+                      date: formatDate(lossCeiling),
                       days: farmVocabulary.facts.gestationWindowDays.max,
                     })}
               </p>

@@ -8,9 +8,11 @@
  *
  * - the order of the loss date's checks past the ceiling (required, too
  *   early, after the ceiling);
- * - a pregnancy recorded from an estimated service date (breeding-01): the
- *   one-day loss window when she was confirmed on her estimate + 200, the
- *   exact day her "she may yet kid" hint gives way to the plain one, the
+ * - a pregnancy recorded from an estimated service date (breeding-01): since
+ *   breeding-fu-01 its loss, like its kidding, counts from its confirmation
+ *   (confirmation + 200), so these cases were re-baselined: a record
+ *   confirmed on its estimate + 200 opens on today, the day its window ends
+ *   is still inclusive, the day after gives the estimated-window hint, the
  *   switch across midnight, a record still inside its estimate's window, and
  *   the Telugu hint;
  * - the scan dialog past the ceiling: "Not sure" on the default, the error and
@@ -221,66 +223,63 @@ describe("breeding-05 independent: Record pregnancy loss past day 200", () => {
     expect(describedBy).toContain(hint.id);
   });
 
-  it("an estimated record confirmed on its estimate + 200 opens on its only possible day and saves it", async () => {
-    // Confirmed on the last day of the estimate's window: the earliest loss
-    // (the confirmation) and the latest (estimate + 200) are the same day.
+  // breeding-fu-01 re-baseline: the loss of an estimated record counts from
+  // its confirmation (mark_aborted, ck_breeding_loss_within_max_gestation),
+  // the day her kidding window counts from, so it no longer stops at the
+  // estimate + 200 and the "she may yet kid" hint is gone.
+  it("an estimated record confirmed on its estimate + 200 opens on today and goes back to its confirmation", async () => {
     const estimate = addDays(TODAY, -230);
-    const onlyDay = addDays(estimate, MAX);
-    current = estimated(estimate, onlyDay);
+    const confirmedOn = addDays(estimate, MAX);
+    current = estimated(estimate, confirmedOn);
     const dialog = await openLoss();
     const input = within(dialog).getByLabelText("Loss date *");
 
-    expect(input).toHaveValue(onlyDay);
-    expect(input).toHaveAttribute("min", onlyDay);
-    expect(input).toHaveAttribute("max", onlyDay);
+    expect(input).toHaveValue(TODAY);
+    expect(input).toHaveAttribute("min", confirmedOn);
+    expect(input).toHaveAttribute("max", TODAY);
     expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
-    // Her kidding window (confirmation + 200) is still open: she may yet kid.
-    expect(within(dialog).getByTestId("loss-ceiling-hint")).toHaveTextContent(
-      fill(en["breeding.loss.ceilingHintEstimated"], {
-        date: formatDate(onlyDay),
-        days: MAX,
-        kiddingTo: formatDate(addDays(onlyDay, MAX)),
-      }),
-    );
+    expect(within(dialog).queryByTestId("loss-ceiling-hint")).not.toBeInTheDocument();
 
-    for (const off of [addDays(onlyDay, -1), addDays(onlyDay, 1)]) {
-      fireEvent.change(input, { target: { value: off } });
-      expect(within(dialog).getByRole("alert")).toBeInTheDocument();
-    }
-    fireEvent.change(input, { target: { value: onlyDay } });
+    fireEvent.change(input, { target: { value: addDays(confirmedOn, -1) } });
+    expect(within(dialog).getByRole("alert")).toBeInTheDocument();
+    // A day past the estimate + 200 is inside her window now.
+    fireEvent.change(input, { target: { value: addDays(confirmedOn, 1) } });
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
     const save = within(dialog).getByRole("button", { name: "Record pregnancy loss" });
     expect(save).toBeEnabled();
     fireEvent.click(save);
     await waitFor(() => expect(lossBodies).toHaveLength(1));
-    expect(lossBodies[0]).toEqual({ loss_date: onlyDay, cause: "UNKNOWN", notes: null });
+    expect(lossBodies[0]).toEqual({
+      loss_date: addDays(confirmedOn, 1),
+      cause: "UNKNOWN",
+      notes: null,
+    });
   });
 
-  it("says she may yet kid while her kidding window ends today, inclusive", async () => {
-    // record_kidding accepts a kidding on the confirmation + 200 itself.
+  it("keeps today and no hint while her window ends today, inclusive", async () => {
+    // record_kidding and mark_aborted both accept the confirmation + 200.
     const confirmedOn = addDays(TODAY, -MAX);
     const estimate = addDays(confirmedOn, -30);
     current = estimated(estimate, confirmedOn);
     const dialog = await openLoss();
-    const hint = within(dialog).getByTestId("loss-ceiling-hint");
-    expect(hint).toHaveTextContent("Her service date is only an estimate.");
-    expect(hint).toHaveTextContent(`a kidding can be recorded up to ${formatDate(TODAY)}.`);
-    expect(hint).not.toHaveTextContent("No goat pregnancy lasts longer");
-    expect(within(dialog).getByLabelText("Loss date *")).toHaveValue(addDays(estimate, MAX));
+    const input = within(dialog).getByLabelText("Loss date *");
+    expect(input).toHaveValue(TODAY);
+    expect(input).toHaveAttribute("max", TODAY);
+    expect(within(dialog).queryByTestId("loss-ceiling-hint")).not.toBeInTheDocument();
   });
 
-  it("gives the plain limit from the day after her kidding window ends", async () => {
+  it("gives the estimated-window limit from the day after her window ends", async () => {
     const confirmedOn = addDays(TODAY, -MAX - 1);
     const estimate = addDays(confirmedOn, -30);
     current = estimated(estimate, confirmedOn);
     const dialog = await openLoss();
+    const ceiling = addDays(confirmedOn, MAX);
+    expect(within(dialog).getByLabelText("Loss date *")).toHaveValue(ceiling);
     const hint = within(dialog).getByTestId("loss-ceiling-hint");
     expect(hint).toHaveTextContent(
-      fill(en["breeding.loss.ceilingHint"], {
-        date: formatDate(addDays(estimate, MAX)),
-        days: MAX,
-      }),
+      fill(en["breeding.loss.estimatedWindow"], { date: formatDate(ceiling), days: MAX }),
     );
-    expect(hint).not.toHaveTextContent("may yet kid");
+    expect(hint).not.toHaveTextContent("No goat pregnancy lasts longer");
   });
 
   it("an estimated record still inside its estimate's 200 days keeps today and no hint", async () => {
@@ -297,24 +296,25 @@ describe("breeding-05 independent: Record pregnancy loss past day 200", () => {
     );
   });
 
-  it("switches from the may-yet-kid hint to the plain one when her kidding window closes at midnight", async () => {
+  it("shows the estimated-window hint when her window closes at midnight", async () => {
     vi.setSystemTime(BEFORE_MIDNIGHT);
-    // Her kidding window (confirmation + 200) ends on 6 December.
+    // Her loss and kidding window (confirmation + 200) ends on 6 December.
     const confirmedOn = addDays("2026-12-06", -MAX);
     const estimate = addDays(confirmedOn, -30);
-    const ceiling = addDays(estimate, MAX);
+    const ceiling = addDays(confirmedOn, MAX);
     current = estimated(estimate, confirmedOn);
     const dialog = await openLoss();
     const input = within(dialog).getByLabelText("Loss date *");
     expect(input).toHaveValue(ceiling);
-    expect(within(dialog).getByTestId("loss-ceiling-hint")).toHaveTextContent("may yet kid");
+    expect(within(dialog).queryByTestId("loss-ceiling-hint")).not.toBeInTheDocument();
 
     vi.setSystemTime(AFTER_MIDNIGHT);
     // Any re-render reads the farm's new day.
     fireEvent.change(within(dialog).getByLabelText("Notes"), { target: { value: "No kid" } });
     const hint = within(dialog).getByTestId("loss-ceiling-hint");
-    expect(hint).not.toHaveTextContent("may yet kid");
-    expect(hint).toHaveTextContent("No goat pregnancy lasts longer");
+    expect(hint).toHaveTextContent(
+      fill(en["breeding.loss.estimatedWindow"], { date: formatDate(ceiling), days: MAX }),
+    );
     expect(input).toHaveValue(ceiling);
     expect(input).toHaveAttribute("max", ceiling);
     expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
@@ -323,10 +323,10 @@ describe("breeding-05 independent: Record pregnancy loss past day 200", () => {
     expect(lossBodies[0]).toEqual({ loss_date: ceiling, cause: "UNKNOWN", notes: "No kid" });
   });
 
-  it("explains an estimated record's limit and kidding window in Telugu only", async () => {
+  it("explains an estimated record's limit in Telugu only", async () => {
     window.localStorage.setItem(LANGUAGE_STORAGE_KEY, "te");
-    const estimate = addDays(TODAY, -215);
-    const confirmedOn = addDays(TODAY, -150);
+    const confirmedOn = addDays(TODAY, -215);
+    const estimate = addDays(confirmedOn, -183);
     current = estimated(estimate, confirmedOn);
     renderWithProviders(
       <LanguageProvider>
@@ -339,13 +339,12 @@ describe("breeding-05 independent: Record pregnancy loss past day 200", () => {
     );
     const dialog = await screen.findByRole("dialog");
     const hint = within(dialog).getByTestId("loss-ceiling-hint");
-    const template = te["breeding.loss.ceilingHintEstimated"];
+    const template = te["breeding.loss.estimatedWindow"];
     expect(template).toBeDefined();
     expect(hint).toHaveTextContent(
       fill(template as string, {
-        date: formatDate(addDays(estimate, MAX), "te"),
+        date: formatDate(addDays(confirmedOn, MAX), "te"),
         days: MAX,
-        kiddingTo: formatDate(addDays(confirmedOn, MAX), "te"),
       }),
     );
     expect(hint.textContent).not.toMatch(/[A-Za-z]{3,}/);

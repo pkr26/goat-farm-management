@@ -15,6 +15,13 @@
  * A manager may record it only for a doe bought already pregnant (an estimate
  * before her purchase date) with no herd buck named; anything else is the
  * owner's decision, which the server enforces too.
+ *
+ * breeding-fu-01: the owner names the herd sire from every male in the herd
+ * on the estimated service date (kind "herd_sire_of_record"), not through
+ * the mating picker, whose weight and pen gates hid an onboarded buck weighed
+ * only at the import; a doe under about 5 months old on the estimate asks for
+ * a check before saving; and the POST carries an Idempotency-Key, so a retry
+ * replays the first record.
  */
 
 import { useQuery } from "@tanstack/react-query";
@@ -24,9 +31,16 @@ import {
   breedingCandidatesApiBreedingCandidatesGet,
   useRecordUnrecordedServiceApiBreedingUnrecordedServicePost,
 } from "@/api/generated/endpoints";
-import { BreedingCandidatePicker, pregnancyFactsOf } from "@/components/breeding-candidate-picker";
+import {
+  BreedingCandidatePicker,
+  departedOnOf,
+  effectiveDobOf,
+  pregnancyFactsOf,
+  tagNumberOf,
+} from "@/components/breeding-candidate-picker";
 import type { RemotePickerOption } from "@/components/remote-picker";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -53,6 +67,7 @@ import {
   gestationDayOn,
   needsOwner,
   pregnancyBucketFor,
+  youngDoeMonthsOn,
   type EstimateMode,
 } from "@/lib/pregnancy-estimate";
 import { toast } from "@/lib/toast";
@@ -106,6 +121,9 @@ export function UnrecordedPregnancyDialog({
   const [buckOption, setBuckOption] = useState<RemotePickerOption | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  // breeding-fu-01: the young-doe check is ticked for one doe and one
+  // estimate; choosing another of either asks again.
+  const [youngDoeCheckedFor, setYoungDoeCheckedFor] = useState<string | null>(null);
 
   // The profile's link names the doe; her purchase date and pen come from the
   // same candidate list the picker reads, so an ineligible doe is not offered.
@@ -132,6 +150,7 @@ export function UnrecordedPregnancyDialog({
           label: prefillCandidate.tag_number,
           purchaseDate: prefillCandidate.purchase_date ?? null,
           currentBucket: prefillCandidate.current_bucket ?? null,
+          effectiveDob: prefillCandidate.effective_dob ?? null,
         } as RemotePickerOption)
       : null;
   const effectiveDoeId = doeId || (prefillOption?.value ?? "");
@@ -139,7 +158,7 @@ export function UnrecordedPregnancyDialog({
     doeOption?.value === effectiveDoeId ? doeOption : (prefillOption ?? doeOption);
   const prefillIneligible =
     prefill !== null && doeId === "" && prefillQuery.isSuccess && prefillCandidate === null;
-  const { purchaseDate, currentBucket } = pregnancyFactsOf(effectiveDoeOption);
+  const { purchaseDate, currentBucket, effectiveDob: doeDob } = pregnancyFactsOf(effectiveDoeOption);
   const inQuarantine = currentBucket === "QUARANTINE";
 
   const estimate = estimateServiceDate(mode, {
@@ -189,11 +208,33 @@ export function UnrecordedPregnancyDialog({
         : null;
   const doeError =
     effectiveDoeId === "" ? t("breeding.pregnancy.validation.selectDoe", { noun: femaleNoun }) : null;
+  // breeding-fu-01: a buck picked for one estimate may fall outside his time
+  // in the herd once the estimate moves (born on or after it, or gone by it);
+  // the server refuses him (409, serverErrors.sireNotInHerd), so say it here.
+  const pickedBuck = buckOption?.value === buckId ? buckOption : null;
+  const buckDepartedOn = departedOnOf(pickedBuck);
+  const buckDob = effectiveDobOf(pickedBuck);
+  const buckOutsideHerd =
+    namesHerdBuck &&
+    pickedBuck !== null &&
+    estimate !== null &&
+    ((buckDepartedOn !== null && buckDepartedOn <= estimate) ||
+      (buckDob !== null && buckDob >= estimate));
   const buckError =
     namesHerdBuck && buckId === ""
       ? t("breeding.pregnancy.validation.selectBuck", { noun: maleNoun })
-      : null;
-  const hasErrors = Boolean(doeError || modeInputError || estimateError || confirmedError || buckError);
+      : buckOutsideHerd
+        ? t("serverErrors.sireNotInHerd", { tag: tagNumberOf(pickedBuck) ?? pickedBuck?.label ?? "" })
+        : null;
+  // breeding-fu-01: how old she was on the estimate, when under about 5
+  // months: a soft check the owner ticks before saving.
+  const youngDoeMonths = effectiveDoeId !== "" ? youngDoeMonthsOn(doeDob, estimate) : null;
+  const youngDoeKey = youngDoeMonths !== null ? `${effectiveDoeId}:${estimate}` : null;
+  const youngDoeChecked = youngDoeKey !== null && youngDoeCheckedFor === youngDoeKey;
+  const youngDoeUnchecked = youngDoeKey !== null && !youngDoeChecked;
+  const hasErrors = Boolean(
+    doeError || modeInputError || estimateError || confirmedError || buckError || youngDoeUnchecked,
+  );
 
   const preview =
     estimate !== null && problem === null
@@ -225,6 +266,7 @@ export function UnrecordedPregnancyDialog({
     setBuckOption(null);
     setSubmitted(false);
     setFormError(null);
+    setYoungDoeCheckedFor(null);
   }
 
   async function onSubmit() {
@@ -483,6 +525,34 @@ export function UnrecordedPregnancyDialog({
               </div>
             )}
 
+            {youngDoeMonths !== null && youngDoeKey !== null && (
+              <div
+                data-testid="pregnancy-young-doe"
+                data-tone="warning"
+                aria-live="polite"
+                className="space-y-2 rounded-lg border border-warning/40 bg-warning-tint/50 p-3 text-sm text-warning-tint-foreground"
+              >
+                <p id="pregnancy-young-doe-warning" className="font-medium">
+                  {t("breeding.pregnancy.youngDoeConfirm", { months: youngDoeMonths })}
+                </p>
+                <div className="flex items-start gap-2">
+                  <Checkbox
+                    id="pregnancy-young-doe-confirm"
+                    data-testid="pregnancy-young-doe-confirm"
+                    checked={youngDoeChecked}
+                    aria-describedby="pregnancy-young-doe-warning"
+                    aria-invalid={(submitted && youngDoeUnchecked) || undefined}
+                    onCheckedChange={(checked) =>
+                      setYoungDoeCheckedFor(checked === true ? youngDoeKey : null)
+                    }
+                  />
+                  <Label htmlFor="pregnancy-young-doe-confirm" className="font-normal">
+                    {t("breeding.pregnancy.youngDoeChecked")}
+                  </Label>
+                </div>
+              </div>
+            )}
+
             <div className="space-y-1.5">
               <Label htmlFor="pregnancy-kid-count">{t("breeding.pregnancy.kidCountLabel")}</Label>
               <select
@@ -536,19 +606,30 @@ export function UnrecordedPregnancyDialog({
                 <Label htmlFor="pregnancy-buck">{t("breeding.pregnancy.buckLabel", { noun: maleNoun })}</Label>
                 <BreedingCandidatePicker
                   id="pregnancy-buck"
-                  kind="buck"
+                  kind="herd_sire_of_record"
                   asOf={preview?.estimate ?? undefined}
                   value={buckId}
                   onValueChange={setBuckId}
                   onOptionChange={setBuckOption}
-                  selectedOption={buckOption?.value === buckId ? buckOption : null}
+                  selectedOption={pickedBuck}
                   placeholder={t("breeding.form.selectMalePlaceholder", { noun: maleNoun })}
-                  dialogTitle={t("breeding.pregnancy.buckTitle", { noun: maleNoun })}
+                  dialogTitle={t("breeding.pregnancy.herdSireTitle", {
+                    date: preview ? formatDate(preview.estimate, language) : "",
+                  })}
                   disabled={preview === null}
+                  aria-invalid={Boolean(buckOutsideHerd ? buckError : shown(buckError)) || undefined}
+                  aria-describedby={
+                    (buckOutsideHerd ? buckError : shown(buckError)) ? "pregnancy-buck-error" : undefined
+                  }
                 />
                 <p className="text-xs text-muted-foreground">{t("breeding.pregnancy.buckHint", { noun: maleNoun })}</p>
-                {shown(buckError) && (
-                  <p role="alert" className="text-sm text-destructive">
+                {(buckOutsideHerd ? buckError : shown(buckError)) && (
+                  <p
+                    id="pregnancy-buck-error"
+                    role="alert"
+                    data-testid="pregnancy-buck-error"
+                    className="text-sm text-destructive"
+                  >
                     {buckError}
                   </p>
                 )}

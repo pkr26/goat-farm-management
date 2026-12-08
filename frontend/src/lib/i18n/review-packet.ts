@@ -202,7 +202,6 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "breeding.pregnancy.sireNotePlaceholder",
   "breeding.pregnancy.sireBreedLabel",
   "breeding.pregnancy.buckLabel",
-  "breeding.pregnancy.buckTitle",
   "breeding.pregnancy.buckHint",
   "breeding.pregnancy.ownerOnly",
   "breeding.pregnancy.validation.selectDoe",
@@ -385,7 +384,6 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "breeding.ultrasound.ceilingHint",
   "breeding.loss.validation.afterCeiling",
   "breeding.loss.ceilingHint",
-  "breeding.loss.ceilingHintEstimated",
   // breeding-05 (r1): past day 200 a Pregnant answer stops at her expected
   // kidding day.
   "breeding.ultrasound.validation.pregnantAfterDue",
@@ -444,6 +442,18 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "health.form.etRepeatAck",
   "health.form.etRepeatGiven",
   "health.form.closeSavesNothing",
+  // breeding-fu-01: the owner names the herd sire of a pregnancy from an
+  // unrecorded service from every male in the herd on its estimated date
+  // (each row says whether he is still in the herd or when he left), a doe
+  // very young on that date asks for a check, and the loss of such a
+  // pregnancy counts from its confirmation.
+  "breeding.pregnancy.herdSireTitle",
+  "picker.candidates.sireInHerd",
+  "picker.candidates.sireLeft",
+  "serverErrors.sireNotInHerd",
+  "breeding.pregnancy.youngDoeConfirm",
+  "breeding.pregnancy.youngDoeChecked",
+  "breeding.loss.estimatedWindow",
 ];
 
 /** One thing the reviewer must look at in one row. */
@@ -618,6 +628,11 @@ const NEW_HEALTH_FU_05 =
 const NEW_DUTIES_FU_03 =
   "New in duties-fu-03 (the tablet's answer to a weighing round refused because no weight is " +
   "recorded yet); no native speaker has read it.";
+
+const NEW_BREEDING_FU_01 =
+  "New in breeding-fu-01 (the owner names the real herd sire of a pregnancy recorded from an " +
+  "estimated service date, and its loss can be recorded for as long as its kidding); no " +
+  "native speaker has read it.";
 
 const FEED_REORDER_FU_01 =
   "Shown under a Buy feed duty the app closed by itself, on the Farm Manager's Completed " +
@@ -1794,15 +1809,52 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       "read as 'if she was never really pregnant'. 'చూడి' (pregnant) follows " +
       "breeding.pregnancy.open and 'జత' (bred) taskGen.pregnancy_check.",
   },
+  // ---- breeding-fu-01: the herd sire of record; a loss as long as a kidding ----
   {
-    key: "breeding.loss.ceilingHintEstimated",
-    watch: "ఈనే అవకాశం",
+    key: "breeding.loss.estimatedWindow",
+    watch: "నిర్ధారించిన రోజు నుండి",
     note:
-      `${NEW_BREEDING_05} Shown instead of breeding.loss.ceilingHint for a doe bought in kid ` +
-      "(an estimated service date) who can still kid: the worker must read 'ఇది ఇంకా ఈనే " +
-      "అవకాశం ఉంది' as 'she may still kid, so do not close a live pregnancy'. 'సంభోగం తేదీ " +
-      "అంచనా మాత్రమే' follows kidding.dialog.estimatedWindow; 'దొంగ చూడి' as in " +
-      "breeding.loss.ceilingHint.",
+      `${NEW_BREEDING_FU_01} Shown instead of breeding.loss.ceilingHint for a doe bought in ` +
+      "kid (an estimated service date) once the farm's today is past {date}, 200 days after her " +
+      "pregnancy was confirmed (the last day her kidding can be recorded too). The worker must " +
+      "read it as 'enter the real day of the loss, on or before {date}', not as 'enter {date}'. " +
+      "The draft's bracket read '(నిర్ధారించిన 200 రోజుల వరకు)': the day count is now {days} " +
+      "and 'రోజు నుండి' (from the day) is added. The false-pregnancy sentence and 'దొంగ చూడి' " +
+      "are breeding.loss.ceilingHint's.",
+  },
+  {
+    key: "breeding.pregnancy.herdSireTitle",
+    watch: "మేకపోతుల్లో",
+    note:
+      `${NEW_BREEDING_FU_01} The owner's picker title when naming which of the farm's bucks ` +
+      "covered a doe whose service nobody recorded; {date} is the estimated service date. It " +
+      "must read 'any male that was in our herd on {date}', not 'a buck ready to breed today'. " +
+      "మేకపోతు follows purchases.dialog.purposeSire; 'మగ మేక' follows breeding.noun.male.",
+  },
+  {
+    key: "picker.candidates.sireLeft",
+    note:
+      `${NEW_BREEDING_FU_01} Appended to a buck's row in that picker: {status} is the enum ` +
+      "status label ('అమ్మబడింది', 'మరణించింది', 'తొలగించబడింది') and {date} the day he " +
+      "left. Check '{date}న అమ్మబడింది' reads naturally for each of the three.",
+  },
+  {
+    key: "serverErrors.sireNotInHerd",
+    watch: "అంచనా సంభోగం తేదీన",
+    note:
+      `${NEW_BREEDING_FU_01} Shown when the named buck was sold, culled or dead by the ` +
+      "estimated service date (or born after it). The draft said 'అంచనా వేసిన జత తేదీన'; " +
+      "'సంభోగం' follows the rest of this dialog (breeding.pregnancy.buckHint). Pick one word " +
+      "for the service across the dialog.",
+  },
+  {
+    key: "breeding.pregnancy.youngDoeConfirm",
+    watch: "నెలలే",
+    note:
+      `${NEW_BREEDING_FU_01} A soft check when the doe was under about 5 months old on the ` +
+      "estimated service date; {months} is her age then in whole months. The owner must take " +
+      "from it 'check that this is the right doe and the estimate is right', not 'she cannot " +
+      "be recorded'. The tick beside it is breeding.pregnancy.youngDoeChecked.",
   },
   {
     key: "breeding.ultrasound.validation.pregnantAfterDue",

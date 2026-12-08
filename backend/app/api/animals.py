@@ -54,6 +54,7 @@ from ..schemas.animals import (
 )
 from ..schemas.common import (
     COMMON_ERROR_RESPONSES,
+    ILLEGAL_MOVE_REASON,
     IN_QUARANTINE_REASON,
     MAX_INT32_ID,
     MAX_PAGE_OFFSET,
@@ -79,6 +80,7 @@ from ..services import (
     mark_aborted,
     move_animal,
     place_movement_restriction,
+    pregnancy_bucket_for,
     replan_dam_after_last_kid_death,
     require_animal_event_chronology,
     require_farm_not_future,
@@ -974,6 +976,27 @@ async def _quarantine_sale_reason(db: AsyncSession, animal: Animal) -> _ReasonAr
     return _in_quarantine_reason(await pending_batch_release_date(db, animal.farm_id, batch_id))
 
 
+async def _open_confirmed_pregnancy(
+    db: AsyncSession, farm_id: int, doe_id: int
+) -> BreedingRecord | None:
+    """The doe's confirmed pregnancy with no kidding yet, if any (the latest)."""
+    return (
+        await db.execute(
+            select(BreedingRecord)
+            .where(
+                BreedingRecord.farm_id == farm_id,
+                BreedingRecord.doe_id == doe_id,
+                BreedingRecord.outcome == BreedingOutcome.CONFIRMED_PREGNANT.value,
+                ~select(KiddingRecord.id)
+                .where(KiddingRecord.breeding_record_id == BreedingRecord.id)
+                .exists(),
+            )
+            .order_by(BreedingRecord.id.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+
+
 @router.post("/{animal_id}/move")
 async def move_bucket(
     animal_id: int,
@@ -1194,6 +1217,38 @@ async def move_bucket(
                 "or exit her from the herd first."
             ),
         )
+    open_pregnancy: BreedingRecord | None = None
+    if (
+        animal.sex == "F"
+        and animal.current_bucket == Bucket.QUARANTINE.value
+        and payload.to_bucket != Bucket.QUARANTINE.value
+    ):
+        open_pregnancy = await _open_confirmed_pregnancy(db, farm.id, animal.id)
+    if payload.history_override and open_pregnancy is not None:
+        # breeding-fu-01: a doe recorded pregnant in quarantine (bought in
+        # kid, breeding-01) leaves it by the owner's override only for the
+        # pen of her gestation day, as her batch's release would place her
+        # (pregnancy_bucket_for); the pen-move duties still ahead follow
+        # below. BREEDING (the override guard above admits it for an open
+        # service) would strand a confirmed pregnancy there with no pen
+        # moves: servable-looking, on the breeding ration, unmoved to
+        # PREGNANCY_LATE or DELIVERY. A PENDING service keeps BREEDING.
+        gestation_day = (reference_date - open_pregnancy.breeding_date).days
+        pen = pregnancy_bucket_for(gestation_day)
+        if payload.to_bucket != pen:
+            raise lifecycle_conflict(
+                detail=(
+                    f"{animal.tag_number} is recorded pregnant (gestation day "
+                    f"{gestation_day}) — an override can take her out of quarantine "
+                    f"only to {pen}"
+                ),
+                reason=ILLEGAL_MOVE_REASON,
+                params={
+                    "from": animal.current_bucket,
+                    "to": payload.to_bucket,
+                    "allowed": [pen],
+                },
+            )
     move_reason = (payload.reason or "").strip()
     if payload.history_override:
         move_reason = f"{HISTORY_OVERRIDE_REASON_PREFIX}{move_reason}"[:255]
@@ -1225,28 +1280,12 @@ async def move_bucket(
         facts=transition_facts,
         resting_since=resting_since,
     )
-    if left_quarantine and animal.sex == "F":
+    if left_quarantine and open_pregnancy is not None:
         # breeding-01: a doe recorded pregnant in quarantine has no pen-move
         # duties yet (her release schedules them). An owner correction that
         # takes her straight to a pregnancy bucket schedules the ones still
         # ahead, exactly as the release would.
-        open_pregnancy = (
-            await db.execute(
-                select(BreedingRecord)
-                .where(
-                    BreedingRecord.farm_id == farm.id,
-                    BreedingRecord.doe_id == animal.id,
-                    BreedingRecord.outcome == BreedingOutcome.CONFIRMED_PREGNANT.value,
-                    ~select(KiddingRecord.id)
-                    .where(KiddingRecord.breeding_record_id == BreedingRecord.id)
-                    .exists(),
-                )
-                .order_by(BreedingRecord.id.desc())
-                .limit(1)
-            )
-        ).scalar_one_or_none()
-        if open_pregnancy is not None:
-            await schedule_remaining_pregnancy_moves(db, open_pregnancy, animal, reference_date)
+        await schedule_remaining_pregnancy_moves(db, open_pregnancy, animal, reference_date)
     await db.commit()
     return await _animal_out(db, animal, today(farm.timezone), farm.timezone, perms)
 

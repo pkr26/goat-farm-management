@@ -5249,7 +5249,7 @@
           "breeding"
         ],
         "summary": "Breeding Candidates",
-        "description": "Search a bounded page of animals eligible for the breeding form.\n\nThis domain-scoped summary deliberately does not grant access to the full\nanimal register. Eligibility, literal search, count, and pagination are\nevaluated in SQL; each selected row carries only its latest weight scalar.\n\n``as_of`` is the service date being entered (default: the farm's today).\nAge and weight are judged on it for both kinds, and a buck's herd status\nand holds too, so a buck sold, culled or dead after that date is listed\nwith ``departed_on``. A doe must still be in the herd now.\nThe date is bounded to the last maximum-gestation window, which stops\narbitrary historical scans.\n\n``kind=pregnancy_record`` (breeding-01) lists the does a pregnancy from an\noff-farm or unrecorded service can be recorded for: live does with no open\nservice or pregnancy in QUARANTINE (of a purchase batch), FOUNDATION,\nFEMALE_KIDS, RESTING or BREEDING, with no age or weight gate.",
+        "description": "Search a bounded page of animals eligible for the breeding form.\n\nThis domain-scoped summary deliberately does not grant access to the full\nanimal register. Eligibility, literal search, count, and pagination are\nevaluated in SQL; each selected row carries only its latest weight scalar.\n\n``as_of`` is the service date being entered (default: the farm's today).\nAge and weight are judged on it for both kinds, and a buck's herd status\nand holds too, so a buck sold, culled or dead after that date is listed\nwith ``departed_on``. A doe must still be in the herd now.\nThe date is bounded to the last maximum-gestation window, which stops\narbitrary historical scans.\n\n``kind=pregnancy_record`` (breeding-01) lists the does a pregnancy from an\noff-farm or unrecorded service can be recorded for: live does with no open\nservice or pregnancy in QUARANTINE (of a purchase batch), FOUNDATION,\nFEMALE_KIDS, RESTING or BREEDING, with no age or weight gate.\n\n``kind=herd_sire_of_record`` (breeding-fu-01) lists the males the owner\ncan name as the sire of such a pregnancy, ``as_of`` its estimated service\ndate: every male born before it and in the herd on it (ACTIVE, or sold,\nculled or dead strictly after it), in any pen, with no age, weight or\nhold gate. Each row carries its ``status`` and ``departed_on``.",
         "operationId": "breeding_candidates_api_breeding_candidates_get",
         "security": [
           {
@@ -5265,7 +5265,8 @@
               "enum": [
                 "doe",
                 "buck",
-                "pregnancy_record"
+                "pregnancy_record",
+                "herd_sire_of_record"
               ],
               "type": "string",
               "title": "Kind"
@@ -5657,7 +5658,7 @@
           "breeding"
         ],
         "summary": "Record Unrecorded Service",
-        "description": "Record a pregnancy from an off-farm or unrecorded service (breeding-01).\n\nA doe bought already in kid at the market, covered by the seller's or a\nneighbour's buck, or (owner only) found pregnant by a herd buck when an\nexisting herd is onboarded. The record starts CONFIRMED_PREGNANT on\n``confirmed_on`` from the estimated service date, with the pre-kidding\nduties none of which is dated in the past; outside quarantine the doe\nmoves at once to the pregnancy bucket of her gestation day.\n\nA manager (breeding.manage) may record it for a doe bought in kid: an\nestimate before her recorded purchase date, with no herd buck named.\nAnything else is the owner's decision (403) and is logged.",
+        "description": "Record a pregnancy from an off-farm or unrecorded service (breeding-01).\n\nA doe bought already in kid at the market, covered by the seller's or a\nneighbour's buck, or (owner only) found pregnant by a herd buck when an\nexisting herd is onboarded. A named herd buck must have been in the herd\non the estimated service date (409 otherwise, breeding-fu-01); the\nowner's picker lists him with ``kind=herd_sire_of_record``. The record\nstarts CONFIRMED_PREGNANT on ``confirmed_on`` from the estimated service\ndate, with the pre-kidding duties none of which is dated in the past;\noutside quarantine the doe moves at once to the pregnancy bucket of her\ngestation day.\n\nA manager (breeding.manage) may record it for a doe bought in kid: an\nestimate before her recorded purchase date, with no herd buck named.\nAnything else is the owner's decision (403) and is logged.",
         "operationId": "record_unrecorded_service_api_breeding_unrecorded_service_post",
         "security": [
           {
@@ -25938,6 +25939,35 @@
               }
             ],
             "title": "Current Bucket"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "ACTIVE",
+                  "SOLD",
+                  "DEAD",
+                  "CULLED"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "effective_dob": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective Dob"
           }
         },
         "type": "object",

@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from .animals import BucketStr
+from .animals import AnimalStatusStr, BucketStr
 from .common import (
     MAX_FREE_TEXT_LENGTH,
     BoundedId,
@@ -285,6 +285,13 @@ class BreedingCandidateOut(BaseModel):
     # still in quarantine (where she stays until her batch's release).
     purchase_date: date | None = None
     current_bucket: BucketStr | None = None
+    # breeding-fu-01: the herd-sire picker (kind=herd_sire_of_record) shows
+    # whether each male is still in the herd or was sold, culled or died
+    # (with departed_on), and the pregnancy dialog warns when a doe would
+    # have been very young on the estimated service date, which needs her
+    # birth date (the recorded one, else the estimated one).
+    status: AnimalStatusStr | None = None
+    effective_dob: date | None = None
 
 
 class BreedingCandidateListOut(BaseModel):

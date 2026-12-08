@@ -15,7 +15,7 @@ from sqlalchemy.orm import selectinload
 from ..deps import CurrentFarm, CurrentUser, DbSession, require_perm
 from ..models import Animal, AnimalStatus, BreedingOutcome, BreedingRecord, Farm
 from ..models.species import GOAT_PROFILE
-from ..schemas.animals import BucketStr
+from ..schemas.animals import AnimalStatusStr, BucketStr
 from ..schemas.breeding import (
     BreedingCandidateAvailabilityOut,
     BreedingCandidateListOut,
@@ -204,7 +204,7 @@ async def breeding_candidates(
     db: DbSession,
     farm: CurrentFarm,
     _perms: Annotated[set[str], Depends(require_perm("breeding.manage"))],
-    kind: Literal["doe", "buck", "pregnancy_record"],
+    kind: Literal["doe", "buck", "pregnancy_record", "herd_sire_of_record"],
     q: Annotated[PostgresText | None, Query(max_length=60)] = None,
     limit: Annotated[int, Query(ge=1, le=BREEDING_CANDIDATE_MAX_LIMIT)] = (
         BREEDING_CANDIDATE_DEFAULT_LIMIT
@@ -229,6 +229,12 @@ async def breeding_candidates(
     off-farm or unrecorded service can be recorded for: live does with no open
     service or pregnancy in QUARANTINE (of a purchase batch), FOUNDATION,
     FEMALE_KIDS, RESTING or BREEDING, with no age or weight gate.
+
+    ``kind=herd_sire_of_record`` (breeding-fu-01) lists the males the owner
+    can name as the sire of such a pregnancy, ``as_of`` its estimated service
+    date: every male born before it and in the herd on it (ACTIVE, or sold,
+    culled or dead strictly after it), in any pen, with no age, weight or
+    hold gate. Each row carries its ``status`` and ``departed_on``.
     """
     farm_today = today(farm.timezone)
     if as_of is not None:
@@ -270,6 +276,9 @@ async def breeding_candidates(
                 purchase_date=animal.purchase_date,
                 # CHECK-constrained to the Bucket vocabulary (ck_animals_current_bucket).
                 current_bucket=cast(BucketStr, animal.current_bucket),
+                # CHECK-constrained to the status vocabulary (ck_animals_status).
+                status=cast(AnimalStatusStr, animal.status),
+                effective_dob=animal.effective_dob,
             )
             for animal, latest_weight_kg in page
         ],
@@ -472,10 +481,13 @@ async def record_unrecorded_service(
 
     A doe bought already in kid at the market, covered by the seller's or a
     neighbour's buck, or (owner only) found pregnant by a herd buck when an
-    existing herd is onboarded. The record starts CONFIRMED_PREGNANT on
-    ``confirmed_on`` from the estimated service date, with the pre-kidding
-    duties none of which is dated in the past; outside quarantine the doe
-    moves at once to the pregnancy bucket of her gestation day.
+    existing herd is onboarded. A named herd buck must have been in the herd
+    on the estimated service date (409 otherwise, breeding-fu-01); the
+    owner's picker lists him with ``kind=herd_sire_of_record``. The record
+    starts CONFIRMED_PREGNANT on ``confirmed_on`` from the estimated service
+    date, with the pre-kidding duties none of which is dated in the past;
+    outside quarantine the doe moves at once to the pregnancy bucket of her
+    gestation day.
 
     A manager (breeding.manage) may record it for a doe bought in kid: an
     estimate before her recorded purchase date, with no herd buck named.

@@ -1776,6 +1776,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "serverErrors.alreadyTerminal": "ఈ జంతువు ఇప్పటికే అమ్ముడైంది, చనిపోయింది లేదా తీసివేయబడింది — బోర్డును రిఫ్రెష్ చేయండి.",
   "serverErrors.sireLeftHerd":
     "{tag} {date}న మంద నుండి వెళ్లిపోయింది. ఆ రోజు కంటే ముందు తేదీ ఉన్న సంతానోత్పత్తులు మాత్రమే దాని పేరు మీద నమోదు చేయవచ్చు: సంతానోత్పత్తి తేదీ సరిచూడండి, లేదా సంతానోత్పత్తికి వాడిన మగ మేకను ఎంచుకోండి.",
+  "serverErrors.sireNotInHerd": "అంచనా సంభోగం తేదీన {tag} మందలో లేదు.",
   "serverErrors.tagReserved": "B12-01 లాంటి ట్యాగ్‌లు కొనుగోలు బ్యాచ్‌లకు మాత్రమే.",
   "serverErrors.retainAsSireMale": "మగ మేకను మాత్రమే సంతానోత్పత్తికి ఉంచగలరు.",
   "serverErrors.sirePurposeMale": "మగ మేకల బ్యాచ్‌నే సంతానోత్పత్తి మేకపోతులుగా కొనగలరు.",
@@ -3505,8 +3506,8 @@ const te: Partial<Record<MessageKey, string>> = {
     "నష్ట తేదీ {date} తర్వాత ఉండకూడదు (గర్భకాలం {days} రోజులు మించింది)",
   "breeding.loss.ceilingHint":
     "ఏ మేక చూడి కూడా {days} రోజులకు మించి ఉండదు, కాబట్టి ఈ చూడికి నష్ట తేదీ {date} (నమోదైన జత తర్వాత {days}వ రోజు) దాటకూడదు. మేక అసలు చూడి కాకపోతే (దొంగ చూడి), ఆ విషయం గమనికల్లో రాయండి.",
-  "breeding.loss.ceilingHintEstimated":
-    "దీని సంభోగం తేదీ అంచనా మాత్రమే. నష్ట తేదీ మాత్రం {date} (ఆ అంచనా తేదీ తర్వాత {days}వ రోజు) దాటకూడదు. ఇది ఇంకా ఈనే అవకాశం ఉంది: {kiddingTo} వరకు ప్రసవం నమోదు చేయవచ్చు. మేక అసలు చూడి కాకపోతే (దొంగ చూడి), ఆ విషయం గమనికల్లో రాయండి.",
+  "breeding.loss.estimatedWindow":
+    "అంచనాతో నమోదు చేసిన గర్భానికి నష్టం తేదీ {date} వరకు వేయవచ్చు (నిర్ధారించిన రోజు నుండి {days} రోజుల వరకు). మేక అసలు చూడి కాకపోతే (దొంగ చూడి), ఆ విషయం గమనికల్లో రాయండి.",
   "breeding.toast.lossRecorded": "గర్భ నష్టం నమోదు అయింది.",
   "breeding.pregnancy.open": "చూడితో కొన్న మేక / బయటి మగ మేక",
   "breeding.pregnancy.title": "బయటి మగ మేక లేదా నమోదు కాని సంభోగం వల్ల వచ్చిన గర్భం నమోదు చేయండి",
@@ -3545,8 +3546,10 @@ const te: Partial<Record<MessageKey, string>> = {
   "breeding.pregnancy.sireNotePlaceholder": "ఉదా: అమ్మినవారి నల్ల మగ మేక",
   "breeding.pregnancy.sireBreedLabel": "{noun} జాతి (ఐచ్ఛికం)",
   "breeding.pregnancy.buckLabel": "మంద {noun} *",
-  "breeding.pregnancy.buckTitle": "సంభోగం చేసిన మంద {noun}ను ఎంచుకోండి",
+  "breeding.pregnancy.herdSireTitle": "మన మేకపోతుల్లో ఏది? ({date}న మందలో ఉన్న ఏ మగ మేక అయినా)",
   "breeding.pregnancy.buckHint": "అంచనా సంభోగం తేదీ నాటికి మందలో ఉన్నవి చూపిస్తాం. పిల్లలు ఈ {noun} పిల్లలుగా నమోదు అవుతాయి.",
+  "breeding.pregnancy.youngDoeConfirm": "అప్పుడు దాని వయసు {months} నెలలే. సేవ్ చేసే ముందు మేకను, అంచనా తేదీని సరిచూడండి.",
+  "breeding.pregnancy.youngDoeChecked": "మేకను, అంచనా తేదీని సరిచూశాను",
   "breeding.pregnancy.ownerOnly": "దీన్ని ఫారం యజమాని మాత్రమే నమోదు చేయగలరు. మేనేజర్ చూడితో కొన్న ఆడ మేకకు (కొన్న తేదీకి ముందే సంభోగం అయినది), మంద మగ మేక పేరు పెట్టకుండా మాత్రమే గర్భం నమోదు చేయగలరు.",
   "breeding.pregnancy.validation.selectDoe": "ఒక {noun}ను ఎంచుకోండి",
   "breeding.pregnancy.validation.dateRequired": "చెల్లుబాటు అయ్యే తేదీ ఎంచుకోండి",
@@ -3764,6 +3767,8 @@ const te: Partial<Record<MessageKey, string>> = {
   "picker.candidates.noEligibleYet": "ఇంకా తనిఖీ చేసిన రికార్డుల్లో అర్హులైన జంతువులు ఎవరూ లేరు. కొనసాగించడానికి మరిన్ని లోడ్ చేయండి.",
   "picker.candidates.cullSuffix": " — తొలగించడానికి ఎంపిక (యజమాని మాత్రమే)",
   "picker.candidates.departedSuffix": " — {date}న మంద నుండి వెళ్లిపోయింది",
+  "picker.candidates.sireInHerd": " — మందలో ఉంది",
+  "picker.candidates.sireLeft": " — {date}న {status}",
   "simulation.nlm.title": "NLM నిధుల ఆధారాలు",
   "simulation.nlm.help": "జనవరి 2025 విధానం ప్రకారం షరతులతో కూడిన అంచనా మాత్రమే. నిర్వహణ మూలధనం, భూమి కొనుగోలు/అద్దె/లీజు, వ్యక్తిగత వాహనాలను మినహాయించి అర్హమైన మూలధన బడ్జెట్ నమోదు చేయండి. ప్రారంభ పెట్టుబడికి బ్యాంకు, సొంత నిధులు అవసరం; భవిష్యత్తు సబ్సిడీ ప్రారంభ నెలకు నిధులు ఇవ్వదు.",
   "simulation.nlm.unitFemales": "అర్హమైన యూనిట్‌లో ప్రకటించిన సంతానోత్పత్తి ఆడ జంతువులు",

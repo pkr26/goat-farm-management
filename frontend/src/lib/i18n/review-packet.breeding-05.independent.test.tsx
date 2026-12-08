@@ -1,7 +1,10 @@
 /**
- * breeding-05 (fe-livestock-5), independent tests, round 3: the seven strings
- * the cluster added, read from the catalogs and from the committed native
- * review packet (docs/i18n/telugu-review-packet.md) the owner's reviewer reads.
+ * breeding-05 (fe-livestock-5), independent tests, round 3: the strings the
+ * cluster added, read from the catalogs and from the committed native review
+ * packet (docs/i18n/telugu-review-packet.md) the owner's reviewer reads.
+ * (breeding-fu-01 removed the seventh, breeding.loss.ceilingHintEstimated:
+ * an estimated pregnancy's loss now ends with its kidding window, so "she may
+ * yet kid" can no longer be shown; breeding.loss.estimatedWindow replaced it.)
  *
  * Each must have a Telugu text that is not the English one, carry no English
  * word a worker would have to read, interpolate the same values as the English,
@@ -32,7 +35,6 @@ const BREEDING_05_KEYS = [
   "breeding.ultrasound.ceilingHintPregnant",
   "breeding.loss.validation.afterCeiling",
   "breeding.loss.ceilingHint",
-  "breeding.loss.ceilingHintEstimated",
 ] as const satisfies readonly MessageKey[];
 
 function placeholders(text: string): string[] {

@@ -168,6 +168,8 @@ describe("isIdempotencyProtectedMutation — contracts", () => {
       "/api/health/events",
       "/api/simulation/scenarios",
       "/api/breeding",
+      // breeding-fu-01: a retried pregnancy record replays its 201.
+      "/api/breeding/unrecorded-service",
       "/api/kidding",
       "/api/feeding/dispense",
       "/api/feeding/mix",
@@ -192,6 +194,9 @@ describe("isIdempotencyProtectedMutation — contracts", () => {
       ["/api/feeding/inventory/add", "POST"],
       ["/api/feeding/records/12/void", "GET"],
       ["/api/feeding/records/void", "POST"],
+      ["/api/breeding/unrecorded-service", "GET"],
+      ["/api/breeding/unrecorded-service/", "POST"],
+      ["/api/breeding/7/unrecorded-service", "POST"],
     ] as const) {
       expect(isIdempotencyProtectedMutation(route, method)).toBe(false);
     }

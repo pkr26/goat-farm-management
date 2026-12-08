@@ -82,9 +82,15 @@ describe("UnrecordedPregnancyDialog (breeding-01, independent)", () => {
       http.get("/api/breeding/candidates", ({ request }) => {
         const params = new URL(request.url).searchParams;
         const kind = params.get("kind");
-        if (kind === "buck") buckAsOf.push(params.get("as_of"));
+        // breeding-fu-01: the herd-sire picker asks for every male in the
+        // herd on the estimate (kind=herd_sire_of_record).
+        if (kind === "herd_sire_of_record") buckAsOf.push(params.get("as_of"));
         const rows =
-          kind === "pregnancy_record" ? [ARRIVAL, HOME_DOE] : kind === "buck" ? [HERD_BUCK] : [];
+          kind === "pregnancy_record"
+            ? [ARRIVAL, HOME_DOE]
+            : kind === "herd_sire_of_record"
+              ? [HERD_BUCK]
+              : [];
         return HttpResponse.json({ candidates: rows, total: rows.length, limit: 50, offset: 0 });
       }),
       http.post("/api/breeding/unrecorded-service", async ({ request }) => {

@@ -295,6 +295,12 @@ export const GIVEN_BEFORE_PURCHASE_DATE_DETAIL =
 export const SIRE_LEFT_HERD_PATTERN =
   /^(.+) left the herd on (\d{4}-\d{2}-\d{2}) — only services dated before that can be recorded$/;
 
+/** 409 from POST /api/breeding/unrecorded-service (backend services/breeding.py
+ *  record_unrecorded_service_pregnancy, breeding-fu-01): the named herd buck
+ *  was sold, culled or dead on or before the estimated service date. The tag
+ *  is interpolated. */
+export const SIRE_NOT_IN_HERD_PATTERN = /^(.+) was not in the herd on the estimated service date$/;
+
 /** 422 from POST /api/animals, POST /api/kidding and POST /api/purchases/new
  *  (backend services/animals.py TAG_RESERVED_DETAIL, ui-bug-05): a typed tag
  *  in a purchase batch's B12-01 shape, which the batches number their goats
@@ -426,6 +432,13 @@ const PATTERN_PHRASES: ReadonlyArray<{
     test: SIRE_LEFT_HERD_PATTERN,
     key: "serverErrors.sireLeftHerd",
     vars: (match) => ({ tag: match[1], date: formatDate(match[2]) }),
+  },
+  // breeding-fu-01: the herd buck named for a pregnancy from an estimated
+  // service date was not in the herd on that date.
+  {
+    test: SIRE_NOT_IN_HERD_PATTERN,
+    key: "serverErrors.sireNotInHerd",
+    vars: (match) => ({ tag: match[1] }),
   },
   // ui-bug-05: a batch's ear tags, refused with the count or the tag named.
   {

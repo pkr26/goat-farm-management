@@ -5177,6 +5177,12 @@ export const getBreedingCandidatesApiBreedingCandidatesGetUrl = (params: Breedin
  * off-farm or unrecorded service can be recorded for: live does with no open
  * service or pregnancy in QUARANTINE (of a purchase batch), FOUNDATION,
  * FEMALE_KIDS, RESTING or BREEDING, with no age or weight gate.
+ *
+ * ``kind=herd_sire_of_record`` (breeding-fu-01) lists the males the owner
+ * can name as the sire of such a pregnancy, ``as_of`` its estimated service
+ * date: every male born before it and in the herd on it (ACTIVE, or sold,
+ * culled or dead strictly after it), in any pen, with no age, weight or
+ * hold gate. Each row carries its ``status`` and ``departed_on``.
  * @summary Breeding Candidates
  */
 export const breedingCandidatesApiBreedingCandidatesGet = async (params: BreedingCandidatesApiBreedingCandidatesGetParams, options?: Parameters<typeof customInstance>[1]): Promise<breedingCandidatesApiBreedingCandidatesGetResponse> => {
@@ -5521,10 +5527,13 @@ export const getRecordUnrecordedServiceApiBreedingUnrecordedServicePostUrl = () 
  *
  * A doe bought already in kid at the market, covered by the seller's or a
  * neighbour's buck, or (owner only) found pregnant by a herd buck when an
- * existing herd is onboarded. The record starts CONFIRMED_PREGNANT on
- * ``confirmed_on`` from the estimated service date, with the pre-kidding
- * duties none of which is dated in the past; outside quarantine the doe
- * moves at once to the pregnancy bucket of her gestation day.
+ * existing herd is onboarded. A named herd buck must have been in the herd
+ * on the estimated service date (409 otherwise, breeding-fu-01); the
+ * owner's picker lists him with ``kind=herd_sire_of_record``. The record
+ * starts CONFIRMED_PREGNANT on ``confirmed_on`` from the estimated service
+ * date, with the pre-kidding duties none of which is dated in the past;
+ * outside quarantine the doe moves at once to the pregnancy bucket of her
+ * gestation day.
  *
  * A manager (breeding.manage) may record it for a doe bought in kid: an
  * estimate before her recorded purchase date, with no herd buck named.

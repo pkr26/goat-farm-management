@@ -86,8 +86,11 @@ class RecheckDateError(ValueError):
 logger = logging.getLogger(__name__)
 
 # "pregnancy_record" lists the does a pregnancy from an off-farm or
-# unrecorded service can be recorded for (breeding-01).
-BreedingCandidateKind = Literal["doe", "buck", "pregnancy_record"]
+# unrecorded service can be recorded for (breeding-01). "herd_sire_of_record"
+# lists the males the owner can name as the sire of such a pregnancy: every
+# male of the farm born before the estimated service date and in the herd on
+# it, with none of the mating gates (breeding-fu-01).
+BreedingCandidateKind = Literal["doe", "buck", "pregnancy_record", "herd_sire_of_record"]
 
 # Upper bound of BreedingRecord.heat_cycle_number (ck_breeding_records_heat_cycle
 # and the BreedingCreateIn Field bound both cap the column at 99).
@@ -377,6 +380,23 @@ def _candidate_filters(
     """SQL equivalent of the canonical doe/buck eligibility predicates."""
     profile = GOAT_PROFILE
     effective_dob = func.coalesce(Animal.date_of_birth, Animal.estimated_dob)
+    if kind == "herd_sire_of_record":
+        # breeding-fu-01: who covered a doe whose service the farm never
+        # recorded is a fact, not a mating decision. Any male of the farm in
+        # the herd on the estimated service date (ACTIVE, or departed strictly
+        # after it: sire_in_herd_on, which record_unrecorded_service_pregnancy
+        # applies too), in any pen, with no age, weight or hold gate: an
+        # onboarded buck's only weight is dated at the import, after the
+        # estimate, so the mating gates would hide the real sire. A male born
+        # on or after the estimate cannot be the sire (the service refuses an
+        # estimate on or before his birth); one of unknown age is listed, as
+        # the service accepts him.
+        return (
+            Animal.farm_id == farm_id,
+            Animal.sex == "M",
+            _sire_in_herd_on_sql(reference_date),
+            or_(effective_dob.is_(None), effective_dob < reference_date),
+        )
     if kind == "buck":
         age_cutoff = add_months(reference_date, -profile.min_sire_breeding_age_months)
         return (
@@ -1661,11 +1681,14 @@ async def record_unrecorded_service_pregnancy(
     ``confirmed_on`` (its scan, or the seller's word checked on arrival) with
     the expected kidding ``estimated_service_date`` + 150 days.
 
-    Deliberately not applied: the herd-sire gates (the buck need not be
-    ACTIVE, weighed or in a breeding bucket), the 1:20 buck cap, the
-    inbreeding fence (the mating already happened) and the purchase-date
-    fence on the service date (a doe bought in kid was served before she
-    arrived). Applied: a live doe in a bucket the record can start from, no
+    Deliberately not applied: the herd-sire mating gates (the buck need not
+    be ACTIVE now, of sire age or weight, hold-free or in a breeding bucket),
+    the 1:20 buck cap, the inbreeding fence (the mating already happened) and
+    the purchase-date fence on the service date (a doe bought in kid was
+    served before she arrived, and may arrive with the buck that covered
+    her). Applied: a named buck in the herd on the estimated service date
+    (``sire_in_herd_on``: ACTIVE, or departed strictly after it,
+    breeding-fu-01), a live doe in a bucket the record can start from, no
     open service or pregnancy, a service after her birth and after her
     latest reproductive event and its voluntary waiting period, a
     confirmation on or after her purchase and at least
@@ -1710,6 +1733,11 @@ async def record_unrecorded_service_pregnancy(
         )
     if buck is not None and (buck.sex != "M" or buck.id == doe.id):
         raise ValueError("The named herd sire must be a buck")
+    if buck is not None and not sire_in_herd_on(buck, estimated_service_date):
+        # breeding-fu-01: a buck sold, culled or dead on or before the
+        # estimated service date cannot have covered her on the farm; the
+        # herd-sire picker (kind=herd_sire_of_record) never lists him.
+        raise ValueError(f"{buck.tag_number} was not in the herd on the estimated service date")
     if estimated_service_date > confirmed_on:
         raise BreedingChronologyError(
             "The pregnancy cannot be confirmed before its estimated service date"
@@ -2275,11 +2303,28 @@ async def mark_aborted(
     if br.ultrasound_result_date is not None and loss_date < br.ultrasound_result_date:
         raise ValueError("Pregnancy loss date cannot be before pregnancy confirmation")
     max_gestation = GOAT_PROFILE.max_gestation_days
-    if loss_date > br.breeding_date + timedelta(days=max_gestation) and not (
+    # breeding-fu-01: a loss is accepted for as long as a kidding is. An
+    # estimated service date (a seller's "six months pregnant") can be months
+    # off, so record_kidding anchors such a pregnancy on its confirmation, the
+    # day the farm did observe; its loss window ends on the same day,
+    # confirmation + max gestation (ck_breeding_loss_within_max_gestation
+    # holds the same line). A farm service keeps its service date + max
+    # gestation.
+    loss_anchor = br.breeding_date
+    anchored_on_confirmation = False
+    if br.service_date_estimated and br.ultrasound_result_date is not None:
+        loss_anchor = br.ultrasound_result_date
+        anchored_on_confirmation = True
+    if loss_date > loss_anchor + timedelta(days=max_gestation) and not (
         allow_late_administrative_close
     ):
         raise ValueError(
             f"Pregnancy loss date cannot be after the maximum {max_gestation}-day gestation window"
+            + (
+                " from the pregnancy's confirmation (its service date is an estimate)"
+                if anchored_on_confirmation
+                else ""
+            )
         )
     clean_notes = (loss_notes or "").strip() or None
     if clean_notes is not None and len(clean_notes) > 4_000:

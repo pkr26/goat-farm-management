@@ -67,10 +67,15 @@ class BreedingRecord(Base):
         # STATUS_CHANGE is the internal administrative close emitted when a
         # doe leaves the herd after a stale pregnancy; it is deliberately
         # retained as a narrow exception so that herd retirement itself never
-        # becomes impossible.
+        # becomes impossible. A pregnancy recorded from an estimated service
+        # date is anchored on its confirmation, like its kidding window
+        # (breeding-fu-01, revision c5e7f9b1d3a6): its loss may fall up to the
+        # confirmation + 200 days.
         CheckConstraint(
             "loss_date IS NULL OR loss_cause = 'ANIMAL_STATUS_CHANGE' "
-            "OR loss_date <= breeding_date + 200",
+            "OR loss_date <= breeding_date + 200 "
+            "OR (service_date_estimated IS TRUE AND ultrasound_result_date IS NOT NULL "
+            "AND loss_date <= ultrasound_result_date + 200)",
             name="ck_breeding_loss_within_max_gestation",
         ),
         CheckConstraint(

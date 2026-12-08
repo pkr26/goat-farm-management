@@ -5,6 +5,7 @@
  * OpenAPI spec version: 2.0.0
  */
 import type { BreedingCandidateOutCurrentBucket } from './breedingCandidateOutCurrentBucket';
+import type { BreedingCandidateOutStatus } from './breedingCandidateOutStatus';
 
 /**
  * Minimum animal identity and readiness context needed by breeding pickers.
@@ -19,4 +20,6 @@ export interface BreedingCandidateOut {
   departed_on?: string | null;
   purchase_date?: string | null;
   current_bucket?: BreedingCandidateOutCurrentBucket;
+  status?: BreedingCandidateOutStatus;
+  effective_dob?: string | null;
 }

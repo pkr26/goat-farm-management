@@ -763,6 +763,7 @@ describe("idempotency mutation boundaries", () => {
         "/api/simulation/scenarios",
         "/api/planner/plans",
         "/api/breeding",
+        "/api/breeding/unrecorded-service",
         "/api/kidding",
         "/api/feeding/dispense",
         "/api/feeding/mix",

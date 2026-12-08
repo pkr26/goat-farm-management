@@ -247,6 +247,11 @@ export function isIdempotencyProtectedMutation(url: string, method?: string): bo
     // declare the Idempotency-Key server-side too, so the automatic network
     // retry replays the committed response instead of a 409.
     path === "/api/breeding" ||
+    // breeding-fu-01: a pregnancy from an off-farm or unrecorded service
+    // creates the same durable record and duties; the route accepts the key,
+    // so a retry replays the 201 instead of "already has an unresolved
+    // breeding/pregnancy".
+    path === "/api/breeding/unrecorded-service" ||
     path === "/api/kidding" ||
     // Stock/money mutations. The server REQUIRES the key on dispense and
     // finance/new (no DB natural key backs them — the key is the only replay

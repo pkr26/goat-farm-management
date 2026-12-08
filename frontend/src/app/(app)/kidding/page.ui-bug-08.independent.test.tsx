@@ -9,7 +9,8 @@
  *   dialog), and a stale picker list after a save;
  * - paging the picker past its first 50 pregnancies;
  * - the shared loss dialog on the Kidding page for a doe past day 200, a doe
- *   bought in kid who may still kid, a refused save, a cancel, the right
+ *   bought in kid whose loss window, like her kidding window, counts from her
+ *   confirmation (breeding-fu-01), a refused save, a cancel, the right
  *   record among two overdue does, and a breeding.manage-only user;
  * - Upcoming rows keep only Record kidding;
  * - Telugu for the picker's rows, its empty state and the loss dialog.
@@ -469,9 +470,11 @@ describe("ui-bug-08 (independent): Record loss on the Kidding page", () => {
     expect(abortPosts[0]?.body).toMatchObject({ loss_date: ceiling });
   });
 
-  it("warns that a doe bought in kid may still kid before her loss is recorded", async () => {
-    // Estimated service 205 days ago, confirmed 30 days ago: her kidding
-    // window runs to 170 days from now.
+  it("lets a doe bought in kid record her loss up to today, inside her kidding window", async () => {
+    // breeding-fu-01 re-baseline: estimated service 205 days ago, confirmed
+    // 30 days ago. Her kidding window runs to 170 days from now, and her
+    // loss window with it (both count from the confirmation), so the dialog
+    // opens on today with no limit hint.
     const bought = pregnancy(14, "G-014", 205, {
       service_date_estimated: true,
       service_origin: "EXTERNAL",
@@ -485,9 +488,11 @@ describe("ui-bug-08 (independent): Record loss on the Kidding page", () => {
     await user.click(within(row).getByRole("button", { name: "Record loss" }));
 
     const dialog = await screen.findByRole("dialog", { name: "Record pregnancy loss" });
-    const hint = within(dialog).getByTestId("loss-ceiling-hint");
-    expect(hint).toHaveTextContent("she may yet kid");
-    expect(hint).toHaveTextContent(formatDate(addDays(TODAY, 170)));
+    expect(within(dialog).getByLabelText("Loss date *")).toHaveValue(TODAY);
+    expect(within(dialog).queryByTestId("loss-ceiling-hint")).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Record pregnancy loss" }));
+    await waitFor(() => expect(abortPosts).toHaveLength(1));
+    expect(abortPosts[0]?.body).toMatchObject({ loss_date: TODAY });
   });
 
   it("keeps the dialog open with the server's refusal and leaves the queues alone", async () => {

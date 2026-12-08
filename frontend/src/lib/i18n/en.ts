@@ -1897,6 +1897,9 @@ const en = {
   // breeding-02: a service dated on or after the day its buck left the herd.
   "serverErrors.sireLeftHerd":
     "{tag} left the herd on {date}. Only services dated before that day can be recorded for him: check the breeding date, or pick the buck who served.",
+  // breeding-fu-01: a herd buck named for a pregnancy from an estimated
+  // service date who was not in the herd on that date.
+  "serverErrors.sireNotInHerd": "{tag} was not in the herd on the estimated service date.",
   // ui-bug-05: a typed tag in a purchase batch's B12-01 shape (an animal, a
   // kid, a batch's ear tags).
   "serverErrors.tagReserved": "Tags like B12-01 are reserved for purchase batches.",
@@ -3662,10 +3665,11 @@ const en = {
     "Loss date cannot be after {date} (gestation over {days} days)",
   "breeding.loss.ceilingHint":
     "No goat pregnancy lasts longer than {days} days, so a loss on this pregnancy can be dated no later than {date}, day {days} after the recorded service. If she was never really pregnant (a false pregnancy), say so in the notes.",
-  // breeding-05: a pregnancy recorded from an estimated service date
-  // (breeding-01) can still kid up to 200 days after its confirmation.
-  "breeding.loss.ceilingHintEstimated":
-    "Her service date is only an estimate. A loss can still be dated no later than {date}, day {days} after it, but she may yet kid: a kidding can be recorded up to {kiddingTo}. If she was never really pregnant (a false pregnancy), say so in the notes.",
+  // breeding-fu-01: a pregnancy recorded from an estimated service date
+  // (breeding-01) is anchored on its confirmation: its loss, like its
+  // kidding, can be dated up to 200 days after it.
+  "breeding.loss.estimatedWindow":
+    "For a pregnancy recorded from an estimate, the loss date can be up to {date} ({days} days after it was confirmed). If she was never really pregnant (a false pregnancy), say so in the notes.",
   "breeding.toast.lossRecorded": "Pregnancy loss recorded.",
   "breeding.pregnancy.open": "Bought pregnant / off-farm buck",
   "breeding.pregnancy.title": "Record a pregnancy from an off-farm or unrecorded service",
@@ -3704,8 +3708,14 @@ const en = {
   "breeding.pregnancy.sireNotePlaceholder": "e.g. the seller's black buck",
   "breeding.pregnancy.sireBreedLabel": "Breed of the {noun} (optional)",
   "breeding.pregnancy.buckLabel": "Herd {noun} *",
-  "breeding.pregnancy.buckTitle": "Choose the herd {noun} who covered her",
+  // breeding-fu-01: the herd-sire picker lists every male in the herd on the
+  // estimated service date, with no mating gate.
+  "breeding.pregnancy.herdSireTitle": "Which of our bucks? (any male in the herd on {date})",
   "breeding.pregnancy.buckHint": "Listed as of the estimated service date. Her kids are recorded as this {noun}'s.",
+  // breeding-fu-01: a soft check when the doe would have been under about 5
+  // months old on the estimated service date.
+  "breeding.pregnancy.youngDoeConfirm": "She was only {months} months old then. Check the doe and the estimate before saving.",
+  "breeding.pregnancy.youngDoeChecked": "I have checked the doe and the estimate",
   "breeding.pregnancy.ownerOnly": "Only the farm owner can record this. A manager can record a pregnancy only for a doe bought already pregnant (covered before her purchase date), with no herd buck named.",
   "breeding.pregnancy.validation.selectDoe": "Select a {noun}",
   "breeding.pregnancy.validation.dateRequired": "Pick a valid date",
@@ -3923,6 +3933,10 @@ const en = {
   "picker.candidates.noEligibleYet": "No listed eligible animals in the records checked yet. Load more to continue.",
   "picker.candidates.cullSuffix": " — cull candidate (owner only)",
   "picker.candidates.departedSuffix": " — left the herd {date}",
+  // breeding-fu-01: each herd-sire row says whether the male is still in the
+  // herd, or when he was sold, died or was culled ({status}: enum status.*).
+  "picker.candidates.sireInHerd": " — in the herd",
+  "picker.candidates.sireLeft": " — {status} on {date}",
   "simulation.nlm.title": "NLM funding evidence",
   "simulation.nlm.help": "Conditional Jan 2025 policy estimate only. Enter an eligible capital budget excluding working capital, land purchase/rent/lease and personal vehicles. Opening investment needs bank and own funds; a future grant does not fund month zero.",
   "simulation.nlm.unitFemales": "Declared breeding females in eligible unit",

@@ -48,6 +48,7 @@ export * from './breedingCandidateAvailabilityOut';
 export * from './breedingCandidateListOut';
 export * from './breedingCandidateOut';
 export * from './breedingCandidateOutCurrentBucket';
+export * from './breedingCandidateOutStatus';
 export * from './breedingCandidatesApiBreedingCandidatesGetKind';
 export * from './breedingCandidatesApiBreedingCandidatesGetParams';
 export * from './breedingCreateIn';

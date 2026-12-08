@@ -14,13 +14,12 @@ These cases send exactly the bodies the dialogs build to the real API:
 * the scan dialog's default "not pregnant" body at day 200 is accepted, one
   day later refused, and "not sure" there is refused (the dialog says the
   recheck window is closed);
-* a pregnancy recorded from an estimated service date (breeding-01): its loss
-  stops at the estimate + 200, not at the confirmation + 200 (the dialog caps
-  at the former), while its kidding may still be recorded up to the
-  confirmation + 200 (the dialog's "she may yet kid" hint), inclusive on that
-  last day and closed the day after;
-* an estimated record confirmed exactly 200 days after its estimate: the loss
-  dialog's earliest and latest day coincide, and that one day is accepted.
+* a pregnancy recorded from an estimated service date (breeding-01): since
+  breeding-fu-01 its loss, like its kidding, may be recorded up to the
+  confirmation + 200 (inclusive on that last day, closed the day after), not
+  only to the estimate + 200;
+* an estimated record confirmed exactly 200 days after its estimate: its loss
+  window runs from the confirmation to today, no longer that one day.
 
 Dates are offsets from the farm's own calendar day, so every assertion is
 relative and deterministic.
@@ -258,13 +257,13 @@ async def test_not_sure_on_day_200_is_refused_as_the_dialog_says(
 # ---------------------------------------------------------------------------
 # C. A pregnancy recorded from an estimated service date (breeding-01)
 # ---------------------------------------------------------------------------
-async def test_estimated_service_loss_stops_at_the_estimate_plus_200_not_the_confirmation(
+async def test_estimated_service_loss_runs_past_the_estimate_plus_200_to_the_confirmation_plus_200(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The loss dialog caps an estimated record at breeding_date + 200 even
-    though her kidding window runs from the confirmation. That matches the
-    server: one day past the estimate + 200 is refused although it is well
-    inside the confirmation + 200."""
+    """breeding-fu-01 re-baseline: the loss dialog no longer caps an estimated
+    record at breeding_date + 200. Like her kidding window, her loss window
+    runs to the confirmation + 200, so the dialog's default (today, well
+    inside it though past the estimate + 200) is accepted."""
     owner = await owner_with_farm(client)
     estimate = today() - timedelta(days=215)
     confirmed_on = today() - timedelta(days=150)
@@ -279,28 +278,20 @@ async def test_estimated_service_loss_stops_at_the_estimate_plus_200_not_the_con
     )
     record_id = json_int(br["id"])
     assert br["breeding_date"] == iso(estimate)
+    assert ceiling(estimate) < today() < ceiling(confirmed_on)
 
-    past_estimate = await post_loss(client, owner, record_id, ceiling(estimate) + timedelta(days=1))
-    assert ceiling(estimate) + timedelta(days=1) < ceiling(confirmed_on)
-    assert past_estimate.status_code == 422, past_estimate.text
-    assert "200-day gestation window" in past_estimate.json()["detail"]
-    old_default = await post_loss(client, owner, record_id, today())
-    assert old_default.status_code == 422, old_default.text
-    assert (await get_breeding(client, owner, record_id))["outcome"] == "CONFIRMED_PREGNANT"
-
-    saved = await post_loss(client, owner, record_id, ceiling(estimate))
+    saved = await post_loss(client, owner, record_id, today())
     assert saved.status_code == 200, saved.text
     assert saved.json()["outcome"] == "ABORTED"
-    assert saved.json()["loss_date"] == iso(ceiling(estimate))
+    assert saved.json()["loss_date"] == iso(today())
 
 
 async def test_estimated_service_past_its_ceiling_can_still_kid_until_confirmation_plus_200(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The loss dialog tells a worker that such a doe "may yet kid: a kidding
-    can be recorded up to {confirmation + 200}" while that day is today or
-    later, and gives the plain limit from the day after. The server agrees on
-    both sides of that line."""
+    """Her kidding can be recorded up to the confirmation + 200, inclusive on
+    that day and refused the day after. (The loss dialog's "she may yet kid"
+    hint is gone since breeding-fu-01: her loss now ends on the same day.)"""
     owner = await owner_with_farm(client)
     # Her kidding window ends today: a kidding today is accepted.
     last_day = await estimated_pregnancy(
@@ -336,18 +327,20 @@ async def test_estimated_service_past_its_ceiling_can_still_kid_until_confirmati
     assert (await get_breeding(client, owner, json_int(closed["id"])))[
         "outcome"
     ] == "CONFIRMED_PREGNANT"
-    # Its loss is still recordable on the estimate + 200.
+    # Its loss is recordable on the estimate + 200 (and up to the
+    # confirmation + 200, breeding-fu-01).
     estimate = date.fromisoformat(str(closed["breeding_date"]))
     saved = await post_loss(client, owner, json_int(closed["id"]), ceiling(estimate))
     assert saved.status_code == 200, saved.text
 
 
-async def test_estimated_record_confirmed_on_its_estimate_plus_200_has_one_loss_day(
+async def test_estimated_record_confirmed_on_its_estimate_plus_200_keeps_a_loss_window(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Confirmed exactly 200 days after the estimate, the loss dialog's
-    earliest day (the confirmation) and latest day (the estimate + 200) are
-    the same day. That one day is accepted; the day after is not."""
+    """breeding-fu-01 re-baseline: confirmed exactly 200 days after the
+    estimate, the loss dialog used to offer one day (the confirmation). The
+    loss now runs from the confirmation to the confirmation + 200, so a day
+    after the confirmation is accepted; a day before it is not."""
     owner = await owner_with_farm(client)
     estimate = today() - timedelta(days=230)
     confirmed_on = ceiling(estimate)
@@ -362,13 +355,11 @@ async def test_estimated_record_confirmed_on_its_estimate_plus_200_has_one_loss_
     )
     record_id = json_int(br["id"])
 
-    after = await post_loss(client, owner, record_id, confirmed_on + timedelta(days=1))
-    assert after.status_code == 422, after.text
     before = await post_loss(client, owner, record_id, confirmed_on - timedelta(days=1))
     assert before.status_code == 422, before.text
-    saved = await post_loss(client, owner, record_id, confirmed_on)
+    saved = await post_loss(client, owner, record_id, confirmed_on + timedelta(days=1))
     assert saved.status_code == 200, saved.text
-    assert saved.json()["loss_date"] == iso(confirmed_on)
+    assert saved.json()["loss_date"] == iso(confirmed_on + timedelta(days=1))
 
 
 # ---------------------------------------------------------------------------

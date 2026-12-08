@@ -221,14 +221,14 @@ describe("breeding-05: a pregnancy past day 200 (real clock)", () => {
       expect(within(dialog).queryByTestId("loss-ceiling-hint")).not.toBeInTheDocument();
     });
 
-    it("dates an estimated service's loss from its recorded service date, as the server does", async () => {
-      // breeding-01: a doe bought in kid. Her kidding window runs from the
-      // confirmation (record_kidding), but mark_aborted and
-      // ck_breeding_loss_within_max_gestation still stop a loss at the
-      // recorded (estimated) service date + 200.
+    it("dates an estimated service's loss from its confirmation, as the server does", async () => {
+      // breeding-fu-01 re-baseline: a doe bought in kid. Her kidding window
+      // runs from the confirmation (record_kidding), and so now does her
+      // loss (mark_aborted, ck_breeding_loss_within_max_gestation): past the
+      // estimate + 200 but inside the confirmation + 200 the dialog opens on
+      // today, with no limit hint.
       const bred = addDays(TODAY, -215);
       const confirmedOn = addDays(TODAY, -150);
-      const ceiling = addDays(bred, MAX);
       current = confirmed(bred, {
         buck_id: null,
         buck_tag: null,
@@ -239,25 +239,19 @@ describe("breeding-05: a pregnancy past day 200 (real clock)", () => {
       });
       const dialog = await openLoss();
       const input = within(dialog).getByLabelText("Loss date *");
-      expect(input).toHaveValue(ceiling);
-      expect(input).toHaveAttribute("max", ceiling);
+      expect(input).toHaveValue(TODAY);
+      expect(input).toHaveAttribute("max", TODAY);
       expect(input).toHaveAttribute("min", confirmedOn);
-      // A seller's estimate can be weeks off: she may still kid until 200
-      // days after the confirmation, so the hint never says "no pregnancy
-      // lasts longer" to a worker about to close a live pregnancy.
-      const hint = within(dialog).getByTestId("loss-ceiling-hint");
-      expect(hint).toHaveTextContent(
-        `Her service date is only an estimate. A loss can still be dated no later than ${formatDate(ceiling)}, day ${MAX} after it, but she may yet kid: a kidding can be recorded up to ${formatDate(addDays(confirmedOn, MAX))}.`,
-      );
-      expect(hint).not.toHaveTextContent("No goat pregnancy lasts longer");
+      expect(within(dialog).queryByTestId("loss-ceiling-hint")).not.toBeInTheDocument();
       fireEvent.click(within(dialog).getByRole("button", { name: "Record pregnancy loss" }));
       await waitFor(() => expect(lossBodies).toHaveLength(1));
-      expect(lossBodies[0]).toMatchObject({ loss_date: ceiling });
+      expect(lossBodies[0]).toMatchObject({ loss_date: TODAY });
     });
 
-    it("gives an estimated service the plain limit once her kidding window has closed too", async () => {
+    it("gives an estimated service its confirmation + 200 limit once that day has passed", async () => {
       const bred = addDays(TODAY, -240);
       const confirmedOn = addDays(TODAY, -205);
+      const ceiling = addDays(confirmedOn, MAX);
       current = confirmed(bred, {
         buck_id: null,
         buck_tag: null,
@@ -267,10 +261,12 @@ describe("breeding-05: a pregnancy past day 200 (real clock)", () => {
         service_date_estimated: true,
       });
       const dialog = await openLoss();
-      expect(within(dialog).getByLabelText("Loss date *")).toHaveValue(addDays(bred, MAX));
+      expect(within(dialog).getByLabelText("Loss date *")).toHaveValue(ceiling);
       const hint = within(dialog).getByTestId("loss-ceiling-hint");
-      expect(hint).toHaveTextContent("No goat pregnancy lasts longer");
-      expect(hint).not.toHaveTextContent("only an estimate");
+      expect(hint).toHaveTextContent(
+        `For a pregnancy recorded from an estimate, the loss date can be up to ${formatDate(ceiling)} (${MAX} days after it was confirmed).`,
+      );
+      expect(hint).not.toHaveTextContent("No goat pregnancy lasts longer");
     });
 
     it("keeps the plain limit for a farm service with a confirmation on record", async () => {
