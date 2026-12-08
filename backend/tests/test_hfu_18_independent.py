@@ -752,8 +752,8 @@ def test_q11_to_q13_are_whole_decisions_in_summary_order() -> None:
     the constants table say which decisions use them."""
     text = _page()
     sections = list(_decision_sections(text))
-    # breeding-01's Q14, breeding-04's Q15 and decision-7-extras' Q16 follow
-    # them, before the known gap.
+    # breeding-01's Q14, breeding-04's Q15, decision-7-extras' Q16 and
+    # signoff-fu-01's Q17 and Q18 follow them, before the known gap.
     assert sections[sections.index("Q10") + 1 : sections.index("Known gap")] == [
         "Q11",
         "Q12",
@@ -761,6 +761,8 @@ def test_q11_to_q13_are_whole_decisions_in_summary_order() -> None:
         "Q14",
         "Q15",
         "Q16",
+        "Q17",
+        "Q18",
     ]
     summary = re.findall(r"^\| \[(Q\d+|Known gap)\]\(#", text, re.M)
     assert summary == sections

@@ -140,7 +140,9 @@ PRE_KIDDING = "ET + TT pre-kidding"
 # quarantine protocol's doses and ration).
 # breeding-04 added Q15 (the pregnancy recheck after a scan that could not tell).
 # decision-7-extras added Q16 (the bought males' step-up into Male kids).
-DECISION_IDS = (*(f"Q{number}" for number in range(1, 17)), "Known gap")
+# signoff-fu-01 added Q17 (the PPR repeat interval) and Q18 (the quarantine
+# protocol's duties after a dose given since arrival).
+DECISION_IDS = (*(f"Q{number}" for number in range(1, 19)), "Known gap")
 
 
 # ---------------------------------------------------------------------------
