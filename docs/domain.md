@@ -27,8 +27,12 @@ fattening pen), never the doelings' pen, since Osmanabadi bucks reach puberty at
 in quarantine and her kids, and orphaned kids born there are placed elsewhere: see
 [Pregnant arrivals and unrecorded services](#pregnant-arrivals-and-unrecorded-services).
 The release duty names its pens from the batch's goats still in quarantine when it is
-read ("females to Foundation, males to Male kids" for a mixed batch), and keeps the pens it
-used once done. `FOUNDATION` is the doelings' pen: no male newly enters it, by the release,
+read ("females to the Foundation pen, males to the Male kids pen" for a mixed batch), and
+keeps the pens it used once done. Every goat it places outside those pens (a doe in kid by
+gestation day, a dam that kidded in quarantine and her kids, an orphaned kid) is named by
+ear tag after them ("; except: B12-02 → Delivery"; animals-fu-01): the release and every
+read of its duty, the SMS digest included, share one plan
+(`services.tasks.plan_quarantine_release`), so the text never disagrees with the moves. `FOUNDATION` is the doelings' pen: no male newly enters it, by the release,
 an import, a hand move or the owner's history override ("Only female animals may enter
 FOUNDATION"). A male released into `FOUNDATION` before this rule stays until the owner moves
 him to `MALE_KIDS` (`FOUNDATION → MALE_KIDS`, males only) or `BREEDING`; once those have

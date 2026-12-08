@@ -72,7 +72,12 @@ import { farmVocabulary } from "@/lib/farm-vocabulary";
 import { enumLabel } from "@/lib/enum-labels";
 import { useLanguage, useT, type TFn } from "@/lib/i18n";
 import { mapServerError } from "@/lib/server-error-phrases";
-import { RELEASE_DUTY_KEYS, releasePens, resolveTaskTitle } from "@/lib/task-title";
+import {
+  isReleaseDuty,
+  releaseExceptions,
+  releasePens,
+  resolveTaskTitle,
+} from "@/lib/task-title";
 import { farmToday, formatDate, formatMoney } from "@/lib/format";
 import { invalidateFarmData } from "@/lib/query-invalidation";
 import { isPersistableNonnegativeMoney } from "@/lib/persisted-numbers";
@@ -320,13 +325,28 @@ function BatchDetailDialog({
   const detail = query.data?.status === 200 ? query.data.data : undefined;
   const openTasks = (detail?.tasks ?? []).filter((t) => t.status === "PENDING");
   // animals-01 / UI-057: the pens the day-45 release sends this batch to,
-  // by sex, as its release duty names them (none for a batch with no stubs).
-  const releaseDuty = (detail?.tasks ?? []).find((t) => RELEASE_DUTY_KEYS.has(t.title_key ?? ""));
-  const releasePenText = releaseDuty
-    ? releasePens(releaseDuty)
-        .map((pen) => enumLabel("bucket", pen, language))
-        .join(", ")
-    : null;
+  // as its release duty names them (none for a batch with no stubs). A
+  // release from before title keys counts too (isReleaseDuty), a batch with
+  // both sexes says which goes where, and animals-fu-01: each goat the
+  // release places elsewhere (a doe in kid, a dam that kidded here and her
+  // kids) is listed by tag under the line, every one of them (the server
+  // sends them all; only its English title counts what it has no room for).
+  const releaseDuty = (detail?.tasks ?? []).find((t) => isReleaseDuty(t));
+  const releasePenList = releaseDuty ? releasePens(releaseDuty) : null;
+  const releasePenText =
+    releasePenList === null
+      ? null
+      : releasePenList.length === 2 &&
+          releasePenList[0] === "FOUNDATION" &&
+          releasePenList[1] === "MALE_KIDS"
+        ? t("purchases.releasePenMixed", {
+            female: enumLabel("bucket", "FOUNDATION", language),
+            male: enumLabel("bucket", "MALE_KIDS", language),
+          })
+        : t("purchases.releasePen", {
+            pen: releasePenList.map((pen) => enumLabel("bucket", pen, language)).join(", "),
+          });
+  const releaseExceptionList = releaseDuty ? releaseExceptions(releaseDuty.title_args) : undefined;
   const detailLoading = batchId !== null && (query.isLoading || !detail);
 
   return (
@@ -365,9 +385,23 @@ function BatchDetailDialog({
                 </p>
               )}
               {releasePenText && (
-                <p data-testid="batch-release-pen" className="text-sm font-medium">
-                  {t("purchases.releasePen", { pen: releasePenText })}
-                </p>
+                <div className="space-y-1">
+                  <p data-testid="batch-release-pen" className="text-sm font-medium">
+                    {releasePenText}
+                  </p>
+                  {releaseExceptionList && (
+                    <ul className="list-inside list-disc text-sm">
+                      {releaseExceptionList.map((item) => (
+                        <li key={item.tag} data-testid="batch-release-exception">
+                          {t("purchases.releasePenException", {
+                            tag: item.tag,
+                            pen: enumLabel("bucket", item.bucket, language),
+                          })}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
               )}
 
               <section className="space-y-2">

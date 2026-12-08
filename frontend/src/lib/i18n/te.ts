@@ -577,6 +577,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "taskGen.quarantine_release_males": "రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → మగ పిల్లల దొడ్డికి విడుదల",
   "taskGen.quarantine_release_mixed":
     "రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → ఆడ మేకలు {female_bucket} దొడ్డికి, మగ మేకలు {male_bucket} దొడ్డికి విడుదల",
+  "taskGen.quarantine_release_exceptions": "; ఇవి తప్ప: {list}",
   "taskGen.month.1": "జనవరి",
   "taskGen.month.2": "ఫిబ్రవరి",
   "taskGen.month.3": "మార్చి",
@@ -2846,6 +2847,8 @@ const te: Partial<Record<MessageKey, string>> = {
   "purchases.review.protocolTasks": "ప్రోటోకాల్ పనులు",
   "purchases.review.quarantineSchedule": "45-రోజుల క్వారంటైన్ షెడ్యూల్",
   "purchases.releasePen": "క్వారంటైన్ తర్వాత: {pen}",
+  "purchases.releasePenMixed": "క్వారంటైన్ తర్వాత: ఆడవి {female}, మగవి {male}",
+  "purchases.releasePenException": "{tag}: {pen}",
   "purchases.review.noneNoStubs": "ఏమీ లేవు (మేక స్టబ్‌లు లేవు)",
   "purchases.review.financeEntry": "ఫైనాన్స్ ఎంట్రీ",
   "purchases.review.financeAmount": "{amount} మేక కొనుగోలు (ANIMAL_PURCHASE)",

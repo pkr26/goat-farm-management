@@ -329,6 +329,8 @@ describe("quarantine duties name their purchase batch (frontend-04)", () => {
     // release (both sexes in quarantine), never a stored key; it takes the
     // release duty's label. feeding-fu-05: quarantine_rest_late_pregnant is
     // a clause rendered after the rest duty's title, never a stored key.
+    // animals-fu-01: quarantine_release_exceptions is a clause rendered
+    // after the release's pens, never a stored key.
     const catalogKeys = Object.keys(en)
       .filter((key) => key.startsWith("taskGen.quarantine_"))
       .map((key) => key.slice("taskGen.".length))
@@ -336,6 +338,7 @@ describe("quarantine duties name their purchase batch (frontend-04)", () => {
         (key) =>
           key !== "quarantine_release_catch_up_round" &&
           key !== "quarantine_release_mixed" &&
+          key !== "quarantine_release_exceptions" &&
           key !== "quarantine_rest_late_pregnant",
       );
     expect(catalogKeys.sort()).toEqual([...BATCH_DUTY_KEYS].sort());

@@ -390,9 +390,13 @@ hand after the rollout (`docker compose ... exec db psql ...`, or any read-only 
 2. **Goats the old Add animal dialog stranded in Quarantine.** A historical import owns
    no purchase batch, so no protocol or release duty runs for it; a born-on-farm import
    defaulted there. The right pen cannot be inferred, so the owner moves each one on its
-   profile: males to Male kids, females to Female kids or Foundation (the new manual
+   profile: males to Male kids; adult does, and any doe that may be pregnant, to
+   Foundation; Female kids only for a weaned doeling (the new manual
    `QUARANTINE -> MALE_KIDS` / `QUARANTINE -> FEMALE_KIDS` moves serve only animals with
-   no batch).
+   no batch). Female kids is the growing doelings' pen: its ration is not a pregnant or
+   nursing doe's, and its acidifier check assumes nobody there is pregnant. A doe known
+   to be in kid is recorded from Breeding › Record a pregnancy once she is in Foundation,
+   which moves her to her pregnancy pen.
 
    ```sql
    SELECT farm_id, id, tag_number, sex, source

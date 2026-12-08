@@ -7,16 +7,15 @@ routers share them.
 """
 
 import re
-from collections.abc import Set
+from collections.abc import Iterable, Sequence, Set
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import Any, cast
+from typing import cast
 
-from sqlalchemy import inspect as sa_inspect
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload, undefer
+from sqlalchemy.orm import selectinload
 
 from ..models import (
     BREEDING_READY_BUCKETS,
@@ -28,14 +27,13 @@ from ..models import (
     Farm,
     FarmMembership,
     KiddingRecord,
+    QuarantineReleaseDisplay,
     Sex,
     Task,
     TaskCategory,
     TaskStatus,
     User,
     WeightRecord,
-    quarantine_release_destinations,
-    quarantine_release_title,
 )
 from ..models.species import GOAT_PROFILE
 from ..permissions import TASKS_VIEW_ALL
@@ -48,19 +46,14 @@ from ..schemas.breeding import (
     ServiceOriginStr,
 )
 from ..schemas.tasks import TaskOut
-from ..utils import DEFAULT_BUSINESS_TIMEZONE, business_date
-
-# The day-45 release duty's pens are read with the duty (animals-01-fu): a
-# CASE-guarded pair of bounded EXISTS probes on its batch, evaluated only for
-# PENDING release rows, in the same round trip as the task page itself.
-RELEASE_PENS_LOAD = undefer(Task.release_quarantine_sexes)
+from ..services.tasks import pending_release_displays, release_duty_display
+from ..utils import DEFAULT_BUSINESS_TIMEZONE, business_date, today
 
 # Display enrichment needs these loaded up front — async forbids lazy loads.
 TASK_LOADS = (
     selectinload(Task.assigned_role),
     selectinload(Task.assigned_user),
     selectinload(Task.animal),
-    RELEASE_PENS_LOAD,
 )
 
 # SMS bodies interpolate worker-enterable free text (tag numbers, disease targets, finding labels).
@@ -364,49 +357,33 @@ def assignee_label(user: User | None) -> str | None:
     return user.name or f"Worker #{user.id}"
 
 
-def release_duty_display(task: Task) -> tuple[str, dict[str, Any]]:
-    """The title and title_args a duty is shown with (animals-01-fu).
-
-    A PENDING day-45 release duty names the pens its batch's ACTIVE
-    QUARANTINE animals go to by sex, read now rather than frozen at batch
-    creation (a sex can be corrected after purchase, an animal can die):
-    ``title_args.destinations`` is the sorted subset of FOUNDATION and
-    MALE_KIDS, and the English title names the same pens. The duty is
-    recognised as services.tasks releases it (Task.is_quarantine_release_duty),
-    so a keyless release generated before title keys names its pens too
-    (the client shows a keyless title as written). A completed release
-    carries the pens it used on its row. Any other duty, a release whose
-    batch has nobody left in quarantine, or a read that did not load the
-    pens (no RELEASE_PENS_LOAD) is shown as stored, so the client's legacy
-    per-key default applies.
-    """
-    if (
-        not task.is_quarantine_release_duty
-        or task.status != TaskStatus.PENDING.value
-        or "release_quarantine_sexes" in sa_inspect(task).unloaded
-    ):
-        return task.title, task.title_args
-    sexes = task.release_quarantine_sexes
-    if not sexes:
-        return task.title, task.title_args
-    destinations = quarantine_release_destinations(sexes)
-    return (
-        quarantine_release_title(task.title, destinations),
-        {**task.title_args, "destinations": destinations},
-    )
+async def release_displays(
+    db: AsyncSession, farm: Farm, tasks: Iterable[Task]
+) -> dict[int, QuarantineReleaseDisplay]:
+    """The read-time pens of every PENDING day-45 release duty among
+    ``tasks`` (animals-fu-01), in one batched read; pass each to task_out."""
+    return await pending_release_displays(db, farm.id, tasks, today(farm.timezone))
 
 
-def task_out(task: Task) -> TaskOut:
+def task_out(task: Task, release: QuarantineReleaseDisplay | None = None) -> TaskOut:
     """Out model + display enrichment. Callers must have loaded the
-    assigned_role / assigned_user / animal relationships (TASK_LOADS)."""
+    assigned_role / assigned_user / animal relationships (TASK_LOADS), and
+    pass a PENDING release duty's ``release`` display (release_displays) for
+    it to name its pens (services.tasks.release_duty_display)."""
     out = TaskOut.model_validate(task)
-    out.title, out.title_args = release_duty_display(task)
+    out.title, out.title_args = release_duty_display(task, release)
     out.assigned_role_name = task.assigned_role.name if task.assigned_role else None
     out.assigned_user_name = assignee_label(task.assigned_user)
     out.animal_tag = task.animal.tag_number if task.animal else None
     out.needs_verification = task.needs_verification
     out.action_url = task_action_url(task)
     return out
+
+
+async def tasks_out(db: AsyncSession, farm: Farm, tasks: Sequence[Task]) -> list[TaskOut]:
+    """task_out for a page of duties, their release pens read in one batch."""
+    displays = await release_displays(db, farm, tasks)
+    return [task_out(task, displays.get(task.id)) for task in tasks]
 
 
 def breeding_out(br: BreedingRecord) -> BreedingRecordOut:

@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..deps import CurrentFarm, CurrentMembership, CurrentUser, DbSession, require_perm
-from ..models import Animal, PurchaseBatch, Task, TaskStatus
+from ..models import Animal, PurchaseBatch, QuarantineReleaseDisplay, Task, TaskStatus
 from ..models.species import GOAT_PROFILE
 from ..schemas.common import (
     COMMON_ERROR_RESPONSES,
@@ -30,15 +30,15 @@ from ..services import (
     RequiredIdempotencyKey,
     create_purchase_batch,
     execute_idempotent,
+    release_duty_display,
     require_farm_not_future,
 )
 from ..utils import today
 from ._shared import (
-    RELEASE_PENS_LOAD,
     TASK_LOADS,
     animal_computed_facts,
     animal_out,
-    release_duty_display,
+    release_displays,
     task_out,
     unique_constraint_name,
     visible_to,
@@ -255,10 +255,12 @@ async def create_batch(
     )
 
 
-def quarantine_schedule_task_out(task: Task) -> QuarantineScheduleTaskOut:
+def quarantine_schedule_task_out(
+    task: Task, release: QuarantineReleaseDisplay | None = None
+) -> QuarantineScheduleTaskOut:
     """A non-attributed schedule row, its release duty naming its pens."""
     out = QuarantineScheduleTaskOut.model_validate(task)
-    out.title, out.title_args = release_duty_display(task)
+    out.title, out.title_args = release_duty_display(task, release)
     return out
 
 
@@ -288,13 +290,9 @@ async def batch_detail(
     if batch is None or batch.farm_id != farm.id:
         raise HTTPException(status_code=404, detail="Purchase batch not found")
     task_stmt = select(Task).where(Task.farm_id == farm.id, Task.purchase_batch_id == batch.id)
-    # The release duty names its pens for every reader of the schedule
-    # (animals-01-fu); the attribution loads stay with tasks.view.
-    task_stmt = (
-        task_stmt.options(*TASK_LOADS)
-        if "tasks.view" in perms
-        else task_stmt.options(RELEASE_PENS_LOAD)
-    )
+    # The attribution loads stay with tasks.view.
+    if "tasks.view" in perms:
+        task_stmt = task_stmt.options(*TASK_LOADS)
     task_result = await db.execute(task_stmt.order_by(Task.due_date, Task.id))
     animal_stmt = select(Animal).where(Animal.purchase_batch_id == batch.id)
     animal_result = await db.execute(
@@ -304,6 +302,9 @@ async def batch_detail(
     )
     tasks = list(task_result.scalars().all())
     animals = list(animal_result.scalars().all())
+    # The release duty names its pens and the animals placed elsewhere for
+    # every reader of the schedule (animals-01-fu, animals-fu-01).
+    releases = await release_displays(db, farm, tasks)
     # Exact occupancy, not the page length: an offset past the end must still
     # report the real total so a client can page back to it.
     animals_total = (
@@ -335,10 +336,10 @@ async def batch_detail(
         ],
         tasks=[
             (
-                task_out(task)
+                task_out(task, releases.get(task.id))
                 if "tasks.view" in perms
                 and await visible_to(db, task, user, farm, membership, perms=perms)
-                else quarantine_schedule_task_out(task)
+                else quarantine_schedule_task_out(task, releases.get(task.id))
             )
             for task in tasks
         ],

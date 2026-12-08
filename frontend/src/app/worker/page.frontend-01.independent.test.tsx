@@ -342,7 +342,10 @@ describe("worker tablet duty cards (frontend-01, independent round 1)", () => {
     expect(await cardText(36)).toBe(`Wean kids of ${TAG}; doe → Resting`);
     // frontend-04: batch duties lead with their batch label, the same prefix
     // the backend's own English titles carry.
-    expect(await cardText(43)).toBe("[Batch #9] Day 45: 10% zinc sulfate footbath → release to Foundation");
+    // animals-fu-01 (rider 5): one English pattern for the release keys.
+    expect(await cardText(43)).toBe(
+      "[Batch #9] Day 45: 10% zinc sulfate footbath → release to the Foundation pen",
+    );
     expect(await cardText(41)).toBe(
       "[Batch #9] Day 13: fecal/dung sample exam — confirm day-4 deworm efficacy (record the result as a 'Fecal exam' health event)",
     );

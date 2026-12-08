@@ -461,7 +461,8 @@ async def _digest_text_for_recipient(
     None means "do not send at all" — an inactive membership (deactivated
     worker, tombstoned account) gets NO digest SMS, not even a "no duties"
     one: spending daily-cap budget on a deactivated worker is pure cost."""
-    from ...services.tasks import task_scope  # local import: avoids cycle at module load
+    # local import: avoids cycle at module load
+    from ...services.tasks import pending_release_displays, release_duty_display, task_scope
 
     row = (
         await db.execute(
@@ -482,13 +483,15 @@ async def _digest_text_for_recipient(
         Task.status == TaskStatus.PENDING.value,
         Task.due_date <= reference,
     )
-    titles = list(
-        (
-            await db.execute(
-                scoped.with_only_columns(Task.title).order_by(Task.due_date, Task.id).limit(10)
-            )
-        ).scalars()
-    )
+    due = list((await db.execute(scoped.order_by(Task.due_date, Task.id).limit(10))).scalars())
+    # animals-fu-01: a pending day-45 release reads as the board shows it,
+    # naming the pens its batch's goats go to and any doe placed elsewhere,
+    # and that line is never cut short: the cut would fall inside the pens.
+    releases = await pending_release_displays(db, farm.id, due[:5], reference)
+    titles = [
+        release_duty_display(task, releases[task.id])[0] if task.id in releases else task.title[:60]
+        for task in due
+    ]
     overdue = list(
         (
             await db.execute(
@@ -518,7 +521,7 @@ async def _digest_text_for_recipient(
         )
         parts.append(f"{overdue_total} overdue (incl. today's list)")
     for title in titles[:5]:
-        parts.append(f"- {title[:60]}")
+        parts.append(f"- {title}")
     if total > 5:
         parts.append(f"... and {total - 5} more")
     return "\n".join(parts)

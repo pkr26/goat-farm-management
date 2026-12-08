@@ -499,7 +499,7 @@ const en = {
   "taskGen.quarantine_goat_pox_vaccine": "Day 30: vaccinate Goat Pox (live viral, SC)",
   "taskGen.quarantine_prerelease_review": "Day 30: fecal recheck + clinical review before release",
   "taskGen.quarantine_fmd_vaccine": "Day 40: vaccinate FMD (killed, SC)",
-  "taskGen.quarantine_release": "Day 45: 10% zinc sulfate footbath → release to {bucket}",
+  "taskGen.quarantine_release": "Day 45: 10% zinc sulfate footbath → release to the {bucket} pen",
   // animals-01 / UI decision 7: bought males leave quarantine for Male kids,
   // never the doelings' Foundation pen. The _males key is a male batch's
   // release; _mixed renders a batch with both sexes in quarantine (from the
@@ -507,6 +507,11 @@ const en = {
   "taskGen.quarantine_release_males": "Day 45: 10% zinc sulfate footbath → release to the Male kids pen",
   "taskGen.quarantine_release_mixed":
     "Day 45: 10% zinc sulfate footbath → females to the {female_bucket} pen, males to the {male_bucket} pen",
+  // animals-fu-01: after the pens, the goats the release places elsewhere (a
+  // doe bought in kid by gestation day, a dam that kidded in quarantine and
+  // her kids in Recovery). {list} is "B12-02 → Delivery, K-7 → Recovery":
+  // every goat placed elsewhere, so the crew pens each one where it says.
+  "taskGen.quarantine_release_exceptions": "; except: {list}",
   // Localized month names for calendar-round titles ({month} args 1–12).
   "taskGen.month.1": "January",
   "taskGen.month.2": "February",
@@ -2984,6 +2989,10 @@ const en = {
   // animals-01 / UI-057: where the day-45 release puts the batch (males to
   // Male kids, females to Foundation), on the review and the batch detail.
   "purchases.releasePen": "After quarantine: {pen}",
+  // animals-fu-01: a batch with both sexes (a legacy batch with no sex) says
+  // which goes where; each goat the release places elsewhere gets a line.
+  "purchases.releasePenMixed": "After quarantine: females {female}, males {male}",
+  "purchases.releasePenException": "{tag}: {pen}",
   "purchases.review.noneNoStubs": "None (no animal stubs)",
   "purchases.review.financeEntry": "Finance entry",
   "purchases.review.financeAmount": "{amount} ANIMAL_PURCHASE",

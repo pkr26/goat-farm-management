@@ -196,7 +196,8 @@ describe("the tablet's day-45 release card names the pens by sex (animals-01-fu)
     expect(males).not.toContain("Foundation");
 
     expect(await cardText(53)).toBe(
-      "[Batch #14] Day 45: 10% zinc sulfate footbath → release to Foundation",
+      // animals-fu-01 (rider 5): one English pattern for the release keys.
+      "[Batch #14] Day 45: 10% zinc sulfate footbath → release to the Foundation pen",
     );
     for (const id of [51, 52, 53]) {
       expect(await cardText(id), String(id)).not.toMatch(RAW_CODE);

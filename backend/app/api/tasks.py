@@ -82,7 +82,15 @@ from ..services import (
 from ..services.animals import awaits_batch_release, quarantine_kids_of_batch_clause
 from ..services.kidding import DEPENDENT_KID_BUCKETS
 from ..utils import today
-from ._shared import TASK_LOADS, assignee_label, task_action_url, task_out, visible_to
+from ._shared import (
+    TASK_LOADS,
+    assignee_label,
+    release_displays,
+    task_action_url,
+    task_out,
+    tasks_out,
+    visible_to,
+)
 
 router = APIRouter(prefix="/api/tasks", tags=["tasks"], responses=COMMON_ERROR_RESPONSES)
 
@@ -641,10 +649,13 @@ async def list_tasks(
                 )
             ).scalars()
         )
+    # animals-fu-01: the pending release duties on these pages name their
+    # pens and exceptions from one batched read of their batches.
+    releases = await release_displays(db, farm, [*today_rows, *overdue_rows, *upcoming_rows])
     return TaskTabsOut(
-        today=[task_out(t) for t in today_rows],
-        overdue=[task_out(t) for t in overdue_rows],
-        upcoming=[task_out(t) for t in upcoming_rows],
+        today=[task_out(t, releases.get(t.id)) for t in today_rows],
+        overdue=[task_out(t, releases.get(t.id)) for t in overdue_rows],
+        upcoming=[task_out(t, releases.get(t.id)) for t in upcoming_rows],
         awaiting=[task_out(t) for t in awaiting],
         completed=[task_out(t) for t in completed],
         today_total=today_total,
@@ -756,7 +767,8 @@ async def get_task(
         # share one response: a deep link only resolves data already visible
         # to this caller's tasks scope.
         raise HTTPException(status_code=404, detail="Task not found")
-    return task_out(task)
+    (out,) = await tasks_out(db, farm, [task])
+    return out
 
 
 @router.post("", status_code=201)

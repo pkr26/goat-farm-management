@@ -166,9 +166,20 @@ kidding and the ear-tags box all refuse one ("Tags like B12-01 are reserved for 
 batches"). Goats bought before this release keep their long B12-dc391be343a9-0004 tags;
 they cannot be renamed yet.
 
-Bought goats leave quarantine on day 45 by sex: the duty reads "females to Foundation,
-males to Male kids" for a mixed batch, and the crew pens each group as it says. Weigh each
-male as he is released, so his ration and his fattening record start from a real weight.
+Bought goats leave quarantine on day 45 by sex: the duty reads "females to the Foundation
+pen, males to the Male kids pen" for a mixed batch, and the crew pens each group as it says.
+A goat the release places elsewhere is named after the pens by ear tag: "release to the
+Foundation pen; except: B12-02 → Delivery, B12-05 → Recovery". That is a doe recorded
+pregnant (her pregnancy pen by her gestation day on the release day: Pregnancy A, Pregnancy
+B, or Delivery from day 135, ready to kid), a dam that kidded in quarantine and her kids
+(Recovery), or a kid born there whose dam is gone (its kid pen). Pen each named goat where
+it says: her records and her feed line go there. The duty on the tablet names every such
+goat, however long the list. Only the stored English text, which must fit 200 characters
+(the SMS reminder, and a release duty created before duties had Telugu titles), may end
+"+3 more"; the batch's page under Purchases lists them all. A batch of a single doe in kid
+simply reads "release to the Delivery pen" (or her pregnancy pen). The batch's page says the
+same under "After quarantine", one line per goat placed elsewhere. Weigh each male as he is
+released, so his ration and his fattening record start from a real weight.
 The Male kids plan feeds a male over 3 months the 60:40 mix for his first 14 days there,
 on a line of its own ("Moved in (first 14 days: step-up before the finisher)"), then the
 50:50 finisher: his concentrate rises in two steps instead of doubling overnight. The vet

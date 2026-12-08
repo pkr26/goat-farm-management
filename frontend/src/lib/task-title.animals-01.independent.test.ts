@@ -27,7 +27,9 @@ function duty(titleKey: ReleaseKey, args: Record<string, unknown>, title?: strin
   };
 }
 
-const EN_FEMALE = "[Batch #12] Day 45: 10% zinc sulfate footbath → release to Foundation";
+// animals-fu-01 (rider 5): one English pattern for the release keys, 'release
+// to the {bucket} pen'.
+const EN_FEMALE = "[Batch #12] Day 45: 10% zinc sulfate footbath → release to the Foundation pen";
 const EN_MALE = "[Batch #12] Day 45: 10% zinc sulfate footbath → release to the Male kids pen";
 const EN_MIXED =
   "[Batch #12] Day 45: 10% zinc sulfate footbath → females to the Foundation pen, " +
@@ -87,7 +89,10 @@ describe("release duty titles from every payload shape (animals-01 independent)"
   });
 
   it.each<[string, unknown]>([
-    ["an unknown pen", ["RECOVERY"]],
+    // animals-fu-01: Recovery, Delivery and the pregnancy and kid pens are
+    // release pens now (a dam that kidded in quarantine, a doe in kid);
+    // Breeding never is.
+    ["an unknown pen", ["BREEDING"]],
     ["a known pen next to an unknown one", ["MALE_KIDS", "QUARANTINE"]],
     ["a bare string", "MALE_KIDS"],
     ["an empty list", []],
@@ -117,7 +122,7 @@ describe("release duty titles from every payload shape (animals-01 independent)"
   it("keeps an older payload's own pen and still reads naturally in Telugu", () => {
     const legacy = duty("quarantine_release", { bucket: "MALE_KIDS" });
     expect(resolveTaskTitle(legacy, "en")).toBe(
-      "[Batch #12] Day 45: 10% zinc sulfate footbath → release to Male kids",
+      "[Batch #12] Day 45: 10% zinc sulfate footbath → release to the Male kids pen",
     );
     const telugu = resolveTaskTitle(legacy, "te");
     expect(telugu).toBe(`${TE_STEP}మగ పిల్లలు ${TE_PEN.to} విడుదల`);

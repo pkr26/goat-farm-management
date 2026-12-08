@@ -14,97 +14,21 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     and_,
-    case,
-    column,
-    exists,
-    func,
-    literal,
     or_,
-    table,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ..db import Base
 from ..utils import utcnow
 from .constants import MAX_TASK_TITLE_LENGTH, VERIFICATION_REQUIRED_CATEGORIES
-from .enums import AnimalStatus, Bucket, TaskCategory, TaskStatus, sql_in_values
+from .enums import TaskCategory, TaskStatus, sql_in_values
 
 if TYPE_CHECKING:
     from .animals import Animal
     from .breeding import BreedingRecord
     from .core import Role, User
-
-# The animals columns the release duty's pens are read from, as a lightweight
-# table clause: models.animals imports nothing from here, and the Animal
-# mapper is not needed to correlate on purchase_batch_id.
-_RELEASE_ANIMALS = table(
-    "animals",
-    column("farm_id"),
-    column("purchase_batch_id"),
-    column("sex"),
-    column("status"),
-    column("current_bucket"),
-)
-
-
-def _quarantine_release_clause(
-    auto_generated: ColumnElement[bool] | Any,
-    category: ColumnElement[str] | Any,
-    purchase_batch_id: ColumnElement[int] | Any,
-) -> ColumnElement[bool]:
-    """SQL twin of ``Task.is_quarantine_release_duty``."""
-    return and_(
-        auto_generated.is_(True),
-        category == TaskCategory.BUCKET_MOVE.value,
-        purchase_batch_id.is_not(None),
-    )
-
-
-def _release_quarantine_sexes(
-    farm_id: ColumnElement[int] | Any,
-    purchase_batch_id: ColumnElement[int] | Any,
-    auto_generated: ColumnElement[bool] | Any,
-    category: ColumnElement[str] | Any,
-    status: ColumnElement[str] | Any,
-) -> ColumnElement[str | None]:
-    """'F', 'M', 'FM' or '' for a PENDING day-45 release duty: which sexes
-    its batch's ACTIVE QUARANTINE animals have (animals-01-fu); NULL for any
-    other duty.
-
-    The duty is recognised the way services.tasks.complete_task releases
-    it (an auto-generated, batch-linked BUCKET_MOVE), not by its title key:
-    a release duty generated before b7c1d5e9f3a2 has no key, and its batch
-    is released by sex all the same.
-
-    Two bounded EXISTS probes on the batch (ix_animals_purchase_batch_id),
-    evaluated only when the CASE takes the release branch, so a task page
-    pays nothing for its other rows.
-    """
-
-    def has(sex_clause: ColumnElement[bool]) -> ColumnElement[bool]:
-        return exists().where(
-            _RELEASE_ANIMALS.c.farm_id == farm_id,
-            _RELEASE_ANIMALS.c.purchase_batch_id == purchase_batch_id,
-            _RELEASE_ANIMALS.c.status == AnimalStatus.ACTIVE.value,
-            _RELEASE_ANIMALS.c.current_bucket == Bucket.QUARANTINE.value,
-            sex_clause,
-        )
-
-    return case(
-        (
-            and_(
-                status == TaskStatus.PENDING.value,
-                _quarantine_release_clause(auto_generated, category, purchase_batch_id),
-            ),
-            func.concat(
-                case((has(_RELEASE_ANIMALS.c.sex != "M"), literal("F")), else_=literal("")),
-                case((has(_RELEASE_ANIMALS.c.sex == "M"), literal("M")), else_=literal("")),
-            ),
-        ),
-        else_=None,
-    )
 
 
 class Task(Base):
@@ -269,15 +193,6 @@ class Task(Base):
     # (farm_id, recurring_series_id, due_date) serves every spawn-dedup
     # lookup, which is always tenant-scoped.
     recurring_series_id: Mapped[str | None] = mapped_column(String(36))
-
-    # Read-time display fact, never stored (animals-01-fu): for a PENDING
-    # day-45 release duty, the sexes of its batch's ACTIVE QUARANTINE
-    # animals, from which api._shared names the pens the release sends them
-    # to. Deferred: only the TASK_LOADS read paths undefer it.
-    release_quarantine_sexes: Mapped[str | None] = column_property(
-        _release_quarantine_sexes(farm_id, purchase_batch_id, auto_generated, category, status),
-        deferred=True,
-    )
 
     animal: Mapped[Animal | None] = relationship(foreign_keys=[animal_id])
     breeding_record: Mapped[BreedingRecord | None] = relationship(foreign_keys=[breeding_record_id])

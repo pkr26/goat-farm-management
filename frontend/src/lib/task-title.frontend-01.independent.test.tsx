@@ -58,7 +58,8 @@ describe("destination-pen duties from real backend payloads (no bucket arg)", ()
     [WEAN_DUTY, `Wean kids of ${TAG}; doe → Resting`],
     [RESTING_DUTY, `Move ${TAG} to Resting after postpartum recovery`],
     // frontend-04: the batch duty leads with its batch label.
-    [RELEASE_DUTY, "[Batch #7] Day 45: 10% zinc sulfate footbath → release to Foundation"],
+    // animals-fu-01 (rider 5): one English pattern for the release keys.
+    [RELEASE_DUTY, "[Batch #7] Day 45: 10% zinc sulfate footbath → release to the Foundation pen"],
   ])("renders %j in English with the pen's label", (duty, english) => {
     expect(resolveTaskTitle(duty, "en")).toBe(english);
   });
@@ -106,7 +107,7 @@ describe("destination-pen duties from real backend payloads (no bucket arg)", ()
     for (const title_args of [null, undefined]) {
       expect(
         resolveTaskTitle({ title: RELEASE_DUTY.title, title_key: "quarantine_release", title_args }, "en"),
-      ).toBe("Day 45: 10% zinc sulfate footbath → release to Foundation");
+      ).toBe("Day 45: 10% zinc sulfate footbath → release to the Foundation pen");
       expect(
         resolveTaskTitle({ title: RELEASE_DUTY.title, title_key: "quarantine_release", title_args }, "te"),
       ).toBe(`రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → ఫౌండేషన్ ${TE_PEN.to} విడుదల`);
@@ -144,7 +145,7 @@ describe("bucket args the payload carries itself", () => {
       // enumLabel's English bucket map is keyed by the upper-case wire code;
       // another casing humanizes ("Male Kids"), which is still words.
       expect(resolveTaskTitle(duty, "en"), bucket).toMatch(
-        /^\[Batch #7\] Day 45: 10% zinc sulfate footbath → release to Male kids$/i,
+        /^\[Batch #7\] Day 45: 10% zinc sulfate footbath → release to the Male kids pen$/i,
       );
       expect(resolveTaskTitle(duty, "en"), bucket).not.toMatch(/male_kids/i);
       expect(resolveTaskTitle(duty, "te"), bucket).toContain("మగ పిల్లలు");

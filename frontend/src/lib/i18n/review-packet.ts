@@ -246,6 +246,10 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "dashboard.welcome.step1NewPurchaseDescription",
   "dashboard.welcome.step1NewPurchaseCta",
   "purchases.releasePen",
+  // animals-fu-01: the batch detail says which sex goes where for a batch
+  // with both, and lists by tag each goat the release places elsewhere.
+  "purchases.releasePenMixed",
+  "purchases.releasePenException",
   // ui-bug-05: a purchase batch takes the goats' ear tags, or numbers them
   // B12-01 …; a typed tag of that shape is refused everywhere.
   "purchases.form.createStubs",
@@ -634,6 +638,11 @@ const NEW_BREEDING_FU_01 =
   "estimated service date, and its loss can be recorded for as long as its kidding); no " +
   "native speaker has read it.";
 
+const NEW_ANIMALS_FU_01 =
+  "New in animals-fu-01 (the day-45 release names where each goat really goes: a doe bought " +
+  "in kid to her pregnancy or kidding pen, a dam that kidded in quarantine and her kids to " +
+  "Recovery); no native speaker has read it.";
+
 const FEED_REORDER_FU_01 =
   "Shown under a Buy feed duty the app closed by itself, on the Farm Manager's Completed " +
   "tab. No native speaker has read it.";
@@ -894,8 +903,12 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
     note:
       "Changed in animals-01-fu from '{bucket} కు', which left the case ending loose after the " +
       "pen's name ('ఫౌండేషన్ కు విడుదల', and 'మగ పిల్లలు కు' for a plural label), to the move " +
-      "duties' '{bucket} దొడ్డికి'. It now names Foundation, for a batch of females; bought males " +
-      "go to Male kids (quarantine_release_males, _mixed).",
+      "duties' '{bucket} దొడ్డికి'. It names Foundation for a batch of females; bought males " +
+      "go to Male kids (quarantine_release_males, _mixed). animals-fu-01 changed only the " +
+      "English, to 'release to the {bucket} pen' like the other two release texts; {bucket} " +
+      "can now also be the one pen a batch nobody leaves by sex goes to (గర్భం B for a single " +
+      "doe bought in kid, కోలుకునే దశ for a dam and her kids): check '{bucket} దొడ్డికి విడుదల' " +
+      "reads right after those labels too.",
   },
   {
     key: "taskGen.quarantine_release_males",
@@ -913,6 +926,17 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       "apart, as it says. {female_bucket} and {male_bucket} are the pen labels (ఫౌండేషన్, మగ " +
       "పిల్లలు), so the ending must read right after any label (frontend-03's pen word): " +
       "'మగ మేకలు మగ పిల్లలు దొడ్డికి' repeats మగ; check it reads naturally.",
+  },
+  {
+    key: "taskGen.quarantine_release_exceptions",
+    watch: "ఇవి తప్ప",
+    note:
+      `${NEW_ANIMALS_FU_01} Follows the release text when some goats go elsewhere: {list} is ` +
+      "'B12-02 → ప్రసూతి, K-7 → కోలుకునే దశ' (ear tag → pen label), every such goat however " +
+      "long the list. The crew must take from it " +
+      "'release the batch as it says, but these goats go to these pens', not 'leave these goats " +
+      "in quarantine'. If 'ఇవి తప్ప' (except these) reads loosely after the pen, an option is " +
+      "'; వీటిని మాత్రం వేరే దొడ్డికి: {list}'.",
   },
   {
     key: "tasks.batchDutyTitle",
@@ -1384,6 +1408,23 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
     key: "purchases.releasePen",
     watch: "క్వారంటైన్ తర్వాత",
     note: `${NEW_ANIMALS_01} {pen} is the pen label (మగ పిల్లలు for a batch of males, ఫౌండేషన్ otherwise).`,
+  },
+  {
+    key: "purchases.releasePenMixed",
+    watch: "ఆడవి {female}, మగవి {male}",
+    note:
+      `${NEW_ANIMALS_FU_01} The batch page of an older batch holding both sexes: {female} and ` +
+      "{male} are the pen labels (ఫౌండేషన్, మగ పిల్లలు). 'ఆడవి'/'మగవి' (the females/the " +
+      "males) must read as the goats of this batch; 'మగవి మగ పిల్లలు' repeats మగ, so an option " +
+      "is 'ఆడ మేకలు {female} దొడ్డికి, మగ మేకలు {male} దొడ్డికి' as in " +
+      "taskGen.quarantine_release_mixed.",
+  },
+  {
+    key: "purchases.releasePenException",
+    note:
+      `${NEW_ANIMALS_FU_01} One line under that sentence per goat placed elsewhere: {tag} is ` +
+      "her ear tag and {pen} the pen label ('B12-02: ప్రసూతి'). No Telugu words of its own; " +
+      "check the colon reads as 'goes to'.",
   },
   // ---- ui-bug-05: a purchase batch's ear tags ----
   {

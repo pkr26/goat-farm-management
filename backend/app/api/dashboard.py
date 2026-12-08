@@ -61,7 +61,7 @@ from ..schemas.summaries import (
 from ..services import actionable_pending_task_predicate, ready_to_move_suggestions, task_scope
 from ..services.dashboard import bakrid_hold_advisory
 from ..utils import today
-from ._shared import RELEASE_PENS_LOAD, task_out
+from ._shared import release_displays, task_out
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"], responses=COMMON_ERROR_RESPONSES)
 
@@ -86,7 +86,6 @@ DASHBOARD_TASK_LOADS = (
     joinedload(Task.assigned_role),
     joinedload(Task.assigned_user),
     joinedload(Task.animal),
-    RELEASE_PENS_LOAD,
 )
 
 
@@ -511,6 +510,9 @@ async def dashboard(
     # Bakrid hold advisory: a herd-composition fact (count of marketable
     # males), so it follows the herd-summary block's animals.view gate.
     advisory = await bakrid_hold_advisory(db, farm) if can_view_animals else None
+    # animals-fu-01: a pending day-45 release in these previews names its
+    # pens and exceptions, read for all of them at once.
+    releases = await release_displays(db, farm, [*todays_tasks, *overdue_tasks])
 
     return DashboardOut(
         buckets=buckets,
@@ -528,9 +530,9 @@ async def dashboard(
                 if (can_view_health if status in _CLINICAL_OUTCOME_STATUSES else can_view_animals)
             }
         ),
-        todays_tasks=[task_out(t) for t in todays_tasks],
+        todays_tasks=[task_out(t, releases.get(t.id)) for t in todays_tasks],
         todays_tasks_total=todays_tasks_total,
-        overdue_tasks=[task_out(t) for t in overdue_tasks],
+        overdue_tasks=[task_out(t, releases.get(t.id)) for t in overdue_tasks],
         overdue_tasks_total=overdue_tasks_total,
         ultrasounds_due=[task_out(t) for t in ultrasounds_due],
         ultrasounds_due_total=ultrasounds_due_total,

@@ -84,7 +84,7 @@ describe("the day-45 release names the pens its batch goes to", () => {
       "[బ్యాచ్ #12] రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → మగ పిల్లల దొడ్డికి విడుదల",
     );
     expect(resolveTaskTitle(FEMALES, "en")).toBe(
-      "[Batch #12] Day 45: 10% zinc sulfate footbath → release to Foundation",
+      "[Batch #12] Day 45: 10% zinc sulfate footbath → release to the Foundation pen",
     );
     expect(resolveTaskTitle(FEMALES, "te")).toBe(
       "[బ్యాచ్ #12] రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → ఫౌండేషన్ దొడ్డికి విడుదల",
@@ -138,11 +138,11 @@ describe("the day-45 release names the pens its batch goes to", () => {
     ).toBe("[Batch #12] Day 45: 10% zinc sulfate footbath → release to the Male kids pen");
     expect(
       resolveTaskTitle(releaseDuty("quarantine_release", undefined, "release to FOUNDATION"), "en"),
-    ).toBe("[Batch #12] Day 45: 10% zinc sulfate footbath → release to Foundation");
+    ).toBe("[Batch #12] Day 45: 10% zinc sulfate footbath → release to the Foundation pen");
     // Pens this client does not know are not guessed at.
     const unknown = releaseDuty("quarantine_release", ["BREEDING"], "release to FOUNDATION");
     expect(resolveTaskTitle(unknown, "en")).toBe(
-      "[Batch #12] Day 45: 10% zinc sulfate footbath → release to Foundation",
+      "[Batch #12] Day 45: 10% zinc sulfate footbath → release to the Foundation pen",
     );
     expect(releasePens(unknown)).toEqual(["FOUNDATION"]);
     expect(releasePens({ title_key: "quarantine_release_males", title_args: {} })).toEqual([

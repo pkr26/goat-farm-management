@@ -109,8 +109,9 @@ describe("the batch detail names the pen(s) the release sends the batch to", () 
   it("names both pens when the batch has both sexes in quarantine", async () => {
     serveBatch([release(["FOUNDATION", "MALE_KIDS"])]);
     const dialog = await openDetail();
+    // animals-fu-01 (rider 6): and says which sex goes where.
     expect(await within(dialog).findByTestId("batch-release-pen")).toHaveTextContent(
-      "After quarantine: Foundation, Male kids",
+      "After quarantine: females Foundation, males Male kids",
     );
   });
 

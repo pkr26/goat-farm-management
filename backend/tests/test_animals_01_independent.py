@@ -393,12 +393,16 @@ async def test_every_read_path_names_the_release_pens(client: httpx.AsyncClient)
         assert row["title"] == expected_title, where
 
 
-async def test_destinations_are_per_batch_and_ignore_kids_and_other_batches(
+async def test_destinations_are_per_batch_and_name_a_quarantine_born_kids_pen(
     client: httpx.AsyncClient,
 ) -> None:
     """Two batches in the ward at once: each duty names only its own goats'
-    pens. A male kid of no batch (born in quarantine to a bought doe) and an
-    animal that already left QUARANTINE do not count."""
+    pens. An animal that already left QUARANTINE does not count. A male kid
+    of no batch born in quarantine to a bought doe leaves with her batch's
+    release, to MALE_KIDS while his dam is not in RECOVERY, so (animals-fu-01)
+    the doe batch's duty names that pen for him: it reads like a mixed batch
+    ("females to FOUNDATION, males to MALE_KIDS"), never "release to
+    FOUNDATION" alone."""
     owner = await owner_with_farm(client)
     does = await new_batch(client, owner, sex="F", count=2)
     bucks = await new_batch(client, owner, sex="M", count=2)
@@ -425,8 +429,9 @@ async def test_destinations_are_per_batch_and_ignore_kids_and_other_batches(
     doe_row = await board_release(client, owner, does)
     buck_row = await board_release(client, owner, bucks)
     assert doe_row["title_key"] == FEMALE_KEY
-    assert doe_row["title_args"]["destinations"] == ["FOUNDATION"]
-    assert doe_row["title"] == f"[Batch #{does}] {FOUNDATION_PHRASE}"
+    assert doe_row["title_args"]["destinations"] == ["FOUNDATION", "MALE_KIDS"]
+    assert "exceptions" not in doe_row["title_args"]
+    assert doe_row["title"] == f"[Batch #{does}] {MIXED_PHRASE}"
     assert buck_row["title_args"]["destinations"] == ["MALE_KIDS"]
 
     # Every buck out of quarantine: nothing left to name, so the row is

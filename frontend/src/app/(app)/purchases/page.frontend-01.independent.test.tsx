@@ -160,7 +160,10 @@ describe("purchase batch quarantine schedule (frontend-01, independent round 1)"
   it("names the release pen and the fecal-exam record by their labels in English", async () => {
     const titles = await openSchedule("en");
     // frontend-04: every protocol duty leads with its batch label.
-    expect(titles).toContain("[Batch #5] Day 45: 10% zinc sulfate footbath → release to Foundation");
+    // animals-fu-01 (rider 5): one English pattern for the release keys.
+    expect(titles).toContain(
+      "[Batch #5] Day 45: 10% zinc sulfate footbath → release to the Foundation pen",
+    );
     expect(titles).toContain(
       "[Batch #5] Day 13: fecal/dung sample exam — confirm day-4 deworm efficacy (record the result as a 'Fecal exam' health event)",
     );
