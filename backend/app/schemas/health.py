@@ -46,11 +46,25 @@ MAX_NEXT_DUE_DAYS = 3650
 # hfu-16: given_before_purchase records the seller's dose of one animal, dated
 # before its purchase date. The rest of the record is the seller's business:
 # it books no farm expense (a cost would land in the ledger before the farm
-# owned the animal), sets no withdrawal, completes no duty and reports no
-# scheduled disease, and a pen or batch has no shared seller's card.
+# owned the animal), completes no duty and reports no scheduled disease, and a
+# pen or batch has no shared seller's card. health-fu-04: it does carry the
+# withdrawal date on the seller's card. One that runs past the purchase holds
+# the sale and cull through the existing guards (api/animals.py,
+# api/finance.py read max(withdrawal_until)); an earlier one never matches a
+# sale date, which cannot predate the purchase.
 GIVEN_BEFORE_PURCHASE_SCOPE_DETAIL = (
     "given_before_purchase applies only to an unlinked vaccine or deworming record for "
-    "one animal, with no cost or withdrawal"
+    "one animal, with no cost or suspected scheduled disease"
+)
+# health-fu-04: the record route (api/health.py _record_event_mutation)
+# refuses the flag unless the animal has a purchase date and the dose is dated
+# before it. A farm-born animal has no seller, and a dose dated on or after
+# the purchase is the farm's own: ticked by mistake, it would have been saved
+# without the farm's withdrawal date. A seller's dose on the purchase day
+# needs no flag (chronology accepts it). Byte-pinned for the frontend
+# (server-error-phrases.ts).
+GIVEN_BEFORE_PURCHASE_DATE_DETAIL = (
+    "given_before_purchase applies only to a bought animal's dose dated before its purchase date"
 )
 
 
@@ -271,6 +285,10 @@ class HealthAnimalOptionOut(BaseModel):
     # needs quarantine_acknowledged (an animal entered straight into
     # QUARANTINE without a batch has no protocol and is false here).
     in_batch_quarantine: bool = False
+    # health-fu-04: the date the farm bought the animal (null for one born on
+    # the farm). The health form offers "Given before this animal was bought"
+    # only for a dose dated before it, as the record route accepts the flag.
+    purchase_date: dt.date | None = None
 
 
 class HealthAnimalOptionListOut(BaseModel):
@@ -635,7 +653,9 @@ class HealthEventIn(StrictInputModel):
     # hfu-16: the dose was given by the seller before this animal was bought
     # (the seller's card or the vet confirms it). The record may then predate
     # the animal's purchase date (never its birth date) and counts as a
-    # normal dose everywhere. See GIVEN_BEFORE_PURCHASE_SCOPE_DETAIL.
+    # normal dose everywhere. See GIVEN_BEFORE_PURCHASE_SCOPE_DETAIL and
+    # (health-fu-04: a bought animal, a dose dated before its purchase)
+    # GIVEN_BEFORE_PURCHASE_DATE_DETAIL.
     given_before_purchase: StrictBool = False
     # health-fu-03: a VACCINE record giving ET (Enterotoxaemia (ET) or the
     # pre-kidding ET + TT) is refused (409, reason ET_REPEAT) when a target
@@ -656,7 +676,6 @@ class HealthEventIn(StrictInputModel):
             or self.type not in ("VACCINE", "DEWORMING")
             or self.task_id is not None
             or self.cost is not None
-            or self.withdrawal_until is not None
             or self.suspected_scheduled_disease
         ):
             raise ValueError(GIVEN_BEFORE_PURCHASE_SCOPE_DETAIL)

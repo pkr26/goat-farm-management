@@ -53,6 +53,7 @@ from sqlalchemy import func, select
 from app.api.health import NEXT_DUE_SHORT_GAP_DETAIL
 from app.db import get_sessionmaker
 from app.models import Animal, HealthEvent, Task
+from app.schemas.health import GIVEN_BEFORE_PURCHASE_DATE_DETAIL
 from app.services.young_stock import (
     NEXT_DUE_SHORT_GAP_FLOOR_DAYS,
     has_booster_round,
@@ -591,22 +592,26 @@ async def test_a_sellers_dose_given_too_young_does_not_count_for_the_course(
     assert await round_coverage(december.id) == []
 
 
-async def test_the_flag_on_a_farm_born_kid_changes_nothing(
+async def test_the_flag_on_a_farm_born_kid_is_refused(
     client: httpx.AsyncClient,
 ) -> None:
-    """A farm-born kid has no purchase date: the flag records the dose as any
-    other, and a date before the birth is still refused."""
-    headers, _farm_id = await new_farm(client, "hfu16-ind-born@farm.in")
+    """A farm-born kid has no purchase date, so no seller dosed it.
+    health-fu-04: the flag is refused (it used to record the dose as any
+    other); the dose without it is recorded, and a date before the birth is
+    still refused."""
+    headers, farm_id = await new_farm(client, "hfu16-ind-born@farm.in")
     kid = json_int(
         (await make_kid(client, headers, "BORN-1", sex="F", born=date(2026, 6, 1)))["id"]
     )
-    recorded = await post(
+    flagged = await post(
         client, headers, dose(kid, "PPR", date(2026, 9, 5), given_before_purchase=True)
     )
+    assert flagged.status_code == 422, flagged.text
+    assert flagged.json()["detail"] == GIVEN_BEFORE_PURCHASE_DATE_DETAIL
+    assert await event_ids(farm_id) == []
+    recorded = await post(client, headers, dose(kid, "PPR", date(2026, 9, 5)))
     assert recorded.status_code == 201, recorded.text
-    before_birth = await post(
-        client, headers, dose(kid, "PPR", date(2026, 5, 20), given_before_purchase=True)
-    )
+    before_birth = await post(client, headers, dose(kid, "PPR", date(2026, 5, 20)))
     assert before_birth.status_code == 422, before_birth.text
     assert before_birth.json()["detail"] == BIRTH_DETAIL.format(tag="BORN-1")
 

@@ -563,10 +563,16 @@ and PPR, Goat Pox and FMD at about 4 months, so expect the vet to change them.
   when every target has every programme or an attributed exclusion.
 - **Purchased stock.** A dose the seller gave before the purchase (from the seller's
   card) is recorded on the animal with the health form's "Given before this animal was
-  bought" (`given_before_purchase`): one animal's unlinked vaccine or deworming record
-  with no cost or withdrawal, which may predate the purchase date but not the birth
-  date. It counts as any other dose, in the course, the herd rounds' credit and the
-  schedule page, and it does not hold back a later purchase-date correction, which
+  bought" (`given_before_purchase`): one bought animal's unlinked vaccine or deworming
+  record with no cost, dated before its purchase date but not before its birth date.
+  The record route refuses the flag for an animal with no purchase date (born on the
+  farm) and for a dose dated on or after the purchase date, which is the farm's own (a
+  dose on the purchase day needs no flag), and the form offers the box only where it
+  applies. The record carries the withdrawal date on the seller's card: one that runs
+  past the purchase holds the sale and cull like any other withdrawal, and one that
+  ended before the purchase matches no sale date. It counts as any other dose, in the
+  course, the herd rounds' credit and the schedule page, and it does not hold back a
+  later purchase-date correction, which
   only on-farm facts do. The quarantine protocol gives one ET+TT, Goat Pox and FMD dose
   each. After release, each lone dose gets its booster round in the month its booster
   date falls if that is by the 8th, otherwise the next month. Released animals added by

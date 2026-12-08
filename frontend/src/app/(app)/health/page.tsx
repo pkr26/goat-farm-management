@@ -21,6 +21,7 @@ import { z } from "zod";
 import {
   useEtRepeatCheckApiHealthEventsEtRepeatCheckGet,
   useGetTaskApiTasksTaskIdGet,
+  useHealthAnimalOptionsApiHealthAnimalsGet,
   useListEventsApiHealthEventsGet,
   useListTasksApiTasksGet,
   usePreviewBulkEventTargetsApiHealthEventsPreviewPost,
@@ -112,6 +113,7 @@ import { isPersistableNonnegativeMoney } from "@/lib/persisted-numbers";
 import { permittedAppPath, withReturnTo } from "@/lib/permission-navigation";
 import {
   BULK_BUCKET_SCOPE_CAP_DETAIL,
+  GIVEN_BEFORE_PURCHASE_DATE_DETAIL,
   HEALTH_BEFORE_PURCHASE_PATTERN,
   isEtRepeatRefusal,
   mapServerError,
@@ -391,12 +393,14 @@ function buildEventSchema(t: TFn) {
       });
     }
     // hfu-16: the server takes a seller's dose only without the farm's own
-    // records (an expense, a withdrawal, a disease report): say so on the box
-    // instead of sending a guaranteed 422.
+    // records (an expense, a disease report): say so on the box instead of
+    // sending a guaranteed 422. health-fu-04: the seller's card may carry a
+    // withdrawal date, and the record keeps it (it holds the sale). The tick
+    // is cleared whenever the box is not offered, so a ticked box is shown.
     if (
       v.given_before_purchase === true &&
       beforePurchaseApplies(v) &&
-      ((v.cost ?? "").trim() !== "" || Boolean(v.withdrawal_until) || v.suspected_scheduled_disease)
+      ((v.cost ?? "").trim() !== "" || v.suspected_scheduled_disease)
     ) {
       ctx.addIssue({
         code: "custom",
@@ -592,16 +596,37 @@ function etRepeatKey(
  *  programme list that predates next_due_short_gap_days. */
 const NEXT_DUE_SHORT_GAP_FLOOR_DAYS = 14;
 
+/** The fields that say whom a next-due confirmation is about. */
+type NextDueFields = Pick<
+  EventValues,
+  | "scope"
+  | "animal_id"
+  | "bucket"
+  | "purchase_batch_id"
+  | "type"
+  | "date"
+  | "next_due_date"
+  | "schedule_template_name"
+>;
+
 /** hfu-16: the record a next-due confirmation is about: the event type, the
  *  dose date (the form's, or the farm's today), the next-due date and the
- *  programme. Null when no vaccine or deworming next-due date is entered. A
- *  confirmation ticked for one record never carries over to another. */
-function nextDueKey(
-  values: Pick<EventValues, "type" | "date" | "next_due_date" | "schedule_template_name">,
-): string | null {
+ *  programme; health-fu-04: and its scope and target (the animal, the pen or
+ *  the batch). Null when no vaccine or deworming next-due date is entered. A
+ *  confirmation ticked for one record never carries over to another, nor to
+ *  another target. */
+function nextDueKey(values: NextDueFields): string | null {
   if (values.type !== "VACCINE" && values.type !== "DEWORMING") return null;
   if (!values.next_due_date) return null;
+  const target =
+    values.scope === "animal"
+      ? values.animal_id
+      : values.scope === "bucket"
+        ? values.bucket
+        : values.purchase_batch_id;
   return [
+    values.scope,
+    target ?? "",
     values.type,
     values.date || farmToday(),
     values.next_due_date,
@@ -625,7 +650,7 @@ interface NextDueShortGap {
  *  route refuses it (409) unless next_due_short_acknowledged says the vet set
  *  it. Null when the dates or the programme are not known. */
 function nextDueShortGap(
-  values: Pick<EventValues, "type" | "date" | "next_due_date" | "schedule_template_name">,
+  values: NextDueFields,
   templates: readonly ScheduleTemplateOut[],
 ): NextDueShortGap | null {
   if (nextDueKey(values) === null || !values.next_due_date) return null;
@@ -654,6 +679,23 @@ function beforePurchaseApplies(
     values.scope === "animal" &&
     (values.type === "VACCINE" || values.type === "DEWORMING") &&
     (!values.task_id || values.task_id === NONE)
+  );
+}
+
+/** health-fu-04: the seller's-dose box is offered: a record it applies to
+ *  (beforePurchaseApplies), for a bought animal (its purchase date, from
+ *  GET /api/health/animals), dated (or, blank, today) before that purchase.
+ *  The record route refuses the flag anywhere else: a farm-born animal has
+ *  no seller, and a dose on or after the purchase day is the farm's own. An
+ *  unknown purchase date (still loading, or the lookup failed) offers no box. */
+function beforePurchaseShownFor(
+  values: Pick<EventValues, "scope" | "type" | "task_id" | "date">,
+  purchaseDate: string | null,
+): boolean {
+  return (
+    beforePurchaseApplies(values) &&
+    purchaseDate !== null &&
+    (values.date || farmToday()) < purchaseDate
   );
 }
 
@@ -930,6 +972,41 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
    *  confirmation threshold. */
   const allTemplates: readonly ScheduleTemplateOut[] =
     scheduleTemplates.data?.status === 200 ? scheduleTemplates.data.data.templates : [];
+  /** health-fu-04: the picked animal's purchase date, however it was picked
+   *  (the list, a linked duty, a deep link): the seller's-dose box is offered
+   *  only for a dose dated before it. The same exact-id lookup the animal
+   *  picker resolves a selection with (one shared query). */
+  const sellerAnimalId = scope === "animal" ? positiveIdString(wAnimalId) : null;
+  const sellerAnimalQuery = useHealthAnimalOptionsApiHealthAnimalsGet(
+    { q: sellerAnimalId === null ? undefined : `#${sellerAnimalId}`, limit: 1, offset: 0 },
+    { query: { enabled: open && sellerAnimalId !== null, retry: false } },
+  );
+  const sellerAnimal =
+    sellerAnimalId !== null && sellerAnimalQuery.data?.status === 200
+      ? sellerAnimalQuery.data.data.animals.find((animal) => String(animal.id) === sellerAnimalId)
+      : undefined;
+  /** The purchase date of the animal with this id, or null when it has none
+   *  (born on the farm) or is not known yet. */
+  function purchaseDateOf(animalId: string | undefined): string | null {
+    return sellerAnimal !== undefined && String(sellerAnimal.id) === positiveIdString(animalId)
+      ? (sellerAnimal.purchase_date ?? null)
+      : null;
+  }
+  /** hfu-16: the seller's-dose box is offered (health-fu-04: for a bought
+   *  animal and a date before its purchase). */
+  const beforePurchaseShown = beforePurchaseShownFor(
+    { scope, type: wType, task_id: wTaskId, date: wDate },
+    purchaseDateOf(wAnimalId),
+  );
+  // health-fu-04: a tick never outlives its box. Moved to a date on or after
+  // the purchase (or to an animal without one), the record is the farm's own
+  // dose: it must not be saved as the seller's, and coming back needs a new
+  // tick.
+  useEffect(() => {
+    if (!beforePurchaseShown && getValues("given_before_purchase") === true) {
+      setValue("given_before_purchase", false);
+    }
+  }, [beforePurchaseShown, getValues, setValue]);
   const suspectedScheduledDisease = useWatch({
     control,
     name: "suspected_scheduled_disease",
@@ -1579,8 +1656,9 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
         : {}),
       // hfu-16: a dose the seller gave, dated before the purchase date. Sent
       // only while its box applies (one animal, vaccine or deworming, no
-      // linked duty).
-      ...(beforePurchaseApplies(values) && values.given_before_purchase === true
+      // linked duty; health-fu-04: a bought animal, dated before its purchase).
+      ...(beforePurchaseShownFor(values, purchaseDateOf(values.animal_id)) &&
+      values.given_before_purchase === true
         ? { given_before_purchase: true }
         : {}),
     };
@@ -1688,13 +1766,26 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
       ) {
         setAdvancedOpen(true);
       }
+      // health-fu-04: the server refused the seller's box (no purchase date,
+      // or not a date before it): look the animal's purchase date up again,
+      // so the box follows what the server holds.
+      if (
+        err instanceof ApiError &&
+        err.detail === GIVEN_BEFORE_PURCHASE_DATE_DETAIL &&
+        values.scope === "animal"
+      ) {
+        void sellerAnimalQuery.refetch();
+      }
       if (mappedFields.length === 0) {
         const message =
           err instanceof ApiError
-            ? // hfu-16: the seller's-dose box is not on screen for this record
-              // (a pen, a batch, a treatment, a linked duty): say where it is.
-              HEALTH_BEFORE_PURCHASE_PATTERN.test(err.detail) && !beforePurchaseApplies(values)
-              ? t("serverErrors.healthBeforePurchaseOther")
+            ? // hfu-16: the seller's-dose box is on screen for this record: check
+              // the date, or tick it for a seller's dose. Anywhere else (a pen,
+              // a batch, a treatment, a linked duty, a farm-born animal) the
+              // mapping names the animal (health-fu-04).
+              HEALTH_BEFORE_PURCHASE_PATTERN.test(err.detail) &&
+              beforePurchaseShownFor(values, purchaseDateOf(values.animal_id))
+              ? t("serverErrors.healthBeforePurchase")
               : mapServerError(t, err.detail, err.status, err.code, err)
             : t("health.toast.saveFailed");
         // Inline only (the dialog owns the failure surface; see the review
@@ -1887,6 +1978,10 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
   /** hfu-16: the next-due date on screen, and whether it needs the vet's
    *  confirmation before saving. */
   const currentNextDue = {
+    scope,
+    animal_id: wAnimalId,
+    bucket: wBucket,
+    purchase_batch_id: wPurchaseBatchId,
     type: wType,
     date: wDate,
     next_due_date: wNextDueDate,
@@ -1918,8 +2013,6 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     : shortGapDays === 1
       ? t("health.form.nextDueShortWarningRepeatOne")
       : t("health.form.nextDueShortWarningRepeat", { days: shortGapDays });
-  /** hfu-16: the seller's-dose box is offered. */
-  const beforePurchaseShown = beforePurchaseApplies({ scope, type: wType, task_id: wTaskId });
   const submitDescribedBy =
     [
       roundEditBlocking ? "round-pending-hint" : null,

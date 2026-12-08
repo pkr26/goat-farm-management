@@ -294,7 +294,8 @@ describe("te-fu-02's additions to the packet", () => {
       "taskGen.kid_weaning_parasite_check",
       "taskGen.programme.deworming",
       "purchases.dialog.createAnimalsHint",
-      "serverErrors.healthBeforePurchaseOther",
+      // serverErrors.healthBeforePurchaseOther left this list in health-fu-04:
+      // rewritten to name the animal, it no longer mentions deworming.
       "health.round.quarantineAddWarning",
       "health.round.quarantineAddWarningLater",
     ]) {

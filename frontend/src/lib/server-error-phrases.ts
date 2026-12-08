@@ -275,9 +275,19 @@ export const NEXT_DUE_SHORT_GAP_DETAIL =
 /** 422 from POST /api/health/events (backend services/chronology.py
  *  require_animal_event_chronology, hfu-16): a health event dated before the
  *  animal's purchase date, without given_before_purchase. The tag is
- *  interpolated, so the sentence's shape is pinned. */
+ *  interpolated, so the sentence's shape is pinned; health-fu-04 captures it
+ *  (match[1]). mapServerError names the animal (serverErrors.healthBeforePurchaseOther);
+ *  the health page says to check the date or tick its seller's box
+ *  (serverErrors.healthBeforePurchase) where that box is offered. */
 export const HEALTH_BEFORE_PURCHASE_PATTERN =
-  /^Health event cannot predate .+'s recorded purchase date$/;
+  /^Health event cannot predate (.+)'s recorded purchase date$/;
+
+/** 422 from POST /api/health/events (backend schemas/health.py
+ *  GIVEN_BEFORE_PURCHASE_DATE_DETAIL, health-fu-04): given_before_purchase on
+ *  an animal with no purchase date (born on the farm), or on a dose dated on
+ *  or after its purchase date. */
+export const GIVEN_BEFORE_PURCHASE_DATE_DETAIL =
+  "given_before_purchase applies only to a bought animal's dose dated before its purchase date";
 
 /** 400 from POST /api/breeding (backend api/breeding.py create_breeding,
  *  breeding-02): the service is dated on or after the day its buck left the
@@ -384,6 +394,8 @@ const PHRASES: Record<string, Parameters<TFn>[0]> = {
   [RECENT_DOSE_DETAIL]: "serverErrors.recentDose",
   // hfu-16: the health form's next-due confirmation.
   [NEXT_DUE_SHORT_GAP_DETAIL]: "serverErrors.nextDueShortGap",
+  // health-fu-04: the seller's box on a farm-born animal or a farm dose.
+  [GIVEN_BEFORE_PURCHASE_DATE_DETAIL]: "serverErrors.beforePurchaseNotBought",
   // ui-bug-05: a typed tag in the batches' B12-01 shape, on the add-animal,
   // kidding and batch forms.
   [TAG_RESERVED_DETAIL]: "serverErrors.tagReserved",
@@ -401,8 +413,14 @@ const PATTERN_PHRASES: ReadonlyArray<{
   /** Catalog values taken from the match (the tag, a date). */
   vars?: (match: RegExpExecArray) => Record<string, string>;
 }> = [
-  // hfu-16: a seller's dose needs "Given before this animal was bought".
-  { test: HEALTH_BEFORE_PURCHASE_PATTERN, key: "serverErrors.healthBeforePurchase" },
+  // hfu-16: a date before the animal's purchase. health-fu-04: named by its
+  // tag, for a surface with no seller's box (the health page answers with
+  // serverErrors.healthBeforePurchase where the box is offered).
+  {
+    test: HEALTH_BEFORE_PURCHASE_PATTERN,
+    key: "serverErrors.healthBeforePurchaseOther",
+    vars: (match) => ({ tag: match[1] }),
+  },
   // breeding-02: the buck had left the herd by the service date.
   {
     test: SIRE_LEFT_HERD_PATTERN,

@@ -47,6 +47,8 @@ export const NATIVE_REVIEW_REFUSAL_KEYS: readonly MessageKey[] = [
   "serverErrors.nextDueShortGap",
   "serverErrors.healthBeforePurchase",
   "serverErrors.healthBeforePurchaseOther",
+  // health-fu-04: the seller's box refused for a farm-born animal or a farm dose.
+  "serverErrors.beforePurchaseNotBought",
   // health-fu-03: a second ET dose within 14 days, saved only on the vet's tick.
   "serverErrors.etRepeat",
   "serverErrors.etRepeatMany",
@@ -602,6 +604,13 @@ const ET_SAME_WORD =
   "'ET' stays in Latin letters, as in taskGen.pre_kidding_vaccine and the herd-round ET + HS " +
   "titles; if the crew says it another way (ఎంటిరోటాక్సిమియా), change every ET row together.";
 
+const NEW_HEALTH_FU_04 =
+  "New in health-fu-04 (a seller's dose: only a bought animal's, dated before its purchase, " +
+  "and it keeps the card's withdrawal date); no native speaker has read it.";
+const CHANGED_HEALTH_FU_04 =
+  "Rewritten in health-fu-04 (a seller's dose: only a bought animal's, dated before its " +
+  "purchase, and it keeps the card's withdrawal date); no native speaker has read it.";
+
 const NEW_DUTIES_FU_03 =
   "New in duties-fu-03 (the tablet's answer to a weighing round refused because no weight is " +
   "recorded yet); no native speaker has read it.";
@@ -978,9 +987,29 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       "said to give it again', never 'tick the box and save'.",
   },
   { key: "serverErrors.nextDueShortGap", note: NEW_HFU_16 },
-  { key: "serverErrors.healthBeforePurchase", note: NEW_HFU_16 },
-  { key: "serverErrors.healthBeforePurchaseOther", note: NEW_HFU_16 },
-  { key: "serverErrors.healthBeforePurchaseOther", watch: deworm.word, note: CHANGED_DEWORM },
+  {
+    key: "serverErrors.healthBeforePurchase",
+    watch: "ముందు తేదీ సరిచూడండి",
+    note:
+      `${CHANGED_HEALTH_FU_04} A date before the purchase was refused. The crew must take from ` +
+      "it 'check the date first; tick the box only for a dose the seller gave', never 'tick " +
+      "the box and save': a farm dose saved as the seller's keeps the wrong date.",
+  },
+  {
+    key: "serverErrors.healthBeforePurchaseOther",
+    watch: "{tag}ను",
+    note:
+      `${CHANGED_HEALTH_FU_04} Shown where the seller's box is not offered (a pen, a batch, a ` +
+      "treatment, a farm-born animal). '{tag}ను' attaches the case ending to an ear tag (G-17ను): " +
+      "check it reads well, as '{tag}కు' in serverErrors.etRepeat.",
+  },
+  {
+    key: "serverErrors.beforePurchaseNotBought",
+    watch: "పెట్టవచ్చు",
+    note:
+      `${NEW_HEALTH_FU_04} 'పెట్టవచ్చు' (may be put) for 'can be marked': an option is ` +
+      "'టిక్ చేయవచ్చు', as the box's other sentences say.",
+  },
   // ---- kidding history ----
   {
     key: "kidding.history.colostrumYes",
@@ -1092,8 +1121,22 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       `${NEW_HFU_16} 'అమ్మకందారు రికార్డు' (the seller's record): a record is నమోదు ` +
       "elsewhere, but this is the seller's own card, so రికార్డు may be right.",
   },
-  { key: "health.form.givenBeforePurchaseHint", note: NEW_HFU_16 },
-  { key: "health.validation.beforePurchaseOnlyDose", note: NEW_HFU_16 },
+  {
+    key: "health.form.givenBeforePurchaseHint",
+    watch: "చాలా చిన్న వయసులో వేసినా",
+    note:
+      `${CHANGED_HEALTH_FU_04} The second sentence replaces 'the rounds will not ask for it ` +
+      "again': a round still asks when the dose was given too young or is no longer recent. " +
+      "Check that the crew does not read it as 'the rounds never ask again'.",
+  },
+  {
+    key: "health.validation.beforePurchaseOnlyDose",
+    watch: "టిక్ తీసేయండి",
+    note:
+      `${CHANGED_HEALTH_FU_04} The old sentence told the crew to clear the withdrawal date; ` +
+      "this one must only say to untick the box when the farm gave the dose, and never to " +
+      "delete a withdrawal date.",
+  },
   { key: "health.form.alreadyDosedLeftOut", note: NEW_HFU_17 },
   { key: "health.form.alreadyDosedMarked", note: NEW_HFU_17 },
   { key: "health.form.alreadyDosedAll", note: NEW_HFU_17 },

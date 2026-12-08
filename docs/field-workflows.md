@@ -283,19 +283,23 @@ its order, is in [Deployment](deployment.md#vaccination-records-at-go-live)):
    herd round. On the health form pick the animal, enter the date on the seller's card,
    tick "Given before this animal was bought (seller's record)" and write the source in
    the notes ("seller's card", "vet's certificate"). Without the tick a date before the
-   animal's purchase date is still refused. The box is for one animal at a time, with no
-   linked duty, cost or withdrawal date, and the dose then counts like one given on the
-   farm, by each round's own rule. The first sweep may already have listed the animal
-   for it: a grower bought at five months, whose seller gave FMD, PPR and Goat Pox at
+   animal's purchase date is still refused. The box shows only for a bought animal, one
+   at a time with no linked duty, and only once the date is before its purchase date: a
+   dose given on the purchase day or later is the farm's own and is recorded without it,
+   and a farm-born animal has no seller's dose. A seller's dose carries no cost, and the
+   dose then counts like one given on the farm, by each round's own rule. The first sweep
+   may already have listed the animal for it: a grower bought at five months, whose seller
+   gave FMD, PPR and Goat Pox at
    three, is in the 3-month kids' round. As soon as the dose is recorded, each open round
    that lists the animal credits it by that rule: a kids' round stops asking for it, and
    a herd round does too when the dose is recent (within half the repeat interval); a
    round left with nothing to ask closes. Until then, tell the crew not to dose that
    animal in those rounds. A lone FMD, ET or Goat Pox dose recorded this way is not on a booster
    round already on the board: the gap report (step 3) lists it in its booster lists.
-   If the seller's card shows a meat withdrawal still running after you bought the
-   animal, keep it out of any sale until that date and tell the vet: the record cannot
-   carry it. A seller's dose with no card or no reliable date is not recorded: once the
+   If the seller's card shows a meat withdrawal date, enter the card's withdrawal date on
+   the record: one still running after you bought the animal then holds its sale and
+   cull until that date, like a withdrawal the farm sets. A seller's dose with no card
+   or no reliable date is not recorded: once the
    sweep has put the kids' rounds on the board, exclude the animal from each kids' round
    that lists it, with the reason "Given by the seller on <date>", and list it for the
    vet, who decides whether to give the dose again.

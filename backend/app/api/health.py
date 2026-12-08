@@ -43,6 +43,7 @@ from ..schemas.common import (
     standing_quota,
 )
 from ..schemas.health import (
+    GIVEN_BEFORE_PURCHASE_DATE_DETAIL,
     MAX_BULK_BUCKET_TARGETS,
     MAX_BULK_HEALTH_TARGETS,
     AlreadyDosedOut,
@@ -858,6 +859,7 @@ async def health_animal_options(
                     animal.current_bucket == Bucket.QUARANTINE.value
                     and animal.purchase_batch_id is not None
                 ),
+                purchase_date=animal.purchase_date,
             )
             for animal in result.scalars()
         ],
@@ -2080,6 +2082,13 @@ async def _record_event_mutation(
     try:
         require_farm_not_future(event_date, farm, "health event date")
         for animal in animals:
+            # health-fu-04: the flag is for a bought animal's dose dated
+            # before its purchase. Checked under the animal lock, which a
+            # purchase-date correction also takes.
+            if payload.given_before_purchase and (
+                animal.purchase_date is None or event_date >= animal.purchase_date
+            ):
+                raise ValueError(GIVEN_BEFORE_PURCHASE_DATE_DETAIL)
             # hfu-16: a seller's dose (HealthEventIn allows the flag only for
             # one animal's unlinked vaccine or deworming record) may predate
             # the purchase date, never the birth date.

@@ -11,7 +11,9 @@
  * - A seller's dose dated before the animal's purchase date was refused, so
  *   the kids' rounds asked for a second live dose. "Given before this animal
  *   was bought" sends given_before_purchase, and the chronology refusal
- *   says to tick it.
+ *   says to tick it. health-fu-04: the box shows only for a bought animal
+ *   (G-003 was bought on 10 Nov 2026) and a date before its purchase, so the
+ *   seller's-dose cases enter the seller's date before ticking it.
  */
 
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -119,7 +121,14 @@ describe("HealthPage recording doses (hfu-16)", () => {
       http.get("/api/health/animals", () =>
         HttpResponse.json({
           animals: [
-            { id: 3, tag_number: "G-003", name: "Kaveri", current_bucket: "MALE_KIDS" },
+            // health-fu-04: the seller's box needs the purchase date.
+            {
+              id: 3,
+              tag_number: "G-003",
+              name: "Kaveri",
+              current_bucket: "MALE_KIDS",
+              purchase_date: "2026-11-10",
+            },
           ],
           total: 1,
           limit: 50,
@@ -277,12 +286,13 @@ describe("HealthPage recording doses (hfu-16)", () => {
 
   it("sends a seller's dose with its flag, only while the box applies", async () => {
     const { user, dialog } = await openDialog();
-    const box = within(dialog).getByRole("checkbox", {
+    // health-fu-04: the box shows once the date is before the purchase.
+    fireEvent.change(within(dialog).getByLabelText("Date (defaults to today)"), { target: { value: "2026-09-15" } });
+    const box = await within(dialog).findByRole("checkbox", {
       name: "Given before this animal was bought (seller's record)",
     });
     expect(within(dialog).getByText(EN("health.form.givenBeforePurchaseHint"))).toBeInTheDocument();
     await user.click(box);
-    fireEvent.change(within(dialog).getByLabelText("Date (defaults to today)"), { target: { value: "2026-09-15" } });
     fireEvent.change(within(dialog).getByLabelText("Notes"), {
       target: { value: "Seller's vaccination card" },
     });
@@ -299,8 +309,11 @@ describe("HealthPage recording doses (hfu-16)", () => {
 
   it("drops the seller's box for a treatment and for a pen, and never sends it there", async () => {
     const { user, dialog } = await openDialog();
+    fireEvent.change(within(dialog).getByLabelText("Date (defaults to today)"), {
+      target: { value: "2026-09-15" },
+    });
     await user.click(
-      within(dialog).getByRole("checkbox", {
+      await within(dialog).findByRole("checkbox", {
         name: "Given before this animal was bought (seller's record)",
       }),
     );
@@ -327,8 +340,11 @@ describe("HealthPage recording doses (hfu-16)", () => {
 
   it("refuses a seller's dose with a cost before sending it", async () => {
     const { user, dialog } = await openDialog();
+    fireEvent.change(within(dialog).getByLabelText("Date (defaults to today)"), {
+      target: { value: "2026-09-15" },
+    });
     await user.click(
-      within(dialog).getByRole("checkbox", {
+      await within(dialog).findByRole("checkbox", {
         name: "Given before this animal was bought (seller's record)",
       }),
     );
@@ -348,16 +364,18 @@ describe("HealthPage recording doses (hfu-16)", () => {
     await user.click(within(dialog).getByRole("button", { name: "Save event" }));
     await waitFor(() => expect(recordBodies).toHaveLength(1));
     expect(recordBodies[0]).not.toHaveProperty("given_before_purchase");
+    // health-fu-04: the date is checked first (a farm dose mis-dated before
+    // the purchase must not be saved as the seller's).
     expect(
       await within(dialog).findByText(
         new RegExp(
-          "This date is before the animal was bought\\. For a dose the seller gave, tick 'Given before this animal was bought'\\.",
+          "This date is before the animal was bought\\. Check the date first: if the farm gave this dose, correct it\\. Only for a dose the seller gave, tick ‘Given before this animal was bought’\\.",
         ),
       ),
     ).toBeInTheDocument();
   });
 
-  it("points a treatment dated before the purchase to the one-animal seller's record", async () => {
+  it("names the animal when a treatment dated before the purchase is refused", async () => {
     // The box is not offered for a treatment (nor a pen, a batch or a linked
     // duty), so the refusal must not ask to tick it here.
     respond = () =>
@@ -369,14 +387,18 @@ describe("HealthPage recording doses (hfu-16)", () => {
     });
     await user.click(within(dialog).getByRole("button", { name: "Save event" }));
     await waitFor(() => expect(recordBodies).toHaveLength(1));
+    // health-fu-04: the refusal names the animal the server named.
     expect(
       await within(dialog).findByText(
         new RegExp(
-          EN("serverErrors.healthBeforePurchaseOther").replace(/[.()?*+[\]{}|^$\\]/g, "\\$&"),
+          EN("serverErrors.healthBeforePurchaseOther", { tag: "G-003" }).replace(
+            /[.()?*+[\]{}|^$\\]/g,
+            "\\$&",
+          ),
         ),
       ),
     ).toBeInTheDocument();
-    expect(within(dialog).queryByText(/tick 'Given before this animal was bought'\./)).toBeNull();
+    expect(within(dialog).queryByText(/tick ‘Given before this animal was bought’\./)).toBeNull();
   });
 
   it("renders the warning, the confirmation and the seller's box in Telugu", async () => {
@@ -391,8 +413,12 @@ describe("HealthPage recording doses (hfu-16)", () => {
     const dialog = await screen.findByRole("dialog", { name: TE("health.form.title") });
     // breeding-04: an animal deep link with no duty chooses no type.
     await chooseEventTypeTelugu(user, dialog);
+    // health-fu-04: the box shows for a date before G-003's purchase.
+    fireEvent.change(within(dialog).getByLabelText(TE("health.form.dateLabel")), {
+      target: { value: "2026-09-15" },
+    });
     expect(
-      within(dialog).getByRole("checkbox", { name: TE("health.form.givenBeforePurchase") }),
+      await within(dialog).findByRole("checkbox", { name: TE("health.form.givenBeforePurchase") }),
     ).toBeInTheDocument();
     expect(within(dialog).getByText(TE("health.form.givenBeforePurchaseHint"))).toBeInTheDocument();
     expect(TE("health.form.givenBeforePurchase")).toBe(

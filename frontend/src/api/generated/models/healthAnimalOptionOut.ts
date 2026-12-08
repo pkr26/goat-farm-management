@@ -17,4 +17,5 @@ export interface HealthAnimalOptionOut {
   movement_restricted: boolean;
   restriction_version: number;
   in_batch_quarantine?: boolean;
+  purchase_date?: string | null;
 }

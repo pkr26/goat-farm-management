@@ -104,7 +104,9 @@ const CHANGED_KEYS: readonly MessageKey[] = [
   "taskGen.quarantine_fecal_exam",
   "health.page.description",
   "health.log.emptyDescription",
-  "serverErrors.healthBeforePurchaseOther",
+  // health-fu-04 rewrote serverErrors.healthBeforePurchaseOther (it names the
+  // animal and no longer mentions deworming), so its row carries health-fu-04's
+  // flag, not te-fu-02's.
   "animalDetail.healthEvents.emptyDescription",
   "purchases.dialog.createAnimalsHint",
   "purchases.form.historyHint",
@@ -149,7 +151,9 @@ describe("one Telugu word for deworming (te-fu-02 D1, independent)", () => {
     expect(sources.map((row) => row.key)).toEqual(
       expect.arrayContaining(["eventType.DEWORMING", "taskCategory.DEWORMING", "taskGen.deworming_round"]),
     );
-    expect(sources.length).toBeGreaterThanOrEqual(17);
+    // 16 since health-fu-04 rewrote serverErrors.healthBeforePurchaseOther
+    // without the deworming word (it was 17).
+    expect(sources.length).toBeGreaterThanOrEqual(16);
     const missing = sources.filter((row) => !row.te.includes(DEWORM)).map((row) => `${row.key}: ${row.te}`);
     expect(missing).toEqual([]);
     // No English deworming string is left untranslated.
