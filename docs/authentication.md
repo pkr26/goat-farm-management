@@ -63,6 +63,23 @@ animal records. Farms seeded before these grants received them through Alembic r
 `7c3a5e9b1d24`, which applied to every live Mover and Veterinarian role, customised
 ones included.
 
+Revision `d7f9b1c3e5a8` (duties-fu-02) gives every live Mover and Veterinarian role that
+still carries a description an earlier release seeded the current one, which names these
+duties, provided the role holds what the new text adds (`animals.weight` for the Mover;
+`purchases.view`, and `kidding.manage` over the first Vet text, for the Veterinarian); a
+text the owner wrote is kept, and each changed role gets one `team.role.preset_migrated`
+security event that removes and grants nothing. `7c3a5e9b1d24` wrote no `security_events`
+rows for its grants, and none are added after the fact: it was already committed on main
+when that gap was found, so its migration log line with the count is the only record. A
+delegated team admin (a worker whose role holds `team.manage`) manages Movers only if
+their role holds `animals.weight`, and Vets only if it holds `purchases.view`, on top of
+the rest of those roles' permissions; otherwise the Team page hides those controls and
+the API returns "You can only manage workers and roles within your own permissions."
+A customised Mover that also feeds now records weights too, so the owner removes Record
+weights from it or moves weighing to the Manager (UI decision 5). The `d7f9b1c3e5a8`
+migration log names each such Mover and each delegated team admin it affects, and changes
+neither.
+
 Two feeding decisions are kept away from the feed crew (ISO/IEC 27001:2022 A.5.3,
 segregation of duties; OWASP ASVS 5.0 8.2.1). Fixing or resetting a pen's daily ration
 (`POST /api/feeding/settings`, `DELETE /api/feeding/settings/{bucket}`) and setting or

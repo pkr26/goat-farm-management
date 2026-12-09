@@ -184,7 +184,8 @@ ROLE_PRESETS: list[RolePreset] = [
         # The monthly WEIGHING round routes here (TASK_CATEGORY_ROLE_MAP):
         # the stock crew handles the animals anyway, and the Feeder must not
         # set the weights his rations are sized from. Existing farms got
-        # animals.weight through migration 7c3a5e9b1d24.
+        # animals.weight through migration 7c3a5e9b1d24, and this description,
+        # over the one seeded before it, through d7f9b1c3e5a8 (duties-fu-02).
         "permissions": [
             "dashboard.view",
             "animals.view",
@@ -212,7 +213,8 @@ ROLE_PRESETS: list[RolePreset] = [
         # only, creating batches stays procurement's job). purchases.view also
         # shows procurement facts (purchase price, supplier, purchase date;
         # api._shared.animal_out). Existing farms got purchases.view through
-        # migration 7c3a5e9b1d24.
+        # migration 7c3a5e9b1d24, and this description, over the ones seeded
+        # before it, through d7f9b1c3e5a8 (duties-fu-02).
         "permissions": [
             "dashboard.view",
             "animals.view",
@@ -471,6 +473,9 @@ TASK_CATEGORY_CONTEXT_PERMISSIONS: dict[str, frozenset[str]] = {
     "FEED": frozenset(),
     "CLEANING": frozenset(),
     "OTHER": frozenset(),
+    # Routed to the CLEANER, who holds no kidding view: the observation-duty
+    # redesign (UI-055) decides what a kidding watcher sees and records, so this
+    # stays empty until then rather than granting the Cleaner kidding.view.
     "KIDDING_WATCH": frozenset(),
     "BIRTHING_KIT": frozenset(),
     "HEALTH_CHECK": frozenset(),

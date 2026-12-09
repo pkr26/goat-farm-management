@@ -564,6 +564,24 @@ needs an alert level. The upgrade turned alerts off for ingredients with no stoc
 priced purchase on record, including deliveries received without a price. The migration
 log names them, one line per farm (`feeding-05: farm_id=…: alerts turned off …`).
 
+### Animal Mover and Veterinarian roles (duties-fu-02)
+
+Migration `d7f9b1c3e5a8` gives each Animal Mover and Veterinarian role that still shows
+an older preset description the current one, which names the monthly weighing round and
+the quarantine protocol, where the role still holds the permissions those duties need; a
+description the owner wrote is kept, and no permission changes. Two things for the owner to review on the Team page afterwards; the migration
+log names each role concerned (`duties-fu-02: farm … role …`):
+
+- A customised Mover that also feeds now records weights too (it holds Record dispensing,
+  `feeding.manage`, and since duties-08 Record weights): remove Record weights from it, or
+  move weighing to the Manager, so the person who hands out feed does not also set the
+  weights the rations are sized from (UI decision 5).
+- A delegated team admin manages Movers only if their role holds Record weights
+  (`animals.weight`), and Vets only if it holds View purchase batches & quarantine
+  (`purchases.view`); otherwise the Team page hides those controls and the API returns
+  "You can only manage workers and roles within your own permissions." The owner can
+  still manage them.
+
 ## Proxy trust
 
 Run exactly one API process (see [Configuration](configuration.md)) behind a
