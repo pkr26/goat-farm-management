@@ -138,6 +138,13 @@ function earTagLines(raw: string | undefined): string[] {
  * is_reserved_batch_tag), so the form says so before the review. */
 const BATCH_TAG_SHAPE = /^B[0-9]+-[0-9]+$/i;
 
+/** A C0 or C1 control character (DEL included): a tag pasted from a
+ * spreadsheet row carries its weight after a tab (animals-fu-02). The server
+ * refuses any of them in a tag (backend models/helpers.py
+ * no_control_characters); a tab or line end that only trails a tag is
+ * trimmed away first, like the server trims it. */
+const CONTROL_CHARACTER = /[\u0000-\u001f\u007f-\u009f]/;
+
 /** Credibility band for a single arrival weight: the species' adult scale
  * floors it above a typo'd 0 and caps it at the same max_adult_weight_kg the
  * average-weight field uses. */
@@ -197,26 +204,37 @@ const buildBatchSchema = (t: TFn, maxWeightKg: number) =>
     create_animals: z.boolean(),
   })
   .superRefine((values, ctx) => {
+    // animals-fu-02: without animal stubs the tags and weights boxes are
+    // disabled and nothing in them is sent (createBatch sends null for both),
+    // so neither is checked: an error under a box the user cannot edit only
+    // blocks the save.
+    if (!values.create_animals) return;
     // ui-bug-05: the goats' real ear tags, one per goat, mirroring the
     // server's normalise_batch_ear_tags (count, length, reserved shape,
     // entered twice letter case aside). A tag already on the farm is the
     // server's to refuse; its sentence names the tag.
     const tags = earTagLines(values.ear_tags);
     if (tags.length > 0) {
-      if (!values.create_animals) {
+      // animals-fu-02: a line pasted with a tab or another hidden character
+      // is named first: fixing the count cannot fix the paste.
+      const invalidLine = tags.findIndex((tag) => CONTROL_CHARACTER.test(tag));
+      if (invalidLine >= 0) {
         ctx.addIssue({
           code: "custom",
           path: ["ear_tags"],
-          message: t("purchases.earTags.needStubs"),
+          message: t("purchases.earTags.lineInvalid", { line: invalidLine + 1 }),
         });
       } else if (tags.length !== values.count) {
         ctx.addIssue({
           code: "custom",
           path: ["ear_tags"],
-          message: t("purchases.earTags.countMismatch", {
-            count: values.count,
-            got: tags.length,
-          }),
+          message:
+            values.count === 1
+              ? t("purchases.earTags.countMismatch_one")
+              : t("purchases.earTags.countMismatch", {
+                  count: values.count,
+                  got: tags.length,
+                }),
         });
       } else {
         const seen = new Set<string>();
@@ -244,14 +262,6 @@ const buildBatchSchema = (t: TFn, maxWeightKg: number) =>
     if (lines.length === 0) return;
     // Per-head arrival weights only make sense as a complete set written to
     // the created stub animals, mirroring _individual_weights_are_plausible.
-    if (!values.create_animals) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["individual_weights"],
-        message: t("purchases.validation.weightsNeedStubs"),
-      });
-      return;
-    }
     if (lines.length !== values.count) {
       ctx.addIssue({
         code: "custom",
@@ -613,6 +623,7 @@ function PurchasesPageContent({ perms }: { perms: PermissionsState }) {
     reset,
     control,
     setValue,
+    clearErrors,
     formState: { errors, isSubmitting },
   } = useForm<BatchInput, unknown, BatchValues>({
     resolver: zodResolver(localizedSchema),
@@ -657,12 +668,16 @@ function PurchasesPageContent({ perms }: { perms: PermissionsState }) {
             ...(values.sex === PurchaseBatchInSex.M ? { purpose: values.purpose } : {}),
             avg_age_months: values.avg_age_months ?? null,
             avg_weight_kg: values.avg_weight_kg ?? null,
+            // animals-fu-02: no stubs, nothing to write the tags and weights
+            // to; the disabled boxes keep their text for a re-tick.
             individual_weights_kg:
-              weightLines(values.individual_weights).length > 0
+              values.create_animals && weightLines(values.individual_weights).length > 0
                 ? weightLines(values.individual_weights).map(Number)
                 : null,
             ear_tags:
-              earTagLines(values.ear_tags).length > 0 ? earTagLines(values.ear_tags) : null,
+              values.create_animals && earTagLines(values.ear_tags).length > 0
+                ? earTagLines(values.ear_tags)
+                : null,
             total_price: values.total_price ?? null,
   notes: values.notes?.trim() ? values.notes.trim() : null,
             create_animals: values.create_animals,
@@ -1300,7 +1315,12 @@ function PurchasesPageContent({ perms }: { perms: PermissionsState }) {
               <Checkbox
                 id="create_animals"
                 checked={wCreateAnimals}
-                onCheckedChange={(checked) => setValue("create_animals", checked === true)}
+                onCheckedChange={(checked) => {
+                  setValue("create_animals", checked === true);
+                  // animals-fu-02: the boxes go inert and are neither checked
+                  // nor sent, so a refusal already under them goes too.
+                  if (checked !== true) clearErrors(["ear_tags", "individual_weights"]);
+                }}
               />
               <Label htmlFor="create_animals" className="font-normal">
                 {t("purchases.form.createStubs")}

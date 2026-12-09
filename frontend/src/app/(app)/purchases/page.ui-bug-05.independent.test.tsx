@@ -346,9 +346,11 @@ describe("new purchase batch: fixing a refused ear tag (ui-bug-05 independent, r
     fill(dialog, /Count/, "2");
     fill(dialog, EAR_TAGS, "RC-1\nRC-2");
     await reviewAndConfirm(user, dialog);
+    // animals-fu-02 re-baseline: the server's English passed through; it now
+    // reads serverErrors.earTagRace in the worker's language.
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
-        "One of these ear tags was just used on this farm — please retry.",
+        "Another save took this ear tag at the same moment; check the tags and save again.",
         scoped("purchases:create"),
       ),
     );

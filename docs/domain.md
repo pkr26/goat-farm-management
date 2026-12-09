@@ -745,8 +745,10 @@ Both are skipped automatically once no kid of the litter is left in the herd.
   one per goat in the weights' order: exactly `count` of them, trimmed, none blank, none
   entered twice or already on the farm letter case aside, each refusal a 422 naming the
   tag). Without ear tags the goats are numbered `B{batch id}-{NN}` (B12-01 …), zero-padded
-  to at least two digits and to the digits of the count; a number a legacy row already
-  holds is skipped. Batch ids are predictable, so the `B<number>-<number>` shape is
+  to at least two digits and to the digits of the largest number used (normally the
+  count); a number a legacy row already holds is skipped. The batch detail lists the goats
+  in the order they were entered (typed ear tags as typed, OSM-9 before OSM-10; generated
+  tags by number). Batch ids are predictable, so the `B<number>-<number>` shape is
   reserved: a typed tag of that shape, in any case, is refused with 422 "Tags like B12-01
   are reserved for purchase batches" on `POST /api/animals`, a kid's tag at kidding and a
   batch's ear tags (this replaced the 12-hex nonce in `B{id}-{hex}-{NNNN}`, which existing

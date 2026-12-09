@@ -49,6 +49,12 @@ router = APIRouter(prefix="/api/purchases", tags=["purchases"], responses=COMMON
 PurchasesView = Annotated[set[str], Depends(require_perm("purchases.view"))]
 PurchasesManage = Annotated[set[str], Depends(require_perm("purchases.manage"))]
 
+# The 409s of a batch whose tag a concurrent write won (the given ear tags, or
+# the generated B12-01 numbers). The frontend maps both byte-exact to the
+# worker's language (lib/server-error-phrases.ts, animals-fu-02).
+EAR_TAG_RACE_DETAIL = "One of these ear tags was just used on this farm — please retry."
+GENERATED_TAG_RACE_DETAIL = "A generated animal tag already exists on this farm — please retry."
+
 
 async def _batch_out(db: AsyncSession, batches: Sequence[PurchaseBatch]) -> list[PurchaseBatchOut]:
     """ORM batches → schema, enriched with animals-created and open-task counts
@@ -233,9 +239,9 @@ async def create_batch(
             # back.
             raise lifecycle_conflict(
                 detail=(
-                    "One of these ear tags was just used on this farm — please retry."
+                    EAR_TAG_RACE_DETAIL
                     if payload.ear_tags is not None
-                    else "A generated animal tag already exists on this farm — please retry."
+                    else GENERATED_TAG_RACE_DETAIL
                 ),
             ) from None
         return (await _batch_out(db, [batch]))[0]
@@ -295,10 +301,12 @@ async def batch_detail(
         task_stmt = task_stmt.options(*TASK_LOADS)
     task_result = await db.execute(task_stmt.order_by(Task.due_date, Task.id))
     animal_stmt = select(Animal).where(Animal.purchase_batch_id == batch.id)
+    # Entry order (animals-fu-02): a batch's animals are inserted in the order
+    # their ear tags were typed (the i-th tag takes the i-th arrival weight),
+    # and generated B12-01 … numbers rise with the id, so the id lists both as
+    # the buyer entered them. Tag text put OSM-10 before OSM-9.
     animal_result = await db.execute(
-        animal_stmt.order_by(Animal.tag_number, Animal.id)
-        .offset(animals_offset)
-        .limit(animals_limit)
+        animal_stmt.order_by(Animal.id).offset(animals_offset).limit(animals_limit)
     )
     tasks = list(task_result.scalars().all())
     animals = list(animal_result.scalars().all())

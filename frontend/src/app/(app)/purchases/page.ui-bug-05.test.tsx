@@ -198,16 +198,19 @@ describe("new purchase batch: ear tags (ui-bug-05)", () => {
     expect(postCalls).toBe(0);
   });
 
-  it("keeps the tags inert without animal stubs, and refuses them there", async () => {
+  it("keeps the tags inert without animal stubs, and sends none", async () => {
+    // animals-fu-02 re-baseline: the disabled box's tags were refused with
+    // "Ear tags need animal stubs to be written to", an error under a box the
+    // user could not edit. Without stubs the box is neither checked nor sent.
     const { user, dialog } = await openDialog();
     setEarTags(dialog, "OSM-1");
     await user.click(within(dialog).getByRole("checkbox"));
     expect(within(dialog).getByTestId("purchase-ear-tags")).toBeDisabled();
     await review(user, dialog);
-    expect(
-      await within(dialog).findByText("Ear tags need animal stubs to be written to"),
-    ).toBeInTheDocument();
-    expect(postCalls).toBe(0);
+    expect(await within(dialog).findByText("Review purchase consequences")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Confirm and create" }));
+    await waitFor(() => expect(postCalls).toBe(1));
+    expect(postBody).toMatchObject({ create_animals: false, ear_tags: null });
   });
 
   it("shows the server's refusal of a tag already on the farm, naming it", async () => {
@@ -252,8 +255,10 @@ describe("new purchase batch: ear tags (ui-bug-05)", () => {
 
     fireEvent.change(earTags, { target: { value: "OSM-1\nOSM-2" } });
     await user.click(within(dialog).getByRole("button", { name: translate("te", "purchases.form.review") }));
+    // animals-fu-02 re-baseline: a batch of one goat reads the singular
+    // (it said 'సరిగ్గా 1 చెవి ట్యాగ్‌లు ఇవ్వండి (ఒక్కో మేకకు ఒకటి) — 2 ఇచ్చారు').
     expect(
-      await within(dialog).findByText("సరిగ్గా 1 చెవి ట్యాగ్‌లు ఇవ్వండి (ఒక్కో మేకకు ఒకటి) — 2 ఇచ్చారు"),
+      await within(dialog).findByText("సరిగ్గా 1 చెవి ట్యాగ్ రాయండి, ఒక్కో మేకకు ఒకటి."),
     ).toBeInTheDocument();
     expect(postCalls).toBe(0);
   });

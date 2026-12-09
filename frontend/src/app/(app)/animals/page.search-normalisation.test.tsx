@@ -105,7 +105,7 @@ async function pickOption(user: User, trigger: HTMLElement, name: string) {
 }
 
 function searchBox(): HTMLElement {
-  return screen.getByRole("searchbox", { name: "Search animals by tag" });
+  return screen.getByRole("searchbox", { name: "Search animals by tag or name" });
 }
 
 async function settleAct(ms: number) {

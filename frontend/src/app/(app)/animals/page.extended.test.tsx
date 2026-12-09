@@ -142,7 +142,7 @@ describe("AnimalsPage extended", () => {
     renderWithProviders(<AnimalsPage />);
     const rows = animals ?? [ANIMAL];
     if (rows.length === 0) {
-      await screen.findByText("No animals yet");
+      await screen.findByText("No goats on the farm now");
     } else {
       await screen.findByText(rows.length === 1 ? "1 animal" : `${rows.length} animals`);
     }
@@ -223,7 +223,7 @@ describe("AnimalsPage extended", () => {
 
     it("shows the empty-herd state with an Add animal CTA when no filters are active", async () => {
       await renderLoaded([]);
-      expect(await screen.findByText("No animals yet")).toBeInTheDocument();
+      expect(await screen.findByText("No goats on the farm now")).toBeInTheDocument();
       expect(
         screen.getByText("Add your first animal to start the herd register."),
       ).toBeInTheDocument();
@@ -1107,7 +1107,7 @@ describe("AnimalsPage extended", () => {
 
     it("caps the tag search at the 60 characters the list endpoint accepts", async () => {
       await renderLoaded();
-      const search = screen.getByLabelText("Search animals by tag");
+      const search = screen.getByLabelText("Search animals by tag or name");
       expect(search).toHaveAttribute("maxlength", "60");
 
       fireEvent.change(search, { target: { value: "Y".repeat(90) } });

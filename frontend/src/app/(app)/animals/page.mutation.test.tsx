@@ -641,7 +641,7 @@ describe("AnimalsPage mutation hardening", () => {
       );
       renderWithProviders(<AnimalsPage />);
 
-      expect(await screen.findByText("No animals yet")).toBeInTheDocument();
+      expect(await screen.findByText("No goats on the farm now")).toBeInTheDocument();
       expect(screen.queryByText("No animals match these filters.")).not.toBeInTheDocument();
       const cta = screen.getByRole("link", { name: "Add animal" });
       expect(cta).toHaveAttribute("href", "/animals/new");
@@ -660,7 +660,7 @@ describe("AnimalsPage mutation hardening", () => {
       });
       const view = renderWithProviders(<AnimalsPage />, queryClient);
       await screen.findByText("3 animals");
-      const search = screen.getByRole("searchbox", { name: "Search animals by tag" });
+      const search = screen.getByRole("searchbox", { name: "Search animals by tag or name" });
 
       // Warm the q=G-9 destination and return to the unfiltered URL.
       fireEvent.change(search, { target: { value: "G-9" } });

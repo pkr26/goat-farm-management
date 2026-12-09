@@ -464,7 +464,7 @@ describe("AnimalsPage navigation fence", () => {
     await screen.findByText("1 animal");
 
     await user.type(
-      screen.getByRole("searchbox", { name: "Search animals by tag" }),
+      screen.getByRole("searchbox", { name: "Search animals by tag or name" }),
       "G-0",
     );
     await waitFor(() => expect(nav.state.deferredReplacements).toHaveLength(1));
@@ -518,7 +518,7 @@ describe("AnimalsPage navigation fence", () => {
     expect(nav.replace).not.toHaveBeenCalled();
     expect(nav.push).not.toHaveBeenCalled();
     expect(screen.getByText("Showing 51–100 of 100 animals")).toBeInTheDocument();
-    expect(screen.getByRole("searchbox", { name: "Search animals by tag" })).toHaveValue(
+    expect(screen.getByRole("searchbox", { name: "Search animals by tag or name" })).toHaveValue(
       "G-77",
     );
   });
@@ -554,7 +554,7 @@ describe("AnimalsPage first request after a client-side navigation", () => {
 
     expect(seenParams).toHaveLength(1);
     expect(seenParams[0].get("q")).toBeNull();
-    expect(screen.getByRole("searchbox", { name: "Search animals by tag" })).toHaveValue("");
+    expect(screen.getByRole("searchbox", { name: "Search animals by tag or name" })).toHaveValue("");
   });
 });
 

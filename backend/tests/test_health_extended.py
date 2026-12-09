@@ -3005,7 +3005,11 @@ async def test_batch_fractional_avg_age_preserved_in_estimated_dob(
     assert older_anchor < expected_dob < newer_anchor
 
 
-async def test_batch_detail_animals_ordered_by_tag(client: httpx.AsyncClient) -> None:
+async def test_batch_detail_animals_in_entry_order(client: httpx.AsyncClient) -> None:
+    """animals-fu-02 re-baseline (was test_batch_detail_animals_ordered_by_tag):
+    the batch's goats are listed in entry order (Animal.id), which for
+    generated tags is still their number order and for typed ear tags is the
+    order they were typed (OSM-9 before OSM-10, which tag text reversed)."""
     headers = await owner_with_farm(client)
     batch = await make_batch(client, headers, count=12)
     detail = await get_batch(client, headers, batch["id"])
@@ -3014,6 +3018,10 @@ async def test_batch_detail_animals_ordered_by_tag(client: httpx.AsyncClient) ->
     # ui-bug-05 re-baseline: B{id}-01 … B{id}-12 (was B{id}-{hex}-0001 …).
     assert tags[0] == f"B{batch['id']}-01"
     assert tags[-1] == f"B{batch['id']}-12"
+
+    typed = await make_batch(client, headers, count=2, ear_tags=["OSM-9", "OSM-10"])
+    typed_detail = await get_batch(client, headers, typed["id"])
+    assert [a["tag_number"] for a in typed_detail["animals"]] == ["OSM-9", "OSM-10"]
 
 
 async def test_open_tasks_drop_as_protocol_duties_complete(client: httpx.AsyncClient) -> None:

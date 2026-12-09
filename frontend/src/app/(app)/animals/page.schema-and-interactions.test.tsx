@@ -442,7 +442,7 @@ describe("AnimalsPage — contracts", () => {
 
     expect(await screen.findByText("No animals match these filters.")).toBeInTheDocument();
     // The deep-linked search box rehydrated the query.
-    expect(screen.getByLabelText("Search animals by tag")).toHaveValue("G-9");
+    expect(screen.getByLabelText("Search animals by tag or name")).toHaveValue("G-9");
     await waitFor(() =>
       expect(listQueries.some((url) => url.searchParams.get("bucket") === "BREEDING")).toBe(
         true,
@@ -452,7 +452,7 @@ describe("AnimalsPage — contracts", () => {
     const preClearRequestCount = listQueries.length;
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
     await waitFor(() => expect(nav.replace).toHaveBeenLastCalledWith("/animals"));
-    expect(screen.getByLabelText("Search animals by tag")).toHaveValue("");
+    expect(screen.getByLabelText("Search animals by tag or name")).toHaveValue("");
     // The next list request must carry none of the cleared filters — the
     // state setters, not just the URL write, all ran.
     await waitFor(() => {
@@ -556,7 +556,7 @@ describe("AnimalsPage — contracts", () => {
     renderWithProviders(<AnimalsPage />);
     await screen.findAllByText("G-001");
 
-    await user.type(screen.getByLabelText("Search animals by tag"), " G-001 ");
+    await user.type(screen.getByLabelText("Search animals by tag or name"), " G-001 ");
     await waitFor(
       () => {
         const urls = JSON.stringify(nav.replace.mock.calls);

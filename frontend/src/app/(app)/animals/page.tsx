@@ -1747,7 +1747,7 @@ function AnimalsPageContent({ perms }: { perms: PermissionsState }) {
         ) : (
           <EmptyState
             icon={PawPrint}
-            title={t("animals.empty.noneTitle")}
+            title={t("animals.empty.noneActive")}
             description={t("animals.empty.noneDescription")}
           >
             {can("animals.create") && (
@@ -1757,6 +1757,20 @@ function AnimalsPageContent({ perms }: { perms: PermissionsState }) {
               >
                 {t("animals.empty.addAnimal")}
               </Link>
+            )}
+            {/* animals-fu-02: with no filter chosen the list is the default
+             * status (ACTIVE): the goats on the farm now. A farm whose goats
+             * have all been sold, died or culled keeps them one tap away. */}
+            {status === DEFAULT_STATUS && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                data-testid="animals-empty-all-statuses"
+                onClick={() => changeFilter("status", ALL)}
+              >
+                {t("animals.filter.allStatuses")}
+              </Button>
             )}
           </EmptyState>
         )

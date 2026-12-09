@@ -982,7 +982,7 @@ const en = {
   // placeholder and empty states were hardcoded English.
   "animals.pageTitle": "Animals",
   "animals.pageDescription":
-    "Your herd at a glance — filter by bucket, sex or status, or search by tag.",
+    "Your herd at a glance — filter by bucket, sex or status, or search by tag or name.",
   "animals.filter.allBuckets": "All buckets",
   "animals.filter.allStatuses": "All statuses",
   "animals.filter.bothSexes": "Both sexes",
@@ -990,7 +990,10 @@ const en = {
   "animals.empty.filteredTitle": "No animals match these filters.",
   "animals.empty.filteredDescription": "Try clearing the filters.",
   "animals.empty.clearFilters": "Clear filters",
-  "animals.empty.noneTitle": "No animals yet",
+  // animals-fu-02: the default list is the goats on the farm now (ACTIVE), so
+  // an empty one may be a farm whose goats have all left; its every-status
+  // button lists them.
+  "animals.empty.noneActive": "No goats on the farm now",
   "animals.empty.noneDescription": "Add your first animal to start the herd register.",
   "animals.empty.addAnimal": "Add animal",
 
@@ -1924,6 +1927,12 @@ const en = {
   // ui-bug-05: a typed tag in a purchase batch's B12-01 shape (an animal, a
   // kid, a batch's ear tags).
   "serverErrors.tagReserved": "Tags like B12-01 are reserved for purchase batches.",
+  // animals-fu-02: a batch's tag won by a concurrent save (the 409s of POST
+  // /api/purchases/new): its ear tags, or its generated B12-01 numbers.
+  "serverErrors.earTagRace":
+    "Another save took this ear tag at the same moment; check the tags and save again.",
+  "serverErrors.generatedTagRace":
+    "Another save took these batch tags at the same moment; save again.",
   // decision-7-extras: the kept-for-breeding refusals (a female, a female batch).
   "serverErrors.retainAsSireMale": "Only a male can be kept for breeding.",
   "serverErrors.sirePurposeMale": "Only a batch of males can be bought as breeding bucks.",
@@ -2976,12 +2985,15 @@ const en = {
   // ui-bug-05: the goats' real ear tags, or short numbers B12-01 … when blank.
   "purchases.earTags.label": "Ear tags (optional, one per line)",
   "purchases.earTags.countMismatch": "Enter exactly {count} ear tags, one per goat — {got} given",
+  // animals-fu-02: a batch of one goat (count 1), and a pasted line carrying a
+  // tab (tag<TAB>weight from a spreadsheet) or another control character.
+  "purchases.earTags.countMismatch_one": "Enter exactly 1 ear tag, one per goat.",
+  "purchases.earTags.lineInvalid": "Line {line}: remove the tab or other hidden character.",
   "purchases.earTags.pairing":
     "Write them in the same order as the weights: the first weight is the goat with the first tag.",
   "purchases.earTags.duplicate": "Ear tag {tag} is entered twice. Each goat needs its own tag.",
   "purchases.earTags.taken": "Ear tag {tag} is already on a goat of this farm. Check the tag.",
   "purchases.earTags.lineTooLong": "Line {line}: an ear tag can have at most {max} characters",
-  "purchases.earTags.needStubs": "Ear tags need animal stubs to be written to",
   "purchases.autoTags.label": "Leave blank to number them B{batch}-01, B{batch}-02 ...",
   // Fills {batch} above: the number is the batch's, known once it is created.
   "purchases.autoTags.batchNo": "<batch no.>",
@@ -3033,7 +3045,6 @@ const en = {
   "purchases.validation.priceMax": "Total price cannot exceed ₹1,000,000,000",
   "purchases.validation.moneyMin": "Amount must be ₹0 or at least ₹0.005",
   "purchases.validation.notesMax": "Notes cannot exceed {max} characters",
-  "purchases.validation.weightsNeedStubs": "Arrival weights need animal stubs to be written to",
   "purchases.validation.weightsCount":
     "Enter exactly {count} weights (one per animal) — got {got}",
   "purchases.validation.weightLineRange":
@@ -3429,7 +3440,7 @@ const en = {
   "animals.filter.byBucket": "Filter animals by bucket",
   "animals.filter.bySex": "Filter animals by sex",
   "animals.filter.byStatus": "Filter animals by status",
-  "animals.filter.searchAriaLabel": "Search animals by tag",
+  "animals.filter.searchAriaLabel": "Search animals by tag or name",
   "animals.create.title": "Add animal",
   "animals.create.submit": "Save animal",
   "animals.create.saving": "Saving…",

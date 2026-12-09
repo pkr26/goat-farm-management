@@ -977,7 +977,7 @@ const te: Partial<Record<MessageKey, string>> = {
   // ---------- animals list page chrome ----------
   "animals.pageTitle": "మేకలు",
   "animals.pageDescription":
-    "మీ మంద ఒక్క చూపులో — దొడ్డి, లింగం లేదా స్థితి ప్రకారం వడపోండి, లేదా ట్యాగ్‌తో వెతకండి.",
+    "మీ మంద ఒక్క చూపులో — దొడ్డి, లింగం లేదా స్థితి ప్రకారం వడపోండి, లేదా ట్యాగ్ లేదా పేరుతో వెతకండి.",
   "animals.filter.allBuckets": "అన్ని దొడ్లు",
   "animals.filter.allStatuses": "అన్ని స్థితులు",
   "animals.filter.bothSexes": "రెండు లింగాలు",
@@ -985,7 +985,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "animals.empty.filteredTitle": "ఈ ఫిల్టర్‌లకు సరిపోయే మేకలు లేవు.",
   "animals.empty.filteredDescription": "ఫిల్టర్‌లను తుడిచివేసి చూడండి.",
   "animals.empty.clearFilters": "ఫిల్టర్‌లు తుడిచివేయి",
-  "animals.empty.noneTitle": "ఇంకా మేకలు లేవు",
+  "animals.empty.noneActive": "ఇప్పుడు ఫారంలో మేకలు లేవు",
   "animals.empty.noneDescription": "మంద రిజిస్టర్ మొదలుపెట్టడానికి మొదటి మేకను చేర్చండి.",
   "animals.empty.addAnimal": "మేక చేర్చు",
 
@@ -1787,6 +1787,10 @@ const te: Partial<Record<MessageKey, string>> = {
   "serverErrors.quarantineNoRelease":
     "{tag} క్వారంటైన్ దొడ్డిలో ఉంది, కానీ దాని బ్యాచ్ విడుదల పని ఏదీ మిగిలి లేదు. ఇది నమోదు చేయాలంటే ముందు దాన్ని క్వారంటైన్ నుండి బయటకు మార్చాలి.",
   "serverErrors.tagReserved": "B12-01 లాంటి ట్యాగ్‌లు కొనుగోలు బ్యాచ్‌లకు మాత్రమే.",
+  "serverErrors.earTagRace":
+    "అదే సమయంలో మరో నమోదు ఈ చెవి ట్యాగ్ తీసుకుంది; ట్యాగ్‌లు సరిచూసి మళ్లీ సేవ్ చేయండి.",
+  "serverErrors.generatedTagRace":
+    "అదే సమయంలో మరో నమోదు ఈ బ్యాచ్ ట్యాగ్‌లు తీసుకుంది; మళ్లీ సేవ్ చేయండి.",
   "serverErrors.retainAsSireMale": "మగ మేకను మాత్రమే సంతానోత్పత్తికి ఉంచగలరు.",
   "serverErrors.sirePurposeMale": "మగ మేకల బ్యాచ్‌నే సంతానోత్పత్తి మేకపోతులుగా కొనగలరు.",
   "serverErrors.notAssigned": "ఈ పని మీకు కేటాయించలేదు.",
@@ -2829,12 +2833,13 @@ const te: Partial<Record<MessageKey, string>> = {
   "purchases.earTags.label": "చెవి ట్యాగ్‌లు (ఐచ్ఛికం, ఒక్కో లైన్‌కు ఒకటి)",
   "purchases.earTags.countMismatch":
     "సరిగ్గా {count} చెవి ట్యాగ్‌లు ఇవ్వండి (ఒక్కో మేకకు ఒకటి) — {got} ఇచ్చారు",
+  "purchases.earTags.countMismatch_one": "సరిగ్గా 1 చెవి ట్యాగ్ రాయండి, ఒక్కో మేకకు ఒకటి.",
+  "purchases.earTags.lineInvalid": "{line}వ లైన్: ట్యాబ్ లేదా కనిపించని అక్షరాన్ని తీసేయండి.",
   "purchases.earTags.pairing":
     "బరువులు రాసిన వరుసలోనే ట్యాగ్‌లు రాయండి: మొదటి బరువు మొదటి ట్యాగ్ ఉన్న మేకది.",
   "purchases.earTags.duplicate": "చెవి ట్యాగ్ {tag} రెండుసార్లు రాశారు. ఒక్కో మేకకు వేరే ట్యాగ్ ఉండాలి.",
   "purchases.earTags.taken": "చెవి ట్యాగ్ {tag} ఈ ఫారంలో ఇప్పటికే ఒక మేకకు ఉంది. ట్యాగ్ సరిచూడండి.",
   "purchases.earTags.lineTooLong": "లైను {line}: చెవి ట్యాగ్‌లో గరిష్టంగా {max} అక్షరాలు మాత్రమే ఉండాలి",
-  "purchases.earTags.needStubs": "చెవి ట్యాగ్‌లు నమోదు చేయడానికి మేక స్టబ్‌లు కావాలి",
   "purchases.autoTags.label": "ఖాళీగా వదిలితే యాప్ B{batch}-01, B{batch}-02 ... అని సంఖ్యలు ఇస్తుంది",
   "purchases.autoTags.batchNo": "<బ్యాచ్ నం.>",
   "purchases.form.review": "బ్యాచ్ సమీక్షించండి",
@@ -2881,7 +2886,6 @@ const te: Partial<Record<MessageKey, string>> = {
   "purchases.validation.priceMax": "మొత్తం ధర ₹1,000,000,000 మించకూడదు",
   "purchases.validation.moneyMin": "మొత్తం ₹0 లేదా కనీసం ₹0.005 ఉండాలి",
   "purchases.validation.notesMax": "గమనికలు {max} అక్షరాలు మించకూడదు",
-  "purchases.validation.weightsNeedStubs": "రాక బరువులు నమోదు చేయడానికి మేక స్టబ్‌లు కావాలి",
   "purchases.validation.weightsCount":
     "సరిగ్గా {count} బరువులు నమోదు చేయండి (ఒక్కో మేకకు ఒకటి) — {got} వచ్చాయి",
   "purchases.validation.weightLineRange":
@@ -3272,7 +3276,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "animals.filter.byBucket": "దొడ్డి ప్రకారం మేకలను ఫిల్టర్ చేయండి",
   "animals.filter.bySex": "లింగం ద్వారా మేకలను ఫిల్టర్ చేయండి",
   "animals.filter.byStatus": "స్థితి ద్వారా మేకలను ఫిల్టర్ చేయండి",
-  "animals.filter.searchAriaLabel": "ట్యాగ్ ద్వారా మేకలను వెతకండి",
+  "animals.filter.searchAriaLabel": "ట్యాగ్ లేదా పేరుతో మేకలను వెతకండి",
   "animals.create.title": "మేక చేర్చు",
   "animals.create.submit": "మేకను సేవ్ చేయండి",
   "animals.create.saving": "సేవ్ అవుతోంది…",

@@ -263,7 +263,6 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "purchases.earTags.duplicate",
   "purchases.earTags.taken",
   "purchases.earTags.lineTooLong",
-  "purchases.earTags.needStubs",
   "purchases.autoTags.label",
   "purchases.autoTags.batchNo",
   "serverErrors.tagReserved",
@@ -474,6 +473,17 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "kidding.validation.dateAfterWindowEstimated",
   "serverErrors.awaitsQuarantineRelease",
   "serverErrors.quarantineNoRelease",
+  // animals-fu-02: a batch of one goat's tag count, a pasted tag with a tab
+  // or hidden character, a batch's tag won by a concurrent save, the Animals
+  // list's search box (it finds a name too) and its list with no goat on the
+  // farm now.
+  "purchases.earTags.countMismatch_one",
+  "purchases.earTags.lineInvalid",
+  "serverErrors.earTagRace",
+  "serverErrors.generatedTagRace",
+  "animals.filter.searchAriaLabel",
+  "animals.pageDescription",
+  "animals.empty.noneActive",
 ];
 
 /** One thing the reviewer must look at in one row. */
@@ -665,6 +675,14 @@ const NEW_ANIMALS_FU_01 =
   "New in animals-fu-01 (the day-45 release names where each goat really goes: a doe bought " +
   "in kid to her pregnancy or kidding pen, a dam that kidded in quarantine and her kids to " +
   "Recovery); no native speaker has read it.";
+
+const NEW_ANIMALS_FU_02 =
+  "New in animals-fu-02 (the purchase form's ear tags and the Animals list's search and empty " +
+  "list); no native speaker has read it.";
+const CHANGED_ANIMALS_FU_02 =
+  "Changed in animals-fu-02: the Animals list's search box finds a goat by its tag or its name " +
+  "(GET /api/animals matches both), so it no longer says 'by tag' alone. No native speaker has " +
+  "read it.";
 
 const FEED_REORDER_FU_01 =
   "Shown under a Buy feed duty the app closed by itself, on the Farm Manager's Completed " +
@@ -1551,10 +1569,6 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
   { key: "purchases.earTags.taken", note: NEW_UI_BUG_05 },
   { key: "purchases.earTags.lineTooLong", note: NEW_UI_BUG_05 },
   {
-    key: "purchases.earTags.needStubs",
-    note: `${NEW_UI_BUG_05} Mirrors purchases.validation.weightsNeedStubs.`,
-  },
-  {
     key: "purchases.autoTags.label",
     watch: "సంఖ్యలు ఇస్తుంది",
     note:
@@ -2181,6 +2195,62 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       "use their word. ‘పూర్తయింది’ is the Done button's label (worker.complete): change this " +
       "sentence with it. 'తూకం వేయలేకపోతే' (could not weigh) sits beside బరువు (weight): check " +
       "that both read naturally.",
+  },
+  // ---- animals-fu-02: the purchase form's ear tags, the Animals list ----
+  {
+    key: "purchases.earTags.countMismatch_one",
+    watch: "రాయండి",
+    note:
+      `${NEW_ANIMALS_FU_02} Shown for a batch of one goat given more than one tag, in place of ` +
+      "purchases.earTags.countMismatch ('1 చెవి ట్యాగ్‌లు'). It says 'రాయండి' (write) where " +
+      "the plural sentence says 'ఇవ్వండి' (give): pick one verb for both.",
+  },
+  {
+    key: "purchases.earTags.lineInvalid",
+    watch: "కనిపించని అక్షరాన్ని",
+    note:
+      `${NEW_ANIMALS_FU_02} Shown when a tag line was pasted from a spreadsheet with its ` +
+      "weight after a tab (OSM-1, a tab, then 21.5 on one line), or carries another hidden " +
+      "character; {line} is the line number. The buyer must take from it 'put only the tag " +
+      "on this line; the weights go in their own box'. It writes '{line}వ లైన్' where " +
+      "purchases.earTags.lineTooLong writes 'లైను {line}': pick one form for both.",
+  },
+  {
+    key: "serverErrors.earTagRace",
+    watch: "మరో నమోదు",
+    note:
+      `${NEW_ANIMALS_FU_02} Shown when another save (an animal added, a kid's tag, another ` +
+      "batch) took one of this batch's ear tags in the same moment; nothing was saved. " +
+      "'మరో నమోదు' (another entry) stands for 'another save'. The buyer must take from it " +
+      "'check the tags, then press Confirm again'; the server then names a tag already used.",
+  },
+  {
+    key: "serverErrors.generatedTagRace",
+    watch: "బ్యాచ్ ట్యాగ్‌లు",
+    note:
+      `${NEW_ANIMALS_FU_02} The same for a batch left to number its goats B12-01 …: nothing ` +
+      "was saved, and pressing Confirm again gives the batch fresh numbers.",
+  },
+  {
+    key: "animals.filter.searchAriaLabel",
+    watch: "ట్యాగ్ లేదా పేరుతో",
+    note:
+      `${CHANGED_ANIMALS_FU_02} The search box's name for a screen reader; it said 'ట్యాగ్ ` +
+      "ద్వారా మేకలను వెతకండి'. Read it with animals.filter.searchPlaceholder.",
+  },
+  {
+    key: "animals.pageDescription",
+    watch: "ట్యాగ్ లేదా పేరుతో",
+    note: `${CHANGED_ANIMALS_FU_02} It ended 'లేదా ట్యాగ్‌తో వెతకండి'.`,
+  },
+  {
+    key: "animals.empty.noneActive",
+    watch: "ఇప్పుడు ఫారంలో",
+    note:
+      `${NEW_ANIMALS_FU_02} The Animals list's title when no goat is on the farm now (it said ` +
+      "'ఇంకా మేకలు లేవు', no animals yet), above an 'అన్ని స్థితులు' button that lists the " +
+      "goats sold, dead or culled. It must read 'none on the farm today', not 'the farm never " +
+      "had any'.",
   },
   {
     key: "serverErrors.sirePurposeMale",

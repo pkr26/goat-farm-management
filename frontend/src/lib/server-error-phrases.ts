@@ -322,10 +322,21 @@ export const TAG_RESERVED_DETAIL = "Tags like B12-01 are reserved for purchase b
 /** 422s from POST /api/purchases/new (backend services/purchases.py
  *  normalise_batch_ear_tags and create_purchase_batch, ui-bug-05): the batch's
  *  ear tags are the wrong number, or one is entered twice or already on the
- *  farm. The count and the tag are interpolated, so the shapes are pinned. */
-export const EAR_TAG_COUNT_PATTERN = /^Enter exactly (\d+) ear tags, one per goat — (\d+) given$/;
+ *  farm. The count and the tag are interpolated, so the shapes are pinned.
+ *  animals-fu-02: the count sentence is read as "ear tag" or "ear tags", and
+ *  a batch of one goat answers in the singular. */
+export const EAR_TAG_COUNT_PATTERN = /^Enter exactly (\d+) ear tags?, one per goat — (\d+) given$/;
 export const EAR_TAG_TWICE_PATTERN = /^Ear tag '(.+)' is entered twice$/;
 export const EAR_TAG_TAKEN_PATTERN = /^Ear tag '(.+)' already exists on this farm$/;
+
+/** 409s from POST /api/purchases/new (backend api/purchases.py
+ *  EAR_TAG_RACE_DETAIL and GENERATED_TAG_RACE_DETAIL, animals-fu-02): a tag
+ *  the batch was writing was won by a concurrent save, its ear tags or its
+ *  generated B12-01 numbers. Both carry the LIFECYCLE_CONFLICT family code,
+ *  whose "refresh and try again" would not say which. */
+export const EAR_TAG_RACE_DETAIL = "One of these ear tags was just used on this farm — please retry.";
+export const GENERATED_TAG_RACE_DETAIL =
+  "A generated animal tag already exists on this farm — please retry.";
 
 /** 422 from PATCH /api/animals/{id} (backend api/animals.py
  *  RETAIN_AS_SIRE_NEEDS_MALE_DETAIL, decision-7-extras): a female cannot be
@@ -436,6 +447,9 @@ const PHRASES: Record<string, Parameters<TFn>[0]> = {
   // ui-bug-05: a typed tag in the batches' B12-01 shape, on the add-animal,
   // kidding and batch forms.
   [TAG_RESERVED_DETAIL]: "serverErrors.tagReserved",
+  // animals-fu-02: a batch's tag won by a concurrent save.
+  [EAR_TAG_RACE_DETAIL]: "serverErrors.earTagRace",
+  [GENERATED_TAG_RACE_DETAIL]: "serverErrors.generatedTagRace",
   // decision-7-extras: only a male (or a batch of males) is kept for breeding.
   [RETAIN_AS_SIRE_NEEDS_MALE_DETAIL]: "serverErrors.retainAsSireMale",
   [SIRE_PURPOSE_NEEDS_MALES_DETAIL]: "serverErrors.sirePurposeMale",
@@ -450,6 +464,8 @@ const PHRASES: Record<string, Parameters<TFn>[0]> = {
 const PATTERN_PHRASES: ReadonlyArray<{
   test: RegExp;
   key: Parameters<TFn>[0];
+  /** The key for this match, when it depends on it (a count of one). */
+  keyFor?: (match: RegExpExecArray) => Parameters<TFn>[0];
   /** Catalog values taken from the match (the tag, a date). */
   vars?: (match: RegExpExecArray) => Record<string, string>;
 }> = [
@@ -478,6 +494,9 @@ const PATTERN_PHRASES: ReadonlyArray<{
   {
     test: EAR_TAG_COUNT_PATTERN,
     key: "purchases.earTags.countMismatch",
+    // animals-fu-02: one goat reads "1 ear tag".
+    keyFor: (match) =>
+      Number(match[1]) === 1 ? "purchases.earTags.countMismatch_one" : "purchases.earTags.countMismatch",
     vars: (match) => ({ count: match[1], got: match[2] }),
   },
   {
@@ -541,7 +560,10 @@ function specificServerError(
   if (exact !== undefined) return t(exact);
   for (const pattern of PATTERN_PHRASES) {
     const match = pattern.test.exec(detail);
-    if (match) return pattern.vars ? t(pattern.key, pattern.vars(match)) : t(pattern.key);
+    if (match) {
+      const key = pattern.keyFor ? pattern.keyFor(match) : pattern.key;
+      return pattern.vars ? t(key, pattern.vars(match)) : t(key);
+    }
   }
   return null;
 }
