@@ -165,7 +165,8 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "breeding.ultrasound.descriptionSemen",
   // breeding-01: a pregnancy from an off-farm or unrecorded service (a doe
   // bought already pregnant), its kidding window and the profile's link.
-  "breeding.sire.offFarmNamed",
+  // (breeding-fu-02 replaced its named off-farm sire, breeding.sire.offFarmNamed,
+  // with breeding.sire.notInRecords, below.)
   "kidding.dialog.estimatedWindow",
   "animalDetail.breeding.recordPregnancy",
   "breeding.pregnancy.open",
@@ -461,6 +462,18 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "breeding.pregnancy.youngDoeConfirm",
   "breeding.pregnancy.youngDoeChecked",
   "breeding.loss.estimatedWindow",
+  // breeding-fu-02: the Add-breeding hint for a date past the candidates'
+  // window, a sire the app has no record of, an estimated pregnancy whose
+  // expected kidding has passed, its kidding window's refusal, and the
+  // quarantine refusals of a dam waiting for her batch's release.
+  // (breeding.form.chooseMaleTitleOnDate and breeding.pregnancy.sireOffFarm,
+  // changed here, are listed above.)
+  "breeding.form.dateAsOfOld",
+  "breeding.sire.notInRecords",
+  "breeding.pregnancy.preview.ekdPassed",
+  "kidding.validation.dateAfterWindowEstimated",
+  "serverErrors.awaitsQuarantineRelease",
+  "serverErrors.quarantineNoRelease",
 ];
 
 /** One thing the reviewer must look at in one row. */
@@ -641,6 +654,12 @@ const NEW_BREEDING_FU_01 =
   "New in breeding-fu-01 (the owner names the real herd sire of a pregnancy recorded from an " +
   "estimated service date, and its loss can be recorded for as long as its kidding); no " +
   "native speaker has read it.";
+
+const NEW_BREEDING_FU_02 =
+  "New in breeding-fu-02 (the breeding and kidding pages say what their lists and windows " +
+  "really do, and the quarantine refusals of a doe bought in kid read in Telugu); no native " +
+  "speaker has read it.";
+const CHANGED_BREEDING_FU_02 = "Changed in breeding-fu-02; no native speaker has read it.";
 
 const NEW_ANIMALS_FU_01 =
   "New in animals-fu-01 (the day-45 release names where each goat really goes: a doe bought " +
@@ -1399,7 +1418,15 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       "'వర్క్‌ఫ్లో రికార్డులు' is still English.",
   },
   { key: "breeding.form.dateAsOfHint", note: NEW_BREEDING_02 },
-  { key: "breeding.form.chooseMaleTitleOnDate", note: NEW_BREEDING_02 },
+  {
+    key: "breeding.form.chooseMaleTitleOnDate",
+    watch: "జతకు",
+    note:
+      `${CHANGED_BREEDING_FU_02} It said '{date}న మందలో ఉన్న {noun}ను ఎంచుకోండి' (the buck ` +
+      "who was in the herd on {date}), but the list's pens are judged on today: it is now " +
+      "'choose a buck for the service (జత) on {date}'. 'జత' (the service, bred) follows " +
+      "breeding.ultrasound.ceilingHint.",
+  },
   { key: "breeding.form.departedBuckCleared", note: NEW_BREEDING_02 },
   { key: "picker.candidates.departedSuffix", note: NEW_BREEDING_02 },
   { key: "serverErrors.sireLeftHerd", note: NEW_BREEDING_02 },
@@ -1916,6 +1943,75 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       "never kids): confirm the crew says it, or give their word. 'అసలు చూడి కాకపోతే' must " +
       "read as 'if she was never really pregnant'. 'చూడి' (pregnant) follows " +
       "breeding.pregnancy.open and 'జత' (bred) taskGen.pregnancy_check.",
+  },
+  // ---- breeding-fu-02: lists, windows and quarantine refusals that say what they do ----
+  {
+    key: "breeding.form.dateAsOfOld",
+    watch: "మేకపోతును",
+    note:
+      `${NEW_BREEDING_FU_02} Replaces breeding.form.dateAsOfHint under the breeding date ` +
+      "when the date is more than {days} (200) days ago: the doe and buck lists then show " +
+      "today's goats, and a buck sold, culled or dead since is not in them. It says " +
+      "'లిస్టుల్లో' and 'మేకపోతు' where the hint it replaces says 'జాబితాలు' and the form's " +
+      "labels 'మగ మేక' (breeding.noun.male): pick one word for each.",
+  },
+  {
+    key: "breeding.sire.notInRecords",
+    watch: "రికార్డుల్లో లేని",
+    note:
+      `${NEW_BREEDING_FU_02} The register's sire for a pregnancy recorded with no herd buck ` +
+      "and a note: an off-farm buck, or the farm's own buck sold before the app was set up. " +
+      "{note} is the owner's own words. It replaces 'బయటి {noun}: {note}' (an outside buck), " +
+      "which was wrong for the farm's old buck; with no note the register still says " +
+      "breeding.sire.offFarm ('బయటి మగ మేక').",
+  },
+  {
+    key: "breeding.pregnancy.sireOffFarm",
+    watch: "యాప్‌లో లేనిది",
+    note:
+      `${CHANGED_BREEDING_FU_02} The choice for a buck with no record in the app: the ` +
+      "seller's or a neighbour's buck, or a farm buck sold before go-live. It said " +
+      "'బయటి {noun} (అమ్మినవారిది లేదా పక్కవారిది)'.",
+  },
+  {
+    key: "breeding.pregnancy.preview.ekdPassed",
+    watch: "గడువు మీరినట్టు",
+    note:
+      `${NEW_BREEDING_FU_02} Shown under the expected kidding date when it has already ` +
+      "passed (a doe bought late in pregnancy, or recorded late): her kidding duty (taskGen." +
+      "kidding_due) is dated on it and is overdue at once. The crew must take from it 'watch " +
+      "her closely, she can kid any day', not 'something is wrong with the record'. ఈత " +
+      "(kidding) follows kidding.header.record; the rest of this preview says ప్రసవం.",
+  },
+  {
+    key: "kidding.validation.dateAfterWindowEstimated",
+    watch: "నిర్ధారించిన {days} రోజులు",
+    note:
+      `${NEW_BREEDING_FU_02} The kidding form's refusal for a doe bought in kid (an ` +
+      "estimated service date) when the date is after {date}: {days} (200) days after her " +
+      "pregnancy was confirmed, or today, whichever is sooner. 'గర్భం నిర్ధారించిన {days} " +
+      "రోజులు' must read as '200 days after the pregnancy was confirmed'; if it does not, an " +
+      "option is 'గర్భం నిర్ధారించిన రోజు నుండి {days} రోజులు'. It says ఈత where the " +
+      "rest of the form says ప్రసవం (kidding.noun.parturition).",
+  },
+  {
+    key: "serverErrors.awaitsQuarantineRelease",
+    watch: "విడుదల పని",
+    note:
+      `${NEW_BREEDING_FU_02} Shown on the duty board, the tablet and the breeding page when ` +
+      "a doe that kidded in her purchase quarantine is weaned, her weaning duty skipped, or a " +
+      "new pregnancy recorded for her, before her batch's day-45 release. The crew must take " +
+      "from it 'do the batch's release duty first', not 'wait'. 'విడుదల పని' (the release " +
+      "duty) follows serverErrors.inQuarantine.",
+  },
+  {
+    key: "serverErrors.quarantineNoRelease",
+    watch: "మిగిలి లేదు",
+    note:
+      `${NEW_BREEDING_FU_02} Shown when a pregnancy or a kidding is recorded for a doe in ` +
+      "the quarantine pen that no batch release will move (a home-bred doe isolated there): " +
+      "{tag} is her tag. It must read 'she has to be moved out of the quarantine pen first', " +
+      "and 'క్వారంటైన్ దొడ్డిలో' follows serverErrors.inQuarantinePen.",
   },
   // ---- breeding-fu-01: the herd sire of record; a loss as long as a kidding ----
   {

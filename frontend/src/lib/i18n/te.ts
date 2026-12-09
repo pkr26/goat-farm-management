@@ -1782,6 +1782,10 @@ const te: Partial<Record<MessageKey, string>> = {
   "serverErrors.sireLeftHerd":
     "{tag} {date}న మంద నుండి వెళ్లిపోయింది. ఆ రోజు కంటే ముందు తేదీ ఉన్న సంతానోత్పత్తులు మాత్రమే దాని పేరు మీద నమోదు చేయవచ్చు: సంతానోత్పత్తి తేదీ సరిచూడండి, లేదా సంతానోత్పత్తికి వాడిన మగ మేకను ఎంచుకోండి.",
   "serverErrors.sireNotInHerd": "అంచనా సంభోగం తేదీన {tag} మందలో లేదు.",
+  "serverErrors.awaitsQuarantineRelease":
+    "ఈ మేక తన బ్యాచ్ క్వారంటైన్ విడుదల కోసం వేచి ఉంది; ముందు విడుదల పని పూర్తి చేయండి.",
+  "serverErrors.quarantineNoRelease":
+    "{tag} క్వారంటైన్ దొడ్డిలో ఉంది, కానీ దాని బ్యాచ్ విడుదల పని ఏదీ మిగిలి లేదు. ఇది నమోదు చేయాలంటే ముందు దాన్ని క్వారంటైన్ నుండి బయటకు మార్చాలి.",
   "serverErrors.tagReserved": "B12-01 లాంటి ట్యాగ్‌లు కొనుగోలు బ్యాచ్‌లకు మాత్రమే.",
   "serverErrors.retainAsSireMale": "మగ మేకను మాత్రమే సంతానోత్పత్తికి ఉంచగలరు.",
   "serverErrors.sirePurposeMale": "మగ మేకల బ్యాచ్‌నే సంతానోత్పత్తి మేకపోతులుగా కొనగలరు.",
@@ -3400,7 +3404,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "breeding.sire.notRecorded": "నమోదు కాలేదు",
   "breeding.sire.offFarm": "బయటి {noun}",
   "breeding.sire.offFarmPhrase": "బయటి {noun}",
-  "breeding.sire.offFarmNamed": "బయటి {noun}: {note}",
+  "breeding.sire.notInRecords": "రికార్డుల్లో లేని {noun}: {note}",
   "breeding.actions.scanPlanned": "స్కాన్ ప్రణాళిక {date}",
   "breeding.actions.recordLoss": "నష్టం నమోదు చేయండి",
   "breeding.deepLink.notAwaiting":
@@ -3430,7 +3434,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "breeding.form.chooseFemaleTitle": "సంతానోత్పత్తికి సిద్ధమైన {noun}ను ఎంచుకోండి",
   "breeding.form.selectMalePlaceholder": "{noun} ఎంచుకోండి",
   "breeding.form.chooseMaleTitle": "సక్రియ {noun}ను ఎంచుకోండి",
-  "breeding.form.chooseMaleTitleOnDate": "{date}న మందలో ఉన్న {noun}ను ఎంచుకోండి",
+  "breeding.form.chooseMaleTitleOnDate": "{date}న జతకు ఒక {noun}ను ఎంచుకోండి",
   "breeding.form.methodLabel": "పద్ధతి *",
   "breeding.form.methodAria": "సంతానోత్పత్తి పద్ధతి",
   "breeding.form.methodNaturalHint": "మంద {noun}",
@@ -3444,6 +3448,8 @@ const te: Partial<Record<MessageKey, string>> = {
   "breeding.form.dateLabel": "సంతానోత్పత్తి తేదీ *",
   "breeding.form.dateAsOfHint":
     "ముందుగా ఈ తేదీని ఎంచుకోండి: కింది జాబితాలు ఆ రోజు ప్రకారం చూపిస్తాం, కాబట్టి తర్వాత అమ్మిన, తొలగించిన లేదా చనిపోయిన {noun}ను అది మంద నుండి వెళ్లిపోక ముందు జరిగిన సంతానోత్పత్తికి ఎంచుకోవచ్చు.",
+  "breeding.form.dateAsOfOld":
+    "{days} రోజుల కంటే పాత తేదీకి లిస్టుల్లో ఈ రోజు ఉన్న మేకలే కనిపిస్తాయి; మంద నుండి వెళ్లిపోయిన మేకపోతును ఎంచుకోలేరు.",
   "breeding.form.departedBuckCleared":
     "మీరు ఎంచుకున్న {noun} ఈ తేదీ నాటికే మంద నుండి వెళ్లిపోయింది, అందుకే దాన్ని తీసేశాం. ఈ తేదీన సంతానోత్పత్తికి వాడిన {noun}ను ఎంచుకోండి.",
   "breeding.form.saving": "సేవ్ చేస్తోంది…",
@@ -3544,10 +3550,11 @@ const te: Partial<Record<MessageKey, string>> = {
   "breeding.pregnancy.preview.staysInQuarantine": "ఇది క్వారంటైన్‌లోనే ఉంటుంది. దాని బ్యాచ్ విడుదల అయినప్పుడు, అప్పటి చూడి రోజుకు తగిన గర్భం దొడ్డికి వెళ్తుంది.",
   "breeding.pregnancy.preview.movesTo": "ఇది ఇప్పుడే {bucket} దొడ్డికి మారుతుంది.",
   "breeding.pregnancy.preview.duties": "ప్రసవానికి ముందు పనులు (ET+TT టీకా, జనన కిట్, ప్రసవ గమనింపు) జోడించబడతాయి; ఏదీ ఈరోజు కంటే ముందు తేదీతో ఉండదు.",
+  "breeding.pregnancy.preview.ekdPassed": "దీని అంచనా ఈత తేదీ ({date}) దాటిపోయింది; ఈత పని గడువు మీరినట్టు కనిపిస్తుంది.",
   "breeding.pregnancy.kidCountLabel": "గుర్తించిన పిల్లలు",
   "breeding.pregnancy.kidCountUnknown": "తెలియదు",
   "breeding.pregnancy.sireLabel": "ఏ మగ మేకతో సంభోగం అయింది? *",
-  "breeding.pregnancy.sireOffFarm": "బయటి {noun} (అమ్మినవారిది లేదా పక్కవారిది)",
+  "breeding.pregnancy.sireOffFarm": "బయటి {noun}, లేదా యాప్‌లో లేనిది",
   "breeding.pregnancy.sireHerd": "మన మంద {noun} (యజమాని మాత్రమే)",
   "breeding.pregnancy.sireNoteLabel": "{noun} గురించి (ఐచ్ఛికం)",
   "breeding.pregnancy.sireNotePlaceholder": "ఉదా: అమ్మినవారి నల్ల మగ మేక",
@@ -3695,6 +3702,8 @@ const te: Partial<Record<MessageKey, string>> = {
   "kidding.validation.dateBeforeWindow": "{parturition} తేదీ {date} కంటే ముందు ఉండకూడదు",
   "kidding.validation.dateAfterWindow":
     "{parturition} తేదీ {date} తర్వాత ఉండకూడదు (గర్భకాలం {days} రోజులు మించింది)",
+  "kidding.validation.dateAfterWindowEstimated":
+    "ఈత తేదీ {date} తర్వాత ఉండకూడదు: గర్భం నిర్ధారించిన {days} రోజులు, లేదా ఈ రోజు.",
 
   "worker.noPermission.title": "ఈ ఖాతాకు పనుల అనుమతి లేదు",
   "worker.noPermission.description":

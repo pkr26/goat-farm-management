@@ -52,6 +52,7 @@ from ._common import (
 )
 from .animals import (
     ORPHANED_QUARANTINE_KIDS_SKIP_REASON,
+    AwaitsQuarantineReleaseError,
     awaits_batch_release,
     born_in_quarantine_clause,
     bucket_transition_error,
@@ -67,6 +68,15 @@ from .health_rounds import add_released_animals_to_open_rounds
 # Namespace for the per-farm manual-duty-queue mutex. Advisory lock keys are
 # global to the database, so every acquisition of this counter must pass it.
 MANUAL_TASK_QUEUE_LOCK_NAMESPACE = 4711
+
+
+# breeding-fu-02: the weaning duty of a dam that kidded in her purchase
+# quarantine, completed before her batch's release. The API sends it with the
+# reason AWAITS_QUARANTINE_RELEASE; lib/server-error-phrases.ts pins it
+# byte-exact for a path that drops the reason.
+WEANING_AWAITS_QUARANTINE_RELEASE_DETAIL = (
+    "The dam is waiting for her batch's quarantine release; complete the release first"
+)
 
 
 class ManualTaskCapacityError(ValueError):
@@ -922,10 +932,7 @@ async def complete_task(
             # in the quarantine pen by override has no release coming: her
             # weaning runs as before, moving her RECOVERY kids to their pens
             # and leaving her where she is.
-            raise ValueError(
-                "The dam and her kids are still in quarantine — complete the batch's "
-                "quarantine release first"
-            )
+            raise AwaitsQuarantineReleaseError(WEANING_AWAITS_QUARANTINE_RELEASE_DETAIL)
         weaning_kids = [
             animal
             for animal in affected_animals

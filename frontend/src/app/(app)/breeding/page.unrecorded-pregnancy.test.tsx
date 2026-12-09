@@ -322,9 +322,12 @@ describe("BreedingPage — pregnancy from an off-farm or unrecorded service", ()
     expect(badges[0]).toHaveTextContent(translate("en", "breeding.pregnancy.estimatedBadge"));
     const sires = screen.getAllByTestId("breeding-sire");
     expect(sires[0]).toHaveAttribute("data-sire-kind", "offFarm");
+    // breeding-fu-02: a named sire the app has no record of (an off-farm
+    // buck, or a farm buck sold before go-live) is "not in records".
     expect(sires[0]).toHaveTextContent(
-      `${translate("en", "breeding.sire.offFarmNamed", { noun: "buck", note: "Seller's black buck" })} · Osmanabadi`,
+      `${translate("en", "breeding.sire.notInRecords", { noun: "Buck", note: "Seller's black buck" })} · Osmanabadi`,
     );
+    expect(sires[0]).toHaveTextContent("Buck not in records: Seller's black buck · Osmanabadi");
   });
 
   it("opens from the animal profile's link with the doe chosen", async () => {

@@ -81,7 +81,11 @@ Leaving the herd does not erase what a sire did before it: a buck's herd status 
 on the service date, so services dated **before** the day he was sold, culled or died stay
 recordable when they are entered late, with their true dates (the breeding form lists him
 for such a date, labelled with the day he left, and his kids still carry him as sire). A
-service dated on or after that day is refused with that date. A hold he still carries
+service dated on or after that day is refused with that date; the form takes him off when
+the date reaches his exit and puts him back if it moves back before it (breeding-fu-02).
+The lists follow the date only within the 200 days the candidates can be judged on: for an
+older date they show today's animals and the form says so, and with no doe breeding-ready
+today the form stays open so an earlier date can be chosen. A hold he still carries
 blocks such a service only if it began on or before the service date (the day the hold was
 placed, or the date of the health event that recorded the suspicion, whichever is earlier).
 The hold runs from the first suspicion after its last clearance: a later suspicion recorded
@@ -106,7 +110,9 @@ from an **estimated service date** (the breeding page's "Bought pregnant / off-f
 dialog, or the doe's profile, turns the service date, the seller's "months pregnant", an
 expected kidding date or a scan's foetal age into that date). The record keeps `method`
 NATURAL with `service_origin` EXTERNAL and no herd buck (an optional note and breed say
-what is known of the off-farm buck), or, owner only, HERD with a herd buck of any status
+what is known of a buck the app has no record of: an off-farm buck, or a farm buck sold
+before go-live; the register shows a named one as "Buck not in records: <note>",
+breeding-fu-02), or, owner only, HERD with a herd buck of any status
 when an existing herd is onboarded; `service_date_estimated` is true either way. The
 expected kidding is the estimate + 150 days and the confirmation day is its scan date.
 The owner names the herd sire from every male of the farm born before the estimate and in
@@ -130,7 +136,11 @@ Idempotency-Key, so a retry replays the first record instead of a 409.
   before the confirmation and no more than 200 days ago; the confirmation cannot predate
   her purchase. A doe in QUARANTINE with no batch release pending (one without a batch,
   say a home-bred doe the owner isolated there) is moved out first, and one that kidded
-  in quarantine is recorded again only after her batch's release.
+  in quarantine is recorded again only after her batch's release (409 with the reason
+  `AWAITS_QUARANTINE_RELEASE`, breeding-fu-02). The animal profile offers the link for a
+  doe in QUARANTINE only while her batch's release is pending (`awaits_batch_release` on
+  `GET /api/animals/{id}`). When her expected kidding has already passed, the dialog's
+  preview says her kidding-due duty opens overdue.
 - **Placement.** Outside quarantine she moves at once to the pen of her gestation day:
   `PREGNANCY_EARLY` before day 100, `PREGNANCY_LATE` to day 134, `DELIVERY` from day 135.
   In quarantine she stays until her batch's day-45 release, which places her the same way
@@ -146,12 +156,15 @@ Idempotency-Key, so a retry replays the first record instead of a 409.
   from the estimate, and so does her loss window (`mark_aborted` and
   `ck_breeding_loss_within_max_gestation`, breeding-fu-01): a loss is accepted for as long
   as a kidding is, and the Record loss dialog caps her date at the earlier of today and
-  the confirmation + 200. A dam in her purchase quarantine, its release still pending, kids
+  the confirmation + 200. The kidding dialog gives that same last day and refuses a later
+  one in those terms (breeding-fu-02). A dam in her purchase quarantine, its release still pending, kids
   there: she stays, her kids are born into
   `QUARANTINE` (with her as dam, no sire unless an owner named a herd buck, and no purchase
   batch, so the batch's protocol doses never reach them), and the batch release moves her
   and them to `RECOVERY`, where her weaning or postpartum duty takes over (neither can be
-  completed or skipped while she still waits for the release). A dam in the quarantine pen
+  completed or skipped while she still waits for the release: 409 with the reason
+  `AWAITS_QUARANTINE_RELEASE`, which the board and the tablet read as "complete the
+  release first", breeding-fu-02). A dam in the quarantine pen
   with no release pending (a home-bred doe the owner isolated there) is not such a dam:
   she is moved out before she kids, and her weaning and postpartum duties keep the
   ordinary rules (the weaning moves her `RECOVERY` kids to their pens and leaves her
@@ -176,8 +189,8 @@ Idempotency-Key, so a retry replays the first record instead of a 409.
   bought (`born_in_quarantine_clause` in `backend/app/services/animals.py`).
 - **Counting.** Estimated and off-farm rows stay out of the conception and first-cycle
   rates (dashboard reports, owner benchmarks), the buck's open-service count, the
-  simulation's conception and gestation-length calibration and the purchase-date
-  chronology (an estimate before her purchase does not freeze a purchase-date
+  simulation's conception and gestation-length calibration (which needs five observed
+  herd services of its own, breeding-fu-02) and the purchase-date chronology (an estimate before her purchase does not freeze a purchase-date
   correction). Her kidding, parity and litter count as usual, and a confirmed off-farm
   pregnancy ends a run of failed herd services like any conception. The register marks
   the date "Estimated date".

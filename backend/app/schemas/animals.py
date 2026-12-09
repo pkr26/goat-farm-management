@@ -399,6 +399,12 @@ class AnimalProfileOut(BaseModel):
     breedings_total: int
     breedings_offset: int
     history_limit: int
+    # breeding-fu-02: True for an animal in QUARANTINE whose purchase batch's
+    # day-45 release is still pending (services.animals.awaits_batch_release).
+    # Only such a doe can be recorded pregnant there (a doe in the quarantine
+    # pen with no release coming is moved out first), so the profile offers
+    # the pregnancy link for a quarantined doe only when this is true.
+    awaits_batch_release: bool = False
 
 
 from .health import HealthEventOut  # noqa: E402

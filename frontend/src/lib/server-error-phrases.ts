@@ -124,6 +124,10 @@ function reasonSentence(t: TFn, context: ServerErrorContext): string | null {
       return t("serverErrors.ownerDeleteBlocked");
     case "ET_REPEAT":
       return etRepeatSentence(t, params);
+    // breeding-fu-02: a dam that kidded in her purchase quarantine waits for
+    // her batch's release (her weaning, its skip, a new pregnancy).
+    case "AWAITS_QUARANTINE_RELEASE":
+      return t("serverErrors.awaitsQuarantineRelease");
     default:
       return null;
   }
@@ -338,6 +342,26 @@ export const SIRE_PURPOSE_NEEDS_MALES_DETAIL =
 export const SIRE_PURPOSE_NEEDS_MALES_PATTERN =
   /(?:^|Value error, )Only a batch of males can be bought as breeding bucks\./;
 
+/** 409s for a dam that kidded in her purchase quarantine, before her batch's
+ *  release (breeding-fu-02): POST /api/tasks/{id}/complete on her weaning duty
+ *  (backend services/tasks.py WEANING_AWAITS_QUARANTINE_RELEASE_DETAIL) and
+ *  POST /api/tasks/{id}/skip on it (api/tasks.py). Both carry the reason
+ *  AWAITS_QUARANTINE_RELEASE, which comes first; the details are pinned for a
+ *  path that drops it. */
+export const WEANING_AWAITS_QUARANTINE_RELEASE_DETAIL =
+  "The dam is waiting for her batch's quarantine release; complete the release first";
+const SKIP_AWAITS_QUARANTINE_RELEASE_DETAIL =
+  "This duty moves the dam and her kids on after their quarantine release; complete it once they are released";
+
+/** 409s from POST /api/breeding/unrecorded-service and POST /api/kidding
+ *  (backend services/breeding.py record_unrecorded_service_pregnancy and
+ *  services/kidding.py record_kidding, breeding-01): a doe in the quarantine
+ *  pen with no purchase-batch release pending (a home-bred doe isolated
+ *  there) is moved out before a pregnancy or a kidding is recorded for her.
+ *  The tag is interpolated, so the shape is pinned (breeding-fu-02). */
+export const QUARANTINE_NO_RELEASE_PATTERN =
+  /^(.+) is in quarantine with no purchase-batch release pending — move her out of quarantine (?:first, then record the pregnancy|before recording the kidding)$/;
+
 /** 422 from POST /api/health/rounds/{id}/start (backend services/health_rounds.py
  *  ROUND_HAS_NO_MEMBERS_DETAIL): nobody the round's rule admits is on the farm. */
 const ROUND_HAS_NO_MEMBERS_DETAIL =
@@ -415,6 +439,9 @@ const PHRASES: Record<string, Parameters<TFn>[0]> = {
   // decision-7-extras: only a male (or a batch of males) is kept for breeding.
   [RETAIN_AS_SIRE_NEEDS_MALE_DETAIL]: "serverErrors.retainAsSireMale",
   [SIRE_PURPOSE_NEEDS_MALES_DETAIL]: "serverErrors.sirePurposeMale",
+  // breeding-fu-02: the dam's weaning, or its skip, before her batch's release.
+  [WEANING_AWAITS_QUARANTINE_RELEASE_DETAIL]: "serverErrors.awaitsQuarantineRelease",
+  [SKIP_AWAITS_QUARANTINE_RELEASE_DETAIL]: "serverErrors.awaitsQuarantineRelease",
 };
 
 // Pinned sentence shapes that interpolate a value (an animal's tag), checked
@@ -465,6 +492,12 @@ const PATTERN_PHRASES: ReadonlyArray<{
   },
   // decision-7-extras: the batch form's purpose, refused for a female batch.
   { test: SIRE_PURPOSE_NEEDS_MALES_PATTERN, key: "serverErrors.sirePurposeMale" },
+  // breeding-fu-02: a doe in the quarantine pen with no release coming.
+  {
+    test: QUARANTINE_NO_RELEASE_PATTERN,
+    key: "serverErrors.quarantineNoRelease",
+    vars: (match) => ({ tag: match[1] }),
+  },
   // health-fu-03: the ET-repeat refusal without its reason (the reason's
   // sentence comes first); the animals and their ISO dates as sent.
   {

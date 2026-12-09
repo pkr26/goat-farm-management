@@ -1620,7 +1620,10 @@ async def test_profile_happy_structure(client: httpx.AsyncClient) -> None:
         "breedings_total",
         "breedings_offset",
         "history_limit",
+        # breeding-fu-02: whether a quarantined doe waits for her batch's release.
+        "awaits_batch_release",
     }
+    assert profile["awaits_batch_release"] is False
     assert profile["animal"]["id"] == animal["id"]
     assert profile["kids"] == []
     assert profile["kids_total"] == 0

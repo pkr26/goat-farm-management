@@ -50,7 +50,12 @@ from ._common import (
     _pending_tasks_for,
     _schedule_rebreed,
 )
-from .animals import awaits_batch_release, move_animal, pending_batch_release_clause
+from .animals import (
+    AwaitsQuarantineReleaseError,
+    awaits_batch_release,
+    move_animal,
+    pending_batch_release_clause,
+)
 from .health import (
     ET_COURSE_BOOSTER_MIN_GAP_DAYS,
     ET_REPEAT_WINDOW_DAYS,
@@ -1726,8 +1731,9 @@ async def record_unrecorded_service_pregnancy(
     if doe.current_bucket == Bucket.QUARANTINE.value and await _kidded_since_purchase(db, doe):
         # She kidded during her quarantine: her batch's release takes her (and
         # her kids) to RECOVERY, whose weaning or postpartum duty is her way
-        # on. A new pregnancy is recorded after that release.
-        raise ValueError(
+        # on. A new pregnancy is recorded after that release (breeding-fu-02:
+        # the API names the release with AWAITS_QUARANTINE_RELEASE).
+        raise AwaitsQuarantineReleaseError(
             f"{doe.tag_number} kidded during her quarantine — record a new pregnancy after "
             "her batch's quarantine release"
         )

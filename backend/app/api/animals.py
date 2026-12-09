@@ -96,6 +96,7 @@ from ..services import (
 # batch-duty sweep can run beside the per-animal one and the status sweep can
 # close a never-scanned service.
 from ..services.animals import (
+    awaits_batch_release,
     bucket_transition_refusal,
     canonicalize_breed,
     pending_batch_release_clause,
@@ -921,6 +922,9 @@ async def animal_profile(
         breedings_total=breedings_total,
         breedings_offset=breedings_offset,
         history_limit=history_limit,
+        # breeding-fu-02: a plain read for the page's pregnancy link; the
+        # record route re-checks it under the doe's row lock.
+        awaits_batch_release=await awaits_batch_release(db, animal),
     )
 
 

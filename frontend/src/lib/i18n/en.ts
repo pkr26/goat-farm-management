@@ -1913,6 +1913,14 @@ const en = {
   // breeding-fu-01: a herd buck named for a pregnancy from an estimated
   // service date who was not in the herd on that date.
   "serverErrors.sireNotInHerd": "{tag} was not in the herd on the estimated service date.",
+  // breeding-fu-02: a dam that kidded in her purchase quarantine waits for her
+  // batch's release (weaning, its skip, a new pregnancy); a doe in the
+  // quarantine pen with no release coming leaves it before a pregnancy or a
+  // kidding is recorded.
+  "serverErrors.awaitsQuarantineRelease":
+    "This doe is waiting for her batch's quarantine release; complete the release first.",
+  "serverErrors.quarantineNoRelease":
+    "{tag} is in the quarantine pen with no batch release pending. She must be moved out of quarantine before this can be recorded.",
   // ui-bug-05: a typed tag in a purchase batch's B12-01 shape (an animal, a
   // kid, a batch's ear tags).
   "serverErrors.tagReserved": "Tags like B12-01 are reserved for purchase batches.",
@@ -3559,7 +3567,9 @@ const en = {
   "breeding.sire.notRecorded": "not recorded",
   "breeding.sire.offFarm": "Off-farm {noun}",
   "breeding.sire.offFarmPhrase": "an off-farm {noun}",
-  "breeding.sire.offFarmNamed": "Off-farm {noun}: {note}",
+  // breeding-fu-02: the note names a buck the app has no record of: an
+  // off-farm buck, or one of the farm's sold before go-live.
+  "breeding.sire.notInRecords": "{noun} not in records: {note}",
   "breeding.actions.scanPlanned": "Scan planned {date}",
   "breeding.actions.recordLoss": "Record loss",
   "breeding.deepLink.notAwaiting":
@@ -3591,7 +3601,8 @@ const en = {
   "breeding.form.chooseMaleTitle": "Choose an active {noun}",
   // breeding-02: the buck picker for an earlier service date lists bucks in
   // the herd on that day, including one sold, culled or dead since.
-  "breeding.form.chooseMaleTitleOnDate": "Choose a {noun} who was in the herd on {date}",
+  // breeding-fu-02: titled by the service, since the pen is judged on today.
+  "breeding.form.chooseMaleTitleOnDate": "Choose a {noun} for a service on {date}",
   "breeding.form.methodLabel": "Method *",
   "breeding.form.methodAria": "Breeding method",
   "breeding.form.methodNaturalHint": "Herd {noun}",
@@ -3605,6 +3616,10 @@ const en = {
   "breeding.form.dateLabel": "Breeding date *",
   "breeding.form.dateAsOfHint":
     "Pick this date first: the lists below are checked on it, so a {noun} sold, culled or dead since can still be picked for a service before he left the herd.",
+  // breeding-fu-02: past the {days}-day window the server judges candidates
+  // on, the lists are today's.
+  "breeding.form.dateAsOfOld":
+    "For a date more than {days} days ago the lists show today's animals; a buck who has left cannot be picked.",
   "breeding.form.departedBuckCleared":
     "The {noun} you picked had left the herd by this date, so he was taken off. Pick the {noun} who served on this date.",
   "breeding.form.saving": "Saving…",
@@ -3716,10 +3731,13 @@ const en = {
   "breeding.pregnancy.preview.staysInQuarantine": "She stays in quarantine. When her batch is released she goes to the pregnancy pen for her day of pregnancy then.",
   "breeding.pregnancy.preview.movesTo": "She moves to the {bucket} pen now.",
   "breeding.pregnancy.preview.duties": "Her pre-kidding duties (ET+TT vaccine, birthing kit, kidding watch) are added; none is dated before today.",
+  // breeding-fu-02: her kidding-due duty keeps her expected kidding date.
+  "breeding.pregnancy.preview.ekdPassed": "Her expected kidding date ({date}) has passed; the kidding-due duty shows as overdue.",
   "breeding.pregnancy.kidCountLabel": "Kids detected",
   "breeding.pregnancy.kidCountUnknown": "Not known",
   "breeding.pregnancy.sireLabel": "Which buck covered her? *",
-  "breeding.pregnancy.sireOffFarm": "An off-farm {noun} (the seller's or a neighbour's)",
+  // breeding-fu-02: also a farm buck the app has no record of (sold before go-live).
+  "breeding.pregnancy.sireOffFarm": "An off-farm {noun}, or one not in the app",
   "breeding.pregnancy.sireHerd": "Our herd {noun} (owner only)",
   "breeding.pregnancy.sireNoteLabel": "About the {noun} (optional)",
   "breeding.pregnancy.sireNotePlaceholder": "e.g. the seller's black buck",
@@ -3871,6 +3889,10 @@ const en = {
   "kidding.validation.dateBeforeWindow": "{parturition} date cannot be before {date}",
   "kidding.validation.dateAfterWindow":
     "{parturition} date cannot be after {date} (gestation over {days} days)",
+  // breeding-fu-02: a pregnancy recorded from an estimated service date is
+  // anchored on its confirmation, and no date can be after today.
+  "kidding.validation.dateAfterWindowEstimated":
+    "Kidding date cannot be after {date}: {days} days after the pregnancy was confirmed, or today.",
 
   "worker.noPermission.title": "No duty access on this account",
   "worker.noPermission.description":

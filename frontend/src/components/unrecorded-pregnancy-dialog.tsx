@@ -509,6 +509,20 @@ export function UnrecordedPregnancyDialog({
                     date: formatDate(preview.expectedKidding, language),
                   })}
                 </p>
+                {/* breeding-fu-02: her kidding-due duty keeps the expected
+                    kidding date (pre-kidding duties move up to today; it
+                    does not), so it opens already overdue. */}
+                {preview.expectedKidding < today && (
+                  <p
+                    data-testid="pregnancy-ekd-passed"
+                    data-tone="warning"
+                    className="font-medium text-warning-tint-foreground"
+                  >
+                    {t("breeding.pregnancy.preview.ekdPassed", {
+                      date: formatDate(preview.expectedKidding, language),
+                    })}
+                  </p>
+                )}
                 <p data-testid="pregnancy-gestation-day" className="tabular-nums">
                   {t("breeding.pregnancy.preview.gestationDay", { day: preview.day })}
                 </p>

@@ -44,6 +44,7 @@ from ..models import (
 )
 from ..permissions import task_role_codes
 from ..schemas.common import (
+    AWAITS_QUARANTINE_RELEASE_REASON,
     COMMON_ERROR_RESPONSES,
     MAX_INT32_ID,
     MAX_PAGE_OFFSET,
@@ -79,7 +80,11 @@ from ..services import (
     task_scope,
     verify_task,
 )
-from ..services.animals import awaits_batch_release, quarantine_kids_of_batch_clause
+from ..services.animals import (
+    AwaitsQuarantineReleaseError,
+    awaits_batch_release,
+    quarantine_kids_of_batch_clause,
+)
 from ..services.kidding import DEPENDENT_KID_BUCKETS
 from ..utils import today
 from ._shared import (
@@ -1030,6 +1035,14 @@ async def complete(
                 locked_animals=locked_animals,
                 reference_date=today(farm.timezone),
             )
+        except AwaitsQuarantineReleaseError as exc:
+            # breeding-fu-02: the dam's weaning waits for her batch's release;
+            # the reason lets the board and the tablet say so in the worker's
+            # language.
+            await db.rollback()
+            raise lifecycle_conflict(
+                detail=str(exc), reason=AWAITS_QUARANTINE_RELEASE_REASON
+            ) from None
         except ValueError as exc:
             await db.rollback()
             raise lifecycle_conflict(detail=str(exc)) from None
@@ -1128,6 +1141,7 @@ async def skip(
                     "This duty moves the dam and her kids on after their quarantine "
                     "release; complete it once they are released"
                 ),
+                reason=AWAITS_QUARANTINE_RELEASE_REASON,
             )
         if (
             task.auto_generated

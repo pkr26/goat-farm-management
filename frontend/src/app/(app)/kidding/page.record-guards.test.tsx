@@ -633,8 +633,10 @@ describe("KiddingPage branches", () => {
     const date = within(dialog).getByLabelText(/kidding date/i);
     expect(date).toHaveAttribute("min", confirmedOn);
     expect(date).toHaveAttribute("max", TODAY);
+    // breeding-fu-02: up to the last day the form accepts (today here), not
+    // the confirmation + 200 days, months ahead.
     expect(within(dialog).getByTestId("kidding-estimated-window")).toHaveTextContent(
-      `from her pregnancy confirmation (${formatDate(confirmedOn)}) up to ${formatDate(addDays(confirmedOn, 200))}`,
+      `from her pregnancy confirmation (${formatDate(confirmedOn)}) up to ${formatDate(TODAY)}`,
     );
 
     fireEvent.change(date, { target: { value: daysFromToday(-41) } });

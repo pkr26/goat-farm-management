@@ -29,6 +29,7 @@ from ..schemas.breeding import (
     UnrecordedServicePregnancyIn,
 )
 from ..schemas.common import (
+    AWAITS_QUARANTINE_RELEASE_REASON,
     COMMON_ERROR_RESPONSES,
     MAX_INT32_ID,
     MAX_PAGE_OFFSET,
@@ -56,6 +57,7 @@ from ..services import (
     schedule_recheck,
     sire_in_herd_on,
 )
+from ..services.animals import AwaitsQuarantineReleaseError
 from ..utils import today
 from ._shared import breeding_out
 
@@ -561,6 +563,13 @@ async def record_unrecorded_service(
             # Deterministic facts about the request's own dates and counts.
             await db.rollback()
             raise HTTPException(status_code=422, detail=str(exc)) from None
+        except AwaitsQuarantineReleaseError as exc:
+            # breeding-fu-02: she kidded in her quarantine; a new pregnancy is
+            # recorded after her batch's release.
+            await db.rollback()
+            raise lifecycle_conflict(
+                detail=str(exc), reason=AWAITS_QUARANTINE_RELEASE_REASON
+            ) from None
         except ValueError as exc:
             # The doe's lifecycle state (not a doe, not in the herd, wrong
             # bucket, an open pregnancy, her latest reproductive event).

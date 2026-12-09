@@ -217,6 +217,11 @@ OWNER_DELETE_BLOCKED_REASON = "OWNER_DELETE_BLOCKED"
 # dose within 14 days of its date. {tags: the animals' tags, dates: each one's
 # ISO dose date (aligned with tags), more: how many more were not listed}.
 ET_REPEAT_REASON = "ET_REPEAT"
+# breeding-fu-02 (409): a dam that kidded in her purchase quarantine waits for
+# her batch's pending release, which must come first: her weaning duty cannot
+# be completed or skipped before it, and a new pregnancy is recorded after it.
+# No params.
+AWAITS_QUARANTINE_RELEASE_REASON = "AWAITS_QUARANTINE_RELEASE"
 
 ErrorParamValue = str | int | float | list[str]
 ErrorParams = dict[str, ErrorParamValue]

@@ -25401,6 +25401,11 @@
           "history_limit": {
             "type": "integer",
             "title": "History Limit"
+          },
+          "awaits_batch_release": {
+            "type": "boolean",
+            "title": "Awaits Batch Release",
+            "default": false
           }
         },
         "type": "object",

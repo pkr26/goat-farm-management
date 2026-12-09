@@ -151,7 +151,11 @@ const buildKidSchema = (t: TFn, vocabulary: FarmVocabulary) =>
  * message, and the i18n catalog threads the nouns, so the schema is built per
  * farm per language. Exported for direct schema-level testing of the inline
  * gates. */
-export function buildKiddingSchema(t: TFn, vocabulary: FarmVocabulary) {
+export function buildKiddingSchema(
+  t: TFn,
+  vocabulary: FarmVocabulary,
+  { futureMessage }: { futureMessage?: string } = {},
+) {
   return z
     .object({
       date: z
@@ -160,7 +164,12 @@ export function buildKiddingSchema(t: TFn, vocabulary: FarmVocabulary) {
           /^\d{4}-\d{2}-\d{2}$/,
           t("kidding.validation.dateInvalid"),
         )
-        .refine((s) => s <= farmToday(), t("kidding.validation.dateFuture")),
+        // breeding-fu-02: an estimated-date pregnancy's form says why in its
+        // own window's terms (buildKiddingSchemaFor).
+        .refine(
+          (s) => s <= farmToday(),
+          futureMessage ?? t("kidding.validation.dateFuture"),
+        ),
       // breeding-04 (UI-024): "" until the worker chooses.
       ease: z.enum(["", ...EASES]),
       // Postpartum care facts, mirroring KiddingCreateIn: placenta_passed is
@@ -258,8 +267,28 @@ function buildKiddingSchemaFor(
   vocabulary: FarmVocabulary,
   earliestDate: string,
   latestDate: string,
+  estimated: boolean,
 ) {
-  return buildKiddingSchema(t, vocabulary).superRefine((values, ctx) => {
+  // breeding-fu-02: a pregnancy recorded from an estimated service date is
+  // anchored on its confirmation, so a refused late date says so ("200 days
+  // after the pregnancy was confirmed, or today"), never "gestation over 200
+  // days" from a service date that is only an estimate. Its latest date is
+  // never after today, so the same sentence answers a future date too.
+  const afterWindow = estimated
+    ? t("kidding.validation.dateAfterWindowEstimated", {
+        date: formatDate(latestDate),
+        days: vocabulary.facts.gestationWindowDays.max,
+      })
+    : t("kidding.validation.dateAfterWindow", {
+        parturition: t("kidding.noun.parturitionCap"),
+        date: formatDate(latestDate),
+        days: vocabulary.facts.gestationWindowDays.max,
+      });
+  return buildKiddingSchema(
+    t,
+    vocabulary,
+    estimated ? { futureMessage: afterWindow } : {},
+  ).superRefine((values, ctx) => {
     if (values.date && values.date < earliestDate) {
       ctx.addIssue({
         code: "custom",
@@ -274,11 +303,7 @@ function buildKiddingSchemaFor(
       ctx.addIssue({
         code: "custom",
         path: ["date"],
-        message: t("kidding.validation.dateAfterWindow", {
-          parturition: t("kidding.noun.parturitionCap"),
-          date: formatDate(latestDate),
-          days: vocabulary.facts.gestationWindowDays.max,
-        }),
+        message: afterWindow,
       });
     }
   });
@@ -423,9 +448,19 @@ function RecordKiddingDialog({
     const today = farmToday();
     return maxGestationDate < today ? maxGestationDate : today;
   })();
+  const estimatedWindow = confirmationAnchor !== null;
   const resolver = useMemo(
-    () => zodResolver(buildKiddingSchemaFor(t, vocabulary, earliestKiddingDate, latestKiddingDate)),
-    [t, vocabulary, earliestKiddingDate, latestKiddingDate],
+    () =>
+      zodResolver(
+        buildKiddingSchemaFor(
+          t,
+          vocabulary,
+          earliestKiddingDate,
+          latestKiddingDate,
+          estimatedWindow,
+        ),
+      ),
+    [t, vocabulary, earliestKiddingDate, latestKiddingDate, estimatedWindow],
   );
   const {
     control,
@@ -568,12 +603,12 @@ function RecordKiddingDialog({
                   data-testid="kidding-estimated-window"
                   className="text-xs text-muted-foreground"
                 >
+                  {/* breeding-fu-02: the last day the form accepts (the
+                      confirmation + 200 days, or today if sooner), not a
+                      date months ahead it would refuse. */}
                   {t("kidding.dialog.estimatedWindow", {
                     from: formatDate(earliestKiddingDate, language),
-                    to: formatDate(
-                      addDays(confirmationAnchor, vocabulary.facts.gestationWindowDays.max),
-                      language,
-                    ),
+                    to: formatDate(latestKiddingDate, language),
                   })}
                 </p>
               )}

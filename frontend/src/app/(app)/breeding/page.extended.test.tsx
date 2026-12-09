@@ -718,9 +718,10 @@ describe("BreedingPage", () => {
     expect(
       await within(dialog).findByText(/No breeding-ready females right now/),
     ).toBeInTheDocument();
-    expect(
-      within(dialog).queryByRole("button", { name: "Save breeding" }),
-    ).not.toBeInTheDocument();
+    // breeding-fu-02: the form stays so the date can move to an earlier day,
+    // but nothing can be saved for today: the doe picker and Save wait.
+    expect(within(dialog).getByRole("button", { name: "Doe *" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Save breeding" })).toBeDisabled();
   });
 
   it("shows the no-bucks warning and disables Save when there are no active bucks", async () => {

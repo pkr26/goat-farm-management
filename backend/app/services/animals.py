@@ -483,6 +483,14 @@ async def pending_batch_release_date(
     return due
 
 
+class AwaitsQuarantineReleaseError(ValueError):
+    """A refusal whose cause is a dam waiting for her purchase batch's pending
+    quarantine release (breeding-fu-02): the release must come first. The API
+    answers it as a lifecycle conflict with the reason
+    AWAITS_QUARANTINE_RELEASE, so a client names the release in the worker's
+    language; any other caller treats it as the ValueError it is."""
+
+
 async def awaits_batch_release(db: AsyncSession, animal: Animal) -> bool:
     """Is ``animal`` sitting out its purchase batch's quarantine (breeding-01)?
 

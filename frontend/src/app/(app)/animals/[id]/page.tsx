@@ -1854,12 +1854,16 @@ function ProfileBody({
   const canViewBreeding = can("breeding.view");
   // breeding-01: a doe bought already pregnant (or covered by an off-farm
   // buck) is recorded pregnant from the breeding page; the link names her.
+  // breeding-fu-02: in the quarantine pen only while her purchase batch's
+  // release is pending (it places her); one with no release coming is moved
+  // out first, so the link would only lead to a refusal.
   const canRecordPregnancy =
     can("breeding.manage") &&
     active &&
     a.sex === "F" &&
     !a.is_currently_pregnant &&
-    PREGNANCY_RECORD_BUCKETS.has(a.current_bucket);
+    PREGNANCY_RECORD_BUCKETS.has(a.current_bucket) &&
+    (a.current_bucket !== "QUARANTINE" || profile.awaits_batch_release === true);
   const canViewFinance = can("finance.view");
   // Weight, move, status and restriction clearance all mutate the same animal
   // lifecycle. One synchronous lock prevents a dismissed slow dialog from
