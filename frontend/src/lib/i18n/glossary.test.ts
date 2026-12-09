@@ -33,11 +33,16 @@ interface TermRule {
   term: string;
   /** Matches an English value that mentions the term. */
   source: RegExp;
-  /** The canonical Telugu word (or stem) the translation must contain. */
-  canonical: string;
+  /** The canonical Telugu word (or stem) the translation must contain, or a
+   * pattern it must match when a bare stem would also match another word
+   * (te-fu-03: మాన is inside అనుమానం, 'suspicion'). */
+  canonical: string | RegExp;
   /** Renderings that mean something else and must never reappear. */
   banned: readonly (string | RegExp)[];
 }
+
+/** The weaning word in each form the catalog writes (te-fu-03). */
+const WEAN_WORD = /మాన(?:ిన|్పి|్ప|ే|క)/u;
 
 const TERM_RULES: readonly TermRule[] = [
   // జొన్న is sorghum (the catalog's own feed word); udder is పొదుగు.
@@ -77,12 +82,15 @@ const TERM_RULES: readonly TermRule[] = [
   // A bare మాస్టైటిస్ gives a Telugu-only worker no udder cue at all.
   { term: "mastitis", source: /\bmastitis\b/i, canonical: "పొదుగు వాపు", banned: [] },
   // 'పాలు తొలగించండి' reads as 'remove the milk'; weaning is పాలు మాన్పించడం,
-  // and a weaned kid (a weaner) is పాలు మానిన పిల్ల: మాన covers both. The
-  // planner and simulation said పాలవిడిచిన / పాల విడిచడం (te-fu-01).
+  // and a weaned kid (a weaner) is పాలు మానిన పిల్ల. The planner and
+  // simulation said పాలవిడిచిన / పాల విడిచడం (te-fu-01). te-fu-03: the bare
+  // stem మాన is also inside అనుమానం ('suspicion', as in a suspected
+  // mastitis), so the rule names the weaning forms: మానిన, మాన్పి(ంచ…),
+  // మాన్ప, మానే and మానక.
   {
     term: "wean",
     source: /\bwean(s|ed|ing|ers?)?\b/i,
-    canonical: "మాన",
+    canonical: WEAN_WORD,
     banned: ["పాలు తొలగి", "పాల విడిచ", "పాలవిడిచ"],
   },
   // Hoof is గిట్ట (plural గిట్టలు); గిట్టు is a misspelling.
@@ -143,8 +151,8 @@ describe("Telugu livestock glossary", () => {
           problems.push(`${key}: no Telugu translation`);
           continue;
         }
-        if (rule.canonical !== "" && !value.includes(rule.canonical)) {
-          problems.push(`${key}: missing ${rule.canonical} — ${value}`);
+        if (rule.canonical !== "" && !contains(value, rule.canonical)) {
+          problems.push(`${key}: missing ${String(rule.canonical)} — ${value}`);
         }
         for (const banned of rule.banned) {
           if (contains(value, banned)) problems.push(`${key}: uses ${String(banned)} — ${value}`);
@@ -316,6 +324,9 @@ interface CoreRule {
 
 const { herd, heat, withdrawal, duty, dip, deworm } = TE_CORE_TERMS;
 
+/** The insecticide word, never the dewormer (te-fu-02, widened in te-fu-03). */
+const DEWORM_BANNED = /(?<!నులి)పురుగు(?:ల)?\s*మందు/u;
+
 const CORE_RULES: readonly CoreRule[] = [
   {
     term: "pen (bucket)",
@@ -372,9 +383,10 @@ const CORE_RULES: readonly CoreRule[] = [
     source: /\bdeworm(?:s|ed|ings?|ers?)?\b/i,
     // The whole word, so the health pages' నులిపురుగు మందులు cannot return.
     canonical: anyOf([deworm.word]),
-    // పురుగుల మందు alone is insecticide. The canonical నులిపురుగుల మందు
-    // contains it, hence the lookbehind.
-    banned: /(?<!నులి)పురుగుల మందు/u,
+    // పురుగుల మందు alone is insecticide, in every spacing and with or without
+    // the plural ల (te-fu-03: పురుగుమందుల ఖర్చు, పురుగు మందు). The canonical
+    // నులిపురుగుల మందు contains it, hence the lookbehind.
+    banned: DEWORM_BANNED,
   },
 ];
 
@@ -589,6 +601,53 @@ describe("the deworming word and the frontend-03 riders (te-fu-02)", () => {
     expect(TE[key]).toContain("బక్రీద్");
     expect(TE[key]).toMatch(new RegExp(`${herd.word}${NO_SIGN_AFTER}`, "u"));
     expect(coreRule("herd").exempt?.[key]).toBeUndefined();
+  });
+});
+
+describe("the weaning and deworming patterns (te-fu-03)", () => {
+  const wean = TERM_RULES.find((rule) => rule.term === "wean")!;
+  const dewormRule = coreRule("deworm");
+
+  it("holds weaning to its own forms, so 'suspicion' (అనుమానం) cannot pass for it", () => {
+    expect(wean.canonical).toBeInstanceOf(RegExp);
+    for (const word of [
+      "పాలు మాన్పించండి",
+      "పాలు మాన్పించడం",
+      "పాలు మాన్పించే రోజు",
+      "పాలు మానిన పిల్ల",
+      "పాలు మానే వయసు",
+      "పాలు మానక ముందు",
+    ]) {
+      expect(contains(word, wean.canonical), word).toBe(true);
+    }
+    // The bare stem మాన is inside అనుమానం: a weaning string that only said
+    // 'the kids' suspicion' passed the old rule.
+    for (const word of ["పిల్లల అనుమానం", "పొదుగు వాపు (మాస్టైటిస్) అనుమానం"]) {
+      expect(word, word).toContain("మాన");
+      expect(contains(word, wean.canonical), word).toBe(false);
+    }
+  });
+
+  it("bans the insecticide word in every spacing, with or without the plural, and nothing else", () => {
+    for (const word of ["పురుగుమందుల ఖర్చు", "పురుగు మందు", "పురుగుల మందు", "పురుగులమందు", "టీకా లేదా పురుగుమందు"]) {
+      expect(dewormRule.banned.test(word), word).toBe(true);
+    }
+    for (const word of [deworm.word, `${deworm.word}లు`, `${deworm.word}ల ఖర్చు`, "పురుగుల పరీక్ష"]) {
+      expect(dewormRule.banned.test(word), word).toBe(false);
+    }
+    expect(deworm.rejected).toEqual(
+      expect.arrayContaining(["పురుగుల మందు", "పురుగు మందు", "పురుగుమందు", "పురుగులమందు"]),
+    );
+    for (const word of deworm.rejected) expect(dewormRule.banned.test(word), word).toBe(true);
+  });
+
+  it("states the deworming word in te.ts's header comment", () => {
+    const source = readFileSync(join(import.meta.dirname, "te.ts"), "utf8");
+    // The comment's lines joined, without their leading ' * '.
+    const header = source.slice(0, source.indexOf("*/")).replace(/\s*\n\s*\*\s*/g, " ");
+    expect(header).toContain(
+      `deworming ${deworm.word} (provisional until the crew word test; never పురుగుల మందు, insecticide)`,
+    );
   });
 });
 

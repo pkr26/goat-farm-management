@@ -484,6 +484,27 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "animals.filter.searchAriaLabel",
   "animals.pageDescription",
   "animals.empty.noneActive",
+  // te-fu-03: the SMS alert class for the kidding watch (a fourth name for
+  // it), the range line under every paged list, the purchase review's finance
+  // line, and the duty board's verify tab and button, whose word the cleaning
+  // note's check must share.
+  "team.notifications.class.kidding_watch",
+  "pagination.showing",
+  "purchases.review.financeEntry",
+  "tasks.tab.awaiting",
+  "tasks.verify",
+];
+
+/** Enum labels outside the duty-category and mortality-cause sections that a
+ * cluster put to the reviewer: every code of a kind, or the codes listed. */
+export const NATIVE_REVIEW_ENUM_ROWS: readonly { kind: EnumKind; codes?: readonly string[] }[] = [
+  // te-fu-03: an animal's status, on the Animals list and its filter, the
+  // animal's profile and a herd round's 'left the herd' line; ACTIVE and
+  // INACTIVE are also the team register's membership chip.
+  { kind: "status" },
+  // te-fu-03: the health form's record type and the health log's badge for a
+  // deworming, the glossary word the duty chip also says.
+  { kind: "eventType", codes: ["DEWORMING"] },
 ];
 
 /** One thing the reviewer must look at in one row. */
@@ -543,11 +564,15 @@ const CHANGED_HEALTH_FU_01 =
   "for the round (a kid below its age gate is on none), so the note adds 'వయసు సరిపోయిన " +
   "వాటికి' / 'వయసు సరిపోతే' (for those old enough / if it is old enough), as the open-round " +
   "note already says 'వయసు సరిపోయిన మేకలు'. No native speaker has read it.";
+const KIDDING_WATCH_SMS =
+  "the team page's SMS alert class 'పిల్లల పుట్టుక నిఘా' (team.notifications.class.kidding_watch)";
 const KIDDING_WATCH_HEADING =
   "Heading 'పిల్లల గమనింపు' (watching the kids) for 'Kidding watch', while the duty chip says " +
-  "'పిల్లల కోసం గమనింపు' (taskCategory.KIDDING_WATCH) and the owner's overview 'కిడ్డింగ్ వాచ్' " +
-  "(owner.overview.watch). Option: 'ఈత గమనింపు' for all of them. Change kidding_watch, " +
-  "kidding_watch_due, the chip and owner.overview.watch / owner.overview.description together.";
+  "'పిల్లల కోసం గమనింపు' (taskCategory.KIDDING_WATCH), the owner's overview 'కిడ్డింగ్ వాచ్' " +
+  `(owner.overview.watch) and ${KIDDING_WATCH_SMS}. Option: 'ఈత గమనింపు' for all of them. ` +
+  "Change kidding_watch, kidding_watch_due, the chip, owner.overview.watch / " +
+  "owner.overview.description, the SMS class and breeding.pregnancy.preview.duties (which " +
+  "names this duty) together.";
 
 const { deworm, dip: DIP } = TE_CORE_TERMS;
 const CHANGED_DEWORM =
@@ -560,10 +585,11 @@ const DEWORM_ALTERNATIVE =
   "deworming row together.";
 const KIDDING_WATCH_OWNER =
   "'కిడ్డింగ్ వాచ్' transliterates 'Kidding watch' on the owner's overview, while the duty " +
-  "titles say 'పిల్లల గమనింపు' (kidding_watch, kidding_watch_due) and the chip 'పిల్లల కోసం " +
-  "గమనింపు' (taskCategory.KIDDING_WATCH). Change all of them together (te-fu-02).";
+  "titles say 'పిల్లల గమనింపు' (kidding_watch, kidding_watch_due), the chip 'పిల్లల కోసం " +
+  `గమనింపు' (taskCategory.KIDDING_WATCH) and ${KIDDING_WATCH_SMS}. Change all of them ` +
+  "together (te-fu-02, te-fu-03).";
 const NAVEL_DIP =
-  `The dip word ${DIP.word} (frontend-03 glossary), as in kidding.dialog.navelLabel (section 9): ` +
+  `The dip word ${DIP.word} (frontend-03 glossary), as in kidding.dialog.navelLabel (Other keys): ` +
   "confirm the crew says ముంచడం for dipping the navel cord in iodine.";
 const FINANCE_WORD = "Changed in te-fu-02 from 'ఫైనాన్స్' to the page title's word, ఆర్థికం.";
 const NEW_UI_BUG_02 = "New in ui-bug-02 (the worker board's load error); no native speaker has read it.";
@@ -687,6 +713,89 @@ const CHANGED_ANIMALS_FU_02 =
 const FEED_REORDER_FU_01 =
   "Shown under a Buy feed duty the app closed by itself, on the Farm Manager's Completed " +
   "tab. No native speaker has read it.";
+
+/** How many Telugu catalog values contain a word (te-fu-03's insurance count). */
+function valuesWith(word: string): number {
+  return Object.values(TE).filter((value) => value?.includes(word)).length;
+}
+
+/** A catalog value with its placeholders filled, as the screen shows it. */
+function shown(key: MessageKey, args: Record<string, string | number> = {}): string {
+  return interpolate(TE[key] ?? EN[key], args);
+}
+
+const INSURANCE_SPELLING =
+  `Insurance is spelled two ways: ${valuesWith("భీమా")} catalog values say భీమా ` +
+  "(taskGen.insurance_renewal, the insurance register, the finance and dashboard strings), " +
+  `as this chip does, and ${valuesWith("బీమా")} say బీమా (the simulation's cost strings and ` +
+  "the animal's profit and loss). బీమా is the standard spelling, and frontend-06 changes all of " +
+  "them together (fe-i18n-telugu-15).";
+
+const TE_FU_03_PACKET = "Added to the packet in te-fu-03 (the Telugu is unchanged).";
+
+/** The kidding history's record noun, and its range line as the screen shows it. */
+const KIDDING_RECORDS = shown("kidding.history.paginationLabel", {
+  parturition: shown("kidding.noun.parturition"),
+});
+const PAGINATION_EXAMPLE = shown("pagination.showing", {
+  label: KIDDING_RECORDS,
+  total: 120,
+  first: 51,
+  last: 100,
+});
+
+const ANIMAL_ACTIVE =
+  `${TE_FU_03_PACKET} 'సక్రియం' is the bookish 'active' (an active account or process). On ` +
+  "the Animals list, which shows these goats by default, its status filter and an animal's " +
+  "profile it means 'on the farm now', as the list's own empty line says ('ఇప్పుడు ఫారంలో " +
+  "మేకలు లేవు', animals.empty.noneActive). Proposal: 'ఫారంలో ఉన్నవి' (the ones on the farm); " +
+  "for one goat's badge, 'ఫారంలో ఉంది'. The same label is the team register's membership " +
+  "chip beside status.INACTIVE 'క్రియారహితం', where a person is not one of 'ఉన్నవి': a farm " +
+  "word for the goats needs a label of its own for the team chip (a code change in " +
+  "team/page.tsx, not only te.ts).";
+
+const CULLED_WORD =
+  "Confirm one word for 'culled' everywhere. The status label (status.CULLED) and the duty " +
+  "refusal (serverErrors.alreadyTerminal) say 'తొలగించబడింది' (taken out), the planner " +
+  "'తొలగించినవి' / 'తొలగింపులు' and the breeding picker's cull suffix 'తొలగించడానికి ఎంపిక' " +
+  "(picker.candidates.cullSuffix), but the dashboard's cull banner and the breeding report " +
+  "say 'కల్ అభ్యర్థి(లు)' (dashboard.cull.bannerPrefix, reports.breeding.cullCandidates) and " +
+  "the plan 'కల్లింగ్' (simulation.token.cull). తొలగించు is also 'delete' on the account " +
+  "screens (account.delete.*): check that the crew reads it as 'taken out of the herd'.";
+
+const VERIFY_WORD =
+  "The check word (te-fu-03): the cleaning note (tasks.recurConfirm.verifyNote) says తనిఖీ " +
+  "('ఆ తనిఖీ వల్ల'), but the duty board's tab and button for the same check say ధృవీకరణ / " +
+  "ధృవీకరించు (tasks.tab.awaiting 'ధృవీకరణ కోసం వేచివున్నవి', tasks.verify 'ధృవీకరించు'). " +
+  "Either the note echoes that word ('సూపర్‌వైజర్ తర్వాత ధృవీకరిస్తారు; ఆ ధృవీకరణ వల్ల …'), " +
+  "or all three switch to the plainer తనిఖీ ('తనిఖీ కోసం వేచివున్నవి', 'తనిఖీ చేయండి'). " +
+  "Decide the three together.";
+
+const NEXT_DUE_WORD =
+  "The date's name (te-fu-03): this says 'తదుపరి తేదీ' (the next date), while the box it is " +
+  `about is labelled '${TE["health.form.nextDueLabel"] ?? EN["health.form.nextDueLabel"]}' ` +
+  "(health.form.nextDueLabel). Use the field label's words, so the worker finds the box the " +
+  "warning means.";
+
+const ROUND_STILL_OPEN =
+  "The round's state (te-fu-03): 'ఇంకా తెరిచి ఉంటే' (if it is still open) can read as a gate " +
+  "or a page left open; an alternative is 'ఇంకా పూర్తి కాకపోతే' (if it is not finished yet). " +
+  "'ముందే ముగిస్తే' / 'ముగిసి ఉంటే' (if it closes first / has closed): an alternative is " +
+  "'ముందే ముగిసిపోతే' (if it is over first). Decide health.round.quarantineAddWarning, " +
+  "quarantineNote and quarantineNoteOne together.";
+
+const HS_NAME =
+  "HS goes bare here, while its programme label, which the herd-round panel shows, calls it " +
+  `'${TE["taskGen.programme.hs"] ?? EN["taskGen.programme.hs"]}' (taskGen.programme.hs). ` +
+  "Give it that Telugu name ('CCPP లేదా గొంతువాపు (HS)') in health.round.quarantineAddWarning " +
+  "and the four health.round.quarantineNote rows that also say HS, together (te-fu-03).";
+
+const BARE_ACRONYMS =
+  "The bare acronyms ET+TT and FMD (te-fu-03): the round panel's quarantine warning names " +
+  "them 'చిటుకు రోగం (ET) + ధనుర్వాతం' and 'గాలికుంటు (FMD)' (taskGen.programme.et, " +
+  "taskGen.programme.fmd), while this hint says 'ET+TT' and 'FMD', and the day-20 and day-40 " +
+  "duty titles 'ET + ధనుర్వాతం' and 'FMD టీకా'. Check whether the crew knows ET, TT and FMD as " +
+  "letters, and name them one way in the hint, the duty titles and the round panel.";
 
 /** The suspects, in the order the packet lists them. */
 export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
@@ -985,7 +1094,7 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
     note:
       "The batch label in front of every quarantine duty. If 'బ్యాచ్' changes, change " +
       "health.log.batchTarget, purchases.detail.title and picker.batch.optionLabel with it " +
-      "(section 9).",
+      "(Other keys).",
   },
   // ---- herd rounds ----
   { key: "health.round.explainer", note: CHANGED_HFU_04 },
@@ -1190,8 +1299,9 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
     key: "taskCategory.KIDDING_WATCH",
     watch: "పిల్లల కోసం గమనింపు",
     note:
-      "Pairs with the kidding_watch headings 'పిల్లల గమనింపు' and the owner's overview " +
-      "'కిడ్డింగ్ వాచ్' (owner.overview.watch). Option: 'ఈత గమనింపు' for all; change them together.",
+      "Pairs with the kidding_watch headings 'పిల్లల గమనింపు', the owner's overview " +
+      `'కిడ్డింగ్ వాచ్' (owner.overview.watch) and ${KIDDING_WATCH_SMS}. Option: 'ఈత గమనింపు' ` +
+      "for all; change them together.",
   },
   {
     key: "taskCategory.KIDDING_DUE",
@@ -1223,11 +1333,7 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
     watch: "తిరిగి సంతానం",
     note: "'Again offspring', not 'breed again' (fe-i18n-telugu-13, frontend-06).",
   },
-  {
-    key: "taskCategory.INSURANCE",
-    watch: "భీమా",
-    note: "Insurance is spelled బీమా in other values (fe-i18n-telugu-15).",
-  },
+  { key: "taskCategory.INSURANCE", watch: "భీమా", note: INSURANCE_SPELLING },
   // ---- mortality causes ----
   {
     key: "mortalityCause.ENTEROTOXAEMIA",
@@ -1643,6 +1749,7 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       "Manager or the owner); if the crew says మేనేజర్ for that person, use it. The crew must " +
       "read it as 'the check comes later and does not move the next cleaning'.",
   },
+  { key: "tasks.recurConfirm.verifyNote", watch: "తనిఖీ", note: VERIFY_WORD },
   {
     key: "kidding.dialog.outcomeNoteWithDam",
     watch: "{parents}",
@@ -2260,6 +2367,102 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       "form hides the choice for a female batch). మేకపోతు (buck) follows purchases.dialog." +
       "purposeSire and purchases.detail.purposeSire.",
   },
+  // ---- te-fu-03: what the native-speaker session must see ----
+  {
+    key: "taskGen.insurance_renewal",
+    watch: "భీమా",
+    note:
+      "Spelled భీమా, as the insurance register and the duty chip (taskCategory.INSURANCE) spell " +
+      "it; the standard spelling is బీమా. frontend-06 changes every భీమా value together (te-fu-03).",
+  },
+  {
+    key: "team.notifications.class.kidding_watch",
+    watch: "పిల్లల పుట్టుక నిఘా",
+    note:
+      `${TE_FU_03_PACKET} The SMS alert class 'పిల్లల పుట్టుక నిఘా' ` +
+      "(team.notifications.class.kidding_watch) is a fourth name for the kidding watch, beside " +
+      "the duty titles' 'పిల్లల గమనింపు' (kidding_watch, kidding_watch_due), the chip's " +
+      "'పిల్లల కోసం గమనింపు' and the owner's overview 'కిడ్డింగ్ వాచ్'; నిఘా is the word for " +
+      "surveillance (police watch). Change it with the others.",
+  },
+  {
+    key: "breeding.pregnancy.preview.duties",
+    watch: "పిల్లల గమనింపు",
+    note:
+      "Changed in te-fu-03 from 'ప్రసవ గమనింపు' to the kidding-watch duty's own heading, " +
+      "'పిల్లల గమనింపు' (taskGen.kidding_watch): the preview names the duties the doe will get. " +
+      "It changes with the kidding-watch names.",
+  },
+  {
+    key: "pagination.showing",
+    watch: "మొత్తం {total}",
+    note:
+      "Changed in te-fu-03 from '{total} {label}లో {first}–{last} చూపుతున్నాం', which glued the " +
+      "locative onto the list's plural noun ('120 నమోదులులో'). The noun now leads, with a " +
+      "colon, so no case ending touches it. {label} is pagination.records or the list's own " +
+      `plural noun; under the kidding history it reads '${PAGINATION_EXAMPLE}'.`,
+  },
+  {
+    key: "kidding.history.paginationLabel",
+    watch: "{parturition} నమోదులు",
+    note:
+      "The noun in front of the range line under the kidding history (pagination.showing, " +
+      `changed in te-fu-03): '${PAGINATION_EXAMPLE}'. {parturition} is kidding.noun.parturition ` +
+      `('${shown("kidding.noun.parturition")}'), so it reads '${KIDDING_RECORDS}'; check ` +
+      "whether the compound form 'ప్రసవ నమోదులు' reads better.",
+  },
+  {
+    key: "purchases.review.financeEntry",
+    watch: "ఫైనాన్స్",
+    note:
+      `${TE_FU_03_PACKET} The purchase review's line for the expense it records says 'ఫైనాన్స్ ` +
+      "ఎంట్రీ' (finance entry), while the Finance page is titled ఆర్థికం (finance.title, and " +
+      "te-fu-02's finance.loading / loadFailed / retry). Use ఆర్థికం, for example 'ఆర్థిక నమోదు'.",
+  },
+  // Each watch holds the bare HS, so the flag goes stale once HS has its name.
+  { key: "health.round.quarantineAddWarning", watch: "CCPP లేదా HS", note: HS_NAME },
+  { key: "health.round.quarantineNote", watch: "CCPP లేదా HS", note: HS_NAME },
+  { key: "health.round.quarantineNoteOne", watch: "CCPP లేదా HS", note: HS_NAME },
+  { key: "health.round.quarantineNoteClosed", watch: "(CCPP, HS)", note: HS_NAME },
+  { key: "health.round.quarantineNoteClosedOne", watch: "(CCPP, HS)", note: HS_NAME },
+  ...(
+    ["health.round.quarantineAddWarning", "health.round.quarantineNote", "health.round.quarantineNoteOne"] as const
+  ).map((key) => ({ key, watch: "ఇంకా తెరిచి ఉంటే", note: ROUND_STILL_OPEN })),
+  { key: "purchases.dialog.createAnimalsHint", watch: "→ ET+TT →", note: BARE_ACRONYMS },
+  ...(
+    [
+      "health.form.nextDueShortWarning",
+      "health.form.nextDueShortWarningOne",
+      "health.form.nextDueShortWarningRepeat",
+      "health.form.nextDueShortWarningRepeatOne",
+      "serverErrors.nextDueShortGap",
+    ] as const
+  ).map((key) => ({ key, watch: "తదుపరి తేదీ", note: NEXT_DUE_WORD })),
+  {
+    key: "eventType.DEWORMING",
+    watch: deworm.word,
+    note:
+      `${TE_FU_03_PACKET} The health form's record type and the health log's badge for a ` +
+      "deworming: the glossary word, as the duty chip (taskCategory.DEWORMING) and the " +
+      `Deworming programme (taskGen.programme.deworming) say. ${DEWORM_ALTERNATIVE}`,
+  },
+  { key: "tasks.tab.awaiting", watch: "ధృవీకరణ", note: `${TE_FU_03_PACKET} ${VERIFY_WORD}` },
+  {
+    key: "tasks.verify",
+    watch: "ధృవీకరించు",
+    note:
+      `${TE_FU_03_PACKET} ${VERIFY_WORD} The button also uses the plain imperative, like the ` +
+      "four under the button-register question (common.cancel and the rest).",
+  },
+  { key: "status.ACTIVE", watch: "సక్రియం", note: ANIMAL_ACTIVE },
+  { key: "status.CULLED", watch: "తొలగించబడింది", note: `${TE_FU_03_PACKET} ${CULLED_WORD}` },
+  {
+    key: "serverErrors.alreadyTerminal",
+    watch: "తొలగించబడింది",
+    note:
+      "Changed in te-fu-03 from 'తీసివేయబడింది' to the CULLED status label's word " +
+      `(status.CULLED). ${CULLED_WORD}`,
+  },
 ];
 
 /** One row of the packet. */
@@ -2287,8 +2490,8 @@ function catalogRow(key: MessageKey): ReviewRow {
   return { key, en: EN[key], te: value, flags: flagsFor(key, value) };
 }
 
-function enumRows(kind: EnumKind): ReviewRow[] {
-  return enumCodes(kind).map((code) => {
+function enumRows(kind: EnumKind, codes: readonly string[] = enumCodes(kind)): ReviewRow[] {
+  return codes.map((code) => {
     const key = `${kind}.${code}`;
     const value = teluguEnumLabel(kind, code);
     return { key, en: enumLabel(kind, code, "en"), te: value, flags: flagsFor(key, value) };
@@ -2346,6 +2549,15 @@ export function reviewSections(): readonly Section[] {
       title: "Mortality causes",
       about: "The coded cause of death a manager picks when an animal dies (enum-labels.ts, mortalityCause).",
       rows: enumRows("mortalityCause"),
+    },
+    {
+      title: "Animal status and record types",
+      about:
+        "An animal's status (the Animals list and its filter, the animal's profile, a herd " +
+        "round's 'left the herd' line; ACTIVE and INACTIVE are also the team register's " +
+        "membership chip) and the health form's record type for a deworming (enum-labels.ts, " +
+        "status and eventType; NATIVE_REVIEW_ENUM_ROWS in frontend/src/lib/i18n/review-packet.ts).",
+      rows: NATIVE_REVIEW_ENUM_ROWS.flatMap(({ kind, codes }) => enumRows(kind, codes)),
     },
     {
       title: "Other keys",

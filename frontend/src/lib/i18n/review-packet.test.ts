@@ -13,7 +13,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { enumCodes } from "@/lib/enum-labels";
+import { enumCodes, teluguEnumLabel } from "@/lib/enum-labels";
 
 import en, { type MessageKey } from "./en";
 import te from "./te";
@@ -471,5 +471,144 @@ describe("the packet's Markdown", () => {
     const packet = buildTeluguReviewPacket();
     expect(packet).toContain("G-101 ను గర్భం B దొడ్డికి మార్చండి (గర్భం 100వ రోజు — దాణా పెంపు)");
     expect(packet).toContain("[బ్యాచ్ #12] రోజు 45:");
+  });
+});
+
+describe("te-fu-03's additions to the packet", () => {
+  const TE = te as Readonly<Partial<Record<MessageKey, string>>>;
+  const { deworm } = TE_CORE_TERMS;
+
+  it("lists the animal status family, the deworming record type, the SMS kidding-watch class and the range line", () => {
+    for (const code of enumCodes("status")) {
+      const row = ROW_BY_KEY.get(`status.${code}`);
+      expect(row, `status.${code}`).toBeDefined();
+      expect(row!.te, `status.${code}`).toBe(teluguEnumLabel("status", code));
+    }
+    expect(ROW_BY_KEY.get("status.ACTIVE")?.te).toBe("సక్రియం");
+    expect(flagNotes("status.ACTIVE")).toContain("ఫారంలో ఉన్నవి");
+    expect(ROW_BY_KEY.get("eventType.DEWORMING")?.te).toBe(deworm.word);
+    expect(flagNotes("eventType.DEWORMING")).toContain(deworm.alternative);
+    for (const key of [
+      "team.notifications.class.kidding_watch",
+      "pagination.showing",
+      "purchases.review.financeEntry",
+    ] as const) {
+      expect(NATIVE_REVIEW_EXTRA_KEYS, key).toContain(key);
+      expect(ROW_BY_KEY.get(key)?.te, key).toBe(TE[key]);
+      expect(flagNotes(key), key).not.toBe("");
+    }
+    // Already in the kidding history section; flagged for its range line.
+    expect(NATIVE_REVIEW_EXTRA_KEYS).not.toContain("kidding.history.paginationLabel");
+    expect(flagNotes("kidding.history.paginationLabel")).toContain("pagination.showing");
+  });
+
+  it("puts the new enum rows in a section of their own, before the other keys", () => {
+    const sections = reviewSections();
+    const enums = sections.find((section) => section.rows.some((row) => row.key === "status.ACTIVE"));
+    expect(enums).toBeDefined();
+    expect(enums!.rows.map((row) => row.key)).toEqual([
+      ...enumCodes("status").map((code) => `status.${code}`),
+      "eventType.DEWORMING",
+    ]);
+    expect(sections.indexOf(enums!)).toBe(sections.length - 2);
+  });
+
+  it("spells out the insurance word count and flags the duty title", () => {
+    const note = flagNotes("taskCategory.INSURANCE");
+    expect(note).toContain("బీమా is the standard spelling");
+    expect(note).toContain("frontend-06");
+    expect(note).toContain("taskGen.insurance_renewal");
+    expect(ROW_BY_KEY.get("taskGen.insurance_renewal")?.te).toContain("భీమా");
+    expect(flagNotes("taskGen.insurance_renewal")).toContain("బీమా");
+  });
+
+  it("names the SMS alert class wherever the kidding-watch names are put together, and the preview says the duty's word", () => {
+    for (const key of [
+      "taskGen.kidding_watch",
+      "taskGen.kidding_watch_due",
+      "owner.overview.watch",
+      "owner.overview.description",
+      "team.notifications.class.kidding_watch",
+    ]) {
+      expect(flagNotes(key), key).toContain("team.notifications.class.kidding_watch");
+      expect(flagNotes(key), key).toContain("పిల్లల పుట్టుక నిఘా");
+    }
+    const heading = TE["taskGen.kidding_watch"]!.split(":")[0]!;
+    expect(heading).toBe("పిల్లల గమనింపు");
+    expect(TE["breeding.pregnancy.preview.duties"]).toContain(`, ${heading})`);
+    expect(TE["breeding.pregnancy.preview.duties"]).not.toContain("ప్రసవ గమనింపు");
+    expect(flagNotes("breeding.pregnancy.preview.duties")).toContain("te-fu-03");
+  });
+
+  it("flags the decision-8 words: ఆర్థికం, HS's Telugu name and the bare acronyms", () => {
+    expect(flagNotes("purchases.review.financeEntry")).toContain("ఆర్థికం");
+    expect(ROW_BY_KEY.get("purchases.review.financeEntry")?.te).toContain("ఫైనాన్స్");
+    expect(TE["taskGen.programme.hs"]).toBe("గొంతువాపు (HS)");
+    for (const key of [
+      "health.round.quarantineAddWarning",
+      "health.round.quarantineNote",
+      "health.round.quarantineNoteOne",
+      "health.round.quarantineNoteClosed",
+      "health.round.quarantineNoteClosedOne",
+    ]) {
+      expect(flagNotes(key), key).toContain("గొంతువాపు (HS)");
+    }
+    const hint = flagNotes("purchases.dialog.createAnimalsHint");
+    expect(hint).toContain("ET+TT");
+    expect(hint).toContain("FMD");
+  });
+
+  it("asks for one verify word across the board's tab, its button and the cleaning note", () => {
+    const notes = flagNotes("tasks.recurConfirm.verifyNote");
+    for (const text of ["ధృవీకరణ", "ధృవీకరించు", "తనిఖీ", "tasks.tab.awaiting", "tasks.verify"]) {
+      expect(notes, text).toContain(text);
+    }
+    expect(TE["tasks.tab.awaiting"]).toContain("ధృవీకరణ");
+    expect(TE["tasks.verify"]).toBe("ధృవీకరించు");
+  });
+
+  it("says culled with the status label's word in the duty refusal, and asks for one word", () => {
+    const culled = teluguEnumLabel("status", "CULLED")!;
+    expect(culled).toBe("తొలగించబడింది");
+    expect(TE["serverErrors.alreadyTerminal"]).toContain(culled);
+    expect(TE["serverErrors.alreadyTerminal"]).not.toContain("తీసివేయబడింది");
+    for (const key of ["serverErrors.alreadyTerminal", "status.CULLED"]) {
+      expect(flagNotes(key), key).toContain("one word for 'culled'");
+    }
+  });
+
+  it("gives the hfu-16 and hfu-13 rows the reviewer's alternatives", () => {
+    const fieldLabel = TE["health.form.nextDueLabel"]!;
+    expect(fieldLabel).toBe("తర్వాతి గడువు తేదీ");
+    for (const key of [
+      "health.form.nextDueShortWarning",
+      "health.form.nextDueShortWarningOne",
+      "health.form.nextDueShortWarningRepeat",
+      "health.form.nextDueShortWarningRepeatOne",
+    ]) {
+      expect(flagNotes(key), key).toContain(fieldLabel);
+    }
+    for (const key of [
+      "health.round.quarantineAddWarning",
+      "health.round.quarantineNote",
+      "health.round.quarantineNoteOne",
+    ]) {
+      expect(flagNotes(key), key).toContain("ముందే ముగిసిపోతే");
+      expect(flagNotes(key), key).toContain("ఇంకా పూర్తి కాకపోతే");
+    }
+  });
+
+  it("writes the new rows into the committed packet", () => {
+    const packet = readFileSync(PACKET_FILE, "utf8");
+    for (const key of [
+      "status.ACTIVE",
+      "status.CULLED",
+      "eventType.DEWORMING",
+      "team.notifications.class.kidding_watch",
+      "pagination.showing",
+      "purchases.review.financeEntry",
+    ]) {
+      expect(packet, key).toContain(`| \`${key}\` |`);
+    }
   });
 });

@@ -75,7 +75,9 @@ export const TE_CORE_TERMS = {
    * Deworming (te-fu-02): the drench, the dose and the round, plural
    * నులిపురుగుల మందులు. పురుగుల మందు alone is everyday Telugu for insecticide,
    * and the crew also sprays Butox, so it is never the dewormer; the health
-   * pages' నులిపురుగు మందులు became this one form.
+   * pages' నులిపురుగు మందులు became this one form. te-fu-03: the insecticide
+   * word is rejected in each spelling (పురుగు మందు, పురుగుమందు, పురుగులమందు),
+   * as glossary.test.ts bans it.
    *
    * PROVISIONAL until the crew word test (UI decision 8). If the crew says
    * the `alternative`, replace `word` with it and every value that carries
@@ -85,7 +87,7 @@ export const TE_CORE_TERMS = {
   deworm: {
     word: "నులిపురుగుల మందు",
     alternative: "నట్టల మందు",
-    rejected: ["పురుగుల మందు"],
+    rejected: ["పురుగుల మందు", "పురుగు మందు", "పురుగుమందు", "పురుగులమందు"],
   },
   /** ఫారం means the farm only. */
   farm: { word: "ఫారం" },

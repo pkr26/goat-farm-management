@@ -23,9 +23,11 @@
  * Core terms are pinned by te-glossary.ts and glossary.test.ts (frontend-03):
  * pen దొడ్డి / దొడ్లు (provisional until the crew word test; never పెంట, a
  * dung heap, బకెట్ or పెన్), herd మంద (మందం is thickness), heat ఎద, medicine
- * withdrawal మందు అవశేష కాలం, duty పని / పనులు (not విధి), dip ముంచడం, and
- * ఫారం for the farm only: a form is an action, 'వివరాలు నమోదు చేయండి'.
- * Each sidebar label equals the title of the page it opens.
+ * withdrawal మందు అవశేష కాలం, duty పని / పనులు (not విధి), dip ముంచడం,
+ * deworming నులిపురుగుల మందు (provisional until the crew word test; never
+ * పురుగుల మందు, insecticide), and ఫారం for the farm only: a form is an
+ * action, 'వివరాలు నమోదు చేయండి'. Each sidebar label equals the title of the
+ * page it opens.
  */
 
 import type { MessageKey } from "./en";
@@ -75,7 +77,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "pagination.next": "ముందుకు",
   "pagination.ariaLabel": "{label} పుటల మార్పు",
   "pagination.records": "నమోదులు",
-  "pagination.showing": "{total} {label}లో {first}–{last} చూపుతున్నాం",
+  "pagination.showing": "{label}: మొత్తం {total}, {first}–{last} చూపుతున్నాం",
   "nav.farmSwitcherLabel": "ఫారం మార్చు — ప్రస్తుతం: {farm}",
 
   // ---------- app shell sidebar ----------
@@ -1778,7 +1780,7 @@ const te: Partial<Record<MessageKey, string>> = {
     "నమోదు కాలేదు: {tag}కు {date} న ET మోతాదు వేశారు. కింద ఒక పెట్టెను టిక్ చేయండి: పశువైద్యుడు మరో మోతాదు వేయమన్నారు, లేదా ఇప్పటికే వేశారు.",
   "serverErrors.etRepeatMany":
     "నమోదు కాలేదు: ఈ మేకలకు ఈ తేదీకి 14 రోజుల లోపే ET మోతాదు వేశారు: {animals}. కింద ఒక పెట్టెను టిక్ చేయండి: పశువైద్యుడు మరో మోతాదు వేయమన్నారు, లేదా ఇప్పటికే వేశారు.",
-  "serverErrors.alreadyTerminal": "ఈ జంతువు ఇప్పటికే అమ్ముడైంది, చనిపోయింది లేదా తీసివేయబడింది — బోర్డును రిఫ్రెష్ చేయండి.",
+  "serverErrors.alreadyTerminal": "ఈ జంతువు ఇప్పటికే అమ్ముడైంది, చనిపోయింది లేదా తొలగించబడింది — బోర్డును రిఫ్రెష్ చేయండి.",
   "serverErrors.sireLeftHerd":
     "{tag} {date}న మంద నుండి వెళ్లిపోయింది. ఆ రోజు కంటే ముందు తేదీ ఉన్న సంతానోత్పత్తులు మాత్రమే దాని పేరు మీద నమోదు చేయవచ్చు: సంతానోత్పత్తి తేదీ సరిచూడండి, లేదా సంతానోత్పత్తికి వాడిన మగ మేకను ఎంచుకోండి.",
   "serverErrors.sireNotInHerd": "అంచనా సంభోగం తేదీన {tag} మందలో లేదు.",
@@ -3553,7 +3555,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "breeding.pregnancy.preview.gestationDay": "ఈరోజు చూడి {day}వ రోజు",
   "breeding.pregnancy.preview.staysInQuarantine": "ఇది క్వారంటైన్‌లోనే ఉంటుంది. దాని బ్యాచ్ విడుదల అయినప్పుడు, అప్పటి చూడి రోజుకు తగిన గర్భం దొడ్డికి వెళ్తుంది.",
   "breeding.pregnancy.preview.movesTo": "ఇది ఇప్పుడే {bucket} దొడ్డికి మారుతుంది.",
-  "breeding.pregnancy.preview.duties": "ప్రసవానికి ముందు పనులు (ET+TT టీకా, జనన కిట్, ప్రసవ గమనింపు) జోడించబడతాయి; ఏదీ ఈరోజు కంటే ముందు తేదీతో ఉండదు.",
+  "breeding.pregnancy.preview.duties": "ప్రసవానికి ముందు పనులు (ET+TT టీకా, జనన కిట్, పిల్లల గమనింపు) జోడించబడతాయి; ఏదీ ఈరోజు కంటే ముందు తేదీతో ఉండదు.",
   "breeding.pregnancy.preview.ekdPassed": "దీని అంచనా ఈత తేదీ ({date}) దాటిపోయింది; ఈత పని గడువు మీరినట్టు కనిపిస్తుంది.",
   "breeding.pregnancy.kidCountLabel": "గుర్తించిన పిల్లలు",
   "breeding.pregnancy.kidCountUnknown": "తెలియదు",

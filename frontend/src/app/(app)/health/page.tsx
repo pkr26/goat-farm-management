@@ -2258,7 +2258,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                         {t("health.table.nextDue")}: <NextDue date={e.next_due_date} />
                         {e.schedule_template_name && (
                           <span className="block">
-                            {e.schedule_template_name}
+                            {programmeLabel(e.schedule_template_name, language)}
                             {e.next_due_authority ? ` · ${e.next_due_authority}` : ""}
                           </span>
                         )}
@@ -2313,7 +2313,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                         <NextDue date={e.next_due_date} />
                         {e.schedule_template_name && (
                           <span className="mt-1 block text-xs text-muted-foreground">
-                            {e.schedule_template_name}
+                            {programmeLabel(e.schedule_template_name, language)}
                             {e.next_due_authority ? ` · ${e.next_due_authority}` : ""}
                           </span>
                         )}

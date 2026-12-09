@@ -81,7 +81,9 @@ function oneLine(text: string): string {
   return text.replace(/\s*\r?\n\s*/g, " ").trim();
 }
 
-const ENUM_KINDS: readonly EnumKind[] = ["taskCategory", "mortalityCause"];
+// te-fu-03 added the animal status family and the deworming record type
+// (status, eventType) to the packet's enum rows.
+const ENUM_KINDS: readonly EnumKind[] = ["taskCategory", "mortalityCause", "status", "eventType"];
 
 function enumParts(key: string): [EnumKind, string] | null {
   const dot = key.indexOf(".");
