@@ -74,7 +74,10 @@ it("keeps the opened default and every date ceiling within gestation when the fa
   let parts: ReturnType<typeof vi.spyOn> | undefined;
   try {
     renderWithProviders(<KiddingPage />);
-    const button = (await screen.findAllByRole("button", { name: "Record kidding" }))[0];
+    // ui-bug-08: the header's Record kidding is a doe picker; a queue row's opens the dialog.
+    const button = (await screen.findAllByRole("button", { name: "Record kidding" })).filter(
+      (candidate) => candidate.closest("[data-slot='card']"),
+    )[0];
     // Advance the actual Date clock by1ms after two real calendar reads. Intl
     // computes every date normally; no farmToday or date-result mock is used.
     parts = vi.spyOn(Intl.DateTimeFormat.prototype, "formatToParts").mockImplementation(function (this: Intl.DateTimeFormat, date) {

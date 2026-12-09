@@ -104,16 +104,30 @@ const ADD_TE =
   + "మేకల మశూచి (గోట్ పాక్స్), గాలికుంటు (FMD) వేస్తారు. బ్యాచ్ విడుదలయ్యే నాటికి ఈ రౌండ్ ఇంకా తెరిచి ఉంటే, వయసు సరిపోతే ఇది "
   + "ఇందులో తనంతట తానే చేరుతుంది; రౌండ్ ముందే ముగిస్తే, ఈ రౌండ్ వేసిన CCPP లేదా HS ను ఒక క్యాచ్-అప్ రౌండ్ అడుగుతుంది. "
   + "షెడ్యూల్‌లో లేని టీకాను పశువైద్యుడు చెబితేనే ఇప్పుడు చేర్చండి.";
-// hfu-13 leaves these as they were (with its rule they become accurate).
-const UNCHANGED_EN = {
+// health-fu-01: the closed-round notes say the catch-up lists only those old
+// enough (past the source round's age gate: a kid below it is on no catch-up).
+const CLOSED_EN = {
   "health.round.quarantineNoteClosed":
     "{count} animals in purchase-batch quarantine were not on this list: their batch's schedule vaccinates them. "
     + "If this round gave a vaccine their schedule does not give (CCPP, HS), their release puts a catch-up round on "
-    + "the duty board.",
+    + "the duty board for those old enough.",
   "health.round.quarantineNoteClosedOne":
     "{count} animal in purchase-batch quarantine was not on this list: its batch's schedule vaccinates it. "
     + "If this round gave a vaccine its schedule does not give (CCPP, HS), its release puts a catch-up round on the "
-    + "duty board.",
+    + "duty board if it is old enough.",
+} as const;
+const CLOSED_TE = {
+  "health.round.quarantineNoteClosed":
+    "కొనుగోలు బ్యాచ్ క్వారంటైన్‌లో ఉన్న {count} మేకలు ఈ లిస్టులో లేవు: వాటికి బ్యాచ్ షెడ్యూల్ ప్రకారం టీకాలు వేస్తారు. "
+    + "షెడ్యూల్‌లో లేని టీకా (CCPP, HS) ఈ రౌండ్‌లో వేసి ఉంటే, అవి విడుదలైనప్పుడు, వయసు సరిపోయిన వాటికి ఒక క్యాచ్-అప్ "
+    + "రౌండ్ పనుల బోర్డులో వస్తుంది.",
+  "health.round.quarantineNoteClosedOne":
+    "కొనుగోలు బ్యాచ్ క్వారంటైన్‌లో ఉన్న {count} మేక ఈ లిస్టులో లేదు: దానికి బ్యాచ్ షెడ్యూల్ ప్రకారం టీకాలు వేస్తారు. "
+    + "షెడ్యూల్‌లో లేని టీకా (CCPP, HS) ఈ రౌండ్‌లో వేసి ఉంటే, అది విడుదలైనప్పుడు, వయసు సరిపోతే, దానికి ఒక క్యాచ్-అప్ "
+    + "రౌండ్ పనుల బోర్డులో వస్తుంది.",
+} as const;
+// hfu-13 leaves these as they were (with its rule they become accurate).
+const UNCHANGED_EN = {
   "health.round.quarantineNoteLater":
     "{count} animals in purchase-batch quarantine are not on this list: their batch's 45-day schedule vaccinates "
     + "them, and after release a later round lists them when a dose is due.",
@@ -207,10 +221,29 @@ describe("which quarantine note each round status shows (hfu-13)", () => {
     expect(note.textContent ?? "").not.toContain("క్యాచ్-అప్");
   });
 
-  it("keeps the closed and later copy the spec leaves unchanged", () => {
+  it("keeps the later copy the spec leaves unchanged", () => {
     for (const [key, value] of Object.entries(UNCHANGED_EN)) {
       expect(en[key as keyof typeof UNCHANGED_EN]).toBe(value);
     }
+  });
+
+  it("promises a closed round's catch-up only for those old enough, in both languages (health-fu-01)", async () => {
+    for (const [key, value] of Object.entries(CLOSED_EN)) {
+      expect(en[key as keyof typeof CLOSED_EN]).toBe(value);
+    }
+    for (const [key, value] of Object.entries(CLOSED_TE)) {
+      expect(te[key as keyof typeof CLOSED_TE]).toBe(value);
+    }
+    const { unmount } = renderPanel({ ...ccppRound, task_status: "DONE" });
+    const note = await screen.findByTestId("round-quarantine-note");
+    expect(note).toHaveAttribute("data-note", "closed");
+    expect(note).toHaveTextContent(fill(CLOSED_EN["health.round.quarantineNoteClosed"], { count: 20 }));
+    unmount();
+    renderPanel({ ...ccppRound, task_status: "VERIFIED", quarantine_animals: 1 }, "te");
+    const one = await screen.findByTestId("round-quarantine-note");
+    await waitFor(() =>
+      expect(one).toHaveTextContent(fill(CLOSED_TE["health.round.quarantineNoteClosedOne"], { count: 1 })));
+    expect(one.textContent ?? "").toContain("వయసు సరిపోతే");
   });
 });
 

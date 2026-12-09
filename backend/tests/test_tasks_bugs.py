@@ -13,6 +13,7 @@ import httpx
 import pytest
 from sqlalchemy import select, text, update
 
+import app.api.tasks as tasks_api
 import app.services.tasks as task_service
 from app.core.config import get_settings
 from app.db import get_sessionmaker
@@ -21,7 +22,15 @@ from app.services.tasks import reject_task, spawn_next_occurrence
 from app.utils import today, utcnow
 
 from .conftest import owner_with_farm
-from .test_tasks_extended import complete_duty, make_animal, make_duty, role_id, worker_headers
+from .test_tasks_extended import (
+    complete_duty,
+    make_animal,
+    make_duty,
+    post_duty,
+    role_id,
+    worker_headers,
+)
+from .type_helpers import JsonObject, json_object, json_objects
 
 
 @pytest.mark.parametrize("recur_days", [0, -1, -3650])
@@ -54,7 +63,13 @@ async def test_serialized_recurring_actions_across_midnight_reuse_live_successor
     client: httpx.AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A queue-lock wait crossing midnight must not fork one recurrence series."""
+    """A queue-lock wait crossing midnight must not fork one recurrence series.
+
+    duties-01: the earlier occurrence's verification adds nothing (a later
+    occurrence of the series exists), and the latest one continues the series
+    from the day its work was done, so the farm's date rolling over between
+    the two requests cannot put the successor on a second date.
+    """
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     series_id = "cross-midnight-series"
@@ -104,7 +119,13 @@ async def test_duplicate_recurring_verification_reuses_successor_at_capacity(
     client: httpx.AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Reusing a live successor is queue-neutral even when no slot is free."""
+    """Reusing a live successor is queue-neutral even when no slot is free.
+
+    duties-01: the series' live successor was scheduled when its latest
+    occurrence was completed, and it occupies the only manual PENDING slot.
+    Verifying either awaiting occurrence finds that later row and adds
+    nothing, so neither verification needs a free slot.
+    """
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     series_id = "capacity-reuse-series"
@@ -124,13 +145,23 @@ async def test_duplicate_recurring_verification_reuses_successor_at_capacity(
             )
             for days_ago in (2, 1)
         ]
-        db.add_all(occurrences)
+        live = Task(
+            farm_id=farm_id,
+            title="Capacity reuse clean",
+            due_date=today(),
+            status=TaskStatus.PENDING.value,
+            category="CLEANING",
+            auto_generated=False,
+            recur_days=1,
+            recurring_series_id=series_id,
+        )
+        db.add_all([*occurrences, live])
         await db.commit()
         occurrence_ids = [task.id for task in occurrences]
 
     first = await client.post(f"/api/tasks/{occurrence_ids[0]}/verify", headers=owner)
     assert first.status_code == 200, first.text
-    # The first successor now occupies the only manual PENDING slot. The second
+    # The live successor occupies the only manual PENDING slot. The second
     # verification closes history and points at that same row; it adds nothing.
     second = await client.post(f"/api/tasks/{occurrence_ids[1]}/verify", headers=owner)
     assert second.status_code == 200, second.text
@@ -250,8 +281,13 @@ async def test_reject_task_service_repairs_a_legacy_personal_duty(
 # and minted a SECOND successor at a different due date. The
 # (farm_id, recurring_series_id, due_date) dedup cannot collapse two different
 # dates, so both successor threads survived and the series' weekly cadence
-# doubled permanently. The successor now spawns on the terminal transitions
-# (verify/skip), never on DONE.
+# doubled permanently.
+# duties-01 re-baseline: completion spawns again (the verify-time spawn
+# stalled the schedule on review), and the anti-fork rule is now "only the
+# latest occurrence continues a series". The first completion schedules the
+# one successor; the cross-day re-completion and the verification find that
+# later row and add nothing. The successor keeps the first completion's date
+# (today + 7 before the rewind, so today + 6 after it).
 async def test_reject_then_cross_day_recompletion_does_not_double_the_series(
     client: httpx.AsyncClient,
 ) -> None:
@@ -278,16 +314,20 @@ async def test_reject_then_cross_day_recompletion_does_not_double_the_series(
         TaskStatus.VERIFIED.value,
         TaskStatus.PENDING.value,
     ]  # one verified occurrence, exactly ONE successor thread
-    assert rows[-1].due_date == today() + timedelta(days=7)
+    assert rows[-1].due_date == today() + timedelta(days=6)
 
 
-# FIXED — regression test
+# FIXED — regression test (inverted by duties-01)
 # Endpoint: POST /api/tasks/{task_id}/complete then /verify.
-# Repro: the successor of a verification-required recurring duty appeared as
-# soon as the occurrence was marked DONE, i.e. before anyone reviewed the
-# work — which is exactly what made the reject workflow able to duplicate the
-# series. The spawn is deferred to the VERIFIED transition.
-async def test_verification_required_recurrence_spawns_on_verify_not_on_done(
+# History: this test once pinned the successor of a verification-required
+# recurring duty to the VERIFIED transition, to stop a reject → re-complete
+# from forking the series. That tied the schedule to review: while a cleaning
+# waited for its supervisor the series had no PENDING row, and the successor
+# was dated from the review day (be-tasks-1, fe-operations-2). The schedule is
+# now separate from review: completion schedules the successor, and the
+# latest-occurrence rule (not the review) prevents the fork, so verifying adds
+# nothing.
+async def test_verification_required_recurrence_spawns_on_done_not_on_verify(
     client: httpx.AsyncClient,
 ) -> None:
     owner = await owner_with_farm(client)
@@ -296,17 +336,19 @@ async def test_verification_required_recurrence_spawns_on_verify_not_on_done(
     series_id = duty["recurring_series_id"]
 
     assert (await complete_duty(client, owner, duty["id"])).status_code == 200
-    # DONE only means "awaiting verification" for CLEANING: no successor yet.
-    assert [row.status for row in await _series_rows(series_id)] == [TaskStatus.DONE.value]
+    # DONE still means "awaiting verification" for CLEANING, and tomorrow's
+    # scrub is already on the board.
+    rows = await _series_rows(series_id)
+    assert [row.status for row in rows] == [TaskStatus.DONE.value, TaskStatus.PENDING.value]
+    assert rows[-1].due_date == today() + timedelta(days=1)
 
     verified = await client.post(f"/api/tasks/{duty['id']}/verify", headers=manager)
     assert verified.status_code == 200, verified.text
-    rows = await _series_rows(series_id)
-    assert [row.status for row in rows] == [
-        TaskStatus.VERIFIED.value,
-        TaskStatus.PENDING.value,
+    after = await _series_rows(series_id)
+    assert [(row.id, row.status, row.due_date) for row in after] == [
+        (duty["id"], TaskStatus.VERIFIED.value, rows[0].due_date),
+        (rows[-1].id, TaskStatus.PENDING.value, today() + timedelta(days=1)),
     ]
-    assert rows[-1].due_date == today() + timedelta(days=1)
 
 
 # FIXED — regression test
@@ -314,10 +356,12 @@ async def test_verification_required_recurrence_spawns_on_verify_not_on_done(
 # Repro: same duplication through the other re-action: complete (spawn #1 on
 # the old code), reject back to PENDING, then SKIP on a later business day —
 # skip_task always spawns to keep the series alive, so the old completion-time
-# spawn left two successor threads one day apart. With the spawn moved to the
-# terminal transitions, the rejected-then-skipped occurrence produces exactly
-# one successor (from skip), and verify/skip can never both fire for one
-# occurrence (verify needs DONE, skip needs PENDING, both end terminal).
+# spawn left two successor threads one day apart.
+# duties-01 re-baseline: the completion spawns the one successor again, and
+# the later skip of the reopened occurrence adds nothing because the series
+# already continues past it (only the latest occurrence continues a series).
+# The successor keeps the completion's date: tomorrow before the rewind, so
+# today after it.
 async def test_rejected_then_skipped_recurrence_spawns_exactly_one_successor(
     client: httpx.AsyncClient,
 ) -> None:
@@ -346,7 +390,7 @@ async def test_rejected_then_skipped_recurrence_spawns_exactly_one_successor(
         TaskStatus.SKIPPED.value,
         TaskStatus.PENDING.value,
     ]
-    assert rows[-1].due_date == today() + timedelta(days=1)
+    assert rows[-1].due_date == today()
 
 
 # FIXED — regression test
@@ -357,27 +401,69 @@ async def test_rejected_then_skipped_recurrence_spawns_exactly_one_successor(
 # quietly push the farm past max_pending_manual_tasks_per_farm, the invariant
 # creation and rejection both 409 on. Verify now applies the same capacity
 # guard before spawning and succeeds once the queue drains.
+# duties-01 re-baseline: completion schedules the successor now, so only a
+# legacy occurrence completed before the fix (latest in its series, no
+# successor yet) still spawns at verification. The test seeds that row.
 async def test_verify_spawn_respects_pending_manual_duty_cap(
     client: httpx.AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     owner = await owner_with_farm(client)
     manager, _ = await worker_headers(client, owner, "CLEANER_MANAGER", "cm@farm.in")
+    farm_id = int(owner["X-Farm-Id"])
     monkeypatch.setattr(get_settings(), "max_pending_manual_tasks_per_farm", 1)
 
-    duty = await make_duty(client, owner, "Capacity clean", category="CLEANING", recur_days=1)
-    series_id = duty["recurring_series_id"]
-    assert (await complete_duty(client, owner, duty["id"])).status_code == 200
-    # Completion freed the queue's only slot; an unrelated duty takes it.
+    series_id = "legacy-capacity-series"
+    async with get_sessionmaker()() as db:
+        legacy = Task(
+            farm_id=farm_id,
+            title="Capacity clean",
+            due_date=today(),
+            status=TaskStatus.DONE.value,
+            category="CLEANING",
+            auto_generated=False,
+            recur_days=1,
+            recurring_series_id=series_id,
+            completed_at=utcnow(),
+        )
+        db.add(legacy)
+        await db.commit()
+        legacy_id = legacy.id
+    # An unrelated duty takes the queue's only slot.
     filler = await make_duty(client, owner, "Filler")
 
-    blocked = await client.post(f"/api/tasks/{duty['id']}/verify", headers=manager)
+    blocked = await client.post(f"/api/tasks/{legacy_id}/verify", headers=manager)
     assert blocked.status_code == 409, blocked.text
     assert "pending manual-duty limit" in blocked.json()["detail"]
     # Still awaiting verification, and no successor sneaked past the cap.
     assert [row.status for row in await _series_rows(series_id)] == [TaskStatus.DONE.value]
 
     assert (await complete_duty(client, owner, filler["id"])).status_code == 200
+    verified = await client.post(f"/api/tasks/{legacy_id}/verify", headers=manager)
+    assert verified.status_code == 200, verified.text
+    assert [row.status for row in await _series_rows(series_id)] == [
+        TaskStatus.VERIFIED.value,
+        TaskStatus.PENDING.value,
+    ]
+
+
+# duties-01: an occurrence completed since the fix already has its successor,
+# so verifying it is queue-neutral and must succeed even with the queue full.
+async def test_verify_of_a_continued_series_needs_no_free_slot(
+    client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    owner = await owner_with_farm(client)
+    manager, _ = await worker_headers(client, owner, "CLEANER_MANAGER", "cm@farm.in")
+    monkeypatch.setattr(get_settings(), "max_pending_manual_tasks_per_farm", 1)
+    duty = await make_duty(client, owner, "Full-queue clean", category="CLEANING", recur_days=1)
+    series_id = duty["recurring_series_id"]
+    # Completion is queue-neutral: the occurrence leaves PENDING and its
+    # successor takes the freed slot, so the queue stays full.
+    assert (await complete_duty(client, owner, duty["id"])).status_code == 200
+    blocked = await post_duty(client, owner, title="No room", due_date=today().isoformat())
+    assert blocked.status_code == 409, blocked.text
+
     verified = await client.post(f"/api/tasks/{duty['id']}/verify", headers=manager)
     assert verified.status_code == 200, verified.text
     assert [row.status for row in await _series_rows(series_id)] == [
@@ -421,3 +507,195 @@ async def test_reject_409s_when_the_linked_animal_is_no_longer_active(
         assert stored is not None
         # Still DONE, not a stranded PENDING row — the rejection never applied.
         assert stored.status == TaskStatus.DONE.value
+
+
+# ---------------------------------------------------------------------------
+# duties-01 (be-tasks-1, fe-operations-2): a recurring duty keeps its own
+# schedule. The next occurrence is created when an occurrence is first
+# completed or skipped, dated from the work day; verification checks the work
+# without holding back or re-dating the schedule. Only the latest occurrence
+# of a series continues it, so a rejected older occurrence neither blocks nor
+# forks the series.
+# ---------------------------------------------------------------------------
+
+
+def _pin_farm_day(monkeypatch: pytest.MonkeyPatch, day: date) -> None:
+    """Make every route and the task service read ``day`` as the farm's today."""
+    monkeypatch.setattr(task_service, "today", lambda _timezone=None: day)
+    monkeypatch.setattr(tasks_api, "today", lambda _timezone=None: day)
+
+
+async def _worker_board(client: httpx.AsyncClient, headers: dict[str, str]) -> JsonObject:
+    response = await client.get("/api/tasks", params={"view": "worker"}, headers=headers)
+    assert response.status_code == 200, response.text
+    return json_object(response.json())
+
+
+# Repro (be-tasks-1): the cleaner completes the daily kidding-pen scrub on its
+# due day D; the Cleaner Manager verifies it the next morning. The successor
+# used to be spawned at verification and dated max(D, D+1) + 1 = D+2, so the
+# cleaner's board on D+1 was empty (nothing today, nothing overdue) and a
+# daily scrub ran every other day.
+async def test_next_day_verification_keeps_daily_cleaning_cadence(
+    client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    owner = await owner_with_farm(client)
+    cleaner, _ = await worker_headers(client, owner, "CLEANER", "cleaner@farm.in")
+    manager, _ = await worker_headers(client, owner, "CLEANER_MANAGER", "cm@farm.in")
+    cleaner_role = await role_id(client, owner, "CLEANER")
+    day = today()
+    duty = await make_duty(
+        client,
+        owner,
+        "Daily kidding-pen scrub",
+        due=day,
+        category="CLEANING",
+        recur_days=1,
+        assigned_role_id=cleaner_role,
+    )
+    series_id = duty["recurring_series_id"]
+    _pin_farm_day(monkeypatch, day)
+    assert (await complete_duty(client, cleaner, duty["id"])).status_code == 200
+
+    # The supervisor checks the pen the next morning.
+    _pin_farm_day(monkeypatch, day + timedelta(days=1))
+    verified = await client.post(f"/api/tasks/{duty['id']}/verify", headers=manager)
+    assert verified.status_code == 200, verified.text
+
+    rows = await _series_rows(series_id)
+    assert [(row.status, row.due_date) for row in rows] == [
+        (TaskStatus.VERIFIED.value, day),
+        (TaskStatus.PENDING.value, day + timedelta(days=1)),
+    ]
+    board = await _worker_board(client, cleaner)
+    assert [task["id"] for task in json_objects(board["today"])] == [rows[-1].id]
+    assert board["overdue"] == []
+
+
+# Repro (fe-operations-2): while a cleaning waited for review the series had
+# no PENDING row at all, so the cleaner had no duty until a supervisor acted.
+async def test_cleaning_successor_exists_while_awaiting_verification(
+    client: httpx.AsyncClient,
+) -> None:
+    owner = await owner_with_farm(client)
+    manager, _ = await worker_headers(client, owner, "CLEANER_MANAGER", "cm@farm.in")
+    day = today()
+    duty = await make_duty(client, owner, "Daily scrub", category="CLEANING", recur_days=1)
+    series_id = duty["recurring_series_id"]
+
+    assert (await complete_duty(client, owner, duty["id"])).status_code == 200
+    rows = await _series_rows(series_id)
+    assert [(row.status, row.due_date) for row in rows] == [
+        (TaskStatus.DONE.value, day),
+        (TaskStatus.PENDING.value, day + timedelta(days=1)),
+    ]
+    successor_id = rows[-1].id
+
+    verified = await client.post(f"/api/tasks/{duty['id']}/verify", headers=manager)
+    assert verified.status_code == 200, verified.text
+    rows = await _series_rows(series_id)
+    # Verification checks the work; it adds nothing to the schedule.
+    assert [(row.id, row.status) for row in rows] == [
+        (duty["id"], TaskStatus.VERIFIED.value),
+        (successor_id, TaskStatus.PENDING.value),
+    ]
+
+
+@pytest.mark.parametrize("redo", ["complete", "skip"])
+async def test_rejected_older_occurrence_neither_blocks_nor_forks(
+    client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    redo: str,
+) -> None:
+    """Occurrence 1 is sent back after occurrence 2 exists. It must not stand
+    in for occurrence 2's successor (completing occurrence 2 still schedules
+    occurrence 3), and redoing it - or skipping it - adds no date."""
+    owner = await owner_with_farm(client)
+    manager, _ = await worker_headers(client, owner, "CLEANER_MANAGER", "cm@farm.in")
+    day = today()
+    yesterday = day - timedelta(days=1)
+    first = await make_duty(
+        client, owner, "Daily scrub", due=yesterday, category="CLEANING", recur_days=1
+    )
+    series_id = first["recurring_series_id"]
+
+    # Occurrence 1 is done on its own day, which schedules occurrence 2 today.
+    _pin_farm_day(monkeypatch, yesterday)
+    assert (await complete_duty(client, owner, first["id"])).status_code == 200
+    _pin_farm_day(monkeypatch, day)
+    rows = await _series_rows(series_id)
+    assert [row.due_date for row in rows] == [yesterday, day]
+    second_id = rows[-1].id
+
+    # The supervisor sends occurrence 1 back for rework.
+    rejected = await client.post(
+        f"/api/tasks/{first['id']}/reject", json={"note": "redo the corners"}, headers=manager
+    )
+    assert rejected.status_code == 200, rejected.text
+
+    # Occurrence 2 is done: the reopened occurrence 1 does not block its successor.
+    assert (await complete_duty(client, owner, second_id)).status_code == 200
+    rows = await _series_rows(series_id)
+    assert [(row.status, row.due_date) for row in rows] == [
+        (TaskStatus.PENDING.value, yesterday),
+        (TaskStatus.DONE.value, day),
+        (TaskStatus.PENDING.value, day + timedelta(days=1)),
+    ]
+    third_id = rows[-1].id
+
+    # The rework (or a skip of it) closes occurrence 1 and adds no date.
+    if redo == "complete":
+        response = await complete_duty(client, owner, first["id"])
+    else:
+        response = await client.post(
+            f"/api/tasks/{first['id']}/skip", json={"reason": "pen re-scrubbed"}, headers=owner
+        )
+    assert response.status_code == 200, response.text
+    rows = await _series_rows(series_id)
+    assert [(row.id, row.due_date) for row in rows] == [
+        (first["id"], yesterday),
+        (second_id, day),
+        (third_id, day + timedelta(days=1)),
+    ]
+    assert [row.status for row in rows].count(TaskStatus.PENDING.value) == 1
+    assert rows[-1].status == TaskStatus.PENDING.value
+
+
+# Repro (be-tasks-1, legacy rows): an occurrence completed before this fix
+# waits for review with no successor. Verified three days later, the series
+# used to restart from the verification day (D+4); it resumes from the day
+# the work was done.
+async def test_legacy_awaiting_row_resumes_from_completion_day(
+    client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    owner = await owner_with_farm(client)
+    manager, _ = await worker_headers(client, owner, "CLEANER_MANAGER", "cm@farm.in")
+    farm_id = int(owner["X-Farm-Id"])
+    day = today()
+    series_id = "legacy-awaiting-series"
+    async with get_sessionmaker()() as db:
+        legacy = Task(
+            farm_id=farm_id,
+            title="Legacy daily scrub",
+            due_date=day,
+            status=TaskStatus.DONE.value,
+            category="CLEANING",
+            auto_generated=False,
+            recur_days=1,
+            recurring_series_id=series_id,
+            completed_at=utcnow(),
+        )
+        db.add(legacy)
+        await db.commit()
+        legacy_id = legacy.id
+
+    _pin_farm_day(monkeypatch, day + timedelta(days=3))
+    verified = await client.post(f"/api/tasks/{legacy_id}/verify", headers=manager)
+    assert verified.status_code == 200, verified.text
+    rows = await _series_rows(series_id)
+    assert [(row.status, row.due_date) for row in rows] == [
+        (TaskStatus.VERIFIED.value, day),
+        (TaskStatus.PENDING.value, day + timedelta(days=1)),
+    ]

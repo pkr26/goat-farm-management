@@ -318,7 +318,24 @@ async def test_benign_login_rehash_race_does_not_401_account_password_flows(
         )
         owned_requests = [attempt]
         try:
-            await asyncio.wait_for(started.wait(), timeout=2)
+            # Under a loaded sharded run the request can take seconds to reach
+            # its password check (the old 2 s deadline timed out there). Wait
+            # for the gate, or for the request to end without reaching it,
+            # within the same 30 s bound as the steps below: a request that
+            # finishes early fails at once and a real hang still fails.
+            reached_gate = asyncio.ensure_future(started.wait())
+            try:
+                await asyncio.wait(
+                    {reached_gate, attempt}, timeout=30, return_when=asyncio.FIRST_COMPLETED
+                )
+            finally:
+                reached_gate.cancel()
+                await asyncio.gather(reached_gate, return_exceptions=True)
+            if not started.is_set():
+                raise TimeoutError(
+                    f"{operation} never reached its password confirmation "
+                    f"(request finished: {attempt.done()})"
+                )
             relogin_request = asyncio.create_task(
                 relogin_browser.post("/api/auth/login", json={"email": email, "password": OWNER_PW})
             )

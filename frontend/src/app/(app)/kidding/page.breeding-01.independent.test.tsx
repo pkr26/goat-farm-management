@@ -24,6 +24,7 @@ import { addDays, farmToday, formatDate } from "@/lib/format";
 import { LANGUAGE_STORAGE_KEY, LanguageProvider, translate } from "@/lib/i18n";
 import { server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { chooseKiddingAnswers } from "@/test/explicit-choices";
 
 import KiddingPage from "./page";
 
@@ -152,6 +153,8 @@ describe("KiddingPage — an estimated-date pregnancy (breeding-01, independent)
   it("caps the window at the confirmation + 200 days and opens on a date it accepts", async () => {
     renderWithProviders(<KiddingPage />);
     const { user, dialog } = await openDialog("Record kidding", "Upcoming (next 30 days)");
+    // breeding-04: the ease and each kid's sex and status are answered.
+    await chooseKiddingAnswers(user, dialog);
 
     const date = within(dialog).getByLabelText(/kidding date/i);
     expect(date).toHaveAttribute("min", CONFIRMED_ON);
@@ -218,6 +221,7 @@ describe("KiddingPage — where the kids go and who is linked (breeding-01 round
     "batch's quarantine release moves them with her to the RECOVERY bucket. Do not move them " +
     "out before that.";
   const RECOVERY_PEN_EN = "raised alongside the dam in the RECOVERY bucket";
+  const RECOVERY_PEN_TE = "కోలుకునే దశ దొడ్డిలో తల్లితో పాటు పెరుగుతాయి";
 
   /** A doe bought in kid, confirmed on arrival 20 days ago. */
   const bought = (overrides: Partial<BreedingRecordOut>): BreedingRecordOut => ({
@@ -387,9 +391,7 @@ describe("KiddingPage — where the kids go and who is linked (breeding-01 round
   it("names the herd buck as sire in Telugu inside the quarantine note", async () => {
     window.localStorage.setItem(LANGUAGE_STORAGE_KEY, "te");
     serve({
-      upcoming: [
-        bought({ buck_id: 5, buck_tag: "HERD-BUCK", service_origin: "HERD" }),
-      ],
+      upcoming: [bought({ buck_id: 5, buck_tag: "HERD-BUCK", service_origin: "HERD" })],
     });
     renderWithProviders(
       <LanguageProvider>
@@ -410,7 +412,7 @@ describe("KiddingPage — where the kids go and who is linked (breeding-01 round
       }),
     );
     expect(note).not.toHaveTextContent(translate("te", "kidding.dialog.parentsDamOnly"));
-    expect(note).not.toHaveTextContent("కోలుకునే దశ దొడ్డిలో తల్లితో పాటు పెరుగుతాయి");
+    expect(note).not.toHaveTextContent(RECOVERY_PEN_TE);
     expect(note.textContent).not.toMatch(/[{}]/);
   });
 });

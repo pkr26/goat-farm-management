@@ -53,9 +53,24 @@ LEGAL_BUCKET_TRANSITIONS: dict[tuple[str, str], frozenset[str]] = {
     (Bucket.QUARANTINE.value, Bucket.PREGNANCY_LATE.value): frozenset({"quarantine_release"}),
     (Bucket.QUARANTINE.value, Bucket.DELIVERY.value): frozenset({"quarantine_release"}),
     (Bucket.QUARANTINE.value, Bucket.RECOVERY.value): frozenset({"quarantine_release"}),
-    (Bucket.QUARANTINE.value, Bucket.MALE_KIDS.value): frozenset({"quarantine_release"}),
-    (Bucket.QUARANTINE.value, Bucket.FEMALE_KIDS.value): frozenset({"quarantine_release"}),
+    # animals-01 / UI decision 7: the release sends every bought male (sex
+    # 'M') to MALE_KIDS, never into FOUNDATION's 6-7-month doelings. "manual"
+    # serves only an animal with no purchase batch (move_bucket fences every
+    # non-override manual exit from QUARANTINE for a batch animal, and for a
+    # kid born there that waits for its dam's release): a historical import
+    # stranded in QUARANTINE by the old create dialog's default moves to its
+    # kid pen by hand. The bucket's sex guard runs first, so a female is
+    # never admitted to MALE_KIDS nor a male to FEMALE_KIDS.
+    (Bucket.QUARANTINE.value, Bucket.MALE_KIDS.value): frozenset({"manual", "quarantine_release"}),
+    (Bucket.QUARANTINE.value, Bucket.FEMALE_KIDS.value): frozenset(
+        {"manual", "quarantine_release"}
+    ),
     (Bucket.FOUNDATION.value, Bucket.BREEDING.value): frozenset({"manual", "breeding"}),
+    # animals-01 / UI decision 7: a bought male released into FOUNDATION
+    # before release-by-sex moves to the fattening pen by hand (a planned
+    # breeding buck goes on to BREEDING from MALE_KIDS). Only males: the
+    # MALE_KIDS sex guard refuses a female.
+    (Bucket.FOUNDATION.value, Bucket.MALE_KIDS.value): frozenset({"manual"}),
     (Bucket.FEMALE_KIDS.value, Bucket.FOUNDATION.value): frozenset({"manual"}),
     (Bucket.FEMALE_KIDS.value, Bucket.BREEDING.value): frozenset({"manual", "breeding"}),
     (Bucket.MALE_KIDS.value, Bucket.BREEDING.value): frozenset({"manual"}),

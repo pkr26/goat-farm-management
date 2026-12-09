@@ -125,7 +125,7 @@ function FarmSelectPageContent() {
       if (!mounted.current || authSessionEpochValue() !== sessionEpoch) return;
       setServerError(
         error instanceof ApiError
-          ? mapServerError(t, error.detail, error.status, error.code)
+          ? mapServerError(t, error.detail, error.status, error.code, error)
           : t("farmSelect.permissionsFailed"),
       );
       // The operator stays here and must be able to retry.
@@ -156,7 +156,7 @@ function FarmSelectPageContent() {
         if (!mounted.current || authSessionEpochValue() !== sessionEpoch) return;
         setServerError(
           err instanceof ApiError
-            ? mapServerError(t, err.detail, err.status, err.code)
+            ? mapServerError(t, err.detail, err.status, err.code, err)
             : t("farmSelect.createFailed"),
         );
         return;

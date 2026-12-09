@@ -692,8 +692,10 @@ async def test_the_revision_over_several_farms_and_tenants(client: httpx.AsyncCl
             await connection.run_sync(_run, "upgrade")
             assert await connection.run_sync(_roles) == after
 
-            # Downgrade: back to the older catalog everywhere, each changed
-            # row bumped once; the granted rows return to their exact bundle.
+            # Downgrade: every holder here is a live Manager with crew feeding
+            # work, the rows the upgrade grants (feed-reorder-fu-01 leaves any
+            # other holder alone), each changed row bumped once; the granted
+            # rows return to their exact bundle.
             await connection.run_sync(_run, "downgrade")
             down = await connection.run_sync(_roles)
             for key, (farm, code, permissions, revision, dead) in after.items():

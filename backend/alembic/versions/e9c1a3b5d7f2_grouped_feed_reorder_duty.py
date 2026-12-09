@@ -30,7 +30,14 @@ Upgrade:
      and a normal bag sat permanently "low");
    every other row is left alone. In particular an ingredient the farm
    bought and has used up (0 kg with a purchase on record) keeps its 100 kg
-   alert: it is genuinely out, and the reminder is right.
+   alert: it is genuinely out, and the reminder is right. A delivery
+   received without a price (since ui-bug-03 only finance.manage prices one)
+   leaves no such record, so a feed received only unpriced and since used up
+   loses its alert like one never bought. The data effect stays as described;
+   online, the migration log names every ingredient whose alert it turned
+   off, one line per farm ("feeding-05: farm_id=…: alerts turned off …"),
+   and docs/deployment.md (Upgrade notes) asks the owner to set a level for
+   any of them the farm still buys (feed-reorder-fu-01).
 3. Every PENDING per-ingredient reminder (category FEED, title_key
    'feed_reorder') is SKIPPED with no user and the reason
    'Replaced by one grouped stock reminder'. The next sweep issues the
@@ -98,6 +105,8 @@ TASK_CATEGORIES_LEGACY = (
 TASK_CATEGORIES_NEW = (*TASK_CATEGORIES_LEGACY, "FEED_REORDER")
 
 SEEDED_REORDER_LEVEL = 100
+# Bound the per-farm report of alerts turned off; the count is always printed.
+REPORT_FARM_LIMIT = 200
 MINERAL_REORDER_LEVEL = 10
 MINERAL_INGREDIENTS = ("Mineral mix", "Salt")
 LEGACY_TITLE_KEY = "feed_reorder"
@@ -147,14 +156,40 @@ _SKIP_COLUMNS_SQL = (
 )
 
 
-def upgrade() -> None:
-    _swap_constraint(TASK_CATEGORIES_NEW)
-    _apply(
-        "never-stocked ingredients lose the seeded 100 kg level",
+def _turn_off_never_stocked() -> None:
+    """Upgrade step 2a, naming per farm every ingredient whose alert it turns
+    off: an unpriced delivery leaves no purchase on record, so a feed the farm
+    still buys can be among them (offline --sql rendering emits the statement
+    unchanged, with no RETURNING)."""
+    what = "never-stocked ingredients lose the seeded 100 kg level"
+    sql = (
         "UPDATE feed_inventory SET reorder_level = NULL "
         f"WHERE reorder_level = {SEEDED_REORDER_LEVEL} AND qty_on_hand = 0 "
-        f"AND NOT {_EVER_BOUGHT_SQL}",
+        f"AND NOT {_EVER_BOUGHT_SQL}"
     )
+    if op.get_context().as_sql:
+        op.execute(sql)
+        return
+    rows = op.get_bind().execute(sa.text(f"{sql} RETURNING farm_id, ingredient")).all()
+    logger.info("feeding-05: %s: %d row%s", what, len(rows), "" if len(rows) == 1 else "s")
+    by_farm: dict[int, list[str]] = {}
+    for farm_id, ingredient in rows:
+        by_farm.setdefault(int(farm_id), []).append(str(ingredient))
+    farms = sorted(by_farm)
+    for farm_id in farms[:REPORT_FARM_LIMIT]:
+        logger.info(
+            "feeding-05: farm_id=%d: alerts turned off (no stock and no priced purchase on "
+            "record): %s; set an alert level in Feeding > Inventory for any the farm still buys",
+            farm_id,
+            ", ".join(sorted(by_farm[farm_id])),
+        )
+    if len(farms) > REPORT_FARM_LIMIT:
+        logger.info("feeding-05: %d more farm(s) not listed", len(farms) - REPORT_FARM_LIMIT)
+
+
+def upgrade() -> None:
+    _swap_constraint(TASK_CATEGORIES_NEW)
+    _turn_off_never_stocked()
     _apply(
         "stocked mineral mix and salt move from 100 kg to 10 kg",
         f"UPDATE feed_inventory SET reorder_level = {MINERAL_REORDER_LEVEL} "

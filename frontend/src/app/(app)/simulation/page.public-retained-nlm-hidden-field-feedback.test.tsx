@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { useState } from "react";
 import { expect, it, vi } from "vitest";
@@ -51,7 +51,11 @@ it("identifies a retained invalid funding field while Finance is collapsed and a
   const restore = screen.getByText("Restore saved assumptions cache", { selector: "button" });
   await waitFor(() => expect(restore).toBeEnabled());
   fireEvent.click(restore);
-  await screen.findByLabelText("Horizon Months");
+  // tests-fu-01: a page-wide *ByLabelText resolves the labels of every one of
+  // this page's ~1,600 elements, about 6 s per call in jsdom; two of them
+  // made this test time out under a loaded runner. Wait for the field's
+  // label, and look the NLM input up inside its own Finance section.
+  await screen.findByText("Horizon Months", { selector: "label" });
   const run = screen.getByText("Run simulation", { selector: "button" });
   expect(run).toBeVisible();
   expect(run).toHaveAccessibleName("Run simulation");
@@ -66,10 +70,11 @@ it("identifies a retained invalid funding field while Finance is collapsed and a
   expect(requests).toHaveLength(0);
 
   fireEvent.click(summary);
-  const toggle = screen.getByRole("checkbox", { name: /nlm subsidy/i });
+  const finance = within(summary.closest("details") as HTMLElement);
+  const toggle = finance.getByRole("checkbox", { name: /nlm subsidy/i });
   expect(toggle).not.toBeChecked();
   fireEvent.click(toggle);
-  const females = screen.getByLabelText("Declared breeding females in eligible unit");
+  const females = finance.getByLabelText("Declared breeding females in eligible unit");
   expect(females).toBeVisible();
   expect(females).toHaveValue(100.5);
   expect(females).toHaveAttribute("aria-invalid", "true");

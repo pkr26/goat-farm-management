@@ -59,7 +59,9 @@ async def bakrid_hold_advisory(db: AsyncSession, farm: Farm) -> dict[str, Any] |
     A male's projected finish date is his effective DOB plus the meat-sale
     window's upper age (9 months). When that date falls inside the two months
     before the next Bakrid, holding him for the festival market beats selling
-    into the regular one. Returns the structured advisory
+    into the regular one. A male kept for breeding (``retain_as_sire``,
+    decision-7-extras) is not for sale and is never counted. Returns the
+    structured advisory
     ``{"key": "bakrid_hold", "args": {"count": n, "festival_date": iso}}``,
     or None when no male qualifies (or the calendar has no next date).
     """
@@ -82,6 +84,7 @@ async def bakrid_hold_advisory(db: AsyncSession, farm: Farm) -> dict[str, Any] |
                 Animal.farm_id == farm.id,
                 Animal.status == AnimalStatus.ACTIVE.value,
                 Animal.sex == "M",
+                Animal.retain_as_sire.is_(False),
                 effective_dob.is_not(None),
                 # Still approaching: not yet past the sale window today.
                 effective_dob > add_months(reference_date, -MEAT_SALE_AGE_MONTHS[1]),
@@ -207,6 +210,7 @@ async def ready_to_move_suggestions(
             Animal.created_at,
             Animal.movement_restricted,
             Animal.suspected_scheduled_disease,
+            Animal.retain_as_sire,
             effective_dob.label("effective_dob"),
             func.coalesce(latest_weight_as_of, birth_weight_as_of).label("latest_weight_as_of"),
             latest_move.label("latest_effective_date"),
@@ -242,6 +246,15 @@ async def ready_to_move_suggestions(
     resting_ready = bucket_started_local_date <= reference_date - timedelta(
         days=REBREED_AFTER_RESTING_DAYS
     )
+    sire_rule = and_(
+        context.c.sex == "M",
+        context.c.retain_as_sire.is_(True),
+        context.c.current_bucket.in_([Bucket.MALE_KIDS.value, Bucket.FOUNDATION.value]),
+        context.c.effective_dob.is_not(None),
+        context.c.effective_dob
+        <= add_months(reference_date, -profile.min_sire_breeding_age_months),
+        context.c.latest_weight_as_of >= profile.min_sire_breeding_weight_kg,
+    )
     breeding_rules = [
         and_(
             context.c.sex == "F",
@@ -268,12 +281,19 @@ async def ready_to_move_suggestions(
             context.c.current_bucket == Bucket.PREGNANCY_LATE.value,
             context.c.open_pregnancy_date <= reference_date - timedelta(days=due_window_day),
         ),
+        # decision-7-extras: a male kept for breeding, at the sire age and
+        # weight (GOAT_PROFILE, the same gate a service checks), goes on to
+        # BREEDING by the manual MALE_KIDS -> BREEDING (or legacy
+        # FOUNDATION -> BREEDING) move.
+        sire_rule,
     ]
     # The meat-market rule is the goat SPEC's male-kid exit.
     # Single-sourced from MEAT_SALE_* and dated weight (latest_weight_as_of),
-    # so a future-dated typo cannot inflate a market-ready suggestion.
+    # so a future-dated typo cannot inflate a market-ready suggestion. A male
+    # kept for breeding (decision-7-extras) is never suggested for sale.
     market_rule = and_(
         context.c.sex == "M",
+        context.c.retain_as_sire.is_(False),
         context.c.current_bucket == Bucket.MALE_KIDS.value,
         context.c.effective_dob.is_not(None),
         context.c.effective_dob <= add_months(reference_date, -MEAT_SALE_AGE_MONTHS[0]),
@@ -300,7 +320,15 @@ async def ready_to_move_suggestions(
     suggestions: list[dict[str, Any]] = []
     for row in rows:
         bucket = row.current_bucket
-        if bucket in (Bucket.FOUNDATION.value, Bucket.FEMALE_KIDS.value):
+        if row.sex == "M" and row.retain_as_sire:
+            # Only the sire rule admits a retained male (the market rule
+            # leaves him out, and every doe rule needs a female).
+            target = Bucket.BREEDING.value
+            reason = (
+                f"Kept for breeding: sire-ready (≥{profile.min_sire_breeding_age_months} mo, "
+                f"≥{profile.min_sire_breeding_weight_kg:.0f} kg)"
+            )
+        elif bucket in (Bucket.FOUNDATION.value, Bucket.FEMALE_KIDS.value):
             target = Bucket.BREEDING.value
             reason = (
                 f"Breeding-ready (≥{profile.min_breeding_age_months} mo, "

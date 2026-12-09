@@ -203,6 +203,8 @@ const PERMISSION_DEPENDENCIES: Record<string, string> = {
   // milk.manage/milk.quality left the server vocabulary with the goat-only
   // simplification; the dead entries are gone so nobody re-wires a role to a permission
   // no endpoint checks.
+  // The Farm Manager's view of the whole team's duties (duties-03).
+  "tasks.view_all": "tasks.view",
   "tasks.create": "tasks.view",
   "tasks.complete": "tasks.view",
   "tasks.verify": "tasks.view",

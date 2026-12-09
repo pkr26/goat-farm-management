@@ -193,20 +193,84 @@ STANDING_QUOTA_CONFLICT = "STANDING_QUOTA_CONFLICT"
 STALE_STATE_CONFLICT = "STALE_STATE_CONFLICT"
 
 
+# Refusal reasons (frontend-02, UI-025 / UI-017): RFC 9457 extension members
+# that say WHY a request was refused, next to the family ``code``. A family
+# code alone told a localized client only "lifecycle conflict", so a sale
+# blocked by a medicine withdrawal read "refresh and try again" and dropped
+# the date. ``reason`` is stable across wording changes and ``params`` carries
+# the values the client's sentence needs (ISO dates, pen codes, kg). The
+# English ``detail`` stays byte-identical for old clients, and a refusal
+# without a reason sends neither member.
+WITHDRAWAL_REASON = "WITHDRAWAL"  # {until: ISO date, the last withdrawal day}
+MOVEMENT_RESTRICTED_REASON = "MOVEMENT_RESTRICTED"
+# {release_date: ISO date of the pending batch release duty}; without params
+# for a batchless animal in the quarantine pen (it is moved out by hand).
+IN_QUARANTINE_REASON = "IN_QUARANTINE"
+NOT_PREGNANT_REASON = "NOT_PREGNANT"
+# {from, to: pen codes; allowed: the pens a manual move from ``from`` can
+# take this animal to (services.animals.manual_move_targets)}
+ILLEGAL_MOVE_REASON = "ILLEGAL_MOVE"
+# {recipe_code, needed_kg, available_kg}: ready-mixed stock is short (400).
+FEED_SHORTAGE_REASON = "FEED_SHORTAGE"
+OWNER_DELETE_BLOCKED_REASON = "OWNER_DELETE_BLOCKED"
+# health-fu-03 (409): a VACCINE record giving ET for animals that had an ET
+# dose within 14 days of its date. {tags: the animals' tags, dates: each one's
+# ISO dose date (aligned with tags), more: how many more were not listed}.
+ET_REPEAT_REASON = "ET_REPEAT"
+# breeding-fu-02 (409): a dam that kidded in her purchase quarantine waits for
+# her batch's pending release, which must come first: her weaning duty cannot
+# be completed or skipped before it, and a new pregnancy is recorded after it.
+# No params.
+AWAITS_QUARANTINE_RELEASE_REASON = "AWAITS_QUARANTINE_RELEASE"
+
+ErrorParamValue = str | int | float | list[str]
+ErrorParams = dict[str, ErrorParamValue]
+
+
 class ErrorOut(BaseModel):
     """Documented shape of every raised-error response ({"detail": ...}).
 
     ``code`` is present on the four status-derived classes above and on the
     coded 409 families (LIFECYCLE_CONFLICT / STANDING_QUOTA_CONFLICT /
     STALE_STATE_CONFLICT — absent otherwise) so localized clients never have
-    to parse ``detail`` prose.
+    to parse ``detail`` prose. ``reason`` and ``params`` (frontend-02) are
+    present only on the refusals that name a specific, known cause; clients
+    that do not know a reason fall back to ``code`` and ``detail``.
     """
 
     detail: str
     code: str | None = None
+    reason: str | None = None
+    params: dict[str, str | int | float | list[str]] | None = None
 
 
-class CodedHTTPException(HTTPException):
+class ReasonedHTTPException(HTTPException):
+    """An HTTPException that may carry a refusal ``reason`` and its ``params``.
+
+    http_exception_handler writes them as the ErrorOut extension members;
+    status, detail and headers behave exactly like a plain HTTPException, so a
+    raise site moves from ``HTTPException(400, detail=...)`` without changing
+    what old clients read.
+    """
+
+    reason: str | None
+    params: ErrorParams | None
+
+    def __init__(
+        self,
+        status_code: int,
+        *,
+        detail: str,
+        reason: str | None = None,
+        params: ErrorParams | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> None:
+        super().__init__(status_code=status_code, detail=detail, headers=headers)
+        self.reason = reason
+        self.params = params
+
+
+class CodedHTTPException(ReasonedHTTPException):
     """A 409 carrying its conflict-family code (2026-09-29).
 
     FastAPI's exception handlers receive ``Exception``, so the code rides on
@@ -216,27 +280,40 @@ class CodedHTTPException(HTTPException):
 
     conflict_code: str
 
-    def __init__(self, conflict_code: str, *, detail: str) -> None:
-        super().__init__(status_code=409, detail=detail)
+    def __init__(
+        self,
+        conflict_code: str,
+        *,
+        detail: str,
+        reason: str | None = None,
+        params: ErrorParams | None = None,
+    ) -> None:
+        super().__init__(409, detail=detail, reason=reason, params=params)
         self.conflict_code = conflict_code
 
 
-def lifecycle_conflict(*, detail: str) -> CodedHTTPException:
+def lifecycle_conflict(
+    *, detail: str, reason: str | None = None, params: ErrorParams | None = None
+) -> CodedHTTPException:
     """409: the resource's lifecycle state refuses this request (a duty that
     already transitioned, a terminal animal, a batch already submitted)."""
-    return CodedHTTPException(LIFECYCLE_CONFLICT, detail=detail)
+    return CodedHTTPException(LIFECYCLE_CONFLICT, detail=detail, reason=reason, params=params)
 
 
-def standing_quota(*, detail: str) -> CodedHTTPException:
+def standing_quota(
+    *, detail: str, reason: str | None = None, params: ErrorParams | None = None
+) -> CodedHTTPException:
     """409: a standing per-farm capacity is full (open duties, plans,
     walkthroughs, scenarios, team seats, idempotency records)."""
-    return CodedHTTPException(STANDING_QUOTA_CONFLICT, detail=detail)
+    return CodedHTTPException(STANDING_QUOTA_CONFLICT, detail=detail, reason=reason, params=params)
 
 
-def stale_state_conflict(*, detail: str) -> CodedHTTPException:
+def stale_state_conflict(
+    *, detail: str, reason: str | None = None, params: ErrorParams | None = None
+) -> CodedHTTPException:
     """409: optimistic-concurrency mismatch — the row changed under the
     caller's expected revision/status; reload and retry."""
-    return CodedHTTPException(STALE_STATE_CONFLICT, detail=detail)
+    return CodedHTTPException(STALE_STATE_CONFLICT, detail=detail, reason=reason, params=params)
 
 
 class RequestValidationIssueOut(BaseModel):

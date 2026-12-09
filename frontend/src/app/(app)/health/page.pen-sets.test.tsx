@@ -24,6 +24,7 @@ import { LANGUAGE_STORAGE_KEY, LanguageProvider } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
 import { server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { chooseEventTypeTelugu } from "@/test/explicit-choices";
 
 import HealthPage from "./page";
 
@@ -264,12 +265,17 @@ describe("HealthPage pen treatment recorded in sets (hfu-10)", () => {
   it("without a product, a pen above 250 asks for the product instead of 'a limit is full'", async () => {
     const { user, dialog } = await openPenTreatment(null);
     await user.click(review(dialog));
-    const alert = await within(dialog).findByRole("alert");
-    expect(alert).toHaveTextContent(
-      "Enter the product name: a pen of more than 250 animals is recorded in sets, "
-        + "and the product is how the sets are tracked.",
-    );
-    expect(alert).not.toHaveTextContent("A limit for this farm is full");
+    // health-fu-02: the banner and the product box both say it.
+    const alerts = await within(dialog).findAllByRole("alert");
+    expect(alerts).toHaveLength(2);
+    for (const alert of alerts) {
+      expect(alert).toHaveTextContent(
+        "Enter the product name: a pen of more than 250 animals is recorded in sets, "
+          + "and the product is how the sets are tracked.",
+      );
+      expect(alert).not.toHaveTextContent("A limit for this farm is full");
+    }
+    expect(within(dialog).getByLabelText("Product name")).toHaveAttribute("aria-invalid", "true");
     expect(previewBodies).toEqual([{ scope: "bucket", bucket: "MALE_KIDS" }]);
 
     // Naming the product turns the next review into a set review.
@@ -396,6 +402,8 @@ describe("HealthPage pen treatment recorded in sets (hfu-10)", () => {
     await screen.findByText("నమోదుల చిట్టా");
     await user.click(await screen.findByRole("button", { name: "నమోదు చేర్చు" }));
     const dialog = await screen.findByRole("dialog", { name: "ఆరోగ్య నమోదు చేర్చు" });
+    // breeding-04: the record type is chosen (టీకా was the old default).
+    await chooseEventTypeTelugu(user, dialog);
     await user.click(within(dialog).getByRole("radio", { name: "మొత్తం దొడ్డి" }));
     await pickOption(user, within(dialog).getByRole("combobox", { name: "దొడ్డి *" }), "మగ పిల్లలు");
     await user.type(within(dialog).getByLabelText("మందు పేరు"), PRODUCT);

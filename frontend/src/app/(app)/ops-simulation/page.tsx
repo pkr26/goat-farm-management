@@ -345,7 +345,7 @@ function NumberField(
 
 function errorMessage(t: TFn, err: unknown, fallback: string): string {
   if (err instanceof ApiError)
-    return mapServerError(t, err.detail, err.status, err.code);
+    return mapServerError(t, err.detail, err.status, err.code, err);
   return fallback;
 }
 

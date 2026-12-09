@@ -21,6 +21,7 @@ import { addDays, farmToday, formatDate } from "@/lib/format";
 import { LANGUAGE_STORAGE_KEY, LanguageProvider, translate } from "@/lib/i18n";
 import { ALL_PERMISSIONS, permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { chooseKiddingAnswers } from "@/test/explicit-choices";
 
 import KiddingPage from "./page";
 
@@ -220,13 +221,18 @@ describe("KiddingPage branches", () => {
     return view;
   }
 
-  async function openDialog() {
+  /** breeding-04: the operator answers the ease and each kid's sex and
+   *  status (the old pre-filled Normal / Female / Alive) unless `answered`
+   *  is false. */
+  async function openDialog({ answered = true }: { answered?: boolean } = {}) {
     const user = userEvent.setup();
     await renderLoaded();
     await user.click(
       desktopScope(card("Upcoming (next 30 days)")).getByRole("button", { name: "Record kidding" }),
     );
-    return { user, dialog: await screen.findByRole("dialog") };
+    const dialog = await screen.findByRole("dialog");
+    if (answered) await chooseKiddingAnswers(user, dialog);
+    return { user, dialog };
   }
 
   // ---------- page-level gates ----------
@@ -627,8 +633,10 @@ describe("KiddingPage branches", () => {
     const date = within(dialog).getByLabelText(/kidding date/i);
     expect(date).toHaveAttribute("min", confirmedOn);
     expect(date).toHaveAttribute("max", TODAY);
+    // breeding-fu-02: up to the last day the form accepts (today here), not
+    // the confirmation + 200 days, months ahead.
     expect(within(dialog).getByTestId("kidding-estimated-window")).toHaveTextContent(
-      `from her pregnancy confirmation (${formatDate(confirmedOn)}) up to ${formatDate(addDays(confirmedOn, 200))}`,
+      `from her pregnancy confirmation (${formatDate(confirmedOn)}) up to ${formatDate(TODAY)}`,
     );
 
     fireEvent.change(date, { target: { value: daysFromToday(-41) } });

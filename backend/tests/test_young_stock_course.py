@@ -125,8 +125,10 @@ async def record_round_component(
     bucket: str,
     component: str,
     on: date,
+    **extra: object,
 ) -> httpx.Response:
-    """Close one component of a herd round for one pen, as the health form does."""
+    """Close one component of a herd round for one pen, as the health form does.
+    ``extra`` joins the record (health-fu-03: et_repeat_acknowledged)."""
     reviewed = await client.post(
         "/api/health/events/preview",
         json={
@@ -149,6 +151,7 @@ async def record_round_component(
             "schedule_template_name": component,
             "task_id": task_id,
             "date": on.isoformat(),
+            **extra,
         },
         headers=headers,
     )

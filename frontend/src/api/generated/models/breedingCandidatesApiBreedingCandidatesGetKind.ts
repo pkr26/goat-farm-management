@@ -12,4 +12,5 @@ export const BreedingCandidatesApiBreedingCandidatesGetKind = {
   doe: 'doe',
   buck: 'buck',
   pregnancy_record: 'pregnancy_record',
+  herd_sire_of_record: 'herd_sire_of_record',
 } as const;

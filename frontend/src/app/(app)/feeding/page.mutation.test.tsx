@@ -14,6 +14,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { scoped } from "@/test/toast-scope";
 import { farmToday } from "@/lib/format";
 
 import FeedingPage from "./page";
@@ -161,7 +162,7 @@ describe("FeedingPage mutation hardening", () => {
     await user.type(field, "1.2345");
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith("Saved: Breeding is fixed at 1.235 kg/head (20 head)."),
+      expect(toast.success).toHaveBeenCalledWith("Saved: Breeding is fixed at 1.235 kg/head (20 head).", scoped("feeding:ration")),
     );
 
     await user.click(screen.getByRole("button", { name: "Daily ration — Breeding" }));
@@ -170,7 +171,7 @@ describe("FeedingPage mutation hardening", () => {
     await user.type(again, "1.2344");
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith("Saved: Breeding is fixed at 1.234 kg/head (20 head)."),
+      expect(toast.success).toHaveBeenCalledWith("Saved: Breeding is fixed at 1.234 kg/head (20 head).", scoped("feeding:ration")),
     );
   });
 

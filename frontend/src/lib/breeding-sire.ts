@@ -5,7 +5,8 @@
  * Not every record names a herd buck. buck_id is NULL for an AI / AI_SEXED
  * service, where the sire is the semen buck named on the straw (when it was
  * written down), and breeding-01's pregnancy from an off-farm service keeps
- * method NATURAL with no herd buck. Only a herd buck has a profile to link;
+ * method NATURAL with no herd buck (breeding-fu-02: an off-farm buck, or a
+ * farm buck sold before go-live). Only a herd buck has a profile to link;
  * everything else is plain text, so no record reads "Buck #null" or links
  * /animals/null.
  */
@@ -60,10 +61,13 @@ export function sireDisplay(record: SireFields, t: TFn, language: Language): Sir
   }
   // breeding-01: what the farm knows about an off-farm buck (the seller's
   // buck, a neighbour's) is free text the owner or manager typed.
+  // breeding-fu-02: the same choice covers a farm buck the app has no record
+  // of (sold before go-live), so a named one is "not in records", which is
+  // true of both; with no note the record still says only "off-farm".
   const note = record.external_sire_note?.trim() || null;
   const breed = record.external_sire_breed?.trim() || null;
   const named = note
-    ? t("breeding.sire.offFarmNamed", { noun: t("breeding.noun.male"), note })
+    ? t("breeding.sire.notInRecords", { noun: t("breeding.noun.maleCap"), note })
     : t("breeding.sire.offFarm", { noun: t("breeding.noun.male") });
   return {
     kind: "offFarm",

@@ -50,6 +50,9 @@ beforeAll(() => {
   } as unknown as typeof ResizeObserver;
 });
 
+// hfu-12 re-baseline: the round panel repeats this hint beside Add and Exclude
+// (round-pending-note), so a dialog-wide getByText finds two: the footer's
+// copy is checked by its test id.
 const HINT = "Finish or clear the change to the round list before recording.";
 const HINT_TE = "నమోదు చేసే ముందు రౌండ్ లిస్టులో చేసిన మార్పును పూర్తి చేయండి లేదా తీసివేయండి.";
 
@@ -281,7 +284,7 @@ describe("HealthPage herd-round cohort edits, independent (health-04)", () => {
     expect(previewBodies).toHaveLength(1);
     expect(recordButton(dialog)).toBeDisabled();
     expect(recordButton(dialog)).toHaveTextContent("Review target animals");
-    expect(within(dialog).getByText(HINT)).toBeInTheDocument();
+    expect(within(dialog).getByTestId("round-pending-hint")).toHaveTextContent(HINT);
     // The operator's edit is kept for them to resolve.
     expect(reasonBox(dialog)).toHaveValue("Mixed change");
     expect(await tickBox(dialog, 4)).toBeChecked();
@@ -318,7 +321,7 @@ describe("HealthPage herd-round cohort edits, independent (health-04)", () => {
     expect(within(dialog).queryByRole("button", { name: /Confirm for/ })).toBeNull();
     expect(recordButton(dialog)).toHaveTextContent("Review target animals");
     expect(recordButton(dialog)).toBeDisabled();
-    expect(within(dialog).getByText(HINT)).toBeInTheDocument();
+    expect(within(dialog).getByTestId("round-pending-hint")).toHaveTextContent(HINT);
 
     // Unticking releases the button, but only for a fresh review.
     await user.click(await tickBox(dialog, 4));
@@ -343,7 +346,7 @@ describe("HealthPage herd-round cohort edits, independent (health-04)", () => {
     expect(reasonBox(dialog)).toHaveValue("Sick");
     expect(await tickBox(dialog, 4)).toBeChecked();
     expect(recordButton(dialog)).toBeDisabled();
-    expect(within(dialog).getByText(HINT)).toBeInTheDocument();
+    expect(within(dialog).getByTestId("round-pending-hint")).toHaveTextContent(HINT);
     expect(recordBodies).toEqual([]);
 
     await user.click(await tickBox(dialog, 4));
@@ -410,7 +413,7 @@ describe("HealthPage herd-round cohort edits, independent (health-04)", () => {
     const { user, dialog } = await linkRound();
     await user.click(await tickBox(dialog, 4));
     await user.type(reasonBox(dialog), "Too young");
-    expect(within(dialog).getByText(HINT)).toBeInTheDocument();
+    expect(within(dialog).getByTestId("round-pending-hint")).toHaveTextContent(HINT);
     await user.keyboard("{Escape}");
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "Add health event" })).toBeNull());
@@ -479,8 +482,10 @@ describe("HealthPage herd-round cohort edits, independent (health-04)", () => {
     expect(within(dialog).queryByText(HINT_TE)).toBeNull();
 
     fireEvent.click(box);
-    const hint = await within(dialog).findByText(HINT_TE);
-    expect(hint).toHaveAttribute("data-testid", "round-pending-hint");
+    // hfu-12 re-baseline: the panel repeats the hint beside Add and Exclude,
+    // so the footer's copy is found by its test id.
+    const hint = await within(dialog).findByTestId("round-pending-hint");
+    expect(hint).toHaveTextContent(HINT_TE);
     expect(within(dialog).queryByText(HINT)).toBeNull();
     const record = within(dialog).getByRole("button", { name: "లక్ష్య మేకలను సమీక్షించండి" });
     expect(record).toBeDisabled();

@@ -142,7 +142,7 @@ describe("AnimalsPage extended", () => {
     renderWithProviders(<AnimalsPage />);
     const rows = animals ?? [ANIMAL];
     if (rows.length === 0) {
-      await screen.findByText("No animals yet");
+      await screen.findByText("No goats on the farm now");
     } else {
       await screen.findByText(rows.length === 1 ? "1 animal" : `${rows.length} animals`);
     }
@@ -223,7 +223,7 @@ describe("AnimalsPage extended", () => {
 
     it("shows the empty-herd state with an Add animal CTA when no filters are active", async () => {
       await renderLoaded([]);
-      expect(await screen.findByText("No animals yet")).toBeInTheDocument();
+      expect(await screen.findByText("No goats on the farm now")).toBeInTheDocument();
       expect(
         screen.getByText("Add your first animal to start the herd register."),
       ).toBeInTheDocument();
@@ -246,20 +246,21 @@ describe("AnimalsPage extended", () => {
       expect(params.get("q")).toBe("G-77");
     });
 
-    it("sends no filter params when nothing is selected", async () => {
+    it("sends only the default ACTIVE status when nothing is selected", async () => {
       await renderLoaded();
       const params = seenParams[0];
       expect(params.get("bucket")).toBeNull();
       expect(params.get("sex")).toBeNull();
-      expect(params.get("status")).toBeNull();
-      expect(params.get("include_all_statuses")).toBe("true");
+      // ui-bug-06: a bare visit is the active herd, never every status.
+      expect(params.get("status")).toBe("ACTIVE");
+      expect(params.get("include_all_statuses")).toBeNull();
       expect(params.get("q")).toBeNull();
     });
 
     it("sends the trimmed search text as q", async () => {
       const user = userEvent.setup();
       await renderLoaded();
-      await user.type(screen.getByPlaceholderText("Search by tag…"), " G-9 ");
+      await user.type(screen.getByPlaceholderText("Search tag or name…"), " G-9 ");
       await waitFor(() => {
         expect(seenParams.at(-1)?.get("q")).toBe("G-9");
       });
@@ -268,7 +269,7 @@ describe("AnimalsPage extended", () => {
     it("drops the q param when the search box is cleared", async () => {
       const user = userEvent.setup();
       await renderLoaded();
-      const input = screen.getByPlaceholderText("Search by tag…");
+      const input = screen.getByPlaceholderText("Search tag or name…");
       await user.type(input, "G-9");
       await waitFor(() => expect(seenParams.at(-1)?.get("q")).toBe("G-9"));
       await user.clear(input);
@@ -278,7 +279,7 @@ describe("AnimalsPage extended", () => {
     it("debounces the search: one request after typing stops, none per keystroke", async () => {
       const user = userEvent.setup();
       await renderLoaded();
-      await user.type(screen.getByPlaceholderText("Search by tag…"), "G-9");
+      await user.type(screen.getByPlaceholderText("Search tag or name…"), "G-9");
       // No request has carried a q yet (debounce window still open)…
       expect(seenParams.some((p) => p.get("q") !== null)).toBe(false);
       // …then exactly one request fires with the settled value.
@@ -354,13 +355,13 @@ describe("AnimalsPage extended", () => {
       await screen.findByText("1 animal");
       const dialog = await openCreateDialog(user);
       const source = within(dialog).getAllByRole("combobox")[1];
-      expect(source).toHaveTextContent("Purchased");
+      expect(source).toHaveTextContent("New purchase (arrives into quarantine)");
       await user.click(source);
       expect(
         screen.queryByRole("option", { name: "Historical born-on-farm import" }),
       ).not.toBeInTheDocument();
       // The listbox renders asynchronously after the trigger click.
-      expect(await screen.findByRole("option", { name: "Purchased" })).toBeInTheDocument();
+      expect(await screen.findByRole("option", { name: "New purchase (arrives into quarantine)" })).toBeInTheDocument();
     });
 
     // The managed-purchase cascade books a purchase behind the animal, so
@@ -375,7 +376,7 @@ describe("AnimalsPage extended", () => {
       await screen.findByText("1 animal");
       const dialog = await openCreateDialog(user);
       await user.click(within(dialog).getAllByRole("combobox")[1]);
-      expect(screen.queryByRole("option", { name: "Purchased" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("option", { name: "New purchase (arrives into quarantine)" })).not.toBeInTheDocument();
       expect(
         screen.queryByRole("option", { name: "Historical born-on-farm import" }),
       ).not.toBeInTheDocument();
@@ -421,7 +422,7 @@ describe("AnimalsPage extended", () => {
       // "Not recorded".
       expect(combos).toHaveLength(4);
       expect(combos[0]).toHaveTextContent("Female");
-      expect(combos[1]).toHaveTextContent("Purchased");
+      expect(combos[1]).toHaveTextContent("New purchase (arrives into quarantine)");
       expect(combos[2]).toHaveTextContent("Not recorded");
       expect(combos[3]).toHaveTextContent("Not recorded");
       expect(within(dialog).getByLabelText("Bucket *")).toHaveValue("Quarantine");
@@ -506,11 +507,13 @@ describe("AnimalsPage extended", () => {
       const dialog = await openCreateDialog(user);
       const sourceCombo = () => within(dialog).getAllByRole("combobox")[1];
       await user.type(within(dialog).getByLabelText(/tag number/i), "G-SOURCE-1");
-      await pickOption(user, sourceCombo(), "Purchased");
+      await pickOption(user, sourceCombo(), "New purchase (arrives into quarantine)");
       setDate(within(dialog).getByLabelText(/purchase date/i), "2026-01-15");
       setDate(within(dialog).getByLabelText(/purchase price/i), "12500");
       await user.type(within(dialog).getByLabelText(/seller name/i), "Old seller");
       await pickOption(user, sourceCombo(), "Historical born-on-farm import");
+      // animals-01: an import's bucket starts empty and must be chosen.
+      await pickOption(user, within(dialog).getByLabelText("Bucket *"), "Foundation");
       await user.type(
         within(dialog).getByLabelText("Historical import reason *"),
         "Imported from the paper herd register",
@@ -547,7 +550,7 @@ describe("AnimalsPage extended", () => {
       );
       await pickOption(user, within(dialog).getAllByRole("combobox")[5], "Twin");
       setDate(within(dialog).getByLabelText(/birth weight/i), "2.5");
-      await pickOption(user, within(dialog).getAllByRole("combobox")[1], "Purchased");
+      await pickOption(user, within(dialog).getAllByRole("combobox")[1], "New purchase (arrives into quarantine)");
       expect(within(dialog).queryByLabelText(/birth weight/i)).not.toBeInTheDocument();
       await user.click(within(dialog).getByRole("button", { name: "Save animal" }));
 
@@ -725,6 +728,8 @@ describe("AnimalsPage extended", () => {
         within(dialog).getAllByRole("combobox")[1],
         "Historical born-on-farm import",
       );
+      // animals-01: an import's bucket starts empty and must be chosen.
+      await pickOption(user, within(dialog).getByLabelText("Bucket *"), "Foundation");
       await user.type(
         within(dialog).getByLabelText("Historical import reason *"),
         "Exact date boundary fixture",
@@ -762,6 +767,8 @@ describe("AnimalsPage extended", () => {
         within(dialog).getAllByRole("combobox")[1],
         "Historical born-on-farm import",
       );
+      // animals-01: an import's bucket starts empty and must be chosen.
+      await pickOption(user, within(dialog).getByLabelText("Bucket *"), "Foundation");
       await user.type(
         within(dialog).getByLabelText("Historical import reason *"),
         "Complete optional-field fixture",
@@ -1100,7 +1107,7 @@ describe("AnimalsPage extended", () => {
 
     it("caps the tag search at the 60 characters the list endpoint accepts", async () => {
       await renderLoaded();
-      const search = screen.getByLabelText("Search animals by tag");
+      const search = screen.getByLabelText("Search animals by tag or name");
       expect(search).toHaveAttribute("maxlength", "60");
 
       fireEvent.change(search, { target: { value: "Y".repeat(90) } });

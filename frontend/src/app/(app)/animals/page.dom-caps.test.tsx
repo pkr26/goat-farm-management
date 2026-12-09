@@ -93,7 +93,7 @@ describe("AnimalsPage create dialog DOM caps", () => {
 
     // Purchased: the seller name appears, bounded at 120.
     await user.click(within(dialog).getByLabelText(/source/i));
-    await user.click(await screen.findByRole("option", { name: "Purchased" }));
+    await user.click(await screen.findByRole("option", { name: "New purchase (arrives into quarantine)" }));
     expect(within(dialog).getByLabelText(/seller/i)).toHaveAttribute("maxlength", "120");
 
     // Historical import: the reason box is 2 rows bounded at 255.

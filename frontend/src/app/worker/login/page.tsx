@@ -214,7 +214,7 @@ export default function WorkerLoginPage() {
         error instanceof ApiError
           ? error.status === 401
             ? t("worker.login.wrongPin")
-            : mapServerError(t, error.detail, error.status, error.code)
+            : mapServerError(t, error.detail, error.status, error.code, error)
           : t("worker.login.networkError"),
       );
     } finally {

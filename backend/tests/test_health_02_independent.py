@@ -1825,6 +1825,7 @@ async def _round_dose(
     on: date,
     *,
     category: str = "VACCINE",
+    bucket: str = "FOUNDATION",
 ) -> list[int]:
     """Dose the round's open members for one component by bucket scope, the
     way the round panel does: preview, then record exactly that set."""
@@ -1833,7 +1834,7 @@ async def _round_dose(
         headers=headers,
         json={
             "scope": "bucket",
-            "bucket": "FOUNDATION",
+            "bucket": bucket,
             "task_id": task_id,
             "round_component": component,
         },
@@ -1845,7 +1846,7 @@ async def _round_dose(
         headers=headers,
         json={
             "scope": "bucket",
-            "bucket": "FOUNDATION",
+            "bucket": bucket,
             "expected_animal_ids": expected,
             "type": category,
             "disease_target": component,
@@ -1908,7 +1909,11 @@ async def test_r4_premonsoon_round_asks_each_animal_only_for_what_its_schedule_s
     assert (male_hs["booster_due"], male_hs["status"]) == ("2026-05-16", "DONE")
     assert (doe_et["next_due"], doe_et["status"]) == ("2026-11-14", "DONE")
 
-    assert await _round_dose(client, headers, premonsoon.id, ET, date(2026, 5, 1)) == [male]
+    # The Bakrid male is in MALE_KIDS: FOUNDATION, the doelings' pen, takes
+    # no new male (UI decision 7).
+    assert await _round_dose(
+        client, headers, premonsoon.id, ET, date(2026, 5, 1), bucket="MALE_KIDS"
+    ) == [male]
     assert await _round_dose(client, headers, premonsoon.id, HS, date(2026, 5, 1)) == [doe]
     assert (await _task(premonsoon.id)).status == "DONE"
     final = await _progress(client, headers, premonsoon.id)

@@ -188,8 +188,9 @@ describe("BreedingPage — breeding-02 independent checks", () => {
 
     // The new day is its own candidate set: the picker asks again.
     await user.click(buckTrigger);
+    // breeding-fu-02: titled by the service (the pen is judged on today).
     const picker = await screen.findByRole("dialog", {
-      name: `Choose a buck who was in the herd on ${formatDate(ALSO_SERVED_ON, "en")}`,
+      name: `Choose a buck for a service on ${formatDate(ALSO_SERVED_ON, "en")}`,
     });
     await within(picker).findByRole("option", { name: /B-1/ });
     expect(lastRequest("buck")?.get("as_of")).toBe(ALSO_SERVED_ON);

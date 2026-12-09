@@ -13,7 +13,8 @@ Nizamabad) so every window edge is exact:
 * the tablet outbox's retry of the SAME Idempotency-Key once weights exist;
 * a round left open past its month next to the next month's round;
 * the duties that must keep closing with a bare Done (FAMACHA, spraying,
-  hoof trimming, disinfection, legacy manual and animal-linked weighing rows);
+  hoof trimming, disinfection, animal-linked weighing rows; since duties-fu-03
+  a legacy manual herd-level weighing row is guarded like the round);
 * skip on the tablet with its Telugu canned reason, and the blank-reason
   refusal;
 * assignment answering before the weights rule, and the handover the docs
@@ -531,30 +532,47 @@ async def test_the_other_interval_rounds_of_the_same_sweep_close_with_a_bare_don
 
 @pytest.mark.parametrize(
     "shape",
-    ["legacy-manual-weighing-duty", "generated-weighing-duty-for-one-animal"],
+    ["legacy-manual-weighing-duty-for-one-animal", "generated-weighing-duty-for-one-animal"],
 )
 async def test_weighing_rows_that_are_not_the_herd_round_keep_their_bare_done(
     client: httpx.AsyncClient, clock: FarmClock, shape: str
 ) -> None:
-    """Only the generated herd round (no animal, no batch) is guarded."""
+    """Only a herd-level weighing duty (no animal, no batch) is guarded: one
+    linked to an animal keeps its bare Done, manual or generated."""
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     grower = await _animal(client, owner, "NZB-S1")
-    if shape == "legacy-manual-weighing-duty":
-        task_id = await _insert_task(
-            farm_id, category=TaskCategory.WEIGHING.value, due=WEIGH_DAY, auto_generated=False
-        )
-    else:
-        task_id = await _insert_task(
-            farm_id,
-            category=TaskCategory.WEIGHING.value,
-            due=WEIGH_DAY,
-            auto_generated=True,
-            animal_id=grower,
-        )
+    task_id = await _insert_task(
+        farm_id,
+        category=TaskCategory.WEIGHING.value,
+        due=WEIGH_DAY,
+        auto_generated=shape.startswith("generated"),
+        animal_id=grower,
+    )
 
     done = await client.post(f"/api/tasks/{task_id}/complete", headers=owner)
 
+    assert done.status_code == 200, done.text
+    assert (await _task(task_id)).status == TaskStatus.DONE.value
+
+
+async def test_a_legacy_manual_herd_weighing_row_is_guarded_too(
+    client: httpx.AsyncClient, clock: FarmClock
+) -> None:
+    """duties-fu-03 (re-baselined from duties-fu-01's bare-Done case): a
+    manual herd-level WEIGHING duty records weights just like the generated
+    round, so it too waits for a weight in its window."""
+    owner = await owner_with_farm(client)
+    farm_id = int(owner["X-Farm-Id"])
+    grower = await _animal(client, owner, "NZB-S2")
+    task_id = await _insert_task(
+        farm_id, category=TaskCategory.WEIGHING.value, due=WEIGH_DAY, auto_generated=False
+    )
+    _assert_needs_weights(await client.post(f"/api/tasks/{task_id}/complete", headers=owner))
+    _assert_untouched(await _task(task_id))
+
+    await _weigh(client, owner, grower, 18.2)
+    done = await client.post(f"/api/tasks/{task_id}/complete", headers=owner)
     assert done.status_code == 200, done.text
     assert (await _task(task_id)).status == TaskStatus.DONE.value
 

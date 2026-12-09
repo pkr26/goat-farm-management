@@ -1088,6 +1088,15 @@ async def http_exception_handler(_request: Request, exc: Exception) -> JSONRespo
     )
     if code is not None:
         content["code"] = code
+    # frontend-02: the refusal's reason and its parameters (RFC 9457
+    # extension members, schemas.common.ReasonedHTTPException). Only a
+    # refusal that names one sends them, so every other body is unchanged.
+    reason = getattr(exc, "reason", None)
+    if isinstance(reason, str) and reason:
+        content["reason"] = reason
+        params = getattr(exc, "params", None)
+        if isinstance(params, dict) and params:
+            content["params"] = params
     headers = getattr(exc, "headers", None)
     return JSONResponse(status_code=status_code, content=content, headers=headers)
 

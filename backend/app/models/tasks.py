@@ -179,8 +179,12 @@ class Task(Base):
     )
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
 
-    # Recurring duty: on completion the next occurrence is spawned this many
-    # days after the current due_date (e.g. 1 = daily cleaning).
+    # Recurring duty (e.g. 1 = daily cleaning): the next occurrence is created
+    # when an occurrence is first completed or skipped, this many days after
+    # max(due_date, the work day it was completed or skipped on). Only the
+    # latest occurrence continues a series; verification checks the work and
+    # never delays the schedule (duties-01, services/tasks.py
+    # spawn_next_occurrence).
     recur_days: Mapped[int | None]
     # Stable identity for one recurrence chain. Title/assignment are editable
     # display data and cannot safely distinguish two otherwise identical
@@ -198,6 +202,19 @@ class Task(Base):
     verified_by: Mapped[User | None] = relationship(foreign_keys="Task.verified_by_id")
     skipped_by: Mapped[User | None] = relationship(foreign_keys="Task.skipped_by_id")
     rejected_by: Mapped[User | None] = relationship(foreign_keys="Task.rejected_by_id")
+
+    @property
+    def is_quarantine_release_duty(self) -> bool:
+        """The day-45 release of a purchase batch: the auto-generated,
+        batch-linked BUCKET_MOVE that services.tasks.complete_task releases
+        the batch with, whatever its title key (a duty generated before
+        b7c1d5e9f3a2 has none). The quarantine protocol has no other
+        BUCKET_MOVE."""
+        return bool(
+            self.auto_generated
+            and self.category == TaskCategory.BUCKET_MOVE.value
+            and self.purchase_batch_id is not None
+        )
 
     @property
     def needs_verification(self) -> bool:

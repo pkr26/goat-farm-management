@@ -73,7 +73,7 @@ describe("AnimalsPage ?new=1 deep link", () => {
 
   it("does not open the dialog without the flag", async () => {
     renderWithProviders(<AnimalsPage />);
-    await screen.findByText("No animals yet");
+    await screen.findByText("No goats on the farm now");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });

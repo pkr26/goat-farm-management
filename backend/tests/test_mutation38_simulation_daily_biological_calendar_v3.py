@@ -209,8 +209,10 @@ def test_native_immature_starters_do_not_block_the_other_mature_sire_or_doe() ->
     result = _completed(
         _input(
             [
-                _animal("A1", sex="M", age_months=11),
-                _animal("Z1", sex="M", age_months=24),
+                # decision-7-extras: a start male cannot stand in FOUNDATION;
+                # a male kept for breeding graduates from MALE_KIDS instead.
+                _animal("A1", sex="M", bucket="MALE_KIDS", age_months=11, retain_as_sire=True),
+                _animal("Z1", sex="M", bucket="MALE_KIDS", age_months=24, retain_as_sire=True),
                 _animal("A2", bucket="BREEDING", age_months=11),
                 _animal("Z2", bucket="BREEDING", age_months=24),
             ]

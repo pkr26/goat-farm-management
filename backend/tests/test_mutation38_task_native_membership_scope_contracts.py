@@ -16,14 +16,17 @@ from app.services.tasks import task_scope
 from .conftest import owner_with_farm, provisioned_worker_login
 from .test_tasks_extended import WORKER_PW, add_worker, make_custom_role, make_duty
 
+# duties-03: a duty goes only to a role that can see and complete it.
+DUTY_ROLE = ["tasks.view", "tasks.complete"]
+
 
 async def test_native_active_worker_sees_own_role_and_personal_duties_only(
     client: httpx.AsyncClient,
 ) -> None:
     owner = await owner_with_farm(client, email="native-task-scope-owner@farm.in")
     farm_id = int(owner["X-Farm-Id"])
-    role = await make_custom_role(client, owner, "Actual viewer role", ["tasks.view"])
-    other_role = await make_custom_role(client, owner, "Another worker role", ["tasks.view"])
+    role = await make_custom_role(client, owner, "Actual viewer role", DUTY_ROLE)
+    other_role = await make_custom_role(client, owner, "Another worker role", DUTY_ROLE)
     email = "native-task-scope-viewer@farm.in"
     await add_worker(client, owner, role, email)
     await add_worker(client, owner, other_role, "native-task-scope-peer@farm.in")
@@ -61,7 +64,7 @@ async def test_public_deactivation_leaves_supported_helper_with_personal_scope_o
 ) -> None:
     owner = await owner_with_farm(client, email="native-inactive-scope-owner@farm.in")
     farm_id = int(owner["X-Farm-Id"])
-    role = await make_custom_role(client, owner, "Deactivated viewer role", ["tasks.view"])
+    role = await make_custom_role(client, owner, "Deactivated viewer role", DUTY_ROLE)
     email = "native-inactive-scope-viewer@farm.in"
     await add_worker(client, owner, role, email)
     headers, user_id = await provisioned_worker_login(client, email, WORKER_PW)

@@ -18,6 +18,7 @@ import { useAuth } from "@/lib/auth-context";
 import { addDays, farmToday, formatDate } from "@/lib/format";
 import { ALL_PERMISSIONS, permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { chooseKiddingAnswers } from "@/test/explicit-choices";
 
 import KiddingPage, { buildKiddingSchema } from "./page";
 import { farmVocabulary } from "@/lib/farm-vocabulary";
@@ -181,7 +182,13 @@ describe("KiddingPage mutation hardening", () => {
     await screen.findByText("Upcoming (next 30 days)");
   }
 
-  async function openDialog(breeding: BreedingRecordOut = UPCOMING_REC) {
+  /** breeding-04: the operator answers the ease and each kid's sex and
+   *  status (the old pre-filled Normal / Female / Alive) unless `answered`
+   *  is false. */
+  async function openDialog(
+    breeding: BreedingRecordOut = UPCOMING_REC,
+    { answered = true }: { answered?: boolean } = {},
+  ) {
     const user = userEvent.setup();
     payload.upcoming = [breeding];
     payload.upcoming_total = 1;
@@ -189,7 +196,9 @@ describe("KiddingPage mutation hardening", () => {
     await user.click(
       desktopScope(card("Upcoming (next 30 days)")).getByRole("button", { name: "Record kidding" }),
     );
-    return { user, dialog: await screen.findByRole("dialog") };
+    const dialog = await screen.findByRole("dialog");
+    if (answered) await chooseKiddingAnswers(user, dialog);
+    return { user, dialog };
   }
 
   // ---------- URL id parsing ----------
@@ -378,14 +387,19 @@ describe("KiddingPage mutation hardening", () => {
       makeBreeding({ id: 12, kid_count_detected: 3 }),
     );
 
-    // Default is two rows against a scan of three.
+    // breeding-04: the rows open at the scanned count, so no hint yet.
+    expect(within(dialog).getByText(/3 kids listed/)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/Reconcile the difference/)).not.toBeInTheDocument();
+
+    // Removing a row below the scanned count raises it.
+    await user.click(within(dialog).getByRole("button", { name: "Remove kid 3" }));
     expect(
       within(dialog).getByText(
         /2 kids listed — ultrasound detected 3\. Reconcile the difference or note the reason\./,
       ),
     ).toBeInTheDocument();
 
-    // Growing to the scanned count retires the hint.
+    // Growing back to the scanned count retires the hint.
     await user.click(within(dialog).getByRole("button", { name: "Add kid" }));
     expect(within(dialog).getByText(/3 kids listed/)).toBeInTheDocument();
     expect(within(dialog).queryByText(/Reconcile the difference/)).not.toBeInTheDocument();
@@ -393,7 +407,8 @@ describe("KiddingPage mutation hardening", () => {
 
   it("stays quiet when the scan count is unknown", async () => {
     const { dialog } = await openDialog(makeBreeding({ id: 12, kid_count_detected: null }));
-    expect(within(dialog).getByText(/2 kids listed/)).toBeInTheDocument();
+    // breeding-04: one row when the scan gave no count.
+    expect(within(dialog).getByText(/1 kid listed/)).toBeInTheDocument();
     expect(within(dialog).queryByText(/Reconcile the difference/)).not.toBeInTheDocument();
   });
 
@@ -710,6 +725,7 @@ describe("KiddingPage mutation hardening", () => {
       desktopScope(card("Upcoming (next 30 days)")).getByRole("button", { name: "Record kidding" }),
     );
     const dialog = await screen.findByRole("dialog", { name: "Record kidding" });
+    await chooseKiddingAnswers(user, dialog);
     await user.click(within(dialog).getByRole("button", { name: "Save kidding" }));
     await waitFor(() => expect(resolvePost).toBeDefined());
 
@@ -718,7 +734,8 @@ describe("KiddingPage mutation hardening", () => {
     resolvePost(HttpResponse.json(makeKidding({ id: 99 }), { status: 201 }));
 
     await waitFor(() => expect(toastMock.error).not.toHaveBeenCalled());
-    expect(toastMock.success).not.toHaveBeenCalledWith("Delivery recorded.");
+    // ui-bug-02-fu: the toast now carries its scope; check the message alone.
+    expect(toastMock.success.mock.calls.map(([message]) => message)).not.toContain("Delivery recorded.");
   });
 });
 

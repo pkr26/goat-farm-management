@@ -1,22 +1,184 @@
 /**
  * Server-error mapping.
  *
- * The backend attaches a machine-readable `code` to the four highest-stakes
- * statuses — 401 UNAUTHENTICATED, 403 PERMISSION_DENIED, 422
- * VALIDATION_ERROR, 429 RATE_LIMITED — and those codes render through the
- * language catalog here, so a Telugu worker sees Telugu where it matters
- * most regardless of the English `detail` wording.
+ * Resolution order (mapServerError):
  *
- * Below that, the historically pinned byte-exact English phrases keep
- * mapping specific domain sentences (duty conflicts, PIN errors, …) that
- * have no status-level code; anything unmapped passes the server text
- * through unchanged. When a pinned backend message changes wording, its
- * mapping breaks loudly in the suite below — update the entry and both
- * catalogs in the same change.
+ * 1. The refusal's `reason` and `params` (frontend-02, UI-025 / UI-017): RFC
+ *    9457 extension members the backend sends on the refusals that name a
+ *    specific cause — a medicine withdrawal and its last day, a movement
+ *    restriction, a batch quarantine and its release date, a pregnancy-pen
+ *    move without a pregnancy, an illegal pen move and the pens allowed, a
+ *    ready-mix shortage and its kg, an owner's blocked account deletion. The
+ *    sentence is the catalog's, with dates through the farm date formatter,
+ *    pens through enumLabel and recipes through the caller's recipe label.
+ * 2. The historically pinned byte-exact English phrases and the pinned
+ *    sentence shapes (duty conflicts, PIN errors, …).
+ * 3. The machine-readable `code`: the four status classes (401
+ *    UNAUTHENTICATED, 403 PERMISSION_DENIED, 422 VALIDATION_ERROR, 429
+ *    RATE_LIMITED) and the 409 conflict families (LIFECYCLE_CONFLICT,
+ *    STANDING_QUOTA_CONFLICT, STALE_STATE_CONFLICT), each to its family
+ *    sentence — the only answer for a refusal that names no reason.
+ * 4. Status-shaped rules for code-less responses (proxies, older deploys).
+ * 5. Anything still unmapped passes the server text through unchanged
+ *    (mapWorkerServerError gives the worker tablet a localized sentence with
+ *    a short code instead).
+ *
+ * When a pinned backend message changes wording, its mapping breaks loudly in
+ * the suite below — update the entry and both catalogs in the same change.
  */
 
+import { enumLabel } from "@/lib/enum-labels";
 import { formatDate } from "@/lib/format";
 import type { TFn } from "@/lib/i18n";
+import { formatPersistedKg } from "@/lib/persisted-numbers";
+
+/** A refusal's parameters, as api-client's ApiError keeps them. */
+export type ServerErrorParams = Readonly<Record<string, string | number | readonly string[]>>;
+
+/** What a surface knows about a refusal beyond its detail, status and code. */
+export interface ServerErrorContext {
+  /** The backend's reason code (ApiError.reason). */
+  reason?: string | null;
+  /** The reason's parameters (ApiError.params). */
+  params?: ServerErrorParams | null;
+  /** A feed recipe's display name for its code (the feeding page's catalog);
+   *  without one the code itself shows. */
+  recipeLabel?: (code: string) => string;
+}
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** An ISO date parameter in the farm's date format, or null. */
+function dateParam(params: ServerErrorParams | null | undefined, name: string): string | null {
+  const value = params?.[name];
+  if (typeof value !== "string" || !ISO_DATE.test(value)) return null;
+  const formatted = formatDate(value);
+  return formatted === "—" ? null : formatted;
+}
+
+function textParam(params: ServerErrorParams | null | undefined, name: string): string | null {
+  const value = params?.[name];
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+function kgParam(params: ServerErrorParams | null | undefined, name: string): number | null {
+  const value = params?.[name];
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+function listParam(
+  params: ServerErrorParams | null | undefined,
+  name: string,
+): readonly string[] | null {
+  const value = params?.[name];
+  return Array.isArray(value) && value.every((item) => typeof item === "string") ? value : null;
+}
+
+/** The catalog sentence for a refusal's reason (frontend-02), or null when
+ *  the reason is unknown or its parameters cannot fill the sentence: the
+ *  caller then falls back to the phrases and the family code, never to a
+ *  half-filled sentence. */
+function reasonSentence(t: TFn, context: ServerErrorContext): string | null {
+  const { reason, params } = context;
+  switch (reason) {
+    case "WITHDRAWAL": {
+      const until = dateParam(params, "until");
+      return until === null ? null : t("serverErrors.withdrawal", { until });
+    }
+    case "MOVEMENT_RESTRICTED":
+      return t("serverErrors.movementRestricted");
+    case "IN_QUARANTINE": {
+      const releaseDate = dateParam(params, "release_date");
+      if (releaseDate !== null) return t("serverErrors.inQuarantine", { release_date: releaseDate });
+      // No release date at all: a batchless animal in the quarantine pen
+      // (backend api/animals.py _quarantine_sale_reason), moved out by hand.
+      // A date that is there but unreadable is not that case.
+      return params?.release_date === undefined ? t("serverErrors.inQuarantinePen") : null;
+    }
+    case "NOT_PREGNANT":
+      return t("serverErrors.notPregnant");
+    case "ILLEGAL_MOVE": {
+      const from = textParam(params, "from");
+      const to = textParam(params, "to");
+      const allowed = listParam(params, "allowed");
+      if (from === null || to === null || allowed === null) return null;
+      const pens = { from: enumLabel("bucket", from), to: enumLabel("bucket", to) };
+      if (allowed.length === 0) return t("serverErrors.illegalMoveNoneAllowed", pens);
+      return t("serverErrors.illegalMove", {
+        ...pens,
+        allowed: allowed.map((pen) => enumLabel("bucket", pen)).join(", "),
+      });
+    }
+    case "FEED_SHORTAGE": {
+      const recipeCode = textParam(params, "recipe_code");
+      const needed = kgParam(params, "needed_kg");
+      const available = kgParam(params, "available_kg");
+      if (recipeCode === null || needed === null || available === null) return null;
+      return t("serverErrors.feedShortage", {
+        mix: context.recipeLabel?.(recipeCode) ?? recipeCode,
+        available: formatPersistedKg(available),
+        needed: formatPersistedKg(needed),
+      });
+    }
+    case "OWNER_DELETE_BLOCKED":
+      return t("serverErrors.ownerDeleteBlocked");
+    case "ET_REPEAT":
+      return etRepeatSentence(t, params);
+    // breeding-fu-02: a dam that kidded in her purchase quarantine waits for
+    // her batch's release (her weaning, its skip, a new pregnancy).
+    case "AWAITS_QUARANTINE_RELEASE":
+      return t("serverErrors.awaitsQuarantineRelease");
+    default:
+      return null;
+  }
+}
+
+/** health-fu-03: the ET_REPEAT refusal's sentence. params.tags and
+ *  params.dates are aligned (each animal's ET dose nearest the record's
+ *  date), params.more counts the animals past the server's bound. One date
+ *  for all reads "{tag} had an ET dose on {date}"; several list each animal
+ *  with its own date. Null when the parameters cannot fill it. */
+function etRepeatSentence(t: TFn, params: ServerErrorParams | null | undefined): string | null {
+  const tags = listParam(params, "tags");
+  const dates = listParam(params, "dates");
+  if (tags === null || dates === null || tags.length === 0 || tags.length !== dates.length) {
+    return null;
+  }
+  if (!dates.every((date) => ISO_DATE.test(date))) return null;
+  const more = params?.more;
+  const tail = typeof more === "number" && more > 0 ? ", …" : "";
+  if (dates.every((date) => date === dates[0])) {
+    return t("serverErrors.etRepeat", { tag: `${tags.join(", ")}${tail}`, date: formatDate(dates[0]) });
+  }
+  return t("serverErrors.etRepeatMany", {
+    animals: `${tags.map((tag, index) => `${tag} (${formatDate(dates[index])})`).join(", ")}${tail}`,
+  });
+}
+
+/** 409 from POST /api/health/events (backend api/health.py ET_REPEAT_DETAIL,
+ *  health-fu-03): an ET-giving record for animals that had an ET dose within
+ *  14 days of its date, without et_repeat_acknowledged. The detail names each
+ *  animal and date ("B9-01 on 2026-05-10, B9-02 on 2026-05-11 and 3 more"); the
+ *  reason ET_REPEAT carries them as params. The health page shows its box. */
+export const ET_REPEAT_PATTERN =
+  /^Already had an ET dose within 14 days of this date: (.+)\. Record it again with et_repeat_acknowledged only if the vet ordered another dose$/;
+
+/** Whether a refusal is the ET-repeat 409 (by its reason, or its pinned
+ *  detail from a server path that drops the reason). */
+export function isEtRepeatRefusal(
+  detail: string,
+  status: number | undefined,
+  context?: ServerErrorContext,
+): boolean {
+  return status === 409 && (context?.reason === "ET_REPEAT" || ET_REPEAT_PATTERN.test(detail));
+}
+
+/** The reason's sentence alone (frontend-02), or null: for a surface that
+ *  shows a known refusal in place (the dispense dialog's shortage) and
+ *  everything else its usual way. */
+export function serverReasonMessage(t: TFn, context: ServerErrorContext): string | null {
+  return context.reason ? reasonSentence(t, context) : null;
+}
 
 /** 409 from POST /api/health/rounds/{id}/targets (backend api/health.py
  *  QUARANTINE_ROUND_ADDITION_DETAIL, hfu-04): the picked animal is a purchase
@@ -55,16 +217,40 @@ const FEEDING_ALREADY_VOIDED_DETAIL = "This feeding entry was already cancelled"
 
 /** 409 from POST /api/tasks/{task_id}/complete (backend api/tasks.py
  *  WEIGHING_NEEDS_WEIGHTS_DETAIL, duties-fu-01): the monthly weighing round
- *  was closed with no weight recorded for it. Skip with a reason stays open. */
+ *  (or, since duties-fu-03, a manual herd-level weighing duty) was closed with
+ *  no weight recorded for it. Skip with a reason stays open. */
 const WEIGHING_NEEDS_WEIGHTS_DETAIL =
   "Record the weights first (animal page › Record weight), or skip this round with a reason";
+
+/** Whether a refusal is the weighing round's "no weights yet" 409
+ *  (duties-fu-03). The worker tablet answers it with its own sentence
+ *  (worker.weighingNeedsWeights: hand the weigh sheet to the manager), since
+ *  it has no animal pages; the web board keeps serverErrors.weighingNeedsWeights
+ *  and does not offer it as a retry. */
+export function isWeighingNeedsWeightsRefusal(detail: string): boolean {
+  return detail === WEIGHING_NEEDS_WEIGHTS_DETAIL;
+}
+
+/** 400s from POST /api/tasks (backend api/tasks.py ASSIGNMENT_REQUIRED_DETAIL
+ *  and CANNOT_COMPLETE_DETAIL, duties-03): anyone but the owner names a role or
+ *  a worker for a new duty, and that role (or the worker's) must be able to
+ *  complete duties. The New-duty dialog shows the same sentences inline. */
+const ASSIGNMENT_REQUIRED_DETAIL = "Choose a role or a worker for this duty";
+const CANNOT_COMPLETE_DETAIL = "This role cannot complete duties";
 
 /** 409 from POST /api/health/events/preview: a whole-bucket review of more
  *  than 250 animals. Since hfu-10 the health page asks for a pen-set review
  *  whenever a product is named, so it gets this only without one (old clients
  *  still get it for every pen above 250). */
-const BULK_BUCKET_SCOPE_CAP_DETAIL =
+export const BULK_BUCKET_SCOPE_CAP_DETAIL =
   "Bulk health scope exceeds 250 animals; split it into smaller reviewed sets";
+
+/** 400 from POST /api/health/events/preview (backend api/health.py
+ *  _bulk_target_snapshot): nobody in the scope matches. For the next set of a
+ *  herd round's pen, every animal on the round's list there already has the
+ *  component (or is excluded): the health page says the pen is done for it
+ *  (hfu-12). */
+export const NO_ANIMALS_MATCH_DETAIL = "No active animals match the given scope";
 
 /** 409 from POST /api/health/events (backend api/health.py
  *  SAME_DAY_REPEAT_DETAIL, hfu-10): a target animal already has this product
@@ -72,6 +258,16 @@ const BULK_BUCKET_SCOPE_CAP_DETAIL =
  *  second dose the same day. The health page clears the review on it. */
 const SAME_DAY_REPEAT_DETAIL =
   "Some of these animals already have this product recorded for this date; review again";
+
+/** 409 from POST /api/health/events (backend api/health.py RECENT_DOSE_DETAIL,
+ *  health-fu-02): a target animal of an unlinked pen write has this product
+ *  recorded (same type) within 7 days of the event date (before or after it:
+ *  the crew's case is a dose in the last 7 days), and the write did
+ *  not say the vet ordered the repeat (recent_dose_acknowledged). The health
+ *  page clears the review on it, so the next one shows the flagged animals
+ *  and the box. */
+export const RECENT_DOSE_DETAIL =
+  "Some of these animals already have this product recorded in the last 7 days; confirm the vet ordered a repeat";
 
 /** 409 from POST /api/health/events/preview (backend api/health.py
  *  SAME_DAY_REPEAT_SCOPE_DETAIL, hfu-10): a "second dose the same day" review
@@ -90,15 +286,92 @@ export const NEXT_DUE_SHORT_GAP_DETAIL =
 /** 422 from POST /api/health/events (backend services/chronology.py
  *  require_animal_event_chronology, hfu-16): a health event dated before the
  *  animal's purchase date, without given_before_purchase. The tag is
- *  interpolated, so the sentence's shape is pinned. */
+ *  interpolated, so the sentence's shape is pinned; health-fu-04 captures it
+ *  (match[1]). mapServerError names the animal (serverErrors.healthBeforePurchaseOther);
+ *  the health page says to check the date or tick its seller's box
+ *  (serverErrors.healthBeforePurchase) where that box is offered. */
 export const HEALTH_BEFORE_PURCHASE_PATTERN =
-  /^Health event cannot predate .+'s recorded purchase date$/;
+  /^Health event cannot predate (.+)'s recorded purchase date$/;
+
+/** 422 from POST /api/health/events (backend schemas/health.py
+ *  GIVEN_BEFORE_PURCHASE_DATE_DETAIL, health-fu-04): given_before_purchase on
+ *  an animal with no purchase date (born on the farm), or on a dose dated on
+ *  or after its purchase date. */
+export const GIVEN_BEFORE_PURCHASE_DATE_DETAIL =
+  "given_before_purchase applies only to a bought animal's dose dated before its purchase date";
 
 /** 400 from POST /api/breeding (backend api/breeding.py create_breeding,
  *  breeding-02): the service is dated on or after the day its buck left the
  *  herd (sold, culled or died). The tag and the ISO date are interpolated. */
 export const SIRE_LEFT_HERD_PATTERN =
   /^(.+) left the herd on (\d{4}-\d{2}-\d{2}) — only services dated before that can be recorded$/;
+
+/** 409 from POST /api/breeding/unrecorded-service (backend services/breeding.py
+ *  record_unrecorded_service_pregnancy, breeding-fu-01): the named herd buck
+ *  was sold, culled or dead on or before the estimated service date. The tag
+ *  is interpolated. */
+export const SIRE_NOT_IN_HERD_PATTERN = /^(.+) was not in the herd on the estimated service date$/;
+
+/** 422 from POST /api/animals, POST /api/kidding and POST /api/purchases/new
+ *  (backend services/animals.py TAG_RESERVED_DETAIL, ui-bug-05): a typed tag
+ *  in a purchase batch's B12-01 shape, which the batches number their goats
+ *  with. Fixed wording, so a byte-exact pin beats the generic VALIDATION_ERROR
+ *  sentence. */
+export const TAG_RESERVED_DETAIL = "Tags like B12-01 are reserved for purchase batches";
+
+/** 422s from POST /api/purchases/new (backend services/purchases.py
+ *  normalise_batch_ear_tags and create_purchase_batch, ui-bug-05): the batch's
+ *  ear tags are the wrong number, or one is entered twice or already on the
+ *  farm. The count and the tag are interpolated, so the shapes are pinned.
+ *  animals-fu-02: the count sentence is read as "ear tag" or "ear tags", and
+ *  a batch of one goat answers in the singular. */
+export const EAR_TAG_COUNT_PATTERN = /^Enter exactly (\d+) ear tags?, one per goat — (\d+) given$/;
+export const EAR_TAG_TWICE_PATTERN = /^Ear tag '(.+)' is entered twice$/;
+export const EAR_TAG_TAKEN_PATTERN = /^Ear tag '(.+)' already exists on this farm$/;
+
+/** 409s from POST /api/purchases/new (backend api/purchases.py
+ *  EAR_TAG_RACE_DETAIL and GENERATED_TAG_RACE_DETAIL, animals-fu-02): a tag
+ *  the batch was writing was won by a concurrent save, its ear tags or its
+ *  generated B12-01 numbers. Both carry the LIFECYCLE_CONFLICT family code,
+ *  whose "refresh and try again" would not say which. */
+export const EAR_TAG_RACE_DETAIL = "One of these ear tags was just used on this farm — please retry.";
+export const GENERATED_TAG_RACE_DETAIL =
+  "A generated animal tag already exists on this farm — please retry.";
+
+/** 422 from PATCH /api/animals/{id} (backend api/animals.py
+ *  RETAIN_AS_SIRE_NEEDS_MALE_DETAIL, decision-7-extras): a female cannot be
+ *  kept for breeding. */
+export const RETAIN_AS_SIRE_NEEDS_MALE_DETAIL = "Only a male can be kept for breeding.";
+
+/** 422 from POST /api/purchases/new (backend schemas/purchases.py
+ *  SIRE_PURPOSE_NEEDS_MALES_DETAIL, decision-7-extras): a female batch bought
+ *  as breeding bucks. The schema's validator sends it inside the validation
+ *  list, which api-client folds into "The server rejected these values (Value
+ *  error, …)", so the sentence is matched wherever it stands. */
+export const SIRE_PURPOSE_NEEDS_MALES_DETAIL =
+  "Only a batch of males can be bought as breeding bucks.";
+export const SIRE_PURPOSE_NEEDS_MALES_PATTERN =
+  /(?:^|Value error, )Only a batch of males can be bought as breeding bucks\./;
+
+/** 409s for a dam that kidded in her purchase quarantine, before her batch's
+ *  release (breeding-fu-02): POST /api/tasks/{id}/complete on her weaning duty
+ *  (backend services/tasks.py WEANING_AWAITS_QUARANTINE_RELEASE_DETAIL) and
+ *  POST /api/tasks/{id}/skip on it (api/tasks.py). Both carry the reason
+ *  AWAITS_QUARANTINE_RELEASE, which comes first; the details are pinned for a
+ *  path that drops it. */
+export const WEANING_AWAITS_QUARANTINE_RELEASE_DETAIL =
+  "The dam is waiting for her batch's quarantine release; complete the release first";
+const SKIP_AWAITS_QUARANTINE_RELEASE_DETAIL =
+  "This duty moves the dam and her kids on after their quarantine release; complete it once they are released";
+
+/** 409s from POST /api/breeding/unrecorded-service and POST /api/kidding
+ *  (backend services/breeding.py record_unrecorded_service_pregnancy and
+ *  services/kidding.py record_kidding, breeding-01): a doe in the quarantine
+ *  pen with no purchase-batch release pending (a home-bred doe isolated
+ *  there) is moved out before a pregnancy or a kidding is recorded for her.
+ *  The tag is interpolated, so the shape is pinned (breeding-fu-02). */
+export const QUARANTINE_NO_RELEASE_PATTERN =
+  /^(.+) is in quarantine with no purchase-batch release pending — move her out of quarantine (?:first, then record the pregnancy|before recording the kidding)$/;
 
 /** 422 from POST /api/health/rounds/{id}/start (backend services/health_rounds.py
  *  ROUND_HAS_NO_MEMBERS_DETAIL): nobody the round's rule admits is on the farm. */
@@ -157,13 +430,32 @@ const PHRASES: Record<string, Parameters<TFn>[0]> = {
   // duties-fu-01: a bare Done on the weighing round says what to record
   // first, rather than the generic lifecycle sentence.
   [WEIGHING_NEEDS_WEIGHTS_DETAIL]: "serverErrors.weighingNeedsWeights",
+  // duties-03: a new duty reaches someone who can close it.
+  [ASSIGNMENT_REQUIRED_DETAIL]: "tasks.form.assignmentRequired",
+  [CANNOT_COMPLETE_DETAIL]: "tasks.form.cannotComplete",
   // hfu-10: a pen above 250 is recorded in sets tracked by the product, so
   // the way forward is to name it, not "a limit for this farm is full".
   [BULK_BUCKET_SCOPE_CAP_DETAIL]: "health.validation.productForPenSets",
   [SAME_DAY_REPEAT_DETAIL]: "serverErrors.sameDayRepeat",
   [SAME_DAY_REPEAT_SCOPE_DETAIL]: "health.validation.repeatPenTooLarge",
+  // health-fu-02: the set's animals had this medicine in the last 7 days.
+  [RECENT_DOSE_DETAIL]: "serverErrors.recentDose",
   // hfu-16: the health form's next-due confirmation.
   [NEXT_DUE_SHORT_GAP_DETAIL]: "serverErrors.nextDueShortGap",
+  // health-fu-04: the seller's box on a farm-born animal or a farm dose.
+  [GIVEN_BEFORE_PURCHASE_DATE_DETAIL]: "serverErrors.beforePurchaseNotBought",
+  // ui-bug-05: a typed tag in the batches' B12-01 shape, on the add-animal,
+  // kidding and batch forms.
+  [TAG_RESERVED_DETAIL]: "serverErrors.tagReserved",
+  // animals-fu-02: a batch's tag won by a concurrent save.
+  [EAR_TAG_RACE_DETAIL]: "serverErrors.earTagRace",
+  [GENERATED_TAG_RACE_DETAIL]: "serverErrors.generatedTagRace",
+  // decision-7-extras: only a male (or a batch of males) is kept for breeding.
+  [RETAIN_AS_SIRE_NEEDS_MALE_DETAIL]: "serverErrors.retainAsSireMale",
+  [SIRE_PURPOSE_NEEDS_MALES_DETAIL]: "serverErrors.sirePurposeMale",
+  // breeding-fu-02: the dam's weaning, or its skip, before her batch's release.
+  [WEANING_AWAITS_QUARANTINE_RELEASE_DETAIL]: "serverErrors.awaitsQuarantineRelease",
+  [SKIP_AWAITS_QUARANTINE_RELEASE_DETAIL]: "serverErrors.awaitsQuarantineRelease",
 };
 
 // Pinned sentence shapes that interpolate a value (an animal's tag), checked
@@ -172,27 +464,75 @@ const PHRASES: Record<string, Parameters<TFn>[0]> = {
 const PATTERN_PHRASES: ReadonlyArray<{
   test: RegExp;
   key: Parameters<TFn>[0];
+  /** The key for this match, when it depends on it (a count of one). */
+  keyFor?: (match: RegExpExecArray) => Parameters<TFn>[0];
   /** Catalog values taken from the match (the tag, a date). */
   vars?: (match: RegExpExecArray) => Record<string, string>;
 }> = [
-  // hfu-16: a seller's dose needs "Given before this animal was bought".
-  { test: HEALTH_BEFORE_PURCHASE_PATTERN, key: "serverErrors.healthBeforePurchase" },
+  // hfu-16: a date before the animal's purchase. health-fu-04: named by its
+  // tag, for a surface with no seller's box (the health page answers with
+  // serverErrors.healthBeforePurchase where the box is offered).
+  {
+    test: HEALTH_BEFORE_PURCHASE_PATTERN,
+    key: "serverErrors.healthBeforePurchaseOther",
+    vars: (match) => ({ tag: match[1] }),
+  },
   // breeding-02: the buck had left the herd by the service date.
   {
     test: SIRE_LEFT_HERD_PATTERN,
     key: "serverErrors.sireLeftHerd",
     vars: (match) => ({ tag: match[1], date: formatDate(match[2]) }),
   },
+  // breeding-fu-01: the herd buck named for a pregnancy from an estimated
+  // service date was not in the herd on that date.
+  {
+    test: SIRE_NOT_IN_HERD_PATTERN,
+    key: "serverErrors.sireNotInHerd",
+    vars: (match) => ({ tag: match[1] }),
+  },
+  // ui-bug-05: a batch's ear tags, refused with the count or the tag named.
+  {
+    test: EAR_TAG_COUNT_PATTERN,
+    key: "purchases.earTags.countMismatch",
+    // animals-fu-02: one goat reads "1 ear tag".
+    keyFor: (match) =>
+      Number(match[1]) === 1 ? "purchases.earTags.countMismatch_one" : "purchases.earTags.countMismatch",
+    vars: (match) => ({ count: match[1], got: match[2] }),
+  },
+  {
+    test: EAR_TAG_TWICE_PATTERN,
+    key: "purchases.earTags.duplicate",
+    vars: (match) => ({ tag: match[1] }),
+  },
+  {
+    test: EAR_TAG_TAKEN_PATTERN,
+    key: "purchases.earTags.taken",
+    vars: (match) => ({ tag: match[1] }),
+  },
+  // decision-7-extras: the batch form's purpose, refused for a female batch.
+  { test: SIRE_PURPOSE_NEEDS_MALES_PATTERN, key: "serverErrors.sirePurposeMale" },
+  // breeding-fu-02: a doe in the quarantine pen with no release coming.
+  {
+    test: QUARANTINE_NO_RELEASE_PATTERN,
+    key: "serverErrors.quarantineNoRelease",
+    vars: (match) => ({ tag: match[1] }),
+  },
+  // health-fu-03: the ET-repeat refusal without its reason (the reason's
+  // sentence comes first); the animals and their ISO dates as sent.
+  {
+    test: ET_REPEAT_PATTERN,
+    key: "serverErrors.etRepeatMany",
+    vars: (match) => ({ animals: match[1] }),
+  },
 ];
 
-// Status-shaped rules where the exact string is less stable than the shape. The backend
-// code (checked first) already covers the common shapes; these catch code-less
-// responses (proxies, older deploys) with matching text. 409 carries no machine code
-// (the backend reserves codes for 401/403/422/429), and since the A3 convention made
-// every wrong-lifecycle answer a 409, the RECURRING lifecycle shapes get targeted rules
-// — never a blanket rule: a specific 409 ("Owned farms block account deletion.") is
-// more actionable than any generic conflict sentence, so unmapped specifics still pass
-// through.
+// Status-shaped rules where the exact string is less stable than the shape.
+// The backend code (checked first) covers every coded response; these catch
+// code-less responses (proxies, older deploys) with matching text. Since the
+// A3 convention every wrong-lifecycle answer is a 409 carrying the
+// LIFECYCLE_CONFLICT family code, so its specific causes travel as reasons
+// (frontend-02) rather than as rules here: an unmapped specific 409 with no
+// code still passes through.
 const STATUS_RULES: Array<{
   status: number;
   test: RegExp;
@@ -206,25 +546,39 @@ const STATUS_RULES: Array<{
   { status: 429, test: /.*/, key: "serverErrors.tooManyAttempts" },
 ];
 
-/** Translate one backend error into the active language, or pass it through.
- * Resolution order: byte-pinned PHRASES first (a specific, actionable
- * sentence like "Task is not pending" always beats its family generic), then
- * the pinned sentence shapes (PATTERN_PHRASES), then the machine-readable
- * code (family generic — stable across wording),
- * then status-shaped rules, then passthrough of the specific detail. */
-export function mapServerError(
+/** The specific answer: the reason, then the pinned phrases and shapes. */
+function specificServerError(
   t: TFn,
   detail: string,
-  status?: number,
-  code?: string | null,
-): string {
+  context: ServerErrorContext | undefined,
+): string | null {
+  if (context?.reason) {
+    const sentence = reasonSentence(t, context);
+    if (sentence !== null) return sentence;
+  }
   const exact = PHRASES[detail];
   if (exact !== undefined) return t(exact);
   for (const pattern of PATTERN_PHRASES) {
     const match = pattern.test.exec(detail);
-    if (match) return pattern.vars ? t(pattern.key, pattern.vars(match)) : t(pattern.key);
+    if (match) {
+      const key = pattern.keyFor ? pattern.keyFor(match) : pattern.key;
+      return pattern.vars ? t(key, pattern.vars(match)) : t(key);
+    }
   }
-  if (code !== undefined && code !== null) {
+  return null;
+}
+
+/** The family answer: the code's sentence, then the status-shaped rules.
+ *  `lifecycleFamily: false` leaves out the LIFECYCLE_CONFLICT sentence
+ *  ("refresh and try again"), which no worker can act on. */
+function familyServerError(
+  t: TFn,
+  detail: string,
+  status: number | undefined,
+  code: string | null | undefined,
+  lifecycleFamily = true,
+): string | null {
+  if (code !== undefined && code !== null && (lifecycleFamily || code !== "LIFECYCLE_CONFLICT")) {
     const byCode = CODES[code];
     if (byCode !== undefined) return t(byCode);
   }
@@ -233,5 +587,47 @@ export function mapServerError(
       if (rule.status === status && rule.test.test(detail)) return t(rule.key);
     }
   }
-  return detail;
+  return null;
+}
+
+/** Translate one backend error into the active language, or pass it through.
+ * Resolution order: the refusal's reason (frontend-02: a cause the server
+ * named, with its parameters), then byte-pinned PHRASES (a specific,
+ * actionable sentence like "Task is not pending" always beats its family
+ * generic), then the pinned sentence shapes (PATTERN_PHRASES), then the
+ * machine-readable code (family generic — stable across wording), then
+ * status-shaped rules, then passthrough of the specific detail.
+ *
+ * Pass the ApiError itself as `context` (it carries `reason` and `params`),
+ * or an object adding the page's `recipeLabel`. */
+export function mapServerError(
+  t: TFn,
+  detail: string,
+  status?: number,
+  code?: string | null,
+  context?: ServerErrorContext,
+): string {
+  return (
+    specificServerError(t, detail, context) ?? familyServerError(t, detail, status, code) ?? detail
+  );
+}
+
+/** The worker tablet's version (frontend-02, UI-025): the same specific
+ * answers, but a refusal the board has no sentence for — an unknown detail,
+ * or only the lifecycle family's "refresh and try again" — becomes the
+ * localized "Not saved — tell the manager (E409)". The Telugu-first board
+ * never shows the server's English; the raw detail stays on the review
+ * receipt for the manager. */
+export function mapWorkerServerError(
+  t: TFn,
+  detail: string,
+  status: number,
+  code?: string | null,
+  context?: ServerErrorContext,
+): string {
+  return (
+    specificServerError(t, detail, context) ??
+    familyServerError(t, detail, status, code, false) ??
+    t("worker.unknownError", { code: `E${status}` })
+  );
 }

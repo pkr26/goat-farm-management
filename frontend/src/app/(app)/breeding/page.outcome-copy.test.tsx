@@ -15,7 +15,9 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BreedingRecordOut } from "@/api/generated/models";
 import { ALL_PERMISSIONS, permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { scoped } from "@/test/toast-scope";
 import { addDays, farmToday } from "@/lib/format";
+import { farmVocabulary } from "@/lib/farm-vocabulary";
 
 import BreedingPage from "./page";
 
@@ -92,6 +94,36 @@ function makeRecord(overrides: Partial<BreedingRecordOut>): BreedingRecordOut {
 }
 
 const PENDING_REC = makeRecord({ id: 1 });
+/** breeding-05: the scan and loss dialogs open on today, or on the service +
+ *  200 days (the longest goat gestation) once a fixture's fixed 2026 service
+ *  has run past it, so these assertions hold on any day the suite runs. Use it
+ *  only for a Not-pregnant result or a loss: a Pregnant result past day 200
+ *  cannot be dated on that day (latestPregnantScanDate stops at her expected
+ *  kidding day), so a Pregnant save uses RECENT_PENDING_REC. */
+function dialogOpeningDate(bred: string): string {
+  const today = farmToday();
+  const ceiling = addDays(bred, farmVocabulary.facts.gestationWindowDays.max);
+  return ceiling < today ? ceiling : today;
+}
+/** breeding-05: a service and a pregnancy inside the 200-day window on any day
+ *  the suite runs, for the checks of a date after today and for a Pregnant
+ *  save dated today (the fixed 2026 records run past day 200 on 17 Jan 2027,
+ *  when the limit is that day). */
+const RECENT_PENDING_REC = makeRecord({
+  id: 1,
+  breeding_date: addDays(TODAY, -40),
+  ultrasound_date: addDays(TODAY, -8),
+});
+const RECENT_PREGNANT_REC = makeRecord({
+  id: 2,
+  breeding_date: addDays(TODAY, -100),
+  ultrasound_date: addDays(TODAY, -68),
+  ultrasound_done: true,
+  pregnant: true,
+  kid_count_detected: 2,
+  expected_kidding_date: addDays(TODAY, 50),
+  outcome: "CONFIRMED_PREGNANT",
+});
 const PREGNANT_REC = makeRecord({
   id: 2,
   ultrasound_done: true,
@@ -404,7 +436,7 @@ describe("BreedingPage copy and write bookkeeping", () => {
 
     release();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(toast.success).toHaveBeenCalledWith("Breeding saved.");
+    expect(toast.success).toHaveBeenCalledWith("Breeding saved.", scoped("breeding:create"));
   });
 
   it("forgets a failed save once the dialog is dismissed and reopened", async () => {
@@ -459,7 +491,7 @@ describe("BreedingPage copy and write bookkeeping", () => {
     await user.click(within(dialog).getByRole("button", { name: "Save breeding" }));
 
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("Something went wrong");
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Something went wrong"));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Something went wrong", scoped("breeding:create")));
     expect(
       within(dialog).getByRole("button", { name: "Retry save breeding" }),
     ).toBeInTheDocument();
@@ -492,53 +524,64 @@ describe("BreedingPage copy and write bookkeeping", () => {
   // heat with a 409: nothing could have been seen there. The dialog has to
   // name the day it counted, and reopen on both observable edges.
   it("explains the days after service on which a failure is not observable", async () => {
-    const { dialog } = await openUltrasound(HEAT_RETURN_REC);
+    const { user, dialog } = await openUltrasound(HEAT_RETURN_REC);
     const resultDate = within(dialog).getByLabelText("Result date *");
-    const save = within(dialog).getByRole("button", { name: "Save result" });
     const day = (offset: number) => addDays(HEAT_RETURN_REC.breeding_date, offset);
 
     // Today is day 20 — the doe is back in heat, so the failure is visible.
     expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
-    expect(save).toBeEnabled();
+    // breeding-04: the window bounds a not-pregnant answer, chosen explicitly;
+    // a date is judged once it has been left (react-hook-form onTouched).
+    await user.click(within(dialog).getByRole("radio", { name: "Not pregnant" }));
 
     fireEvent.change(resultDate, { target: { value: day(17) } });
-    expect(within(dialog).getByRole("alert")).toHaveTextContent(
+    fireEvent.blur(resultDate);
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "A not-pregnant result 17 days after service is not observable — record it on the " +
         "service day or the day after, or from day 18 (return to heat).",
     );
-    expect(save).toBeDisabled();
 
     fireEvent.change(resultDate, { target: { value: day(2) } });
-    expect(within(dialog).getByRole("alert")).toHaveTextContent(
-      "A not-pregnant result 2 days after service is not observable",
+    await waitFor(() =>
+      expect(within(dialog).getByRole("alert")).toHaveTextContent(
+        "A not-pregnant result 2 days after service is not observable",
+      ),
     );
 
     // Both edges of the gap are recordable: the watched service and the
     // earliest return to heat.
     fireEvent.change(resultDate, { target: { value: day(1) } });
-    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument());
     fireEvent.change(resultDate, { target: { value: day(18) } });
-    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
-    expect(save).toBeEnabled();
+    await waitFor(() => expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument());
+    await user.click(within(dialog).getByRole("button", { name: "Save result" }));
+    await waitFor(() =>
+      expect(ultrasoundBody).toEqual({ result: "NOT_PREGNANT", date: day(18) }),
+    );
   });
 
   it("requires a result date, refuses a future one, and labels the field", async () => {
-    const { dialog } = await openUltrasound();
+    const { user, dialog } = await openUltrasound(RECENT_PENDING_REC);
     const resultDate = within(dialog).getByLabelText("Result date *");
-    const save = within(dialog).getByRole("button", { name: "Save result" });
+    await user.click(within(dialog).getByRole("radio", { name: "Not pregnant" }));
 
     fireEvent.change(resultDate, { target: { value: "" } });
-    expect(within(dialog).getByRole("alert")).toHaveTextContent("Result date is required");
+    fireEvent.blur(resultDate);
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Result date is required");
     expect(resultDate).toHaveAttribute("aria-describedby", "ultrasound-result-date-1-error");
     expect(resultDate).toHaveAccessibleDescription("Result date is required");
     expect(resultDate).toHaveAttribute("aria-invalid", "true");
-    expect(save).toBeDisabled();
 
     fireEvent.change(resultDate, { target: { value: addDays(TODAY, 1) } });
+    await waitFor(() =>
+      expect(within(dialog).getByRole("alert")).toHaveTextContent(
+        "Result date can't be in the future",
+      ),
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Save result" }));
     expect(within(dialog).getByRole("alert")).toHaveTextContent(
       "Result date can't be in the future",
     );
-    expect(save).toBeDisabled();
     expect(ultrasoundBody).toBeNull();
   });
 
@@ -551,27 +594,24 @@ describe("BreedingPage copy and write bookkeeping", () => {
   });
 
   it("offers each detectable kid count and saves a singleton", async () => {
-    const { user, dialog } = await openUltrasound();
-    await user.click(within(dialog).getByRole("checkbox"));
+    // A service inside its window on any run date: past day 200 the dialog
+    // opens on that day, where a Pregnant answer is refused (breeding-05).
+    const { user, dialog } = await openUltrasound(RECENT_PENDING_REC);
+    await user.click(within(dialog).getByRole("radio", { name: "Pregnant" }));
 
-    const kidCount = within(dialog).getByLabelText("Kid count detected");
-    expect(kidCount).toHaveTextContent("2");
-    await user.click(kidCount);
-    // Goat litter cap is 4 (SpeciesProfile.max_litter_size); a larger
-    // session would offer only 1–2.
-    expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual([
-      "1",
-      "2",
-      "3",
-      "4",
-    ]);
+    // Goat litter cap is 4 (SpeciesProfile.max_litter_size); none is
+    // pre-selected (breeding-04).
+    const kidCount = within(dialog).getByRole("group", { name: "Kid count detected" });
+    const counts = within(kidCount).getAllByRole("radio");
+    expect(counts.map((radio) => radio.getAttribute("value"))).toEqual(["1", "2", "3", "4"]);
+    for (const radio of counts) expect(radio).not.toBeChecked();
 
-    await user.click(screen.getByRole("option", { name: "1" }));
+    await user.click(within(kidCount).getByRole("radio", { name: "1" }));
     expect(within(dialog).queryByText("Select the detected kid count")).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Save result" }));
 
     await waitFor(() =>
-      expect(ultrasoundBody).toEqual({ pregnant: true, date: TODAY, kid_count: 1 }),
+      expect(ultrasoundBody).toEqual({ result: "PREGNANT", date: TODAY, kid_count: 1 }),
     );
   });
 
@@ -589,17 +629,18 @@ describe("BreedingPage copy and write bookkeeping", () => {
       }),
     );
     const { user, dialog } = await openUltrasound();
+    await user.click(within(dialog).getByRole("radio", { name: "Not pregnant" }));
     await user.click(within(dialog).getByRole("button", { name: "Save result" }));
 
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("scanner result conflict");
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("scanner result conflict"));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("scanner result conflict", scoped("breeding:ultrasound")));
 
     await user.click(within(dialog).getByRole("button", { name: "Retry save result" }));
     await waitFor(() => expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument());
     expect(within(dialog).getByRole("button", { name: "Saving…" })).toBeDisabled();
 
     release();
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Ultrasound result saved."));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Ultrasound result saved.", scoped("breeding:ultrasound")));
   });
 
   // ---------- Pregnancy loss ----------
@@ -614,7 +655,7 @@ describe("BreedingPage copy and write bookkeeping", () => {
   }
 
   it("requires a loss date, refuses a future one, and labels the field", async () => {
-    const { dialog } = await openPregnancyLoss();
+    const { dialog } = await openPregnancyLoss(RECENT_PREGNANT_REC);
     const lossDate = within(dialog).getByLabelText("Loss date *");
     const record = within(dialog).getByRole("button", { name: "Record pregnancy loss" });
 
@@ -698,14 +739,14 @@ describe("BreedingPage copy and write bookkeeping", () => {
 
       await waitFor(() => expect(abortCalls).toBe(1));
       expect(abortBody).toEqual({
-        loss_date: TODAY,
+        loss_date: dialogOpeningDate(PREGNANT_REC.breeding_date),
         cause: "UNKNOWN",
         notes: "Observed at dawn",
       });
       // The dialog saves over fetch; a native form post would reload the app.
       expect(submissions.map((event) => event.defaultPrevented)).toEqual([true]);
       await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-      expect(toast.success).toHaveBeenCalledWith("Pregnancy loss recorded.");
+      expect(toast.success).toHaveBeenCalledWith("Pregnancy loss recorded.", scoped("breeding:loss"));
     } finally {
       document.removeEventListener("submit", capture);
     }
@@ -728,7 +769,7 @@ describe("BreedingPage copy and write bookkeeping", () => {
     await user.click(within(dialog).getByRole("button", { name: "Record pregnancy loss" }));
 
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("kidding already recorded");
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("kidding already recorded"));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("kidding already recorded", scoped("breeding:loss")));
 
     await user.click(within(dialog).getByRole("button", { name: "Retry record loss" }));
     await waitFor(() => expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument());

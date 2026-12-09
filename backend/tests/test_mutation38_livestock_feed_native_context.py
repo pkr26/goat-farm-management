@@ -44,7 +44,15 @@ def test_native_known_age_is_a_calendar_difference_including_the_leap_day() -> N
     except Exception as exc:
         pytest.fail(f"Valid recorded dates must yield a factual age: {exc!r}")
     assert age == 60
-    assert recipe_for_context("MALE_KIDS", None, date(2020, 3, 1), 0) == "FATTENING_50_50"
+    # An unknown age reads as grown (999 days): a male whose placement is
+    # his own entry is on the finisher. decision-7-extras: one moved in 0
+    # days ago (the keyword's default) is on his 14-day 60:40 step-up.
+    assert (
+        recipe_for_context("MALE_KIDS", None, date(2020, 3, 1), 0, moved_in=False)
+        == "FATTENING_50_50"
+    )
+    assert recipe_for_context("MALE_KIDS", None, date(2020, 3, 1), 0) == "LACTATING_60_40"
+    assert recipe_for_context("MALE_KIDS", None, date(2020, 3, 1), 14) == "FATTENING_50_50"
 
 
 def test_native_recovery_ration_requires_explicit_dependent_kid_context() -> None:

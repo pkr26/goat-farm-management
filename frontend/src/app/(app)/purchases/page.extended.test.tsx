@@ -13,6 +13,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { scoped } from "@/test/toast-scope";
 import { farmToday } from "@/lib/format";
 
 import PurchasesPage from "./page";
@@ -455,6 +456,8 @@ describe("PurchasesPage new-batch dialog", () => {
       avg_age_months: null,
       avg_weight_kg: null,
       individual_weights_kg: null,
+      // ui-bug-05: blank ear tags → null, and the batch numbers them B<id>-01 ….
+      ear_tags: null,
       total_price: null,
       notes: null,
       create_animals: true,
@@ -516,6 +519,7 @@ describe("PurchasesPage new-batch dialog", () => {
       avg_age_months: 8,
       avg_weight_kg: 18.5,
       individual_weights_kg: null,
+      ear_tags: null, // ui-bug-05: no ear tags typed
       total_price: 150000,
       notes: "foundation stock",
       create_animals: false,
@@ -634,7 +638,7 @@ describe("PurchasesPage new-batch dialog", () => {
 
     await waitFor(() => expect(postCalls).toBe(1));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
-    expect(toast.error).toHaveBeenCalledWith("duplicate batch");
+    expect(toast.error).toHaveBeenCalledWith("duplicate batch", scoped("purchases:create"));
   });
 
   it("does not reopen a new batch form while a dismissed create is still in flight", async () => {

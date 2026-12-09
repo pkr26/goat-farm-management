@@ -27,13 +27,16 @@ arrival, or open on its arrival and closed before the release, hfu-13) and
 closed DONE has given the herd a dose the batch never had: for what the
 protocol does not give (CCPP, HS as seeded) the release issues one
 herd-level catch-up round (QUARANTINE_CATCH_UP_ROUND_KEY) listing only that
-batch's animals, unless an open whole-herd round already asks every
-released animal for it (last year's round still PENDING). Without it a
-batch that sat out the 1 January CCPP or 1 May ET + HS round waited a year
-for the dose. Young-stock course rounds are left alone (next month's course
-round takes released stock), as are SKIPPED rounds (the herd skipped the
-dose too) and rounds declared and closed before the batch arrived (any
-later purchase waits for the next cycle).
+batch's animals. Without it a batch that sat out the 1 January CCPP or
+1 May ET + HS round waited a year for the dose. An open whole-herd round
+that also lists the batch (last year's, still PENDING for one straggler)
+does not replace it (health-fu-01): nothing ties that round to the source's
+cycle, and a skip of it would leave the batch unasked until the next one.
+Both duties ask, and a dose recorded in either counts in the other
+(credit_open_rounds). Young-stock course rounds are left alone (next
+month's course round takes released stock), as are SKIPPED rounds (the
+herd skipped the dose too) and rounds declared and closed before the batch
+arrived (any later purchase waits for the next cycle).
 
 Departures (hfu-07, leave_open_rounds). An animal that dies, is sold or is
 culled leaves every open herd round that still asks it for a dose: the
@@ -47,10 +50,10 @@ Young stock (health-03). The young-stock cohorts are defined in
 services/young_stock.py; this module decides who each round asks, programme
 by programme, so that no animal loses a dose to another round:
 
-* Age gate. A whole-herd round leaves out an animal with a known birth date
-  younger than the largest first-dose age among the round's *course*
-  programmes (FMD, PPR, Goat Pox at 3 months; ET at 4): the course doses it
-  at that age. A programme outside the course (HS, CCPP, deworming) adds no
+* Age gate. A whole-herd round leaves out an animal with a known or
+  estimated birth date younger than the largest first-dose age among the
+  round's *course* programmes (FMD, PPR, Goat Pox at 3 months; ET at 4): the
+  course doses it at that age. A programme outside the course (HS, CCPP, deworming) adds no
   gate, because nothing else would ever give the kid that dose: the ET + HS
   round is gated at 4 months (ET's age), the CCPP and deworming rounds keep
   every age, as before health-03.
@@ -127,7 +130,12 @@ from ..models import (
 )
 from ..utils import add_months, business_date, today, utcnow
 from ._common import _add_task
+from .breeding import open_pregnancy_days
 from .health import (
+    ET_REPEAT_WINDOW_DAYS,
+    ET_TEMPLATE,
+    PRE_KIDDING_ET_TEMPLATE,
+    PRE_KIDDING_VACCINE_TITLE,
     QUARANTINE_CATCH_UP_ROUND_KEY,
     YOUNG_STOCK_ROUND_KEYS,
     _booster_interval,
@@ -657,6 +665,155 @@ async def batch_duty_doses(
         BatchDutyDose(animal_id=animal_id, animal_tag=tag, component=component, date=dose_day)
         for animal_id, tag, component, dose_day in rows.all()
     ]
+
+
+def batch_duty_dose_templates(templates: Sequence[str], combined: bool) -> tuple[str, ...]:
+    """The programmes whose doses since arrival a batch duty's review reports
+    (batch_duty_doses): the duty's own, and for the day-20 ET + Tetanus duty
+    (``combined``) also the pre-kidding ET + TT (health-fu-03). A pregnant
+    arrival's pre-kidding dose gave her ET and tetanus, so the duty keeps her
+    listed and marks her "had pre-kidding ET + TT on <date>", as it marks a
+    herd round's ET dose (hfu-17); the record route refuses a second ET dose
+    within ET_REPEAT_WINDOW_DAYS unmarked."""
+    if combined and ET_TEMPLATE in templates:
+        return (*templates, PRE_KIDDING_ET_TEMPLATE)
+    return tuple(templates)
+
+
+# health-fu-03: the pregnancy marks on a dosing list (the batch duty review,
+# and a herd round's read and pen review). Nobody is left out: the vet decides
+# per animal (docs/clinical-signoff.md Q14), and a herd round's exclusion with
+# a reason works as before.
+PregnancyNoteKind = Literal["NO_BENZIMIDAZOLE", "LIVE_VACCINE", "PRE_KIDDING_ET"]
+PREGNANCY_NOTE_KINDS: tuple[PregnancyNoteKind, ...] = (
+    "NO_BENZIMIDAZOLE",
+    "LIVE_VACCINE",
+    "PRE_KIDDING_ET",
+)
+# Benzimidazoles (albendazole) are labelled against use in early pregnancy:
+# a doe below this gestation day on the dose day is marked on the
+# quarantine's day-4 deworming and every herd deworming round. A label
+# caution pending the vet's word (Q14), not a clinical rule this code
+# derives.
+NO_BENZIMIDAZOLE_BEFORE_GESTATION_DAY = 45
+# The quarantine protocol's live vaccines (day-10 PPR, day-30 Goat Pox): a
+# pregnant doe is marked at any gestation day, so the vet decides.
+LIVE_VACCINE_PROGRAMMES: frozenset[str] = frozenset({"PPR", "Goat Pox"})
+_PRE_KIDDING_KEYS = ("pre_kidding_vaccine", "pre_kidding_vaccine_booster")
+
+
+@dataclass(frozen=True)
+class PregnancyNote:
+    """One pregnancy mark on one listed animal (health-fu-03).
+
+    ``due_date`` is the pending pre-kidding ET + TT duty's date on a
+    PRE_KIDDING_ET mark, else None.
+    """
+
+    animal_id: int
+    animal_tag: str
+    gestation_day: int
+    kind: PregnancyNoteKind
+    due_date: date | None = None
+
+
+def pregnancy_note_kinds(
+    programmes: Sequence[str], *, batch_duty: bool
+) -> frozenset[PregnancyNoteKind]:
+    """The marks a dosing list of these programmes carries (health-fu-03).
+
+    NO_BENZIMIDAZOLE on any deworming list (the quarantine's day-4 duty and
+    every herd deworming round); LIVE_VACCINE on a purchase batch's protocol
+    duties only (its day-10 PPR and day-30 Goat Pox); PRE_KIDDING_ET on any
+    list giving ET: the batch's day-20 ET + Tetanus, and a herd round's ET
+    (the May ET + HS round, an ET booster round), which can come days before
+    a doe's pre-kidding ET + TT.
+    """
+    kinds: set[PregnancyNoteKind] = set()
+    if "Deworming" in programmes:
+        kinds.add("NO_BENZIMIDAZOLE")
+    if batch_duty and LIVE_VACCINE_PROGRAMMES.intersection(programmes):
+        kinds.add("LIVE_VACCINE")
+    if ET_TEMPLATE in programmes:
+        kinds.add("PRE_KIDDING_ET")
+    return frozenset(kinds)
+
+
+async def pregnancy_notes(
+    db: AsyncSession,
+    *,
+    farm_id: int,
+    animals: Sequence[tuple[int, str]],
+    kinds: frozenset[PregnancyNoteKind],
+    on: date,
+) -> list[PregnancyNote]:
+    """The pregnancy marks of these listed animals (id, tag) on dose day ``on``.
+
+    Only does with an open pregnancy on ``on`` are marked
+    (services/breeding.open_pregnancy_days, estimated service dates
+    included):
+
+    - NO_BENZIMIDAZOLE: below NO_BENZIMIDAZOLE_BEFORE_GESTATION_DAY;
+    - LIVE_VACCINE: at any gestation day;
+    - PRE_KIDDING_ET: with a PENDING pre-kidding ET + TT duty (or its
+      booster) due within ET_REPEAT_WINDOW_DAYS of ``on``, either side, or
+      overdue (an open duty can still be given any day now); the note
+      carries the earliest such duty's date.
+
+    In animal order (as given), then kind order. At most two statements.
+    """
+    if not kinds or not animals:
+        return []
+    days = await open_pregnancy_days(db, farm_id, [animal_id for animal_id, _tag in animals], on)
+    if not days:
+        return []
+    pre_kidding: dict[int, date] = {}
+    if "PRE_KIDDING_ET" in kinds:
+        rows = await db.execute(
+            select(Task.animal_id, func.min(Task.due_date))
+            .where(
+                Task.farm_id == farm_id,
+                Task.animal_id.in_(sorted(days)),
+                Task.status == TaskStatus.PENDING.value,
+                Task.category == TaskCategory.VACCINE.value,
+                or_(
+                    Task.title_key.in_(_PRE_KIDDING_KEYS),
+                    and_(
+                        Task.title_key.is_(None),
+                        Task.title.startswith(PRE_KIDDING_VACCINE_TITLE, autoescape=True),
+                    ),
+                ),
+                Task.due_date <= on + timedelta(days=ET_REPEAT_WINDOW_DAYS),
+            )
+            .group_by(Task.animal_id)
+        )
+        pre_kidding = {animal_id: due for animal_id, due in rows.all() if animal_id is not None}
+    notes: list[PregnancyNote] = []
+    for animal_id, tag in animals:
+        gestation_day = days.get(animal_id)
+        if gestation_day is None:
+            continue
+        for kind in PREGNANCY_NOTE_KINDS:
+            if kind not in kinds:
+                continue
+            due: date | None = None
+            if kind == "NO_BENZIMIDAZOLE":
+                if gestation_day >= NO_BENZIMIDAZOLE_BEFORE_GESTATION_DAY:
+                    continue
+            elif kind == "PRE_KIDDING_ET":
+                due = pre_kidding.get(animal_id)
+                if due is None:
+                    continue
+            notes.append(
+                PregnancyNote(
+                    animal_id=animal_id,
+                    animal_tag=tag,
+                    gestation_day=gestation_day,
+                    kind=kind,
+                    due_date=due,
+                )
+            )
+    return notes
 
 
 @dataclass(frozen=True)
@@ -1509,18 +1666,18 @@ async def add_released_animals_to_open_rounds(
       animal gave the herd a dose the batch never had. One herd-level
       catch-up round per release asks the components the protocol never
       gives (CCPP, HS) of the batch's animals outside quarantine that such a
-      round did not list, gated like its source round. A component an open
-      whole-herd round now asks every released animal for (just listed
-      above, or listed before and not excluded: last year's CCPP round still
-      PENDING) is left to that round instead of a second duty asking the
-      batch for the same dose; one that asks only some of them leaves the
-      component owed, and a dose recorded in either round counts in both
-      (credit_open_rounds). It is due on ``release_day`` and
-      pre-credited; nothing is issued when nothing is owed or nobody passes
-      the gate, and never twice for a batch. Before hfu-13 only a round
-      declared after the arrival counted: a batch bought while the 1 January
-      CCPP round was still open got its CCPP only if the herd was still
-      being dosed at release.
+      round did not list, gated like its source round. An open whole-herd
+      round that also lists them (just listed above, or listed before: last
+      year's CCPP round still PENDING) leaves the component owed all the
+      same (health-fu-01): that round may be skipped as an overdue duty, and
+      a skip asks nothing again. Both duties then ask, each names the other
+      on the animal's row (other_rounds_asking), and a dose recorded in
+      either counts in the other (credit_open_rounds). It is due on
+      ``release_day`` and pre-credited; nothing is issued when nothing is
+      owed or nobody passes the gate, and never twice for a batch. Before
+      hfu-13 only a round declared after the arrival counted: a batch
+      bought while the 1 January CCPP round was still open got its CCPP
+      only if the herd was still being dosed at release.
 
     Lock order: the caller holds the batch's ANIMAL rows and the release
     TASK (and the per-farm manual-duty queue mutex, taken first by the
@@ -1532,9 +1689,6 @@ async def add_released_animals_to_open_rounds(
     if not released:
         return []
     completed: list[Task] = []
-    # hfu-13 (D4): per component, the released animals an open whole-herd
-    # round declaring it now lists (and has not excluded).
-    asked_by_open_rounds: dict[str, set[int]] = {}
     candidate_ids = list(
         (
             await db.execute(
@@ -1625,25 +1779,6 @@ async def add_released_animals_to_open_rounds(
                     )
                 ).scalars()
             )
-            # Who this round now asks among the released: those just added
-            # and those listed before (a vet-ordered addition during
-            # quarantine) that the round has not excluded.
-            listed_here = set(
-                (
-                    await db.execute(
-                        select(HealthRoundTarget.animal_id).where(
-                            HealthRoundTarget.task_id == task.id,
-                            HealthRoundTarget.animal_id.in_(released),
-                            ~exists().where(
-                                HealthRoundExclusion.task_id == HealthRoundTarget.task_id,
-                                HealthRoundExclusion.animal_id == HealthRoundTarget.animal_id,
-                            ),
-                        )
-                    )
-                ).scalars()
-            )
-            for component in round_.required_components:
-                asked_by_open_rounds.setdefault(component, set()).update(listed_here)
             if not added:
                 continue
             await precredit_round_coverage(
@@ -1657,9 +1792,7 @@ async def add_released_animals_to_open_rounds(
             )
             if await round_is_complete(db, round_):
                 completed.append(task)
-    catch_up = await _issue_quarantine_catch_up_round(
-        db, farm_id, batch_id, released, release_day, asked_by_open_rounds
-    )
+    catch_up = await _issue_quarantine_catch_up_round(db, farm_id, batch_id, released, release_day)
     if catch_up is not None:
         catch_up_round = await db.get(HealthRound, catch_up.id)
         if catch_up_round is not None and await round_is_complete(db, catch_up_round):
@@ -1673,7 +1806,6 @@ async def _issue_quarantine_catch_up_round(
     batch_id: int,
     released: Sequence[int],
     release_day: date,
-    asked_by_open_rounds: dict[str, set[int]],
 ) -> Task | None:
     """The catch-up round of add_released_animals_to_open_rounds, if owed.
 
@@ -1686,11 +1818,6 @@ async def _issue_quarantine_catch_up_round(
     batch gets the dose. A round declared and closed before the arrival
     gave the herd its dose before the batch came: the batch waits for the
     next cycle, like any later purchase. A SKIPPED round is never a source.
-
-    ``asked_by_open_rounds`` maps a component to the released animals an
-    open whole-herd round declaring it lists after the release's joins: a
-    component every released animal is so asked for is left to that round
-    (hfu-13, D4), and a source owing nothing else is not a source.
     """
     already = (
         await db.execute(
@@ -1759,10 +1886,6 @@ async def _issue_quarantine_catch_up_round(
     if not sources:
         return None
     released_set = set(released)
-    # D4: a component an open round now asks every released animal for.
-    left_to_open_rounds = {
-        component for component, asked in asked_by_open_rounds.items() if asked >= released_set
-    }
     listed: dict[int, set[int]] = {}
     for task_id, animal_id in (
         await db.execute(
@@ -1780,7 +1903,7 @@ async def _issue_quarantine_catch_up_round(
         missing = [
             name
             for name in round_.required_components
-            if name not in QUARANTINE_PROTOCOL_PROGRAMMES and name not in left_to_open_rounds
+            if name not in QUARANTINE_PROTOCOL_PROGRAMMES
         ]
         if not missing or listed.get(task.id, set()) >= released_set:
             continue

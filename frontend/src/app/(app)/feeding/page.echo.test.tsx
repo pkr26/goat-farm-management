@@ -14,6 +14,7 @@ import { toast } from "@/lib/toast";
 
 import { permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { scoped } from "@/test/toast-scope";
 
 import FeedingPage from "./page";
 
@@ -93,7 +94,7 @@ describe("FeedingPage kg/head confirmation", () => {
     await saveRation("1.2345");
     expect(savedKg).toBe(1.2345);
     await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith("Saved: Breeding is fixed at 1.235 kg/head (20 head)."),
+      expect(toast.success).toHaveBeenCalledWith("Saved: Breeding is fixed at 1.235 kg/head (20 head).", scoped("feeding:ration")),
     );
   });
 
@@ -102,21 +103,21 @@ describe("FeedingPage kg/head confirmation", () => {
     // while Decimal("1.0005") rounds half up to 1.001.
     await saveRation("1.0005");
     await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith("Saved: Breeding is fixed at 1.001 kg/head (20 head)."),
+      expect(toast.success).toHaveBeenCalledWith("Saved: Breeding is fixed at 1.001 kg/head (20 head).", scoped("feeding:ration")),
     );
   });
 
   it("rounds down when the first discarded digit is below five", async () => {
     await saveRation("1.2344");
     await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith("Saved: Breeding is fixed at 1.234 kg/head (20 head)."),
+      expect(toast.success).toHaveBeenCalledWith("Saved: Breeding is fixed at 1.234 kg/head (20 head).", scoped("feeding:ration")),
     );
   });
 
   it("leaves a value already at storage precision untouched", async () => {
     await saveRation("1.8");
     await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith("Saved: Breeding is fixed at 1.8 kg/head (20 head)."),
+      expect(toast.success).toHaveBeenCalledWith("Saved: Breeding is fixed at 1.8 kg/head (20 head).", scoped("feeding:ration")),
     );
   });
 });

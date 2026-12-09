@@ -19,7 +19,10 @@ import { toast } from "@/lib/toast";
 import { z } from "zod";
 
 import {
+  healthRoundProgressApiHealthRoundsTaskIdGet,
+  useEtRepeatCheckApiHealthEventsEtRepeatCheckGet,
   useGetTaskApiTasksTaskIdGet,
+  useHealthAnimalOptionsApiHealthAnimalsGet,
   useListEventsApiHealthEventsGet,
   useListTasksApiTasksGet,
   usePreviewBulkEventTargetsApiHealthEventsPreviewPost,
@@ -30,6 +33,8 @@ import {
   HealthEventInBucket,
   HealthEventInRoute,
   HealthEventInType,
+  type AlreadyDosedOut,
+  type EtRepeatCheckApiHealthEventsEtRepeatCheckGetParams,
   type HealthBulkTargetIn,
   type HealthBulkTargetPreviewOut,
   type HealthEventIn,
@@ -39,7 +44,11 @@ import {
   type TaskOut,
 } from "@/api/generated/models";
 import { DataTableCard } from "@/components/data-table-card";
-import { alsoAskedByText, HealthRoundProgress } from "@/components/health-round-progress";
+import {
+  alsoAskedByText,
+  HealthRoundProgress,
+  pregnancyNoteText,
+} from "@/components/health-round-progress";
 import { EmptyState } from "@/components/empty-state";
 import {
   HealthAnimalPicker,
@@ -104,9 +113,13 @@ import { invalidateFarmData } from "@/lib/query-invalidation";
 import { isPersistableNonnegativeMoney } from "@/lib/persisted-numbers";
 import { permittedAppPath, withReturnTo } from "@/lib/permission-navigation";
 import {
+  BULK_BUCKET_SCOPE_CAP_DETAIL,
+  GIVEN_BEFORE_PURCHASE_DATE_DETAIL,
   HEALTH_BEFORE_PURCHASE_PATTERN,
+  isEtRepeatRefusal,
   mapServerError,
   NEXT_DUE_SHORT_GAP_DETAIL,
+  NO_ANIMALS_MATCH_DETAIL,
 } from "@/lib/server-error-phrases";
 import { usePermissions, type PermissionsState } from "@/lib/use-permissions";
 import { useSingleFlight } from "@/lib/use-single-flight";
@@ -206,7 +219,10 @@ function buildEventSchema(t: TFn) {
     bucket: z.string().optional(),
     purchase_batch_id: z.string().optional(),
     date: z.string().optional(),
+    // breeding-04 (UI-024): "" until chosen. A health record cannot be
+    // edited, so only a linked duty may pre-select the type (applyTask).
     type: z.enum([
+      "",
       "VACCINE",
       "DEWORMING",
       "TREATMENT",
@@ -265,6 +281,9 @@ function buildEventSchema(t: TFn) {
     // Validate every dependent date against that effective value rather than
     // letting blank-date submissions pass here and fail at the endpoint.
     const eventDate = v.date || farmToday();
+    if (v.type === "") {
+      ctx.addIssue({ code: "custom", path: ["type"], message: t("health.form.typeRequired") });
+    }
     if (v.scope === "animal" && positiveIdString(v.animal_id) === null) {
       ctx.addIssue({ code: "custom", path: ["animal_id"], message: t("health.validation.pickAnimal") });
     }
@@ -376,12 +395,14 @@ function buildEventSchema(t: TFn) {
       });
     }
     // hfu-16: the server takes a seller's dose only without the farm's own
-    // records (an expense, a withdrawal, a disease report): say so on the box
-    // instead of sending a guaranteed 422.
+    // records (an expense, a disease report): say so on the box instead of
+    // sending a guaranteed 422. health-fu-04: the seller's card may carry a
+    // withdrawal date, and the record keeps it (it holds the sale). The tick
+    // is cleared whenever the box is not offered, so a ticked box is shown.
     if (
       v.given_before_purchase === true &&
       beforePurchaseApplies(v) &&
-      ((v.cost ?? "").trim() !== "" || Boolean(v.withdrawal_until) || v.suspected_scheduled_disease)
+      ((v.cost ?? "").trim() !== "" || v.suspected_scheduled_disease)
     ) {
       ctx.addIssue({
         code: "custom",
@@ -434,7 +455,8 @@ function eventDefaults(): EventValues {
     bucket: "",
     purchase_batch_id: "",
     date: farmToday(),
-    type: "VACCINE",
+    // breeding-04 (UI-024): no default type; a linked duty may choose one.
+    type: "",
     product_name: "",
     disease_target: "",
     dose: "",
@@ -474,7 +496,7 @@ function holdsPrefill(current: string | undefined, prefilled: string | undefined
 
 /** hfu-10: the event an unlinked pen review is for. */
 interface PenRepeatReview {
-  type: EventValues["type"];
+  type: Exclude<EventValues["type"], "">;
   /** The event date the review checked (the form's, or the farm's today). */
   date: string;
   /** The product name, trimmed. */
@@ -494,6 +516,8 @@ function penRepeatReview(
 ): PenRepeatReview | null {
   if (values.scope !== "bucket") return null;
   if (values.task_id && values.task_id !== NONE) return null;
+  // No type chosen yet (breeding-04): nothing to review against.
+  if (values.type === "") return null;
   const product = (values.product_name ?? "").trim();
   if (!product) return null;
   return { type: values.type, date: values.date || farmToday(), product, include };
@@ -516,20 +540,95 @@ function closesDutyAlreadyDosed(preview: HealthBulkTargetPreviewOut): boolean {
   );
 }
 
+/** health-fu-03: the seeded pre-kidding ET + TT programme (backend
+ *  services/health.py PRE_KIDDING_ET_TEMPLATE). A batch ET + Tetanus review
+ *  marks a doe that already had it ("Had pre-kidding ET + TT on …"). */
+const PRE_KIDDING_ET_TEMPLATE = "ET + TT pre-kidding";
+
+/** health-fu-03: how long a one-animal vaccine record's typed fields settle
+ *  before the form asks the server whether it would be a second ET dose
+ *  within 14 days (GET /api/health/events/et-repeat-check). */
+const ET_CHECK_SETTLE_MS = 300;
+
+/** health-fu-03: the answer to "a second ET dose within 14 days": the vet
+ *  ordered another (et_repeat_acknowledged), or it was already given without
+ *  the vet's order (et_repeat_already_given: saved, and the vet gets a check
+ *  duty). */
+type EtRepeatAnswer = "ordered" | "given";
+
+/** health-fu-03: the record an ET-repeat confirmation is about, once the
+ *  server refused it (a second ET dose within 14 days, without the vet's
+ *  tick): its scope and target, duty, date (the form's, or the farm's
+ *  today), programme, target and product. Null for anything but a vaccine.
+ *  A tick given for one record never carries over to another. */
+function etRepeatKey(
+  values: Pick<
+    EventValues,
+    | "scope"
+    | "animal_id"
+    | "bucket"
+    | "purchase_batch_id"
+    | "task_id"
+    | "type"
+    | "date"
+    | "schedule_template_name"
+    | "disease_target"
+    | "product_name"
+  >,
+): string | null {
+  if (values.type !== "VACCINE") return null;
+  const target =
+    values.scope === "animal"
+      ? values.animal_id
+      : values.scope === "bucket"
+        ? values.bucket
+        : values.purchase_batch_id;
+  return [
+    values.scope,
+    target ?? "",
+    values.task_id && values.task_id !== NONE ? values.task_id : "",
+    values.date || farmToday(),
+    (values.schedule_template_name ?? "").trim(),
+    (values.disease_target ?? "").trim(),
+    (values.product_name ?? "").trim(),
+  ].join("|");
+}
+
 /** hfu-16: the record route's least next-due confirmation threshold, for a
  *  programme list that predates next_due_short_gap_days. */
 const NEXT_DUE_SHORT_GAP_FLOOR_DAYS = 14;
 
+/** The fields that say whom a next-due confirmation is about. */
+type NextDueFields = Pick<
+  EventValues,
+  | "scope"
+  | "animal_id"
+  | "bucket"
+  | "purchase_batch_id"
+  | "type"
+  | "date"
+  | "next_due_date"
+  | "schedule_template_name"
+>;
+
 /** hfu-16: the record a next-due confirmation is about: the event type, the
  *  dose date (the form's, or the farm's today), the next-due date and the
- *  programme. Null when no vaccine or deworming next-due date is entered. A
- *  confirmation ticked for one record never carries over to another. */
-function nextDueKey(
-  values: Pick<EventValues, "type" | "date" | "next_due_date" | "schedule_template_name">,
-): string | null {
+ *  programme; health-fu-04: and its scope and target (the animal, the pen or
+ *  the batch). Null when no vaccine or deworming next-due date is entered. A
+ *  confirmation ticked for one record never carries over to another, nor to
+ *  another target. */
+function nextDueKey(values: NextDueFields): string | null {
   if (values.type !== "VACCINE" && values.type !== "DEWORMING") return null;
   if (!values.next_due_date) return null;
+  const target =
+    values.scope === "animal"
+      ? values.animal_id
+      : values.scope === "bucket"
+        ? values.bucket
+        : values.purchase_batch_id;
   return [
+    values.scope,
+    target ?? "",
     values.type,
     values.date || farmToday(),
     values.next_due_date,
@@ -553,7 +652,7 @@ interface NextDueShortGap {
  *  route refuses it (409) unless next_due_short_acknowledged says the vet set
  *  it. Null when the dates or the programme are not known. */
 function nextDueShortGap(
-  values: Pick<EventValues, "type" | "date" | "next_due_date" | "schedule_template_name">,
+  values: NextDueFields,
   templates: readonly ScheduleTemplateOut[],
 ): NextDueShortGap | null {
   if (nextDueKey(values) === null || !values.next_due_date) return null;
@@ -582,6 +681,23 @@ function beforePurchaseApplies(
     values.scope === "animal" &&
     (values.type === "VACCINE" || values.type === "DEWORMING") &&
     (!values.task_id || values.task_id === NONE)
+  );
+}
+
+/** health-fu-04: the seller's-dose box is offered: a record it applies to
+ *  (beforePurchaseApplies), for a bought animal (its purchase date, from
+ *  GET /api/health/animals), dated (or, blank, today) before that purchase.
+ *  The record route refuses the flag anywhere else: a farm-born animal has
+ *  no seller, and a dose on or after the purchase day is the farm's own. An
+ *  unknown purchase date (still loading, or the lookup failed) offers no box. */
+function beforePurchaseShownFor(
+  values: Pick<EventValues, "scope" | "type" | "task_id" | "date">,
+  purchaseDate: string | null,
+): boolean {
+  return (
+    beforePurchaseApplies(values) &&
+    purchaseDate !== null &&
+    (values.date || farmToday()) < purchaseDate
   );
 }
 
@@ -725,9 +841,43 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     repeat: PenRepeatReview | null;
     costCleared: boolean;
   } | null>(null);
+  /** hfu-12: the next set of a herd round's pen was refused after a set was
+   *  saved: nobody on the round's list there still needs the component
+   *  ("pen"), or the round's duty is no longer pending ("round"). Shown, in
+   *  the saved-set note's place, while the same duty, pen and component stay
+   *  selected and no newer review has replaced it. */
+  const [finishedPen, setFinishedPen] = useState<{
+    taskId: string;
+    bucket: string;
+    component: string;
+    kind: "pen" | "round";
+  } | null>(null);
   /** hfu-10: the type, date and product the live review checked for (an
    *  unlinked pen review), set with every review so the two never disagree. */
   const [reviewedRepeat, setReviewedRepeat] = useState<PenRepeatReview | null>(null);
+  /** health-fu-02: the review whose recent doses the operator confirmed the
+   *  vet ordered again (health.form.recentDoseAck). A tick belongs to that one
+   *  review: any new or cleared review needs it ticked again. */
+  const [recentDoseAckFor, setRecentDoseAckFor] =
+    useState<HealthBulkTargetPreviewOut | null>(null);
+  /** health-fu-03: the review whose listed animals with an ET dose within 14
+   *  days (recent_et_doses) the operator confirmed the vet ordered dosed
+   *  again (health.form.etRepeatAck). Like recentDoseAckFor, a tick belongs
+   *  to that one review: the next set or a new review asks again. */
+  const [etRepeatAckFor, setEtRepeatAckFor] =
+    useState<HealthBulkTargetPreviewOut | null>(null);
+  /** health-fu-03: the record (etRepeatKey) the server refused as a second
+   *  ET dose within 14 days. The box shows for it even when no review could
+   *  say so beforehand (one animal, an unlinked pen without a product). */
+  const [etRepeatRefusedKey, setEtRepeatRefusedKey] = useState<string | null>(null);
+  /** health-fu-03: the refused (or checked) record the operator answered for. */
+  const [etRepeatAckKey, setEtRepeatAckKey] = useState<string | null>(null);
+  /** health-fu-03: which answer the ticked box gave (EtRepeatAnswer). */
+  const [etRepeatAnswer, setEtRepeatAnswer] = useState<EtRepeatAnswer>("ordered");
+  /** health-fu-03: the date box a linked batch duty's review was made for
+   *  ("" for a blank box: the farm's today). The review counts only the doses
+   *  dated up to it, as the record does, so another date needs a new review. */
+  const [reviewedEventDate, setReviewedEventDate] = useState<string | null>(null);
   /** hfu-16: the record (nextDueKey) the server refused because its next-due
    *  date is close to the dose. The confirmation box shows for it even when
    *  the programme list could not tell (not loaded, or an older server). */
@@ -835,10 +985,89 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
    *  confirmation threshold. */
   const allTemplates: readonly ScheduleTemplateOut[] =
     scheduleTemplates.data?.status === 200 ? scheduleTemplates.data.data.templates : [];
+  /** health-fu-04: the picked animal's purchase date, however it was picked
+   *  (the list, a linked duty, a deep link): the seller's-dose box is offered
+   *  only for a dose dated before it. The same exact-id lookup the animal
+   *  picker resolves a selection with (one shared query). */
+  const sellerAnimalId = scope === "animal" ? positiveIdString(wAnimalId) : null;
+  const sellerAnimalQuery = useHealthAnimalOptionsApiHealthAnimalsGet(
+    { q: sellerAnimalId === null ? undefined : `#${sellerAnimalId}`, limit: 1, offset: 0 },
+    { query: { enabled: open && sellerAnimalId !== null, retry: false } },
+  );
+  const sellerAnimal =
+    sellerAnimalId !== null && sellerAnimalQuery.data?.status === 200
+      ? sellerAnimalQuery.data.data.animals.find((animal) => String(animal.id) === sellerAnimalId)
+      : undefined;
+  /** The purchase date of the animal with this id, or null when it has none
+   *  (born on the farm) or is not known yet. */
+  function purchaseDateOf(animalId: string | undefined): string | null {
+    return sellerAnimal !== undefined && String(sellerAnimal.id) === positiveIdString(animalId)
+      ? (sellerAnimal.purchase_date ?? null)
+      : null;
+  }
+  /** hfu-16: the seller's-dose box is offered (health-fu-04: for a bought
+   *  animal and a date before its purchase). */
+  const beforePurchaseShown = beforePurchaseShownFor(
+    { scope, type: wType, task_id: wTaskId, date: wDate },
+    purchaseDateOf(wAnimalId),
+  );
+  // health-fu-04: a tick never outlives its box. Moved to a date on or after
+  // the purchase (or to an animal without one), the record is the farm's own
+  // dose: it must not be saved as the seller's, and coming back needs a new
+  // tick.
+  useEffect(() => {
+    if (!beforePurchaseShown && getValues("given_before_purchase") === true) {
+      setValue("given_before_purchase", false);
+    }
+  }, [beforePurchaseShown, getValues, setValue]);
   const suspectedScheduledDisease = useWatch({
     control,
     name: "suspected_scheduled_disease",
   });
+  /** health-fu-03: a one-animal vaccine record asks the server, before it is
+   *  saved, whether the record route would refuse it as a second ET dose
+   *  within 14 days (her pre-kidding duty after a herd round's ET, the batch's
+   *  ET + Tetanus, another ET dose): the mark and the boxes then show when the
+   *  form opens from the duty, before anyone doses. The typed fields settle
+   *  for a moment first; a failed check leaves the record route to decide. */
+  const etCheckAnimalId = positiveIdString(wAnimalId);
+  const etCheckTaskId = wTaskId && wTaskId !== NONE ? positiveIdString(wTaskId) : null;
+  const etCheckParams: EtRepeatCheckApiHealthEventsEtRepeatCheckGetParams | null =
+    open &&
+    canManage &&
+    scope === "animal" &&
+    wType === "VACCINE" &&
+    etCheckAnimalId !== null &&
+    (etCheckTaskId !== null ||
+      Boolean(wTemplateName?.trim()) ||
+      Boolean(wProductName?.trim()) ||
+      Boolean(wDiseaseTarget?.trim()))
+      ? {
+          animal_id: Number(etCheckAnimalId),
+          ...(wDate ? { on: wDate } : {}),
+          ...(etCheckTaskId !== null ? { task_id: Number(etCheckTaskId) } : {}),
+          ...(wTemplateName?.trim() ? { schedule_template_name: wTemplateName.trim() } : {}),
+          ...(wProductName?.trim() ? { product_name: wProductName.trim() } : {}),
+          ...(wDiseaseTarget?.trim() ? { disease_target: wDiseaseTarget.trim() } : {}),
+        }
+      : null;
+  const etCheckParamsKey = etCheckParams === null ? null : JSON.stringify(etCheckParams);
+  const [settledEtCheckKey, setSettledEtCheckKey] = useState<string | null>(null);
+  useEffect(() => {
+    const handle = setTimeout(() => setSettledEtCheckKey(etCheckParamsKey), ET_CHECK_SETTLE_MS);
+    return () => clearTimeout(handle);
+  }, [etCheckParamsKey]);
+  const etCheckSettled = etCheckParams !== null && settledEtCheckKey === etCheckParamsKey;
+  const etCheckQuery = useEtRepeatCheckApiHealthEventsEtRepeatCheckGet(
+    etCheckParams ?? { animal_id: 1 },
+    { query: { enabled: etCheckSettled, retry: false } },
+  );
+  /** The ET doses this one-animal record would be refused for (empty while
+   *  the check settles, loads or fails). */
+  const etCheckDoses =
+    etCheckSettled && etCheckQuery.data?.status === 200
+      ? etCheckQuery.data.data.recent_et_doses ?? []
+      : [];
 
   /** The last URL deep link hydrated into the dialog. Next can reuse this
    *  page for a query-only navigation, so a lifetime boolean would discard a
@@ -852,6 +1081,13 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
    *  behind a modal backdrop. So the continuation must instead check that the
    *  session it is about to close and reset is still its own. */
   const submissionEpoch = useRef(0);
+  /** hfu-12: identifies the herd round's cohort as the panel last reported
+   *  it. Every cohort edit, save or start bumps it, and a review still in
+   *  flight that started before describes the cohort before it, so it is
+   *  dropped. A record write is not owned by it: the panel is frozen while
+   *  one is in flight, and a Start that lands meanwhile (a stale panel's)
+   *  must not stop the saved record from closing the dialog. */
+  const cohortEpoch = useRef(0);
   const mounted = useRef(true);
 
   useEffect(() => {
@@ -902,8 +1138,18 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     setUnresolvedPrefillTask(null);
     // The next-set note belongs to this session's herd-round pen.
     setSavedChunk(null);
+    // hfu-12: and so does its "pen or round finished" successor.
+    setFinishedPen(null);
     // hfu-10: the reset clears a second-dose choice with the other fields.
     setReviewedRepeat(null);
+    // health-fu-02: and a repeat confirmed for a review of the old session.
+    setRecentDoseAckFor(null);
+    // health-fu-03: and an ET repeat confirmed or refused in it.
+    setEtRepeatAckFor(null);
+    setEtRepeatRefusedKey(null);
+    setEtRepeatAckKey(null);
+    setEtRepeatAnswer("ordered");
+    setReviewedEventDate(null);
     // hfu-16: so does a next-due confirmation and its refusal.
     setNextDueRefusedKey(null);
     setNextDueAckKey(null);
@@ -918,12 +1164,32 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     setValue("include_same_day_repeats", false);
   }
 
+  /** health-fu-02: "Use <date>" on a review that lists animals already given
+   *  the product within a few days of its date: finish that treatment on
+   *  its own date (the latest flagged one, so no dose sits after it).
+   *  The review checked another date, so it is cleared; the next one leaves
+   *  out the animals already recorded for this date. */
+  function applyRecentDate(date: string) {
+    setRecordError(null);
+    setValue("date", date, { shouldValidate: true });
+    penRepeatChanged();
+  }
+
   /** hfu-10: the date, type or product box changed. In a whole-bucket event
    *  with no linked duty those are what the pen review checks for (with no
    *  product, a new one turns the review into a pen-set review). */
   function penReviewFieldChanged() {
     const taskId = getValues("task_id");
     if (getValues("scope") === "bucket" && (!taskId || taskId === NONE)) penRepeatChanged();
+  }
+
+  /** health-fu-03: the date box changed. A linked batch duty's review was
+   *  made for the record's date (the doses dated after it do not count), so
+   *  it is cleared too. */
+  function dateFieldChanged() {
+    penReviewFieldChanged();
+    const taskId = getValues("task_id");
+    if (getValues("scope") === "batch" && taskId && taskId !== NONE) setBulkPreview(null);
   }
 
   /** handleSubmit error path: validation blocked the save. If any failing
@@ -1003,7 +1269,8 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     if (resetTaskScope && prev.scope && getValues("scope") === prev.scope) {
       changeScope("animal", true);
     }
-    if (prev.type && getValues("type") === prev.type) setValue("type", "VACCINE");
+    // The type the duty chose goes with it: back to no type, never a default.
+    if (prev.type && getValues("type") === prev.type) setValue("type", "");
     if (holdsPrefill(getValues("product_name"), prev.product_name)) {
       setValue("product_name", "");
     }
@@ -1149,15 +1416,64 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     deepLinkedTaskIdValue,
   ]);
 
+  /** The dialog's work is done: close it, reset it, and go back where a deep
+   *  link came from. */
+  function endRecordSession() {
+    setOpen(false);
+    setBulkPreview(null);
+    resetEventForm();
+    if (returnTo) router.push(returnTo);
+    else if (hasDeepLink) router.replace("/health");
+  }
+
+  /** hfu-12: after a herd round's set with more to review, read the round
+   *  again. A round whose duty is no longer pending, or with no dose left,
+   *  has no next set: the dialog closes as after the last set. Only while
+   *  the dialog session that saved the set is still the one on screen, with
+   *  the same duty linked (a new review, a dismissal or another duty owns it
+   *  now). A failed read keeps the note: the next review then says the pen
+   *  or the round is finished. */
+  async function closeIfRoundFinished(
+    taskId: number,
+    epoch: number,
+    stillOwnsFarm: () => boolean,
+  ) {
+    try {
+      const response = await healthRoundProgressApiHealthRoundsTaskIdGet(taskId, {
+        limit: 1,
+        offset: 0,
+      });
+      if (response.status !== 200) return;
+      if (
+        !mounted.current ||
+        !stillOwnsFarm() ||
+        submissionEpoch.current !== epoch ||
+        getValues("task_id") !== String(taskId)
+      ) return;
+      const round = response.data;
+      if (round.task_status !== "PENDING" || round.remaining_units === 0) endRecordSession();
+    } catch {
+      // Keep the note; the next review answers for the round.
+    }
+  }
+
   async function submitEvent(values: EventValues) {
     // The record button is disabled while a round edit is pending; this
     // also refuses a programmatic or racing submit of the stale cohort.
     if (roundPanelShown && roundEditPendingRef.current) return;
+    // The schema refuses a record with no type (breeding-04); this narrows it.
+    const eventType = values.type;
+    if (eventType === "") return;
     // hfu-16: a next-due date close to the dose waits for "The vet set this
     // date" (the button waits too), reviews included: the date goes to every
     // animal of a reviewed set.
     const nextDue = nextDueKey(values);
+    // health-fu-03: closing a batch duty every animal already had writes no
+    // record, so its next-due date is not sent (nor asked about).
+    const closingWithoutRecord =
+      values.scope !== "animal" && bulkPreview !== null && closesDutyAlreadyDosed(bulkPreview);
     const nextDueConfirmNeeded =
+      !closingWithoutRecord &&
       nextDue !== null &&
       (nextDueShortGap(values, allTemplates) !== null || nextDueRefusedKey === nextDue);
     const nextDueConfirmed = nextDueConfirmNeeded && nextDueAckKey === nextDue;
@@ -1171,17 +1487,33 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     let closesAlreadyDosed = false;
     /** hfu-10: the unlinked pen treatment this event is (null otherwise). */
     const repeat = penRepeatReview(values, values.include_same_day_repeats === true);
+    /** health-fu-02: the operator confirmed the vet ordered the repeat for
+     *  the reviewed animals given this product in the days around. */
+    let recentDoseAcknowledged = false;
+    /** health-fu-03: the operator confirmed the vet ordered another ET dose
+     *  for the reviewed animals that had one within 14 days, or for the
+     *  record the server refused for it. */
+    let etRepeatAcknowledged = false;
+    const linkedDuty =
+      values.task_id && values.task_id !== NONE
+        ? linkableHealthTasks.find((task) => String(task.id) === values.task_id)
+        : undefined;
     if (values.scope !== "animal") {
       const selectedBatchId = values.purchase_batch_id
         ? Number(values.purchase_batch_id)
         : null;
       const selectedTaskId =
         values.task_id && values.task_id !== NONE ? Number(values.task_id) : null;
+      // health-fu-03: a linked batch duty's review counts the doses dated up
+      // to the record's date, so it is made for the date box.
+      const batchDutyDate =
+        values.scope === "batch" && selectedTaskId !== null ? values.date || "" : null;
       const previewMatchesSelection =
         bulkPreview?.scope === values.scope &&
         (!herdRoundDutyLinked || bulkPreview.round_component === values.disease_target) &&
         bulkPreview.task_id === selectedTaskId &&
         samePenRepeatReview(reviewedRepeat, repeat) &&
+        (batchDutyDate === null || reviewedEventDate === batchDutyDate) &&
         (values.scope === "bucket"
           ? bulkPreview.bucket === values.bucket
           : bulkPreview.purchase_batch_id === selectedBatchId);
@@ -1220,10 +1552,23 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                 scope: "batch",
                 purchase_batch_id: selectedBatchId,
                 ...(selectedTaskId !== null ? { task_id: selectedTaskId } : {}),
+                // health-fu-03: the record's date, when the box has one.
+                ...(batchDutyDate ? { event_date: batchDutyDate } : {}),
         };
         setRecordError(null);
     const epoch = ++submissionEpoch.current;
+        const cohortAtReview = cohortEpoch.current;
         const stillOwnsFarm = captureFarmScope();
+        /** hfu-12: this review is the next set of a herd round's pen whose
+         *  last set was just saved (its note is on screen). */
+        const continuingSet =
+          herdRoundDutyLinked &&
+          savedChunk !== null &&
+          savedChunk.repeat === null &&
+          values.scope === "bucket" &&
+          savedChunk.taskId === (values.task_id ?? "") &&
+          savedChunk.bucket === (values.bucket ?? "") &&
+          savedChunk.component === (values.disease_target ?? "");
         try {
           const response = await previewMutation.mutateAsync({ data: target });
           if (response.status !== 200) {
@@ -1244,6 +1589,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
             mounted.current &&
             stillOwnsFarm() &&
             submissionEpoch.current === epoch &&
+            cohortEpoch.current === cohortAtReview &&
             currentScope === target.scope &&
             currentTaskId === selectedTaskId &&
             response.data.task_id === selectedTaskId &&
@@ -1257,31 +1603,92 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
             ) &&
             (target.scope === "bucket"
               ? getValues("bucket") === target.bucket
-              : Number(getValues("purchase_batch_id")) === target.purchase_batch_id);
+              : Number(getValues("purchase_batch_id")) === target.purchase_batch_id) &&
+            (batchDutyDate === null || (getValues("date") || "") === batchDutyDate);
           if (stillCurrent) {
             setBulkPreview(response.data);
             setReviewedRepeat(repeat);
+            setReviewedEventDate(batchDutyDate);
             setSavedChunk(null);
+            setFinishedPen(null);
           }
         } catch (err) {
           if (
             !mounted.current ||
             !stillOwnsFarm() ||
-            submissionEpoch.current !== epoch
+            submissionEpoch.current !== epoch ||
+            cohortEpoch.current !== cohortAtReview
           ) return;
+          // hfu-12: the next set of a pen whose last set was just saved finds
+          // nobody left (400), or the round's duty is no longer pending
+          // (409: finished elsewhere, or its last animals left the herd).
+          // The "more to review" note is stale: say the pen, or the round,
+          // is done instead of showing the refusal beside it.
+          if (
+            continuingSet &&
+            err instanceof ApiError &&
+            ((err.status === 400 && err.detail === NO_ANIMALS_MATCH_DETAIL) || err.status === 409)
+          ) {
+            setSavedChunk(null);
+            setFinishedPen({
+              taskId: values.task_id ?? "",
+              bucket: values.bucket ?? "",
+              component: values.disease_target ?? "",
+              kind: err.status === 409 ? "round" : "pen",
+            });
+            return;
+          }
           const message =
             err instanceof ApiError
-              ? mapServerError(t, err.detail, err.status, err.code)
+              ? mapServerError(t, err.detail, err.status, err.code, err)
               : t("health.toast.reviewFailed");
           // Inline only: the open dialog renders this beside the submit
           // button — the same sentence as a toast read as two failures.
           setRecordError(message);
+          // health-fu-02: a pen above 250 needs the product name to be
+          // recorded in sets: mark the box the sentence asks for.
+          if (err instanceof ApiError && err.detail === BULK_BUCKET_SCOPE_CAP_DETAIL) {
+            setError("product_name", { type: "server", message }, { shouldFocus: true });
+          }
         }
         return;
       }
       reviewedAnimalIds = bulkPreview.target_animal_ids;
       moreToReview = (herdRoundDutyLinked || repeat !== null) && bulkPreview.has_more === true;
       closesAlreadyDosed = closesDutyAlreadyDosed(bulkPreview);
+      // health-fu-02: an empty review (every animal of the pen already has
+      // it recorded) has nothing to record; the button waits too. Only a
+      // batch duty whose animals all had its vaccine closes with an empty set.
+      if (reviewedAnimalIds.length === 0 && !closesAlreadyDosed) return;
+      // health-fu-02: listed animals given this product in the days around
+      // wait for the vet's tick on this very review (the button waits too).
+      if ((bulkPreview.recent_doses ?? []).length > 0) {
+        if (recentDoseAckFor !== bulkPreview) return;
+        recentDoseAcknowledged = true;
+      }
+      // health-fu-03: so do listed animals that had an ET dose within 14 days
+      // of this record giving ET.
+      if ((bulkPreview.recent_et_doses ?? []).length > 0) {
+        if (etRepeatAckFor !== bulkPreview) return;
+        etRepeatAcknowledged = true;
+      }
+      // health-fu-03: a duty is closed on or after its due date only (the
+      // server refuses an earlier record); the button waits too.
+      if (closesAlreadyDosed && linkedDuty !== undefined
+        && linkedDuty.due_date > (values.date || farmToday())) return;
+    }
+    // health-fu-03: a record the server refused as a second ET dose waits for
+    // the vet's tick on that very record (the button waits too).
+    // health-fu-03: so does a one-animal record the check found a recent ET
+    // dose for (etCheckDoses), before it was ever sent.
+    const etKey = etRepeatKey(values);
+    if (
+      !etRepeatAcknowledged &&
+      etKey !== null &&
+      (etRepeatRefusedKey === etKey || (etRepeatChecked && currentEtKey === etKey))
+    ) {
+      if (etRepeatAckKey !== etKey) return;
+      etRepeatAcknowledged = true;
     }
     const payload: HealthEventIn = {
       scope: values.scope,
@@ -1297,24 +1704,26 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
           : null,
       // hfu-10: a pen treatment is recorded for the date its review checked.
       date: values.date || repeat?.date || null,
-      type: values.type,
+      type: eventType,
       product_name: values.product_name?.trim() || null,
       disease_target: values.disease_target?.trim() || null,
       dose: values.dose?.trim() || null,
       route: values.route && values.route !== NONE ? (values.route as HealthEventInRoute) : null,
       vet_name: values.vet_name?.trim() || null,
       cost: values.cost ? Number(values.cost) : null,
-      next_due_date: values.next_due_date || null,
+      // health-fu-03: closing a duty every animal already had writes no
+      // record: the boxes it disables are not sent.
+      next_due_date: closesAlreadyDosed ? null : values.next_due_date || null,
       schedule_template_name: values.schedule_template_name?.trim() || null,
-      next_due_authority: values.next_due_authority?.trim() || null,
-      product_lot: values.product_lot?.trim() || null,
+      next_due_authority: closesAlreadyDosed ? null : values.next_due_authority?.trim() || null,
+      product_lot: closesAlreadyDosed ? null : values.product_lot?.trim() || null,
       product_manufactured_on: values.product_manufactured_on || null,
       product_expires_on: values.product_expires_on || null,
       vaccine_valid_until: values.vaccine_valid_until || null,
       certificate_number: values.certificate_number?.trim() || null,
       official_tag_number: values.official_tag_number?.trim() || null,
       administered_by: values.administered_by?.trim() || null,
-      withdrawal_until: values.withdrawal_until || null,
+      withdrawal_until: closesAlreadyDosed ? null : values.withdrawal_until || null,
       suspected_scheduled_disease: values.suspected_scheduled_disease,
       authority_notified_at: values.suspected_scheduled_disease
         ? values.authority_notified_at || null
@@ -1322,18 +1731,30 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
       isolation_started_at: values.suspected_scheduled_disease
         ? values.isolation_started_at || null
         : null,
-      notes: values.notes?.trim() || null,
+      notes: closesAlreadyDosed ? null : values.notes?.trim() || null,
       task_id: values.task_id && values.task_id !== NONE ? Number(values.task_id) : null,
       expected_animal_ids: reviewedAnimalIds,
       // hfu-10: the operator ticked "a second dose the same day" for this
       // review; without it the server refuses an animal recorded already.
       ...(repeat?.include ? { same_day_repeat_acknowledged: true } : {}),
+      // health-fu-02: the operator ticked "The vet ordered this repeat" for
+      // the animals this review flagged; without it the server refuses them.
+      ...(recentDoseAcknowledged ? { recent_dose_acknowledged: true } : {}),
       // hfu-16: the operator confirmed the vet set this close next-due date.
       ...(nextDueConfirmed ? { next_due_short_acknowledged: true } : {}),
+      // health-fu-03: the operator confirmed the vet ordered another ET dose.
+      // health-fu-03: the vet ordered another ET dose, or it was already
+      // given without the vet's order (saved, and the vet gets a check).
+      ...(etRepeatAcknowledged
+        ? etRepeatAnswer === "given"
+          ? { et_repeat_already_given: true }
+          : { et_repeat_acknowledged: true }
+        : {}),
       // hfu-16: a dose the seller gave, dated before the purchase date. Sent
       // only while its box applies (one animal, vaccine or deworming, no
-      // linked duty).
-      ...(beforePurchaseApplies(values) && values.given_before_purchase === true
+      // linked duty; health-fu-04: a bought animal, dated before its purchase).
+      ...(beforePurchaseShownFor(values, purchaseDateOf(values.animal_id)) &&
+      values.given_before_purchase === true
         ? { given_before_purchase: true }
         : {}),
     };
@@ -1384,6 +1805,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
         // animals just recorded again: show the set's date in the box.
         if (repeat !== null && !values.date) setValue("date", repeat.date);
         setBulkPreview(null);
+        setFinishedPen(null);
         setSavedChunk({
           count: recordedCount,
           taskId: values.task_id ?? "",
@@ -1392,13 +1814,16 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
           repeat,
           costCleared,
         });
+        // hfu-12: a herd round's set: the round may have finished with it
+        // (the pen's last animals recorded elsewhere meanwhile, or gone from
+        // the herd). Ask the round; if nothing is left, close as after the
+        // last set rather than ask for a set that does not exist.
+        if (repeat === null && values.task_id && values.task_id !== NONE) {
+          void closeIfRoundFinished(Number(values.task_id), epoch, stillOwnsFarm);
+        }
         return;
       }
-      setOpen(false);
-      setBulkPreview(null);
-      resetEventForm();
-      if (returnTo) router.push(returnTo);
-      else if (hasDeepLink) router.replace("/health");
+      endRecordSession();
     } catch (err) {
       if (
         !mounted.current ||
@@ -1414,6 +1839,11 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
         err.detail === NEXT_DUE_SHORT_GAP_DETAIL
       ) {
         setNextDueRefusedKey(nextDue);
+      }
+      // health-fu-03: the server found a second ET dose within 14 days: show
+      // the vet's box for this record.
+      if (err instanceof ApiError && isEtRepeatRefusal(err.detail, err.status, err)) {
+        setEtRepeatRefusedKey(etKey);
       }
       // A 422's per-field issues land inline on their inputs (the aria
       // wiring already renders those); only issues that match no form field
@@ -1436,14 +1866,27 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
       ) {
         setAdvancedOpen(true);
       }
+      // health-fu-04: the server refused the seller's box (no purchase date,
+      // or not a date before it): look the animal's purchase date up again,
+      // so the box follows what the server holds.
+      if (
+        err instanceof ApiError &&
+        err.detail === GIVEN_BEFORE_PURCHASE_DATE_DETAIL &&
+        values.scope === "animal"
+      ) {
+        void sellerAnimalQuery.refetch();
+      }
       if (mappedFields.length === 0) {
         const message =
           err instanceof ApiError
-            ? // hfu-16: the seller's-dose box is not on screen for this record
-              // (a pen, a batch, a treatment, a linked duty): say where it is.
-              HEALTH_BEFORE_PURCHASE_PATTERN.test(err.detail) && !beforePurchaseApplies(values)
-              ? t("serverErrors.healthBeforePurchaseOther")
-              : mapServerError(t, err.detail, err.status, err.code)
+            ? // hfu-16: the seller's-dose box is on screen for this record: check
+              // the date, or tick it for a seller's dose. Anywhere else (a pen,
+              // a batch, a treatment, a linked duty, a farm-born animal) the
+              // mapping names the animal (health-fu-04).
+              HEALTH_BEFORE_PURCHASE_PATTERN.test(err.detail) &&
+              beforePurchaseShownFor(values, purchaseDateOf(values.animal_id))
+              ? t("serverErrors.healthBeforePurchase")
+              : mapServerError(t, err.detail, err.status, err.code, err)
             : t("health.toast.saveFailed");
         // Inline only (the dialog owns the failure surface; see the review
         // path above).
@@ -1501,10 +1944,71 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
    *  vaccine: left out of the record, or (ET + Tetanus) kept and marked. */
   const alreadyDosed = scope !== "animal" && bulkPreview !== null ? bulkPreview.already_dosed ?? [] : [];
   const leftOutDoses = alreadyDosed.filter((dose) => dose.left_out);
-  const markedDoses = new Map(
-    alreadyDosed.filter((dose) => !dose.left_out).map((dose) => [dose.animal_id, dose] as const),
-  );
+  /** The kept animals' earlier doses, per animal: the herd's ET (hfu-17) and
+   *  a pregnant arrival's pre-kidding ET + TT (health-fu-03). */
+  const markedDoses = new Map<number, AlreadyDosedOut[]>();
+  for (const dose of alreadyDosed) {
+    if (dose.left_out) continue;
+    markedDoses.set(dose.animal_id, [...(markedDoses.get(dose.animal_id) ?? []), dose]);
+  }
   const closingAlreadyDosed = scope !== "animal" && bulkPreview !== null && closesDutyAlreadyDosed(bulkPreview);
+  /** health-fu-03: the listed pregnant does' marks, per animal. */
+  const pregnancyNotesByAnimal = new Map<number, NonNullable<HealthBulkTargetPreviewOut["pregnancy_notes"]>>();
+  for (const note of scope !== "animal" && bulkPreview !== null ? bulkPreview.pregnancy_notes ?? [] : []) {
+    pregnancyNotesByAnimal.set(note.animal_id, [...(pregnancyNotesByAnimal.get(note.animal_id) ?? []), note]);
+  }
+  /** health-fu-03: the listed animals with an ET dose within 14 days of a
+   *  record giving ET; the record waits for the vet's tick. */
+  const recentEtDoses = scope !== "animal" && bulkPreview !== null ? bulkPreview.recent_et_doses ?? [] : [];
+  const recentEtByAnimal = new Map(recentEtDoses.map((dose) => [dose.animal_id, dose] as const));
+  const currentEtKey = etRepeatKey({
+    scope,
+    animal_id: wAnimalId,
+    bucket: wBucket,
+    purchase_batch_id: wPurchaseBatchId,
+    task_id: wTaskId,
+    type: wType,
+    date: wDate,
+    schedule_template_name: wTemplateName,
+    disease_target: wDiseaseTarget,
+    product_name: wProductName,
+  });
+  const etRepeatReviewed = recentEtDoses.length > 0;
+  /** health-fu-03: a one-animal record the check found a recent ET dose for. */
+  const etRepeatChecked = scope === "animal" && currentEtKey !== null && etCheckDoses.length > 0;
+  const etRepeatShown =
+    etRepeatReviewed ||
+    etRepeatChecked ||
+    (currentEtKey !== null && etRepeatRefusedKey === currentEtKey);
+  const etRepeatAcked = etRepeatReviewed
+    ? bulkPreview !== null && etRepeatAckFor === bulkPreview
+    : etRepeatShown && etRepeatAckKey === currentEtKey;
+  /** health-fu-03: tick (or untick) one of the two answers for the review or
+   *  record on screen; ticking one unticks the other. */
+  function answerEtRepeat(answer: EtRepeatAnswer, checked: boolean) {
+    setRecordError(null);
+    // Unticking the box that is not the answer given changes nothing.
+    if (!checked && etRepeatAnswer !== answer) return;
+    if (checked) setEtRepeatAnswer(answer);
+    if (etRepeatReviewed) {
+      setEtRepeatAckFor(checked ? bulkPreview : null);
+    } else {
+      setEtRepeatAckKey(checked ? currentEtKey : null);
+    }
+  }
+  /** The tick waits before a write only: a pen refused for it is reviewed
+   *  again first. */
+  const etRepeatBlocking =
+    etRepeatShown && !etRepeatAcked && (scope === "animal" || bulkPreview !== null);
+  /** health-fu-03: the linked duty on screen, and whether closing it with no
+   *  record would be dated before it is due (the server refuses that). */
+  const linkedFormTask = wTaskId && wTaskId !== NONE
+    ? linkableHealthTasks.find((task) => String(task.id) === wTaskId)
+    : undefined;
+  const closeNotDue =
+    closingAlreadyDosed &&
+    linkedFormTask !== undefined &&
+    linkedFormTask.due_date > (wDate || farmToday());
   /** hfu-10: the unlinked pen treatment on screen now (null otherwise). */
   const currentRepeat = penRepeatReview(
     { scope, task_id: wTaskId, type: wType, date: wDate, product_name: wProductName },
@@ -1518,6 +2022,14 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     savedChunk.bucket === (wBucket ?? "") &&
     savedChunk.component === (wDiseaseTarget ?? "") &&
     samePenRepeatReview(savedChunk.repeat, currentRepeat);
+  /** hfu-12: the "pen or round finished" note, on the same terms. */
+  const finishedPenShown =
+    finishedPen !== null &&
+    bulkPreview === null &&
+    scope === "bucket" &&
+    finishedPen.taskId === (wTaskId ?? "") &&
+    finishedPen.bucket === (wBucket ?? "") &&
+    finishedPen.component === (wDiseaseTarget ?? "");
   /** hfu-10: the live pen review left out animals already recorded with
    *  this product that day (null: more than the server counts). */
   const leftOutCount =
@@ -1529,9 +2041,55 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
    *  animals out, and kept on screen while ticked so it can be unticked. */
   const sameDayRepeatToggleShown =
     currentRepeat !== null && (includeSameDayRepeats || leftOutShown);
+  /** health-fu-02: the live review's animals with this product recorded
+   *  within 7 days of its date, before or after it (a set continued another
+   *  day, or a review dated back), each with its latest such dose. */
+  const recentDoses = scope !== "animal" && bulkPreview !== null ? bulkPreview.recent_doses ?? [] : [];
+  const recentDoseByAnimal = new Map(recentDoses.map((dose) => [dose.animal_id, dose] as const));
+  /** health-fu-02: the latest of those doses. The warning and "Use <date>"
+   *  name only it (each row shows its own date): a review moved to an older
+   *  date would list the animals dosed after it again. */
+  const latestRecentDoseDate = recentDoses.reduce<string | null>(
+    (latest, dose) => (latest === null || dose.date > latest ? dose.date : latest),
+    null,
+  );
+  const recentDoseAcked = bulkPreview !== null && recentDoseAckFor === bulkPreview;
+  const recentDoseBlocking = recentDoses.length > 0 && !recentDoseAcked;
+  /** health-fu-02: the live review's animals with another product of this
+   *  type recorded on its date (set 2 typed another way), per product. */
+  const otherProductsSameDay = (() => {
+    const rows = scope !== "animal" && bulkPreview !== null
+      ? bulkPreview.same_day_other_products ?? []
+      : [];
+    const byProduct = new Map<string, { name: string; animals: Set<number> }>();
+    for (const row of rows) {
+      const key = row.product_name.trim().toLowerCase();
+      const entry = byProduct.get(key) ?? { name: row.product_name.trim(), animals: new Set<number>() };
+      entry.animals.add(row.animal_id);
+      byProduct.set(key, entry);
+    }
+    return [...byProduct.entries()].map(([key, entry]) => ({
+      key, name: entry.name, count: entry.animals.size,
+    }));
+  })();
+  /** health-fu-02: a bulk review listing nobody records nothing (a batch duty
+   *  every animal of which already had its vaccine closes, the exception). */
+  const nothingToRecord =
+    scope !== "animal" && bulkPreview !== null && bulkPreview.target_count === 0
+    && !closingAlreadyDosed;
+  /** health-fu-02: an exam or a dung check has no medicine: its pen sets are
+   *  tracked by the check's name. */
+  const productFieldLabel =
+    wType === "EXAM" || wType === "FECAL_EXAM"
+      ? t("health.form.productOrCheck")
+      : t("health.form.productNameLabel");
   /** hfu-16: the next-due date on screen, and whether it needs the vet's
    *  confirmation before saving. */
   const currentNextDue = {
+    scope,
+    animal_id: wAnimalId,
+    bucket: wBucket,
+    purchase_batch_id: wPurchaseBatchId,
     type: wType,
     date: wDate,
     next_due_date: wNextDueDate,
@@ -1540,6 +2098,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
   const currentNextDueKey = nextDueKey(currentNextDue);
   const currentShortGap = nextDueShortGap(currentNextDue, allTemplates);
   const nextDueConfirmShown =
+    !closingAlreadyDosed &&
     currentNextDueKey !== null &&
     (currentShortGap !== null || nextDueRefusedKey === currentNextDueKey);
   const nextDueConfirmed = nextDueConfirmShown && nextDueAckKey === currentNextDueKey;
@@ -1562,12 +2121,13 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     : shortGapDays === 1
       ? t("health.form.nextDueShortWarningRepeatOne")
       : t("health.form.nextDueShortWarningRepeat", { days: shortGapDays });
-  /** hfu-16: the seller's-dose box is offered. */
-  const beforePurchaseShown = beforePurchaseApplies({ scope, type: wType, task_id: wTaskId });
   const submitDescribedBy =
     [
       roundEditBlocking ? "round-pending-hint" : null,
       nextDueConfirmBlocking ? "next-due-short-warning" : null,
+      recentDoseBlocking ? "recent-dose-warning" : null,
+      etRepeatBlocking ? "et-repeat-ack-label et-repeat-given-label" : null,
+      closeNotDue ? "duty-not-due-hint" : null,
     ]
       .filter((id): id is string => id !== null)
       .join(" ") || undefined;
@@ -1698,7 +2258,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                         {t("health.table.nextDue")}: <NextDue date={e.next_due_date} />
                         {e.schedule_template_name && (
                           <span className="block">
-                            {e.schedule_template_name}
+                            {programmeLabel(e.schedule_template_name, language)}
                             {e.next_due_authority ? ` · ${e.next_due_authority}` : ""}
                           </span>
                         )}
@@ -1753,7 +2313,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                         <NextDue date={e.next_due_date} />
                         {e.schedule_template_name && (
                           <span className="mt-1 block text-xs text-muted-foreground">
-                            {e.schedule_template_name}
+                            {programmeLabel(e.schedule_template_name, language)}
                             {e.next_due_authority ? ` · ${e.next_due_authority}` : ""}
                           </span>
                         )}
@@ -1859,12 +2419,17 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
               onPendingChange={(pending) => {
                 // Every cohort edit invalidates the reviewed snapshot, and a
                 // preview still in flight would describe the cohort before it.
-                submissionEpoch.current += 1;
+                // hfu-12: the cohort's own epoch, not the submission's: a
+                // record in flight keeps closing the dialog when it lands.
+                cohortEpoch.current += 1;
                 setBulkPreview(null);
                 roundEditPendingRef.current = pending;
                 setRoundEditPending(pending);
               }}
-              onCohortChange={() => setBulkPreview(null)} />
+              onCohortChange={() => {
+                cohortEpoch.current += 1;
+                setBulkPreview(null);
+              }} />
           ) : null}
           <form
             onSubmit={handleSubmit(onSubmit, revealCollapsedErrors)}
@@ -2011,22 +2576,116 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                     })
                   : t("health.form.chunkRecordedNote", {
                       count: savedChunk.count,
-                      component: savedChunk.component,
+                      // hfu-12: the vaccine in the worker's language.
+                      component: programmeLabel(savedChunk.component, language),
                       bucket: enumLabel("bucket", savedChunk.bucket, language),
                     })}
                 {savedChunk.costCleared ? ` ${t("health.form.chunkCostCleared")}` : null}
               </p>
+            ) : null}
+            {finishedPenShown && finishedPen ? (
+              // hfu-12: the saved-set note's successor once the next set is
+              // refused: this pen is done for the vaccine, or the round is.
+              <p
+                role="status"
+                data-testid="health-round-finished"
+                data-kind={finishedPen.kind}
+                className="rounded-lg border border-success/40 bg-success-tint/50 p-3 text-sm text-success-tint-foreground"
+              >
+                {finishedPen.kind === "round"
+                  ? t("health.form.roundAlreadyFinished")
+                  : t("health.form.chunkPenFinished", {
+                      component: programmeLabel(finishedPen.component, language),
+                      bucket: enumLabel("bucket", finishedPen.bucket, language),
+                    })}
+              </p>
+            ) : null}
+            {scope !== "animal" && bulkPreview && latestRecentDoseDate !== null ? (
+              // health-fu-02: listed animals were given this product in the
+              // days around the review's date: a set continued another day
+              // lists the animals dosed then as not yet recorded. One
+              // sentence: every flagged animal, and the latest date.
+              <div
+                data-testid="health-recent-doses"
+                data-tone="destructive"
+                className="space-y-2 rounded-lg border border-destructive/40 p-3 text-sm"
+              >
+                <div
+                  role="alert"
+                  id="recent-dose-warning"
+                  data-testid="health-recent-dose-warning"
+                  className="space-y-1 font-medium text-destructive"
+                >
+                  <p>
+                    {t(
+                      recentDoses.length === 1
+                        ? "health.form.recentDoseWarningOne"
+                        : "health.form.recentDoseWarning",
+                      {
+                        count: recentDoses.length,
+                        product: reviewedRepeat?.product ?? wProductName?.trim() ?? "",
+                        date: formatDate(latestRecentDoseDate, language),
+                      },
+                    )}
+                  </p>
+                </div>
+                <div className="space-y-1">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    data-testid="health-use-recent-date"
+                    onClick={() => applyRecentDate(latestRecentDoseDate)}
+                  >
+                    {t("health.form.useRecentDate", {
+                      date: formatDate(latestRecentDoseDate, language),
+                    })}
+                  </Button>
+                  {latestRecentDoseDate < farmToday() ? (
+                    // A set saved under an earlier day: its withdrawal still
+                    // counts from the day it is dosed. (A review dated back
+                    // can flag today's doses: "Use <today>" needs no hint.)
+                    <p
+                      data-testid="health-use-recent-date-hint"
+                      className="text-xs text-muted-foreground"
+                    >
+                      {t("health.form.useRecentDateHint", {
+                        date: formatDate(latestRecentDoseDate, language),
+                      })}
+                    </p>
+                  ) : null}
+                </div>
+                <div className="flex items-start gap-2">
+                  <Checkbox
+                    id="recent_dose_acknowledged"
+                    data-testid="health-recent-dose-ack"
+                    checked={recentDoseAcked}
+                    aria-describedby="recent-dose-warning"
+                    onCheckedChange={(checked) => {
+                      setRecordError(null);
+                      setRecentDoseAckFor(checked === true ? bulkPreview : null);
+                    }}
+                  />
+                  <Label htmlFor="recent_dose_acknowledged" className="font-normal">
+                    {t("health.form.recentDoseAck")}
+                  </Label>
+                </div>
+              </div>
             ) : null}
             {scope !== "animal" && bulkPreview && (
               <div
                 role="status"
                 className="rounded-lg border border-warning/40 bg-warning-tint/50 p-3 text-sm text-warning-tint-foreground"
               >
-                <p className="font-medium">
-                  {bulkPreview.target_count === 1
-                    ? t("health.form.reviewedSnapshotOne", { count: bulkPreview.target_count })
-                    : t("health.form.reviewedSnapshotMany", { count: bulkPreview.target_count })}
-                </p>
+                {/* health-fu-03: closing a duty every animal already had
+                    reviews nobody: no "0 active animals" header. */}
+                {closingAlreadyDosed ? null : (
+                  <p data-testid="health-reviewed-snapshot" className="font-medium">
+                    {bulkPreview.target_count === 1
+                      ? t("health.form.reviewedSnapshotOne", { count: bulkPreview.target_count })
+                      : t("health.form.reviewedSnapshotMany", { count: bulkPreview.target_count })}
+                  </p>
+                )}
                 {bulkPreview.has_more ? (
                   <p data-testid="health-chunk-progress" className="mt-1 font-medium">
                     {reviewedRepeat
@@ -2048,12 +2707,13 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                         ? t("health.form.chunkProgress", {
                             count: bulkPreview.target_count,
                             total: bulkPreview.matching_count,
-                            component: bulkPreview.round_component ?? "",
+                            // hfu-12: the vaccine in the worker's language.
+                            component: programmeLabel(bulkPreview.round_component ?? "", language),
                             bucket: enumLabel("bucket", bulkPreview.bucket, language),
                           })
                         : t("health.form.chunkProgressOpen", {
                             count: bulkPreview.target_count,
-                            component: bulkPreview.round_component ?? "",
+                            component: programmeLabel(bulkPreview.round_component ?? "", language),
                             bucket: enumLabel("bucket", bulkPreview.bucket, language),
                           })}
                   </p>
@@ -2080,6 +2740,30 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                           })}
                   </p>
                 ) : null}
+                {otherProductsSameDay.length > 0 && reviewedRepeat ? (
+                  // health-fu-02: another name for this type recorded on the
+                  // date: if it is the same medicine, its name drops them out.
+                  <div
+                    data-testid="health-other-product-same-day"
+                    data-tone="info"
+                    className="mt-1 space-y-0.5 font-medium"
+                  >
+                    {otherProductsSameDay.map((group) => (
+                      <p key={group.key}>
+                        {t(
+                          group.count === 1
+                            ? "health.form.otherProductSameDayOne"
+                            : "health.form.otherProductSameDay",
+                          {
+                            count: group.count,
+                            other: group.name,
+                            date: formatDate(reviewedRepeat.date, language),
+                          },
+                        )}
+                      </p>
+                    ))}
+                  </div>
+                ) : null}
                 {leftOutDoses.length > 0 ? (
                   // hfu-17: animals that already had this duty's vaccine
                   // (the vet ordered it through a herd round) are left out
@@ -2101,11 +2785,18 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                   {t("health.form.reviewedExplainer")}
                 </p>
                 {closingAlreadyDosed ? (
-                  <p data-testid="health-already-dosed-all" className="mt-2 font-medium">
-                    {t("health.form.alreadyDosedAll", {
-                      component: programmeLabel(leftOutDoses[0]?.component ?? "", language),
-                    })}
-                  </p>
+                  <>
+                    <p data-testid="health-already-dosed-all" className="mt-2 font-medium">
+                      {t("health.form.alreadyDosedAll", {
+                        component: programmeLabel(leftOutDoses[0]?.component ?? "", language),
+                      })}
+                    </p>
+                    {/* health-fu-03: the close writes no record, so the boxes
+                        below that would go on it are disabled. */}
+                    <p data-testid="health-close-saves-nothing" className="mt-1 font-medium">
+                      {t("health.form.closeSavesNothing")}
+                    </p>
+                  </>
                 ) : bulkPreview.target_animals.length > 0 ? (
                   <ul
                     aria-label={t("health.form.reviewedListLabel")}
@@ -2121,7 +2812,14 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                       const alsoAsked = bulkPreview.target_animal_also_asked_by?.[index] ?? [];
                       // hfu-17: the ET + Tetanus duty keeps an animal that
                       // already had ET, for its tetanus: ask the vet.
-                      const marked = markedDoses.get(animal.id);
+                      // health-fu-03: or her pre-kidding ET + TT.
+                      const marked = markedDoses.get(animal.id) ?? [];
+                      // health-fu-02: given this product in the days around.
+                      const recent = recentDoseByAnimal.get(animal.id);
+                      // health-fu-03: a pregnant doe's marks, and an ET dose
+                      // within 14 days of a record giving ET.
+                      const pregnancyNotes = pregnancyNotesByAnimal.get(animal.id) ?? [];
+                      const recentEt = recentEtByAnimal.get(animal.id);
                       return (
                         <li key={animal.id}>
                           <span className="font-medium">{animal.tag_number}</span>
@@ -2142,16 +2840,63 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                               ))}
                             </span>
                           ) : null}
-                          {marked ? (
+                          {recent ? (
                             <span
-                              data-testid={`reviewed-already-dosed-${animal.id}`}
+                              data-testid={`reviewed-recent-dose-${animal.id}`}
+                              data-tone="destructive"
+                              className="block font-medium text-destructive"
+                            >
+                              {t("health.form.recentDoseRow", {
+                                product: recent.product_name,
+                                date: formatDate(recent.date, language),
+                              })}
+                            </span>
+                          ) : null}
+                          {marked.map((dose) => (
+                            <span
+                              key={dose.component}
+                              data-testid={
+                                dose.component === PRE_KIDDING_ET_TEMPLATE
+                                  ? `reviewed-had-pre-kidding-${animal.id}`
+                                  : `reviewed-already-dosed-${animal.id}`
+                              }
                               data-tone="warning"
                               className="block font-medium"
                             >
-                              {t("health.form.alreadyDosedMarked", {
-                                tag: marked.animal_tag,
-                                component: programmeLabel(marked.component, language),
-                                date: formatDate(marked.date, language),
+                              {dose.component === PRE_KIDDING_ET_TEMPLATE
+                                ? t("health.review.hadPreKiddingEt", {
+                                    date: formatDate(dose.date, language),
+                                  })
+                                : t("health.form.alreadyDosedMarked", {
+                                    tag: dose.animal_tag,
+                                    component: programmeLabel(dose.component, language),
+                                    date: formatDate(dose.date, language),
+                                  })}
+                            </span>
+                          ))}
+                          {pregnancyNotes.map((note) => {
+                            const text = pregnancyNoteText(note, t, language);
+                            return text === null ? null : (
+                              <span
+                                key={note.kind}
+                                role="note"
+                                data-testid={`reviewed-pregnancy-${animal.id}-${note.kind}`}
+                                data-tone="warning"
+                                className="mt-0.5 block rounded border border-warning/50 bg-warning-tint px-1.5 py-0.5 font-medium text-warning-tint-foreground dark:border-warning/40"
+                              >
+                                {text}
+                              </span>
+                            );
+                          })}
+                          {recentEt ? (
+                            <span
+                              role="note"
+                              data-testid={`reviewed-recent-et-${animal.id}`}
+                              data-tone="warning"
+                              className="mt-0.5 block rounded border border-warning/50 bg-warning-tint px-1.5 py-0.5 font-medium text-warning-tint-foreground dark:border-warning/40"
+                            >
+                              {t("health.review.recentEt", {
+                                date: formatDate(recentEt.date, language),
                               })}
                             </span>
                           ) : null}
@@ -2159,6 +2904,15 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                       );
                     })}
                   </ul>
+                ) : leftOutShown && reviewedRepeat ? (
+                  // health-fu-02: an empty pen review because every animal
+                  // already has it recorded for this date.
+                  <p data-testid="health-nothing-left" className="mt-2 font-medium">
+                    {t("health.form.nothingLeft", {
+                      product: reviewedRepeat.product,
+                      date: formatDate(reviewedRepeat.date, language),
+                    })}
+                  </p>
                 ) : (
                   <EmptyState
                     icon={SearchX}
@@ -2222,7 +2976,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                   aria-invalid={Boolean(errors.date) || undefined}
                   aria-describedby={errors.date ? "event-date-error" : undefined}
                   {...register("date", {
-                    onChange: penReviewFieldChanged,
+                    onChange: dateFieldChanged,
                   })}
                 />
                 <FieldError id="event-date-error" message={errors.date?.message} />
@@ -2230,7 +2984,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
               <div className="space-y-1.5">
                 <Label htmlFor="event-type">{t("health.form.typeLabel")}</Label>
                 <Select
-                  value={wType}
+                  value={wType || null}
                   onValueChange={(v) => {
                     penReviewFieldChanged();
                     // hfu-16: the seller's-dose box is for a vaccine or
@@ -2240,8 +2994,15 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                   }}
                   items={eventTypeItems(language)}
                 >
-                  <SelectTrigger id="event-type" className="w-full">
-                    <SelectValue />
+                  <SelectTrigger
+                    id="event-type"
+                    className="w-full"
+                    aria-invalid={Boolean(errors.type) || undefined}
+                    aria-describedby={errors.type ? "event-type-error" : undefined}
+                  >
+                    {/* breeding-04 (UI-024): nothing chosen until the worker
+                        (or a linked duty) chooses. */}
+                    <SelectValue placeholder={t("health.form.typePlaceholder")} />
                   </SelectTrigger>
                   <SelectContent>
                     {EVENT_TYPES.map((t) => (
@@ -2251,6 +3012,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                     ))}
                   </SelectContent>
                 </Select>
+                <FieldError id="event-type-error" message={errors.type?.message} />
               </div>
               {beforePurchaseShown ? (
                 <div className="space-y-1 sm:col-span-2">
@@ -2290,7 +3052,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                 </div>
               ) : null}
               <div className="space-y-1.5">
-                <Label htmlFor="product_name">{t("health.form.productNameLabel")}</Label>
+                <Label htmlFor="product_name">{productFieldLabel}</Label>
                 <Input
                   id="product_name"
                   maxLength={120}
@@ -2372,6 +3134,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                 <Input
                   id="next_due_date"
                   type="date"
+                  disabled={closingAlreadyDosed}
                   aria-invalid={Boolean(errors.next_due_date) || undefined}
                   aria-describedby={errors.next_due_date ? "next-due-date-error" : undefined}
                   {...register("next_due_date")}
@@ -2441,9 +3204,12 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                 const linkedTask = linkableHealthTasks.find(
                   (t) => String(t.id) === wTaskId,
                 );
-                if (!linkedTask || linkedTask.due_date <= farmToday()) return null;
+                // health-fu-03: a duty closed with no record is dated by the
+                // date box too, and its close waits for the due date.
+                if (!linkedTask || (linkedTask.due_date <= farmToday() && !closeNotDue)) return null;
                 return (
-                  <p role="status" className="sm:col-span-2 text-sm text-muted-foreground">
+                  <p id="duty-not-due-hint" data-testid="health-duty-not-due" role="status"
+                    className="sm:col-span-2 text-sm text-muted-foreground">
                     {t("health.form.dutyNotDue", {
                       id: linkedTask.id,
                       date: formatDate(linkedTask.due_date),
@@ -2561,7 +3327,12 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="product_lot">{t("health.form.lotLabel")}</Label>
-                  <Input id="product_lot" maxLength={120} {...register("product_lot")} />
+                  <Input
+                    id="product_lot"
+                    maxLength={120}
+                    disabled={closingAlreadyDosed}
+                    {...register("product_lot")}
+                  />
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="administered_by">{t("health.form.administeredByLabel")}</Label>
@@ -2618,6 +3389,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                   <Input
                     id="withdrawal_until"
                     type="date"
+                    disabled={closingAlreadyDosed}
                     aria-invalid={Boolean(errors.withdrawal_until) || undefined}
                     aria-describedby={errors.withdrawal_until ? "withdrawal-until-error" : undefined}
                     {...register("withdrawal_until")}
@@ -2705,6 +3477,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                 id="notes"
                 rows={2}
                 maxLength={MAX_HEALTH_EVENT_NOTES}
+                disabled={closingAlreadyDosed}
                 aria-invalid={Boolean(errors.notes) || undefined}
                 aria-describedby={errors.notes ? "health-notes-error" : undefined}
                 {...register("notes")}
@@ -2715,13 +3488,63 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                 </p>
               )}
             </div>
+            {etRepeatShown ? (
+              // health-fu-03: a second ET dose within 14 days (the rows say
+              // which animals, the one-animal check names her dose, or the
+              // server refused the record) is saved on one of two answers:
+              // the vet ordered another, or it was already given without the
+              // vet's order (saved, and the vet gets a check duty).
+              <div
+                data-testid="health-et-repeat"
+                data-tone="warning"
+                className="space-y-2 rounded-lg border border-warning/40 bg-warning-tint/50 p-3 text-sm text-warning-tint-foreground"
+              >
+                {etRepeatChecked
+                  ? etCheckDoses.map((dose) => (
+                      <p
+                        key={`${dose.animal_id}-${dose.date}`}
+                        role="note"
+                        data-testid={`health-et-check-${dose.animal_id}`}
+                        className="font-medium"
+                      >
+                        {t("health.review.recentEt", { date: formatDate(dose.date, language) })}
+                      </p>
+                    ))
+                  : null}
+                <div className="flex items-start gap-2">
+                  <Checkbox
+                    id="et_repeat_acknowledged"
+                    data-testid="health-et-repeat-confirm"
+                    checked={etRepeatAcked && etRepeatAnswer === "ordered"}
+                    onCheckedChange={(checked) => answerEtRepeat("ordered", checked === true)}
+                  />
+                  <Label id="et-repeat-ack-label" htmlFor="et_repeat_acknowledged" className="font-normal">
+                    {t("health.form.etRepeatAck")}
+                  </Label>
+                </div>
+                <div className="flex items-start gap-2">
+                  <Checkbox
+                    id="et_repeat_already_given"
+                    data-testid="health-et-repeat-given"
+                    checked={etRepeatAcked && etRepeatAnswer === "given"}
+                    onCheckedChange={(checked) => answerEtRepeat("given", checked === true)}
+                  />
+                  <Label id="et-repeat-given-label" htmlFor="et_repeat_already_given" className="font-normal">
+                    {t("health.form.etRepeatGiven")}
+                  </Label>
+                </div>
+              </div>
+            ) : null}
             {recordError && (
               <p role="alert" className="text-sm text-destructive">
                 {recordError} {t("health.form.errorSuffix")}
               </p>
             )}
             {roundEditBlocking ? (
+              // hfu-12: announced, since it sits far below the round panel
+              // at the top of a scrolling dialog (the panel repeats it).
               <p id="round-pending-hint" data-testid="round-pending-hint"
+                role="status" aria-live="polite"
                 className="text-sm text-muted-foreground">
                 {t("health.round.finishPendingChange")}
               </p>
@@ -2734,7 +3557,11 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                   eventSubmission.pending ||
                   previewMutation.isPending ||
                   roundEditBlocking ||
-                  nextDueConfirmBlocking
+                  nextDueConfirmBlocking ||
+                  recentDoseBlocking ||
+                  etRepeatBlocking ||
+                  closeNotDue ||
+                  nothingToRecord
                 }
                 aria-describedby={submitDescribedBy}
               >

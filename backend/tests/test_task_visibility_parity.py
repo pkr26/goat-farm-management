@@ -9,6 +9,10 @@ enforcement backstop: it enumerates every DB-reachable combination of
 
 - viewer (owner / worker-with-role / worker-with-inactive-membership /
   non-member),
+- the viewer's permissions (none / ``tasks.view_all``, duties-03: the
+  supervisory "See the whole team's duties", which reaches every duty
+  assigned to a role or a worker but never the owner's unassigned to-dos;
+  ``tasks.verify`` and ``tasks.create`` never widen the scope),
 - assignment shape (role-only / personal / role+named worker / unassigned /
   other-role / tombstoned-role),
 - assignee availability (active / deactivated membership / deleted account),
@@ -151,11 +155,16 @@ async def _assert_engines_agree(
     viewer: User,
     expected: bool,
     case: str,
+    perms: frozenset[str] | None = None,
 ) -> None:
     membership = await _viewer_membership(db, farm.id, viewer.id)
-    python_visible = await visible_to(db, task, viewer, farm, membership)
+    python_visible = await visible_to(db, task, viewer, farm, membership, perms=perms)
     scoped_ids = (
-        (await db.execute((await task_scope(db, farm, viewer)).where(Task.id == task.id)))
+        (
+            await db.execute(
+                (await task_scope(db, farm, viewer, perms=perms)).where(Task.id == task.id)
+            )
+        )
         .scalars()
         .all()
     )
@@ -483,4 +492,155 @@ async def test_fallback_window_is_not_due_date_dependent(client: httpx.AsyncClie
             expected=True,
             case="overdue-fallback",
         )
+        await db.commit()
+
+
+# ---------------------------------------------------------------------------
+# duties-03 (UI-003): the permission axis. tasks.view_all is the Farm
+# Manager's supervisory view of every duty assigned to a role or a worker.
+# ---------------------------------------------------------------------------
+VIEW_ALL = frozenset({"tasks.view", "tasks.view_all"})
+# Review and creation authority are not a farm-wide view (the Cleaner Manager
+# holds tasks.verify): both engines keep the caller's own scope for them.
+NOT_VIEW_ALL = frozenset({"tasks.view", "tasks.create", "tasks.complete", "tasks.verify"})
+
+
+async def test_view_all_matrix(client: httpx.AsyncClient) -> None:
+    """Every DB-reachable shape for a tasks.view_all holder, both engines:
+    every assigned duty at every status and assignee state is visible; an
+    unassigned duty stays the owner's own to-do."""
+    owner_headers = await owner_with_farm(client, "parity-view-all@farm.in")
+    farm_id = int(owner_headers["X-Farm-Id"])
+    async with get_sessionmaker()() as db:
+        farm = (await db.execute(select(Farm).where(Farm.id == farm_id))).scalar_one()
+        viewer_role = await _make_role(db, farm_id, "Supervising Role")
+        other_role = await _make_role(db, farm_id, "Crew Role")
+        viewer = await _make_user(db)
+        await _make_membership(db, farm_id, viewer.id, viewer_role.id)
+
+        async def assignee_for(state: str) -> int:
+            assignee = await _make_user(db, deleted=state == "user_deleted")
+            await _make_membership(
+                db,
+                farm_id,
+                assignee.id,
+                other_role.id,
+                active=state != "membership_deactivated",
+            )
+            return assignee.id
+
+        for status in STATUSES:
+            pending = status == "PENDING"
+            shapes: list[tuple[str, int | None, int | None, bool]] = [
+                ("own-role", viewer_role.id, None, True),
+                ("other-role", other_role.id, None, True),
+                ("unassigned", None, None, False),
+                ("personal", viewer_role.id if pending else None, viewer.id, True),
+            ]
+            for state in ASSIGNEE_STATES:
+                assignee_id = await assignee_for(state)
+                shapes.append((f"user+other-role/{state}", other_role.id, assignee_id, True))
+                shapes.append((f"user+own-role/{state}", viewer_role.id, assignee_id, True))
+                if not pending:
+                    shapes.append((f"user+no-role/{state}", None, assignee_id, True))
+            for name, role_id, user_id, expected in shapes:
+                task = await _make_task(
+                    db,
+                    farm_id,
+                    assigned_role_id=role_id,
+                    assigned_user_id=user_id,
+                    status=status,
+                )
+                await _assert_engines_agree(
+                    db,
+                    task=task,
+                    farm=farm,
+                    viewer=viewer,
+                    expected=expected,
+                    case=f"view-all/{name}/{status}",
+                    perms=VIEW_ALL,
+                )
+                # The same row for the same viewer without the permission
+                # follows the role/personal contract above.
+                own_expected = name in {"own-role", "personal"} or (
+                    pending
+                    and name
+                    in {"user+own-role/membership_deactivated", "user+own-role/user_deleted"}
+                )
+                await _assert_engines_agree(
+                    db,
+                    task=task,
+                    farm=farm,
+                    viewer=viewer,
+                    expected=own_expected,
+                    case=f"verify-create/{name}/{status}",
+                    perms=NOT_VIEW_ALL,
+                )
+        await db.commit()
+
+
+async def test_view_all_needs_an_active_membership(client: httpx.AsyncClient) -> None:
+    """The supervisory view rides an active membership in both engines: an
+    inactive or absent one reduces to personal duties, whatever the caller
+    claims to hold (the API never hands them the permission anyway)."""
+    owner_headers = await owner_with_farm(client, "parity-view-all-inactive@farm.in")
+    farm_id = int(owner_headers["X-Farm-Id"])
+    async with get_sessionmaker()() as db:
+        farm = (await db.execute(select(Farm).where(Farm.id == farm_id))).scalar_one()
+        role = await _make_role(db, farm_id, "Former Supervisor Role")
+        crew = await _make_role(db, farm_id, "Crew Role B")
+        suspended = await _make_user(db)
+        await _make_membership(db, farm_id, suspended.id, role.id, active=False)
+        outsider = await _make_user(db)
+        team_duty = await _make_task(
+            db, farm_id, assigned_role_id=crew.id, assigned_user_id=None, status="PENDING"
+        )
+        personal = await _make_task(
+            db, farm_id, assigned_role_id=role.id, assigned_user_id=suspended.id, status="PENDING"
+        )
+        for viewer, label in ((suspended, "inactive"), (outsider, "non-member")):
+            await _assert_engines_agree(
+                db,
+                task=team_duty,
+                farm=farm,
+                viewer=viewer,
+                expected=False,
+                case=f"view-all/{label}/team-duty",
+                perms=VIEW_ALL,
+            )
+        await _assert_engines_agree(
+            db,
+            task=personal,
+            farm=farm,
+            viewer=suspended,
+            expected=True,
+            case="view-all/inactive/personal",
+            perms=VIEW_ALL,
+        )
+        await db.commit()
+
+
+@pytest.mark.parametrize("perms", [None, frozenset(), VIEW_ALL])
+async def test_owner_scope_ignores_the_permission_argument(
+    client: httpx.AsyncClient, perms: frozenset[str] | None
+) -> None:
+    owner_headers = await owner_with_farm(client, "parity-owner-perms@farm.in")
+    farm_id = int(owner_headers["X-Farm-Id"])
+    async with get_sessionmaker()() as db:
+        farm = (await db.execute(select(Farm).where(Farm.id == farm_id))).scalar_one()
+        owner = (await db.execute(select(User).where(User.id == farm.owner_id))).scalar_one()
+        role = await _make_role(db, farm_id, "Owner Perms Role")
+        for role_id in (role.id, None):
+            task = await _make_task(
+                db, farm_id, assigned_role_id=role_id, assigned_user_id=None, status="PENDING"
+            )
+            await _assert_engines_agree(
+                db,
+                task=task,
+                farm=farm,
+                viewer=owner,
+                expected=True,
+                case=f"owner/perms={perms}/role={role_id}",
+                perms=perms,
+            )
         await db.commit()

@@ -125,6 +125,29 @@ test('service-worker, config, script and repository inputs invalidate coverage a
   assert.deepEqual(inputs(nested), beforeCache);
 });
 
+test('the committed Telugu review packet that the i18n tests read is campaign provenance', () => {
+  // tests-fu-01: review-packet tests read ../docs/i18n/telugu-review-packet.md, so a
+  // hand edit to it during a campaign must make the coverage map stale.
+  const outer = mkdtempSync(path.join(os.tmpdir(), 'herdly-fm-packet-contract-'));
+  roots.push(outer);
+  const {root} = fixture();
+  const nested = path.join(outer, 'frontend');
+  mkdirSync(nested);
+  for (const entry of readdirSync(root)) {
+    if (entry === 'node_modules') symlinkSync(path.resolve(directory, '../node_modules'), path.join(nested, entry));
+    else cpSync(path.join(root, entry), path.join(nested, entry), {recursive:true});
+  }
+  const packet = path.join(outer, 'docs/i18n/telugu-review-packet.md');
+  mkdirSync(path.dirname(packet), {recursive:true});
+  writeFileSync(packet, '| Key | English | Telugu |\n');
+  const current = inputs(nested);
+  assert.equal(current['../docs/i18n/telugu-review-packet.md'], hash('| Key | English | Telugu |\n'));
+  writeFileSync(path.join(nested, 'mutation/coverage-map.json'), JSON.stringify(buildCoverageMap({currentInputs:current, testFiles:['src/alpha.test.ts','src/beta.test.ts'], replacements:{'src/alpha.test.ts':{'src/logic.ts':[1,2,3]},'src/beta.test.ts':{'src/logic.ts':[2]}}})));
+  createCampaign({root:nested, full:true, timeoutMs:20000});
+  writeFileSync(packet, '| Key | English | Telugu |\n| hand.edit | Done | పూర్తి |\n');
+  assert.throws(()=>createCampaign({root:nested, full:true, timeoutMs:20000}), /stale/);
+});
+
 test('an active campaign never credits a replacement edit under the original mutant identity',async()=>{
   const {root,manifest}=fixture();
   manifest.mutants[0].edits[0].text='1';

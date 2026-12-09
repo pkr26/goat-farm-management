@@ -48,6 +48,11 @@ class PurchaseBatch(Base):
             "transport_hours IS NULL OR transport_hours BETWEEN 0 AND 240",
             name="ck_purchase_batches_transport_hours",
         ),
+        # decision-7-extras: only a batch of males is bought as breeding bucks.
+        CheckConstraint(
+            "purpose IN ('FATTENING', 'BREEDING_SIRE') AND (purpose = 'FATTENING' OR sex = 'M')",
+            name="ck_purchase_batches_purpose",
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -75,6 +80,11 @@ class PurchaseBatch(Base):
     avg_age_months: Mapped[float | None] = mapped_column(Numeric(8, 2, asdecimal=False))
     avg_weight_kg: Mapped[float | None] = mapped_column(Numeric(8, 2, asdecimal=False))
     total_price: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    # decision-7-extras: FATTENING (for sale) or BREEDING_SIRE (bucks to
+    # keep; the batch's animals are created kept for breeding). PurchasePurpose.
+    purpose: Mapped[str] = mapped_column(
+        String(20), default="FATTENING", server_default=text("'FATTENING'")
+    )
     notes: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(
         default=utcnow, server_default=text("timezone('UTC', now())")

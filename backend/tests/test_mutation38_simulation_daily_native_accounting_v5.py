@@ -308,7 +308,8 @@ def test_two_failed_services_follow_the_real_next_heat_and_cull_policy() -> None
 
 
 def test_native_standing_head_day_cap_accepts_exact_capacity_and_rejects_one_less() -> None:
-    payload = _input([_animal("D1"), _animal("B1", sex="M")], 7)
+    # decision-7-extras: a start male cannot stand in FOUNDATION.
+    payload = _input([_animal("D1"), _animal("B1", sex="M", bucket="BREEDING")], 7)
     capacity = len(payload.animals) * payload.horizon_days
     assert len(_completed(payload, cap=capacity).days) == payload.horizon_days
     with pytest.raises(DailyOpsResultCapExceeded) as rejected:
@@ -399,7 +400,13 @@ def test_supported_actual_native_complete_mortality_retains_exit_and_maternal_ac
         assert resting[0].day == 2 + GOAT_PROFILE.postpartum_recovery_days
         assert result.journeys[0].final_status == "ACTIVE"
     else:
-        payload = _input([_animal("M1", sex="M", age_months=24)], 7, adult_annual_mortality=1.0)
+        # decision-7-extras: a start male cannot stand in FOUNDATION; an
+        # adult buck in BREEDING faces the same adult hazard.
+        payload = _input(
+            [_animal("M1", sex="M", bucket="BREEDING", age_months=24)],
+            7,
+            adult_annual_mortality=1.0,
+        )
         result = _completed(payload)
         assert result.totals.deaths == 1
         assert len(result.days[0].exits) == 1

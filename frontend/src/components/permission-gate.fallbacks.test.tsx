@@ -9,6 +9,8 @@ import { PermissionGate } from "./permission-gate";
 
 const deniedPerms = (loading: boolean): PermissionsState => ({
   loading,
+  answered: !loading,
+  waitingForNetwork: false,
   isError: false,
   error: null,
   refetch: vi.fn(),

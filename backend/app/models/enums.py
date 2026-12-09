@@ -64,6 +64,15 @@ class Sex(str, enum.Enum):
     F = "F"
 
 
+class PurchasePurpose(str, enum.Enum):
+    """What a purchase batch was bought for (decision-7-extras). A batch of
+    males bought as BREEDING_SIRE creates its animals kept for breeding
+    (``Animal.retain_as_sire``), out of the sale suggestions."""
+
+    FATTENING = "FATTENING"
+    BREEDING_SIRE = "BREEDING_SIRE"
+
+
 class BirthType(str, enum.Enum):
     SINGLE = "SINGLE"
     TWIN = "TWIN"
@@ -101,6 +110,19 @@ class BreedingOutcome(str, enum.Enum):
     # check, so this service can never be assessed. Distinct from FAILED — a
     # negative scan is a recorded fact, this is the permanent absence of one.
     UNASSESSED = "UNASSESSED"
+
+
+class BreedingAuditAction(str, enum.Enum):
+    """What a breeding_record_audit row records (breeding-04).
+
+    RECHECK_SCHEDULED: a pregnancy check that could not tell (an inconclusive
+    scan) moved the planned check to a later day; the record stays PENDING.
+    RESULT_CORRECTED: the owner's audited correction of a recorded result
+    (breeding-04 phase B); no code writes it yet.
+    """
+
+    RESULT_CORRECTED = "RESULT_CORRECTED"
+    RECHECK_SCHEDULED = "RECHECK_SCHEDULED"
 
 
 class KiddingEase(str, enum.Enum):

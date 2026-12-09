@@ -424,12 +424,21 @@ describe("TasksPage create-duty dialog", () => {
     permission_labels: {},
   };
 
+  /** The dialog's directory for the same team (GET /api/tasks/assignees,
+   *  duties-03): active workers of live roles, named without emails. */
+  const ASSIGNEES_DIRECTORY = {
+    roles: [{ id: 10, code: null, name: "Helper", can_complete: true }],
+    members: [{ user_id: 22, label: "Ravi Kumar", role_id: 10, role_name: "Helper" }],
+    category_roles: {},
+  };
+
   beforeEach(() => {
     createBody = null;
     createCalls = 0;
     server.use(
       tasksHandler(emptyBoard()),
       http.get("/api/team", () => HttpResponse.json(TEAM_DIRECTORY)),
+      http.get("/api/tasks/assignees", () => HttpResponse.json(ASSIGNEES_DIRECTORY)),
       http.get("/api/animals", () => HttpResponse.json({ animals: [], total: 0 })),
       http.post("/api/tasks", async ({ request }) => {
         createCalls += 1;
@@ -453,7 +462,8 @@ describe("TasksPage create-duty dialog", () => {
 
     await user.click(within(dialog).getByRole("combobox", { name: /assign to worker/i }));
     expect(await screen.findByRole("option", { name: /Ravi Kumar/ })).toBeInTheDocument();
-    expect(screen.queryByRole("option", { name: /sita@example.com/ })).not.toBeInTheDocument();
+    // Never an email: the directory names workers by label only.
+    expect(screen.queryByRole("option", { name: /@example.com/ })).not.toBeInTheDocument();
 
     await user.click(within(dialog).getByRole("combobox", { name: /assign to role/i }));
     expect(await screen.findByRole("option", { name: "Helper" })).toBeInTheDocument();

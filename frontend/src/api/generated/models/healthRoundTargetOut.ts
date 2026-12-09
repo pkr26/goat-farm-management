@@ -4,6 +4,7 @@
  * Goat Farm Management API
  * OpenAPI spec version: 2.0.0
  */
+import type { PregnancyNoteOut } from './pregnancyNoteOut';
 import type { RoundAskOut } from './roundAskOut';
 
 export interface HealthRoundTargetOut {
@@ -19,4 +20,5 @@ export interface HealthRoundTargetOut {
   inclusion_reason: string | null;
   added_at: string;
   also_asked_by?: RoundAskOut[];
+  pregnancy_notes?: PregnancyNoteOut[];
 }

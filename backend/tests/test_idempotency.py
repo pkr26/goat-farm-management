@@ -2572,11 +2572,10 @@ async def test_reject_cannot_exceed_pending_manual_task_limit(
     completed = await client.post(f"/api/tasks/{created.json()['id']}/complete", headers=owner)
     assert completed.status_code == 200, completed.text
 
-    # Completing a CLEANING occurrence spawns nothing (its successor is
-    # minted on verification), so completion vacated the farm's only manual
-    # slot. Refill it with an unrelated duty: reopening the reviewed
-    # occurrence would now be the second PENDING manual row and must fail
-    # without mutation.
+    # duties-01: completing the occurrence scheduled its successor, which took
+    # the slot the completion vacated, so the farm's only manual slot is full.
+    # Reopening the reviewed occurrence would be the second PENDING manual row
+    # and must fail without mutation.
     refill = await client.post(
         "/api/tasks",
         json={
@@ -2586,7 +2585,7 @@ async def test_reject_cannot_exceed_pending_manual_task_limit(
         },
         headers=owner,
     )
-    assert refill.status_code == 201, refill.text
+    assert refill.status_code == 409, refill.text
     rejected = await client.post(
         f"/api/tasks/{created.json()['id']}/reject",
         json={"note": "Redo it"},
@@ -2605,7 +2604,7 @@ async def test_reject_cannot_exceed_pending_manual_task_limit(
                 )
             ).scalars()
         )
-    assert [row.status for row in rows] == [TaskStatus.DONE.value]
+    assert [row.status for row in rows] == [TaskStatus.DONE.value, TaskStatus.PENDING.value]
 
 
 async def test_concurrent_rejects_share_one_pending_manual_slot(

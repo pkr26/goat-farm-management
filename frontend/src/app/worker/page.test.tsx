@@ -12,6 +12,7 @@ import { IDBFactory } from "fake-indexeddb";
 import { permissionsHandler, server } from "@/test/msw-server";
 import { createTestQueryClient, renderWithProviders } from "@/test/render";
 import { settle } from "@/test/settle";
+import { scoped } from "@/test/toast-scope";
 import { setAccessToken, setCurrentFarmId } from "@/lib/api-client";
 import { LANGUAGE_STORAGE_KEY, LanguageProvider } from "@/lib/i18n";
 import { readWorkerOutbox } from "@/lib/worker-outbox";
@@ -735,7 +736,7 @@ describe("WorkerBoardPage", () => {
 
     await user.click(await screen.findByTestId("complete-1"));
     await waitFor(() => expect(completed).toBe(1));
-    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Marked done."));
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Marked done.", scoped("task")));
   });
 
   it("does not toast or refetch when the farm scope changes mid-flight (2026-10-01 audit, 07-L2)", async () => {
@@ -987,7 +988,7 @@ describe("WorkerBoardPage", () => {
       // by the fallback (deterministic bytes 0..15).
       await waitFor(() => expect(receivedKey).not.toBeNull());
       expect(receivedKey).toBe("00010203-0405-4607-8809-0a0b0c0d0e0f");
-      await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Marked done."));
+      await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Marked done.", scoped("task")));
     } finally {
       vi.unstubAllGlobals();
     }

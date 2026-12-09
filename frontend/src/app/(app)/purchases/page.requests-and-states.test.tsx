@@ -17,6 +17,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { farmToday } from "@/lib/format";
 import { ALL_PERMISSIONS, permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { scoped } from "@/test/toast-scope";
 
 import PurchasesPage from "./page";
 
@@ -490,7 +491,7 @@ describe("PurchasesPage new-batch flow", () => {
     setField(dialog, /Supplier/, "Sharma Goat Farm");
     await reviewAndConfirm(user, dialog);
 
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Purchase batch created."));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Purchase batch created.", scoped("purchases:create")));
     expect(toast.error).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
@@ -524,7 +525,7 @@ describe("PurchasesPage new-batch flow", () => {
 
     await reviewAndConfirm(user, dialog);
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Something went wrong"));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Something went wrong", scoped("purchases:create")));
     expect(toast.success).not.toHaveBeenCalled();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });

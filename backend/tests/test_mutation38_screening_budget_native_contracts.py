@@ -138,6 +138,11 @@ async def test_paid_admission_keeps_the_established_cross_runtime_farm_lease(
                         )
                     ).scalars()
                 )
+                # PostgreSQL collects pg_stat_activity once per transaction:
+                # in one long observer transaction, a charge whose connection
+                # opened after the first poll (a loaded runner) never appears,
+                # and the loop ran out its deadline. Poll from a fresh one.
+                await observer.rollback()
                 if blocked:
                     break
                 if asyncio.get_running_loop().time() >= deadline:

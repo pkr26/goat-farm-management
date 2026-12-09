@@ -7,7 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { PawPrint, Search, SearchX } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "@/lib/toast";
 import { z } from "zod";
@@ -18,6 +18,7 @@ import {
 } from "@/api/generated/endpoints";
 import {
   AnimalCreateInBirthType,
+  AnimalCreateInCoatColor,
   AnimalCreateInCurrentBucket,
   AnimalCreateInSex,
   AnimalCreateInSource,
@@ -82,6 +83,11 @@ import { useSingleFlight } from "@/lib/use-single-flight";
 import { MAX_PAGE_OFFSET } from "@/lib/use-url-state";
 
 const ALL = "ALL";
+/** ui-bug-06: a bare /animals is the herd on the farm today. Sold, dead and
+ * culled goats keep their last pen, so an all-statuses default filled the pen
+ * rows (and the header count) with goats that have left. ?status=ALL still
+ * lists every status, for audits. */
+const DEFAULT_STATUS: string = ListAnimalsApiAnimalsGetStatus.ACTIVE;
 const PAGE_SIZE = 50;
 /** Mirrors backend/app/api/animals.py `q: Query(max_length=60)`. */
 const MAX_TAG_SEARCH = 60;
@@ -109,6 +115,25 @@ const WORKFLOW_ONLY_INITIAL_BUCKETS = new Set<string>([
 ]);
 const HISTORICAL_IMPORT_BUCKETS = BUCKETS.filter(
   (bucket) => !WORKFLOW_ONLY_INITIAL_BUCKETS.has(bucket),
+);
+/** animals-01: the Source select is an entry mode. PURCHASED is a new
+ * purchase (one-head batch, 45-day quarantine); the owner-only "already on
+ * the farm" modes are historical imports into a chosen bucket: BORN, and
+ * this client-only value, submitted as PURCHASED with the import reason. */
+const EXISTING_PURCHASED = "EXISTING_PURCHASED";
+const ENTRY_MODES = [
+  AnimalCreateInSource.PURCHASED,
+  EXISTING_PURCHASED,
+  AnimalCreateInSource.BORN,
+] as const;
+type EntryMode = (typeof ENTRY_MODES)[number];
+const isExistingMode = (mode: string) =>
+  mode === EXISTING_PURCHASED || mode === AnimalCreateInSource.BORN;
+/** A goat already on the farm never starts in QUARANTINE: an import owns no
+ * purchase batch, so no protocol or release duty would ever run for it (and
+ * the server refuses a born-on-farm one there). */
+const EXISTING_ANIMAL_BUCKETS = HISTORICAL_IMPORT_BUCKETS.filter(
+  (bucket) => bucket !== AnimalCreateInCurrentBucket.QUARANTINE,
 );
 // BUCKET_REQUIRED_SEX / bucketAllowsSex live in @/lib/bucket-sex, shared with
 // the animal profile's move dialog.
@@ -197,8 +222,10 @@ export const createAnimalSchema = (
     tag_number: z.string().max(MAX_ANIMAL_TAG_LENGTH).optional().or(z.literal("")),
     name: z.string().max(80).optional(),
     sex: z.enum([AnimalCreateInSex.M, AnimalCreateInSex.F]),
-    source: z.enum([AnimalCreateInSource.BORN, AnimalCreateInSource.PURCHASED]),
-    current_bucket: z.enum(BUCKETS as [string, ...string[]]),
+    source: z.enum(ENTRY_MODES),
+    // "" until the owner chooses one in an "already on the farm" mode; a new
+    // purchase always enters QUARANTINE.
+    current_bucket: z.enum(["", ...BUCKETS] as [string, ...string[]]),
     breed: z.string().max(60).optional(),
     // Phenotype descriptors (optional API contract: coat_color / horned).
     // The "" sentinel means "not recorded" and is stripped before submit, so
@@ -277,8 +304,36 @@ export const createAnimalSchema = (
         message: t("animals.validation.weightDateNeedsWeight"),
       });
     }
-    if (values.source !== AnimalCreateInSource.BORN) return;
+    if (!isExistingMode(values.source)) return;
 
+    // Both "already on the farm" modes: the owner chooses the bucket the
+    // goat is in, never QUARANTINE (animals-01).
+    if (values.current_bucket === "") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["current_bucket"],
+        message: t("animals.validation.chooseBucket"),
+      });
+    } else if (values.current_bucket === AnimalCreateInCurrentBucket.QUARANTINE) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["current_bucket"],
+        message: t("animals.validation.existingNoQuarantine"),
+      });
+    }
+    if (
+      values.source === EXISTING_PURCHASED &&
+      values.purchase_price !== undefined &&
+      !values.purchase_date
+    ) {
+      // Mirrors the server: a historical price books its expense on the
+      // purchase date, which it therefore needs.
+      ctx.addIssue({
+        code: "custom",
+        path: ["purchase_date"],
+        message: t("animals.validation.historicalPriceNeedsDate"),
+      });
+    }
     if (!bucketAllowsSex(values.current_bucket, values.sex)) {
       const requiredSex = BUCKET_REQUIRED_SEX[values.current_bucket];
       ctx.addIssue({
@@ -347,6 +402,26 @@ export const createAnimalSchema = (
 type CreateInput = z.input<ReturnType<typeof createAnimalSchema>>;
 type CreateValues = z.output<ReturnType<typeof createAnimalSchema>>;
 
+/** Every native (register) input of the create dialog, blank. Breed is
+ * deliberately empty too: the species default shows in the placeholder and
+ * is applied on submit — a prefilled value reads as user input and gets
+ * saved without a second look. */
+const BLANK_NATIVE_INPUTS = {
+  tag_number: "",
+  name: "",
+  breed: "",
+  date_of_birth: "",
+  estimated_dob: "",
+  birth_weight: "",
+  weight_kg: "",
+  weight_date: "",
+  purchase_date: "",
+  purchase_price: "",
+  seller_name: "",
+  historical_import_reason: "",
+  notes: "",
+} satisfies Partial<CreateInput>;
+
 const emptyToNull = (v: string | undefined) => (v ? v : null);
 
 function pageFromSearchParams(searchParams: URLSearchParams): number {
@@ -359,8 +434,9 @@ function pageFromSearchParams(searchParams: URLSearchParams): number {
 }
 
 // URL filter values are attacker-controlled: validate each against the
-// generated enum and fall back to ALL, never forwarding a hostile link's
-// garbage into a guaranteed-422 request (the finance ledger's pattern).
+// generated enum and fall back to the filter's default (ALL, or ACTIVE for
+// the status), never forwarding a hostile link's garbage into a
+// guaranteed-422 request (the finance ledger's pattern).
 function bucketFromSearchParams(searchParams: URLSearchParams): string {
   const raw = searchParams.get("bucket");
   const values = Object.values(ListAnimalsApiAnimalsGetBucket) as string[];
@@ -373,10 +449,13 @@ function sexFromSearchParams(searchParams: URLSearchParams): string {
   return raw && values.includes(raw) ? raw : ALL;
 }
 
+/** No status (or an invented one) is the active herd; `status=ALL` is the
+ * explicit every-status view. */
 function statusFromSearchParams(searchParams: URLSearchParams): string {
   const raw = searchParams.get("status");
+  if (raw === ALL) return ALL;
   const values = Object.values(ListAnimalsApiAnimalsGetStatus) as string[];
-  return raw && values.includes(raw) ? raw : ALL;
+  return raw && values.includes(raw) ? raw : DEFAULT_STATUS;
 }
 
 function animalListUrl({
@@ -403,7 +482,8 @@ function animalListUrl({
   };
   setFilter("bucket", bucket, ALL);
   setFilter("sex", sex, ALL);
-  setFilter("status", status, ALL);
+  // The default status stays out of the URL; ALL is written as status=ALL.
+  setFilter("status", status, DEFAULT_STATUS);
   setFilter("q", q.trim(), "");
   // `page` is the canonical browser state; the API offset is derived from it.
   params.delete("offset");
@@ -423,6 +503,7 @@ function CreateAnimalDialog({
   isOwner,
   canManagePurchases,
   startOpen = false,
+  startExisting = false,
 }: {
   onCreated: () => void;
   isOwner: boolean;
@@ -430,6 +511,9 @@ function CreateAnimalDialog({
    * gates on purchases.manage (owners always hold it). */
   canManagePurchases: boolean;
   startOpen?: boolean;
+  /** ?mode=existing (the dashboard's first step): an owner starts in
+   * "Already on the farm – bought earlier"; anyone else ignores it. */
+  startExisting?: boolean;
 }) {
   const [open, setOpen] = useState(startOpen);
   const createMut = useCreateAnimalApiAnimalsPost();
@@ -451,12 +535,30 @@ function CreateAnimalDialog({
     [language, t, vocabulary],
   );
   const schema = useMemo(() => createAnimalSchema(t, vocabulary, nouns), [t, vocabulary, nouns]);
+  // The dialog's fresh state, frozen at mount. Every native input is named:
+  // react-hook-form's reset(values) leaves the DOM value of an omitted
+  // registered input in place.
+  const [freshValues] = useState<CreateInput>(() => {
+    const initialMode: EntryMode =
+      startExisting && isOwner ? EXISTING_PURCHASED : AnimalCreateInSource.PURCHASED;
+    return {
+      ...BLANK_NATIVE_INPUTS,
+      sex: AnimalCreateInSex.F,
+      source: initialMode,
+      // A new purchase enters QUARANTINE; an "already on the farm" mode
+      // starts with no bucket, so the owner must choose one.
+      current_bucket:
+        initialMode === AnimalCreateInSource.PURCHASED ? AnimalCreateInCurrentBucket.QUARANTINE : "",
+    };
+  });
   const {
     register,
     handleSubmit,
     control,
     reset,
     setValue,
+    getValues,
+    setFocus,
     formState: { errors, isSubmitting },
   } = useForm<CreateInput, unknown, CreateValues>({
     resolver: zodResolver(schema),
@@ -464,15 +566,7 @@ function CreateAnimalDialog({
     // inputs prevents a value entered under one source from being submitted
     // after the operator switches to the other source.
     shouldUnregister: true,
-    defaultValues: {
-      sex: AnimalCreateInSex.F,
-      source: AnimalCreateInSource.PURCHASED,
-      current_bucket: AnimalCreateInCurrentBucket.QUARANTINE,
-      // Deliberately empty: the species default shows in the placeholder and
-      // is applied on submit — a prefilled value reads as user input and gets
-      // saved without a second look.
-      breed: "",
-    },
+    defaultValues: freshValues,
   });
   const source = useWatch({ control, name: "source" });
   const sex = useWatch({ control, name: "sex" });
@@ -482,7 +576,10 @@ function CreateAnimalDialog({
   const sourceItems: Record<string, string> = {
     [AnimalCreateInSource.BORN]: t("animals.create.sourceBorn"),
     [AnimalCreateInSource.PURCHASED]: t("animals.create.sourcePurchased"),
+    [EXISTING_PURCHASED]: t("animals.create.sourceExistingPurchased"),
   };
+  const existingMode = isExistingMode(source);
+  const purchaseMode = source !== AnimalCreateInSource.BORN;
   const coatColorItems: Record<string, string> = {
     "": t("animals.notRecorded"),
     black: t("animals.coatColor.black"),
@@ -497,38 +594,56 @@ function CreateAnimalDialog({
     no: t("common.no"),
   };
 
+  // A new purchase enters QUARANTINE. Any change of mode clears the bucket
+  // of an "already on the farm" mode, so the purchase default (or another
+  // mode's choice) is never carried into an import (animals-01).
   useEffect(() => {
     if (source === AnimalCreateInSource.PURCHASED) {
       setValue("current_bucket", AnimalCreateInCurrentBucket.QUARANTINE, {
         shouldValidate: true,
       });
+    } else {
+      setValue("current_bucket", "");
     }
   }, [setValue, source]);
 
+  // A sex change that makes the chosen bucket illegal clears it.
   useEffect(() => {
-    if (!isOwner && source === AnimalCreateInSource.BORN) {
+    if (!isExistingMode(getValues("source"))) return;
+    const chosen = getValues("current_bucket");
+    if (chosen && !bucketAllowsSex(chosen, sex)) setValue("current_bucket", "");
+  }, [getValues, setValue, sex]);
+
+  useEffect(() => {
+    if (!isOwner && isExistingMode(source)) {
       setValue("source", AnimalCreateInSource.PURCHASED, { shouldValidate: true });
     }
   }, [isOwner, setValue, source]);
 
-  async function onSubmit(values: CreateValues) {
+  async function onSubmit(values: CreateValues, addAnother = false) {
     await createFlight.run(async () => {
       const farmScope = captureFarmScope();
+      const existing = isExistingMode(values.source);
       try {
         await createMut.mutateAsync({
           data: {
             tag_number: values.tag_number?.trim() || undefined,
             name: values.name?.trim() || null,
             sex: values.sex,
-            source: values.source,
-            current_bucket:
-              values.source === AnimalCreateInSource.PURCHASED
-                ? AnimalCreateInCurrentBucket.QUARANTINE
-                : (values.current_bucket as AnimalCreateInCurrentBucket),
+            // The entry mode maps to the wire's source + import reason.
+            source:
+              values.source === AnimalCreateInSource.BORN
+                ? AnimalCreateInSource.BORN
+                : AnimalCreateInSource.PURCHASED,
+            current_bucket: existing
+              ? (values.current_bucket as AnimalCreateInCurrentBucket)
+              : AnimalCreateInCurrentBucket.QUARANTINE,
             breed: values.breed?.trim() || vocabulary.defaultBreed,
             // Only sent when the operator actually recorded them: a backend
             // that predates the phenotype contract would 422 the unknown keys.
-            ...(values.coat_color ? { coat_color: values.coat_color } : {}),
+            ...(values.coat_color
+              ? { coat_color: values.coat_color as AnimalCreateInCoatColor }
+              : {}),
             ...(values.horned === "yes"
               ? { horned: true }
               : values.horned === "no"
@@ -544,32 +659,47 @@ function CreateAnimalDialog({
             weight_kg: values.weight_kg ?? null,
             weight_date: emptyToNull(values.weight_date),
             notes: values.notes?.trim() || null,
-            historical_import_reason:
-              values.source === AnimalCreateInSource.BORN
-                ? values.historical_import_reason.trim() || null
-                : null,
-            // The generated client lags the optional phenotype contract.
-          } as AnimalCreateIn & { coat_color?: string; horned?: boolean },
+            historical_import_reason: existing
+              ? values.historical_import_reason.trim() || null
+              : null,
+          } satisfies AnimalCreateIn,
         });
         // The write landed on the farm it was aimed at; a switch since then
         // means this continuation belongs to the previous farm's UI.
         if (!farmScope()) return;
         toast.success(t("animals.toast.added"));
-        reset();
-        setOpen(false);
+        if (addAnother) {
+          // Bulk onboarding: the next goat keeps the mode, sex, bucket,
+          // reason, seller and purchase date; everything about the goat
+          // itself starts blank. A plain save or Cancel later returns the
+          // dialog to its fresh state.
+          reset({
+            ...BLANK_NATIVE_INPUTS,
+            sex: values.sex as AnimalCreateInSex,
+            source: values.source,
+            current_bucket: values.current_bucket,
+            historical_import_reason: values.historical_import_reason,
+            seller_name: values.seller_name ?? "",
+            purchase_date: values.purchase_date ?? "",
+          });
+          setFocus("tag_number");
+        } else {
+          reset(freshValues);
+          setOpen(false);
+        }
         onCreated();
       } catch (err) {
         if (!farmScope()) return;
         toast.error(
           err instanceof ApiError
-            ? mapServerError(t, err.detail, err.status, err.code)
+            ? mapServerError(t, err.detail, err.status, err.code, err)
             : t("common.somethingWentWrong"),
         );
       }
     });
   }
 
-  const showBreedingEntryHint = source === AnimalCreateInSource.BORN && currentBucket === AnimalCreateInCurrentBucket.BREEDING;
+  const showBreedingEntryHint = existingMode && currentBucket === AnimalCreateInCurrentBucket.BREEDING;
 
   const cancelBusy = isSubmitting || createFlight.pending;
 
@@ -582,7 +712,7 @@ function CreateAnimalDialog({
         <DialogHeader>
           <DialogTitle>{t("animals.create.title")}</DialogTitle>
         </DialogHeader>
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-3" noValidate>
+        <form onSubmit={handleSubmit((values) => onSubmit(values))} className="space-y-3" noValidate>
           <fieldset disabled={isSubmitting || createFlight.pending} className="contents">
           {/* Phones stack single-column: two forced columns squeezed a
            * date input and a select into ~160px slivers. */}
@@ -666,6 +796,11 @@ function CreateAnimalDialog({
                         </SelectItem>
                       )}
                       {isOwner && (
+                        <SelectItem value={EXISTING_PURCHASED}>
+                          {t("animals.create.sourceExistingPurchased")}
+                        </SelectItem>
+                      )}
+                      {isOwner && (
                         <SelectItem value={AnimalCreateInSource.BORN}>
                           {t("animals.create.sourceBorn")}
                         </SelectItem>
@@ -697,17 +832,22 @@ function CreateAnimalDialog({
                   control={control}
                   name="current_bucket"
                   render={({ field }) => (
-                    <Select value={field.value} onValueChange={field.onChange} items={bucketItems(language)}>
+                    <Select
+                      value={field.value || null}
+                      onValueChange={field.onChange}
+                      items={bucketItems(language)}
+                    >
                       <SelectTrigger
                         id="animal-bucket"
+                        data-testid="create-bucket"
                         className="w-full"
                         aria-invalid={Boolean(errors.current_bucket) || undefined}
                         aria-describedby={errors.current_bucket ? "create-bucket-error" : undefined}
                       >
-                        <SelectValue />
+                        <SelectValue placeholder={t("animals.create.chooseBucket")} />
                       </SelectTrigger>
                       <SelectContent>
-                        {HISTORICAL_IMPORT_BUCKETS.filter((b) => bucketAllowsSex(b, sex)).map(
+                        {EXISTING_ANIMAL_BUCKETS.filter((b) => bucketAllowsSex(b, sex)).map(
                           (b) => (
                             <SelectItem key={b} value={b}>
                               {bucketLabel(b, language)}
@@ -842,30 +982,37 @@ function CreateAnimalDialog({
                 <p id="create-estimated-dob-error" role="alert" className="text-sm text-destructive">{errors.estimated_dob.message}</p>
               )}
             </div>
+            {existingMode && (
+              <div className="col-span-2 space-y-1.5 rounded-lg border p-3">
+                <p className="text-sm text-muted-foreground">
+                  {source === AnimalCreateInSource.BORN
+                    ? t("animals.create.historicalNote", {
+                        parturition:
+                          language === "en" ? vocabulary.parturition : t("simulation.token.litter"),
+                      })
+                    : t("animals.create.existingPurchasedNote")}
+                </p>
+                <p data-testid="create-recent-purchase-hint" className="text-xs text-muted-foreground">
+                  {t("animals.create.recentPurchaseHint")}
+                </p>
+                <Label htmlFor="historical_import_reason">{t("animals.create.importReasonLabel")}</Label>
+                <Textarea
+                  id="historical_import_reason"
+                  rows={2}
+                  maxLength={255}
+                  aria-invalid={Boolean(errors.historical_import_reason) || undefined}
+                  aria-describedby={errors.historical_import_reason ? "create-historical-reason-error" : undefined}
+                  {...register("historical_import_reason")}
+                />
+                {errors.historical_import_reason && (
+                  <p id="create-historical-reason-error" role="alert" className="text-sm text-destructive">
+                    {errors.historical_import_reason.message}
+                  </p>
+                )}
+              </div>
+            )}
             {source === AnimalCreateInSource.BORN && (
               <>
-                <div className="col-span-2 space-y-1.5 rounded-lg border p-3">
-                  <p className="text-sm text-muted-foreground">
-                    {t("animals.create.historicalNote", {
-                      parturition:
-                        language === "en" ? vocabulary.parturition : t("simulation.token.litter"),
-                    })}
-                  </p>
-                  <Label htmlFor="historical_import_reason">{t("animals.create.importReasonLabel")}</Label>
-                  <Textarea
-                    id="historical_import_reason"
-                    rows={2}
-                    maxLength={255}
-                    aria-invalid={Boolean(errors.historical_import_reason) || undefined}
-                    aria-describedby={errors.historical_import_reason ? "create-historical-reason-error" : undefined}
-                    {...register("historical_import_reason")}
-                  />
-                  {errors.historical_import_reason && (
-                    <p id="create-historical-reason-error" role="alert" className="text-sm text-destructive">
-                      {errors.historical_import_reason.message}
-                    </p>
-                  )}
-                </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="animal-birth-type">{t("animals.create.birthType")}</Label>
                   <Controller
@@ -931,7 +1078,7 @@ function CreateAnimalDialog({
                 <p id="create-weight-error" role="alert" className="text-sm text-destructive">{errors.weight_kg.message}</p>
               )}
             </div>
-            {source === AnimalCreateInSource.BORN && (
+            {existingMode && (
               <div className="space-y-1.5">
                 <Label htmlFor="weight_date">{t("animals.create.entryWeightDate")}</Label>
                 <Input
@@ -949,7 +1096,7 @@ function CreateAnimalDialog({
             )}
           </div>
 
-          {source === AnimalCreateInSource.PURCHASED && (
+          {purchaseMode && (
             <div className="grid gap-3 rounded-lg border p-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="purchase_date">{t("animals.create.purchaseDate")}</Label>
@@ -995,6 +1142,14 @@ function CreateAnimalDialog({
                   </p>
                 )}
               </div>
+              {source === EXISTING_PURCHASED && (
+                <p
+                  data-testid="create-historical-expense-hint"
+                  className="col-span-2 text-xs text-muted-foreground"
+                >
+                  {t("animals.create.historicalExpenseHint")}
+                </p>
+              )}
             </div>
           )}
 
@@ -1018,11 +1173,20 @@ function CreateAnimalDialog({
               variant="outline"
               disabled={cancelBusy}
               onClick={() => {
-                reset();
+                reset(freshValues);
                 setOpen(false);
               }}
             >
               {t("common.cancel")}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              data-testid="create-save-add-another"
+              disabled={isSubmitting || createFlight.pending || (!canManagePurchases && !isOwner)}
+              onClick={() => void handleSubmit((values) => onSubmit(values, true))()}
+            >
+              {t("animals.create.saveAndAddAnother")}
             </Button>
             <Button
               type="submit"
@@ -1077,8 +1241,9 @@ function AnimalsPageContent({ perms }: { perms: PermissionsState }) {
     new Map(),
   );
   const [page, setPage] = useState(() => pageFromSearchParams(searchParams));
-  /** Client-side sort of the fetched page — the API's recency order is the
-   * default; clicking a header sorts what you can see. */
+  /** Client-side sort of the fetched rows — the API's pen/tag order is the
+   * default. It runs only while those rows are the whole list (ui-bug-06):
+   * see `sortAvailable` below. */
   type SortColumn = "tag" | "age" | "weight";
   const [sortState, setSortState] = useState<{
     column: SortColumn;
@@ -1215,6 +1380,11 @@ function AnimalsPageContent({ perms }: { perms: PermissionsState }) {
   // i.e. before CreateAnimalDialog is ever mounted, so reading the live
   // params at render time loses the /animals/new deep link on a cold load.
   const [openFromUrl] = useState(() => searchParams.get("new") === "1");
+  // animals-01: ?mode=existing (the owner's first welcome step) opens the
+  // dialog in "Already on the farm – bought earlier"; latched like new=1.
+  const [existingFromUrl] = useState(
+    () => searchParams.get("new") === "1" && searchParams.get("mode") === "existing",
+  );
   const newParamStripPending = useRef(false);
   useEffect(() => {
     const params = new URLSearchParams(paramsKey);
@@ -1228,6 +1398,7 @@ function AnimalsPageContent({ perms }: { perms: PermissionsState }) {
     if (newParamStripPending.current) return;
     newParamStripPending.current = true;
     params.delete("new");
+    params.delete("mode");
     const rest = params.toString();
     replaceListUrl(rest ? `${pathname}?${rest}` : pathname);
   }, [paramsKey, pathname, replaceListUrl]);
@@ -1280,9 +1451,13 @@ function AnimalsPageContent({ perms }: { perms: PermissionsState }) {
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const pageOutOfRange = payload !== undefined && page > totalPages;
   /** Distinguishes "herd is empty" (offer the first entry) from "filters
-   * exclude everything" (offer to clear them). */
+   * exclude everything" (offer to clear them). The default status (ACTIVE) is
+   * not a filter: clearing filters returns to it. */
   const filtersActive =
-    bucket !== ALL || sex !== ALL || status !== ALL || debouncedQ.trim() !== "";
+    bucket !== ALL ||
+    sex !== ALL ||
+    status !== DEFAULT_STATUS ||
+    debouncedQ.trim() !== "";
 
   useEffect(() => {
     if (!query.isFetching) pageNavigationPending.current = false;
@@ -1341,7 +1516,7 @@ function AnimalsPageContent({ perms }: { perms: PermissionsState }) {
   function clearFilters() {
     setBucket(ALL);
     setSex(ALL);
-    setStatus(ALL);
+    setStatus(DEFAULT_STATUS);
     setQ("");
     setDebouncedQ("");
     setPage(1);
@@ -1350,7 +1525,7 @@ function AnimalsPageContent({ perms }: { perms: PermissionsState }) {
       paramsKey,
       bucket: ALL,
       sex: ALL,
-      status: ALL,
+      status: DEFAULT_STATUS,
       q: "",
       page: 1,
     };
@@ -1401,8 +1576,15 @@ function AnimalsPageContent({ perms }: { perms: PermissionsState }) {
 
 
   const dataLoading = query.isLoading || searchPending || pageOutOfRange;
-  const sort = sortState;
+  /** ui-bug-06: the sort runs in the browser over the rows on screen. When
+   * the result spans pages it would rank page 1 only (page 1's heaviest males
+   * are not the herd's), so the headers stand down with a hint to filter
+   * first. A chosen sort is kept and resumes once the list fits again. */
+  const sortAvailable = total <= PAGE_SIZE;
+  const sortHintId = useId();
+  const sort = sortAvailable ? sortState : null;
   const toggleSort = (column: string) => {
+    if (!sortAvailable) return;
     setSortState((prev) =>
       prev?.column === column
         ? prev.direction === "asc"
@@ -1440,6 +1622,7 @@ function AnimalsPageContent({ perms }: { perms: PermissionsState }) {
               isOwner={isOwner}
               canManagePurchases={can("purchases.manage")}
               startOpen={openFromUrl}
+              startExisting={existingFromUrl}
             />
           )
         }
@@ -1546,11 +1729,25 @@ function AnimalsPageContent({ perms }: { perms: PermissionsState }) {
             <Button type="button" variant="outline" size="sm" onClick={clearFilters}>
               {t("animals.empty.clearFilters")}
             </Button>
+            {/* ui-bug-06: the default hides sold, dead and culled goats, so a
+             * search for a goat that has left finds nothing here. Widening
+             * to every status keeps the search and the other filters. */}
+            {status === DEFAULT_STATUS && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                data-testid="animals-empty-all-statuses"
+                onClick={() => changeFilter("status", ALL)}
+              >
+                {t("animals.filter.allStatuses")}
+              </Button>
+            )}
           </EmptyState>
         ) : (
           <EmptyState
             icon={PawPrint}
-            title={t("animals.empty.noneTitle")}
+            title={t("animals.empty.noneActive")}
             description={t("animals.empty.noneDescription")}
           >
             {can("animals.create") && (
@@ -1561,16 +1758,29 @@ function AnimalsPageContent({ perms }: { perms: PermissionsState }) {
                 {t("animals.empty.addAnimal")}
               </Link>
             )}
+            {/* animals-fu-02: with no filter chosen the list is the default
+             * status (ACTIVE): the goats on the farm now. A farm whose goats
+             * have all been sold, died or culled keeps them one tap away. */}
+            {status === DEFAULT_STATUS && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                data-testid="animals-empty-all-statuses"
+                onClick={() => changeFilter("status", ALL)}
+              >
+                {t("animals.filter.allStatuses")}
+              </Button>
+            )}
           </EmptyState>
         )
       ) : (
         <DataTableCard
           title={t("animals.list.title")}
           description={
-            (payload.total === 1
+            payload.total === 1
               ? t("animals.list.description_one", { count: payload.total })
-              : t("animals.list.description_many", { count: payload.total })) +
-            (sort ? t("animals.list.sortedSuffix") : "")
+              : t("animals.list.description_many", { count: payload.total })
           }
         >
           {/* Below md the 8-column table becomes a card per animal — panning
@@ -1585,9 +1795,16 @@ function AnimalsPageContent({ perms }: { perms: PermissionsState }) {
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-medium" dir="auto">{a.tag_number}</span>
-                  <StatusBadge status={a.status}>
-                    {enumLabel("status", a.status, language)}
-                  </StatusBadge>
+                  <span className="inline-flex flex-wrap items-center justify-end gap-1">
+                    {a.sex === "M" && a.retain_as_sire === true && (
+                      <StatusBadge status="RETAINED_SIRE" data-testid={`retain-as-sire-badge-${a.id}`}>
+                        {t("animals.retainAsSire.badge")}
+                      </StatusBadge>
+                    )}
+                    <StatusBadge status={a.status}>
+                      {enumLabel("status", a.status, language)}
+                    </StatusBadge>
+                  </span>
                 </div>
                 {a.name && <p className="text-sm text-muted-foreground">{a.name}</p>}
                 <p className="mt-1 text-xs text-muted-foreground">
@@ -1604,6 +1821,17 @@ function AnimalsPageContent({ perms }: { perms: PermissionsState }) {
             ))}
           </div>
           <div className="hidden md:block">
+            {/* The phone cards have no sort controls, so the hint lives with
+             * the table's headers. */}
+            {!sortAvailable && (
+              <p
+                id={sortHintId}
+                data-testid="animals-sort-hint"
+                className="mb-2 text-sm text-muted-foreground"
+              >
+                {t("animals.list.sortNeedsOnePage")}
+              </p>
+            )}
             <Table className="min-w-[760px]">
               <TableHeader>
                 <TableRow>
@@ -1612,6 +1840,8 @@ function AnimalsPageContent({ perms }: { perms: PermissionsState }) {
                     label={t("animals.list.colTag")}
                     direction={sort?.column === "tag" ? sort.direction : null}
                     onSort={toggleSort}
+                    disabled={!sortAvailable}
+                    disabledReasonId={sortHintId}
                   />
                   <TableHead>{t("animals.list.colName")}</TableHead>
                   <TableHead>{t("animals.list.colSex")}</TableHead>
@@ -1624,6 +1854,8 @@ function AnimalsPageContent({ perms }: { perms: PermissionsState }) {
                     className="text-right"
                     direction={sort?.column === "age" ? sort.direction : null}
                     onSort={toggleSort}
+                    disabled={!sortAvailable}
+                    disabledReasonId={sortHintId}
                   />
                   <SortableTableHead
                     column="weight"
@@ -1631,6 +1863,8 @@ function AnimalsPageContent({ perms }: { perms: PermissionsState }) {
                     className="text-right"
                     direction={sort?.column === "weight" ? sort.direction : null}
                     onSort={toggleSort}
+                    disabled={!sortAvailable}
+                    disabledReasonId={sortHintId}
                   />
                 </TableRow>
               </TableHeader>
@@ -1644,6 +1878,16 @@ function AnimalsPageContent({ perms }: { perms: PermissionsState }) {
                       >
                         <span dir="auto">{a.tag_number}</span>
                       </Link>
+                      {/* decision-7-extras: a male kept for breeding. */}
+                      {a.sex === "M" && a.retain_as_sire === true && (
+                        <StatusBadge
+                          status="RETAINED_SIRE"
+                          className="ms-2"
+                          data-testid={`retain-as-sire-row-badge-${a.id}`}
+                        >
+                          {t("animals.retainAsSire.badge")}
+                        </StatusBadge>
+                      )}
                     </TableCell>
                     <TableCell dir="auto">{a.name ?? "—"}</TableCell>
                     <TableCell>{enumLabel("sex", a.sex, language)}</TableCell>

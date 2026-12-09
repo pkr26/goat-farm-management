@@ -463,9 +463,11 @@ describe("DashboardPage — populated aggregates", () => {
   // REGRESSION — the card spans overdue through +7 days, but the "View"
   // fallback (shown when the viewer lacks breeding.manage) always pointed at
   // ?tab=today, a tab that cannot contain a past- or future-dated duty.
+  // ui-bug-07: the card needs breeding.view, and the fallback is offered only
+  // to a caller whose board holds the vet's scans (tasks.view_all).
   it("sends the ultrasound fallback to the tab that holds the duty", async () => {
     server.use(
-      permissionsHandler(["dashboard.view", "tasks.view"]),
+      permissionsHandler(["dashboard.view", "breeding.view", "tasks.view", "tasks.view_all"]),
       dashboardHandler(
         makePayload({
           ultrasounds_due: [
@@ -706,14 +708,15 @@ describe("DashboardPage — withheld task sections (null sentinels)", () => {
   // the bucket/animal aggregates without animals.view). The sentinel alone
   // must withhold — the permission cache is a separate query and can still
   // say "allowed" for its staleTime window.
+  // ui-bug-07: ultrasounds due is a farm-wide breeding section, no longer
+  // part of the task register, so the API keeps it for a breeding.view holder
+  // without tasks.view.
   const TASKS_WITHHELD: SentinelCapablePayload = {
     ...POPULATED,
     todays_tasks: null,
     todays_tasks_total: null,
     overdue_tasks: null,
     overdue_tasks_total: null,
-    ultrasounds_due: null,
-    ultrasounds_due_total: null,
   };
 
   it("names the tasks access a null task register requires, never 0/empty", async () => {
@@ -727,8 +730,10 @@ describe("DashboardPage — withheld task sections (null sentinels)", () => {
     expect(screen.queryByText("Today's tasks (2)")).not.toBeInTheDocument();
     expect(screen.queryByText("Nothing due today.")).not.toBeInTheDocument();
     expect(screen.queryByText("Vaccinate kids")).not.toBeInTheDocument();
-    expect(screen.getByText("Ultrasounds require tasks access.")).toBeInTheDocument();
-    expect(screen.queryByText("No ultrasounds due.")).not.toBeInTheDocument();
+    // The Ultrasounds card follows breeding access, not the task register.
+    expect(screen.getByText("Ultrasounds due in 7 days (1)")).toBeInTheDocument();
+    expect(screen.getByText("Ultrasound D-101")).toBeInTheDocument();
+    expect(screen.queryByText(/Ultrasounds require/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Overdue tasks/)).not.toBeInTheDocument();
     expect(screen.getByText("Requires tasks access")).toBeInTheDocument();
     // No section may claim a bounded preview of a count it cannot see.
@@ -750,10 +755,14 @@ describe("DashboardPage — withheld task sections (null sentinels)", () => {
     expect(
       await screen.findByText("Bucket counts require animals access."),
     ).toBeInTheDocument();
-    expect(screen.getAllByText("Requires animals access")).toHaveLength(3);
+    // ui-bug-07: Sold too. The API leaves SOLD out of status_totals for the
+    // same animals.view gate that nulls the herd summary, so a null summary
+    // means the sold figure is withheld as well, never a number.
+    expect(screen.getAllByText("Requires animals access")).toHaveLength(4);
     expect(screen.queryByRole("img", { name: /^Distribution:/ })).not.toBeInTheDocument();
-    // status_totals is a lifetime aggregate the API still sends un-nullled.
-    expect(screen.getByText("Sold (all time)")).toBeInTheDocument();
+    const sold = screen.getByText("Sold (all time)").parentElement as HTMLElement;
+    expect(within(sold).getByText("Requires animals access")).toBeInTheDocument();
+    expect(within(sold).queryByText("7")).not.toBeInTheDocument();
   });
 });
 
@@ -858,13 +867,14 @@ describe("DashboardPage — loading, error and permission states", () => {
     expect(screen.getByText("Today's tasks require tasks access.")).toBeInTheDocument();
     expect(screen.queryByText("Nothing due today.")).not.toBeInTheDocument();
     expect(screen.queryByText("Vaccinate kids")).not.toBeInTheDocument();
-    expect(screen.getByText("Ultrasounds require tasks access.")).toBeInTheDocument();
+    // ui-bug-07: the Ultrasounds card is a breeding section.
+    expect(screen.getByText("Ultrasounds require breeding access.")).toBeInTheDocument();
     expect(screen.queryByText("No ultrasounds due.")).not.toBeInTheDocument();
     expect(screen.queryByText(/Overdue tasks/)).not.toBeInTheDocument();
     expect(screen.getByText("Requires tasks access")).toBeInTheDocument();
     // The bucket/animal aggregates are withheld without animals.view: markers,
-    // never a factual 0 or a hollow donut.
-    expect(screen.getAllByText("Requires animals access")).toHaveLength(3);
+    // never a factual 0 or a hollow donut. Sold is one of them (ui-bug-07).
+    expect(screen.getAllByText("Requires animals access")).toHaveLength(4);
     expect(screen.getByText("Bucket counts require animals access.")).toBeInTheDocument();
     expect(screen.queryByRole("img", { name: /^Distribution:/ })).not.toBeInTheDocument();
   });

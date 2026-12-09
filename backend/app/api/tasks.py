@@ -5,10 +5,15 @@ manual duty creation.
 Port of v1 app/routers/tasks.py. Workers see only duties assigned to their
 role or to them personally (the owner sees everything); only the actionable
 awaiting-review queue is farm-wide for tasks.verify holders. Completed
-history remains assignment-scoped. Duties whose completion means recording data (ULTRASOUND,
-KIDDING_DUE, VACCINE, DEWORMING) must be closed through their linked form,
-not the bare complete endpoint. The generated monthly weighing round closes
-only once a weight has been recorded for it (or is skipped with a reason).
+history remains assignment-scoped. A tasks.view_all holder (the Farm Manager,
+duties-03) sees and may close every duty assigned to a role or a worker,
+except on the tablet board (view=worker), which stays their own. A duty
+created by anyone but the owner names a role or a worker that can complete
+it; an unassigned duty is the owner's own to-do. Duties whose completion
+means recording data (ULTRASOUND, KIDDING_DUE, VACCINE, DEWORMING) must be
+closed through their linked form, not the bare complete endpoint. The
+generated monthly weighing round closes only once a weight has been recorded
+for it (or is skipped with a reason).
 """
 
 from datetime import timedelta
@@ -37,7 +42,9 @@ from ..models import (
     User,
     WeightRecord,
 )
+from ..permissions import task_role_codes
 from ..schemas.common import (
+    AWAITS_QUARANTINE_RELEASE_REASON,
     COMMON_ERROR_RESPONSES,
     MAX_INT32_ID,
     MAX_PAGE_OFFSET,
@@ -46,6 +53,10 @@ from ..schemas.common import (
     standing_quota,
 )
 from ..schemas.tasks import (
+    ManualTaskCategoryStr,
+    TaskAssigneeMemberOut,
+    TaskAssigneeRoleOut,
+    TaskAssigneesOut,
     TaskCompleteIn,
     TaskCreateIn,
     TaskOut,
@@ -60,19 +71,31 @@ from ..services import (
     complete_task,
     create_manual_task,
     execute_idempotent,
-    find_live_recurring_successor,
     guard_manual_task_capacity_locked,
     lock_manual_task_queue,
+    recurring_successor_needed,
     reject_task,
     resolve_personal_task_role_fallback,
     skip_task,
     task_scope,
     verify_task,
 )
-from ..services.animals import awaits_batch_release, quarantine_kids_of_batch_clause
+from ..services.animals import (
+    AwaitsQuarantineReleaseError,
+    awaits_batch_release,
+    quarantine_kids_of_batch_clause,
+)
 from ..services.kidding import DEPENDENT_KID_BUCKETS
 from ..utils import today
-from ._shared import TASK_LOADS, task_action_url, task_out, visible_to
+from ._shared import (
+    TASK_LOADS,
+    assignee_label,
+    release_displays,
+    task_action_url,
+    task_out,
+    tasks_out,
+    visible_to,
+)
 
 router = APIRouter(prefix="/api/tasks", tags=["tasks"], responses=COMMON_ERROR_RESPONSES)
 
@@ -98,9 +121,11 @@ FORM_LINKED_TASK_CATEGORIES = frozenset(
 )
 
 # The monthly herd weighing round (services/cadence.py
-# ``monthly_weighing_round``) closes on weights, not on a bare Done: it
+# ``monthly_weighing_round``), and since duties-fu-03 any manual herd-level
+# WEIGHING duty, closes on weights, not on a bare Done: it
 # completes only once the farm holds at least one weight dated from this many
-# days before the round's due date up to today. The lead takes a farm that
+# days before the round's due date up to today (before today instead, for a
+# one-off manual duty closed ahead of its due date). The lead takes a farm that
 # weighs a few days before the sweep issues the round. Skipping with a reason
 # stays open, so a farm with a broken scale closes the round honestly.
 WEIGHING_EVIDENCE_LEAD_DAYS = 7
@@ -110,6 +135,27 @@ WEIGHING_NEEDS_WEIGHTS_DETAIL = (
     "Record the weights first (animal page › Record weight), or skip this round with a reason"
 )
 
+# 400s from POST /api/tasks (duties-03), byte-pinned in the frontend's
+# server-error-phrases.ts (tasks.form.assignmentRequired, .cannotComplete).
+# Anyone but the owner names who does the duty: an unassigned duty is the
+# owner's own to-do, so a manager's used to vanish from his board and reach
+# no worker (be-tasks-2).
+ASSIGNMENT_REQUIRED_DETAIL = "Choose a role or a worker for this duty"
+# A role (or a worker's role) without tasks.view + tasks.complete would get a
+# duty nobody it reaches can close (the read-only Auditor holds no complete).
+CANNOT_COMPLETE_DETAIL = "This role cannot complete duties"
+# What a role needs to see and close a duty.
+DUTY_ASSIGNEE_PERMISSIONS = frozenset({"tasks.view", "tasks.complete"})
+# The categories a manual duty may take (schemas.tasks.ManualTaskCategoryStr).
+MANUAL_TASK_CATEGORIES: tuple[ManualTaskCategoryStr, ...] = ("FEED", "CLEANING", "OTHER")
+
+
+def role_can_complete_duties(role: Role) -> bool:
+    """The role's members can see and close a duty (permission_set is empty
+    for a tombstoned role)."""
+    return role.permission_set() >= DUTY_ASSIGNEE_PERMISSIONS
+
+
 # Display enrichment loads (TASK_LOADS), task_action_url, task_out and
 # visible_to live in `._shared` — single source of truth shared
 # with the dashboard/breeding/kidding/health routers.
@@ -118,8 +164,9 @@ WEIGHING_NEEDS_WEIGHTS_DETAIL = (
 async def _guard_manual_task_capacity_locked(db: AsyncSession, farm: Farm) -> None:
     """Bound outstanding manual duties while the caller holds the Farm lock.
 
-    Creation, verification rejection, and the successor a verification spawns
-    can each add one PENDING manual row.
+    Creation, verification rejection, and the successor a verification of a
+    legacy occurrence (completed before duties-01, with none yet) spawns can
+    each add one PENDING manual row.
     Requiring their shared Farm lock before any Task lock makes the count/update
     invariant concurrency-safe and keeps recurring completion's successor
     insert on the same canonical Farm -> Animal -> Task lock path.
@@ -357,10 +404,11 @@ async def _batch_has_active_animal(db: AsyncSession, farm: Farm, purchase_batch_
 
 
 def _is_herd_weighing_round(task: Task) -> bool:
-    """The generated herd-level weighing round (no animal, no purchase batch)."""
+    """A herd-level weighing duty (no animal, no purchase batch): the monthly
+    round the cadence sweep issues, or a manual one (duties-fu-03). A manual
+    duty weighing one animal is not bound to the farm's weights."""
     return (
-        task.auto_generated
-        and task.category == TaskCategory.WEIGHING.value
+        task.category == TaskCategory.WEIGHING.value
         and task.animal_id is None
         and task.purchase_batch_id is None
     )
@@ -371,18 +419,26 @@ async def _farm_has_round_weights(db: AsyncSession, farm: Farm, task: Task) -> b
 
     The window runs from WEIGHING_EVIDENCE_LEAD_DAYS before the round's due
     date through the farm's today, so an overdue round takes weights recorded
-    after its due date. This is an evidence floor (one weight), not a
-    coverage check. The probe is tenant-scoped by farm_id and lock-free: no
+    after its due date. A one-off manual duty may be closed before its due
+    date (complete() fences only generated and repeating duties), so the
+    window starts from the earlier of the due date and today: a duty weighed
+    ten days early takes the weights of the last WEIGHING_EVIDENCE_LEAD_DAYS
+    instead of an empty window no weight could ever fill. The generated round
+    and repeating occurrences reach this check only once due, where the
+    earlier date is the due date. This is an evidence floor (one weight), not
+    a coverage check. The probe is tenant-scoped by farm_id and lock-free: no
     API route or retention pass deletes a weight record, so one seen here
     stays.
     """
+    farm_today = today(farm.timezone)
+    window_start = min(task.due_date, farm_today) - timedelta(days=WEIGHING_EVIDENCE_LEAD_DAYS)
     probe = (
         await db.execute(
             select(WeightRecord.id)
             .where(
                 WeightRecord.farm_id == farm.id,
-                WeightRecord.date >= task.due_date - timedelta(days=WEIGHING_EVIDENCE_LEAD_DAYS),
-                WeightRecord.date <= today(farm.timezone),
+                WeightRecord.date >= window_start,
+                WeightRecord.date <= farm_today,
             )
             .limit(1)
         )
@@ -432,7 +488,11 @@ async def list_tasks(
     clients. Interactive clients select one tab, while the worker board uses the
     two-page ``worker`` view."""
     now = today(farm.timezone)
-    scoped = await task_scope(db, farm, user)
+    # The tablet board (view=worker) is always the caller's own duties, so a
+    # Farm Manager or Cleaner Manager on the shed tablet never gets the whole
+    # farm's. Every other view is the caller's full scope: the whole team's
+    # duties for a tasks.view_all holder (duties-03).
+    scoped = await task_scope(db, farm, user, perms=None if view == "worker" else perms)
     pending = scoped.where(actionable_pending_task_predicate()).options(*TASK_LOADS)
 
     # Only the actionable review queue is farm-wide for tasks.verify holders.
@@ -594,10 +654,13 @@ async def list_tasks(
                 )
             ).scalars()
         )
+    # animals-fu-01: the pending release duties on these pages name their
+    # pens and exceptions from one batched read of their batches.
+    releases = await release_displays(db, farm, [*today_rows, *overdue_rows, *upcoming_rows])
     return TaskTabsOut(
-        today=[task_out(t) for t in today_rows],
-        overdue=[task_out(t) for t in overdue_rows],
-        upcoming=[task_out(t) for t in upcoming_rows],
+        today=[task_out(t, releases.get(t.id)) for t in today_rows],
+        overdue=[task_out(t, releases.get(t.id)) for t in overdue_rows],
+        upcoming=[task_out(t, releases.get(t.id)) for t in upcoming_rows],
         awaiting=[task_out(t) for t in awaiting],
         completed=[task_out(t) for t in completed],
         today_total=today_total,
@@ -615,25 +678,102 @@ async def list_tasks(
     )
 
 
+@router.get("/assignees")
+async def list_task_assignees(
+    db: DbSession,
+    farm: CurrentFarm,
+    _perms: CREATE,
+) -> TaskAssigneesOut:
+    """Who a new duty can be given to: the New-duty dialog's directory.
+
+    Declared before GET /{task_id}, so 'assignees' is never read as an id.
+    Every tasks.create holder reads it: the Farm Manager creates duties but
+    holds no team.manage, and GET /api/team (which carries emails and
+    credentials state) is behind team.manage. Live roles come with whether
+    their members can complete duties; members are the active workers of a
+    live role on a live account, named by assignee_label, never by email or
+    phone. category_roles names the role a generated duty of each manual
+    category routes to (TASK_CATEGORY_ROLE_MAP), for the dialog to preselect.
+    """
+    roles = list(
+        (
+            await db.execute(
+                select(Role)
+                .where(Role.farm_id == farm.id, Role.deleted_at.is_(None))
+                .order_by(Role.name, Role.id)
+            )
+        ).scalars()
+    )
+    member_rows = (
+        await db.execute(
+            select(User, FarmMembership.role_id, Role.name)
+            .join(FarmMembership, FarmMembership.user_id == User.id)
+            .join(Role, Role.id == FarmMembership.role_id)
+            .where(
+                FarmMembership.farm_id == farm.id,
+                FarmMembership.is_active.is_(True),
+                User.deleted_at.is_(None),
+                Role.farm_id == farm.id,
+                Role.deleted_at.is_(None),
+            )
+            .order_by(User.name.asc().nulls_last(), User.id)
+        )
+    ).all()
+    completing_by_code = {
+        role.code: role.id for role in roles if role.code and role_can_complete_duties(role)
+    }
+    category_roles: dict[str, int] = {}
+    for category in MANUAL_TASK_CATEGORIES:
+        for code in task_role_codes(category):
+            if code in completing_by_code:
+                category_roles[category] = completing_by_code[code]
+                break
+    return TaskAssigneesOut(
+        roles=[
+            TaskAssigneeRoleOut(
+                id=role.id,
+                name=role.name,
+                code=role.code,
+                can_complete=role_can_complete_duties(role),
+            )
+            for role in roles
+        ],
+        members=[
+            TaskAssigneeMemberOut(
+                user_id=member.id,
+                label=assignee_label(member) or f"Worker #{member.id}",
+                role_id=member_role_id,
+                role_name=role_name,
+            )
+            for member, member_role_id, role_name in member_rows
+        ],
+        category_roles=category_roles,
+    )
+
+
 @router.get("/{task_id}")
 async def get_task(
     task_id: int,
     db: DbSession,
     user: CurrentUser,
     farm: CurrentFarm,
-    _perms: VIEW,
+    perms: VIEW,
 ) -> TaskOut:
-    """Resolve one visible farm task independently of bounded tab pages."""
+    """Resolve one visible farm task independently of bounded tab pages.
+
+    A tasks.view_all holder resolves any team duty (duties-03): the deep link
+    the board and the health form follow."""
     if not 1 <= task_id <= MAX_INT32_ID:
         raise HTTPException(status_code=404, detail="Task not found")
-    scoped = (await task_scope(db, farm, user)).options(*TASK_LOADS)
+    scoped = (await task_scope(db, farm, user, perms=perms)).options(*TASK_LOADS)
     task = (await db.execute(scoped.where(Task.id == task_id))).scalar_one_or_none()
     if task is None:
         # Missing, cross-farm and assignment-inaccessible tasks deliberately
         # share one response: a deep link only resolves data already visible
         # to this caller's tasks scope.
         raise HTTPException(status_code=404, detail="Task not found")
-    return task_out(task)
+    (out,) = await tasks_out(db, farm, [task])
+    return out
 
 
 @router.post("", status_code=201)
@@ -651,13 +791,23 @@ async def create_task(
     Assignment is operational state, not optional enrichment.  Silently
     dropping an invalid worker or role leaves an apparently successful duty
     visible only to the owner, so reject stale, inactive, and cross-farm
-    references instead.
+    references instead. For the same reason (duties-03) anyone but the owner
+    names a role or a worker (400 otherwise; GET /api/tasks/assignees lists
+    them), and the role, or the worker's role, must hold tasks.view and
+    tasks.complete, so no duty reaches only people who cannot close it. An
+    unassigned duty is the owner's own to-do.
     """
 
     async def mutate() -> TaskOut:
         title = payload.title.strip()
         if not title:
             raise HTTPException(status_code=400, detail="Title is required")
+        if (
+            payload.assigned_role_id is None
+            and payload.assigned_user_id is None
+            and farm.owner_id != user.id
+        ):
+            raise HTTPException(status_code=400, detail=ASSIGNMENT_REQUIRED_DETAIL)
         # Every distinct-key creation takes the farm row before counting. Two
         # requests at the boundary cannot both observe the final free slot.
         await _guard_manual_task_capacity_locked(db, farm)
@@ -732,6 +882,7 @@ async def create_task(
             worker_membership.role_id if worker_membership is not None else None
         )
         role_id = None
+        role: Role | None = None
         if effective_role_id is not None:
             role = (
                 (
@@ -766,6 +917,13 @@ async def create_task(
                 status_code=400,
                 detail="Assigned worker does not hold the assigned role",
             )
+        # The role is held FOR SHARE above, so a concurrent edit of its
+        # permissions serializes with this check. A worker with no role at all
+        # holds no permission either.
+        if (role is not None and not role_can_complete_duties(role)) or (
+            worker_membership is not None and role is None
+        ):
+            raise HTTPException(status_code=400, detail=CANNOT_COMPLETE_DETAIL)
 
         try:
             task = await create_manual_task(
@@ -839,7 +997,9 @@ async def complete(
         except ValueError as exc:
             await db.rollback()
             raise lifecycle_conflict(detail=str(exc)) from None
-        if not await visible_to(db, task, user, farm, membership, lock_assignee=True):
+        # A tasks.view_all holder may close a team duty (duties-03) and is
+        # recorded as the one who did it, as the owner is.
+        if not await visible_to(db, task, user, farm, membership, perms=perms, lock_assignee=True):
             raise HTTPException(status_code=403, detail="This duty is not assigned to you")
         # Form-linked duties (see task_action_url) must be closed via their
         # form — a bare call would skip recording the ultrasound/kidding/health
@@ -859,10 +1019,12 @@ async def complete(
             farm.timezone
         ):
             raise lifecycle_conflict(detail="This duty is not due yet")
-        # The herd weighing round records weights: a bare Done with none
+        # A herd weighing duty records weights: a bare Done with none
         # recorded would close it with weight_records unchanged, so rations,
         # the 22 kg doeling and 24 kg sale lines keep reading old weights.
         # Skip (with a reason) remains the honest close when it cannot be done.
+        # The tablet answers this refusal with its own sentence (hand the
+        # weigh sheet to the manager), since it has no animal pages.
         if _is_herd_weighing_round(task) and not await _farm_has_round_weights(db, farm, task):
             raise lifecycle_conflict(detail=WEIGHING_NEEDS_WEIGHTS_DETAIL)
         try:
@@ -873,6 +1035,14 @@ async def complete(
                 locked_animals=locked_animals,
                 reference_date=today(farm.timezone),
             )
+        except AwaitsQuarantineReleaseError as exc:
+            # breeding-fu-02: the dam's weaning waits for her batch's release;
+            # the reason lets the board and the tablet say so in the worker's
+            # language.
+            await db.rollback()
+            raise lifecycle_conflict(
+                detail=str(exc), reason=AWAITS_QUARANTINE_RELEASE_REASON
+            ) from None
         except ValueError as exc:
             await db.rollback()
             raise lifecycle_conflict(detail=str(exc)) from None
@@ -923,7 +1093,9 @@ async def skip(
         except ValueError as exc:
             await db.rollback()
             raise lifecycle_conflict(detail=str(exc)) from None
-        if not await visible_to(db, task, user, farm, membership, lock_assignee=True):
+        # A tasks.view_all holder may close a team duty (duties-03) and is
+        # recorded as the one who did it, as the owner is.
+        if not await visible_to(db, task, user, farm, membership, perms=perms, lock_assignee=True):
             raise HTTPException(status_code=403, detail="This duty is not assigned to you")
         if task.recur_days is not None and task.due_date > today(farm.timezone):
             raise lifecycle_conflict(detail="This duty is not due yet")
@@ -969,6 +1141,7 @@ async def skip(
                     "This duty moves the dam and her kids on after their quarantine "
                     "release; complete it once they are released"
                 ),
+                reason=AWAITS_QUARANTINE_RELEASE_REASON,
             )
         if (
             task.auto_generated
@@ -1018,6 +1191,8 @@ async def skip(
                         ),
                     )
         try:
+            # A recurring series continues from the skip day: skip_task
+            # anchors on the farm's business date when no date is passed.
             await skip_task(db, task, user, payload.reason)
         except ValueError as exc:
             await db.rollback()
@@ -1054,12 +1229,13 @@ async def verify(
     # into the original response instead of an unrecoverable bare 409 "not awaiting verification".
 
     async def mutate() -> TaskOut:
-        # Verifying a recurring verification-required duty is the transition that
-        # spawns its successor (see verify_task) — completion cannot, because a
-        # reject can reopen it. The successor insert takes FK KEY SHARE on the
-        # linked animal, so this route follows the same canonical FARM -> ANIMAL
-        # -> TASK lock order as complete/skip; locking the Task row first would
-        # invert against animal-first writes (sales, status sweeps) and deadlock.
+        # Completion schedules a recurring duty's next occurrence (duties-01),
+        # so verifying one normally adds nothing. A legacy occurrence completed
+        # before that fix still has no successor and gets it here (see
+        # verify_task). That insert takes FK KEY SHARE on the linked animal, so
+        # this route follows the same canonical FARM -> ANIMAL -> TASK lock
+        # order as complete/skip; locking the Task row first would invert
+        # against animal-first writes (sales, status sweeps) and deadlock.
         await _lock_farm_for_recurring_transition(db, farm, task_id)
         locked_animals = await _lock_completion_animals(db, farm, task_id)
         task = await _get_task(db, farm, task_id, for_update=True)
@@ -1081,15 +1257,15 @@ async def verify(
                 for animal in locked_animals
             )
         )
-        live_successor = await find_live_recurring_successor(db, task) if spawn_successor else None
-        if spawn_successor and not task.auto_generated and live_successor is None:
+        needs_insert = spawn_successor and await recurring_successor_needed(db, task)
+        if needs_insert and not task.auto_generated:
             # Unlike completion/skip, verification does not close a PENDING row to
             # pay for the successor it spawns — the occurrence being verified is
             # already DONE — so a genuinely net-new manual PENDING row is bounded
             # exactly like creation and rejection, under the same held Farm lock.
-            # A retained occurrence may already have produced the series' one live
-            # successor; reusing that row consumes no slot and must remain possible
-            # even when the queue is currently full.
+            # An occurrence whose series already continues (every occurrence
+            # completed since duties-01) inserts nothing; verifying it consumes
+            # no slot and must remain possible even when the queue is full.
             await _guard_manual_task_capacity_locked(db, farm)
         try:
             await verify_task(db, task, user, spawn_successor=spawn_successor)

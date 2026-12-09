@@ -34,12 +34,27 @@ PERMISSIONS: list[tuple[str, str]] = [
     # Split off feeding.manage (ui-bug-03, UI-019): a pen's fixed daily ration
     # changes what every adult in it is fed, so it is the manager's decision,
     # not a crew right. Putting a price on received stock books an expense and
-    # needs finance.manage (api/feeding.py add_stock, UI-063). It also lets
-    # its holder cancel or correct any feeding entry, any day (ui-bug-04,
-    # POST /api/feeding/records/{id}/void); the crew only undoes its own entry
-    # on the day it is dated.
-    ("feeding.rations", "Set pen daily rations, correct any feeding entry"),
+    # needs finance.manage (api/feeding.py add_stock, UI-063). It also sets or
+    # clears each ingredient's feed-stock alert level (feeding-05, PATCH
+    # /api/feeding/inventory/{item_id}), which drives the Farm Manager's Buy
+    # feed duty and the feed-reorder SMS. Together with feeding.manage ("Record
+    # dispensing", which the void route itself requires) it lets its holder
+    # cancel or correct any feeding entry, any day (ui-bug-04, POST
+    # /api/feeding/records/{id}/void); the crew only undoes its own entry on
+    # the day it is dated. The label says so (feed-reorder-fu-01).
+    (
+        "feeding.rations",
+        "Set pen daily rations and feed-stock alert levels; with Record dispensing, "
+        "correct any feeding entry",
+    ),
     ("tasks.view", "View assigned duties"),
+    # duties-03 (UI-003): the Farm Manager's supervisory view of every duty
+    # assigned to a role or a worker (services.tasks.task_scope and its twin
+    # api._shared.visible_to). Its own right, never derived from tasks.verify
+    # (the Cleaner Manager reviews cleaning, he does not watch the feeders) or
+    # tasks.create. The tablet board (GET /api/tasks?view=worker) and the
+    # morning SMS digest keep the holder's own duties.
+    ("tasks.view_all", "See the whole team's duties"),
     ("tasks.create", "Create & assign duties"),
     ("tasks.complete", "Complete duties"),
     ("tasks.verify", "Verify completed duties"),
@@ -52,6 +67,10 @@ PERMISSIONS: list[tuple[str, str]] = [
 ]
 
 ALL_PERMISSIONS: set[str] = {code for code, _ in PERMISSIONS}
+
+# The supervisory duty view (duties-03); the one code task_scope and
+# visible_to widen on.
+TASKS_VIEW_ALL = "tasks.view_all"
 
 # An action permission is not usable unless its module can also be viewed.
 # The frontend mirrors this mapping for immediate editor feedback, while the
@@ -67,6 +86,7 @@ PERMISSION_DEPENDENCIES: dict[str, str] = {
     "purchases.manage": "purchases.view",
     "feeding.manage": "feeding.view",
     "feeding.rations": "feeding.view",
+    "tasks.view_all": "tasks.view",
     "tasks.create": "tasks.view",
     "tasks.complete": "tasks.view",
     "tasks.verify": "tasks.view",
@@ -87,7 +107,10 @@ PERMISSION_GROUPS: list[tuple[str, list[str]]] = [
     ("Health", ["health.view", "health.manage"]),
     ("Purchases", ["purchases.view", "purchases.manage"]),
     ("Feeding", ["feeding.view", "feeding.manage", "feeding.rations"]),
-    ("Tasks / duties", ["tasks.view", "tasks.create", "tasks.complete", "tasks.verify"]),
+    (
+        "Tasks / duties",
+        ["tasks.view", "tasks.view_all", "tasks.create", "tasks.complete", "tasks.verify"],
+    ),
     ("Finance", ["finance.view", "finance.manage"]),
     ("Simulation", ["simulation.view", "simulation.manage"]),
     ("Reports", ["reports.view"]),
@@ -117,7 +140,8 @@ ROLE_PRESETS: list[RolePreset] = [
         "name": "Farm Manager",
         "description": (
             "Runs day-to-day operations end to end: herd, breeding, health, feeding, "
-            "purchases and duties. No payroll, simulations or team admin."
+            "purchases and duties, and sees the whole team's duties. No payroll, "
+            "simulations or team admin."
         ),
         "permissions": [
             "dashboard.view",
@@ -140,6 +164,8 @@ ROLE_PRESETS: list[RolePreset] = [
             # Existing farms got it through migration 424858f3be22.
             "feeding.rations",
             "tasks.view",
+            # Existing farms got it through migration e4b6d8f0a2c5 (duties-03).
+            "tasks.view_all",
             "tasks.create",
             "tasks.complete",
             "tasks.verify",
@@ -158,7 +184,8 @@ ROLE_PRESETS: list[RolePreset] = [
         # The monthly WEIGHING round routes here (TASK_CATEGORY_ROLE_MAP):
         # the stock crew handles the animals anyway, and the Feeder must not
         # set the weights his rations are sized from. Existing farms got
-        # animals.weight through migration 7c3a5e9b1d24.
+        # animals.weight through migration 7c3a5e9b1d24, and this description,
+        # over the one seeded before it, through d7f9b1c3e5a8 (duties-fu-02).
         "permissions": [
             "dashboard.view",
             "animals.view",
@@ -186,7 +213,8 @@ ROLE_PRESETS: list[RolePreset] = [
         # only, creating batches stays procurement's job). purchases.view also
         # shows procurement facts (purchase price, supplier, purchase date;
         # api._shared.animal_out). Existing farms got purchases.view through
-        # migration 7c3a5e9b1d24.
+        # migration 7c3a5e9b1d24, and this description, over the ones seeded
+        # before it, through d7f9b1c3e5a8 (duties-fu-02).
         "permissions": [
             "dashboard.view",
             "animals.view",
@@ -386,9 +414,9 @@ def task_role_codes(category: str) -> tuple[str, ...]:
 #
 # ("Monthly weighing round — record weights"; without it the round was ticked
 # done with no weight saved. The complete endpoint still checks no weight
-# permission, but since duties-fu-01 it refuses the generated herd round until
-# the farm has a weight dated for it: api/tasks.py
-# WEIGHING_NEEDS_WEIGHTS_DETAIL.) The remaining categories are closed by the
+# permission, but since duties-fu-01 it refuses the herd round (generated or,
+# since duties-fu-03, manual) until the farm has a weight dated for it:
+# api/tasks.py WEIGHING_NEEDS_WEIGHTS_DETAIL.) The remaining categories are closed by the
 # generic complete endpoint; their side effects (quarantine release, bucket
 # moves, weaning) run server-side under tasks.complete alone. Each
 # husbandry-standards category grows its action permission when the domain
@@ -445,6 +473,9 @@ TASK_CATEGORY_CONTEXT_PERMISSIONS: dict[str, frozenset[str]] = {
     "FEED": frozenset(),
     "CLEANING": frozenset(),
     "OTHER": frozenset(),
+    # Routed to the CLEANER, who holds no kidding view: the observation-duty
+    # redesign (UI-055) decides what a kidding watcher sees and records, so this
+    # stays empty until then rather than granting the Cleaner kidding.view.
     "KIDDING_WATCH": frozenset(),
     "BIRTHING_KIT": frozenset(),
     "HEALTH_CHECK": frozenset(),

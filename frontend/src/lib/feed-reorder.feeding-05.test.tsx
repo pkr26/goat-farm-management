@@ -8,8 +8,8 @@
  * - Its rows carry an "Open stock" link to the stock page filtered to the low
  *   items (/feeding/inventory?low=1) for anyone who can open Stock. The link is
  *   not the duty's action_url: Complete and Skip stay on the row.
- * - A duty the app closed itself (stock back above every level) says so on
- *   the Completed tab.
+ * - A duty the app closed itself (nothing below its alert level any more)
+ *   says so on the Completed tab.
  */
 
 import { screen, waitFor, within } from "@testing-library/react";
@@ -219,8 +219,11 @@ describe("Open stock on the duty board", () => {
     server.use(http.get("/api/tasks", () => HttpResponse.json(board([], [closed, byManager]))));
     renderTasks();
     await waitFor(() => expect(screen.getAllByTestId("auto-closed-43").length).toBeGreaterThan(0));
+    // feed-reorder-fu-01: a row stored before the closure cause (this one: the
+    // old note, no closure) reads the neutral note; nothing low is not stock
+    // being fine.
     expect(screen.getAllByTestId("auto-closed-43")[0]).toHaveTextContent(
-      "Closed by the app: stock is above the alert level",
+      "Closed by the app: nothing is below its alert level now",
     );
     expect(screen.queryAllByTestId("auto-closed-44")).toHaveLength(0);
   });

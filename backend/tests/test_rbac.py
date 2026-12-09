@@ -103,14 +103,15 @@ async def worker_headers(
 async def make_animal(
     client: httpx.AsyncClient, owner: dict[str, str], tag: str = "A-001", sex: str = "F"
 ) -> int:
-    """An ACTIVE purchased doe in FOUNDATION (v1 used a direct DB insert)."""
+    """An ACTIVE purchased doe in FOUNDATION, or a buck in BREEDING, the sire
+    pen: FOUNDATION takes no new male (v1 used a direct DB insert)."""
     resp = await client.post(
         "/api/animals",
         json={
             "tag_number": tag,
             "sex": sex,
             "source": "PURCHASED",
-            "current_bucket": "FOUNDATION",
+            "current_bucket": "BREEDING" if sex == "M" else "FOUNDATION",
             "historical_import_reason": "Existing-herd RBAC fixture",
             "date_of_birth": (today() - timedelta(days=400)).isoformat(),
             "weight_kg": 25.0,
@@ -545,10 +546,11 @@ async def test_recurring_duty_spawns_next_occurrence(client: httpx.AsyncClient) 
     resp = await client.post(f"/api/tasks/{duty['id']}/complete", headers=cleaner)
     assert resp.status_code == 200, resp.text
 
-    # CLEANING needs verification, so DONE is not terminal — the successor
-    # spawns on verification, not completion (a reject could still reopen it).
+    # duties-01: CLEANING still needs verification (DONE is not terminal), but
+    # the completion schedules tomorrow's sweep at once; the review adds
+    # nothing to the schedule.
     tabs = await get_tabs(client, owner)
-    assert not [t for t in tabs["upcoming"] if t["title"] == "Daily bunk sweep"]
+    assert len([t for t in tabs["upcoming"] if t["title"] == "Daily bunk sweep"]) == 1
     resp = await client.post(f"/api/tasks/{duty['id']}/verify", headers=owner)
     assert resp.status_code == 200, resp.text
 
@@ -570,6 +572,94 @@ async def test_unassigned_duty_visible_to_owner_only(client: httpx.AsyncClient) 
     await create_duty(client, owner, "Fix broken latch")  # no assignment
     assert "Fix broken latch" in task_titles(await get_tabs(client, owner))
     assert "Fix broken latch" not in task_titles(await get_tabs(client, cleaner))
+
+
+async def test_manager_cannot_create_a_duty_nobody_is_assigned(
+    client: httpx.AsyncClient,
+) -> None:
+    """duties-03 (be-tasks-2): a manager's unassigned duty used to become an
+    owner-only to-do that vanished from his board and reached no worker."""
+    owner = await owner_with_farm(client)
+    manager, _ = await worker_headers(client, owner, "MANAGER", "mgr@farm.in")
+    resp = await client.post(
+        "/api/tasks",
+        json={"title": "Fix water trough float", "due_date": today().isoformat()},
+        headers=manager,
+    )
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "Choose a role or a worker for this duty"
+    assert "Fix water trough float" not in task_titles(await get_tabs(client, owner))
+
+
+async def test_manager_created_cleaning_duty_reaches_the_cleaner(
+    client: httpx.AsyncClient,
+) -> None:
+    owner = await owner_with_farm(client)
+    manager, _ = await worker_headers(client, owner, "MANAGER", "mgr@farm.in")
+    cleaner, _ = await worker_headers(client, owner, "CLEANER", "cleaner@farm.in")
+    duty = await create_duty(
+        client,
+        manager,
+        "Clean kidding pens before Friday",
+        rid=await role_id(client, owner, "CLEANER"),
+    )
+    assert duty["assigned_role_name"] == "Cleaner"
+    assert "Clean kidding pens before Friday" in task_titles(await get_tabs(client, cleaner))
+    # The creator keeps sight of it (tasks.view_all), and so does the owner.
+    assert "Clean kidding pens before Friday" in task_titles(await get_tabs(client, manager))
+    assert "Clean kidding pens before Friday" in task_titles(await get_tabs(client, owner))
+
+
+async def test_a_duty_for_a_role_that_cannot_complete_duties_is_refused(
+    client: httpx.AsyncClient,
+) -> None:
+    """The read-only Auditor holds tasks.view but not tasks.complete: a duty
+    routed there could never be closed by anyone it reaches."""
+    owner = await owner_with_farm(client)
+    manager, _ = await worker_headers(client, owner, "MANAGER", "mgr@farm.in")
+    _viewer, viewer_id = await worker_headers(client, owner, "VIEWER", "auditor@farm.in")
+    viewer_role = await role_id(client, owner, "VIEWER")
+    for creator in (owner, manager):
+        by_role = await client.post(
+            "/api/tasks",
+            json={
+                "title": "Count the herd",
+                "due_date": today().isoformat(),
+                "assigned_role_id": viewer_role,
+            },
+            headers=creator,
+        )
+        assert by_role.status_code == 400, by_role.text
+        assert by_role.json()["detail"] == "This role cannot complete duties"
+        by_worker = await client.post(
+            "/api/tasks",
+            json={
+                "title": "Count the herd",
+                "due_date": today().isoformat(),
+                "assigned_user_id": viewer_id,
+            },
+            headers=creator,
+        )
+        assert by_worker.status_code == 400, by_worker.text
+        assert by_worker.json()["detail"] == "This role cannot complete duties"
+    assert "Count the herd" not in task_titles(await get_tabs(client, owner))
+
+
+async def test_manager_may_assign_a_duty_to_himself(client: httpx.AsyncClient) -> None:
+    owner = await owner_with_farm(client)
+    manager, manager_id = await worker_headers(client, owner, "MANAGER", "mgr@farm.in")
+    resp = await client.post(
+        "/api/tasks",
+        json={
+            "title": "Book the vet for Friday",
+            "due_date": today().isoformat(),
+            "assigned_user_id": manager_id,
+        },
+        headers=manager,
+    )
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["assigned_user_id"] == manager_id
+    assert resp.json()["assigned_role_id"] == await role_id(client, owner, "MANAGER")
 
 
 # ---------------------------------------------------------------------------

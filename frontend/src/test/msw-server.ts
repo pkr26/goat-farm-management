@@ -52,6 +52,7 @@ export const ALL_PERMISSIONS = [
   "feeding.manage",
   "feeding.rations",
   "tasks.view",
+  "tasks.view_all",
   "tasks.create",
   "tasks.complete",
   "tasks.verify",
@@ -90,6 +91,24 @@ export const SCHEDULE_TEMPLATES = [
   },
 ];
 
+/** GET /api/tasks/assignees as a seeded farm answers it: the preset roles
+ *  (the Auditor cannot complete duties), two workers, and the roles Feed and
+ *  Cleaning duties route to. */
+export const TASK_ASSIGNEES = {
+  roles: [
+    { id: 11, name: "Farm Manager", code: "MANAGER", can_complete: true },
+    { id: 12, name: "Feeder", code: "FEEDER", can_complete: true },
+    { id: 13, name: "Cleaner", code: "CLEANER", can_complete: true },
+    { id: 14, name: "Auditor (read-only)", code: "VIEWER", can_complete: false },
+  ],
+  members: [
+    { user_id: 21, label: "Ravi", role_id: 12, role_name: "Feeder" },
+    { user_id: 22, label: "Sravan", role_id: 13, role_name: "Cleaner" },
+    { user_id: 23, label: "Lakshmi", role_id: 14, role_name: "Auditor (read-only)" },
+  ],
+  category_roles: { FEED: 12, CLEANING: 13 },
+};
+
 export const server = setupServer(
   http.post("/api/auth/refresh", () =>
     HttpResponse.json({ access_token: TEST_ACCESS_TOKEN, user: TEST_USER }),
@@ -103,6 +122,11 @@ export const server = setupServer(
   // DEWORMING event may cite.
   http.get("/api/health/schedule-templates", () =>
     HttpResponse.json({ templates: SCHEDULE_TEMPLATES }),
+  ),
+  // health-fu-03: a one-animal vaccine record's ET-repeat check finds no
+  // recent ET dose unless a test says otherwise.
+  http.get("/api/health/events/et-repeat-check", () =>
+    HttpResponse.json({ gives_et: false, recent_et_doses: [] }),
   ),
   // A freshly linked herd duty has no round snapshot until explicit start.
   // Tests exercising coverage override this with their declared cohort.
@@ -128,4 +152,6 @@ export const server = setupServer(
   http.get("/api/auth/permissions", () =>
     HttpResponse.json({ is_owner: true, permissions: ALL_PERMISSIONS }),
   ),
+  // The New-duty dialog's directory (GET /api/tasks/assignees, duties-03).
+  http.get("/api/tasks/assignees", () => HttpResponse.json(TASK_ASSIGNEES)),
 );

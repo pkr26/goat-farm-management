@@ -17,7 +17,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useLanguage, type TFn, type Language } from "@/lib/i18n";
 import type { MessageKey } from "@/lib/i18n/en";
-import type { HealthRoundOut, RoundAskOut } from "@/api/generated/models";
+import type {
+  HealthRoundOut, HealthRoundTargetOut, PregnancyNoteOut, RoundAskOut,
+} from "@/api/generated/models";
 import { useEnumLabel } from "@/lib/enum-labels";
 import { formatDate } from "@/lib/format";
 import { ApiError } from "@/lib/api-client";
@@ -88,6 +90,26 @@ export function alsoAskedByText(ask: RoundAskOut, t: TFn, language: Language): s
   return t("health.round.alsoAskedBy", { round: resolveTaskTitle(ask, language), component });
 }
 
+/** health-fu-03: a pregnant doe's mark on a dosing list (the batch duty
+ *  review, this panel and a herd round's pen review): no albendazole below
+ *  gestation day 45, ask the vet before a live vaccine, or one ET dose with
+ *  her pending pre-kidding ET + TT. An unknown kind (a newer server) renders
+ *  nothing rather than a wrong instruction. */
+export function pregnancyNoteText(note: PregnancyNoteOut, t: TFn, language: Language): string | null {
+  switch (note.kind) {
+    case "NO_BENZIMIDAZOLE":
+      return t("health.review.pregnantNoBenzimidazole", { day: note.gestation_day });
+    case "LIVE_VACCINE":
+      return t("health.review.pregnantLiveVaccine", { day: note.gestation_day });
+    case "PRE_KIDDING_ET":
+      return note.due_date
+        ? t("health.review.preKiddingEtOverlap", { date: formatDate(note.due_date, language) })
+        : null;
+    default:
+      return null;
+  }
+}
+
 /** The programmes a purchase batch's quarantine protocol gives (backend
  *  health_rounds.QUARANTINE_PROTOCOL_PROGRAMMES: day-4 deworming, day-10 PPR,
  *  day-20 ET + Tetanus recorded as ET, day-30 Goat Pox, day-40 FMD). */
@@ -95,10 +117,54 @@ const QUARANTINE_PROTOCOL_PROGRAMMES: ReadonlySet<string> = new Set([
   "Deworming", "PPR", "Enterotoxaemia (ET)", "Goat Pox", "FMD",
 ]);
 
+/** A ticked target as the panel last saw it: its tag and the components
+ *  already recorded for it (health-fu-05). Kept for a selection made on
+ *  another page of the target list. */
+type SelectedTarget = { tag: string; covered: readonly string[] };
+
+/** health-fu-05: an exclusion is per round and animal, not per component
+ *  (the server drops every component of the round for an excluded target),
+ *  so excluding an animal that still lacks two or more of the round's
+ *  components stops the round asking for each of them, not only the one the
+ *  operator meant (a seller's unproven PPR in the 3-month kids' round would
+ *  silently cost the grower his FMD and Goat Pox). One entry per such
+ *  selected animal, its missing components in the round's order. A target
+ *  on the current page is read fresh; one ticked on another page as it was
+ *  when ticked. */
+export function excludeAlsoStops(
+  required: readonly string[],
+  selected: readonly number[],
+  onPage: readonly HealthRoundTargetOut[],
+  seen: Readonly<Record<number, SelectedTarget>>,
+): { animalId: number; tag: string; components: string[] }[] {
+  return selected.flatMap((animalId) => {
+    const row = onPage.find((target) => target.animal_id === animalId);
+    const target = row ? { tag: row.animal_tag, covered: row.covered_components } : seen[animalId];
+    if (target === undefined) return [];
+    const missing = required.filter((component) => !target.covered.includes(component));
+    return missing.length > 1 ? [{ animalId, tag: target.tag, components: missing }] : [];
+  });
+}
+
 /** A ticked target, a chosen arrival or a reason is a cohort change the
  *  operator has started but not saved. Whitespace cannot change the cohort. */
 function cohortEditPending(selected: number[], arrival: string, reason: string): boolean {
   return selected.length > 0 || arrival !== "" || reason.trim() !== "";
+}
+
+/** hfu-12: the ticks a fresh copy of the round still leaves open. A target
+ *  the page shows excluded (by another device) can no longer be excluded:
+ *  ticked, it would hold the record button with a change nobody can save,
+ *  and Exclude would get a 409. A page that starts the list and holds fewer
+ *  rows than its limit is the whole list: a tick it does not show is no
+ *  longer a target. A tick on another page of a longer list is kept: this
+ *  page cannot tell (the panel offers to clear it). */
+function openSelection(selected: readonly number[], round: HealthRoundOut): number[] {
+  const wholeList = round.offset === 0 && round.targets.length < round.limit;
+  return selected.filter((animalId) => {
+    const row = round.targets.find((target) => target.animal_id === animalId);
+    return row === undefined ? !wholeList : !row.exclusion_reason;
+  });
 }
 
 /** The round certifies the declared cohort, with every component visible.
@@ -126,6 +192,8 @@ export function HealthRoundProgress({
   const queryClient = useQueryClient();
   const [offset, setOffset] = useState(0);
   const [selected, setSelected] = useState<number[]>([]);
+  /** The ticked targets as last seen (health-fu-05's also-stops warning). */
+  const [selectedSeen, setSelectedSeen] = useState<Record<number, SelectedTarget>>({});
   const [arrival, setArrival] = useState("");
   /** The picked animal, when the picker knows it (hfu-04). */
   const [arrivalChoice, setArrivalChoice] = useState<HealthAnimalChoice | null>(null);
@@ -154,6 +222,40 @@ export function HealthRoundProgress({
   const add = useAddHealthRoundTargetsApiHealthRoundsTaskIdTargetsPost();
   const exclude = useExcludeHealthRoundTargetsApiHealthRoundsTaskIdExclusionsPost();
   const busy = disabled || start.isPending || add.isPending || exclude.isPending;
+  /* eslint-disable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps -- hfu-12: a
+     fresh copy of the round (a refetch, another page) settles the edits it made moot, and the
+     record button's hold with the parent; only the server's answer can make a tick moot (an
+     excluded or closed round's box cannot be ticked), so it runs on that answer alone. */
+  useEffect(() => {
+    if (round === undefined) return;
+    if (round.task_status !== "PENDING") {
+      // A closed round hides Add and Exclude: an edit left behind could
+      // never be saved or cleared, and would hold the record for good.
+      if (selected.length === 0 && arrival === "" && reason === "") return;
+      setSelected([]);
+      setSelectedSeen({});
+      setArrival("");
+      setArrivalChoice(null);
+      setQuarantineRefused(false);
+      setQuarantineAck(false);
+      setReason("");
+      reportEdit({ selected: [], arrival: "", reason: "" });
+      return;
+    }
+    const open = openSelection(selected, round);
+    if (open.length === selected.length) return;
+    setSelected(open);
+    setSelectedSeen((seen) => Object.fromEntries(
+      Object.entries(seen).filter(([animalId]) => open.includes(Number(animalId)))));
+    reportEdit({ selected: open });
+  }, [round]);
+  /* eslint-enable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps */
+  /** hfu-12: withdraw every tick, including those on other pages. */
+  function clearSelection() {
+    setSelected([]);
+    setSelectedSeen({});
+    reportEdit({ selected: [] });
+  }
   // A purchase-batch animal in quarantine gets its doses from its batch
   // schedule: adding it needs the vet's order, ticked (hfu-04).
   const pickedInQuarantine = arrivalChoice !== null && arrivalChoice.value === arrival && arrivalChoice.inBatchQuarantine;
@@ -186,6 +288,7 @@ export function HealthRoundProgress({
       invalidateFarmData(queryClient);
       if (!mounted.current) return;
       setSelected([]);
+      setSelectedSeen({});
       setArrival("");
       setArrivalChoice(null);
       setQuarantineRefused(false);
@@ -205,8 +308,12 @@ export function HealthRoundProgress({
         setQuarantineAck(false);
       }
       setError(err instanceof ApiError
-        ? mapServerError(t, err.detail, err.status, err.code)
+        ? mapServerError(t, err.detail, err.status, err.code, err)
         : t("common.somethingWentWrong"));
+      // hfu-12: a conflict means this copy of the round is stale (a target
+      // excluded elsewhere, the round closed): read it again, so the ticks
+      // it made moot drop and the rows say why.
+      if (err instanceof ApiError && err.status === 409) void query.refetch();
     }
   }
   const nothingToStart = round !== undefined && round.task_status === "PENDING" && round.available_additions === 0;
@@ -217,6 +324,29 @@ export function HealthRoundProgress({
     : [];
   const quarantineDescribedBy = protocolOverlap.length > 0
     ? `${quarantineWarningId} ${quarantineOverlapId}` : quarantineWarningId;
+  /** health-fu-03 R1: an exclusion has no component (HealthRoundExclusion is
+   *  keyed on the round and the animal), so in a round of two or more doses
+   *  it leaves the selected animals out of all of them. Said before Exclude,
+   *  for a doe the vet keeps off a second ET in the ET + HS round: her HS is
+   *  recorded first. */
+  const excludeAllDosesShown = selected.length > 0 && round !== undefined
+    && round.required_components.length > 1;
+  const excludeAllDosesId = `round-exclude-all-doses-${taskId}`;
+  const alsoStops = round === undefined
+    ? [] : excludeAlsoStops(round.required_components, selected, round.targets, selectedSeen);
+  const excludeAlsoStopsId = `round-exclude-also-stops-${taskId}`;
+  const excludeDescribedBy = [
+    ...(excludeAllDosesShown ? [excludeAllDosesId] : []),
+    ...(alsoStops.length > 0 ? [excludeAlsoStopsId] : []),
+  ].join(" ");
+  /** hfu-12: an unsaved cohort change holds the record button; the panel
+   *  says so beside its own actions (the button's hint is in the dialog's
+   *  footer, far below). */
+  const editPending = cohortEditPending(selected, arrival, reason);
+  /** hfu-12: some ticks are on another page of the list: say how many, and
+   *  let them be cleared from here. */
+  const offPageSelection = round !== undefined
+    && selected.some((animalId) => !round.targets.some((target) => target.animal_id === animalId));
   /** Enter in the shared reason field runs the one action it can mean, and
    *  nothing when both or neither are being prepared. It is decided by what is
    *  prepared, not by what is ready: an addition still waiting for the vet's
@@ -281,12 +411,25 @@ export function HealthRoundProgress({
                   aria-describedby={target.animal_status !== "ACTIVE"
                     ? `round-target-left-${taskId}-${target.animal_id}` : undefined}
                   data-testid={`round-target-${target.animal_id}`}
-                  disabled={busy || Boolean(target.exclusion_reason) || round.task_status !== "PENDING"}
+                  // hfu-12: a ticked box can always be unticked, even once
+                  // its target is excluded or the round has closed.
+                  disabled={busy || (!selected.includes(target.animal_id)
+                    && (Boolean(target.exclusion_reason) || round.task_status !== "PENDING"))}
                   checked={selected.includes(target.animal_id)} onChange={(event) => {
                     const next = event.target.checked
                       ? [...selected, target.animal_id]
                       : selected.filter((id) => id !== target.animal_id);
                     setSelected(next);
+                    const checked = event.target.checked;
+                    setSelectedSeen((seen) => {
+                      const nextSeen = { ...seen };
+                      if (checked) {
+                        nextSeen[target.animal_id] = { tag: target.animal_tag, covered: target.covered_components };
+                      } else {
+                        delete nextSeen[target.animal_id];
+                      }
+                      return nextSeen;
+                    });
                     reportEdit({ selected: next });
                   }} />
                 <span className="font-medium">{target.animal_tag}</span>
@@ -308,6 +451,18 @@ export function HealthRoundProgress({
                   {t("health.round.coveredEarlier", { components: target.earlier_dose_components
                     .map((item) => programmeLabel(item, language)).join(", ") })}</p>
               ) : null}
+              {target.pregnancy_notes?.map((note) => {
+                // health-fu-03: a pregnant doe on a deworming round: no
+                // albendazole below day 45 (the vet decides; exclude her with
+                // a reason to leave her out).
+                const text = pregnancyNoteText(note, t, language);
+                return text === null ? null : (
+                  <p key={note.kind} data-testid={`round-target-pregnancy-${target.animal_id}-${note.kind}`}
+                    data-tone="warning" role="note"
+                    className="rounded border border-warning/50 bg-warning-tint px-2 py-1 font-medium text-warning-tint-foreground dark:border-warning/40">
+                    {text}</p>
+                );
+              })}
               {target.also_asked_by?.length ? (
                 <div data-testid={`round-target-also-asked-${target.animal_id}`} data-tone="warning"
                   className="space-y-1 font-medium text-warning-tint-foreground">
@@ -321,6 +476,15 @@ export function HealthRoundProgress({
           </ul>
           <PaginationControls total={round.total_targets} limit={round.limit} offset={round.offset}
             onOffsetChange={setOffset} label={t("health.form.reviewedListLabel")} disabled={disabled} />
+          {offPageSelection ? (
+            <div data-testid="round-selection-summary" className="flex flex-wrap items-center gap-2">
+              <p className="font-medium">
+                {t(selected.length === 1 ? "health.round.tickedCountOne" : "health.round.tickedCount",
+                  { count: selected.length })}</p>
+              <Button type="button" size="sm" variant="outline" data-testid="round-clear-selection"
+                disabled={busy} onClick={clearSelection}>{t("health.round.clearSelection")}</Button>
+            </div>
+          ) : null}
           {round.task_status === "PENDING" ? <>
             <Label htmlFor={`round-arrival-${taskId}`}>{t("health.round.addAnimal")}</Label>
             <HealthAnimalPicker id={`round-arrival-${taskId}`} value={arrival} disabled={busy}
@@ -360,15 +524,44 @@ export function HealthRoundProgress({
               </div>
             ) : null}
             <Label htmlFor={`round-reason-${taskId}`}>{t("health.round.reason")}</Label>
+            {/* hfu-12: read-only, not disabled, while the panel's own change
+                runs: a browser moves focus off a disabled box, and the
+                operator who pressed Enter here lost their place. The record
+                write still disables it. */}
             <Input id={`round-reason-${taskId}`} data-testid="round-reason" value={reason} maxLength={2000}
-              disabled={busy} onKeyDown={onReasonKeyDown}
+              disabled={disabled} readOnly={busy} onKeyDown={onReasonKeyDown}
               onChange={(event) => { setReason(event.target.value); reportEdit({ reason: event.target.value }); }} />
+            {excludeAllDosesShown ? (
+              <p id={excludeAllDosesId} data-testid="round-exclude-all-doses" data-tone="warning" role="note"
+                className="rounded border border-warning/50 bg-warning-tint px-2 py-1 font-medium text-warning-tint-foreground dark:border-warning/40">
+                {t("health.round.excludeAllDoses", { components: round.required_components
+                  .map((item) => programmeLabel(item, language)).join(", ") })}</p>
+            ) : null}
+            {alsoStops.length > 0 ? (
+              // health-fu-05: said before Exclude, per animal, naming every
+              // component the exclusion stops this round asking it for.
+              <div id={excludeAlsoStopsId} data-testid="round-exclude-also-stops" data-tone="warning" role="note"
+                className="space-y-1 rounded border border-warning/50 bg-warning-tint px-2 py-1 font-medium text-warning-tint-foreground dark:border-warning/40">
+                {alsoStops.map((entry) => (
+                  <p key={entry.animalId} data-testid={`round-exclude-also-stops-${entry.animalId}`}>
+                    {t("health.round.excludeAlsoStops", { tag: entry.tag, components: entry.components
+                      .map((item) => programmeLabel(item, language)).join(", ") })}</p>
+                ))}
+              </div>
+            ) : null}
             <div className="flex flex-wrap gap-2">
               <Button type="button" variant="outline" data-testid="round-add" disabled={busy || !canAdd}
                 aria-describedby={quarantineAdd && !quarantineAck ? quarantineDescribedBy : undefined}
                 onClick={() => void change("add")}>{t("health.round.add")}</Button>
               <Button type="button" variant="outline" data-testid="round-exclude" disabled={busy || !canExclude}
+                aria-describedby={excludeDescribedBy || undefined}
                 onClick={() => void change("exclude")}>{t("health.round.exclude")}</Button>
+              {editPending ? (
+                // hfu-12: the record button's hint, beside the actions that
+                // finish the change. The footer's copy is the announced one.
+                <p data-testid="round-pending-note" className="basis-full text-muted-foreground">
+                  {t("health.round.finishPendingChange")}</p>
+              ) : null}
             </div>
           </> : null}
         </>}

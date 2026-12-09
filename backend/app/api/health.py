@@ -3,7 +3,7 @@ batch), per-animal vaccination schedule from seeded templates.
 
 Port of v1 app/routers/health.py."""
 
-from datetime import date
+from datetime import date, timedelta
 from typing import Annotated, NamedTuple, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -34,6 +34,7 @@ from ..models import (
 from ..schemas.animals import BucketStr
 from ..schemas.common import (
     COMMON_ERROR_RESPONSES,
+    ET_REPEAT_REASON,
     MAX_INT32_ID,
     MAX_PAGE_OFFSET,
     PostgresText,
@@ -42,9 +43,12 @@ from ..schemas.common import (
     standing_quota,
 )
 from ..schemas.health import (
+    GIVEN_BEFORE_PURCHASE_DATE_DETAIL,
     MAX_BULK_BUCKET_TARGETS,
     MAX_BULK_HEALTH_TARGETS,
     AlreadyDosedOut,
+    EtDoseOut,
+    EtRepeatCheckOut,
     HealthAnimalOptionListOut,
     HealthAnimalOptionOut,
     HealthBulkTargetIn,
@@ -61,7 +65,10 @@ from ..schemas.health import (
     MovementRestrictionActionOut,
     MovementRestrictionClearIn,
     MovementRestrictionHistoryOut,
+    PregnancyNoteOut,
+    RecentDoseOut,
     RoundAskOut,
+    SameDayOtherProductOut,
     ScheduleOut,
     ScheduleRowOut,
     ScheduleTemplateListOut,
@@ -85,10 +92,26 @@ from ..services import (
     vaccination_schedule_for_animal,
     validated_template,
 )
+from ..services.breeding import (
+    add_et_repeat_vet_check,
+    et_doses_near,
+    pending_pre_kidding_task_ids,
+    refresh_pre_kidding_et_clauses,
+)
+from ..services.health import (
+    ET_REPEAT_WINDOW_DAYS,
+    ET_TEMPLATE,
+    ET_TEMPLATES,
+    dose_gives_et,
+    is_pre_kidding_booster_duty,
+)
 from ..services.health_rounds import (
+    PregnancyNote,
+    PregnancyNoteKind,
     RoundAsk,
     add_round_coverage,
     batch_duties_asking,
+    batch_duty_dose_templates,
     batch_duty_doses,
     batch_duty_programmes,
     credit_open_rounds,
@@ -99,6 +122,8 @@ from ..services.health_rounds import (
     open_round_task_ids,
     other_rounds_asking,
     precredit_round_coverage,
+    pregnancy_note_kinds,
+    pregnancy_notes,
     recorded_components,
     require_round_targets,
     round_cohort_for_task,
@@ -170,6 +195,103 @@ SAME_DAY_REPEAT_SCOPE_DETAIL = (
     f"A second dose the same day can be reviewed for at most {MAX_BULK_BUCKET_TARGETS} "
     "animals of a pen at once"
 )
+
+
+# health-fu-02: a pen treatment's sets are tracked by their date (hfu-10), so a
+# set continued on another day, or a set whose product is typed another way,
+# lists animals already dosed as "not yet recorded". A pen-set review reports
+# the animals with the same type and product recorded within
+# RECENT_DOSE_WINDOW_DAYS of its date, on either side (the date itself is
+# hfu-10's same-day repeat), and the writer refuses them without
+# recent_dose_acknowledged. Both sides, because a review dated before a dose
+# already recorded (the client's "Use <date>" moves the date box back to a
+# flagged dose's date; a set saved under yesterday after another tablet saved
+# it under today) would otherwise list the animals dosed after its date as
+# not yet recorded. This is a warning window for a set continued a few days
+# late or early, NOT a clinical repeat interval: a course the vet orders days
+# apart (an LA antibiotic every 3 days) falls inside it and is recorded with
+# the box ticked.
+RECENT_DOSE_WINDOW_DAYS = 7
+# Byte-pinned by the client (serverErrors.recentDose), which clears the review
+# so the next one shows the flagged animals and the box. "In the last 7 days"
+# is the crew's case (the doses are behind today); the window itself is the
+# 7 days either side of the event date.
+RECENT_DOSE_DETAIL = (
+    "Some of these animals already have this product recorded in the last "
+    f"{RECENT_DOSE_WINDOW_DAYS} days; confirm the vet ordered a repeat"
+)
+
+# health-fu-03: a VACCINE record giving ET (Enterotoxaemia (ET), or the
+# pre-kidding ET + TT) for an animal with an ET-giving dose dated within
+# ET_REPEAT_WINDOW_DAYS of its date, before or after it, without
+# et_repeat_acknowledged (the vet ordered another dose) or
+# et_repeat_already_given (it was given without the vet's order: saved, and
+# the vet gets a check duty per animal). A pregnant arrival's pre-kidding ET + TT and her
+# batch's day-20 ET + Tetanus could both be given unmarked, days apart. Normal
+# courses never come this close (the kids' ET booster is 18 or more days after
+# the first dose, the pre-kidding booster is scheduled 15 after). A record of
+# the pre-kidding booster duty after a first dose given a few days late, or
+# after the batch dose given in its place, is the course's second dose and is
+# saved (services/breeding.et_doses_near, ET_COURSE_BOOSTER_MIN_GAP_DAYS). The
+# reviews, the one-animal check (et-repeat-check) and the pre-kidding duties'
+# clause name the same doses before anyone doses. The refusal names
+# every such animal (at most ET_REPEAT_LISTED, then how many more) with its
+# dose date, and carries reason ET_REPEAT with {tags, dates, more}. Byte-pinned by the
+# client's pattern; the ``{animals}`` part reads "B9-0001 on 2026-05-10,
+# B9-0002 on 2026-05-11" and ends " and 3 more" past the bound.
+ET_REPEAT_LISTED = 10
+ET_REPEAT_DETAIL = (
+    f"Already had an ET dose within {ET_REPEAT_WINDOW_DAYS} days of this date: {{animals}}. "
+    "Record it again with et_repeat_acknowledged only if the vet ordered another dose"
+)
+
+
+def et_repeat_refusal(flagged: list[tuple[str, date]]) -> HTTPException:
+    """The 409 for these animals' (tag, nearest ET dose date) pairs, in order."""
+    listed = flagged[:ET_REPEAT_LISTED]
+    more = len(flagged) - len(listed)
+    animals = ", ".join(f"{tag} on {dose_day.isoformat()}" for tag, dose_day in listed)
+    if more:
+        animals = f"{animals} and {more} more"
+    return lifecycle_conflict(
+        detail=ET_REPEAT_DETAIL.format(animals=animals),
+        reason=ET_REPEAT_REASON,
+        params={
+            "tags": [tag for tag, _day in listed],
+            "dates": [dose_day.isoformat() for _tag, dose_day in listed],
+            "more": more,
+        },
+    )
+
+
+def _record_gives_et(
+    template: VaccineTemplate | None,
+    round_components: list[str],
+    product_name: str,
+    disease_target: str,
+) -> bool:
+    """health-fu-03: this VACCINE record gives ET. Its programmes (the round
+    components it records, or its schedule template) name an ET programme;
+    with neither, its product or target text names ET (dose_gives_et)."""
+    programmes = set(round_components) | ({template.name} if template is not None else set())
+    if programmes:
+        return bool(programmes & ET_TEMPLATES)
+    return dose_gives_et(
+        template_name=None,
+        schedule_template_name=None,
+        product_name=product_name,
+        disease_target=disease_target,
+    )
+
+
+def _note_out(note: PregnancyNote) -> PregnancyNoteOut:
+    return PregnancyNoteOut(
+        animal_id=note.animal_id,
+        animal_tag=note.animal_tag,
+        gestation_day=note.gestation_day,
+        kind=note.kind,
+        due_date=note.due_date,
+    )
 
 
 def _same_product(name: str) -> ColumnElement[bool]:
@@ -330,6 +452,32 @@ async def _round_out(
         open_round = bool(rows) and task.status == TaskStatus.PENDING.value
         asks = await other_rounds_asking(db, round_, page_ids) if open_round else {}
         batch_asks = await batch_duties_asking(db, round_, page_ids) if open_round else {}
+        # health-fu-03: an open herd round marks its pregnant does among the
+        # targets it still asks for a dose here (not excluded), each by the
+        # doses she still needs: below gestation day 45 today, on a deworming
+        # round (no albendazole); her pre-kidding ET + TT pending within 14
+        # days, on a round's ET (give one ET dose).
+        note_kinds = pregnancy_note_kinds(components, batch_duty=False) if open_round else None
+        notes_by_animal: dict[int, list[PregnancyNoteOut]] = {}
+        if note_kinds:
+            uncovered = {
+                animal.id: [item for item in components if item not in coverage.get(animal.id, [])]
+                for _target, animal, exclusion in rows
+                if exclusion is None
+            }
+            for note in await pregnancy_notes(
+                db,
+                farm_id=task.farm_id,
+                animals=[
+                    (animal.id, animal.tag_number)
+                    for _target, animal, _exclusion in rows
+                    if uncovered.get(animal.id)
+                ],
+                kinds=note_kinds,
+                on=business_day,
+            ):
+                if note.kind in pregnancy_note_kinds(uncovered[note.animal_id], batch_duty=False):
+                    notes_by_animal.setdefault(note.animal_id, []).append(_note_out(note))
         for target, animal, exclusion in rows:
             targets.append(
                 HealthRoundTargetOut(
@@ -348,6 +496,7 @@ async def _round_out(
                         _round_ask_out(ask)
                         for ask in [*asks.get(animal.id, []), *batch_asks.get(animal.id, [])]
                     ],
+                    pregnancy_notes=notes_by_animal.get(animal.id, []),
                 )
             )
     return HealthRoundOut(
@@ -400,11 +549,14 @@ async def _writable_round_task(
     task_id: int,
     user: CurrentUser,
     membership: CurrentMembership,
+    perms: set[str],
 ) -> Task:
     task = await _round_task(db, farm, task_id, lock=True)
     if task.status != TaskStatus.PENDING.value:
         raise lifecycle_conflict(detail="Only a pending health round can change")
-    if not await visible_to(db, task, user, farm, membership, lock_assignee=True):
+    # The duty board's rule (duties-03: a tasks.view_all holder may act on a
+    # team duty, as the owner may).
+    if not await visible_to(db, task, user, farm, membership, perms=perms, lock_assignee=True):
         raise HTTPException(status_code=403, detail="This duty is not assigned to you")
     return task
 
@@ -416,7 +568,7 @@ async def start_health_round(
     farm: CurrentFarm,
     user: CurrentUser,
     membership: CurrentMembership,
-    _perms: MANAGE,
+    perms: MANAGE,
 ) -> HealthRoundOut:
     # Snapshot foreign keys take Animal KEY SHARE locks. Acquire them before
     # the Task, matching lifecycle writers, so another pen's status/event
@@ -428,7 +580,7 @@ async def start_health_round(
         .order_by(Animal.id)
         .with_for_update(read=True, key_share=True)
     )
-    task = await _writable_round_task(db, farm, task_id, user, membership)
+    task = await _writable_round_task(db, farm, task_id, user, membership, perms)
     if task.due_date > today(farm.timezone):
         # A snapshot declares today's cohort and pre-credits today's doses: a
         # round due later would declare it early. The same due-date fence as
@@ -454,6 +606,7 @@ async def _change_round_targets(
     farm: CurrentFarm,
     user: CurrentUser,
     membership: CurrentMembership,
+    perms: set[str],
     *,
     exclude: bool,
 ) -> HealthRoundOut:
@@ -474,7 +627,7 @@ async def _change_round_targets(
     )
     if len(animals) != len(payload.animal_ids):
         raise HTTPException(status_code=404, detail="Round animal not found")
-    task = await _writable_round_task(db, farm, task_id, user, membership)
+    task = await _writable_round_task(db, farm, task_id, user, membership, perms)
     round_ = await db.get(HealthRound, task.id)
     if exclude and task.due_date > today(farm.timezone):
         # An exclusion can itself finish the round. Apply the same due-date
@@ -571,9 +724,11 @@ async def add_health_round_targets(
     farm: CurrentFarm,
     user: CurrentUser,
     membership: CurrentMembership,
-    _perms: MANAGE,
+    perms: MANAGE,
 ) -> HealthRoundOut:
-    return await _change_round_targets(task_id, payload, db, farm, user, membership, exclude=False)
+    return await _change_round_targets(
+        task_id, payload, db, farm, user, membership, perms, exclude=False
+    )
 
 
 @router.post("/rounds/{task_id}/exclusions")
@@ -584,9 +739,11 @@ async def exclude_health_round_targets(
     farm: CurrentFarm,
     user: CurrentUser,
     membership: CurrentMembership,
-    _perms: MANAGE,
+    perms: MANAGE,
 ) -> HealthRoundOut:
-    return await _change_round_targets(task_id, payload, db, farm, user, membership, exclude=True)
+    return await _change_round_targets(
+        task_id, payload, db, farm, user, membership, perms, exclude=True
+    )
 
 
 def _event_out(event: HealthEvent) -> HealthEventOut:
@@ -702,6 +859,7 @@ async def health_animal_options(
                     animal.current_bucket == Bucket.QUARANTINE.value
                     and animal.purchase_batch_id is not None
                 ),
+                purchase_date=animal.purchase_date,
             )
             for animal in result.scalars()
         ],
@@ -1003,6 +1161,113 @@ class _BulkTargetSnapshot(NamedTuple):
     already_recorded_count: int | None = 0
     # hfu-17: a linked batch duty's animals that already had its vaccine.
     already_dosed: tuple[AlreadyDosedOut, ...] = ()
+    # health-fu-02: a pen-set review's animals with this product recorded in
+    # the days around its date, or another product recorded on it.
+    recent_doses: tuple[RecentDoseOut, ...] = ()
+    same_day_other_products: tuple[SameDayOtherProductOut, ...] = ()
+    # health-fu-03: a batch duty's or a herd deworming or ET round's listed
+    # pregnant does, and what to watch.
+    pregnancy_notes: tuple[PregnancyNoteOut, ...] = ()
+    # health-fu-03: listed animals with an ET dose within 14 days of the
+    # record's date, when the record gives ET.
+    recent_et_doses: tuple[EtDoseOut, ...] = ()
+
+
+async def nearest_et_doses(
+    db: DbSession,
+    farm_id: int,
+    animals: list[Animal],
+    on: date,
+    *,
+    course_booster_due: date | None = None,
+) -> list[tuple[Animal, date]]:
+    """health-fu-03: each of these animals with an ET-giving dose within
+    ET_REPEAT_WINDOW_DAYS of ``on``, and that dose, in the given order
+    (services/breeding.et_doses_near, with its pre-kidding booster course
+    rule). One statement."""
+    near = await et_doses_near(
+        db,
+        farm_id,
+        [animal.id for animal in animals],
+        on,
+        course_booster_due=course_booster_due,
+    )
+    return [(animal, near[animal.id]) for animal in animals if animal.id in near]
+
+
+def _recent_dose_clause(
+    farm_id: int, animal_ids: list[int], event_type: str, on: date, product_name: str
+) -> ColumnElement[bool]:
+    """health-fu-02: an event of this type and product (_same_product) for one
+    of these animals, dated within RECENT_DOSE_WINDOW_DAYS of `on`, before or
+    after it (`on` itself is hfu-10's same-day repeat). After it too: a review
+    or write dated before a dose already recorded must not list or record
+    that animal again."""
+    window = timedelta(days=RECENT_DOSE_WINDOW_DAYS)
+    return and_(
+        HealthEvent.farm_id == farm_id,
+        HealthEvent.animal_id.in_(animal_ids),
+        HealthEvent.type == event_type,
+        HealthEvent.date >= on - window,
+        HealthEvent.date <= on + window,
+        HealthEvent.date != on,
+        _same_product(product_name),
+    )
+
+
+async def _pen_set_dose_report(
+    db: DbSession,
+    farm_id: int,
+    animal_ids: list[int],
+    *,
+    event_type: str,
+    on: date,
+    product_name: str,
+) -> tuple[tuple[RecentDoseOut, ...], tuple[SameDayOtherProductOut, ...]]:
+    """health-fu-02: for a pen-set review's listed animals (at most one set),
+    each one's latest dose of this type and product in the window around `on`
+    (_recent_dose_clause, so it may be after `on`), and the other named
+    products of this type recorded on `on` (once per animal and product,
+    matched like _same_product). One statement."""
+    if not animal_ids:
+        return (), ()
+    named = func.btrim(func.coalesce(HealthEvent.product_name, "")) != ""
+    rows = (
+        await db.execute(
+            select(HealthEvent.animal_id, HealthEvent.date, HealthEvent.product_name)
+            .where(
+                or_(
+                    _recent_dose_clause(farm_id, animal_ids, event_type, on, product_name),
+                    and_(
+                        HealthEvent.farm_id == farm_id,
+                        HealthEvent.animal_id.in_(animal_ids),
+                        HealthEvent.type == event_type,
+                        HealthEvent.date == on,
+                        named,
+                        ~_same_product(product_name),
+                    ),
+                )
+            )
+            .order_by(HealthEvent.animal_id, HealthEvent.date.desc(), HealthEvent.id.desc())
+        )
+    ).all()
+    recent: dict[int, RecentDoseOut] = {}
+    others: dict[tuple[int, str], SameDayOtherProductOut] = {}
+    for animal_id, dose_date, dose_product in rows:
+        if animal_id is None or dose_product is None:
+            continue
+        if dose_date != on:
+            # Rows come newest first per animal: the first is its latest.
+            recent.setdefault(
+                animal_id,
+                RecentDoseOut(animal_id=animal_id, date=dose_date, product_name=dose_product),
+            )
+        else:
+            others.setdefault(
+                (animal_id, dose_product.strip().lower()),
+                SameDayOtherProductOut(animal_id=animal_id, product_name=dose_product),
+            )
+    return tuple(recent.values()), tuple(others.values())
 
 
 async def _bulk_target_snapshot(
@@ -1016,6 +1281,13 @@ async def _bulk_target_snapshot(
     reference_date: date,
 ) -> _BulkTargetSnapshot:
     target_limit = MAX_BULK_BUCKET_TARGETS if target.scope == "bucket" else MAX_BULK_HEALTH_TARGETS
+    # health-fu-03: the day the record will carry (a linked duty's review may
+    # name it; the schema allows no later day than today). The batch duty's
+    # doses are read up to it, as the record route reads them, and the
+    # pregnancy marks are read on it.
+    dose_day = (
+        min(reference_date, target.event_date) if target.event_date is not None else reference_date
+    )
     # health-05: a started herd round's preview may return its pen in sets.
     partial = False
     # hfu-04: the herd round under review, whose overlaps each row reports.
@@ -1108,14 +1380,19 @@ async def _bulk_target_snapshot(
     # single-programme duty leaves them out, exactly as its writer expects;
     # the ET + Tetanus duty lists them for its tetanus and marks them.
     already_dosed: tuple[AlreadyDosedOut, ...] = ()
+    note_kinds: frozenset[PregnancyNoteKind] = frozenset()
     if batch_duty is not None and batch_duty.purchase_batch_id is not None:
         templates, combined = batch_duty_programmes(batch_duty.title, batch_duty.category)
+        note_kinds = pregnancy_note_kinds(templates, batch_duty=True)
         doses = await batch_duty_doses(
             db,
             farm_id=farm_id,
             purchase_batch_id=batch_duty.purchase_batch_id,
-            templates=templates,
-            review_day=reference_date,
+            # health-fu-03: the ET + Tetanus duty also reports a pregnant
+            # arrival's pre-kidding ET + TT, kept and marked like a herd ET dose.
+            templates=batch_duty_dose_templates(templates, combined),
+            # health-fu-03: up to the record's date, never a dose after it.
+            review_day=dose_day,
         )
         already_dosed = tuple(
             AlreadyDosedOut(
@@ -1239,6 +1516,22 @@ async def _bulk_target_snapshot(
             )
     ids = [int(row.id) for row in rows]
     ages = [animal.age_months_on(reference_date) for animal in rows]
+    recent_doses: tuple[RecentDoseOut, ...] = ()
+    same_day_other_products: tuple[SameDayOtherProductOut, ...] = ()
+    if repeat is not None and not target.include_same_day_repeats:
+        # health-fu-02: the listed animals dosed with this product in the days
+        # around the review's date (a set continued another day, or a review
+        # dated before a dose already recorded), or with another product of
+        # this type on it (set 2 typed another way). A same-day repeat review
+        # is the vet's own repeat: nothing to flag.
+        recent_doses, same_day_other_products = await _pen_set_dose_report(
+            db,
+            farm_id,
+            ids,
+            event_type=repeat.type,
+            on=repeat.date,
+            product_name=repeat.product_name,
+        )
     also_asked_by: list[list[RoundAskOut]] = []
     if herd_round is not None and target.round_component is not None:
         # Another open round asking the same animal for the same vaccine,
@@ -1251,6 +1544,50 @@ async def _bulk_target_snapshot(
             [_round_ask_out(ask) for ask in [*asks.get(id_, []), *batch_asks.get(id_, [])]]
             for id_ in ids
         ]
+        # health-fu-03: a herd round's pen review marks its pregnant does as
+        # the round panel does: below gestation day 45 for its deworming, and
+        # her pre-kidding ET + TT pending within 14 days for its ET.
+        note_kinds = pregnancy_note_kinds([target.round_component], batch_duty=False)
+    # health-fu-03: a review whose record gives ET says, before anyone doses,
+    # which listed animals had an ET dose within 14 days of its date: the
+    # record route refuses them unless the vet ordered another dose, or the
+    # dose was already given (then the vet gets a check duty).
+    et_day: date | None = None
+    gives_et_here = (herd_round is not None and target.round_component in ET_TEMPLATES) or (
+        batch_duty is not None
+        and ET_TEMPLATE in batch_duty_programmes(batch_duty.title, batch_duty.category)[0]
+    )
+    if gives_et_here:
+        et_day = dose_day
+    elif (
+        repeat is not None
+        and repeat.type == HealthEventType.VACCINE.value
+        and dose_gives_et(
+            template_name=None,
+            schedule_template_name=None,
+            product_name=repeat.product_name,
+            disease_target=None,
+        )
+    ):
+        et_day = repeat.date
+    recent_et: tuple[EtDoseOut, ...] = ()
+    if et_day is not None:
+        recent_et = tuple(
+            EtDoseOut(animal_id=animal.id, animal_tag=animal.tag_number, date=dose)
+            for animal, dose in await nearest_et_doses(db, farm_id, rows, et_day)
+        )
+    notes: tuple[PregnancyNoteOut, ...] = ()
+    if note_kinds:
+        notes = tuple(
+            _note_out(note)
+            for note in await pregnancy_notes(
+                db,
+                farm_id=farm_id,
+                animals=[(animal.id, animal.tag_number) for animal in rows],
+                kinds=note_kinds,
+                on=dose_day,
+            )
+        )
     return _BulkTargetSnapshot(
         ids=ids,
         identities=[
@@ -1263,6 +1600,96 @@ async def _bulk_target_snapshot(
         also_asked_by=also_asked_by,
         already_recorded_count=already_recorded_count,
         already_dosed=already_dosed,
+        recent_doses=recent_doses,
+        same_day_other_products=same_day_other_products,
+        pregnancy_notes=notes,
+        recent_et_doses=recent_et,
+    )
+
+
+@router.get("/events/et-repeat-check")
+async def et_repeat_check(
+    db: DbSession,
+    farm: CurrentFarm,
+    _perms: MANAGE,
+    animal_id: Annotated[int, Query(ge=1, le=MAX_INT32_ID)],
+    on: Annotated[date | None, Query()] = None,
+    task_id: Annotated[int | None, Query(ge=1, le=MAX_INT32_ID)] = None,
+    schedule_template_name: Annotated[PostgresText | None, Query(max_length=120)] = None,
+    product_name: Annotated[PostgresText | None, Query(max_length=120)] = None,
+    disease_target: Annotated[PostgresText | None, Query(max_length=120)] = None,
+) -> EtRepeatCheckOut:
+    """health-fu-03: before a one-animal vaccine record is saved (and before
+    the dose is given), the ET dose the record route would refuse it for.
+
+    Read as the record route reads it: the record gives ET by its linked duty
+    (``task_id``, that animal's own PENDING vaccine duty), its schedule
+    template, or with neither by its product or target text; the dose is any
+    ET-giving dose of the animal within ET_REPEAT_WINDOW_DAYS of ``on`` (the
+    record's date; default the farm's today), with the pre-kidding booster
+    duty's course rule (services/breeding.et_doses_near). ``gives_et`` false,
+    or an empty list: nothing to ask. An animal not on this farm, a date in
+    the future, or a template the record would refuse reads as nothing to
+    ask; the record route still decides.
+    """
+    business_day = today(farm.timezone)
+    event_date = on if on is not None else business_day
+    animal = (
+        await db.execute(select(Animal).where(Animal.id == animal_id, Animal.farm_id == farm.id))
+    ).scalar_one_or_none()
+    if animal is None or event_date > business_day:
+        return EtRepeatCheckOut(gives_et=False)
+    task: Task | None = None
+    if task_id is not None:
+        task = (
+            await db.execute(
+                select(Task).where(
+                    Task.id == task_id,
+                    Task.farm_id == farm.id,
+                    Task.animal_id == animal.id,
+                    Task.status == TaskStatus.PENDING.value,
+                    Task.category == TaskCategory.VACCINE.value,
+                )
+            )
+        ).scalar_one_or_none()
+    requested = (schedule_template_name or "").strip() or None
+    target = (disease_target or "").strip()
+    product = (product_name or "").strip()
+    template: VaccineTemplate | None = None
+    try:
+        expected = programme_components_for_task(task) if task is not None else ()
+        if expected:
+            template = await validated_template(
+                db,
+                requested or preferred_template_for_target(target, expected),
+                HealthEventType.VACCINE.value,
+            )
+        elif requested is not None:
+            template = await validated_template(db, requested, HealthEventType.VACCINE.value)
+    except ValueError:
+        return EtRepeatCheckOut(gives_et=False)
+    if template is None:
+        template = await inferred_schedule_template(
+            db, HealthEventType.VACCINE.value, product, target
+        )
+    if not _record_gives_et(template, [], product, target):
+        return EtRepeatCheckOut(gives_et=False)
+    return EtRepeatCheckOut(
+        gives_et=True,
+        recent_et_doses=[
+            EtDoseOut(animal_id=found.id, animal_tag=found.tag_number, date=dose)
+            for found, dose in await nearest_et_doses(
+                db,
+                farm.id,
+                [animal],
+                event_date,
+                course_booster_due=(
+                    task.due_date
+                    if task is not None and is_pre_kidding_booster_duty(task)
+                    else None
+                ),
+            )
+        ],
     )
 
 
@@ -1283,10 +1710,31 @@ async def preview_bulk_event_targets(
     animals already recorded with that type and product on that date, and
     with allow_partial returns the pen in sets the same way (hfu-10).
 
+    Such a review (without include_same_day_repeats) also reports, for the
+    animals it lists, the latest dose of the same type and product within 7
+    days of its date, before or after it (recent_doses: the write then needs
+    recent_dose_acknowledged) and the other products of that type recorded on
+    its date (same_day_other_products, only reported) (health-fu-02).
+
     A linked batch protocol duty's review lists in already_dosed the batch's
     quarantine animals that already had its vaccine since arrival (hfu-17):
     left out of the set for a single-programme duty (every one of them: an
-    empty set, which closes the duty), kept and marked for ET + Tetanus.
+    empty set, which closes the duty), kept and marked for ET + Tetanus. The
+    ET + Tetanus duty also reports a pregnant arrival's pre-kidding ET + TT
+    (health-fu-03). Only doses dated up to event_date (the record's date,
+    default today) count, as in the record route.
+
+    health-fu-03: pregnancy_notes marks the listed does with an open
+    pregnancy on that date: NO_BENZIMIDAZOLE below gestation day 45 on a
+    deworming list (the quarantine's day-4 duty, a herd deworming round's
+    pen), LIVE_VACCINE on the quarantine's PPR and Goat Pox duties, and
+    PRE_KIDDING_ET on its ET + Tetanus duty and a herd round's ET pen when
+    her pre-kidding ET + TT is pending within 14 days. Nobody is left out for
+    it. A review whose record gives ET (a herd round's ET, the ET + Tetanus
+    duty, a pen-set review of a vaccine whose product names ET) lists in
+    recent_et_doses the listed animals with an ET dose within 14 days of its
+    date: the write then needs et_repeat_acknowledged or
+    et_repeat_already_given.
     """
     snapshot = await _bulk_target_snapshot(
         db, farm.id, payload, reference_date=today(farm.timezone)
@@ -1309,6 +1757,10 @@ async def preview_bulk_event_targets(
         already_recorded_count=snapshot.already_recorded_count,
         target_animal_also_asked_by=snapshot.also_asked_by,
         already_dosed=list(snapshot.already_dosed),
+        recent_doses=list(snapshot.recent_doses),
+        same_day_other_products=list(snapshot.same_day_other_products),
+        pregnancy_notes=list(snapshot.pregnancy_notes),
+        recent_et_doses=list(snapshot.recent_et_doses),
     )
 
 
@@ -1433,6 +1885,10 @@ async def _lock_event_targets(
             # hfu-17: read under the animal locks, which every health writer
             # takes before it records a dose, so this set cannot change
             # before commit. The ET + Tetanus duty keeps the exact set.
+            # health-fu-03: up to the record's date, as the review read them
+            # (a dose dated after a backdated record did not keep the animal
+            # from this one).
+            business_day = today(farm.timezone)
             dosed = {
                 dose.animal_id
                 for dose in await batch_duty_doses(
@@ -1440,7 +1896,11 @@ async def _lock_event_targets(
                     farm_id=farm.id,
                     purchase_batch_id=linked_batch_id,
                     templates=templates,
-                    review_day=today(farm.timezone),
+                    review_day=(
+                        min(business_day, payload.date)
+                        if payload.date is not None
+                        else business_day
+                    ),
                     animal_ids=[animal.id for animal in animals],
                 )
             }
@@ -1528,6 +1988,7 @@ async def _record_event_mutation(
     user: CurrentUser,
     farm: CurrentFarm,
     membership: CurrentMembership,
+    perms: set[str],
 ) -> HealthEventMutationOut:
     """One HealthEvent row per targeted ACTIVE animal.
 
@@ -1587,8 +2048,18 @@ async def _record_event_mutation(
         crediting_ids = await open_round_task_ids(
             db, farm.id, [animal.id for animal in animals], payload.type
         )
+    # health-fu-03: the PENDING pre-kidding ET + TT duties of these animals,
+    # whose ET clause an ET-giving dose rewrites (refresh_pre_kidding_et_clauses),
+    # are locked in the same ascending-id pass.
+    pre_kidding_ids: list[int] = []
+    if payload.type == HealthEventType.VACCINE.value:
+        pre_kidding_ids = await pending_pre_kidding_task_ids(
+            db, farm.id, [animal.id for animal in animals]
+        )
     lock_ids = sorted(
-        set(crediting_ids) | ({linked_task_id} if linked_task_id is not None else set())
+        set(crediting_ids)
+        | set(pre_kidding_ids)
+        | ({linked_task_id} if linked_task_id is not None else set())
     )
     locked_tasks: dict[int, Task] = {}
     if lock_ids:
@@ -1611,6 +2082,13 @@ async def _record_event_mutation(
     try:
         require_farm_not_future(event_date, farm, "health event date")
         for animal in animals:
+            # health-fu-04: the flag is for a bought animal's dose dated
+            # before its purchase. Checked under the animal lock, which a
+            # purchase-date correction also takes.
+            if payload.given_before_purchase and (
+                animal.purchase_date is None or event_date >= animal.purchase_date
+            ):
+                raise ValueError(GIVEN_BEFORE_PURCHASE_DATE_DETAIL)
             # hfu-16: a seller's dose (HealthEventIn allows the flag only for
             # one animal's unlinked vaccine or deworming record) may predate
             # the purchase date, never the birth date.
@@ -1717,7 +2195,9 @@ async def _record_event_mutation(
             raise lifecycle_conflict(detail="Linked health task is not pending or compatible")
         # Same assignment rule as the duties page — the record form is not a
         # backdoor around task RBAC. The 403 aborts before the event is saved.
-        if not await visible_to(db, task, user, farm, membership, lock_assignee=True):
+        # A tasks.view_all holder (duties-03) may close a team duty here, as
+        # on the duty board.
+        if not await visible_to(db, task, user, farm, membership, perms=perms, lock_assignee=True):
             raise HTTPException(status_code=403, detail="This duty is not assigned to you")
         if task.category != payload.type:
             raise HTTPException(
@@ -1829,6 +2309,54 @@ async def _record_event_mutation(
         ).scalar_one_or_none()
         if repeated is not None:
             raise stale_state_conflict(detail=SAME_DAY_REPEAT_DETAIL)
+        if not payload.recent_dose_acknowledged:
+            # health-fu-02: under the same locks, an animal with this product
+            # recorded within the days around the event date (a set continued
+            # another day lists the animals dosed the day before; a set dated
+            # back lists those dosed after its date) needs the vet's word that
+            # this is a repeat. Refuses the whole set.
+            recent = (
+                await db.execute(
+                    select(HealthEvent.id)
+                    .where(
+                        _recent_dose_clause(
+                            farm.id,
+                            [animal.id for animal in animals],
+                            payload.type,
+                            event_date,
+                            product_name,
+                        )
+                    )
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+            if recent is not None:
+                raise lifecycle_conflict(detail=RECENT_DOSE_DETAIL)
+
+    gives_et = (
+        payload.type == HealthEventType.VACCINE.value
+        and bool(animals)
+        and _record_gives_et(template, round_components, product_name, disease_target)
+    )
+    # health-fu-03: the animals given ET this close to another ET dose.
+    et_repeats: list[tuple[Animal, date]] = []
+    if gives_et and not payload.et_repeat_acknowledged:
+        # Under the animal locks, so a dose another request recorded first is
+        # seen here once it committed. One flagged animal refuses the whole
+        # set, before any write, unless the dose was already given
+        # (et_repeat_already_given): then it is saved as given and the vet
+        # gets a check duty for each flagged animal (after the write).
+        et_repeats = await nearest_et_doses(
+            db,
+            farm.id,
+            animals,
+            event_date,
+            course_booster_due=(
+                task.due_date if task is not None and is_pre_kidding_booster_duty(task) else None
+            ),
+        )
+        if et_repeats and not payload.et_repeat_already_given:
+            raise et_repeat_refusal([(animal.tag_number, day) for animal, day in et_repeats])
 
     tags = {animal.id: animal.tag_number for animal in animals}
     events = await record_health_event(
@@ -1880,6 +2408,26 @@ async def _record_event_mutation(
             credited_at=utcnow(),
         ):
             await complete_task(db, finished, None)
+    if gives_et and events:
+        # health-fu-03: her pending pre-kidding ET + TT duties now name this
+        # dose ("had ET on ...: ask the vet first"), or drop a batch dose
+        # given since ("her batch's ET + Tetanus is due ...: give one dose"),
+        # before anyone gives them.
+        await refresh_pre_kidding_et_clauses(
+            db,
+            [locked_tasks[task_id] for task_id in pre_kidding_ids if task_id in locked_tasks],
+            on=today(farm.timezone),
+        )
+        if et_repeats and payload.et_repeat_already_given:
+            for animal, other_day in et_repeats:
+                await add_et_repeat_vet_check(
+                    db,
+                    farm.id,
+                    animal,
+                    dose_day=event_date,
+                    other_day=other_day,
+                    due=today(farm.timezone),
+                )
     outs = []
     for event in events:
         out = HealthEventOut.model_validate(event)
@@ -1908,7 +2456,7 @@ async def record_event(
     user: CurrentUser,
     farm: CurrentFarm,
     membership: CurrentMembership,
-    _perms: MANAGE,
+    perms: MANAGE,
     idempotency_key: IdempotencyKey = None,
 ) -> HealthEventMutationOut:
     """Record an individual event or an exact reviewed bulk target snapshot.
@@ -1918,7 +2466,7 @@ async def record_event(
     """
 
     async def mutate() -> HealthEventMutationOut:
-        return await _record_event_mutation(payload, db, user, farm, membership)
+        return await _record_event_mutation(payload, db, user, farm, membership, perms)
 
     result = await execute_idempotent(
         db,

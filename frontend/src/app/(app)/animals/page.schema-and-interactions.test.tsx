@@ -258,7 +258,7 @@ describe("AnimalsPage — contracts", () => {
     const dialog = await openCreateDialog(user);
 
     await user.click(within(dialog).getByLabelText("Source *"));
-    await user.click(await screen.findByRole("option", { name: "Purchased" }));
+    await user.click(await screen.findByRole("option", { name: "New purchase (arrives into quarantine)" }));
     // The historical-import reason input belongs to BORN imports only.
     expect(
       within(dialog).queryByLabelText("Historical import reason *"),
@@ -286,7 +286,7 @@ describe("AnimalsPage — contracts", () => {
 
     await user.click(within(dialog).getByLabelText("Source *"));
     expect(
-      await screen.findByRole("option", { name: "Purchased" }),
+      await screen.findByRole("option", { name: "New purchase (arrives into quarantine)" }),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("option", { name: "Historical born-on-farm import" }),
@@ -308,7 +308,7 @@ describe("AnimalsPage — contracts", () => {
     const dialog = await openCreateDialog(user);
 
     await user.click(within(dialog).getByLabelText("Source *"));
-    await user.click(await screen.findByRole("option", { name: "Purchased" }));
+    await user.click(await screen.findByRole("option", { name: "New purchase (arrives into quarantine)" }));
     await user.type(within(dialog).getByLabelText("Tag number"), "G-888");
     const submit = within(dialog).getByRole("button", { name: "Save animal" });
     await user.click(submit);
@@ -342,7 +342,7 @@ describe("AnimalsPage — contracts", () => {
     await screen.findAllByText("G-001");
     const dialog = await openCreateDialog(user);
     await user.click(within(dialog).getByLabelText("Source *"));
-    await user.click(await screen.findByRole("option", { name: "Purchased" }));
+    await user.click(await screen.findByRole("option", { name: "New purchase (arrives into quarantine)" }));
     await user.type(within(dialog).getByLabelText("Tag number"), "G-555");
     await user.click(within(dialog).getByRole("button", { name: "Save animal" }));
 
@@ -361,7 +361,7 @@ describe("AnimalsPage — contracts", () => {
     await screen.findAllByText("G-001");
     const dialog = await openCreateDialog(user);
     await user.click(within(dialog).getByLabelText("Source *"));
-    await user.click(await screen.findByRole("option", { name: "Purchased" }));
+    await user.click(await screen.findByRole("option", { name: "New purchase (arrives into quarantine)" }));
     await user.type(within(dialog).getByLabelText("Tag number"), "G-999");
     await user.click(within(dialog).getByRole("button", { name: "Save animal" }));
     await waitFor(() => expect(toastMocks.success).toHaveBeenCalledWith("Animal added."));
@@ -442,7 +442,7 @@ describe("AnimalsPage — contracts", () => {
 
     expect(await screen.findByText("No animals match these filters.")).toBeInTheDocument();
     // The deep-linked search box rehydrated the query.
-    expect(screen.getByLabelText("Search animals by tag")).toHaveValue("G-9");
+    expect(screen.getByLabelText("Search animals by tag or name")).toHaveValue("G-9");
     await waitFor(() =>
       expect(listQueries.some((url) => url.searchParams.get("bucket") === "BREEDING")).toBe(
         true,
@@ -452,14 +452,16 @@ describe("AnimalsPage — contracts", () => {
     const preClearRequestCount = listQueries.length;
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
     await waitFor(() => expect(nav.replace).toHaveBeenLastCalledWith("/animals"));
-    expect(screen.getByLabelText("Search animals by tag")).toHaveValue("");
+    expect(screen.getByLabelText("Search animals by tag or name")).toHaveValue("");
     // The next list request must carry none of the cleared filters — the
     // state setters, not just the URL write, all ran.
     await waitFor(() => {
       const last = listQueries[listQueries.length - 1];
       expect(last.searchParams.get("bucket")).toBeNull();
       expect(last.searchParams.get("sex")).toBeNull();
-      expect(last.searchParams.get("status")).toBeNull();
+      // ui-bug-06: cleared means the default, the active herd.
+      expect(last.searchParams.get("status")).toBe("ACTIVE");
+      expect(last.searchParams.get("include_all_statuses")).toBeNull();
       expect(last.searchParams.get("q")).toBeNull();
     });
     // And no intermediate state may leak either: no URL write and no request
@@ -506,9 +508,9 @@ describe("AnimalsPage — contracts", () => {
     // Unknown age sorts as -1: before a zero-month kid, first ascending.
     await user.click(screen.getByRole("button", { name: "Age (mo)" }));
     await waitFor(() => expect(rowTags()).toEqual(["TAG-3", "TAG-4", "TAG-5", "TAG-2", "TAG-1"]));
-    expect(
-      screen.getByText("5 animals · sorted within the current page"),
-    ).toBeInTheDocument();
+    // ui-bug-06: the whole list is on screen, so the description is the
+    // count alone (no "sorted within the current page" caveat).
+    expect(screen.getByText("5 animals")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Age (mo)" }));
     await waitFor(() => expect(rowTags()).toEqual(["TAG-1", "TAG-2", "TAG-5", "TAG-4", "TAG-3"]));
@@ -554,7 +556,7 @@ describe("AnimalsPage — contracts", () => {
     renderWithProviders(<AnimalsPage />);
     await screen.findAllByText("G-001");
 
-    await user.type(screen.getByLabelText("Search animals by tag"), " G-001 ");
+    await user.type(screen.getByLabelText("Search animals by tag or name"), " G-001 ");
     await waitFor(
       () => {
         const urls = JSON.stringify(nav.replace.mock.calls);

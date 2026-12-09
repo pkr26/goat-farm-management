@@ -71,6 +71,9 @@ const Toaster = ({ ...props }: ToasterProps) => {
         ),
       }}
       style={TOAST_TONE_VARIABLES}
+      // The region's landmark name (sonner appends its hotkey, "alt+T"):
+      // read in the active language like the close button below.
+      containerAriaLabel={t("common.notifications")}
       toastOptions={{
         // Error toasts carry a close button (lib/toast.ts); its name is read
         // aloud, so it follows the active language.

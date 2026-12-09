@@ -165,7 +165,7 @@ function DashboardPageContent({ perms }: { perms: PermissionsState }) {
   const femaleParentLabel =
     vocabulary.femaleAdult.charAt(0).toUpperCase() + vocabulary.femaleAdult.slice(1);
   const { farms, farmId } = useAuth();
-  const { can } = perms;
+  const { can, isOwner } = perms;
   const allowed = can("dashboard.view");
   const canViewAnimals = can("animals.view");
   const canViewBreeding = can("breeding.view");
@@ -243,6 +243,19 @@ function DashboardPageContent({ perms }: { perms: PermissionsState }) {
   const todaysTasksTotal = payload.todays_tasks_total as number | null;
   const overdueTasksTotal = payload.overdue_tasks_total as number | null;
   const ultrasoundsDueTotal = payload.ultrasounds_due_total as number | null;
+  // ui-bug-07: pregnancy checks are a farm-wide breeding section, like the
+  // Kiddings card beside it — the API reads every pending scan on the farm,
+  // not the caller's own duty board, and nulls the total without
+  // breeding.view. The same fail-closed OR as breedingWithheld: a stale
+  // payload must not outlive a revoked grant, nor a null read as "none due".
+  const ultrasoundsWithheld = ultrasoundsDueTotal === null || !canViewBreeding;
+  // A scan row links only for a caller whose duty board carries it: the
+  // Record result form needs breeding.manage (its own permission, and what
+  // every ULTRASOUND assignee holds), and the tasks-tab fallback needs the
+  // whole team's duties (the owner, or tasks.view_all). The read-only Auditor
+  // sees the farm-wide list but gets neither: its own board does not hold the
+  // vet's scan, so the View fallback would open a tab without it.
+  const canActOnScans = isOwner || can("breeding.manage") || can("tasks.view_all");
   const bucketCounts = payload.buckets as BucketCountOut[] | null;
   /** The advisory banner is an optional contract addition (generated client
    * lags it): a single {key, args} object, e.g. bakrid_hold with
@@ -263,6 +276,11 @@ function DashboardPageContent({ perms }: { perms: PermissionsState }) {
   const activeStat = animalsWithheld || totalActive === null ? null : totalActive;
   const femaleStat = animalsWithheld || sexCounts === null ? null : (sexCounts.F ?? 0);
   const maleStat = animalsWithheld || sexCounts === null ? null : (sexCounts.M ?? 0);
+  // ui-bug-07: the API leaves SOLD out of status_totals without animals.view,
+  // so a missing key next to the withheld herd summary means the caller may
+  // not know the figure; it must never read as a factual sold count of 0.
+  const soldStat =
+    animalsWithheld || totalActive === null ? null : (payload.status_totals.SOLD ?? 0);
   const maxBucketCount = Math.max(1, ...(bucketCounts ?? []).map((b) => b.count));
   const recentWeights = payload.recent_weights;
   // A wall of identical red rows reads as alarm fatigue on the phone — cap
@@ -274,7 +292,7 @@ function DashboardPageContent({ perms }: { perms: PermissionsState }) {
   const hasBoundedPreview =
     todaysTasks.length < (todaysTasksTotal ?? todaysTasks.length) ||
     overdueTasks.length < (overdueTasksTotal ?? overdueTasks.length) ||
-    ultrasoundsDue.length < (ultrasoundsDueTotal ?? ultrasoundsDue.length) ||
+    (!ultrasoundsWithheld && ultrasoundsDue.length < (ultrasoundsDueTotal ?? ultrasoundsDue.length)) ||
     payload.kiddings_due.length < (payload.kiddings_due_total ?? 0) ||
     payload.cull_candidates.length < (payload.cull_candidates_total ?? payload.cull_candidates.length) ||
     payload.suggestions.length < (payload.suggestions_total ?? 0) ||
@@ -334,22 +352,39 @@ function DashboardPageContent({ perms }: { perms: PermissionsState }) {
           </CardHeader>
           <CardContent className="grid gap-3 sm:grid-cols-3">
             {[
-              {
-                step: 1,
-                title: t("dashboard.welcome.step1Title"),
-                description: t("dashboard.welcome.step1Description"),
-                href: "/animals/new",
-                cta: t("dashboard.welcome.step1Cta"),
-                show: can("animals.create"),
-                icon: PawPrint,
-              },
+              // animals-01: the owner starts with the goats already on the
+              // farm, in "Already on the farm – bought earlier" (no
+              // quarantine); only the owner may add those, so anyone else is
+              // pointed at a new purchase.
+              isOwner
+                ? {
+                    step: 1,
+                    title: t("dashboard.welcome.step1Title"),
+                    description: t("dashboard.welcome.step1Description"),
+                    href: "/animals/new?mode=existing",
+                    cta: t("dashboard.welcome.step1Cta"),
+                    show: can("animals.create"),
+                    icon: PawPrint,
+                  }
+                : {
+                    step: 1,
+                    title: t("dashboard.welcome.step1Title"),
+                    description: t("dashboard.welcome.step1NewPurchaseDescription"),
+                    href: "/animals/new",
+                    cta: t("dashboard.welcome.step1NewPurchaseCta"),
+                    show: can("animals.create"),
+                    icon: PawPrint,
+                  },
               {
                 step: 2,
                 title: t("dashboard.welcome.step2Title"),
                 description: t("dashboard.welcome.step2Description"),
                 href: "/purchases",
                 cta: t("dashboard.welcome.step2Cta"),
-                show: can("purchases.view"),
+                // animals-01-fu: recording a batch needs purchases.manage; the
+                // Vet and the Auditor hold purchases.view only, and the
+                // Purchases page hides its create button from them.
+                show: can("purchases.manage"),
                 icon: ShoppingCart,
               },
               {
@@ -407,7 +442,7 @@ function DashboardPageContent({ perms }: { perms: PermissionsState }) {
         />
         <StatCard
           label={t("dashboard.stat.sold")}
-          value={payload.status_totals.SOLD ?? 0}
+          value={soldStat ?? <WithheldStat permission="animals" />}
           icon={HandCoins}
         />
         <StatCard
@@ -628,11 +663,11 @@ function DashboardPageContent({ perms }: { perms: PermissionsState }) {
 
         <DataTableCard
           title={
-            !tasksWithheld
+            !ultrasoundsWithheld
               ? t("dashboard.ultrasounds.titleCount", { count: ultrasoundsDueTotal ?? 0 })
               : t("dashboard.ultrasounds.title")
           }
-          actions={can("breeding.view") ? (
+          actions={canViewBreeding ? (
             <Link
               href="/breeding"
               className={buttonVariants({ variant: "ghost", size: "sm" })}
@@ -641,10 +676,9 @@ function DashboardPageContent({ perms }: { perms: PermissionsState }) {
             </Link>
           ) : undefined}
         >
-          {tasksWithheld ? (
-            /* Ultrasound duties come from the task register, so they are
-                withheld with it — never "No ultrasounds due." over live
-                pregnancy checks (RT-P7-1). */
+          {ultrasoundsWithheld ? (
+            /* Withheld without breeding access — never "No ultrasounds due."
+                over live pregnancy checks (RT-P7-1, ui-bug-07). */
             <EmptyState
               icon={ScanLine}
               title={t("dashboard.ultrasounds.withheldTitle")}
@@ -671,20 +705,22 @@ function DashboardPageContent({ perms }: { perms: PermissionsState }) {
                     </TableCell>
                     <TableCell>{resolveTaskTitle(task, language)}</TableCell>
                     <TableCell className="text-right">
-                      <TaskLink
-                        task={task}
-                        fallbackHref={taskTabHref(task.due_date, today)}
-                        returnTo="/dashboard"
-                        can={can}
-                        label={t("dashboard.ultrasounds.recordResult")}
-                      />
+                      {canActOnScans && (
+                        <TaskLink
+                          task={task}
+                          fallbackHref={taskTabHref(task.due_date, today)}
+                          returnTo="/dashboard"
+                          can={can}
+                          label={t("dashboard.ultrasounds.recordResult")}
+                        />
+                      )}
                     </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
             </Table>
           )}
-          {!tasksWithheld &&
+          {!ultrasoundsWithheld &&
             ultrasoundsDue.length < (ultrasoundsDueTotal ?? ultrasoundsDue.length) && (
             <p className="pt-3 text-sm text-muted-foreground">
               {t("dashboard.showingOf", { shown: ultrasoundsDue.length, total: ultrasoundsDueTotal ?? 0 })}

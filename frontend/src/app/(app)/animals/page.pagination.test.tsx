@@ -137,7 +137,9 @@ describe("AnimalsPage finite pagination", () => {
     ).toBeInTheDocument();
     expect(seenParams[0].get("limit")).toBe("50");
     expect(seenParams[0].get("offset")).toBe("0");
-    expect(seenParams[0].get("include_all_statuses")).toBe("true");
+    // ui-bug-06: a bare visit pages through the active herd.
+    expect(seenParams[0].get("status")).toBe("ACTIVE");
+    expect(seenParams[0].get("include_all_statuses")).toBeNull();
     // Below md the herd renders a card list alongside the table, so a tag
     // matches both renderings — assert on the first occurrence.
     expect(screen.getAllByText("G-050")[0]).toBeInTheDocument();
@@ -200,7 +202,7 @@ describe("AnimalsPage finite pagination", () => {
     expect(seenParams[0].get("status")).toBe("SOLD");
     expect(seenParams[0].get("q")).toBe("G-77");
     expect(seenParams[0].get("offset")).toBe("50");
-    expect(screen.getByRole("searchbox", { name: "Search animals by tag" })).toHaveValue(
+    expect(screen.getByRole("searchbox", { name: "Search animals by tag or name" })).toHaveValue(
       "G-77",
     );
 
@@ -233,10 +235,13 @@ describe("AnimalsPage finite pagination", () => {
     expect(await screen.findByText("Showing 1–50 of 100 animals")).toBeInTheDocument();
     expect(seenParams.at(-1)?.get("offset")).toBe("0");
     expect(seenParams.at(-1)?.get("bucket")).toBe("FEMALE_KIDS");
+    expect(seenParams.at(-1)?.get("status")).toBe("ACTIVE");
     const nextUrl = hrefParams(nav.replace);
     expect(nextUrl.get("bucket")).toBe("FEMALE_KIDS");
     expect(nextUrl.get("sex")).toBe("M");
-    expect(nextUrl.get("status")).toBe("ACTIVE");
+    // ui-bug-06: ACTIVE is the default, so the rewritten URL leaves it out
+    // (a bare URL means the same list); the request above still applies it.
+    expect(nextUrl.get("status")).toBeNull();
     expect(nextUrl.get("q")).toBe("G");
     expect(nextUrl.get("page")).toBeNull();
   });
@@ -248,7 +253,7 @@ describe("AnimalsPage finite pagination", () => {
     renderWithProviders(<AnimalsPage />);
     await screen.findByText("Showing 51–100 of 100 animals");
 
-    await user.type(screen.getByRole("searchbox", { name: "Search animals by tag" }), "G-9");
+    await user.type(screen.getByRole("searchbox", { name: "Search animals by tag or name" }), "G-9");
 
     await waitFor(() => expect(seenParams.at(-1)?.get("q")).toBe("G-9"));
     expect(seenParams.at(-1)?.get("offset")).toBe("0");
@@ -264,7 +269,7 @@ describe("AnimalsPage finite pagination", () => {
     nav.state.deferReplace = true;
     const view = renderWithProviders(<AnimalsPage />);
     await screen.findByText("Showing 1–50 of 55 animals");
-    const search = screen.getByRole("searchbox", { name: "Search animals by tag" });
+    const search = screen.getByRole("searchbox", { name: "Search animals by tag or name" });
 
     await user.type(search, "G");
     await waitFor(() => expect(nav.state.deferredReplacements).toHaveLength(1));
@@ -293,7 +298,7 @@ describe("AnimalsPage finite pagination", () => {
     expect(nav.state.deferredReplacements).toHaveLength(1);
     const delayedFilterUrl = nav.state.deferredReplacements[0];
 
-    const search = screen.getByRole("searchbox", { name: "Search animals by tag" });
+    const search = screen.getByRole("searchbox", { name: "Search animals by tag or name" });
     fireEvent.change(search, { target: { value: "G-9" } });
     expect(search).toHaveValue("G-9");
 
@@ -323,7 +328,7 @@ describe("AnimalsPage finite pagination", () => {
     expect(nav.state.deferredPushes).toHaveLength(1);
     const delayedPageUrl = nav.state.deferredPushes[0];
 
-    const search = screen.getByRole("searchbox", { name: "Search animals by tag" });
+    const search = screen.getByRole("searchbox", { name: "Search animals by tag or name" });
     fireEvent.change(search, { target: { value: "G-9" } });
     expect(search).toHaveValue("G-9");
 

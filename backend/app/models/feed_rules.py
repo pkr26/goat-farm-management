@@ -63,6 +63,14 @@ WEANING_OVERDUE_NOTE = "weaning overdue \u2014 complete the weaning duty"
 # Bucks in the BREEDING bucket carry a mating-season condition supplement on
 # top of whatever per-head amount the bucket resolves to (flat or scaled).
 BUCK_BREEDING_SUPPLEMENT_KG = 0.5
+# UI decision 7 (decision-7-extras): a male over 90 days old moved into
+# MALE_KIDS (the day-45 quarantine release, the FOUNDATION -> MALE_KIDS
+# clean-up move, a late weaning or an orphan weaning) eats the frame-builder
+# LACTATING_60_40 for his first this-many days there, then the
+# FATTENING_50_50 finisher, instead of doubling his concentrate overnight.
+# Awaiting the vet's and a nutritionist's sign-off (docs/clinical-signoff.md
+# Q16).
+MALE_KIDS_STEP_UP_DAYS = 14
 # The virtual quarantine recipe is direct-fed from a seeded raw-inventory row.
 # Keeping the ingredient explicit prevents a successful dispensing log from
 # creating feed ex nihilo merely because no finished-mix recipe exists.
@@ -86,7 +94,12 @@ BUCKET_ALLOCATION_REFERENCE = [
     ("DELIVERY", "LACTATING_60_40"),
     ("RECOVERY", "LACTATING_60_40 (does); CREEP for kids until they leave Recovery"),
     ("RESTING", "Days 1–10 MAINTENANCE_75_25, days 10–30 FLUSH_70_30"),
-    ("MALE_KIDS", "Day ≤90 LACTATING_60_40 (frame-builder), day 91+ FATTENING_50_50"),
+    (
+        "MALE_KIDS",
+        "Day ≤90 LACTATING_60_40 (frame-builder), then FATTENING_50_50; a male over 90 days "
+        "moved in eats LACTATING_60_40 for his first 14 days there (step-up) before "
+        "FATTENING_50_50",
+    ),
     ("FEMALE_KIDS", "LACTATING_60_40"),
 ]
 
@@ -137,6 +150,16 @@ def creep_band_label(age_days: int, *, with_dam: bool = False) -> str | None:
     return band[0] if band is not None else None
 
 
+def male_kids_step_up(age_days: int, bucket_days: int, moved_in: bool) -> bool:
+    """Whether a male in MALE_KIDS is on his step-up (UI decision 7): over 90
+    days old (a younger kid is on LACTATING_60_40 by age anyway), MOVED IN
+    (his latest placement is a real move, not his own creation: a grower
+    imported at go-live is already on the finisher) and in his first
+    ``MALE_KIDS_STEP_UP_DAYS`` days there. The SQL twin is ``step_up`` in
+    ``services.feeding.feeding_plan_with_rations``."""
+    return age_days > 90 and moved_in and bucket_days < MALE_KIDS_STEP_UP_DAYS
+
+
 def recipe_for_context(
     bucket: str,
     effective_dob: date | None,
@@ -145,8 +168,9 @@ def recipe_for_context(
     *,
     is_dependent_kid: bool = False,
     late_pregnant_or_nursing: bool = False,
+    moved_in: bool = True,
 ) -> str:
-    """Recipe rules over only the four fields today's plan actually needs.
+    """Recipe rules over only the few fields today's plan actually needs.
 
     breeding-01 (quarantine): a doe bought in kid can be late in pregnancy
     or kid during her 45 days. ``is_dependent_kid`` there is a young kid born
@@ -155,7 +179,13 @@ def recipe_for_context(
     later is not one. ``late_pregnant_or_nursing`` is a doe at gestation day
     100 or later, or nursing kids born there, who gets the late-pregnancy and
     lactation ration of PREGNANCY_LATE and RECOVERY once the arrival rest
-    days (dry roughage only) are over.
+    days (dry roughage only) are over; how much of it she gets is her amount
+    class (``amount_class_for``, feeding-fu-05).
+
+    ``moved_in`` (decision-7-extras) is False only when the animal's latest
+    placement is its own creation (an import's first BucketMove, from no
+    bucket): a male over 90 days moved into MALE_KIDS is on LACTATING_60_40
+    for his first MALE_KIDS_STEP_UP_DAYS days (``male_kids_step_up``).
     """
     if bucket == Bucket.QUARANTINE.value:
         if is_dependent_kid:
@@ -182,8 +212,66 @@ def recipe_for_context(
         return "FLUSH_70_30" if bucket_days >= 10 else "MAINTENANCE_75_25"
     if bucket == Bucket.MALE_KIDS.value:
         age_days = recipe_age_days(effective_dob, ref)
-        return "LACTATING_60_40" if age_days <= 90 else "FATTENING_50_50"
+        if age_days <= 90 or male_kids_step_up(age_days, bucket_days, moved_in):
+            return "LACTATING_60_40"
+        return "FATTENING_50_50"
     return "MAINTENANCE_75_25"
+
+
+# feeding-fu-05: the pens whose amount a quarantined doe on LACTATING_60_40
+# is fed (her "amount class"), and the gestation day she counts as near
+# kidding: the DELIVERY move, EKD - 15 = day 135 for goats (the same number
+# as services.breeding.DELIVERY_MOVE_GESTATION_DAY, which this pure module
+# cannot import; a test pins them together). Every class's primary recipe
+# is LACTATING_60_40, so its seeded amount needs no conversion.
+AMOUNT_CLASS_BUCKETS: tuple[str, ...] = (
+    Bucket.PREGNANCY_LATE.value,
+    Bucket.DELIVERY.value,
+    Bucket.RECOVERY.value,
+)
+AMOUNT_CLASS_DELIVERY_GESTATION_DAY = (
+    GOAT_PROFILE.gestation_days - GOAT_PROFILE.prepartum_move_lead_days
+)
+
+
+def amount_class_for(
+    bucket: str,
+    *,
+    nursing: bool,
+    gestation_day: int | None,
+    recipe_code: str | None = None,
+) -> str | None:
+    """The pen whose amount a quarantined doe on LACTATING_60_40 is fed
+    (feeding-fu-05), or ``None`` when she is fed her own pen's amount.
+
+    In QUARANTINE a doe nursing kids born there (``nursing``) is fed the
+    RECOVERY amount; a doe at gestation day AMOUNT_CLASS_DELIVERY_GESTATION_DAY
+    (135) or later of her open pregnancy the DELIVERY amount; from gestation
+    day 100 (pregnancy_late_day) the PREGNANCY_LATE amount: the class's seeded
+    kg, its dry-matter intake when weighed, and its pen's fixed farm ration,
+    never QUARANTINE's. ``gestation_day`` is None when she has no open
+    confirmed pregnancy. Nothing outside QUARANTINE is classed: there the pen
+    is the class. The classes are what put her on LACTATING_60_40 in the first
+    place (``recipe_for_context``'s ``late_pregnant_or_nursing``), so a
+    caller that passes ``recipe_code`` gets None for any other recipe: the
+    dry-stover rest days and a kid's creep line keep their own amounts.
+
+    The SQL twin is ``amount_class`` in
+    ``services.feeding.feeding_plan_with_rations``.
+    """
+    if bucket != Bucket.QUARANTINE.value:
+        return None
+    if recipe_code is not None and recipe_code != "LACTATING_60_40":
+        return None
+    if nursing:
+        return Bucket.RECOVERY.value
+    if gestation_day is None:
+        return None
+    if gestation_day >= AMOUNT_CLASS_DELIVERY_GESTATION_DAY:
+        return Bucket.DELIVERY.value
+    if gestation_day >= GOAT_PROFILE.pregnancy_late_day:
+        return Bucket.PREGNANCY_LATE.value
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -538,7 +626,8 @@ def recipe_has_urinary_acidifier(ingredients: Iterable[str]) -> bool:
 #   ~10-day dry-off), on the postpartum exit when her kids died (in full
 #   milk) and after an abortion (a late one can bring her into milk).
 # - QUARANTINE and FOUNDATION: every purchased animal passes QUARANTINE and
-#   was released to FOUNDATION. A doe bought in kid (common at Telangana
+#   is released to FOUNDATION (females) or MALE_KIDS (males); before release
+#   by sex every one went to FOUNDATION. A doe bought in kid (common at Telangana
 #   markets) is now recorded pregnant (breeding-01) and can kid in
 #   quarantine, and one not yet recorded carries her pregnancy through both.
 # Not included: MALE_KIDS holds males only (bucket_transition_error refuses

@@ -115,11 +115,13 @@ afterEach(() => {
   document.documentElement.lang = "en";
 });
 
-function serveBoard(responses: Array<"fail" | ReturnType<typeof board>>) {
+/** "fail": the server answers 503; "drop": the request never reaches it. */
+function serveBoard(responses: Array<"fail" | "drop" | ReturnType<typeof board>>) {
   server.use(
     http.get("/api/tasks", () => {
       const next = responses[Math.min(reads, responses.length - 1)];
       reads += 1;
+      if (next === "drop") return HttpResponse.error();
       return next === "fail"
         ? HttpResponse.json({ detail: "board unavailable" }, { status: 503 })
         : HttpResponse.json(next);
@@ -209,7 +211,9 @@ describe("worker board failure vs empty vs stale (ui-bug-02 independent)", () =>
 
   it("tells a Telugu worker the duties did not load and to press the Retry it shows", async () => {
     window.localStorage.setItem(LANGUAGE_STORAGE_KEY, "te");
-    serveBoard(["fail"]);
+    // ui-bug-02-fu R1: "check the signal" is for a request that never reached
+    // the server; a 503 now says the server answered with an error.
+    serveBoard(["drop"]);
     renderWithProviders(
       <LanguageProvider>
         <WorkerBoardPage />

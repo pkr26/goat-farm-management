@@ -24,6 +24,7 @@ import { LanguageProvider, LANGUAGE_STORAGE_KEY } from "@/lib/i18n";
 import { TE_PEN } from "@/lib/i18n/te-glossary";
 import { server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { scoped } from "@/test/toast-scope";
 
 import FeedingPage from "./page";
 
@@ -532,7 +533,7 @@ describe("C. the ration dialog saves only a deliberate change", () => {
     expect(within(dialog).queryByTestId("ration-preview")).toBeNull();
     await user.click(within(dialog).getByRole("button", { name: "Reset to automatic" }));
     await waitFor(() => expect(deletes).toEqual(["DELIVERY"]));
-    expect(toast.success).toHaveBeenCalledWith("Delivery is back on the automatic ration.");
+    expect(toast.success).toHaveBeenCalledWith("Delivery is back on the automatic ration.", scoped("feeding:ration"));
     await waitFor(() => expect(screen.queryByTestId("ration-idle")).toBeNull());
     expect(settingsBodies).toEqual([]);
   });
@@ -563,7 +564,7 @@ describe("C. the ration dialog saves only a deliberate change", () => {
     expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
     await user.click(within(dialog).getByRole("button", { name: "Reset to automatic" }));
     await waitFor(() => expect(deletes).toEqual(["BREEDING"]));
-    expect(toast.success).toHaveBeenCalledWith("Breeding is back on the automatic ration (1 head).");
+    expect(toast.success).toHaveBeenCalledWith("Breeding is back on the automatic ration (1 head).", scoped("feeding:ration"));
     expect(settingsBodies).toEqual([]);
   });
 
@@ -616,6 +617,7 @@ describe("D. toasts and scope copy", () => {
     );
     expect(toast.success).toHaveBeenCalledWith(
       "Saved: Breeding is fixed at 1.4 kg/head (10 head). Bucks (2) get 1.9 kg/head with their breeding-season supplement.",
+      scoped("feeding:ration"),
     );
   });
 
@@ -632,6 +634,7 @@ describe("D. toasts and scope copy", () => {
     await waitFor(() => expect(settingsBodies).toHaveLength(1));
     expect(toast.success).toHaveBeenCalledWith(
       `సేవ్ అయింది: ఇకపై ${breeding} ${TE_PEN.in} ఒక్కో మేకకు రోజుకు 1.4 కిలో (మేకల సంఖ్య 10). మేకపోతులకు (సంఖ్య 2) సంభోగ కాలం అదనపు దాణాతో కలిపి ఒక్కోదానికి 1.9 కిలో.`,
+      scoped("feeding:ration"),
     );
     const [message] = vi.mocked(toast.success).mock.calls[0] as [string];
     expect(message).not.toMatch(/[A-Za-z]/);

@@ -141,3 +141,30 @@ export function needsOwner(
   if (purchaseDate === null) return true;
   return estimate !== null && estimate >= purchaseDate;
 }
+
+/** breeding-fu-01: a doe under about this many months old on the estimated
+ * service date is a doubtful estimate (or the wrong doe): the dialog asks the
+ * owner to check before saving. A soft check, not a refusal: Osmanabadi
+ * doelings can conceive young. */
+export const YOUNG_DOE_CONFIRM_MONTHS = 5;
+
+/** Whole months from `dob` to `onDate` (both YYYY-MM-DD), as the backend's
+ * Animal.age_months_on counts them: a month completes on the birth day's
+ * date. Never negative. */
+export function wholeMonthsOn(dob: string, onDate: string): number {
+  const [birthYear, birthMonth, birthDay] = dob.split("-").map(Number) as [number, number, number];
+  const [year, month, day] = onDate.split("-").map(Number) as [number, number, number];
+  let months = (year - birthYear) * 12 + (month - birthMonth);
+  if (day < birthDay) months -= 1;
+  return Math.max(months, 0);
+}
+
+/** How old the doe was on the estimated service date when that is under
+ * YOUNG_DOE_CONFIRM_MONTHS, else null (or when her birth date is unknown, or
+ * not before the estimate: the server refuses that). */
+export function youngDoeMonthsOn(dob: string | null, estimate: string | null): number | null {
+  if (dob === null || estimate === null) return null;
+  if (!ISO_DATE.test(dob) || !ISO_DATE.test(estimate) || estimate <= dob) return null;
+  const months = wholeMonthsOn(dob, estimate);
+  return months < YOUNG_DOE_CONFIRM_MONTHS ? months : null;
+}

@@ -73,8 +73,12 @@ import { useAuth } from "@/lib/auth-context";
 import { useMutationError } from "@/lib/mutations";
 import { captureFarmScope } from "@/lib/farm-scope-guard";
 import { farmToday, formatDate, formatNumber } from "@/lib/format";
-import { useLanguage, useT, type TFn } from "@/lib/i18n";
-import { ACIDIFIER_FOR_DOES_DETAIL, mapServerError } from "@/lib/server-error-phrases";
+import { useLanguage, useT, type MessageKey, type TFn } from "@/lib/i18n";
+import {
+  ACIDIFIER_FOR_DOES_DETAIL,
+  mapServerError,
+  serverReasonMessage,
+} from "@/lib/server-error-phrases";
 import { invalidateFarmData } from "@/lib/query-invalidation";
 import {
   formatPersistedKg,
@@ -119,12 +123,42 @@ function planLineId(line: PlanLineOut): string {
   );
 }
 
+/** feeding-fu-05: the label of a quarantined doe's amount-class line, by the
+ *  pen whose amount she eats (one doe, then several). */
+const AMOUNT_CLASS_LABEL_KEYS: Readonly<Record<string, readonly [MessageKey, MessageKey]>> = {
+  RECOVERY: ["feeding.plan.segmentClass.RECOVERYOne", "feeding.plan.segmentClass.RECOVERY"],
+  PREGNANCY_LATE: [
+    "feeding.plan.segmentClass.PREGNANCY_LATEOne",
+    "feeding.plan.segmentClass.PREGNANCY_LATE",
+  ],
+  DELIVERY: ["feeding.plan.segmentClass.DELIVERYOne", "feeding.plan.segmentClass.DELIVERY"],
+};
+
+/** The pen whose ration a line follows (feeding-fu-05): a quarantined doe
+ *  nursing or late in pregnancy eats her amount class's ration, every other
+ *  line its own pen's. */
+function rationBucketOf(line: PlanLineOut): string {
+  return line.segment === PlanLineOutSegment.AMOUNT_CLASS && line.amount_class
+    ? line.amount_class
+    : line.bucket;
+}
+
 function segmentLabel(line: PlanLineOut, language: "en" | "te", t: TFn): string {
+  if (line.segment === PlanLineOutSegment.AMOUNT_CLASS && line.amount_class) {
+    const pen = enumLabel("bucket", line.amount_class, language);
+    const keys = Object.hasOwn(AMOUNT_CLASS_LABEL_KEYS, line.amount_class)
+      ? AMOUNT_CLASS_LABEL_KEYS[line.amount_class]
+      : undefined;
+    return keys ? t(line.heads === 1 ? keys[0] : keys[1], { pen }) : pen;
+  }
   if (line.segment === "FEMALE") return enumLabel("sex", "F", language);
   if (line.segment === "MALE") return enumLabel("sex", "M", language);
   if (line.segment === "CREEP_BAND") {
     return line.creep_band || t("feeding.plan.segmentAll");
   }
+  // decision-7-extras: males moved into Male kids, on their first 14 days of
+  // 60:40 before the finisher. Same ration (allocation) as the ALL line.
+  if (line.segment === PlanLineOutSegment.STEP_UP) return t("feeding.plan.segmentStepUp");
   if (line.creep_band) return line.creep_band;
   return t("feeding.plan.segmentAll");
 }
@@ -252,17 +286,34 @@ type BucketRation = {
   prefillKg: number;
   /** The adult automatic amount: what the editor re-opens on after a reset. */
   automaticKg: number;
+  /** feeding-fu-05: the pens whose amount some of this pen's own animals eat
+   *  instead (quarantined does nursing or late in pregnancy), so its ration
+   *  does not reach them. */
+  otherPenAmounts: string[];
 };
 
+/** Each pen's ration, from the lines that follow it: its own lines, and the
+ *  quarantine amount-class lines of its class (feeding-fu-05: a fixed
+ *  RECOVERY ration feeds a nursing doe in quarantine, so the RECOVERY dialog
+ *  lists and previews her line, and the QUARANTINE dialog does not). A pen
+ *  with no line that follows it (creep kids only) has no ration here. */
 function bucketRations(lines: PlanLineOut[]): Map<string, BucketRation> {
   const byBucket = new Map<string, PlanLineOut[]>();
+  const creepBuckets = new Set<string>();
+  const otherPens = new Map<string, Set<string>>();
   for (const line of lines) {
-    byBucket.set(line.bucket, [...(byBucket.get(line.bucket) ?? []), line]);
+    if (!followsBucketRation(line)) {
+      creepBuckets.add(line.bucket);
+      continue;
+    }
+    const rationBucket = rationBucketOf(line);
+    if (rationBucket !== line.bucket) {
+      otherPens.set(line.bucket, (otherPens.get(line.bucket) ?? new Set()).add(rationBucket));
+    }
+    byBucket.set(rationBucket, [...(byBucket.get(rationBucket) ?? []), line]);
   }
   const rations = new Map<string, BucketRation>();
-  for (const [bucket, bucketLines] of byBucket) {
-    const following = bucketLines.filter(followsBucketRation);
-    if (following.length === 0) continue;
+  for (const [bucket, following] of byBucket) {
     const fixedLine = following.find(isFixedLine);
     const fixedKg = fixedLine
       ? (fixedLine.setting_kg_per_head ??
@@ -287,8 +338,14 @@ function bucketRations(lines: PlanLineOut[]): Map<string, BucketRation> {
       lines: following,
       heads: following.reduce((sum, line) => sum + line.heads, 0),
       buckHeads: buck?.heads ?? 0,
-      editable: editableLines.length > 0 || fixedLine !== undefined || archivedKg != null,
-      hasCreep: bucketLines.some((line) => !followsBucketRation(line)),
+      // An amount-class line is not edited itself, but its class pen's
+      // ration is what feeds it: that ration stays reachable.
+      editable:
+        editableLines.length > 0 ||
+        following.some((line) => rationBucketOf(line) !== line.bucket) ||
+        fixedLine !== undefined ||
+        archivedKg != null,
+      hasCreep: creepBuckets.has(bucket),
       weighed: following.some((line) => positive(line.mean_weight_kg)),
       supplementKg: positive(buck?.supplement_kg) ? buck.supplement_kg : null,
       fixedKg,
@@ -296,6 +353,7 @@ function bucketRations(lines: PlanLineOut[]): Map<string, BucketRation> {
       archivedKg,
       prefillKg: fixedKg ?? adultKg,
       automaticKg: fixedKg == null ? adultKg : automaticKg,
+      otherPenAmounts: [...(otherPens.get(bucket) ?? [])].sort(),
     });
   }
   return rations;
@@ -322,6 +380,7 @@ function idleBucketRation(row: BucketRationSettingOut): BucketRation {
         : null,
     prefillKg: fixedKg ?? row.default_kg_per_head,
     automaticKg: row.default_kg_per_head,
+    otherPenAmounts: [],
   };
 }
 
@@ -429,6 +488,25 @@ function RationCreepRamp({ t }: { t: TFn }) {
   );
 }
 
+/** feeding-fu-05 (D2): under the quarantine dry-stover line, the does on it
+ *  at gestation day 100 or more. The rest days' stover is the protocol (the
+ *  vet's call), so the crew is told what to watch for and whom to ask. */
+function LatePregnantRest({ line, t }: { line: PlanLineOut; t: TFn }) {
+  const count = line.late_pregnant_heads;
+  if (!positive(count)) return null;
+  return (
+    <span
+      data-testid="plan-late-pregnant-rest"
+      data-tone="warning"
+      className="mt-1 block text-xs font-medium text-warning-tint-foreground"
+    >
+      {t(count === 1 ? "feeding.plan.latePregnantRestOne" : "feeding.plan.latePregnantRest", {
+        count,
+      })}
+    </span>
+  );
+}
+
 
 
 const buildSettingSchema = (t: TFn) =>
@@ -444,19 +522,41 @@ const buildSettingSchema = (t: TFn) =>
 type SettingInput = z.input<ReturnType<typeof buildSettingSchema>>;
 type SettingValues = z.output<ReturnType<typeof buildSettingSchema>>;
 
-function rationLineLabel(line: PlanLineOut, language: "en" | "te", t: TFn): string {
-  return `${line.recipe_name} (${segmentLabel(line, language, t)})`;
+/** A line in a pen's ration dialog. A quarantine amount-class line in its
+ *  class pen's dialog (feeding-fu-05) names the pen it is fed in. */
+function rationLineLabel(
+  line: PlanLineOut,
+  rationBucket: string,
+  language: "en" | "te",
+  t: TFn,
+): string {
+  const label = `${line.recipe_name} (${segmentLabel(line, language, t)})`;
+  return line.bucket === rationBucket
+    ? label
+    : `${enumLabel("bucket", line.bucket, language)} — ${label}`;
 }
 
 /** The bucket's farm ration (feeding.rations): fix one per-head amount for
  *  every animal of the bucket that is not on creep feed, or reset it to
  *  automatic. Lives on the bucket card, never on a plan line — a line's own
- *  kg/head is not the bucket's ration on creep or buck lines.
+ *  kg/head is not the bucket's ration on creep or buck lines. feeding-fu-05:
+ *  the quarantine does nursing or late in pregnancy follow their class pen's
+ *  ration, so they are in that pen's dialog (named with the pen they are in)
+ *  and not in the quarantine pen's, which says so.
  *
  *  Saving is only possible once the amount differs from the current one (or
  *  the archived value was chosen): the input is pre-filled, so opening the
  *  dialog and pressing Save must never silently fix an automatic bucket. */
-function BucketRationDialog({ ration }: { ration: BucketRation }) {
+function BucketRationDialog({
+  ration,
+  showPen = false,
+}: {
+  ration: BucketRation;
+  /** The button names its pen: the dialog of another pen's ration shown on
+   *  this card (feeding-fu-05: the RECOVERY ration of a nursing doe in
+   *  quarantine when no Recovery card is on the plan). */
+  showPen?: boolean;
+}) {
   const mutationErrorMessage = useMutationError();
   const [open, setOpen] = useState(false);
   // The archived legacy value was chosen on purpose: saving it is a real
@@ -469,6 +569,8 @@ function BucketRationDialog({ ration }: { ration: BucketRation }) {
   const resetMutation = useResetSettingApiFeedingSettingsBucketDelete();
   const rationFlight = useSingleFlight();
   const bucketLabel = enumLabel("bucket", ration.bucket, language);
+  // ui-bug-02-fu: a save or a reset of this pen's ration settles its failure.
+  const scope = `feeding:ration:${ration.bucket}`;
   const settingSchema = useMemo(() => buildSettingSchema(t), [t]);
   const prefillKg = ration.prefillKg;
   const {
@@ -544,14 +646,14 @@ function BucketRationDialog({ ration }: { ration: BucketRation }) {
                 kg: formatPersistedKg(grams(stored + ration.supplementKg)),
               })
             : null;
-        toast.success(bucks ? `${saved} ${bucks}` : saved);
+        toast.success(bucks ? `${saved} ${bucks}` : saved, { scope });
         reset({ daily_kg_per_head: stored });
         setRestoreChosen(false);
         invalidateFarmData(queryClient);
         setOpen(false);
       } catch (err) {
         if (!farmScope()) return;
-        toast.error(mutationErrorMessage(err, t("common.somethingWentWrong")));
+        toast.error(mutationErrorMessage(err, t("common.somethingWentWrong")), { scope });
       }
     });
   }
@@ -566,16 +668,17 @@ function BucketRationDialog({ ration }: { ration: BucketRation }) {
           ration.heads > 0
             ? t("feeding.ration.resetToast", { bucket: bucketLabel, count: ration.heads })
             : t("feeding.ration.resetToastEmpty", { bucket: bucketLabel }),
+          { scope },
         );
       } catch (err) {
         if (!farmScope()) return;
         // Another operator reset it first: the bucket is where this one
         // wanted it, so refresh instead of reporting a failure.
         if (!(err instanceof ApiError && err.status === 404)) {
-          toast.error(mutationErrorMessage(err, t("common.somethingWentWrong")));
+          toast.error(mutationErrorMessage(err, t("common.somethingWentWrong")), { scope });
           return;
         }
-        toast.success(t("feeding.ration.alreadyAutomatic", { bucket: bucketLabel }));
+        toast.success(t("feeding.ration.alreadyAutomatic", { bucket: bucketLabel }), { scope });
       }
       // The bucket is automatic now: drop any typed draft, so the next open
       // shows the automatic amount even if the refetch leaves it unchanged.
@@ -630,7 +733,7 @@ function BucketRationDialog({ ration }: { ration: BucketRation }) {
         disabled={rationFlight.pending}
         onClick={() => setOpen(true)}
       >
-        {t("feeding.ration.open")}
+        {showPen ? t("feeding.dailyRation", { bucket: bucketLabel }) : t("feeding.ration.open")}
       </Button>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
@@ -641,6 +744,13 @@ function BucketRationDialog({ ration }: { ration: BucketRation }) {
               showsCreepScope ? t("feeding.ration.scopeCreep") : null,
               ration.supplementKg != null
                 ? t("feeding.ration.scopeBuck", { kg: formatNumber(ration.supplementKg) })
+                : null,
+              ration.otherPenAmounts.length > 0
+                ? t("feeding.ration.scopeAmountClass", {
+                    pens: ration.otherPenAmounts
+                      .map((pen) => enumLabel("bucket", pen, language))
+                      .join(", "),
+                  })
                 : null,
             ]
               .filter((sentence): sentence is string => sentence !== null)
@@ -673,7 +783,7 @@ function BucketRationDialog({ ration }: { ration: BucketRation }) {
                   })
                 : "—";
               const vars = {
-                label: rationLineLabel(line, language, t),
+                label: rationLineLabel(line, ration.bucket, language, t),
                 kg: formatPersistedKg(automaticKg),
                 dm: dmKg,
               };
@@ -773,7 +883,7 @@ function BucketRationDialog({ ration }: { ration: BucketRation }) {
               )}
               {preview.map(({ line, toKg, change, belowNeed }) => {
                 const vars = {
-                  label: rationLineLabel(line, language, t),
+                  label: rationLineLabel(line, ration.bucket, language, t),
                   heads: line.heads,
                   from: formatPersistedKg(line.kg_per_head),
                   to: formatPersistedKg(toKg),
@@ -862,6 +972,21 @@ const buildDispenseSchema = (t: TFn) =>
 type DispenseInput = z.input<ReturnType<typeof buildDispenseSchema>>;
 type DispenseValues = z.output<ReturnType<typeof buildDispenseSchema>>;
 
+/**
+ * ui-bug-02-fu: the toast scope of one save, so a failure closes once the
+ * same save goes through on a later try (lib/toast.ts). A new dispensing is
+ * the ration, pen, shift and day it records: a fixed amount saved on the
+ * retry settles it, while another pen's or ration's save leaves it open. An
+ * Undo or a Correct is the entry it cancels.
+ */
+function dispenseScope(values: Pick<DispenseValues, "bucket" | "shift" | "recipe_code" | "date">): string {
+  return `feeding:dispense:${values.date || farmToday()}:${values.shift}:${values.bucket}:${values.recipe_code}`;
+}
+
+function entryScope(entry: Pick<FeedingRecordOut, "id">): string {
+  return `feeding:entry:${entry.id}`;
+}
+
 function FeedingPageContent({ perms }: { perms: PermissionsState }) {
   const mutationErrorMessage = useMutationError();
   const { can } = perms;
@@ -896,6 +1021,16 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
   const { get: getUrl, getNumber: getUrlNumber, set: setUrlState, searchParams } =
     useUrlState();
   const [dispenseOpen, setDispenseOpen] = useState(false);
+  /** A dispense or correction refused for short ready-mixed stock
+   *  (FEED_SHORTAGE, frontend-02 / UI-017), shown in the dialog with a way
+   *  to mix more instead of a toast that vanishes. */
+  const [dispenseShortage, setDispenseShortage] = useState<string | null>(null);
+  /** Whether the dispense dialog is open when an answer lands: one closed
+   *  mid-flight has nowhere to show the shortage, so it toasts. */
+  const dispenseOpenRef = useRef(false);
+  useEffect(() => {
+    dispenseOpenRef.current = dispenseOpen;
+  }, [dispenseOpen]);
   const [historyOffset, setHistoryOffset] = useState(() =>
     getUrlNumber("offset", 0, 0, MAX_PAGE_OFFSET),
   );
@@ -1108,6 +1243,32 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
   });
   const entrySummary = (entry: FeedingRecordOut) => t("feeding.entry.summary", entryVars(entry));
 
+  /** Correct on a Dispensing history row (feeding-fu-03). Today's entries
+   *  list only entries dated today, so an entry from an earlier day, or a
+   *  backdated one, is corrected or cancelled here by whoever holds
+   *  feeding.rations (the owner, the Farm Manager), as the API allows on any
+   *  day. No Undo here: the author's same-day Undo is in Today's entries, and
+   *  the API refuses the author on any other day. The correction is recorded
+   *  for the entry's own date. */
+  const canCorrectHistory = canManage && canSetRations;
+  function historyCorrectButton(record: FeedingRecordOut, touch: boolean) {
+    return (
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        // ≥44px on the below-md cards; compact in the md table row.
+        className={touch ? "min-h-11 px-4" : undefined}
+        data-testid={`history-correct-${record.id}`}
+        aria-label={`${t("feeding.entry.correct")}: ${entrySummary(record)}, ${formatDate(record.date, language)}`}
+        disabled={voidFlight.pending || dispenseFlight.pending}
+        onClick={() => openCorrect(record)}
+      >
+        {t("feeding.entry.correct")}
+      </Button>
+    );
+  }
+
   /** The identity an over-plan confirmation is good for: the entry being
    *  corrected, the ration, the shift, the stored kg and the date. */
   function overPlanKey(
@@ -1165,8 +1326,10 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
     return t("feeding.dispensedToast", entryVars({ ...values, qty_kg: storedKg }));
   }
 
-  function voidErrorToast(err: unknown) {
-    toast.error(mutationErrorMessage(err, t("common.somethingWentWrong")));
+  function voidErrorToast(err: unknown, entry: FeedingRecordOut) {
+    toast.error(mutationErrorMessage(err, t("common.somethingWentWrong")), {
+      scope: entryScope(entry),
+    });
     // Cancelled elsewhere first: show it as cancelled.
     if (err instanceof ApiError && err.status === 409) invalidateFarmData(queryClient);
   }
@@ -1182,11 +1345,13 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
         result.status === 200 && typeof result.data?.restored_kg === "number"
           ? result.data.restored_kg
           : entry.qty_kg;
-      toast.success(t("feeding.void.toast", { qty: formatPersistedKg(restored) }));
+      toast.success(t("feeding.void.toast", { qty: formatPersistedKg(restored) }), {
+        scope: entryScope(entry),
+      });
       invalidateFarmData(queryClient);
       return true;
     } catch (err) {
-      if (farmScope()) voidErrorToast(err);
+      if (farmScope()) voidErrorToast(err, entry);
       return false;
     }
   }
@@ -1224,6 +1389,7 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
     setCorrectReasonMissing(false);
     setOnlyCancel(false);
     setOverPlan(null);
+    setDispenseShortage(null);
     setDispenseOpen(true);
   }
 
@@ -1269,6 +1435,7 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
     const acknowledgement = acknowledgementNeeded ? { acidifier_acknowledged: true } : {};
     await dispenseFlight.run(async () => {
       const farmScope = captureFarmScope();
+      setDispenseShortage(null);
       try {
         if (entry) {
           // Correct: cancel and replace in one request, for the entry's date.
@@ -1286,6 +1453,7 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
               : quantizePersistedKg(values.qty_kg);
           toast.success(
             `${t("feeding.void.toast", { qty: formatPersistedKg(restored) })} ${dispensedToast(values, recorded)}`,
+            { scope: entryScope(entry) },
           );
         } else {
           const result = await dispenseMutation.mutateAsync({
@@ -1296,7 +1464,7 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
             result.status === 201 && typeof result.data?.qty_kg === "number"
               ? result.data.qty_kg
               : quantizePersistedKg(values.qty_kg);
-          toast.success(dispensedToast(values, stored));
+          toast.success(dispensedToast(values, stored), { scope: dispenseScope(values) });
         }
         setOverPlan(null);
         invalidateFarmData(queryClient);
@@ -1313,8 +1481,24 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
           const refused = acidifierPairKey(values.bucket, values.recipe_code);
           setRefusedAcidifierPairs((pairs) => new Set(pairs).add(refused));
         }
-        if (entry) voidErrorToast(err);
-        else toast.error(mutationErrorMessage(err, t("common.somethingWentWrong")));
+        // frontend-02 (UI-017): short ready-mixed stock is said in the dialog,
+        // with the mix's name and both kg, and a Mix feed link. Nothing was
+        // recorded or cancelled; the entry is still in the form to send again.
+        const shortage =
+          err instanceof ApiError && err.reason === "FEED_SHORTAGE"
+            ? serverReasonMessage(t, { reason: err.reason, params: err.params, recipeLabel })
+            : null;
+        if (shortage !== null) {
+          if (dispenseOpenRef.current) setDispenseShortage(shortage);
+          else toast.error(shortage, { scope: entry ? entryScope(entry) : dispenseScope(values) });
+          return;
+        }
+        if (entry) voidErrorToast(err, entry);
+        else {
+          toast.error(mutationErrorMessage(err, t("common.somethingWentWrong")), {
+            scope: dispenseScope(values),
+          });
+        }
       }
     });
   }
@@ -1386,6 +1570,16 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
     }
   }
   const rationsByBucket = bucketRations(payload.lines);
+  // feeding-fu-05: a pen whose ration feeds only quarantine amount-class lines
+  // (no card of its own today) is edited from the card of the pen they are in.
+  const cardBuckets = new Set(payload.lines.map((line) => line.bucket));
+  const otherPenRationsByCard = new Map<string, BucketRation[]>();
+  for (const ration of rationsByBucket.values()) {
+    if (cardBuckets.has(ration.bucket)) continue;
+    for (const pen of new Set(ration.lines.map((line) => line.bucket))) {
+      otherPenRationsByCard.set(pen, [...(otherPenRationsByCard.get(pen) ?? []), ration]);
+    }
+  }
   // A bucket the farm fixed (or whose archived value awaits restore) but with
   // no animals on today's plan has no card above: list it on its own so its
   // ration can still be checked, reset or restored before animals arrive.
@@ -1444,6 +1638,7 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                 });
                 setCorrecting(null);
                 setOverPlan(null);
+                setDispenseShortage(null);
                 setDispenseOpen(true);
               }}
             >
@@ -1544,6 +1739,14 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                           <BucketRationDialog ration={ration} />
                         </div>
                       )}
+                      {canSetRations &&
+                        (otherPenRationsByCard.get(bucketName) ?? [])
+                          .filter((other) => other.editable)
+                          .map((other) => (
+                            <div key={other.bucket} className="mt-2">
+                              <BucketRationDialog ration={other} showPen />
+                            </div>
+                          ))}
                     </div>
                   );
                 })}
@@ -1590,6 +1793,7 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                     </p>
                     {!followsBucketRation(line) && <RationCreepRamp t={t} />}
                     <RationBelowNeed line={line} t={t} />
+                    <LatePregnantRest line={line} t={t} />
                     {planLineNotes(line, t).map((note) => (
                       <p key={note} className="mt-1 text-xs text-muted-foreground tabular-nums">
                         {note}
@@ -1668,6 +1872,7 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                         </span>
                       ))}
                       <RationBelowNeed line={line} t={t} />
+                      <LatePregnantRest line={line} t={t} />
                     </TableCell>
                     <TableCell className="text-right tabular-nums">{line.heads}</TableCell>
                     <TableCell className="text-right tabular-nums">
@@ -1751,6 +1956,11 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
             resting: enumLabel("bucket", "RESTING", language),
             maintenance: t("feeding.phase.maintenance"),
             flush: t("feeding.phase.flush"),
+            maleKids: enumLabel("bucket", "MALE_KIDS", language),
+            frameBuilder: t("feeding.frameBuilder"),
+            fattening: t("feeding.fattening"),
+          })}{" "}
+          {t("feeding.rotationNoteStepUp", {
             maleKids: enumLabel("bucket", "MALE_KIDS", language),
             frameBuilder: t("feeding.frameBuilder"),
             fattening: t("feeding.fattening"),
@@ -1966,6 +2176,11 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                     >
                       {formatPersistedKg(record.qty_kg)} kg
                     </span>
+                    {canCorrectHistory && !voided && (
+                      <div className="flex w-full justify-end">
+                        {historyCorrectButton(record, true)}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -1979,6 +2194,9 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                   <TableHead>{t("feeding.log.col.bucket")}</TableHead>
                   <TableHead>{t("feeding.log.col.recipe")}</TableHead>
                   <TableHead className="text-right">{t("feeding.log.col.qty")}</TableHead>
+                  {canCorrectHistory && (
+                    <TableHead className="text-right">{t("feeding.log.col.actions")}</TableHead>
+                  )}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -2013,6 +2231,11 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                       <TableCell className="text-right tabular-nums">
                         <span className={struck}>{formatPersistedKg(record.qty_kg)}</span>
                       </TableCell>
+                      {canCorrectHistory && (
+                        <TableCell className="text-right">
+                          {!voided && historyCorrectButton(record, false)}
+                        </TableCell>
+                      )}
                     </TableRow>
                   );
                 })}
@@ -2032,7 +2255,13 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
         )}
       </DataTableCard>
 
-      <Dialog open={dispenseOpen} onOpenChange={setDispenseOpen}>
+      <Dialog
+        open={dispenseOpen}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setDispenseShortage(null);
+          setDispenseOpen(nextOpen);
+        }}
+      >
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>
@@ -2317,6 +2546,28 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                     {t("feeding.overPlan.change")}
                   </Button>
                 </div>
+              </div>
+            )}
+            {dispenseShortage && !(correcting && onlyCancel) && (
+              <div
+                role="alert"
+                data-testid="dispense-shortage"
+                data-tone="destructive"
+                className="space-y-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm"
+              >
+                <p className="flex gap-2 font-medium text-destructive">
+                  <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                  <span>{dispenseShortage}</span>
+                </p>
+                {canManage && (
+                  <Link
+                    href="/feeding/inventory"
+                    data-testid="dispense-mix-feed"
+                    className={buttonVariants({ variant: "outline", size: "sm" })}
+                  >
+                    {t("feeding.dispense.mixFeed")}
+                  </Link>
+                )}
               </div>
             )}
             <DialogFooter>

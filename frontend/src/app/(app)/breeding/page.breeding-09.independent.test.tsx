@@ -330,12 +330,14 @@ describe("ultrasound dialog for services that have no herd buck", () => {
     listRecords = [AI_NAMED];
     detailRecords.set(61, AI_NAMED);
     const { user, dialog } = await openUltrasoundFor("G-012");
+    // breeding-04: the answer is chosen explicitly.
+    await user.click(within(dialog).getByRole("radio", { name: "Not pregnant" }));
     await user.click(within(dialog).getByRole("button", { name: "Save result" }));
 
     await waitFor(() => expect(ultrasoundPosts).toHaveLength(1));
     expect(ultrasoundPosts[0]).toEqual({
       recordId: "61",
-      body: { pregnant: false, date: TODAY, kid_count: null },
+      body: { result: "NOT_PREGNANT", date: TODAY },
     });
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "Ultrasound result" })).not.toBeInTheDocument(),

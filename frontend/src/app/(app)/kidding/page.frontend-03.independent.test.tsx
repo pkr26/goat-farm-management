@@ -109,7 +109,10 @@ async function openRecordDialog(language: "en" | "te") {
     </LanguageProvider>,
   );
   const record = language === "te" ? "ప్రసవం నమోదు చేయండి" : "Record kidding";
-  const buttons = await screen.findAllByRole("button", { name: record });
+  // ui-bug-08: the header's Record kidding is a doe picker; a queue row's opens the dialog.
+  const buttons = (await screen.findAllByRole("button", { name: record })).filter((button) =>
+    button.closest("[data-slot='card']"),
+  );
   await user.click(buttons[0]!);
   const dialog = await screen.findByRole("dialog", { name: record });
   return dialog;

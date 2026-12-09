@@ -10,11 +10,13 @@ import { translate, type TFn } from "@/lib/i18n";
 import { farmVocabulary } from "@/lib/farm-vocabulary";
 import { permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { chooseKiddingAnswers } from "@/test/explicit-choices";
 
 import { buildBreedingSchema, default as BreedingPage } from "./page";
 import KiddingPage from "@/app/(app)/kidding/page";
 import { buildKiddingSchema } from "@/app/(app)/kidding/page";
 import { settle } from "@/test/settle";
+import { scoped } from "@/test/toast-scope";
 
 /** English resolver for direct schema-level assertions (the pages build
  * their schemas from the active language). */
@@ -329,7 +331,7 @@ describe("BreedingPage — contracts", () => {
       releaseSave();
       await settle(30);
     });
-    await waitFor(() => expect(toastMocks.success).toHaveBeenCalledWith("Breeding saved."));
+    await waitFor(() => expect(toastMocks.success).toHaveBeenCalledWith("Breeding saved.", scoped("breeding:create")));
     expect(savedBody).toMatchObject({ doe_id: 10, buck_id: 20 });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
@@ -377,7 +379,7 @@ describe("BreedingPage — contracts", () => {
       await within(dialog).findByText("unknown field; second unknown"),
     ).toBeInTheDocument();
     await waitFor(() =>
-      expect(toastMocks.error).toHaveBeenCalledWith("unknown field; second unknown"),
+      expect(toastMocks.error).toHaveBeenCalledWith("unknown field; second unknown", scoped("breeding:create")),
     );
     expect(
       within(dialog).queryByText(/The server rejected these values/),
@@ -504,16 +506,17 @@ describe("BreedingPage — contracts", () => {
     fireEvent.change(within(dialog).getByLabelText(/Result date/), {
       target: { value: TODAY },
     });
-    await user.click(within(dialog).getByRole("checkbox", { name: /Pregnant/ }));
-    // Checking Pregnant seeds a valid count, so the kid-count block must not
-    // sprout any stray alert paragraph.
+    // breeding-04: Pregnant and its kid count are explicit choices, and
+    // choosing them sprouts no stray alert paragraph.
+    await user.click(within(dialog).getByRole("radio", { name: "Pregnant" }));
+    await user.click(within(dialog).getByRole("radio", { name: "2" }));
     expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Save result" }));
     await waitFor(() =>
-      expect(ultrasoundBody).toMatchObject({ pregnant: true, date: TODAY, kid_count: 2 }),
+      expect(ultrasoundBody).toMatchObject({ result: "PREGNANT", date: TODAY, kid_count: 2 }),
     );
     await waitFor(() =>
-      expect(toastMocks.success).toHaveBeenCalledWith("Ultrasound result saved."),
+      expect(toastMocks.success).toHaveBeenCalledWith("Ultrasound result saved.", scoped("breeding:ultrasound")),
     );
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "Ultrasound result" })).not.toBeInTheDocument(),
@@ -693,6 +696,8 @@ describe("KiddingPage — contracts", () => {
     // Record button opens the same dialog.
     await user.click(within(section).getAllByRole("button", { name: "Record kidding" })[0]!);
     const dialog = await screen.findByRole("dialog");
+    // breeding-04: the ease and each kid's sex and status are chosen.
+    await chooseKiddingAnswers(user, dialog);
     await user.click(within(dialog).getByRole("button", { name: "Save kidding" }));
     await waitFor(() => expect(kiddingPosts).toBe(1));
     // The invalidation refetch failed while the queue stayed on screen.

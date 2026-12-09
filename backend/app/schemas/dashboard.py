@@ -76,6 +76,10 @@ class DashboardOut(BaseModel):
     todays_tasks_total: int | None
     overdue_tasks: list[TaskOut]
     overdue_tasks_total: int | None
+    # Every pending pregnancy-check duty on the farm due within 7 days
+    # (overdue included), whoever it is routed to. None means the caller
+    # lacks breeding.view — withheld, not empty (ui-bug-07: it used to follow
+    # the caller's own duty board, so non-vets read a false "none due").
     ultrasounds_due: list[TaskOut]
     ultrasounds_due_total: int | None
     kiddings_due: list[DashboardKiddingDueOut]

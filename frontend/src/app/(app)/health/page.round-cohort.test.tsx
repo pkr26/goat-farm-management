@@ -47,6 +47,9 @@ beforeAll(() => {
   } as unknown as typeof ResizeObserver;
 });
 
+// hfu-12 re-baseline: the round panel repeats this hint beside Add and Exclude
+// (round-pending-note), so a dialog-wide getByText finds two: the footer's
+// copy is checked by its test id.
 const HINT = "Finish or clear the change to the round list before recording.";
 
 const herdTask: TaskOut = {
@@ -179,7 +182,7 @@ describe("HealthPage herd-round cohort edits (health-04)", () => {
     // The reviewed snapshot is gone and the record waits for the exclusion.
     expect(within(dialog).queryByRole("button", { name: /Confirm for/ })).not.toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Review target animals" })).toBeDisabled();
-    expect(within(dialog).getByText(HINT)).toBeInTheDocument();
+    expect(within(dialog).getByTestId("round-pending-hint")).toHaveTextContent(HINT);
 
     gate.resolve();
     // Once the exclusion is saved, recording needs a fresh review.
@@ -216,14 +219,14 @@ describe("HealthPage herd-round cohort edits (health-04)", () => {
     // Ticking a target drops the reviewed snapshot and holds the record.
     await user.click(await tickBox(dialog, "G-004"));
     expect(within(dialog).getByRole("button", { name: "Review target animals" })).toBeDisabled();
-    expect(within(dialog).getByText(HINT)).toBeInTheDocument();
+    expect(within(dialog).getByTestId("round-pending-hint")).toHaveTextContent(HINT);
     await user.click(await tickBox(dialog, "G-004"));
     expect(within(dialog).getByRole("button", { name: "Review target animals" })).toBeEnabled();
 
     // A reason alone is a pending edit.
     await user.type(reasonBox(dialog), "Lame");
     expect(within(dialog).getByRole("button", { name: "Review target animals" })).toBeDisabled();
-    expect(within(dialog).getByText(HINT)).toBeInTheDocument();
+    expect(within(dialog).getByTestId("round-pending-hint")).toHaveTextContent(HINT);
     await user.clear(reasonBox(dialog));
     const record = within(dialog).getByRole("button", { name: "Review target animals" });
     expect(record).toBeEnabled();
@@ -234,7 +237,7 @@ describe("HealthPage herd-round cohort edits (health-04)", () => {
     await user.click(await screen.findByRole("option", { name: /NEW-31/ }));
     await waitFor(() =>
       expect(within(dialog).getByRole("button", { name: "Review target animals" })).toBeDisabled());
-    expect(within(dialog).getByText(HINT)).toBeInTheDocument();
+    expect(within(dialog).getByTestId("round-pending-hint")).toHaveTextContent(HINT);
 
     // Enter in another record field cannot submit while the edit is pending.
     await user.type(within(dialog).getByLabelText(/^Dose/), "1 ml{Enter}");

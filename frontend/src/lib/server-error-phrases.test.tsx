@@ -165,7 +165,9 @@ describe("mapServerError", () => {
       ),
     ).toBe("serverErrors.nextDueShortGap");
     // services/chronology.py interpolates the tag: the shape is pinned, and
-    // it beats the 422 code's generic validation sentence.
+    // it beats the 422 code's generic validation sentence. health-fu-04: the
+    // mapping names the animal (the health page answers with
+    // serverErrors.healthBeforePurchase where its seller's box is offered).
     expect(
       mapServerError(
         (k) => k,
@@ -173,7 +175,7 @@ describe("mapServerError", () => {
         422,
         "VALIDATION_ERROR",
       ),
-    ).toBe("serverErrors.healthBeforePurchase");
+    ).toBe("serverErrors.healthBeforePurchaseOther");
     // The birth-date refusal is another matter: no seller's dose predates birth.
     expect(
       mapServerError(

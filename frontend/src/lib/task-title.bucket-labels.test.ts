@@ -48,15 +48,16 @@ describe("bucket args in generated duty titles", () => {
         { title: "fallback", title_key: "quarantine_release", title_args: { bucket: "MALE_KIDS" } },
         "en",
       ),
-    ).toBe("Day 45: 10% zinc sulfate footbath → release to Male kids");
-    // The default destination keeps today's Telugu wording byte for byte,
-    // behind the batch label (frontend-04).
+    ).toBe("Day 45: 10% zinc sulfate footbath → release to the Male kids pen");
+    // The default destination, behind the batch label (frontend-04).
+    // animals-01-fu re-baseline: the pen takes దొడ్డికి like the move duties,
+    // never a loose 'కు' after its name ('మగ పిల్లలు కు').
     expect(
       resolveTaskTitle(
         { title: "fallback", title_key: "quarantine_release", title_args: { batch_id: 7 } },
         "te",
       ),
-    ).toBe("[బ్యాచ్ #7] రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → ఫౌండేషన్ కు విడుదల");
+    ).toBe("[బ్యాచ్ #7] రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → ఫౌండేషన్ దొడ్డికి విడుదల");
   });
 
   it("labels every pen code a bucket arg can carry", () => {
@@ -84,7 +85,8 @@ describe("bucket args in generated duty titles", () => {
     [
       "quarantine_release",
       "FOUNDATION",
-      "Day 45: 10% zinc sulfate footbath → release to Foundation",
+      // animals-fu-01 (rider 5): one English pattern for the release keys.
+      "Day 45: 10% zinc sulfate footbath → release to the Foundation pen",
     ],
   ])("names %s's destination pen by its label when the payload carries none", (key, code, english) => {
     const source = { title: `fallback ${code}`, title_key: key, title_args: { tag: "G-7" } };
@@ -138,6 +140,21 @@ describe("bucket args in generated duty titles", () => {
       count: 3,
       policy_number: "P-1",
       days_before: 3,
+      // feeding-fu-05: the arrival-rest duty's late-pregnant clause
+      // (taskGen.quarantine_rest_late_pregnant) is filled with the tags.
+      tags: "G-7, G-8",
+      // health-fu-03: the pre-kidding duty's ET clauses
+      // (taskGen.pre_kidding_vaccine_batch_et / _recent_et) are filled with
+      // a date.
+      date: "2026-11-26",
+      // health-fu-03 round 3: the vet's check of an ET dose already given
+      // (taskGen.et_repeat_vet_check) names both dose dates.
+      dose_date: "2026-11-26",
+      other_date: "2026-11-21",
+      // animals-fu-01: the release's exceptions clause
+      // (taskGen.quarantine_release_exceptions) is filled with the rendered
+      // list of tags and pen labels.
+      list: "G-7 → Delivery",
     };
     const problems: string[] = [];
     for (const key of keys) {

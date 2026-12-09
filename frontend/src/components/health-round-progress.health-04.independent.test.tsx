@@ -122,7 +122,9 @@ describe("HealthRoundProgress Enter and pending edits, independent (health-04)",
     fireEvent.click(await tick(4));
     fireEvent.change(reasonBox(), { target: { value: "Too young" } });
     fireEvent.keyDown(reasonBox(), { key: "Enter" });
-    await waitFor(() => expect(reasonBox()).toBeDisabled());
+    // hfu-12 re-baseline: the box is read-only, not disabled, while the
+    // exclusion runs, so the focus the Enter came from stays in it.
+    await waitFor(() => expect(reasonBox()).toHaveAttribute("readonly"));
     fireEvent.keyDown(reasonBox(), { key: "Enter" });
     fireEvent.click(screen.getByTestId("round-exclude"));
     gate.resolve();

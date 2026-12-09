@@ -372,7 +372,8 @@ describe("TasksPage finished-by names (Completed tab)", () => {
 
     const table = document.querySelector('[class~="md:block"] table') as HTMLElement;
     const row = within(table).getByText("Weekly sweep").closest("tr") as HTMLElement;
-    expect(within(row).getByText("by Raju")).toBeInTheDocument();
+    // The names come from their own /api/team request after the board.
+    expect(await within(row).findByText("by Raju")).toBeInTheDocument();
     // The timestamp itself still renders (and never a raw user id).
     expect(within(row).getByText("1 Aug 2026, 3:00 pm")).toBeInTheDocument();
     expect(within(row).queryByText(/999/)).not.toBeInTheDocument();

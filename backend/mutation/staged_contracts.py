@@ -2035,27 +2035,6 @@ FUNCTION_ORACLES = {
             "noop_cadence_does_not_commit_a_callers_staged_farm_edit"
         ),
     ),
-    ("app/services/cadence.py", "_ensure_feed_reorders"): (
-        (
-            "tests/test_mutation38_cadence_cached_scan_continuation.py::t"
-            "est_cached_unconfigured_ingredient_does_not_starve_the_next_"
-            "real_reorder"
-        ),
-        (
-            "tests/test_mutation38_cadence_native_scan_conservation.py::t"
-            "est_feed_reorder_scan_conserves_the_documented_first_hundred"
-            "_ingredient_duties"
-        ),
-        (
-            "tests/test_mutation38_cadence_native_scan_conservation.py::t"
-            "est_reorder_threshold_is_strict_and_existing_identity_does_n"
-            "ot_starve_later_stock"
-        ),
-        (
-            "tests/test_mutation38_workflow_cadence_transaction.py::test_"
-            "noop_cadence_does_not_commit_a_callers_staged_farm_edit"
-        ),
-    ),
     ("app/services/cadence.py", "_ensure_interval_rounds"): (
         (
             "tests/test_mutation38_cadence_interval_expiry.py::test_inter"
@@ -2143,6 +2122,14 @@ FUNCTION_ORACLES = {
     ),
     ("app/services/cadence.py", "ensure_cadence_tasks"): (
         (
+            "tests/test_feed_reorder_fu_01_independent.py::test_the_sweep"
+            "_closes_with_the_stock_cause"
+        ),
+        (
+            "tests/test_feeding_05_independent.py::test_sweeps_every_few_"
+            "minutes_keep_one_reminder_and_write_nothing_new"
+        ),
+        (
             "tests/test_mutation38_workflow_cadence_transaction.py::test_"
             "noop_cadence_does_not_commit_a_callers_staged_farm_edit"
         ),
@@ -2189,6 +2176,119 @@ FUNCTION_ORACLES = {
             "tests/test_mutation38_dashboard_retained_history_native_cont"
             "ract_v1.py::test_two_real_lifecycle_moves_keep_the_latest_re"
             "st_program_readable"
+        ),
+    ),
+    ("app/services/feed_reorder.py", "_closed_by_a_person_today"): (
+        (
+            "tests/test_feeding_05_independent.py::test_a_closure_with_no"
+            "_person_never_silences_the_day"
+        ),
+        (
+            "tests/test_feeding_05_independent.py::test_a_person_closure_"
+            "is_honoured_for_exactly_the_farm_local_day"
+        ),
+        (
+            "tests/test_feeding_05_independent.py::test_one_farms_stock_a"
+            "nd_closures_never_move_another_farms_reminder"
+        ),
+        ("tests/test_feeding_05_independent.py::test_the_farm_day_follows_the_farms_own_timezone"),
+        (
+            "tests/test_feeding_05_reorder_duty.py::test_a_duty_the_manag"
+            "er_closed_is_not_reissued_the_same_farm_day"
+        ),
+        (
+            "tests/test_feeding_05_reorder_duty.py::test_a_skipped_duty_i"
+            "s_not_reissued_the_same_farm_day"
+        ),
+        (
+            "tests/test_feeding_05_reorder_duty.py::test_the_apps_own_clo"
+            "sure_does_not_block_a_same_day_reminder"
+        ),
+    ),
+    ("app/services/feed_reorder.py", "low_stock_item_count"): (
+        (
+            "tests/test_feeding_05_independent.py::test_duty_count_stock_"
+            "flags_and_sms_agree_at_the_boundaries"
+        ),
+        (
+            "tests/test_feeding_05_independent.py::test_every_ingredient_"
+            "low_is_one_reminder_counting_twelve"
+        ),
+        (
+            "tests/test_feeding_05_independent.py::test_one_farms_stock_a"
+            "nd_closures_never_move_another_farms_reminder"
+        ),
+        (
+            "tests/test_feeding_05_reorder_duty.py::test_three_low_items_"
+            "make_one_manager_duty_and_nothing_for_the_feeder"
+        ),
+        (
+            "tests/test_mutation38_cadence_native_scan_conservation.py::t"
+            "est_feed_reorder_scan_counts_within_the_documented_hundred_i"
+            "ngredient_budget"
+        ),
+        (
+            "tests/test_mutation38_cadence_native_scan_conservation.py::t"
+            "est_reorder_threshold_is_strict_and_later_low_stock_recounts"
+            "_the_same_duty"
+        ),
+    ),
+    ("app/services/feed_reorder.py", "sync_feed_reorder_duty"): (
+        (
+            "tests/test_feed_reorder_fu_01.py::test_sync_records_the_caus"
+            "e_it_is_given_and_defaults_to_stock"
+        ),
+        (
+            "tests/test_feeding_05_independent.py::test_a_corrupt_farm_ti"
+            "mezone_still_keeps_the_reminder"
+        ),
+        (
+            "tests/test_feeding_05_independent.py::test_a_sweep_issuing_w"
+            "hile_a_restock_is_in_flight_ends_closed"
+        ),
+        (
+            "tests/test_feeding_05_independent.py::test_sweeps_every_few_"
+            "minutes_keep_one_reminder_and_write_nothing_new"
+        ),
+        (
+            "tests/test_feeding_05_independent.py::test_the_reminder_neve"
+            "r_touches_lookalike_or_legacy_duties"
+        ),
+        ("tests/test_feeding_05_independent.py::test_two_first_reminders_racing_issue_exactly_one"),
+        (
+            "tests/test_feeding_05_reorder_duty.py::test_concurrent_resto"
+            "cks_of_the_last_two_low_items_close_the_duty"
+        ),
+        (
+            "tests/test_feeding_05_reorder_duty.py::test_restocking_recou"
+            "nts_and_then_closes_in_the_same_request"
+        ),
+        (
+            "tests/test_feeding_05_reorder_duty.py::test_the_apps_own_clo"
+            "sure_does_not_block_a_same_day_reminder"
+        ),
+        (
+            "tests/test_feeding_05_reorder_duty.py::test_three_low_items_"
+            "make_one_manager_duty_and_nothing_for_the_feeder"
+        ),
+        (
+            "tests/test_mutation38_cadence_cached_scan_continuation.py::t"
+            "est_cached_unconfigured_ingredient_does_not_starve_the_next_"
+            "real_reorder"
+        ),
+        (
+            "tests/test_mutation38_cadence_native_scan_conservation.py::t"
+            "est_feed_reorder_scan_counts_within_the_documented_hundred_i"
+            "ngredient_budget"
+        ),
+        (
+            "tests/test_mutation38_cadence_native_scan_conservation.py::t"
+            "est_reorder_threshold_is_strict_and_later_low_stock_recounts"
+            "_the_same_duty"
+        ),
+        (
+            "tests/test_mutation38_workflow_cadence_transaction.py::test_"
+            "noop_cadence_does_not_commit_a_callers_staged_farm_edit"
         ),
     ),
     ("app/services/feeding.py", "_allocate_recipe_grams"): (
@@ -7174,18 +7274,18 @@ ASSIGNMENT_ORACLES = {
             "undred_actual_bucks"
         ),
     ),
-    ("app/services/cadence.py", "_MAX_REORDER_INGREDIENTS"): (
-        (
-            "tests/test_mutation38_cadence_native_scan_conservation.py::t"
-            "est_feed_reorder_scan_conserves_the_documented_first_hundred"
-            "_ingredient_duties"
-        ),
-    ),
     ("app/services/dashboard.py", "BAKRID_HOLD_WINDOW_MONTHS"): (
         (
             "tests/test_mutation38_dashboard_native_contract_v4.py::test_"
             "native_month_end_births_do_not_break_the_actual_calendar_adv"
             "isory"
+        ),
+    ),
+    ("app/services/feed_reorder.py", "_MAX_REORDER_INGREDIENTS"): (
+        (
+            "tests/test_mutation38_cadence_native_scan_conservation.py::t"
+            "est_feed_reorder_scan_counts_within_the_documented_hundred_i"
+            "ngredient_budget"
         ),
     ),
     ("app/services/finance.py", "INSURANCE_RENEWAL_LEAD_DAYS"): (

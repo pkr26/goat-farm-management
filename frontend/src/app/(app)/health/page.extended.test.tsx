@@ -16,6 +16,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import type { AnimalOut, HealthEventOut, TaskOut, AnimalOutCurrentBucket} from "@/api/generated/models";
 import { permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { chooseEventType } from "@/test/explicit-choices";
 import { addDays, farmToday, formatDate } from "@/lib/format";
 import { enumLabel } from "@/lib/enum-labels";
 import { setCurrentFarmId } from "@/lib/api-client";
@@ -539,7 +540,10 @@ describe("HealthPage", () => {
     const user = userEvent.setup();
     await renderLoaded();
     await user.click(screen.getByRole("button", { name: "Add event" }));
-    return { user, dialog: await screen.findByRole("dialog") };
+    const dialog = await screen.findByRole("dialog");
+    // breeding-04: the record type is chosen (Vaccination was the old default).
+    await chooseEventType(user, dialog);
+    return { user, dialog };
   }
 
   async function reviewAndConfirmBulk(user: User, dialog: HTMLElement) {
@@ -1068,6 +1072,8 @@ describe("HealthPage", () => {
     await pickOption(user, within(dialog).getByRole("combobox", { name: "Bucket *" }), "Breeding");
 
     expect(within(dialog).getByLabelText(/Linked duty/)).toHaveTextContent("— none —");
+    // breeding-04: the duty's type went with the duty; choose one again.
+    await chooseEventType(user, dialog);
     await user.click(
       within(dialog).getByRole("button", { name: "Review target animals" }),
     );
@@ -1171,9 +1177,10 @@ describe("HealthPage", () => {
     expect(await within(dialog).findByRole("status")).toHaveTextContent(
       "Reviewed target snapshot: 2 active animals",
     );
+    // health-fu-03: a linked batch duty's review carries the date box.
     expect(deferredBodies).toEqual([
-      { scope: "batch", purchase_batch_id: 2, task_id: 6 },
-      { scope: "batch", purchase_batch_id: 2, task_id: 16 },
+      { scope: "batch", purchase_batch_id: 2, task_id: 6, event_date: TODAY },
+      { scope: "batch", purchase_batch_id: 2, task_id: 16, event_date: TODAY },
     ]);
   });
 
@@ -1473,7 +1480,10 @@ describe("HealthPage", () => {
       "— none —",
     );
 
-    await userEvent.setup().click(within(dialog).getByRole("button", { name: "Save event" }));
+    // breeding-04: with no duty linked, nothing chooses the type for the operator.
+    const user = userEvent.setup();
+    await chooseEventType(user, dialog);
+    await user.click(within(dialog).getByRole("button", { name: "Save event" }));
     await waitFor(() => expect(postBody).not.toBeNull());
     expect(postBody).toMatchObject({ animal_id: 3 });
     expect(postBody!.task_id ?? null).toBeNull();
@@ -1564,8 +1574,9 @@ describe("HealthPage", () => {
       type: "DEWORMING",
       task_id: 6,
     });
+    // health-fu-03: a linked batch duty's review carries the date box.
     expect(previewBodies).toEqual([
-      { scope: "batch", purchase_batch_id: 2, task_id: 6 },
+      { scope: "batch", purchase_batch_id: 2, task_id: 6, event_date: TODAY },
     ]);
   });
 
@@ -1590,8 +1601,12 @@ describe("HealthPage", () => {
     );
 
     expect(within(dialog).getByLabelText(/Linked duty/)).toHaveTextContent("— none —");
-    expect(within(dialog).getByRole("combobox", { name: "Type" })).toHaveTextContent("Vaccination");
+    // breeding-04: the duty's type goes with it, back to no type at all.
+    expect(within(dialog).getByRole("combobox", { name: "Type" })).toHaveTextContent(
+      "Choose the type",
+    );
     expect(within(dialog).getByLabelText(/disease target/i)).toHaveValue("");
+    await chooseEventType(user, dialog);
     await user.click(within(dialog).getByRole("button", { name: "Save event" }));
 
     await waitFor(() => expect(postBody).not.toBeNull());
@@ -1622,8 +1637,12 @@ describe("HealthPage", () => {
     );
 
     expect(within(dialog).getByLabelText(/Linked duty/)).toHaveTextContent("— none —");
-    expect(within(dialog).getByRole("combobox", { name: "Type" })).toHaveTextContent("Vaccination");
+    // breeding-04: the duty's type goes with it, back to no type at all.
+    expect(within(dialog).getByRole("combobox", { name: "Type" })).toHaveTextContent(
+      "Choose the type",
+    );
     expect(within(dialog).getByLabelText(/disease target/i)).toHaveValue("");
+    await chooseEventType(user, dialog);
     await reviewAndConfirmBulk(user, dialog);
 
     await waitFor(() => expect(postBody).not.toBeNull());
@@ -1731,7 +1750,10 @@ describe("HealthPage", () => {
     await pickOption(user, dutySelect, /none/);
 
     expect(within(dialog).getByRole("radio", { name: "Single animal" })).toBeChecked();
-    expect(within(dialog).getByRole("combobox", { name: "Type" })).toHaveTextContent("Vaccination");
+    // breeding-04: the duty's type goes with it, back to no type at all.
+    expect(within(dialog).getByRole("combobox", { name: "Type" })).toHaveTextContent(
+      "Choose the type",
+    );
     expect(within(dialog).getByLabelText(/disease target/i)).toHaveValue("");
   });
 
@@ -1913,8 +1935,11 @@ describe("HealthPage", () => {
     );
     renderWithProviders(<HealthPage />);
     const dialog = await screen.findByRole("dialog");
+    const user = userEvent.setup();
+    // breeding-04: an animal deep link with no duty chooses no type.
+    await chooseEventType(user, dialog);
 
-    await userEvent.setup().click(within(dialog).getByRole("button", { name: "Save event" }));
+    await user.click(within(dialog).getByRole("button", { name: "Save event" }));
 
     await waitFor(() => expect(postBody).not.toBeNull());
     expect(pushMock).toHaveBeenCalledWith("/tasks?tab=overdue");
@@ -1958,6 +1983,8 @@ describe("HealthPage", () => {
     renderWithProviders(<HealthPage />);
     const dialog = await screen.findByRole("dialog");
     const user = userEvent.setup();
+    // breeding-04: an animal deep link with no duty chooses no type.
+    await chooseEventType(user, dialog);
     const saveButton = within(dialog).getByRole("button", { name: "Save event" });
 
     await user.click(saveButton);
@@ -1994,6 +2021,8 @@ describe("HealthPage", () => {
     await screen.findByText("Event log");
     await user.click(screen.getByRole("button", { name: "Add event" }));
     const dialog = await screen.findByRole("dialog");
+    // breeding-04: no type is pre-selected; the operator chooses Vaccination.
+    await chooseEventType(user, dialog);
 
     await pickOption(user, within(dialog).getByRole("button", { name: "Animal *" }), /G-003 · Kaveri/);
     await user.click(within(dialog).getByText("Advanced traceability & compliance"));
@@ -2001,7 +2030,7 @@ describe("HealthPage", () => {
       target: { value: addDays(TODAY, 30) },
     });
 
-    // Type defaults to VACCINE: the vaccine programmes are offered, and the
+    // Type VACCINE: the vaccine programmes are offered, and the
     // DEWORMING-only programme is not.
     await user.click(within(dialog).getByLabelText("Schedule/template name"));
     expect(await screen.findByRole("option", { name: /^FMD/ })).toBeInTheDocument();

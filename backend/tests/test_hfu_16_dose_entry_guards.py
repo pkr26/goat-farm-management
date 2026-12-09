@@ -18,8 +18,10 @@ every round-eligible animal by its effective birth date. A grower bought on
 15 Sep by the seller's card, but a health event could not predate the
 purchase date, so December's 3-month kids' round listed him for a second
 live PPR and Goat Pox dose. given_before_purchase now records such a dose
-(one animal, an unlinked vaccine or deworming record, no cost or
-withdrawal), and every reader counts it as a normal dose.
+(one animal, an unlinked vaccine or deworming record, no cost; since
+health-fu-04 a bought animal's dose dated before its purchase, which may
+carry the seller's withdrawal date), and every reader counts it as a normal
+dose.
 
 D3. The schedule page's booster date for a lone dose with the vet's date
 was the dose plus 3.5 weeks while next due and the rounds followed the
@@ -488,7 +490,8 @@ async def test_the_flag_keeps_the_birth_date_and_future_checks(
         pytest.param({"task_id": 1}, id="linked-duty"),
         pytest.param({"cost": 150.0}, id="cost"),
         pytest.param({"cost": 0.0}, id="zero-cost"),
-        pytest.param({"withdrawal_until": "2026-10-15"}, id="withdrawal"),
+        # health-fu-04: a seller's record carries the card's withdrawal date
+        # (test_health_fu_04_sellers_dose.py), so it is no longer refused here.
         pytest.param({"type": "TREATMENT", "schedule_template_name": None}, id="treatment"),
         pytest.param({"suspected_scheduled_disease": True}, id="suspected-scheduled-disease"),
         pytest.param(
@@ -510,9 +513,10 @@ async def test_the_flag_applies_only_to_an_unlinked_dose_for_one_animal(
     assert any(
         GIVEN_BEFORE_PURCHASE_SCOPE_DETAIL in message for message in validation_messages(refused)
     ), refused.text
+    # health-fu-04: the withdrawal left the list (a seller's card may carry one).
     assert GIVEN_BEFORE_PURCHASE_SCOPE_DETAIL == (
         "given_before_purchase applies only to an unlinked vaccine or deworming record for "
-        "one animal, with no cost or withdrawal"
+        "one animal, with no cost or suspected scheduled disease"
     )
     assert await event_count(farm_id) == 0
 
@@ -663,7 +667,10 @@ def test_the_checklist_records_a_sellers_dose_on_the_new_release() -> None:
         "As soon as the dose is recorded, each open round that lists the animal credits it by "
         "that rule: a kids' round stops asking for it",
         "tell the crew not to dose that animal in those rounds",
-        'with the reason "Given by the seller on <date>"',
+        # health-fu-05 D2: the reason names only the claimed vaccine, after the
+        # round's other vaccines are recorded (an exclusion stops them all).
+        "exclude it with a reason naming only the claimed vaccine",
+        'with the reason "PPR given by the seller on <date>, no card"',
     ):
         assert sentence in seller, sentence
     # The on-farm doses still go in before the upgrade, in their own paragraph.

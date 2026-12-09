@@ -251,7 +251,7 @@ export async function createAnimal(page: Page, animal: NewAnimal): Promise<void>
 /** Find an animal by tag via the list search and open its profile page. */
 export async function openAnimalProfile(page: Page, tag: string): Promise<void> {
   await page.goto("/animals");
-  await page.getByPlaceholder("Search by tag…").fill(tag);
+  await page.getByPlaceholder("Search tag or name…").fill(tag);
   await page.getByRole("link", { name: tag, exact: true }).click();
   await expect(page).toHaveURL(/\/animals\/\d+$/, { timeout: 15_000 });
   await expect(page.getByRole("heading", { name: new RegExp(tag) })).toBeVisible({

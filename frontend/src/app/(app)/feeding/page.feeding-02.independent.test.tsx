@@ -26,6 +26,7 @@ import { LanguageProvider, LANGUAGE_STORAGE_KEY } from "@/lib/i18n";
 import { TE_PEN } from "@/lib/i18n/te-glossary";
 import { permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { scoped } from "@/test/toast-scope";
 
 import FeedingPage from "./page";
 
@@ -250,7 +251,7 @@ describe("feeding-02 independent: the finding's Recovery scenario", () => {
     );
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(posts).toEqual([{ bucket: "RECOVERY", daily_kg_per_head: 0.15 }]));
-    expect(toast.success).toHaveBeenCalledWith("Saved: Recovery is fixed at 0.15 kg/head (1 head).");
+    expect(toast.success).toHaveBeenCalledWith("Saved: Recovery is fixed at 0.15 kg/head (1 head).", scoped("feeding:ration"));
   });
 
   // Re-baselined (follow-up): an unchanged Save used to fix the automatic
@@ -382,6 +383,7 @@ describe("feeding-02 independent: the fix and reset round trip", () => {
     // Bucks are counted apart: they get the amount plus their supplement.
     expect(toast.success).toHaveBeenCalledWith(
       "Saved: Breeding is fixed at 1.8 kg/head (10 head). Bucks (2) get 2.3 kg/head with their breeding-season supplement.",
+      scoped("feeding:ration"),
     );
     // The refetched plan carries the fixed amount on both lines.
     await waitFor(() => expect(screen.getAllByTestId("ration-fixed")).toHaveLength(4));
@@ -662,6 +664,7 @@ describe("feeding-02 independent: Telugu", () => {
     await waitFor(() => expect(posts).toEqual([{ bucket: "RECOVERY", daily_kg_per_head: 0.25 }]));
     expect(toast.success).toHaveBeenCalledWith(
       `సేవ్ అయింది: ఇకపై ${recovery} ${TE_PEN.in} ఒక్కో మేకకు రోజుకు 0.25 కిలో (మేకల సంఖ్య 1).`,
+      scoped("feeding:ration"),
     );
   });
 });

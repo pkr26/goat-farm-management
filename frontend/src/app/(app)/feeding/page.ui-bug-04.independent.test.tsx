@@ -28,6 +28,7 @@ import { LanguageProvider, LANGUAGE_STORAGE_KEY } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
 import { permissionsHandler, server, TEST_USER } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { scoped } from "@/test/toast-scope";
 
 import FeedingPage from "./page";
 
@@ -465,7 +466,7 @@ describe("ui-bug-04 (independent): guards and refusals inside a correction", () 
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Cancel entry" }));
     await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith("This entry was already cancelled."),
+      expect(toast.error).toHaveBeenCalledWith("This entry was already cancelled.", scoped("feeding:entry")),
     );
     expect(toast.success).not.toHaveBeenCalled();
     await waitFor(() => expect(planRequests).toBeGreaterThan(before));
@@ -538,6 +539,7 @@ describe("ui-bug-04 (independent): Telugu", () => {
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith(
         "నమోదు రద్దయింది; 144.0 కిలోలు నిల్వకు తిరిగి చేరింది.",
+        scoped("feeding:entry"),
       ),
     );
   });
@@ -559,6 +561,7 @@ describe("ui-bug-04 (independent): Telugu", () => {
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith(
         `${pen} — ${morning}: Maintenance 75:25 144.0 కిలోలు నమోదైంది`,
+        scoped("feeding:dispense"),
       ),
     );
   });

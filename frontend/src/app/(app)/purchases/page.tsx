@@ -17,7 +17,11 @@ import {
   useCreateBatchApiPurchasesNewPost,
   useListBatchesApiPurchasesGet,
 } from "@/api/generated/endpoints";
-import { PurchaseBatchInSex } from "@/api/generated/models";
+import {
+  PurchaseBatchInPurpose,
+  PurchaseBatchInSex,
+  PurchaseBatchOutPurpose,
+} from "@/api/generated/models";
 import { DataTableCard } from "@/components/data-table-card";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
@@ -57,12 +61,23 @@ import { Textarea } from "@/components/ui/textarea";
 import { ApiError } from "@/lib/api-client";
 import { useMutationError } from "@/lib/mutations";
 import { captureFarmScope } from "@/lib/farm-scope-guard";
-import { MAX_AGE_MONTHS, MAX_BATCH_COUNT, MAX_TRANSPORT_HOURS } from "@/lib/backend-caps";
+import { useDraftScope } from "@/lib/draft-scope";
+import {
+  MAX_AGE_MONTHS,
+  MAX_ANIMAL_TAG_LENGTH,
+  MAX_BATCH_COUNT,
+  MAX_TRANSPORT_HOURS,
+} from "@/lib/backend-caps";
 import { farmVocabulary } from "@/lib/farm-vocabulary";
 import { enumLabel } from "@/lib/enum-labels";
 import { useLanguage, useT, type TFn } from "@/lib/i18n";
 import { mapServerError } from "@/lib/server-error-phrases";
-import { resolveTaskTitle } from "@/lib/task-title";
+import {
+  isReleaseDuty,
+  releaseExceptions,
+  releasePens,
+  resolveTaskTitle,
+} from "@/lib/task-title";
 import { farmToday, formatDate, formatMoney } from "@/lib/format";
 import { invalidateFarmData } from "@/lib/query-invalidation";
 import { isPersistableNonnegativeMoney } from "@/lib/persisted-numbers";
@@ -109,6 +124,27 @@ function weightLines(raw: string | undefined): string[] {
     .filter((line) => line.length > 0);
 }
 
+/** One ear tag per non-empty line, trimmed (the server trims each tag the same
+ * way POST /api/animals trims one). Empty textarea → no lines. */
+function earTagLines(raw: string | undefined): string[] {
+  return (raw ?? "")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+}
+
+/** The shape purchase batches number their goats with (B12-01, ui-bug-05).
+ * The server refuses it for any typed tag (backend services/animals.py
+ * is_reserved_batch_tag), so the form says so before the review. */
+const BATCH_TAG_SHAPE = /^B[0-9]+-[0-9]+$/i;
+
+/** A C0 or C1 control character (DEL included): a tag pasted from a
+ * spreadsheet row carries its weight after a tab (animals-fu-02). The server
+ * refuses any of them in a tag (backend models/helpers.py
+ * no_control_characters); a tab or line end that only trails a tag is
+ * trimmed away first, like the server trims it. */
+const CONTROL_CHARACTER = /[\u0000-\u001f\u007f-\u009f]/;
+
 /** Credibility band for a single arrival weight: the species' adult scale
  * floors it above a typo'd 0 and caps it at the same max_adult_weight_kg the
  * average-weight field uses. */
@@ -144,6 +180,9 @@ const buildBatchSchema = (t: TFn, maxWeightKg: number) =>
       .min(1, t("purchases.validation.countMin"))
       .max(MAX_BATCH_COUNT, t("purchases.validation.countMax", { max: MAX_BATCH_COUNT })),
     sex: z.enum([PurchaseBatchInSex.F, PurchaseBatchInSex.M]),
+    // decision-7-extras: what a male batch is for (sent for a male batch
+    // only; FATTENING is the server's default).
+    purpose: z.enum([PurchaseBatchInPurpose.FATTENING, PurchaseBatchInPurpose.BREEDING_SIRE]),
     avg_age_months: optNum(
       z.number().min(0, t("purchases.validation.nonnegative")).max(MAX_AGE_MONTHS, t("purchases.validation.ageMax", { max: MAX_AGE_MONTHS })),
     ),
@@ -152,6 +191,8 @@ const buildBatchSchema = (t: TFn, maxWeightKg: number) =>
     ),
     // One weight per line; parsed against `count` in the superRefine below.
     individual_weights: z.string().optional(),
+    // One ear tag per line, in the weights' order; blank → B<batch>-01 ….
+    ear_tags: z.string().optional(),
     total_price: optNum(
       z
         .number()
@@ -163,18 +204,64 @@ const buildBatchSchema = (t: TFn, maxWeightKg: number) =>
     create_animals: z.boolean(),
   })
   .superRefine((values, ctx) => {
+    // animals-fu-02: without animal stubs the tags and weights boxes are
+    // disabled and nothing in them is sent (createBatch sends null for both),
+    // so neither is checked: an error under a box the user cannot edit only
+    // blocks the save.
+    if (!values.create_animals) return;
+    // ui-bug-05: the goats' real ear tags, one per goat, mirroring the
+    // server's normalise_batch_ear_tags (count, length, reserved shape,
+    // entered twice letter case aside). A tag already on the farm is the
+    // server's to refuse; its sentence names the tag.
+    const tags = earTagLines(values.ear_tags);
+    if (tags.length > 0) {
+      // animals-fu-02: a line pasted with a tab or another hidden character
+      // is named first: fixing the count cannot fix the paste.
+      const invalidLine = tags.findIndex((tag) => CONTROL_CHARACTER.test(tag));
+      if (invalidLine >= 0) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["ear_tags"],
+          message: t("purchases.earTags.lineInvalid", { line: invalidLine + 1 }),
+        });
+      } else if (tags.length !== values.count) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["ear_tags"],
+          message:
+            values.count === 1
+              ? t("purchases.earTags.countMismatch_one")
+              : t("purchases.earTags.countMismatch", {
+                  count: values.count,
+                  got: tags.length,
+                }),
+        });
+      } else {
+        const seen = new Set<string>();
+        for (const [index, tag] of tags.entries()) {
+          let message: string | null = null;
+          if (tag.length > MAX_ANIMAL_TAG_LENGTH) {
+            message = t("purchases.earTags.lineTooLong", {
+              line: index + 1,
+              max: MAX_ANIMAL_TAG_LENGTH,
+            });
+          } else if (BATCH_TAG_SHAPE.test(tag)) {
+            message = t("serverErrors.tagReserved");
+          } else if (seen.has(tag.toLowerCase())) {
+            message = t("purchases.earTags.duplicate", { tag });
+          }
+          if (message !== null) {
+            ctx.addIssue({ code: "custom", path: ["ear_tags"], message });
+            break;
+          }
+          seen.add(tag.toLowerCase());
+        }
+      }
+    }
     const lines = weightLines(values.individual_weights);
     if (lines.length === 0) return;
     // Per-head arrival weights only make sense as a complete set written to
     // the created stub animals, mirroring _individual_weights_are_plausible.
-    if (!values.create_animals) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["individual_weights"],
-        message: t("purchases.validation.weightsNeedStubs"),
-      });
-      return;
-    }
     if (lines.length !== values.count) {
       ctx.addIssue({
         code: "custom",
@@ -247,6 +334,29 @@ function BatchDetailDialog({
   const detailSettling = query.isPlaceholderData;
   const detail = query.data?.status === 200 ? query.data.data : undefined;
   const openTasks = (detail?.tasks ?? []).filter((t) => t.status === "PENDING");
+  // animals-01 / UI-057: the pens the day-45 release sends this batch to,
+  // as its release duty names them (none for a batch with no stubs). A
+  // release from before title keys counts too (isReleaseDuty), a batch with
+  // both sexes says which goes where, and animals-fu-01: each goat the
+  // release places elsewhere (a doe in kid, a dam that kidded here and her
+  // kids) is listed by tag under the line, every one of them (the server
+  // sends them all; only its English title counts what it has no room for).
+  const releaseDuty = (detail?.tasks ?? []).find((t) => isReleaseDuty(t));
+  const releasePenList = releaseDuty ? releasePens(releaseDuty) : null;
+  const releasePenText =
+    releasePenList === null
+      ? null
+      : releasePenList.length === 2 &&
+          releasePenList[0] === "FOUNDATION" &&
+          releasePenList[1] === "MALE_KIDS"
+        ? t("purchases.releasePenMixed", {
+            female: enumLabel("bucket", "FOUNDATION", language),
+            male: enumLabel("bucket", "MALE_KIDS", language),
+          })
+        : t("purchases.releasePen", {
+            pen: releasePenList.map((pen) => enumLabel("bucket", pen, language)).join(", "),
+          });
+  const releaseExceptionList = releaseDuty ? releaseExceptions(releaseDuty.title_args) : undefined;
   const detailLoading = batchId !== null && (query.isLoading || !detail);
 
   return (
@@ -279,6 +389,30 @@ function BatchDetailDialog({
                   ? ` · ${formatMoney(detail.batch.total_price)}`
                   : ""}
               </p>
+              {detail.batch.purpose === PurchaseBatchOutPurpose.BREEDING_SIRE && (
+                <p data-testid="batch-purpose-sire" className="text-sm font-medium">
+                  {t("purchases.detail.purposeSire")}
+                </p>
+              )}
+              {releasePenText && (
+                <div className="space-y-1">
+                  <p data-testid="batch-release-pen" className="text-sm font-medium">
+                    {releasePenText}
+                  </p>
+                  {releaseExceptionList && (
+                    <ul className="list-inside list-disc text-sm">
+                      {releaseExceptionList.map((item) => (
+                        <li key={item.tag} data-testid="batch-release-exception">
+                          {t("purchases.releasePenException", {
+                            tag: item.tag,
+                            pen: enumLabel("bucket", item.bucket, language),
+                          })}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
 
               <section className="space-y-2">
                 <h3 className="font-medium">
@@ -398,6 +532,12 @@ function PurchasesPageContent({ perms }: { perms: PermissionsState }) {
   /** Open/submit cycle fence: a late success must not close/reset a dialog
    *  the operator has since reopened and re-filled (finance addAttempt). */
   const createAttempt = useRef(0);
+  /** ui-bug-02-fu: the toast scope of the batch the New batch dialog holds.
+   *  Confirming it again settles its failure; a batch typed after the dialog
+   *  was opened again (it resets on open) does not. The review step shows no
+   *  failure of its own, so that toast is the only sign a batch was never
+   *  created. */
+  const createDraft = useDraftScope("purchases:create");
   // F-7: the list page and the open batch detail live in the URL, so
   // refresh and shared links reopen the same view. State stays the source of
   // truth; edits write through with defaults stripped. The URL is only ever
@@ -483,6 +623,7 @@ function PurchasesPageContent({ perms }: { perms: PermissionsState }) {
     reset,
     control,
     setValue,
+    clearErrors,
     formState: { errors, isSubmitting },
   } = useForm<BatchInput, unknown, BatchValues>({
     resolver: zodResolver(localizedSchema),
@@ -490,10 +631,12 @@ function PurchasesPageContent({ perms }: { perms: PermissionsState }) {
       date: farmToday(),
       count: 1,
       sex: PurchaseBatchInSex.F,
+      purpose: PurchaseBatchInPurpose.FATTENING,
       create_animals: true,
     },
   });
   const wCreateAnimals = useWatch({ control, name: "create_animals" });
+  const wSex = useWatch({ control, name: "sex" });
   // z.coerce.number() types the pre-parse input as unknown; the field only
   // ever holds the numeric string the number input yields.
   const wCount = useWatch({ control, name: "count" }) as number | undefined;
@@ -506,6 +649,9 @@ function PurchasesPageContent({ perms }: { perms: PermissionsState }) {
     await createFlight.run(async () => {
       const farmScope = captureFarmScope();
       const attempt = ++createAttempt.current;
+      // Captured now: a save that lands after the dialog was opened again
+      // still settles its own batch's failure.
+      const scope = createDraft.current();
       try {
         await createMutation.mutateAsync({
           data: {
@@ -518,11 +664,19 @@ function PurchasesPageContent({ perms }: { perms: PermissionsState }) {
               : null,
             count: values.count,
             sex: values.sex,
+            // decision-7-extras: only a male batch says what it is for.
+            ...(values.sex === PurchaseBatchInSex.M ? { purpose: values.purpose } : {}),
             avg_age_months: values.avg_age_months ?? null,
             avg_weight_kg: values.avg_weight_kg ?? null,
+            // animals-fu-02: no stubs, nothing to write the tags and weights
+            // to; the disabled boxes keep their text for a re-tick.
             individual_weights_kg:
-              weightLines(values.individual_weights).length > 0
+              values.create_animals && weightLines(values.individual_weights).length > 0
                 ? weightLines(values.individual_weights).map(Number)
+                : null,
+            ear_tags:
+              values.create_animals && earTagLines(values.ear_tags).length > 0
+                ? earTagLines(values.ear_tags)
                 : null,
             total_price: values.total_price ?? null,
   notes: values.notes?.trim() ? values.notes.trim() : null,
@@ -530,7 +684,7 @@ function PurchasesPageContent({ perms }: { perms: PermissionsState }) {
           },
         });
         if (!farmScope()) return;
-        toast.success(t("purchases.toast.created"));
+        toast.success(t("purchases.toast.created"), { scope });
         invalidateFarmData(queryClient);
         if (createAttempt.current !== attempt) return;
         setOpen(false);
@@ -539,11 +693,14 @@ function PurchasesPageContent({ perms }: { perms: PermissionsState }) {
           date: farmToday(),
           count: 1,
           sex: PurchaseBatchInSex.F,
+          purpose: PurchaseBatchInPurpose.FATTENING,
           create_animals: true,
         });
       } catch (err) {
         if (createAttempt.current !== attempt || !farmScope()) return;
-        toast.error(mutationErrorMessage(err));
+        // ui-bug-02-fu: this batch created on a later try settles this
+        // failure; another batch typed into a fresh dialog does not.
+        toast.error(mutationErrorMessage(err), { scope });
       }
     });
   }
@@ -585,9 +742,11 @@ function PurchasesPageContent({ perms }: { perms: PermissionsState }) {
       date: farmToday(),
       count: 1,
       sex: PurchaseBatchInSex.F,
+      purpose: PurchaseBatchInPurpose.FATTENING,
       create_animals: true,
     });
     setPendingBatch(null);
+    createDraft.renew();
     setOpen(true);
   }
 
@@ -809,6 +968,23 @@ function PurchasesPageContent({ perms }: { perms: PermissionsState }) {
                       })}
                 </dd>
               </dl>
+              {pendingBatch.sex === PurchaseBatchInSex.M &&
+                pendingBatch.purpose === PurchaseBatchInPurpose.BREEDING_SIRE && (
+                  <p data-testid="purchase-review-purpose" className="text-sm font-medium">
+                    {t("purchases.detail.purposeSire")}
+                  </p>
+                )}
+              {pendingBatch.create_animals && (
+                <p data-testid="purchase-review-release-pen" className="text-sm font-medium">
+                  {t("purchases.releasePen", {
+                    pen: enumLabel(
+                      "bucket",
+                      pendingBatch.sex === PurchaseBatchInSex.M ? "MALE_KIDS" : "FOUNDATION",
+                      language,
+                    ),
+                  })}
+                </p>
+              )}
               <p role="alert" className="text-sm font-medium text-destructive">
                 {t("purchases.review.noReversal")}
               </p>
@@ -953,6 +1129,48 @@ function PurchasesPageContent({ perms }: { perms: PermissionsState }) {
                   )}
                 />
               </div>
+              {wSex === PurchaseBatchInSex.M && (
+                // decision-7-extras: bucks bought to keep are never suggested
+                // for sale. "Fattening for sale" is the server's default.
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label id="purchase-purpose-label">{t("purchases.dialog.purpose")}</Label>
+                  <Controller
+                    control={control}
+                    name="purpose"
+                    render={({ field }) => (
+                      <div
+                        role="radiogroup"
+                        aria-labelledby="purchase-purpose-label"
+                        className="grid gap-2 sm:grid-cols-2"
+                      >
+                        {(
+                          [
+                            [PurchaseBatchInPurpose.FATTENING, "purchases.dialog.purposeFattening"],
+                            [PurchaseBatchInPurpose.BREEDING_SIRE, "purchases.dialog.purposeSire"],
+                          ] as const
+                        ).map(([value, labelKey]) => (
+                          <label
+                            key={value}
+                            className="flex cursor-pointer items-start gap-2 rounded-lg border p-2.5 text-left transition has-[input:checked]:border-primary"
+                          >
+                            <input
+                              type="radio"
+                              name={field.name}
+                              value={value}
+                              data-testid={`purchase-purpose-${value}`}
+                              checked={field.value === value}
+                              onChange={() => field.onChange(value)}
+                              onBlur={field.onBlur}
+                              className="mt-1 accent-primary"
+                            />
+                            <span className="text-sm">{t(labelKey)}</span>
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                  />
+                </div>
+              )}
               <div className="space-y-1.5">
                 <Label htmlFor="avg_age_months">{t("purchases.form.avgAge")}</Label>
                 <Input
@@ -1004,6 +1222,7 @@ function PurchasesPageContent({ perms }: { perms: PermissionsState }) {
                 )}
               </div>
             </div>
+            <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="individual_weights">{t("purchases.form.weights")}</Label>
               <Textarea
@@ -1027,6 +1246,34 @@ function PurchasesPageContent({ perms }: { perms: PermissionsState }) {
                   {errors.individual_weights.message}
                 </p>
               )}
+            </div>
+            {/* ui-bug-05: the goats' real ear tags, so the herd, the duty
+                titles and the health log name each goat by the tag in its
+                ear; left blank, the batch numbers them B<batch>-01 …. */}
+            <div className="space-y-1.5">
+              <Label htmlFor="ear_tags">{t("purchases.earTags.label")}</Label>
+              <Textarea
+                id="ear_tags"
+                data-testid="purchase-ear-tags"
+                rows={3}
+                disabled={!wCreateAnimals}
+                placeholder={"OSM-101\nOSM-102"}
+                aria-invalid={Boolean(errors.ear_tags) || undefined}
+                aria-describedby={
+                  errors.ear_tags ? "purchase-ear-tags-error" : "purchase-ear-tags-help"
+                }
+                {...register("ear_tags")}
+              />
+              <p id="purchase-ear-tags-help" className="text-xs text-muted-foreground">
+                {t("purchases.autoTags.label", { batch: t("purchases.autoTags.batchNo") })}{" "}
+                {t("purchases.earTags.pairing")}
+              </p>
+              {errors.ear_tags && (
+                <p id="purchase-ear-tags-error" role="alert" className="text-sm text-destructive">
+                  {errors.ear_tags.message}
+                </p>
+              )}
+            </div>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="seller_health_history">{t("purchases.form.history")}</Label>
@@ -1068,7 +1315,12 @@ function PurchasesPageContent({ perms }: { perms: PermissionsState }) {
               <Checkbox
                 id="create_animals"
                 checked={wCreateAnimals}
-                onCheckedChange={(checked) => setValue("create_animals", checked === true)}
+                onCheckedChange={(checked) => {
+                  setValue("create_animals", checked === true);
+                  // animals-fu-02: the boxes go inert and are neither checked
+                  // nor sent, so a refusal already under them goes too.
+                  if (checked !== true) clearErrors(["ear_tags", "individual_weights"]);
+                }}
               />
               <Label htmlFor="create_animals" className="font-normal">
                 {t("purchases.form.createStubs")}

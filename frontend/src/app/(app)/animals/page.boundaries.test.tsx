@@ -125,14 +125,21 @@ describe("AnimalsPage branches", () => {
     return await screen.findByRole("dialog");
   }
 
-  /** Dialog switched to the owner-only historical import, audit reason filled. */
-  async function openImportDialog(user: User, reason = "Paper herd register import") {
+  /** Dialog switched to the owner-only historical import, audit reason filled.
+   * animals-01: an import's bucket starts empty and must be chosen, so the
+   * helper picks Foundation unless told otherwise. */
+  async function openImportDialog(
+    user: User,
+    reason = "Paper herd register import",
+    bucket: string | null = "Foundation",
+  ) {
     const dialog = await openCreateDialog(user);
     await pickOption(
       user,
       within(dialog).getAllByRole("combobox")[1],
       "Historical born-on-farm import",
     );
+    if (bucket) await pickOption(user, within(dialog).getByLabelText("Bucket *"), bucket);
     if (reason) {
       await user.type(within(dialog).getByLabelText("Historical import reason *"), reason);
     }
@@ -243,8 +250,18 @@ describe("AnimalsPage branches", () => {
       within(dialog).getAllByRole("combobox")[1],
       "Historical born-on-farm import",
     );
-    expect(within(dialog).getByLabelText("Bucket *")).toHaveTextContent("Quarantine");
+    // animals-01 (fe-livestock-4): the purchase default no longer carries
+    // into an import. The bucket starts empty, and saving without choosing
+    // one marks the field and sends nothing.
+    const bucket = within(dialog).getByLabelText("Bucket *");
+    expect(bucket).toHaveTextContent("Choose a bucket");
+    expect(bucket).not.toHaveTextContent("Quarantine");
     expect(within(dialog).queryByText(/BREEDING imports require/)).not.toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText("Historical import reason *"), "Paper register");
+    await user.click(within(dialog).getByRole("button", { name: "Save animal" }));
+    await waitFor(() => expect(bucket).toHaveAttribute("aria-invalid", "true"));
+    expect(within(dialog).getByText("Choose the bucket this animal is in")).toBeInTheDocument();
+    expect(postCalls).toBe(0);
   });
 
   it("marks the historical import reason invalid only once it has failed validation", async () => {
@@ -314,7 +331,7 @@ describe("AnimalsPage branches", () => {
         within(dialog).queryByLabelText("Historical import reason *"),
       ).not.toBeInTheDocument(),
     );
-    expect(within(dialog).getAllByRole("combobox")[1]).toHaveTextContent("Purchased");
+    expect(within(dialog).getAllByRole("combobox")[1]).toHaveTextContent("New purchase (arrives into quarantine)");
     expect(within(dialog).getByLabelText("Purchase price (₹)")).toBeInTheDocument();
   });
   it("accepts a name of exactly 80 characters and rejects 81", async () => {

@@ -258,7 +258,7 @@ async def test_explicit_animal_tag_conflicting_with_stillborn_is_a_400(
             "tag_number": "STILL-TAKEN",
             "sex": "M",
             "source": "PURCHASED",
-            "current_bucket": "FOUNDATION",
+            "current_bucket": "QUARANTINE",
         },
         headers=owner,
     )

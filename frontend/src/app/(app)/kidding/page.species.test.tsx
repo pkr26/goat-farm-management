@@ -113,7 +113,10 @@ describe("KiddingPage — species gestation windows", () => {
     const user = userEvent.setup();
     // The duty surfaces twice (below-md card list + desktop table); either
     // opens the same dialog.
-    const recordButtons = await screen.findAllByRole("button", { name: /Record kidding/i });
+    // ui-bug-08: the header's Record kidding is a doe picker; only queue rows open the dialog.
+    const recordButtons = (
+      await screen.findAllByRole("button", { name: /Record kidding/i })
+    ).filter((button) => button.closest("[data-slot='card']"));
     await user.click(recordButtons[0]!);
 
     const dateInput = await screen.findByLabelText(/Kidding date/i);

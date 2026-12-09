@@ -15,6 +15,7 @@ import {
   PREGNANCY_LATE_DAY,
   PREPARTUM_MOVE_LEAD_DAYS,
 } from "./pregnancy-estimate";
+import { RECHECK_DEFAULT_DAYS, RECHECK_LATEST_GESTATION_DAY } from "./pregnancy-recheck";
 
 const backendConstant = (file: string, name: string): number => {
   const source = readFileSync(
@@ -53,6 +54,43 @@ describe("frontend mirrors of backend constants", () => {
     );
     expect(MIN_CONFIRMATION_GESTATION_DAYS).toBe(
       backendConstant("services/breeding.py", "MIN_CONFIRMATION_GESTATION_DAYS"),
+    );
+  });
+
+  it("the gestation window matches the species profile (breeding-05)", () => {
+    // The scan and loss dialogs stop at the service + max (gestation-ceiling.ts)
+    // and the kidding dialog at min/max, as record_ultrasound_result(),
+    // mark_aborted() and record_kidding() do on the server.
+    expect(farmVocabulary.facts.gestationWindowDays.min).toBe(
+      backendConstant("models/species.py", "min_gestation_days"),
+    );
+    expect(farmVocabulary.facts.gestationWindowDays.max).toBe(
+      backendConstant("models/species.py", "max_gestation_days"),
+    );
+    // The DB CHECKs spell the same ceiling out as a literal.
+    const model = readFileSync(
+      join(process.cwd(), "..", "backend", "app", "models", "breeding.py"),
+      "utf8",
+    );
+    const max = farmVocabulary.facts.gestationWindowDays.max;
+    expect(model).toContain(`loss_date <= breeding_date + ${max}`);
+    expect(model).toContain(`ultrasound_result_date <= breeding_date + ${max}`);
+  });
+
+  it("the planned pregnancy check day matches the species profile (breeding-04)", () => {
+    // firstPlannedCheckDate() floors Pregnant and Not sure at this day, as
+    // first_planned_check_date() does on the server.
+    expect(farmVocabulary.facts.pregnancyCheckDays).toBe(
+      backendConstant("models/species.py", "pregnancy_check_after_service_days"),
+    );
+  });
+
+  it("the pregnancy recheck's numbers match the breeding service (breeding-04)", () => {
+    expect(RECHECK_DEFAULT_DAYS).toBe(
+      backendConstant("services/breeding.py", "RECHECK_DEFAULT_DAYS"),
+    );
+    expect(RECHECK_LATEST_GESTATION_DAY).toBe(
+      backendConstant("services/breeding.py", "RECHECK_LATEST_GESTATION_DAY"),
     );
   });
 });

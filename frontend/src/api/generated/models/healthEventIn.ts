@@ -40,6 +40,9 @@ export interface HealthEventIn {
   task_id?: number | null;
   expected_animal_ids?: number[] | null;
   same_day_repeat_acknowledged?: boolean;
+  recent_dose_acknowledged?: boolean;
   next_due_short_acknowledged?: boolean;
   given_before_purchase?: boolean;
+  et_repeat_acknowledged?: boolean;
+  et_repeat_already_given?: boolean;
 }

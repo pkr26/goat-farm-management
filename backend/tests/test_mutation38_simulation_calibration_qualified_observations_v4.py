@@ -236,7 +236,6 @@ async def test_five_actual_kiddings_calibrate_ten_kids_with_live_birth_and_phase
     assumptions = SimulationAssumptions.model_validate(body["assumptions"])
     evidence = {row["path"]: row for row in body["evidence"]}
     assert {
-        "reproduction.gestation_months",
         "growth.birth_weight_kg",
         "growth.weight_by_age_months",
         "mortality.kid_pre_weaning",
@@ -246,8 +245,12 @@ async def test_five_actual_kiddings_calibrate_ten_kids_with_live_birth_and_phase
     assert assumptions.reproduction.litter_size == 2.0
     assert assumptions.reproduction.parity_multipliers.conception_rate == [1.0]
     assert assumptions.reproduction.parity_multipliers.litter_size == [1.0]
+    # breeding-fu-02: four plausible intervals (90 and 220 kept, 221 left
+    # out) are fewer than the five a gestation calibration needs, so the
+    # preset's 5 months stand; the endpoints themselves are pinned by
+    # test_mutation38_simulation_calibration_evidence_admission_v2.
+    assert "reproduction.gestation_months" not in evidence
     assert assumptions.reproduction.gestation_months == 5
-    assert evidence["reproduction.gestation_months"]["sample_size"] == 4
     assert assumptions.reproduction.stillbirth_rate == pytest.approx(2 / 10)
     assert assumptions.reproduction.sex_ratio_female == pytest.approx(5 / 8)
     assert assumptions.mortality.kid_pre_weaning == pytest.approx(1 / 8)

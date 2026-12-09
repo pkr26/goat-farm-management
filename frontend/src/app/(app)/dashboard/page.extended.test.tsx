@@ -282,8 +282,9 @@ describe("DashboardPage — first-run onboarding", () => {
     expect(
       screen.getByText("Welcome to your new farm"),
     ).toBeInTheDocument();
-    const addFirst = screen.getByRole("link", { name: "Add animal" });
-    expect(addFirst).toHaveAttribute("href", "/animals/new");
+    // animals-01: the owner's first step adds the goats already on the farm.
+    const addFirst = screen.getByRole("link", { name: "Add goats you own" });
+    expect(addFirst).toHaveAttribute("href", "/animals/new?mode=existing");
     expect(screen.getByRole("link", { name: "Open purchases" })).toHaveAttribute(
       "href",
       "/purchases",
@@ -443,7 +444,9 @@ describe("DashboardPage — truncated previews", () => {
     expect(screen.getByText("Today's tasks require tasks access.")).toBeInTheDocument();
     expect(screen.queryByText("Today's tasks (2)")).not.toBeInTheDocument();
     expect(screen.queryByText("Vaccinate kids")).not.toBeInTheDocument();
-    expect(screen.getByText("Ultrasounds require tasks access.")).toBeInTheDocument();
+    // ui-bug-07: the Ultrasounds card is a breeding section now; this caller
+    // lacks breeding.view too, so it names that access.
+    expect(screen.getByText("Ultrasounds require breeding access.")).toBeInTheDocument();
   });
 
   it("links the kidding notice to the kidding register", async () => {

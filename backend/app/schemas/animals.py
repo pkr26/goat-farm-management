@@ -132,6 +132,10 @@ class AnimalCreateIn(StrictInputModel):
             raise ValueError("weight_date requires weight_kg")
         if self.current_bucket == "MALE_KIDS" and self.sex != "M":
             raise ValueError("Only male animals may enter MALE_KIDS")
+        if self.current_bucket == "FOUNDATION" and self.sex != "F":
+            # animals-01 / UI decision 7: the doelings' pen takes no new male
+            # (services.animals.bucket_transition_error).
+            raise ValueError("Only female animals may enter FOUNDATION")
         if self.current_bucket == "FEMALE_KIDS" and self.sex != "F":
             raise ValueError("Only female animals may enter FEMALE_KIDS")
         if self.current_bucket == "RESTING" and self.sex != "F":
@@ -145,14 +149,19 @@ class AnimalCreateIn(StrictInputModel):
 
 
 class AnimalUpdateIn(StrictInputModel):
-    """Owner edit of the phenotype record (pure-line tracking).
+    """Owner edit of the phenotype record (pure-line tracking) and of the
+    kept-for-breeding flag.
 
-    Both fields are nullable on purpose: omitted leaves the stored value,
-    explicit null clears it (unrecorded again).
+    The phenotype fields are nullable on purpose: omitted leaves the stored
+    value, explicit null clears it (unrecorded again). ``retain_as_sire``
+    (decision-7-extras) is true or false only: omitted leaves it unchanged,
+    null is refused, and true on a female is refused (422).
     """
 
     coat_color: CoatColorStr | None = None
     horned: StrictBool | None = None
+    # Omitted leaves the stored flag unchanged (the default is never written).
+    retain_as_sire: StrictBool = False
 
 
 class AnimalOut(BaseModel):
@@ -192,6 +201,8 @@ class AnimalOut(BaseModel):
     purchase_price: float | None
     seller_name: str | None
     cull_candidate: bool
+    # decision-7-extras: a male kept for breeding, out of the sale suggestions.
+    retain_as_sire: bool = False
     movement_restricted: bool
     restriction_reason: str | None
     suspected_scheduled_disease: bool
@@ -388,6 +399,12 @@ class AnimalProfileOut(BaseModel):
     breedings_total: int
     breedings_offset: int
     history_limit: int
+    # breeding-fu-02: True for an animal in QUARANTINE whose purchase batch's
+    # day-45 release is still pending (services.animals.awaits_batch_release).
+    # Only such a doe can be recorded pregnant there (a doe in the quarantine
+    # pen with no release coming is moved out first), so the profile offers
+    # the pregnancy link for a quarantined doe only when this is true.
+    awaits_batch_release: bool = False
 
 
 from .health import HealthEventOut  # noqa: E402

@@ -11,19 +11,25 @@ import {
   type RemotePickerOption,
   type RemotePickerPage,
 } from "@/components/remote-picker";
+import { enumLabel } from "@/lib/enum-labels";
 import { farmVocabulary } from "@/lib/farm-vocabulary";
 import { formatDate } from "@/lib/format";
-import { useLanguage } from "@/lib/i18n";
+import { useLanguage, type Language, type TFn } from "@/lib/i18n";
 
 /** A picked candidate. `departedOn` is set only for a buck listed for a
  *  backdated service who has since left the herd (sold, culled or died):
  *  only services dated before that day can be recorded for him. A doe picked
  *  for a pregnancy from an off-farm or unrecorded service (breeding-01,
- *  kind "pregnancy_record") carries her purchase date and pen. */
+ *  kind "pregnancy_record") carries her purchase date, pen and birth date
+ *  (breeding-fu-01: how old she was on the estimate); a herd sire of record
+ *  (kind "herd_sire_of_record") his tag and birth date, so the dialog can
+ *  tell when a moved estimate falls outside his time in the herd. */
 export type BreedingCandidateOption = RemotePickerOption & {
   departedOn?: string;
   purchaseDate?: string | null;
   currentBucket?: string | null;
+  tagNumber?: string;
+  effectiveDob?: string | null;
 };
 
 /** The departure date a picked option carries, or null for an animal still in
@@ -39,6 +45,7 @@ export function departedOnOf(option: RemotePickerOption | null | undefined): str
 export function pregnancyFactsOf(option: RemotePickerOption | null | undefined): {
   purchaseDate: string | null;
   currentBucket: string | null;
+  effectiveDob: string | null;
 } {
   const purchaseDate =
     option && "purchaseDate" in option && typeof option.purchaseDate === "string"
@@ -48,7 +55,19 @@ export function pregnancyFactsOf(option: RemotePickerOption | null | undefined):
     option && "currentBucket" in option && typeof option.currentBucket === "string"
       ? option.currentBucket
       : null;
-  return { purchaseDate, currentBucket };
+  return { purchaseDate, currentBucket, effectiveDob: effectiveDobOf(option) };
+}
+
+/** The birth date (recorded, else estimated) an option carries, or null. */
+export function effectiveDobOf(option: RemotePickerOption | null | undefined): string | null {
+  if (!option || !("effectiveDob" in option)) return null;
+  return typeof option.effectiveDob === "string" ? option.effectiveDob : null;
+}
+
+/** The tag an option carries (its label also holds the name and age). */
+export function tagNumberOf(option: RemotePickerOption | null | undefined): string | null {
+  if (!option || !("tagNumber" in option)) return null;
+  return typeof option.tagNumber === "string" ? option.tagNumber : null;
 }
 
 interface BreedingCandidatePickerProps {
@@ -72,11 +91,28 @@ interface BreedingCandidatePickerProps {
   "aria-describedby"?: string;
 }
 
+/** breeding-fu-01: a herd sire of record's row says when he was sold, died
+ *  or was culled, or, still in the herd, which pen he is in. */
+function sireStatusSuffix(candidate: BreedingCandidateOut, t: TFn, language: Language): string {
+  const departedOn = candidate.departed_on ?? null;
+  if (candidate.status && candidate.status !== "ACTIVE" && departedOn) {
+    return t("picker.candidates.sireLeft", {
+      status: enumLabel("status", candidate.status, language),
+      date: formatDate(departedOn, language),
+    });
+  }
+  const pen = candidate.current_bucket
+    ? ` · ${enumLabel("bucket", candidate.current_bucket, language)}`
+    : "";
+  return `${pen}${t("picker.candidates.sireInHerd")}`;
+}
+
 function candidateOption(
   candidate: BreedingCandidateOut,
   kind: BreedingCandidatesApiBreedingCandidatesGetKind,
   cullSuffix: string,
   departedSuffix: (date: string) => string,
+  sireSuffix: (candidate: BreedingCandidateOut) => string,
 ): BreedingCandidateOption {
   const name = candidate.name ? ` · ${candidate.name}` : "";
   const age = candidate.age_months !== null ? ` — ${candidate.age_months} mo` : "";
@@ -100,6 +136,18 @@ function candidateOption(
       label: `${candidate.tag_number}${name}${age}`,
       purchaseDate: candidate.purchase_date ?? null,
       currentBucket: candidate.current_bucket ?? null,
+      effectiveDob: candidate.effective_dob ?? null,
+    };
+  }
+  if (kind === "herd_sire_of_record") {
+    // breeding-fu-01: any male in the herd on the estimated service date,
+    // with his pen and whether he is still in the herd or when he left.
+    return {
+      value: String(candidate.id),
+      label: `${candidate.tag_number}${name}${age}${sireSuffix(candidate)}`,
+      tagNumber: candidate.tag_number,
+      effectiveDob: candidate.effective_dob ?? null,
+      ...(candidate.departed_on ? { departedOn: candidate.departed_on } : {}),
     };
   }
   const departedOn = candidate.departed_on ?? null;
@@ -136,7 +184,9 @@ export function BreedingCandidatePicker({
   // Species nouns keep the goat vocabulary in one place.
   const vocabulary = farmVocabulary;
   const kindNoun =
-    kind === "buck" ? `${vocabulary.maleAdult}s` : vocabulary.femaleAdultPlural;
+    kind === "buck" || kind === "herd_sire_of_record"
+      ? `${vocabulary.maleAdult}s`
+      : vocabulary.femaleAdultPlural;
   async function loadPage({
     query,
     offset,
@@ -150,8 +200,12 @@ export function BreedingCandidatePicker({
     if (response.status !== 200) throw new Error("Could not load breeding candidates.");
     return {
       options: response.data.candidates.map((candidate) =>
-        candidateOption(candidate, kind, t("picker.candidates.cullSuffix"), (date) =>
-          t("picker.candidates.departedSuffix", { date: formatDate(date, language) }),
+        candidateOption(
+          candidate,
+          kind,
+          t("picker.candidates.cullSuffix"),
+          (date) => t("picker.candidates.departedSuffix", { date: formatDate(date, language) }),
+          (row) => sireStatusSuffix(row, t, language),
         ),
       ),
       total: response.data.total,

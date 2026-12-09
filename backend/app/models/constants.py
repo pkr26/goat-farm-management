@@ -85,6 +85,20 @@ PREGNANCY_LOSS_CAUSES = (
 VERIFICATION_REQUIRED_CATEGORIES = (TaskCategory.CLEANING.value,)
 
 
+# The day-45 quarantine release duty's title keys (animals-01 / UI decision 7).
+# A female (or legacy, sexless) batch keeps "quarantine_release"; a male batch
+# gets "quarantine_release_males". Either way the duty's title_args carry the
+# pens its batch's quarantined animals go to, by sex, when it is read. The
+# duty itself is recognised by its shape (Task.is_quarantine_release_duty),
+# never by these keys: a release generated before title keys has none.
+QUARANTINE_RELEASE_TITLE_KEY = "quarantine_release"
+QUARANTINE_RELEASE_MALES_TITLE_KEY = "quarantine_release_males"
+# The batch's arrival-rest duty ("Days 1–3: rest, ... dry roughage only, zero
+# grain"). feeding-fu-05: its title_args.late_pregnant_tags name the does
+# recorded there at gestation day 100 or more.
+QUARANTINE_REST_TITLE_KEY = "quarantine_rest"
+
+
 # Buckets where a doe is eligible to become breeding-ready (per SPEC).
 BREEDING_READY_BUCKETS = (Bucket.FOUNDATION, Bucket.FEMALE_KIDS, Bucket.RESTING)
 

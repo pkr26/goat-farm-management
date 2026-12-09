@@ -7,7 +7,7 @@ routers share them.
 """
 
 import re
-from collections.abc import Set
+from collections.abc import Iterable, Sequence, Set
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import cast
@@ -27,6 +27,7 @@ from ..models import (
     Farm,
     FarmMembership,
     KiddingRecord,
+    QuarantineReleaseDisplay,
     Sex,
     Task,
     TaskCategory,
@@ -35,6 +36,7 @@ from ..models import (
     WeightRecord,
 )
 from ..models.species import GOAT_PROFILE
+from ..permissions import TASKS_VIEW_ALL
 from ..schemas.animals import AnimalOut, BucketStr
 from ..schemas.breeding import (
     BreedingMethodStr,
@@ -44,7 +46,8 @@ from ..schemas.breeding import (
     ServiceOriginStr,
 )
 from ..schemas.tasks import TaskOut
-from ..utils import DEFAULT_BUSINESS_TIMEZONE, business_date
+from ..services.tasks import pending_release_displays, release_duty_display
+from ..utils import DEFAULT_BUSINESS_TIMEZONE, business_date, today
 
 # Display enrichment needs these loaded up front — async forbids lazy loads.
 TASK_LOADS = (
@@ -354,16 +357,33 @@ def assignee_label(user: User | None) -> str | None:
     return user.name or f"Worker #{user.id}"
 
 
-def task_out(task: Task) -> TaskOut:
+async def release_displays(
+    db: AsyncSession, farm: Farm, tasks: Iterable[Task]
+) -> dict[int, QuarantineReleaseDisplay]:
+    """The read-time pens of every PENDING day-45 release duty among
+    ``tasks`` (animals-fu-01), in one batched read; pass each to task_out."""
+    return await pending_release_displays(db, farm.id, tasks, today(farm.timezone))
+
+
+def task_out(task: Task, release: QuarantineReleaseDisplay | None = None) -> TaskOut:
     """Out model + display enrichment. Callers must have loaded the
-    assigned_role / assigned_user / animal relationships (TASK_LOADS)."""
+    assigned_role / assigned_user / animal relationships (TASK_LOADS), and
+    pass a PENDING release duty's ``release`` display (release_displays) for
+    it to name its pens (services.tasks.release_duty_display)."""
     out = TaskOut.model_validate(task)
+    out.title, out.title_args = release_duty_display(task, release)
     out.assigned_role_name = task.assigned_role.name if task.assigned_role else None
     out.assigned_user_name = assignee_label(task.assigned_user)
     out.animal_tag = task.animal.tag_number if task.animal else None
     out.needs_verification = task.needs_verification
     out.action_url = task_action_url(task)
     return out
+
+
+async def tasks_out(db: AsyncSession, farm: Farm, tasks: Sequence[Task]) -> list[TaskOut]:
+    """task_out for a page of duties, their release pens read in one batch."""
+    displays = await release_displays(db, farm, tasks)
+    return [task_out(task, displays.get(task.id)) for task in tasks]
 
 
 def breeding_out(br: BreedingRecord) -> BreedingRecordOut:
@@ -421,33 +441,47 @@ async def visible_to(
     farm: Farm,
     membership: FarmMembership | None,
     *,
+    perms: Set[str] | None = None,
     lock_assignee: bool = False,
 ) -> bool:
     """Return the object-level equivalent of ``services.tasks.task_scope``.
 
     TWIN IMPLEMENTATION — this row-at-a-time evaluator and the SQL predicate
     in ``app/services/tasks.py::task_scope`` encode ONE contract: role duties,
-    personal duties, and the fallback-visibility-while-assignee-unavailable
+    personal duties, the fallback-visibility-while-assignee-unavailable
     window (including the nested assignee-availability EXISTS mirrored here
-    as the assignee membership + user-tombstone lookups). The engines cannot
-    be merged without a behavioral rewrite (one builds sets in SQL, one
-    evaluates a single row under optional FOR UPDATE pins), so
-    ``tests/test_task_visibility_parity.py`` enumerates every DB-reachable
-    task/assignee/membership combination and fails on any disagreement.
-    Change the contract here → change the twin and the parity matrix too.
+    as the assignee membership + user-tombstone lookups), and the
+    supervisory team view. The engines cannot be merged without a behavioral
+    rewrite (one builds sets in SQL, one evaluates a single row under
+    optional FOR UPDATE pins), so ``tests/test_task_visibility_parity.py``
+    enumerates every DB-reachable task/assignee/membership/permission
+    combination and fails on any disagreement. Change the contract here →
+    change the twin and the parity matrix too.
+
+    ``perms`` is the caller's effective permission set: with
+    ``tasks.view_all`` (duties-03) and an active membership, every duty
+    assigned to a role or a worker is the caller's to see and, on the
+    complete/skip/record routes, to close (recorded as completed_by, as the
+    owner is). The owner's unassigned to-dos stay the owner's. Omitted (None)
+    means the caller's own duties, as task_scope.
 
     A role stored beside a named worker is a continuity fallback, not a second
     live assignment. Same-role peers see it only after the assignee becomes
     inactive or their global account is tombstoned. ``lock_assignee`` pins the
     Membership then User rows for mutations, so reactivation/deactivation and
     account deletion serialize on one defensible authorization decision. This
-    lock order matches worker lifecycle routes.
+    lock order matches worker lifecycle routes. The team view does not depend
+    on the assignee's state, so it takes no assignee locks.
     """
     if farm.owner_id == user.id:
         return True
     if task.assigned_user_id == user.id:
         return True
-    if membership is None or membership.role_id is None:
+    if membership is None:
+        return False
+    if perms is not None and TASKS_VIEW_ALL in perms:
+        return task.assigned_role_id is not None or task.assigned_user_id is not None
+    if membership.role_id is None:
         return False
     if task.assigned_user_id is None:
         return task.assigned_role_id == membership.role_id

@@ -44,7 +44,7 @@ from app.services.health import template_names_for_task
 from app.services.notifications.service import _digest_text_for_recipient
 from app.utils import today
 
-from .conftest import owner_with_farm
+from .conftest import database_direct_url, owner_with_farm
 from .test_cadence import make_animal
 from .test_hfu_05_independent import (
     _MONTHS,
@@ -200,6 +200,11 @@ def test_the_docs_give_the_owner_the_same_keep_listed_advice() -> None:
         "On a line with departed_added_by_hand=, exclude each of those animals on the round "
         "panel before you run --apply (or re-run it)"
     ) in deployment
+    # health-fu-05 R12: the go-live checklist's dry-run names the animals too,
+    # so the owner consents from the tags, as in the deployment notes.
+    workflows = _squash((REPO_ROOT / "docs" / "field-workflows.md").read_text(encoding="utf-8"))
+    for text in (workflows, deployment):
+        assert "python scripts/repair_round_quarantine_targets.py --farm-id 7 --verbose" in text
 
 
 # ---------------------------------------------------------------------------
@@ -731,7 +736,8 @@ async def test_verbose_lists_the_tags_of_every_pass_and_writes_nothing(
 
     assert lines[0] == _line(farm_id, task_id, credited=1, age_gate=1, suffix=TITLE)
     details = lines[1:]
-    assert "  credited: VERB-DOSED (PPR)" in details
+    # health-fu-05 R9: each credit names its dose's date.
+    assert f"  credited: VERB-DOSED (PPR, {(today() - timedelta(days=20)).isoformat()})" in details
     assert "  age_gate_excluded: VERB-KID" in details
     assert "  departed_excluded: none" in details
     assert "  quarantine_excluded: none" in details
@@ -755,7 +761,11 @@ async def test_verbose_lists_the_tags_of_every_pass_and_writes_nothing(
 def test_a_missing_database_says_the_repair_did_not_start(tmp_path: Path) -> None:
     """R7: a connection error ends in one line and exit code 2, not a raw
     traceback the owner has to read."""
-    missing = "postgresql+asyncpg://localhost:5432/goatfarm_hfu14_absent_database_test"
+    # The suite's own server (MUTATION_TEST_ADMIN_URL), so the refusal is the
+    # missing database, not a refused connection to a host the run does not use.
+    missing = database_direct_url("goatfarm_hfu14_absent_database_test").replace(
+        "postgresql://", "postgresql+asyncpg://", 1
+    )
     env = {
         **os.environ,
         "GOATFARM_DATABASE_URL": missing,

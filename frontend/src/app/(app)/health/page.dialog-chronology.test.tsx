@@ -15,6 +15,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import type { TaskOutCategory, HealthEventOut, TaskOut, TaskOutStatus} from "@/api/generated/models";
 import { permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { chooseEventType } from "@/test/explicit-choices";
 import { farmToday } from "@/lib/format";
 
 import HealthPage from "./page";
@@ -244,7 +245,10 @@ describe("HealthPage dialog branches", () => {
     renderWithProviders(<HealthPage />);
     await screen.findByText("Event log");
     await user.click(screen.getByRole("button", { name: "Add event" }));
-    return { user, dialog: await screen.findByRole("dialog") };
+    const dialog = await screen.findByRole("dialog");
+    // breeding-04: the record type is chosen (Vaccination was the old default).
+    await chooseEventType(user, dialog);
+    return { user, dialog };
   }
 
   async function openDeepLink(search: string) {
@@ -366,7 +370,10 @@ describe("HealthPage dialog branches", () => {
 
     expect(await within(dialog).findByText(/Could not link duty #734/)).toBeInTheDocument();
     expect(within(dialog).queryByText(/Completed PPR duty/)).not.toBeInTheDocument();
-    await userEvent.setup().click(within(dialog).getByRole("button", { name: "Save event" }));
+    const user = userEvent.setup();
+    // breeding-04: a refused duty chooses no type; the operator does.
+    await chooseEventType(user, dialog);
+    await user.click(within(dialog).getByRole("button", { name: "Save event" }));
     await waitFor(() => expect(postBody).not.toBeNull());
     expect(postBody).toMatchObject({ animal_id: 3 });
     expect(postBody!.task_id ?? null).toBeNull();
@@ -381,7 +388,10 @@ describe("HealthPage dialog branches", () => {
 
     expect(await within(dialog).findByText(/Could not link duty #735/)).toBeInTheDocument();
     expect(within(dialog).queryByText(/Trim hooves/)).not.toBeInTheDocument();
-    await userEvent.setup().click(within(dialog).getByRole("button", { name: "Save event" }));
+    const user = userEvent.setup();
+    // breeding-04: a refused duty chooses no type; the operator does.
+    await chooseEventType(user, dialog);
+    await user.click(within(dialog).getByRole("button", { name: "Save event" }));
     await waitFor(() => expect(postBody).not.toBeNull());
     expect(postBody!.task_id ?? null).toBeNull();
   });
@@ -434,8 +444,12 @@ describe("HealthPage dialog branches", () => {
     expect(within(dialog).getByLabelText("Type")).toHaveTextContent("Deworming");
     await user.click(within(dialog).getByRole("button", { name: "Review target animals" }));
 
+    // health-fu-03: a linked batch duty's review is made for the date box
+    // (today by default): the doses dated after it do not count.
     await waitFor(() =>
-      expect(previewBodies).toEqual([{ scope: "batch", purchase_batch_id: 2, task_id: 6 }]),
+      expect(previewBodies).toEqual([
+        { scope: "batch", purchase_batch_id: 2, task_id: 6, event_date: TODAY },
+      ]),
     );
   });
 
@@ -567,6 +581,8 @@ describe("HealthPage dialog branches", () => {
     expect(postBody).toBeNull();
 
     await pickOption(user, dutySelect, /none/);
+    // breeding-04: the duty's type went with it; the operator chooses again.
+    await chooseEventType(user, dialog);
     await user.click(within(dialog).getByRole("button", { name: "Save event" }));
 
     await waitFor(() => expect(postBody).not.toBeNull());

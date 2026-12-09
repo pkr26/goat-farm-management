@@ -575,7 +575,7 @@ async def test_lifetime_pnl_zero_safe_and_scoped(client: httpx.AsyncClient) -> N
             "tag_number": "P-Z-2",
             "sex": "M",
             "source": "PURCHASED",
-            "current_bucket": "FOUNDATION",
+            "current_bucket": "MALE_KIDS",
             "purchase_date": iso(today() - timedelta(days=200)),
             "purchase_price": 3000.0,
             "historical_import_reason": "Pre-app herd record",

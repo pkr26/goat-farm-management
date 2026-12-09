@@ -5,8 +5,9 @@
  * loading/error/permission states, RBAC gating of the three action dialogs,
  * and the Record weight / Move bucket / Change status dialogs — validation
  * boundaries (weight > 0, BCS int 1–5, non-negative sale price), sale-capable
- * status price/buyer fields, payload mapping (blanks → null), and 4xx/5xx error
- * paths surfaced via toast.
+ * status price/buyer fields, payload mapping (blanks → null), and error paths
+ * (the Move and Change status dialogs show a server refusal in the dialog since
+ * frontend-02; the weight dialog and network failures toast).
  */
 
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -1454,7 +1455,9 @@ describe("AnimalProfilePage", () => {
       expect(moveBodies[0]).toEqual({ to_bucket: "RECOVERY", reason: null });
     });
 
-    it("shows the server detail as a toast and keeps the dialog open on 409", async () => {
+    it("shows the server detail in the dialog and keeps it open on 409", async () => {
+      // frontend-02 (UI-025): a refusal stays next to the form it refused
+      // (an alert in the dialog), no longer a toast that vanishes.
       server.use(
         http.post("/api/animals/1/move", () =>
           HttpResponse.json({ detail: "Animal must complete quarantine first" }, { status: 409 }),
@@ -1465,9 +1468,10 @@ describe("AnimalProfilePage", () => {
       const dialog = await openDialog(user, "Move bucket");
       await pickOption(user, within(dialog).getByRole("combobox"), "Resting");
       await user.click(within(dialog).getByRole("button", { name: "Move" }));
-      await waitFor(() =>
-        expect(toastMock.error).toHaveBeenCalledWith("Animal must complete quarantine first"),
-      );
+      const alert = await within(dialog).findByTestId("move-server-error");
+      expect(alert).toHaveAttribute("role", "alert");
+      expect(alert).toHaveTextContent("Animal must complete quarantine first");
+      expect(toastMock.error).not.toHaveBeenCalled();
       expect(screen.getByRole("dialog")).toBeInTheDocument();
     });
 
@@ -1979,7 +1983,8 @@ describe("AnimalProfilePage", () => {
       expect(statusBodies).toHaveLength(0);
     });
 
-    it("shows the server detail as a toast and keeps the dialog open on 400", async () => {
+    it("shows the server detail in the dialog and keeps it open on 400", async () => {
+      // frontend-02 (UI-025): the refusal is an alert in the dialog.
       server.use(
         http.post("/api/animals/1/status", () =>
           HttpResponse.json({ detail: "Sale price is required for SOLD" }, { status: 400 }),
@@ -1989,9 +1994,10 @@ describe("AnimalProfilePage", () => {
       await renderProfile();
       const dialog = await openDialog(user, "Change status");
       await user.click(within(dialog).getByRole("button", { name: "Confirm" }));
-      await waitFor(() =>
-        expect(toastMock.error).toHaveBeenCalledWith("Sale price is required for SOLD"),
-      );
+      const alert = await within(dialog).findByTestId("status-server-error");
+      expect(alert).toHaveAttribute("role", "alert");
+      expect(alert).toHaveTextContent("Sale price is required for SOLD");
+      expect(toastMock.error).not.toHaveBeenCalled();
       expect(screen.getByRole("dialog")).toBeInTheDocument();
     });
 

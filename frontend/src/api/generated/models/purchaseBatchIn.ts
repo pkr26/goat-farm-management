@@ -4,6 +4,7 @@
  * Goat Farm Management API
  * OpenAPI spec version: 2.0.0
  */
+import type { PurchaseBatchInPurpose } from './purchaseBatchInPurpose';
 import type { PurchaseBatchInSex } from './purchaseBatchInSex';
 
 export interface PurchaseBatchIn {
@@ -18,9 +19,11 @@ export interface PurchaseBatchIn {
      */
   count: number;
   sex?: PurchaseBatchInSex;
+  purpose?: PurchaseBatchInPurpose;
   avg_age_months?: number | null;
   avg_weight_kg?: number | null;
   individual_weights_kg?: number[] | null;
+  ear_tags?: string[] | null;
   total_price?: number | null;
   notes?: string | null;
   create_animals?: boolean;

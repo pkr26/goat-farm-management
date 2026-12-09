@@ -61,7 +61,7 @@ from ..schemas.summaries import (
 from ..services import actionable_pending_task_predicate, ready_to_move_suggestions, task_scope
 from ..services.dashboard import bakrid_hold_advisory
 from ..utils import today
-from ._shared import task_out
+from ._shared import release_displays, task_out
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"], responses=COMMON_ERROR_RESPONSES)
 
@@ -75,6 +75,9 @@ DASHBOARD_PREVIEW_LIMIT = 100
 _CLINICAL_OUTCOME_STATUSES = frozenset({AnimalStatus.DEAD.value, AnimalStatus.CULLED.value})
 RECENT_WEIGHTS_LIMIT = 10
 KIDDING_DUE_WINDOW_DAYS = 14
+# Pending pregnancy-check scans due on or before today + this many days
+# (overdue scans included) fill the Ultrasounds card.
+ULTRASOUND_DUE_WINDOW_DAYS = 7
 # Insurance is money at risk: policies renewing inside this window are the
 # dashboard's cue to start the insurer's paperwork.
 INSURANCE_EXPIRING_WINDOW_DAYS = 60
@@ -232,14 +235,18 @@ async def dashboard(
     use ``recent_weights_limit``. The dedicated tasks, breeding and animals
     pages remain the full paginated/history views.
 
-    Sections carrying a breeding-programme judgement — kiddings due, cull
-    candidates and the suggestions derived from breeding readiness or an open
-    pregnancy — need ``breeding.view`` (suggestions additionally
-    ``animals.view``, since every one names the animal and its exact weight),
+    Sections carrying a breeding-programme judgement — kiddings due,
+    ultrasounds due, cull candidates and the suggestions derived from
+    breeding readiness or an open pregnancy — need ``breeding.view``
+    (suggestions additionally ``animals.view``, since every one names the
+    animal and its exact weight),
     the same permissions that govern ``cull_candidate`` / ``is_breeding_ready``
     / ``is_currently_pregnant`` in ``animal_out``. A caller without a section's
     gate gets an empty list and a null total rather than a 403, so the page
-    still renders for e.g. the cleaner preset.
+    still renders for e.g. the cleaner preset. Kiddings and ultrasounds due are
+    farm-wide: the scans are read from every pending ULTRASOUND duty on the
+    farm, not from the caller's duty board, which only the task sections
+    (``tasks.view``) follow.
 
     The herd-summary block — bucket occupancy (the breeding-programme buckets
     among them), the active total and the sex split — restate animal-register
@@ -286,17 +293,21 @@ async def dashboard(
         sex_counts = sexes
 
     now = today(farm.timezone)
+    can_view_breeding = "breeding.view" in perms
     todays_tasks: list[Task] = []
     overdue_tasks: list[Task] = []
-    ultrasounds_due: list[Task] = []
     # None (not 0) when the section is withheld — rendering a permission gate
     # as a factual zero would let herd decisions ride on truncated data (see
     # cull_candidates below).
     todays_tasks_total: int | None = None
     overdue_tasks_total: int | None = None
-    ultrasounds_due_total: int | None = None
     if "tasks.view" in perms:
-        pending = (await task_scope(db, farm, user)).where(actionable_pending_task_predicate())
+        # The duty board's scope: a tasks.view_all holder (the Farm Manager,
+        # duties-03) counts the whole team's open and overdue duties, so the
+        # panel never says "Nothing due today" while the crew is behind.
+        pending = (await task_scope(db, farm, user, perms=perms)).where(
+            actionable_pending_task_predicate()
+        )
         todays_tasks, todays_tasks_total = await _task_preview(
             db,
             pending,
@@ -309,12 +320,24 @@ async def dashboard(
             predicates=(Task.due_date < now,),
             order_by=(Task.due_date, Task.id),
         )
+
+    # Pregnancy checks are a farm-wide breeding fact, like the kiddings card
+    # beside them, so the section follows breeding.view (the owner holds it
+    # implicitly), not the caller's duty scope: ULTRASOUND duties route to
+    # the Veterinarian (TASK_CATEGORY_ROLE_MAP), and reading the caller's own
+    # board told the feeder, cleaner and accountant "No ultrasounds due" while
+    # scans were pending, and hid them from the read-only Auditor (ui-bug-07).
+    # Without breeding.view the section is withheld (empty list, None total),
+    # never a factual 0.
+    ultrasounds_due: list[Task] = []
+    ultrasounds_due_total: int | None = None
+    if can_view_breeding:
         ultrasounds_due, ultrasounds_due_total = await _task_preview(
             db,
-            pending,
+            select(Task).where(Task.farm_id == farm.id, actionable_pending_task_predicate()),
             predicates=(
                 Task.category == TaskCategory.ULTRASOUND.value,
-                Task.due_date <= now + timedelta(days=7),
+                Task.due_date <= now + timedelta(days=ULTRASOUND_DUE_WINDOW_DAYS),
             ),
             order_by=(Task.due_date, Task.id),
         )
@@ -367,7 +390,6 @@ async def dashboard(
             for row in expiring_rows
         ]
 
-    can_view_breeding = "breeding.view" in perms
     kiddings_due: list[DashboardKiddingDueOut] = []
     # None (not 0) when withheld — same convention as the task totals above.
     kiddings_due_total: int | None = None
@@ -488,6 +510,9 @@ async def dashboard(
     # Bakrid hold advisory: a herd-composition fact (count of marketable
     # males), so it follows the herd-summary block's animals.view gate.
     advisory = await bakrid_hold_advisory(db, farm) if can_view_animals else None
+    # animals-fu-01: a pending day-45 release in these previews names its
+    # pens and exceptions, read for all of them at once.
+    releases = await release_displays(db, farm, [*todays_tasks, *overdue_tasks])
 
     return DashboardOut(
         buckets=buckets,
@@ -505,9 +530,9 @@ async def dashboard(
                 if (can_view_health if status in _CLINICAL_OUTCOME_STATUSES else can_view_animals)
             }
         ),
-        todays_tasks=[task_out(t) for t in todays_tasks],
+        todays_tasks=[task_out(t, releases.get(t.id)) for t in todays_tasks],
         todays_tasks_total=todays_tasks_total,
-        overdue_tasks=[task_out(t) for t in overdue_tasks],
+        overdue_tasks=[task_out(t, releases.get(t.id)) for t in overdue_tasks],
         overdue_tasks_total=overdue_tasks_total,
         ultrasounds_due=[task_out(t) for t in ultrasounds_due],
         ultrasounds_due_total=ultrasounds_due_total,

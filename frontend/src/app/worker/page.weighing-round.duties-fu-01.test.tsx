@@ -3,7 +3,10 @@
  * monthly weighing round before any weight is recorded. The server refuses
  * it (409, backend api/tasks.py WEIGHING_NEEDS_WEIGHTS_DETAIL); the card
  * must come back open, not struck through as done, and the toast must tell
- * him in his language what to record first, not "refresh and try again".
+ * him in his language what to do, not "refresh and try again". Since
+ * duties-fu-03 that is the tablet's own sentence (worker.weighingNeedsWeights:
+ * give the weigh sheet to the manager), not the web board's "open each animal"
+ * (page.weighing-round.duties-fu-03.test.tsx covers it in full).
  */
 
 import { screen, waitFor } from "@testing-library/react";
@@ -17,6 +20,7 @@ import { LANGUAGE_STORAGE_KEY, LanguageProvider, translate } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
 import { permissionsHandler, server } from "@/test/msw-server";
 import { createTestQueryClient, renderWithProviders } from "@/test/render";
+import { scoped } from "@/test/toast-scope";
 
 import WorkerBoardPage from "./page";
 
@@ -49,7 +53,9 @@ vi.mock("@/lib/auth-context", async (importOriginal) => ({
 
 const DETAIL =
   "Record the weights first (animal page › Record weight), or skip this round with a reason";
-const TODAY = new Date().toISOString().slice(0, 10);
+/** 06:15 in Nizamabad on the December weigh day (tests-fu-01: a pinned clock). */
+const NOW = new Date("2026-12-07T00:45:00Z");
+const TODAY = "2026-12-07";
 
 const WEIGHING_ROUND = {
   id: 61,
@@ -96,6 +102,8 @@ const BOARD = {
 };
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
   vi.mocked(toast.error).mockClear();
   vi.mocked(toast.success).mockClear();
   vi.stubGlobal("indexedDB", new IDBFactory());
@@ -122,6 +130,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   setCurrentFarmId(null);
   window.localStorage.clear();
   document.documentElement.lang = "en";
@@ -140,7 +149,7 @@ function renderBoardIn(language: "en" | "te") {
 
 describe("a bare Done on the weighing round (duties-fu-01)", () => {
   it.each(["te", "en"] as const)(
-    "is refused with the record-the-weights instruction and leaves the round open (%s)",
+    "is refused with the hand-the-sheet-to-the-manager instruction and leaves the round open (%s)",
     async (language) => {
       const user = userEvent.setup();
       renderBoardIn(language);
@@ -149,10 +158,15 @@ describe("a bare Done on the weighing round (duties-fu-01)", () => {
 
       await waitFor(() =>
         expect(toast.error).toHaveBeenCalledWith(
-          translate(language, "serverErrors.weighingNeedsWeights"),
+          translate(language, "worker.weighingNeedsWeights"),
+          scoped("task"),
         ),
       );
-      expect(toast.error).not.toHaveBeenCalledWith(
+      expect(vi.mocked(toast.error).mock.calls.map(([message]) => message)).not.toContain(
+        translate(language, "serverErrors.weighingNeedsWeights"),
+      );
+      // ui-bug-02-fu: the toast now carries its scope; check the message alone.
+      expect(vi.mocked(toast.error).mock.calls.map(([message]) => message)).not.toContain(
         translate(language, "serverErrors.lifecycleConflict"),
       );
       expect(toast.success).not.toHaveBeenCalled();

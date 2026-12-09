@@ -244,14 +244,65 @@ describe("AnimalProfilePage guards", () => {
     });
 
     it("links a doe bought pregnant to the pregnancy record dialog (breeding-01)", async () => {
-      useProfileHandler(
-        profileWith({ current_bucket: "QUARANTINE", source: "PURCHASED", is_currently_pregnant: false }),
-      );
+      // breeding-fu-02: in quarantine only while her batch's release is pending.
+      useProfileHandler({
+        ...profileWith({
+          current_bucket: "QUARANTINE",
+          source: "PURCHASED",
+          is_currently_pregnant: false,
+        }),
+        awaits_batch_release: true,
+      });
       await renderProfile();
       expect(screen.getByTestId("animal-record-pregnancy")).toHaveAttribute(
         "href",
         "/breeding?record_pregnancy=1&tag=G-001",
       );
+    });
+
+    it("offers no pregnancy record for a quarantined doe with no batch release pending (breeding-fu-02)", async () => {
+      // A home-bred doe isolated in the quarantine pen, or a bought one whose
+      // release is no longer pending: she is moved out before a pregnancy can
+      // be recorded for her, so the link would only lead to a refusal.
+      useProfileHandler({
+        ...profileWith({
+          current_bucket: "QUARANTINE",
+          source: "BORN",
+          purchase_batch_id: null,
+          is_currently_pregnant: false,
+        }),
+        awaits_batch_release: false,
+      });
+      const homeBred = await renderProfile();
+      expect(screen.getByText(/Breeding history/)).toBeInTheDocument();
+      expect(screen.queryByTestId("animal-record-pregnancy")).not.toBeInTheDocument();
+      homeBred.unmount();
+      useProfileHandler({
+        ...profileWith({
+          current_bucket: "QUARANTINE",
+          source: "PURCHASED",
+          is_currently_pregnant: false,
+        }),
+        awaits_batch_release: false,
+      });
+      const released = await renderProfile();
+      expect(screen.getByText(/Breeding history/)).toBeInTheDocument();
+      expect(screen.queryByTestId("animal-record-pregnancy")).not.toBeInTheDocument();
+      released.unmount();
+      // An older server that does not say: no link either.
+      useProfileHandler(
+        profileWith({ current_bucket: "QUARANTINE", source: "PURCHASED", is_currently_pregnant: false }),
+      );
+      const older = await renderProfile();
+      expect(screen.queryByTestId("animal-record-pregnancy")).not.toBeInTheDocument();
+      older.unmount();
+      // Outside quarantine the release does not matter.
+      useProfileHandler({
+        ...profileWith({ current_bucket: "FOUNDATION", is_currently_pregnant: false }),
+        awaits_batch_release: false,
+      });
+      await renderProfile();
+      expect(screen.getByTestId("animal-record-pregnancy")).toBeInTheDocument();
     });
 
     it("offers no pregnancy record for a doe already pregnant, a buck, or without breeding.manage", async () => {

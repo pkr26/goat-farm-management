@@ -172,6 +172,17 @@ const TEAM_PAYLOAD = {
   permission_labels: {},
 };
 
+/** The New-duty dialog's directory for the same team (GET /api/tasks/assignees,
+ *  duties-03). */
+const ASSIGNEES_PAYLOAD = {
+  roles: [
+    { id: 2, code: "VET", name: "Vet", can_complete: true },
+    { id: 3, code: "MOVER", name: "Mover", can_complete: true },
+  ],
+  members: [{ user_id: 9, label: "Raju", role_id: 2, role_name: "Vet" }],
+  category_roles: {},
+};
+
 type TabsPayload = {
   today: TaskOut[];
   overdue: TaskOut[];
@@ -272,11 +283,13 @@ describe("TasksPage branch guards", () => {
           completed_offset: echo("completed"),
         });
       }),
-      http.get("/api/team", () => {
+      http.get("/api/team", () => HttpResponse.json(TEAM_PAYLOAD)),
+      // The dialog's assignment directory (duties-03; it was /api/team).
+      http.get("/api/tasks/assignees", () => {
         teamAttempts += 1;
         return teamFails
           ? HttpResponse.json({ detail: "team directory unavailable" }, { status: 503 })
-          : HttpResponse.json(TEAM_PAYLOAD);
+          : HttpResponse.json(ASSIGNEES_PAYLOAD);
       }),
       http.get("/api/animals", () =>
         HttpResponse.json({
@@ -714,10 +727,10 @@ describe("TasksPage branch guards", () => {
         releaseTeam = resolve;
       });
       server.use(
-        http.get("/api/team", async () => {
+        http.get("/api/tasks/assignees", async () => {
           teamAttempts += 1;
           await teamGate;
-          return HttpResponse.json(TEAM_PAYLOAD);
+          return HttpResponse.json(ASSIGNEES_PAYLOAD);
         }),
       );
       const { dialog } = await openDialog();
@@ -740,7 +753,7 @@ describe("TasksPage branch guards", () => {
 
       teamFails = true;
       await act(async () => {
-        await utils.queryClient.invalidateQueries({ queryKey: ["/api/team"] });
+        await utils.queryClient.invalidateQueries({ queryKey: ["/api/tasks/assignees"] });
       });
 
       await waitFor(() =>
@@ -758,7 +771,7 @@ describe("TasksPage branch guards", () => {
 
       teamFails = true;
       await act(async () => {
-        await utils.queryClient.invalidateQueries({ queryKey: ["/api/team"] });
+        await utils.queryClient.invalidateQueries({ queryKey: ["/api/tasks/assignees"] });
       });
 
       await waitFor(() =>

@@ -179,8 +179,9 @@ describe("BreedingPage — backdated service by a since-departed buck", () => {
     expect(doeRequest?.get("as_of")).toBe(SERVED_ON);
 
     await user.click(within(dialog).getByRole("button", { name: "Buck *" }));
+    // breeding-fu-02: titled by the service (the pen is judged on today).
     const picker = await screen.findByRole("dialog", {
-      name: `Choose a buck who was in the herd on ${formatDate(SERVED_ON)}`,
+      name: `Choose a buck for a service on ${formatDate(SERVED_ON)}`,
     });
     await within(picker).findByRole("option", { name: /B-1/ });
     expect(buckRequests().at(-1)?.get("as_of")).toBe(SERVED_ON);
@@ -320,7 +321,7 @@ describe("BreedingPage — backdated service by a since-departed buck", () => {
     });
     await user.click(within(dialog).getByRole("button", { name: "మగ మేక *" }));
     const picker = await screen.findByRole("dialog", {
-      name: `${formatDate(SERVED_ON, "te")}న మందలో ఉన్న మగ మేకను ఎంచుకోండి`,
+      name: `${formatDate(SERVED_ON, "te")}న జతకు ఒక మగ మేకను ఎంచుకోండి`,
     });
     expect(
       await within(picker).findByRole("option", {

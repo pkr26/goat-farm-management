@@ -164,7 +164,7 @@ export function AccountDialog({ name, email, passwordOnly = false }: {
       if (operationEpoch === dialogEpoch.current) {
         setTotpError(
           err instanceof ApiError
-            ? mapServerError(t, err.detail, err.status, err.code)
+            ? mapServerError(t, err.detail, err.status, err.code, err)
             : t("totp.networkError"),
         );
       }
@@ -199,7 +199,7 @@ export function AccountDialog({ name, email, passwordOnly = false }: {
       if (operationEpoch === dialogEpoch.current) {
         setTotpError(
           err instanceof ApiError
-            ? mapServerError(t, err.detail, err.status, err.code)
+            ? mapServerError(t, err.detail, err.status, err.code, err)
             : t("totp.networkError"),
         );
       }
@@ -230,7 +230,7 @@ export function AccountDialog({ name, email, passwordOnly = false }: {
       if (operationEpoch === dialogEpoch.current) {
         setTotpError(
           err instanceof ApiError
-            ? mapServerError(t, err.detail, err.status, err.code)
+            ? mapServerError(t, err.detail, err.status, err.code, err)
             : t("totp.networkError"),
         );
       }
@@ -264,7 +264,7 @@ export function AccountDialog({ name, email, passwordOnly = false }: {
       if (operationEpoch === dialogEpoch.current) {
         setTotpError(
           err instanceof ApiError
-            ? mapServerError(t, err.detail, err.status, err.code)
+            ? mapServerError(t, err.detail, err.status, err.code, err)
             : t("totp.networkError"),
         );
       }
@@ -334,7 +334,7 @@ export function AccountDialog({ name, email, passwordOnly = false }: {
       ) {
         setExportError(
           error instanceof ApiError
-            ? mapServerError(t, error.detail, error.status, error.code)
+            ? mapServerError(t, error.detail, error.status, error.code, error)
             : t("account.export.failed"),
         );
       }
@@ -366,7 +366,7 @@ export function AccountDialog({ name, email, passwordOnly = false }: {
       ) {
         setDeleteError(
           error instanceof ApiError
-            ? mapServerError(t, error.detail, error.status, error.code)
+            ? mapServerError(t, error.detail, error.status, error.code, error)
             : t("account.delete.failed"),
         );
       }
@@ -438,7 +438,7 @@ export function AccountDialog({ name, email, passwordOnly = false }: {
       ) {
         setServerError(
           error instanceof ApiError
-            ? mapServerError(t, error.detail, error.status, error.code)
+            ? mapServerError(t, error.detail, error.status, error.code, error)
             : t("account.password.failed"),
         );
       }

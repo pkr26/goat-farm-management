@@ -42,6 +42,16 @@ const backendRequiredSex: Record<string, string> = (() => {
   return out;
 })();
 
+/** Buckets the server closes to a new entrant of the other sex while the
+ * CHECK cannot carry the rule yet, because rows from before it still stand
+ * there. FOUNDATION (animals-01 / UI decision 7): males released into the
+ * doelings' pen before release by sex stay until the owner moves them. When
+ * a revision adds a bucket to ck_animals_bucket_sex, drop it from here. */
+const ENTRY_ONLY_REQUIRED_SEX: Record<string, string> = { FOUNDATION: "F" };
+
+const backendSource = (...parts: string[]) =>
+  readFileSync(join(process.cwd(), "..", "backend", "app", ...parts), "utf8");
+
 describe("BUCKET_REQUIRED_SEX mirrors ck_animals_bucket_sex", () => {
   it("the backend constraint was actually parsed (non-empty, sex-valued)", () => {
     expect(Object.keys(backendRequiredSex).length).toBeGreaterThanOrEqual(6);
@@ -51,6 +61,18 @@ describe("BUCKET_REQUIRED_SEX mirrors ck_animals_bucket_sex", () => {
   });
 
   it("every restricted backend bucket is restricted here with the same sex", () => {
-    expect(BUCKET_REQUIRED_SEX).toEqual(backendRequiredSex);
+    expect(BUCKET_REQUIRED_SEX).toEqual({ ...backendRequiredSex, ...ENTRY_ONLY_REQUIRED_SEX });
+  });
+
+  it("an entry-only rule is the server's own: its create validator and move guard refuse it", () => {
+    const createValidator = backendSource("schemas", "animals.py");
+    const moveGuard = backendSource("services", "animals.py");
+    for (const [bucket, sex] of Object.entries(ENTRY_ONLY_REQUIRED_SEX)) {
+      // Not yet in the CHECK (else it belongs to the parsed constraint).
+      expect(backendRequiredSex[bucket]).toBeUndefined();
+      const refusal = `Only ${sex === "M" ? "male" : "female"} animals may enter ${bucket}`;
+      expect(createValidator).toContain(refusal);
+      expect(moveGuard).toContain(refusal);
+    }
   });
 });

@@ -22,6 +22,9 @@ from .test_concurrency import make_animal
 from .test_tasks_extended import role_id
 
 MAX_KEY = 2_147_483_647
+# duties-03: a duty goes only to a role that can see and complete it, so the
+# assignee is a Cleaner (the read-only Auditor this file used holds no
+# tasks.complete and is refused with 400).
 
 
 def _payload(title: str, **assignment: int | None) -> dict[str, Any]:
@@ -29,7 +32,7 @@ def _payload(title: str, **assignment: int | None) -> dict[str, Any]:
 
 
 async def _viewer(client: httpx.AsyncClient, owner: dict[str, str]) -> tuple[int, int, int]:
-    viewer_role = await role_id(client, owner, "VIEWER")
+    viewer_role = await role_id(client, owner, "CLEANER")
     response = await client.post(
         "/api/team/workers",
         headers=owner,
@@ -173,7 +176,7 @@ async def test_manual_assignment_admits_real_constraint_valid_int4_ceiling_ident
 ) -> None:
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
-    viewer_role = await role_id(client, owner, "VIEWER")
+    viewer_role = await role_id(client, owner, "CLEANER")
     assignment: dict[str, int | None] = {}
     async with get_sessionmaker()() as db:
         if target == "animal":
@@ -207,7 +210,12 @@ async def test_manual_assignment_admits_real_constraint_valid_int4_ceiling_ident
             assignment["assigned_user_id"] = MAX_KEY
         else:
             db.add(
-                Role(id=MAX_KEY, farm_id=farm_id, name="Retained maximum role", permissions="[]")
+                Role(
+                    id=MAX_KEY,
+                    farm_id=farm_id,
+                    name="Retained maximum role",
+                    permissions='["tasks.view", "tasks.complete"]',
+                )
             )
             assignment["assigned_role_id"] = MAX_KEY
         # Explicit retained identities do not change any PostgreSQL sequence.
@@ -262,7 +270,7 @@ async def test_role_only_manual_assignment_succeeds_without_a_worker_membership(
     client: httpx.AsyncClient,
 ) -> None:
     owner = await owner_with_farm(client)
-    viewer_role = await role_id(client, owner, "VIEWER")
+    viewer_role = await role_id(client, owner, "CLEANER")
     response = await client.post(
         "/api/tasks",
         headers=owner,

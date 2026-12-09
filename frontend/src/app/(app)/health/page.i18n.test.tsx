@@ -18,6 +18,7 @@ import { TE_PEN } from "@/lib/i18n/te-glossary";
 import { MIN_PERSISTED_MONEY_MESSAGE } from "@/lib/persisted-numbers";
 import { server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { chooseEventTypeTelugu } from "@/test/explicit-choices";
 
 import HealthPage from "./page";
 
@@ -322,6 +323,8 @@ describe("HealthPage log and dialog fragments — Telugu", () => {
 
     await user.click(await screen.findByRole("button", { name: "నమోదు చేర్చు" }));
     const dialog = await screen.findByRole("dialog", { name: "ఆరోగ్య నమోదు చేర్చు" });
+    // breeding-04: the record type is chosen (టీకా was the old default).
+    await chooseEventTypeTelugu(user, dialog);
     await user.click(within(dialog).getByRole("radio", { name: `మొత్తం ${TE_PEN.one}` }));
     await user.click(within(dialog).getByRole("combobox", { name: `${TE_PEN.one} *` }));
     await user.click(await screen.findByRole("option", { name: "సంతానోత్పత్తి" }));

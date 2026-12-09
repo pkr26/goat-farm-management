@@ -128,7 +128,9 @@ describe("BreedingPage — pregnancy from an off-farm or unrecorded service", ()
             ? [QUARANTINED, HOME_DOE].filter(
                 (row) => !params.get("q") || row.tag_number.includes(params.get("q") ?? ""),
               )
-            : kind === "buck"
+            : // breeding-fu-01: the owner's herd-sire picker asks for every male
+              // in the herd on the estimate, not the mating candidates.
+              kind === "herd_sire_of_record"
               ? [HERD_BUCK]
               : [];
         return HttpResponse.json({ candidates: rows, total: rows.length, limit: 50, offset: 0 });
@@ -264,10 +266,13 @@ describe("BreedingPage — pregnancy from an off-farm or unrecorded service", ()
 
   it("lets the owner name a herd buck, listed as of the estimated date", async () => {
     const { user, dialog } = await openDialog();
+    candidateKinds = [];
     await pickOption(user, within(dialog).getByRole("button", { name: "Doe *" }), /F-3/);
     setInput(dialog, "pregnancy-months", "3");
     await user.click(within(dialog).getByTestId("pregnancy-sire-herd"));
     await pickOption(user, within(dialog).getByRole("button", { name: "Herd buck *" }), /B-9/);
+    expect(candidateKinds).toContain("herd_sire_of_record");
+    expect(candidateKinds).not.toContain("buck");
     await user.click(within(dialog).getByTestId("pregnancy-submit"));
     const estimate = addDays(TODAY, -91);
     await waitFor(() =>
@@ -317,9 +322,12 @@ describe("BreedingPage — pregnancy from an off-farm or unrecorded service", ()
     expect(badges[0]).toHaveTextContent(translate("en", "breeding.pregnancy.estimatedBadge"));
     const sires = screen.getAllByTestId("breeding-sire");
     expect(sires[0]).toHaveAttribute("data-sire-kind", "offFarm");
+    // breeding-fu-02: a named sire the app has no record of (an off-farm
+    // buck, or a farm buck sold before go-live) is "not in records".
     expect(sires[0]).toHaveTextContent(
-      `${translate("en", "breeding.sire.offFarmNamed", { noun: "buck", note: "Seller's black buck" })} · Osmanabadi`,
+      `${translate("en", "breeding.sire.notInRecords", { noun: "Buck", note: "Seller's black buck" })} · Osmanabadi`,
     );
+    expect(sires[0]).toHaveTextContent("Buck not in records: Seller's black buck · Osmanabadi");
   });
 
   it("opens from the animal profile's link with the doe chosen", async () => {

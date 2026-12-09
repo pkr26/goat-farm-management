@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..deps import CurrentFarm, CurrentMembership, CurrentUser, DbSession, require_perm
-from ..models import Animal, PurchaseBatch, Task, TaskStatus
+from ..models import Animal, PurchaseBatch, QuarantineReleaseDisplay, Task, TaskStatus
 from ..models.species import GOAT_PROFILE
 from ..schemas.common import (
     COMMON_ERROR_RESPONSES,
@@ -26,9 +26,11 @@ from ..schemas.purchases import (
 )
 from ..schemas.summaries import PurchaseQuarantineAnimalOut, QuarantineScheduleTaskOut
 from ..services import (
+    EarTagError,
     RequiredIdempotencyKey,
     create_purchase_batch,
     execute_idempotent,
+    release_duty_display,
     require_farm_not_future,
 )
 from ..utils import today
@@ -36,6 +38,7 @@ from ._shared import (
     TASK_LOADS,
     animal_computed_facts,
     animal_out,
+    release_displays,
     task_out,
     unique_constraint_name,
     visible_to,
@@ -45,6 +48,12 @@ router = APIRouter(prefix="/api/purchases", tags=["purchases"], responses=COMMON
 
 PurchasesView = Annotated[set[str], Depends(require_perm("purchases.view"))]
 PurchasesManage = Annotated[set[str], Depends(require_perm("purchases.manage"))]
+
+# The 409s of a batch whose tag a concurrent write won (the given ear tags, or
+# the generated B12-01 numbers). The frontend maps both byte-exact to the
+# worker's language (lib/server-error-phrases.ts, animals-fu-02).
+EAR_TAG_RACE_DETAIL = "One of these ear tags was just used on this farm — please retry."
+GENERATED_TAG_RACE_DETAIL = "A generated animal tag already exists on this farm — please retry."
 
 
 async def _batch_out(db: AsyncSession, batches: Sequence[PurchaseBatch]) -> list[PurchaseBatchOut]:
@@ -201,22 +210,39 @@ async def create_batch(
                 transport_hours=payload.transport_hours,
                 seller_health_history=(payload.seller_health_history or "").strip() or None,
                 individual_weights_kg=payload.individual_weights_kg,
+                ear_tags=payload.ear_tags,
+                purpose=payload.purpose,
             )
             # Inside the try: deferred stub inserts can surface their unique
             # violations here rather than after the handlers.
             await db.flush()
+        except EarTagError as exc:
+            # ui-bug-05: a wrong count, a blank, a reserved B12-01 shape, or a
+            # tag entered twice or already on the farm. The sentence names
+            # the tag (the frontend maps each shape to the worker's language).
+            raise HTTPException(status_code=422, detail=str(exc)) from None
         except ValueError as exc:  # backstop — schema re-checks the same invariants
             raise HTTPException(status_code=400, detail=str(exc)) from None
         except IntegrityError as exc:
-            # Only a generated-tag collision with the farm's tag unique index
-            # is the retryable 409; any other constraint failure must surface
-            # as itself rather than misdiagnosed retry advice (RT-HIJ-6).
-            if unique_constraint_name(exc) != "uq_animal_tag_per_farm":
+            # Only a tag collision with the farm's tag namespace (the animals
+            # unique index, or the stillborn-kid tag trigger) is the retryable
+            # 409; any other constraint failure must surface as itself rather
+            # than misdiagnosed retry advice (RT-HIJ-6). Generated tags skip
+            # every number already held, and given ear tags were checked
+            # against the farm, so this is a concurrent write that won the tag.
+            if unique_constraint_name(exc) not in {
+                "uq_animal_tag_per_farm",
+                "uq_stillborn_tag_farm_namespace",
+            }:
                 raise
             # The outer idempotency transaction rolls the whole batch/claim
             # back.
             raise lifecycle_conflict(
-                detail="A generated animal tag already exists on this farm — please retry.",
+                detail=(
+                    EAR_TAG_RACE_DETAIL
+                    if payload.ear_tags is not None
+                    else GENERATED_TAG_RACE_DETAIL
+                ),
             ) from None
         return (await _batch_out(db, [batch]))[0]
 
@@ -233,6 +259,15 @@ async def create_batch(
         response_type=PurchaseBatchOut,
         mutate=mutate,
     )
+
+
+def quarantine_schedule_task_out(
+    task: Task, release: QuarantineReleaseDisplay | None = None
+) -> QuarantineScheduleTaskOut:
+    """A non-attributed schedule row, its release duty naming its pens."""
+    out = QuarantineScheduleTaskOut.model_validate(task)
+    out.title, out.title_args = release_duty_display(task, release)
+    return out
 
 
 @router.get("/{batch_id}")
@@ -261,17 +296,23 @@ async def batch_detail(
     if batch is None or batch.farm_id != farm.id:
         raise HTTPException(status_code=404, detail="Purchase batch not found")
     task_stmt = select(Task).where(Task.farm_id == farm.id, Task.purchase_batch_id == batch.id)
+    # The attribution loads stay with tasks.view.
     if "tasks.view" in perms:
         task_stmt = task_stmt.options(*TASK_LOADS)
     task_result = await db.execute(task_stmt.order_by(Task.due_date, Task.id))
     animal_stmt = select(Animal).where(Animal.purchase_batch_id == batch.id)
+    # Entry order (animals-fu-02): a batch's animals are inserted in the order
+    # their ear tags were typed (the i-th tag takes the i-th arrival weight),
+    # and generated B12-01 … numbers rise with the id, so the id lists both as
+    # the buyer entered them. Tag text put OSM-10 before OSM-9.
     animal_result = await db.execute(
-        animal_stmt.order_by(Animal.tag_number, Animal.id)
-        .offset(animals_offset)
-        .limit(animals_limit)
+        animal_stmt.order_by(Animal.id).offset(animals_offset).limit(animals_limit)
     )
     tasks = list(task_result.scalars().all())
     animals = list(animal_result.scalars().all())
+    # The release duty names its pens and the animals placed elsewhere for
+    # every reader of the schedule (animals-01-fu, animals-fu-01).
+    releases = await release_displays(db, farm, tasks)
     # Exact occupancy, not the page length: an offset past the end must still
     # report the real total so a client can page back to it.
     animals_total = (
@@ -303,9 +344,10 @@ async def batch_detail(
         ],
         tasks=[
             (
-                task_out(task)
-                if "tasks.view" in perms and await visible_to(db, task, user, farm, membership)
-                else QuarantineScheduleTaskOut.model_validate(task)
+                task_out(task, releases.get(task.id))
+                if "tasks.view" in perms
+                and await visible_to(db, task, user, farm, membership, perms=perms)
+                else quarantine_schedule_task_out(task, releases.get(task.id))
             )
             for task in tasks
         ],

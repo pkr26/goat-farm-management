@@ -83,8 +83,10 @@ from ..models.feed_rules import (
 )
 from .animals import (
     TAG_ALPHABET,
+    TAG_RESERVED_DETAIL,
     bucket_transition_error,
     generate_unique_tag,
+    is_reserved_batch_tag,
     move_animal,
     require_bucket_transition,
     skip_inactive_animal_tasks_batch,
@@ -92,6 +94,7 @@ from .animals import (
 )
 from .breeding import (
     BreedingChronologyError,
+    RecheckDateError,
     breeding_candidate_counts,
     breeding_candidate_page,
     breeding_weights_as_of,
@@ -104,6 +107,7 @@ from .breeding import (
     pregnancy_bucket_for,
     record_ultrasound_result,
     record_unrecorded_service_pregnancy,
+    schedule_recheck,
     schedule_remaining_pregnancy_moves,
     sire_in_herd_on,
 )
@@ -165,7 +169,7 @@ from .kidding import (
     replan_dam_after_last_kid_death,
     skip_litter_checks_without_survivors,
 )
-from .purchases import create_purchase_batch, schedule_quarantine_tasks
+from .purchases import EarTagError, create_purchase_batch, schedule_quarantine_tasks
 from .retention import RetentionSummary, run_retention_sweep
 from .tasks import (
     ManualTaskCapacityError,
@@ -175,7 +179,10 @@ from .tasks import (
     find_live_recurring_successor,
     guard_manual_task_capacity_locked,
     lock_manual_task_queue,
+    pending_release_displays,
+    recurring_successor_needed,
     reject_task,
+    release_duty_display,
     resolve_personal_task_role_fallback,
     skip_task,
     spawn_next_occurrence,
@@ -199,6 +206,7 @@ __all__ = [
     "SHIFT_SPLIT",
     "SHIFT_TIMES",
     "TAG_ALPHABET",
+    "TAG_RESERVED_DETAIL",
     "WEANING_DAYS",
     "AcidifierForDoesError",
     "Animal",
@@ -214,6 +222,7 @@ __all__ = [
     "BucketFeedSetting",
     "BucketMove",
     "DispensingReplacement",
+    "EarTagError",
     "Farm",
     "FarmMembership",
     "FeedInventory",
@@ -232,6 +241,7 @@ __all__ = [
     "LitterSizeError",
     "ManualTaskCapacityError",
     "PurchaseBatch",
+    "RecheckDateError",
     "RequiredIdempotencyKey",
     "RetentionSummary",
     "Role",
@@ -270,6 +280,7 @@ __all__ = [
     "inferred_schedule_template",
     "is_breeding_candidate",
     "is_buck_breeding_candidate",
+    "is_reserved_batch_tag",
     "lapse_policies_for_animal",
     "lock_manual_task_queue",
     "low_stock_item_count",
@@ -278,6 +289,7 @@ __all__ = [
     "monthly_pnl",
     "mortality_memo",
     "move_animal",
+    "pending_release_displays",
     "place_movement_restriction",
     "planned_ultrasound_date",
     "preferred_template_for_target",
@@ -291,7 +303,9 @@ __all__ = [
     "record_kidding",
     "record_ultrasound_result",
     "record_unrecorded_service_pregnancy",
+    "recurring_successor_needed",
     "reject_task",
+    "release_duty_display",
     "replan_dam_after_last_kid_death",
     "require_animal_event_chronology",
     "require_bucket_transition",
@@ -301,6 +315,7 @@ __all__ = [
     "resolve_personal_task_role_fallback",
     "run_retention_sweep",
     "schedule_quarantine_tasks",
+    "schedule_recheck",
     "schedule_remaining_pregnancy_moves",
     "set_daily_kg_per_head",
     "sire_in_herd_on",

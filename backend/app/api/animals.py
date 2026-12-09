@@ -3,7 +3,7 @@
 import re
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Annotated, Literal, cast
+from typing import Annotated, Literal, TypedDict, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import func, literal, or_, select
@@ -32,6 +32,7 @@ from ..models import (
     TransactionCategory,
     TransactionType,
     WeightRecord,
+    quarantine_release_step,
     quarantine_schedule,
 )
 from ..models.species import GOAT_PROFILE
@@ -53,27 +54,35 @@ from ..schemas.animals import (
 )
 from ..schemas.common import (
     COMMON_ERROR_RESPONSES,
+    ILLEGAL_MOVE_REASON,
+    IN_QUARANTINE_REASON,
     MAX_INT32_ID,
     MAX_PAGE_OFFSET,
+    MOVEMENT_RESTRICTED_REASON,
+    NOT_PREGNANT_REASON,
+    WITHDRAWAL_REASON,
+    ErrorParams,
     PostgresText,
     lifecycle_conflict,
 )
 from ..schemas.health import HealthEventOut
 from ..services import (
+    TAG_RESERVED_DETAIL,
     IdempotencyKey,
     complete_task,
     create_purchase_batch,
     doe_has_open_breeding,
     execute_idempotent,
     generate_unique_tag,
+    is_reserved_batch_tag,
     lapse_policies_for_animal,
     lock_manual_task_queue,
     mark_aborted,
     move_animal,
     place_movement_restriction,
+    pregnancy_bucket_for,
     replan_dam_after_last_kid_death,
     require_animal_event_chronology,
-    require_bucket_transition,
     require_farm_not_future,
     require_purchase_before_recorded_facts,
     require_status_after_recorded_facts,
@@ -87,8 +96,11 @@ from ..services import (
 # batch-duty sweep can run beside the per-animal one and the status sweep can
 # close a never-scanned service.
 from ..services.animals import (
+    awaits_batch_release,
+    bucket_transition_refusal,
     canonicalize_breed,
     pending_batch_release_clause,
+    pending_batch_release_date,
     quarantine_kids_of_batch_clause,
     skip_pending_tasks_for_empty_batch,
 )
@@ -106,6 +118,8 @@ from ._shared import (
 router = APIRouter(prefix="/api/animals", tags=["animals"], responses=COMMON_ERROR_RESPONSES)
 
 NOT_FOUND = "Animal not found"
+# decision-7-extras: the frontend maps this sentence (server-error-phrases.ts).
+RETAIN_AS_SIRE_NEEDS_MALE_DETAIL = "Only a male can be kept for breeding."
 PROFILE_HISTORY_DEFAULT_LIMIT = 25
 PROFILE_HISTORY_MAX_LIMIT = 100
 SALE_CAPABLE_STATUSES = frozenset({AnimalStatus.SOLD.value, AnimalStatus.CULLED.value})
@@ -175,7 +189,7 @@ _QUARANTINE_TITLE_PREFIX = re.compile(r"\A\[[^\]]*\]\s*")
 
 
 def _quarantine_title_phrase(title: str) -> str:
-    """Title without its bracketed batch/supplier prefix.
+    """Title without its bracketed batch/supplier prefix or release pens.
 
     The pristine-protocol shape check compares expected schedule titles with
     stored rows; titles built since RT-HIJ-3 carry ``[Batch #id]`` while
@@ -183,12 +197,16 @@ def _quarantine_title_phrase(title: str) -> str:
     (everything after the first bracketed prefix — mirroring the frontend
     task-prefill parser) keeps the check meaningful for both generations
     without weakening it: due dates, categories, count and all completion
-    metadata must still match exactly.
+    metadata must still match exactly. Likewise the day-45 release is
+    compared up to its step, not the pens it names (animals-01): the pens
+    are display, named at read time from the batch's quarantined animals,
+    so a male batch's pending release written before release by sex that
+    still names FOUNDATION leaves its batch just as pristine.
     """
     # ``\A`` holds only at the absolute string start under every flag, and the
     # pattern is at least two characters wide, so scanning resumes past the
     # replacement where it can never hold again: at most one match per title.
-    return _QUARANTINE_TITLE_PREFIX.sub("", title)
+    return quarantine_release_step(_QUARANTINE_TITLE_PREFIX.sub("", title))
 
 
 async def _lock_pristine_batch_protocol_for_quarantine_reentry(
@@ -453,6 +471,19 @@ async def create_animal(
             detail="An Idempotency-Key header is required for purchased-animal creation.",
         )
     initial_bucket = Bucket.QUARANTINE.value if managed_purchase else payload.current_bucket
+    if payload.source == "BORN" and initial_bucket == Bucket.QUARANTINE.value:
+        # animals-01 (fe-livestock-4): QUARANTINE is the 45-day protocol pen
+        # for bought stock, and an import owns no batch, so no protocol or
+        # release duty would ever run. A home-born kid left there ate the
+        # quarantine ration, could not be sold and could never reach its kid
+        # pen. A goat bought earlier may still be imported mid-quarantine.
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "A born-on-farm animal never enters purchase quarantine; "
+                "import it into its production bucket"
+            ),
+        )
     if historical_import_reason:
         # A direct import cannot fabricate a pregnancy, delivery or lactating
         # recovery state without its authoritative breeding/kidding records.
@@ -531,6 +562,12 @@ async def create_animal(
             ),
         )
     requested_tag = (payload.tag_number or "").strip()
+    if requested_tag and is_reserved_batch_tag(requested_tag):
+        # ui-bug-05: purchase batches number their goats B{batch id}-01 …,
+        # and batch ids are predictable. A tag of that shape entered here
+        # could pre-claim the next batch's numbers (or pass for a goat of
+        # that batch), so manual entry never takes it, in any case.
+        raise HTTPException(status_code=422, detail=TAG_RESERVED_DETAIL)
 
     async def mutate() -> AnimalOut:
         attempts = 1 if requested_tag else 2
@@ -700,20 +737,28 @@ async def update_animal(
     farm: CurrentFarm,
     perms: Annotated[set[str], Depends(require_perm("animals.create"))],
 ) -> AnimalOut:
-    """Edit the phenotype record (coat colour / horns) of a live animal.
+    """Edit the phenotype record (coat colour / horns) of a live animal, or
+    whether a male is kept for breeding.
 
     Only fields present in the payload are written; an explicit null clears
-    the stored value back to unrecorded. Identity, provenance and lifecycle
-    fields stay with their authoritative endpoints.
+    the stored phenotype value back to unrecorded. ``retain_as_sire``
+    (decision-7-extras) keeps a male out of the dashboard's sale suggestions
+    and the Bakrid hold count, and has the dashboard suggest BREEDING at the
+    sire age and weight; it is refused (422) for a female. Identity,
+    provenance and lifecycle fields stay with their authoritative endpoints.
     """
     animal = await _get_animal(db, farm.id, animal_id, for_update=True)
     if animal.status != AnimalStatus.ACTIVE.value:
         raise lifecycle_conflict(detail=f"{animal.tag_number} is {animal.status.lower()}")
     supplied = payload.model_fields_set
+    if "retain_as_sire" in supplied and payload.retain_as_sire and animal.sex != "M":
+        raise HTTPException(status_code=422, detail=RETAIN_AS_SIRE_NEEDS_MALE_DETAIL)
     if "coat_color" in supplied:
         animal.coat_color = payload.coat_color
     if "horned" in supplied:
         animal.horned = payload.horned
+    if "retain_as_sire" in supplied:
+        animal.retain_as_sire = payload.retain_as_sire
     await db.commit()
     return await _animal_out(db, animal, today(farm.timezone), farm.timezone, perms)
 
@@ -877,7 +922,83 @@ async def animal_profile(
         breedings_total=breedings_total,
         breedings_offset=breedings_offset,
         history_limit=history_limit,
+        # breeding-fu-02: a plain read for the page's pregnancy link; the
+        # record route re-checks it under the doe's row lock.
+        awaits_batch_release=await awaits_batch_release(db, animal),
     )
+
+
+class _ReasonArgs(TypedDict, total=False):
+    reason: str
+    params: ErrorParams
+
+
+def _in_quarantine_reason(release_date: date | None) -> _ReasonArgs:
+    """frontend-02: IN_QUARANTINE with the batch release's due date. Without
+    a pending release there is no date, and nothing a client could say
+    beyond the family code, so no reason is sent."""
+    if release_date is None:
+        return {}
+    return {"reason": IN_QUARANTINE_REASON, "params": {"release_date": release_date.isoformat()}}
+
+
+async def _quarantine_sale_reason(db: AsyncSession, animal: Animal) -> _ReasonArgs:
+    """Why a quarantine-pen animal cannot be sold (frontend-02).
+
+    A batch animal, or a kid born in quarantine to one, sits out the batch's
+    45 days: the reason names the pending release's due date. A batchless
+    animal in the pen (a historical import, an owner's isolation) owns no
+    release and is moved out by hand: IN_QUARANTINE without a date. A batch
+    animal whose release is no longer pending gets no reason (it is stuck
+    behind the guarded batch task; the family code stays the answer).
+    """
+    batch_id = animal.purchase_batch_id
+    if batch_id is None and animal.dam_id is not None:
+        dam_batch_id = (
+            await db.execute(
+                select(Animal.purchase_batch_id).where(
+                    Animal.farm_id == animal.farm_id, Animal.id == animal.dam_id
+                )
+            )
+        ).scalar_one_or_none()
+        if (
+            dam_batch_id is not None
+            and (
+                await db.execute(
+                    select(Animal.id).where(
+                        Animal.farm_id == animal.farm_id,
+                        Animal.id == animal.id,
+                        quarantine_kids_of_batch_clause(dam_batch_id),
+                    )
+                )
+            ).scalar_one_or_none()
+            is not None
+        ):
+            batch_id = dam_batch_id
+    if batch_id is None:
+        return {"reason": IN_QUARANTINE_REASON}
+    return _in_quarantine_reason(await pending_batch_release_date(db, animal.farm_id, batch_id))
+
+
+async def _open_confirmed_pregnancy(
+    db: AsyncSession, farm_id: int, doe_id: int
+) -> BreedingRecord | None:
+    """The doe's confirmed pregnancy with no kidding yet, if any (the latest)."""
+    return (
+        await db.execute(
+            select(BreedingRecord)
+            .where(
+                BreedingRecord.farm_id == farm_id,
+                BreedingRecord.doe_id == doe_id,
+                BreedingRecord.outcome == BreedingOutcome.CONFIRMED_PREGNANT.value,
+                ~select(KiddingRecord.id)
+                .where(KiddingRecord.breeding_record_id == BreedingRecord.id)
+                .exists(),
+            )
+            .order_by(BreedingRecord.id.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
 
 
 @router.post("/{animal_id}/move")
@@ -913,11 +1034,16 @@ async def move_bucket(
         # to BREEDING/KIDS/RESTING are the same biosecurity bypass. The check
         # locks Batch -> Tasks under the animal lock already held here.
         if not payload.history_override:
+            # frontend-02: name the day the batch release is due. With no
+            # release pending (an owner skipped it) there is no date to give,
+            # so the refusal keeps its family code alone.
+            release_date = await pending_batch_release_date(db, farm.id, animal.purchase_batch_id)
             raise lifecycle_conflict(
                 detail=(
                     "Purchased quarantine animals must leave quarantine through "
                     "the guarded batch task"
                 ),
+                **_in_quarantine_reason(release_date),
             )
         await _lock_pristine_batch_protocol_for_quarantine_reentry(
             db, farm.id, animal.purchase_batch_id
@@ -959,11 +1085,14 @@ async def move_bucket(
             ).scalar_one_or_none()
             is not None
         )
-        if waits_for_release:
+        if waits_for_release and dam_batch_id is not None:
             raise lifecycle_conflict(
                 detail=(
                     "Kids born in quarantine leave it with their dam's purchase batch, "
                     "through the guarded batch task"
+                ),
+                **_in_quarantine_reason(
+                    await pending_batch_release_date(db, farm.id, dam_batch_id)
                 ),
             )
     if (
@@ -1032,20 +1161,23 @@ async def move_bucket(
                 )
             )
         ).scalar_one_or_none()
-    try:
-        require_bucket_transition(
-            animal,
-            payload.to_bucket,
-            context=context,
-            reference_date=reference_date,
-            facts=transition_facts,
-            resting_since=resting_since,
-            # The BREEDING-entry gate inside enforces the goat thresholds
-            # (12 months / 22 kg), keeping juveniles out of the breeding
-            # pool.
+    refusal = bucket_transition_refusal(
+        animal,
+        payload.to_bucket,
+        context=context,
+        reference_date=reference_date,
+        facts=transition_facts,
+        resting_since=resting_since,
+        # The BREEDING-entry gate inside enforces the goat thresholds
+        # (12 months / 22 kg), keeping juveniles out of the breeding
+        # pool.
+    )
+    if refusal is not None:
+        # frontend-02: a movement hold and an illegal pen move carry their
+        # reason (ILLEGAL_MOVE lists the pens a manual move can reach).
+        raise lifecycle_conflict(
+            detail=refusal.detail, reason=refusal.reason, params=refusal.params
         )
-    except ValueError as exc:
-        raise lifecycle_conflict(detail=str(exc)) from None
     if (
         not payload.history_override
         and animal.sex == "F"
@@ -1061,7 +1193,9 @@ async def move_bucket(
         and payload.to_bucket in {Bucket.PREGNANCY_LATE.value, Bucket.DELIVERY.value}
         and not computed.is_currently_pregnant
     ):
-        raise lifecycle_conflict(detail="Pregnancy movement requires a live pregnancy")
+        raise lifecycle_conflict(
+            detail="Pregnancy movement requires a live pregnancy", reason=NOT_PREGNANT_REASON
+        )
     if (
         payload.history_override
         and animal.sex == "F"
@@ -1087,6 +1221,38 @@ async def move_bucket(
                 "or exit her from the herd first."
             ),
         )
+    open_pregnancy: BreedingRecord | None = None
+    if (
+        animal.sex == "F"
+        and animal.current_bucket == Bucket.QUARANTINE.value
+        and payload.to_bucket != Bucket.QUARANTINE.value
+    ):
+        open_pregnancy = await _open_confirmed_pregnancy(db, farm.id, animal.id)
+    if payload.history_override and open_pregnancy is not None:
+        # breeding-fu-01: a doe recorded pregnant in quarantine (bought in
+        # kid, breeding-01) leaves it by the owner's override only for the
+        # pen of her gestation day, as her batch's release would place her
+        # (pregnancy_bucket_for); the pen-move duties still ahead follow
+        # below. BREEDING (the override guard above admits it for an open
+        # service) would strand a confirmed pregnancy there with no pen
+        # moves: servable-looking, on the breeding ration, unmoved to
+        # PREGNANCY_LATE or DELIVERY. A PENDING service keeps BREEDING.
+        gestation_day = (reference_date - open_pregnancy.breeding_date).days
+        pen = pregnancy_bucket_for(gestation_day)
+        if payload.to_bucket != pen:
+            raise lifecycle_conflict(
+                detail=(
+                    f"{animal.tag_number} is recorded pregnant (gestation day "
+                    f"{gestation_day}) — an override can take her out of quarantine "
+                    f"only to {pen}"
+                ),
+                reason=ILLEGAL_MOVE_REASON,
+                params={
+                    "from": animal.current_bucket,
+                    "to": payload.to_bucket,
+                    "allowed": [pen],
+                },
+            )
     move_reason = (payload.reason or "").strip()
     if payload.history_override:
         move_reason = f"{HISTORY_OVERRIDE_REASON_PREFIX}{move_reason}"[:255]
@@ -1118,28 +1284,12 @@ async def move_bucket(
         facts=transition_facts,
         resting_since=resting_since,
     )
-    if left_quarantine and animal.sex == "F":
+    if left_quarantine and open_pregnancy is not None:
         # breeding-01: a doe recorded pregnant in quarantine has no pen-move
         # duties yet (her release schedules them). An owner correction that
         # takes her straight to a pregnancy bucket schedules the ones still
         # ahead, exactly as the release would.
-        open_pregnancy = (
-            await db.execute(
-                select(BreedingRecord)
-                .where(
-                    BreedingRecord.farm_id == farm.id,
-                    BreedingRecord.doe_id == animal.id,
-                    BreedingRecord.outcome == BreedingOutcome.CONFIRMED_PREGNANT.value,
-                    ~select(KiddingRecord.id)
-                    .where(KiddingRecord.breeding_record_id == BreedingRecord.id)
-                    .exists(),
-                )
-                .order_by(BreedingRecord.id.desc())
-                .limit(1)
-            )
-        ).scalar_one_or_none()
-        if open_pregnancy is not None:
-            await schedule_remaining_pregnancy_moves(db, open_pregnancy, animal, reference_date)
+        await schedule_remaining_pregnancy_moves(db, open_pregnancy, animal, reference_date)
     await db.commit()
     return await _animal_out(db, animal, today(farm.timezone), farm.timezone, perms)
 
@@ -1249,6 +1399,7 @@ async def _change_status_mutation(
                 "Sale/cull is blocked by an active movement restriction; "
                 "record an authorised health clearance first"
             ),
+            reason=MOVEMENT_RESTRICTED_REASON,
         )
     status_date = payload.date or today(farm.timezone)
     try:
@@ -1279,6 +1430,8 @@ async def _change_status_mutation(
         if withdrawal is not None:
             raise lifecycle_conflict(
                 detail=f"Sale/cull is blocked by medicine withdrawal through {withdrawal}",
+                reason=WITHDRAWAL_REASON,
+                params={"until": withdrawal.isoformat()},
             )
     status_note_advisories: list[str] = []
     if payload.new_status == AnimalStatus.SOLD.value:
@@ -1292,6 +1445,7 @@ async def _change_status_mutation(
                     f"{animal.tag_number} is still in the 45-day quarantine protocol — "
                     "complete or skip the protocol before selling"
                 ),
+                **(await _quarantine_sale_reason(db, animal)),
             )
         # Meat-sale window: a male kid below the SPEC's minimum sale age
         # cannot be liquidated as meat stock — regardless of bucket, so an

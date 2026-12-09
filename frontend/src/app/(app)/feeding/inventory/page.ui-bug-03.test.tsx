@@ -16,6 +16,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { LANGUAGE_STORAGE_KEY, LanguageProvider } from "@/lib/i18n";
 import { permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { scoped } from "@/test/toast-scope";
 
 import InventoryPage from "./page";
 
@@ -41,7 +42,9 @@ const FEEDER = ["dashboard.view", "feeding.view", "feeding.manage", "buckets.vie
 const MANAGER = ["dashboard.view", "feeding.view", "feeding.manage", "feeding.rations", "finance.view"];
 const STORE_KEEPER = ["feeding.view", "feeding.manage", "finance.view", "finance.manage"];
 
-const HINT = "Give the bill to the owner or accountant. They enter the price.";
+// feeding-fu-03: the bill is recorded under Finance (the old "They enter the
+// price" sent the owner to Add stock, adding the crew's delivery twice).
+const HINT = "Give the bill to the owner or accountant. They record it under Finance.";
 const PRICE_REFUSED = "Only someone who records money can enter a feed price";
 
 const ITEM = {
@@ -99,7 +102,7 @@ describe("ui-bug-03: who may price a feed delivery", () => {
     expect(within(dialog).queryByRole("spinbutton", { name: /price/i })).toBeNull();
     expect(within(dialog).getByTestId("add-stock-price-hint")).toHaveTextContent(HINT);
     // The automatic-expense note belongs to the people who can price.
-    expect(dialog).not.toHaveTextContent("books a FEED expense");
+    expect(dialog).not.toHaveTextContent("books a Feed expense");
 
     await user.type(within(dialog).getByLabelText(/Quantity \(kg\)/), "10");
     await user.click(within(dialog).getByRole("button", { name: "Add" }));
@@ -117,7 +120,8 @@ describe("ui-bug-03: who may price a feed delivery", () => {
   it("gives the owner the price field and the expense note", async () => {
     const { user, dialog } = await openAddStock();
     expect(within(dialog).queryByTestId("add-stock-price-hint")).toBeNull();
-    expect(dialog).toHaveTextContent("Adding stock with a price books a FEED expense automatically.");
+    // feeding-fu-03: the note also keeps a delivery the crew already added out.
+    expect(dialog).toHaveTextContent("For feed arriving now. A price books a Feed expense.");
     await user.type(within(dialog).getByLabelText(/Quantity \(kg\)/), "10");
     await user.type(within(dialog).getByLabelText(/Price per kg/), "24.5");
     await user.click(within(dialog).getByRole("button", { name: "Add" }));
@@ -145,6 +149,7 @@ describe("ui-bug-03: who may price a feed delivery", () => {
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
         "Only someone who records money can enter a feed price.",
+        scoped("inventory:add"),
       ),
     );
   });
@@ -153,7 +158,7 @@ describe("ui-bug-03: who may price a feed delivery", () => {
     server.use(permissionsHandler(FEEDER));
     const { dialog } = await openAddStock("te");
     expect(within(dialog).getByTestId("add-stock-price-hint")).toHaveTextContent(
-      "బిల్లును యజమానికి లేదా అకౌంటెంట్‌కు ఇవ్వండి. ధరను వారే నమోదు చేస్తారు.",
+      "బిల్లును యజమానికి లేదా అకౌంటెంట్‌కు ఇవ్వండి. వారు దాన్ని ఆర్థికం విభాగంలో నమోదు చేస్తారు.",
     );
   });
 });

@@ -53,6 +53,8 @@ import type {
   DeleteScenarioApiSimulationScenariosScenarioIdDeleteParams,
   DispenseIn,
   ErrorOut,
+  EtRepeatCheckApiHealthEventsEtRepeatCheckGetParams,
+  EtRepeatCheckOut,
   ExportDatasetApiScreeningExportGetParams,
   FarmCalibrationApiSimulationCalibrationGetParams,
   FarmCalibrationOut,
@@ -97,6 +99,8 @@ import type {
   KiddingCreateIn,
   KiddingListApiKiddingGetParams,
   KiddingListOut,
+  KiddingPregnanciesApiKiddingPregnanciesGetParams,
+  KiddingPregnancyListOut,
   KiddingRecordOut,
   LifetimePnlOut,
   ListAnimalsApiAnimalsGetParams,
@@ -136,6 +140,7 @@ import type {
   PurchaseBatchOut,
   ReadinessStatusOut,
   ReadinessUnavailableOut,
+  RecheckIn,
   RecipeListOut,
   RegisterIn,
   ReportsOut,
@@ -168,6 +173,7 @@ import type {
   SimulationResult,
   StatusChangeIn,
   StockAddIn,
+  TaskAssigneesOut,
   TaskCreateIn,
   TaskOut,
   TaskRejectIn,
@@ -3897,11 +3903,15 @@ export const getUpdateAnimalApiAnimalsAnimalIdPatchUrl = (animalId: number,) => 
 }
 
 /**
- * Edit the phenotype record (coat colour / horns) of a live animal.
+ * Edit the phenotype record (coat colour / horns) of a live animal, or
+ * whether a male is kept for breeding.
  *
  * Only fields present in the payload are written; an explicit null clears
- * the stored value back to unrecorded. Identity, provenance and lifecycle
- * fields stay with their authoritative endpoints.
+ * the stored phenotype value back to unrecorded. ``retain_as_sire``
+ * (decision-7-extras) keeps a male out of the dashboard's sale suggestions
+ * and the Bakrid hold count, and has the dashboard suggest BREEDING at the
+ * sire age and weight; it is refused (422) for a female. Identity,
+ * provenance and lifecycle fields stay with their authoritative endpoints.
  * @summary Update Animal
  */
 export const updateAnimalApiAnimalsAnimalIdPatch = async (animalId: number,
@@ -5167,6 +5177,12 @@ export const getBreedingCandidatesApiBreedingCandidatesGetUrl = (params: Breedin
  * off-farm or unrecorded service can be recorded for: live does with no open
  * service or pregnancy in QUARANTINE (of a purchase batch), FOUNDATION,
  * FEMALE_KIDS, RESTING or BREEDING, with no age or weight gate.
+ *
+ * ``kind=herd_sire_of_record`` (breeding-fu-01) lists the males the owner
+ * can name as the sire of such a pregnancy, ``as_of`` its estimated service
+ * date: every male born before it and in the herd on it (ACTIVE, or sold,
+ * culled or dead strictly after it), in any pen, with no age, weight or
+ * hold gate. Each row carries its ``status`` and ``departed_on``.
  * @summary Breeding Candidates
  */
 export const breedingCandidatesApiBreedingCandidatesGet = async (params: BreedingCandidatesApiBreedingCandidatesGetParams, options?: Parameters<typeof customInstance>[1]): Promise<breedingCandidatesApiBreedingCandidatesGetResponse> => {
@@ -5511,10 +5527,13 @@ export const getRecordUnrecordedServiceApiBreedingUnrecordedServicePostUrl = () 
  *
  * A doe bought already in kid at the market, covered by the seller's or a
  * neighbour's buck, or (owner only) found pregnant by a herd buck when an
- * existing herd is onboarded. The record starts CONFIRMED_PREGNANT on
- * ``confirmed_on`` from the estimated service date, with the pre-kidding
- * duties none of which is dated in the past; outside quarantine the doe
- * moves at once to the pregnancy bucket of her gestation day.
+ * existing herd is onboarded. A named herd buck must have been in the herd
+ * on the estimated service date (409 otherwise, breeding-fu-01); the
+ * owner's picker lists him with ``kind=herd_sire_of_record``. The record
+ * starts CONFIRMED_PREGNANT on ``confirmed_on`` from the estimated service
+ * date, with the pre-kidding duties none of which is dated in the past;
+ * outside quarantine the doe moves at once to the pregnancy bucket of her
+ * gestation day.
  *
  * A manager (breeding.manage) may record it for a doe bought in kid: an
  * estimate before her recorded purchase date, with no herd buck named.
@@ -5659,6 +5678,14 @@ export const getSubmitUltrasoundApiBreedingRecordIdUltrasoundPostUrl = (recordId
 }
 
 /**
+ * Record a pregnancy check's answer.
+ *
+ * PREGNANT and NOT_PREGNANT (or the legacy ``pregnant`` boolean) close the
+ * service as before. INCONCLUSIVE ("not sure — check again", breeding-04)
+ * keeps it open and plans the next check exactly like POST
+ * /api/breeding/{id}/recheck: the current check duty closes, a new one is
+ * due on ``recheck_on`` (default 14 days after the scan, never after day 60
+ * from the service) and an audit row is written.
  * @summary Submit Ultrasound
  */
 export const submitUltrasoundApiBreedingRecordIdUltrasoundPost = async (recordId: number,
@@ -5720,6 +5747,160 @@ export const useSubmitUltrasoundApiBreedingRecordIdUltrasoundPost = <TError = Er
         TContext
       > => {
       return useMutation(getSubmitUltrasoundApiBreedingRecordIdUltrasoundPostMutationOptions(options), queryClient);
+    }
+
+export type schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse200 = {
+  data: BreedingRecordOut
+  status: 200
+}
+
+export type schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponseSuccess = (schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse200) & {
+  headers: Headers;
+};
+export type schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponseError = (schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse400 | schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse401 | schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse403 | schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse404 | schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse409 | schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse413 | schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse414 | schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse422 | schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse429 | schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse500 | schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse503) & {
+  headers: Headers;
+};
+
+export type schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse = (schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponseSuccess | schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponseError)
+
+export const getSchedulePregnancyRecheckApiBreedingRecordIdRecheckPostUrl = (recordId: number,) => {
+
+
+
+
+  return `/api/breeding/${recordId}/recheck`
+}
+
+/**
+ * A pregnancy check that could not tell: check again later (breeding-04).
+ *
+ * For a service still waiting for its check (PENDING). The current
+ * pregnancy-check duty closes DONE, a new one is due on ``recheck_on``
+ * (default 14 days after the scan ``date``, never after day 60 from the
+ * service), the planned check date moves to it, and a RECHECK_SCHEDULED
+ * audit row keeps the date it replaced and the reason. The service stays
+ * PENDING: nothing counts as a failed service and the doe stays where she
+ * is. 409 for a service already answered, a doe no longer in the herd, or a
+ * scan date not after the last recheck's; 422 for dates outside the window:
+ * a scan before the first planned check (day 32, which is itself the next
+ * look) or from day 60, or a check-again day not after the scan or past
+ * day 60.
+ * @summary Schedule Pregnancy Recheck
+ */
+export const schedulePregnancyRecheckApiBreedingRecordIdRecheckPost = async (recordId: number,
+    recheckIn: RecheckIn, options?: Parameters<typeof customInstance>[1]): Promise<schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse> => {
+
+  return customInstance<schedulePregnancyRecheckApiBreedingRecordIdRecheckPostResponse>(getSchedulePregnancyRecheckApiBreedingRecordIdRecheckPostUrl(recordId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(recheckIn)
+  }
+);}
+
+
+
+
+
+export const getSchedulePregnancyRecheckApiBreedingRecordIdRecheckPostMutationOptions = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof schedulePregnancyRecheckApiBreedingRecordIdRecheckPost>>, TError,{recordId: number;data: RecheckIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof schedulePregnancyRecheckApiBreedingRecordIdRecheckPost>>, TError,{recordId: number;data: RecheckIn}, TContext> => {
+
+const mutationKey = ['schedulePregnancyRecheckApiBreedingRecordIdRecheckPost'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof schedulePregnancyRecheckApiBreedingRecordIdRecheckPost>>, {recordId: number;data: RecheckIn}> = (props) => {
+          const {recordId,data} = props ?? {};
+
+          return  schedulePregnancyRecheckApiBreedingRecordIdRecheckPost(recordId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SchedulePregnancyRecheckApiBreedingRecordIdRecheckPostMutationResult = NonNullable<Awaited<ReturnType<typeof schedulePregnancyRecheckApiBreedingRecordIdRecheckPost>>>
+    export type SchedulePregnancyRecheckApiBreedingRecordIdRecheckPostMutationBody = RecheckIn
+    export type SchedulePregnancyRecheckApiBreedingRecordIdRecheckPostMutationError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+    /**
+ * @summary Schedule Pregnancy Recheck
+ */
+export const useSchedulePregnancyRecheckApiBreedingRecordIdRecheckPost = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof schedulePregnancyRecheckApiBreedingRecordIdRecheckPost>>, TError,{recordId: number;data: RecheckIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof schedulePregnancyRecheckApiBreedingRecordIdRecheckPost>>,
+        TError,
+        {recordId: number;data: RecheckIn},
+        TContext
+      > => {
+      return useMutation(getSchedulePregnancyRecheckApiBreedingRecordIdRecheckPostMutationOptions(options), queryClient);
     }
 
 export type abortPregnancyApiBreedingRecordIdAbortPostResponse200 = {
@@ -6179,6 +6360,190 @@ export const useCreateKiddingApiKiddingPost = <TError = ErrorType<ErrorOut | Req
       > => {
       return useMutation(getCreateKiddingApiKiddingPostMutationOptions(options), queryClient);
     }
+
+export type kiddingPregnanciesApiKiddingPregnanciesGetResponse200 = {
+  data: KiddingPregnancyListOut
+  status: 200
+}
+
+export type kiddingPregnanciesApiKiddingPregnanciesGetResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type kiddingPregnanciesApiKiddingPregnanciesGetResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type kiddingPregnanciesApiKiddingPregnanciesGetResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type kiddingPregnanciesApiKiddingPregnanciesGetResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type kiddingPregnanciesApiKiddingPregnanciesGetResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type kiddingPregnanciesApiKiddingPregnanciesGetResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type kiddingPregnanciesApiKiddingPregnanciesGetResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type kiddingPregnanciesApiKiddingPregnanciesGetResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type kiddingPregnanciesApiKiddingPregnanciesGetResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type kiddingPregnanciesApiKiddingPregnanciesGetResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type kiddingPregnanciesApiKiddingPregnanciesGetResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type kiddingPregnanciesApiKiddingPregnanciesGetResponseSuccess = (kiddingPregnanciesApiKiddingPregnanciesGetResponse200) & {
+  headers: Headers;
+};
+export type kiddingPregnanciesApiKiddingPregnanciesGetResponseError = (kiddingPregnanciesApiKiddingPregnanciesGetResponse400 | kiddingPregnanciesApiKiddingPregnanciesGetResponse401 | kiddingPregnanciesApiKiddingPregnanciesGetResponse403 | kiddingPregnanciesApiKiddingPregnanciesGetResponse404 | kiddingPregnanciesApiKiddingPregnanciesGetResponse409 | kiddingPregnanciesApiKiddingPregnanciesGetResponse413 | kiddingPregnanciesApiKiddingPregnanciesGetResponse414 | kiddingPregnanciesApiKiddingPregnanciesGetResponse422 | kiddingPregnanciesApiKiddingPregnanciesGetResponse429 | kiddingPregnanciesApiKiddingPregnanciesGetResponse500 | kiddingPregnanciesApiKiddingPregnanciesGetResponse503) & {
+  headers: Headers;
+};
+
+export type kiddingPregnanciesApiKiddingPregnanciesGetResponse = (kiddingPregnanciesApiKiddingPregnanciesGetResponseSuccess | kiddingPregnanciesApiKiddingPregnanciesGetResponseError)
+
+export const getKiddingPregnanciesApiKiddingPregnanciesGetUrl = (params?: KiddingPregnanciesApiKiddingPregnanciesGetParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/kidding/pregnancies?${stringifiedParams}` : `/api/kidding/pregnancies`
+}
+
+/**
+ * Every confirmed pregnancy still waiting for its kidding (ui-bug-08).
+ *
+ * Unlike the due queues, any expected date lists: a doe that kids early,
+ * before her pregnancy enters the 30-day Upcoming queue, must still be
+ * recordable from the Kidding page. Ordered by the expected kidding date;
+ * ``q`` matches the doe's tag or name as literal text. Each row resolves
+ * through GET /pregnancies/{id}, which the page opens the dialog from.
+ * @summary Kidding Pregnancies
+ */
+export const kiddingPregnanciesApiKiddingPregnanciesGet = async (params?: KiddingPregnanciesApiKiddingPregnanciesGetParams, options?: Parameters<typeof customInstance>[1]): Promise<kiddingPregnanciesApiKiddingPregnanciesGetResponse> => {
+
+  return customInstance<kiddingPregnanciesApiKiddingPregnanciesGetResponse>(getKiddingPregnanciesApiKiddingPregnanciesGetUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getKiddingPregnanciesApiKiddingPregnanciesGetQueryKey = (params?: KiddingPregnanciesApiKiddingPregnanciesGetParams,) => {
+    return [
+    `/api/kidding/pregnancies`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getKiddingPregnanciesApiKiddingPregnanciesGetQueryOptions = <TData = Awaited<ReturnType<typeof kiddingPregnanciesApiKiddingPregnanciesGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(params?: KiddingPregnanciesApiKiddingPregnanciesGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof kiddingPregnanciesApiKiddingPregnanciesGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getKiddingPregnanciesApiKiddingPregnanciesGetQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof kiddingPregnanciesApiKiddingPregnanciesGet>>> = ({ signal }) => kiddingPregnanciesApiKiddingPregnanciesGet(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof kiddingPregnanciesApiKiddingPregnanciesGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type KiddingPregnanciesApiKiddingPregnanciesGetQueryResult = NonNullable<Awaited<ReturnType<typeof kiddingPregnanciesApiKiddingPregnanciesGet>>>
+export type KiddingPregnanciesApiKiddingPregnanciesGetQueryError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+
+export function useKiddingPregnanciesApiKiddingPregnanciesGet<TData = Awaited<ReturnType<typeof kiddingPregnanciesApiKiddingPregnanciesGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params: undefined |  KiddingPregnanciesApiKiddingPregnanciesGetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof kiddingPregnanciesApiKiddingPregnanciesGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof kiddingPregnanciesApiKiddingPregnanciesGet>>,
+          TError,
+          Awaited<ReturnType<typeof kiddingPregnanciesApiKiddingPregnanciesGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useKiddingPregnanciesApiKiddingPregnanciesGet<TData = Awaited<ReturnType<typeof kiddingPregnanciesApiKiddingPregnanciesGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params?: KiddingPregnanciesApiKiddingPregnanciesGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof kiddingPregnanciesApiKiddingPregnanciesGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof kiddingPregnanciesApiKiddingPregnanciesGet>>,
+          TError,
+          Awaited<ReturnType<typeof kiddingPregnanciesApiKiddingPregnanciesGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useKiddingPregnanciesApiKiddingPregnanciesGet<TData = Awaited<ReturnType<typeof kiddingPregnanciesApiKiddingPregnanciesGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params?: KiddingPregnanciesApiKiddingPregnanciesGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof kiddingPregnanciesApiKiddingPregnanciesGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Kidding Pregnancies
+ */
+
+export function useKiddingPregnanciesApiKiddingPregnanciesGet<TData = Awaited<ReturnType<typeof kiddingPregnanciesApiKiddingPregnanciesGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params?: KiddingPregnanciesApiKiddingPregnanciesGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof kiddingPregnanciesApiKiddingPregnanciesGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getKiddingPregnanciesApiKiddingPregnanciesGetQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export type kiddingPregnancyApiKiddingPregnanciesBreedingRecordIdGetResponse200 = {
   data: BreedingRecordOut
@@ -8156,6 +8521,195 @@ export const useRecordEventApiHealthEventsPost = <TError = ErrorType<ErrorOut | 
       return useMutation(getRecordEventApiHealthEventsPostMutationOptions(options), queryClient);
     }
 
+export type etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse200 = {
+  data: EtRepeatCheckOut
+  status: 200
+}
+
+export type etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type etRepeatCheckApiHealthEventsEtRepeatCheckGetResponseSuccess = (etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse200) & {
+  headers: Headers;
+};
+export type etRepeatCheckApiHealthEventsEtRepeatCheckGetResponseError = (etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse400 | etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse401 | etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse403 | etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse404 | etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse409 | etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse413 | etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse414 | etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse422 | etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse429 | etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse500 | etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse503) & {
+  headers: Headers;
+};
+
+export type etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse = (etRepeatCheckApiHealthEventsEtRepeatCheckGetResponseSuccess | etRepeatCheckApiHealthEventsEtRepeatCheckGetResponseError)
+
+export const getEtRepeatCheckApiHealthEventsEtRepeatCheckGetUrl = (params: EtRepeatCheckApiHealthEventsEtRepeatCheckGetParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/health/events/et-repeat-check?${stringifiedParams}` : `/api/health/events/et-repeat-check`
+}
+
+/**
+ * health-fu-03: before a one-animal vaccine record is saved (and before
+ * the dose is given), the ET dose the record route would refuse it for.
+ *
+ * Read as the record route reads it: the record gives ET by its linked duty
+ * (``task_id``, that animal's own PENDING vaccine duty), its schedule
+ * template, or with neither by its product or target text; the dose is any
+ * ET-giving dose of the animal within ET_REPEAT_WINDOW_DAYS of ``on`` (the
+ * record's date; default the farm's today), with the pre-kidding booster
+ * duty's course rule (services/breeding.et_doses_near). ``gives_et`` false,
+ * or an empty list: nothing to ask. An animal not on this farm, a date in
+ * the future, or a template the record would refuse reads as nothing to
+ * ask; the record route still decides.
+ * @summary Et Repeat Check
+ */
+export const etRepeatCheckApiHealthEventsEtRepeatCheckGet = async (params: EtRepeatCheckApiHealthEventsEtRepeatCheckGetParams, options?: Parameters<typeof customInstance>[1]): Promise<etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse> => {
+
+  return customInstance<etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse>(getEtRepeatCheckApiHealthEventsEtRepeatCheckGetUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getEtRepeatCheckApiHealthEventsEtRepeatCheckGetQueryKey = (params?: EtRepeatCheckApiHealthEventsEtRepeatCheckGetParams,) => {
+    return [
+    `/api/health/events/et-repeat-check`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getEtRepeatCheckApiHealthEventsEtRepeatCheckGetQueryOptions = <TData = Awaited<ReturnType<typeof etRepeatCheckApiHealthEventsEtRepeatCheckGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(params: EtRepeatCheckApiHealthEventsEtRepeatCheckGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof etRepeatCheckApiHealthEventsEtRepeatCheckGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getEtRepeatCheckApiHealthEventsEtRepeatCheckGetQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof etRepeatCheckApiHealthEventsEtRepeatCheckGet>>> = ({ signal }) => etRepeatCheckApiHealthEventsEtRepeatCheckGet(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof etRepeatCheckApiHealthEventsEtRepeatCheckGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type EtRepeatCheckApiHealthEventsEtRepeatCheckGetQueryResult = NonNullable<Awaited<ReturnType<typeof etRepeatCheckApiHealthEventsEtRepeatCheckGet>>>
+export type EtRepeatCheckApiHealthEventsEtRepeatCheckGetQueryError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+
+export function useEtRepeatCheckApiHealthEventsEtRepeatCheckGet<TData = Awaited<ReturnType<typeof etRepeatCheckApiHealthEventsEtRepeatCheckGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params: EtRepeatCheckApiHealthEventsEtRepeatCheckGetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof etRepeatCheckApiHealthEventsEtRepeatCheckGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof etRepeatCheckApiHealthEventsEtRepeatCheckGet>>,
+          TError,
+          Awaited<ReturnType<typeof etRepeatCheckApiHealthEventsEtRepeatCheckGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useEtRepeatCheckApiHealthEventsEtRepeatCheckGet<TData = Awaited<ReturnType<typeof etRepeatCheckApiHealthEventsEtRepeatCheckGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params: EtRepeatCheckApiHealthEventsEtRepeatCheckGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof etRepeatCheckApiHealthEventsEtRepeatCheckGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof etRepeatCheckApiHealthEventsEtRepeatCheckGet>>,
+          TError,
+          Awaited<ReturnType<typeof etRepeatCheckApiHealthEventsEtRepeatCheckGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useEtRepeatCheckApiHealthEventsEtRepeatCheckGet<TData = Awaited<ReturnType<typeof etRepeatCheckApiHealthEventsEtRepeatCheckGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params: EtRepeatCheckApiHealthEventsEtRepeatCheckGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof etRepeatCheckApiHealthEventsEtRepeatCheckGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Et Repeat Check
+ */
+
+export function useEtRepeatCheckApiHealthEventsEtRepeatCheckGet<TData = Awaited<ReturnType<typeof etRepeatCheckApiHealthEventsEtRepeatCheckGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params: EtRepeatCheckApiHealthEventsEtRepeatCheckGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof etRepeatCheckApiHealthEventsEtRepeatCheckGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getEtRepeatCheckApiHealthEventsEtRepeatCheckGetQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
 export type previewBulkEventTargetsApiHealthEventsPreviewPostResponse200 = {
   data: HealthBulkTargetPreviewOut
   status: 200
@@ -8244,10 +8798,31 @@ export const getPreviewBulkEventTargetsApiHealthEventsPreviewPostUrl = () => {
  * animals already recorded with that type and product on that date, and
  * with allow_partial returns the pen in sets the same way (hfu-10).
  *
+ * Such a review (without include_same_day_repeats) also reports, for the
+ * animals it lists, the latest dose of the same type and product within 7
+ * days of its date, before or after it (recent_doses: the write then needs
+ * recent_dose_acknowledged) and the other products of that type recorded on
+ * its date (same_day_other_products, only reported) (health-fu-02).
+ *
  * A linked batch protocol duty's review lists in already_dosed the batch's
  * quarantine animals that already had its vaccine since arrival (hfu-17):
  * left out of the set for a single-programme duty (every one of them: an
- * empty set, which closes the duty), kept and marked for ET + Tetanus.
+ * empty set, which closes the duty), kept and marked for ET + Tetanus. The
+ * ET + Tetanus duty also reports a pregnant arrival's pre-kidding ET + TT
+ * (health-fu-03). Only doses dated up to event_date (the record's date,
+ * default today) count, as in the record route.
+ *
+ * health-fu-03: pregnancy_notes marks the listed does with an open
+ * pregnancy on that date: NO_BENZIMIDAZOLE below gestation day 45 on a
+ * deworming list (the quarantine's day-4 duty, a herd deworming round's
+ * pen), LIVE_VACCINE on the quarantine's PPR and Goat Pox duties, and
+ * PRE_KIDDING_ET on its ET + Tetanus duty and a herd round's ET pen when
+ * her pre-kidding ET + TT is pending within 14 days. Nobody is left out for
+ * it. A review whose record gives ET (a herd round's ET, the ET + Tetanus
+ * duty, a pen-set review of a vaccine whose product names ET) lists in
+ * recent_et_doses the listed animals with an ET dose within 14 days of its
+ * date: the write then needs et_repeat_acknowledged or
+ * et_repeat_already_given.
  * @summary Preview Bulk Event Targets
  */
 export const previewBulkEventTargetsApiHealthEventsPreviewPost = async (healthBulkTargetIn: HealthBulkTargetIn, options?: Parameters<typeof customInstance>[1]): Promise<previewBulkEventTargetsApiHealthEventsPreviewPostResponse> => {
@@ -8747,7 +9322,11 @@ export const getCreateTaskApiTasksPostUrl = () => {
  * Assignment is operational state, not optional enrichment.  Silently
  * dropping an invalid worker or role leaves an apparently successful duty
  * visible only to the owner, so reject stale, inactive, and cross-farm
- * references instead.
+ * references instead. For the same reason (duties-03) anyone but the owner
+ * names a role or a worker (400 otherwise; GET /api/tasks/assignees lists
+ * them), and the role, or the worker's role, must hold tasks.view and
+ * tasks.complete, so no duty reaches only people who cannot close it. An
+ * unassigned duty is the owner's own to-do.
  * @summary Create Task
  */
 export const createTaskApiTasksPost = async (taskCreateIn: TaskCreateIn, options?: Parameters<typeof customInstance>[1]): Promise<createTaskApiTasksPostResponse> => {
@@ -8809,6 +9388,186 @@ export const useCreateTaskApiTasksPost = <TError = ErrorType<ErrorOut | RequestV
       > => {
       return useMutation(getCreateTaskApiTasksPostMutationOptions(options), queryClient);
     }
+
+export type listTaskAssigneesApiTasksAssigneesGetResponse200 = {
+  data: TaskAssigneesOut
+  status: 200
+}
+
+export type listTaskAssigneesApiTasksAssigneesGetResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type listTaskAssigneesApiTasksAssigneesGetResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type listTaskAssigneesApiTasksAssigneesGetResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type listTaskAssigneesApiTasksAssigneesGetResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type listTaskAssigneesApiTasksAssigneesGetResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type listTaskAssigneesApiTasksAssigneesGetResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type listTaskAssigneesApiTasksAssigneesGetResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type listTaskAssigneesApiTasksAssigneesGetResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type listTaskAssigneesApiTasksAssigneesGetResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type listTaskAssigneesApiTasksAssigneesGetResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type listTaskAssigneesApiTasksAssigneesGetResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type listTaskAssigneesApiTasksAssigneesGetResponseSuccess = (listTaskAssigneesApiTasksAssigneesGetResponse200) & {
+  headers: Headers;
+};
+export type listTaskAssigneesApiTasksAssigneesGetResponseError = (listTaskAssigneesApiTasksAssigneesGetResponse400 | listTaskAssigneesApiTasksAssigneesGetResponse401 | listTaskAssigneesApiTasksAssigneesGetResponse403 | listTaskAssigneesApiTasksAssigneesGetResponse404 | listTaskAssigneesApiTasksAssigneesGetResponse409 | listTaskAssigneesApiTasksAssigneesGetResponse413 | listTaskAssigneesApiTasksAssigneesGetResponse414 | listTaskAssigneesApiTasksAssigneesGetResponse422 | listTaskAssigneesApiTasksAssigneesGetResponse429 | listTaskAssigneesApiTasksAssigneesGetResponse500 | listTaskAssigneesApiTasksAssigneesGetResponse503) & {
+  headers: Headers;
+};
+
+export type listTaskAssigneesApiTasksAssigneesGetResponse = (listTaskAssigneesApiTasksAssigneesGetResponseSuccess | listTaskAssigneesApiTasksAssigneesGetResponseError)
+
+export const getListTaskAssigneesApiTasksAssigneesGetUrl = () => {
+
+
+
+
+  return `/api/tasks/assignees`
+}
+
+/**
+ * Who a new duty can be given to: the New-duty dialog's directory.
+ *
+ * Declared before GET /{task_id}, so 'assignees' is never read as an id.
+ * Every tasks.create holder reads it: the Farm Manager creates duties but
+ * holds no team.manage, and GET /api/team (which carries emails and
+ * credentials state) is behind team.manage. Live roles come with whether
+ * their members can complete duties; members are the active workers of a
+ * live role on a live account, named by assignee_label, never by email or
+ * phone. category_roles names the role a generated duty of each manual
+ * category routes to (TASK_CATEGORY_ROLE_MAP), for the dialog to preselect.
+ * @summary List Task Assignees
+ */
+export const listTaskAssigneesApiTasksAssigneesGet = async ( options?: Parameters<typeof customInstance>[1]): Promise<listTaskAssigneesApiTasksAssigneesGetResponse> => {
+
+  return customInstance<listTaskAssigneesApiTasksAssigneesGetResponse>(getListTaskAssigneesApiTasksAssigneesGetUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListTaskAssigneesApiTasksAssigneesGetQueryKey = () => {
+    return [
+    `/api/tasks/assignees`
+    ] as const;
+    }
+
+
+export const getListTaskAssigneesApiTasksAssigneesGetQueryOptions = <TData = Awaited<ReturnType<typeof listTaskAssigneesApiTasksAssigneesGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTaskAssigneesApiTasksAssigneesGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListTaskAssigneesApiTasksAssigneesGetQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listTaskAssigneesApiTasksAssigneesGet>>> = ({ signal }) => listTaskAssigneesApiTasksAssigneesGet({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listTaskAssigneesApiTasksAssigneesGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListTaskAssigneesApiTasksAssigneesGetQueryResult = NonNullable<Awaited<ReturnType<typeof listTaskAssigneesApiTasksAssigneesGet>>>
+export type ListTaskAssigneesApiTasksAssigneesGetQueryError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+
+export function useListTaskAssigneesApiTasksAssigneesGet<TData = Awaited<ReturnType<typeof listTaskAssigneesApiTasksAssigneesGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTaskAssigneesApiTasksAssigneesGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listTaskAssigneesApiTasksAssigneesGet>>,
+          TError,
+          Awaited<ReturnType<typeof listTaskAssigneesApiTasksAssigneesGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListTaskAssigneesApiTasksAssigneesGet<TData = Awaited<ReturnType<typeof listTaskAssigneesApiTasksAssigneesGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTaskAssigneesApiTasksAssigneesGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listTaskAssigneesApiTasksAssigneesGet>>,
+          TError,
+          Awaited<ReturnType<typeof listTaskAssigneesApiTasksAssigneesGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListTaskAssigneesApiTasksAssigneesGet<TData = Awaited<ReturnType<typeof listTaskAssigneesApiTasksAssigneesGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTaskAssigneesApiTasksAssigneesGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List Task Assignees
+ */
+
+export function useListTaskAssigneesApiTasksAssigneesGet<TData = Awaited<ReturnType<typeof listTaskAssigneesApiTasksAssigneesGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTaskAssigneesApiTasksAssigneesGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListTaskAssigneesApiTasksAssigneesGetQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export type getTaskApiTasksTaskIdGetResponse200 = {
   data: TaskOut
@@ -8889,6 +9648,9 @@ export const getGetTaskApiTasksTaskIdGetUrl = (taskId: number,) => {
 
 /**
  * Resolve one visible farm task independently of bounded tab pages.
+ *
+ * A tasks.view_all holder resolves any team duty (duties-03): the deep link
+ * the board and the health form follow.
  * @summary Get Task
  */
 export const getTaskApiTasksTaskIdGet = async (taskId: number, options?: Parameters<typeof customInstance>[1]): Promise<getTaskApiTasksTaskIdGetResponse> => {
@@ -9807,10 +10569,13 @@ export const getSaveSettingApiFeedingSettingsPostUrl = () => {
  * ``feeding.manage`` alone, the feed crew's, is refused).
  *
  * The amount replaces the automatic (dry-matter, weight-based) ration on
- * every plan line of the bucket that is not creep feed — segments ALL and
- * FEMALE, weighed or not; in MALE_KIDS and FEMALE_KIDS that is every weaned
+ * every plan line of the bucket that is not creep feed — segments ALL,
+ * FEMALE and STEP_UP, weighed or not; in MALE_KIDS and FEMALE_KIDS that is every weaned
  * kid. Breeding bucks get it plus their supplement; kid creep feed keeps
- * following the age ramp. The change is attributed to the caller and
+ * following the age ramp. A RECOVERY, PREGNANCY_LATE or DELIVERY amount
+ * also fixes the QUARANTINE plan line of that amount class (segment
+ * AMOUNT_CLASS: quarantined does nursing or late in pregnancy), and a
+ * QUARANTINE amount does not reach those does. The change is attributed to the caller and
  * recorded in the bucket's ration history; re-saving the current value
  * changes nothing. ``DELETE /api/feeding/settings/{bucket}`` returns the
  * bucket to the automatic ration.
@@ -13511,14 +14276,18 @@ export const getDashboardApiDashboardGetUrl = () => {
  * use ``recent_weights_limit``. The dedicated tasks, breeding and animals
  * pages remain the full paginated/history views.
  *
- * Sections carrying a breeding-programme judgement — kiddings due, cull
- * candidates and the suggestions derived from breeding readiness or an open
- * pregnancy — need ``breeding.view`` (suggestions additionally
- * ``animals.view``, since every one names the animal and its exact weight),
+ * Sections carrying a breeding-programme judgement — kiddings due,
+ * ultrasounds due, cull candidates and the suggestions derived from
+ * breeding readiness or an open pregnancy — need ``breeding.view``
+ * (suggestions additionally ``animals.view``, since every one names the
+ * animal and its exact weight),
  * the same permissions that govern ``cull_candidate`` / ``is_breeding_ready``
  * / ``is_currently_pregnant`` in ``animal_out``. A caller without a section's
  * gate gets an empty list and a null total rather than a 403, so the page
- * still renders for e.g. the cleaner preset.
+ * still renders for e.g. the cleaner preset. Kiddings and ultrasounds due are
+ * farm-wide: the scans are read from every pending ULTRASOUND duty on the
+ * farm, not from the caller's duty board, which only the task sections
+ * (``tasks.view``) follow.
  *
  * The herd-summary block — bucket occupancy (the breeding-programme buckets
  * among them), the active total and the sex split — restate animal-register

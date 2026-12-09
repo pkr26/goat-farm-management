@@ -145,6 +145,8 @@ describe("AnimalsPage mutation hardening", () => {
   async function openImportDialog(user: User, reason = "Paper herd register import") {
     const dialog = await openCreateDialog(user);
     await pickOption(user, within(dialog).getByLabelText("Source *"), "Historical born-on-farm import");
+    // animals-01: an import's bucket starts empty and must be chosen.
+    await pickOption(user, within(dialog).getByLabelText("Bucket *"), "Foundation");
     if (reason) await user.type(within(dialog).getByLabelText("Historical import reason *"), reason);
     return dialog;
   }
@@ -197,16 +199,17 @@ describe("AnimalsPage mutation hardening", () => {
   });
 
   describe("URL filter validation", () => {
-    it("falls back to the unfiltered list for enum values a hostile link invents", async () => {
+    it("falls back to the default list for enum values a hostile link invents", async () => {
       nav.state.search = "bucket=GIBBERISH&sex=X&status=NOPE";
       renderWithProviders(<AnimalsPage />);
 
       expect(await screen.findByText("3 animals")).toBeInTheDocument();
       expect(seenParams[0].get("bucket")).toBeNull();
       expect(seenParams[0].get("sex")).toBeNull();
-      expect(seenParams[0].get("status")).toBeNull();
-      // Unfiltered still means the explicit include-all-statuses contract.
-      expect(seenParams[0].get("include_all_statuses")).toBe("true");
+      // ui-bug-06: the status default is the active herd, asked for by name;
+      // only an explicit status=ALL lifts it.
+      expect(seenParams[0].get("status")).toBe("ACTIVE");
+      expect(seenParams[0].get("include_all_statuses")).toBeNull();
     });
 
     it("queries a padded search deep link by its trimmed term", async () => {
@@ -355,7 +358,7 @@ describe("AnimalsPage mutation hardening", () => {
       renderWithProviders(<AnimalsPage />);
       await screen.findByText("3 animals");
       const dialog = await openCreateDialog(user);
-      await pickOption(user, within(dialog).getByLabelText("Source *"), "Purchased");
+      await pickOption(user, within(dialog).getByLabelText("Source *"), "New purchase (arrives into quarantine)");
       const cases = [
         ["Date of birth", "2099-01-01", "create-dob-error"],
         ["Estimated DOB", "2099-01-01", "create-estimated-dob-error"],
@@ -514,18 +517,17 @@ describe("AnimalsPage mutation hardening", () => {
       expect(tableHead(6)).toHaveAttribute("aria-sort", "none");
     });
 
-    it("announces the within-page sort in the card description", async () => {
+    it("keeps the card description to the count when a whole-list sort runs", async () => {
+      // ui-bug-06: a sort runs only when every row is on screen, so there is
+      // no "within the current page" caveat left to announce.
       const user = userEvent.setup();
       renderWithProviders(<AnimalsPage />);
       await screen.findByText("3 animals");
-      expect(
-        screen.queryByText("3 animals · sorted within the current page"),
-      ).not.toBeInTheDocument();
 
       await user.click(within(tableHead(0)).getByRole("button"));
-      expect(
-        await screen.findByText("3 animals · sorted within the current page"),
-      ).toBeInTheDocument();
+      expect(tableHead(0)).toHaveAttribute("aria-sort", "ascending");
+      expect(screen.getByText("3 animals")).toBeInTheDocument();
+      expect(screen.queryByText(/sorted within/)).not.toBeInTheDocument();
     });
 
     it("sorts an unaged animal before an aged one on age", async () => {
@@ -639,7 +641,7 @@ describe("AnimalsPage mutation hardening", () => {
       );
       renderWithProviders(<AnimalsPage />);
 
-      expect(await screen.findByText("No animals yet")).toBeInTheDocument();
+      expect(await screen.findByText("No goats on the farm now")).toBeInTheDocument();
       expect(screen.queryByText("No animals match these filters.")).not.toBeInTheDocument();
       const cta = screen.getByRole("link", { name: "Add animal" });
       expect(cta).toHaveAttribute("href", "/animals/new");
@@ -658,7 +660,7 @@ describe("AnimalsPage mutation hardening", () => {
       });
       const view = renderWithProviders(<AnimalsPage />, queryClient);
       await screen.findByText("3 animals");
-      const search = screen.getByRole("searchbox", { name: "Search animals by tag" });
+      const search = screen.getByRole("searchbox", { name: "Search animals by tag or name" });
 
       // Warm the q=G-9 destination and return to the unfiltered URL.
       fireEvent.change(search, { target: { value: "G-9" } });

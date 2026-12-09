@@ -16,6 +16,7 @@ vi.mock("@/lib/toast", () => ({ toast: toastMocks }));
 import FinancePage from "./page";
 import PurchasesPage from "@/app/(app)/purchases/page";
 import { settle } from "@/test/settle";
+import { scoped } from "@/test/toast-scope";
 
 const replaceMock = vi.fn();
 let urlParams = new URLSearchParams();
@@ -228,6 +229,7 @@ describe("FinancePage — contracts", () => {
     await waitFor(() =>
       expect(toastMocks.success).toHaveBeenCalledWith(
         "Correction recorded. The original entry remains in the audit trail.",
+        scoped("finance:correct"),
       ),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -358,7 +360,7 @@ describe("FinancePage — contracts", () => {
       await settle(30);
     });
     await waitFor(() =>
-      expect(toastMocks.success).toHaveBeenCalledWith("Transaction saved."),
+      expect(toastMocks.success).toHaveBeenCalledWith("Transaction saved.", scoped("finance:new")),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
@@ -567,13 +569,16 @@ describe("PurchasesPage — contracts", () => {
     const confirm = within(review).getByRole("button", { name: "Confirm and create" });
     await user.click(confirm);
     expect(await within(review).findByRole("button", { name: "Creating…" })).toBeDisabled();
+    // 'Creating…' shows as soon as the mutation is pending; the handler
+    // assigns releaseCreate only after its `await request.json()`.
+    await waitFor(() => expect(releaseCreate).toBeDefined());
 
     await act(async () => {
       releaseCreate();
       await settle(30);
     });
     await waitFor(() =>
-      expect(toastMocks.success).toHaveBeenCalledWith("Purchase batch created."),
+      expect(toastMocks.success).toHaveBeenCalledWith("Purchase batch created.", scoped("purchases:create")),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     // Blank optional numerics ride the wire as nulls, never as zeros.
@@ -677,7 +682,7 @@ describe("PurchasesPage — contracts", () => {
     const review = await screen.findByRole("dialog", { name: "Review purchase consequences" });
     await user.click(within(review).getByRole("button", { name: "Confirm and create" }));
     await waitFor(() =>
-      expect(toastMocks.error).toHaveBeenCalledWith("Count exceeds the per-batch cap."),
+      expect(toastMocks.error).toHaveBeenCalledWith("Count exceeds the per-batch cap.", scoped("purchases:create")),
     );
   });
 

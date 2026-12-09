@@ -69,7 +69,6 @@ def test_omitted_animal_history_is_new_residence_and_not_a_dependent_kid() -> No
     "sex,bucket,dependent",
     [
         ("F", "FOUNDATION", False),
-        ("M", "FOUNDATION", False),
         ("F", "BREEDING", False),
         ("M", "BREEDING", False),
         ("F", "FEMALE_KIDS", False),
@@ -96,6 +95,9 @@ def test_coherent_animal_sex_and_bucket_state_is_admitted(
     "sex,bucket,dependent",
     [
         ("F", "MALE_KIDS", False),
+        # decision-7-extras: FOUNDATION is the doelings' pen; the live import
+        # refuses a male there.
+        ("M", "FOUNDATION", False),
         ("M", "FEMALE_KIDS", False),
         ("M", "RESTING", False),
         ("M", "RECOVERY", False),

@@ -67,7 +67,10 @@ BUCKET_DEFINITIONS: list[tuple[Bucket, str, str, str, float]] = [
         Bucket.QUARANTINE,
         "Quarantine Ward",
         "Newly purchased animals",
-        "45-day protocol complete → FOUNDATION",
+        # decision-7-extras: the release sends each animal by sex (animals-01);
+        # existing databases get this text from the guarded a9c1e3f5b7d2.
+        "45-day protocol complete → females to FOUNDATION, males to MALE_KIDS "
+        "(pregnant does to their pregnancy pen)",
         # kg AS FED of the 75:25 mix sized on dry matter: a 25 kg arrival x
         # 3.0% BW DMI = 0.75 kg DM / 0.6015 (the mix's DM) = 1.25 kg. Below
         # this, newly transported animals under-eat through the immunity-

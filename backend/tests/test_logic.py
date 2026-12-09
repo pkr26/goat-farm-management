@@ -573,13 +573,12 @@ async def test_quarantine_batch_creates_45_day_task_set(client: httpx.AsyncClien
     detail = resp.json()
     stubbed = detail["animals"]
     assert len(stubbed) == 3
-    tag_prefix = stubbed[0]["tag_number"].rsplit("-", 1)[0]
-    assert tag_prefix.startswith(f"B{batch_id}-")
-    assert len(tag_prefix.removeprefix(f"B{batch_id}-")) == 12
+    # ui-bug-05 re-baseline: batch goats are numbered B{id}-01 … (readable
+    # aloud, paintable on a goat), not B{id}-{12 hex nonce}-0001 ….
     assert [a["tag_number"] for a in stubbed] == [
-        f"{tag_prefix}-0001",
-        f"{tag_prefix}-0002",
-        f"{tag_prefix}-0003",
+        f"B{batch_id}-01",
+        f"B{batch_id}-02",
+        f"B{batch_id}-03",
     ]
     assert all(a["current_bucket"] == "QUARANTINE" for a in stubbed)
     assert all(a["purchase_price"] == 10000.0 for a in stubbed)  # total split evenly
@@ -739,8 +738,10 @@ async def test_purchase_batch_sex_defaults_female_and_male_stays_out_of_doe_list
     await complete_quarantine_prerequisites(client, headers, buck_batch_id, detail["tasks"])
     resp = await client.post(f"/api/tasks/{release['id']}/complete", headers=headers)
     assert resp.status_code == 200, resp.text
+    # animals-01 / UI decision 7 re-baseline: bought males are released to
+    # MALE_KIDS (the fattening pen), never FOUNDATION among the doelings.
     assert all(
-        a["current_bucket"] == "FOUNDATION"
+        a["current_bucket"] == "MALE_KIDS"
         for a in (await client.get(f"/api/purchases/{buck_batch_id}", headers=headers)).json()[
             "animals"
         ]

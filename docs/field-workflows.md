@@ -73,7 +73,7 @@ Farm-born kids get their own duties; they no longer wait for the next whole-herd
   schedule also gives. Its row in the round names its batch's own duty for that vaccine ("Its batch's
   duty … also gives Goat Pox: give it once"). Give it once. A dose recorded through the
   round leaves the animal out of the batch duty for that vaccine: the duty's review says
-  "B9-0001 already had Goat Pox on …: left out of this record", and you record the duty
+  "B9-01 already had Goat Pox on …: left out of this record", and you record the duty
   for the rest of the batch. If every animal of the batch had it through the round, the
   review lists nobody; tap "Close this duty" (leave the cost empty) and the duty closes
   without a new record. ET + Tetanus is the exception: the herd's ET dose gave no tetanus,
@@ -113,11 +113,137 @@ Farm-born kids get their own duties; they no longer wait for the next whole-herd
   with the same pen, type, date and product: the animals already recorded drop out, so
   check the left-out count before dosing. Finish the pen's sets on the same date: on
   another date nobody drops out, because a dose on another day is another treatment.
-  Tick "Include them: this is a second dose the same day" only when the vet ordered a
-  real second dose that day; it lists every animal of the pen again, so it covers at
-  most 250 animals at once. If another tablet recorded some of the listed animals
-  after the review, the save is refused and nothing is written ("Some of these animals
-  already have this product recorded for this date"): review the pen again.
+  The review warns you when that happens. A dialog reopened the next day shows that
+  day's date, so if animals the review lists already have the product recorded within
+  7 days of its date (before or after it), a red warning above the list says how many
+  and when ("250 of these animals already have Oxytetracycline LA recorded on 29 Nov
+  2026"), each of them is marked in the list with its own date, and Confirm stays
+  disabled. When the marked dates differ, the warning names the latest one. To finish
+  that treatment, press "Use 29 Nov 2026": the date box takes that date, and the next
+  review leaves out the animals already recorded for it and warns about any animal
+  dosed in the days after it (a sick kid treated on its own). The set is then saved
+  under that date, so count its withdrawal date from the day you actually dose it. Tick
+  "The vet ordered this repeat (or the next dose of a course)" only when the vet
+  ordered those animals dosed again; a save without it is refused ("Not saved: some of
+  these animals already have this medicine recorded in the last 7 days"). If the listed
+  animals have another product
+  name of the same type recorded for the date ("Oxytet LA" for "Oxytetracycline LA"),
+  the review says so: if it is the same medicine, type that name so they drop out. A
+  pen whose animals all have the product recorded for the date says "Nothing left to
+  record" and cannot be confirmed. For a clinical exam or a dung check the box is named
+  "Product or check name". Tick "Include them: this is a second dose the same day"
+  only when the vet ordered a real second dose that day; it lists every animal of the
+  pen again, so it covers at most 250 animals at once. If another tablet recorded some
+  of the listed animals after the review, the save is refused and nothing is written
+  ("Some of these animals already have this product recorded for this date"): review
+  the pen again.
+
+## Adding the goats you already own
+
+Start with the goats already on the farm, before recording any new purchase. On the
+dashboard's welcome card the owner's first step, "Add the goats you already own (no
+quarantine)", opens Add animal in "Already on the farm – bought earlier". "Save and add
+another" keeps the mode, pen, reason, seller and purchase date, so a register of 20–30
+goats goes in one after another (a bigger herd waits for the bulk import).
+
+- **Bought earlier**: enter the purchase date, and the price and seller if you have them.
+  A price books the purchase as an expense on that date (leave it blank for no cost). Pick
+  the goat's pen: there is no quarantine for it.
+- **Born here**: enter the date of birth (or an estimate) and pick its pen: Male kids or
+  Female kids for a grower, Foundation for a doeling, Breeding for a mature doe or buck
+  (12 months and 22 kg for a doe, 12 months and 25 kg for a buck).
+- **Bought in the last 45 days**: use "New purchase" with the real purchase date, so the
+  quarantine duties follow the days it still has to go.
+
+**A batch's ear tags.** On Purchases › New batch, type the goats' ear tags in "Ear tags",
+one per line, in the same order as the arrival weights beside it: the first weight is the
+goat with the first tag. There must be exactly one tag per goat, no tag twice and none
+already on a goat of the farm; the form says which tag is wrong. Left blank, the app numbers
+the goats B12-01, B12-02 … (12 is the batch number shown as #12 in the list; a batch of 100
+or more gets three digits, B12-001), so paint or write those on the goats. Tags of that
+shape (B, a number, a dash, a number) belong to the batches: Add animal, a kid's tag at
+kidding and the ear-tags box all refuse one ("Tags like B12-01 are reserved for purchase
+batches"). Goats bought before this release keep their long B12-dc391be343a9-0004 tags;
+they cannot be renamed yet.
+
+Bought goats leave quarantine on day 45 by sex: the duty reads "females to the Foundation
+pen, males to the Male kids pen" for a mixed batch, and the crew pens each group as it says.
+A goat the release places elsewhere is named after the pens by ear tag: "release to the
+Foundation pen; except: B12-02 → Delivery, B12-05 → Recovery". That is a doe recorded
+pregnant (her pregnancy pen by her gestation day on the release day: Pregnancy A, Pregnancy
+B, or Delivery from day 135, ready to kid), a dam that kidded in quarantine and her kids
+(Recovery), or a kid born there whose dam is gone (its kid pen). Pen each named goat where
+it says: her records and her feed line go there. The duty on the tablet names every such
+goat, however long the list. Only the stored English text, which must fit 200 characters
+(the SMS reminder, and a release duty created before duties had Telugu titles), may end
+"+3 more"; the batch's page under Purchases lists them all. A batch of a single doe in kid
+simply reads "release to the Delivery pen" (or her pregnancy pen). The batch's page says the
+same under "After quarantine", one line per goat placed elsewhere. Weigh each male as he is
+released, so his ration and his fattening record start from a real weight.
+The Male kids plan feeds a male over 3 months the 60:40 mix for his first 14 days there,
+on a line of its own ("Moved in (first 14 days: step-up before the finisher)"), then the
+50:50 finisher: his concentrate rises in two steps instead of doubling overnight. The vet
+and a nutritionist still have to confirm the 14 days ([Clinical sign-off](clinical-signoff.md)
+Q16). Buying bucks to keep? Choose "Breeding bucks to keep" on the batch form, or "Keep for
+breeding" on a male's page: the dashboard then never suggests him for sale, and suggests
+Breeding once he is 12 months and 25 kg. A kept buck stays in Male kids until then, then
+moves to Breeding. A male bought before this release may still be in Foundation: the owner
+moves him to Male kids (or Breeding) from his profile ([Deployment](deployment.md#bought-males-released-into-foundation-and-goats-stranded-in-quarantine)
+lists them).
+
+## A pregnant doe in quarantine
+
+A doe bought in kid and recorded pregnant on arrival (Breeding › Record a pregnancy from an
+off-farm service) still follows her batch's quarantine duties: no duty leaves her out. The
+review of each batch duty marks her row with what to watch, in yellow, and the vet decides
+for her ([Clinical sign-off](clinical-signoff.md) Q14):
+
+- **Day 4, deworming.** "Pregnant (day 32): no albendazole. Use the closantel option, or
+  ask the vet." She is marked while she is below day 45 of her pregnancy on the date of the
+  record. Albendazole is labelled against use in early pregnancy: give her the closantel
+  and ivermectin the duty names, without the albendazole, or what the vet says. A herd
+  deworming round marks such a doe the same way, on its round panel and its pen review; to
+  leave her out of a round, exclude her with a reason as usual (that leaves her out of every
+  dose the round gives).
+- **Day 10 PPR and day 30 Goat Pox.** "Pregnant (day 95): ask the vet before this live
+  vaccine." Every pregnant doe is marked, whatever her day.
+- **Day 20, ET + Tetanus.** A doe recorded at about day 77 to 121 of her pregnancy has her
+  pre-kidding ET + TT (or its booster) due within two weeks of this dose. Her row says
+  "Pregnant: her pre-kidding ET + TT is due on …. Give one ET dose, record it once, and ask
+  the vet which", and her pre-kidding duty on the board says "(her batch's ET + Tetanus is
+  due …: give one dose)". If she already had her pre-kidding dose, her row says "Had
+  pre-kidding ET + TT on …". Once the batch's ET + Tetanus is recorded for her, her
+  pre-kidding duty says "(had ET on …: ask the vet first)" instead.
+- **A second ET dose within two weeks is not saved** ("Not saved: B12-03 had an ET dose on
+  …"): ET from the batch's day-20 duty, a herd round (the May ET + HS round, an ET booster
+  round) or the pre-kidding dose, within 14 days of another. The review of such a duty or
+  round marks the goat before anyone doses ("Had an ET dose on …: no second ET dose unless
+  the vet orders it") and Confirm waits for an answer. A one-animal record (her pre-kidding
+  duty, or an ET vaccine typed for one goat) shows the same line and the boxes as soon as
+  the goat and the vaccine are filled in, before Save. If the vet orders another ET dose,
+  tick "The vet ordered another ET dose". If the dose was already given and no vet ordered
+  it, tick "Already given, not on the vet's order": the record is saved as it happened and
+  the vet gets a "Vet check" duty for that goat. Never tick the vet's box when no vet
+  ordered it. If the vet says no second ET in a herd round, leave her out of the round
+  with a reason, but only after recording the round's
+  other vaccines for her: leaving her out of a round leaves her out of every vaccine in it,
+  and the round can then close without them. For the May ET + HS round, record the HS for
+  her pen first, then leave her out, then record the ET for the rest of the pen. The round
+  panel says so when you select a goat to leave out. A pregnant doe whose pre-kidding
+  ET + TT is due within two weeks is marked on a herd round's ET too ("Pregnant: her
+  pre-kidding ET + TT is due on …"). A pre-kidding duty within two weeks of an ET dose says
+  so on the board: "(had ET on …: ask the vet first)", including an ET dose recorded after
+  the duty was created (a herd round's or the batch's).
+- **Her pre-kidding booster is saved on its day.** The booster is the second dose of her
+  pre-kidding course, not a second ET dose. Record it from its duty on the board. If her
+  first pre-kidding dose was given a few days late, or the batch's day-20 ET + Tetanus was
+  given in its place, the booster is still saved on its own day, as long as that one dose
+  came at least 10 days before. Closer than 10 days, or when she has already had two ET
+  doses, the app asks for the vet's word as above.
+- **A batch duty is recorded for every goat it lists**, her included: the app cannot yet
+  record a batch dose without one goat. If the vet keeps her off a batch dose, give the
+  others their dose and tell the manager before recording the duty: how such a doe is
+  recorded is the vet's open question (Q14).
 
 ## Monthly weigh day
 
@@ -133,7 +259,13 @@ today; Done before that is refused with "Record the weights first", and the roun
 open. If the round cannot be done (the scale is broken), skip it with a reason instead of
 tapping Done. The worker tablet's duty board has no weight entry yet: until "Weigh a pen"
 (UI-015) ships, write the weights on the weigh sheet and ask a manager to record them and
-close the round on the web app.
+close the round on the web app. Done on the tablet before the weights are entered is
+refused with "No weights are recorded for this round yet. Give the weigh sheet to the
+manager", and the round stays on the board; once the manager has entered the sheet, Done
+on the tablet closes it too (the tablet resends the refused Done, kept as a review receipt,
+with its original key). If nobody could weigh, the Mover tells the manager, who skips the
+round on the web app with the real reason (the tablet's Skip records only "Skipped on the
+tablet").
 
 ## Going live with health records
 
@@ -162,22 +294,34 @@ its order, is in [Deployment](deployment.md#vaccination-records-at-go-live)):
    herd round. On the health form pick the animal, enter the date on the seller's card,
    tick "Given before this animal was bought (seller's record)" and write the source in
    the notes ("seller's card", "vet's certificate"). Without the tick a date before the
-   animal's purchase date is still refused. The box is for one animal at a time, with no
-   linked duty, cost or withdrawal date, and the dose then counts like one given on the
-   farm, by each round's own rule. The first sweep may already have listed the animal
-   for it: a grower bought at five months, whose seller gave FMD, PPR and Goat Pox at
+   animal's purchase date is still refused. The box shows only for a bought animal, one
+   at a time with no linked duty, and only once the date is before its purchase date: a
+   dose given on the purchase day or later is the farm's own and is recorded without it,
+   and a farm-born animal has no seller's dose. A seller's dose carries no cost, and the
+   dose then counts like one given on the farm, by each round's own rule. The first sweep
+   may already have listed the animal for it: a grower bought at five months, whose seller
+   gave FMD, PPR and Goat Pox at
    three, is in the 3-month kids' round. As soon as the dose is recorded, each open round
    that lists the animal credits it by that rule: a kids' round stops asking for it, and
    a herd round does too when the dose is recent (within half the repeat interval); a
    round left with nothing to ask closes. Until then, tell the crew not to dose that
    animal in those rounds. A lone FMD, ET or Goat Pox dose recorded this way is not on a booster
    round already on the board: the gap report (step 3) lists it in its booster lists.
-   If the seller's card shows a meat withdrawal still running after you bought the
-   animal, keep it out of any sale until that date and tell the vet: the record cannot
-   carry it. A seller's dose with no card or no reliable date is not recorded: once the
-   sweep has put the kids' rounds on the board, exclude the animal from each kids' round
-   that lists it, with the reason "Given by the seller on <date>", and list it for the
-   vet, who decides whether to give the dose again.
+   If the seller's card shows a meat withdrawal date, enter the card's withdrawal date on
+   the record: one still running after you bought the animal then holds its sale and
+   cull until that date, like a withdrawal the farm sets. A seller's dose with no card
+   or no reliable date is not recorded: once the sweep has put the kids' rounds on the
+   board, exclude the animal from each round that lists it for that vaccine: the kids' round
+   and any herd round its row's ‘also asked by’ note names (on the kids' round panel, “Also
+   on “<round>” for <vaccine>” under the animal's tag). An exclusion leaves the animal out
+   of every vaccine that round asks: give and record the round's other vaccines through the
+   round first, then exclude it with a reason naming only the claimed vaccine, or ask the
+   vet about all of them. For example, a grower in the 3-month kids' round (FMD, PPR and
+   Goat Pox) whose seller says he gave PPR but has no card: record his FMD and Goat Pox
+   through the round, then exclude him with the reason "PPR given by the seller on <date>,
+   no card". If you select him for exclusion while he still lacks more than one of the
+   round's vaccines, the round panel warns which vaccines the exclusion also stops. List
+   the animal for the vet, who decides whether to give the dose again.
 2. **Settle the rounds opened before the upgrade.** Run the repair as a dry-run, go
    through its report with the owner (see
    [Deployment](deployment.md#herd-rounds-opened-before-the-upgrade)), and run it with
@@ -186,11 +330,14 @@ its order, is in [Deployment](deployment.md#vaccination-records-at-go-live)):
    ```bash
    docker compose --env-file /secure/goatfarm.production.env \
      -f docker-compose.production.yml run --rm --no-deps migrate \
-     python scripts/repair_round_quarantine_targets.py --farm-id 7
+     python scripts/repair_round_quarantine_targets.py --farm-id 7 --verbose
    docker compose --env-file /secure/goatfarm.production.env \
      -f docker-compose.production.yml run --rm --no-deps migrate \
      python scripts/repair_round_quarantine_targets.py --farm-id 7 --apply
    ```
+
+   `--verbose` lists, under each round's line, the tags of the animals each pass would
+   credit or exclude, each credit with its vaccine and the date of the dose it counts.
 
 3. **Run the gap report** once the first sweep has put this month's rounds on the board.
    It writes nothing:
@@ -209,15 +356,20 @@ its order, is in [Deployment](deployment.md#vaccination-records-at-go-live)):
    round's series; `next_sweep=True` means the next cadence sweep issues that herd round
    today. A line marked `adult` is an animal over 12 months old, and `age_unknown` one
    with no recorded birth date. A line with `excluded_from=` also names the latest round
-   of that vaccine that listed the animal and left it out: its month, its `series=` and
-   `excluded_reason=`, the reason recorded (late pregnancy, sick on the day). That round
-   may still be open, or closed (done or skipped) if it was due on or after
-   `catch_up_from=`: a round closes once every animal it asks is vaccinated or left out,
-   and the vet's decision still stands. On a Missed by the kids' course line,
+   of that vaccine that listed the animal and left it out: its month, its series
+   (`excluded_series=`) and `excluded_reason=`, the reason recorded (late pregnancy, sick
+   on the day). That round may still be open, or closed (done or skipped) if it was due
+   on or after `catch_up_from=`: a round closes once every animal it asks is vaccinated or
+   left out, and the vet's decision still stands. On a Missed by the kids' course line,
    `excluded_vaccine=` after it names another vaccine the animal was left out of, which
    the kids' round for that line would also ask (its FMD line, when it was left out of
    the Goat Pox round). A line with `excluded_from=` was excluded on purpose: do not add
-   it to another round; ask the vet.
+   it to another round; ask the vet. An `excluded_reason=` ending “repair, approved by the
+   farm owner)” was recorded by the go-live repair (step 2), not by the vet: it left a kid
+   out of a herd round because it was too young for it, or a batch arrival whose
+   quarantine protocol gives that dose. There is no vet's hold to keep, but the line still
+   offers no round to add the animal to: record a dose it already had, or vaccinate it as
+   the vet advises. The First doses list never shows such a reason.
 
    - **Missed by the kids' course**: animals with no recorded valid dose of the vaccine
      that no open round asks for and no kids' round will list. These are growers past
@@ -242,8 +394,8 @@ its order, is in [Deployment](deployment.md#vaccination-records-at-go-live)):
        line's vaccine. Its recorded doses are credited and the round asks only for what
        is missing; its booster round follows in a later month. A line with no `add_to=`
        has no such round to add it to (no kid was due, the round is closed, the animal
-       is on its list but excluded, it is an adult, or it is marked `excluded_from=`):
-       use one of the other two;
+       is on its list but excluded, or it is marked `excluded_from=`): use one of the
+       other two;
      - or vaccinate it as the vet advises and record the dose on the animal.
 
      A single earlier dose of FMD, ET or Goat Pox, once recorded, needs its booster, and
@@ -258,7 +410,16 @@ its order, is in [Deployment](deployment.md#vaccination-records-at-go-live)):
      month's kids' round when the sweep has not put it on the board yet, or next
      month's. If any of them was vaccinated before the app, record that dose with its
      real date before the crew works the round, or the kid is vaccinated again (a dose
-     the seller gave as in step 1).
+     the seller gave as in step 1). A kids' round that left the animal out on purpose
+     (a vet's hold such as "Weak, vet to see", or a seller's dose with no card) does not
+     stop a herd round that still lists it from asking: a kid in its last catch-up month
+     is on every round that would ask it, and a grower can be on a herd round opened
+     before the upgrade. Its line then names both rounds. On a line with
+     `excluded_from=`, the round in `round=` still asks: ask the vet before the crew works
+     it, and if the hold stands, exclude the animal from that round too, with the same
+     reason. As in step 1, an exclusion leaves the animal out of every vaccine that round
+     asks: first record through the round any of its other vaccines the vet still wants
+     given.
    - **Booster rounds this month or next**: animals with exactly one recorded valid dose
      of FMD, ET or Goat Pox whose booster date falls in this or next month's booster
      round, and the round that asks for the booster (`round=`, as above). `round=none`
@@ -280,8 +441,9 @@ its order, is in [Deployment](deployment.md#vaccination-records-at-go-live)):
      1st), with no open round asking for the booster. No booster round will ever list
      them: `next_herd_round=` is their first ask, often months away (for a grower's ET
      the 1 May ET + HS round). For each line, ask the vet whether to give the booster
-     now, and record it when given. Adults are not listed one by one: the list ends
-     with their count, by vaccine, and whether they get the booster is the vet's call
+     now, and record it when given. Adults are not listed one by one: the header counts
+     their doses (`adult doses:`), the list ends with their count, by vaccine, and
+     whether they get the booster is the vet's call
      ([Clinical sign-off](clinical-signoff.md#q2-boosters-for-animals-whose-only-recorded-dose-is-their-first-in-the-app)).
 
    Run the report again after recording or adding, and act on any new line: a dose
@@ -305,7 +467,10 @@ cards, and a transactional IndexedDB outbox. Each manual completion or skip is c
 on the device before its first request and retains one `Idempotency-Key` across retries.
 The UI acknowledges saving only after storage commits. Storage/capacity failures refuse
 the new action while preserving existing work. Successful replies become receipts;
-conflicts and other definitive rejections remain visible for review. Operations older
+conflicts and other definitive rejections remain visible for review, and a duty with one
+refuses a fresh action until it is retried or dismissed; the one exception is a weighing
+round refused for missing weights, where Done on the card retries the refused Done itself
+(duties-fu-03). Operations older
 than 72 hours require review and are never silently expired. PIN model:
 
 - One-time setup runs on the tablet: `/worker/login` offers "Set up this tablet", where

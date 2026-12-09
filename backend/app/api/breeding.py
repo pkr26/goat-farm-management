@@ -1,5 +1,6 @@
-"""Breeding: records list/detail, add breeding, ultrasound result, abort, and
-a pregnancy from an off-farm or unrecorded service (breeding-01)."""
+"""Breeding: records list/detail, add breeding, ultrasound result (pregnant,
+not pregnant, or not sure and check again), recheck, abort, and a pregnancy
+from an off-farm or unrecorded service (breeding-01)."""
 
 import logging
 from datetime import date, timedelta
@@ -14,7 +15,7 @@ from sqlalchemy.orm import selectinload
 from ..deps import CurrentFarm, CurrentUser, DbSession, require_perm
 from ..models import Animal, AnimalStatus, BreedingOutcome, BreedingRecord, Farm
 from ..models.species import GOAT_PROFILE
-from ..schemas.animals import BucketStr
+from ..schemas.animals import AnimalStatusStr, BucketStr
 from ..schemas.breeding import (
     BreedingCandidateAvailabilityOut,
     BreedingCandidateListOut,
@@ -23,10 +24,12 @@ from ..schemas.breeding import (
     BreedingListOut,
     BreedingRecordOut,
     PregnancyLossIn,
+    RecheckIn,
     UltrasoundIn,
     UnrecordedServicePregnancyIn,
 )
 from ..schemas.common import (
+    AWAITS_QUARANTINE_RELEASE_REASON,
     COMMON_ERROR_RESPONSES,
     MAX_INT32_ID,
     MAX_PAGE_OFFSET,
@@ -37,6 +40,7 @@ from ..services import (
     BreedingChronologyError,
     IdempotencyKey,
     LitterSizeError,
+    RecheckDateError,
     breeding_candidate_counts,
     breeding_candidate_page,
     breeding_weights_as_of,
@@ -50,8 +54,10 @@ from ..services import (
     record_ultrasound_result,
     record_unrecorded_service_pregnancy,
     require_farm_not_future,
+    schedule_recheck,
     sire_in_herd_on,
 )
+from ..services.animals import AwaitsQuarantineReleaseError
 from ..utils import today
 from ._shared import breeding_out
 
@@ -200,7 +206,7 @@ async def breeding_candidates(
     db: DbSession,
     farm: CurrentFarm,
     _perms: Annotated[set[str], Depends(require_perm("breeding.manage"))],
-    kind: Literal["doe", "buck", "pregnancy_record"],
+    kind: Literal["doe", "buck", "pregnancy_record", "herd_sire_of_record"],
     q: Annotated[PostgresText | None, Query(max_length=60)] = None,
     limit: Annotated[int, Query(ge=1, le=BREEDING_CANDIDATE_MAX_LIMIT)] = (
         BREEDING_CANDIDATE_DEFAULT_LIMIT
@@ -225,6 +231,12 @@ async def breeding_candidates(
     off-farm or unrecorded service can be recorded for: live does with no open
     service or pregnancy in QUARANTINE (of a purchase batch), FOUNDATION,
     FEMALE_KIDS, RESTING or BREEDING, with no age or weight gate.
+
+    ``kind=herd_sire_of_record`` (breeding-fu-01) lists the males the owner
+    can name as the sire of such a pregnancy, ``as_of`` its estimated service
+    date: every male born before it and in the herd on it (ACTIVE, or sold,
+    culled or dead strictly after it), in any pen, with no age, weight or
+    hold gate. Each row carries its ``status`` and ``departed_on``.
     """
     farm_today = today(farm.timezone)
     if as_of is not None:
@@ -266,6 +278,9 @@ async def breeding_candidates(
                 purchase_date=animal.purchase_date,
                 # CHECK-constrained to the Bucket vocabulary (ck_animals_current_bucket).
                 current_bucket=cast(BucketStr, animal.current_bucket),
+                # CHECK-constrained to the status vocabulary (ck_animals_status).
+                status=cast(AnimalStatusStr, animal.status),
+                effective_dob=animal.effective_dob,
             )
             for animal, latest_weight_kg in page
         ],
@@ -468,10 +483,13 @@ async def record_unrecorded_service(
 
     A doe bought already in kid at the market, covered by the seller's or a
     neighbour's buck, or (owner only) found pregnant by a herd buck when an
-    existing herd is onboarded. The record starts CONFIRMED_PREGNANT on
-    ``confirmed_on`` from the estimated service date, with the pre-kidding
-    duties none of which is dated in the past; outside quarantine the doe
-    moves at once to the pregnancy bucket of her gestation day.
+    existing herd is onboarded. A named herd buck must have been in the herd
+    on the estimated service date (409 otherwise, breeding-fu-01); the
+    owner's picker lists him with ``kind=herd_sire_of_record``. The record
+    starts CONFIRMED_PREGNANT on ``confirmed_on`` from the estimated service
+    date, with the pre-kidding duties none of which is dated in the past;
+    outside quarantine the doe moves at once to the pregnancy bucket of her
+    gestation day.
 
     A manager (breeding.manage) may record it for a doe bought in kid: an
     estimate before her recorded purchase date, with no herd buck named.
@@ -545,6 +563,13 @@ async def record_unrecorded_service(
             # Deterministic facts about the request's own dates and counts.
             await db.rollback()
             raise HTTPException(status_code=422, detail=str(exc)) from None
+        except AwaitsQuarantineReleaseError as exc:
+            # breeding-fu-02: she kidded in her quarantine; a new pregnancy is
+            # recorded after her batch's release.
+            await db.rollback()
+            raise lifecycle_conflict(
+                detail=str(exc), reason=AWAITS_QUARANTINE_RELEASE_REASON
+            ) from None
         except ValueError as exc:
             # The doe's lifecycle state (not a doe, not in the herd, wrong
             # bucket, an open pregnancy, her latest reproductive event).
@@ -603,34 +628,40 @@ async def submit_ultrasound(
     farm: CurrentFarm,
     perms: Annotated[set[str], Depends(require_perm("breeding.manage"))],
 ) -> BreedingRecordOut:
+    """Record a pregnancy check's answer.
+
+    PREGNANT and NOT_PREGNANT (or the legacy ``pregnant`` boolean) close the
+    service as before. INCONCLUSIVE ("not sure — check again", breeding-04)
+    keeps it open and plans the next check exactly like POST
+    /api/breeding/{id}/recheck: the current check duty closes, a new one is
+    due on ``recheck_on`` (default 14 days after the scan, never after day 60
+    from the service) and an audit row is written.
+    """
     br = await _lock_doe_then_breeding_record(db, farm, record_id)
-    if br.outcome == BreedingOutcome.UNASSESSED.value:
-        # The doe left the herd before her check, so the sale/death closed
-        # this service as unassessable. Name the real reason instead of
-        # claiming a result that was never recorded.
-        raise lifecycle_conflict(
-            detail=(
-                f"{br.doe.tag_number} is {br.doe.status.lower()} — "
-                "cannot record an ultrasound result"
-            ),
-        )
-    if br.outcome != BreedingOutcome.PENDING.value:
-        # Result already recorded — no replays (the service would no-op anyway).
-        # Re-checked under the row lock, so a raced double submit serializes:
-        # the loser re-reads the committed outcome and lands here.
-        raise lifecycle_conflict(detail="Ultrasound result already recorded")
+    _require_open_for_scan(br)
     result_date = payload.date or today(farm.timezone)
     try:
         require_farm_not_future(result_date, farm, "ultrasound date")
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
+    if payload.scan_result == "INCONCLUSIVE":
+        await _schedule_recheck_or_raise(
+            db,
+            br,
+            scan_date=result_date,
+            recheck_on=payload.recheck_on,
+            reason=None,
+            actor_id=user.id,
+        )
+        await db.commit()
+        return breeding_out(br)
     # UltrasoundIn rejects kid_count for a non-pregnant result before any
     # record or task state can be mutated.
     try:
         await record_ultrasound_result(
             db,
             br,
-            payload.pregnant,
+            payload.scan_result == "PREGNANT",
             payload.kid_count,
             # Legacy clients may omit the date, but every newly submitted
             # result must retain an auditable farm-local observation date.
@@ -648,6 +679,98 @@ async def submit_ultrasound(
         # guard only fires for a row written outside that path.
         await db.rollback()
         raise lifecycle_conflict(detail=str(exc)) from None
+    await db.commit()
+    return breeding_out(br)
+
+
+def _require_open_for_scan(br: BreedingRecord) -> None:
+    """409 unless the service still waits for its pregnancy check.
+
+    Re-checked under the row lock, so a raced double submit serializes: the
+    loser re-reads the committed outcome and lands here.
+    """
+    if br.outcome == BreedingOutcome.UNASSESSED.value:
+        # The doe left the herd before her check, so the sale/death closed
+        # this service as unassessable. Name the real reason instead of
+        # claiming a result that was never recorded.
+        raise lifecycle_conflict(
+            detail=(
+                f"{br.doe.tag_number} is {br.doe.status.lower()} — "
+                "cannot record an ultrasound result"
+            ),
+        )
+    if br.outcome != BreedingOutcome.PENDING.value:
+        # Result already recorded — no replays (the service would no-op anyway).
+        raise lifecycle_conflict(detail="Ultrasound result already recorded")
+
+
+async def _schedule_recheck_or_raise(
+    db: AsyncSession,
+    br: BreedingRecord,
+    *,
+    scan_date: date,
+    recheck_on: date | None,
+    reason: str | None,
+    actor_id: int,
+) -> None:
+    try:
+        await schedule_recheck(
+            db,
+            br,
+            scan_date=scan_date,
+            recheck_on=recheck_on,
+            reason=reason,
+            actor_id=actor_id,
+        )
+    except RecheckDateError as exc:
+        # The request's own dates outside the recheck window.
+        await db.rollback()
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    except ValueError as exc:
+        # The record's state: a doe that left the herd, or a replayed or
+        # out-of-order "not sure" for a scan already answered.
+        await db.rollback()
+        raise lifecycle_conflict(detail=str(exc)) from None
+
+
+@router.post("/{record_id}/recheck")
+async def schedule_pregnancy_recheck(
+    record_id: int,
+    payload: RecheckIn,
+    db: DbSession,
+    user: CurrentUser,
+    farm: CurrentFarm,
+    perms: Annotated[set[str], Depends(require_perm("breeding.manage"))],
+) -> BreedingRecordOut:
+    """A pregnancy check that could not tell: check again later (breeding-04).
+
+    For a service still waiting for its check (PENDING). The current
+    pregnancy-check duty closes DONE, a new one is due on ``recheck_on``
+    (default 14 days after the scan ``date``, never after day 60 from the
+    service), the planned check date moves to it, and a RECHECK_SCHEDULED
+    audit row keeps the date it replaced and the reason. The service stays
+    PENDING: nothing counts as a failed service and the doe stays where she
+    is. 409 for a service already answered, a doe no longer in the herd, or a
+    scan date not after the last recheck's; 422 for dates outside the window:
+    a scan before the first planned check (day 32, which is itself the next
+    look) or from day 60, or a check-again day not after the scan or past
+    day 60.
+    """
+    br = await _lock_doe_then_breeding_record(db, farm, record_id)
+    _require_open_for_scan(br)
+    scan_date = payload.date or today(farm.timezone)
+    try:
+        require_farm_not_future(scan_date, farm, "scan date")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    await _schedule_recheck_or_raise(
+        db,
+        br,
+        scan_date=scan_date,
+        recheck_on=payload.recheck_on,
+        reason=payload.reason,
+        actor_id=user.id,
+    )
     await db.commit()
     return breeding_out(br)
 

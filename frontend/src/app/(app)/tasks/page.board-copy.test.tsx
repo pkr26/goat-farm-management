@@ -169,6 +169,21 @@ const TEAM_PAYLOAD = {
   permission_labels: {},
 };
 
+/** GET /api/tasks/assignees for the same team (duties-03): the directory
+ *  lists only workers of a live role, so Sita (no role) is not offered. */
+const ASSIGNEES_PAYLOAD = {
+  roles: [
+    { id: 2, code: "VET", name: "Vet", can_complete: true },
+    { id: 3, code: "MOVER", name: "Mover", can_complete: true },
+    { id: 4, code: "VIEWER", name: "Auditor", can_complete: false },
+  ],
+  members: [
+    { user_id: 9, label: "Raju", role_id: 2, role_name: "Vet" },
+    { user_id: 12, label: "Anil", role_id: 4, role_name: "Auditor" },
+  ],
+  category_roles: {},
+};
+
 type TabsPayload = {
   today: TaskOut[];
   overdue: TaskOut[];
@@ -262,6 +277,7 @@ describe("TasksPage board copy", () => {
         return HttpResponse.json(payload);
       }),
       http.get("/api/team", () => HttpResponse.json(TEAM_PAYLOAD)),
+      http.get("/api/tasks/assignees", () => HttpResponse.json(ASSIGNEES_PAYLOAD)),
       http.get("/api/animals", () =>
         HttpResponse.json({
           animals: [{ id: 7, tag_number: "G-007", name: "Radha" }],
@@ -829,6 +845,7 @@ describe("TasksPage new-duty dialog copy", () => {
         }),
       ),
       http.get("/api/team", () => HttpResponse.json(TEAM_PAYLOAD)),
+      http.get("/api/tasks/assignees", () => HttpResponse.json(ASSIGNEES_PAYLOAD)),
       http.get("/api/animals", () =>
         HttpResponse.json({
           animals: [{ id: 7, tag_number: "G-007", name: "Radha" }],
@@ -1018,18 +1035,33 @@ describe("TasksPage new-duty dialog copy", () => {
     }
   });
 
-  it("labels a worker who holds no role as a plain worker", async () => {
+  // duties-03: the directory lists workers of a live role only (a role-less
+  // worker was "Sita (worker)"); a role, or a worker in a role, that cannot
+  // complete duties is offered greyed out with the reason.
+  it("greys out a role and a worker that cannot complete duties", async () => {
     const { user, dialog } = await openDialog();
-    const workerSelect = () => within(dialog).getByRole("combobox", { name: /assign to worker/i });
 
-    await pickOption(user, workerSelect(), "Sita (worker)");
+    await user.click(within(dialog).getByRole("combobox", { name: /assign to role/i }));
+    const auditor = await screen.findByRole("option", { name: /Auditor/ });
+    expect(auditor).toHaveAttribute("aria-disabled", "true");
+    expect(auditor).toHaveTextContent("This role cannot complete duties.");
+    expect(screen.getByRole("option", { name: "Vet" })).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await user.keyboard("{Escape}");
 
-    expect(workerSelect()).toHaveTextContent("Sita (worker)");
+    await user.click(within(dialog).getByRole("combobox", { name: /assign to worker/i }));
+    const anil = await screen.findByRole("option", { name: /Anil \(Auditor\)/ });
+    expect(anil).toHaveAttribute("aria-disabled", "true");
+    expect(screen.queryByRole("option", { name: /Sita/ })).not.toBeInTheDocument();
   });
 
   it("offers only the none option when the directory carries no roles", async () => {
     server.use(
-      http.get("/api/team", () => HttpResponse.json({ ...TEAM_PAYLOAD, roles: null })),
+      http.get("/api/tasks/assignees", () =>
+        HttpResponse.json({ roles: [], members: [], category_roles: {} }),
+      ),
     );
     const { user, dialog } = await openDialog();
 
@@ -1041,7 +1073,7 @@ describe("TasksPage new-duty dialog copy", () => {
   });
 
   it("explains an assignment lookup that never reached the server", async () => {
-    server.use(http.get("/api/team", () => HttpResponse.error()));
+    server.use(http.get("/api/tasks/assignees", () => HttpResponse.error()));
     const { dialog } = await openDialog();
 
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(

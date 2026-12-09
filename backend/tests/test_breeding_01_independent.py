@@ -1773,9 +1773,9 @@ async def test_a_held_kid_born_in_quarantine_holds_back_the_whole_release(
 
 
 # ---------------------------------------------------------------------------
-# 9. Round 4: the quarantine guards hold only for a dam who waits for her
-#    batch's release, the herd dam beside a bought batch keeps the pre-fix
-#    rules, and the kidding board says where every doe is
+# 9. Round 4: the quarantine guards hold only for a dam who waits for her own
+#    batch's release, a herd dam isolated beside a bought batch keeps the
+#    pre-fix rules, and the kidding board says where every doe is
 # ---------------------------------------------------------------------------
 async def release_duty_of(batch_id: int) -> Task:
     (duty,) = [task for task in await tasks_of_batch(batch_id) if task.category == "BUCKET_MOVE"]
@@ -1794,7 +1794,7 @@ async def test_a_herd_dam_isolated_beside_a_bought_batch_still_weans_her_kids(
     her, and the bought doe and her release are untouched."""
     owner = await owner_with_farm(client)
     batch_id, (arrival,) = await buy_batch(client, owner, today() - timedelta(days=10))
-    doe, _buck, breeding = await pregnant_doe(client, owner, "ISO-BESIDE", gestation_days=220)
+    doe, _buck, breeding = await pregnant_doe(client, owner, "R4-BESIDE", gestation_days=220)
     birth = await kid_on_ekd(client, owner, breeding)
     kid_ids = [json_int(kid["animal_id"]) for kid in json_objects(birth["kids"])]
     duty = await weaning_duty_of(json_int(breeding["id"]))
@@ -1816,12 +1816,12 @@ async def test_a_herd_dams_postpartum_skip_ignores_another_batchs_pending_releas
     client: httpx.AsyncClient,
 ) -> None:
     """A home-bred doe's only kid was stillborn; the owner isolates her in the
-    quarantine pen beside a bought batch that is still waiting for its
-    release. Her postpartum move to RESTING can be skipped, as before
-    breeding-01: the bought batch's release will never move her."""
+    quarantine pen beside a bought batch still waiting for its release. Her
+    postpartum move to RESTING can be skipped, as before breeding-01: the
+    bought batch's release will never move her."""
     owner = await owner_with_farm(client)
     batch_id, _arrivals = await buy_batch(client, owner, today() - timedelta(days=10))
-    doe, _buck, breeding = await pregnant_doe(client, owner, "ISO-BESIDE-2", gestation_days=170)
+    doe, _buck, breeding = await pregnant_doe(client, owner, "R4-BESIDE-2", gestation_days=170)
     await kid_on_ekd(client, owner, breeding, kids=[{"sex": "M", "status": "STILLBORN"}])
     (rest,) = [
         task
@@ -1847,7 +1847,7 @@ async def test_a_herd_dams_last_kid_death_beside_a_bought_batch_keeps_her_weanin
     stays and completes, leaving her where the owner put her (pre-fix)."""
     owner = await owner_with_farm(client)
     batch_id, _arrivals = await buy_batch(client, owner, today() - timedelta(days=10))
-    doe, _buck, breeding = await pregnant_doe(client, owner, "ISO-BESIDE-3", gestation_days=220)
+    doe, _buck, breeding = await pregnant_doe(client, owner, "R4-BESIDE-3", gestation_days=220)
     birth = await kid_on_ekd(client, owner, breeding, kids=[{"sex": "F"}])
     (kid_id,) = [json_int(kid["animal_id"]) for kid in json_objects(birth["kids"])]
     breeding_id = json_int(breeding["id"])
@@ -1925,12 +1925,12 @@ async def test_a_herd_doe_isolated_in_quarantine_is_moved_out_and_then_recorded(
     a bought batch's release pending in the same pen. The way forward works:
     the manager moves her out by hand and the pregnancy is recorded and
     placed by its gestation day. A bought doe of that batch is still offered
-    and recordable in quarantine."""
+    and recordable in quarantine, where she stays."""
     owner = await owner_with_farm(client)
     manager = await worker_headers(client, owner, "MANAGER", "manager-b01-r4@farm.in")
     bought = today() - timedelta(days=10)
     _batch_id, (arrival,) = await buy_batch(client, owner, bought)
-    doe = await make_doe(client, owner, tag="ISO-REC")
+    doe = await make_doe(client, owner, tag="R4-ISO-REC")
     doe_id = json_int(doe["id"])
     await move_to(client, owner, doe_id, "QUARANTINE", history_override=True)
 
@@ -1958,6 +1958,7 @@ async def test_a_herd_doe_isolated_in_quarantine_is_moved_out_and_then_recorded(
 
     arrival_body = await pregnancy(client, manager, arrival, bought - timedelta(days=60), bought)
     assert arrival_body["doe_current_bucket"] == "QUARANTINE"
+    assert await bucket_of(arrival) == "QUARANTINE"
 
 
 async def test_the_kidding_board_follows_the_doe_out_of_quarantine(
@@ -1998,3 +1999,40 @@ async def test_the_kidding_board_follows_the_doe_out_of_quarantine(
     assert done.status_code == 200, done.text
     assert await bucket_of(doe) == "PREGNANCY_LATE"
     assert await where_it_says() == ("PREGNANCY_LATE",) * 3
+
+
+async def test_kids_found_in_the_quarantine_pen_before_her_pregnancy_was_recorded_are_entered(
+    client: httpx.AsyncClient,
+) -> None:
+    """The most ordinary case of all: nobody knew the shandy doe was in kid
+    until the crew found twins beside her in the quarantine pen three days
+    ago. The manager records the pregnancy as confirmed on the day she was
+    bought (the earliest day the form allows), then the kidding on the day
+    the twins were found. Both are accepted; dam and twins stay in
+    quarantine, the board stops listing her, and the release takes all three
+    to RECOVERY together."""
+    owner = await owner_with_farm(client)
+    manager = await worker_headers(client, owner, "MANAGER", "manager-b01-r4b@farm.in")
+    bought = today() - timedelta(days=50)
+    batch_id, (dam, mate) = await buy_batch(client, owner, bought, count=2)
+    found = today() - timedelta(days=3)
+
+    body = await pregnancy(client, manager, dam, bought - timedelta(days=100), bought)
+    assert body["doe_current_bucket"] == "QUARANTINE"
+    kidded = await post_kidding(
+        client, manager, body["id"], date=iso(found), kids=[{"sex": "M"}, {"sex": "F"}]
+    )
+    assert kidded.status_code == 201, kidded.text
+    kid_ids = [kid.id for kid in await children_of(dam)]
+    assert len(kid_ids) == 2
+    assert {await bucket_of(animal_id) for animal_id in (dam, *kid_ids)} == {"QUARANTINE"}
+    board = await client.get("/api/kidding", headers=manager)
+    assert board.status_code == 200, board.text
+    listed = json_objects(board.json()["upcoming"]) + json_objects(board.json()["overdue"])
+    assert [row for row in listed if row["id"] == body["id"]] == []
+
+    release_id = await work_protocol(client, owner, batch_id)
+    done = await client.post(f"/api/tasks/{release_id}/complete", headers=owner)
+    assert done.status_code == 200, done.text
+    assert {await bucket_of(animal_id) for animal_id in (dam, *kid_ids)} == {"RECOVERY"}
+    assert await bucket_of(mate) == "FOUNDATION"

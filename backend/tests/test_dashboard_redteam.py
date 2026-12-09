@@ -175,13 +175,14 @@ async def test_withheld_section_totals_are_null_not_zero(client: httpx.AsyncClie
     # The gates are the section permissions themselves. The cleaner preset
     # holds tasks.view, so its task totals stay factual ints (the duty above
     # is owner-visible only), while the sections it lacks the gate for stay
-    # null.
+    # null. Ultrasounds due is a farm-wide breeding section behind
+    # breeding.view (ui-bug-07), like kiddings due, not a task-board read.
     cleaner_role = await preset_role_id(client, owner, "CLEANER")
     cleaner = await worker_headers(client, owner, cleaner_role, "kl4-cleaner@farm.in")
     cleaner_dash = await get_dashboard(client, cleaner)
     assert cleaner_dash["todays_tasks_total"] == 0
     assert cleaner_dash["overdue_tasks_total"] == 0
-    assert cleaner_dash["ultrasounds_due_total"] == 0
+    assert cleaner_dash["ultrasounds_due_total"] is None
     assert cleaner_dash["kiddings_due_total"] is None
     assert cleaner_dash["suggestions_total"] is None
 

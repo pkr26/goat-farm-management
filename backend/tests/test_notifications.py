@@ -1080,7 +1080,7 @@ async def test_feed_reorder_daily_alerts_under_reorder_items(client: httpx.Async
         sent = await feed_reorder_daily(db, settings, provider, farm, now_local=midday(farm))
 
     assert sent == 1
-    assert "1 feed items below reorder level (Maize)" in provider.sent[0][1]
+    assert "1 feed item below its alert level (Maize)" in provider.sent[0][1]
 
 
 async def test_overdue_critical_sweep_alerts_three_day_old_duties(

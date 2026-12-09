@@ -17,6 +17,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import type { AnimalOut, HealthEventOut, TaskOut, AnimalOutCurrentBucket} from "@/api/generated/models";
 import { SCHEDULE_TEMPLATES, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { chooseEventType } from "@/test/explicit-choices";
 import { farmToday } from "@/lib/format";
 
 import HealthPage from "./page";
@@ -291,7 +292,10 @@ describe("HealthPage wire contracts and closed-control labels", () => {
     const user = userEvent.setup();
     await renderLoaded();
     await user.click(screen.getByRole("button", { name: "Add event" }));
-    return { user, dialog: await screen.findByRole("dialog") };
+    const dialog = await screen.findByRole("dialog");
+    // breeding-04: the record type is chosen (Vaccination was the old default).
+    await chooseEventType(user, dialog);
+    return { user, dialog };
   }
 
   // ---------- event-log request window ----------

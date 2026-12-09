@@ -23,6 +23,7 @@ import { toast } from "@/lib/toast";
 import { LANGUAGE_STORAGE_KEY, LanguageProvider } from "@/lib/i18n";
 import { ALL_PERMISSIONS, permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { scoped } from "@/test/toast-scope";
 
 import InventoryPage from "./page";
 
@@ -305,7 +306,7 @@ describe("the Alert level dialog", () => {
     // A retry from the same dialog goes through.
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save level" }));
     await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith("Dry jowar stover: alert below 35.0 kg."),
+      expect(toast.success).toHaveBeenCalledWith("Dry jowar stover: alert below 35.0 kg.", scoped("inventory:reorder")),
     );
     expect(patches.map((patch) => patch.body)).toEqual([
       { reorder_level: 35 },

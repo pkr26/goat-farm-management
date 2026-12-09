@@ -23,9 +23,11 @@
  * Core terms are pinned by te-glossary.ts and glossary.test.ts (frontend-03):
  * pen దొడ్డి / దొడ్లు (provisional until the crew word test; never పెంట, a
  * dung heap, బకెట్ or పెన్), herd మంద (మందం is thickness), heat ఎద, medicine
- * withdrawal మందు అవశేష కాలం, duty పని / పనులు (not విధి), dip ముంచడం, and
- * ఫారం for the farm only: a form is an action, 'వివరాలు నమోదు చేయండి'.
- * Each sidebar label equals the title of the page it opens.
+ * withdrawal మందు అవశేష కాలం, duty పని / పనులు (not విధి), dip ముంచడం,
+ * deworming నులిపురుగుల మందు (provisional until the crew word test; never
+ * పురుగుల మందు, insecticide), and ఫారం for the farm only: a form is an
+ * action, 'వివరాలు నమోదు చేయండి'. Each sidebar label equals the title of the
+ * page it opens.
  */
 
 import type { MessageKey } from "./en";
@@ -46,6 +48,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "theme.toLight": "లైట్ థీమ్‌కు మారు",
   "theme.toDark": "డార్క్ థీమ్‌కు మారు",
   "common.close": "మూసివేయి",
+  "common.notifications": "నోటిఫికేషన్లు",
   "common.yes": "అవును",
   "common.no": "కాదు",
   "common.areYouSure": "మీరు ఖచ్చితంగా చేయాలనుకుంటున్నారా?",
@@ -74,7 +77,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "pagination.next": "ముందుకు",
   "pagination.ariaLabel": "{label} పుటల మార్పు",
   "pagination.records": "నమోదులు",
-  "pagination.showing": "{total} {label}లో {first}–{last} చూపుతున్నాం",
+  "pagination.showing": "{label}: మొత్తం {total}, {first}–{last} చూపుతున్నాం",
   "nav.farmSwitcherLabel": "ఫారం మార్చు — ప్రస్తుతం: {farm}",
 
   // ---------- app shell sidebar ----------
@@ -245,7 +248,9 @@ const te: Partial<Record<MessageKey, string>> = {
   "tasks.daysLate": "({days} రోజులు ఆలస్యం)",
   "tasks.sentBack": "తిరిగి పంపబడింది: {note}",
   "tasks.skipReasonLabel": "కారణం: {reason}",
-  "tasks.feedStockAutoClosed": "యాప్ దీన్ని మూసేసింది: నిల్వ హెచ్చరిక స్థాయి కంటే ఎక్కువ ఉంది",
+  "tasks.feedStockAutoClosed": "యాప్ దీన్ని మూసేసింది: ఇప్పుడు ఏ రకమూ హెచ్చరిక స్థాయి కంటే తక్కువ లేదు",
+  "tasks.feedStockAutoClosedLevel":
+    "హెచ్చరిక స్థాయిని మార్చినందుకు లేదా ఆపినందుకు యాప్ దీన్ని మూసేసింది — కొనడం ఆపే ముందు నిల్వ చూడండి",
   "tasks.viaRole": "{role} ద్వారా",
   "tasks.awaitingMarker": "వేచివుంది",
   "tasks.by": "{name} చేత",
@@ -287,17 +292,22 @@ const te: Partial<Record<MessageKey, string>> = {
   "tasks.recurConfirm.confirm": "పనిని పూర్తి చేయండి",
   "tasks.recurConfirm.invalid":
     "పునరావృత వివరాలు అందుబాటులో లేవు. ఈ పనిని పూర్తి చేయడానికి ముందు బోర్డును రిఫ్రెష్ చేయండి.",
+  "tasks.recurConfirm.reworkBody":
+    "ఈ పనిని మళ్లీ చేయమని తిరిగి పంపారు. మళ్లీ పూర్తి చేసినా తర్వాతి పనుల తేదీలు మారవు.",
+  "tasks.recurConfirm.verifyNote":
+    "ఈ శుభ్రం చేసే పనిని సూపర్‌వైజర్ తర్వాత తనిఖీ చేస్తారు; ఆ తనిఖీ వల్ల తర్వాతి పని తేదీ మారదు.",
 
   "tasks.toast.completed": "పని పూర్తయింది.",
   "tasks.toast.skipped": "పని వదిలివేయబడింది.",
   "tasks.toast.verified": "పని ధృవీకరించబడింది.",
   "tasks.toast.sentBack": "పని తిరిగి పంపబడింది.",
   "tasks.toast.created": "పని సృష్టించబడింది.",
+  "tasks.toast.createdFor": "{assignee} కోసం పని సృష్టించబడింది.",
   "tasks.newDuty": "కొత్త పని",
 
   // New-duty dialog.
   "tasks.form.intro":
-    "పాత్రకు (ఆ పాత్ర ఉన్న ప్రతి ఒక్కరూ చూస్తారు) లేదా ఒక నిర్దిష్ట కార్మికుడికి అప్పగించండి. రోజువారీ శుభ్రం లాంటి పునరావృత పనుల కోసం \"ప్రతి ఎన్ని రోజులకు\" సెట్ చేయండి — ఒకటి పూర్తయితే తర్వాతది షెడ్యూల్ అవుతుంది.",
+    "పాత్రకు (ఆ పాత్ర ఉన్న ప్రతి ఒక్కరూ చూస్తారు) లేదా ఒక నిర్దిష్ట కార్మికుడికి అప్పగించండి; వర్గాన్ని బట్టి మామూలుగా చేసే పాత్ర ముందే ఎంచుకోబడుతుంది, కావాలంటే మార్చవచ్చు. రోజువారీ శుభ్రం లాంటి పునరావృత పనుల కోసం \"ప్రతి ఎన్ని రోజులకు\" సెట్ చేయండి — ఒకటి పూర్తయితే తర్వాతది షెడ్యూల్ అవుతుంది.",
   "tasks.form.titleLabel": "శీర్షిక *",
   "tasks.form.titlePlaceholder": "ఉదా: సంతానోత్పత్తి దొడ్డిలో నీళ్ల తొట్లు శుభ్రం చేయడం",
   "tasks.form.titleRequired": "శీర్షిక అవసరం",
@@ -322,8 +332,9 @@ const te: Partial<Record<MessageKey, string>> = {
   "tasks.form.retryAssignments": "కేటాయింపులను మళ్లీ ప్రయత్నించు",
   "tasks.form.assignToRole": "పాత్రకు అప్పగించు",
   "tasks.form.assignToWorker": "లేదా కార్మికుడికి అప్పగించు",
-  "tasks.form.workerFallback": "కార్మికుడు",
-  "tasks.form.noTeamAccess": "మీకు బృందం యాక్సెస్ లేదు — ఈ పని ఎవరికీ అప్పగించకుండా సృష్టించబడుతుంది.",
+  "tasks.form.assignmentRequired": "ఈ పనికి ఒక పాత్ర లేదా కార్మికుడిని ఎంచుకోండి.",
+  "tasks.form.ownerOnlyNote": "ఈ పని మీకు మాత్రమే కనిపిస్తుంది. ఏ టాబ్లెట్‌కూ వెళ్లదు.",
+  "tasks.form.cannotComplete": "ఈ పాత్ర పనులను పూర్తి చేయలేదు.",
   "tasks.form.createErrorSuffix": "పని వివరాలను సరిచూసి, మళ్లీ ప్రయత్నించండి.",
   "tasks.form.creating": "సృష్టిస్తోంది…",
   "tasks.form.retryCreate": "సృష్టింపును మళ్లీ ప్రయత్నించు",
@@ -349,6 +360,8 @@ const te: Partial<Record<MessageKey, string>> = {
     "తల్లి దగ్గర ఉన్న పిల్లలకు ఇది వర్తించదు: వాటి క్రీప్ దాణా వయసు ప్రకారమే పెరుగుతుంది.",
   "feeding.ration.scopeBuck":
     "మేకపోతులకు ఈ మోతాదు మీద సంభోగ కాలం అదనపు {kg} కిలో దాణా కలుపుతారు.",
+  "feeding.ration.scopeAmountClass":
+    "ఇక్కడ పాలిచ్చే, చివరి దశ చూడి మేకలకు ఇది మారదు: వాటికి వాటి సొంత దొడ్డి మోతాదు ({pens}) ఇస్తారు; అది ఆ దొడ్డి రోజువారీ మేతలోనే మారుతుంది.",
   "feeding.ration.statusAutomatic":
     "ఇప్పుడు ఆటోమేటిక్: ఈ దొడ్డికి ఉన్న మామూలు మోతాదు, పొడి పదార్థం లెక్కతో. ఇక్కడ బరువు తూచిన పెద్ద మేక గానీ పాలు మానిన పిల్ల గానీ ఇంకా లేదు.",
   "feeding.ration.statusAutomaticWeighed":
@@ -481,10 +494,16 @@ const te: Partial<Record<MessageKey, string>> = {
 
   // ---------- generated duty titles (taskGen) ----------
   "taskGen.pregnancy_check": "గర్భ పరీక్ష: {tag} (జత {breeding_date})",
+  "taskGen.pregnancy_recheck":
+    "గర్భ పరీక్ష మళ్లీ: {tag} (జత {breeding_date}; మునుపటి స్కాన్‌లో ఖచ్చితంగా తెలియలేదు)",
   "taskGen.return_to_heat_watch":
     "మళ్లీ ఎదకు వస్తుందేమో గమనించండి: {tag} — జత అయిన తర్వాత 18–21 రోజుల్లో; మళ్లీ ఎదకు వచ్చి మేకపోతును ఎక్కనిస్తే జత విఫలమైంది; చూసినది వెంటనే నమోదు చేయండి",
   "taskGen.pre_kidding_vaccine": "ప్రసూతికి ముందు ET+TT టీకా: {tag}",
   "taskGen.pre_kidding_vaccine_booster": "ప్రసూతికి ముందు ET+TT టీకా బూస్టర్: {tag}",
+  "taskGen.pre_kidding_vaccine_batch_et": " (దీని బ్యాచ్ ET + ధనుర్వాతం టీకా {date} న ఉంది: ఒక్క మోతాదే వేయండి)",
+  "taskGen.pre_kidding_vaccine_recent_et": " ({date} న ET వేశారు: ముందు పశువైద్యుడిని అడగండి)",
+  "taskGen.et_repeat_vet_check":
+    "పశువైద్యుడు చూడాలి: {tag}కు {other_date} న ET వేసిన 14 రోజుల లోపే, {dose_date} న పశువైద్యుడు చెప్పకుండా మరో ET మోతాదు వేశారు",
   "taskGen.move_to_delivery": "{tag} ను {bucket} దొడ్డికి మార్చండి (సుమారు 2 వారాల్లో ప్రసవం)",
   "taskGen.move_to_pregnancy_late":
     "{tag} ను {bucket} దొడ్డికి మార్చండి (గర్భం 100వ రోజు — దాణా పెంపు)",
@@ -546,6 +565,7 @@ const te: Partial<Record<MessageKey, string>> = {
     "రోజు 0–1: రాక పరీక్ష — నీరు తగ్గడం (చర్మం/చిగుళ్లు), గాయాలు, కుంటి నడక, జ్వరం; అనారోగ్య మేకలను వెంటనే విడదీయండి; క్వారంటైన్ మేకల పనులు మిగతా అన్ని మేకల తర్వాత చివర్లో చేయండి (వాటికే వేరు బూట్లు/పనిముట్లు)",
   "taskGen.quarantine_rest":
     "రోజులు 1–3: విశ్రాంతి, ఎలక్ట్రోలైట్/బెల్లం నీళ్లు, ఎండు మేత మాత్రమే — దాణా/ధాన్యం అస్సలు పెట్టకండి",
+  "taskGen.quarantine_rest_late_pregnant": " — చివరి దశ చూడి: {tags}; దాణా గురించి పశువైద్యుడిని అడగండి",
   "taskGen.quarantine_deworm": "రోజు 4: నులిపురుగుల మందు — ఆల్బెండజోల్/క్లోసాంటెల్ నోటి ద్వారా + ఇవెర్మెక్టిన్ ఇంజెక్షన్ చర్మం కింద",
   "taskGen.quarantine_liver_tonic": "రోజులు 5–9: నీటిలో లివర్ టానిక్ + విటమిన్ AD3E ఇంజెక్షన్",
   "taskGen.quarantine_ppr_vaccine": "రోజు 10: PPR టీకా (లైవ్ వైరల్, చర్మం కింద)",
@@ -555,7 +575,11 @@ const te: Partial<Record<MessageKey, string>> = {
   "taskGen.quarantine_goat_pox_vaccine": "రోజు 30: మేకల మశూచి (గోట్ పాక్స్) టీకా (లైవ్ వైరల్, చర్మం కింద)",
   "taskGen.quarantine_prerelease_review": "రోజు 30: విడుదలకు ముందు మళ్లీ మల పరీక్ష + క్లినికల్ సమీక్ష",
   "taskGen.quarantine_fmd_vaccine": "రోజు 40: FMD టీకా (నిష్క్రియ రకం, చర్మం కింద)",
-  "taskGen.quarantine_release": "రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → {bucket} కు విడుదల",
+  "taskGen.quarantine_release": "రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → {bucket} దొడ్డికి విడుదల",
+  "taskGen.quarantine_release_males": "రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → మగ పిల్లల దొడ్డికి విడుదల",
+  "taskGen.quarantine_release_mixed":
+    "రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → ఆడ మేకలు {female_bucket} దొడ్డికి, మగ మేకలు {male_bucket} దొడ్డికి విడుదల",
+  "taskGen.quarantine_release_exceptions": "; ఇవి తప్ప: {list}",
   "taskGen.month.1": "జనవరి",
   "taskGen.month.2": "ఫిబ్రవరి",
   "taskGen.month.3": "మార్చి",
@@ -692,6 +716,10 @@ const te: Partial<Record<MessageKey, string>> = {
     "{count} మేకలకు నమోదు సేవ్ అయింది. ఈ రౌండ్ లిస్టులో {bucket} దొడ్డిలో ఇంకా కొన్ని మేకలకు {component} ఇవ్వాలి: తర్వాతి విడతను సమీక్షించండి.",
   "health.form.chunkCostCleared":
     "ఖర్చు స్థలాన్ని ఖాళీ చేశాం: తర్వాతి విడతకు అయిన ఖర్చు మాత్రమే రాయండి; లేకపోతే ఇప్పటికే సేవ్ అయిన ఖర్చు రెండుసార్లు లెక్కలో పడుతుంది.",
+  // hfu-12: both await the owner's native-speaker review.
+  "health.form.chunkPenFinished":
+    "ఈ రౌండ్ లిస్టులో {bucket} దొడ్డిలో ఇంకా {component} ఇవ్వాల్సిన మేక ఏదీ లేదు: ఈ దొడ్డికి అది పూర్తయింది.",
+  "health.form.roundAlreadyFinished": "ఈ దొడ్డి రౌండ్ ఇప్పటికే పూర్తయింది.",
   "health.form.penSetProgress":
     "{bucket} దొడ్డిలో {date} న ఇంకా {product} నమోదు కాని {total} మేకల్లో {count} మేకలు ఈ విడతలో ఉన్నాయి. ఈ విడతను నమోదు చేసి, తర్వాత మిగతా మేకలను సమీక్షించండి.",
   "health.form.penSetProgressOpen":
@@ -704,16 +732,44 @@ const te: Partial<Record<MessageKey, string>> = {
     "ఇక్కడ {count} మేకకు {date} న {product} ఇప్పటికే నమోదైంది; దాన్ని ఈ లిస్టులో చేర్చలేదు.",
   "health.form.alreadyRecordedLeftOutOpen":
     "ఇక్కడ {date} న {product} ఇప్పటికే నమోదైన మేకలను ఈ లిస్టులో చేర్చలేదు.",
+  "health.form.recentDoseWarning":
+    "వీటిలో {count} మేకలకు {date} న {product} ఇప్పటికే నమోదైంది. ఆ చికిత్స పూర్తి చేస్తుంటే, తేదీని {date} గా మార్చండి. పశువైద్యుడు మళ్లీ వేయమంటేనే మళ్లీ వేయండి.",
+  "health.form.recentDoseWarningOne":
+    "వీటిలో {count} మేకకు {date} న {product} ఇప్పటికే నమోదైంది. ఆ చికిత్స పూర్తి చేస్తుంటే, తేదీని {date} గా మార్చండి. పశువైద్యుడు మళ్లీ వేయమంటేనే మళ్లీ వేయండి.",
+  "health.form.recentDoseRow": "{date} న {product} వేశారు",
+  "health.form.useRecentDate": "{date} తేదీ వాడండి",
+  "health.form.useRecentDateHint":
+    "అప్పుడు ఈ విడత {date} తేదీతో నమోదవుతుంది. ఈ రోజు వేస్తుంటే, మందు అవశేష కాలం ముగిసే తేదీని {date} నుంచి కాదు, ఈ రోజు నుంచి లెక్కించండి.",
+  "health.form.recentDoseAck": "పశువైద్యుడు మళ్లీ వేయమన్నారు (లేదా కోర్సులో తర్వాతి మోతాదు)",
+  "health.form.otherProductSameDay":
+    "వీటిలో {count} మేకలకు {date} న {other} నమోదై ఉంది. అదే మందు అయితే, ఆ పేరునే టైప్ చేయండి; అప్పుడు అవి లిస్టు నుండి తప్పుకుంటాయి.",
+  "health.form.otherProductSameDayOne":
+    "వీటిలో {count} మేకకు {date} న {other} నమోదై ఉంది. అదే మందు అయితే, ఆ పేరునే టైప్ చేయండి; అప్పుడు అది లిస్టు నుండి తప్పుకుంటుంది.",
+  "health.form.nothingLeft":
+    "నమోదు చేయాల్సింది ఏమీ లేదు: ఇక్కడి ప్రతి మేకకు {date} న {product} ఇప్పటికే నమోదైంది.",
   "health.form.alreadyDosedLeftOut": "{tag} కు {date} న ఇప్పటికే {component} వేశారు: ఈ నమోదులో చేర్చలేదు.",
   "health.form.alreadyDosedMarked":
     "{tag} కు {date} న ఇప్పటికే {component} వేశారు; ఈ పని ధనుర్వాతం టీకా కూడా వేస్తుంది. వేసే ముందు పశువైద్యుడిని అడగండి.",
   "health.form.alreadyDosedAll":
     "ఈ బ్యాచ్‌లోని ప్రతి మేకకు ఇప్పటికే {component} వేశారు. నిర్ధారిస్తే కొత్త నమోదు లేకుండానే ఈ పని ముగుస్తుంది; ఖర్చు ఖాళీగా వదలండి.",
   "health.form.closeDutyAlreadyDosed": "ఈ పనిని ముగించండి",
+  "health.form.closeSavesNothing": "కింద రాసినది ఏదీ సేవ్ కాదు: ఇది పనిని మూసివేస్తుంది మాత్రమే.",
+  "health.form.etRepeatAck": "పశువైద్యుడు మరో ET మోతాదు వేయమన్నారు",
+  "health.form.etRepeatGiven": "ఇప్పటికే వేశారు, పశువైద్యుడు చెప్పలేదు: నమోదు చేసి పశువైద్యుడిని చూడమనండి",
+  "health.review.pregnantNoBenzimidazole":
+    "చూడి ({day}వ రోజు): ఆల్బెండజోల్ వద్దు. క్లోసాంటెల్ వాడండి, లేదా పశువైద్యుడిని అడగండి.",
+  "health.review.pregnantLiveVaccine": "చూడి ({day}వ రోజు): ఈ లైవ్ టీకా వేసే ముందు పశువైద్యుడిని అడగండి.",
+  "health.review.preKiddingEtOverlap":
+    "చూడి: దీనికి ప్రసూతికి ముందు ET+TT టీకా {date} న ఉంది. ఒక్క ET మోతాదే వేయండి, ఒక్కసారే నమోదు చేయండి; ఏది వేయాలో పశువైద్యుడిని అడగండి.",
+  "health.review.hadPreKiddingEt": "{date} న ప్రసూతికి ముందు ET+TT వేశారు",
+  "health.review.recentEt": "{date} న ET మోతాదు వేశారు: పశువైద్యుడు చెప్పకపోతే మరో ET మోతాదు వేయవద్దు.",
   "health.form.includeSameDayRepeats": "వాటినీ చేర్చండి: ఇది అదే రోజు రెండో మోతాదు",
   "health.form.dateLabel": "తేదీ (ఖాళీ ఉంటే ఈ రోజు)",
   "health.form.typeLabel": "రకం",
+  "health.form.typePlaceholder": "రకం ఎంచుకోండి",
+  "health.form.typeRequired": "నమోదు రకాన్ని ఎంచుకోండి.",
   "health.form.productNameLabel": "మందు పేరు",
+  "health.form.productOrCheck": "మందు లేదా పరీక్ష పేరు",
   "health.form.productNamePlaceholder": "ఉదా: PPR టీకా",
   "health.form.diseaseTargetLabel": "లక్ష్య వ్యాధి",
   "health.form.doseLabel": "మోతాదు",
@@ -733,7 +789,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "health.form.nextDueShortConfirm": "ఈ తేదీని పశువైద్యుడే చెప్పారు",
   "health.form.givenBeforePurchase": "ఈ మేకను కొనక ముందే వేశారు (అమ్మకందారు రికార్డు)",
   "health.form.givenBeforePurchaseHint":
-    "అమ్మకందారు కార్డు లేదా పశువైద్యుడు నిర్ధారించిన మోతాదుకే దీన్ని వాడండి, ఆధారాన్ని గమనికలో రాయండి. ఇది నిజమైన మోతాదుగా లెక్కకు వస్తుంది: రౌండ్లు దాన్ని మళ్లీ అడగవు.",
+    "అమ్మకందారు కార్డు లేదా పశువైద్యుడు నిర్ధారించిన మోతాదుకే దీన్ని వాడండి, ఆధారాన్ని గమనికలో రాయండి. ఫారంలో వేసిన మోతాదులాగే ప్రతి రౌండ్ తన నియమం ప్రకారం దీన్ని లెక్కిస్తుంది: చాలా చిన్న వయసులో వేసినా, ఇటీవలిది కాకపోయినా రౌండ్ మళ్లీ అడుగుతుంది.",
   "health.form.loadingDuties": "లింక్ చేసిన పనులు లోడ్ అవుతున్నాయి…",
   "health.form.dutiesLoadFailed": "లింక్ చేసిన పనులు లోడ్ కాలేదు.",
   "health.form.retryDuties": "లింక్ చేసిన పనులను మళ్లీ ప్రయత్నించు",
@@ -804,7 +860,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "health.validation.productForPenSets":
     "మందు పేరు రాయండి: 250 కంటే ఎక్కువ మేకలు ఉన్న దొడ్డిలో నమోదును విడతలుగా చేస్తారు, విడతలను మందు పేరుతోనే గుర్తిస్తారు.",
   "health.validation.beforePurchaseOnlyDose":
-    "కొనక ముందు వేసిన మోతాదును ఖర్చు, మందు అవశేష కాలం తేదీ, అనుమానిత వ్యాధి నమోదు లేకుండానే సేవ్ చేస్తాం. వాటిని తీసేయండి, లేదా పెట్టెలో టిక్ తీసేయండి.",
+    "అమ్మకందారు వేసిన మోతాదును ఖర్చు, అనుమానిత వ్యాధి నమోదు లేకుండానే సేవ్ చేస్తాం. ఈ మోతాదు ఫారంలో వేసినదైతే, పెట్టెలో టిక్ తీసేయండి.",
   "health.validation.repeatPenTooLarge":
     "అదే రోజు రెండో మోతాదును ఒక దొడ్డిలో ఒకేసారి 250 మేకలకు మాత్రమే నమోదు చేయవచ్చు; ఈ దొడ్డిలో అంతకంటే ఎక్కువ మేకలు ఉన్నాయి. రెండో మోతాదును ఒక్కో మేకకు విడిగా (ఒకే మేక) నమోదు చేయండి.",
 
@@ -896,6 +952,8 @@ const te: Partial<Record<MessageKey, string>> = {
   "feeding.fattening": "కొవ్వు పెంపు",
   "feeding.rotationNote":
     "{resting} 10వ రోజున {maintenance} → {flush} కు మారుతుంది; {maleKids} 91వ రోజున {frameBuilder} → {fattening} కు.",
+  "feeding.rotationNoteStepUp":
+    "3 నెలలు దాటిన మగ మేక {maleKids}కి కొత్తగా వస్తే, అక్కడ మొదటి 14 రోజులు {frameBuilder} దాణా, తర్వాత {fattening} దాణా.",
 
   // ---------- animal phenotype ----------
   "animals.coatColor": "వెంట్రుకల రంగు",
@@ -907,6 +965,13 @@ const te: Partial<Record<MessageKey, string>> = {
   "animals.horned": "కొమ్ములు",
   "animals.editPhenotype": "లక్షణాలు సవరించండి",
   "animals.phenotypeSaved": "లక్షణాలు సేవ్ అయ్యాయి.",
+  // decision-7-extras: సంతానోత్పత్తికి ఉంచిన మగ మేకను అమ్మకానికి సూచించరు.
+  "animals.retainAsSire.badge": "సంతానోత్పత్తికి ఉంచినది",
+  "animals.retainAsSire.keep": "సంతానోత్పత్తికి ఉంచండి",
+  "animals.retainAsSire.stop": "సంతానోత్పత్తికి ఉంచడం ఆపండి",
+  "animals.retainAsSire.keepBody":
+    "{tag}ను అమ్మకానికి సూచించడం యాప్ ఆపుతుంది. 12 నెలల వయసు, 25 కిలోల బరువు వచ్చినప్పుడు సంతానోత్పత్తి దొడ్డికి మార్చండి; డాష్‌బోర్డ్ గుర్తు చేస్తుంది.",
+  "animals.retainAsSire.stopBody": "{tag}ను మళ్లీ అమ్మకానికి సూచించవచ్చు.",
   "animals.notRecorded": "నమోదు లేదు",
   "common.unknown": "తెలియదు",
   "charts.distribution": "పంపిణీ: {items}",
@@ -914,15 +979,15 @@ const te: Partial<Record<MessageKey, string>> = {
   // ---------- animals list page chrome ----------
   "animals.pageTitle": "మేకలు",
   "animals.pageDescription":
-    "మీ మంద ఒక్క చూపులో — దొడ్డి, లింగం లేదా స్థితి ప్రకారం వడపోండి, లేదా ట్యాగ్‌తో వెతకండి.",
+    "మీ మంద ఒక్క చూపులో — దొడ్డి, లింగం లేదా స్థితి ప్రకారం వడపోండి, లేదా ట్యాగ్ లేదా పేరుతో వెతకండి.",
   "animals.filter.allBuckets": "అన్ని దొడ్లు",
   "animals.filter.allStatuses": "అన్ని స్థితులు",
   "animals.filter.bothSexes": "రెండు లింగాలు",
-  "animals.filter.searchPlaceholder": "ట్యాగ్‌తో వెతకండి…",
+  "animals.filter.searchPlaceholder": "ట్యాగ్ లేదా పేరు వెతకండి…",
   "animals.empty.filteredTitle": "ఈ ఫిల్టర్‌లకు సరిపోయే మేకలు లేవు.",
   "animals.empty.filteredDescription": "ఫిల్టర్‌లను తుడిచివేసి చూడండి.",
   "animals.empty.clearFilters": "ఫిల్టర్‌లు తుడిచివేయి",
-  "animals.empty.noneTitle": "ఇంకా మేకలు లేవు",
+  "animals.empty.noneActive": "ఇప్పుడు ఫారంలో మేకలు లేవు",
   "animals.empty.noneDescription": "మంద రిజిస్టర్ మొదలుపెట్టడానికి మొదటి మేకను చేర్చండి.",
   "animals.empty.addAnimal": "మేక చేర్చు",
 
@@ -1587,6 +1652,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "worker.empty.description": "ఈ రోజు మీ కోసం ఏమీ పెండింగ్ లేదు. మంచి పని!",
   "worker.loadFailed.title": "పనులు లోడ్ కాలేదు",
   "worker.loadFailed.description": "ఇది ఖాళీ జాబితా కాదు. సిగ్నల్ చూసి మళ్ళీ ప్రయత్నించు నొక్కండి.",
+  "worker.loadFailed.server": "సర్వర్ లోపం చూపింది. మళ్ళీ ప్రయత్నించు నొక్కండి; ఇలాగే జరిగితే మేనేజర్‌కు చెప్పండి.",
   "worker.complete": "పూర్తయింది",
   "worker.skip": "వదిలేయి",
   "worker.openForm": "వివరాలు నమోదు చేయండి",
@@ -1596,6 +1662,9 @@ const te: Partial<Record<MessageKey, string>> = {
   "worker.offlineDraftSaved": "డ్రాఫ్ట్ సేవ్ అయింది — పంపే ముందు ఇదే కార్మికుడిగా లాగిన్ అయి సమీక్షించి నిర్ధారించండి.",
   "worker.queueFull": "సేవ్ చేసిన పనులు చాలా ఉన్నాయి — మళ్లీ కనెక్ట్ అయ్యాక ఇంకా సేవ్ చేయండి.",
   "worker.genericError": "ఏదో తప్పు జరిగింది.",
+  "worker.unknownError": "నమోదు కాలేదు — మేనేజర్‌కు చెప్పండి ({code})",
+  "worker.weighingNeedsWeights":
+    "ఈ రౌండ్‌కు ఇంకా బరువులు నమోదు కాలేదు. బరువుల కాగితాన్ని మేనేజర్‌కు ఇవ్వండి; బరువులు నమోదు అయిన తర్వాత మళ్లీ ‘పూర్తయింది’ నొక్కండి. ఎవరూ తూకం వేయలేకపోతే, మేనేజర్‌కు చెప్పండి.",
   "worker.staleBoard": "పనులను రిఫ్రెష్ చేయలేకపోయాం. {date}కి చివరిసారి తనిఖీ చేసిన బోర్డు చూపిస్తున్నాం. చర్యలు అందుబాటులో ఉంటాయి; సర్వర్‌తో సరిపోల్చడానికి ఈ టాబ్లెట్‌లో సేవ్ అవుతాయి.",
   "worker.staleActionSuffix": "చివరిసారి తనిఖీ చేసిన బోర్డుకు సేవ్ చేయబడుతుంది",
   "worker.dutyDiscarded": "షిఫ్ట్ లేదా ఫారం మారింది — ఈ సేవ్ చేసిన పని పంపబడలేదు.",
@@ -1678,17 +1747,54 @@ const te: Partial<Record<MessageKey, string>> = {
   "serverErrors.lifecycleConflict": "ఈ చర్య ప్రస్తుత స్థితికి సరిపోదు — రిఫ్రెష్ చేసి మళ్లీ ప్రయత్నించండి.",
   "serverErrors.quotaExceeded": "ఈ ఫారం యొక్క పరిమితి నిండింది — ముందు ఉన్న అంశాలను పూర్తి చేయండి లేదా తొలగించండి.",
   "serverErrors.staleState": "ఇది ఇతర చోట మారింది — తాజా వెర్షన్‌ను రీలోడ్ చేసి మళ్లీ ప్రయత్నించండి.",
+  // frontend-02: a refusal's reason code with its parameters
+  // (lib/server-error-phrases.ts reasonSentence).
+  "serverErrors.withdrawal": "అమ్మకం లేదా తొలగింపు నిలిపివేయబడింది: మందు అవశేష కాలం {until} వరకు.",
+  "serverErrors.movementRestricted": "కదలిక నిషేధం ఉంది. ముందుగా ఆరోగ్య అనుమతి నమోదు చేయండి.",
+  "serverErrors.inQuarantine":
+    "ఈ మేక {release_date} వరకు క్వారంటైన్‌లో ఉంది; బ్యాచ్ విడుదల పని ద్వారానే బయటకు వస్తుంది.",
+  "serverErrors.inQuarantinePen":
+    "ఈ మేక ఇంకా క్వారంటైన్ దొడ్డిలో ఉంది, కాబట్టి అమ్మలేరు. ముందుగా దాన్ని క్వారంటైన్ నుండి బయటకు మార్చండి.",
+  "serverErrors.notPregnant":
+    "ఈ ఆడ మేకకు ప్రస్తుతం గర్భం లేదు, కాబట్టి గర్భిణీ దొడ్డికి మార్చలేరు.",
+  "serverErrors.illegalMove": "{from} నుండి {to}కి మార్చలేరు. అనుమతించినవి: {allowed}.",
+  "serverErrors.illegalMoveNoneAllowed":
+    "{from} నుండి {to}కి మార్చలేరు. {from} నుండి చేతితో మార్చగలిగే దొడ్డి ఏదీ లేదు.",
+  "serverErrors.feedShortage":
+    "{mix} {available} కిలోలు మాత్రమే కలిపి ఉంది; దీనికి {needed} కిలోలు కావాలి. ముందుగా ఇంకా కలపండి.",
+  "serverErrors.ownerDeleteBlocked":
+    "మీరు ఫారం యజమాని, కాబట్టి ఈ ఖాతాను తొలగించలేరు. ముందుగా పాస్‌వర్డ్‌తో ప్రవేశించే క్రియాశీల సభ్యునికి ఫారం యాజమాన్యం బదిలీ చేయండి (బృందం పేజీ).",
   "serverErrors.nextDueShortGap":
     "తదుపరి తేదీ ఈ మోతాదుకు చాలా దగ్గరగా ఉంది. తేదీని సరిచూడండి; పశువైద్యుడే చెప్పి ఉంటే నిర్ధారణను టిక్ చేయండి.",
   "serverErrors.healthBeforePurchase":
-    "ఈ తేదీ మేకను కొన్న తేదీ కంటే ముందుది. అమ్మకందారు వేసిన మోతాదు అయితే 'ఈ మేకను కొనక ముందే వేశారు' ను టిక్ చేయండి.",
+    "ఈ తేదీ మేకను కొన్న తేదీ కంటే ముందుది. ముందు తేదీ సరిచూడండి: ఫారంలో వేసిన మోతాదు అయితే తేదీని సరిచేయండి. అమ్మకందారు వేసిన మోతాదుకే ‘ఈ మేకను కొనక ముందే వేశారు’ ను టిక్ చేయండి.",
   "serverErrors.healthBeforePurchaseOther":
-    "ఈ తేదీ ఇక్కడి ఒక మేకను కొన్న తేదీ కంటే ముందుది. అమ్మకందారు వేసిన టీకా లేదా నులిపురుగుల మందు మోతాదుకే కొన్న తేదీ కంటే ముందు తేదీ వేయవచ్చు: ఆ ఒక్క మేకకే, 'ఈ మేకను కొనక ముందే వేశారు' ను టిక్ చేసి నమోదు చేయండి.",
+    "{tag}ను ఈ తేదీ తర్వాతే కొన్నారు, కాబట్టి ఈ మోతాదు దానికి ఇక్కడ వేయలేదు. తేదీ సరిచూడండి, లేదా మిగతా మేకలకు ఒక్కొక్కటిగా నమోదు చేయండి.",
+  "serverErrors.beforePurchaseNotBought":
+    "కొన్న మేకకు, కొన్న తేదీకి ముందు వేసిన మోతాదుకే ‘ఈ మేకను కొనక ముందే వేశారు’ పెట్టవచ్చు. పెట్టెలో టిక్ తీసేయండి.",
   "serverErrors.sameDayRepeat":
     "ఈ మేకల్లో కొన్నింటికి ఈ తేదీన ఈ మందు ఇప్పటికే నమోదైంది. దొడ్డిలో మేకలను మళ్లీ సమీక్షించండి.",
-  "serverErrors.alreadyTerminal": "ఈ జంతువు ఇప్పటికే అమ్ముడైంది, చనిపోయింది లేదా తీసివేయబడింది — బోర్డును రిఫ్రెష్ చేయండి.",
+  "serverErrors.recentDose":
+    "నమోదు కాలేదు: వీటిలో కొన్ని మేకలకు గత 7 రోజుల్లో ఇదే మందు నమోదై ఉంది. తేదీ సరిచూడండి; పశువైద్యుడు మళ్లీ వేయమంటేనే పెట్టెను టిక్ చేయండి.",
+  "serverErrors.etRepeat":
+    "నమోదు కాలేదు: {tag}కు {date} న ET మోతాదు వేశారు. కింద ఒక పెట్టెను టిక్ చేయండి: పశువైద్యుడు మరో మోతాదు వేయమన్నారు, లేదా ఇప్పటికే వేశారు.",
+  "serverErrors.etRepeatMany":
+    "నమోదు కాలేదు: ఈ మేకలకు ఈ తేదీకి 14 రోజుల లోపే ET మోతాదు వేశారు: {animals}. కింద ఒక పెట్టెను టిక్ చేయండి: పశువైద్యుడు మరో మోతాదు వేయమన్నారు, లేదా ఇప్పటికే వేశారు.",
+  "serverErrors.alreadyTerminal": "ఈ జంతువు ఇప్పటికే అమ్ముడైంది, చనిపోయింది లేదా తొలగించబడింది — బోర్డును రిఫ్రెష్ చేయండి.",
   "serverErrors.sireLeftHerd":
     "{tag} {date}న మంద నుండి వెళ్లిపోయింది. ఆ రోజు కంటే ముందు తేదీ ఉన్న సంతానోత్పత్తులు మాత్రమే దాని పేరు మీద నమోదు చేయవచ్చు: సంతానోత్పత్తి తేదీ సరిచూడండి, లేదా సంతానోత్పత్తికి వాడిన మగ మేకను ఎంచుకోండి.",
+  "serverErrors.sireNotInHerd": "అంచనా సంభోగం తేదీన {tag} మందలో లేదు.",
+  "serverErrors.awaitsQuarantineRelease":
+    "ఈ మేక తన బ్యాచ్ క్వారంటైన్ విడుదల కోసం వేచి ఉంది; ముందు విడుదల పని పూర్తి చేయండి.",
+  "serverErrors.quarantineNoRelease":
+    "{tag} క్వారంటైన్ దొడ్డిలో ఉంది, కానీ దాని బ్యాచ్ విడుదల పని ఏదీ మిగిలి లేదు. ఇది నమోదు చేయాలంటే ముందు దాన్ని క్వారంటైన్ నుండి బయటకు మార్చాలి.",
+  "serverErrors.tagReserved": "B12-01 లాంటి ట్యాగ్‌లు కొనుగోలు బ్యాచ్‌లకు మాత్రమే.",
+  "serverErrors.earTagRace":
+    "అదే సమయంలో మరో నమోదు ఈ చెవి ట్యాగ్ తీసుకుంది; ట్యాగ్‌లు సరిచూసి మళ్లీ సేవ్ చేయండి.",
+  "serverErrors.generatedTagRace":
+    "అదే సమయంలో మరో నమోదు ఈ బ్యాచ్ ట్యాగ్‌లు తీసుకుంది; మళ్లీ సేవ్ చేయండి.",
+  "serverErrors.retainAsSireMale": "మగ మేకను మాత్రమే సంతానోత్పత్తికి ఉంచగలరు.",
+  "serverErrors.sirePurposeMale": "మగ మేకల బ్యాచ్‌నే సంతానోత్పత్తి మేకపోతులుగా కొనగలరు.",
   "serverErrors.notAssigned": "ఈ పని మీకు కేటాయించలేదు.",
   "serverErrors.taskNotPending": "ఈ పని ఇప్పటికే మూసివేయబడింది.",
   "serverErrors.useLinkedForm": "ఈ పనిని మూసివేయాలంటే దాని వివరాలు నమోదు చేయండి.",
@@ -1745,8 +1851,11 @@ const te: Partial<Record<MessageKey, string>> = {
     "మూడు అడుగుల్లో మొదలుపెట్టండి — ఈ పేజీలో మిగతావన్నీ మీరు వాడుతున్న కొద్దీ నిండుకుంటాయి.",
   "dashboard.welcome.step1Title": "మొదటి మేకలను చేర్చండి",
   "dashboard.welcome.step1Description":
-    "మీ దగ్గరున్న ప్రతి మేకకు ట్యాగ్ వేయండి — ట్యాగ్‌లే మొత్తం ఫారాన్ని కలుపుతాయి.",
-  "dashboard.welcome.step1Cta": "మేక చేర్చు",
+    "మీ దగ్గర ఇప్పటికే ఉన్న మేకలను చేర్చండి (క్వారంటైన్ లేదు) — ట్యాగ్‌లే మొత్తం ఫారాన్ని కలుపుతాయి.",
+  "dashboard.welcome.step1Cta": "ఉన్న మేకలను చేర్చండి",
+  "dashboard.welcome.step1NewPurchaseDescription":
+    "కొన్న ప్రతి మేకను కొన్నప్పుడే చేర్చండి: దానికి 45 రోజుల క్వారంటైన్ మొదలవుతుంది. ఫారంలో ఇప్పటికే ఉన్న మేకలను యజమాని చేరుస్తారు.",
+  "dashboard.welcome.step1NewPurchaseCta": "మేక చేర్చు",
   "dashboard.welcome.step2Title": "కొనుగోలు బ్యాచ్ నమోదు చేయండి",
   "dashboard.welcome.step2Description":
     "మేకలు కొంటున్నారా? ఒక బ్యాచ్ నమోదు చేస్తే వాటి 45 రోజుల క్వారంటైన్ ప్లాన్ వాటంతటవే సిద్ధమవుతుంది.",
@@ -1792,9 +1901,9 @@ const te: Partial<Record<MessageKey, string>> = {
   "dashboard.breedingLink": "సంతానోత్పత్తి",
   "dashboard.ultrasounds.titleCount": "7 రోజుల్లో గడువు అయ్యే అల్ట్రాసౌండ్‌లు ({count})",
   "dashboard.ultrasounds.title": "7 రోజుల్లో గడువు అయ్యే అల్ట్రాసౌండ్‌లు",
-  "dashboard.ultrasounds.withheldTitle": "అల్ట్రాసౌండ్‌లకు tasks యాక్సెస్ అవసరం.",
+  "dashboard.ultrasounds.withheldTitle": "అల్ట్రాసౌండ్‌లకు breeding యాక్సెస్ అవసరం.",
   "dashboard.ultrasounds.withheldDescription":
-    "గడువులోని గర్భ పరీక్షలు ఇక్కడ కనిపించాలంటే అడ్మిన్‌ను అడగండి tasks.view అనుమతి ఇవ్వమని.",
+    "గడువులోని గర్భ పరీక్షలు ఇక్కడ కనిపించాలంటే అడ్మిన్‌ను అడగండి breeding.view అనుమతి ఇవ్వమని.",
   "dashboard.ultrasounds.empty": "గడువులో ఏ అల్ట్రాసౌండ్‌లు లేవు.",
   "dashboard.ultrasounds.emptyDescription":
     "తర్వాతి 7 రోజుల్లో వాయిదా వేయబడిన గర్భ పరీక్షలు ఇక్కడ కనిపిస్తాయి.",
@@ -1974,10 +2083,10 @@ const te: Partial<Record<MessageKey, string>> = {
   "feedingInventory.addStock": "నిల్వ చేర్చు",
   "feedingInventory.addStockTitle": "నిల్వ చేర్చు — {ingredient}",
   "feedingInventory.addStockHint":
-    "ధరతో కూడిన నిల్వ చేర్పు మేత (FEED) ఖర్చును ఆటోమేటిగ్గా నమోదు చేస్తుంది.",
+    "ఇప్పుడు వచ్చిన మేతకే దీన్ని వాడండి. ధర వేస్తే మేత (FEED) ఖర్చు నమోదవుతుంది. ఈ సరుకును సిబ్బంది ఇప్పటికే చేర్చి ఉంటే మళ్ళీ చేర్చకండి: బిల్లును ఆర్థికం విభాగంలో మేత ఖర్చుగా నమోదు చేయండి.",
   "feedingInventory.qtyLabel": "పరిమాణం (కిలోలు) *",
   "feedingInventory.priceLabel": "కిలోకు ధర (₹, ఐచ్ఛికం)",
-  "feedingInventory.priceHint": "బిల్లును యజమానికి లేదా అకౌంటెంట్‌కు ఇవ్వండి. ధరను వారే నమోదు చేస్తారు.",
+  "feedingInventory.priceHint": "బిల్లును యజమానికి లేదా అకౌంటెంట్‌కు ఇవ్వండి. వారు దాన్ని ఆర్థికం విభాగంలో నమోదు చేస్తారు.",
   "feedingInventory.adding": "చేరుస్తోంది…",
   "feedingInventory.add": "చేర్చు",
   "feedingInventory.stockAddedToast": "నిల్వ చేరింది — {ingredient} ఇప్పుడు {kg} కిలోలు ఉన్నాయి.",
@@ -2688,6 +2797,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "purchases.detail.colDue": "గడువు",
   "purchases.detail.colTask": "పని",
   "purchases.detail.paginationLabel": "మేకలు",
+  "purchases.detail.purposeSire": "సంతానోత్పత్తి మేకపోతులుగా కొన్నవి",
   "purchases.dialog.title": "కొత్త కొనుగోలు బ్యాచ్",
   "purchases.dialog.createAnimalsHint":
     "మేక స్టబ్‌లు మరియు 45-రోజుల, 11-దశల క్వారంటైన్ ప్రోటోకాల్ (రాక తనిఖీ → విశ్రాంతి/ఎలక్ట్రోలైట్లు → నులిపురుగుల మందు → లివర్ టానిక్+AD3E → PPR → ET+TT → మేకల మశూచి → FMD → 13వ రోజు మల పరీక్ష → 30వ రోజు మల పరీక్ష → 45వ రోజు పాద స్నానం/విడుదల) ఆటోమేటిక్‌గా సృష్టించబడతాయి. ",
@@ -2695,6 +2805,9 @@ const te: Partial<Record<MessageKey, string>> = {
     "మేక స్టబ్ సృష్టి ఆఫ్‌లో ఉన్నప్పుడు, ఇది బ్యాచ్ మరియు కొనుగోలు ఖర్చును మాత్రమే నమోదు చేస్తుంది; క్వారంటైన్ ప్రోటోకాల్ పనులు సృష్టించబడవు. ",
   "purchases.dialog.expenseHint":
     "మొత్తం ధర ఇస్తే మేక కొనుగోలు (ANIMAL_PURCHASE) ఖర్చు నమోదవుతుంది.",
+  "purchases.dialog.purpose": "వీటిని దేనికి కొన్నారు?",
+  "purchases.dialog.purposeFattening": "పెంచి మాంసానికి అమ్మడానికి",
+  "purchases.dialog.purposeSire": "సంతానోత్పత్తికి ఉంచే మేకపోతులు",
   "purchases.form.sectionTitle": "బ్యాచ్ వివరాలు",
   "purchases.form.date": "తేదీ *",
   "purchases.form.supplier": "సరఫరాదారు",
@@ -2718,7 +2831,19 @@ const te: Partial<Record<MessageKey, string>> = {
   "purchases.form.historyHint":
     "మూల మందకు అమ్మకందారు నివేదించిన టీకాలు మరియు నులిపురుగుల మందులు.",
   "purchases.form.notes": "గమనికలు",
-  "purchases.form.createStubs": "క్వారంటైన్‌లో మేక స్టబ్‌లను సృష్టించండి (ఆటో ట్యాగ్‌లు B<batch>-001…)",
+  "purchases.form.createStubs": "క్వారంటైన్‌లో మేక స్టబ్‌లను సృష్టించండి",
+  "purchases.earTags.label": "చెవి ట్యాగ్‌లు (ఐచ్ఛికం, ఒక్కో లైన్‌కు ఒకటి)",
+  "purchases.earTags.countMismatch":
+    "సరిగ్గా {count} చెవి ట్యాగ్‌లు ఇవ్వండి (ఒక్కో మేకకు ఒకటి) — {got} ఇచ్చారు",
+  "purchases.earTags.countMismatch_one": "సరిగ్గా 1 చెవి ట్యాగ్ రాయండి, ఒక్కో మేకకు ఒకటి.",
+  "purchases.earTags.lineInvalid": "{line}వ లైన్: ట్యాబ్ లేదా కనిపించని అక్షరాన్ని తీసేయండి.",
+  "purchases.earTags.pairing":
+    "బరువులు రాసిన వరుసలోనే ట్యాగ్‌లు రాయండి: మొదటి బరువు మొదటి ట్యాగ్ ఉన్న మేకది.",
+  "purchases.earTags.duplicate": "చెవి ట్యాగ్ {tag} రెండుసార్లు రాశారు. ఒక్కో మేకకు వేరే ట్యాగ్ ఉండాలి.",
+  "purchases.earTags.taken": "చెవి ట్యాగ్ {tag} ఈ ఫారంలో ఇప్పటికే ఒక మేకకు ఉంది. ట్యాగ్ సరిచూడండి.",
+  "purchases.earTags.lineTooLong": "లైను {line}: చెవి ట్యాగ్‌లో గరిష్టంగా {max} అక్షరాలు మాత్రమే ఉండాలి",
+  "purchases.autoTags.label": "ఖాళీగా వదిలితే యాప్ B{batch}-01, B{batch}-02 ... అని సంఖ్యలు ఇస్తుంది",
+  "purchases.autoTags.batchNo": "<బ్యాచ్ నం.>",
   "purchases.form.review": "బ్యాచ్ సమీక్షించండి",
   "purchases.form.reviewing": "సమీక్షిస్తోంది…",
   "purchases.review.title": "కొనుగోలు పరిణామాలను సమీక్షించండి",
@@ -2736,6 +2861,9 @@ const te: Partial<Record<MessageKey, string>> = {
   "purchases.review.none": "ఏమీ లేవు",
   "purchases.review.protocolTasks": "ప్రోటోకాల్ పనులు",
   "purchases.review.quarantineSchedule": "45-రోజుల క్వారంటైన్ షెడ్యూల్",
+  "purchases.releasePen": "క్వారంటైన్ తర్వాత: {pen}",
+  "purchases.releasePenMixed": "క్వారంటైన్ తర్వాత: ఆడవి {female}, మగవి {male}",
+  "purchases.releasePenException": "{tag}: {pen}",
   "purchases.review.noneNoStubs": "ఏమీ లేవు (మేక స్టబ్‌లు లేవు)",
   "purchases.review.financeEntry": "ఫైనాన్స్ ఎంట్రీ",
   "purchases.review.financeAmount": "{amount} మేక కొనుగోలు (ANIMAL_PURCHASE)",
@@ -2760,7 +2888,6 @@ const te: Partial<Record<MessageKey, string>> = {
   "purchases.validation.priceMax": "మొత్తం ధర ₹1,000,000,000 మించకూడదు",
   "purchases.validation.moneyMin": "మొత్తం ₹0 లేదా కనీసం ₹0.005 ఉండాలి",
   "purchases.validation.notesMax": "గమనికలు {max} అక్షరాలు మించకూడదు",
-  "purchases.validation.weightsNeedStubs": "రాక బరువులు నమోదు చేయడానికి మేక స్టబ్‌లు కావాలి",
   "purchases.validation.weightsCount":
     "సరిగ్గా {count} బరువులు నమోదు చేయండి (ఒక్కో మేకకు ఒకటి) — {got} వచ్చాయి",
   "purchases.validation.weightLineRange":
@@ -3042,6 +3169,17 @@ const te: Partial<Record<MessageKey, string>> = {
   "feeding.plan.sharedSegments": "{count} విభాగాలకు ఉమ్మడిగా",
   "feeding.plan.segmentAll": "అన్ని మేకలు",
   "feeding.plan.segmentCreep": "క్రీప్ వయస్సు విభాగం {band}",
+  "feeding.plan.segmentStepUp": "కొత్తగా చేరినవి (మొదటి 14 రోజులు: దాణా క్రమంగా పెంచాలి)",
+  "feeding.plan.segmentClass.RECOVERY": "పాలిచ్చే మేకలు ({pen} మోతాదు)",
+  "feeding.plan.segmentClass.RECOVERYOne": "పాలిచ్చే మేక ({pen} మోతాదు)",
+  "feeding.plan.segmentClass.PREGNANCY_LATE": "చివరి దశ చూడి మేకలు ({pen} మోతాదు)",
+  "feeding.plan.segmentClass.PREGNANCY_LATEOne": "చివరి దశ చూడి మేక ({pen} మోతాదు)",
+  "feeding.plan.segmentClass.DELIVERY": "ఈతకు దగ్గరైన మేకలు ({pen} మోతాదు)",
+  "feeding.plan.segmentClass.DELIVERYOne": "ఈతకు దగ్గరైన మేక ({pen} మోతాదు)",
+  "feeding.plan.latePregnantRest":
+    "ఇక్కడ {count} చివరి దశ చూడి మేకలు ఉన్నాయి (100వ రోజు దాటినవి): చూడి విషరోగం (నీరసం, మేత మానడం, తూలడం) గమనించండి; విశ్రాంతి రోజుల్లో దాణా అవసరమా అని పశువైద్యుడిని అడగండి.",
+  "feeding.plan.latePregnantRestOne":
+    "ఇక్కడ {count} చివరి దశ చూడి మేక ఉంది (100వ రోజు దాటినది): చూడి విషరోగం (నీరసం, మేత మానడం, తూలడం) గమనించండి; విశ్రాంతి రోజుల్లో దాణా అవసరమా అని పశువైద్యుడిని అడగండి.",
   "feeding.plan.doneSuffix": " · పూర్తైంది",
   "feeding.plan.done": "పూర్తైంది",
   "feeding.plan.col.bucket": "దొడ్డి",
@@ -3091,6 +3229,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "feeding.dispense.dateLabel": "తేదీ",
   "feeding.dispense.recipePlaceholder": "రెసిపీ…",
   "feeding.dispense.dryRoughage": "పొడి గ్రాసం మాత్రమే",
+  "feeding.dispense.mixFeed": "మేత కలపండి",
 
   // ---------- feeding validation (plan + inventory shared floors) ----------
   "feeding.validation.pickRecipe": "రెసిపీని ఎంచుకోండి",
@@ -3119,7 +3258,8 @@ const te: Partial<Record<MessageKey, string>> = {
   "animals.list.title": "మంద",
   "animals.list.description_one": "{count} మేక",
   "animals.list.description_many": "{count} మేకలు",
-  "animals.list.sortedSuffix": " · ప్రస్తుత పేజీలో క్రమబద్ధీకరించబడింది",
+  "animals.list.sortNeedsOnePage":
+    "జాబితా ఒకే పేజీలో సరిపోతేనే క్రమంలో అమర్చడం పనిచేస్తుంది — ముందుగా దొడ్డి లేదా మగ/ఆడ ద్వారా ఫిల్టర్ చేయండి.",
   "animals.list.loading": "మేకలు లోడ్ అవుతున్నాయి…",
   "animals.list.updating": "మేకలు నవీకరించబడుతున్నాయి…",
   "animals.list.loadFailed": "మేకలను లోడ్ చేయలేకపోయాము.",
@@ -3138,7 +3278,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "animals.filter.byBucket": "దొడ్డి ప్రకారం మేకలను ఫిల్టర్ చేయండి",
   "animals.filter.bySex": "లింగం ద్వారా మేకలను ఫిల్టర్ చేయండి",
   "animals.filter.byStatus": "స్థితి ద్వారా మేకలను ఫిల్టర్ చేయండి",
-  "animals.filter.searchAriaLabel": "ట్యాగ్ ద్వారా మేకలను వెతకండి",
+  "animals.filter.searchAriaLabel": "ట్యాగ్ లేదా పేరుతో మేకలను వెతకండి",
   "animals.create.title": "మేక చేర్చు",
   "animals.create.submit": "మేకను సేవ్ చేయండి",
   "animals.create.saving": "సేవ్ అవుతోంది…",
@@ -3148,9 +3288,18 @@ const te: Partial<Record<MessageKey, string>> = {
   "animals.create.sexLabel": "లింగం *",
   "animals.create.sourceLabel": "మూలం *",
   "animals.create.sourceBorn": "చారిత్రక ఫారం-జన్మ దిగుమతి",
-  "animals.create.sourcePurchased": "కొనుగోలు చేయబడింది",
+  "animals.create.sourcePurchased": "కొత్తగా కొన్నది (క్వారంటైన్‌లోకి వస్తుంది)",
+  "animals.create.sourceExistingPurchased": "ఇప్పటికే ఫారంలో ఉంది – ముందే కొన్నది",
   "animals.create.noGrantHint":
-    "మీరు మేకలను నేరుగా సృష్టించలేరు: కొనుగోలు ఎంట్రీలకు purchases.manage అవసరం, మరియు చారిత్రక ఫారం-జన్మ దిగుమతి యజమానికి మాత్రమే. కొనుగోలు బ్యాచ్‌ను నమోదు చేయమని ఫారం యజమానిని అడగండి.",
+    "మీరు మేకలను నేరుగా చేర్చలేరు: కొత్త కొనుగోలుకు purchases.manage అవసరం, ఫారంలో ఇప్పటికే ఉన్న మేకలను యజమాని మాత్రమే చేర్చగలరు. కొనుగోలు బ్యాచ్‌ను నమోదు చేయమని ఫారం యజమానిని అడగండి.",
+  "animals.create.chooseBucket": "దొడ్డి ఎంచుకోండి",
+  "animals.create.existingPurchasedNote":
+    "ఈ యాప్ వాడకముందే ఫారం కొన్న మేక కోసం: మీరు ఎంచుకున్న దొడ్డిలోకి నేరుగా వెళ్తుంది, క్వారంటైన్ పనులు ఉండవు. యజమాని మాత్రమే చేర్చగలరు, కారణం దాని రికార్డులో ఉంటుంది.",
+  "animals.create.recentPurchaseHint":
+    "గత 45 రోజుల్లో కొన్నారా? అసలు కొనుగోలు తేదీతో 'కొత్తగా కొన్నది' ఎంచుకోండి, అప్పుడు దాని క్వారంటైన్ లెక్కలో ఉంటుంది.",
+  "animals.create.historicalExpenseHint":
+    "ధర రాస్తే కొనుగోలు తేదీన ఖర్చుగా నమోదవుతుంది (ఖర్చు వద్దంటే ఖాళీగా వదలండి).",
+  "animals.create.saveAndAddAnother": "సేవ్ చేసి ఇంకొకటి చేర్చండి",
   "animals.create.bucketLabel": "దొడ్డి *",
   "animals.create.quarantineNote":
     "కొనుగోలు చేసిన మేకలు క్వారంటైన్‌లోకి వెళ్లాలి. ఈ మేకను ఉత్పాదక మందలోకి తరలించే ముందు క్వారంటైన్ ప్రోటోకాల్ పూర్తి చేయండి.",
@@ -3185,6 +3334,11 @@ const te: Partial<Record<MessageKey, string>> = {
   "animals.validation.bucketSex": "{bucket}లోకి {sex} మేకలు మాత్రమే వెళ్లాలి",
   "animals.validation.sexMale": "మగ",
   "animals.validation.sexFemale": "ఆడ",
+  "animals.validation.chooseBucket": "ఈ మేక ఉన్న దొడ్డి ఎంచుకోండి",
+  "animals.validation.existingNoQuarantine":
+    "ఫారంలో ఇప్పటికే ఉన్న మేక క్వారంటైన్‌లోకి వెళ్లదు: అది ఉన్న దొడ్డి ఎంచుకోండి",
+  "animals.validation.historicalPriceNeedsDate":
+    "ఈ ధరకు కొనుగోలు తేదీ రాయండి: ఖర్చు ఆ తేదీన నమోదవుతుంది",
   "animals.validation.importReasonRequired":
     "ఈ చారిత్రక మేకను ఎందుకు దిగుమతి చేస్తున్నారో వివరించండి",
   "animals.validation.workflowBuckets":
@@ -3256,7 +3410,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "breeding.sire.notRecorded": "నమోదు కాలేదు",
   "breeding.sire.offFarm": "బయటి {noun}",
   "breeding.sire.offFarmPhrase": "బయటి {noun}",
-  "breeding.sire.offFarmNamed": "బయటి {noun}: {note}",
+  "breeding.sire.notInRecords": "రికార్డుల్లో లేని {noun}: {note}",
   "breeding.actions.scanPlanned": "స్కాన్ ప్రణాళిక {date}",
   "breeding.actions.recordLoss": "నష్టం నమోదు చేయండి",
   "breeding.deepLink.notAwaiting":
@@ -3286,7 +3440,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "breeding.form.chooseFemaleTitle": "సంతానోత్పత్తికి సిద్ధమైన {noun}ను ఎంచుకోండి",
   "breeding.form.selectMalePlaceholder": "{noun} ఎంచుకోండి",
   "breeding.form.chooseMaleTitle": "సక్రియ {noun}ను ఎంచుకోండి",
-  "breeding.form.chooseMaleTitleOnDate": "{date}న మందలో ఉన్న {noun}ను ఎంచుకోండి",
+  "breeding.form.chooseMaleTitleOnDate": "{date}న జతకు ఒక {noun}ను ఎంచుకోండి",
   "breeding.form.methodLabel": "పద్ధతి *",
   "breeding.form.methodAria": "సంతానోత్పత్తి పద్ధతి",
   "breeding.form.methodNaturalHint": "మంద {noun}",
@@ -3300,6 +3454,8 @@ const te: Partial<Record<MessageKey, string>> = {
   "breeding.form.dateLabel": "సంతానోత్పత్తి తేదీ *",
   "breeding.form.dateAsOfHint":
     "ముందుగా ఈ తేదీని ఎంచుకోండి: కింది జాబితాలు ఆ రోజు ప్రకారం చూపిస్తాం, కాబట్టి తర్వాత అమ్మిన, తొలగించిన లేదా చనిపోయిన {noun}ను అది మంద నుండి వెళ్లిపోక ముందు జరిగిన సంతానోత్పత్తికి ఎంచుకోవచ్చు.",
+  "breeding.form.dateAsOfOld":
+    "{days} రోజుల కంటే పాత తేదీకి లిస్టుల్లో ఈ రోజు ఉన్న మేకలే కనిపిస్తాయి; మంద నుండి వెళ్లిపోయిన మేకపోతును ఎంచుకోలేరు.",
   "breeding.form.departedBuckCleared":
     "మీరు ఎంచుకున్న {noun} ఈ తేదీ నాటికే మంద నుండి వెళ్లిపోయింది, అందుకే దాన్ని తీసేశాం. ఈ తేదీన సంతానోత్పత్తికి వాడిన {noun}ను ఎంచుకోండి.",
   "breeding.form.saving": "సేవ్ చేస్తోంది…",
@@ -3318,7 +3474,6 @@ const te: Partial<Record<MessageKey, string>> = {
   "breeding.ultrasound.resultDateLabel": "ఫలిత తేదీ *",
   "breeding.ultrasound.dateExplainer":
     "ప్రణాళిక తనిఖీ: {date}. గర్భం ఫలితానికి ఆ స్కాన్ అవసరం. గర్భం లేని ఫలితం సేవ రోజున లేదా మరుసటి రోజు నమోదు చేయవచ్చు (సేవ గమనించబడి విఫలమైంది), లేదా {days} రోజు నుండి ({female} మళ్లీ ఎదకు వస్తుంది) — వాటి మధ్య ఖాళీలో కాదు, ఎందుకంటే అక్కడ రెండూ గమనించలేము. బ్యాక్‌డేటెడ్ ఎంట్రీకి అసలు చారిత్రక తేదీ వాడండి.",
-  "breeding.ultrasound.pregnantLabel": "గర్భం — ధృవీకరించబడింది",
   "breeding.ultrasound.youngCountLabel": "{young} సంఖ్య గుర్తించబడింది",
   "breeding.ultrasound.submit": "ఫలితం సేవ్ చేయండి",
   "breeding.ultrasound.retrySubmit": "ఫలితం సేవ్ మళ్లీ ప్రయత్నించండి",
@@ -3328,7 +3483,32 @@ const te: Partial<Record<MessageKey, string>> = {
   "breeding.ultrasound.validation.unobservable":
     "సేవ తర్వాత {days} రోజులకు గర్భం లేని ఫలితం గమనించలేనిది — దాన్ని సేవ రోజున లేదా మరుసటి రోజు, లేదా {earliest} రోజు నుండి (మళ్లీ ఎదకు రావడం) నమోదు చేయండి.",
   "breeding.ultrasound.validation.youngCount": "గుర్తించిన {young} సంఖ్య ఎంచుకోండి",
+  "breeding.ultrasound.validation.afterCeiling":
+    "ఫలిత తేదీ {date} తర్వాత ఉండకూడదు (గర్భకాలం {days} రోజులు మించింది)",
+  "breeding.ultrasound.ceilingHint":
+    "ఏ మేక చూడి కూడా {days} రోజులకు మించి ఉండదు, కాబట్టి ఈ జతకు ఫలిత తేదీ {date} (జత తర్వాత {days}వ రోజు) దాటకూడదు. గర్భ పరీక్ష చేసిన అసలు రోజునే నమోదు చేయండి.",
+  "breeding.ultrasound.validation.pregnantAfterDue":
+    "గర్భం ఉంది అని నమోదు చేస్తే, ఫలిత తేదీ {date} (జత తర్వాత {dueDay}వ రోజు, అంచనా ప్రసవ తేదీ) దాటకూడదు. గర్భ పరీక్ష తేదీ కంటే ముందు ప్రసవం నమోదు కాదు, కాబట్టి పరీక్ష చేసిన అసలు రోజునే నమోదు చేయండి.",
+  "breeding.ultrasound.ceilingHintPregnant":
+    "ఈ జత జరిగి {max} రోజులు దాటింది, కాబట్టి మేక ఇప్పుడు చూడితో ఉండదు; ఇది పాత గర్భ పరీక్ష నమోదు. పరీక్షలో చూడి అని తేలిన అసలు రోజునే నమోదు చేయండి, అది {date} (జత తర్వాత {dueDay}వ రోజు, అంచనా ప్రసవ తేదీ) దాటకూడదు. ఆ పరీక్ష రోజు నుండే ప్రసవం నమోదు చేయవచ్చు.",
   "breeding.toast.ultrasoundSaved": "అల్ట్రాసౌండ్ ఫలితం సేవ్ అయింది.",
+  "breeding.scan.result.legend": "స్కాన్ ఫలితం *",
+  "breeding.scan.result.pregnant": "గర్భం ఉంది",
+  "breeding.scan.result.notPregnant": "గర్భం లేదు",
+  "breeding.scan.result.notSure": "ఖచ్చితంగా తెలియదు — మళ్లీ చూడాలి",
+  "breeding.scan.result.required": "స్కాన్ ఫలితాన్ని ఎంచుకోండి.",
+  "breeding.scan.recheckOn": "మళ్లీ చూడాల్సిన తేదీ",
+  "breeding.scan.recheckHint":
+    "సాధారణంగా ఈ స్కాన్ తర్వాత {days} రోజులకు; {date} (జత తర్వాత {max}వ రోజు) దాటకూడదు.",
+  "breeding.scan.validation.recheckRequired": "మళ్లీ చూడాల్సిన తేదీ ఎంచుకోండి.",
+  "breeding.scan.validation.recheckAfterScan": "మళ్లీ చూడాల్సిన తేదీ స్కాన్ తేదీ తర్వాత ఉండాలి.",
+  "breeding.scan.validation.recheckTooLate":
+    "{date} (జత తర్వాత {days}వ రోజు) లోపే మళ్లీ చూడాలి.",
+  "breeding.scan.validation.recheckClosed":
+    "{days}వ రోజుకి స్కాన్‌లో తెలిసిపోతుంది — గర్భం ఉంది లేదా గర్భం లేదు ఎంచుకోండి.",
+  "breeding.scan.validation.notSureTooEarly":
+    "ఇది చాలా ముందే: {date}న (జత తర్వాత {days}వ రోజు) జరిగే గర్భ పరీక్షకు ముందు ఏ స్కాన్‌లోనూ గర్భం తెలియదు.",
+  "breeding.toast.recheckPlanned": "ఖచ్చితంగా తెలియదు అని నమోదైంది — {date}న మళ్లీ చూడాలి.",
   "breeding.loss.title": "గర్భ నష్టం నమోదు చేయండి",
   "breeding.loss.description":
     "{female} {doeTag} · {date} న సంభోగం. ఇది గర్భాన్ని మూసివేసి, ధృవీకరించగల కారణాన్ని నిలుపుతుంది.",
@@ -3341,6 +3521,12 @@ const te: Partial<Record<MessageKey, string>> = {
   "breeding.loss.validation.tooEarly": "నష్ట తేదీ {date} కంటే ముందు ఉండకూడదు",
   "breeding.loss.validation.future": "నష్ట తేదీ భవిష్యత్తులో ఉండకూడదు",
   "breeding.loss.validation.notesTooLong": "గమనికలు {max} అక్షరాలు మించకూడదు",
+  "breeding.loss.validation.afterCeiling":
+    "నష్ట తేదీ {date} తర్వాత ఉండకూడదు (గర్భకాలం {days} రోజులు మించింది)",
+  "breeding.loss.ceilingHint":
+    "ఏ మేక చూడి కూడా {days} రోజులకు మించి ఉండదు, కాబట్టి ఈ చూడికి నష్ట తేదీ {date} (నమోదైన జత తర్వాత {days}వ రోజు) దాటకూడదు. మేక అసలు చూడి కాకపోతే (దొంగ చూడి), ఆ విషయం గమనికల్లో రాయండి.",
+  "breeding.loss.estimatedWindow":
+    "అంచనాతో నమోదు చేసిన గర్భానికి నష్టం తేదీ {date} వరకు వేయవచ్చు (నిర్ధారించిన రోజు నుండి {days} రోజుల వరకు). మేక అసలు చూడి కాకపోతే (దొంగ చూడి), ఆ విషయం గమనికల్లో రాయండి.",
   "breeding.toast.lossRecorded": "గర్భ నష్టం నమోదు అయింది.",
   "breeding.pregnancy.open": "చూడితో కొన్న మేక / బయటి మగ మేక",
   "breeding.pregnancy.title": "బయటి మగ మేక లేదా నమోదు కాని సంభోగం వల్ల వచ్చిన గర్భం నమోదు చేయండి",
@@ -3369,18 +3555,21 @@ const te: Partial<Record<MessageKey, string>> = {
   "breeding.pregnancy.preview.gestationDay": "ఈరోజు చూడి {day}వ రోజు",
   "breeding.pregnancy.preview.staysInQuarantine": "ఇది క్వారంటైన్‌లోనే ఉంటుంది. దాని బ్యాచ్ విడుదల అయినప్పుడు, అప్పటి చూడి రోజుకు తగిన గర్భం దొడ్డికి వెళ్తుంది.",
   "breeding.pregnancy.preview.movesTo": "ఇది ఇప్పుడే {bucket} దొడ్డికి మారుతుంది.",
-  "breeding.pregnancy.preview.duties": "ప్రసవానికి ముందు పనులు (ET+TT టీకా, జనన కిట్, ప్రసవ గమనింపు) జోడించబడతాయి; ఏదీ ఈరోజు కంటే ముందు తేదీతో ఉండదు.",
+  "breeding.pregnancy.preview.duties": "ప్రసవానికి ముందు పనులు (ET+TT టీకా, జనన కిట్, పిల్లల గమనింపు) జోడించబడతాయి; ఏదీ ఈరోజు కంటే ముందు తేదీతో ఉండదు.",
+  "breeding.pregnancy.preview.ekdPassed": "దీని అంచనా ఈత తేదీ ({date}) దాటిపోయింది; ఈత పని గడువు మీరినట్టు కనిపిస్తుంది.",
   "breeding.pregnancy.kidCountLabel": "గుర్తించిన పిల్లలు",
   "breeding.pregnancy.kidCountUnknown": "తెలియదు",
   "breeding.pregnancy.sireLabel": "ఏ మగ మేకతో సంభోగం అయింది? *",
-  "breeding.pregnancy.sireOffFarm": "బయటి {noun} (అమ్మినవారిది లేదా పక్కవారిది)",
+  "breeding.pregnancy.sireOffFarm": "బయటి {noun}, లేదా యాప్‌లో లేనిది",
   "breeding.pregnancy.sireHerd": "మన మంద {noun} (యజమాని మాత్రమే)",
   "breeding.pregnancy.sireNoteLabel": "{noun} గురించి (ఐచ్ఛికం)",
   "breeding.pregnancy.sireNotePlaceholder": "ఉదా: అమ్మినవారి నల్ల మగ మేక",
   "breeding.pregnancy.sireBreedLabel": "{noun} జాతి (ఐచ్ఛికం)",
   "breeding.pregnancy.buckLabel": "మంద {noun} *",
-  "breeding.pregnancy.buckTitle": "సంభోగం చేసిన మంద {noun}ను ఎంచుకోండి",
+  "breeding.pregnancy.herdSireTitle": "మన మేకపోతుల్లో ఏది? ({date}న మందలో ఉన్న ఏ మగ మేక అయినా)",
   "breeding.pregnancy.buckHint": "అంచనా సంభోగం తేదీ నాటికి మందలో ఉన్నవి చూపిస్తాం. పిల్లలు ఈ {noun} పిల్లలుగా నమోదు అవుతాయి.",
+  "breeding.pregnancy.youngDoeConfirm": "అప్పుడు దాని వయసు {months} నెలలే. సేవ్ చేసే ముందు మేకను, అంచనా తేదీని సరిచూడండి.",
+  "breeding.pregnancy.youngDoeChecked": "మేకను, అంచనా తేదీని సరిచూశాను",
   "breeding.pregnancy.ownerOnly": "దీన్ని ఫారం యజమాని మాత్రమే నమోదు చేయగలరు. మేనేజర్ చూడితో కొన్న ఆడ మేకకు (కొన్న తేదీకి ముందే సంభోగం అయినది), మంద మగ మేక పేరు పెట్టకుండా మాత్రమే గర్భం నమోదు చేయగలరు.",
   "breeding.pregnancy.validation.selectDoe": "ఒక {noun}ను ఎంచుకోండి",
   "breeding.pregnancy.validation.dateRequired": "చెల్లుబాటు అయ్యే తేదీ ఎంచుకోండి",
@@ -3404,6 +3593,13 @@ const te: Partial<Record<MessageKey, string>> = {
   "kidding.loading": "{parturition} డేటా లోడ్ అవుతోంది…",
   "kidding.updating": "{parturition} క్యూలు నవీకరించబడుతున్నాయి…",
   "kidding.record": "{parturition} నమోదు చేయండి",
+  // ui-bug-08: the header's Record kidding picks any confirmed pregnancy, and
+  // an overdue row records a loss.
+  "kidding.header.record": "ఈత నమోదు చేయండి",
+  "kidding.picker.title": "ఏ ఆడ మేక ఈనింది?",
+  "kidding.picker.empty": "నిర్ధారించిన గర్భాలు లేవు.",
+  "kidding.picker.gestationDay": "{day}వ రోజు",
+  "kidding.row.recordLoss": "గర్భ నష్టం నమోదు చేయండి",
   "kidding.error.loadFailed": "{parturition} డేటా లోడ్ చేయలేకపోయాం.",
   "kidding.error.retry": "{parturition} డేటా మళ్లీ ప్రయత్నించండి",
   "kidding.error.loadLinkedFailed": "లింక్ చేసిన గర్భం లోడ్ చేయలేకపోయాం.",
@@ -3460,6 +3656,11 @@ const te: Partial<Record<MessageKey, string>> = {
   "kidding.history.navelNo": "బొడ్డు తాడు అయోడిన్‌లో ముంచలేదు",
   "kidding.history.damRejected": "తల్లి తిరస్కరించింది",
   "kidding.form.ease": "ప్రసవ సుగమత",
+  "kidding.form.choose": "ఎంచుకోండి",
+  "kidding.easeRequired": "ఈత ఎలా జరిగిందో ఎంచుకోండి.",
+  "kidding.kid.sexRequired": "మగ లేదా ఆడ ఎంచుకోండి.",
+  "kidding.kid.statusRequired":
+    "బతికి ఉంది, చనిపోయి పుట్టింది లేదా తర్వాత చనిపోయింది — ఎంచుకోండి.",
   "kidding.form.placenta": "మాయ పడింది",
   "kidding.form.notRecorded": "నమోదు కాలేదు",
   "kidding.form.mastitis": "పొదుగు వాపు (మాస్టైటిస్) అనుమానం",
@@ -3507,6 +3708,8 @@ const te: Partial<Record<MessageKey, string>> = {
   "kidding.validation.dateBeforeWindow": "{parturition} తేదీ {date} కంటే ముందు ఉండకూడదు",
   "kidding.validation.dateAfterWindow":
     "{parturition} తేదీ {date} తర్వాత ఉండకూడదు (గర్భకాలం {days} రోజులు మించింది)",
+  "kidding.validation.dateAfterWindowEstimated":
+    "ఈత తేదీ {date} తర్వాత ఉండకూడదు: గర్భం నిర్ధారించిన {days} రోజులు, లేదా ఈ రోజు.",
 
   "worker.noPermission.title": "ఈ ఖాతాకు పనుల అనుమతి లేదు",
   "worker.noPermission.description":
@@ -3586,6 +3789,8 @@ const te: Partial<Record<MessageKey, string>> = {
   "picker.candidates.noEligibleYet": "ఇంకా తనిఖీ చేసిన రికార్డుల్లో అర్హులైన జంతువులు ఎవరూ లేరు. కొనసాగించడానికి మరిన్ని లోడ్ చేయండి.",
   "picker.candidates.cullSuffix": " — తొలగించడానికి ఎంపిక (యజమాని మాత్రమే)",
   "picker.candidates.departedSuffix": " — {date}న మంద నుండి వెళ్లిపోయింది",
+  "picker.candidates.sireInHerd": " — మందలో ఉంది",
+  "picker.candidates.sireLeft": " — {date}న {status}",
   "simulation.nlm.title": "NLM నిధుల ఆధారాలు",
   "simulation.nlm.help": "జనవరి 2025 విధానం ప్రకారం షరతులతో కూడిన అంచనా మాత్రమే. నిర్వహణ మూలధనం, భూమి కొనుగోలు/అద్దె/లీజు, వ్యక్తిగత వాహనాలను మినహాయించి అర్హమైన మూలధన బడ్జెట్ నమోదు చేయండి. ప్రారంభ పెట్టుబడికి బ్యాంకు, సొంత నిధులు అవసరం; భవిష్యత్తు సబ్సిడీ ప్రారంభ నెలకు నిధులు ఇవ్వదు.",
   "simulation.nlm.unitFemales": "అర్హమైన యూనిట్‌లో ప్రకటించిన సంతానోత్పత్తి ఆడ జంతువులు",
@@ -3633,6 +3838,8 @@ const te: Partial<Record<MessageKey, string>> = {
   "health.round.exclusion": "మినహాయింపు కారణం",
   "health.round.targetLeft": "మంద నుండి వెళ్లిపోయింది: {status}",
   "health.round.exclude": "ఎంచుకున్న మేకలను మినహాయించండి",
+  "health.round.excludeAllDoses": "మినహాయింపు ఈ రౌండ్‌లోని అన్ని మోతాదులకూ వర్తిస్తుంది ({components}): ఆ తర్వాత ఎంచుకున్న మేకలకు ఏ మోతాదూ నమోదు కాదు. పశువైద్యుడు ఇంకా వేయమన్న మోతాదులను ముందు నమోదు చేసి, ఆ తర్వాతే మినహాయించండి.",
+  "health.round.excludeAlsoStops": "ఈ రౌండ్ నుండి {tag}ను మినహాయిస్తే, ఈ రౌండ్ {components} కూడా అడగదు.",
   "health.round.add": "ఈ రౌండ్‌లో ఒక మేకను చేర్చండి",
   "health.round.addAnimal": "చేర్చాల్సిన మేక",
   "health.round.reason": "మంద మార్పుకు కారణం",
@@ -3640,11 +3847,12 @@ const te: Partial<Record<MessageKey, string>> = {
   "health.round.changed": "రౌండ్ మంద నవీకరించబడింది",
   // hfu-02: all six notes and the catch-up duty title await the owner's
   // native-speaker review. hfu-13 rewrote quarantineNote, quarantineNoteOne
-  // and quarantineAddWarning (te-fu-01 review packet).
+  // and quarantineAddWarning (te-fu-01 review packet). health-fu-01 added
+  // "వయసు సరిపోయిన వాటికి" / "వయసు సరిపోతే" to the two closed-round notes.
   "health.round.quarantineNote": "కొనుగోలు బ్యాచ్ క్వారంటైన్‌లో ఉన్న {count} మేకలు ఈ లిస్టులో లేవు: వాటికి బ్యాచ్ 45 రోజుల షెడ్యూల్ ప్రకారం టీకాలు వేస్తారు. బ్యాచ్ విడుదలయ్యే నాటికి ఈ రౌండ్ ఇంకా తెరిచి ఉంటే, వయసు సరిపోయిన మేకలు ఇందులో ఆటోమేటిక్‌గా చేరతాయి, క్వారంటైన్ మోతాదులు లెక్కలోకి వస్తాయి; అప్పటికే రౌండ్ ముగిసి ఉంటే, ఈ రౌండ్ వేసిన CCPP లేదా HS కోసం విడుదల రోజున ఒక క్యాచ్-అప్ రౌండ్ పనుల బోర్డులో వస్తుంది. విడుదలకు ముందు వాటిని చేర్చకండి.",
   "health.round.quarantineNoteOne": "కొనుగోలు బ్యాచ్ క్వారంటైన్‌లో ఉన్న {count} మేక ఈ లిస్టులో లేదు: దానికి బ్యాచ్ 45 రోజుల షెడ్యూల్ ప్రకారం టీకాలు వేస్తారు. బ్యాచ్ విడుదలయ్యే నాటికి ఈ రౌండ్ ఇంకా తెరిచి ఉంటే, వయసు సరిపోతే అది ఇందులో ఆటోమేటిక్‌గా చేరుతుంది, క్వారంటైన్ మోతాదులు లెక్కలోకి వస్తాయి; అప్పటికే రౌండ్ ముగిసి ఉంటే, ఈ రౌండ్ వేసిన CCPP లేదా HS కోసం విడుదల రోజున ఒక క్యాచ్-అప్ రౌండ్ పనుల బోర్డులో వస్తుంది. విడుదలకు ముందు దాన్ని చేర్చకండి.",
-  "health.round.quarantineNoteClosed": "కొనుగోలు బ్యాచ్ క్వారంటైన్‌లో ఉన్న {count} మేకలు ఈ లిస్టులో లేవు: వాటికి బ్యాచ్ షెడ్యూల్ ప్రకారం టీకాలు వేస్తారు. షెడ్యూల్‌లో లేని టీకా (CCPP, HS) ఈ రౌండ్‌లో వేసి ఉంటే, అవి విడుదలైనప్పుడు ఒక క్యాచ్-అప్ రౌండ్ పనుల బోర్డులో వస్తుంది.",
-  "health.round.quarantineNoteClosedOne": "కొనుగోలు బ్యాచ్ క్వారంటైన్‌లో ఉన్న {count} మేక ఈ లిస్టులో లేదు: దానికి బ్యాచ్ షెడ్యూల్ ప్రకారం టీకాలు వేస్తారు. షెడ్యూల్‌లో లేని టీకా (CCPP, HS) ఈ రౌండ్‌లో వేసి ఉంటే, అది విడుదలైనప్పుడు ఒక క్యాచ్-అప్ రౌండ్ పనుల బోర్డులో వస్తుంది.",
+  "health.round.quarantineNoteClosed": "కొనుగోలు బ్యాచ్ క్వారంటైన్‌లో ఉన్న {count} మేకలు ఈ లిస్టులో లేవు: వాటికి బ్యాచ్ షెడ్యూల్ ప్రకారం టీకాలు వేస్తారు. షెడ్యూల్‌లో లేని టీకా (CCPP, HS) ఈ రౌండ్‌లో వేసి ఉంటే, అవి విడుదలైనప్పుడు, వయసు సరిపోయిన వాటికి ఒక క్యాచ్-అప్ రౌండ్ పనుల బోర్డులో వస్తుంది.",
+  "health.round.quarantineNoteClosedOne": "కొనుగోలు బ్యాచ్ క్వారంటైన్‌లో ఉన్న {count} మేక ఈ లిస్టులో లేదు: దానికి బ్యాచ్ షెడ్యూల్ ప్రకారం టీకాలు వేస్తారు. షెడ్యూల్‌లో లేని టీకా (CCPP, HS) ఈ రౌండ్‌లో వేసి ఉంటే, అది విడుదలైనప్పుడు, వయసు సరిపోతే, దానికి ఒక క్యాచ్-అప్ రౌండ్ పనుల బోర్డులో వస్తుంది.",
   "health.round.quarantineNoteLater": "కొనుగోలు బ్యాచ్ క్వారంటైన్‌లో ఉన్న {count} మేకలు ఈ లిస్టులో లేవు: వాటికి బ్యాచ్ 45 రోజుల షెడ్యూల్ ప్రకారం టీకాలు వేస్తారు; విడుదలైన తర్వాత టీకా సమయం వచ్చినప్పుడు తర్వాతి రౌండ్ లిస్టులో అవి వస్తాయి.",
   "health.round.quarantineNoteLaterOne": "కొనుగోలు బ్యాచ్ క్వారంటైన్‌లో ఉన్న {count} మేక ఈ లిస్టులో లేదు: దానికి బ్యాచ్ 45 రోజుల షెడ్యూల్ ప్రకారం టీకాలు వేస్తారు; విడుదలైన తర్వాత టీకా సమయం వచ్చినప్పుడు తర్వాతి రౌండ్ లిస్టులో అది వస్తుంది.",
   "health.round.youngStockNote": "{count} మేకలు ఈ రౌండ్ లిస్టులో లేవు, ఎందుకంటే వాటికి మేక పిల్లల టీకా రౌండ్లలో, బూస్టర్ టీకా రౌండ్లలో వేస్తారు: ఈ రౌండ్‌కు ఇంకా వయసు రాని చిన్న పిల్లలు, ఈ నెల లేదా వచ్చే నెల పిల్లల రౌండ్‌లో గానీ బూస్టర్ రౌండ్‌లో గానీ ఈ టీకా పడాల్సిన మేకలు. లిస్టులో ఉన్న మేకలతో ఒకే దొడ్డిలో ఉన్నా, వాటికి ఈ రౌండ్‌లో టీకా వేయకండి; వాటి సొంత రౌండ్ లిస్టులో చూపినప్పుడే వేయండి.",
@@ -3655,6 +3863,10 @@ const te: Partial<Record<MessageKey, string>> = {
   "health.round.bucket": "దొడ్డి: {bucket}",
   "health.round.coveredEarlier": "ముందే ఇచ్చిన మోతాదుతో పూర్తైనవి: {components}",
   "health.round.finishPendingChange": "నమోదు చేసే ముందు రౌండ్ లిస్టులో చేసిన మార్పును పూర్తి చేయండి లేదా తీసివేయండి.",
+  // hfu-12: all three await the owner's native-speaker review.
+  "health.round.tickedCount": "ఈ లిస్టులో అన్ని పేజీల్లో కలిపి {count} మేకలను ఎంచుకున్నారు.",
+  "health.round.tickedCountOne": "ఈ లిస్టులో వేరే పేజీలో ఉన్న {count} మేకను ఎంచుకున్నారు.",
+  "health.round.clearSelection": "ఎంపిక తీసేయండి",
   "health.round.alsoAskedBy": "{component} కోసం “{round}”లో కూడా ఉంది: ఒక్కసారే వేయండి, ఏ రౌండ్‌లోనైనా నమోదు చేయండి.",
   "health.round.alsoAskedByBatch": "దీని బ్యాచ్ పని “{duty}” ({date} న) కూడా {component} వేస్తుంది: ఒక్కసారే వేయండి. ఇక్కడ నమోదు చేస్తే, ఆ పనిలో ఈ మేకను వదిలేస్తారు.",
   "health.round.alsoAskedByBatchCombined": "దీని బ్యాచ్ పని “{duty}” ({date} న) {component} ను ధనుర్వాతం టీకాతో కలిపి వేస్తుంది: ఇక్కడ {component} వేసే ముందు పశువైద్యుడిని అడగండి.",

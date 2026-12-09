@@ -29,10 +29,19 @@ presets other than the FEEDER, which loses it by design) is listed in the
 migration log for the owner's review. Stored names and descriptions are
 owner-editable text and are not rewritten.
 
-Downgrade. The older release has no feeding.rations in its catalog, so the
-code leaves every role that holds it (preset or custom, live or tombstoned),
-again with one revision bump per changed row. Roles the upgrade granted return
-to exactly their earlier bundle.
+Downgrade. The code leaves exactly the rows the upgrade gives it back to:
+live MANAGER rows that hold feeding.manage and feeding.view, again with one
+revision bump per changed row, so the roles the upgrade granted return to
+exactly their earlier bundle and a re-upgrade grants them again. Every other
+holder keeps it (feed-reorder-fu-01): a custom role or an owner-edited preset
+the owner granted it in the role editor would otherwise lose it over a
+rollback and re-upgrade, since the upgrade never grants those. The older
+release tolerates the unknown code, as revision 7c3a5e9b1d24's no-op
+downgrade relies on for its own grants: its role schema takes permissions as
+a list[str], its role output and editor list only the codes in its catalog's
+groups, its permission checks look up only the codes they need, and its
+_clean_permissions drops the unknown code only when that role is next saved
+in its role editor (that one role then loses it, as before).
 """
 
 import logging
@@ -134,15 +143,34 @@ def upgrade() -> None:
     _report_roles_for_review()
 
 
-def downgrade() -> None:
+def _revoke_statement() -> sa.TextClause:
+    """The inverse of _grant_statement: the same rows, and only those."""
+    required = " AND ".join(
+        f"permissions @> {_element(f'required_{index}')}" for index in range(len(REQUIRED))
+    )
     # jsonb "-" with a text operand removes every array element equal to it.
-    statement = sa.text(
+    return sa.text(
         "UPDATE roles SET permissions = permissions - CAST(:grant AS text), "
         "revision = revision + 1 "
-        f"WHERE permissions @> {_element('grant')}"
-    ).bindparams(grant=GRANT)
+        "WHERE code = :preset AND deleted_at IS NULL "
+        f"AND {required} "
+        f"AND permissions @> {_element('grant')}"
+    ).bindparams(
+        grant=GRANT,
+        preset=PRESET,
+        **{f"required_{index}": code for index, code in enumerate(REQUIRED)},
+    )
+
+
+def downgrade() -> None:
+    statement = _revoke_statement()
     if op.get_context().as_sql:
         op.execute(statement)
         return
     changed = op.get_bind().execute(statement).rowcount
-    logger.info("feeding.rations: removed %s from %d role(s)", GRANT, changed)
+    logger.info(
+        "feeding.rations: removed %s from %d live %s role(s); other holders keep it",
+        GRANT,
+        changed,
+        PRESET,
+    )

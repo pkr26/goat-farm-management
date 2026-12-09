@@ -281,7 +281,10 @@ async def test_a_role_with_multiple_actionable_duties_remains_available_until_al
     client: httpx.AsyncClient,
 ) -> None:
     owner = await owner_with_farm(client, email="multiple-duty-owner@farm.in")
-    role = await create_custom_role(client, owner, "Seasonal duties", ["tasks.view"])
+    # duties-03: a duty goes only to a role that can see and complete it.
+    role = await create_custom_role(
+        client, owner, "Seasonal duties", ["tasks.view", "tasks.complete"]
+    )
     duties = [
         await create_duty(client, owner, f"Close seasonal pen {index}", role["id"])
         for index in range(2)

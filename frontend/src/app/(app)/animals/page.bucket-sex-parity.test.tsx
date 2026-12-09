@@ -8,7 +8,7 @@
  * cancellation of a superseded filter navigation.
  */
 
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -207,9 +207,13 @@ describe("AnimalsPage bucket/sex parity guard", () => {
     // Options now carry the humanised enum labels.
     const workflowOnly = ["Pregnancy A", "Pregnancy B", "Delivery", "Recovery"];
 
+    // animals-01: nor QUARANTINE — an import owns no batch, so no protocol
+    // or release duty would ever run for it (fe-livestock-4).
+    const notOffered = [...workflowOnly, "Quarantine"];
+
     await user.click(within(dialog).getByLabelText("Bucket *"));
-    expect(await screen.findByRole("option", { name: "Quarantine" })).toBeInTheDocument();
-    for (const bucket of workflowOnly) {
+    expect(await screen.findByRole("option", { name: "Foundation" })).toBeInTheDocument();
+    for (const bucket of notOffered) {
       expect(screen.queryByRole("option", { name: bucket })).not.toBeInTheDocument();
     }
 
@@ -217,9 +221,56 @@ describe("AnimalsPage bucket/sex parity guard", () => {
     await pickOption(user, within(dialog).getByLabelText("Sex *"), "Male");
     await user.click(within(dialog).getByLabelText("Bucket *"));
     expect(await screen.findByRole("option", { name: "Male kids" })).toBeInTheDocument();
-    for (const bucket of workflowOnly) {
+    for (const bucket of notOffered) {
       expect(screen.queryByRole("option", { name: bucket })).not.toBeInTheDocument();
     }
+  });
+
+  it("never offers QUARANTINE to a goat bought earlier either", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<AnimalsPage />);
+    await screen.findByText("1 animal");
+    await user.click(screen.getByRole("button", { name: "Add animal" }));
+    const dialog = await screen.findByRole("dialog");
+    await pickOption(
+      user,
+      within(dialog).getByLabelText("Source *"),
+      "Already on the farm – bought earlier",
+    );
+    expect(within(dialog).getByLabelText("Bucket *")).toHaveTextContent("Choose a bucket");
+    await user.click(within(dialog).getByLabelText("Bucket *"));
+    expect(await screen.findByRole("option", { name: "Foundation" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Quarantine" })).not.toBeInTheDocument();
+  });
+
+  it("clears a chosen bucket the new sex may not enter", async () => {
+    const user = userEvent.setup();
+    const dialog = await openImportDialog(user);
+    await pickOption(user, within(dialog).getByLabelText("Sex *"), "Male");
+    await pickOption(user, within(dialog).getByLabelText("Bucket *"), "Male kids");
+    expect(within(dialog).getByLabelText("Bucket *")).toHaveTextContent("Male kids");
+
+    await pickOption(user, within(dialog).getByLabelText("Sex *"), "Female");
+    await waitFor(() =>
+      expect(within(dialog).getByLabelText("Bucket *")).toHaveTextContent("Choose a bucket"),
+    );
+
+    // Foundation is the doelings' pen (UI decision 7): a doeling's bucket is
+    // cleared when the sex becomes Male, and Male is never offered it.
+    await pickOption(user, within(dialog).getByLabelText("Bucket *"), "Foundation");
+    await pickOption(user, within(dialog).getByLabelText("Sex *"), "Male");
+    await waitFor(() =>
+      expect(within(dialog).getByLabelText("Bucket *")).toHaveTextContent("Choose a bucket"),
+    );
+    await user.click(within(dialog).getByLabelText("Bucket *"));
+    expect(await screen.findByRole("option", { name: "Male kids" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Foundation" })).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
+
+    // A bucket both sexes may enter survives the change.
+    await pickOption(user, within(dialog).getByLabelText("Bucket *"), "Breeding");
+    await pickOption(user, within(dialog).getByLabelText("Sex *"), "Female");
+    expect(within(dialog).getByLabelText("Bucket *")).toHaveTextContent("Breeding");
   });
 });
 

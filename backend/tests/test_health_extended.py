@@ -45,14 +45,15 @@ async def make_animal(
     headers: Headers,
     tag: str = "A-001",
     sex: str = "F",
-    bucket: str = "FOUNDATION",
+    bucket: str | None = None,
     **overrides: object,
 ) -> dict[str, Any]:
     payload = {
         "tag_number": tag,
         "sex": sex,
         "source": "PURCHASED",
-        "current_bucket": bucket,
+        # FOUNDATION, the doelings' pen, takes no new male (UI decision 7).
+        "current_bucket": bucket or ("MALE_KIDS" if sex == "M" else "FOUNDATION"),
     } | overrides
     if payload["source"] == "PURCHASED":
         payload.setdefault("historical_import_reason", "Existing-herd test fixture")
@@ -1861,7 +1862,8 @@ async def test_schedule_et_tt_abbreviation_matches_et_template(client: httpx.Asy
         row = row_by_name(schedule, name)
         assert row["last_done"] == iso(today()), name
         assert row["status"] == "DONE", name
-    # A labelled event files exactly where it was told to.
+    # A labelled event files exactly where it was told to. (health-fu-03: a
+    # second ET-giving dose the same day is recorded only on the vet's word.)
     await record_event(
         client,
         headers,
@@ -1869,6 +1871,7 @@ async def test_schedule_et_tt_abbreviation_matches_et_template(client: httpx.Asy
         type="VACCINE",
         product_name="ET + TT",
         schedule_template_name="Enterotoxaemia (ET)",
+        et_repeat_acknowledged=True,
     )
     schedule = await get_schedule(client, headers, animal["id"])
     et = row_by_name(schedule, "Enterotoxaemia (ET)")
@@ -2052,13 +2055,12 @@ async def test_create_batch_stub_animals_shape(client: httpx.AsyncClient) -> Non
     )
     detail = await get_batch(client, headers, batch["id"])
     animals = detail["animals"]
-    tag_prefix = animals[0]["tag_number"].rsplit("-", 1)[0]
-    assert tag_prefix.startswith(f"B{batch['id']}-")
-    assert len(tag_prefix.removeprefix(f"B{batch['id']}-")) == 12
+    # ui-bug-05 re-baseline: batch goats are numbered B{id}-01 … (readable
+    # aloud, paintable on a goat), not B{id}-{12 hex nonce}-0001 ….
     assert [a["tag_number"] for a in animals] == [
-        f"{tag_prefix}-0001",
-        f"{tag_prefix}-0002",
-        f"{tag_prefix}-0003",
+        f"B{batch['id']}-01",
+        f"B{batch['id']}-02",
+        f"B{batch['id']}-03",
     ]
     for animal in animals:
         assert animal["sex"] == "F"
@@ -3003,15 +3005,23 @@ async def test_batch_fractional_avg_age_preserved_in_estimated_dob(
     assert older_anchor < expected_dob < newer_anchor
 
 
-async def test_batch_detail_animals_ordered_by_tag(client: httpx.AsyncClient) -> None:
+async def test_batch_detail_animals_in_entry_order(client: httpx.AsyncClient) -> None:
+    """animals-fu-02 re-baseline (was test_batch_detail_animals_ordered_by_tag):
+    the batch's goats are listed in entry order (Animal.id), which for
+    generated tags is still their number order and for typed ear tags is the
+    order they were typed (OSM-9 before OSM-10, which tag text reversed)."""
     headers = await owner_with_farm(client)
     batch = await make_batch(client, headers, count=12)
     detail = await get_batch(client, headers, batch["id"])
     tags = [a["tag_number"] for a in detail["animals"]]
     assert tags == sorted(tags)
-    tag_prefix = tags[0].rsplit("-", 1)[0]
-    assert tags[0] == f"{tag_prefix}-0001"
-    assert tags[-1] == f"{tag_prefix}-0012"
+    # ui-bug-05 re-baseline: B{id}-01 … B{id}-12 (was B{id}-{hex}-0001 …).
+    assert tags[0] == f"B{batch['id']}-01"
+    assert tags[-1] == f"B{batch['id']}-12"
+
+    typed = await make_batch(client, headers, count=2, ear_tags=["OSM-9", "OSM-10"])
+    typed_detail = await get_batch(client, headers, typed["id"])
+    assert [a["tag_number"] for a in typed_detail["animals"]] == ["OSM-9", "OSM-10"]
 
 
 async def test_open_tasks_drop_as_protocol_duties_complete(client: httpx.AsyncClient) -> None:

@@ -12,6 +12,7 @@ import {
   server,
 } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { scoped } from "@/test/toast-scope";
 import { farmToday } from "@/lib/format";
 
 import FeedingPage from "./page";
@@ -625,7 +626,7 @@ describe("FeedingPage URL and history contracts", () => {
       await user.click(within(dialog).getByRole("button", { name: "Save" }));
 
       await waitFor(() =>
-        expect(toast.success).toHaveBeenCalledWith("Saved: Breeding is fixed at 12.001 kg/head (20 head)."),
+        expect(toast.success).toHaveBeenCalledWith("Saved: Breeding is fixed at 12.001 kg/head (20 head).", scoped("feeding:ration")),
       );
     });
   });

@@ -2005,8 +2005,10 @@ async def test_skip_auto_future_duty_allowed(client: httpx.AsyncClient) -> None:
 async def test_verified_recurring_cleaning_spawns_next_occurrence(
     client: httpx.AsyncClient,
 ) -> None:
-    """CLEANING needs verification, so DONE is not terminal: the successor
-    spawns on verify (a reject could still reopen this occurrence)."""
+    """CLEANING needs verification, so DONE is not terminal, but the schedule
+    does not wait for the review (duties-01): completion creates the next
+    occurrence, and verifying adds nothing (a reject that reopens this
+    occurrence cannot fork the series, which already continues past it)."""
     owner = await owner_with_farm(client)
     rid = await role_id(client, owner, "CLEANER")
     duty = await make_duty(
@@ -2014,13 +2016,14 @@ async def test_verified_recurring_cleaning_spawns_next_occurrence(
     )
     assert (await complete_duty(client, owner, duty["id"])).status_code == 200
     tabs = await get_tabs(client, owner)
-    assert not [t for t in tabs["upcoming"] if t["title"] == "Weekly deep clean"]
+    at_completion = [t for t in tabs["upcoming"] if t["title"] == "Weekly deep clean"]
+    assert len(at_completion) == 1
     # The farm owner is exempt from the someone-else-must-verify rule.
     resp = await client.post(f"/api/tasks/{duty['id']}/verify", headers=owner)
     assert resp.status_code == 200, resp.text
     tabs = await get_tabs(client, owner)
     spawned = [t for t in tabs["upcoming"] if t["title"] == "Weekly deep clean"]
-    assert len(spawned) == 1
+    assert [t["id"] for t in spawned] == [at_completion[0]["id"]]
     nxt = spawned[0]
     assert nxt["id"] != duty["id"]
     assert nxt["due_date"] == iso(today() + timedelta(days=7))
@@ -2126,11 +2129,12 @@ async def test_reject_then_recomplete_does_not_duplicate_spawn(client: httpx.Asy
     )
     assert resp.status_code == 200, resp.text
     assert (await complete_duty(client, owner, duty["id"])).status_code == 200
-    # Neither completion spawned — DONE is not terminal for CLEANING. Only
-    # the single verification mints the successor, so a reject → re-complete
+    # duties-01: the first completion scheduled the one successor; the
+    # re-completion after the reject finds that later occurrence and adds
+    # nothing, and neither does the verification, so a reject → re-complete
     # loop cannot double the series.
     tabs = await get_tabs(client, owner)
-    assert not [t for t in tabs["upcoming"] if t["title"] == "Daily scrub"]
+    assert len([t for t in tabs["upcoming"] if t["title"] == "Daily scrub"]) == 1
     resp = await client.post(f"/api/tasks/{duty['id']}/verify", headers=manager)
     assert resp.status_code == 200, resp.text
     tabs = await get_tabs(client, owner)
@@ -2145,9 +2149,11 @@ async def test_reject_then_recomplete_does_not_duplicate_spawn(client: httpx.Asy
 async def test_late_review_cannot_reopen_a_verified_occurrence(
     client: httpx.AsyncClient,
 ) -> None:
-    """The successor only exists once its predecessor is VERIFIED, and a
-    verified occurrence is final — so the old race (reject occurrence N after
-    its spawned N+1 already ran) is structurally impossible now."""
+    """A verified occurrence is final, so a late review cannot reopen it.
+    Since duties-01 the successor exists from the completion, before the
+    review; a reject of an occurrence that is still awaiting review is
+    allowed and cannot fork the series (only the latest occurrence continues
+    it), and once verified the occurrence stays closed."""
     owner = await owner_with_farm(client)
     manager, _ = await worker_headers(client, owner, "CLEANER_MANAGER", "late-review@farm.in")
     first = await make_duty(

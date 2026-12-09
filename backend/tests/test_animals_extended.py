@@ -69,15 +69,17 @@ async def make_animal(
     headers: dict[str, str],
     tag: str = "A-001",
     sex: str = "F",
-    bucket: str = "FOUNDATION",
+    bucket: str | None = None,
     **overrides: object,
 ) -> dict[str, Any]:
-    """Create an animal via the API; returns the AnimalOut body."""
+    """Create an animal via the API; returns the AnimalOut body. A doe
+    defaults to FOUNDATION and a male to MALE_KIDS: FOUNDATION, the
+    doelings' pen, takes no new male (UI decision 7)."""
     payload = {
         "tag_number": tag,
         "sex": sex,
         "source": "PURCHASED",
-        "current_bucket": bucket,
+        "current_bucket": bucket or ("MALE_KIDS" if sex == "M" else "FOUNDATION"),
     } | overrides
     # BREEDING is a supported historical-import cohort, but importing directly
     # into it must still satisfy the same maturity/weight safety floor as a
@@ -1618,7 +1620,10 @@ async def test_profile_happy_structure(client: httpx.AsyncClient) -> None:
         "breedings_total",
         "breedings_offset",
         "history_limit",
+        # breeding-fu-02: whether a quarantined doe waits for her batch's release.
+        "awaits_batch_release",
     }
+    assert profile["awaits_batch_release"] is False
     assert profile["animal"]["id"] == animal["id"]
     assert profile["kids"] == []
     assert profile["kids_total"] == 0

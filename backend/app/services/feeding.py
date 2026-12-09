@@ -40,6 +40,7 @@ from ..models import (
     WeightRecord,
 )
 from ..models.feed_rules import (
+    AMOUNT_CLASS_DELIVERY_GESTATION_DAY,
     BUCK_BREEDING_SUPPLEMENT_KG,
     BUCKET_DMI_PCT_BW,
     BUCKET_PRIMARY_RECIPE,
@@ -49,6 +50,7 @@ from ..models.feed_rules import (
     DRY_ROUGHAGE_DM_FRACTION,
     DRY_ROUGHAGE_INGREDIENT,
     GOAT_BUCKET_KG_PER_HEAD,
+    MALE_KIDS_STEP_UP_DAYS,
     OVERDUE_CREEP_BAND,
     PREGNANT_OR_LACTATING_DOE_BUCKETS,
     RECIPE_DISPLAY,
@@ -170,28 +172,41 @@ def recipe_for_animal(
     *,
     bucket_days: int | None = None,
     is_dependent_kid: bool = False,
+    late_pregnant_or_nursing: bool = False,
 ) -> str:
     """Which TMR recipe applies to this animal today (SPEC allocation rules).
 
-    Pure python (stays synchronous). Callers may provide SQL-derived
-    ``bucket_days``; otherwise date-sensitive buckets read the animal's loaded
-    bucket history. ``is_dependent_kid`` marks an unweaned kid still with its
-    dam in RECOVERY (goat farms) — its ration is the CREEP line, not the
-    lactating-doe TMR."""
+    Pure python (stays synchronous); only tests call it, the live plan being
+    the SQL twin in ``feeding_plan_with_rations``. Callers may provide
+    SQL-derived ``bucket_days``; otherwise date-sensitive buckets read the
+    animal's loaded bucket history. ``is_dependent_kid`` marks an unweaned
+    kid still with its dam in RECOVERY, or a young kid born in QUARANTINE
+    that has never left it: its ration is the CREEP line, not an adult TMR
+    or the arrival stover. ``late_pregnant_or_nursing`` marks a QUARANTINE
+    doe at gestation day 100 or more of an open pregnancy, or nursing kids
+    born there: she eats LACTATING_60_40 once the arrival rest days (dry
+    stover only) are over. Neither flag is derived here: the caller reads
+    the animal's kids and pregnancy. In MALE_KIDS the step-up
+    (decision-7-extras) reads the latest bucket move: a real move in
+    (``from_bucket`` set) starts it, an import's own first placement (or no
+    recorded move) does not."""
     ref = ref or today(timezone_name)
     bucket = animal.current_bucket
-    if bucket in (Bucket.QUARANTINE.value, Bucket.RESTING.value):
+    if bucket in (Bucket.QUARANTINE.value, Bucket.RESTING.value, Bucket.MALE_KIDS.value):
         bucket_days = (
             animal.days_in_current_bucket_on(ref, timezone_name)
             if bucket_days is None
             else bucket_days
         )
+    latest_move = animal.last_bucket_move
     return recipe_for_context(
         bucket,
         animal.effective_dob,
         ref,
         bucket_days or 0,
         is_dependent_kid=is_dependent_kid,
+        late_pregnant_or_nursing=late_pregnant_or_nursing,
+        moved_in=latest_move is not None and latest_move.from_bucket is not None,
     )
 
 
@@ -340,11 +355,21 @@ async def feeding_plan(
 async def feeding_plan_with_rations(
     db: AsyncSession, farm: Farm, ref: date | None = None
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Today's plan: one line per (bucket, recipe, creep band, breeding sex)
-    with headcount, per-head kg as fed and the 40/20/40 shift split; and the
-    farm's ration settings, one row per bucket that has a fixed setting or an
-    archived value to restore, whether or not it has animals today (a bucket
-    with no animals has no line, yet its setting must stay resettable).
+    """Today's plan: one line per (bucket, recipe, creep band, breeding sex,
+    MALE_KIDS step-up, amount class) with headcount, per-head kg as fed and
+    the 40/20/40 shift split; and the farm's ration settings, one row per
+    bucket that has a fixed setting or an archived value to restore, whether
+    or not it has animals today (a bucket with no animals has no line, yet
+    its setting must stay resettable).
+
+    feeding-fu-05: a QUARANTINE doe on LACTATING_60_40 (nursing kids born
+    there, or at gestation day 100 or more) is fed her amount class's ration
+    on a line of its own, segment AMOUNT_CLASS: RECOVERY when nursing,
+    DELIVERY from gestation day 135, PREGNANCY_LATE otherwise. The line takes
+    that pen's seeded amount, dry-matter intake, clamp anchor and farm
+    setting (a fixed QUARANTINE ration does not apply to it); it is not
+    editable, since its ration is edited on that pen. The QUARANTINE
+    dry-stover line counts its late-pregnant does (``late_pregnant_heads``).
 
     The AUTOMATIC ration is planned on a dry-matter basis. When any animal on
     a line at least weaning_days old (or of unknown age) is weighed, the
@@ -357,12 +382,13 @@ async def feeding_plan_with_rations(
     default converted to the line's recipe at equal dry matter.
 
     A farm setting for the bucket FIXES the per-head amount (kg as fed) of
-    its adult lines — segments ALL and FEMALE, weighed or not — and the
-    BREEDING buck line is that amount plus its supplement, added once.
+    its adult lines — segments ALL, FEMALE and STEP_UP, weighed or not, and
+    the AMOUNT_CLASS lines of its class in QUARANTINE —
+    and the BREEDING buck line is that amount plus its supplement, added once.
     Creep lines never read it: they follow the age ramp. Every line reports
-    whether it is editable (ALL/FEMALE only), where its amount came from,
-    the automatic amount, its dry matter per head, its recipe's DM % and,
-    when weighed, its dry-matter target. A bucket whose setting was archived
+    whether it is editable (ALL/FEMALE/STEP_UP only), where its amount came
+    from, the automatic amount, its dry matter per head, its recipe's DM %
+    and, when weighed, its dry-matter target. A bucket whose setting was archived
     by the feeding-02 migration, and not acted on since, offers the archived
     value for restore."""
     ref = ref or today(farm.timezone)
@@ -370,7 +396,7 @@ async def feeding_plan_with_rations(
     # animal. The previous selectinload hydrated every historical BucketMove,
     # so memory and wire volume grew with the farm's lifetime movement count.
     latest_move = (
-        select(BucketMove.effective_date)
+        select(BucketMove.effective_date, BucketMove.from_bucket)
         .where(BucketMove.animal_id == Animal.id)
         .order_by(BucketMove.moved_at.desc(), BucketMove.id.desc())
         .limit(1)
@@ -431,7 +457,8 @@ async def feeding_plan_with_rations(
     # a coughing grower) is no such kid: it gets the quarantine ration, as
     # before. A doe nursing kids born there, or at gestation day 100 or
     # later of an open pregnancy, gets the late-pregnancy and lactation
-    # ration once the arrival rest days are over (recipe_for_context twin).
+    # ration once the arrival rest days are over (recipe_for_context twin),
+    # at her amount class's rate (feeding-fu-05, amount_class below).
     quarantine_kid = and_(born_in_quarantine_clause(), age_days < DEPENDENT_KID_MAX_AGE_DAYS)
     nursing_kid = aliased(Animal)
     nursing_in_quarantine = exists(
@@ -446,17 +473,48 @@ async def feeding_plan_with_rations(
             < DEPENDENT_KID_MAX_AGE_DAYS,
         )
     )
+    open_pregnancy_scope = (
+        BreedingRecord.farm_id == farm.id,
+        BreedingRecord.doe_id == Animal.id,
+        BreedingRecord.outcome == BreedingOutcome.CONFIRMED_PREGNANT.value,
+        KiddingRecord.id.is_(None),
+    )
     late_pregnancy = exists(
         select(1)
         .select_from(BreedingRecord)
         .outerjoin(KiddingRecord, KiddingRecord.breeding_record_id == BreedingRecord.id)
         .where(
-            BreedingRecord.farm_id == farm.id,
-            BreedingRecord.doe_id == Animal.id,
-            BreedingRecord.outcome == BreedingOutcome.CONFIRMED_PREGNANT.value,
-            KiddingRecord.id.is_(None),
+            *open_pregnancy_scope,
             BreedingRecord.breeding_date <= ref - timedelta(days=GOAT_PROFILE.pregnancy_late_day),
         )
+    )
+    # feeding-fu-05: the gestation day on ``ref`` of her latest open
+    # pregnancy (the same confirmed, unkidded records late_pregnancy reads;
+    # an estimated service date counts), NULL without one. Read only for a
+    # QUARANTINE doe on the 60:40 (the amount class below).
+    open_service_date = (
+        select(BreedingRecord.breeding_date)
+        .select_from(BreedingRecord)
+        .outerjoin(KiddingRecord, KiddingRecord.breeding_record_id == BreedingRecord.id)
+        .where(*open_pregnancy_scope, BreedingRecord.breeding_date <= ref)
+        .order_by(BreedingRecord.breeding_date.desc(), BreedingRecord.id.desc())
+        .limit(1)
+        .correlate(Animal)
+        .scalar_subquery()
+    )
+    gestation_day = ref - open_service_date
+    # decision-7-extras (UI decision 7): a male over 90 days old MOVED INTO
+    # MALE_KIDS (the latest move came from a bucket: the day-45 release, the
+    # FOUNDATION clean-up move, a late or orphan weaning) eats the
+    # frame-builder 60:40 for his first MALE_KIDS_STEP_UP_DAYS days there
+    # before the 50:50 finisher. An import's own first placement (from no
+    # bucket) is no move in: a grower entered at go-live is already on the
+    # finisher. The pure twin is models.feed_rules.male_kids_step_up.
+    step_up = and_(
+        bucket == Bucket.MALE_KIDS.value,
+        latest_move.c.from_bucket.is_not(None),
+        bucket_days < MALE_KIDS_STEP_UP_DAYS,
+        age_days > 90,
     )
     recipe_code = case(
         (
@@ -501,6 +559,7 @@ async def feeding_plan_with_rations(
             (bucket == Bucket.MALE_KIDS.value) & (age_days <= 90),
             "LACTATING_60_40",
         ),
+        (step_up, "LACTATING_60_40"),
         (bucket == Bucket.MALE_KIDS.value, "FATTENING_50_50"),
         else_="MAINTENANCE_75_25",
     )
@@ -522,6 +581,29 @@ async def feeding_plan_with_rations(
         else_=None,
     )
     creep_band = case((recipe_code == "CREEP", band_by_age), else_=None)
+    # feeding-fu-05: the amount class of a QUARANTINE doe on the 60:40 — the
+    # pen whose amount, intake and farm setting she is fed: RECOVERY when
+    # nursing kids born there, DELIVERY from the DELIVERY move's gestation
+    # day (135), PREGNANCY_LATE from day 100. NULL on every other row, so the
+    # stover days, the kids' creep and every other pen keep their own amount.
+    # A CASE evaluates its WHENs in order, so the recipe CASE and its EXISTS
+    # probes are evaluated again only for QUARANTINE rows. The pure twin is
+    # models.feed_rules.amount_class_for.
+    amount_class = case(
+        (bucket != Bucket.QUARANTINE.value, None),
+        (recipe_code != "LACTATING_60_40", None),
+        (nursing_in_quarantine, Bucket.RECOVERY.value),
+        (gestation_day >= AMOUNT_CLASS_DELIVERY_GESTATION_DAY, Bucket.DELIVERY.value),
+        (late_pregnancy, Bucket.PREGNANCY_LATE.value),
+        else_=None,
+    )
+    # D2: a doe at gestation day 100 or more still on the arrival rest days'
+    # dry stover (Q14 leaves those days the vet's call). Counted on that line.
+    late_pregnant_rest = case(
+        (bucket != Bucket.QUARANTINE.value, False),
+        (recipe_code != DRY_ROUGHAGE, False),
+        else_=late_pregnancy,
+    )
     # Sex splits the BREEDING bucket only: bucks carry the mating-season
     # supplement, so they need their own line. Every other bucket ignores
     # sex (empty string groups both together, as before).
@@ -532,6 +614,14 @@ async def feeding_plan_with_rations(
             recipe_code.label("recipe_code"),
             creep_band.label("creep_band"),
             breeding_sex.label("breeding_sex"),
+            # The step-up males price their own line: averaged with the
+            # 61-90-day home kids on the same 60:40, 25 kg bought males and
+            # 14 kg kids would under-feed the males and over-feed the kids.
+            func.coalesce(step_up, False).label("step_up"),
+            # feeding-fu-05: a classed doe prices and is billed on her own
+            # line, never averaged with the quarantine maintenance does.
+            amount_class.label("amount_class"),
+            func.coalesce(late_pregnant_rest, False).label("late_pregnant_rest"),
             latest_weight.c.weight_kg.label("weight_kg"),
             age_days.label("age_days"),
         )
@@ -550,7 +640,12 @@ async def feeding_plan_with_rations(
                 contexts.c.recipe_code,
                 contexts.c.creep_band,
                 contexts.c.breeding_sex,
+                contexts.c.step_up,
+                contexts.c.amount_class,
                 func.count().label("heads"),
+                # D2: the late-pregnant does on the QUARANTINE stover line,
+                # in the same GROUP BY (no extra line, no amount change).
+                func.count().filter(contexts.c.late_pregnant_rest).label("late_pregnant_heads"),
                 # The line's OWN mean latest weight, over the animals that
                 # have a weighing (avg skips NULLs; NULL when none is
                 # weighed). It is grouped by exactly the classification that
@@ -578,6 +673,8 @@ async def feeding_plan_with_rations(
                 contexts.c.recipe_code,
                 contexts.c.creep_band,
                 contexts.c.breeding_sex,
+                contexts.c.step_up,
+                contexts.c.amount_class,
             )
             .order_by(contexts.c.bucket, contexts.c.recipe_code)
         )
@@ -644,9 +741,27 @@ async def feeding_plan_with_rations(
         and change_bucket not in setting_by_bucket
     }
     lines = []
-    for bucket_code, recipe_code, band, sex, heads, line_mean in sorted(
+    for (
+        bucket_code,
+        recipe_code,
+        band,
+        sex,
+        stepping_up,
+        line_class,
+        heads,
+        late_heads,
+        line_mean,
+    ) in sorted(
         groups,
-        key=lambda row: (order.get(row[0], 99), row[1], row[3] or ""),
+        # The ALL line before the step-up line of the same ration, and before
+        # the amount-class lines of the same ration (in board order).
+        key=lambda row: (
+            order.get(row[0], 99),
+            row[1],
+            row[3] or "",
+            bool(row[4]),
+            -1 if row[5] is None else order.get(row[5], 99),
+        ),
     ):
         note: str | None = None
         weaning_overdue = False
@@ -654,10 +769,14 @@ async def feeding_plan_with_rations(
         dmi_target: Decimal | None = None
         line_dm = dm_by_recipe.get(recipe_code)
         is_buck_line = bucket_code == Bucket.BREEDING.value and sex == Sex.M.value
+        # feeding-fu-05: the pen whose rate this line is fed — its amount
+        # class for a classed quarantine doe, else its own bucket.
+        rate_bucket = line_class or bucket_code
         # Only bucket-rate (adult) lines follow a farm setting; the buck line
-        # follows it too, with its supplement on top.
-        setting = setting_by_bucket.get(bucket_code) if recipe_code != "CREEP" else None
-        archived = archived_by_bucket.get(bucket_code) if recipe_code != "CREEP" else None
+        # follows it too, with its supplement on top. A classed line follows
+        # its class pen's setting, never QUARANTINE's.
+        setting = setting_by_bucket.get(rate_bucket) if recipe_code != "CREEP" else None
+        archived = archived_by_bucket.get(rate_bucket) if recipe_code != "CREEP" else None
         if recipe_code == "CREEP":
             # Creep is a per-kid allowance stepped up by age band (the pure
             # creep_daily_kg twin reads the same table), not a bucket rate,
@@ -676,14 +795,17 @@ async def feeding_plan_with_rations(
             # same dry matter, so it is re-expressed in that recipe's kg.
             # Every bucket has a seeded default (GOAT_BUCKET_KG_PER_HEAD): a
             # missing one is a loud error, never a silent made-up amount.
-            seeded_kg = seeded_kg_by_bucket[bucket_code]
-            primary_dm = dm_by_recipe.get(BUCKET_PRIMARY_RECIPE.get(bucket_code, recipe_code))
+            # A classed quarantine doe (feeding-fu-05) takes her class pen's
+            # default, intake and clamp anchor; every class's primary recipe
+            # is the 60:40 she eats, so there is nothing to convert.
+            seeded_kg = seeded_kg_by_bucket[rate_bucket]
+            primary_dm = dm_by_recipe.get(BUCKET_PRIMARY_RECIPE.get(rate_bucket, recipe_code))
             seeded_anchor: Decimal = Decimal(str(seeded_kg))
             seeded_line_kg = seeded_kg
             if line_dm is not None and primary_dm is not None and primary_dm != line_dm:
                 seeded_anchor = seeded_anchor * primary_dm / line_dm
                 seeded_line_kg = as_fed_at_equal_dm(seeded_kg, primary_dm, line_dm)
-            dmi_pct = BUCKET_DMI_PCT_BW.get(bucket_code)
+            dmi_pct = BUCKET_DMI_PCT_BW.get(rate_bucket)
             if line_mean is not None and dmi_pct is not None and line_dm is not None:
                 # At least one animal on the line is weighed: dry matter from
                 # its mean weight, converted to this recipe's kg as fed. The
@@ -726,9 +848,22 @@ async def feeding_plan_with_rations(
         elif is_buck_line:
             segment = "MALE"
             segment_identity = "sex:M"
+        elif line_class is not None:
+            # feeding-fu-05: a quarantined doe nursing or late in pregnancy,
+            # fed her class pen's amount. Same ration (allocation) as any
+            # other QUARANTINE 60:40 line; edited on the class pen.
+            segment = "AMOUNT_CLASS"
+            segment_identity = f"class:{line_class}"
         elif recipe_code == "CREEP":
             segment = "CREEP_BAND"
             segment_identity = f"creep:{band}"
+        elif stepping_up:
+            # decision-7-extras: the males moved in, on their first
+            # MALE_KIDS_STEP_UP_DAYS days of 60:40. Dispensing still knows
+            # the ration by bucket and recipe, so allocation_id is shared
+            # with the ALL line of the same ration.
+            segment = "STEP_UP"
+            segment_identity = "stepup"
         else:
             segment = "ALL"
             segment_identity = "all"
@@ -769,8 +904,22 @@ async def feeding_plan_with_rations(
                 "weaning_overdue": weaning_overdue,
                 # Only a bucket-rate line can be edited: a creep line shows the
                 # age-ramp allowance and the buck line the base + supplement,
-                # neither of which is the bucket's setting.
-                "editable": segment in ("ALL", "FEMALE"),
+                # neither of which is the bucket's setting. The step-up line
+                # follows the bucket's setting like the ALL lines. An
+                # amount-class line follows its class pen's setting, which is
+                # edited on that pen. Its setting and archived fields below
+                # describe that pen's ration.
+                "editable": segment in ("ALL", "FEMALE", "STEP_UP"),
+                "amount_class": line_class,
+                # D2: only the QUARANTINE dry-stover line, and only when it
+                # holds a doe at gestation day 100 or more.
+                "late_pregnant_heads": (
+                    late_heads
+                    if bucket_code == Bucket.QUARANTINE.value
+                    and recipe_code == DRY_ROUGHAGE
+                    and late_heads
+                    else None
+                ),
                 "setting_source": "override" if setting is not None else "default",
                 "setting_kg_per_head": (setting.daily_kg_per_head if setting is not None else None),
                 "setting_updated_at": setting.updated_at if setting is not None else None,
@@ -818,8 +967,26 @@ async def feeding_plan_with_rations(
 
 
 class InsufficientFeedError(Exception):
-    def __init__(self, shortages: list[str]):
+    """Stock is short. ``shortages`` are the English lines of the detail.
+
+    A dispense refused for short ready-mixed stock also names the recipe and
+    the kg needed and on hand (frontend-02, UI-017), so the API can send the
+    FEED_SHORTAGE reason a client translates; the ingredient shortages of a
+    mix and of the direct-fed dry roughage leave them None.
+    """
+
+    def __init__(
+        self,
+        shortages: list[str],
+        *,
+        recipe_code: str | None = None,
+        needed_kg: Decimal | None = None,
+        available_kg: Decimal | None = None,
+    ):
         self.shortages = shortages
+        self.recipe_code = recipe_code
+        self.needed_kg = needed_kg
+        self.available_kg = available_kg
         super().__init__("; ".join(shortages))
 
 
@@ -1090,7 +1257,10 @@ async def record_dispensing(
         )
         if stock is None or available < requested:
             raise InsufficientFeedError(
-                [f"{recipe_code}: need {requested:.3f} kg ready feed, have {available:.3f} kg"]
+                [f"{recipe_code}: need {requested:.3f} kg ready feed, have {available:.3f} kg"],
+                recipe_code=recipe_code,
+                needed_kg=requested,
+                available_kg=available,
             )
         stock.qty_on_hand = float(
             (available - requested).quantize(KG_QUANTUM, rounding=ROUND_HALF_UP)

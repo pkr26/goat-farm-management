@@ -2,7 +2,9 @@
  * UI-069 (ui-bug-02): on the shared tablet a board that failed to load must
  * never look like "no duties". The failure is a red alert with its own title,
  * a no-signal icon and a large Retry; the friendly empty state stays reserved
- * for a board that loaded and is genuinely empty.
+ * for a board that loaded and is genuinely empty. (Since ui-bug-02-fu R1 the
+ * no-signal copy is for a request that never reached the server; a server
+ * that answered with an error is covered in page.ui-bug-02-fu.test.tsx.)
  */
 
 import { screen, waitFor } from "@testing-library/react";
@@ -59,9 +61,8 @@ function failFirstRead() {
   server.use(
     http.get("/api/tasks", () => {
       reads += 1;
-      return reads === 1
-        ? HttpResponse.json({ detail: "board unavailable" }, { status: 503 })
-        : HttpResponse.json(EMPTY_BOARD);
+      // The first read never reaches the server (the signal dropped).
+      return reads === 1 ? HttpResponse.error() : HttpResponse.json(EMPTY_BOARD);
     }),
   );
 }

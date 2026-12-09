@@ -32,9 +32,10 @@ release goes out.
 The whole-herd round dates (1 January 2027 onward) assume the release, with health-02
 (herd-round credit), is running on the farm before that round is issued. The annual PPR
 round has no fixed month: it comes 12 months after the due date of the farm's last PPR
-round (`_ensure_ppr_round` in `backend/app/services/cadence.py`). A farm with no PPR
-round yet gets one on the first sweep that finds animals to dose, which is the deployment
-day if the herd is already recorded.
+round (`_ensure_ppr_round` in `backend/app/services/cadence.py`; Q17 asks whether it should
+be annual). A farm with no PPR round yet gets one on the first sweep that finds animals to
+dose, which is the deployment day if the herd is already recorded: Q1 and Q17 then need
+their answers before the release goes out.
 
 | Decision | First affected round | Who decides | Answer |
 | --- | --- | --- | --- |
@@ -49,9 +50,13 @@ day if the herd is already recorded.
 | [Q9](#q9-female_kids-and-the-urine-acidifier) FEMALE_KIDS and the urine acidifier | No date: the next record | Vet | Open |
 | [Q10](#q10-a-fixed-ration-across-a-buckets-recipes) Fixed ration across recipes | No date: any fixed ration | Owner, nutritionist | Open |
 | [Q11](#q11-limestone-for-the-maintenance-ration-maintenance_75_25) MAINTENANCE_75_25 limestone: the bucks' ration at about 1.2:1 Ca:P, with no floor | No date: the daily ration | Vet | Open |
-| [Q12](#q12-calcium-and-phosphorus-for-male-kids-61-to-90-days-old) Male kids 61–90 days old: their ration's Ca:P, about 1.8:1, against the 2.0:1 male floor | No date: the daily ration | Vet | Open |
-| [Q13](#q13-dry-matter-intake-and-reference-weights) Dry-matter intake and reference weights behind every automatic ration | No date: every automatic ration | Nutritionist | Open |
+| [Q12](#q12-calcium-and-phosphorus-for-male-kids-from-weaning-to-day-90) Male kids from weaning (day 60, or earlier for an early-weaned kid) to day 90, and a moved-in male's first 14 days: their ration's Ca:P, about 1.8:1, against the 2.0:1 male floor | No date: the daily ration | Vet | Open |
+| [Q13](#q13-dry-matter-intake-and-reference-weights) Dry-matter intake and reference weights behind every automatic ration | No date: every automatic ration | Nutritionist, owner | Open |
 | [Q14](#q14-does-bought-in-kid-and-pregnancies-from-unrecorded-services) Does bought in kid: pre-kidding dose dates, the quarantine protocol's doses and ration for a pregnant arrival | The first doe recorded pregnant from an off-farm or unrecorded service | Vet, nutritionist | Open |
+| [Q15](#q15-pregnancy-recheck-after-a-scan-that-could-not-tell) Pregnancy recheck: 14 days after a scan that could not tell, no later than day 60 | The first scan recorded "Not sure — check again" | Vet | Open |
+| [Q16](#q16-bought-males-step-up-into-male-kids) Bought males' step-up into Male kids: 60:40 for their first 14 days, then the finisher | The next male batch's release; for (c), the next female batch's release | Vet, nutritionist | Open |
+| [Q17](#q17-ppr-repeat-interval) PPR repeat interval: every 12 months, from the farm's last PPR round | The farm's next annual PPR round; the day the release is deployed on a farm with no PPR round yet | Vet, with the DVO | Open |
+| [Q18](#q18-quarantine-protocol-duties-and-doses-given-since-arrival-hfu-17) Quarantine protocol duties after a dose given since arrival: no day-4 combination drench after any single drench, a purchase-day dose counts, FMD and Goat Pox boosters after a round dose in quarantine | Day 4 of the next purchase batch | Vet | Open |
 | [Known gap](#known-gap-a-vet-set-next-due-date-on-an-already-primed-animal) Vet date on a primed animal | The first such date | Owner, vet | Open |
 
 ## Replaces items 5 and 6 of the health-03 hand-off
@@ -85,11 +90,17 @@ is [Q5](#q5-hs-and-ccpp-for-kids).
 | `COHORT_LEAD_DAYS` | `7` | `backend/app/services/young_stock.py` | Q6 |
 | `COHORT_CATCH_UP_DAYS` | `120` | `backend/app/services/young_stock.py` | Q2, Q6 |
 | `VALID_DOSE_EARLY_DAYS` | `14` | `backend/app/services/young_stock.py` | Q2, Q6 |
+| `NEXT_DUE_SHORT_GAP_FLOOR_DAYS` | `14` | `backend/app/services/young_stock.py` | Q6 |
 | `YOUNG_STOCK_COURSE_PROGRAMMES` | `FMD, PPR, Goat Pox, Enterotoxaemia (ET)` | `backend/app/services/young_stock.py` | Q5, Q6 |
 | `PREGNANT_OR_LACTATING_DOE_BUCKETS` | `QUARANTINE, FOUNDATION, BREEDING, PREGNANCY_EARLY, PREGNANCY_LATE, DELIVERY, RECOVERY, RESTING` | `backend/app/models/feed_rules.py` | Q9 |
 | `KID_COCCIDIOSIS_CHECK_DAY` | `28` | `backend/app/services/kidding.py` | Carried over |
 | `MIN_CA_P_MALE_RATION` | `2.0` | `backend/app/models/feed_rules.py` | Q11, Q12 |
 | `MIN_CA_P_RATION` | `1.5` | `backend/app/models/feed_rules.py` | Q11, Q12 |
+| `RECHECK_DEFAULT_DAYS` | `14` | `backend/app/services/breeding.py` | Q15 |
+| `RECHECK_LATEST_GESTATION_DAY` | `60` | `backend/app/services/breeding.py` | Q15 |
+| `MALE_KIDS_STEP_UP_DAYS` | `14` | `backend/app/models/feed_rules.py` | Q16 |
+| `ET_REPEAT_WINDOW_DAYS` | `14` | `backend/app/services/health.py` | Q4, Q14 |
+| `ET_COURSE_BOOSTER_MIN_GAP_DAYS` | `10` | `backend/app/services/health.py` | Q14 |
 <!-- /checked:constants -->
 
 **Seeded vaccine templates** (`VACCINE_TEMPLATES` in `backend/app/seed.py`: the
@@ -112,9 +123,9 @@ is the repeat interval times `PRECREDIT_REPEAT_FRACTION` (Q1).
 <!-- /checked:templates -->
 
 **Whole-herd rounds** (`_CALENDAR_ROUNDS` in `backend/app/services/cadence.py`, plus the
-annual PPR round). The age gate leaves out animals with a known birth date younger than
-that. "Leaves animals to the kids' rounds" means the round also leaves out an animal the
-young-stock rounds will give that dose; see the
+annual PPR round). The age gate leaves out animals with a known or estimated birth date
+younger than that. "Leaves animals to the kids' rounds" means the round also leaves out an
+animal the young-stock rounds will give that dose; see the
 [domain model](domain.md#young-stock-course). "No" means every animal the gate admits is
 listed.
 
@@ -152,8 +163,8 @@ book values, to confirm with a feed-lab Ca + P test (Q11, Q12).
 <!-- checked:ca-p -->
 | Recipe | Ca:P | Floor | Limestone (kg per 100 kg as fed) | Fed to |
 | --- | --- | --- | --- | --- |
-| FATTENING_50_50 | 2.20 | 2.0 | 1.5 | MALE_KIDS from day 91 (or of unknown age) |
-| LACTATING_60_40 | 1.82 | 1.5 | 1.0 | FOUNDATION, PREGNANCY_LATE, DELIVERY, RECOVERY (the does), FEMALE_KIDS, MALE_KIDS days 61–90, QUARANTINE (a doe from gestation day 100, or nursing kids born there, after the dry-stover days 1–3) |
+| FATTENING_50_50 | 2.20 | 2.0 | 1.5 | MALE_KIDS from day 91 (or of unknown age), a male moved in over 90 days old from his 15th day there |
+| LACTATING_60_40 | 1.82 | 1.5 | 1.0 | FOUNDATION, PREGNANCY_LATE, DELIVERY, RECOVERY (the does), FEMALE_KIDS, MALE_KIDS from weaning (day 60, or earlier for an early-weaned kid) to day 90 and a male moved in over 90 days old for his first 14 days there, QUARANTINE (a doe from gestation day 100, or nursing kids born there, after the dry-stover days 1–3) |
 | MAINTENANCE_75_25 | 1.21 | none | none | BREEDING (the bucks, and the does), QUARANTINE after the dry-stover days 1–3, PREGNANCY_EARLY, RESTING until day 10 |
 | FLUSH_70_30 | 1.51 | 1.5 | 0.5 | RESTING from day 10 |
 | CREEP | 1.60 | 1.5 | 1.5 | RECOVERY (the kids with their dam), QUARANTINE (kids born there) |
@@ -218,8 +229,9 @@ credited there and asked a full cycle later.
 
 - Keep the half-interval window for every programme. No round repeats a completed course
   or a yearly or 6-monthly repeat within half an interval of it (a lone first dose is still
-  boosted on its date, and a vet-set date still applies), but gaps reach 1.5 times the
-  interval: up to 9 months for FMD and 18 months for the yearly programmes.
+  boosted on its date (see Q6 for the 7-day lead), and a vet-set date still applies), but
+  gaps reach 1.5 times the interval: up to 9 months for FMD and 18 months for the yearly
+  programmes.
 - Decide per programme. The conservative version keeps the half-interval window for PPR,
   Goat Pox and deworming. For the inactivated FMD, ET, HS and CCPP vaccines it credits a
   dose only when the dose plus `repeat_months` (or its vet-set next-due date) reaches the
@@ -330,7 +342,15 @@ Example: a doe expected to kid on 20 May 2027 gets her two pre-kidding doses on 
 recorded ET dose, its booster is due 25 days later and the 1 June ET booster round asks
 for it. That is four ET-containing doses in about seven weeks: three in the last six
 weeks of pregnancy and one about two weeks after kidding. A doe whose second pre-kidding
-dose falls just after 1 May also gets four, over about six weeks.
+dose falls just after 1 May also gets four, over about six weeks. Since health-fu-03 a
+dose giving ET within 14 days of another ET-giving dose, before or after it, is saved only
+with "The vet ordered another ET dose" or "Already given, not on the vet's order" ticked
+(the second gives the vet a check duty) (`ET_REPEAT_WINDOW_DAYS` in
+`backend/app/services/health.py`), and the round's review names such a doe before anyone
+doses: here the 1 May dose, six days after her second pre-kidding dose. Leaving her out of
+the round instead leaves her out of every vaccine in it (`HealthRoundExclusion` in
+`backend/app/models/health.py` has no component), so where the vet says no second ET the
+round's HS is recorded for her pen first and she is left out before its ET is recorded.
 
 The monthly ET booster round (`_booster_due` in `backend/app/services/young_stock.py`)
 also counts only the ET template, and `round_eligibility_clause` in
@@ -427,12 +447,31 @@ and CCPP occur locally.
     way.
   - A first dose or booster due after the 8th waits for next month's round, up to about
     3 weeks late: one due on 9 December is first asked on 1 January 2027, 23 days late.
+  - An animal registered, or a lone dose recorded, after the month's round was declared
+    waits for next month's round, up to about a month late, unless someone adds it to the
+    open round by hand: a round keeps the list it was declared with, and no kids' or
+    booster round asks for a dose whose due date next month's window no longer reaches
+    (see the domain model's [Young-stock course](domain.md#young-stock-course)). A kid
+    reaching 3 months on 2 December and entered on 5 December, after the 1 December
+    round, is first asked on 1 January 2027, 30 days late.
 - `COHORT_CATCH_UP_DAYS` in `backend/app/services/young_stock.py` (120): an animal up to
   120 days past its due date is still taken by the kids' rounds; an older one waits for
   the next whole-herd round.
 - `VALID_DOSE_EARLY_DAYS` in `backend/app/services/young_stock.py` (14): a dose counts for
   the course only if it is given no earlier than 14 days before the first-dose age, so a
   2-month FMD dose is not a first dose.
+- The vet's next-due date on a dose (hfu-16): a vaccine or deworming next-due date fewer
+  days after the dose than the programme's booster interval less `COHORT_LEAD_DAYS` (18
+  days for FMD, ET, Goat Pox and HS as seeded) is saved only with the health form's "The
+  vet set this date" ticked (`next_due_short_acknowledged`; otherwise 409), so a slip such
+  as 30 November typed for 30 December does not list a kid for its booster days after its
+  first dose (`next_due_short_gap_days` in `backend/app/services/young_stock.py`). A
+  programme with no booster interval (PPR, CCPP, deworming and the pre-kidding ET + TT, as
+  seeded) takes `NEXT_DUE_SHORT_GAP_FLOOR_DAYS` (14), which is also the least the
+  threshold ever is; `NEXT_DUE_SHORT_GAP_FLOOR_DAYS` in
+  `frontend/src/app/(app)/health/page.tsx` is its twin, which the health form uses when
+  the programme list carries no threshold. The threshold is the earliest a booster round
+  asks for a computed booster, so it follows the booster lead the vet chooses below.
 
 **Options.**
 
@@ -442,9 +481,10 @@ For the booster lead (the 18-day gap above), one of:
   7 days before their age, and doses due after the 8th up to about 3 weeks late.
 - (ii) Boosters use lead 0: a booster round lists a lone dose only when its booster date
   (or the vet's date) is on or before the round's 1st. No booster is then asked before
-  its date, so the gap is at least 25 days, but a booster can be up to about 30 days
-  late: a booster date of 2 December is asked on 1 January 2027, and the 13 November
-  dose is boosted from 1 January, 49 days after it. First doses keep their 7-day lead.
+  its date, so, for a dose without a vet's date, the gap is at least 25 days (a vet's
+  date gives the vet's own gap), but a booster can be up to about 30 days late: a
+  booster date of 2 December is asked on 1 January 2027, and the 13 November dose is
+  boosted from 1 January, 49 days after it. First doses keep their 7-day lead.
 - (iii) A second, mid-month booster round, so no booster waits more than about two
   weeks. With the 7-day lead a booster can still come 18 days after the first dose; with
   lead 0 none comes before its date. The crew gets a second booster duty each month.
@@ -486,13 +526,16 @@ catch-up round on the board on release day for what the protocol does not give (
 listing only the batch's animals past that round's age gate (hfu-02, the first option
 below). Ran while they were on the farm means declared (farm-local snapshot date) on or
 after their arrival, or declared earlier and still open on the arrival day, closing on or
-after it (hfu-13). A round declared and closed before they arrived gives them nothing: they
-wait for its next cycle, like any later purchase. A vaccine an open whole-herd round
-already asks every released animal for (last year's CCPP round still open) is left to that
-round instead of a second duty. Example: a batch bought on 20 December sits out the
-1 January CCPP round; if that round is still open on 2 February the release lists the
-batch in it, and if it closed on 10 January the release puts a CCPP catch-up round on the
-board on 2 February, 5 days after the day-40 FMD dose. Worked example for a batch bought
+after it (hfu-13). Closed means the day the round's last dose was recorded in the app (or
+the last animal it still asked was excluded), so a round dosed before the arrival but
+recorded after it counts as open on the arrival day: an early ask, never a missed one. A
+round declared and closed before they arrived gives them nothing: they wait for its next
+cycle, like any later purchase. If an open whole-herd round (for example last year's,
+still open) also lists the batch, both duties ask, and a dose recorded in either counts for
+both. Example: a batch bought on 20 December sits out the 1 January CCPP round; if that
+round is still open on 2 February the release lists the batch in it, and if it closed on
+10 January the release puts a CCPP catch-up round on the board on 2 February, 5 days after
+the day-40 FMD dose. Worked example for a batch bought
 while the round is open: the CCPP round is declared on 1 January 2027, a batch is bought on
 5 January, the herd's last dose closes the round on 10 January, and the batch is released
 on 19 February: the release puts a CCPP catch-up round on the board on 19 February.
@@ -583,7 +626,9 @@ different dry matter:
   61–90-day LACTATING_60_40 0.56 kg (the automatic amount there is 0.90 kg).
 
 The dialog's preview shows each line's kg, and a fixed line that supplies under 85% of its
-dry-matter need is flagged.
+dry-matter need is flagged. In QUARANTINE, the lines of does nursing or late in pregnancy
+follow the RECOVERY, PREGNANCY_LATE or DELIVERY ration instead (Q14), and those pens'
+dialogs list them.
 
 **Options.**
 
@@ -633,30 +678,34 @@ above eat it every day.
 
 **Answer.** Open. A feeding follow-up changes the recipe and its floor.
 
-### Q12. Calcium and phosphorus for male kids 61 to 90 days old
+### Q12. Calcium and phosphorus for male kids from weaning to day 90
 
 **Current behaviour.** Weaned male kids in MALE_KIDS eat LACTATING_60_40, the
-frame-builder ration, from day 61 to day 90 and FATTENING_50_50 from day 91
-(`recipe_for_context` in `backend/app/models/feed_rules.py`). LACTATING_60_40's book-value
-Ca:P is about 1.8:1 (the recipes page shows 1.82), above its own floor of 1.5:1 in
-`RECIPE_MIN_CA_P`, but below the 2.0:1 the code asks of a ration fed to intact males on
-concentrate (`MIN_CA_P_MALE_RATION` in `backend/app/models/feed_rules.py`), which only the
-finisher is held to. It carries salt and 1.0 kg of limestone per 100 kg but no urine
+frame-builder ration, from weaning (day 60, or earlier for an early-weaned kid) to day 90
+and FATTENING_50_50 from day 91 (`recipe_for_context` in
+`backend/app/models/feed_rules.py`). A male over 90 days old moved into MALE_KIDS also eats
+it for his first 14 days there (Q16). LACTATING_60_40's book-value Ca:P is about 1.8:1 (the
+recipes page shows 1.82), above its own floor of 1.5:1 in `RECIPE_MIN_CA_P`, but below the
+2.0:1 the code asks of a ration fed to intact males on concentrate (`MIN_CA_P_MALE_RATION`
+in `backend/app/models/feed_rules.py`), which only the finisher is held to: the finisher is
+2.2:1 (floor 2.0:1). It carries salt and 1.0 kg of limestone per 100 kg but no urine
 acidifier, because does eat it too: it is also the ration of FOUNDATION (released
-purchases, males among them), PREGNANCY_LATE, DELIVERY, RECOVERY (the does),
-FEMALE_KIDS and, in QUARANTINE, a doe late in pregnancy or nursing kids born there (Q14).
+females), PREGNANCY_LATE, DELIVERY, RECOVERY (the does), FEMALE_KIDS and, in QUARANTINE,
+a doe late in pregnancy or nursing kids born there (Q14).
 
 **Options.**
 
 - Raise LACTATING_60_40 to 2.0:1: on book values, raising its limestone from 1.0 to 1.3 kg
   per 100 kg as fed, in place of crushed maize, brings it to about 2.07:1. Every bucket
-  above then gets it, the late-pregnant and nursing does included.
+  above then gets it, the late-pregnant and nursing does included (weigh the higher
+  pre-kidding calcium against the risk of milk fever around kidding).
 - Give the male kids their own grower ration from weaning to day 90, at 2.0:1 or more (a
   new recipe and its allocation rule).
-- Keep it: the male kids spend about 30 days at about 1.8:1 before the finisher's 2.0:1.
+- Keep it: the male kids spend about 30 days at about 1.8:1, and a moved-in male his first
+  14 days, before the finisher's 2.2:1 (floor 2.0:1).
 
-**Deadline.** None on the calendar. It applies every day to the male kids 61 to 90 days
-old.
+**Deadline.** None on the calendar. It applies every day to the male kids from weaning to
+day 90, and to a moved-in male's first 14 days in MALE_KIDS.
 
 **Who decides.** The farm vet, with a feed-lab Ca + P test of the mix.
 
@@ -664,8 +713,10 @@ old.
 
 ### Q13. Dry-matter intake and reference weights
 
-**Current behaviour.** Every automatic feed amount comes from two tables the code marks as
-awaiting a nutritionist's sign-off (their values are in the intake table above):
+**Current behaviour.** Every automatic ration of a weaned animal, adults and growers alike
+(not the kids' creep ramp; the bucks' supplement is added on top), comes from two tables
+the code marks as awaiting a nutritionist's sign-off (their values are in the intake table
+above):
 
 - `BUCKET_DMI_PCT_BW` in `backend/app/models/feed_rules.py`: the dry matter a bucket's
   animals eat a day, as a percentage of body weight (maintenance 3.0, growers and late
@@ -725,29 +776,280 @@ She gets the scan path's pre-kidding duties (`_schedule_pregnancy_duties` in
   (`MIN_CONFIRMATION_GESTATION_DAYS` in `backend/app/services/breeding.py`).
 
 A doe still in quarantine also follows her purchase batch's 45-day protocol
-(`_QUARANTINE_PROTOCOL` in `backend/app/models/helpers.py`), and nothing links it to her
-pregnancy: the day-4 deworming (albendazole), the day-10 PPR and day-30 Goat Pox live
-vaccines, and the day-20 ET + Tetanus dose, which can fall within days of her pre-kidding
-ET + TT. In quarantine, a doe from gestation day 100, or nursing kids born there, is fed
-LACTATING_60_40 after the dry-stover days 1–3, at the quarantine bucket's amount, and a kid
-born there gets the creep ramp (`recipe_for_context` in `backend/app/models/feed_rules.py`).
+(`_QUARANTINE_PROTOCOL` in `backend/app/models/helpers.py`): the day-4 deworming
+(albendazole), the day-10 PPR and day-30 Goat Pox live vaccines, and the day-20 ET + Tetanus
+dose, which can fall within days of her pre-kidding ET + TT (recorded on arrival at about
+gestation day 77 to 121). No duty leaves her out; the duty's review marks her instead
+(health-fu-03, `pregnancy_notes` in `backend/app/services/health_rounds.py`), and the vet
+decides:
+
+- On the day-4 deworming, and on every herd deworming round, a doe below gestation day 45
+  on the dose day is marked "no albendazole: use the closantel option, or ask the vet"
+  (`NO_BENZIMIDAZOLE_BEFORE_GESTATION_DAY`).
+- On the day-10 PPR and day-30 Goat Pox, a pregnant doe is marked at any gestation day: ask
+  the vet before this live vaccine.
+- On the day-20 ET + Tetanus, a doe whose pre-kidding ET + TT is pending and due within 14
+  days of the dose day, or overdue, is marked with its date: give one ET dose and record it
+  once. A herd round's ET (the May ET + HS round, an ET booster round) marks her the same way.
+  Her pre-kidding duty names an ET dose she had within 14 days of the day it can next be
+  given, or else the batch's ET + Tetanus date when the two fall within 14 days of each other
+  (`_pre_kidding_et_overlap` in `backend/app/services/breeding.py`). The clause is written
+  when the duty is scheduled and again whenever an ET dose is recorded for her
+  (`refresh_pre_kidding_et_clauses`), so a herd round's or the batch's ET dose given since
+  is named on the board before her pre-kidding dose, and a batch dose already given no longer
+  reads "give one dose". A pre-kidding dose she already had is marked on the batch review
+  with its date.
+- A second ET dose (the herd's ET, or the pre-kidding ET + TT) within 14 days of another,
+  before or after it (`ET_REPEAT_WINDOW_DAYS` in `backend/app/services/health.py`), is saved
+  only with one of two boxes ticked: "The vet ordered another ET dose", or "Already given,
+  not on the vet's order", which saves the dose as given and gives the vet a check duty for
+  the animal (`add_et_repeat_vet_check` in `backend/app/services/breeding.py`). A one-animal
+  record shows the dose and the boxes before it is saved; a batch duty is recorded for every
+  animal it lists, so the box covers the batch.
+- The pre-kidding booster recorded from its duty is her course's second dose, not a repeat:
+  its date does not move when the first dose is given late, so it is saved without the box
+  when the only ET dose of her course came at least 10 days before it
+  (`ET_COURSE_BOOSTER_MIN_GAP_DAYS` in `backend/app/services/health.py`). That is a first
+  dose given up to 5 days late, or the batch's day-20 ET + Tetanus given in place of the
+  first dose. A booster closer than that, or one that would be her third ET dose, still
+  needs the box.
+
+In quarantine, a doe from gestation day 100, or nursing kids born there, is fed
+LACTATING_60_40 after the dry-stover days 1–3, and a kid born there gets the creep ramp
+(`recipe_for_context` in `backend/app/models/feed_rules.py`).
+
+The quarantine LACTATING_60_40 lines use the RECOVERY, PREGNANCY_LATE or DELIVERY amount
+(feeding-fu-05, `amount_class_for` in `backend/app/models/feed_rules.py`), each on a plan
+line of its own:
+
+- a doe nursing kids born there: the RECOVERY amount, 1.9 kg (4.0% of body weight when
+  weighed);
+- a doe from gestation day 135 of her open pregnancy: the DELIVERY amount, 1.85 kg (3.5%);
+- a doe from gestation day 100: the PREGNANCY_LATE amount, 1.8 kg (3.5%).
+
+Each line follows that pen's fixed farm ration, never the quarantine pen's. The quarantine
+amount they replaced was 1.25 kg of MAINTENANCE_75_25 (3.0%), about 1.15 kg of
+LACTATING_60_40 at equal dry matter. A doe at gestation day 100 or more on arrival still
+gets dry stover only on days 1–3, at the quarantine pen's 0.85 kg: the feeding plan's
+stover line counts her, and her batch's arrival-rest duty names her when she is recorded
+pregnant while it is still open (`note_late_pregnant_arrival` in
+`backend/app/services/breeding.py`).
 
 **Options.**
 
-- Confirm these dates and doses.
+- Confirm these dates, doses and amounts.
 - Change the pre-kidding rule for a late arrival: for example, give no first dose in the
   last 14 days, or count the quarantine's day-20 ET + Tetanus dose as the first pre-kidding
   dose (a follow-up then skips the duplicate).
 - Leave a doe recorded pregnant out of the quarantine's albendazole and live-vaccine doses,
   or give them on the vet's word only.
-- Feed a pregnant or nursing doe in quarantine the PREGNANCY_LATE or RECOVERY amount rather
-  than the quarantine amount.
+- The pre-kidding booster after a late first dose: confirm that 10 days after the first dose
+  is still a course, or move the booster to 15 days after a late first dose instead. Confirm
+  too that the batch's day-20 ET + Tetanus given in place of her first pre-kidding dose
+  counts as that first dose for the booster.
+- Feed a pregnant or nursing doe in quarantine as before feeding-fu-05: go back to the
+  quarantine amount (about 1.15 kg of LACTATING_60_40, 3.0% of body weight when weighed).
+- A doe at gestation day 100 or more on arrival gets dry stover only on days 1-3, at
+  QUARANTINE's 0.85 kg: give her concentrate during the rest days?
+- From day 4 a doe on one of these lines gets her class's whole amount at once:
+  0.72–0.76 kg of concentrate a day (40% of the 60:40 as fed), where the quarantine amount
+  gave 0.46 kg, after three days without grain. Step her up over a few days instead?
+- Also to confirm (P2): a quarantined dam whose kids were all stillborn or died is fed the
+  quarantine maintenance ration (she is not nursing), while RECOVERY would keep her on
+  60:40: confirm.
 
 **Deadline.** The first doe recorded pregnant from an off-farm or unrecorded service.
 
 **Who decides.** The farm vet (the doses), with a nutritionist (the quarantine ration).
 
 **Answer.** Open.
+
+### Q15. Pregnancy recheck after a scan that could not tell
+
+**Current behaviour.** A pregnancy check now has three answers: Pregnant, Not pregnant,
+or Not sure — check again (breeding-04). Nothing is pre-selected. "Not sure" leaves the
+service open: nothing counts as a failed service, the doe stays where she is, and her
+return-to-heat watch stays open. The current pregnancy-check duty closes, and a new one is
+due `RECHECK_DEFAULT_DAYS` (14) days after the scan, but never later than gestation day
+`RECHECK_LATEST_GESTATION_DAY` (60) (`schedule_recheck` in
+`backend/app/services/breeding.py`). The planned check date moves to the new day, but a
+pregnant result is still accepted from the first planned check (day 32), so a pregnancy seen
+before the recheck day is recorded on the day it was seen. "Not sure" is accepted only from
+the first planned check (day 32): before it no scan can see a pregnancy, and that check is
+itself the next look. From day 60 "Not sure" is refused: by then a scan is expected to answer
+pregnant or not. A doe can be rechecked more than once until then.
+
+The evidence behind the numbers: transabdominal scanning is about 87.5% accurate at days
+25–28 and close to 100% at days 35–38 (Mali et al. 2019), and most accurate after day 45
+(Merck Veterinary Manual). The planned first check stays at day 32
+(`planned_ultrasound_date` in `backend/app/models/helpers.py`).
+
+**Options.**
+
+- Confirm 14 days and day 60.
+- A recheck on a fixed gestation day instead (for example day 45, as the finding
+  recommends), whatever the date of the scan that could not tell.
+- Move the planned first check to day 35–45 for a transabdominal scan, keeping day 30–32
+  for a transrectal probe.
+
+**Deadline.** The first scan recorded "Not sure — check again".
+
+**Who decides.** The farm vet.
+
+**Answer.** Open.
+
+### Q16. Bought males' step-up into Male kids
+
+**Current behaviour.** Since animals-01 the day-45 release sends a bought male to MALE_KIDS
+(`quarantine_release_bucket` in `backend/app/models/helpers.py`). A male over 90 days old
+moved into MALE_KIDS (that release, the move out of FOUNDATION for a male released there
+before release by sex, a late weaning or an orphan weaning) eats LACTATING_60_40 for his
+first 14 days there (`MALE_KIDS_STEP_UP_DAYS` and `male_kids_step_up` in
+`backend/app/models/feed_rules.py`), then FATTENING_50_50, the finisher that carries the
+ammonium chloride. The plan shows the moved-in males on a line of their own (segment
+STEP_UP), sized on their own mean weight. A grower entered straight into MALE_KIDS (an
+import at go-live) is on the finisher from his first day. For a 25 kg male, concentrate goes
+from about 0.31 kg a head (the quarantine 75:25 at 3.0% dry-matter intake) to about 0.53 kg
+(60:40 at 3.5%) on release day, and to about 0.62 kg (50:50 at 3.5%) on his 15th day in
+the pen (worked from the dry matter, before the plan rounds each ration to 0.05 kg).
+Weigh each male at release, so his ration and his fattening record start from a real
+weight.
+
+**Options.** Questions for the vet and the nutritionist:
+
+- (a) Is 14 days right, and should the finisher wait until his ET course is complete? The
+  planner row "Gradual ration step-ups, held until the ET course is complete" would replace
+  this with blended lines.
+- (b) A male kept for breeding eats the finisher, with ammonium chloride, from day 15 until
+  he moves to Breeding at 12 months. Keep that, or give him 60:40 while he is kept?
+- (c) A female released to Foundation goes from 75:25 at 3.0% to 60:40 at 3.5% overnight,
+  about 0.31 to 0.53 kg of concentrate for a 25 kg doe. Does she need a step too?
+
+**Deadline.** The next male batch's release; for (c), the next female batch's release.
+
+**Who decides.** The farm vet, with a nutritionist.
+
+**Answer.** Open.
+
+### Q17. PPR repeat interval
+
+**Current behaviour.** The PPR template's `repeat_months` is 12 (`VACCINE_TEMPLATES` in
+`backend/app/seed.py`, noted "Core vaccine; annual revaccination (department camp
+schedule)"; the seed's comment says PPR immunity lasts 3 years or more in trials, and that
+the default follows the department camps' yearly schedule). The template sets two things:
+the schedule page's next PPR date, 12 months after the last dose
+(`vaccination_schedule_for_animal` in `backend/app/services/health.py`), and Q1's credit
+window, 6 months. The annual PPR round does not read the template: `_ensure_ppr_round` in
+`backend/app/services/cadence.py` puts each round on the board 12 months after the due
+date of the farm's last PPR round, a 12 written in the code. Each round leaves out kids
+under 3 months and kids the kids' rounds will dose (the checked gates table), and credits a
+PPR dose given within Q1's window: the day-10 dose of the quarantine protocol, or a camp
+dose recorded on the animal. PPR is a live vaccine with no booster; the kids' course gives
+the first dose at 3 months (Q6). The domain model's list
+of core vaccines calls the annual round the app default, to be confirmed with the local
+veterinary and public-health programme before deployment: this is that decision.
+
+**Options.**
+
+- Keep annual: every animal gets a live PPR dose each year, as the department camps give
+  it, at the cost of a dose and a handling per animal a year.
+- Every 3 years, per the vaccine label or the national PPR programme. The ICAR-CIRG goat
+  health calendar gives PPR every 3 years, and the research reviewed for this app found
+  that the live vaccine's immunity lasts longer than that. In the app this is a template
+  data migration (`repeat_months` 36) and `_ensure_ppr_round` reading the template, which
+  holds its own 12 months today. With Q1's half-interval window a 36-month repeat would
+  credit a dose up to 18 months back, and a gap could reach 54 months, so Q1's answer
+  matters for PPR too. Herd rounds are kept for 1200 days (`retention_cadence_round_days`),
+  long enough for the sweep to find the last round of a 3-year cycle.
+- Follow the state's PPR camps and record their doses, with Q1's credit: record each camp
+  dose on the animals it reached (per animal, or for the pen), and the app's round credits
+  a dose within Q1's window (6 months as seeded) and asks only the rest. The round still
+  comes 12 months after the farm's last one, whatever the camp's date.
+
+**Deadline.** The farm's next annual PPR round: 12 months after the due date of its last one
+or, on a farm with no PPR round yet, the day the release is deployed (see the note above
+the summary table).
+
+**Who decides.** The farm vet, with the district veterinary officer (the state's PPR camps
+and the national programme's schedule).
+
+**Answer.** Open. hfu-08 or health-07: a template data migration, with `_ensure_ppr_round`
+reading the template's interval.
+
+### Q18. Quarantine protocol duties and doses given since arrival (hfu-17)
+
+**Current behaviour.** A purchase batch's 45-day protocol (`_QUARANTINE_PROTOCOL` in
+`backend/app/models/helpers.py`; day N is due on the purchase date plus N − 1 days) has
+five dosing duties. Four give one programme each (`batch_duty_programmes` in
+`backend/app/services/health_rounds.py`): the day-4 deworming
+("Albendazole/Closantel oral + Ivermectin SC", recorded against the Deworming template),
+the day-10 PPR, the day-30 Goat Pox and the day-40 FMD. Each of these leaves out a batch
+animal that already has a dose of its programme dated from the purchase day, that day
+included, to the day the duty is recorded (`batch_duty_doses` in
+`backend/app/services/health_rounds.py`). The duty's review names her ("already had … on
+…: left out of this record"), and the record route refuses a set that still includes her.
+Any dose counts: one the vet ordered through a herd round (hfu-04), a department-camp
+dose, or one recorded for her alone or for her pen. Every deworming record is linked to
+the Deworming template whatever its product (`inferred_schedule_template` in
+`backend/app/services/health.py`), so any single drench counts for the day-4 duty. The
+day-20 ET + Tetanus duty is the exception: it keeps such an animal listed and marks her,
+because the herd's ET dose gave no tetanus, and the vet decides. Three consequences need
+the vet's word:
+
+- (1) The day-4 combination drench after a single-drug drench. The day-4 duty gives bought
+  stock two drug classes at once, a barrier against bringing drench-resistant worms onto
+  the farm. One drench since arrival leaves an animal out of it: albendazole given to a
+  sick arrival on day 2, or a herd deworming round's dose the vet ordered for her. She
+  then never gets the protocol's combination. Giving it anyway has its own risk: closantel
+  again within days of a closantel dose can be toxic.
+- (2) The purchase day. A dose dated on the purchase day counts as given since arrival. A
+  seller's dose given that day is recorded without "Given before this animal was bought"
+  (the record route refuses the box for a dose dated on or after the purchase date), so it
+  leaves the animal out of the protocol's dose of that programme, as the farm's own dose
+  that day would. A dose dated the day before is the seller's and never does.
+- (3) FMD and Goat Pox boosters after a herd-round dose early in quarantine. A batch is
+  bought on 25 February 2027, so its day 5 is 1 March, the day the FMD round is declared.
+  The vet orders the batch into the round and the animals are dosed that day. The day-40
+  FMD duty, due on 5 April (35 days after that dose), then leaves them out, so the round
+  dose stays their only one. Its booster date, 26 March, falls while they are still in
+  quarantine, when no booster round lists them (`round_eligibility_clause` in
+  `backend/app/services/health_rounds.py`). The release on day 45 (10 April, 40 days after
+  the dose) adds them to open whole-herd rounds only (`add_released_animals_to_open_rounds`
+  in `backend/app/services/health_rounds.py`), and the sweep issues each month's booster
+  round once. If April's FMD booster round was already on the board (from 1 April, for the
+  herd's own first doses from the March round, say), they wait for May's: the booster
+  comes on 1 May, 61 days after the first dose, unless someone adds them to April's round
+  by hand. If not, the first sweep after the release issues April's with them, 40 days
+  after it. So a round dose on day 5 is boosted about 40 to 70 days later, where the
+  day-40 duty would have given the second dose 35 days after it. Goat Pox works the same
+  way with the November Goat Pox round and the day-30 duty, which would have given it 25
+  days after a day-5 dose (whether live Goat Pox needs a second dose at all is Q3).
+
+**Options.**
+
+For (1), one of:
+
+- Keep it: any drench since arrival leaves the animal out of the day-4 duty.
+- Always give it: the day-4 duty keeps an animal with an earlier drench listed and marks it
+  with that drench's date, as the ET + Tetanus duty does. The duty is recorded for every
+  animal it lists, so the vet chooses the drug for a marked animal (albendazole rather than
+  closantel within days of a closantel dose, say). A later cluster then makes
+  `batch_duty_programmes` treat the day-4 duty (title key `quarantine_deworm`) like the
+  ET + Tetanus duty.
+
+For (2): keep counting a dose dated on the purchase day, or count only doses after it (the
+protocol then gives its own dose after a seller's or the farm's purchase-day dose).
+
+For (3): keep it (the booster rounds after the release give the booster, about 40 to 70
+days after a day-5 round dose), or keep and mark such an animal on the day-40 FMD and
+day-30 Goat Pox duties, as the ET + Tetanus duty does, so that duty gives her second dose.
+
+**Deadline.** Day 4 of the next purchase batch: its deworming duty is the first this rule
+decides.
+
+**Who decides.** The farm vet.
+
+**Answer.** Open. A later quarantine cluster implements the answer.
 
 ### Known gap. A vet-set next-due date on an already primed animal
 
@@ -792,5 +1094,7 @@ The clinical and owner items of the health-02 and health-03 hand-off lists now l
   no one's name on it; and `backend/scripts/repair_round_quarantine_targets.py --apply`
   needs the owner's consent before it runs on the farm's data, because every exclusion,
   skip and completion it records is attributed to the owner. The repair settles each
-  pre-fix round with the rules the code holds on the day it runs: Q1's credit window and
-  the Q5 and Q6 age gates. A later answer does not reopen a round the repair settled.
+  pre-fix round with the rules the code holds on the day it runs: Q1's credit window,
+  credit_open_rounds' rule for each dose given on or after a round's due date, and the Q5
+  and Q6 age gates; open rounds also get the fixed code's title. A later answer does not
+  reopen a round the repair settled.

@@ -35,22 +35,44 @@ export const REVIEW_PACKET_PATH = "docs/i18n/telugu-review-packet.md";
 
 /** The serverErrors sentences of the health and duty refusals: what a worker
  * reads when the server refuses a health record, a herd-round change or a
- * duty action (lib/server-error-phrases.ts maps the backend's wording here). */
+ * duty action (lib/server-error-phrases.ts maps the backend's wording here),
+ * and the tablet's own sentence for a refusal it answers differently
+ * (duties-fu-03: worker.weighingNeedsWeights, beside the web board's). */
 export const NATIVE_REVIEW_REFUSAL_KEYS: readonly MessageKey[] = [
   // Health records and herd rounds.
   "serverErrors.quarantineRoundAddition",
   "serverErrors.nothingLeftToRecord",
   "serverErrors.sameDayRepeat",
+  "serverErrors.recentDose",
   "serverErrors.nextDueShortGap",
   "serverErrors.healthBeforePurchase",
   "serverErrors.healthBeforePurchaseOther",
+  // health-fu-04: the seller's box refused for a farm-born animal or a farm dose.
+  "serverErrors.beforePurchaseNotBought",
+  // health-fu-03: a second ET dose within 14 days, saved only on the vet's tick.
+  "serverErrors.etRepeat",
+  "serverErrors.etRepeatMany",
   // Duties.
   "serverErrors.notAssigned",
   "serverErrors.taskNotPending",
   "serverErrors.useLinkedForm",
   "serverErrors.notDueYet",
   "serverErrors.weighingNeedsWeights",
+  // duties-fu-03: the tablet's answer to the same refusal (no animal pages
+  // there: the weigh sheet goes to the manager).
+  "worker.weighingNeedsWeights",
   "serverErrors.alreadyTerminal",
+  // frontend-02: the herd, feed and account refusals the server names with a
+  // reason code and its parameters.
+  "serverErrors.withdrawal",
+  "serverErrors.movementRestricted",
+  "serverErrors.inQuarantine",
+  "serverErrors.inQuarantinePen",
+  "serverErrors.notPregnant",
+  "serverErrors.illegalMove",
+  "serverErrors.illegalMoveNoneAllowed",
+  "serverErrors.feedShortage",
+  "serverErrors.ownerDeleteBlocked",
 ];
 
 /** Keys outside the sections below that still need the native review. A
@@ -85,6 +107,21 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "health.form.alreadyDosedAll",
   "health.form.closeDutyAlreadyDosed",
   "health.toast.dutyClosedAlreadyDosed",
+  // health-fu-02: a pen set continued another day or retyped under another
+  // name, a pen with nothing left, and the exam's name box.
+  "health.form.recentDoseWarning",
+  "health.form.recentDoseWarningOne",
+  "health.form.recentDoseRow",
+  "health.form.useRecentDate",
+  "health.form.useRecentDateHint",
+  "health.form.recentDoseAck",
+  "health.form.otherProductSameDay",
+  "health.form.otherProductSameDayOne",
+  "health.form.nothingLeft",
+  "health.form.productOrCheck",
+  // hfu-12: the next set of a herd round's pen refused because the round's
+  // duty is closed. (health.form.chunkPenFinished is in the pen-sets section.)
+  "health.form.roundAlreadyFinished",
   // te-fu-01: changed here.
   "purchases.dialog.createAnimalsHint",
   "pagination.records",
@@ -128,7 +165,8 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "breeding.ultrasound.descriptionSemen",
   // breeding-01: a pregnancy from an off-farm or unrecorded service (a doe
   // bought already pregnant), its kidding window and the profile's link.
-  "breeding.sire.offFarmNamed",
+  // (breeding-fu-02 replaced its named off-farm sire, breeding.sire.offFarmNamed,
+  // with breeding.sire.notInRecords, below.)
   "kidding.dialog.estimatedWindow",
   "animalDetail.breeding.recordPregnancy",
   "breeding.pregnancy.open",
@@ -168,7 +206,6 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "breeding.pregnancy.sireNotePlaceholder",
   "breeding.pregnancy.sireBreedLabel",
   "breeding.pregnancy.buckLabel",
-  "breeding.pregnancy.buckTitle",
   "breeding.pregnancy.buckHint",
   "breeding.pregnancy.ownerOnly",
   "breeding.pregnancy.validation.selectDoe",
@@ -194,6 +231,280 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "kidding.dialog.outcomeNoteQuarantine",
   "kidding.dialog.parentsDamSire",
   "kidding.dialog.parentsDamOnly",
+  // animals-01: adding the goats already on the farm (three entry modes, no
+  // quarantine for them), the owner's first welcome step, and the pen a
+  // purchase batch goes to after quarantine (UI-057).
+  "animals.create.sourcePurchased",
+  "animals.create.sourceExistingPurchased",
+  "animals.create.noGrantHint",
+  "animals.create.chooseBucket",
+  "animals.create.existingPurchasedNote",
+  "animals.create.recentPurchaseHint",
+  "animals.create.historicalExpenseHint",
+  "animals.create.saveAndAddAnother",
+  "animals.validation.chooseBucket",
+  "animals.validation.existingNoQuarantine",
+  "animals.validation.historicalPriceNeedsDate",
+  "dashboard.welcome.step1Description",
+  "dashboard.welcome.step1Cta",
+  "dashboard.welcome.step1NewPurchaseDescription",
+  "dashboard.welcome.step1NewPurchaseCta",
+  "purchases.releasePen",
+  // animals-fu-01: the batch detail says which sex goes where for a batch
+  // with both, and lists by tag each goat the release places elsewhere.
+  "purchases.releasePenMixed",
+  "purchases.releasePenException",
+  // ui-bug-05: a purchase batch takes the goats' ear tags, or numbers them
+  // B12-01 …; a typed tag of that shape is refused everywhere.
+  "purchases.form.createStubs",
+  "purchases.earTags.label",
+  "purchases.earTags.countMismatch",
+  "purchases.earTags.pairing",
+  "purchases.earTags.duplicate",
+  "purchases.earTags.taken",
+  "purchases.earTags.lineTooLong",
+  "purchases.autoTags.label",
+  "purchases.autoTags.batchNo",
+  "serverErrors.tagReserved",
+  // ui-bug-06: the Animals list's search box, and the hint that stands its
+  // sort down while the list spans pages.
+  "animals.filter.searchPlaceholder",
+  "animals.list.sortNeedsOnePage",
+  // duties-01: completing a recurring duty schedules the next one, a
+  // supervisor's check of a cleaning no longer holds it back, and a duty sent
+  // back for rework keeps the schedule.
+  "tasks.recurConfirm.body",
+  "tasks.recurConfirm.reworkBody",
+  "tasks.recurConfirm.verifyNote",
+  // Batch 4's late clusters, entered by feeding-fu-03 (te-fu-01 was already
+  // running when they landed). Their two taskGen.feed_reorder_group titles
+  // are in the duty titles section.
+  // ui-bug-02: the worker board's load error.
+  "worker.loadFailed.title",
+  "worker.loadFailed.description",
+  // ui-bug-03: only whoever records money prices a feed delivery.
+  "serverErrors.feedPriceNeedsFinance",
+  // ui-bug-04: undo or correct a feeding entry, and the over-plan check.
+  "feeding.dispensedToast",
+  "feeding.overPlan.confirm",
+  "feeding.overPlan.yes",
+  "feeding.overPlan.change",
+  "feeding.entry.undo",
+  "feeding.entry.correct",
+  "feeding.entry.voided",
+  "feeding.entry.summary",
+  "feeding.log.col.actions",
+  "feeding.void.title",
+  "feeding.void.description",
+  "feeding.void.reasonLabel",
+  "feeding.void.defaultReason",
+  "feeding.void.reasonRequired",
+  "feeding.void.confirm",
+  "feeding.void.cancelling",
+  "feeding.void.keep",
+  "feeding.void.toast",
+  "feeding.correct.title",
+  "feeding.correct.original",
+  "feeding.correct.description",
+  "feeding.correct.onlyCancel",
+  "feeding.correct.submit",
+  "serverErrors.feedingVoidNotAllowed",
+  "serverErrors.feedingAlreadyCancelled",
+  // The two buttons that share feeding.entry.undo / feeding.entry.correct's
+  // plain imperative: the reviewer decides the four together.
+  "common.cancel",
+  "common.retry",
+  // feeding-05: the feed-stock alert level and the Manager's Feed stock duty.
+  "feedingInventory.col.reorderAt",
+  "feedingInventory.cardMeta",
+  "feedingInventory.cardMetaNoAlerts",
+  "tasks.openStock",
+  "feedingInventory.reorder.noAlerts",
+  "feedingInventory.reorder.edit",
+  "feedingInventory.reorder.editAria",
+  "feedingInventory.reorder.title",
+  "feedingInventory.reorder.hint",
+  "feedingInventory.reorder.label",
+  "feedingInventory.reorder.save",
+  "feedingInventory.reorder.saving",
+  "feedingInventory.reorder.savedToast",
+  "feedingInventory.reorder.offToast",
+  "feedingInventory.lowFilter.showing",
+  "feedingInventory.lowFilter.showAll",
+  "feedingInventory.lowFilter.empty",
+  "feedingInventory.validation.levelRequired",
+  "feedingInventory.validation.levelPositive",
+  "feedingInventory.validation.levelMax",
+  "feedingInventory.validation.levelGrams",
+  // feeding-fu-02: the ration editor's status lines.
+  "feeding.ration.statusAutomatic",
+  "feeding.ration.idleDescription",
+  // feeding-fu-03: Add stock is for feed arriving now; the crew's bill is
+  // recorded under Finance (ui-bug-03's priceHint, changed here).
+  "feedingInventory.addStockHint",
+  "feedingInventory.priceHint",
+  // duties-03: the New-duty dialog names who does the duty (the category
+  // preselects its role), and the owner's own to-do reaches no tablet.
+  "tasks.form.intro",
+  "tasks.form.assignmentRequired",
+  "tasks.form.ownerOnlyNote",
+  "tasks.form.cannotComplete",
+  "tasks.toast.createdFor",
+  // ui-bug-07: the dashboard's Ultrasounds card follows breeding access, like
+  // the Kiddings card beside it, and its empty-state line.
+  "dashboard.ultrasounds.withheldTitle",
+  "dashboard.ultrasounds.withheldDescription",
+  "dashboard.ultrasounds.emptyDescription",
+  // ui-bug-02-fu: the duty board the server refused to load, and the name a
+  // screen reader gives the toaster.
+  "worker.loadFailed.server",
+  "common.notifications",
+  // frontend-02: the board's sentence for a refusal it cannot explain, and
+  // the dispense dialog's way to mix more after a ready-mix shortage.
+  "worker.unknownError",
+  "feeding.dispense.mixFeed",
+  // breeding-04 (UI-024): the pregnancy check's three answers and its
+  // recheck, and no pre-selected answer on a kidding or health record. The
+  // recheck duty's title (taskGen.pregnancy_recheck) is in the duty titles.
+  "breeding.scan.result.legend",
+  "breeding.scan.result.pregnant",
+  "breeding.scan.result.notPregnant",
+  "breeding.scan.result.notSure",
+  "breeding.scan.result.required",
+  "breeding.scan.recheckOn",
+  "breeding.scan.recheckHint",
+  "breeding.scan.validation.recheckRequired",
+  "breeding.scan.validation.recheckAfterScan",
+  "breeding.scan.validation.recheckTooLate",
+  "breeding.scan.validation.recheckClosed",
+  "breeding.scan.validation.notSureTooEarly",
+  "breeding.toast.recheckPlanned",
+  "kidding.form.choose",
+  "kidding.easeRequired",
+  "kidding.kid.sexRequired",
+  "kidding.kid.statusRequired",
+  "health.form.typePlaceholder",
+  "health.form.typeRequired",
+  // breeding-05: a pregnancy check result or loss cannot be dated after the
+  // service + 200 days (the longest goat gestation).
+  "breeding.ultrasound.validation.afterCeiling",
+  "breeding.ultrasound.ceilingHint",
+  "breeding.loss.validation.afterCeiling",
+  "breeding.loss.ceilingHint",
+  // breeding-05 (r1): past day 200 a Pregnant answer stops at her expected
+  // kidding day.
+  "breeding.ultrasound.validation.pregnantAfterDue",
+  "breeding.ultrasound.ceilingHintPregnant",
+  // ui-bug-08 (UI-033): the Kidding page's header Record kidding picks any
+  // confirmed pregnancy, and an overdue row records a loss.
+  "kidding.header.record",
+  "kidding.picker.title",
+  "kidding.picker.empty",
+  "kidding.picker.gestationDay",
+  "kidding.row.recordLoss",
+  // feed-reorder-fu-01: the Buy feed duty's closing note says why the app
+  // closed it (nothing low any more, or an alert level changed or turned off).
+  "tasks.feedStockAutoClosed",
+  "tasks.feedStockAutoClosedLevel",
+  // decision-7-extras (UI decision 7): the moved-in males' 14-day step-up line
+  // on the feeding plan, and the kept-for-breeding flag (a male batch bought
+  // as breeding bucks, and the profile's Keep / Stop action and badge).
+  "feeding.plan.segmentStepUp",
+  "feeding.rotationNoteStepUp",
+  "animals.retainAsSire.badge",
+  "animals.retainAsSire.keep",
+  "animals.retainAsSire.stop",
+  "animals.retainAsSire.keepBody",
+  "animals.retainAsSire.stopBody",
+  "purchases.dialog.purpose",
+  "purchases.dialog.purposeFattening",
+  "purchases.dialog.purposeSire",
+  "purchases.detail.purposeSire",
+  "serverErrors.retainAsSireMale",
+  "serverErrors.sirePurposeMale",
+  // feeding-fu-05: quarantined does nursing or late in pregnancy eat on a plan
+  // line of their own at another pen's amount; the stover line warns about
+  // late-pregnant arrivals; the quarantine pen's ration dialog says it does
+  // not reach them. (The rest duty's clause, taskGen.quarantine_rest_late_
+  // pregnant, is in the duty titles.)
+  "feeding.plan.segmentClass.RECOVERY",
+  "feeding.plan.segmentClass.RECOVERYOne",
+  "feeding.plan.segmentClass.PREGNANCY_LATE",
+  "feeding.plan.segmentClass.PREGNANCY_LATEOne",
+  "feeding.plan.segmentClass.DELIVERY",
+  "feeding.plan.segmentClass.DELIVERYOne",
+  "feeding.plan.latePregnantRest",
+  "feeding.plan.latePregnantRestOne",
+  "feeding.ration.scopeAmountClass",
+  // health-fu-03: a pregnant doe's marks on a dosing list (the batch duty
+  // review, a herd round's panel and pen review), an animal with an ET dose
+  // within 14 days, the vet's tick for another ET dose, and the close of a
+  // batch duty every animal already had. (The pre-kidding duty's clauses,
+  // taskGen.pre_kidding_vaccine_batch_et / _recent_et, are in the duty titles.)
+  "health.review.pregnantNoBenzimidazole",
+  "health.review.pregnantLiveVaccine",
+  "health.review.preKiddingEtOverlap",
+  "health.review.hadPreKiddingEt",
+  "health.review.recentEt",
+  "health.form.etRepeatAck",
+  "health.form.etRepeatGiven",
+  "health.form.closeSavesNothing",
+  // breeding-fu-01: the owner names the herd sire of a pregnancy from an
+  // unrecorded service from every male in the herd on its estimated date
+  // (each row says whether he is still in the herd or when he left), a doe
+  // very young on that date asks for a check, and the loss of such a
+  // pregnancy counts from its confirmation.
+  "breeding.pregnancy.herdSireTitle",
+  "picker.candidates.sireInHerd",
+  "picker.candidates.sireLeft",
+  "serverErrors.sireNotInHerd",
+  "breeding.pregnancy.youngDoeConfirm",
+  "breeding.pregnancy.youngDoeChecked",
+  "breeding.loss.estimatedWindow",
+  // breeding-fu-02: the Add-breeding hint for a date past the candidates'
+  // window, a sire the app has no record of, an estimated pregnancy whose
+  // expected kidding has passed, its kidding window's refusal, and the
+  // quarantine refusals of a dam waiting for her batch's release.
+  // (breeding.form.chooseMaleTitleOnDate and breeding.pregnancy.sireOffFarm,
+  // changed here, are listed above.)
+  "breeding.form.dateAsOfOld",
+  "breeding.sire.notInRecords",
+  "breeding.pregnancy.preview.ekdPassed",
+  "kidding.validation.dateAfterWindowEstimated",
+  "serverErrors.awaitsQuarantineRelease",
+  "serverErrors.quarantineNoRelease",
+  // animals-fu-02: a batch of one goat's tag count, a pasted tag with a tab
+  // or hidden character, a batch's tag won by a concurrent save, the Animals
+  // list's search box (it finds a name too) and its list with no goat on the
+  // farm now.
+  "purchases.earTags.countMismatch_one",
+  "purchases.earTags.lineInvalid",
+  "serverErrors.earTagRace",
+  "serverErrors.generatedTagRace",
+  "animals.filter.searchAriaLabel",
+  "animals.pageDescription",
+  "animals.empty.noneActive",
+  // te-fu-03: the SMS alert class for the kidding watch (a fourth name for
+  // it), the range line under every paged list, the purchase review's finance
+  // line, and the duty board's verify tab and button, whose word the cleaning
+  // note's check must share.
+  "team.notifications.class.kidding_watch",
+  "pagination.showing",
+  "purchases.review.financeEntry",
+  "tasks.tab.awaiting",
+  "tasks.verify",
+];
+
+/** Enum labels outside the duty-category and mortality-cause sections that a
+ * cluster put to the reviewer: every code of a kind, or the codes listed. */
+export const NATIVE_REVIEW_ENUM_ROWS: readonly { kind: EnumKind; codes?: readonly string[] }[] = [
+  // te-fu-03: an animal's status, on the Animals list and its filter, the
+  // animal's profile and a herd round's 'left the herd' line; ACTIVE and
+  // INACTIVE are also the team register's membership chip.
+  { kind: "status" },
+  // te-fu-03: the health form's record type and the health log's badge for a
+  // deworming, the glossary word the duty chip also says.
+  { kind: "eventType", codes: ["DEWORMING"] },
 ];
 
 /** One thing the reviewer must look at in one row. */
@@ -213,21 +524,55 @@ const CHANGED_HFU_04 = "Rewritten in hfu-04; no native speaker has read it.";
 const NEW_HFU_10 = "New in hfu-10 (pen treatments in sets); no native speaker has read it.";
 const NEW_HFU_16 = "New in hfu-16 (vet next-due date, seller's dose); no native speaker has read it.";
 const NEW_HFU_17 = "New in hfu-17 (batch duty already dosed); no native speaker has read it.";
+const NEW_HFU_12 = "New in hfu-12 (herd-round dialog polish); no native speaker has read it.";
+const NEW_HEALTH_FU_02 =
+  "New in health-fu-02 (a pen treatment's set continued another day, or typed under another " +
+  "name, lists animals already dosed); no native speaker has read it.";
 const NEW_BREEDING_02 =
   "New in breeding-02 (late-entered services by a buck sold, culled or dead since); no native " +
   "speaker has read it. 'మంద నుండి వెళ్లిపోయింది' (left the herd) follows health.round.targetLeft.";
 const NEW_BREEDING_09 =
   "New in breeding-09 (a breeding record with no herd buck: a legacy AI service or an " +
   "off-farm buck); no native speaker has read it.";
+const NEW_ANIMALS_01 =
+  "New in animals-01 (adding the goats already on the farm, and bought goats leaving " +
+  "quarantine by sex); no native speaker has read it.";
+const CHANGED_ANIMALS_01 = "Changed in animals-01; no native speaker has read it.";
 const NEW_BREEDING_01_KIDDING_NOTE =
   "New in breeding-01 round 3 (the kidding note for a doe bought in kid); no native speaker " +
   "has read it.";
+const NEW_UI_BUG_05 =
+  "New in ui-bug-05 (a purchase batch takes the goats' ear tags, or numbers them B12-01, " +
+  "B12-02 …); no native speaker has read it.";
+const NEW_UI_BUG_06 =
+  "New in ui-bug-06 (the Animals list shows the goats on the farm by default and sorts only a " +
+  "list that fits on one page); no native speaker has read it.";
+const NEW_DUTIES_01 =
+  "New in duties-01 (a recurring cleaning keeps its daily schedule while it waits for the " +
+  "supervisor's check); no native speaker has read it.";
+const NEW_DUTIES_03 =
+  "New in duties-03 (the New-duty dialog names who does the duty; the Farm Manager sees the " +
+  "whole team's duties); no native speaker has read it.";
+const CHANGED_UI_BUG_07 =
+  "Changed in ui-bug-07 from 'tasks' to 'breeding' access: the dashboard's Ultrasounds card " +
+  "now lists every pregnancy scan on the farm for whoever may see breeding records, like the " +
+  "Kiddings card beside it (dashboard.kiddings.withheldTitle / withheldDescription, whose " +
+  "wording these copy). No native speaker has read it.";
 const REWRITTEN_HFU_13 = "Rewritten in hfu-13 (CCPP/HS catch-up for a released batch); no native speaker has read it.";
+const CHANGED_HEALTH_FU_01 =
+  "Changed in health-fu-01: the catch-up round after release lists only the goats old enough " +
+  "for the round (a kid below its age gate is on none), so the note adds 'వయసు సరిపోయిన " +
+  "వాటికి' / 'వయసు సరిపోతే' (for those old enough / if it is old enough), as the open-round " +
+  "note already says 'వయసు సరిపోయిన మేకలు'. No native speaker has read it.";
+const KIDDING_WATCH_SMS =
+  "the team page's SMS alert class 'పిల్లల పుట్టుక నిఘా' (team.notifications.class.kidding_watch)";
 const KIDDING_WATCH_HEADING =
   "Heading 'పిల్లల గమనింపు' (watching the kids) for 'Kidding watch', while the duty chip says " +
-  "'పిల్లల కోసం గమనింపు' (taskCategory.KIDDING_WATCH) and the owner's overview 'కిడ్డింగ్ వాచ్' " +
-  "(owner.overview.watch). Option: 'ఈత గమనింపు' for all of them. Change kidding_watch, " +
-  "kidding_watch_due, the chip and owner.overview.watch / owner.overview.description together.";
+  "'పిల్లల కోసం గమనింపు' (taskCategory.KIDDING_WATCH), the owner's overview 'కిడ్డింగ్ వాచ్' " +
+  `(owner.overview.watch) and ${KIDDING_WATCH_SMS}. Option: 'ఈత గమనింపు' for all of them. ` +
+  "Change kidding_watch, kidding_watch_due, the chip, owner.overview.watch / " +
+  "owner.overview.description, the SMS class and breeding.pregnancy.preview.duties (which " +
+  "names this duty) together.";
 
 const { deworm, dip: DIP } = TE_CORE_TERMS;
 const CHANGED_DEWORM =
@@ -240,15 +585,376 @@ const DEWORM_ALTERNATIVE =
   "deworming row together.";
 const KIDDING_WATCH_OWNER =
   "'కిడ్డింగ్ వాచ్' transliterates 'Kidding watch' on the owner's overview, while the duty " +
-  "titles say 'పిల్లల గమనింపు' (kidding_watch, kidding_watch_due) and the chip 'పిల్లల కోసం " +
-  "గమనింపు' (taskCategory.KIDDING_WATCH). Change all of them together (te-fu-02).";
+  "titles say 'పిల్లల గమనింపు' (kidding_watch, kidding_watch_due), the chip 'పిల్లల కోసం " +
+  `గమనింపు' (taskCategory.KIDDING_WATCH) and ${KIDDING_WATCH_SMS}. Change all of them ` +
+  "together (te-fu-02, te-fu-03).";
 const NAVEL_DIP =
-  `The dip word ${DIP.word} (frontend-03 glossary), as in kidding.dialog.navelLabel (section 9): ` +
+  `The dip word ${DIP.word} (frontend-03 glossary), as in kidding.dialog.navelLabel (Other keys): ` +
   "confirm the crew says ముంచడం for dipping the navel cord in iodine.";
 const FINANCE_WORD = "Changed in te-fu-02 from 'ఫైనాన్స్' to the page title's word, ఆర్థికం.";
+const NEW_UI_BUG_02 = "New in ui-bug-02 (the worker board's load error); no native speaker has read it.";
+const NEW_UI_BUG_02_FU =
+  "New in ui-bug-02-fu (the duty board the server refused to load; the worker reads it under " +
+  "'పనులు లోడ్ కాలేదు' and the server's own words); no native speaker has read it.";
+const NEW_UI_BUG_03 =
+  "New in ui-bug-03 (only whoever records money prices a feed delivery); no native speaker has " +
+  "read it.";
+const NEW_UI_BUG_04 =
+  "New in ui-bug-04 (undo or correct a feeding entry, the over-plan check); no native speaker " +
+  "has read it.";
+const NEW_FEEDING_05 =
+  "New in feeding-05 (the feed-stock alert level and the Farm Manager's Feed stock duty); no " +
+  "native speaker has read it.";
+const CHANGED_FEEDING_05 =
+  "Changed in feeding-05 from the refill level 'తిరిగి నింపు స్థాయి' to the alert level " +
+  "'హెచ్చరిక స్థాయి'; no native speaker has read it.";
+const CHANGED_FEEDING_FU_02 = "Changed in feeding-fu-02 (the ration editor's copy); no native speaker has read it.";
+const NEW_FRONTEND_02 =
+  "New in frontend-02 (the server's real refusal reason, in place of 'refresh and try again'); " +
+  "no native speaker has read it.";
+const MIX_VERB =
+  "The mixing verb: frontend-02's sentences say 'కలపండి' / 'కలిపి ఉంది' (mix), while Feed " +
+  "stock says 'మిక్స్ చేయి' (feedingInventory.mixBatch, mixTitle, mixFirstBatch). Pick one " +
+  "verb for the crew and change the others with it.";
+const BUTTON_REGISTER =
+  "Button register: te.ts's header asks for the respectful imperative on a button (సేవ్ " +
+  "చేయండి), but feeding.entry.undo 'రద్దు చేయి', feeding.entry.correct 'సరిచేయి', " +
+  "common.cancel 'రద్దు చేయి' and common.retry 'మళ్ళీ ప్రయత్నించు' use the plain form. " +
+  "Decide the four together (for example రద్దు చేయండి, సరిచేయండి, మళ్ళీ ప్రయత్నించండి); " +
+  "feeding-fu-03 left them unchanged. worker.loadFailed.description quotes the Retry button " +
+  "('మళ్ళీ ప్రయత్నించు నొక్కండి'): change it with common.retry.";
+const KILO_AGREEMENT =
+  "Verb agreement: the plural 'కిలోలు' takes the singular verb here, while " +
+  "feedingInventory.stockAddedToast says '{kg} కిలోలు ఉన్నాయి' in the plural. Decide " +
+  "feeding.void.toast ('కిలోలు … చేరింది', or చేరాయి), feeding.void.description " +
+  "('కిలోలు … చేరుతుంది', or చేరతాయి) and feeding.dispensedToast ('కిలోలు నమోదైంది', or " +
+  "నమోదయ్యాయి) together.";
+
+const NEW_BREEDING_04 =
+  "New in breeding-04 (a pregnancy check answered Pregnant, Not pregnant or Not sure — check " +
+  "again; nothing pre-selected on kidding and health records); no native speaker has read it.";
+const NEW_BREEDING_05 =
+  "New in breeding-05 (a pregnancy check or loss cannot be dated after day 200 from the " +
+  "service, the longest a goat carries); no native speaker has read it.";
+const BREEDING_05_AFTER_CEILING =
+  `${NEW_BREEDING_05} It copies kidding.validation.dateAfterWindow ('గర్భకాలం {days} రోజులు ` +
+  "మించింది'), so change them together.";
+
+const NEW_UI_BUG_08 =
+  "New in ui-bug-08 (Record kidding from the Kidding page's header for any confirmed " +
+  "pregnancy, and Record loss on an overdue row); no native speaker has read it.";
+
+const NEW_DECISION_7_EXTRAS =
+  "New in decision-7-extras (UI decision 7: bought males' step-up into Male kids, and males " +
+  "kept for breeding); no native speaker has read it.";
+const NEW_FEEDING_FU_05 =
+  "New in feeding-fu-05 (quarantined does nursing or late in pregnancy are fed their own " +
+  "class's amount; a late-pregnant arrival is flagged on the dry-stover rest days); no " +
+  "native speaker has read it.";
+const FEEDING_FU_05_CLASS_LABEL =
+  `${NEW_FEEDING_FU_05} The feeding plan's label for a line of quarantined does, inside the ` +
+  "brackets after the mix's name; {pen} is the pen whose amount they eat (enum bucket.*). The " +
+  "crew must take from it 'these does are still in quarantine, but they get that pen's " +
+  "amount'. 'మోతాదు' (amount) follows feeding.ration.scope.";
+const PREGNANCY_TOXAEMIA =
+  "'చూడి విషరోగం' is a coined rendering of 'pregnancy toxaemia' (ketosis of a doe late in " +
+  "pregnancy): check that the crew and the vet say it this way, or give the word they use " +
+  "(for example 'చూడి మేకల కీటోసిస్'). '100వ రోజు దాటినవి' reads 'past day 100' while the " +
+  "English says 'day 100 or more' (day 100 itself counts): an option is '100వ రోజు లేదా ఆ " +
+  "తర్వాత'.";
+
+const NEW_HEALTH_FU_03 =
+  "New in health-fu-03 (a doe bought in kid on her batch's quarantine duties: no unmarked " +
+  "albendazole in early pregnancy, live vaccines flagged for the vet, one ET dose where her " +
+  "pre-kidding ET + TT meets the batch's day-20 ET + Tetanus); no native speaker has read it.";
+const ET_SAME_WORD =
+  "'ET' stays in Latin letters, as in taskGen.pre_kidding_vaccine and the herd-round ET + HS " +
+  "titles; if the crew says it another way (ఎంటిరోటాక్సిమియా), change every ET row together.";
+
+const NEW_HEALTH_FU_04 =
+  "New in health-fu-04 (a seller's dose: only a bought animal's, dated before its purchase, " +
+  "and it keeps the card's withdrawal date); no native speaker has read it.";
+const CHANGED_HEALTH_FU_04 =
+  "Rewritten in health-fu-04 (a seller's dose: only a bought animal's, dated before its " +
+  "purchase, and it keeps the card's withdrawal date); no native speaker has read it.";
+
+const NEW_HEALTH_FU_05 =
+  "New in health-fu-05 (an exclusion leaves an animal out of every vaccine its round still " +
+  "asks: the panel names them before Exclude); no native speaker has read it.";
+
+const NEW_DUTIES_FU_03 =
+  "New in duties-fu-03 (the tablet's answer to a weighing round refused because no weight is " +
+  "recorded yet); no native speaker has read it.";
+
+const NEW_BREEDING_FU_01 =
+  "New in breeding-fu-01 (the owner names the real herd sire of a pregnancy recorded from an " +
+  "estimated service date, and its loss can be recorded for as long as its kidding); no " +
+  "native speaker has read it.";
+
+const NEW_BREEDING_FU_02 =
+  "New in breeding-fu-02 (the breeding and kidding pages say what their lists and windows " +
+  "really do, and the quarantine refusals of a doe bought in kid read in Telugu); no native " +
+  "speaker has read it.";
+const CHANGED_BREEDING_FU_02 = "Changed in breeding-fu-02; no native speaker has read it.";
+
+const NEW_ANIMALS_FU_01 =
+  "New in animals-fu-01 (the day-45 release names where each goat really goes: a doe bought " +
+  "in kid to her pregnancy or kidding pen, a dam that kidded in quarantine and her kids to " +
+  "Recovery); no native speaker has read it.";
+
+const NEW_ANIMALS_FU_02 =
+  "New in animals-fu-02 (the purchase form's ear tags and the Animals list's search and empty " +
+  "list); no native speaker has read it.";
+const CHANGED_ANIMALS_FU_02 =
+  "Changed in animals-fu-02: the Animals list's search box finds a goat by its tag or its name " +
+  "(GET /api/animals matches both), so it no longer says 'by tag' alone. No native speaker has " +
+  "read it.";
+
+const FEED_REORDER_FU_01 =
+  "Shown under a Buy feed duty the app closed by itself, on the Farm Manager's Completed " +
+  "tab. No native speaker has read it.";
+
+/** How many Telugu catalog values contain a word (te-fu-03's insurance count). */
+function valuesWith(word: string): number {
+  return Object.values(TE).filter((value) => value?.includes(word)).length;
+}
+
+/** A catalog value with its placeholders filled, as the screen shows it. */
+function shown(key: MessageKey, args: Record<string, string | number> = {}): string {
+  return interpolate(TE[key] ?? EN[key], args);
+}
+
+const INSURANCE_SPELLING =
+  `Insurance is spelled two ways: ${valuesWith("భీమా")} catalog values say భీమా ` +
+  "(taskGen.insurance_renewal, the insurance register, the finance and dashboard strings), " +
+  `as this chip does, and ${valuesWith("బీమా")} say బీమా (the simulation's cost strings and ` +
+  "the animal's profit and loss). బీమా is the standard spelling, and frontend-06 changes all of " +
+  "them together (fe-i18n-telugu-15).";
+
+const TE_FU_03_PACKET = "Added to the packet in te-fu-03 (the Telugu is unchanged).";
+
+/** The kidding history's record noun, and its range line as the screen shows it. */
+const KIDDING_RECORDS = shown("kidding.history.paginationLabel", {
+  parturition: shown("kidding.noun.parturition"),
+});
+const PAGINATION_EXAMPLE = shown("pagination.showing", {
+  label: KIDDING_RECORDS,
+  total: 120,
+  first: 51,
+  last: 100,
+});
+
+const ANIMAL_ACTIVE =
+  `${TE_FU_03_PACKET} 'సక్రియం' is the bookish 'active' (an active account or process). On ` +
+  "the Animals list, which shows these goats by default, its status filter and an animal's " +
+  "profile it means 'on the farm now', as the list's own empty line says ('ఇప్పుడు ఫారంలో " +
+  "మేకలు లేవు', animals.empty.noneActive). Proposal: 'ఫారంలో ఉన్నవి' (the ones on the farm); " +
+  "for one goat's badge, 'ఫారంలో ఉంది'. The same label is the team register's membership " +
+  "chip beside status.INACTIVE 'క్రియారహితం', where a person is not one of 'ఉన్నవి': a farm " +
+  "word for the goats needs a label of its own for the team chip (a code change in " +
+  "team/page.tsx, not only te.ts).";
+
+const CULLED_WORD =
+  "Confirm one word for 'culled' everywhere. The status label (status.CULLED) and the duty " +
+  "refusal (serverErrors.alreadyTerminal) say 'తొలగించబడింది' (taken out), the planner " +
+  "'తొలగించినవి' / 'తొలగింపులు' and the breeding picker's cull suffix 'తొలగించడానికి ఎంపిక' " +
+  "(picker.candidates.cullSuffix), but the dashboard's cull banner and the breeding report " +
+  "say 'కల్ అభ్యర్థి(లు)' (dashboard.cull.bannerPrefix, reports.breeding.cullCandidates) and " +
+  "the plan 'కల్లింగ్' (simulation.token.cull). తొలగించు is also 'delete' on the account " +
+  "screens (account.delete.*): check that the crew reads it as 'taken out of the herd'.";
+
+const VERIFY_WORD =
+  "The check word (te-fu-03): the cleaning note (tasks.recurConfirm.verifyNote) says తనిఖీ " +
+  "('ఆ తనిఖీ వల్ల'), but the duty board's tab and button for the same check say ధృవీకరణ / " +
+  "ధృవీకరించు (tasks.tab.awaiting 'ధృవీకరణ కోసం వేచివున్నవి', tasks.verify 'ధృవీకరించు'). " +
+  "Either the note echoes that word ('సూపర్‌వైజర్ తర్వాత ధృవీకరిస్తారు; ఆ ధృవీకరణ వల్ల …'), " +
+  "or all three switch to the plainer తనిఖీ ('తనిఖీ కోసం వేచివున్నవి', 'తనిఖీ చేయండి'). " +
+  "Decide the three together.";
+
+const NEXT_DUE_WORD =
+  "The date's name (te-fu-03): this says 'తదుపరి తేదీ' (the next date), while the box it is " +
+  `about is labelled '${TE["health.form.nextDueLabel"] ?? EN["health.form.nextDueLabel"]}' ` +
+  "(health.form.nextDueLabel). Use the field label's words, so the worker finds the box the " +
+  "warning means.";
+
+const ROUND_STILL_OPEN =
+  "The round's state (te-fu-03): 'ఇంకా తెరిచి ఉంటే' (if it is still open) can read as a gate " +
+  "or a page left open; an alternative is 'ఇంకా పూర్తి కాకపోతే' (if it is not finished yet). " +
+  "'ముందే ముగిస్తే' / 'ముగిసి ఉంటే' (if it closes first / has closed): an alternative is " +
+  "'ముందే ముగిసిపోతే' (if it is over first). Decide health.round.quarantineAddWarning, " +
+  "quarantineNote and quarantineNoteOne together.";
+
+const HS_NAME =
+  "HS goes bare here, while its programme label, which the herd-round panel shows, calls it " +
+  `'${TE["taskGen.programme.hs"] ?? EN["taskGen.programme.hs"]}' (taskGen.programme.hs). ` +
+  "Give it that Telugu name ('CCPP లేదా గొంతువాపు (HS)') in health.round.quarantineAddWarning " +
+  "and the four health.round.quarantineNote rows that also say HS, together (te-fu-03).";
+
+const BARE_ACRONYMS =
+  "The bare acronyms ET+TT and FMD (te-fu-03): the round panel's quarantine warning names " +
+  "them 'చిటుకు రోగం (ET) + ధనుర్వాతం' and 'గాలికుంటు (FMD)' (taskGen.programme.et, " +
+  "taskGen.programme.fmd), while this hint says 'ET+TT' and 'FMD', and the day-20 and day-40 " +
+  "duty titles 'ET + ధనుర్వాతం' and 'FMD టీకా'. Check whether the crew knows ET, TT and FMD as " +
+  "letters, and name them one way in the hint, the duty titles and the round panel.";
 
 /** The suspects, in the order the packet lists them. */
 export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
+  {
+    key: "health.review.pregnantNoBenzimidazole",
+    watch: "క్లోసాంటెల్ వాడండి",
+    note:
+      `${NEW_HEALTH_FU_03} The mark beside a doe below gestation day 45 on the day-4 deworming ` +
+      "and on herd deworming rounds. The crew must take from it 'give her the duty's " +
+      "closantel option (with the ivermectin), never the albendazole, or ask the vet': " +
+      "'క్లోసాంటెల్ వాడండి' must not read as 'closantel only, skip the ivermectin'. " +
+      "{day} is her gestation day ('{day}వ రోజు').",
+  },
+  {
+    key: "health.review.pregnantLiveVaccine",
+    watch: "లైవ్ టీకా",
+    note:
+      `${NEW_HEALTH_FU_03} On the day-10 PPR and day-30 Goat Pox lists. 'లైవ్ టీకా' ` +
+      "transliterates 'live vaccine', as the duty titles say 'లైవ్ వైరల్' " +
+      "(taskGen.quarantine_ppr_vaccine): if the crew does not know the word, an option is " +
+      "'బతికున్న వైరస్ టీకా'; change it with the duty titles.",
+  },
+  {
+    key: "health.review.preKiddingEtOverlap",
+    watch: "ఒక్క ET మోతాదే",
+    note:
+      `${NEW_HEALTH_FU_03} On the day-20 ET + Tetanus list, for a doe whose pre-kidding ` +
+      "ET + TT falls within 14 days. It must read 'give her one ET dose, not two; record it " +
+      `once; the vet says which'. ${ET_SAME_WORD}`,
+  },
+  { key: "health.review.hadPreKiddingEt", note: `${NEW_HEALTH_FU_03} ${ET_SAME_WORD}` },
+  {
+    key: "health.review.recentEt",
+    watch: "మరో ET మోతాదు వేయవద్దు",
+    note:
+      `${NEW_HEALTH_FU_03} Not in the cluster's string list: the mark beside an animal that had ` +
+      "an ET dose within 14 days, shown before anyone doses (a herd round's ET, the batch's " +
+      `ET + Tetanus). 'పశువైద్యుడు చెప్పకపోతే' reads 'unless the vet says so'. ${ET_SAME_WORD}`,
+  },
+  {
+    key: "health.form.etRepeatAck",
+    watch: "మరో ET మోతాదు వేయమన్నారు",
+    note:
+      `${NEW_HEALTH_FU_03} The tick box that lets a second ET dose within 14 days be saved. ` +
+      "It must read as the vet's order, not as 'I have checked' (as health.form.recentDoseAck).",
+  },
+  {
+    key: "health.form.etRepeatGiven",
+    watch: "పశువైద్యుడు చెప్పలేదు",
+    note:
+      `${NEW_HEALTH_FU_03} The other tick box under a second ET dose within 14 days (round 3): ` +
+      "the dose was already given and no vet ordered it; the record is saved and the vet gets " +
+      "a check duty (taskGen.et_repeat_vet_check). It must read as an honest 'we already gave " +
+      "it', never as permission to give another dose. 'చూడమనండి' asks the vet to look at her.",
+  },
+  {
+    key: "taskGen.et_repeat_vet_check",
+    watch: "పశువైద్యుడు చూడాలి",
+    note:
+      `${NEW_HEALTH_FU_03} Round 3: the vet's duty after an ET dose was recorded as already ` +
+      "given within 14 days of another, without the vet's order. {other_date} is the earlier " +
+      `(or other) ET dose, {dose_date} the one just recorded. ${ET_SAME_WORD}`,
+  },
+  {
+    key: "health.form.closeSavesNothing",
+    watch: "సేవ్ కాదు",
+    note:
+      `${NEW_HEALTH_FU_03} Shown when a batch duty every animal already had is closed with no ` +
+      "record. 'సేవ్' is the app's save word (health.form.save); 'మూసివేస్తుంది' (closes) " +
+      "follows tasks.* where a duty is closed.",
+  },
+  {
+    key: "serverErrors.etRepeat",
+    watch: "నమోదు కాలేదు",
+    note:
+      `${NEW_HEALTH_FU_03} The refusal of a second ET dose within 14 days. '{tag}కు' attaches ` +
+      "the case ending to a tag (or several tags joined by commas): check it reads naturally " +
+      "after a tag like B12-03. Round 3 changed its last sentence: tick one of the two boxes " +
+      "below (the vet ordered another, or it was already given).",
+  },
+  {
+    key: "serverErrors.etRepeatMany",
+    watch: "14 రోజుల లోపే",
+    note:
+      `${NEW_HEALTH_FU_03} Not in the cluster's string list: the same refusal when the animals ` +
+      "had their ET doses on different days ({animals} lists each tag with its date).",
+  },
+  {
+    key: "taskGen.pre_kidding_vaccine_batch_et",
+    watch: "ఒక్క మోతాదే వేయండి",
+    note:
+      `${NEW_HEALTH_FU_03} Rendered after a pre-kidding ET + TT duty's title when her batch's ` +
+      "ET + Tetanus falls within 14 days of it: 'give one dose' of the two, not both.",
+  },
+  {
+    key: "taskGen.pre_kidding_vaccine_recent_et",
+    watch: "ముందు పశువైద్యుడిని అడగండి",
+    note:
+      `${NEW_HEALTH_FU_03} Rendered after a pre-kidding ET + TT duty's title when she had an ` +
+      "ET dose in the 14 days before it.",
+  },
+  { key: "feeding.plan.segmentClass.RECOVERY", watch: "పాలిచ్చే మేకలు", note: FEEDING_FU_05_CLASS_LABEL },
+  { key: "feeding.plan.segmentClass.RECOVERYOne", watch: "పాలిచ్చే మేక", note: FEEDING_FU_05_CLASS_LABEL },
+  {
+    key: "feeding.plan.segmentClass.PREGNANCY_LATE",
+    watch: "చివరి దశ చూడి",
+    note: FEEDING_FU_05_CLASS_LABEL,
+  },
+  {
+    key: "feeding.plan.segmentClass.PREGNANCY_LATEOne",
+    watch: "చివరి దశ చూడి",
+    note: FEEDING_FU_05_CLASS_LABEL,
+  },
+  {
+    key: "feeding.plan.segmentClass.DELIVERY",
+    watch: "ఈతకు దగ్గరైన",
+    note:
+      `${FEEDING_FU_05_CLASS_LABEL} 'ఈతకు దగ్గరైన' (near kidding): does from gestation day 135, ` +
+      "the Delivery pen's amount.",
+  },
+  {
+    key: "feeding.plan.segmentClass.DELIVERYOne",
+    watch: "ఈతకు దగ్గరైన",
+    note:
+      `${FEEDING_FU_05_CLASS_LABEL} 'ఈతకు దగ్గరైన' (near kidding): does from gestation day 135, ` +
+      "the Delivery pen's amount.",
+  },
+  {
+    key: "feeding.plan.latePregnantRest",
+    watch: "చూడి విషరోగం",
+    note:
+      `${NEW_FEEDING_FU_05} Shown under the quarantine dry-stover line on the arrival rest ` +
+      "days. The crew must take from it 'watch these does for pregnancy toxaemia and ask the " +
+      `vet about concentrate; do not change the feed on your own'. ${PREGNANCY_TOXAEMIA}`,
+  },
+  {
+    key: "feeding.plan.latePregnantRestOne",
+    watch: "చూడి విషరోగం",
+    note: `${NEW_FEEDING_FU_05} The one-doe form of feeding.plan.latePregnantRest. ${PREGNANCY_TOXAEMIA}`,
+  },
+  {
+    key: "feeding.ration.scopeAmountClass",
+    watch: "ఇది మారదు",
+    note:
+      `${NEW_FEEDING_FU_05} In the quarantine pen's Daily ration dialog: the amount typed ` +
+      "there does not reach its nursing or late-pregnant does, who get their own pen's amount " +
+      "({pens}, the pen names), changed in that pen's Daily ration ('రోజువారీ మేత', " +
+      "feeding.ration.open).",
+  },
+  {
+    key: "taskGen.quarantine_rest_late_pregnant",
+    watch: "చివరి దశ చూడి:",
+    note:
+      `${NEW_FEEDING_FU_05} Added after the arrival-rest duty's title (taskGen.quarantine_rest) ` +
+      "when does recorded there are at gestation day 100 or more; {tags} are their ear tags. " +
+      "The crew must take from it 'these does are late in pregnancy: ask the vet about " +
+      "concentrate on the rest days'. It follows the title's own 'దాణా/ధాన్యం అస్సలు " +
+      "పెట్టకండి', so it must not read as permission to feed concentrate.",
+  },
   // ---- duty titles ----
   {
     key: "taskGen.move_to_pregnancy_late",
@@ -343,11 +1049,44 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
   },
   {
     key: "taskGen.quarantine_release",
-    watch: "{bucket} కు",
+    watch: "{bucket} దొడ్డికి",
     note:
-      "'{bucket} కు' leaves the case ending loose after the pen's name (it reads " +
-      "'ఫౌండేషన్ కు విడుదల'); the move duties say '{bucket} దొడ్డికి'. Option: " +
-      "'{bucket} దొడ్డికి విడుదల'.",
+      "Changed in animals-01-fu from '{bucket} కు', which left the case ending loose after the " +
+      "pen's name ('ఫౌండేషన్ కు విడుదల', and 'మగ పిల్లలు కు' for a plural label), to the move " +
+      "duties' '{bucket} దొడ్డికి'. It names Foundation for a batch of females; bought males " +
+      "go to Male kids (quarantine_release_males, _mixed). animals-fu-01 changed only the " +
+      "English, to 'release to the {bucket} pen' like the other two release texts; {bucket} " +
+      "can now also be the one pen a batch nobody leaves by sex goes to (గర్భం B for a single " +
+      "doe bought in kid, కోలుకునే దశ for a dam and her kids): check '{bucket} దొడ్డికి విడుదల' " +
+      "reads right after those labels too.",
+  },
+  {
+    key: "taskGen.quarantine_release_males",
+    watch: "మగ పిల్లల దొడ్డికి",
+    note:
+      `${NEW_ANIMALS_01} A batch of bought males leaves quarantine for the Male kids pen, never ` +
+      "the doelings' Foundation pen. It writes the pen out as 'మగ పిల్లల దొడ్డికి' (of the male " +
+      "kids), while _mixed fills the pen's label, 'మగ పిల్లలు దొడ్డికి': pick one form for both.",
+  },
+  {
+    key: "taskGen.quarantine_release_mixed",
+    watch: "ఆడ మేకలు {female_bucket} దొడ్డికి, మగ మేకలు {male_bucket} దొడ్డికి",
+    note:
+      `${NEW_ANIMALS_01} A batch with both sexes: the crew pens the females and the males ` +
+      "apart, as it says. {female_bucket} and {male_bucket} are the pen labels (ఫౌండేషన్, మగ " +
+      "పిల్లలు), so the ending must read right after any label (frontend-03's pen word): " +
+      "'మగ మేకలు మగ పిల్లలు దొడ్డికి' repeats మగ; check it reads naturally.",
+  },
+  {
+    key: "taskGen.quarantine_release_exceptions",
+    watch: "ఇవి తప్ప",
+    note:
+      `${NEW_ANIMALS_FU_01} Follows the release text when some goats go elsewhere: {list} is ` +
+      "'B12-02 → ప్రసూతి, K-7 → కోలుకునే దశ' (ear tag → pen label), every such goat however " +
+      "long the list. The crew must take from it " +
+      "'release the batch as it says, but these goats go to these pens', not 'leave these goats " +
+      "in quarantine'. If 'ఇవి తప్ప' (except these) reads loosely after the pen, an option is " +
+      "'; వీటిని మాత్రం వేరే దొడ్డికి: {list}'.",
   },
   {
     key: "tasks.batchDutyTitle",
@@ -355,7 +1094,7 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
     note:
       "The batch label in front of every quarantine duty. If 'బ్యాచ్' changes, change " +
       "health.log.batchTarget, purchases.detail.title and picker.batch.optionLabel with it " +
-      "(section 9).",
+      "(Other keys).",
   },
   // ---- herd rounds ----
   { key: "health.round.explainer", note: CHANGED_HFU_04 },
@@ -368,6 +1107,8 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
   { key: "health.round.quarantineNoteOne", note: REWRITTEN_HFU_13 },
   { key: "health.round.quarantineNoteClosed", note: NEW_HFU_02 },
   { key: "health.round.quarantineNoteClosedOne", note: NEW_HFU_02 },
+  { key: "health.round.quarantineNoteClosed", watch: "వయసు సరిపోయిన వాటికి", note: CHANGED_HEALTH_FU_01 },
+  { key: "health.round.quarantineNoteClosedOne", watch: "వయసు సరిపోతే", note: CHANGED_HEALTH_FU_01 },
   { key: "health.round.quarantineNoteLater", note: NEW_HFU_02 },
   { key: "health.round.quarantineNoteLaterOne", note: NEW_HFU_02 },
   {
@@ -392,6 +1133,29 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
   ),
   { key: "health.round.quarantineAddOverlap", note: NEW_HFU_17 },
   {
+    key: "health.round.excludeAllDoses",
+    watch: "ఆ తర్వాతే మినహాయించండి",
+    note:
+      `${NEW_HEALTH_FU_03} Added in its review round: shown above Exclude when animals are ` +
+      "selected on a round of two or more doses (the ET + HS round). It must read 'excluding " +
+      "her leaves her out of every dose of this round: record the doses the vet still wants " +
+      "first, then exclude her', so a doe the vet keeps off a second ET still gets her HS. " +
+      "'వర్తిస్తుంది' (applies to) is written Telugu: if the crew does not say it, an option " +
+      "is 'మినహాయిస్తే ఈ రౌండ్‌లోని ఏ మోతాదూ ఆ మేకలకు నమోదు కాదు'.",
+  },
+  {
+    key: "health.round.excludeAlsoStops",
+    watch: "మినహాయిస్తే",
+    note:
+      `${NEW_HEALTH_FU_05} Shown above Exclude, one line per selected animal that still lacks ` +
+      "two or more of the round's vaccines, which {components} lists (a grower in the 3-month " +
+      "kids' round: FMD, PPR and Goat Pox). It must read 'if you exclude G-101 from this " +
+      "round, this round stops asking for FMD, PPR and Goat Pox too', so a seller's unproven " +
+      "PPR does not cost him his FMD and Goat Pox. The spec's draft said 'తీసేస్తే' (remove); " +
+      "'మినహాయిస్తే' matches the Exclude button ('మినహాయించండి'). Check the ending after " +
+      "{tag} ('{tag}ను').",
+  },
+  {
     key: "health.round.quarantineAddConfirm",
     watch: "పశువైద్యుడు",
     note: `${NEW_HFU_04} The vet is 'పశువైద్యుడు' here and 'వెట్' in the duty titles: see health.form.vetLabel.`,
@@ -405,6 +1169,33 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       "అమ్మబడింది or తొలగించబడింది).",
   },
   {
+    key: "health.round.tickedCount",
+    watch: "అన్ని పేజీల్లో కలిపి",
+    note:
+      `${NEW_HFU_12} Shown under the round's list when goats ticked for exclusion are on other ` +
+      "pages of it, beside the Clear selection button. The spec's draft was '{count} " +
+      "ఎంచుకున్నారు'; this says where they are. పేజీ (page) is the spoken word; the catalog's " +
+      "pager label says పుట (pagination.ariaLabel): pick one.",
+  },
+  {
+    key: "health.round.tickedCountOne",
+    watch: "వేరే పేజీలో",
+    note: `${NEW_HFU_12} The one-goat form of health.round.tickedCount (the tick is on another page).`,
+  },
+  {
+    key: "health.round.clearSelection",
+    watch: "ఎంపిక తీసేయండి",
+    note:
+      `${NEW_HFU_12} The button that unticks every goat ticked for exclusion, on every page. ` +
+      "The spec's wording; 'టిక్ తీసేయండి' (untick) matches serverErrors.beforePurchaseNotBought.",
+  },
+  {
+    key: "health.round.finishPendingChange",
+    note:
+      "hfu-12: now also shown inside the round panel beside Add and Exclude, not only above the " +
+      "record button: check it reads right in both places.",
+  },
+  {
     key: "health.round.targetLeft",
     watch: "నుండి",
     note:
@@ -415,14 +1206,78 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
   { key: "health.form.penSetProgress", note: NEW_HFU_10 },
   { key: "health.form.penSetProgressOpen", note: NEW_HFU_10 },
   { key: "health.form.penSetRecordedNote", note: NEW_HFU_10 },
+  {
+    key: "health.form.chunkProgress",
+    watch: "{component}",
+    note:
+      "Changed in hfu-12: {component} is now the vaccine's Telugu name (చిటుకు రోగం (ET), " +
+      "గాలికుంటు (FMD), నులిపురుగుల మందు), no longer the English programme name. Check the " +
+      "sentence still reads with a Telugu word there.",
+  },
+  {
+    key: "health.form.chunkProgressOpen",
+    watch: "{component}",
+    note: "Changed in hfu-12: {component} is the vaccine's Telugu name, as in health.form.chunkProgress.",
+  },
+  {
+    key: "health.form.chunkRecordedNote",
+    watch: "{component}",
+    note: "Changed in hfu-12: {component} is the vaccine's Telugu name, as in health.form.chunkProgress.",
+  },
+  {
+    key: "health.form.chunkPenFinished",
+    watch: "ఈ దొడ్డికి అది పూర్తయింది",
+    note:
+      `${NEW_HFU_12} Shown in place of the 'review the next set' note when the next set of a ` +
+      "herd round's pen finds nobody: every goat on the round's list in that pen already has " +
+      "{component} recorded, or is excluded. It must read 'no goat here still needs " +
+      "{component}: this pen is done for it', never 'the whole round is done': in the ET + HS " +
+      "round the same pen can still need HS.",
+  },
+  {
+    key: "health.form.roundAlreadyFinished",
+    watch: "పూర్తయింది",
+    note:
+      `${NEW_HFU_12} Shown when the next set is refused because the round's duty is closed ` +
+      "(done elsewhere, or skipped). The spec's wording. If 'ఈ దొడ్డి రౌండ్' (this pen's " +
+      "round) reads as 'a round of this pen only', an option is 'ఈ రౌండ్ ఇప్పటికే పూర్తయింది'.",
+  },
   // ---- refusals ----
   { key: "serverErrors.quarantineRoundAddition", note: NEW_HFU_04 },
   { key: "serverErrors.nothingLeftToRecord", note: NEW_HFU_17 },
   { key: "serverErrors.sameDayRepeat", note: NEW_HFU_10 },
+  {
+    key: "serverErrors.recentDose",
+    watch: "పెట్టెను టిక్ చేయండి",
+    note:
+      `${NEW_HEALTH_FU_02} The save was refused: some animals had this medicine in the last 7 ` +
+      "days. The crew must take from it 'check the date first; tick the box only if the vet " +
+      "said to give it again', never 'tick the box and save'.",
+  },
   { key: "serverErrors.nextDueShortGap", note: NEW_HFU_16 },
-  { key: "serverErrors.healthBeforePurchase", note: NEW_HFU_16 },
-  { key: "serverErrors.healthBeforePurchaseOther", note: NEW_HFU_16 },
-  { key: "serverErrors.healthBeforePurchaseOther", watch: deworm.word, note: CHANGED_DEWORM },
+  {
+    key: "serverErrors.healthBeforePurchase",
+    watch: "ముందు తేదీ సరిచూడండి",
+    note:
+      `${CHANGED_HEALTH_FU_04} A date before the purchase was refused. The crew must take from ` +
+      "it 'check the date first; tick the box only for a dose the seller gave', never 'tick " +
+      "the box and save': a farm dose saved as the seller's keeps the wrong date.",
+  },
+  {
+    key: "serverErrors.healthBeforePurchaseOther",
+    watch: "{tag}ను",
+    note:
+      `${CHANGED_HEALTH_FU_04} Shown where the seller's box is not offered (a pen, a batch, a ` +
+      "treatment, a farm-born animal). '{tag}ను' attaches the case ending to an ear tag (G-17ను): " +
+      "check it reads well, as '{tag}కు' in serverErrors.etRepeat.",
+  },
+  {
+    key: "serverErrors.beforePurchaseNotBought",
+    watch: "పెట్టవచ్చు",
+    note:
+      `${NEW_HEALTH_FU_04} 'పెట్టవచ్చు' (may be put) for 'can be marked': an option is ` +
+      "'టిక్ చేయవచ్చు', as the box's other sentences say.",
+  },
   // ---- kidding history ----
   {
     key: "kidding.history.colostrumYes",
@@ -444,8 +1299,9 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
     key: "taskCategory.KIDDING_WATCH",
     watch: "పిల్లల కోసం గమనింపు",
     note:
-      "Pairs with the kidding_watch headings 'పిల్లల గమనింపు' and the owner's overview " +
-      "'కిడ్డింగ్ వాచ్' (owner.overview.watch). Option: 'ఈత గమనింపు' for all; change them together.",
+      "Pairs with the kidding_watch headings 'పిల్లల గమనింపు', the owner's overview " +
+      `'కిడ్డింగ్ వాచ్' (owner.overview.watch) and ${KIDDING_WATCH_SMS}. Option: 'ఈత గమనింపు' ` +
+      "for all; change them together.",
   },
   {
     key: "taskCategory.KIDDING_DUE",
@@ -477,11 +1333,7 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
     watch: "తిరిగి సంతానం",
     note: "'Again offspring', not 'breed again' (fe-i18n-telugu-13, frontend-06).",
   },
-  {
-    key: "taskCategory.INSURANCE",
-    watch: "భీమా",
-    note: "Insurance is spelled బీమా in other values (fe-i18n-telugu-15).",
-  },
+  { key: "taskCategory.INSURANCE", watch: "భీమా", note: INSURANCE_SPELLING },
   // ---- mortality causes ----
   {
     key: "mortalityCause.ENTEROTOXAEMIA",
@@ -534,13 +1386,85 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       `${NEW_HFU_16} 'అమ్మకందారు రికార్డు' (the seller's record): a record is నమోదు ` +
       "elsewhere, but this is the seller's own card, so రికార్డు may be right.",
   },
-  { key: "health.form.givenBeforePurchaseHint", note: NEW_HFU_16 },
-  { key: "health.validation.beforePurchaseOnlyDose", note: NEW_HFU_16 },
+  {
+    key: "health.form.givenBeforePurchaseHint",
+    watch: "చాలా చిన్న వయసులో వేసినా",
+    note:
+      `${CHANGED_HEALTH_FU_04} The second sentence replaces 'the rounds will not ask for it ` +
+      "again': a round still asks when the dose was given too young or is no longer recent. " +
+      "Check that the crew does not read it as 'the rounds never ask again'.",
+  },
+  {
+    key: "health.validation.beforePurchaseOnlyDose",
+    watch: "టిక్ తీసేయండి",
+    note:
+      `${CHANGED_HEALTH_FU_04} The old sentence told the crew to clear the withdrawal date; ` +
+      "this one must only say to untick the box when the farm gave the dose, and never to " +
+      "delete a withdrawal date.",
+  },
   { key: "health.form.alreadyDosedLeftOut", note: NEW_HFU_17 },
   { key: "health.form.alreadyDosedMarked", note: NEW_HFU_17 },
   { key: "health.form.alreadyDosedAll", note: NEW_HFU_17 },
   { key: "health.form.closeDutyAlreadyDosed", note: NEW_HFU_17 },
   { key: "health.toast.dutyClosedAlreadyDosed", note: NEW_HFU_17 },
+  {
+    key: "health.form.recentDoseWarning",
+    watch: "వేయమంటేనే",
+    note:
+      `${NEW_HEALTH_FU_02} Shown above the pen's list when animals in it already had this ` +
+      "medicine within a few days of the date in the box. One sentence: every such goat, and " +
+      "the latest of their dates (each goat's row shows its own). The crew must take from " +
+      "it: 'these were dosed on that date; if you are finishing that job, change the date " +
+      "to it; dose them again only if the vet said so'. 'వేయమంటేనే' (only if he tells you to " +
+      "give) follows the vet word 'పశువైద్యుడు' of the other health warnings.",
+  },
+  { key: "health.form.recentDoseWarningOne", note: NEW_HEALTH_FU_02 },
+  {
+    key: "health.form.recentDoseRow",
+    watch: "వేశారు",
+    note:
+      `${NEW_HEALTH_FU_02} The mark beside one goat's tag in the list: it was already given ` +
+      "this medicine on that date. Same verb as health.form.alreadyDosedLeftOut ('వేశారు').",
+  },
+  {
+    key: "health.form.useRecentDate",
+    watch: "వాడండి",
+    note:
+      `${NEW_HEALTH_FU_02} A button: it puts that date in the date box so the treatment is ` +
+      "finished on its own date. If 'తేదీ వాడండి' reads oddly, an option is '{date} తేదీ పెట్టండి'.",
+  },
+  {
+    key: "health.form.useRecentDateHint",
+    watch: "మందు అవశేష కాలం",
+    note:
+      `${NEW_HEALTH_FU_02} Under the button: the set is then saved under the earlier date, so ` +
+      "the withdrawal end date must still be counted from the day the goats are dosed. The " +
+      "withdrawal word follows the glossary (TE_CORE_TERMS.withdrawal).",
+  },
+  {
+    key: "health.form.recentDoseAck",
+    watch: "మళ్లీ వేయమన్నారు",
+    note:
+      `${NEW_HEALTH_FU_02} The tick box that lets the set be saved. It must read as the vet's ` +
+      "order (a repeat, or the next dose of a course), not as 'I have checked'.",
+  },
+  {
+    key: "health.form.otherProductSameDay",
+    watch: "తప్పుకుంటాయి",
+    note:
+      `${NEW_HEALTH_FU_02} Information only (no tick): the same goats have another medicine ` +
+      "name recorded that day. 'తప్పుకుంటాయి' (drop out of the list): if it reads oddly, an " +
+      "option is 'అప్పుడు అవి లిస్టులో ఉండవు'.",
+  },
+  { key: "health.form.otherProductSameDayOne", note: NEW_HEALTH_FU_02 },
+  { key: "health.form.nothingLeft", note: NEW_HEALTH_FU_02 },
+  {
+    key: "health.form.productOrCheck",
+    watch: "పరీక్ష",
+    note:
+      `${NEW_HEALTH_FU_02} The name box's label for a clinical exam or a dung check: పరీక్ష ` +
+      "follows the exam labels (eventType.EXAM, eventType.FECAL_EXAM).",
+  },
   {
     key: "purchases.dialog.createAnimalsHint",
     watch: "మేకల మశూచి",
@@ -618,7 +1542,15 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       "'వర్క్‌ఫ్లో రికార్డులు' is still English.",
   },
   { key: "breeding.form.dateAsOfHint", note: NEW_BREEDING_02 },
-  { key: "breeding.form.chooseMaleTitleOnDate", note: NEW_BREEDING_02 },
+  {
+    key: "breeding.form.chooseMaleTitleOnDate",
+    watch: "జతకు",
+    note:
+      `${CHANGED_BREEDING_FU_02} It said '{date}న మందలో ఉన్న {noun}ను ఎంచుకోండి' (the buck ` +
+      "who was in the herd on {date}), but the list's pens are judged on today: it is now " +
+      "'choose a buck for the service (జత) on {date}'. 'జత' (the service, bred) follows " +
+      "breeding.ultrasound.ceilingHint.",
+  },
   { key: "breeding.form.departedBuckCleared", note: NEW_BREEDING_02 },
   { key: "picker.candidates.departedSuffix", note: NEW_BREEDING_02 },
   { key: "serverErrors.sireLeftHerd", note: NEW_BREEDING_02 },
@@ -661,6 +1593,120 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       "Changed in te-fu-02: adds what the English says and the Telugu dropped, the festival " +
       "price (పండుగ ధరకు) and that Telangana herds are readied for Bakrid.",
   },
+  // ---- animals-01: the goats already on the farm ----
+  {
+    key: "animals.create.sourcePurchased",
+    watch: "కొత్తగా కొన్నది",
+    note:
+      `${CHANGED_ANIMALS_01} The first entry mode (was 'కొనుగోలు చేయబడింది'): a goat bought now, ` +
+      "which starts its 45-day quarantine.",
+  },
+  {
+    key: "animals.create.sourceExistingPurchased",
+    watch: "ముందే కొన్నది",
+    note:
+      `${NEW_ANIMALS_01} The owner-only entry mode for a goat bought before the farm used the ` +
+      "app: no quarantine. It sits beside 'చారిత్రక ఫారం-జన్మ దిగుమతి' (sourceBorn, unchanged), " +
+      "which the owner may want to read 'ఇప్పటికే ఫారంలో ఉంది – ఇక్కడే పుట్టింది' to match.",
+  },
+  { key: "animals.create.noGrantHint", note: CHANGED_ANIMALS_01 },
+  { key: "animals.create.chooseBucket", note: NEW_ANIMALS_01 },
+  { key: "animals.create.existingPurchasedNote", note: NEW_ANIMALS_01 },
+  { key: "animals.create.recentPurchaseHint", note: NEW_ANIMALS_01 },
+  { key: "animals.create.historicalExpenseHint", note: NEW_ANIMALS_01 },
+  { key: "animals.create.saveAndAddAnother", note: NEW_ANIMALS_01 },
+  { key: "animals.validation.chooseBucket", note: NEW_ANIMALS_01 },
+  { key: "animals.validation.existingNoQuarantine", note: NEW_ANIMALS_01 },
+  { key: "animals.validation.historicalPriceNeedsDate", note: NEW_ANIMALS_01 },
+  { key: "dashboard.welcome.step1Description", note: CHANGED_ANIMALS_01 },
+  { key: "dashboard.welcome.step1Cta", note: CHANGED_ANIMALS_01 },
+  { key: "dashboard.welcome.step1NewPurchaseDescription", note: NEW_ANIMALS_01 },
+  { key: "dashboard.welcome.step1NewPurchaseCta", note: NEW_ANIMALS_01 },
+  {
+    key: "purchases.releasePen",
+    watch: "క్వారంటైన్ తర్వాత",
+    note: `${NEW_ANIMALS_01} {pen} is the pen label (మగ పిల్లలు for a batch of males, ఫౌండేషన్ otherwise).`,
+  },
+  {
+    key: "purchases.releasePenMixed",
+    watch: "ఆడవి {female}, మగవి {male}",
+    note:
+      `${NEW_ANIMALS_FU_01} The batch page of an older batch holding both sexes: {female} and ` +
+      "{male} are the pen labels (ఫౌండేషన్, మగ పిల్లలు). 'ఆడవి'/'మగవి' (the females/the " +
+      "males) must read as the goats of this batch; 'మగవి మగ పిల్లలు' repeats మగ, so an option " +
+      "is 'ఆడ మేకలు {female} దొడ్డికి, మగ మేకలు {male} దొడ్డికి' as in " +
+      "taskGen.quarantine_release_mixed.",
+  },
+  {
+    key: "purchases.releasePenException",
+    note:
+      `${NEW_ANIMALS_FU_01} One line under that sentence per goat placed elsewhere: {tag} is ` +
+      "her ear tag and {pen} the pen label ('B12-02: ప్రసూతి'). No Telugu words of its own; " +
+      "check the colon reads as 'goes to'.",
+  },
+  // ---- ui-bug-05: a purchase batch's ear tags ----
+  {
+    key: "purchases.form.createStubs",
+    watch: "క్వారంటైన్‌లో మేక స్టబ్‌లను సృష్టించండి",
+    note:
+      "Changed in ui-bug-05: drops the bracketed 'ఆటో ట్యాగ్‌లు B…-001…', which promised the " +
+      "old generated tags. The ear-tags box above it now says how blank tags are numbered.",
+  },
+  {
+    key: "purchases.earTags.label",
+    watch: "ఒక్కో లైన్‌కు",
+    note:
+      `${NEW_UI_BUG_05} Writes లైన్‌కు, while the arrival-weights help beside it writes ` +
+      "లైనుకు (purchases.form.weightsHelp_one): pick one spelling for both.",
+  },
+  {
+    key: "purchases.earTags.countMismatch",
+    note: `${NEW_UI_BUG_05} Shown when the number of tags is not the number of goats.`,
+  },
+  {
+    key: "purchases.earTags.pairing",
+    watch: "మొదటి బరువు మొదటి ట్యాగ్ ఉన్న మేకది",
+    note:
+      `${NEW_UI_BUG_05} The crew must read it as 'write the tags in the same order as the ` +
+      "weights: the first weight is the goat with the first tag'; a weight on the wrong goat " +
+      "skews its growth record.",
+  },
+  { key: "purchases.earTags.duplicate", note: NEW_UI_BUG_05 },
+  { key: "purchases.earTags.taken", note: NEW_UI_BUG_05 },
+  { key: "purchases.earTags.lineTooLong", note: NEW_UI_BUG_05 },
+  {
+    key: "purchases.autoTags.label",
+    watch: "సంఖ్యలు ఇస్తుంది",
+    note:
+      `${NEW_UI_BUG_05} {batch} is filled with purchases.autoTags.batchNo (బ్యాచ్ నం. in angle ` +
+      "brackets), since a batch's number is known only once it is created: read the two together.",
+  },
+  { key: "purchases.autoTags.batchNo", note: NEW_UI_BUG_05 },
+  {
+    key: "serverErrors.tagReserved",
+    watch: "కొనుగోలు బ్యాచ్‌లకు మాత్రమే",
+    note:
+      `${NEW_UI_BUG_05} Shown when a typed tag (Add animal, a kid's tag at kidding, a batch's ` +
+      "ear tags) has the B12-01 shape the batches number their goats with.",
+  },
+  // ---- ui-bug-06: the Animals list ----
+  {
+    key: "animals.filter.searchPlaceholder",
+    watch: "ట్యాగ్ లేదా పేరు",
+    note:
+      "Changed in ui-bug-06 from 'ట్యాగ్‌తో వెతకండి…' (search by tag): the box also finds a goat " +
+      "by name. The words are the animal picker's (picker.animal.searchPlaceholder); read both.",
+  },
+  {
+    key: "animals.list.sortNeedsOnePage",
+    watch: "క్రమంలో అమర్చడం",
+    note:
+      `${NEW_UI_BUG_06} Shown above the table when the list runs past one page and the Tag, ` +
+      "Age and Weight headers stop sorting. 'క్రమంలో అమర్చడం' (arranging in order) stands for " +
+      "sorting, and 'ఫిల్టర్ చేయండి' keeps the English 'filter' the page's selects already use " +
+      "(animals.filter.byBucket); మగ/ఆడ are the sex filter's own labels. The crew must read it " +
+      "as 'pick a pen or male/female first, then sort'.",
+  },
   // ---- breeding-01 round 3: the kidding dialog's note ----
   {
     key: "kidding.dialog.outcomeNoteQuarantine",
@@ -679,12 +1725,743 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       "service names no herd buck (an off-farm buck, or an AI straw): the kids get their dam, " +
       "and no sire, on record.",
   },
+  // ---- duties-01: the recurring-duty confirmation ----
+  {
+    key: "tasks.recurConfirm.body",
+    note:
+      "Unchanged, and now true for cleaning too: completing a recurring duty schedules the next " +
+      "one on {date}. Shown above tasks.recurConfirm.verifyNote for a cleaning duty; read the " +
+      "two together.",
+  },
+  {
+    key: "tasks.recurConfirm.reworkBody",
+    watch: "తిరిగి పంపారు",
+    note:
+      `${NEW_DUTIES_01} Shown instead of tasks.recurConfirm.body when the supervisor sent the ` +
+      "duty back. The crew must read it as 'do it again; the next days' duties stay as they " +
+      "are', not that the schedule was cancelled.",
+  },
+  {
+    key: "tasks.recurConfirm.verifyNote",
+    watch: "సూపర్‌వైజర్",
+    note:
+      `${NEW_DUTIES_01} 'సూపర్‌వైజర్' is the loanword for whoever verifies (the Cleaner ` +
+      "Manager or the owner); if the crew says మేనేజర్ for that person, use it. The crew must " +
+      "read it as 'the check comes later and does not move the next cleaning'.",
+  },
+  { key: "tasks.recurConfirm.verifyNote", watch: "తనిఖీ", note: VERIFY_WORD },
   {
     key: "kidding.dialog.outcomeNoteWithDam",
     watch: "{parents}",
     note:
       "Changed in breeding-01 round 3: 'తల్లి/తండ్రి లింక్' became {parents}, filled by " +
       "kidding.dialog.parentsDamSire or kidding.dialog.parentsDamOnly; read the note with each.",
+  },
+  // ---- batch 4's late clusters (entered by feeding-fu-03) ----
+  { key: "worker.loadFailed.title", note: NEW_UI_BUG_02 },
+  {
+    key: "worker.loadFailed.description",
+    watch: "మళ్ళీ ప్రయత్నించు నొక్కండి",
+    note:
+      `${NEW_UI_BUG_02} It names the tablet's Retry button by its label, common.retry: if the ` +
+      "button register question changes that label, change this sentence with it.",
+  },
+  { key: "serverErrors.feedPriceNeedsFinance", note: NEW_UI_BUG_03 },
+  {
+    key: "feeding.dispensedToast",
+    note:
+      "Changed in ui-bug-04 from 'మేత నమోదు అయింది.' (feeding recorded) to name the pen, shift, " +
+      "ration and kg recorded; no native speaker has read it.",
+  },
+  ...(
+    [
+      "feeding.overPlan.confirm",
+      "feeding.overPlan.yes",
+      "feeding.overPlan.change",
+      "feeding.entry.undo",
+      "feeding.entry.correct",
+      "feeding.entry.voided",
+      "feeding.entry.summary",
+      "feeding.log.col.actions",
+      "feeding.void.title",
+      "feeding.void.description",
+      "feeding.void.reasonLabel",
+      "feeding.void.defaultReason",
+      "feeding.void.reasonRequired",
+      "feeding.void.confirm",
+      "feeding.void.cancelling",
+      "feeding.void.keep",
+      "feeding.void.toast",
+      "feeding.correct.title",
+      "feeding.correct.original",
+      "feeding.correct.description",
+      "feeding.correct.onlyCancel",
+      "feeding.correct.submit",
+      "serverErrors.feedingVoidNotAllowed",
+      "serverErrors.feedingAlreadyCancelled",
+    ] as const
+  ).map((key) => ({ key, note: NEW_UI_BUG_04 })),
+  {
+    key: "feeding.entry.correct",
+    watch: "సరిచేయి",
+    note:
+      `${BUTTON_REGISTER} Since feeding-fu-03 this button is also on every Dispensing history ` +
+      "row the owner or the Farm Manager may correct, read out with the entry and its date.",
+  },
+  { key: "feeding.entry.undo", watch: "రద్దు చేయి", note: BUTTON_REGISTER },
+  { key: "common.cancel", watch: "రద్దు చేయి", note: BUTTON_REGISTER },
+  { key: "common.retry", watch: "మళ్ళీ ప్రయత్నించు", note: BUTTON_REGISTER },
+  { key: "feeding.void.toast", watch: "చేరింది", note: KILO_AGREEMENT },
+  { key: "feeding.void.description", watch: "చేరుతుంది", note: KILO_AGREEMENT },
+  { key: "feeding.dispensedToast", watch: "నమోదైంది", note: KILO_AGREEMENT },
+  ...(["feedingInventory.col.reorderAt", "feedingInventory.cardMeta"] as const).map((key) => ({
+    key,
+    watch: "హెచ్చరిక",
+    note: CHANGED_FEEDING_05,
+  })),
+  ...(
+    [
+      "feedingInventory.cardMetaNoAlerts",
+      "tasks.openStock",
+      "feedingInventory.reorder.noAlerts",
+      "feedingInventory.reorder.edit",
+      "feedingInventory.reorder.editAria",
+      "feedingInventory.reorder.title",
+      "feedingInventory.reorder.hint",
+      "feedingInventory.reorder.label",
+      "feedingInventory.reorder.save",
+      "feedingInventory.reorder.saving",
+      "feedingInventory.reorder.savedToast",
+      "feedingInventory.reorder.offToast",
+      "feedingInventory.lowFilter.showing",
+      "feedingInventory.lowFilter.showAll",
+      "feedingInventory.lowFilter.empty",
+      "feedingInventory.validation.levelRequired",
+      "feedingInventory.validation.levelPositive",
+      "feedingInventory.validation.levelMax",
+      "feedingInventory.validation.levelGrams",
+    ] as const
+  ).map((key) => ({ key, note: NEW_FEEDING_05 })),
+  ...(["feeding.ration.statusAutomatic", "feeding.ration.idleDescription"] as const).map((key) => ({
+    key,
+    note: CHANGED_FEEDING_FU_02,
+  })),
+  // ---- duties-03: who a new duty goes to ----
+  {
+    key: "tasks.form.intro",
+    watch: "ముందే ఎంచుకోబడుతుంది",
+    note:
+      "Changed in duties-03; no native speaker has read it. Added: the category picks the role " +
+      "that usually does it (Cleaning → Cleaner, Feeding → Feeder), and it can be changed. Check " +
+      "'మామూలుగా చేసే పాత్ర' (the role that usually does it).",
+  },
+  {
+    key: "tasks.form.assignmentRequired",
+    note:
+      `${NEW_DUTIES_03} Shown to the Farm Manager under Assignment until he picks a role or a ` +
+      "worker; the server's refusal reads the same.",
+  },
+  {
+    key: "tasks.form.ownerOnlyNote",
+    note:
+      `${NEW_DUTIES_03} Shown only to the owner, who left both pickers empty: the duty stays on ` +
+      "the owner's own list and no worker's tablet gets it.",
+  },
+  {
+    key: "tasks.form.cannotComplete",
+    watch: "చేయలేదు",
+    note:
+      `${NEW_DUTIES_03} Beside a greyed-out role (the read-only Auditor) and its workers. ` +
+      "'చేయలేదు' can also read as the past 'did not complete'; an option is 'ఈ పాత్రలోని వారు " +
+      "పనులను పూర్తి చేయలేరు' (the people in this role cannot complete duties).",
+  },
+  {
+    key: "tasks.toast.createdFor",
+    note:
+      `${NEW_DUTIES_03} {assignee} is a worker's name or a role name (Cleaner, Feeder) as the ` +
+      "farm stored it, often in English.",
+  },
+  // ---- ui-bug-07: the dashboard's Ultrasounds card ----
+  { key: "dashboard.ultrasounds.withheldTitle", note: CHANGED_UI_BUG_07 },
+  { key: "dashboard.ultrasounds.withheldDescription", note: CHANGED_UI_BUG_07 },
+  {
+    key: "dashboard.ultrasounds.emptyDescription",
+    watch: "వాయిదా వేయబడిన",
+    note:
+      "Unchanged; seen while reading ui-bug-07's card. 'వాయిదా వేయబడిన' means postponed, but " +
+      "the English says scans scheduled in the next 7 days. An option is 'తర్వాతి 7 రోజుల్లో " +
+      "చేయాల్సిన గర్భ పరీక్షలు ఇక్కడ కనిపిస్తాయి' (pregnancy checks to be done in the next 7 days).",
+  },
+  // ---- feeding-fu-03: the two Add stock hints ----
+  {
+    key: "feedingInventory.addStockHint",
+    watch: "మళ్ళీ చేర్చకండి",
+    note:
+      "Changed in feeding-fu-03; no native speaker has read it. Shown to the owner (and whoever " +
+      "records money) in Add stock. They must read it as 'this is for feed arriving now; if the " +
+      "crew already added this delivery, do not add it again: record the bill on the ఆర్థికం " +
+      "page (nav.finance) as a Feed (మేత) expense'. Adding it twice overstates the stock and can " +
+      "keep the Feed stock duty closed. Check సరుకు for a delivery and సిబ్బంది for the crew: " +
+      "both are new to the catalog, which says కార్మికులు for the workers elsewhere.",
+  },
+  {
+    key: "feedingInventory.priceHint",
+    watch: "ఆర్థికం",
+    note:
+      "Changed in feeding-fu-03 from 'ధరను వారే నమోదు చేస్తారు' (they enter the price), which " +
+      "sent the owner to Add stock and so to adding the crew's delivery twice. Shown to the crew " +
+      "in Add stock instead of the price: they must read it as 'give the bill to the owner or " +
+      "accountant; they record it on the ఆర్థికం page'.",
+  },
+  // ---- ui-bug-02-fu: the board the server refused to load, the toaster's name ----
+  {
+    key: "worker.loadFailed.server",
+    watch: "మళ్ళీ ప్రయత్నించు నొక్కండి",
+    note:
+      `${NEW_UI_BUG_02_FU} The worker must read it as 'the signal is fine, the server sent an ` +
+      "error: tap Retry, and tell the manager if it keeps failing'. 'ఇలాగే జరిగితే' (if it " +
+      "happens like this) carries 'keeps happening'; 'ఇలాగే జరుగుతూ ఉంటే' says it more " +
+      "plainly. It names the Retry button by its label, common.retry: change it with that " +
+      "label if the button register question changes it.",
+  },
+  {
+    key: "common.notifications",
+    note:
+      "New in ui-bug-02-fu: read aloud by a screen reader as the name of the toast area, " +
+      "followed by its shortcut (alt+T). The same word as team.notifications.action.",
+  },
+  // ---- frontend-02: the refusal's real reason ----
+  {
+    key: "serverErrors.withdrawal",
+    watch: "{until} వరకు",
+    note:
+      `${NEW_FRONTEND_02} Shown when a sale or cull is refused. {until} is the LAST withdrawal ` +
+      "day, and that day is still blocked (the sale can go the next day). Check that " +
+      "'{until} వరకు' reads as 'up to and including'; if not, an option is '{until} తో సహా " +
+      "(ఆ రోజు కూడా)'. The English 'until' has the same question for the owner.",
+  },
+  { key: "serverErrors.movementRestricted", note: NEW_FRONTEND_02 },
+  {
+    key: "serverErrors.inQuarantine",
+    note:
+      `${NEW_FRONTEND_02} {release_date} is the day the batch's day-45 release duty is due ` +
+      "(బ్యాచ్ విడుదల పని).",
+  },
+  {
+    key: "serverErrors.inQuarantinePen",
+    note:
+      `${NEW_FRONTEND_02} For a goat in the quarantine pen that belongs to no purchase batch (an ` +
+      "old goat entered there): it is moved out by hand before it can be sold.",
+  },
+  { key: "serverErrors.notPregnant", note: NEW_FRONTEND_02 },
+  {
+    key: "serverErrors.illegalMove",
+    watch: "{to}కి",
+    note:
+      `${NEW_FRONTEND_02} {from}, {to} and {allowed} are pen names (bucket labels: ` +
+      "'ఫౌండేషన్', 'ప్రసూతి', 'గర్భం B'); {allowed} is a comma list. The case ending is glued to " +
+      "the label: 'ప్రసూతికి', but 'గర్భం Bకి'. Check both read naturally.",
+  },
+  { key: "serverErrors.illegalMoveNoneAllowed", note: NEW_FRONTEND_02 },
+  {
+    key: "serverErrors.feedShortage",
+    watch: "కలిపి ఉంది",
+    note:
+      `${NEW_FRONTEND_02} Shown in the dispense dialog: {mix} is the ration's name (often ` +
+      `English, 'Maintenance 75:25'), {available} and {needed} are kg. ${MIX_VERB}`,
+  },
+  {
+    key: "serverErrors.ownerDeleteBlocked",
+    watch: "బృందం పేజీ",
+    note:
+      `${NEW_FRONTEND_02} Shown to a farm owner who tries to delete their account. 'బృందం పేజీ' ` +
+      "names the Team page by its menu label (nav.team).",
+  },
+  {
+    key: "worker.unknownError",
+    watch: "నమోదు కాలేదు",
+    note:
+      `${NEW_FRONTEND_02} The tablet's toast when the server refuses a duty action it has no ` +
+      "sentence for; {code} is 'E' and the error number (E409), left in Latin letters for the " +
+      "manager. The worker must read it as 'it was not saved: tell the manager'.",
+  },
+  { key: "feeding.dispense.mixFeed", watch: "కలపండి", note: `${NEW_FRONTEND_02} ${MIX_VERB}` },
+  // ---- breeding-04: the scan's three answers, no pre-filled kidding or health answers ----
+  {
+    key: "taskGen.pregnancy_recheck",
+    watch: "మళ్లీ",
+    note:
+      `${NEW_BREEDING_04} The vet's duty after a scan that could not tell. It follows ` +
+      "taskGen.pregnancy_check ('గర్భ పరీక్ష', 'జత' for bred); check 'మునుపటి స్కాన్‌లో " +
+      "ఖచ్చితంగా తెలియలేదు' reads as 'the last scan was not sure'.",
+  },
+  {
+    key: "breeding.scan.result.notSure",
+    watch: "ఖచ్చితంగా తెలియదు",
+    note:
+      `${NEW_BREEDING_04} The third answer of the scan: the worker must read it as 'the scan ` +
+      "could not tell; check her again', never as 'not pregnant'. The design draft (UI audit) " +
+      "wrote 'తెలియదు, మళ్లీ చూడాలి' without ఖచ్చితంగా.",
+  },
+  { key: "breeding.scan.result.pregnant", note: NEW_BREEDING_04 },
+  { key: "breeding.scan.result.notPregnant", note: NEW_BREEDING_04 },
+  { key: "breeding.scan.result.required", note: NEW_BREEDING_04 },
+  {
+    key: "breeding.scan.recheckHint",
+    watch: "జత తర్వాత",
+    note:
+      `${NEW_BREEDING_04} {days} is 14, {max} is 60 and {date} the last day a recheck may be ` +
+      "planned. 'జత' (bred) follows taskGen.pregnancy_check.",
+  },
+  { key: "breeding.scan.validation.recheckClosed", note: NEW_BREEDING_04 },
+  {
+    key: "breeding.scan.validation.notSureTooEarly",
+    watch: "చాలా ముందే",
+    note:
+      `${NEW_BREEDING_04} Shown when 'Not sure' is chosen for a scan before the planned ` +
+      "pregnancy check ({date}, day {days} = 32 after the service): it must read as 'too early, " +
+      "no scan can show a pregnancy before that check', not as 'not pregnant'. 'జత' (bred) and " +
+      "'గర్భ పరీక్ష' follow taskGen.pregnancy_check.",
+  },
+  { key: "breeding.toast.recheckPlanned", note: NEW_BREEDING_04 },
+  {
+    key: "kidding.easeRequired",
+    watch: "ఈత",
+    note:
+      `${NEW_BREEDING_04} It says ఈత (the farm word for an animal giving birth), while the ` +
+      "field it sits under is 'ప్రసవ సుగమత' (kidding.form.ease) and the catalog's kidding noun " +
+      "is ప్రసవం (kidding.noun.parturition). Pick one word for the crew and change the others " +
+      "with it.",
+  },
+  {
+    key: "kidding.kid.statusRequired",
+    watch: "చనిపోయి పుట్టింది",
+    note:
+      `${NEW_BREEDING_04} It names the three choices in plain words, while the options read ` +
+      "'బతికుంది', 'మృత జననం' and 'మరణించింది' (kidStatus enum labels). Check a worker matches " +
+      "'చనిపోయి పుట్టింది' to 'మృత జననం' and 'తర్వాత చనిపోయింది' to 'మరణించింది', or align " +
+      "the option labels with this sentence.",
+  },
+  { key: "kidding.kid.sexRequired", note: NEW_BREEDING_04 },
+  { key: "health.form.typeRequired", note: NEW_BREEDING_04 },
+  // ---- breeding-05: a pregnancy check or loss stops at day 200 ----
+  { key: "breeding.ultrasound.validation.afterCeiling", note: BREEDING_05_AFTER_CEILING },
+  { key: "breeding.loss.validation.afterCeiling", note: BREEDING_05_AFTER_CEILING },
+  {
+    key: "breeding.ultrasound.ceilingHint",
+    watch: "అసలు రోజునే",
+    note:
+      `${NEW_BREEDING_05} Shown when a service waiting for its pregnancy check is more than ` +
+      "200 days old: {date} is day 200 after the service. The worker must read it as 'enter " +
+      "the real day she was checked, on or before {date}', not as 'enter {date}'. 'జత' (bred) " +
+      "and 'గర్భ పరీక్ష' follow taskGen.pregnancy_check.",
+  },
+  {
+    key: "breeding.loss.ceilingHint",
+    watch: "దొంగ చూడి",
+    note:
+      `${NEW_BREEDING_05} 'దొంగ చూడి' for a false pregnancy (a doe that looks pregnant but ` +
+      "never kids): confirm the crew says it, or give their word. 'అసలు చూడి కాకపోతే' must " +
+      "read as 'if she was never really pregnant'. 'చూడి' (pregnant) follows " +
+      "breeding.pregnancy.open and 'జత' (bred) taskGen.pregnancy_check.",
+  },
+  // ---- breeding-fu-02: lists, windows and quarantine refusals that say what they do ----
+  {
+    key: "breeding.form.dateAsOfOld",
+    watch: "మేకపోతును",
+    note:
+      `${NEW_BREEDING_FU_02} Replaces breeding.form.dateAsOfHint under the breeding date ` +
+      "when the date is more than {days} (200) days ago: the doe and buck lists then show " +
+      "today's goats, and a buck sold, culled or dead since is not in them. It says " +
+      "'లిస్టుల్లో' and 'మేకపోతు' where the hint it replaces says 'జాబితాలు' and the form's " +
+      "labels 'మగ మేక' (breeding.noun.male): pick one word for each.",
+  },
+  {
+    key: "breeding.sire.notInRecords",
+    watch: "రికార్డుల్లో లేని",
+    note:
+      `${NEW_BREEDING_FU_02} The register's sire for a pregnancy recorded with no herd buck ` +
+      "and a note: an off-farm buck, or the farm's own buck sold before the app was set up. " +
+      "{note} is the owner's own words. It replaces 'బయటి {noun}: {note}' (an outside buck), " +
+      "which was wrong for the farm's old buck; with no note the register still says " +
+      "breeding.sire.offFarm ('బయటి మగ మేక').",
+  },
+  {
+    key: "breeding.pregnancy.sireOffFarm",
+    watch: "యాప్‌లో లేనిది",
+    note:
+      `${CHANGED_BREEDING_FU_02} The choice for a buck with no record in the app: the ` +
+      "seller's or a neighbour's buck, or a farm buck sold before go-live. It said " +
+      "'బయటి {noun} (అమ్మినవారిది లేదా పక్కవారిది)'.",
+  },
+  {
+    key: "breeding.pregnancy.preview.ekdPassed",
+    watch: "గడువు మీరినట్టు",
+    note:
+      `${NEW_BREEDING_FU_02} Shown under the expected kidding date when it has already ` +
+      "passed (a doe bought late in pregnancy, or recorded late): her kidding duty (taskGen." +
+      "kidding_due) is dated on it and is overdue at once. The crew must take from it 'watch " +
+      "her closely, she can kid any day', not 'something is wrong with the record'. ఈత " +
+      "(kidding) follows kidding.header.record; the rest of this preview says ప్రసవం.",
+  },
+  {
+    key: "kidding.validation.dateAfterWindowEstimated",
+    watch: "నిర్ధారించిన {days} రోజులు",
+    note:
+      `${NEW_BREEDING_FU_02} The kidding form's refusal for a doe bought in kid (an ` +
+      "estimated service date) when the date is after {date}: {days} (200) days after her " +
+      "pregnancy was confirmed, or today, whichever is sooner. 'గర్భం నిర్ధారించిన {days} " +
+      "రోజులు' must read as '200 days after the pregnancy was confirmed'; if it does not, an " +
+      "option is 'గర్భం నిర్ధారించిన రోజు నుండి {days} రోజులు'. It says ఈత where the " +
+      "rest of the form says ప్రసవం (kidding.noun.parturition).",
+  },
+  {
+    key: "serverErrors.awaitsQuarantineRelease",
+    watch: "విడుదల పని",
+    note:
+      `${NEW_BREEDING_FU_02} Shown on the duty board, the tablet and the breeding page when ` +
+      "a doe that kidded in her purchase quarantine is weaned, her weaning duty skipped, or a " +
+      "new pregnancy recorded for her, before her batch's day-45 release. The crew must take " +
+      "from it 'do the batch's release duty first', not 'wait'. 'విడుదల పని' (the release " +
+      "duty) follows serverErrors.inQuarantine.",
+  },
+  {
+    key: "serverErrors.quarantineNoRelease",
+    watch: "మిగిలి లేదు",
+    note:
+      `${NEW_BREEDING_FU_02} Shown when a pregnancy or a kidding is recorded for a doe in ` +
+      "the quarantine pen that no batch release will move (a home-bred doe isolated there): " +
+      "{tag} is her tag. It must read 'she has to be moved out of the quarantine pen first', " +
+      "and 'క్వారంటైన్ దొడ్డిలో' follows serverErrors.inQuarantinePen.",
+  },
+  // ---- breeding-fu-01: the herd sire of record; a loss as long as a kidding ----
+  {
+    key: "breeding.loss.estimatedWindow",
+    watch: "నిర్ధారించిన రోజు నుండి",
+    note:
+      `${NEW_BREEDING_FU_01} Shown instead of breeding.loss.ceilingHint for a doe bought in ` +
+      "kid (an estimated service date) once the farm's today is past {date}, 200 days after her " +
+      "pregnancy was confirmed (the last day her kidding can be recorded too). The worker must " +
+      "read it as 'enter the real day of the loss, on or before {date}', not as 'enter {date}'. " +
+      "The draft's bracket read '(నిర్ధారించిన 200 రోజుల వరకు)': the day count is now {days} " +
+      "and 'రోజు నుండి' (from the day) is added. The false-pregnancy sentence and 'దొంగ చూడి' " +
+      "are breeding.loss.ceilingHint's.",
+  },
+  {
+    key: "breeding.pregnancy.herdSireTitle",
+    watch: "మేకపోతుల్లో",
+    note:
+      `${NEW_BREEDING_FU_01} The owner's picker title when naming which of the farm's bucks ` +
+      "covered a doe whose service nobody recorded; {date} is the estimated service date. It " +
+      "must read 'any male that was in our herd on {date}', not 'a buck ready to breed today'. " +
+      "మేకపోతు follows purchases.dialog.purposeSire; 'మగ మేక' follows breeding.noun.male.",
+  },
+  {
+    key: "picker.candidates.sireLeft",
+    note:
+      `${NEW_BREEDING_FU_01} Appended to a buck's row in that picker: {status} is the enum ` +
+      "status label ('అమ్మబడింది', 'మరణించింది', 'తొలగించబడింది') and {date} the day he " +
+      "left. Check '{date}న అమ్మబడింది' reads naturally for each of the three.",
+  },
+  {
+    key: "serverErrors.sireNotInHerd",
+    watch: "అంచనా సంభోగం తేదీన",
+    note:
+      `${NEW_BREEDING_FU_01} Shown when the named buck was sold, culled or dead by the ` +
+      "estimated service date (or born after it). The draft said 'అంచనా వేసిన జత తేదీన'; " +
+      "'సంభోగం' follows the rest of this dialog (breeding.pregnancy.buckHint). Pick one word " +
+      "for the service across the dialog.",
+  },
+  {
+    key: "breeding.pregnancy.youngDoeConfirm",
+    watch: "నెలలే",
+    note:
+      `${NEW_BREEDING_FU_01} A soft check when the doe was under about 5 months old on the ` +
+      "estimated service date; {months} is her age then in whole months. The owner must take " +
+      "from it 'check that this is the right doe and the estimate is right', not 'she cannot " +
+      "be recorded'. The tick beside it is breeding.pregnancy.youngDoeChecked.",
+  },
+  {
+    key: "breeding.ultrasound.validation.pregnantAfterDue",
+    watch: "ముందు ప్రసవం నమోదు కాదు",
+    note:
+      `${NEW_BREEDING_05} Shown when a worker answers 'గర్భం ఉంది' (Pregnant) for a service ` +
+      "more than 200 days old with a date after {date}, her expected kidding day (day 150). " +
+      "The worker must read it as 'a kidding cannot be recorded before the scan date, so give " +
+      "the real day of the check', not as 'enter {date}'. 'అంచనా ప్రసవ తేదీ' follows " +
+      "breeding.pregnancy.expectedKiddingLabel; 'జత' (bred) and 'గర్భ పరీక్ష' as in " +
+      "breeding.ultrasound.ceilingHint.",
+  },
+  // ---- ui-bug-08: Record kidding from the header, Record loss on an overdue row ----
+  {
+    key: "kidding.header.record",
+    watch: "ఈత",
+    note:
+      `${NEW_UI_BUG_08} The header button says ఈత, like kidding.easeRequired, while the ` +
+      "queue rows' button on the same page reads 'ప్రసవం నమోదు చేయండి' (kidding.record with " +
+      "kidding.noun.parturition). Both open the same kidding form: the header one first asks " +
+      "which doe. Pick one word for the crew and change the others with it (see " +
+      "kidding.easeRequired).",
+  },
+  {
+    key: "kidding.picker.title",
+    watch: "ఈనింది",
+    note:
+      `${NEW_UI_BUG_08} The picker's question, 'which doe gave birth?'. ఆడ మేక follows ` +
+      "kidding.noun.female; ఈనింది is the verb of ఈత.",
+  },
+  {
+    key: "kidding.picker.gestationDay",
+    watch: "{day}వ రోజు",
+    note:
+      `${NEW_UI_BUG_08} Shown on each doe in the picker after 'అంచనా {date} ·' ` +
+      "(kidding.table.expected): the day of her pregnancy counted from the service, for " +
+      "example 'అంచనా 20 జన 2027 · 105వ రోజు'. Check the crew reads it as the pregnancy " +
+      "day, not a calendar date.",
+  },
+  {
+    key: "kidding.picker.empty",
+    note: `${NEW_UI_BUG_08} Also shown when a search in the picker finds no doe.`,
+  },
+  {
+    key: "kidding.row.recordLoss",
+    watch: "గర్భ నష్టం",
+    note:
+      `${NEW_UI_BUG_08} The overdue row's button. It matches the form it opens ` +
+      "(breeding.loss.title), while the Breeding register's own button for the same form " +
+      "(breeding.actions.recordLoss) reads 'నష్టం నమోదు చేయండి'.",
+  },
+  {
+    key: "breeding.ultrasound.ceilingHintPregnant",
+    watch: "పాత గర్భ పరీక్ష నమోదు",
+    note:
+      `${NEW_BREEDING_05} Shown instead of breeding.ultrasound.ceilingHint once Pregnant is ` +
+      "picked for a service more than 200 days old. 'మేక ఇప్పుడు చూడితో ఉండదు' must read as " +
+      "'she cannot still be carrying now', and 'పాత గర్భ పరీక్ష నమోదు' as 'you are entering " +
+      "an old check late'. {date} is her expected kidding day: the latest allowed, not the day " +
+      "to enter. Wording follows breeding.ultrasound.validation.pregnantAfterDue.",
+  },
+  {
+    key: "tasks.feedStockAutoClosed",
+    watch: "ఏ రకమూ",
+    note:
+      "Changed in feed-reorder-fu-01 from 'నిల్వ హెచ్చరిక స్థాయి కంటే ఎక్కువ ఉంది' (stock is " +
+      "above the alert level), which was wrong when an alert turned off at 0 kg closed the duty. " +
+      `${FEED_REORDER_FU_01} It must read 'no item is below its alert level now', never 'the ` +
+      "stock is fine'. రకం / రకాలు (item) follows the duty title taskGen.feed_reorder_group; " +
+      "the wording follows feedingInventory.lowFilter.empty.",
+  },
+  {
+    key: "tasks.feedStockAutoClosedLevel",
+    watch: "ఆపినందుకు",
+    note:
+      `New in feed-reorder-fu-01. ${FEED_REORDER_FU_01} The manager must take from it: 'someone ` +
+      "changed or turned off an alert level, so this reminder closed; look at the stock before " +
+      "you stop buying'. 'ఆపినందుకు' (turned off) follows feedingInventory.reorder.offToast " +
+      "('హెచ్చరికలు ఆపేశాం'); if 'హెచ్చరిక స్థాయిని … ఆపినందుకు' reads oddly, an option is " +
+      "'హెచ్చరిక స్థాయిని మార్చినందుకు లేదా హెచ్చరికలు ఆపినందుకు'. 'నిల్వ చూడండి' is also the " +
+      "Open stock link's label (tasks.openStock).",
+  },
+  {
+    key: "feeding.plan.segmentStepUp",
+    watch: "దాణా క్రమంగా పెంచాలి",
+    note:
+      `${NEW_DECISION_7_EXTRAS} The feeding plan's label for males just moved into the Male ` +
+      "kids pen (bought males after quarantine): their first 14 days on the 60:40 mix, before " +
+      "the 50:50 finisher. The crew must take from it 'these newcomers stay on the gentler mix " +
+      "for two weeks; no finisher yet'. If 'దాణా క్రమంగా పెంచాలి' (raise the feed step by step) " +
+      "reads as 'add a little every day', an option is 'మొదటి 14 రోజులు 60:40 దాణా, తర్వాతే " +
+      "ఫ్యాటెనింగ్ దాణా'.",
+  },
+  {
+    key: "animals.retainAsSire.badge",
+    watch: "సంతానోత్పత్తికి",
+    note:
+      `${NEW_DECISION_7_EXTRAS} The badge on a buck the owner keeps as a future sire (the ` +
+      "animals list and his profile), and the root of the Keep / Stop action and its " +
+      "confirmations. సంతానోత్పత్తి is the Breeding pen's own label (enum bucket.BREEDING); if " +
+      "the crew says it another way for a buck, an option is 'మేకపోతుగా ఉంచినది'.",
+  },
+  {
+    key: "purchases.dialog.purposeFattening",
+    watch: "మాంసానికి",
+    note:
+      `${NEW_DECISION_7_EXTRAS} The default answer to 'What are they for?' on a male batch. ` +
+      "Bakrid buyers buy live goats; if 'మాంసానికి' (for meat) reads wrong for that market, an " +
+      "option is 'పెంచి అమ్మడానికి' (to raise and sell).",
+  },
+  {
+    key: "worker.weighingNeedsWeights",
+    watch: "బరువుల కాగితాన్ని",
+    note:
+      `${NEW_DUTIES_FU_03} The Animal Mover reads it on the tablet after tapping Done on the ` +
+      "weigh-day round. He must take from it: 'the weights are not in the app yet; give the " +
+      "paper weigh sheet to the manager and tap ‘పూర్తయింది’ again once they are entered; if " +
+      "nobody could weigh, tell the manager', never 'skip the round'. 'బరువుల కాగితం' (the weigh " +
+      "sheet) is a coined phrase: if the crew says it another way (for example 'బరువుల షీట్'), " +
+      "use their word. ‘పూర్తయింది’ is the Done button's label (worker.complete): change this " +
+      "sentence with it. 'తూకం వేయలేకపోతే' (could not weigh) sits beside బరువు (weight): check " +
+      "that both read naturally.",
+  },
+  // ---- animals-fu-02: the purchase form's ear tags, the Animals list ----
+  {
+    key: "purchases.earTags.countMismatch_one",
+    watch: "రాయండి",
+    note:
+      `${NEW_ANIMALS_FU_02} Shown for a batch of one goat given more than one tag, in place of ` +
+      "purchases.earTags.countMismatch ('1 చెవి ట్యాగ్‌లు'). It says 'రాయండి' (write) where " +
+      "the plural sentence says 'ఇవ్వండి' (give): pick one verb for both.",
+  },
+  {
+    key: "purchases.earTags.lineInvalid",
+    watch: "కనిపించని అక్షరాన్ని",
+    note:
+      `${NEW_ANIMALS_FU_02} Shown when a tag line was pasted from a spreadsheet with its ` +
+      "weight after a tab (OSM-1, a tab, then 21.5 on one line), or carries another hidden " +
+      "character; {line} is the line number. The buyer must take from it 'put only the tag " +
+      "on this line; the weights go in their own box'. It writes '{line}వ లైన్' where " +
+      "purchases.earTags.lineTooLong writes 'లైను {line}': pick one form for both.",
+  },
+  {
+    key: "serverErrors.earTagRace",
+    watch: "మరో నమోదు",
+    note:
+      `${NEW_ANIMALS_FU_02} Shown when another save (an animal added, a kid's tag, another ` +
+      "batch) took one of this batch's ear tags in the same moment; nothing was saved. " +
+      "'మరో నమోదు' (another entry) stands for 'another save'. The buyer must take from it " +
+      "'check the tags, then press Confirm again'; the server then names a tag already used.",
+  },
+  {
+    key: "serverErrors.generatedTagRace",
+    watch: "బ్యాచ్ ట్యాగ్‌లు",
+    note:
+      `${NEW_ANIMALS_FU_02} The same for a batch left to number its goats B12-01 …: nothing ` +
+      "was saved, and pressing Confirm again gives the batch fresh numbers.",
+  },
+  {
+    key: "animals.filter.searchAriaLabel",
+    watch: "ట్యాగ్ లేదా పేరుతో",
+    note:
+      `${CHANGED_ANIMALS_FU_02} The search box's name for a screen reader; it said 'ట్యాగ్ ` +
+      "ద్వారా మేకలను వెతకండి'. Read it with animals.filter.searchPlaceholder.",
+  },
+  {
+    key: "animals.pageDescription",
+    watch: "ట్యాగ్ లేదా పేరుతో",
+    note: `${CHANGED_ANIMALS_FU_02} It ended 'లేదా ట్యాగ్‌తో వెతకండి'.`,
+  },
+  {
+    key: "animals.empty.noneActive",
+    watch: "ఇప్పుడు ఫారంలో",
+    note:
+      `${NEW_ANIMALS_FU_02} The Animals list's title when no goat is on the farm now (it said ` +
+      "'ఇంకా మేకలు లేవు', no animals yet), above an 'అన్ని స్థితులు' button that lists the " +
+      "goats sold, dead or culled. It must read 'none on the farm today', not 'the farm never " +
+      "had any'.",
+  },
+  {
+    key: "serverErrors.sirePurposeMale",
+    watch: "మేకపోతులుగా",
+    note:
+      `${NEW_DECISION_7_EXTRAS} Shown only if a female batch is sent as breeding bucks (the ` +
+      "form hides the choice for a female batch). మేకపోతు (buck) follows purchases.dialog." +
+      "purposeSire and purchases.detail.purposeSire.",
+  },
+  // ---- te-fu-03: what the native-speaker session must see ----
+  {
+    key: "taskGen.insurance_renewal",
+    watch: "భీమా",
+    note:
+      "Spelled భీమా, as the insurance register and the duty chip (taskCategory.INSURANCE) spell " +
+      "it; the standard spelling is బీమా. frontend-06 changes every భీమా value together (te-fu-03).",
+  },
+  {
+    key: "team.notifications.class.kidding_watch",
+    watch: "పిల్లల పుట్టుక నిఘా",
+    note:
+      `${TE_FU_03_PACKET} The SMS alert class 'పిల్లల పుట్టుక నిఘా' ` +
+      "(team.notifications.class.kidding_watch) is a fourth name for the kidding watch, beside " +
+      "the duty titles' 'పిల్లల గమనింపు' (kidding_watch, kidding_watch_due), the chip's " +
+      "'పిల్లల కోసం గమనింపు' and the owner's overview 'కిడ్డింగ్ వాచ్'; నిఘా is the word for " +
+      "surveillance (police watch). Change it with the others.",
+  },
+  {
+    key: "breeding.pregnancy.preview.duties",
+    watch: "పిల్లల గమనింపు",
+    note:
+      "Changed in te-fu-03 from 'ప్రసవ గమనింపు' to the kidding-watch duty's own heading, " +
+      "'పిల్లల గమనింపు' (taskGen.kidding_watch): the preview names the duties the doe will get. " +
+      "It changes with the kidding-watch names.",
+  },
+  {
+    key: "pagination.showing",
+    watch: "మొత్తం {total}",
+    note:
+      "Changed in te-fu-03 from '{total} {label}లో {first}–{last} చూపుతున్నాం', which glued the " +
+      "locative onto the list's plural noun ('120 నమోదులులో'). The noun now leads, with a " +
+      "colon, so no case ending touches it. {label} is pagination.records or the list's own " +
+      `plural noun; under the kidding history it reads '${PAGINATION_EXAMPLE}'.`,
+  },
+  {
+    key: "kidding.history.paginationLabel",
+    watch: "{parturition} నమోదులు",
+    note:
+      "The noun in front of the range line under the kidding history (pagination.showing, " +
+      `changed in te-fu-03): '${PAGINATION_EXAMPLE}'. {parturition} is kidding.noun.parturition ` +
+      `('${shown("kidding.noun.parturition")}'), so it reads '${KIDDING_RECORDS}'; check ` +
+      "whether the compound form 'ప్రసవ నమోదులు' reads better.",
+  },
+  {
+    key: "purchases.review.financeEntry",
+    watch: "ఫైనాన్స్",
+    note:
+      `${TE_FU_03_PACKET} The purchase review's line for the expense it records says 'ఫైనాన్స్ ` +
+      "ఎంట్రీ' (finance entry), while the Finance page is titled ఆర్థికం (finance.title, and " +
+      "te-fu-02's finance.loading / loadFailed / retry). Use ఆర్థికం, for example 'ఆర్థిక నమోదు'.",
+  },
+  // Each watch holds the bare HS, so the flag goes stale once HS has its name.
+  { key: "health.round.quarantineAddWarning", watch: "CCPP లేదా HS", note: HS_NAME },
+  { key: "health.round.quarantineNote", watch: "CCPP లేదా HS", note: HS_NAME },
+  { key: "health.round.quarantineNoteOne", watch: "CCPP లేదా HS", note: HS_NAME },
+  { key: "health.round.quarantineNoteClosed", watch: "(CCPP, HS)", note: HS_NAME },
+  { key: "health.round.quarantineNoteClosedOne", watch: "(CCPP, HS)", note: HS_NAME },
+  ...(
+    ["health.round.quarantineAddWarning", "health.round.quarantineNote", "health.round.quarantineNoteOne"] as const
+  ).map((key) => ({ key, watch: "ఇంకా తెరిచి ఉంటే", note: ROUND_STILL_OPEN })),
+  { key: "purchases.dialog.createAnimalsHint", watch: "→ ET+TT →", note: BARE_ACRONYMS },
+  ...(
+    [
+      "health.form.nextDueShortWarning",
+      "health.form.nextDueShortWarningOne",
+      "health.form.nextDueShortWarningRepeat",
+      "health.form.nextDueShortWarningRepeatOne",
+      "serverErrors.nextDueShortGap",
+    ] as const
+  ).map((key) => ({ key, watch: "తదుపరి తేదీ", note: NEXT_DUE_WORD })),
+  {
+    key: "eventType.DEWORMING",
+    watch: deworm.word,
+    note:
+      `${TE_FU_03_PACKET} The health form's record type and the health log's badge for a ` +
+      "deworming: the glossary word, as the duty chip (taskCategory.DEWORMING) and the " +
+      `Deworming programme (taskGen.programme.deworming) say. ${DEWORM_ALTERNATIVE}`,
+  },
+  { key: "tasks.tab.awaiting", watch: "ధృవీకరణ", note: `${TE_FU_03_PACKET} ${VERIFY_WORD}` },
+  {
+    key: "tasks.verify",
+    watch: "ధృవీకరించు",
+    note:
+      `${TE_FU_03_PACKET} ${VERIFY_WORD} The button also uses the plain imperative, like the ` +
+      "four under the button-register question (common.cancel and the rest).",
+  },
+  { key: "status.ACTIVE", watch: "సక్రియం", note: ANIMAL_ACTIVE },
+  { key: "status.CULLED", watch: "తొలగించబడింది", note: `${TE_FU_03_PACKET} ${CULLED_WORD}` },
+  {
+    key: "serverErrors.alreadyTerminal",
+    watch: "తొలగించబడింది",
+    note:
+      "Changed in te-fu-03 from 'తీసివేయబడింది' to the CULLED status label's word " +
+      `(status.CULLED). ${CULLED_WORD}`,
   },
 ];
 
@@ -713,8 +2490,8 @@ function catalogRow(key: MessageKey): ReviewRow {
   return { key, en: EN[key], te: value, flags: flagsFor(key, value) };
 }
 
-function enumRows(kind: EnumKind): ReviewRow[] {
-  return enumCodes(kind).map((code) => {
+function enumRows(kind: EnumKind, codes: readonly string[] = enumCodes(kind)): ReviewRow[] {
+  return codes.map((code) => {
     const key = `${kind}.${code}`;
     const value = teluguEnumLabel(kind, code);
     return { key, en: enumLabel(kind, code, "en"), te: value, flags: flagsFor(key, value) };
@@ -754,7 +2531,8 @@ export function reviewSections(): readonly Section[] {
       title: "Health and duty refusals",
       about:
         "What the worker reads when the server refuses a health record, a herd-round change or a " +
-        "duty action (serverErrors.*).",
+        "duty action (serverErrors.*), and the tablet's own sentence for a weighing round with " +
+        "no weights yet (worker.weighingNeedsWeights).",
       rows: NATIVE_REVIEW_REFUSAL_KEYS.map(catalogRow),
     },
     {
@@ -771,6 +2549,15 @@ export function reviewSections(): readonly Section[] {
       title: "Mortality causes",
       about: "The coded cause of death a manager picks when an animal dies (enum-labels.ts, mortalityCause).",
       rows: enumRows("mortalityCause"),
+    },
+    {
+      title: "Animal status and record types",
+      about:
+        "An animal's status (the Animals list and its filter, the animal's profile, a herd " +
+        "round's 'left the herd' line; ACTIVE and INACTIVE are also the team register's " +
+        "membership chip) and the health form's record type for a deworming (enum-labels.ts, " +
+        "status and eventType; NATIVE_REVIEW_ENUM_ROWS in frontend/src/lib/i18n/review-packet.ts).",
+      rows: NATIVE_REVIEW_ENUM_ROWS.flatMap(({ kind, codes }) => enumRows(kind, codes)),
     },
     {
       title: "Other keys",
@@ -811,6 +2598,13 @@ function examples(): string[] {
     rendered("taskGen.move_to_pregnancy_late", { tag: "G-101", bucket: penLabel("PREGNANCY_LATE") }),
     rendered("taskGen.wean_kids", { tag: "G-101", bucket: penLabel("RESTING") }),
     rendered("tasks.batchDutyTitle", { batch_id: 12, title: releaseTitle }),
+    rendered("tasks.batchDutyTitle", {
+      batch_id: 13,
+      title: rendered("taskGen.quarantine_release_mixed", {
+        female_bucket: penLabel("FOUNDATION"),
+        male_bucket: penLabel("MALE_KIDS"),
+      }),
+    }),
     rendered("taskGen.young_stock_first_dose_round", {
       age_months: 3,
       month: TE["taskGen.month.12"] ?? EN["taskGen.month.12"],

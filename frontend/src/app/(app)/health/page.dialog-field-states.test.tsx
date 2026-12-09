@@ -19,6 +19,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HealthEventOut } from "@/api/generated/models";
 import { server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { chooseEventType } from "@/test/explicit-choices";
 import { addDays, farmToday } from "@/lib/format";
 
 import HealthPage from "./page";
@@ -182,7 +183,10 @@ describe("HealthPage dialog field and in-flight states", () => {
     renderWithProviders(<HealthPage />);
     await screen.findByText("Event log");
     await user.click(screen.getByRole("button", { name: "Add event" }));
-    return { user, dialog: await screen.findByRole("dialog") };
+    const dialog = await screen.findByRole("dialog");
+    // breeding-04: the record type is chosen (Vaccination was the old default).
+    await chooseEventType(user, dialog);
+    return { user, dialog };
   }
 
   async function openAdvanced(user: User, dialog: HTMLElement) {

@@ -188,10 +188,14 @@ describe("the weighing round's bare Complete on the web board (duties-fu-01, ind
       await waitFor(() => expect(toast.error).toHaveBeenCalledWith(instruction));
       expect(toast.success).not.toHaveBeenCalled();
       expect(completeCalls).toBe(1);
-      // Rolled back: still actionable, Skip still offered.
+      // Rolled back: still actionable, Skip still offered. duties-fu-03: the
+      // button keeps its Complete label (no "Retry"), and the inline error
+      // leaves out "Review the duty, then try again.": trying again changes
+      // nothing until a weight is recorded.
       expect(
-        within(row).getByRole("button", { name: translate(language, "tasks.retryComplete") }),
+        within(row).getByRole("button", { name: translate(language, "tasks.complete") }),
       ).toBeEnabled();
+      expect(alert.textContent).not.toContain(translate(language, "tasks.actionErrorSuffix"));
       expect(within(row).getByRole("button", { name: translate(language, "tasks.skip") })).toBeEnabled();
     },
   );

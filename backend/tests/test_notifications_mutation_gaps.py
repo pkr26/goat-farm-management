@@ -219,8 +219,11 @@ async def test_overdue_critical_threshold_is_three_days(client: httpx.AsyncClien
 
 def _expected_reorder_message(db_rows: list[tuple[Any, ...]], total: int) -> str:
     names = ", ".join(str(row[0]) for row in db_rows[:5])
+    # feed-reorder-fu-01: the alert-level wording, singular for one item.
+    if total == 1:
+        return f"Herdly: 1 feed item below its alert level ({names}). Order feed."
     return (
-        f"Herdly: {total} feed items below reorder level "
+        f"Herdly: {total} feed items below their alert level "
         f"({names}{'…' if total > 5 else ''}). Order feed."
     )
 
@@ -286,7 +289,7 @@ async def test_feed_reorder_message_lists_five_names_then_ellipsis(
     assert sent == 1
     assert provider.sent[0][1] == _expected_reorder_message(rows, 6)
     assert provider.sent[0][1] == (
-        "Herdly: 6 feed items below reorder level "
+        "Herdly: 6 feed items below their alert level "
         "(feed-01, feed-02, feed-03, feed-04, feed-05…). Order feed."
     )
 
@@ -310,7 +313,7 @@ async def test_feed_reorder_message_five_names_no_ellipsis(client: httpx.AsyncCl
     assert sent == 1
     assert provider.sent[0][1] == _expected_reorder_message(rows, 5)
     assert provider.sent[0][1] == (
-        "Herdly: 5 feed items below reorder level "
+        "Herdly: 5 feed items below their alert level "
         "(feed-01, feed-02, feed-03, feed-04, feed-05). Order feed."
     )
 

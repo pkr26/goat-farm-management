@@ -6,13 +6,14 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Baby, CalendarClock, Plus, X } from "lucide-react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { Controller, useFieldArray, useForm, useWatch, type FieldErrors } from "react-hook-form";
 import { toast } from "@/lib/toast";
 import { z } from "zod";
 
 import {
+  kiddingPregnanciesApiKiddingPregnanciesGet,
   useCreateKiddingApiKiddingPost,
   useKiddingPregnancyApiKiddingPregnanciesBreedingRecordIdGet,
   useKiddingListApiKiddingGet,
@@ -22,6 +23,12 @@ import { DataTableCard } from "@/components/data-table-card";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { PermissionGate } from "@/components/permission-gate";
+import { PregnancyLossDialog } from "@/components/pregnancy-loss-dialog";
+import {
+  RemotePicker,
+  type RemotePickerLoadArgs,
+  type RemotePickerPage,
+} from "@/components/remote-picker";
 import { StaleDataNotice } from "@/components/stale-data-notice";
 import { PageSkeleton } from "@/components/skeletons";
 import { farmVocabulary, type FarmVocabulary } from "@/lib/farm-vocabulary";
@@ -111,7 +118,9 @@ const DUE_LIST_LIMIT = 25;
 const buildKidSchema = (t: TFn, vocabulary: FarmVocabulary) =>
   z.object({
     tag: z.string().max(50, t("kidding.validation.tagMax", { max: 50 })).optional(),
-    sex: z.enum(["M", "F"]),
+    // breeding-04 (UI-024): "" until the worker chooses. A kid's sex cannot
+    // be edited after the save, so nothing is pre-selected.
+    sex: z.enum(["", "M", "F"]),
     birth_weight: z
       .number()
       .min(
@@ -129,7 +138,7 @@ const buildKidSchema = (t: TFn, vocabulary: FarmVocabulary) =>
         }),
       )
       .nullish(),
-    status: z.enum(KID_STATUSES),
+    status: z.enum(["", ...KID_STATUSES]),
     // Required exactly when the kid died, mirroring KidIn (schemas/kidding.py).
     mortality_reported_at: z.string().optional(),
     // Neonatal care facts; "unrecorded" → null (KidIn colostrum_within_2h /
@@ -142,7 +151,11 @@ const buildKidSchema = (t: TFn, vocabulary: FarmVocabulary) =>
  * message, and the i18n catalog threads the nouns, so the schema is built per
  * farm per language. Exported for direct schema-level testing of the inline
  * gates. */
-export function buildKiddingSchema(t: TFn, vocabulary: FarmVocabulary) {
+export function buildKiddingSchema(
+  t: TFn,
+  vocabulary: FarmVocabulary,
+  { futureMessage }: { futureMessage?: string } = {},
+) {
   return z
     .object({
       date: z
@@ -151,8 +164,14 @@ export function buildKiddingSchema(t: TFn, vocabulary: FarmVocabulary) {
           /^\d{4}-\d{2}-\d{2}$/,
           t("kidding.validation.dateInvalid"),
         )
-        .refine((s) => s <= farmToday(), t("kidding.validation.dateFuture")),
-      ease: z.enum(EASES),
+        // breeding-fu-02: an estimated-date pregnancy's form says why in its
+        // own window's terms (buildKiddingSchemaFor).
+        .refine(
+          (s) => s <= farmToday(),
+          futureMessage ?? t("kidding.validation.dateFuture"),
+        ),
+      // breeding-04 (UI-024): "" until the worker chooses.
+      ease: z.enum(["", ...EASES]),
       // Postpartum care facts, mirroring KiddingCreateIn: placenta_passed is
       // tri-state ("unrecorded" → null); mastitis_suspected defaults false.
       placenta: z.enum(TRI_STATES),
@@ -183,6 +202,27 @@ export function buildKiddingSchema(t: TFn, vocabulary: FarmVocabulary) {
         ),
     })
     .superRefine((values, ctx) => {
+      // breeding-04 (UI-024): a kidding record cannot be edited, so the ease
+      // and each kid's sex and status are explicit choices.
+      if (values.ease === "") {
+        ctx.addIssue({ code: "custom", path: ["ease"], message: t("kidding.easeRequired") });
+      }
+      values.kids.forEach((kid, index) => {
+        if (kid.sex === "") {
+          ctx.addIssue({
+            code: "custom",
+            path: ["kids", index, "sex"],
+            message: t("kidding.kid.sexRequired"),
+          });
+        }
+        if (kid.status === "") {
+          ctx.addIssue({
+            code: "custom",
+            path: ["kids", index, "status"],
+            message: t("kidding.kid.statusRequired"),
+          });
+        }
+      });
       // Mirrors services/kidding.py: a died kid needs a mortality date that is on
       // or after the kidding date and not in the future.
       values.kids.forEach((kid, index) => {
@@ -227,8 +267,28 @@ function buildKiddingSchemaFor(
   vocabulary: FarmVocabulary,
   earliestDate: string,
   latestDate: string,
+  estimated: boolean,
 ) {
-  return buildKiddingSchema(t, vocabulary).superRefine((values, ctx) => {
+  // breeding-fu-02: a pregnancy recorded from an estimated service date is
+  // anchored on its confirmation, so a refused late date says so ("200 days
+  // after the pregnancy was confirmed, or today"), never "gestation over 200
+  // days" from a service date that is only an estimate. Its latest date is
+  // never after today, so the same sentence answers a future date too.
+  const afterWindow = estimated
+    ? t("kidding.validation.dateAfterWindowEstimated", {
+        date: formatDate(latestDate),
+        days: vocabulary.facts.gestationWindowDays.max,
+      })
+    : t("kidding.validation.dateAfterWindow", {
+        parturition: t("kidding.noun.parturitionCap"),
+        date: formatDate(latestDate),
+        days: vocabulary.facts.gestationWindowDays.max,
+      });
+  return buildKiddingSchema(
+    t,
+    vocabulary,
+    estimated ? { futureMessage: afterWindow } : {},
+  ).superRefine((values, ctx) => {
     if (values.date && values.date < earliestDate) {
       ctx.addIssue({
         code: "custom",
@@ -243,11 +303,7 @@ function buildKiddingSchemaFor(
       ctx.addIssue({
         code: "custom",
         path: ["date"],
-        message: t("kidding.validation.dateAfterWindow", {
-          parturition: t("kidding.noun.parturitionCap"),
-          date: formatDate(latestDate),
-          days: vocabulary.facts.gestationWindowDays.max,
-        }),
+        message: afterWindow,
       });
     }
   });
@@ -261,7 +317,7 @@ function buildKiddingSchemaFor(
 function kidErrorMessage(
   errors: FieldErrors<KiddingValues>,
   index: number,
-  field: "tag" | "birth_weight" | "mortality_reported_at",
+  field: "tag" | "sex" | "status" | "birth_weight" | "mortality_reported_at",
 ): string | undefined {
   return errors.kids?.[index]?.[field]?.message;
 }
@@ -309,17 +365,34 @@ function isDiedKid(
   return values?.[index]?.status === "DIED";
 }
 
+/** A new kid row: nothing about the kid is pre-selected (breeding-04). */
 function emptyKid(): KiddingValues["kids"][number] {
   return {
     tag: "",
-    sex: "F",
+    sex: "",
     birth_weight: null,
-    status: "ALIVE",
+    status: "",
     mortality_reported_at: "",
     colostrum: "unrecorded",
     navel: "unrecorded",
     dam_rejected: false,
   };
+}
+
+/** The kid rows a dialog opens with: as many as the scan saw (1-4), else
+ * one (breeding-04; it used to pre-fill twins whatever the scan said). */
+function initialKidRows(detected: number | null | undefined, maxLitterSize: number) {
+  const rows =
+    typeof detected === "number" && Number.isInteger(detected) && detected >= 1
+      ? Math.min(detected, maxLitterSize)
+      : 1;
+  return Array.from({ length: rows }, emptyKid);
+}
+
+/** A choice the schema has already required (superRefine above). */
+function chosen<T extends string>(value: T | ""): T {
+  if (value === "") throw new Error("kidding: an unchosen value passed validation");
+  return value;
 }
 
 /** Tri-state select value → wire boolean (null = not recorded). */
@@ -375,9 +448,19 @@ function RecordKiddingDialog({
     const today = farmToday();
     return maxGestationDate < today ? maxGestationDate : today;
   })();
+  const estimatedWindow = confirmationAnchor !== null;
   const resolver = useMemo(
-    () => zodResolver(buildKiddingSchemaFor(t, vocabulary, earliestKiddingDate, latestKiddingDate)),
-    [t, vocabulary, earliestKiddingDate, latestKiddingDate],
+    () =>
+      zodResolver(
+        buildKiddingSchemaFor(
+          t,
+          vocabulary,
+          earliestKiddingDate,
+          latestKiddingDate,
+          estimatedWindow,
+        ),
+      ),
+    [t, vocabulary, earliestKiddingDate, latestKiddingDate, estimatedWindow],
   );
   const {
     control,
@@ -393,12 +476,13 @@ function RecordKiddingDialog({
       // case immediately made the untouched form invalid, even though the
       // input itself correctly advertised the earlier ceiling.
       date: latestKiddingDate,
-      ease: "NORMAL",
+      // breeding-04 (UI-024): no pre-selected ease; it is the worker's answer.
+      ease: "",
       placenta: "unrecorded",
       mastitis_suspected: false,
       notes: "",
-      // Goat kiddings norm to twins (v1 parity).
-      kids: [emptyKid(), emptyKid()],
+      // As many rows as the scan saw (1-4), else one; never pre-filled twins.
+      kids: initialKidRows(breeding.kid_count_detected, vocabulary.facts.maxLitterSize),
     },
   });
   const { fields, append, remove } = useFieldArray({ control, name: "kids" });
@@ -416,7 +500,7 @@ function RecordKiddingDialog({
           data: {
             breeding_record_id: breeding.id,
             date: values.date,
-            ease: values.ease,
+            ease: chosen(values.ease),
             placenta_passed: triStateToBool(values.placenta),
             mastitis_suspected: values.mastitis_suspected,
           notes: values.notes?.trim() ? values.notes.trim() : null,
@@ -427,7 +511,7 @@ function RecordKiddingDialog({
               if (k.status === "STILLBORN") {
                 return {
                   tag: k.tag?.trim() ? k.tag.trim() : null,
-                  sex: k.sex,
+                  sex: chosen(k.sex),
                   birth_weight: k.birth_weight ?? null,
                   status: k.status,
                   mortality_reported_at: null,
@@ -435,9 +519,9 @@ function RecordKiddingDialog({
               }
               return {
                 tag: k.tag?.trim() ? k.tag.trim() : null,
-                sex: k.sex,
+                sex: chosen(k.sex),
                 birth_weight: k.birth_weight ?? null,
-                status: k.status,
+                status: chosen(k.status),
                 // KidIn forbids the date unless the kid died, so never send a stale one.
                 mortality_reported_at:
                   k.status === "DIED" ? (k.mortality_reported_at ?? null) : null,
@@ -449,7 +533,7 @@ function RecordKiddingDialog({
           },
         });
         if (!stillOwnsFarm()) return;
-        toast.success(t("kidding.toast.recorded"));
+        toast.success(t("kidding.toast.recorded"), { scope: `kidding:${breeding.id}` });
         onClose();
         onSaved();
       } catch (err) {
@@ -458,7 +542,9 @@ function RecordKiddingDialog({
         if (!stillOwnsFarm()) return;
         const message = mutationErrorMessage(err);
         setFormError(message);
-        toast.error(message);
+        // ui-bug-02-fu: this pregnancy's kidding saved on a later try settles
+        // this failure.
+        toast.error(message, { scope: `kidding:${breeding.id}` });
       }
     });
   }
@@ -517,12 +603,12 @@ function RecordKiddingDialog({
                   data-testid="kidding-estimated-window"
                   className="text-xs text-muted-foreground"
                 >
+                  {/* breeding-fu-02: the last day the form accepts (the
+                      confirmation + 200 days, or today if sooner), not a
+                      date months ahead it would refuse. */}
                   {t("kidding.dialog.estimatedWindow", {
                     from: formatDate(earliestKiddingDate, language),
-                    to: formatDate(
-                      addDays(confirmationAnchor, vocabulary.facts.gestationWindowDays.max),
-                      language,
-                    ),
+                    to: formatDate(latestKiddingDate, language),
                   })}
                 </p>
               )}
@@ -539,13 +625,18 @@ function RecordKiddingDialog({
                 name="ease"
                 render={({ field }) => (
                   <Select
-                    value={field.value}
+                    value={field.value || null}
                     disabled={isSubmitting || createFlight.pending}
                     onValueChange={field.onChange}
                     items={easeItems(language)}
                   >
-                    <SelectTrigger id="kidding-ease" className="w-full">
-                      <SelectValue />
+                    <SelectTrigger
+                      id="kidding-ease"
+                      className="w-full"
+                      aria-invalid={Boolean(errors.ease) || undefined}
+                      aria-describedby={errors.ease ? "kidding-ease-error" : undefined}
+                    >
+                      <SelectValue placeholder={t("kidding.form.choose")} />
                     </SelectTrigger>
                     <SelectContent>
                       {EASES.map((e) => (
@@ -557,6 +648,11 @@ function RecordKiddingDialog({
                   </Select>
                 )}
               />
+              {errors.ease && (
+                <p id="kidding-ease-error" role="alert" className="text-sm text-destructive">
+                  {errors.ease.message}
+                </p>
+              )}
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="kidding-placenta">{t("kidding.form.placenta")}</Label>
@@ -682,17 +778,37 @@ function RecordKiddingDialog({
                     control={control}
                     name={`kids.${index}.sex`}
                     render={({ field: f }) => (
-                      <Select value={f.value} onValueChange={f.onChange} items={kidSexItems(language)}>
-                        <SelectTrigger id={`kid-${field.id}-sex`} size="sm">
-                          <SelectValue />
+                      <Select
+                        value={f.value || null}
+                        onValueChange={f.onChange}
+                        items={kidSexItems(language)}
+                      >
+                        <SelectTrigger
+                          id={`kid-${field.id}-sex`}
+                          size="sm"
+                          aria-invalid={Boolean(errors.kids?.[index]?.sex) || undefined}
+                          aria-describedby={
+                            errors.kids?.[index]?.sex ? `kid-${field.id}-sex-error` : undefined
+                          }
+                        >
+                          <SelectValue placeholder={t("kidding.form.choose")} />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="F">{kidSexItems(language).F}</SelectItem>
                           <SelectItem value="M">{kidSexItems(language).M}</SelectItem>
+                          <SelectItem value="F">{kidSexItems(language).F}</SelectItem>
                         </SelectContent>
                       </Select>
                     )}
                   />
+                  {errors.kids?.[index]?.sex && (
+                    <p
+                      id={`kid-${field.id}-sex-error`}
+                      role="alert"
+                      className="text-sm text-destructive"
+                    >
+                      {kidErrorMessage(errors, index, "sex")}
+                    </p>
+                  )}
                 </div>
                 <div className="space-y-1">
                   <Label htmlFor={`kid-${field.id}-weight`} className="text-xs">
@@ -739,7 +855,7 @@ function RecordKiddingDialog({
                     name={`kids.${index}.status`}
                     render={({ field: f }) => (
                       <Select
-                        value={f.value}
+                        value={f.value || null}
                         onValueChange={(v) => {
                           f.onChange(v);
                           // Only a died kid may carry a mortality date.
@@ -758,8 +874,17 @@ function RecordKiddingDialog({
                         }}
                         items={kidStatusItems(language)}
                       >
-                        <SelectTrigger id={`kid-${field.id}-status`} size="sm">
-                          <SelectValue />
+                        <SelectTrigger
+                          id={`kid-${field.id}-status`}
+                          size="sm"
+                          aria-invalid={Boolean(errors.kids?.[index]?.status) || undefined}
+                          aria-describedby={
+                            errors.kids?.[index]?.status
+                              ? `kid-${field.id}-status-error`
+                              : undefined
+                          }
+                        >
+                          <SelectValue placeholder={t("kidding.form.choose")} />
                         </SelectTrigger>
                         <SelectContent>
                           {KID_STATUSES.map((s) => (
@@ -771,6 +896,15 @@ function RecordKiddingDialog({
                       </Select>
                     )}
                   />
+                  {errors.kids?.[index]?.status && (
+                    <p
+                      id={`kid-${field.id}-status-error`}
+                      role="alert"
+                      className="text-sm text-destructive"
+                    >
+                      {kidErrorMessage(errors, index, "status")}
+                    </p>
+                  )}
                 </div>
                 <Button
                   type="button"
@@ -1015,6 +1149,72 @@ function kiddingCareFacts(kidding: KiddingRecordOut, t: TFn): string | null {
   return facts.length > 0 ? facts.join(" · ") : null;
 }
 
+/** The header's "Record kidding" (ui-bug-08): a picker of every confirmed
+ * pregnancy still waiting for its kidding, whatever its expected date
+ * (GET /api/kidding/pregnancies), so a doe that kids before she enters the
+ * 30-day Upcoming queue can still be recorded. Each option shows the tag, the
+ * expected date and the gestation day; the page opens the dialog for the
+ * chosen pregnancy through its ?breeding_id= deep link. */
+function RecordKiddingPicker({ onChoose }: { onChoose: (breedingId: number) => void }) {
+  // One language for the catalog text and the dates inside it.
+  const { t, language } = useLanguage();
+  const femaleNounCap = t("kidding.noun.femaleCap");
+
+  async function loadPage({
+    query,
+    offset,
+    limit,
+    signal,
+  }: RemotePickerLoadArgs): Promise<RemotePickerPage> {
+    const response = await kiddingPregnanciesApiKiddingPregnanciesGet(
+      { q: query || undefined, limit, offset },
+      { signal },
+    );
+    if (response.status !== 200) throw new Error("Could not load confirmed pregnancies.");
+    // Gestation day on the farm's calendar: days since the (recorded or
+    // estimated) service, the same count record_kidding checks the band on.
+    const today = farmToday();
+    return {
+      options: response.data.pregnancies.map((r) => ({
+        value: String(r.id),
+        label: r.doe_tag || `${femaleNounCap} #${r.doe_id}`,
+        description: `${t("kidding.table.expected")} ${formatDate(r.expected_kidding_date, language)} · ${t(
+          "kidding.picker.gestationDay",
+          { day: daysBetween(r.breeding_date, today) },
+        )}`,
+      })),
+      total: response.data.total,
+      nextOffset: offset + response.data.pregnancies.length,
+    };
+  }
+
+  return (
+    <RemotePicker
+      id="kidding-record-picker"
+      appearance="action"
+      icon={<Baby />}
+      // An action, not a field: it never holds a choice, so it always reads
+      // "Record kidding" and the page acts on each pick.
+      value=""
+      onValueChange={(value) => {
+        const breedingId = parsePositiveId(value);
+        if (breedingId !== null) onChoose(breedingId);
+      }}
+      placeholder={t("kidding.header.record")}
+      dialogTitle={t("kidding.picker.title")}
+      dialogDescription={t("picker.animal.dialogDescription")}
+      searchLabel={t("picker.animal.searchLabel")}
+      searchPlaceholder={t("picker.animal.searchPlaceholder")}
+      searchMaxLength={60}
+      emptyMessage={t("kidding.picker.empty")}
+      sourcePath="/api/kidding/pregnancies"
+      // The option text is built in the reader's language.
+      cacheKey={["kidding-pregnancy-picker", language]}
+      loadPage={loadPage}
+    />
+  );
+}
+
 function KiddingPageContent({ perms }: { perms: PermissionsState }) {
   const queryClient = useQueryClient();
   const { language } = useLanguage();
@@ -1023,9 +1223,14 @@ function KiddingPageContent({ perms }: { perms: PermissionsState }) {
   const { can } = perms;
   const allowed = can("kidding.view");
   const canManage = can("kidding.manage");
+  // POST /api/breeding/{id}/abort is guarded by breeding.manage, not a
+  // kidding permission: only offer the loss where it can be saved.
+  const canRecordLoss = can("breeding.manage");
   const canViewAnimals = can("animals.view");
   const canViewBreeding = can("breeding.view");
   const [recordFor, setRecordFor] = useState<BreedingRecordOut | null>(null);
+  const [lossFor, setLossFor] = useState<BreedingRecordOut | null>(null);
+  const router = useRouter();
   // Scope dismissal to one URL intent. A query-only navigation can reuse this
   // component for a different pregnancy and must still open its dialog.
   const [dismissedPrefillId, setDismissedPrefillId] = useState<number | null>(null);
@@ -1078,6 +1283,9 @@ function KiddingPageContent({ perms }: { perms: PermissionsState }) {
     prefillRecordQuery.error.status === 404;
   const deepLinkedRecord =
     canManage &&
+    // A deep link that resolves while the loss dialog is open waits for it
+    // to close rather than stacking a second dialog on top.
+    lossFor === null &&
     dismissedPrefillId !== requestedBreedingId &&
     requestedRecord?.outcome === "CONFIRMED_PREGNANT" &&
     !requestedRecord.has_kidding
@@ -1127,6 +1335,18 @@ function KiddingPageContent({ perms }: { perms: PermissionsState }) {
 
   function refresh() {
     invalidateFarmData(queryClient);
+  }
+
+  /** The header picker's choice goes through the deep link (?breeding_id=),
+   * which opens the dialog whether or not the pregnancy is on a loaded page. */
+  function openPregnancy(breedingId: number) {
+    // The same doe chosen again after her dialog was cancelled: the URL does
+    // not change, so lift the dismissal. Another doe's id is a new intent and
+    // leaves it alone (clearing it first would flash the old doe's dialog).
+    if (breedingId === dismissedPrefillId) setDismissedPrefillId(null);
+    const params = new URLSearchParams(searchParams.toString());
+    params.set("breeding_id", String(breedingId));
+    router.replace(`/kidding?${params.toString()}`, { scroll: false });
   }
 
   if (query.isLoading || !payload) {
@@ -1180,6 +1400,23 @@ function KiddingPageContent({ perms }: { perms: PermissionsState }) {
     );
   }
 
+  /** An overdue doe has often aborted unseen (ui-bug-08): record the loss
+   * here instead of hunting for her in the Breeding register. */
+  function lossButton(r: BreedingRecordOut, touch = false) {
+    if (!canRecordLoss) return null;
+    return (
+      <Button
+        variant="destructive"
+        size="sm"
+        className={touch ? "h-11 px-4" : undefined}
+        disabled={queuesSettling}
+        onClick={() => setLossFor(r)}
+      >
+        {t("kidding.row.recordLoss")}
+      </Button>
+    );
+  }
+
   /** Doe link-or-text, shared by the below-md cards (the tables inline the
    * same link). */
   function doeCell(doeId: number, doeTag: string | null | undefined) {
@@ -1198,6 +1435,7 @@ function KiddingPageContent({ perms }: { perms: PermissionsState }) {
       <PageHeader
         title={t("kidding.title")}
         description={t("kidding.description", { parturition: t("kidding.noun.parturition") })}
+        actions={canManage ? <RecordKiddingPicker onChoose={openPregnancy} /> : undefined}
       />
 
       {queuesSettling && (
@@ -1279,7 +1517,12 @@ function KiddingPageContent({ perms }: { perms: PermissionsState }) {
                     </span>
                   )}
                 </p>
-                {recordButton(r, true)}
+                {(canManage || canRecordLoss) && (
+                  <div className="flex flex-wrap gap-2">
+                    {recordButton(r, true)}
+                    {lossButton(r, true)}
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -1319,7 +1562,12 @@ function KiddingPageContent({ perms }: { perms: PermissionsState }) {
                       </span>
                     )}
                   </TableCell>
-                  <TableCell className="text-right">{recordButton(r)}</TableCell>
+                  <TableCell className="text-right">
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      {recordButton(r)}
+                      {lossButton(r)}
+                    </div>
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -1555,6 +1803,14 @@ function KiddingPageContent({ perms }: { perms: PermissionsState }) {
             }
             setRecordFor(null);
           }}
+          onSaved={refresh}
+        />
+      )}
+      {lossFor && (
+        <PregnancyLossDialog
+          key={lossFor.id}
+          record={lossFor}
+          onClose={() => setLossFor(null)}
           onSaved={refresh}
         />
       )}

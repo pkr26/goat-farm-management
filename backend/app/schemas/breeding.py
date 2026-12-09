@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from .animals import BucketStr
+from .animals import AnimalStatusStr, BucketStr
 from .common import (
     MAX_FREE_TEXT_LENGTH,
     BoundedId,
@@ -89,22 +89,71 @@ class UnrecordedServicePregnancyIn(StrictInputModel):
         return self
 
 
+# breeding-04: the three answers of a pregnancy check. INCONCLUSIVE ("not
+# sure — check again") keeps the service open and plans a new check.
+ScanResultValue = Literal["PREGNANT", "NOT_PREGNANT", "INCONCLUSIVE"]
+# The day to check again. A plain date (it lies ahead); its window is the
+# service's (schedule_recheck). Aliased because the models below also have a
+# field named ``date``, which shadows the type inside their class bodies.
+RecheckOnDate = date
+
+
 class UltrasoundIn(StrictInputModel):
-    pregnant: StrictBool
+    # breeding-04: the explicit answer. ``pregnant`` is the legacy boolean
+    # form of the first two; a client sends either, and both only when they
+    # agree (pregnant=true with PREGNANT, false with NOT_PREGNANT).
+    result: ScanResultValue | None = None
+    pregnant: StrictBool | None = None
     # Optional for backwards compatibility with existing records. When
     # supplied, chronology is enforced against the breeding date; a positive
-    # result additionally cannot predate the planned check date.
+    # (or INCONCLUSIVE) result additionally cannot predate the service's first
+    # planned check (day 32), however a recheck moved the planned check.
     date: PastOrTodayDate | None = None
     # SPEC §BreedingRecord: kid_count_detected is 1/2/3 nullable (SINGLE/TWIN/
     # TRIPLET). The bound is the goat maximum (litters reach 4); the cap is
     # enforced against GOAT_PROFILE by record_ultrasound_result.
     kid_count: Annotated[StrictInt, Field(ge=1, le=4)] | None = None
+    # INCONCLUSIVE only: the day to check again (default 14 days after the
+    # scan, never after day 60 from the service; services.breeding
+    # .schedule_recheck).
+    recheck_on: RecheckOnDate | None = None
 
     @model_validator(mode="after")
-    def _kid_count_requires_pregnancy(self) -> "UltrasoundIn":
-        if not self.pregnant and self.kid_count is not None:
-            raise ValueError("kid_count is only valid when pregnant is true")
+    def _one_coherent_answer(self) -> "UltrasoundIn":
+        if self.result is None and self.pregnant is None:
+            raise ValueError("Give the scan result: PREGNANT, NOT_PREGNANT or INCONCLUSIVE")
+        if (
+            self.result is not None
+            and self.pregnant is not None
+            and self.result != ("PREGNANT" if self.pregnant else "NOT_PREGNANT")
+        ):
+            raise ValueError(
+                f"pregnant={str(self.pregnant).lower()} contradicts result={self.result}"
+            )
+        if self.scan_result != "PREGNANT" and self.kid_count is not None:
+            raise ValueError("kid_count is only valid for a pregnant result")
+        if self.scan_result != "INCONCLUSIVE" and self.recheck_on is not None:
+            raise ValueError("recheck_on is only valid for an INCONCLUSIVE result")
         return self
+
+    @property
+    def scan_result(self) -> ScanResultValue:
+        """The answer, from ``result`` or the legacy ``pregnant``."""
+        if self.result is not None:
+            return self.result
+        return "PREGNANT" if self.pregnant else "NOT_PREGNANT"
+
+
+class RecheckIn(StrictInputModel):
+    """A pregnancy check that could not tell: check again later (breeding-04)."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    # The day of the scan that could not tell (default: the farm's today).
+    date: PastOrTodayDate | None = None
+    # Default 14 days after the scan, never after day 60 from the service.
+    recheck_on: RecheckOnDate | None = None
+    reason: PostgresText | None = Field(default=None, max_length=MAX_FREE_TEXT_LENGTH)
 
 
 PregnancyLossCause = Literal[
@@ -236,6 +285,13 @@ class BreedingCandidateOut(BaseModel):
     # still in quarantine (where she stays until her batch's release).
     purchase_date: date | None = None
     current_bucket: BucketStr | None = None
+    # breeding-fu-01: the herd-sire picker (kind=herd_sire_of_record) shows
+    # whether each male is still in the herd or was sold, culled or died
+    # (with departed_on), and the pregnancy dialog warns when a doe would
+    # have been very young on the estimated service date, which needs her
+    # birth date (the recorded one, else the estimated one).
+    status: AnimalStatusStr | None = None
+    effective_dob: date | None = None
 
 
 class BreedingCandidateListOut(BaseModel):

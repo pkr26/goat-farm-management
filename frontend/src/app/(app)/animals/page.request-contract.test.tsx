@@ -122,7 +122,7 @@ async function openCreateDialog(user: User) {
 }
 
 function searchBox(): HTMLElement {
-  return screen.getByRole("searchbox", { name: "Search animals by tag" });
+  return screen.getByRole("searchbox", { name: "Search animals by tag or name" });
 }
 
 /** Mounts the list only once the session and its permissions have resolved —

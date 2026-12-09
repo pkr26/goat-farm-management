@@ -1,6 +1,7 @@
 """Breeding."""
 
 import logging
+from collections.abc import Sequence
 from datetime import date, datetime, time, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -15,11 +16,14 @@ from ..models import (
     BUCK_DOE_RATIO,
     MAX_TASK_TITLE_LENGTH,
     PREGNANCY_LOSS_CAUSES,
+    QUARANTINE_REST_TITLE_KEY,
     Animal,
     AnimalStatus,
+    BreedingAuditAction,
     BreedingMethod,
     BreedingOutcome,
     BreedingRecord,
+    BreedingRecordAudit,
     Bucket,
     BucketMove,
     Farm,
@@ -46,8 +50,21 @@ from ._common import (
     _pending_tasks_for,
     _schedule_rebreed,
 )
-from .animals import awaits_batch_release, move_animal, pending_batch_release_clause
-from .health import PRE_KIDDING_VACCINE_TITLE
+from .animals import (
+    AwaitsQuarantineReleaseError,
+    awaits_batch_release,
+    move_animal,
+    pending_batch_release_clause,
+)
+from .health import (
+    ET_COURSE_BOOSTER_MIN_GAP_DAYS,
+    ET_REPEAT_WINDOW_DAYS,
+    ET_TEMPLATE,
+    PRE_KIDDING_BOOSTER_TITLE_KEY,
+    PRE_KIDDING_VACCINE_TITLE,
+    et_dose_dates,
+    template_names_for_task,
+)
 from .kidding import LitterSizeError
 
 
@@ -61,11 +78,24 @@ class BreedingChronologyError(ValueError):
     """
 
 
+class RecheckDateError(ValueError):
+    """A recheck's scan date or check-again date outside its window
+    (breeding-04): before the service, on or after the last day a recheck
+    may be planned for, or a check-again day not after the scan.
+
+    A deterministic fact about the request's own dates — routers map it to
+    422; a recheck refused by the record's state stays a 409.
+    """
+
+
 logger = logging.getLogger(__name__)
 
 # "pregnancy_record" lists the does a pregnancy from an off-farm or
-# unrecorded service can be recorded for (breeding-01).
-BreedingCandidateKind = Literal["doe", "buck", "pregnancy_record"]
+# unrecorded service can be recorded for (breeding-01). "herd_sire_of_record"
+# lists the males the owner can name as the sire of such a pregnancy: every
+# male of the farm born before the estimated service date and in the herd on
+# it, with none of the mating gates (breeding-fu-01).
+BreedingCandidateKind = Literal["doe", "buck", "pregnancy_record", "herd_sire_of_record"]
 
 # Upper bound of BreedingRecord.heat_cycle_number (ck_breeding_records_heat_cycle
 # and the BreedingCreateIn Field bound both cap the column at 99).
@@ -104,6 +134,17 @@ PRE_KIDDING_BOOSTER_MIN_LEAD_DAYS = 14
 # (transrectal ultrasound from about day 25). A "confirmation" closer to the
 # estimated service date describes no observable pregnancy.
 MIN_CONFIRMATION_GESTATION_DAYS = 25
+
+# breeding-04: a pregnancy check that could not tell (an inconclusive scan) is
+# checked again RECHECK_DEFAULT_DAYS after that scan, and never later than
+# gestation day RECHECK_LATEST_GESTATION_DAY: transabdominal scanning is about
+# 87.5% accurate at days 25-28 and close to certain from day 35-45 (Mali et
+# al. 2019; Merck Vet Manual), so by day 60 a scan answers pregnant or not and
+# the service must not stay open on "not sure". Both numbers are domain
+# choices awaiting the vet's sign-off (docs/clinical-signoff.md, Q15); the
+# frontend mirrors them (frontend/src/lib/pregnancy-recheck.ts).
+RECHECK_DEFAULT_DAYS = 14
+RECHECK_LATEST_GESTATION_DAY = 60
 
 # Buckets a doe may be in when a pregnancy from an off-farm or unrecorded
 # service is recorded: a bought doe still in quarantine, or any doe outside
@@ -344,6 +385,23 @@ def _candidate_filters(
     """SQL equivalent of the canonical doe/buck eligibility predicates."""
     profile = GOAT_PROFILE
     effective_dob = func.coalesce(Animal.date_of_birth, Animal.estimated_dob)
+    if kind == "herd_sire_of_record":
+        # breeding-fu-01: who covered a doe whose service the farm never
+        # recorded is a fact, not a mating decision. Any male of the farm in
+        # the herd on the estimated service date (ACTIVE, or departed strictly
+        # after it: sire_in_herd_on, which record_unrecorded_service_pregnancy
+        # applies too), in any pen, with no age, weight or hold gate: an
+        # onboarded buck's only weight is dated at the import, after the
+        # estimate, so the mating gates would hide the real sire. A male born
+        # on or after the estimate cannot be the sire (the service refuses an
+        # estimate on or before his birth); one of unknown age is listed, as
+        # the service accepts him.
+        return (
+            Animal.farm_id == farm_id,
+            Animal.sex == "M",
+            _sire_in_herd_on_sql(reference_date),
+            or_(effective_dob.is_(None), effective_dob < reference_date),
+        )
     if kind == "buck":
         age_cutoff = add_months(reference_date, -profile.min_sire_breeding_age_months)
         return (
@@ -610,6 +668,42 @@ async def doe_has_open_breeding(db: AsyncSession, farm_id: int, doe_id: int) -> 
         )
     ).scalar_one_or_none()
     return existing_id is not None
+
+
+async def open_pregnancy_days(
+    db: AsyncSession, farm_id: int, animal_ids: Sequence[int], on_date: date
+) -> dict[int, int]:
+    """Gestation day on ``on_date`` of each ACTIVE doe's open pregnancy (health-fu-03).
+
+    An open pregnancy is a CONFIRMED_PREGNANT breeding record with no kidding
+    (the records feeding's late_pregnancy reads), served on or before
+    ``on_date``; an estimated service date (breeding-01) counts like a
+    recorded one. A doe with more than one such record is read from the
+    latest service. Animals that are not ACTIVE does with an open pregnancy
+    are absent from the result. One statement for the whole set.
+    """
+    ids = sorted(set(animal_ids))
+    if not ids:
+        return {}
+    rows = await db.execute(
+        select(BreedingRecord.doe_id, func.max(BreedingRecord.breeding_date))
+        .join(
+            Animal,
+            and_(Animal.id == BreedingRecord.doe_id, Animal.farm_id == BreedingRecord.farm_id),
+        )
+        .outerjoin(KiddingRecord, KiddingRecord.breeding_record_id == BreedingRecord.id)
+        .where(
+            BreedingRecord.farm_id == farm_id,
+            BreedingRecord.doe_id.in_(ids),
+            BreedingRecord.outcome == BreedingOutcome.CONFIRMED_PREGNANT.value,
+            BreedingRecord.breeding_date <= on_date,
+            KiddingRecord.id.is_(None),
+            Animal.status == AnimalStatus.ACTIVE.value,
+            Animal.sex == "F",
+        )
+        .group_by(BreedingRecord.doe_id)
+    )
+    return {doe_id: (on_date - served).days for doe_id, served in rows.all()}
 
 
 async def _latest_kidding_date(db: AsyncSession, farm_id: int, doe_id: int) -> date | None:
@@ -1025,6 +1119,264 @@ async def _add_pen_move_duty(
     )
 
 
+# health-fu-03: the pre-kidding ET + TT duty and its booster, by title key
+# (a row stored before title keys renders no ET clause, so it is not kept
+# current), and the title_args keys of their ET clause.
+PRE_KIDDING_TITLE_KEYS: tuple[str, ...] = ("pre_kidding_vaccine", PRE_KIDDING_BOOSTER_TITLE_KEY)
+PRE_KIDDING_ET_CLAUSE_KEYS: tuple[str, ...] = ("batch_et_due", "recent_et_dose")
+
+
+async def et_doses_near(
+    db: AsyncSession,
+    farm_id: int,
+    animal_ids: Sequence[int],
+    on: date,
+    *,
+    course_booster_due: date | None = None,
+) -> dict[int, date]:
+    """health-fu-03: each of these animals with an ET-giving dose within
+    ET_REPEAT_WINDOW_DAYS of ``on``, before or after it, and that dose (the
+    nearest; the earlier on a tie). One statement. What the record route's
+    ET-repeat guard refuses (api/health.py ET_REPEAT_DETAIL), and what the
+    pre-kidding duties' ``recent_et_dose`` clause names before anyone doses.
+
+    ``course_booster_due``: the record closes a pre-kidding ET + TT booster
+    duty due that day (is_pre_kidding_booster_duty), the second dose of her
+    course, scheduled PRE_KIDDING_BOOSTER_GAP_DAYS after the first dose's due
+    date. Its date never moves, and a linked first dose is never early, so a
+    first dose given even a day late would leave the booster within the
+    window. An animal is not listed when her course so far holds ONE ET dose,
+    dated ET_COURSE_BOOSTER_MIN_GAP_DAYS or more before ``on``: the first dose
+    given late, or the batch or herd ET dose given in its place. The course
+    runs from ET_REPEAT_WINDOW_DAYS before the first dose's due date (a
+    stand-in dose can come that much before it, as the duty's batch_et_due
+    clause reads the overlap) through the window after ``on``. A closer dose,
+    a dose after ``on``, or a second earlier one (this booster would be her
+    third ET dose) still lists her.
+    """
+    window = timedelta(days=ET_REPEAT_WINDOW_DAYS)
+    start = on - window
+    if course_booster_due is not None:
+        start = min(
+            start,
+            course_booster_due - timedelta(days=PRE_KIDDING_BOOSTER_GAP_DAYS) - window,
+        )
+    doses = await et_dose_dates(
+        db, farm_id=farm_id, animal_ids=animal_ids, start=start, end=on + window
+    )
+    found: dict[int, date] = {}
+    for animal_id, days in doses.items():
+        near = [day for day in days if abs((day - on).days) <= ET_REPEAT_WINDOW_DAYS]
+        if not near:
+            continue
+        if (
+            course_booster_due is not None
+            and len(days) == 1
+            and (on - days[0]).days >= ET_COURSE_BOOSTER_MIN_GAP_DAYS
+        ):
+            continue
+        found[animal_id] = min(near, key=lambda day: (abs((day - on).days), day))
+    return found
+
+
+async def _pre_kidding_et_overlap(
+    db: AsyncSession,
+    doe: Animal,
+    duties: Sequence[tuple[date, bool]],
+    *,
+    as_of: date | None,
+) -> list[dict[str, str]]:
+    """The ET clause of each pre-kidding ET + TT duty (due date, is it the
+    booster), in the given order (health-fu-03).
+
+    A pregnant arrival's pre-kidding dose can fall within days of her batch's
+    day-20 ET + Tetanus (at gestation day 90 on arrival both are due on about
+    quarantine day 20), and a herd ET round (the May ET + HS round, a monthly
+    ET booster round) can come days before it, and nothing linked them, so
+    the crew gave both. Each duty's ``title_args`` carry one of these (the
+    clients render the clause, taskGen.pre_kidding_vaccine_batch_et /
+    _recent_et), read for the day the duty can next be given: its due date,
+    or ``as_of`` when it is overdue.
+
+    - ``recent_et_dose``: the ET-giving dose (dose_gives_et: the batch
+      duty's, a herd round's, a pre-kidding one) the record route would
+      refuse this duty's dose for (et_doses_near, with the booster's course
+      rule): the vet decides whether to give this one.
+    - ``batch_et_due``: otherwise, she is in her purchase batch's quarantine,
+      and a PENDING batch duty giving ET (the day-20 ET + Tetanus) is due
+      within ET_REPEAT_WINDOW_DAYS of that day, either side. An overdue batch
+      duty counts from ``as_of``, the earliest day it can still be given.
+      Give one dose.
+
+    Written when the duties are scheduled, and again whenever an ET-giving
+    dose is recorded for her (refresh_pre_kidding_et_clauses, from the record
+    route), so the board names a dose recorded after the duty was created,
+    and a batch dose already given no longer reads "give one dose". The
+    English titles keep their text.
+    """
+    if not duties:
+        return []
+    window = timedelta(days=ET_REPEAT_WINDOW_DAYS)
+
+    def next_day(due: date) -> date:
+        return max(due, as_of) if as_of is not None else due
+
+    batch_et_dues: list[date] = []
+    if doe.current_bucket == Bucket.QUARANTINE.value and doe.purchase_batch_id is not None:
+        batch_et_dues = [
+            due
+            for title, category, due in (
+                await db.execute(
+                    select(Task.title, Task.category, Task.due_date)
+                    .where(
+                        Task.farm_id == doe.farm_id,
+                        Task.purchase_batch_id == doe.purchase_batch_id,
+                        Task.status == TaskStatus.PENDING.value,
+                        Task.category == TaskCategory.VACCINE.value,
+                    )
+                    .order_by(Task.due_date, Task.id)
+                )
+            ).all()
+            if ET_TEMPLATE in template_names_for_task(title, category)
+        ]
+    clauses: list[dict[str, str]] = []
+    for due, booster in duties:
+        day = next_day(due)
+        recent = (
+            await et_doses_near(
+                db,
+                doe.farm_id,
+                [doe.id],
+                day,
+                course_booster_due=due if booster else None,
+            )
+        ).get(doe.id)
+        if recent is not None:
+            clauses.append({"recent_et_dose": recent.isoformat()})
+            continue
+        overlapping = [
+            batch_due for batch_due in batch_et_dues if abs(next_day(batch_due) - day) <= window
+        ]
+        clauses.append({"batch_et_due": overlapping[0].isoformat()} if overlapping else {})
+    return clauses
+
+
+async def pending_pre_kidding_task_ids(
+    db: AsyncSession, farm_id: int, animal_ids: Sequence[int]
+) -> list[int]:
+    """health-fu-03: the PENDING pre-kidding ET + TT duties (and boosters) of
+    these animals, by title key, in ascending id: the record route locks them
+    with its other tasks, after the animals, before an ET-giving dose
+    refreshes their clause (refresh_pre_kidding_et_clauses)."""
+    ids = sorted(set(animal_ids))
+    if not ids:
+        return []
+    return list(
+        (
+            await db.execute(
+                select(Task.id)
+                .where(
+                    Task.farm_id == farm_id,
+                    Task.animal_id.in_(ids),
+                    Task.status == TaskStatus.PENDING.value,
+                    Task.category == TaskCategory.VACCINE.value,
+                    Task.title_key.in_(PRE_KIDDING_TITLE_KEYS),
+                )
+                .order_by(Task.id)
+            )
+        ).scalars()
+    )
+
+
+async def refresh_pre_kidding_et_clauses(
+    db: AsyncSession, tasks: Sequence[Task], *, on: date
+) -> None:
+    """health-fu-03: rewrite the ET clause of these pre-kidding ET + TT duties
+    (locked by the caller) from the current doses and batch duties, as of the
+    farm's business day ``on`` (_pre_kidding_et_overlap). The record route
+    calls it after an ET-giving dose is recorded for their does: a herd
+    round's ET, the batch's ET + Tetanus, a pre-kidding dose. A duty no longer
+    PENDING, or not a pre-kidding duty, is left alone. title_args is
+    reassigned, never mutated in place, so the change is flushed.
+
+    hfu-09 (deferred) hand-off: a voided ET dose must call this again for its
+    animal, so a clause naming that dose is dropped.
+    """
+    by_doe: dict[int, list[Task]] = {}
+    for task in tasks:
+        if (
+            task.status != TaskStatus.PENDING.value
+            or task.category != TaskCategory.VACCINE.value
+            or task.title_key not in PRE_KIDDING_TITLE_KEYS
+            or task.animal_id is None
+        ):
+            continue
+        by_doe.setdefault(task.animal_id, []).append(task)
+    for doe_id, doe_tasks in sorted(by_doe.items()):
+        doe = await db.get(Animal, doe_id)
+        if doe is None:
+            continue
+        clauses = await _pre_kidding_et_overlap(
+            db,
+            doe,
+            [
+                (task.due_date, task.title_key == PRE_KIDDING_BOOSTER_TITLE_KEY)
+                for task in doe_tasks
+            ],
+            as_of=on,
+        )
+        for task, clause in zip(doe_tasks, clauses, strict=True):
+            kept = {
+                key: value
+                for key, value in (task.title_args or {}).items()
+                if key not in PRE_KIDDING_ET_CLAUSE_KEYS
+            }
+            refreshed = {**kept, **clause}
+            if refreshed != task.title_args:
+                task.title_args = refreshed
+
+
+# health-fu-03: the vet's check of an ET dose given within
+# ET_REPEAT_WINDOW_DAYS of another without the vet's order, recorded as
+# already given (HealthEventIn.et_repeat_already_given). A HEALTH_CHECK duty
+# routes to the farm's VET preset role.
+ET_REPEAT_VET_CHECK_TITLE_KEY = "et_repeat_vet_check"
+
+
+async def add_et_repeat_vet_check(
+    db: AsyncSession,
+    farm_id: int,
+    animal: Animal,
+    *,
+    dose_day: date,
+    other_day: date,
+    due: date,
+) -> Task:
+    """health-fu-03: flag for the vet an ET dose recorded as already given
+    within ET_REPEAT_WINDOW_DAYS of another ET dose: one HEALTH_CHECK duty
+    for the animal, due ``due`` (the farm's business day), naming both dose
+    dates. The crew records the truth, and the vet decides what follows (the
+    pre-kidding booster, an adverse-reaction watch)."""
+    return await _add_task(
+        db,
+        farm_id,
+        (
+            f"Vet check: {animal.tag_number} had an ET dose on {dose_day.isoformat()} "
+            f"not ordered by the vet, within {ET_REPEAT_WINDOW_DAYS} days of the ET dose "
+            f"on {other_day.isoformat()}"
+        )[:MAX_TASK_TITLE_LENGTH],
+        due,
+        TaskCategory.HEALTH_CHECK,
+        animal_id=animal.id,
+        title_key=ET_REPEAT_VET_CHECK_TITLE_KEY,
+        title_args={
+            "tag": animal.tag_number,
+            "dose_date": dose_day.isoformat(),
+            "other_date": other_day.isoformat(),
+        },
+    )
+
+
 async def _schedule_pregnancy_duties(
     db: AsyncSession,
     br: BreedingRecord,
@@ -1073,6 +1425,12 @@ async def _schedule_pregnancy_duties(
             else spaced_booster_due
         )
         kit_due = max(kit_due, as_of)
+    et_overlap = await _pre_kidding_et_overlap(
+        db,
+        doe,
+        [(vaccine_due, False)] + ([] if booster_due is None else [(booster_due, True)]),
+        as_of=as_of,
+    )
     await _add_task(
         db,
         br.farm_id,
@@ -1085,6 +1443,7 @@ async def _schedule_pregnancy_duties(
         title_args={
             "tag": doe.tag_number,
             "due_date": vaccine_due.isoformat(),
+            **et_overlap[0],
         },
     )
     # The seeded ET+TT template promises two doses 15 days apart;
@@ -1098,10 +1457,11 @@ async def _schedule_pregnancy_duties(
             TaskCategory.VACCINE,
             animal_id=doe.id,
             breeding_record_id=br.id,
-            title_key="pre_kidding_vaccine_booster",
+            title_key=PRE_KIDDING_BOOSTER_TITLE_KEY,
             title_args={
                 "tag": doe.tag_number,
                 "due_date": booster_due.isoformat(),
+                **et_overlap[1],
             },
         )
     if not defer_pen_moves:
@@ -1223,6 +1583,67 @@ async def schedule_remaining_pregnancy_moves(
         await _add_pen_move_duty(db, br, doe, ekd, to_late=True)
 
 
+# feeding-fu-05 (D2): the batch's arrival-rest duty names the does recorded
+# in quarantine at gestation day 100 or more, so the crew watches them on
+# the dry-stover days and asks the vet about concentrate (Q14). The list is
+# deduplicated, in the order the does were recorded, and stops growing at
+# this many tags (the feeding plan's stover line still counts every
+# late-pregnant doe on it).
+QUARANTINE_REST_LATE_PREGNANT_TAGS_MAX = 20
+
+
+async def note_late_pregnant_arrival(db: AsyncSession, doe: Animal, *, gestation_day: int) -> bool:
+    """Name ``doe`` on her purchase batch's PENDING arrival-rest duty
+    (``title_args.late_pregnant_tags``) when she is in QUARANTINE at
+    ``gestation_day`` 100 (pregnancy_late_day) or later. Returns whether a
+    duty changed.
+
+    A closed rest duty, a doe outside quarantine or with no purchase batch,
+    a tag already listed and a full list change nothing. The English
+    ``title`` keeps the protocol's own text: the pristine-protocol check of
+    a quarantine re-entry compares it (api/animals.py), and the clients
+    render the clause from the args (taskGen.quarantine_rest_late_pregnant).
+    The caller holds the doe's row lock; the duty rows are locked here,
+    after it (animal -> breeding -> task, the canonical order)."""
+    if (
+        doe.current_bucket != Bucket.QUARANTINE.value
+        or doe.purchase_batch_id is None
+        or gestation_day < GOAT_PROFILE.pregnancy_late_day
+    ):
+        return False
+    duties = (
+        (
+            await db.execute(
+                select(Task)
+                .where(
+                    Task.farm_id == doe.farm_id,
+                    Task.purchase_batch_id == doe.purchase_batch_id,
+                    Task.title_key == QUARANTINE_REST_TITLE_KEY,
+                    Task.status == TaskStatus.PENDING.value,
+                )
+                .order_by(Task.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    changed = False
+    for duty in duties:
+        args = dict(duty.title_args or {})
+        raw = args.get("late_pregnant_tags")
+        tags = [tag for tag in raw if isinstance(tag, str)] if isinstance(raw, list) else []
+        if doe.tag_number in tags or len(tags) >= QUARANTINE_REST_LATE_PREGNANT_TAGS_MAX:
+            continue
+        args["late_pregnant_tags"] = [*tags, doe.tag_number]
+        duty.title_args = args
+        changed = True
+    if changed:
+        await db.flush()
+    return changed
+
+
 async def _kidded_since_purchase(db: AsyncSession, doe: Animal) -> bool:
     """Whether a bought doe has a kidding dated on or after her purchase."""
     if doe.purchase_date is None:
@@ -1265,11 +1686,14 @@ async def record_unrecorded_service_pregnancy(
     ``confirmed_on`` (its scan, or the seller's word checked on arrival) with
     the expected kidding ``estimated_service_date`` + 150 days.
 
-    Deliberately not applied: the herd-sire gates (the buck need not be
-    ACTIVE, weighed or in a breeding bucket), the 1:20 buck cap, the
-    inbreeding fence (the mating already happened) and the purchase-date
-    fence on the service date (a doe bought in kid was served before she
-    arrived). Applied: a live doe in a bucket the record can start from, no
+    Deliberately not applied: the herd-sire mating gates (the buck need not
+    be ACTIVE now, of sire age or weight, hold-free or in a breeding bucket),
+    the 1:20 buck cap, the inbreeding fence (the mating already happened) and
+    the purchase-date fence on the service date (a doe bought in kid was
+    served before she arrived, and may arrive with the buck that covered
+    her). Applied: a named buck in the herd on the estimated service date
+    (``sire_in_herd_on``: ACTIVE, or departed strictly after it,
+    breeding-fu-01), a live doe in a bucket the record can start from, no
     open service or pregnancy, a service after her birth and after her
     latest reproductive event and its voluntary waiting period, a
     confirmation on or after her purchase and at least
@@ -1278,8 +1702,11 @@ async def record_unrecorded_service_pregnancy(
 
     Outside quarantine she moves at once to the pregnancy bucket of her
     gestation day on ``recorded_on``; in quarantine she stays, and the batch
-    release places her. The caller holds the doe's (and the buck's) row lock
-    and decides who may record it (api/breeding.py).
+    release places her. In quarantine at gestation day 100 or more she is
+    also named on her batch's open arrival-rest duty
+    (``note_late_pregnant_arrival``, feeding-fu-05). The caller holds the
+    doe's (and the buck's) row lock and decides who may record it
+    (api/breeding.py).
     """
     profile = GOAT_PROFILE
     if doe.sex != "F":
@@ -1304,13 +1731,19 @@ async def record_unrecorded_service_pregnancy(
     if doe.current_bucket == Bucket.QUARANTINE.value and await _kidded_since_purchase(db, doe):
         # She kidded during her quarantine: her batch's release takes her (and
         # her kids) to RECOVERY, whose weaning or postpartum duty is her way
-        # on. A new pregnancy is recorded after that release.
-        raise ValueError(
+        # on. A new pregnancy is recorded after that release (breeding-fu-02:
+        # the API names the release with AWAITS_QUARANTINE_RELEASE).
+        raise AwaitsQuarantineReleaseError(
             f"{doe.tag_number} kidded during her quarantine — record a new pregnancy after "
             "her batch's quarantine release"
         )
     if buck is not None and (buck.sex != "M" or buck.id == doe.id):
         raise ValueError("The named herd sire must be a buck")
+    if buck is not None and not sire_in_herd_on(buck, estimated_service_date):
+        # breeding-fu-01: a buck sold, culled or dead on or before the
+        # estimated service date cannot have covered her on the farm; the
+        # herd-sire picker (kind=herd_sire_of_record) never lists him.
+        raise ValueError(f"{buck.tag_number} was not in the herd on the estimated service date")
     if estimated_service_date > confirmed_on:
         raise BreedingChronologyError(
             "The pregnancy cannot be confirmed before its estimated service date"
@@ -1415,6 +1848,12 @@ async def record_unrecorded_service_pregnancy(
     await _schedule_pregnancy_duties(
         db, br, doe, ekd, as_of=recorded_on, defer_pen_moves=in_quarantine
     )
+    if in_quarantine:
+        # feeding-fu-05 (D2): a late-pregnant arrival is named on her batch's
+        # arrival-rest duty while it is still open.
+        await note_late_pregnant_arrival(
+            db, doe, gestation_day=(recorded_on - estimated_service_date).days
+        )
     await db.flush()
     return br
 
@@ -1498,17 +1937,25 @@ async def record_ultrasound_result(
                 "of the service and the next heat cannot return before "
                 f"~{EARLIEST_RETURN_TO_HEAT_DAYS} days"
             )
-    if br.ultrasound_date is not None and result_date < br.ultrasound_date:
+    first_check = first_planned_check_date(br)
+    if pregnant and first_check is not None and result_date < first_check:
         # A scan cannot confirm a pregnancy before the planned check window, so
-        # a positive result still has to wait for it. A NEGATIVE result can be
-        # factual much earlier: the heat cycle is ~21 days, and a doe seen back
-        # in standing heat is evidence the service did not hold. Recording that
-        # brings the cycle's check forward to the day it was actually observed
-        # instead of forcing the operator to falsify a day-32 scan date (which
-        # then pushed the true re-service ~12 days late, shifting the expected
-        # kidding date and every duty derived from it).
-        if pregnant:
-            raise ValueError("Ultrasound result cannot predate its planned check date")
+        # a positive result still has to wait for it. The window is the
+        # service's FIRST planned check (day 32): a "not sure" recheck moves
+        # the record's planned check later, never this floor (breeding-04),
+        # so a pregnancy seen between day 32 and the recheck day is recorded
+        # on the day it was seen.
+        raise ValueError("Ultrasound result cannot predate its planned check date")
+    if br.ultrasound_date is not None and result_date < br.ultrasound_date:
+        # A NEGATIVE result can be factual well before the planned check: the
+        # heat cycle is ~21 days, and a doe seen back in standing heat is
+        # evidence the service did not hold. Recording that brings the cycle's
+        # check forward to the day it was actually observed instead of forcing
+        # the operator to falsify a day-32 scan date (which then pushed the
+        # true re-service ~12 days late, shifting the expected kidding date
+        # and every duty derived from it). A positive result reaches here only
+        # after a recheck moved the planned check past the first one; it too
+        # brings the check forward to the day of the scan.
         br.ultrasound_date = result_date
     br.ultrasound_done = True
     br.ultrasound_result_date = result_date
@@ -1585,6 +2032,187 @@ async def record_ultrasound_result(
         await db.flush()
         await _update_cull_candidate(db, doe, failed_limit=profile.failed_services_before_cull)
 
+    await db.flush()
+    return br
+
+
+def first_planned_check_date(br: BreedingRecord) -> date | None:
+    """The service's first planned pregnancy check (breeding-04).
+
+    Every herd service is created with its check planned on
+    ``planned_ultrasound_date`` (day 32), and a "not sure" recheck only ever
+    moves ``ultrasound_date`` later than that day (schedule_recheck refuses a
+    "not sure" scan before it), so the earlier of the two is the check the
+    service was first planned for. It is the earliest day a scan may answer
+    Pregnant or Not sure: before it no scan can see a pregnancy, and the
+    planned check is itself the next look.
+
+    None for a legacy row with no planned check: a pregnant result has no
+    planned check to wait for there, as before breeding-04.
+    """
+    if br.ultrasound_date is None:
+        return None
+    return min(br.ultrasound_date, planned_ultrasound_date(br.breeding_date))
+
+
+def latest_recheck_date(breeding_date: date) -> date:
+    """The last day a pregnancy recheck may be planned for (breeding-04)."""
+    return breeding_date + timedelta(days=RECHECK_LATEST_GESTATION_DAY)
+
+
+def default_recheck_date(breeding_date: date, scan_date: date) -> date:
+    """RECHECK_DEFAULT_DAYS after the scan that could not tell, capped at
+    latest_recheck_date (breeding-04)."""
+    return min(scan_date + timedelta(days=RECHECK_DEFAULT_DAYS), latest_recheck_date(breeding_date))
+
+
+async def schedule_recheck(
+    db: AsyncSession,
+    br: BreedingRecord,
+    *,
+    scan_date: date,
+    recheck_on: date | None,
+    reason: str | None,
+    actor_id: int | None,
+) -> BreedingRecord:
+    """A pregnancy check that could not tell (breeding-04): check again later.
+
+    The service stays PENDING — "not sure" is neither a conception nor a
+    failure, so nothing reaches the cull streak, the heat-cycle count or the
+    doe's pen. The current pregnancy-check duty closes DONE (the scan was
+    done), attributed to the actor; a new one is created on ``recheck_on``
+    (default RECHECK_DEFAULT_DAYS after the scan, never after gestation day
+    RECHECK_LATEST_GESTATION_DAY), and the record's planned check date moves
+    to it. A pregnant result is still accepted from the service's first
+    planned check (first_planned_check_date), so a pregnancy seen before the
+    recheck day is recorded on the day it was seen. The return-to-heat watch
+    stays open: it is answered by the eventual result. A RECHECK_SCHEDULED
+    audit row keeps the planned date it replaced, the duties it closed and
+    the reason.
+
+    "Not sure" is an answer to the planned check or a later scan: a scan
+    dated before the first planned check is refused (RecheckDateError, 422),
+    so the day-32 check is never closed unperformed and no recheck falls on
+    or before it. A scan dated on or after day RECHECK_LATEST_GESTATION_DAY
+    is refused too: by then a scan can tell.
+
+    A scan date that is not after the last recheck's scan is refused (409):
+    it is a replay of a recorded "not sure" (a double submit), or an older
+    observation entered after a newer one.
+
+    The caller holds the doe's and the breeding row's FOR UPDATE locks
+    (animal → breeding → task is the canonical lock order).
+    """
+    if br.outcome != BreedingOutcome.PENDING.value:
+        raise ValueError(
+            "Only a service still waiting for its pregnancy check can be checked again"
+        )
+    doe = await _load_doe(db, br)
+    if doe.status != AnimalStatus.ACTIVE.value:
+        raise ValueError(
+            f"{doe.tag_number} is {doe.status.lower()} — cannot plan another pregnancy check"
+        )
+    latest = latest_recheck_date(br.breeding_date)
+    first_check = first_planned_check_date(br) or planned_ultrasound_date(br.breeding_date)
+    if scan_date < br.breeding_date:
+        raise RecheckDateError("The scan date cannot be before the breeding date")
+    if scan_date < first_check:
+        # Before the first planned check no scan can see a pregnancy, and that
+        # check is already the "check again": a "not sure" now would close it
+        # unperformed and plan a check on a day no scan can tell, from which a
+        # pregnant result would then be accepted. A doe seen back in heat is
+        # recorded as not pregnant instead.
+        raise RecheckDateError(
+            f"The pregnancy check is planned for {first_check.isoformat()} (day "
+            f"{(first_check - br.breeding_date).days} after the service); a scan "
+            "before it cannot be recorded as not sure — wait for that check"
+        )
+    if scan_date >= latest:
+        raise RecheckDateError(
+            f"A pregnancy check can be planned again only until day "
+            f"{RECHECK_LATEST_GESTATION_DAY} after the service ({latest.isoformat()}); "
+            "by then a scan can tell — record pregnant or not pregnant"
+        )
+    target = (
+        recheck_on if recheck_on is not None else default_recheck_date(br.breeding_date, scan_date)
+    )
+    if target <= scan_date:
+        raise RecheckDateError("The next pregnancy check must come after the scan date")
+    if target > latest:
+        raise RecheckDateError(
+            f"Check again no later than {latest.isoformat()} (day "
+            f"{RECHECK_LATEST_GESTATION_DAY} after the service)"
+        )
+    last_scan = await db.scalar(
+        select(func.max(BreedingRecordAudit.evidence_date)).where(
+            BreedingRecordAudit.farm_id == br.farm_id,
+            BreedingRecordAudit.breeding_record_id == br.id,
+            BreedingRecordAudit.action == BreedingAuditAction.RECHECK_SCHEDULED.value,
+        )
+    )
+    if last_scan is not None and scan_date <= last_scan:
+        raise ValueError(
+            f"A recheck was already planned after a scan on {last_scan.isoformat()} — "
+            "record the next check's result, dated after it"
+        )
+
+    closed_task_ids: list[int] = []
+    # Locked + re-checked like record_ultrasound_result: a concurrently
+    # committed close of the duty must survive.
+    for task in await _pending_tasks_for(
+        db,
+        br.farm_id,
+        for_update=True,
+        breeding_record_id=br.id,
+        category=TaskCategory.ULTRASOUND.value,
+    ):
+        if task.status == TaskStatus.PENDING.value:
+            task.status = TaskStatus.DONE.value
+            task.completed_by_id = actor_id
+            task.completed_at = utcnow()
+            _clear_task_rejection(task)
+            closed_task_ids.append(task.id)
+    previous_check = br.ultrasound_date
+    br.ultrasound_date = target
+    await _add_task(
+        db,
+        br.farm_id,
+        _fit_generated_title(
+            "Pregnancy check again: ",
+            doe.tag_number,
+            f" (bred {br.breeding_date.strftime('%d-%m')}; last scan not sure)",
+        ),
+        target,
+        TaskCategory.ULTRASOUND,
+        animal_id=doe.id,
+        breeding_record_id=br.id,
+        title_key="pregnancy_recheck",
+        title_args={
+            "tag": doe.tag_number,
+            "breeding_date": br.breeding_date.isoformat(),
+            "due_date": target.isoformat(),
+        },
+    )
+    clean_reason = (reason or "").strip() or None
+    db.add(
+        BreedingRecordAudit(
+            farm_id=br.farm_id,
+            breeding_record_id=br.id,
+            action=BreedingAuditAction.RECHECK_SCHEDULED.value,
+            from_outcome=BreedingOutcome.PENDING.value,
+            to_outcome=BreedingOutcome.PENDING.value,
+            previous_values={
+                "ultrasound_date": (
+                    previous_check.isoformat() if previous_check is not None else None
+                ),
+                "closed_task_ids": sorted(closed_task_ids),
+            },
+            evidence_date=scan_date,
+            recheck_on=target,
+            reason=clean_reason,
+            actor_id=actor_id,
+        )
+    )
     await db.flush()
     return br
 
@@ -1681,11 +2309,28 @@ async def mark_aborted(
     if br.ultrasound_result_date is not None and loss_date < br.ultrasound_result_date:
         raise ValueError("Pregnancy loss date cannot be before pregnancy confirmation")
     max_gestation = GOAT_PROFILE.max_gestation_days
-    if loss_date > br.breeding_date + timedelta(days=max_gestation) and not (
+    # breeding-fu-01: a loss is accepted for as long as a kidding is. An
+    # estimated service date (a seller's "six months pregnant") can be months
+    # off, so record_kidding anchors such a pregnancy on its confirmation, the
+    # day the farm did observe; its loss window ends on the same day,
+    # confirmation + max gestation (ck_breeding_loss_within_max_gestation
+    # holds the same line). A farm service keeps its service date + max
+    # gestation.
+    loss_anchor = br.breeding_date
+    anchored_on_confirmation = False
+    if br.service_date_estimated and br.ultrasound_result_date is not None:
+        loss_anchor = br.ultrasound_result_date
+        anchored_on_confirmation = True
+    if loss_date > loss_anchor + timedelta(days=max_gestation) and not (
         allow_late_administrative_close
     ):
         raise ValueError(
             f"Pregnancy loss date cannot be after the maximum {max_gestation}-day gestation window"
+            + (
+                " from the pregnancy's confirmation (its service date is an estimate)"
+                if anchored_on_confirmation
+                else ""
+            )
         )
     clean_notes = (loss_notes or "").strip() or None
     if clean_notes is not None and len(clean_notes) > 4_000:

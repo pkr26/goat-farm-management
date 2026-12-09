@@ -40,7 +40,7 @@ from sqlalchemy.exc import DBAPIError, OperationalError
 from app.db import get_sessionmaker
 from app.services.young_stock import COHORT_CATCH_UP_DAYS
 
-from .conftest import owner_with_farm
+from .conftest import database_direct_url, owner_with_farm
 from .test_cadence import (
     age_farm_creation,
     freeze_business_date,
@@ -675,9 +675,13 @@ async def test_a_kid_excluded_from_its_kids_round_is_labelled_by_the_round_still
     assert (fmd.programme, fmd.first_dose_on, fmd.add_to) == ("FMD", date(2026, 7, 20), None)
     assert fmd.next_round == script["NextHerdRound"](date(2027, 3, 1), "fmd_vaccination_round")
     rows = _section(printed, script["SECTION_FIRST_DOSES"])
+    # health-fu-05 D1: the line also names the kids' round's hold, so the
+    # herd round that still asks is not worked before the vet decides.
     assert (
         'tag="EXCL" bucket=FEMALE_KIDS programme="PPR" first_dose=2026-07-20 age_months=7 '
-        'round="November 2026" series=ppr_vaccination_round'
+        'round="November 2026" series=ppr_vaccination_round excluded_from="November 2026" '
+        "excluded_series=young_stock_first_dose_round "
+        'excluded_reason="Lame on the day, vet to see"'
     ) in rows
     assert (
         'tag="EXCL" bucket=FEMALE_KIDS programme="Enterotoxaemia (ET)" first_dose=2026-08-20 '
@@ -969,7 +973,8 @@ def test_the_go_live_checklist_names_the_repair_and_the_report() -> None:
     flat = _squash(checklist)
     repair = _commands(checklist, "repair_round_quarantine_targets.py")
     report = _commands(checklist, "report_vaccination_gaps.py")
-    assert ["--farm-id", "7"] in repair
+    # health-fu-05 R12: the dry-run the owner consents from names the animals.
+    assert ["--farm-id", "7", "--verbose"] in repair
     assert ["--farm-id", "7", "--apply"] in repair
     assert report == [["--farm-id", "7"]]
     parse_repair = runpy.run_path(_REPAIR, run_name="hfu_06_repair_args")["_parse_args"]
@@ -1065,11 +1070,11 @@ async def test_an_animal_excluded_on_purpose_or_an_adult_is_not_offered_a_kids_r
     assert _section(printed, script["SECTION_MISSED"]) == [
         'tag="GROW-POX" bucket=MALE_KIDS programme="FMD" first_dose=2026-05-10 age_months=9 '
         "next_herd_round=2027-03-01 series=fmd_vaccination_round "
-        'excluded_from="November 2026" series=goat_pox_round '
+        'excluded_from="November 2026" excluded_series=goat_pox_round '
         'excluded_reason="Lame on the day, vet to see" excluded_vaccine="Goat Pox"',
         'tag="GROW-POX" bucket=MALE_KIDS programme="Goat Pox" first_dose=2026-05-10 '
         "age_months=9 next_herd_round=2027-11-01 series=goat_pox_round "
-        'excluded_from="November 2026" series=goat_pox_round '
+        'excluded_from="November 2026" excluded_series=goat_pox_round '
         'excluded_reason="Lame on the day, vet to see"',
         'tag="GROW-POX" bucket=MALE_KIDS programme="Enterotoxaemia (ET)" first_dose=2026-06-10 '
         "age_months=9 next_herd_round=2027-05-01 series=et_hs_premonsoon_round "
@@ -1082,8 +1087,8 @@ async def test_an_animal_excluded_on_purpose_or_an_adult_is_not_offered_a_kids_r
         "next_herd_round=2027-03-01 series=fmd_vaccination_round adult",
         'tag="DOE-POX" bucket=FOUNDATION programme="Goat Pox" first_dose=2023-04-15 '
         "age_months=46 next_herd_round=2027-11-01 series=goat_pox_round "
-        'excluded_from="November 2026" series=goat_pox_round excluded_reason="Late pregnancy" '
-        "adult",
+        'excluded_from="November 2026" excluded_series=goat_pox_round '
+        'excluded_reason="Late pregnancy" adult',
         'tag="DOE-POX" bucket=FOUNDATION programme="Enterotoxaemia (ET)" first_dose=2023-05-15 '
         "age_months=46 next_herd_round=2027-05-01 series=et_hs_premonsoon_round adult",
     ]
@@ -1161,7 +1166,7 @@ async def test_a_booster_line_excluded_from_an_open_round_offers_no_round_to_add
     assert (
         'tag="DOE-LATE" bucket=FOUNDATION programme="Goat Pox" dose=2026-06-20 '
         "booster=2026-07-15 age_months=46 round=none next_herd_round=2027-11-01 "
-        'series=goat_pox_round excluded_from="November 2026" series=goat_pox_round '
+        'series=goat_pox_round excluded_from="November 2026" excluded_series=goat_pox_round '
         'excluded_reason="Late pregnancy" adult'
     ) in _section(printed, script["SECTION_BOOSTERS"])
     boosters = {item.animal_id: item for item in gaps.boosters}
@@ -1244,7 +1249,7 @@ async def test_an_exclusion_outlives_the_round_it_lets_close_until_the_catch_up_
     rows = [row for row in _section(printed, script["SECTION_MISSED"]) if "GROW-POX" in row]
     (fmd_row,) = [row for row in rows if 'programme="FMD"' in row]
     assert fmd_row.endswith(
-        'excluded_from="November 2026" series=goat_pox_round '
+        'excluded_from="November 2026" excluded_series=goat_pox_round '
         'excluded_reason="Lame on the day, vet to see" excluded_vaccine="Goat Pox"'
     ), fmd_row
     (pox_row,) = [row for row in rows if 'programme="Goat Pox"' in row]
@@ -1310,13 +1315,14 @@ async def test_booster_lines_name_an_exclusion_that_closed_its_round(
     ]
     assert " round=none " in booster_row and "add_to=" not in booster_row
     assert (
-        f'excluded_from="November 2026" series={BOOSTER} excluded_reason="Sick on the day"'
+        f'excluded_from="November 2026" excluded_series={BOOSTER} excluded_reason="Sick on the day"'
     ) in booster_row
     (past_row,) = [
         row for row in _section(printed, script["SECTION_PAST_BOOSTERS"]) if "GROW-OLD" in row
     ]
     assert past_row.endswith(
-        'excluded_from="November 2026" series=goat_pox_round excluded_reason="Off feed, vet to see"'
+        'excluded_from="November 2026" excluded_series=goat_pox_round '
+        'excluded_reason="Off feed, vet to see"'
     ), past_row
 
 
@@ -1365,10 +1371,11 @@ async def test_a_single_dose_past_the_booster_rounds_is_listed_in_section_four(
     gaps, printed = await _report(script, farm_id)
 
     assert await _fingerprint() == before
-    assert "  4. Single doses past the booster rounds: 3 (adults: 1)" in printed
+    # health-fu-05 R16: the header counts the adults' doses (DOE-PAST's FMD).
+    assert "  4. Single doses past the booster rounds: 3 (adult doses: 1)" in printed
     rows = _section(printed, "4. Single doses past the booster rounds")
     assert rows[:2] == [
-        'tag="BUCK-NODOB" bucket=FOUNDATION programme="FMD" dose=2026-03-02 booster=2026-03-27 '
+        'tag="BUCK-NODOB" bucket=MALE_KIDS programme="FMD" dose=2026-03-02 booster=2026-03-27 '
         "age_months=unknown next_herd_round=2027-03-01 series=fmd_vaccination_round age_unknown",
         'tag="GROW-PAST" bucket=MALE_KIDS programme="Enterotoxaemia (ET)" dose=2026-05-05 '
         "booster=2026-05-30 age_months=10 next_herd_round=2027-05-01 "
@@ -1455,7 +1462,7 @@ async def test_a_lone_dose_with_no_birth_date_is_flagged_and_counted_with_the_ad
     gaps, printed = await _report(script, farm_id)
 
     assert _section(printed, script["SECTION_BOOSTERS"]) == [
-        'tag="BUCK-NODOB" bucket=FOUNDATION programme="FMD" dose=2026-09-01 '
+        'tag="BUCK-NODOB" bucket=MALE_KIDS programme="FMD" dose=2026-09-01 '
         'booster=2026-09-26 age_months=unknown round="November 2026" age_unknown'
     ]
     (booster,) = gaps.boosters
@@ -1501,7 +1508,11 @@ async def test_each_farm_is_read_in_one_repeatable_read_snapshot(
 
 
 def test_a_missing_database_says_the_report_did_not_start(tmp_path: Path) -> None:
-    missing = "postgresql+asyncpg://localhost:5432/goatfarm_hfu15_absent_database_test"
+    # The suite's own server (MUTATION_TEST_ADMIN_URL), so the refusal is the
+    # missing database, not a refused connection to a host the run does not use.
+    missing = database_direct_url("goatfarm_hfu15_absent_database_test").replace(
+        "postgresql://", "postgresql+asyncpg://", 1
+    )
     env = {
         **os.environ,
         "GOATFARM_DATABASE_URL": missing,

@@ -318,7 +318,17 @@ async def test_the_et_tetanus_duty_keeps_the_animal_and_marks_it(
     assert without.status_code == 409, without.text
     assert without.json()["code"] == "STALE_STATE_CONFLICT"
     assert await task_status(duty.id) == "PENDING"
-    exact = await record_batch_duty(client, s, duty, [first, second, third])
+    # health-fu-03: B9-0001 had ET through the round today, so the batch's
+    # ET + Tetanus is a second ET dose within 14 days: recorded only on the
+    # vet's word (the review's mark already said to ask the vet).
+    repeat = await record_batch_duty(client, s, duty, [first, second, third])
+    assert repeat.status_code == 409, repeat.text
+    assert repeat.json()["reason"] == "ET_REPEAT"
+    assert repeat.json()["params"]["tags"] == [s.tags[first]]
+    assert await task_status(duty.id) == "PENDING"
+    exact = await record_batch_duty(
+        client, s, duty, [first, second, third], et_repeat_acknowledged=True
+    )
     assert exact.status_code == 201, exact.text
     assert await task_status(duty.id) == "DONE"
 

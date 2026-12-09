@@ -46,11 +46,25 @@ MAX_NEXT_DUE_DAYS = 3650
 # hfu-16: given_before_purchase records the seller's dose of one animal, dated
 # before its purchase date. The rest of the record is the seller's business:
 # it books no farm expense (a cost would land in the ledger before the farm
-# owned the animal), sets no withdrawal, completes no duty and reports no
-# scheduled disease, and a pen or batch has no shared seller's card.
+# owned the animal), completes no duty and reports no scheduled disease, and a
+# pen or batch has no shared seller's card. health-fu-04: it does carry the
+# withdrawal date on the seller's card. One that runs past the purchase holds
+# the sale and cull through the existing guards (api/animals.py,
+# api/finance.py read max(withdrawal_until)); an earlier one never matches a
+# sale date, which cannot predate the purchase.
 GIVEN_BEFORE_PURCHASE_SCOPE_DETAIL = (
     "given_before_purchase applies only to an unlinked vaccine or deworming record for "
-    "one animal, with no cost or withdrawal"
+    "one animal, with no cost or suspected scheduled disease"
+)
+# health-fu-04: the record route (api/health.py _record_event_mutation)
+# refuses the flag unless the animal has a purchase date and the dose is dated
+# before it. A farm-born animal has no seller, and a dose dated on or after
+# the purchase is the farm's own: ticked by mistake, it would have been saved
+# without the farm's withdrawal date. A seller's dose on the purchase day
+# needs no flag (chronology accepts it). Byte-pinned for the frontend
+# (server-error-phrases.ts).
+GIVEN_BEFORE_PURCHASE_DATE_DETAIL = (
+    "given_before_purchase applies only to a bought animal's dose dated before its purchase date"
 )
 
 
@@ -140,6 +154,27 @@ class RoundAskOut(BaseModel):
     combined: bool = False
 
 
+class PregnancyNoteOut(BaseModel):
+    """health-fu-03: a pregnant doe on a dosing list, and what to watch.
+
+    kind NO_BENZIMIDAZOLE: a deworming list (the quarantine's day-4 duty, a
+    herd deworming round) and the doe is below gestation day 45 on the dose
+    day: no albendazole. LIVE_VACCINE: the quarantine's day-10 PPR or day-30
+    Goat Pox, at any gestation day: ask the vet first. PRE_KIDDING_ET: a list
+    giving ET (the quarantine's day-20 ET + Tetanus, a herd round's ET), and
+    her pre-kidding ET + TT duty is PENDING and due on due_date, within 14
+    days of the dose day (or overdue): one ET dose, recorded once. Nobody is
+    left off the list; the vet decides.
+    """
+
+    animal_id: int
+    animal_tag: str
+    # On the dose day (the review's event date, or the farm's today).
+    gestation_day: int
+    kind: Literal["NO_BENZIMIDAZOLE", "LIVE_VACCINE", "PRE_KIDDING_ET"]
+    due_date: dt.date | None = None
+
+
 class HealthRoundTargetOut(BaseModel):
     animal_id: int
     animal_tag: str
@@ -161,6 +196,12 @@ class HealthRoundTargetOut(BaseModel):
     # records it (credit_open_rounds then covers the other): give it once.
     # Empty for an excluded target and on a closed (DONE/SKIPPED) round.
     also_asked_by: list[RoundAskOut] = Field(default_factory=list)
+    # health-fu-03: on an open herd round, a target doe that still needs a
+    # dose here (not excluded, not covered): below gestation day 45 today on
+    # a deworming round (NO_BENZIMIDAZOLE), or with her pre-kidding ET + TT
+    # pending within 14 days on a round giving ET (PRE_KIDDING_ET). Empty
+    # otherwise.
+    pregnancy_notes: list[PregnancyNoteOut] = Field(default_factory=list)
 
 
 class HealthRoundOut(BaseModel):
@@ -244,6 +285,10 @@ class HealthAnimalOptionOut(BaseModel):
     # needs quarantine_acknowledged (an animal entered straight into
     # QUARANTINE without a batch has no protocol and is false here).
     in_batch_quarantine: bool = False
+    # health-fu-04: the date the farm bought the animal (null for one born on
+    # the farm). The health form offers "Given before this animal was bought"
+    # only for a dose dated before it, as the record route accepts the flag.
+    purchase_date: dt.date | None = None
 
 
 class HealthAnimalOptionListOut(BaseModel):
@@ -308,6 +353,12 @@ class HealthBulkTargetIn(StrictInputModel):
     # Nothing then drops out of a next review, so it is one whole set (no
     # allow_partial): in sets, every review would list the same first 250.
     include_same_day_repeats: StrictBool = False
+    # health-fu-03, a linked duty's review only: the date the record will
+    # carry (the form's date box). A batch duty's review then leaves out, or
+    # marks, only the doses dated up to it (the record route reads the same
+    # window), and the pregnancy marks are read on it. Omitted: the farm's
+    # today.
+    event_date: PastOrTodayDate | None = None
 
     @model_validator(mode="after")
     def _one_target(self) -> "HealthBulkTargetIn":
@@ -340,6 +391,8 @@ class HealthBulkTargetIn(StrictInputModel):
             raise ValueError(
                 "allow_partial requires a linked herd duty, or repeat_check for a bucket review"
             )
+        if self.event_date is not None and self.task_id is None:
+            raise ValueError("event_date applies only to a linked duty's review")
         return self
 
 
@@ -352,6 +405,56 @@ class AlreadyDosedOut(BaseModel):
     # The latest such dose, on or after the purchase date.
     date: dt.date
     left_out: bool
+
+
+class RecentDoseOut(BaseModel):
+    """health-fu-02: a pen-set review's animal that already has the product
+    recorded (same type) within 7 days of the review's date, before or after
+    it."""
+
+    animal_id: int
+    # The latest such dose, and the product name as it was recorded.
+    date: dt.date
+    product_name: str
+
+
+class SameDayOtherProductOut(BaseModel):
+    """health-fu-02: a pen-set review's animal with another product of the
+    same type recorded on the review's date (set 2 typed another way)."""
+
+    animal_id: int
+    product_name: str
+
+
+# health-fu-03: an ET repeat is either ordered by the vet or already given
+# without the vet's order, never both (HealthEventIn).
+ET_REPEAT_BOTH_ANSWERS_DETAIL = (
+    "Choose one: et_repeat_acknowledged (the vet ordered another ET dose) or "
+    "et_repeat_already_given (it was given without the vet's order)"
+)
+
+
+class EtDoseOut(BaseModel):
+    """health-fu-03: a listed animal with an ET-giving dose (the herd's ET or
+    the pre-kidding ET + TT) within 14 days of the review's date, before or
+    after it (the dose nearest that date). A record giving ET then needs
+    et_repeat_acknowledged (the vet ordered another dose) or
+    et_repeat_already_given (it was given without the vet's order)."""
+
+    animal_id: int
+    animal_tag: str
+    date: dt.date
+
+
+class EtRepeatCheckOut(BaseModel):
+    """health-fu-03: GET /api/health/events/et-repeat-check, for a one-animal
+    vaccine record before it is saved (and before the dose is given): the
+    ET dose the record route would refuse it for (ET_REPEAT), or an empty
+    list. The form then shows the mark and asks whether the vet ordered
+    another dose or it was already given."""
+
+    gives_et: bool
+    recent_et_doses: list[EtDoseOut] = []
 
 
 class HealthBulkTargetPreviewOut(BaseModel):
@@ -394,6 +497,28 @@ class HealthBulkTargetPreviewOut(BaseModel):
     # and the writer accepts the set without them. left_out false: the
     # ET + Tetanus duty keeps them listed for its tetanus (ask the vet).
     already_dosed: list[AlreadyDosedOut] = []
+    # health-fu-02, set by a review with repeat_check (and not
+    # include_same_day_repeats), for the animals it lists (animal-id order):
+    # those with the same type and product recorded within 7 days of its
+    # date, before or after it (each one's latest such dose), and those with
+    # another product of the same type recorded on its date (one row per
+    # animal and product).
+    # The first needs recent_dose_acknowledged on the write; the second is
+    # only reported.
+    recent_doses: list[RecentDoseOut] = []
+    same_day_other_products: list[SameDayOtherProductOut] = []
+    # health-fu-03, set by a linked batch protocol duty's review and a herd
+    # deworming or ET round's pen review: the listed does with an open pregnancy
+    # on the dose day that the list's doses concern (PregnancyNoteOut), in
+    # listed order. Nobody is left out for it: the vet decides.
+    pregnancy_notes: list[PregnancyNoteOut] = []
+    # health-fu-03, set by a review whose record gives ET (a herd round's ET
+    # component, the quarantine's ET + Tetanus duty, a pen-set review of a
+    # vaccine whose product names ET): the listed animals with an ET dose
+    # within 14 days of its date, in listed order. The record then needs
+    # et_repeat_acknowledged or et_repeat_already_given; the client asks
+    # which before dosing.
+    recent_et_doses: list[EtDoseOut] = []
 
 
 class MovementRestrictionActionOut(BaseModel):
@@ -513,6 +638,13 @@ class HealthEventIn(StrictInputModel):
     # a target animal already has that product recorded for the same type and
     # date, unless this says it is a real second dose the same day.
     same_day_repeat_acknowledged: StrictBool = False
+    # health-fu-02: an unlinked bucket write naming a product is refused (409)
+    # when a target animal has that product recorded for the same type within
+    # 7 days of the event date (before or after it), unless this says the vet
+    # ordered the repeat (or the next dose of a course).
+    # same_day_repeat_acknowledged (a vet-ordered second dose the same day)
+    # covers it too.
+    recent_dose_acknowledged: StrictBool = False
     # hfu-16: a VACCINE or DEWORMING next_due_date closer to the dose than the
     # programme's earliest booster ask (its booster interval less the cohort
     # lead, at least 14 days) is refused (409) unless this says the vet really
@@ -521,8 +653,21 @@ class HealthEventIn(StrictInputModel):
     # hfu-16: the dose was given by the seller before this animal was bought
     # (the seller's card or the vet confirms it). The record may then predate
     # the animal's purchase date (never its birth date) and counts as a
-    # normal dose everywhere. See GIVEN_BEFORE_PURCHASE_SCOPE_DETAIL.
+    # normal dose everywhere. See GIVEN_BEFORE_PURCHASE_SCOPE_DETAIL and
+    # (health-fu-04: a bought animal, a dose dated before its purchase)
+    # GIVEN_BEFORE_PURCHASE_DATE_DETAIL.
     given_before_purchase: StrictBool = False
+    # health-fu-03: a VACCINE record giving ET (Enterotoxaemia (ET) or the
+    # pre-kidding ET + TT) is refused (409, reason ET_REPEAT) when a target
+    # animal has an ET-giving dose dated within 14 days of the event date,
+    # before or after it, unless this says the vet ordered another dose.
+    et_repeat_acknowledged: StrictBool = False
+    # health-fu-03 (the honest other answer to that refusal): the dose was
+    # already given, though no vet ordered another. The record is saved as
+    # given, and each such animal gets a HEALTH_CHECK duty for the vet
+    # (title_key et_repeat_vet_check, routed to the VET role) naming both
+    # dates. Not with et_repeat_acknowledged.
+    et_repeat_already_given: StrictBool = False
 
     @model_validator(mode="after")
     def _scope_target_present(self) -> "HealthEventIn":
@@ -531,10 +676,11 @@ class HealthEventIn(StrictInputModel):
             or self.type not in ("VACCINE", "DEWORMING")
             or self.task_id is not None
             or self.cost is not None
-            or self.withdrawal_until is not None
             or self.suspected_scheduled_disease
         ):
             raise ValueError(GIVEN_BEFORE_PURCHASE_SCOPE_DETAIL)
+        if self.et_repeat_acknowledged and self.et_repeat_already_given:
+            raise ValueError(ET_REPEAT_BOTH_ANSWERS_DETAIL)
         if self.scope == "animal" and self.animal_id is None:
             raise ValueError("animal_id is required for animal scope")
         if self.scope == "bucket" and self.bucket is None:

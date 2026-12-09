@@ -31,6 +31,8 @@ FRONTEND_DESTINATION_BUCKETS = {
     "move_to_resting": Bucket.RESTING.value,
     "wean_kids": Bucket.RESTING.value,
     "quarantine_release": Bucket.FOUNDATION.value,
+    # animals-01: a male batch's release duty.
+    "quarantine_release_males": Bucket.MALE_KIDS.value,
 }
 
 

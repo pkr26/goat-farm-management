@@ -283,7 +283,14 @@ one-off steps run in this order; the farm side is the
    purpose (`excluded_from=`, with the reason; the round still open, or closed and due
    on or after this month's catch-up window start), nor a kids' round that would also
    ask it for a vaccine it was so excluded from (`excluded_vaccine=`), nor for an
-   adult's missing first dose.
+   adult's missing first dose. A first dose's line names such a hold too when the round
+   that asks is another one (a herd round still listing a kid whose kids' round left it
+   out for the vet): ask the vet before the crew works that round, and if the hold
+   stands, exclude the animal there too, after recording through the round any of its
+   other vaccines the vet still wants given. The
+   excluding round's series is `excluded_series=`; an `excluded_reason=` ending
+   "repair, approved by the farm owner)" was recorded by the repair (step 3), not by the
+   vet.
    Name the farm with `--farm-id` (repeatable), or use `--all-farms`. Run it again after
    the owner has recorded or added what it listed, and act on any new line.
 
@@ -300,7 +307,8 @@ SMS digest shows. Before anyone works such a round:
 
 1. Run the dry-run for the farm. It writes nothing. In the production topology, borrow
    the one-shot `migrate` service (`--verbose` adds, under each round's line, the tags of
-   the animals each pass would credit or exclude):
+   the animals each pass would credit or exclude, each credit with its vaccine and the
+   date of the dose it counts):
 
    ```bash
    docker compose --env-file /secure/goatfarm.production.env \
@@ -331,7 +339,11 @@ SMS digest shows. Before anyone works such a round:
      or Goat Pox, excluding the arrivals is safe: their protocol gives the priming dose
      and the young-stock booster rounds ask for the booster after release. Dosing them
      through the round after release, on or after the booster date on the animal's
-     vaccination schedule, is also fine.
+     vaccination schedule, is also fine. Arrival kids under 4 months were left out of the
+     ET + HS round by the age gate: they get ET from the kids' rounds and HS at the next
+     May round ([Clinical sign-off](clinical-signoff.md#q5-hs-and-ccpp-for-kids), Q5).
+     The repair's other passes (credit, departures, the age gate, the title) still run on
+     a manual round; only its arrivals are left listed for this decision.
    - `departed_added_by_hand=`: the round lists an animal that has left the herd but was
      added with a reason (by hand or at a batch release), which the repair never
      excludes. On a line with `departed_added_by_hand=`, exclude each of those animals
@@ -346,6 +358,229 @@ SMS digest shows. Before anyone works such a round:
 
 Name the farm with `--farm-id` (repeatable). Use `--all-farms` only when the owner of
 every farm on the database has agreed.
+
+### Bought males released into Foundation, and goats stranded in Quarantine
+
+From this release the day-45 quarantine release moves a bought male to `MALE_KIDS` and a
+bought female to `FOUNDATION` (UI decision 7), and the release duty of a male batch names
+Male kids. Migration `c2e4a6b8d0f1` re-titles the still-pending release duties of male
+batches; it moves no animal. Two read-only queries list the animals the owner moves by
+hand after the rollout (`docker compose ... exec db psql ...`, or any read-only session):
+
+1. **Bought males the old release put among the doelings.** One may be a planned
+   breeding buck, so nothing moves them automatically. The owner moves each one on its
+   profile: to Male kids (the new manual `FOUNDATION -> MALE_KIDS` move) for fattening, or
+   to Breeding once it meets the sire gate (12 months, 25 kg).
+
+   ```sql
+   SELECT a.farm_id, a.id, a.tag_number, a.purchase_batch_id, a.purchase_date
+   FROM animals a
+   WHERE a.status = 'ACTIVE' AND a.sex = 'M' AND a.current_bucket = 'FOUNDATION'
+     AND a.purchase_batch_id IS NOT NULL
+   ORDER BY a.farm_id, a.purchase_batch_id, a.tag_number;
+   ```
+
+   From this release no male newly enters `FOUNDATION` (the server refuses it on import,
+   on a hand move and on a history override), but the males already there stay until they
+   are moved, so `ck_animals_bucket_sex` does not take `FOUNDATION` yet. Drop the
+   `a.purchase_batch_id IS NOT NULL` line to list every male still there, imports
+   included; when it returns no rows on every farm, a later revision can add
+   `FOUNDATION` to the constraint.
+
+2. **Goats the old Add animal dialog stranded in Quarantine.** A historical import owns
+   no purchase batch, so no protocol or release duty runs for it; a born-on-farm import
+   defaulted there. The right pen cannot be inferred, so the owner moves each one on its
+   profile: males to Male kids; adult does, and any doe that may be pregnant, to
+   Foundation; Female kids only for a weaned doeling (the new manual
+   `QUARANTINE -> MALE_KIDS` / `QUARANTINE -> FEMALE_KIDS` moves serve only animals with
+   no batch). Female kids is the growing doelings' pen: its ration is not a pregnant or
+   nursing doe's, and its acidifier check assumes nobody there is pregnant. A doe known
+   to be in kid is recorded from Breeding › Record a pregnancy once she is in Foundation,
+   which moves her to her pregnancy pen.
+
+   ```sql
+   SELECT farm_id, id, tag_number, sex, source
+   FROM animals
+   WHERE status = 'ACTIVE' AND current_bucket = 'QUARANTINE' AND purchase_batch_id IS NULL
+   ORDER BY farm_id, tag_number;
+   ```
+
+   A kid born in quarantine to a bought doe is listed too: leave it, it leaves with her
+   batch's release (the move is refused while that release is pending). Goats an earlier
+   onboarding pushed through "New purchase"
+   as one-head batches dated in the past are listed by
+   `SELECT id, farm_id, date, created_at FROM purchase_batches WHERE count = 1 AND
+   created_at::date - date > 45;`. No clean repair exists for them yet (a batch void is
+   planned); while the farm's data is still pre-production, re-create them through "Already
+   on the farm – bought earlier".
+
+### Batches in quarantine with no release duty
+
+A purchase batch's goats leave quarantine only through the batch's day-45 release duty
+(an owner's history override works only while none of the batch's protocol duties has
+been worked). A goat in quarantine whose batch has no pending release can therefore
+neither be moved out, nor recorded pregnant, nor kid there in the app. Normal use cannot
+produce this: every new batch gets its release, and the release cannot be skipped while
+goats remain in quarantine. Legacy data, or a release closed by hand in the database,
+can. Before go-live, list such batches with this read-only query
+(`docker compose ... exec db psql ...`, or any read-only session):
+
+```sql
+SELECT a.farm_id, a.purchase_batch_id, count(*) AS goats_in_quarantine,
+       string_agg(a.tag_number, ', ' ORDER BY a.tag_number) AS tags
+FROM animals a
+WHERE a.status = 'ACTIVE' AND a.current_bucket = 'QUARANTINE'
+  AND a.purchase_batch_id IS NOT NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM tasks t
+    WHERE t.farm_id = a.farm_id AND t.purchase_batch_id = a.purchase_batch_id
+      AND t.category = 'BUCKET_MOVE' AND t.auto_generated AND t.status = 'PENDING'
+  )
+GROUP BY a.farm_id, a.purchase_batch_id
+ORDER BY a.farm_id, a.purchase_batch_id;
+```
+
+It should return no rows. Give any it lists to the farm owner, batch by batch with its
+tags: there is no in-app repair for them yet, so each needs a data fix agreed with the
+owner before the farm relies on those goats' records. Kids born in quarantine to such a
+batch's does are stuck with them, though the query does not list them (they carry no
+batch of their own).
+
+### Recurring cleaning duties waiting on verification
+
+From this release a recurring duty's next occurrence is created when an occurrence is
+first completed or skipped, for every category (duties-01). A recurring `CLEANING`
+duty used to get its next occurrence only when a supervisor verified the previous one,
+dated from the verification day, so a series whose latest occurrence still awaits
+verification has no pending duty: the cleaner's board shows nothing for it. Migration
+`d6a8c0e2f4b7` gives each such series (latest occurrence `DONE` in `CLEANING`, linked to
+no animal or to an active one) one pending occurrence, due `recur_days` after the farm
+day the work was done but never before the farm's today, so the rollout sends no burst
+of overdue SMS. Cleanings already missed are not recreated. Its downgrade deliberately
+leaves these occurrences in place: the previous release treats them as the series' live
+occurrence.
+
+Rehearse on a restored copy before the rollout and record the count (any read-only
+session); the upgrade inserts this many rows:
+
+```sql
+WITH farm_zone AS (
+    SELECT f.id AS farm_id,
+           COALESCE((SELECT z.name FROM pg_timezone_names z WHERE z.name = f.timezone LIMIT 1),
+                    'Asia/Kolkata') AS tz
+    FROM farms f
+),
+latest AS (
+    SELECT DISTINCT ON (t.farm_id, t.recurring_series_id) t.*
+    FROM tasks t
+    WHERE t.recurring_series_id IS NOT NULL
+    ORDER BY t.farm_id, t.recurring_series_id, t.due_date DESC, t.id DESC
+)
+SELECT count(*)
+FROM latest l
+JOIN farm_zone z ON z.farm_id = l.farm_id
+LEFT JOIN farm_memberships m ON m.farm_id = l.farm_id AND m.user_id = l.assigned_user_id
+WHERE l.status = 'DONE' AND l.category = 'CLEANING' AND l.completed_at IS NOT NULL
+  AND l.recur_days BETWEEN 1 AND 3650
+  AND (l.animal_id IS NULL OR EXISTS (
+        SELECT 1 FROM animals a
+        WHERE a.id = l.animal_id AND a.farm_id = l.farm_id AND a.status = 'ACTIVE'))
+  AND (l.assigned_user_id IS NULL OR COALESCE(l.assigned_role_id, m.role_id) IS NOT NULL)
+  AND GREATEST(l.due_date, ((l.completed_at AT TIME ZONE 'UTC') AT TIME ZONE z.tz)::date)
+      <= DATE '9999-12-31' - l.recur_days;
+```
+
+In the same session, count the recurring series that no completion can continue. Only the
+latest occurrence of a series continues it (duties-01): when a later occurrence is already
+closed (`DONE`, `VERIFIED` or `SKIPPED`), completing or skipping an earlier pending one
+adds no next occurrence. A series whose latest pending occurrence has a later closed one
+and no later pending one therefore stops after that pending occurrence, with no notice.
+The query is read-only and changes nothing; expect 0, and share any other count with the
+owner, who re-creates each such duty as a new repeating duty:
+
+```sql
+WITH latest_pending AS (
+    SELECT DISTINCT ON (t.farm_id, t.recurring_series_id)
+           t.farm_id, t.recurring_series_id, t.due_date
+    FROM tasks t
+    WHERE t.recurring_series_id IS NOT NULL AND t.recur_days IS NOT NULL
+      AND t.status = 'PENDING'
+    ORDER BY t.farm_id, t.recurring_series_id, t.due_date DESC, t.id DESC
+)
+SELECT count(*)
+FROM latest_pending p
+WHERE EXISTS (
+        SELECT 1 FROM tasks c
+        WHERE c.farm_id = p.farm_id AND c.recurring_series_id = p.recurring_series_id
+          AND c.due_date > p.due_date AND c.status IN ('DONE', 'VERIFIED', 'SKIPPED'))
+  AND NOT EXISTS (
+        SELECT 1 FROM tasks n
+        WHERE n.farm_id = p.farm_id AND n.recurring_series_id = p.recurring_series_id
+          AND n.due_date > p.due_date AND n.status = 'PENDING');
+```
+
+### Duties nobody could see (duties-03)
+
+Before this release anyone holding "Create & assign duties" (`tasks.create`) without the
+team roster, the Farm Manager above all, could create a duty with no role and no worker.
+Such a duty is visible to the owner only: it vanished from its creator's board and reached
+no tablet. From this release `POST /api/tasks` refuses it (400) for everyone but the owner,
+and the New-duty dialog lists the roles and workers (`GET /api/tasks/assignees`) for every
+duty creator. Migration `e4b6d8f0a2c5` hands each such duty back to the person who created
+it, as a personal duty in their current role: a manual duty still `PENDING`, with no role
+and no worker, created by someone other than the farm's owner whose account is not deleted
+and who still holds an active membership on that farm in a live role that can see and
+complete duties. The owner's own to-dos stay the owner's. A hidden duty whose creator has
+left, lost their role or cannot complete duties stays with the owner; the migration log
+lists each one (`duties-03: review task id=…`) so the owner can reassign or close it. The
+downgrade leaves the handed-back duties with their creators: the previous release shows
+them to the creator and the owner as ordinary personal duties.
+
+The same migration grants "See the whole team's duties" (`tasks.view_all`) to every live
+Farm Manager role that holds "View assigned duties" (`tasks.view`); see
+[Authentication](authentication.md#permissions).
+
+Rehearse on a restored copy before the rollout, record the count (any read-only session)
+and share it with the owner; the upgrade hands back this many duties:
+
+```sql
+SELECT count(*)
+FROM tasks t, farms f, farm_memberships m, users u, roles r
+WHERE t.status = 'PENDING' AND t.auto_generated IS FALSE
+  AND t.assigned_role_id IS NULL AND t.assigned_user_id IS NULL
+  AND t.created_by_id IS NOT NULL AND f.id = t.farm_id
+  AND t.created_by_id <> f.owner_id
+  AND m.farm_id = t.farm_id AND m.user_id = t.created_by_id AND m.is_active IS TRUE
+  AND u.id = t.created_by_id AND u.deleted_at IS NULL
+  AND r.id = m.role_id AND r.farm_id = t.farm_id AND r.deleted_at IS NULL
+  AND r.permissions @> CAST('["tasks.view"]' AS jsonb)
+  AND r.permissions @> CAST('["tasks.complete"]' AS jsonb);
+```
+
+### Feed-stock alerts turned off by the upgrade
+
+After upgrading, open Feeding › Inventory: any ingredient you still buy that shows No alerts
+needs an alert level. The upgrade turned alerts off for ingredients with no stock and no
+priced purchase on record, including deliveries received without a price. The migration
+log names them, one line per farm (`feeding-05: farm_id=…: alerts turned off …`).
+
+### Animal Mover and Veterinarian roles (duties-fu-02)
+
+Migration `d7f9b1c3e5a8` gives each Animal Mover and Veterinarian role that still shows
+an older preset description the current one, which names the monthly weighing round and
+the quarantine protocol, where the role still holds the permissions those duties need; a
+description the owner wrote is kept, and no permission changes. Two things for the owner to review on the Team page afterwards; the migration
+log names each role concerned (`duties-fu-02: farm … role …`):
+
+- A customised Mover that also feeds now records weights too (it holds Record dispensing,
+  `feeding.manage`, and since duties-08 Record weights): remove Record weights from it, or
+  move weighing to the Manager, so the person who hands out feed does not also set the
+  weights the rations are sized from (UI decision 5).
+- A delegated team admin manages Movers only if their role holds Record weights
+  (`animals.weight`), and Vets only if it holds View purchase batches & quarantine
+  (`purchases.view`); otherwise the Team page hides those controls and the API returns
+  "You can only manage workers and roles within your own permissions." The owner can
+  still manage them.
 
 ## Proxy trust
 

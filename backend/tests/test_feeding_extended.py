@@ -524,8 +524,13 @@ async def test_plan_response_shape(client: httpx.AsyncClient) -> None:
         "supplement_kg",
         "archived_setting_kg_per_head",
         "archived_setting_at",
+        # feeding-fu-05: a quarantined doe's amount class and the late-
+        # pregnant does on the quarantine stover line (both null here).
+        "amount_class",
+        "late_pregnant_heads",
     }
     assert line["weaning_overdue"] is False
+    assert (line["amount_class"], line["late_pregnant_heads"]) == (None, None)
     assert (line["editable"], line["setting_source"]) == (True, "default")
     assert line["automatic_kg_per_head"] == line["kg_per_head"]
     shift = line["shifts"][0]
@@ -1159,7 +1164,12 @@ async def test_plan_groups_match_pure_recipe_and_creep_twins(
     for _tag, _sex, bucket_code, dob_days, dam_tag in herd:
         dob = ref - timedelta(days=dob_days)
         dependent_kid = dam_tag is not None and dob_days < DEPENDENT_KID_MAX_AGE_DAYS
-        recipe = recipe_for_context(bucket_code, dob, ref, 0, is_dependent_kid=dependent_kid)
+        # These fixtures carry no bucket move, which the plan reads as an
+        # import's own placement (decision-7-extras): no MALE_KIDS step-up.
+        # tests/test_decision_7_extras.py covers every moved-in case.
+        recipe = recipe_for_context(
+            bucket_code, dob, ref, 0, is_dependent_kid=dependent_kid, moved_in=False
+        )
         if recipe == "CREEP" and creep_daily_kg(dob_days, with_dam=True) == 0.0:
             continue  # milk-fed kid: the plan must emit no line for it
         band = creep_band_label(dob_days, with_dam=True) if recipe == "CREEP" else None
@@ -2105,8 +2115,12 @@ async def test_recipes_allocation_text_matches_spec(client: httpx.AsyncClient) -
     body = (await client.get("/api/feeding/recipes", headers=headers)).json()
     by_bucket = {a["bucket"]: a["allocation"] for a in body["allocation"]}
     assert by_bucket["RESTING"] == "Days 1–10 MAINTENANCE_75_25, days 10–30 FLUSH_70_30"
-    assert "day 91+ FATTENING_50_50" in by_bucket["MALE_KIDS"]
-    assert "LACTATING_60_40" in by_bucket["MALE_KIDS"]
+    # decision-7-extras: the 14-day step-up of a male over 90 days moved in.
+    assert by_bucket["MALE_KIDS"] == (
+        "Day ≤90 LACTATING_60_40 (frame-builder), then FATTENING_50_50; a male over 90 days "
+        "moved in eats LACTATING_60_40 for his first 14 days there (step-up) before "
+        "FATTENING_50_50"
+    )
     assert by_bucket["FOUNDATION"] == "LACTATING_60_40"
     assert "dry roughage" in by_bucket["QUARANTINE"].lower()
     # Kids in RECOVERY are creep-fed until they actually leave it, even when

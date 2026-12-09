@@ -9,7 +9,7 @@ import type { FeedSettingInBucket } from './feedSettingInBucket';
 export interface FeedSettingIn {
   bucket: FeedSettingInBucket;
   /**
-     * Fixed daily ration, kg as fed per head, for every animal of the bucket that is not on creep feed (plan segments ALL and FEMALE, weighed or not; in MALE_KIDS and FEMALE_KIDS that is every weaned kid). Breeding bucks get this plus their supplement; kid creep feed is never changed.
+     * Fixed daily ration, kg as fed per head, for every animal of the bucket that is not on creep feed (plan segments ALL, FEMALE and STEP_UP, weighed or not; in MALE_KIDS and FEMALE_KIDS that is every weaned kid). Breeding bucks get this plus their supplement; kid creep feed is never changed.
      * @maximum 50
      * @exclusiveMinimum 0
      */

@@ -7,7 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ArrowLeft, ArrowLeftRight, Baby, GitBranch, HeartPulse, Scale } from "lucide-react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "@/lib/toast";
 import { z } from "zod";
@@ -235,7 +235,7 @@ function AddWeightDialog({
         if (!farmScope()) return;
         toast.error(
           err instanceof ApiError
-            ? mapServerError(t, err.detail, err.status, err.code)
+            ? mapServerError(t, err.detail, err.status, err.code, err)
             : t("common.somethingWentWrong"),
         );
       }
@@ -407,7 +407,7 @@ function EditPhenotypeDialog({
         if (!farmScope()) return;
         setSaveError(
           err instanceof ApiError
-            ? mapServerError(t, err.detail, err.status, err.code)
+            ? mapServerError(t, err.detail, err.status, err.code, err)
             : t("common.somethingWentWrong"),
         );
       }
@@ -486,6 +486,112 @@ function EditPhenotypeDialog({
   );
 }
 
+/**
+ * decision-7-extras: keep a live male for breeding, or stop. A kept male is
+ * never suggested for sale or counted for the Bakrid hold, and the dashboard
+ * suggests Breeding at 12 months and 25 kg. One confirmation, then a PATCH of
+ * {retain_as_sire} alone (the phenotype stays as it is).
+ */
+function RetainAsSireDialog({
+  animal,
+  onDone,
+  actionFlight,
+  profileSettling,
+}: {
+  animal: AnimalProfileOut["animal"];
+  onDone: () => void;
+  actionFlight: ProfileActionFlight;
+  profileSettling: boolean;
+}) {
+  const t = useT();
+  const queryClient = useQueryClient();
+  const mut = useUpdateAnimalApiAnimalsAnimalIdPatch();
+  const [open, setOpen] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const kept = animal.retain_as_sire === true;
+  const actionLabel = kept ? t("animals.retainAsSire.stop") : t("animals.retainAsSire.keep");
+
+  async function save() {
+    if (profileSettling) return;
+    await actionFlight.run(async () => {
+      const farmScope = captureFarmScope();
+      setSaveError(null);
+      try {
+        await mut.mutateAsync({ animalId: animal.id, data: { retain_as_sire: !kept } });
+        if (!farmScope()) return;
+        setOpen(false);
+        invalidateFarmData(queryClient);
+        onDone();
+      } catch (err) {
+        if (!farmScope()) return;
+        setSaveError(
+          err instanceof ApiError
+            ? mapServerError(t, err.detail, err.status, err.code, err)
+            : t("common.somethingWentWrong"),
+        );
+      }
+    });
+  }
+
+  return (
+    <>
+      <Button
+        variant="outline"
+        size="sm"
+        data-testid="retain-as-sire-action"
+        disabled={profileSettling}
+        onClick={() => {
+          setSaveError(null);
+          setOpen(true);
+        }}
+      >
+        {actionLabel}
+      </Button>
+      <Dialog
+        open={open}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen && actionFlight.pending) return;
+          setOpen(nextOpen);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{actionLabel}</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            {kept
+              ? t("animals.retainAsSire.stopBody", { tag: animal.tag_number })
+              : t("animals.retainAsSire.keepBody", { tag: animal.tag_number })}
+          </p>
+          {saveError && (
+            <p role="alert" className="text-sm text-destructive">
+              {saveError}
+            </p>
+          )}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={actionFlight.pending}
+              onClick={() => setOpen(false)}
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              type="button"
+              data-testid="retain-as-sire-confirm"
+              disabled={actionFlight.pending || profileSettling}
+              onClick={() => void save()}
+            >
+              {actionFlight.pending ? t("common.loading") : actionLabel}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
 function buildMoveSchema(t: TFn) {
   return z.object({
     to_bucket: z.enum(BUCKETS as [string, ...string[]]),
@@ -510,6 +616,14 @@ function MoveBucketDialog({
   profileSettling: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  /** The server's refusal of this move, shown in the dialog (frontend-02). */
+  const [serverError, setServerError] = useState<string | null>(null);
+  /** Whether the dialog is open when an answer lands: a write dismissed
+   *  mid-flight has no dialog to show its refusal in, so it toasts. */
+  const openRef = useRef(false);
+  useEffect(() => {
+    openRef.current = open;
+  }, [open]);
   const { language } = useLanguage();
   const t = useT();
   const mut = useMoveBucketApiAnimalsAnimalIdMovePost();
@@ -526,6 +640,7 @@ function MoveBucketDialog({
     if (profileSettling) return;
     await actionFlight.run(async () => {
       const farmScope = captureFarmScope();
+      setServerError(null);
       try {
         await mut.mutateAsync({
           animalId,
@@ -541,11 +656,17 @@ function MoveBucketDialog({
         onDone();
       } catch (err) {
         if (!farmScope()) return;
-        toast.error(
+        // frontend-02 (UI-025): the server's refusal — a movement hold, an
+        // illegal pen move with the pens allowed, a batch quarantine — stays
+        // next to the form it refused, in the active language. A dropped
+        // connection is no refusal, and a dismissed dialog cannot show one:
+        // both keep the toast.
+        const message =
           err instanceof ApiError
-            ? mapServerError(t, err.detail, err.status, err.code)
-            : t("common.somethingWentWrong"),
-        );
+            ? mapServerError(t, err.detail, err.status, err.code, err)
+            : t("common.somethingWentWrong");
+        if (err instanceof ApiError && openRef.current) setServerError(message);
+        else toast.error(message);
       }
     });
   }
@@ -554,7 +675,10 @@ function MoveBucketDialog({
     <Dialog
       open={open}
       onOpenChange={(nextOpen) => {
-        if (!nextOpen) reset();
+        if (!nextOpen) {
+          reset();
+          setServerError(null);
+        }
         setOpen(nextOpen);
       }}
     >
@@ -562,7 +686,10 @@ function MoveBucketDialog({
         size="sm"
         variant="outline"
         disabled={actionFlight.pending || profileSettling}
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          setServerError(null);
+          setOpen(true);
+        }}
       >
         {t("animalDetail.actions.moveBucket")}
       </Button>
@@ -570,7 +697,12 @@ function MoveBucketDialog({
         <DialogHeader>
           <DialogTitle>{t("animalDetail.actions.moveBucket")}</DialogTitle>
         </DialogHeader>
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-3" noValidate>
+        <form
+          // Bound at submit time: onSubmit reads the dialog-open ref (frontend-02).
+          onSubmit={(event) => void handleSubmit(onSubmit)(event)}
+          className="space-y-3"
+          noValidate
+        >
           <fieldset
             disabled={isSubmitting || actionFlight.pending || profileSettling}
             className="contents"
@@ -630,6 +762,15 @@ function MoveBucketDialog({
               </p>
             )}
           </div>
+          {serverError && (
+            <p
+              role="alert"
+              data-testid="move-server-error"
+              className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive"
+            >
+              {serverError}
+            </p>
+          )}
           <DialogFooter>
             <Button
               type="submit"
@@ -801,6 +942,14 @@ function StatusDialog({
   profileSettling: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  /** The server's refusal of this status change, shown in the dialog
+   *  (frontend-02): a sale held by a medicine withdrawal names its last day. */
+  const [serverError, setServerError] = useState<string | null>(null);
+  /** Whether the dialog is open when an answer lands (see MoveBucketDialog). */
+  const openRef = useRef(false);
+  useEffect(() => {
+    openRef.current = open;
+  }, [open]);
   const { language } = useLanguage();
   const t = useT();
   const mut = useChangeStatusApiAnimalsAnimalIdStatusPost();
@@ -862,6 +1011,7 @@ function StatusDialog({
     if (profileSettling) return;
     await actionFlight.run(async () => {
       const farmScope = captureFarmScope();
+      setServerError(null);
       try {
         await mut.mutateAsync({
           animalId,
@@ -938,11 +1088,17 @@ function StatusDialog({
         onDone();
       } catch (err) {
         if (!farmScope()) return;
-        toast.error(
+        // frontend-02 (UI-025): a sale or cull the server refuses — a medicine
+        // withdrawal and its last day, a movement hold, a batch quarantine —
+        // is explained next to the form, in the active language, not in a
+        // toast that vanishes. A dropped connection, or a refusal landing
+        // after the dialog was dismissed, keeps the toast.
+        const message =
           err instanceof ApiError
-            ? mapServerError(t, err.detail, err.status, err.code)
-            : t("common.somethingWentWrong"),
-        );
+            ? mapServerError(t, err.detail, err.status, err.code, err)
+            : t("common.somethingWentWrong");
+        if (err instanceof ApiError && openRef.current) setServerError(message);
+        else toast.error(message);
       }
     });
   }
@@ -951,7 +1107,10 @@ function StatusDialog({
     <Dialog
       open={open}
       onOpenChange={(nextOpen) => {
-        if (!nextOpen) reset();
+        if (!nextOpen) {
+          reset();
+          setServerError(null);
+        }
         setOpen(nextOpen);
       }}
     >
@@ -959,7 +1118,10 @@ function StatusDialog({
         size="sm"
         variant="outline"
         disabled={actionFlight.pending || profileSettling}
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          setServerError(null);
+          setOpen(true);
+        }}
       >
         {t("animalDetail.actions.changeStatus")}
       </Button>
@@ -967,7 +1129,12 @@ function StatusDialog({
         <DialogHeader>
           <DialogTitle>{t("animalDetail.actions.changeStatus")}</DialogTitle>
         </DialogHeader>
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-3" noValidate>
+        <form
+          // Bound at submit time: onSubmit reads the dialog-open ref (frontend-02).
+          onSubmit={(event) => void handleSubmit(onSubmit)(event)}
+          className="space-y-3"
+          noValidate
+        >
           <fieldset
             disabled={isSubmitting || actionFlight.pending || profileSettling}
             className="contents"
@@ -1378,6 +1545,15 @@ function StatusDialog({
               </p>
             )}
           </div>
+          {serverError && (
+            <p
+              role="alert"
+              data-testid="status-server-error"
+              className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive"
+            >
+              {serverError}
+            </p>
+          )}
           <DialogFooter>
             <Button
               type="submit"
@@ -1443,12 +1619,12 @@ function ClearRestrictionDialog({
         if (!farmScope()) return;
         if (caught instanceof ApiError && caught.status === 409) {
           setConflictedVersion(restrictionVersion);
-          setError(`${mapServerError(t, caught.detail, caught.status, caught.code)} ${t("animalDetail.clearance.refreshingEpisode")}`);
+          setError(`${mapServerError(t, caught.detail, caught.status, caught.code, caught)} ${t("animalDetail.clearance.refreshingEpisode")}`);
           onDone();
         } else {
           setError(
             caught instanceof ApiError
-              ? mapServerError(t, caught.detail, caught.status, caught.code)
+              ? mapServerError(t, caught.detail, caught.status, caught.code, caught)
               : t("animalDetail.clearance.failed"),
           );
         }
@@ -1678,12 +1854,16 @@ function ProfileBody({
   const canViewBreeding = can("breeding.view");
   // breeding-01: a doe bought already pregnant (or covered by an off-farm
   // buck) is recorded pregnant from the breeding page; the link names her.
+  // breeding-fu-02: in the quarantine pen only while her purchase batch's
+  // release is pending (it places her); one with no release coming is moved
+  // out first, so the link would only lead to a refusal.
   const canRecordPregnancy =
     can("breeding.manage") &&
     active &&
     a.sex === "F" &&
     !a.is_currently_pregnant &&
-    PREGNANCY_RECORD_BUCKETS.has(a.current_bucket);
+    PREGNANCY_RECORD_BUCKETS.has(a.current_bucket) &&
+    (a.current_bucket !== "QUARANTINE" || profile.awaits_batch_release === true);
   const canViewFinance = can("finance.view");
   // Weight, move, status and restriction clearance all mutate the same animal
   // lifecycle. One synchronous lock prevents a dismissed slow dialog from
@@ -1723,6 +1903,11 @@ function ProfileBody({
               <StatusBadge status={a.status}>
                 {enumLabel("status", a.status, language)}
               </StatusBadge>
+              {a.sex === "M" && a.retain_as_sire === true && (
+                <StatusBadge status="RETAINED_SIRE" data-testid="retain-as-sire-badge">
+                  {t("animals.retainAsSire.badge")}
+                </StatusBadge>
+              )}
             </span>
           }
           description={`${a.breed} · ${a.sex === "F" ? enumLabel("sex", "F", language) : enumLabel("sex", "M", language)} · ${enumLabel("bucket", a.current_bucket, language)}`}
@@ -1759,6 +1944,14 @@ function ProfileBody({
                 )}
                 {can("animals.create") && (
                   <EditPhenotypeDialog
+                    animal={a}
+                    onDone={refresh}
+                    actionFlight={actionFlight}
+                    profileSettling={profileSettling}
+                  />
+                )}
+                {can("animals.create") && a.sex === "M" && (
+                  <RetainAsSireDialog
                     animal={a}
                     onDone={refresh}
                     actionFlight={actionFlight}

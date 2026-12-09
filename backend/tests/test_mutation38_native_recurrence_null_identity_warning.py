@@ -14,12 +14,12 @@ from . import test_mutation38_native_recurrence_return_probe as probe
 async def test_valid_native_conflict_completion_emits_no_null_task_identity_misuse_warning(
     client: httpx.AsyncClient,
 ) -> None:
-    run = probe.test_native_conflict_winner_keeps_its_real_cached_identity_after_calendar_change
+    run = probe.test_native_conflict_winner_is_returned_when_a_concurrent_spawn_took_the_date
     policy_before = tuple(warnings.filters)
     # Observe the current warning filters; do not escalate, ignore or force
-    # warnings. The delegated workflow creates genuine same-series tasks,
-    # completes them through the public API, verifies with real attribution,
-    # and reaches the native unique-conflict loser with unchanged identities.
+    # warnings. The delegated workflow creates a genuine latest occurrence and
+    # continues it from two real transactions, so the second reaches the
+    # native unique-conflict loser path with unchanged identities.
     with warnings.catch_warnings(record=True) as actual_warnings:
         assert tuple(warnings.filters) == policy_before
         await run(client)

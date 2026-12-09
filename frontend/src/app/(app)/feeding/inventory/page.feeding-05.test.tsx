@@ -19,6 +19,7 @@ import { toast } from "@/lib/toast";
 import { LANGUAGE_STORAGE_KEY, LanguageProvider } from "@/lib/i18n";
 import { permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { scoped } from "@/test/toast-scope";
 
 import InventoryPage from "./page";
 
@@ -201,7 +202,7 @@ describe("the Alert level action", () => {
 
     await waitFor(() => expect(patches).toEqual([{ id: "5", body: { reorder_level: 12.345 } }]));
     await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith("Mineral mix: alert below 12.345 kg."),
+      expect(toast.success).toHaveBeenCalledWith("Mineral mix: alert below 12.345 kg.", scoped("inventory:reorder")),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
@@ -225,7 +226,7 @@ describe("the Alert level action", () => {
     await user.click(within(dialog).getByRole("button", { name: "No alerts" }));
     await waitFor(() => expect(patches).toEqual([{ id: "3", body: { reorder_level: null } }]));
     await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith("Crushed maize: alerts turned off."),
+      expect(toast.success).toHaveBeenCalledWith("Crushed maize: alerts turned off.", scoped("inventory:reorder")),
     );
   });
 

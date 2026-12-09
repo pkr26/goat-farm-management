@@ -176,9 +176,9 @@ class FeedSettingIn(StrictInputModel):
             le=50,
             description=(
                 "Fixed daily ration, kg as fed per head, for every animal of the bucket that is "
-                "not on creep feed (plan segments ALL and FEMALE, weighed or not; in MALE_KIDS "
-                "and FEMALE_KIDS that is every weaned kid). Breeding bucks get this plus their "
-                "supplement; kid creep feed is never changed."
+                "not on creep feed (plan segments ALL, FEMALE and STEP_UP, weighed or not; in "
+                "MALE_KIDS and FEMALE_KIDS that is every weaned kid). Breeding bucks get this "
+                "plus their supplement; kid creep feed is never changed."
             ),
         ),
         AfterValidator(_quantity_kg_precision),
@@ -348,7 +348,16 @@ class PlanLineOut(BaseModel):
     # aggregated once across every segment sharing it.
     line_id: str
     allocation_id: str
-    segment: Literal["ALL", "FEMALE", "MALE", "CREEP_BAND"]
+    # STEP_UP (decision-7-extras): the males over 90 days old in their first
+    # 14 days in MALE_KIDS after a move in, on LACTATING_60_40 before the
+    # finisher. Their line has its own heads and mean weight, and shares
+    # ``allocation_id`` with the ALL line of the same ration.
+    # AMOUNT_CLASS (feeding-fu-05): QUARANTINE does on LACTATING_60_40
+    # (nursing kids born there, or at gestation day 100 or more) fed the
+    # amount of the pen named in ``amount_class``; ``line_id`` is
+    # "QUARANTINE:LACTATING_60_40:class:<pen>" and ``allocation_id`` is the
+    # ration's, shared with any other QUARANTINE 60:40 line.
+    segment: Literal["ALL", "FEMALE", "MALE", "CREEP_BAND", "STEP_UP", "AMOUNT_CLASS"]
     bucket: str
     recipe_code: str
     recipe_name: str
@@ -383,10 +392,10 @@ class PlanLineOut(BaseModel):
     # English text; clients localize from this flag.
     weaning_overdue: bool = False
     # The farm ration (feeding-02). A bucket setting FIXES the per-head kg of
-    # the bucket's adult lines (segments ALL and FEMALE, weighed or not); the
+    # the bucket's adult lines (segments ALL, FEMALE and STEP_UP, weighed or not); the
     # MALE buck line is that amount plus ``supplement_kg``; CREEP_BAND lines
-    # never follow it. ``editable`` is true only on ALL/FEMALE lines — the
-    # only lines whose own kg/head is the bucket's setting. On a line that
+    # never follow it. ``editable`` is true only on ALL/FEMALE/STEP_UP lines —
+    # the only lines whose own kg/head is the bucket's setting. On a line that
     # follows a setting ``setting_source`` is "override" and ``basis`` is
     # "flat"; ``mean_weight_kg`` and ``dmi_target_kg_per_head`` are still
     # reported when the line is weighed, so a fixed amount below the line's
@@ -404,6 +413,21 @@ class PlanLineOut(BaseModel):
     # or resets this bucket.
     archived_setting_kg_per_head: float | None = None
     archived_setting_at: datetime | None = None
+    # feeding-fu-05. On an AMOUNT_CLASS line, the pen whose amount the
+    # quarantined does are fed: RECOVERY (nursing kids born there),
+    # PREGNANCY_LATE (gestation day 100-134) or DELIVERY (day 135 on). The
+    # line takes that pen's seeded amount, dry-matter intake and fixed farm
+    # ration (a fixed QUARANTINE ration does not apply to it), and every
+    # setting_* and archived_* field above describes that pen's ration. The
+    # line is not editable: its ration is edited on that pen. Null on every
+    # other line.
+    amount_class: str | None = None
+    # feeding-fu-05. On the QUARANTINE dry-stover line (arrival rest days
+    # 1-3), how many of its does are at gestation day 100 or more of an open
+    # pregnancy: the stover amount is the protocol's (a vet's call, Q14), so
+    # the crew is told to watch them. Null on every other line, and when
+    # there are none.
+    late_pregnant_heads: int | None = None
 
 
 class BucketRationSettingOut(BaseModel):

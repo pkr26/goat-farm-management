@@ -69,6 +69,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { ApiError } from "@/lib/api-client";
 import { useMutationError } from "@/lib/mutations";
 import { captureFarmScope } from "@/lib/farm-scope-guard";
+import { useDraftScope } from "@/lib/draft-scope";
 import { useAuth } from "@/lib/auth-context";
 import { enumLabel } from "@/lib/enum-labels";
 import { useLanguage, useT, type Language, type MessageKey, type TFn } from "@/lib/i18n";
@@ -348,14 +349,15 @@ function CorrectionDialog({
           data: correctionPayload,
         });
         if (!farmScope()) return;
-        toast.success(t("finance.correction.toast"));
+        toast.success(t("finance.correction.toast"), { scope: `finance:correct:${transaction.id}` });
         onSaved();
         onClose();
       } catch (error) {
         if (!farmScope()) return;
         const message = mutationErrorMessage(error);
         setFormError(message);
-        toast.error(message);
+        // ui-bug-02-fu: a correction saved on a later try settles this failure.
+        toast.error(message, { scope: `finance:correct:${transaction.id}` });
       } finally {
         onPendingChange(false);
       }
@@ -703,6 +705,11 @@ function FinancePageContent({ perms }: { perms: PermissionsState }) {
    *  operator dismissed and reopened it would close the new dialog and reset
    *  the entry they had just typed. */
   const addAttempt = useRef(0);
+  /** ui-bug-02-fu: the toast scope of the entry the add dialog holds. A
+   *  retry of it settles its failure; an entry typed after the dialog was
+   *  opened again (it resets on open) does not, so a failed bill's toast stays
+   *  until the person closes it or that same entry goes through. */
+  const addDraft = useDraftScope("finance:new");
   const {
     register,
     handleSubmit,
@@ -721,6 +728,7 @@ function FinancePageContent({ perms }: { perms: PermissionsState }) {
   function openAddDialog() {
     reset(txnDefaults());
     setFormError(null);
+    addDraft.renew();
     setOpen(true);
   }
 
@@ -729,6 +737,9 @@ function FinancePageContent({ perms }: { perms: PermissionsState }) {
       const farmScope = captureFarmScope();
       setFormError(null);
       const attempt = ++addAttempt.current;
+      // Captured now: a save that lands after the dialog was opened again
+      // still settles its own entry's failure.
+      const scope = addDraft.current();
       try {
         await addMutation.mutateAsync({
           data: {
@@ -747,7 +758,7 @@ function FinancePageContent({ perms }: { perms: PermissionsState }) {
         // dialog has since done — unless the farm changed, in which case this
         // continuation belongs to the previous farm's UI.
         if (!farmScope()) return;
-        toast.success(t("finance.toast.saved"));
+        toast.success(t("finance.toast.saved"), { scope });
         invalidateFarmData(queryClient);
         if (addAttempt.current !== attempt) return;
         setOpen(false);
@@ -756,7 +767,9 @@ function FinancePageContent({ perms }: { perms: PermissionsState }) {
         if (addAttempt.current !== attempt || !farmScope()) return;
         const message = mutationErrorMessage(err);
         setFormError(message);
-        toast.error(message);
+        // ui-bug-02-fu: this entry saved on a later try settles this failure;
+        // another entry typed into a fresh dialog does not.
+        toast.error(message, { scope });
       }
     });
   }

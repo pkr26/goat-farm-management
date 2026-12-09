@@ -222,4 +222,52 @@ describe("SortableTableHead", () => {
     expect(onSortTag).not.toHaveBeenCalled();
     expect(onSortBorn).toHaveBeenCalledWith("born-on");
   });
+
+  // ui-bug-06: a sort that would rank one page of a longer list stands down.
+  it("stands down when disabled: focusable, aria-disabled, described, and deaf to clicks", async () => {
+    const onSort = vi.fn();
+    render(
+      <>
+        <p id="why-not">Filter first.</p>
+        <table>
+          <thead>
+            <tr>
+              <SortableTableHead
+                column="weight"
+                label="Weight"
+                direction="asc"
+                onSort={onSort}
+                disabled
+                disabledReasonId="why-not"
+              />
+            </tr>
+          </thead>
+        </table>
+      </>,
+    );
+
+    const button = screen.getByRole("button", { name: "Weight" });
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    // Not the native attribute: a disabled button drops out of the tab order
+    // and a screen reader never reaches the reason.
+    expect(button).not.toBeDisabled();
+    expect(button).toHaveAccessibleDescription("Filter first.");
+    // A stale direction from the caller is not shown as an active sort.
+    const head = button.closest("th");
+    expect(head).toHaveAttribute("aria-sort", "none");
+    expect(button.querySelector("svg")).toHaveClass("lucide-arrow-down-up");
+
+    const user = userEvent.setup();
+    await user.click(button);
+    button.focus();
+    await user.keyboard("{Enter}");
+    await user.keyboard(" ");
+    expect(onSort).not.toHaveBeenCalled();
+  });
+
+  it("carries no disabled state or description by default", () => {
+    const { button } = renderOneSort("asc");
+    expect(button).not.toHaveAttribute("aria-disabled");
+    expect(button).not.toHaveAttribute("aria-describedby");
+  });
 });

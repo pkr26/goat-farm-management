@@ -119,7 +119,7 @@ describe("AnimalsPage — typing while the page clamp navigates", () => {
     renderWithProviders(<AnimalsPage />);
 
     const search = await screen.findByRole("searchbox", {
-      name: "Search animals by tag",
+      name: "Search animals by tag or name",
     });
     // Typed while page 3 is still in flight — i.e. before the clamp dispatches.
     await user.type(search, "G7");
@@ -228,7 +228,7 @@ describe("AnimalsPage — rows stay inert until a dispatched URL commits", () =>
     const user = userEvent.setup();
     renderWithProviders(<AnimalsPage />);
     const search = await screen.findByRole("searchbox", {
-      name: "Search animals by tag",
+      name: "Search animals by tag or name",
     });
     await screen.findAllByText("G-001");
 

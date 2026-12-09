@@ -606,7 +606,11 @@ async def calibrate_farm_assumptions(
         gestation_days = [(kidding - breeding).days for kidding, breeding in kidding_meta.values()]
         # Goat plausibility window (planned ~150 days, recorded band 100-200).
         valid_gestations = [days for days in gestation_days if 90 <= days <= 220]
-        if valid_gestations:
+        # breeding-fu-02: the litters gate counts estimated-date kiddings too,
+        # so it says nothing about how many observed intervals there are. A
+        # gestation needs its own five, like every other calibrated figure:
+        # one observed service among four estimated ones is no herd gestation.
+        if len(valid_gestations) >= 5:
             previous_gestation = assumptions.reproduction.gestation_months
             calibrated_gestation = min(7, max(1, round(median(valid_gestations) / 30.44)))
             assumptions.reproduction.gestation_months = calibrated_gestation

@@ -46,13 +46,13 @@ async def test_cleared_orphan_owner_history_correction_keeps_override_context(
         f"/api/animals/{kid_id}/move",
         headers=headers,
         json={
-            "to_bucket": "FOUNDATION",
+            "to_bucket": "MALE_KIDS",
             "history_override": True,
             "reason": "Owner corrected the imported lifecycle classification",
         },
     )
     assert moved.status_code == 200, moved.text
-    assert moved.json()["current_bucket"] == "FOUNDATION"
+    assert moved.json()["current_bucket"] == "MALE_KIDS"
     profile = await client.get(f"/api/animals/{kid_id}", headers=headers)
     assert profile.status_code == 200, profile.text
     assert profile.json()["moves"][0]["reason"] == (

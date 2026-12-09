@@ -36,4 +36,6 @@ export interface PlanLineOut {
   supplement_kg?: number | null;
   archived_setting_kg_per_head?: number | null;
   archived_setting_at?: string | null;
+  amount_class?: string | null;
+  late_pregnant_heads?: number | null;
 }

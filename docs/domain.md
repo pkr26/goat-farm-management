@@ -19,9 +19,45 @@ RECOVERY → RESTING → BREEDING …`
 Kids branch off at weaning (day 60) into `MALE_KIDS` (sold at 8–9 months, 24–28 kg) and
 `FEMALE_KIDS` (grown to breeding-ready). New purchases sit in `QUARANTINE` for a 45-day
 protocol (arrival inspection & rest/electrolytes → deworm → PPR → ET+TT → Goat Pox →
-fecal exams → FMD → footbath) before joining `FOUNDATION` (a doe recorded pregnant, a dam
-that kidded in quarantine and her kids, and orphaned kids born there are placed elsewhere:
-see [Pregnant arrivals and unrecorded services](#pregnant-arrivals-and-unrecorded-services)).
+fecal exams → FMD → footbath) before the day-45 release moves them **by sex**: a bought
+female joins `FOUNDATION` (the purchased-doeling pen) and a bought male `MALE_KIDS` (the
+fattening pen), never the doelings' pen, since Osmanabadi bucks reach puberty at about
+6.5 months (UI decision 7). A bought male kept as a sire goes on from `MALE_KIDS` to
+`BREEDING` by hand once he meets the sire gate. A doe recorded pregnant, a dam that kidded
+in quarantine and her kids, and orphaned kids born there are placed elsewhere: see
+[Pregnant arrivals and unrecorded services](#pregnant-arrivals-and-unrecorded-services).
+The release duty names its pens from the batch's goats still in quarantine when it is
+read ("females to the Foundation pen, males to the Male kids pen" for a mixed batch), and
+keeps the pens it used once done. Every goat it places outside those pens (a doe in kid by
+gestation day, a dam that kidded in quarantine and her kids, an orphaned kid) is named by
+ear tag after them ("; except: B12-02 → Delivery"; animals-fu-01): the release and every
+read of its duty, the SMS digest included, share one plan
+(`services.tasks.plan_quarantine_release`), so the text never disagrees with the moves. `FOUNDATION` is the doelings' pen: no male newly enters it, by the release,
+an import, a hand move or the owner's history override ("Only female animals may enter
+FOUNDATION"). A male released into `FOUNDATION` before this rule stays until the owner moves
+him to `MALE_KIDS` (`FOUNDATION → MALE_KIDS`, males only) or `BREEDING`; once those have
+gone, the `ck_animals_bucket_sex` constraint can carry the rule too.
+
+**Three ways in.** The Add animal dialog has three entry modes:
+
+- **New purchase (arrives into quarantine)**: a goat bought now. It gets a one-head
+  purchase batch, the 45-day protocol from its purchase date and, when priced, an
+  `ANIMAL_PURCHASE` expense; it starts in `QUARANTINE`. A goat bought in the last 45 days
+  belongs here with its real purchase date, so its quarantine is tracked.
+- **Already on the farm – bought earlier** (owner only): an owner-attested historical
+  import, `PURCHASED` with a required reason, into the production bucket the owner
+  chooses. No batch and no quarantine protocol; an optional price books an
+  `ANIMAL_PURCHASE` expense on the purchase date (which a price requires), so it lands in
+  that past month's accounts.
+- **Already on the farm – born here** (owner only): `BORN` with a required reason, into its
+  production bucket. A born-on-farm animal never enters purchase quarantine: the server
+  refuses `QUARANTINE` for it (422).
+
+In both "already on the farm" modes the bucket starts empty and must be chosen; the choice
+excludes `QUARANTINE` and follows the animal's sex (`FOUNDATION` takes females only). An
+animal left in `QUARANTINE` with no purchase batch (an older import) can be moved by hand to
+the kid pen of its sex (`QUARANTINE → MALE_KIDS` / `FEMALE_KIDS`) or, a female, to
+`FOUNDATION`; a batch animal still leaves only through its batch's day-45 duty.
 The app auto-generates dated
 tasks for every transition: ultrasounds, return-to-heat watch, pre-kidding vaccines, the
 day-100 PREGNANCY_LATE move, birthing-kit check, the kidding-watch window, bucket moves,
@@ -31,8 +67,13 @@ weaning parasite checks, the kids' first vaccinations and boosters (see
 
 **Sires are terminal residents of `BREEDING`.** A retained buck is promoted from
 `MALE_KIDS` into `BREEDING` (12+ months, 25+ kg) and lives there for his whole working
-life — the graph deliberately offers no bucket exit, because does cycle through the pens
-while the buck stays with them. "Buck rotation" is a *herd* decision, not a move: rotate
+life. "Retained" is a recorded fact (`animals.retain_as_sire`, decision-7-extras): set on
+every animal of a male purchase batch bought as `BREEDING_SIRE`, or by hand from a male's
+page ("Keep for breeding"). A kept male is never suggested for sale nor counted for the
+Bakrid hold, and at 12 months and 25 kg the dashboard suggests the `MALE_KIDS → BREEDING`
+move (breeding.view holders only); the flag stays with him after he moves. In
+`BREEDING` the graph deliberately offers no bucket exit, because does cycle through the
+pens while the buck stays with them. "Buck rotation" is a *herd* decision, not a move: rotate
 a sire out by selling/culling him and restocking (exactly what the planning engine's
 `buck_rotation_years` models); the owner-only history override exists for audited
 corrections, and an inbreeding fence refuses parent-offspring and full-sibling pairings.
@@ -40,7 +81,11 @@ Leaving the herd does not erase what a sire did before it: a buck's herd status 
 on the service date, so services dated **before** the day he was sold, culled or died stay
 recordable when they are entered late, with their true dates (the breeding form lists him
 for such a date, labelled with the day he left, and his kids still carry him as sire). A
-service dated on or after that day is refused with that date. A hold he still carries
+service dated on or after that day is refused with that date; the form takes him off when
+the date reaches his exit and puts him back if it moves back before it (breeding-fu-02).
+The lists follow the date only within the 200 days the candidates can be judged on: for an
+older date they show today's animals and the form says so, and with no doe breeding-ready
+today the form stays open so an earlier date can be chosen. A hold he still carries
 blocks such a service only if it began on or before the service date (the day the hold was
 placed, or the date of the health event that recorded the suspicion, whichever is earlier).
 The hold runs from the first suspicion after its last clearance: a later suspicion recorded
@@ -65,9 +110,20 @@ from an **estimated service date** (the breeding page's "Bought pregnant / off-f
 dialog, or the doe's profile, turns the service date, the seller's "months pregnant", an
 expected kidding date or a scan's foetal age into that date). The record keeps `method`
 NATURAL with `service_origin` EXTERNAL and no herd buck (an optional note and breed say
-what is known of the off-farm buck), or, owner only, HERD with a herd buck of any status
+what is known of a buck the app has no record of: an off-farm buck, or a farm buck sold
+before go-live; the register shows a named one as "Buck not in records: <note>",
+breeding-fu-02), or, owner only, HERD with a herd buck of any status
 when an existing herd is onboarded; `service_date_estimated` is true either way. The
 expected kidding is the estimate + 150 days and the confirmation day is its scan date.
+The owner names the herd sire from every male of the farm born before the estimate and in
+the herd on it (ACTIVE, or sold, culled or dead strictly after it), in any pen and with no
+age, weight or hold gate, each listed with his status and departure date
+(`kind=herd_sire_of_record`, breeding-fu-01), because an onboarded buck's only weight is
+dated at the import and the mating picker hid him; the record refuses (409) a buck who was
+not in the herd on the estimate, with no purchase-date fence (a doe can be bought with the
+buck that covered her). The dialog asks the owner to check the doe and the estimate when
+she would have been under about 5 months old on it, and its POST carries an
+Idempotency-Key, so a retry replays the first record instead of a 409.
 
 - **Who may record it.** A manager (`breeding.manage`) only for a doe bought in kid: an
   estimate before her recorded purchase date, with no herd buck named. Any other case (a
@@ -80,7 +136,11 @@ expected kidding is the estimate + 150 days and the confirmation day is its scan
   before the confirmation and no more than 200 days ago; the confirmation cannot predate
   her purchase. A doe in QUARANTINE with no batch release pending (one without a batch,
   say a home-bred doe the owner isolated there) is moved out first, and one that kidded
-  in quarantine is recorded again only after her batch's release.
+  in quarantine is recorded again only after her batch's release (409 with the reason
+  `AWAITS_QUARANTINE_RELEASE`, breeding-fu-02). The animal profile offers the link for a
+  doe in QUARANTINE only while her batch's release is pending (`awaits_batch_release` on
+  `GET /api/animals/{id}`). When her expected kidding has already passed, the dialog's
+  preview says her kidding-due duty opens overdue.
 - **Placement.** Outside quarantine she moves at once to the pen of her gestation day:
   `PREGNANCY_EARLY` before day 100, `PREGNANCY_LATE` to day 134, `DELIVERY` from day 135.
   In quarantine she stays until her batch's day-45 release, which places her the same way
@@ -93,12 +153,18 @@ expected kidding is the estimate + 150 days and the confirmation day is its scan
   only at the release. The dates are vet sign-off item Q14 in
   [Clinical sign-off](clinical-signoff.md).
 - **Kidding.** Her kidding window runs from the confirmation day to 200 days after it, not
-  from the estimate. A dam in her purchase quarantine, its release still pending, kids
+  from the estimate, and so does her loss window (`mark_aborted` and
+  `ck_breeding_loss_within_max_gestation`, breeding-fu-01): a loss is accepted for as long
+  as a kidding is, and the Record loss dialog caps her date at the earlier of today and
+  the confirmation + 200. The kidding dialog gives that same last day and refuses a later
+  one in those terms (breeding-fu-02). A dam in her purchase quarantine, its release still pending, kids
   there: she stays, her kids are born into
   `QUARANTINE` (with her as dam, no sire unless an owner named a herd buck, and no purchase
   batch, so the batch's protocol doses never reach them), and the batch release moves her
   and them to `RECOVERY`, where her weaning or postpartum duty takes over (neither can be
-  completed or skipped while she still waits for the release). A dam in the quarantine pen
+  completed or skipped while she still waits for the release: 409 with the reason
+  `AWAITS_QUARANTINE_RELEASE`, which the board and the tablet read as "complete the
+  release first", breeding-fu-02). A dam in the quarantine pen
   with no release pending (a home-bred doe the owner isolated there) is not such a dam:
   she is moved out before she kids, and her weaning and postpartum duties keep the
   ordinary rules (the weaning moves her `RECOVERY` kids to their pens and leaves her
@@ -109,30 +175,79 @@ expected kidding is the estimate + 150 days and the confirmation day is its scan
   and the release cannot be skipped while such kids remain; if their dam was the batch's
   last bought animal, its protocol doses close (nobody is left to dose) and the release
   still runs at day 45. A loss recorded in quarantine leaves her there with her
-  re-breeding prompt.
+  re-breeding prompt. An owner's override takes a doe recorded pregnant out of quarantine
+  only to the pen of her gestation day (never to BREEDING, which only a PENDING service
+  keeps), and schedules the pen moves still ahead, as the release would (breeding-fu-01).
 - **Feeding in quarantine.** A kid born there that has never left is on the creep ramp; a
   doe from gestation day 100, or nursing kids born there, gets `LACTATING_60_40` after the
-  dry-stover days 1–3, at the quarantine pen's amount (Q14). A farm-born animal put in the
+  dry-stover days 1–3, at the RECOVERY amount when nursing, the DELIVERY amount from
+  gestation day 135 and the PREGNANCY_LATE amount otherwise (feeding-fu-05, Q14). A
+  late-pregnant arrival still eats the dry stover on days 1–3; the plan's stover line counts
+  her and her batch's arrival-rest duty names her. A farm-born animal put in the
   quarantine pen later (an owner's override, say to isolate a coughing grower) is no such
   kid: it gets the quarantine ration and can be moved out by hand, even when its dam was
   bought (`born_in_quarantine_clause` in `backend/app/services/animals.py`).
 - **Counting.** Estimated and off-farm rows stay out of the conception and first-cycle
   rates (dashboard reports, owner benchmarks), the buck's open-service count, the
-  simulation's conception and gestation-length calibration and the purchase-date
-  chronology (an estimate before her purchase does not freeze a purchase-date
+  simulation's conception and gestation-length calibration (which needs five observed
+  herd services of its own, breeding-fu-02) and the purchase-date chronology (an estimate before her purchase does not freeze a purchase-date
   correction). Her kidding, parity and litter count as usual, and a confirmed off-farm
   pregnancy ends a run of failed herd services like any conception. The register marks
   the date "Estimated date".
 
+### Pregnancy checks
+
+A pregnancy check has three answers, and the scan dialog pre-selects none of them
+(breeding-04, UI-024): **Pregnant** (with the kid count, 1–4, also unselected),
+**Not pregnant**, or **Not sure — check again**. Saving without an answer saves nothing.
+`POST /api/breeding/{id}/ultrasound` takes `result` (`PREGNANT`, `NOT_PREGNANT` or
+`INCONCLUSIVE`); the older `pregnant` boolean is still accepted, and a request that sends
+both must make them agree (422 otherwise).
+
+- **Pregnant / Not pregnant** close the service as before: `CONFIRMED_PREGNANT` with the
+  pre-kidding duties, or `FAILED` with the cull check. Neither can be changed afterwards
+  (the owner's audited correction is planned as breeding-04 phase B).
+- **Not sure** (or `POST /api/breeding/{id}/recheck`, `breeding.manage`) keeps the service
+  `PENDING`: nothing counts as a failed service, the doe stays in her pen and her
+  return-to-heat watch stays open. The current pregnancy-check duty closes (done, by whoever
+  recorded the scan), a new one ("Pregnancy check again") is due on `recheck_on`, by default
+  14 days after the scan and never later than day 60 after the service, and the record's
+  planned check date moves to it. A pregnant result is still accepted from the first planned
+  check (day 32), so a pregnancy seen before the recheck day is recorded on the day it was
+  seen. "Not sure" is accepted only from the first planned check: before it no scan can see a
+  pregnancy and that check is itself the next look, so an earlier "Not sure" is refused (422)
+  and never closes the day-32 check unperformed (a doe back in heat is still recorded as not
+  pregnant on the day seen). From day 60 "Not sure" is refused, since a scan can tell by
+  then. A scan dated on or before the last "Not sure" is refused as a replay. The numbers are
+  vet sign-off item Q15 in [Clinical sign-off](clinical-signoff.md).
+- **Audit trail.** Each recheck writes a `RECHECK_SCHEDULED` row to `breeding_record_audit`:
+  the scan date, the new check date, the planned date it replaced, the duties it closed, an
+  optional reason and who recorded it. The table is append-only (a trigger refuses every
+  update, and every delete while the record a row describes still exists), so the history
+  leaves only with its breeding record when a farm's data is purged. `RESULT_CORRECTED`
+  rows are reserved for the owner's correction (phase B).
+
+The kidding and health forms pre-fill nothing a worker might save unread either: the
+kidding dialog opens with as many kid rows as the scan saw (one when it gave no count), and
+each kid's sex (male/female) and status (alive, stillborn, died) and the ease of the birth
+are chosen, never pre-selected. A health record's type starts empty; only a linked
+vaccination or deworming duty chooses it.
+
 ## Duties & verification
 
 - Auto-generated tasks (ultrasound, vaccine, bucket move, weaning, …) are assigned to
-  the matching preset role automatically; owners can also create safe manual
-  FEED/CLEANING/OTHER duties assigned to a role or a specific worker, with optional
-  recurrence (`repeats every N days` — completing one schedules the next). Outstanding
-  manual duties are capped per farm (5,000 by default) so a compromised task creator
-  cannot grow the queue without bound; completed/skipped history and generated workflow
-  duties do not count.
+  the matching preset role automatically; owners and duty creators can also create safe
+  manual FEED/CLEANING/OTHER duties assigned to a role or a specific worker, with optional
+  recurrence (`repeats every N days`). A creator who is not the owner must assign a role
+  or a worker, and the assignee's role must be able to see and complete duties
+  (duties-03); the New-duty dialog preselects the role the category routes to (Feed →
+  Feeder, Cleaning → Cleaner). An unassigned duty is the owner's own to-do: only the
+  owner sees it and it reaches no tablet. Completing or skipping an occurrence schedules
+  the next one, N days after the later of its due date and the farm day it was
+  completed or skipped on; only the latest occurrence continues a series (duties-01).
+  Outstanding manual duties are capped per farm (5,000 by default) so a compromised task
+  creator cannot grow the queue without bound; completed/skipped history and generated
+  workflow duties do not count.
 - **Cadence rounds**: the background maintenance worker materializes the farm's
   recurring husbandry calendar; task-board reads do not create duties. The calendar
   includes vaccination rounds by season (FMD Sep/Mar, ET+HS pre-monsoon, Goat Pox Nov,
@@ -152,11 +267,40 @@ expected kidding is the estimate + 150 days and the confirmation day is its scan
   `allow_partial`) therefore returns a bucket's animals still needing the component in
   sets of 250 in animal-id order, with `has_more` and the number still needing it
   (`matching_count`, counted up to 10,000), instead of refusing the bucket; each recorded
-  set drops out of the next review. An unlinked or batch-protocol review stays one exact
-  whole-scope snapshot. The monthly weighing round has no target list, but it completes
+  set drops out of the next review. An unlinked pen review that names its event's type,
+  date and product (`repeat_check`, hfu-10) is reviewed the same way in sets of 250: the
+  animals already recorded with that product (same type, same date) are left out and
+  counted (`already_recorded_count`), and the writer refuses a set that would record it
+  twice the same day unless `same_day_repeat_acknowledged` (a vet-ordered second dose,
+  reviewed as one whole set of at most 250). Since a set is tracked by its date, such a
+  review also flags, for the animals it lists, the latest dose of the same type and
+  product within 7 days of its date, before or after it (`recent_doses`: a set continued
+  another day, or a review dated back behind a dose already recorded) and the other
+  products of that type recorded on its date (`same_day_other_products`: set 2 typed
+  another way); the writer refuses a recent dose without `recent_dose_acknowledged` (the
+  vet ordered the repeat, or the next dose of a course), while another product is only
+  reported (health-fu-02). The window looks both ways because the client's "Use <date>"
+  moves the review back to a flagged dose's date: a review that looked only back from
+  there would list the animals dosed after it as not yet recorded. The client names only
+  the latest flagged date for the same reason. The 7 days are a warning window, not a
+  clinical repeat interval.
+  An unlinked review without a product, and an unlinked batch review, stays one exact
+  whole-scope snapshot. A batch protocol duty's review is the batch's whole quarantine
+  set less the animals that already had a single-programme duty's vaccine since arrival
+  (`already_dosed`, each one listed as left out; a batch every animal of which had it
+  reviews as an empty set, which closes the duty with no new record), and the ET +
+  Tetanus duty keeps them listed and marked for its tetanus (hfu-17). The monthly
+  weighing round has no target list, but it completes
   only once the farm holds a weight dated from 7 days before its due date up to today;
   until then `POST /api/tasks/{id}/complete` answers 409, and skipping it with a reason
-  stays open (duties-fu-01).
+  stays open (duties-fu-01). The same holds for a manual herd-level `WEIGHING` duty (no
+  animal, no purchase batch); a one-off one closed before its due date takes a weight dated
+  from 7 days before today, since its due date's window would still be empty. A weighing
+  duty linked to one animal still closes with a bare Done (duties-fu-03). The worker tablet,
+  which has no animal pages, answers that 409 with its own sentence: give the weigh sheet to
+  the manager, then tap Done again. That second
+  Done retries the refused Done's review receipt with its original `Idempotency-Key`
+  (`retryWorkerReviewReceiptFor`); every other review receipt still refuses a fresh action.
 - **Feed reorder reminder** (feeding-05): an ingredient is *low* while an alert level is
   set and its stock is strictly below it (`FeedInventory.below_reorder_level`; the stock
   page, the duty and the `FEED_REORDER` SMS share this one rule). New ingredients carry
@@ -166,9 +310,12 @@ expected kidding is the estimate + 150 days and the confirmation day is its scan
   level", routed to the Farm Manager (never the Feeder). Receiving stock, mixing, dry
   roughage dispensing or its cancel, a feed-purchase quantity correction and a changed
   level update its count in the same transaction; when nothing is low it closes itself
-  (DONE with no completing user). A reminder the manager marks Done or Skipped is not
-  issued again that farm day; the next day it is, if stock is still low. Its "Open stock"
-  link shows only the low items (`/feeding/inventory?low=1`).
+  (DONE with no completing user) and records why (`title_args.closure`): `stock` ("nothing
+  is below its alert level") or `alert_level` (an alert level was changed or turned off, so
+  the manager checks the stock before he stops buying). Neither says the stock is fine: an
+  ingredient whose alert was just turned off may be at 0 kg. A reminder the manager marks
+  Done or Skipped is not issued again that farm day; the next day it is, if stock is still
+  low. Its "Open stock" link shows only the low items (`/feeding/inventory?low=1`).
 - **Who a herd round targets**: every ACTIVE animal except a purchase batch's animals
   still in QUARANTINE. Those follow their batch's 45-day protocol (day-4 deworming,
   day-10 PPR, day-20 ET+TT, day-30 Goat Pox, day-40 FMD), so a round never asks for a
@@ -203,18 +350,22 @@ expected kidding is the estimate + 150 days and the confirmation day is its scan
   farm means declared (its snapshot date, farm time) on or after the batch's arrival, or
   declared earlier but still open on the arrival day and closed (farm time) on or after
   it (hfu-13): how fast the herd was dosed must not decide whether the batch gets the
-  dose. The release then puts one catch-up round on the duty board, due that day
+  dose. Closed means the day the round's last dose was recorded in the app (or the last
+  animal it still asked was excluded), so a round dosed before the arrival but recorded
+  after it counts as open on the arrival day: an early ask, never a missed one. The
+  release then puts one catch-up round on the duty board, due that day
   (`quarantine_release_catch_up_round`, "Catch-up after quarantine (batch #N)"). It asks
   only for what the protocol does not give (CCPP, HS as seeded), and only the batch's
   animals that round did not list, past that round's age gate (ET + HS: 4 months).
   Example: the CCPP round is declared on 1 January, a batch is bought on 5 January, the
   herd's last dose closes the round on 10 January, and the batch is released on
-  19 February: the release puts a CCPP catch-up round on the board on 19 February. A
-  vaccine an open whole-herd round already asks every released animal for (last year's
-  CCPP round still open, which the release joins) is left to that round instead of a
-  second duty asking the batch for the same dose; if that round asks only some of them,
-  the catch-up round still asks for it, and a dose recorded in either round counts in
-  both. A batch gets at most one such round, and a replayed release adds nothing.
+  19 February: the release puts a CCPP catch-up round on the board on 19 February. If
+  an open whole-herd round (for example last year's CCPP round, still open for one
+  animal never dosed, which the release joins) also lists the batch, both duties ask,
+  and a dose recorded in either counts for both (`credit_open_rounds`); each round's row
+  names the other (also asked by), so give it once. The catch-up round is issued all the
+  same (health-fu-01): skipping that overdue round must not leave the batch unasked until
+  the next cycle. A batch gets at most one such round, and a replayed release adds nothing.
   Nothing is caught up for a SKIPPED round (the herd skipped it too), for a round
   declared and closed before the batch arrived (they wait for the next cycle, like any
   later purchase), or for a young-stock course round (the next month's course round
@@ -222,8 +373,8 @@ expected kidding is the estimate + 150 days and the confirmation day is its scan
   The round panel's note says which case applies (`quarantine_joins_on_release` on the
   progress read): an open whole-herd round takes them on release (those old enough for
   it), or, if it closes first, the release puts a catch-up round on the board; a DONE or
-  VERIFIED one points to the catch-up round and counts the batches bought by the day it
-  closed; a SKIPPED, young-stock or catch-up round leaves them to a later round. Their
+  VERIFIED one points to the catch-up round, for those old enough, and counts the
+  batches bought by the day it closed; a SKIPPED, young-stock or catch-up round leaves them to a later round. Their
   protocol's single FMD, ET+TT or Goat Pox dose needs a booster on the date the animal's schedule
   page shows (the dose plus the template's booster interval, 3.5 weeks as seeded: about
   day 45 of quarantine for ET+TT, day 55 for Goat Pox, day 65 for FMD). Until that date
@@ -329,7 +480,8 @@ expected kidding is the estimate + 150 days and the confirmation day is its scan
      dose, its booster date has come (the round's dose is then that overdue dose). A
      kids' course dose (FMD, PPR, Goat Pox, ET) given more than 14 days before the
      first-dose age, by a known or estimated birth date, is no valid dose and is not
-     credited this way;
+     credited, by today's window or since the due date, nor does it prime a later lone
+     dose whose booster date has come;
   3. settles batch quarantine arrivals. Exclusions are permanent, so it acts only on a
      round the protocol fully settles (PPR or deworming): owner-attributed exclusions for
      the arrivals still in quarantine, or a skip when the round's whole cohort is in
@@ -353,8 +505,11 @@ expected kidding is the estimate + 150 days and the confirmation day is its scan
      current title ("FMD vaccination round (September 2026) — listed animals only (young
      kids get it in the kids' rounds); …"), and a round from before title keys whose
      vaccine gates by age "— listed animals only (young kids get it in the kids' rounds)"
-     in place of "— all animals", keeping its year. A CCPP, HS or deworming round from
-     before title keys keeps its words: the kids' rounds do not give those.
+     in place of "— all animals", keeping its year. An ET + HS round from before title
+     keys gets "— listed animals only (kids too young for ET get it in the kids'
+     rounds)", as the current ET + HS title says: the kids' rounds give ET, not HS. A
+     CCPP, HS or deworming round from before title keys keeps its words: the kids' rounds
+     do not give those.
 
   Every exclusion, skip and completion is attributed to the owner. A target added with a
   reason (by hand or at a batch release) is never excluded; one that has since left the
@@ -376,11 +531,19 @@ expected kidding is the estimate + 150 days and the confirmation day is its scan
   cursor; crashes repeat idempotent work. An hourly scan is marked complete only after
   exhausting its farm rotation.
 - Workers see only duties assigned to their role or to them; completing a duty stamps
-  `completed_by`/`completed_at` — who did what is recorded.
+  `completed_by`/`completed_at` — who did what is recorded. The Farm Manager
+  (`tasks.view_all`, duties-03) sees the whole team's open, overdue and finished duties on
+  the duty board and the dashboard, and may complete or skip one for the crew (recorded
+  as theirs); their tablet board still shows only their own.
 - **Cleaning verification loop**: CLEANING duties marked done wait in the *Awaiting
   verification* tab until a `tasks.verify` holder **verifies** them (→ VERIFIED,
   attributed) or **rejects** them with a note, which sends them back to the worker's
   list. Someone other than the completer must verify (the farm owner is exempt).
+  Verification checks the work without delaying the schedule: a recurring cleaning's
+  next occurrence already exists from its completion, so a daily scrub verified the
+  next morning stays daily. A rejected occurrence returns to the worker with the
+  verifier's note, next to the series' next occurrence, and creates no extra one:
+  redoing or skipping it adds no date (duties-01).
 - Form-linked duties (ultrasound, kidding, vaccines) can only be completed through their
   record forms, not the task list's complete button.
 - Key records (bucket moves, health events, feeding, weights, breedings, kiddings,
@@ -411,9 +574,11 @@ and PPR, Goat Pox and FMD at about 4 months, so expect the vet to change them.
   with: an animal registered, or a lone dose recorded, after the month's round was
   declared is not on it, and no kids' or booster round asks for that dose when next
   month's window does not reach it. At go-live,
-  `backend/scripts/report_vaccination_gaps.py` lists both kinds of gap, with the next
-  whole-herd round and the open round to add the animal to, and the round that asks
-  for each other dose due this or next month (see
+  `backend/scripts/report_vaccination_gaps.py` lists four things: first doses no round
+  will ask; first doses due this or next month, with the round that asks; boosters due,
+  with the round that asks; and lone doses past the booster rounds. It offers a round to
+  add an animal to only for a grower or kid not excluded on purpose, and names a round's
+  deliberate exclusion on any line it bears on (see
   [Field workflows](field-workflows.md#going-live-with-health-records)).
 - **Valid dose.** A dose counts for the course only if it was given no earlier than 14
   days before the programme's first-dose age; a 2-month FMD dose is not a first dose. An
@@ -435,10 +600,16 @@ and PPR, Goat Pox and FMD at about 4 months, so expect the vet to change them.
   when every target has every programme or an attributed exclusion.
 - **Purchased stock.** A dose the seller gave before the purchase (from the seller's
   card) is recorded on the animal with the health form's "Given before this animal was
-  bought" (`given_before_purchase`): one animal's unlinked vaccine or deworming record
-  with no cost or withdrawal, which may predate the purchase date but not the birth
-  date. It counts as any other dose, in the course, the herd rounds' credit and the
-  schedule page, and it does not hold back a later purchase-date correction, which
+  bought" (`given_before_purchase`): one bought animal's unlinked vaccine or deworming
+  record with no cost, dated before its purchase date but not before its birth date.
+  The record route refuses the flag for an animal with no purchase date (born on the
+  farm) and for a dose dated on or after the purchase date, which is the farm's own (a
+  dose on the purchase day needs no flag), and the form offers the box only where it
+  applies. The record carries the withdrawal date on the seller's card: one that runs
+  past the purchase holds the sale and cull like any other withdrawal, and one that
+  ended before the purchase matches no sale date. It counts as any other dose, in the
+  course, the herd rounds' credit and the schedule page, and it does not hold back a
+  later purchase-date correction, which
   only on-farm facts do. The quarantine protocol gives one ET+TT, Goat Pox and FMD dose
   each. After release, each lone dose gets its booster round in the month its booster
   date falls if that is by the 8th, otherwise the next month. Released animals added by
@@ -547,8 +718,17 @@ Both are skipped automatically once no kid of the litter is left in the herd.
 ## Application husbandry defaults
 
 - Gestation **150 days** (kidding window 145–155); ultrasound scan at breeding + 32
-  days; heat cycle 21 days. Kidding records are accepted only within 100–200 days of the
-  breeding date.
+  days, a scan that could not tell checked again 14 days later (no later than day 60);
+  heat cycle 21 days. Kidding records are accepted only within 100–200 days of the
+  breeding date. A pregnancy check result or a pregnancy loss can be dated no later than
+  200 days after the breeding date (the longest goat gestation), except that the loss of a
+  pregnancy recorded from an estimated service date counts from its confirmation, like its
+  kidding (breeding-fu-01); once a pregnancy has run past that day, the Ultrasound result
+  and Record loss dialogs open on it, cap their date there and say why (breeding-05).
+  Past that day she can no longer be carrying, so a Pregnant
+  answer is an old scan entered late: the dialog takes it only up to her expected kidding
+  day (breeding + 150), never on the day-200 date it opened on, because her kidding cannot
+  be recorded before the confirmation.
 - Breeding-ready doe: female, ≥12 months, ≥22 kg, not pregnant, in FOUNDATION /
   FEMALE_KIDS / RESTING. Two consecutive failed cycles → cull candidate.
 - Weaning at day 60 (doe → RESTING; kids → MALE_KIDS / FEMALE_KIDS by sex). A doe must
@@ -561,7 +741,18 @@ Both are skipped automatically once no kid of the litter is left in the herd.
   bottle/colostrum-support duty when a kid missed colostrum or was rejected), plus the
   litter's 4-week coccidiosis check and weaning-day parasite check.
 - Arrivals: purchase batches capture origin market, transport hours and the seller's
-  health history, and accept per-head arrival weights; deaths carry a coded cause,
+  health history, and accept per-head arrival weights and the goats' ear tags (`ear_tags`,
+  one per goat in the weights' order: exactly `count` of them, trimmed, none blank, none
+  entered twice or already on the farm letter case aside, each refusal a 422 naming the
+  tag). Without ear tags the goats are numbered `B{batch id}-{NN}` (B12-01 …), zero-padded
+  to at least two digits and to the digits of the largest number used (normally the
+  count); a number a legacy row already holds is skipped. The batch detail lists the goats
+  in the order they were entered (typed ear tags as typed, OSM-9 before OSM-10; generated
+  tags by number). Batch ids are predictable, so the `B<number>-<number>` shape is
+  reserved: a typed tag of that shape, in any case, is refused with 422 "Tags like B12-01
+  are reserved for purchase batches" on `POST /api/animals`, a kid's tag at kidding and a
+  batch's ear tags (this replaced the 12-hex nonce in `B{id}-{hex}-{NNNN}`, which existing
+  goats keep: their tags are referenced by duty titles and history). Deaths carry a coded cause,
   disposal method and necropsy findings; sales capture weight-at-sale, ₹/kg (price
   derivable from weight × rate) and buyer.
 - Feeding: TMR per bucket, 3 shifts split **40% (6:30 AM, sweep bunks) / 20% (1:30 PM) /
@@ -581,7 +772,17 @@ Both are skipped automatically once no kid of the litter is left in the herd.
   other recipe (quarantine days 1–3: 0.85 kg dry stover). Every plan line shows the dry
   matter it carries; breeding bucks carry a +0.5 kg supplement line. RESTING switches
   MAINTENANCE_75_25 → FLUSH_70_30 at day 10; MALE_KIDS switch LACTATING_60_40 →
-  FATTENING_50_50 at day 91; creep feed ramps 0.1/0.2/0.3 kg by age band from day 14.
+  FATTENING_50_50 at day 91, except that a male over 90 days moved into MALE_KIDS (the
+  day-45 quarantine release, a move out of FOUNDATION, a late or orphan weaning) eats
+  LACTATING_60_40 for his first 14 days there (`MALE_KIDS_STEP_UP_DAYS`), on a plan line of
+  his own (segment STEP_UP), before the finisher; a grower imported straight into MALE_KIDS
+  is on the finisher from day one ([Clinical sign-off](clinical-signoff.md) Q16); creep
+  feed ramps 0.1/0.2/0.3 kg by age band from day 14.
+  In QUARANTINE a doe on `LACTATING_60_40` (nursing kids born there, or at gestation day
+  100 or more) is fed on a plan line of her own (segment AMOUNT_CLASS) at the RECOVERY,
+  PREGNANCY_LATE (day 100–134) or DELIVERY (day 135 on) amount and dry-matter intake,
+  following that pen's fixed farm ration and never QUARANTINE's
+  ([Clinical sign-off](clinical-signoff.md) Q14).
   Kids with their dam in RECOVERY are creep-fed until they actually leave RECOVERY
   (bounded at the 12-month first-service age, so a young mother is never read as a
   kid): past day 60 (weaning duty late, or weak kids held back) they stay on the 0.3 kg
@@ -619,7 +820,9 @@ Both are skipped automatically once no kid of the litter is left in the herd.
   crew sees the "Fixed by farm" badge but neither the dialog nor the empty-bucket list
   below. It replaces the automatic amount on every line of
   that bucket that is not creep feed, weighed or not (in MALE_KIDS and FEMALE_KIDS that is
-  every weaned kid), the same kg on each of the bucket's recipes; breeding bucks get it
+  every weaned kid), the same kg on each of the bucket's recipes, and on the QUARANTINE
+  amount-class lines of its class (a fixed QUARANTINE ration does not reach those does; the
+  class pen's dialog lists them); breeding bucks get it
   plus their +0.5 kg supplement (once); kid creep lines never change — they follow the
   age ramp. Plan lines are not editable one by one. A fixed line is badged "Fixed by farm" and warned when it
   supplies under 85% of its dry-matter need (the weighed line's intake target, else the

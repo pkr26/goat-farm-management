@@ -8,7 +8,13 @@ from datetime import date, timedelta
 from typing import TYPE_CHECKING, TypedDict
 
 from ..characters import FORBIDDEN_TEXT_CHARS
-from .enums import BreedingOutcome, ServiceOrigin, TaskCategory
+from .constants import (
+    MAX_TASK_TITLE_LENGTH,
+    QUARANTINE_RELEASE_MALES_TITLE_KEY,
+    QUARANTINE_RELEASE_TITLE_KEY,
+    QUARANTINE_REST_TITLE_KEY,
+)
+from .enums import BreedingOutcome, Bucket, ServiceOrigin, TaskCategory
 from .species import GOAT_PROFILE
 
 if TYPE_CHECKING:
@@ -112,7 +118,7 @@ _QUARANTINE_PROTOCOL = [
     (
         1,
         TaskCategory.QUARANTINE,
-        "quarantine_rest",
+        QUARANTINE_REST_TITLE_KEY,
         "Days 1–3: rest, electrolyte/jaggery water, dry roughage only, zero grain",
     ),
     (
@@ -157,7 +163,7 @@ _QUARANTINE_PROTOCOL = [
     (
         45,
         TaskCategory.BUCKET_MOVE,
-        "quarantine_release",
+        QUARANTINE_RELEASE_TITLE_KEY,
         "Day 45: 10% zinc sulfate footbath → release to FOUNDATION",
     ),
 ]
@@ -165,6 +171,196 @@ _QUARANTINE_PROTOCOL = [
 QUARANTINE_PROTOCOL = [
     (offset, category, title) for offset, category, _title_key, title in _QUARANTINE_PROTOCOL
 ]
+
+# The release duty's text before its pens (animals-01-fu). The pens follow
+# from quarantine_release_phrase; a legacy title keeps whatever prefix it has.
+_RELEASE_STEP = "Day 45: 10% zinc sulfate footbath → "
+
+
+def quarantine_release_bucket(sex: str | None) -> str:
+    """The pen the day-45 release moves a bought animal to, by sex.
+
+    animals-01 / UI decision 7: a bought male goes to MALE_KIDS, never into
+    FOUNDATION's 6-7-month doelings (Osmanabadi bucks reach puberty at about
+    6.5 months); a planned breeding buck goes on to BREEDING from there by
+    hand. Every other animal goes to FOUNDATION. (breeding-01 places a doe
+    bought in kid by gestation day and a dam that kidded in quarantine in
+    RECOVERY; services.tasks applies those first.)
+    """
+    return Bucket.MALE_KIDS.value if sex == "M" else Bucket.FOUNDATION.value
+
+
+def quarantine_release_destinations(sexes: Iterable[str | None]) -> list[str]:
+    """The sorted pens a release sends these animals to by sex (animals-01-fu)."""
+    return sorted({quarantine_release_bucket(sex) for sex in sexes})
+
+
+# animals-fu-01: the pens the release's sex rule uses. The duty's main text
+# names these by sex; any animal placed elsewhere (a doe bought in kid by
+# gestation day, a dam that kidded in quarantine and her kids in RECOVERY, an
+# orphaned doeling in FEMALE_KIDS) is named on its own as an exception.
+RELEASE_BY_SEX_PENS = frozenset({Bucket.FOUNDATION.value, Bucket.MALE_KIDS.value})
+# title_args a release duty's pens are carried in (animals-01-fu, animals-fu-01).
+QUARANTINE_RELEASE_DISPLAY_ARGS = ("destinations", "exceptions")
+
+
+class QuarantineReleaseException(TypedDict):
+    """One animal the release puts outside the pens its main text names."""
+
+    tag: str
+    bucket: str
+
+
+class QuarantineReleaseDisplay(TypedDict):
+    """What a day-45 release duty tells the crew (animals-fu-01).
+
+    ``destinations`` are the pens its main text names: FOUNDATION and/or
+    MALE_KIDS when any animal goes there by sex ("release to FOUNDATION",
+    "females to FOUNDATION, males to MALE_KIDS"), otherwise the one pen most
+    of the batch goes to (a batch of one doe bought in kid reads "release to
+    PREGNANCY_LATE"). ``exceptions`` name, by ear tag, every other animal and
+    its pen, in tag order. Every one: the tablet and the batch page render
+    the duty from these, and a goat they do not name is penned by the main
+    text while her records and feed line go to her own pen. The batch bounds
+    the list (MAX_BATCH_COUNT bought goats and the kids born to them in
+    quarantine); only the English title, a MAX_TASK_TITLE_LENGTH column,
+    counts the ones it has no room for (quarantine_release_title).
+    """
+
+    destinations: list[str]
+    exceptions: list[QuarantineReleaseException]
+
+
+def quarantine_release_display(
+    placements: Iterable[tuple[str, str]],
+) -> QuarantineReleaseDisplay | None:
+    """The pens and exceptions of a release moving these (tag, pen) pairs.
+
+    None when the release moves nobody (nobody left in quarantine).
+    """
+    placed = sorted(set(placements))
+    if not placed:
+        return None
+    by_sex = sorted({pen for _tag, pen in placed if pen in RELEASE_BY_SEX_PENS})
+    if by_sex:
+        destinations = by_sex
+    else:
+        counts: dict[str, int] = {}
+        for _tag, pen in placed:
+            counts[pen] = counts.get(pen, 0) + 1
+        destinations = [min(counts, key=lambda pen: (-counts[pen], pen))]
+    exceptions: list[QuarantineReleaseException] = [
+        {"tag": tag, "bucket": pen} for tag, pen in placed if pen not in destinations
+    ]
+    return {"destinations": destinations, "exceptions": exceptions}
+
+
+def quarantine_release_args(
+    title_args: dict[str, object], display: QuarantineReleaseDisplay
+) -> dict[str, object]:
+    """``title_args`` carrying ``display``: destinations always, exceptions
+    (every one) only when there are any (a release with none keeps the
+    animals-01-fu shape)."""
+    args = {
+        name: value
+        for name, value in title_args.items()
+        if name not in QUARANTINE_RELEASE_DISPLAY_ARGS
+    }
+    args["destinations"] = list(display["destinations"])
+    if display["exceptions"]:
+        args["exceptions"] = [dict(item) for item in display["exceptions"]]
+    return args
+
+
+def quarantine_release_phrase(destinations: Iterable[str]) -> str:
+    """The release duty's English text for its pens.
+
+    One pen reads "release to <PEN>"; FOUNDATION and MALE_KIDS together
+    read "females to FOUNDATION, males to MALE_KIDS". No pens (nobody left
+    in quarantine) keeps the legacy FOUNDATION text.
+    """
+    pens = sorted(set(destinations))
+    female_pen, male_pen = Bucket.FOUNDATION.value, Bucket.MALE_KIDS.value
+    if pens == [female_pen, male_pen]:
+        return f"{_RELEASE_STEP}females to {female_pen}, males to {male_pen}"
+    if len(pens) == 1:
+        return f"{_RELEASE_STEP}release to {pens[0]}"
+    return f"{_RELEASE_STEP}release to {female_pen}"
+
+
+def _release_exceptions_clause(items: list[str], more: int) -> str:
+    """'; except: G-7 -> DELIVERY, +3 more' (empty when there is nothing)."""
+    parts = [*items, *([f"+{more} more"] if more > 0 else [])]
+    return f"; except: {', '.join(parts)}" if parts else ""
+
+
+def quarantine_release_step(title: str) -> str:
+    """``title`` up to its day-45 release step, without the pens it names.
+
+    The pens are display, not the duty's identity: the read path names them
+    from the batch's quarantined animals, a male batch's duty is generated
+    naming MALE_KIDS, and a pending duty generated before release by sex
+    (keyed, or keyless from before b7c1d5e9f3a2) still names FOUNDATION.
+    A title without the day-45 step is returned unchanged.
+    """
+    start = title.find(_RELEASE_STEP)
+    return title if start < 0 else title[: start + len(_RELEASE_STEP)]
+
+
+def quarantine_release_title(
+    title: str,
+    destinations: Iterable[str],
+    *,
+    batch_id: int,
+    exceptions: Iterable[QuarantineReleaseException] = (),
+) -> str:
+    """``title`` with its day-45 text naming ``destinations``, then its
+    exceptions ("; except: G-7 -> DELIVERY, G-9 -> RECOVERY").
+
+    The batch prefix the title carries ("[Batch #12] ", or a legacy
+    "[<supplier> #12] ") is kept while the whole title fits the column
+    (MAX_TASK_TITLE_LENGTH). A legacy supplier prefix that would push it
+    over is replaced by "[Batch #<batch_id>] " (animals-fu-01); exceptions
+    that still do not fit are counted ("+3 more"), never cut mid-tag. Only
+    this English text is bounded: title_args name every exception, so the
+    tablet and the batch page still name the goats it counts. A title
+    without the day-45 text is not a protocol title this code wrote, so it
+    is returned unchanged.
+    """
+    start = title.find(_RELEASE_STEP)
+    if start < 0:
+        return title
+    phrase = quarantine_release_phrase(destinations)
+    items = [f"{item['tag']} -> {item['bucket']}" for item in exceptions]
+    prefix = title[:start]
+    rewritten = f"{prefix}{phrase}{_release_exceptions_clause(items, 0)}"
+    if len(rewritten) <= MAX_TASK_TITLE_LENGTH:
+        return rewritten
+    batch_prefix = f"[Batch #{batch_id}] "
+    if len(batch_prefix) < len(prefix):
+        prefix = batch_prefix
+    # The most leading items that fit with "+N more" for the rest, measured
+    # without building each candidate (a batch can place hundreds elsewhere).
+    head = len(prefix) + len(phrase)
+    widths = [0]
+    for item in items:
+        widths.append(widths[-1] + len(item))
+    for shown in range(len(items), -1, -1):
+        rest = len(items) - shown
+        parts = shown + (1 if rest else 0)
+        clause = (
+            len("; except: ")
+            + widths[shown]
+            + (len(f"+{rest} more") if rest else 0)
+            + len(", ") * max(0, parts - 1)
+            if parts
+            else 0
+        )
+        if head + clause <= MAX_TASK_TITLE_LENGTH:
+            return f"{prefix}{phrase}{_release_exceptions_clause(items[:shown], rest)}"
+    # Unreachable for a title this code wrote: the batch prefix, the longest
+    # phrase and "; except: +N more" fit well within the column.
+    return title
 
 
 class QuarantineTaskSpec(TypedDict):
@@ -216,7 +412,15 @@ def quarantine_schedule(batch: PurchaseBatch) -> list[QuarantineTaskSpec]:
     """
     schedule: list[QuarantineTaskSpec] = []
     prefix = f"[Batch #{batch.id}] "
-    for day_offset, category, title_key, protocol_title in _QUARANTINE_PROTOCOL:
+    for day_offset, category, protocol_key, protocol_title in _QUARANTINE_PROTOCOL:
+        title_key = protocol_key
+        if title_key == QUARANTINE_RELEASE_TITLE_KEY and batch.sex == "M":
+            # animals-01 / UI decision 7: a male batch is released to
+            # MALE_KIDS. The pens actually named are read from the batch's
+            # quarantined animals when the duty is read (api._shared), since
+            # a sex can be corrected after purchase.
+            title_key = QUARANTINE_RELEASE_MALES_TITLE_KEY
+            protocol_title = quarantine_release_phrase([Bucket.MALE_KIDS.value])
         due_date = batch.date + timedelta(days=day_offset - 1)
         schedule.append(
             {

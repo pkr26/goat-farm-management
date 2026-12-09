@@ -15,6 +15,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import type { BreedingRecordOut, KiddingRecordOut } from "@/api/generated/models";
 import { permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { chooseKiddingAnswers } from "@/test/explicit-choices";
 import { addDays, farmToday, formatDate } from "@/lib/format";
 import { LANGUAGE_STORAGE_KEY, LanguageProvider } from "@/lib/i18n";
 
@@ -620,14 +621,19 @@ describe("KiddingPage", () => {
 
   // ---------- Record-kidding dialog ----------
 
-  async function openDialog() {
+  /** Opens the dialog and, as the operator must since breeding-04, answers
+   *  the ease and each kid's sex and status (the old pre-filled Normal /
+   *  Female / Alive), unless `answered` is false. */
+  async function openDialog({ answered = true }: { answered?: boolean } = {}) {
     const user = userEvent.setup();
     await renderLoaded();
     const section = screen
       .getByText("Upcoming (next 30 days)")
       .closest("[data-slot='card']") as HTMLElement;
     await user.click(desktopScope(section).getByRole("button", { name: "Record kidding" }));
-    return { user, dialog: await screen.findByRole("dialog") };
+    const dialog = await screen.findByRole("dialog");
+    if (answered) await chooseKiddingAnswers(user, dialog);
+    return { user, dialog };
   }
 
   it("dismisses an unsubmitted kidding dialog with Escape", async () => {
@@ -639,7 +645,7 @@ describe("KiddingPage", () => {
     expect(postBody).toBeNull();
   });
 
-  it("opens with two kid rows (twins default) and the due-date description", async () => {
+  it("opens with the scan's two kid rows and the due-date description", async () => {
     const { dialog } = await openDialog();
     expect(
       within(dialog).getByText(/Doe G-010 · due .+ \(2 detected\)/),
@@ -655,7 +661,7 @@ describe("KiddingPage", () => {
   it("adds kid rows up to the goat litter cap (4), then disables the add button", async () => {
     const { user, dialog } = await openDialog();
     const add = within(dialog).getByRole("button", { name: "Add kid" });
-    // Opens on the twins default; two more rows reach the species cap.
+    // Opens on the scan's two kids (breeding-04); two more rows reach the species cap.
     await user.click(add);
     expect(within(dialog).getAllByPlaceholderText("auto")).toHaveLength(3);
     await user.click(add);

@@ -63,11 +63,30 @@ animal records. Farms seeded before these grants received them through Alembic r
 `7c3a5e9b1d24`, which applied to every live Mover and Veterinarian role, customised
 ones included.
 
+Revision `d7f9b1c3e5a8` (duties-fu-02) gives every live Mover and Veterinarian role that
+still carries a description an earlier release seeded the current one, which names these
+duties, provided the role holds what the new text adds (`animals.weight` for the Mover;
+`purchases.view`, and `kidding.manage` over the first Vet text, for the Veterinarian); a
+text the owner wrote is kept, and each changed role gets one `team.role.preset_migrated`
+security event that removes and grants nothing. `7c3a5e9b1d24` wrote no `security_events`
+rows for its grants, and none are added after the fact: it was already committed on main
+when that gap was found, so its migration log line with the count is the only record. A
+delegated team admin (a worker whose role holds `team.manage`) manages Movers only if
+their role holds `animals.weight`, and Vets only if it holds `purchases.view`, on top of
+the rest of those roles' permissions; otherwise the Team page hides those controls and
+the API returns "You can only manage workers and roles within your own permissions."
+A customised Mover that also feeds now records weights too, so the owner removes Record
+weights from it or moves weighing to the Manager (UI decision 5). The `d7f9b1c3e5a8`
+migration log names each such Mover and each delegated team admin it affects, and changes
+neither.
+
 Two feeding decisions are kept away from the feed crew (ISO/IEC 27001:2022 A.5.3,
 segregation of duties; OWASP ASVS 5.0 8.2.1). Fixing or resetting a pen's daily ration
-(`POST /api/feeding/settings`, `DELETE /api/feeding/settings/{bucket}`) needs
-`feeding.rations` ("Set pen daily rations, correct any feeding entry"), which the Farm
-Manager preset holds and the Feeder preset never does. `feeding.manage` ("Record dispensing, mix batches, receive
+(`POST /api/feeding/settings`, `DELETE /api/feeding/settings/{bucket}`) and setting or
+clearing an ingredient's feed-stock alert level (`PATCH /api/feeding/inventory/{item_id}`)
+need `feeding.rations` ("Set pen daily rations and feed-stock alert levels; with Record
+dispensing, correct any feeding entry"), which the Farm Manager preset holds and the
+Feeder preset never does. `feeding.manage` ("Record dispensing, mix batches, receive
 stock") no longer sets rations. Receiving feed stays a crew job, but a price on a
 delivery (`price_per_kg` on `POST /api/feeding/inventory/{item_id}/add`, ₹0 included)
 books a FEED expense. So it also needs `finance.manage`, which the owner and the
@@ -77,7 +96,9 @@ unclaimed, so the delivery can be resent without the price. Farms seeded before 
 split received `feeding.rations` through Alembic revision `424858f3be22`. It applied to
 every live Farm Manager role that held `feeding.manage` and `feeding.view`. Custom roles
 are not granted it. The migration log lists every other live role that holds
-`feeding.manage` (the Feeder excepted), so the owner can review them.
+`feeding.manage` (the Feeder excepted), so the owner can review them. Its downgrade takes
+the code back only from the rows the upgrade grants it to, so a role the owner granted it
+keeps it over a rollback; the previous release ignores the code.
 
 A mistaken feeding entry is cancelled, never edited or deleted
 (`POST /api/feeding/records/{record_id}/void`, ui-bug-04). It needs `feeding.manage`.
@@ -87,6 +108,24 @@ else gets a 403 (detail "Only a manager can cancel another worker's feeding entr
 from an earlier day"). The cancel returns exactly the stock the entry debited and keeps
 the entry in history with its reason; a correction records the replacement for the same
 date in the same transaction.
+
+Who sees which duty (duties-03; ISO/IEC 27001:2022 A.5.15 and A.5.18, OWASP ASVS 5.0
+8.2.2). A worker sees the duties of their own role and those assigned to them personally.
+The farm-wide supervisory view is its own permission, "See the whole team's duties"
+(`tasks.view_all`, which needs `tasks.view`), held by the Farm Manager preset only. It
+is never implied by "Verify completed duties" (`tasks.verify`, which the Cleaner Manager
+holds for cleaning reviews) or by "Create & assign duties" (`tasks.create`). Its holder
+sees every duty assigned to a role or a worker on the duty board, the dashboard and a
+duty's own link, and may complete or skip one, or close a vaccine or deworming duty
+through the health form; the record names them as the one who did it, as it names the
+owner. Their tablet board (`GET /api/tasks?view=worker`) and morning SMS digest still list
+only their own duties, and a duty nobody is assigned to stays the owner's own to-do,
+visible to the owner alone. Only the owner creates such a duty: anyone else must give a new
+duty to a role or a worker (`GET /api/tasks/assignees`, for `tasks.create` holders, names
+the farm's live roles and active workers without emails), and every assignee's role must
+hold `tasks.view` and `tasks.complete`. Farms seeded before this release received
+`tasks.view_all` through Alembic revision `e4b6d8f0a2c5`. It applied to every live Farm
+Manager role that held `tasks.view`; custom roles are not granted it.
 
 ## Legacy password imports
 

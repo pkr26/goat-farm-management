@@ -65,7 +65,7 @@ test.describe("farm switching", () => {
     }
 
     // Farm B's herd is empty; farm A's animal must not leak from the cache.
-    await expect(page.getByText("No animals yet")).toBeVisible({
+    await expect(page.getByText("No goats on the farm now")).toBeVisible({
       timeout: 15_000,
     });
     await expect(page.getByRole("link", { name: tagA, exact: true })).toHaveCount(0);
@@ -80,7 +80,7 @@ test.describe("farm switching", () => {
     await expect(page.getByText(farmName, { exact: true })).toBeVisible({
       timeout: 20_000,
     });
-    await page.getByPlaceholder("Search by tag…").fill(tagA);
+    await page.getByPlaceholder("Search tag or name…").fill(tagA);
     await expect(page.getByRole("link", { name: tagA, exact: true })).toBeVisible({
       timeout: 15_000,
     });

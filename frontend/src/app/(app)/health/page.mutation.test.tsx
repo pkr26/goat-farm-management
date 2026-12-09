@@ -18,6 +18,7 @@ import type { AnimalOut, HealthEventOut, TaskOut } from "@/api/generated/models"
 import { toast } from "@/lib/toast";
 import { permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
+import { chooseEventType } from "@/test/explicit-choices";
 import { addDays, farmToday } from "@/lib/format";
 
 import HealthPage from "./page";
@@ -319,7 +320,10 @@ describe("HealthPage (mutation hardening)", () => {
     const user = userEvent.setup();
     await renderLoaded();
     await user.click(screen.getByRole("button", { name: "Add event" }));
-    return { user, dialog: await screen.findByRole("dialog") };
+    const dialog = await screen.findByRole("dialog");
+    // breeding-04: the record type is chosen (Vaccination was the old default).
+    await chooseEventType(user, dialog);
+    return { user, dialog };
   }
 
   // ---------- event log fallback labels ----------
@@ -602,6 +606,8 @@ describe("HealthPage (mutation hardening)", () => {
     expect(within(dialog).getByLabelText(/product name/i)).toHaveValue("Custom mix");
     expect(within(dialog).getByLabelText(/disease target/i)).toHaveValue("Custom bug");
 
+    // breeding-04: the type the duty chose goes with it; choose one again.
+    await chooseEventType(user, dialog, "Deworming");
     await user.click(within(dialog).getByRole("button", { name: "Save event" }));
     await waitFor(() => expect(postBody).not.toBeNull());
     expect(postBody).toMatchObject({ product_name: "Custom mix", disease_target: "Custom bug" });

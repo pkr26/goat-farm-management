@@ -1487,7 +1487,7 @@ async def test_a_farm_with_nothing_to_report_prints_empty_sections(
     assert printed.count("  1. Missed by the kids' course: 0 (adults: 0)") == 2
     assert printed.count("  2. First doses due this month or next, and the round that asks: 0") == 2
     assert printed.count("  3. Booster rounds this month or next: 0") == 2
-    assert printed.count("  4. Single doses past the booster rounds: 0 (adults: 0)") == 2
+    assert printed.count("  4. Single doses past the booster rounds: 0 (adult doses: 0)") == 2
 
 
 async def test_the_report_across_the_year_end(

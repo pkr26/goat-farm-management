@@ -119,7 +119,8 @@ describe("HealthRoundProgress quarantine note (hfu-02)", () => {
     const text = note.textContent ?? "";
     expect(text).not.toMatch(/\badd\b/i);
     expect(text).not.toContain("while the round is open");
-    expect(text).toContain("their release puts a catch-up round on the duty board");
+    // health-fu-01: a kid below the round's age gate is on no catch-up.
+    expect(text).toContain("their release puts a catch-up round on the duty board for those old enough");
   });
 
   it("says a later round lists them on a SKIPPED round, which the release never catches up (hfu-13)", async () => {
@@ -165,6 +166,7 @@ describe("HealthRoundProgress quarantine note (hfu-02)", () => {
     const note = await screen.findByTestId("round-quarantine-note");
     expect(note).toHaveTextContent(fill(en["health.round.quarantineNoteClosedOne"], { count: 1 }));
     expect(note.textContent ?? "").toContain("1 animal in purchase-batch quarantine was not on this list");
+    expect(note.textContent ?? "").toContain("its release puts a catch-up round on the duty board if it is old enough");
   });
 
   it("reads one animal in the singular in Telugu, and the plural for more", async () => {
@@ -207,7 +209,7 @@ describe("HealthRoundProgress quarantine note (hfu-02)", () => {
     );
     const text = note.textContent ?? "";
     expect(text).toContain("3 మేకలు");
-    expect(text).toContain("క్యాచ్-అప్ రౌండ్ పనుల బోర్డులో వస్తుంది");
+    expect(text).toContain("వయసు సరిపోయిన వాటికి ఒక క్యాచ్-అప్ రౌండ్ పనుల బోర్డులో వస్తుంది");
     expect(text).not.toContain("చేర్చ");
   });
 

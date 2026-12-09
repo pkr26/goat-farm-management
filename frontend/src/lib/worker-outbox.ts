@@ -28,6 +28,10 @@ export type WorkerOperation = QueueScopes & {
   state: "pending" | "review" | "sent";
   reason?: string;
   status?: number;
+  /** The server's own words for a 4xx review receipt (frontend-02), kept
+   *  for the manager and never toasted: the board shows the localized
+   *  sentence with a short code instead. Bounded to MAX_RECEIPT_DETAIL. */
+  detail?: string;
   settledAt?: number;
   confirmedAt?: number;
   lastRetriedAt?: number;
@@ -320,6 +324,7 @@ export async function confirmOfflineWorkerDraft(
         state: "pending",
         reason: undefined,
         status: undefined,
+        detail: undefined,
         settledAt: undefined,
         confirmedAt: Date.now(),
       });
@@ -383,6 +388,7 @@ export async function resolveWorkerReviewReceipt(
         state: "pending",
         reason: undefined,
         status: undefined,
+        detail: undefined,
         settledAt: undefined,
         lastRetriedAt: Date.now(),
       });
@@ -393,7 +399,60 @@ export async function resolveWorkerReviewReceipt(
   return resolved;
 }
 
-export async function settleWorkerOperation(id: string, state: "sent" | "review", reason?: string, status?: number): Promise<void> {
+/** Retry, from the duty card itself, the review receipt that holds this exact
+ * action (same live actor/farm, path and body) when `eligible` accepts it,
+ * and return it back in "pending" with its original request and idempotency
+ * key, or null when there is no such receipt. This is resolveWorkerReviewReceipt's
+ * "retry" (the worker's tap is the explicit decision), for a refusal the
+ * caller told the worker to answer by tapping the same action again
+ * (duties-fu-03: the weighing round refused until its weights are entered).
+ * Offline drafts are never matched: they need the original worker's
+ * confirmation. Every other receipt keeps refusing a fresh action. */
+export async function retryWorkerReviewReceiptFor(
+  scope: RequestScope, path: string, body: string | undefined,
+  eligible: (receipt: WorkerOperation) => boolean,
+): Promise<WorkerOperation | null> {
+  assertCleanupScope(scope);
+  const retried = await transaction<WorkerOperation | null>((tx, finish) => {
+    assertCleanupScope(scope);
+    const store = tx.objectStore("operations");
+    const request = store.getAll();
+    request.onsuccess = () => {
+      try { assertCleanupScope(scope); }
+      catch { tx.abort(); return; }
+      const receipt = (request.result as WorkerOperation[]).find((item) => item.state === "review" &&
+        item.actorScope === scope.actorScope && item.farmScope === scope.farmScope &&
+        item.path === path && item.body === (body ?? null));
+      if (receipt === undefined || receipt.reason === "offline-untrusted" ||
+        !isOfflineQueueableMutation(receipt.path, receipt.method) || !eligible(receipt)) {
+        finish(null); return;
+      }
+      const pending: WorkerOperation = {
+        ...receipt,
+        state: "pending",
+        reason: undefined,
+        status: undefined,
+        detail: undefined,
+        settledAt: undefined,
+        lastRetriedAt: Date.now(),
+      };
+      store.put(pending);
+      finish(pending);
+    };
+  });
+  if (retried !== null) changed();
+  return retried;
+}
+
+/** A review receipt keeps at most this many characters of the server's
+ *  detail: enough for any refusal sentence, bounded for the device store. */
+export const MAX_RECEIPT_DETAIL = 500;
+
+export async function settleWorkerOperation(
+  id: string, state: "sent" | "review", reason?: string, status?: number, detail?: string,
+): Promise<void> {
+  const keptDetail = typeof detail === "string" && detail.length > 0
+    ? detail.slice(0, MAX_RECEIPT_DETAIL) : undefined;
   await transaction<void>((tx, finish) => {
     const store = tx.objectStore("operations");
     const request = store.get(id);
@@ -402,7 +461,7 @@ export async function settleWorkerOperation(id: string, state: "sent" | "review"
       // A late rejection cannot overwrite an acknowledgement from another
       // tab. A sent receipt is the strongest evidence of delivery.
       if (operation !== undefined && operation.state !== "sent") store.put({
-        ...operation, state, reason, status, settledAt: Date.now(),
+        ...operation, state, reason, status, detail: keptDetail, settledAt: Date.now(),
       });
       finish(undefined);
     };
@@ -536,7 +595,11 @@ export async function drainWorkerOutbox(
         if (typeof status === "number" && status >= 400 && status < 500) {
           // Conflict is evidence requiring a decision, never proof that the
           // intended action happened. Keep its original body/key and receipt.
-          await settleWorkerOperation(operation.id, "review", status === 409 ? "conflict" : "rejected", status);
+          const detail = (error as { detail?: unknown } | null)?.detail;
+          await settleWorkerOperation(
+            operation.id, "review", status === 409 ? "conflict" : "rejected", status,
+            typeof detail === "string" ? detail : undefined,
+          );
           rejected++; continue;
         }
         break;

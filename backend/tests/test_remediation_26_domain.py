@@ -36,7 +36,7 @@ async def test_sale_estimate_respects_acquisition_and_failed_sale_is_atomic(
             "tag_number": "UNKNOWN-AGE",
             "sex": "M",
             "source": "PURCHASED",
-            "current_bucket": "FOUNDATION",
+            "current_bucket": "MALE_KIDS",
             "purchase_date": (today() - timedelta(days=730)).isoformat(),
             "historical_import_reason": "Import previously acquired goat with unknown age",
         },
@@ -83,7 +83,7 @@ async def test_sale_estimate_cannot_postdate_a_recorded_weight_without_acquisiti
             "tag_number": "UNKNOWN-AGE-WEIGHED",
             "sex": "M",
             "source": "PURCHASED",
-            "current_bucket": "FOUNDATION",
+            "current_bucket": "MALE_KIDS",
             "historical_import_reason": "Existing unknown-age goat",
         },
     )

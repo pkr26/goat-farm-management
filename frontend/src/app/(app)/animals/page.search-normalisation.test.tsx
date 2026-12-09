@@ -105,7 +105,7 @@ async function pickOption(user: User, trigger: HTMLElement, name: string) {
 }
 
 function searchBox(): HTMLElement {
-  return screen.getByRole("searchbox", { name: "Search animals by tag" });
+  return screen.getByRole("searchbox", { name: "Search animals by tag or name" });
 }
 
 async function settleAct(ms: number) {
@@ -475,12 +475,14 @@ describe("AnimalsPage create dialog payload", () => {
     return await screen.findByRole("dialog");
   }
 
-  async function startImport(user: User, dialog: HTMLElement) {
+  async function startImport(user: User, dialog: HTMLElement, bucket = "Foundation") {
     await pickOption(
       user,
       within(dialog).getByLabelText("Source *"),
       "Historical born-on-farm import",
     );
+    // animals-01: an import's bucket starts empty and must be chosen.
+    await pickOption(user, within(dialog).getByLabelText("Bucket *"), bucket);
   }
 
   it("trims the tag number and the audit reason it POSTs", async () => {
@@ -549,7 +551,8 @@ describe("AnimalsPage create dialog payload", () => {
     let dialog = await openDialog(user);
     await user.type(within(dialog).getByLabelText("Tag number"), "G-777");
     await pickOption(user, within(dialog).getByLabelText("Sex *"), "Male");
-    await startImport(user, dialog);
+    // UI decision 7: Foundation is the doelings' pen, closed to a male.
+    await startImport(user, dialog, "Male kids");
     await user.type(
       within(dialog).getByLabelText("Historical import reason *"),
       "Paper herd register",
@@ -561,7 +564,7 @@ describe("AnimalsPage create dialog payload", () => {
     dialog = await openDialog(user);
     expect(within(dialog).getByLabelText("Tag number")).toHaveValue("");
     expect(within(dialog).getByLabelText("Sex *")).toHaveTextContent("Female");
-    expect(within(dialog).getByLabelText("Source *")).toHaveTextContent("Purchased");
+    expect(within(dialog).getByLabelText("Source *")).toHaveTextContent("New purchase (arrives into quarantine)");
     expect(
       within(dialog).queryByLabelText("Historical import reason *"),
     ).not.toBeInTheDocument();
@@ -576,7 +579,7 @@ describe("AnimalsPage create dialog payload", () => {
     await pickOption(user, within(dialog).getByLabelText("Bucket *"), "Breeding");
     expect(within(dialog).getByLabelText("Bucket *")).toHaveTextContent("Breeding");
 
-    await pickOption(user, within(dialog).getByLabelText("Source *"), "Purchased");
+    await pickOption(user, within(dialog).getByLabelText("Source *"), "New purchase (arrives into quarantine)");
     await pickOption(
       user,
       within(dialog).getByLabelText("Source *"),
@@ -584,8 +587,10 @@ describe("AnimalsPage create dialog payload", () => {
     );
 
     // A purchase is pinned to QUARANTINE, so returning to an import must not
-    // silently re-offer the bucket chosen before that detour.
-    expect(within(dialog).getByLabelText("Bucket *")).toHaveTextContent("Quarantine");
+    // silently re-offer the bucket chosen before that detour, nor carry the
+    // purchase's QUARANTINE into it (animals-01): the bucket is empty again.
+    expect(within(dialog).getByLabelText("Bucket *")).toHaveTextContent("Choose a bucket");
+    expect(within(dialog).getByLabelText("Bucket *")).not.toHaveTextContent("Quarantine");
     expect(within(dialog).queryByText(/BREEDING imports require/)).not.toBeInTheDocument();
   });
 });
