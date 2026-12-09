@@ -119,6 +119,9 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "health.form.otherProductSameDayOne",
   "health.form.nothingLeft",
   "health.form.productOrCheck",
+  // hfu-12: the next set of a herd round's pen refused because the round's
+  // duty is closed. (health.form.chunkPenFinished is in the pen-sets section.)
+  "health.form.roundAlreadyFinished",
   // te-fu-01: changed here.
   "purchases.dialog.createAnimalsHint",
   "pagination.records",
@@ -477,6 +480,7 @@ const CHANGED_HFU_04 = "Rewritten in hfu-04; no native speaker has read it.";
 const NEW_HFU_10 = "New in hfu-10 (pen treatments in sets); no native speaker has read it.";
 const NEW_HFU_16 = "New in hfu-16 (vet next-due date, seller's dose); no native speaker has read it.";
 const NEW_HFU_17 = "New in hfu-17 (batch duty already dosed); no native speaker has read it.";
+const NEW_HFU_12 = "New in hfu-12 (herd-round dialog polish); no native speaker has read it.";
 const NEW_HEALTH_FU_02 =
   "New in health-fu-02 (a pen treatment's set continued another day, or typed under another " +
   "name, lists animals already dosed); no native speaker has read it.";
@@ -1019,6 +1023,33 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       "అమ్మబడింది or తొలగించబడింది).",
   },
   {
+    key: "health.round.tickedCount",
+    watch: "అన్ని పేజీల్లో కలిపి",
+    note:
+      `${NEW_HFU_12} Shown under the round's list when goats ticked for exclusion are on other ` +
+      "pages of it, beside the Clear selection button. The spec's draft was '{count} " +
+      "ఎంచుకున్నారు'; this says where they are. పేజీ (page) is the spoken word; the catalog's " +
+      "pager label says పుట (pagination.ariaLabel): pick one.",
+  },
+  {
+    key: "health.round.tickedCountOne",
+    watch: "వేరే పేజీలో",
+    note: `${NEW_HFU_12} The one-goat form of health.round.tickedCount (the tick is on another page).`,
+  },
+  {
+    key: "health.round.clearSelection",
+    watch: "ఎంపిక తీసేయండి",
+    note:
+      `${NEW_HFU_12} The button that unticks every goat ticked for exclusion, on every page. ` +
+      "The spec's wording; 'టిక్ తీసేయండి' (untick) matches serverErrors.beforePurchaseNotBought.",
+  },
+  {
+    key: "health.round.finishPendingChange",
+    note:
+      "hfu-12: now also shown inside the round panel beside Add and Exclude, not only above the " +
+      "record button: check it reads right in both places.",
+  },
+  {
     key: "health.round.targetLeft",
     watch: "నుండి",
     note:
@@ -1029,6 +1060,42 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
   { key: "health.form.penSetProgress", note: NEW_HFU_10 },
   { key: "health.form.penSetProgressOpen", note: NEW_HFU_10 },
   { key: "health.form.penSetRecordedNote", note: NEW_HFU_10 },
+  {
+    key: "health.form.chunkProgress",
+    watch: "{component}",
+    note:
+      "Changed in hfu-12: {component} is now the vaccine's Telugu name (చిటుకు రోగం (ET), " +
+      "గాలికుంటు (FMD), నులిపురుగుల మందు), no longer the English programme name. Check the " +
+      "sentence still reads with a Telugu word there.",
+  },
+  {
+    key: "health.form.chunkProgressOpen",
+    watch: "{component}",
+    note: "Changed in hfu-12: {component} is the vaccine's Telugu name, as in health.form.chunkProgress.",
+  },
+  {
+    key: "health.form.chunkRecordedNote",
+    watch: "{component}",
+    note: "Changed in hfu-12: {component} is the vaccine's Telugu name, as in health.form.chunkProgress.",
+  },
+  {
+    key: "health.form.chunkPenFinished",
+    watch: "ఈ దొడ్డికి అది పూర్తయింది",
+    note:
+      `${NEW_HFU_12} Shown in place of the 'review the next set' note when the next set of a ` +
+      "herd round's pen finds nobody: every goat on the round's list in that pen already has " +
+      "{component} recorded, or is excluded. It must read 'no goat here still needs " +
+      "{component}: this pen is done for it', never 'the whole round is done': in the ET + HS " +
+      "round the same pen can still need HS.",
+  },
+  {
+    key: "health.form.roundAlreadyFinished",
+    watch: "పూర్తయింది",
+    note:
+      `${NEW_HFU_12} Shown when the next set is refused because the round's duty is closed ` +
+      "(done elsewhere, or skipped). The spec's wording. If 'ఈ దొడ్డి రౌండ్' (this pen's " +
+      "round) reads as 'a round of this pen only', an option is 'ఈ రౌండ్ ఇప్పటికే పూర్తయింది'.",
+  },
   // ---- refusals ----
   { key: "serverErrors.quarantineRoundAddition", note: NEW_HFU_04 },
   { key: "serverErrors.nothingLeftToRecord", note: NEW_HFU_17 },

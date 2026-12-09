@@ -19,6 +19,7 @@ import { toast } from "@/lib/toast";
 import { z } from "zod";
 
 import {
+  healthRoundProgressApiHealthRoundsTaskIdGet,
   useEtRepeatCheckApiHealthEventsEtRepeatCheckGet,
   useGetTaskApiTasksTaskIdGet,
   useHealthAnimalOptionsApiHealthAnimalsGet,
@@ -118,6 +119,7 @@ import {
   isEtRepeatRefusal,
   mapServerError,
   NEXT_DUE_SHORT_GAP_DETAIL,
+  NO_ANIMALS_MATCH_DETAIL,
 } from "@/lib/server-error-phrases";
 import { usePermissions, type PermissionsState } from "@/lib/use-permissions";
 import { useSingleFlight } from "@/lib/use-single-flight";
@@ -839,6 +841,17 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     repeat: PenRepeatReview | null;
     costCleared: boolean;
   } | null>(null);
+  /** hfu-12: the next set of a herd round's pen was refused after a set was
+   *  saved: nobody on the round's list there still needs the component
+   *  ("pen"), or the round's duty is no longer pending ("round"). Shown, in
+   *  the saved-set note's place, while the same duty, pen and component stay
+   *  selected and no newer review has replaced it. */
+  const [finishedPen, setFinishedPen] = useState<{
+    taskId: string;
+    bucket: string;
+    component: string;
+    kind: "pen" | "round";
+  } | null>(null);
   /** hfu-10: the type, date and product the live review checked for (an
    *  unlinked pen review), set with every review so the two never disagree. */
   const [reviewedRepeat, setReviewedRepeat] = useState<PenRepeatReview | null>(null);
@@ -1068,6 +1081,13 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
    *  behind a modal backdrop. So the continuation must instead check that the
    *  session it is about to close and reset is still its own. */
   const submissionEpoch = useRef(0);
+  /** hfu-12: identifies the herd round's cohort as the panel last reported
+   *  it. Every cohort edit, save or start bumps it, and a review still in
+   *  flight that started before describes the cohort before it, so it is
+   *  dropped. A record write is not owned by it: the panel is frozen while
+   *  one is in flight, and a Start that lands meanwhile (a stale panel's)
+   *  must not stop the saved record from closing the dialog. */
+  const cohortEpoch = useRef(0);
   const mounted = useRef(true);
 
   useEffect(() => {
@@ -1118,6 +1138,8 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     setUnresolvedPrefillTask(null);
     // The next-set note belongs to this session's herd-round pen.
     setSavedChunk(null);
+    // hfu-12: and so does its "pen or round finished" successor.
+    setFinishedPen(null);
     // hfu-10: the reset clears a second-dose choice with the other fields.
     setReviewedRepeat(null);
     // health-fu-02: and a repeat confirmed for a review of the old session.
@@ -1394,6 +1416,47 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     deepLinkedTaskIdValue,
   ]);
 
+  /** The dialog's work is done: close it, reset it, and go back where a deep
+   *  link came from. */
+  function endRecordSession() {
+    setOpen(false);
+    setBulkPreview(null);
+    resetEventForm();
+    if (returnTo) router.push(returnTo);
+    else if (hasDeepLink) router.replace("/health");
+  }
+
+  /** hfu-12: after a herd round's set with more to review, read the round
+   *  again. A round whose duty is no longer pending, or with no dose left,
+   *  has no next set: the dialog closes as after the last set. Only while
+   *  the dialog session that saved the set is still the one on screen, with
+   *  the same duty linked (a new review, a dismissal or another duty owns it
+   *  now). A failed read keeps the note: the next review then says the pen
+   *  or the round is finished. */
+  async function closeIfRoundFinished(
+    taskId: number,
+    epoch: number,
+    stillOwnsFarm: () => boolean,
+  ) {
+    try {
+      const response = await healthRoundProgressApiHealthRoundsTaskIdGet(taskId, {
+        limit: 1,
+        offset: 0,
+      });
+      if (response.status !== 200) return;
+      if (
+        !mounted.current ||
+        !stillOwnsFarm() ||
+        submissionEpoch.current !== epoch ||
+        getValues("task_id") !== String(taskId)
+      ) return;
+      const round = response.data;
+      if (round.task_status !== "PENDING" || round.remaining_units === 0) endRecordSession();
+    } catch {
+      // Keep the note; the next review answers for the round.
+    }
+  }
+
   async function submitEvent(values: EventValues) {
     // The record button is disabled while a round edit is pending; this
     // also refuses a programmatic or racing submit of the stale cohort.
@@ -1494,7 +1557,18 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
         };
         setRecordError(null);
     const epoch = ++submissionEpoch.current;
+        const cohortAtReview = cohortEpoch.current;
         const stillOwnsFarm = captureFarmScope();
+        /** hfu-12: this review is the next set of a herd round's pen whose
+         *  last set was just saved (its note is on screen). */
+        const continuingSet =
+          herdRoundDutyLinked &&
+          savedChunk !== null &&
+          savedChunk.repeat === null &&
+          values.scope === "bucket" &&
+          savedChunk.taskId === (values.task_id ?? "") &&
+          savedChunk.bucket === (values.bucket ?? "") &&
+          savedChunk.component === (values.disease_target ?? "");
         try {
           const response = await previewMutation.mutateAsync({ data: target });
           if (response.status !== 200) {
@@ -1515,6 +1589,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
             mounted.current &&
             stillOwnsFarm() &&
             submissionEpoch.current === epoch &&
+            cohortEpoch.current === cohortAtReview &&
             currentScope === target.scope &&
             currentTaskId === selectedTaskId &&
             response.data.task_id === selectedTaskId &&
@@ -1535,13 +1610,34 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
             setReviewedRepeat(repeat);
             setReviewedEventDate(batchDutyDate);
             setSavedChunk(null);
+            setFinishedPen(null);
           }
         } catch (err) {
           if (
             !mounted.current ||
             !stillOwnsFarm() ||
-            submissionEpoch.current !== epoch
+            submissionEpoch.current !== epoch ||
+            cohortEpoch.current !== cohortAtReview
           ) return;
+          // hfu-12: the next set of a pen whose last set was just saved finds
+          // nobody left (400), or the round's duty is no longer pending
+          // (409: finished elsewhere, or its last animals left the herd).
+          // The "more to review" note is stale: say the pen, or the round,
+          // is done instead of showing the refusal beside it.
+          if (
+            continuingSet &&
+            err instanceof ApiError &&
+            ((err.status === 400 && err.detail === NO_ANIMALS_MATCH_DETAIL) || err.status === 409)
+          ) {
+            setSavedChunk(null);
+            setFinishedPen({
+              taskId: values.task_id ?? "",
+              bucket: values.bucket ?? "",
+              component: values.disease_target ?? "",
+              kind: err.status === 409 ? "round" : "pen",
+            });
+            return;
+          }
           const message =
             err instanceof ApiError
               ? mapServerError(t, err.detail, err.status, err.code, err)
@@ -1709,6 +1805,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
         // animals just recorded again: show the set's date in the box.
         if (repeat !== null && !values.date) setValue("date", repeat.date);
         setBulkPreview(null);
+        setFinishedPen(null);
         setSavedChunk({
           count: recordedCount,
           taskId: values.task_id ?? "",
@@ -1717,13 +1814,16 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
           repeat,
           costCleared,
         });
+        // hfu-12: a herd round's set: the round may have finished with it
+        // (the pen's last animals recorded elsewhere meanwhile, or gone from
+        // the herd). Ask the round; if nothing is left, close as after the
+        // last set rather than ask for a set that does not exist.
+        if (repeat === null && values.task_id && values.task_id !== NONE) {
+          void closeIfRoundFinished(Number(values.task_id), epoch, stillOwnsFarm);
+        }
         return;
       }
-      setOpen(false);
-      setBulkPreview(null);
-      resetEventForm();
-      if (returnTo) router.push(returnTo);
-      else if (hasDeepLink) router.replace("/health");
+      endRecordSession();
     } catch (err) {
       if (
         !mounted.current ||
@@ -1922,6 +2022,14 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     savedChunk.bucket === (wBucket ?? "") &&
     savedChunk.component === (wDiseaseTarget ?? "") &&
     samePenRepeatReview(savedChunk.repeat, currentRepeat);
+  /** hfu-12: the "pen or round finished" note, on the same terms. */
+  const finishedPenShown =
+    finishedPen !== null &&
+    bulkPreview === null &&
+    scope === "bucket" &&
+    finishedPen.taskId === (wTaskId ?? "") &&
+    finishedPen.bucket === (wBucket ?? "") &&
+    finishedPen.component === (wDiseaseTarget ?? "");
   /** hfu-10: the live pen review left out animals already recorded with
    *  this product that day (null: more than the server counts). */
   const leftOutCount =
@@ -2311,12 +2419,17 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
               onPendingChange={(pending) => {
                 // Every cohort edit invalidates the reviewed snapshot, and a
                 // preview still in flight would describe the cohort before it.
-                submissionEpoch.current += 1;
+                // hfu-12: the cohort's own epoch, not the submission's: a
+                // record in flight keeps closing the dialog when it lands.
+                cohortEpoch.current += 1;
                 setBulkPreview(null);
                 roundEditPendingRef.current = pending;
                 setRoundEditPending(pending);
               }}
-              onCohortChange={() => setBulkPreview(null)} />
+              onCohortChange={() => {
+                cohortEpoch.current += 1;
+                setBulkPreview(null);
+              }} />
           ) : null}
           <form
             onSubmit={handleSubmit(onSubmit, revealCollapsedErrors)}
@@ -2463,10 +2576,28 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                     })
                   : t("health.form.chunkRecordedNote", {
                       count: savedChunk.count,
-                      component: savedChunk.component,
+                      // hfu-12: the vaccine in the worker's language.
+                      component: programmeLabel(savedChunk.component, language),
                       bucket: enumLabel("bucket", savedChunk.bucket, language),
                     })}
                 {savedChunk.costCleared ? ` ${t("health.form.chunkCostCleared")}` : null}
+              </p>
+            ) : null}
+            {finishedPenShown && finishedPen ? (
+              // hfu-12: the saved-set note's successor once the next set is
+              // refused: this pen is done for the vaccine, or the round is.
+              <p
+                role="status"
+                data-testid="health-round-finished"
+                data-kind={finishedPen.kind}
+                className="rounded-lg border border-success/40 bg-success-tint/50 p-3 text-sm text-success-tint-foreground"
+              >
+                {finishedPen.kind === "round"
+                  ? t("health.form.roundAlreadyFinished")
+                  : t("health.form.chunkPenFinished", {
+                      component: programmeLabel(finishedPen.component, language),
+                      bucket: enumLabel("bucket", finishedPen.bucket, language),
+                    })}
               </p>
             ) : null}
             {scope !== "animal" && bulkPreview && latestRecentDoseDate !== null ? (
@@ -2576,12 +2707,13 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                         ? t("health.form.chunkProgress", {
                             count: bulkPreview.target_count,
                             total: bulkPreview.matching_count,
-                            component: bulkPreview.round_component ?? "",
+                            // hfu-12: the vaccine in the worker's language.
+                            component: programmeLabel(bulkPreview.round_component ?? "", language),
                             bucket: enumLabel("bucket", bulkPreview.bucket, language),
                           })
                         : t("health.form.chunkProgressOpen", {
                             count: bulkPreview.target_count,
-                            component: bulkPreview.round_component ?? "",
+                            component: programmeLabel(bulkPreview.round_component ?? "", language),
                             bucket: enumLabel("bucket", bulkPreview.bucket, language),
                           })}
                   </p>
@@ -3409,7 +3541,10 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
               </p>
             )}
             {roundEditBlocking ? (
+              // hfu-12: announced, since it sits far below the round panel
+              // at the top of a scrolling dialog (the panel repeats it).
               <p id="round-pending-hint" data-testid="round-pending-hint"
+                role="status" aria-live="polite"
                 className="text-sm text-muted-foreground">
                 {t("health.round.finishPendingChange")}
               </p>

@@ -152,6 +152,21 @@ function cohortEditPending(selected: number[], arrival: string, reason: string):
   return selected.length > 0 || arrival !== "" || reason.trim() !== "";
 }
 
+/** hfu-12: the ticks a fresh copy of the round still leaves open. A target
+ *  the page shows excluded (by another device) can no longer be excluded:
+ *  ticked, it would hold the record button with a change nobody can save,
+ *  and Exclude would get a 409. A page that starts the list and holds fewer
+ *  rows than its limit is the whole list: a tick it does not show is no
+ *  longer a target. A tick on another page of a longer list is kept: this
+ *  page cannot tell (the panel offers to clear it). */
+function openSelection(selected: readonly number[], round: HealthRoundOut): number[] {
+  const wholeList = round.offset === 0 && round.targets.length < round.limit;
+  return selected.filter((animalId) => {
+    const row = round.targets.find((target) => target.animal_id === animalId);
+    return row === undefined ? !wholeList : !row.exclusion_reason;
+  });
+}
+
 /** The round certifies the declared cohort, with every component visible.
  *
  *  Render it OUTSIDE the health-event <form>: Enter in its reason field must
@@ -207,6 +222,40 @@ export function HealthRoundProgress({
   const add = useAddHealthRoundTargetsApiHealthRoundsTaskIdTargetsPost();
   const exclude = useExcludeHealthRoundTargetsApiHealthRoundsTaskIdExclusionsPost();
   const busy = disabled || start.isPending || add.isPending || exclude.isPending;
+  /* eslint-disable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps -- hfu-12: a
+     fresh copy of the round (a refetch, another page) settles the edits it made moot, and the
+     record button's hold with the parent; only the server's answer can make a tick moot (an
+     excluded or closed round's box cannot be ticked), so it runs on that answer alone. */
+  useEffect(() => {
+    if (round === undefined) return;
+    if (round.task_status !== "PENDING") {
+      // A closed round hides Add and Exclude: an edit left behind could
+      // never be saved or cleared, and would hold the record for good.
+      if (selected.length === 0 && arrival === "" && reason === "") return;
+      setSelected([]);
+      setSelectedSeen({});
+      setArrival("");
+      setArrivalChoice(null);
+      setQuarantineRefused(false);
+      setQuarantineAck(false);
+      setReason("");
+      reportEdit({ selected: [], arrival: "", reason: "" });
+      return;
+    }
+    const open = openSelection(selected, round);
+    if (open.length === selected.length) return;
+    setSelected(open);
+    setSelectedSeen((seen) => Object.fromEntries(
+      Object.entries(seen).filter(([animalId]) => open.includes(Number(animalId)))));
+    reportEdit({ selected: open });
+  }, [round]);
+  /* eslint-enable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps */
+  /** hfu-12: withdraw every tick, including those on other pages. */
+  function clearSelection() {
+    setSelected([]);
+    setSelectedSeen({});
+    reportEdit({ selected: [] });
+  }
   // A purchase-batch animal in quarantine gets its doses from its batch
   // schedule: adding it needs the vet's order, ticked (hfu-04).
   const pickedInQuarantine = arrivalChoice !== null && arrivalChoice.value === arrival && arrivalChoice.inBatchQuarantine;
@@ -261,6 +310,10 @@ export function HealthRoundProgress({
       setError(err instanceof ApiError
         ? mapServerError(t, err.detail, err.status, err.code, err)
         : t("common.somethingWentWrong"));
+      // hfu-12: a conflict means this copy of the round is stale (a target
+      // excluded elsewhere, the round closed): read it again, so the ticks
+      // it made moot drop and the rows say why.
+      if (err instanceof ApiError && err.status === 409) void query.refetch();
     }
   }
   const nothingToStart = round !== undefined && round.task_status === "PENDING" && round.available_additions === 0;
@@ -286,6 +339,14 @@ export function HealthRoundProgress({
     ...(excludeAllDosesShown ? [excludeAllDosesId] : []),
     ...(alsoStops.length > 0 ? [excludeAlsoStopsId] : []),
   ].join(" ");
+  /** hfu-12: an unsaved cohort change holds the record button; the panel
+   *  says so beside its own actions (the button's hint is in the dialog's
+   *  footer, far below). */
+  const editPending = cohortEditPending(selected, arrival, reason);
+  /** hfu-12: some ticks are on another page of the list: say how many, and
+   *  let them be cleared from here. */
+  const offPageSelection = round !== undefined
+    && selected.some((animalId) => !round.targets.some((target) => target.animal_id === animalId));
   /** Enter in the shared reason field runs the one action it can mean, and
    *  nothing when both or neither are being prepared. It is decided by what is
    *  prepared, not by what is ready: an addition still waiting for the vet's
@@ -350,7 +411,10 @@ export function HealthRoundProgress({
                   aria-describedby={target.animal_status !== "ACTIVE"
                     ? `round-target-left-${taskId}-${target.animal_id}` : undefined}
                   data-testid={`round-target-${target.animal_id}`}
-                  disabled={busy || Boolean(target.exclusion_reason) || round.task_status !== "PENDING"}
+                  // hfu-12: a ticked box can always be unticked, even once
+                  // its target is excluded or the round has closed.
+                  disabled={busy || (!selected.includes(target.animal_id)
+                    && (Boolean(target.exclusion_reason) || round.task_status !== "PENDING"))}
                   checked={selected.includes(target.animal_id)} onChange={(event) => {
                     const next = event.target.checked
                       ? [...selected, target.animal_id]
@@ -412,6 +476,15 @@ export function HealthRoundProgress({
           </ul>
           <PaginationControls total={round.total_targets} limit={round.limit} offset={round.offset}
             onOffsetChange={setOffset} label={t("health.form.reviewedListLabel")} disabled={disabled} />
+          {offPageSelection ? (
+            <div data-testid="round-selection-summary" className="flex flex-wrap items-center gap-2">
+              <p className="font-medium">
+                {t(selected.length === 1 ? "health.round.tickedCountOne" : "health.round.tickedCount",
+                  { count: selected.length })}</p>
+              <Button type="button" size="sm" variant="outline" data-testid="round-clear-selection"
+                disabled={busy} onClick={clearSelection}>{t("health.round.clearSelection")}</Button>
+            </div>
+          ) : null}
           {round.task_status === "PENDING" ? <>
             <Label htmlFor={`round-arrival-${taskId}`}>{t("health.round.addAnimal")}</Label>
             <HealthAnimalPicker id={`round-arrival-${taskId}`} value={arrival} disabled={busy}
@@ -451,8 +524,12 @@ export function HealthRoundProgress({
               </div>
             ) : null}
             <Label htmlFor={`round-reason-${taskId}`}>{t("health.round.reason")}</Label>
+            {/* hfu-12: read-only, not disabled, while the panel's own change
+                runs: a browser moves focus off a disabled box, and the
+                operator who pressed Enter here lost their place. The record
+                write still disables it. */}
             <Input id={`round-reason-${taskId}`} data-testid="round-reason" value={reason} maxLength={2000}
-              disabled={busy} onKeyDown={onReasonKeyDown}
+              disabled={disabled} readOnly={busy} onKeyDown={onReasonKeyDown}
               onChange={(event) => { setReason(event.target.value); reportEdit({ reason: event.target.value }); }} />
             {excludeAllDosesShown ? (
               <p id={excludeAllDosesId} data-testid="round-exclude-all-doses" data-tone="warning" role="note"
@@ -479,6 +556,12 @@ export function HealthRoundProgress({
               <Button type="button" variant="outline" data-testid="round-exclude" disabled={busy || !canExclude}
                 aria-describedby={excludeDescribedBy || undefined}
                 onClick={() => void change("exclude")}>{t("health.round.exclude")}</Button>
+              {editPending ? (
+                // hfu-12: the record button's hint, beside the actions that
+                // finish the change. The footer's copy is the announced one.
+                <p data-testid="round-pending-note" className="basis-full text-muted-foreground">
+                  {t("health.round.finishPendingChange")}</p>
+              ) : null}
             </div>
           </> : null}
         </>}

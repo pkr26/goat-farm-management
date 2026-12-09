@@ -241,6 +241,13 @@ const CANNOT_COMPLETE_DETAIL = "This role cannot complete duties";
 export const BULK_BUCKET_SCOPE_CAP_DETAIL =
   "Bulk health scope exceeds 250 animals; split it into smaller reviewed sets";
 
+/** 400 from POST /api/health/events/preview (backend api/health.py
+ *  _bulk_target_snapshot): nobody in the scope matches. For the next set of a
+ *  herd round's pen, every animal on the round's list there already has the
+ *  component (or is excluded): the health page says the pen is done for it
+ *  (hfu-12). */
+export const NO_ANIMALS_MATCH_DETAIL = "No active animals match the given scope";
+
 /** 409 from POST /api/health/events (backend api/health.py
  *  SAME_DAY_REPEAT_DETAIL, hfu-10): a target animal already has this product
  *  recorded for the same type and date, and the write did not say it is a

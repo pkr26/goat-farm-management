@@ -662,6 +662,14 @@ const en = {
     "Saved for {count} animals. More animals on this round's list in {bucket} still need {component}: review the next set.",
   "health.form.chunkCostCleared":
     "The cost box is empty again: enter only the next set's cost, so the cost already saved is not booked twice.",
+  // hfu-12: the next review of a herd round's pen found nobody left (the
+  // server's 400): this pen is done for the component. {component} is the
+  // round component, {bucket} the pen's label.
+  "health.form.chunkPenFinished":
+    "No animal on this round's list in {bucket} still needs {component}: this pen is done for it.",
+  // hfu-12: the next review was refused because the round's duty is no
+  // longer pending (409).
+  "health.form.roundAlreadyFinished": "This pen's round is already finished.",
   // An unlinked pen treatment recorded in sets (hfu-10): tracked by its type,
   // date and product, so the animals already recorded with it that day drop
   // out of the next review. {product} is the product name as typed, {date}
@@ -4021,6 +4029,10 @@ const en = {
   "health.round.bucket": "Bucket: {bucket}",
   "health.round.coveredEarlier": "Covered by an earlier dose: {components}",
   "health.round.finishPendingChange": "Finish or clear the change to the round list before recording.",
+  // hfu-12: ticks on other pages of the round's list, and clearing them.
+  "health.round.tickedCount": "{count} animals ticked across the pages of this list.",
+  "health.round.tickedCountOne": "{count} animal ticked, on another page of this list.",
+  "health.round.clearSelection": "Clear selection",
   "health.round.alsoAskedBy": "Also on “{round}” for {component}: give it once, record it in either round.",
   "health.round.alsoAskedByBatch": "Its batch's duty “{duty}” (due {date}) also gives {component}: give it once. A dose recorded here leaves this animal out of that duty.",
   "health.round.alsoAskedByBatchCombined": "Its batch's duty “{duty}” (due {date}) gives {component} together with Tetanus: ask the vet before giving {component} here.",

@@ -714,6 +714,10 @@ const te: Partial<Record<MessageKey, string>> = {
     "{count} మేకలకు నమోదు సేవ్ అయింది. ఈ రౌండ్ లిస్టులో {bucket} దొడ్డిలో ఇంకా కొన్ని మేకలకు {component} ఇవ్వాలి: తర్వాతి విడతను సమీక్షించండి.",
   "health.form.chunkCostCleared":
     "ఖర్చు స్థలాన్ని ఖాళీ చేశాం: తర్వాతి విడతకు అయిన ఖర్చు మాత్రమే రాయండి; లేకపోతే ఇప్పటికే సేవ్ అయిన ఖర్చు రెండుసార్లు లెక్కలో పడుతుంది.",
+  // hfu-12: both await the owner's native-speaker review.
+  "health.form.chunkPenFinished":
+    "ఈ రౌండ్ లిస్టులో {bucket} దొడ్డిలో ఇంకా {component} ఇవ్వాల్సిన మేక ఏదీ లేదు: ఈ దొడ్డికి అది పూర్తయింది.",
+  "health.form.roundAlreadyFinished": "ఈ దొడ్డి రౌండ్ ఇప్పటికే పూర్తయింది.",
   "health.form.penSetProgress":
     "{bucket} దొడ్డిలో {date} న ఇంకా {product} నమోదు కాని {total} మేకల్లో {count} మేకలు ఈ విడతలో ఉన్నాయి. ఈ విడతను నమోదు చేసి, తర్వాత మిగతా మేకలను సమీక్షించండి.",
   "health.form.penSetProgressOpen":
@@ -3844,6 +3848,10 @@ const te: Partial<Record<MessageKey, string>> = {
   "health.round.bucket": "దొడ్డి: {bucket}",
   "health.round.coveredEarlier": "ముందే ఇచ్చిన మోతాదుతో పూర్తైనవి: {components}",
   "health.round.finishPendingChange": "నమోదు చేసే ముందు రౌండ్ లిస్టులో చేసిన మార్పును పూర్తి చేయండి లేదా తీసివేయండి.",
+  // hfu-12: all three await the owner's native-speaker review.
+  "health.round.tickedCount": "ఈ లిస్టులో అన్ని పేజీల్లో కలిపి {count} మేకలను ఎంచుకున్నారు.",
+  "health.round.tickedCountOne": "ఈ లిస్టులో వేరే పేజీలో ఉన్న {count} మేకను ఎంచుకున్నారు.",
+  "health.round.clearSelection": "ఎంపిక తీసేయండి",
   "health.round.alsoAskedBy": "{component} కోసం “{round}”లో కూడా ఉంది: ఒక్కసారే వేయండి, ఏ రౌండ్‌లోనైనా నమోదు చేయండి.",
   "health.round.alsoAskedByBatch": "దీని బ్యాచ్ పని “{duty}” ({date} న) కూడా {component} వేస్తుంది: ఒక్కసారే వేయండి. ఇక్కడ నమోదు చేస్తే, ఆ పనిలో ఈ మేకను వదిలేస్తారు.",
   "health.round.alsoAskedByBatchCombined": "దీని బ్యాచ్ పని “{duty}” ({date} న) {component} ను ధనుర్వాతం టీకాతో కలిపి వేస్తుంది: ఇక్కడ {component} వేసే ముందు పశువైద్యుడిని అడగండి.",
