@@ -40,7 +40,7 @@ from sqlalchemy.exc import DBAPIError, OperationalError
 from app.db import get_sessionmaker
 from app.services.young_stock import COHORT_CATCH_UP_DAYS
 
-from .conftest import owner_with_farm
+from .conftest import database_direct_url, owner_with_farm
 from .test_cadence import (
     age_farm_creation,
     freeze_business_date,
@@ -1508,7 +1508,11 @@ async def test_each_farm_is_read_in_one_repeatable_read_snapshot(
 
 
 def test_a_missing_database_says_the_report_did_not_start(tmp_path: Path) -> None:
-    missing = "postgresql+asyncpg://localhost:5432/goatfarm_hfu15_absent_database_test"
+    # The suite's own server (MUTATION_TEST_ADMIN_URL), so the refusal is the
+    # missing database, not a refused connection to a host the run does not use.
+    missing = database_direct_url("goatfarm_hfu15_absent_database_test").replace(
+        "postgresql://", "postgresql+asyncpg://", 1
+    )
     env = {
         **os.environ,
         "GOATFARM_DATABASE_URL": missing,

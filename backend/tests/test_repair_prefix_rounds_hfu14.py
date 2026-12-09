@@ -44,7 +44,7 @@ from app.services.health import template_names_for_task
 from app.services.notifications.service import _digest_text_for_recipient
 from app.utils import today
 
-from .conftest import owner_with_farm
+from .conftest import database_direct_url, owner_with_farm
 from .test_cadence import make_animal
 from .test_hfu_05_independent import (
     _MONTHS,
@@ -761,7 +761,11 @@ async def test_verbose_lists_the_tags_of_every_pass_and_writes_nothing(
 def test_a_missing_database_says_the_repair_did_not_start(tmp_path: Path) -> None:
     """R7: a connection error ends in one line and exit code 2, not a raw
     traceback the owner has to read."""
-    missing = "postgresql+asyncpg://localhost:5432/goatfarm_hfu14_absent_database_test"
+    # The suite's own server (MUTATION_TEST_ADMIN_URL), so the refusal is the
+    # missing database, not a refused connection to a host the run does not use.
+    missing = database_direct_url("goatfarm_hfu14_absent_database_test").replace(
+        "postgresql://", "postgresql+asyncpg://", 1
+    )
     env = {
         **os.environ,
         "GOATFARM_DATABASE_URL": missing,

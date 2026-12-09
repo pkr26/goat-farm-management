@@ -405,16 +405,29 @@ async def test_settings_reset_returns_to_automatic(client: httpx.AsyncClient) ->
     assert (await client.delete("/api/feeding/settings/MOON", headers=owner)).status_code == 422
 
 
-async def test_settings_reset_requires_feeding_manage(client: httpx.AsyncClient) -> None:
+async def test_settings_reset_requires_feeding_rations(client: httpx.AsyncClient) -> None:
+    """ui-bug-03: a pen's fixed ration is the Farm Manager's decision
+    (feeding.rations). The Feeder records dispensing with feeding.manage, but
+    can neither save nor reset a ration; a read-only Auditor can do neither."""
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     assert (await _save(client, owner, "RESTING", 2.4)).status_code == 204
+    feeder = await worker_headers(client, owner, "FEEDER", "ration-feeder@farm.in")
     viewer = await worker_headers(client, owner, "VIEWER", "ration-viewer@farm.in")
-    assert (await _save(client, viewer, "RESTING", 1.0)).status_code == 403
-    denied = await client.delete("/api/feeding/settings/RESTING", headers=viewer)
-    assert denied.status_code == 403, denied.text
+    # The boundary this test is named for: the Feeder holds feeding.manage
+    # and not feeding.rations.
+    granted = await client.get("/api/auth/permissions", headers=feeder)
+    assert granted.status_code == 200, granted.text
+    feeder_codes = set(granted.json()["permissions"])
+    assert "feeding.manage" in feeder_codes and "feeding.rations" not in feeder_codes
+    for refused in (feeder, viewer):
+        saved = await _save(client, refused, "RESTING", 1.0)
+        assert saved.status_code == 403, saved.text
+        denied = await client.delete("/api/feeding/settings/RESTING", headers=refused)
+        assert denied.status_code == 403, denied.text
     row = await _setting(farm_id, "RESTING")
     assert row is not None and row.daily_kg_per_head == 2.4
+    assert [(h.reason, h.new_kg) for h in await _history(farm_id)] == [("SET", 2.4)]
 
 
 async def test_settings_reset_is_per_farm(client: httpx.AsyncClient) -> None:

@@ -165,7 +165,7 @@ PRESET_NAMES = {
     "VIEWER": "Auditor (read-only)",
 }
 
-# The full permission catalog (30 codes; SPEC says "~24").
+# The full permission catalog.
 ALL_PERMS = {
     "dashboard.view",
     "animals.view",

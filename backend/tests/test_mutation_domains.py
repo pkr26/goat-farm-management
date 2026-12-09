@@ -18,6 +18,7 @@ mutate_cover = importlib.import_module("mutate_cover")
 mutate_domains = importlib.import_module("mutate_domains")
 mutate_gen = importlib.import_module("mutate_gen")
 mutate_run = importlib.import_module("mutate_run")
+staged_contracts = importlib.import_module("staged_contracts")
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -156,6 +157,118 @@ def test_profile_cap_oracles_follow_named_assignments_without_fixed_source_lines
     assert mutate_domains.contract_oracles("app/api/animals.py", tree, 2) == expected
     assert mutate_domains.contract_oracles("app/api/animals.py", tree, 3) == expected
     assert mutate_domains.contract_oracles("app/api/animals.py", tree, 1) == []
+
+
+def _oracle_test_ids() -> set[str]:
+    ids: set[str] = set()
+    for table in (
+        staged_contracts.FUNCTION_ORACLES,
+        staged_contracts.CLASS_ORACLES,
+        staged_contracts.FIELD_ORACLES,
+        staged_contracts.ASSIGNMENT_ORACLES,
+    ):
+        for oracles in table.values():
+            ids.update(oracles)
+    return ids
+
+
+def test_every_staged_contract_key_names_a_real_symbol_and_every_oracle_a_real_test() -> None:
+    """select_staged_contracts picks oracles by (file, symbol) at a mutation
+    site, so a key whose file or symbol has gone can never be selected, and
+    a campaign over the code that replaced it runs without its targeted tests
+    (tests-fu-01: feeding-05 moved the feed reorder reminder out of
+    services/cadence.py into services/feed_reorder.py). Each key is resolved
+    the way select_staged_contracts resolves it: a function or class anywhere
+    in the module (methods and nested functions included, as its ast.walk
+    finds them), a class field in the class body, and an assignment at module
+    level. Each oracle id names an existing test file and test function."""
+    backend = MUTATION.parent
+    parsed: dict[str, ast.Module | None] = {}
+
+    def module(file: str) -> ast.Module | None:
+        if file not in parsed:
+            path = backend / file
+            parsed[file] = ast.parse(path.read_text()) if path.is_file() else None
+        return parsed[file]
+
+    def functions(tree: ast.Module) -> set[str]:
+        return {
+            node.name
+            for node in ast.walk(tree)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        }
+
+    def classes(tree: ast.Module) -> dict[str, ast.ClassDef]:
+        return {node.name: node for node in ast.walk(tree) if isinstance(node, ast.ClassDef)}
+
+    def assigned(body: list[ast.stmt]) -> set[str]:
+        names: set[str] = set()
+        for node in body:
+            if isinstance(node, ast.Assign):
+                names.update(t.id for t in node.targets if isinstance(t, ast.Name))
+            elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+                names.add(node.target.id)
+        return names
+
+    stale: list[tuple[str, ...]] = []
+    for file, name in staged_contracts.FUNCTION_ORACLES:
+        tree = module(file)
+        if tree is None or name not in functions(tree):
+            stale.append(("function", file, name))
+    for file, name in staged_contracts.CLASS_ORACLES:
+        tree = module(file)
+        if tree is None or name not in classes(tree):
+            stale.append(("class", file, name))
+    for file, class_name, field in staged_contracts.FIELD_ORACLES:
+        tree = module(file)
+        owner = None if tree is None else classes(tree).get(class_name)
+        if owner is None or field not in assigned(owner.body):
+            stale.append(("field", file, class_name, field))
+    for file, name in staged_contracts.ASSIGNMENT_ORACLES:
+        tree = module(file)
+        if tree is None or name not in assigned(tree.body):
+            stale.append(("assignment", file, name))
+    assert stale == []
+
+    missing: list[str] = []
+    for oracle in sorted(_oracle_test_ids()):
+        path, _, test = oracle.partition("::")
+        tree = module(path)
+        if tree is None or (test and test.split("[", 1)[0] not in functions(tree)):
+            missing.append(oracle)
+    assert missing == []
+
+
+def test_feed_reorder_mutations_select_their_staged_oracles() -> None:
+    """The re-keyed reorder oracles are reachable from real mutation sites."""
+    file = "app/services/feed_reorder.py"
+    tree = ast.parse((MUTATION.parent / file).read_text())
+
+    def line_of(name: str) -> int:
+        for node in tree.body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name:
+                return node.body[-1].lineno
+            if isinstance(node, ast.Assign) and any(
+                isinstance(target, ast.Name) and target.id == name for target in node.targets
+            ):
+                return node.lineno
+        raise AssertionError(name)
+
+    budget = (
+        "tests/test_mutation38_cadence_native_scan_conservation.py::"
+        "test_feed_reorder_scan_counts_within_the_documented_hundred_ingredient_budget"
+    )
+    same_day = (
+        "tests/test_feeding_05_reorder_duty.py::"
+        "test_a_duty_the_manager_closed_is_not_reissued_the_same_farm_day"
+    )
+    for name, oracle in (
+        ("sync_feed_reorder_duty", budget),
+        ("low_stock_item_count", budget),
+        ("_MAX_REORDER_INGREDIENTS", budget),
+        ("_closed_by_a_person_today", same_day),
+    ):
+        assert oracle in mutate_domains.contract_oracles(file, tree, line_of(name)), name
 
 
 def test_independent_baselines_are_concurrent_and_same_selection_is_coalesced(

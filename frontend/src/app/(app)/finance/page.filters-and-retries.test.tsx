@@ -569,6 +569,9 @@ describe("PurchasesPage — contracts", () => {
     const confirm = within(review).getByRole("button", { name: "Confirm and create" });
     await user.click(confirm);
     expect(await within(review).findByRole("button", { name: "Creating…" })).toBeDisabled();
+    // 'Creating…' shows as soon as the mutation is pending; the handler
+    // assigns releaseCreate only after its `await request.json()`.
+    await waitFor(() => expect(releaseCreate).toBeDefined());
 
     await act(async () => {
       releaseCreate();

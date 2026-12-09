@@ -42,7 +42,8 @@ export function inputs(root) {
   // Parity and deployment tests read these files outside the frontend tree.
   // Keep them in the same provenance as the tests that execute them.
   for (const directory of ["../shared", "../backend/app", "../docker"]) walk(directory);
-  for (const file of ["../docker-compose.yml", "../docker-compose.production.yml", "../.dockerignore"]) if (existsSync(path.join(root, file))) files[file] = hash(readFileSync(path.join(root, file)));
+  // The i18n review-packet tests read the committed Telugu packet (src/lib/i18n/review-packet.ts REVIEW_PACKET_PATH).
+  for (const file of ["../docker-compose.yml", "../docker-compose.production.yml", "../.dockerignore", "../docs/i18n/telugu-review-packet.md"]) if (existsSync(path.join(root, file))) files[file] = hash(readFileSync(path.join(root, file)));
   for (const file of readdirSync(root).filter((file) => /^(?:vite|vitest).*\.config\.(?:ts|mjs|js)$/.test(file))) files[file] = hash(readFileSync(path.join(root, file)));
   return files;
 }

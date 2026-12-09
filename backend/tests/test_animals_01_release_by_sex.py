@@ -664,25 +664,43 @@ async def test_the_revision_rewrites_keyless_pending_male_releases_and_back(
             await transaction.rollback()
 
 
+def _as_written_before_release_by_sex(connection: Connection, task_id: int, title: str) -> None:
+    _set_task(connection, task_id, title_key=FEMALE_KEY, title=title)
+
+
 async def test_the_pristine_protocol_check_accepts_a_migrated_male_batch(
     client: httpx.AsyncClient,
 ) -> None:
     """The owner's history override compares a batch's duties with
-    quarantine_schedule(batch): a male batch's migrated release duty must
-    match it, or the override of a pristine batch would be refused."""
+    quarantine_schedule(batch), the release up to its step. A male batch's
+    pending release as the previous release wrote it (the 'quarantine_release'
+    key and the FOUNDATION text) leaves the batch pristine, and so does the
+    same row after the c2e4a6b8d0f1 upgrade has moved it to the males' key and
+    the MALE_KIDS text (tests-fu-01: this test now runs the revision)."""
     owner = await owner_with_farm(client)
-    batch_id = await new_batch(client, owner, sex="M", count=1)
-    (male,) = await batch_animals(batch_id)
-    moved = await client.post(
-        f"/api/animals/{male.id}/move",
-        json={
-            "to_bucket": "MALE_KIDS",
-            "reason": "History override: bought last year, quarantine done on paper",
-            "history_override": True,
-        },
-        headers=owner,
-    )
-    assert moved.status_code == 200, moved.text
+    override = {
+        "to_bucket": "MALE_KIDS",
+        "reason": "History override: bought last year, quarantine done on paper",
+        "history_override": True,
+    }
+    for migrated in (False, True):
+        batch_id = await new_batch(client, owner, sex="M", count=1)
+        release_id = (await release_task(batch_id)).id
+        old_title = f"[Batch #{batch_id}] {OLD_RELEASE_PHRASE}"
+        async with get_engine().begin() as connection:
+            await connection.run_sync(_as_written_before_release_by_sex, release_id, old_title)
+            if migrated:
+                await connection.run_sync(_run, "upgrade")
+        stored = await release_task(batch_id)
+        assert (stored.title_key, stored.title, stored.status) == (
+            (MALE_KEY, f"[Batch #{batch_id}] {MALE_RELEASE_PHRASE}", "PENDING")
+            if migrated
+            else (FEMALE_KEY, old_title, "PENDING")
+        )
+        (male,) = await batch_animals(batch_id)
+        moved = await client.post(f"/api/animals/{male.id}/move", json=override, headers=owner)
+        assert moved.status_code == 200, (migrated, moved.text)
+        assert (await get_animal(client, owner, male.id))["current_bucket"] == "MALE_KIDS"
 
 
 def test_restore_floor_knows_the_new_revision() -> None:

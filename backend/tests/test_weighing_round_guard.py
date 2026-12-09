@@ -34,7 +34,6 @@ from app.db import get_sessionmaker
 from app.models import Farm, Task, TaskCategory, TaskStatus, WeightRecord
 from app.services.cadence import ensure_cadence_tasks
 from app.services.tasks import create_manual_task
-from app.utils import today
 
 from .conftest import owner_with_farm
 from .test_tasks_extended import role_id, worker_headers
@@ -52,10 +51,31 @@ SPEC_DETAIL = (
     "Record the weights first (animal page › Record weight), or skip this round with a reason"
 )
 
+# tests-fu-01: the December weigh day. Every path these tests drive reads the
+# farm's business date from it, so no window edge depends on the wall clock
+# (the same pins as test_duties_fu_01_independent.py).
+WEIGH_DAY = date(2026, 12, 7)
+_PINNED_TODAY_TARGETS = (
+    "app.api.tasks.today",
+    "app.api.animals.today",
+    "app.services.chronology.today",
+    "app.services.cadence.today",
+    "app.services.tasks.today",
+)
+
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def _pinned_weigh_day(monkeypatch: pytest.MonkeyPatch) -> None:
+    def _today(*_args: object, **_kwargs: object) -> date:
+        return WEIGH_DAY
+
+    for target in _PINNED_TODAY_TARGETS:
+        monkeypatch.setattr(target, _today)
 
 
 @pytest.fixture
@@ -109,7 +129,7 @@ async def _grower(
             "source": "PURCHASED",
             "current_bucket": bucket,
             # Old enough that a weight dated weeks back is not before birth.
-            "date_of_birth": (today() - timedelta(days=200)).isoformat(),
+            "date_of_birth": (WEIGH_DAY - timedelta(days=200)).isoformat(),
             "historical_import_reason": "Existing-herd test fixture",
         },
         headers=owner | {"Idempotency-Key": f"animal-{tag}"},
@@ -130,7 +150,7 @@ async def _farm_today(farm_id: int) -> date:
     async with get_sessionmaker()() as db:
         farm = await db.get(Farm, farm_id)
         assert farm is not None
-        return today(farm.timezone)
+    return WEIGH_DAY
 
 
 async def _duty(client: httpx.AsyncClient, headers: dict[str, str], category: str) -> JsonObject:
@@ -476,7 +496,7 @@ async def _manual_weighing_duty(
             db,
             farm,
             "Weigh the growers before the morning feed",
-            today(farm.timezone) + timedelta(days=due_in_days),
+            WEIGH_DAY + timedelta(days=due_in_days),
             TaskCategory.WEIGHING.value,
             animal_id=animal_id,
             assigned_role_id=role_id,

@@ -53,7 +53,9 @@ vi.mock("@/lib/auth-context", async (importOriginal) => ({
 
 const DETAIL =
   "Record the weights first (animal page › Record weight), or skip this round with a reason";
-const TODAY = new Date().toISOString().slice(0, 10);
+/** 06:15 in Nizamabad on the December weigh day (tests-fu-01: a pinned clock). */
+const NOW = new Date("2026-12-07T00:45:00Z");
+const TODAY = "2026-12-07";
 
 const WEIGHING_ROUND = {
   id: 61,
@@ -100,6 +102,8 @@ const BOARD = {
 };
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
   vi.mocked(toast.error).mockClear();
   vi.mocked(toast.success).mockClear();
   vi.stubGlobal("indexedDB", new IDBFactory());
@@ -126,6 +130,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   setCurrentFarmId(null);
   window.localStorage.clear();
   document.documentElement.lang = "en";
