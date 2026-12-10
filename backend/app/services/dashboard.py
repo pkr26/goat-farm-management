@@ -29,6 +29,7 @@ from ..models import (
     HealthEvent,
     KiddingRecord,
     WeightRecord,
+    live_health_event,
 )
 from ..models.species import GOAT_PROFILE
 from ..simulation.market import bakrid_occurrences  # read-only calendar import
@@ -196,6 +197,8 @@ async def ready_to_move_suggestions(
             HealthEvent.farm_id == farm.id,
             HealthEvent.animal_id == Animal.id,
             HealthEvent.withdrawal_until >= reference_date,
+            # hfu-09: a voided record holds nothing.
+            live_health_event(),
         )
         .correlate(Animal)
         .exists()

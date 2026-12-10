@@ -60,7 +60,7 @@ correction.
   - [బ్యాచ్ #13] రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → ఆడ మేకలు ఫౌండేషన్ దొడ్డికి, మగ మేకలు మగ పిల్లలు దొడ్డికి విడుదల
   - మేక పిల్లలకు 3 నెలల మొదటి టీకాలు (డిసెంబర్ 2026): గాలికుంటు (FMD), PPR, మేకల మశూచి (గోట్ పాక్స్) — లిస్టులో ఉన్న పిల్లలకు మాత్రమే (ఇంకా వయసు రాని పిల్లలకు తర్వాతి నెలల రౌండ్లలో వేస్తారు)
 
-534 rows, 341 flagged.
+572 rows, 379 flagged.
 
 ## 1. Duty titles
 
@@ -98,6 +98,7 @@ The title of every duty the app generates (taskGen.*), on the duty board and the
 | `taskGen.young_stock_first_dose_round` | Kids' first vaccinations at {age_months} months ({month} {year}): {components} — listed kids only (younger kids get theirs in a later month's round) | మేక పిల్లలకు {age_months} నెలల మొదటి టీకాలు ({month} {year}): {components} — లిస్టులో ఉన్న పిల్లలకు మాత్రమే (ఇంకా వయసు రాని పిల్లలకు తర్వాతి నెలల రౌండ్లలో వేస్తారు) | Changed in te-fu-01 from 'తర్వాతి నెల రౌండ్‌లో' (next month's round): a kid too young now may wait several months. |
 | `taskGen.young_stock_booster_round` | Booster round ({month} {year}): {components} — listed animals only (their second dose is due; animals first dosed in the last few weeks are not due yet) | బూస్టర్ టీకా రౌండ్ ({month} {year}): {components} — లిస్టులో ఉన్న మేకలకు మాత్రమే (వాటికి రెండో డోసు సమయం వచ్చింది; ఈ మధ్యే మొదటి డోసు పడిన మేకలకు ఇంకా సమయం రాలేదు) |  |
 | `taskGen.quarantine_release_catch_up_round` | Catch-up after quarantine (batch #{batch_id}): {components} — the herd had this vaccine while the batch was in quarantine; listed animals only | క్వారంటైన్ తర్వాత మిగిలిన టీకా (బ్యాచ్ #{batch_id}): {components} — బ్యాచ్ క్వారంటైన్‌లో ఉన్నప్పుడు మందకు ఈ టీకా వేశారు; లిస్టులోని మేకలకు మాత్రమే | New in hfu-02 (quarantine release joins open rounds); no native speaker has read it. |
+| `taskGen.health_record_void_catch_up_round` | Catch-up after a voided record: {components} — listed animals only | రద్దయిన నమోదు తర్వాత మిగిలిన టీకా: {components} — లిస్టులోని మేకలకు మాత్రమే | New in hfu-09 (voiding a wrong health record); no native speaker has read it. The duty a void puts on the board for the vaccines its goats now owe; compare the dialog's 'క్యాచ్-అప్ రౌండ్' (health.void.catchUpCreated). |
 | `taskGen.deworming_round` | Deworming round ({month} {year}) — adults; kids 1–6 months every 3 months | నులిపురుగుల మందు రౌండ్ ({month} {year}) — పెద్ద మేకలు; 1–6 నెలల పిల్లలకు ప్రతి 3 నెలలకు | Changed in te-fu-02 from 'పురుగుల మందు', everyday Telugu for insecticide (the crew also sprays Butox), to the glossary's deworming word నులిపురుగుల మందు. |
 | `taskGen.hoof_trimming_round` | Hoof trimming round (6-monthly) — trim all ages, heel to toe | గిట్టల కత్తిరింపు రౌండ్ (6 నెలలకు ఒకసారి) — అన్ని వయసుల మేకలకు, మడమ నుండి ముందు వరకు |  |
 | `taskGen.ectoparasite_spray_round` | Ectoparasite spray/dip round (Butox/deltamethrin) — never heavily pregnant does | బాహ్య పరాన్నజీవి మందు పిచికారీ/మందు నీళ్లలో ముంచే రౌండ్ (బ్యుటాక్స్/డెల్టామెత్రిన్) — బరువుగా గర్భం ఉన్న ఆడ మేకలకు అస్సలు వద్దు | 'బాహ్య పరాన్నజీవి' (ectoparasite) is textbook Telugu. Name what the crew sprays for (ticks and lice: గోమార్లు, పేలు). · 'మందు నీళ్లలో ముంచే' (the dip) uses the glossary's dip word ముంచ: confirm the crew says it for the acaricide bath (te-fu-02). |
@@ -145,6 +146,12 @@ The title of every duty the app generates (taskGen.*), on the duty board and the
 | `taskGen.programme.hs` | Haemorrhagic Septicaemia (HS) | గొంతువాపు (HS) |  |
 | `taskGen.programme.ccpp` | CCPP | CCPP |  |
 | `taskGen.programme.deworming` | Deworming | నులిపురుగుల మందు | New in te-fu-02: the Deworming programme on the herd-round panel (its component option, the coverage lines and the double-dose marker), which showed English. If the crew word test picks నట్టల మందు, change TE_CORE_TERMS.deworm and every deworming row together. |
+| `taskGen.programme.tt` | Tetanus (TT) | ధనుర్వాతం (TT) | New in hfu-09 (voiding a wrong health record); no native speaker has read it. |
+| `taskGen.programme.pre_kidding` | ET + TT pre-kidding | ప్రసూతికి ముందు ET+TT టీకా | New in hfu-09 (voiding a wrong health record); no native speaker has read it. |
+| `taskGen.programme.black_quarter` | Black Quarter | జబ్బవాపు (బ్లాక్ క్వార్టర్) | New in hfu-09 (voiding a wrong health record); no native speaker has read it. Check that the crew knows Black Quarter as 'జబ్బవాపు'. |
+| `taskGen.programme.johnes` | Johne's Disease | జోన్స్ వ్యాధి | New in hfu-09 (voiding a wrong health record); no native speaker has read it. |
+| `taskGen.programme.anthrax` | Anthrax | దొమ్మ రోగం (ఆంత్రాక్స్) | New in hfu-09 (voiding a wrong health record); no native speaker has read it. Check that the crew knows Anthrax as 'దొమ్మ రోగం'. |
+| `taskGen.programme.anti_coccidial` | Anti-coccidial drench | కాక్సిడియోసిస్ నివారణ మందు (డ్రెంచ్) | New in hfu-09 (voiding a wrong health record); no native speaker has read it. The anti-coccidial drench (amprolium for kids of 1-3 months): is 'కాక్సిడియోసిస్ నివారణ మందు' a word the crew uses, or do they name the drug? |
 | `tasks.batchDutyTitle` | [Batch #{batch_id}] {title} | [బ్యాచ్ #{batch_id}] {title} | The batch label in front of every quarantine duty. If 'బ్యాచ్' changes, change health.log.batchTarget, purchases.detail.title and picker.batch.optionLabel with it (Other keys). |
 
 ## 2. Herd rounds
@@ -159,6 +166,7 @@ The herd-round panel on the health page (health.round.*): who a round lists, and
 | `health.round.progress` | {covered} of {total} targets covered · {excluded} excluded · {remaining} component doses remaining | {total} మేకల్లో {covered} పూర్తి · {excluded} మినహాయింపు · ఇంకా {remaining} భాగ మోతాదులు మిగిలాయి |  |
 | `health.round.component` | Component being recorded | నమోదు చేస్తున్న భాగం |  |
 | `health.round.pickComponent` | Select a required component | అవసరమైన భాగాన్ని ఎంచుకోండి |  |
+| `health.round.combinedHint` | One vial of {label} gives both: choose it to record both at once. | {label} ఒక్క టీకా రెండింటినీ ఇస్తుంది: రెండింటినీ ఒకేసారి నమోదు చేయడానికి దీన్ని ఎంచుకోండి. | New in hfu-09 (voiding a wrong health record); no native speaker has read it. |
 | `health.round.snapshot` | Declared on {date} | {date} న నమోదు చేయబడింది |  |
 | `health.round.coverage` | Recorded components | నమోదైన భాగాలు |  |
 | `health.round.exclusion` | Exclusion reason | మినహాయింపు కారణం |  |
@@ -215,7 +223,34 @@ A pen treatment of more than 250 animals is reviewed and recorded in sets (healt
 
 Voiding a wrong health record (health.void.*).
 
-No keys yet. They join this section when a change adds them.
+| Key | English | Telugu | Flag |
+| --- | --- | --- | --- |
+| `health.void.action` | Void record | నమోదు రద్దు చేయండి | New in hfu-09 (voiding a wrong health record); no native speaker has read it. |
+| `health.void.title` | Void this health record | ఈ ఆరోగ్య నమోదును రద్దు చేయండి | New in hfu-09 (voiding a wrong health record); no native speaker has read it. |
+| `health.void.reasonLabel` | Why is this record wrong? | ఈ నమోదు ఎందుకు తప్పు? | New in hfu-09 (voiding a wrong health record); no native speaker has read it. |
+| `health.void.reasonRequired` | Write why this record is wrong. | ఈ నమోదు ఎందుకు తప్పో రాయండి. | New in hfu-09 (voiding a wrong health record); no native speaker has read it. |
+| `health.void.scopeLegend` | What to void | ఏది రద్దు చేయాలి? | New in hfu-09 (voiding a wrong health record); no native speaker has read it. |
+| `health.void.scopeEvent` | Only {tag} | {tag} మాత్రమే | New in hfu-09 (voiding a wrong health record); no native speaker has read it. |
+| `health.void.scopeEntry` | The whole entry ({count} animals) | మొత్తం నమోదు ({count} మేకలు) | New in hfu-09 (voiding a wrong health record); no native speaker has read it. |
+| `health.void.askAgain` | Ask for {component} again on the duty board | {component} ను మళ్లీ పనుల బోర్డులో అడగండి | New in hfu-09 (voiding a wrong health record); no native speaker has read it. |
+| `health.void.askAgainHint` | Untick only if this goat never needed it (for example, the record was on the wrong goat). | ఈ మేకకు అది అసలు అవసరం లేకపోతేనే టిక్ తీసేయండి (ఉదాహరణకు, నమోదు తప్పు మేకపై జరిగితే). | New in hfu-09 (voiding a wrong health record); no native speaker has read it. |
+| `health.void.withdrawalConfirm` | This record holds a medicine withdrawal until {date}. Voiding it lets {tag} be sold before then. I confirm this medicine was not given to {tag}. | ఈ నమోదులో {date} వరకు మందు అవశేష కాలం ఉంది. దీన్ని రద్దు చేస్తే {tag} ను ఆ లోపే అమ్మవచ్చు. ఈ మందు {tag} కు ఇవ్వలేదని నేను నిర్ధారిస్తున్నాను. | New in hfu-09 (voiding a wrong health record); no native speaker has read it. |
+| `health.void.withdrawalConfirmEntry` | This entry holds a medicine withdrawal until {date}. Voiding it lets its {count} animals be sold before then. I confirm this medicine was not given to them. | ఈ నమోదులో {date} వరకు మందు అవశేష కాలం ఉంది. దీన్ని రద్దు చేస్తే ఇందులోని {count} మేకలను ఆ లోపే అమ్మవచ్చు. ఈ మందు వాటికి ఇవ్వలేదని నేను నిర్ధారిస్తున్నాను. | New in hfu-09 (voiding a wrong health record); no native speaker has read it. |
+| `health.void.restrictionStays` | The movement restriction this record placed stays until it is cleared. | ఈ నమోదు పెట్టిన కదలిక నిషేధం క్లియర్ చేసే వరకు అలాగే ఉంటుంది. | New in hfu-09 (voiding a wrong health record); no native speaker has read it. |
+| `health.void.voided` | Voided: {reason} | రద్దయింది: {reason} | New in hfu-09 (voiding a wrong health record); no native speaker has read it. |
+| `health.void.toast` | Record voided for {count} animals. | {count} మేకల నమోదు రద్దయింది. | New in hfu-09 (voiding a wrong health record); no native speaker has read it. |
+| `health.void.toastOne` | Record voided for 1 animal. | 1 మేక నమోదు రద్దయింది. | New in hfu-09 (voiding a wrong health record); no native speaker has read it. |
+| `health.void.unasked` | No duty now asks for {component} for {tag}. Record the dose when it is given, or ask the vet. | ఇప్పుడు {tag} కు {component} కోసం ఏ పని కూడా అడగడం లేదు. డోసు వేసినప్పుడు నమోదు చేయండి, లేదా పశువైద్యుడిని అడగండి. | New in hfu-09 (voiding a wrong health record); no native speaker has read it. |
+| `health.void.unaskedQuarantine` | Not asked while {tag} is in quarantine: {component} is not in the batch's quarantine schedule. Do not give it before the release unless the vet says so. | {tag} క్వారంటైన్‌లో ఉన్నంత వరకు {component} కోసం ఏ పని కూడా అడగదు: ఇది బ్యాచ్ క్వారంటైన్ షెడ్యూల్‌లో లేదు. పశువైద్యుడు చెబితే తప్ప విడుదలకు ముందు వేయకండి. | New in hfu-09 (voiding a wrong health record); no native speaker has read it. |
+| `health.void.unaskedAge` | No duty asks for {component} for {tag} yet: {tag} is too young for it. The vaccination schedule shows when it is due. | {tag} కు ఇంకా {component} కోసం ఏ పని కూడా అడగడం లేదు: దీనికి ఇంకా ఆ వయసు రాలేదు. ఎప్పుడు వేయాలో టీకా షెడ్యూల్‌లో చూడండి. | New in hfu-09 (voiding a wrong health record); no native speaker has read it. |
+| `health.void.vetCheckClosed` | The vet check about two close ET doses for {tag} is closed: one of those records was voided. | {tag} కు దగ్గర దగ్గరగా రెండు ET మోతాదులు వేశారన్న పశువైద్యుడి తనిఖీ పనిని మూసివేశాం: వాటిలో ఒక నమోదు రద్దయింది. | New in hfu-09 (voiding a wrong health record); no native speaker has read it. |
+| `health.void.catchUpCreated` | A catch-up round for {components} is on the duty board. | {components} కోసం ఒక క్యాచ్-అప్ రౌండ్ పనుల బోర్డులో ఉంది. | New in hfu-09 (voiding a wrong health record); no native speaker has read it. This line calls the catch-up 'క్యాచ్-అప్ రౌండ్', while its duty title (taskGen.health_record_void_catch_up_round) and the quarantine catch-up's say 'మిగిలిన టీకా'. Choose one word for the crew and use it in both. |
+| `health.void.catchUpLink` | Open the catch-up duty | క్యాచ్-అప్ పనిని తెరవండి | New in hfu-09 (voiding a wrong health record); no native speaker has read it. |
+| `health.void.ledgerUnchanged` | The expense booked with this entry is unchanged. | ఈ నమోదుతో రాసిన ఖర్చు మారలేదు. | New in hfu-09 (voiding a wrong health record); no native speaker has read it. |
+| `health.void.voiding` | Voiding… | రద్దు చేస్తోంది… | New in hfu-09 (voiding a wrong health record); no native speaker has read it. |
+| `health.void.keep` | Keep record | అలాగే ఉంచండి | New in hfu-09 (voiding a wrong health record); no native speaker has read it. |
+| `health.void.previewLoading` | Checking what this void changes… | ఈ రద్దుతో ఏమి మారుతుందో చూస్తోంది… | New in hfu-09 (voiding a wrong health record); no native speaker has read it. |
+| `health.void.previewFailed` | Could not check what this void changes. Try again. | ఈ రద్దుతో ఏమి మారుతుందో చూడలేకపోయాం. మళ్లీ ప్రయత్నించండి. | New in hfu-09 (voiding a wrong health record); no native speaker has read it. |
 
 ## 5. Health and duty refusals
 
@@ -249,6 +284,9 @@ What the worker reads when the server refuses a health record, a herd-round chan
 | `serverErrors.illegalMoveNoneAllowed` | {from} cannot move to {to}. No pen can be chosen by hand from {from}. | {from} నుండి {to}కి మార్చలేరు. {from} నుండి చేతితో మార్చగలిగే దొడ్డి ఏదీ లేదు. | New in frontend-02 (the server's real refusal reason, in place of 'refresh and try again'); no native speaker has read it. |
 | `serverErrors.feedShortage` | Only {available} kg of {mix} is mixed; this needs {needed} kg. Mix more first. | {mix} {available} కిలోలు మాత్రమే కలిపి ఉంది; దీనికి {needed} కిలోలు కావాలి. ముందుగా ఇంకా కలపండి. | New in frontend-02 (the server's real refusal reason, in place of 'refresh and try again'); no native speaker has read it. Shown in the dispense dialog: {mix} is the ration's name (often English, 'Maintenance 75:25'), {available} and {needed} are kg. The mixing verb: frontend-02's sentences say 'కలపండి' / 'కలిపి ఉంది' (mix), while Feed stock says 'మిక్స్ చేయి' (feedingInventory.mixBatch, mixTitle, mixFirstBatch). Pick one verb for the crew and change the others with it. |
 | `serverErrors.ownerDeleteBlocked` | You own a farm, so this account cannot be deleted. First transfer the farm to an active team member who signs in with a password (Team page). | మీరు ఫారం యజమాని, కాబట్టి ఈ ఖాతాను తొలగించలేరు. ముందుగా పాస్‌వర్డ్‌తో ప్రవేశించే క్రియాశీల సభ్యునికి ఫారం యాజమాన్యం బదిలీ చేయండి (బృందం పేజీ). | New in frontend-02 (the server's real refusal reason, in place of 'refresh and try again'); no native speaker has read it. Shown to a farm owner who tries to delete their account. 'బృందం పేజీ' names the Team page by its menu label (nav.team). |
+| `serverErrors.withdrawalVoidAck` | This record holds a medicine withdrawal. Tick the confirmation to void it. | ఈ నమోదులో మందు అవశేష కాలం ఉంది. రద్దు చేయాలంటే నిర్ధారణను టిక్ చేయండి. | New in hfu-09 (voiding a wrong health record); no native speaker has read it. |
+| `serverErrors.healthAlreadyVoided` | This record is already voided. | ఈ నమోదు ఇప్పటికే రద్దయింది. | New in hfu-09 (voiding a wrong health record); no native speaker has read it. |
+| `serverErrors.healthVoidOwnerOnly` | Only the farm owner can void this record. | ఈ నమోదును ఫారం యజమాని మాత్రమే రద్దు చేయగలరు. | New in hfu-09 (voiding a wrong health record); no native speaker has read it. |
 
 ## 6. Kidding history
 
@@ -659,6 +697,7 @@ Strings outside the sections above that a cluster added or changed (NATIVE_REVIE
 | `animals.filter.searchAriaLabel` | Search animals by tag or name | ట్యాగ్ లేదా పేరుతో మేకలను వెతకండి | Changed in animals-fu-02: the Animals list's search box finds a goat by its tag or its name (GET /api/animals matches both), so it no longer says 'by tag' alone. No native speaker has read it. The search box's name for a screen reader; it said 'ట్యాగ్ ద్వారా మేకలను వెతకండి'. Read it with animals.filter.searchPlaceholder. |
 | `animals.pageDescription` | Your herd at a glance — filter by bucket, sex or status, or search by tag or name. | మీ మంద ఒక్క చూపులో — దొడ్డి, లింగం లేదా స్థితి ప్రకారం వడపోండి, లేదా ట్యాగ్ లేదా పేరుతో వెతకండి. | Changed in animals-fu-02: the Animals list's search box finds a goat by its tag or its name (GET /api/animals matches both), so it no longer says 'by tag' alone. No native speaker has read it. It ended 'లేదా ట్యాగ్‌తో వెతకండి'. |
 | `animals.empty.noneActive` | No goats on the farm now | ఇప్పుడు ఫారంలో మేకలు లేవు | New in animals-fu-02 (the purchase form's ear tags and the Animals list's search and empty list); no native speaker has read it. The Animals list's title when no goat is on the farm now (it said 'ఇంకా మేకలు లేవు', no animals yet), above an 'అన్ని స్థితులు' button that lists the goats sold, dead or culled. It must read 'none on the farm today', not 'the farm never had any'. |
+| `health.table.actions` | Actions | చర్యలు | New in hfu-09 (voiding a wrong health record); no native speaker has read it. |
 | `team.notifications.class.kidding_watch` | Kidding watch | పిల్లల పుట్టుక నిఘా | Added to the packet in te-fu-03 (the Telugu is unchanged). The SMS alert class 'పిల్లల పుట్టుక నిఘా' (team.notifications.class.kidding_watch) is a fourth name for the kidding watch, beside the duty titles' 'పిల్లల గమనింపు' (kidding_watch, kidding_watch_due), the chip's 'పిల్లల కోసం గమనింపు' and the owner's overview 'కిడ్డింగ్ వాచ్'; నిఘా is the word for surveillance (police watch). Change it with the others. |
 | `pagination.showing` | Showing {first}–{last} of {total} {label} | {label}: మొత్తం {total}, {first}–{last} చూపుతున్నాం | Changed in te-fu-03 from '{total} {label}లో {first}–{last} చూపుతున్నాం', which glued the locative onto the list's plural noun ('120 నమోదులులో'). The noun now leads, with a colon, so no case ending touches it. {label} is pagination.records or the list's own plural noun; under the kidding history it reads 'ప్రసవం నమోదులు: మొత్తం 120, 51–100 చూపుతున్నాం'. |
 | `purchases.review.financeEntry` | Finance entry | ఫైనాన్స్ ఎంట్రీ | Added to the packet in te-fu-03 (the Telugu is unchanged). The purchase review's line for the expense it records says 'ఫైనాన్స్ ఎంట్రీ' (finance entry), while the Finance page is titled ఆర్థికం (finance.title, and te-fu-02's finance.loading / loadFailed / retry). Use ఆర్థికం, for example 'ఆర్థిక నమోదు'. |

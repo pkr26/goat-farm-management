@@ -98,6 +98,7 @@ from .health import (
     HealthRoundTarget,
     MovementRestrictionAction,
     VaccineTemplate,
+    live_health_event,
 )
 from .helpers import (
     QUARANTINE_PROTOCOL,
@@ -277,6 +278,7 @@ __all__ = [
     "WeightRecord",
     "conception_rate",
     "expected_kidding_date",
+    "live_health_event",
     "planned_ultrasound_date",
     "quarantine_release_args",
     "quarantine_release_bucket",

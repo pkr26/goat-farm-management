@@ -111,6 +111,16 @@ class HealthEventOut(BaseModel):
     # insurance/withdrawal evidence the model carries the column for.
     created_at: dt.datetime
     animal_tag: str | None = None
+    # hfu-09. Who entered the record (the creator may void it the same farm
+    # day). A voided record stays in every list, struck through: voided_at,
+    # voided_by_id and void_reason say when, by whom and why. entry_id is the
+    # first record of the submission it was entered with (None for a legacy
+    # record the upgrade could not group): the whole entry can be voided.
+    created_by_id: int | None = None
+    voided_at: dt.datetime | None = None
+    voided_by_id: int | None = None
+    void_reason: str | None = None
+    entry_id: int | None = None
 
 
 class HealthEventMutationOut(RootModel[list[HealthEventOut]]):
@@ -204,6 +214,19 @@ class HealthRoundTargetOut(BaseModel):
     pregnancy_notes: list[PregnancyNoteOut] = Field(default_factory=list)
 
 
+class HealthRoundCombinedTargetOut(BaseModel):
+    """One combined vial a round accepts as a single review and record (hfu-09).
+
+    ``target`` is the disease target to record (and the pen review's
+    round_component), ``components`` the round components it covers, and
+    ``template`` the programme the record is linked to.
+    """
+
+    target: str
+    components: list[str]
+    template: str
+
+
 class HealthRoundOut(BaseModel):
     task_id: int
     task_status: str
@@ -247,6 +270,10 @@ class HealthRoundOut(BaseModel):
     # The age gate behind young_stock_animals (months), or None when the
     # round leaves nobody to the course for their age.
     young_stock_min_age_months: int | None = None
+    # hfu-09: the combined vials this round accepts as one record (today only
+    # "Enterotoxaemia (ET) + Tetanus (TT)" on a round asking both, in
+    # practice a void catch-up). Empty otherwise.
+    combined_targets: list[HealthRoundCombinedTargetOut] = Field(default_factory=list)
     targets: list[HealthRoundTargetOut]
     limit: int
     offset: int
@@ -757,3 +784,107 @@ class HealthEventIn(StrictInputModel):
         if self.scope == "animal" and self.expected_animal_ids is not None:
             raise ValueError("expected_animal_ids only applies to bucket or batch scope")
         return self
+
+
+# hfu-09: the reasons a dose a void took away is not asked by any duty.
+UnaskReasonStr = Literal[
+    "ASK_AGAIN_OFF", "NOT_ASKED_AGAIN", "EXCLUDED", "QUARANTINE", "AGE", "OVER_LIMIT"
+]
+
+
+class HealthEventVoidIn(StrictInputModel):
+    """POST /api/health/events/{event_id}/void (hfu-09)."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    # Why the record is wrong: kept on the record and in the ledger note.
+    reason: PostgresText = Field(min_length=1, max_length=255)
+    # "event": this record only; "entry": every live record of its submission.
+    scope: Literal["event", "entry"] = "event"
+    # Put the vaccines the void leaves owed on a catch-up round. Unticked
+    # only when the dose was never needed (a record on the wrong goat).
+    ask_again: StrictBool = True
+    # Required when a voided record holds a medicine withdrawal through
+    # today or later: the void lets the animal be sold before that date.
+    lift_withdrawal_acknowledged: StrictBool = False
+
+
+class HealthEventVoidPreviewIn(StrictInputModel):
+    """POST /api/health/events/{event_id}/void-preview (hfu-09)."""
+
+    scope: Literal["event", "entry"] = "event"
+
+
+class HealthEventUnaskedOut(BaseModel):
+    """A dose the void took away that no duty asks for now, and why.
+
+    reason: ASK_AGAIN_OFF (ask_again unticked), NOT_ASKED_AGAIN (deworming,
+    a programme that never repeats or a vaccine on no programme: reported,
+    never asked again), EXCLUDED (a round's vet exclusion holds),
+    QUARANTINE (her batch's quarantine protocol never gives it: not before
+    the release unless the vet says so), AGE (too young for its first dose
+    yet: the schedule shows when), OVER_LIMIT (past one round's size).
+    """
+
+    animal_id: int
+    animal_tag: str
+    component: str
+    reason: UnaskReasonStr
+
+
+class HealthVoidCatchUpOut(BaseModel):
+    """A catch-up round the void puts on the duty board (task_id None in a
+    preview). herd_components are asked as the closed herd round that lost
+    the dose judged the animal; the others by its own schedule."""
+
+    task_id: int | None
+    components: list[str]
+    herd_components: list[str]
+    animal_ids: list[int]
+    animal_tags: list[str]
+
+
+class HealthVoidClosedDutyOut(BaseModel):
+    """A pending vet check about two close ET doses the void closed: one of
+    the doses it names was voided."""
+
+    task_id: int
+    animal_id: int
+    animal_tag: str
+
+
+class HealthEventVoidOut(BaseModel):
+    """The voided records and what the void left on the duty board."""
+
+    voided: list[HealthEventOut]
+    # The first catch-up round (catch_ups lists every one).
+    catch_up_task_id: int | None
+    catch_ups: list[HealthVoidCatchUpOut] = Field(default_factory=list)
+    unasked: list[HealthEventUnaskedOut]
+    vet_checks_closed: list[HealthVoidClosedDutyOut] = Field(default_factory=list)
+    # Animals whose voided suspicion's movement restriction stays until it
+    # is cleared (POST /api/health/restrictions/{animal_id}/clear).
+    restriction_kept_animal_ids: list[int]
+    # The entry's expense was voided and re-booked for its live records.
+    ledger_adjusted: bool
+
+
+class HealthEventVoidPreviewOut(BaseModel):
+    """What POST /void would do for this scope, persisting nothing (hfu-09).
+
+    entry_live_count: the entry's live records before the void (None for a
+    record with no entry). withdrawal_until: the latest withdrawal through
+    today or later the void would lift (the confirmation is then required).
+    unasked assumes ask_again ticked; unasked_without_ask_again unticked.
+    """
+
+    scope: Literal["event", "entry"]
+    target_count: int
+    entry_live_count: int | None
+    withdrawal_until: dt.date | None
+    catch_ups: list[HealthVoidCatchUpOut]
+    unasked: list[HealthEventUnaskedOut]
+    unasked_without_ask_again: list[HealthEventUnaskedOut]
+    vet_checks_closed: list[HealthVoidClosedDutyOut]
+    restriction_kept_animal_ids: list[int]
+    ledger_adjusted: bool

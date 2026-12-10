@@ -459,6 +459,10 @@ const en = {
   // had while the batch was in quarantine (CCPP, HS); lists that batch only.
   "taskGen.quarantine_release_catch_up_round":
     "Catch-up after quarantine (batch #{batch_id}): {components} — the herd had this vaccine while the batch was in quarantine; listed animals only",
+  // hfu-09: issued by a voided health record for the vaccines its animals
+  // now owe; lists those animals only.
+  "taskGen.health_record_void_catch_up_round":
+    "Catch-up after a voided record: {components} — listed animals only",
   "taskGen.deworming_round":
     "Deworming round ({month} {year}) — adults; kids 1–6 months every 3 months",
   "taskGen.hoof_trimming_round": "Hoof trimming round (6-monthly) — trim all ages, heel to toe",
@@ -534,6 +538,13 @@ const en = {
   "taskGen.programme.hs": "Haemorrhagic Septicaemia (HS)",
   "taskGen.programme.ccpp": "CCPP",
   "taskGen.programme.deworming": "Deworming",
+  // hfu-09: every seeded programme has a label (a void can name any of them).
+  "taskGen.programme.tt": "Tetanus (TT)",
+  "taskGen.programme.pre_kidding": "ET + TT pre-kidding",
+  "taskGen.programme.black_quarter": "Black Quarter",
+  "taskGen.programme.johnes": "Johne's Disease",
+  "taskGen.programme.anthrax": "Anthrax",
+  "taskGen.programme.anti_coccidial": "Anti-coccidial drench",
 
   // ---------- auth (login / register / brand panel) ----------
   "auth.welcomeBack": "Welcome back",
@@ -930,6 +941,42 @@ const en = {
   "health.table.nextDue": "Next due",
   "health.table.notes": "Notes",
   "health.table.traceability": "Traceability & holds",
+  // hfu-09: voiding a wrong health record (never edited or deleted).
+  "health.table.actions": "Actions",
+  "health.void.action": "Void record",
+  "health.void.title": "Void this health record",
+  "health.void.reasonLabel": "Why is this record wrong?",
+  "health.void.reasonRequired": "Write why this record is wrong.",
+  "health.void.scopeLegend": "What to void",
+  "health.void.scopeEvent": "Only {tag}",
+  "health.void.scopeEntry": "The whole entry ({count} animals)",
+  "health.void.askAgain": "Ask for {component} again on the duty board",
+  "health.void.askAgainHint":
+    "Untick only if this goat never needed it (for example, the record was on the wrong goat).",
+  "health.void.withdrawalConfirm":
+    "This record holds a medicine withdrawal until {date}. Voiding it lets {tag} be sold before then. I confirm this medicine was not given to {tag}.",
+  "health.void.withdrawalConfirmEntry":
+    "This entry holds a medicine withdrawal until {date}. Voiding it lets its {count} animals be sold before then. I confirm this medicine was not given to them.",
+  "health.void.restrictionStays":
+    "The movement restriction this record placed stays until it is cleared.",
+  "health.void.voided": "Voided: {reason}",
+  "health.void.toast": "Record voided for {count} animals.",
+  "health.void.toastOne": "Record voided for 1 animal.",
+  "health.void.unasked":
+    "No duty now asks for {component} for {tag}. Record the dose when it is given, or ask the vet.",
+  "health.void.unaskedQuarantine":
+    "Not asked while {tag} is in quarantine: {component} is not in the batch's quarantine schedule. Do not give it before the release unless the vet says so.",
+  "health.void.unaskedAge":
+    "No duty asks for {component} for {tag} yet: {tag} is too young for it. The vaccination schedule shows when it is due.",
+  "health.void.vetCheckClosed":
+    "The vet check about two close ET doses for {tag} is closed: one of those records was voided.",
+  "health.void.catchUpCreated": "A catch-up round for {components} is on the duty board.",
+  "health.void.catchUpLink": "Open the catch-up duty",
+  "health.void.ledgerUnchanged": "The expense booked with this entry is unchanged.",
+  "health.void.voiding": "Voiding…",
+  "health.void.keep": "Keep record",
+  "health.void.previewLoading": "Checking what this void changes…",
+  "health.void.previewFailed": "Could not check what this void changes. Try again.",
 
   // ---------- planner ----------
   "planner.useMyHerd": "Use my herd",
@@ -1856,6 +1903,11 @@ const en = {
   "serverErrors.feedingVoidNotAllowed":
     "Only a manager can cancel another worker's entry or one from an earlier day.",
   "serverErrors.feedingAlreadyCancelled": "This entry was already cancelled.",
+  // hfu-09: a refused health-record void.
+  "serverErrors.withdrawalVoidAck":
+    "This record holds a medicine withdrawal. Tick the confirmation to void it.",
+  "serverErrors.healthAlreadyVoided": "This record is already voided.",
+  "serverErrors.healthVoidOwnerOnly": "Only the farm owner can void this record.",
   "serverErrors.weighingNeedsWeights":
     "Record the weights first: open each animal and use Record weight. If the round cannot be done, skip it with a reason.",
   "serverErrors.lifecycleConflict": "This action no longer matches the current state — refresh and try again.",
@@ -4029,6 +4081,8 @@ const en = {
   "health.round.progress": "{covered} of {total} targets covered · {excluded} excluded · {remaining} component doses remaining",
   "health.round.component": "Component being recorded",
   "health.round.pickComponent": "Select a required component",
+  // hfu-09: a round asking both halves of a combined vial (ET + TT).
+  "health.round.combinedHint": "One vial of {label} gives both: choose it to record both at once.",
   "health.round.snapshot": "Declared on {date}",
   "health.round.coverage": "Recorded components",
   "health.round.exclusion": "Exclusion reason",

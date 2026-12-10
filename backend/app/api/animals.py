@@ -32,6 +32,7 @@ from ..models import (
     TransactionCategory,
     TransactionType,
     WeightRecord,
+    live_health_event,
     quarantine_release_step,
     quarantine_schedule,
 )
@@ -1424,6 +1425,8 @@ async def _change_status_mutation(
                     HealthEvent.farm_id == farm.id,
                     HealthEvent.animal_id == animal.id,
                     HealthEvent.withdrawal_until >= status_date,
+                    # hfu-09: a voided record holds nothing.
+                    live_health_event(),
                 )
             )
         ).scalar_one_or_none()

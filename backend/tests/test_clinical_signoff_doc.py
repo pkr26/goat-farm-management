@@ -106,6 +106,7 @@ from app.services.cadence import (
 )
 from app.services.health import (
     QUARANTINE_CATCH_UP_ROUND_KEY,
+    VOID_CATCH_UP_ROUND_KEY,
     YOUNG_STOCK_ROUND_KEYS,
     _booster_interval,
     template_names_for_task,
@@ -359,7 +360,9 @@ async def test_stated_herd_round_gates_equal_round_cohort_for_task() -> None:
     # construction, so a new whole-herd series could join the cadence
     # without a row on the page.
     whole_herd_series = (
-        CADENCE_HERD_ROUND_KEYS - YOUNG_STOCK_ROUND_KEYS - {QUARANTINE_CATCH_UP_ROUND_KEY}
+        CADENCE_HERD_ROUND_KEYS
+        - YOUNG_STOCK_ROUND_KEYS
+        - {QUARANTINE_CATCH_UP_ROUND_KEY, VOID_CATCH_UP_ROUND_KEY}
     )
     assert whole_herd_series <= rows.keys(), whole_herd_series - rows.keys()
     assert rows.keys() == tasks.keys(), rows.keys() ^ tasks.keys()

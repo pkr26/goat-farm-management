@@ -61,7 +61,11 @@ from app.models.feed_rules import (
 from app.models.species import GOAT_PROFILE
 from app.seed import FEED_RECIPES
 from app.services.cadence import CADENCE_HERD_ROUND_KEYS
-from app.services.health import QUARANTINE_CATCH_UP_ROUND_KEY, YOUNG_STOCK_ROUND_KEYS
+from app.services.health import (
+    QUARANTINE_CATCH_UP_ROUND_KEY,
+    VOID_CATCH_UP_ROUND_KEY,
+    YOUNG_STOCK_ROUND_KEYS,
+)
 from app.services.young_stock import MONTH_NAMES, cohort_window
 from app.utils import add_months
 
@@ -814,7 +818,11 @@ def test_r9_the_gates_table_is_exactly_the_whole_herd_series() -> None:
     """R9: the whole-herd series (the cadence's herd-round keys, less the
     young-stock and catch-up rounds) are the gates table's rows, no more and
     no fewer, and there are some."""
-    series = CADENCE_HERD_ROUND_KEYS - YOUNG_STOCK_ROUND_KEYS - {QUARANTINE_CATCH_UP_ROUND_KEY}
+    series = (
+        CADENCE_HERD_ROUND_KEYS
+        - YOUNG_STOCK_ROUND_KEYS
+        - {QUARANTINE_CATCH_UP_ROUND_KEY, VOID_CATCH_UP_ROUND_KEY}
+    )
     rows = {row[1] for row in checked_table("gates")}
     assert len(series) >= 6, series
     assert series == rows, series ^ rows

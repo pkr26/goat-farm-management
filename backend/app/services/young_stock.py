@@ -68,6 +68,7 @@ from ..models import (
     Task,
     TaskCategory,
     VaccineTemplate,
+    live_health_event,
 )
 from ..utils import add_months
 from .health import (
@@ -343,14 +344,31 @@ def below_first_dose_age(age_months: int, snapshot_day: date) -> ColumnElement[b
 
 
 def _valid_dose(
-    event: type[HealthEvent], programme: CourseProgramme, snapshot_day: date
+    event: type[HealthEvent],
+    programme: CourseProgramme,
+    snapshot_day: date,
+    *,
+    counted_as_dose: Sequence[int] = (),
 ) -> ColumnElement[bool]:
-    """``event`` is the animal's own recorded dose of ``programme`` that counts."""
+    """``event`` is the animal's own recorded dose of ``programme`` that counts.
+
+    A voided record (hfu-09) is no dose: every course reader goes through this
+    predicate (lacks_valid_dose, _booster_due, precredit_course_coverage, the
+    go-live gap report), inside exists() subqueries and INSERT ... SELECT
+    statements, so it applies the live filter to ``event`` itself.
+
+    The course reads records linked to the programme's template, and
+    ``counted_as_dose`` (course_credited_dose_ids only): records it reads as
+    doses of the programme whatever their linkage (hfu-09: a void judges a
+    live same-day twin typed another way by the course's own rule).
+    """
+    linked = event.schedule_template_id == programme.template_id
     return and_(
         event.animal_id == Animal.id,
         event.farm_id == Animal.farm_id,
-        event.schedule_template_id == programme.template_id,
+        or_(linked, event.id.in_(sorted(set(counted_as_dose)))) if counted_as_dose else linked,
         event.type == HealthEventType.VACCINE.value,
+        live_health_event(event),
         event.date <= snapshot_day,
         or_(
             _dob().is_(None),
@@ -520,33 +538,8 @@ async def precredit_course_coverage(
     component.
     """
     member_filter = [HealthEvent.animal_id.in_(list(animal_ids))] if animal_ids is not None else []
-    asked_from = snapshot_day + timedelta(days=COHORT_LEAD_DAYS)
     for programme in step.programmes:
-        conditions: list[ColumnElement[bool]] = [_valid_dose(HealthEvent, programme, snapshot_day)]
-        if step.kind == "booster":
-            prior = aliased(HealthEvent)
-            interval = timedelta(days=programme.booster_days or 0)
-            conditions.append(
-                or_(
-                    # Boosted: the dose follows an earlier valid dose.
-                    exists()
-                    .where(
-                        _valid_dose(prior, programme, snapshot_day),
-                        tuple_(prior.date, prior.id) < tuple_(HealthEvent.date, HealthEvent.id),
-                    )
-                    .correlate_except(prior),
-                    # A dose whose booster date (or vet-set next-due date)
-                    # is beyond the round's lead. A boosted animal's latest
-                    # dose qualifies above, and DISTINCT ON takes the latest
-                    # qualifying dose, so a first dose never stands in for
-                    # a booster already given.
-                    and_(
-                        HealthEvent.next_due_date.is_(None),
-                        HealthEvent.date > asked_from - interval,
-                    ),
-                    HealthEvent.next_due_date > asked_from,
-                )
-            )
+        conditions = _course_credit_conditions(programme, step.kind, snapshot_day)
         credited = (
             select(
                 literal(round_.task_id),
@@ -568,6 +561,7 @@ async def precredit_course_coverage(
                 HealthEvent.farm_id == round_.farm_id,
                 HealthEvent.type == category,
                 *conditions,
+                live_health_event(),
                 *member_filter,
                 ~exists().where(
                     HealthRoundCoverage.task_id == round_.task_id,
@@ -589,3 +583,82 @@ async def precredit_course_coverage(
                 include_defaults=False,
             )
         )
+
+
+def _course_credit_conditions(
+    programme: CourseProgramme,
+    kind: CourseStepKind,
+    snapshot_day: date,
+    *,
+    counted_as_dose: Sequence[int] = (),
+) -> list[ColumnElement[bool]]:
+    """precredit_course_coverage's dose rule over the outer ``HealthEvent``
+    (joined to its ``Animal``), as of ``snapshot_day``: a valid live dose
+    (_valid_dose), and for a booster round a boosted dose or a lone one whose
+    booster date is beyond the round's lead (see precredit_course_coverage).
+    One definition for the credit and for its read-only twin
+    (course_credited_dose_ids), which alone passes ``counted_as_dose``."""
+    conditions: list[ColumnElement[bool]] = [
+        _valid_dose(HealthEvent, programme, snapshot_day, counted_as_dose=counted_as_dose)
+    ]
+    if kind == "booster":
+        asked_from = snapshot_day + timedelta(days=COHORT_LEAD_DAYS)
+        prior = aliased(HealthEvent)
+        interval = timedelta(days=programme.booster_days or 0)
+        conditions.append(
+            or_(
+                # Boosted: the dose follows an earlier valid dose.
+                exists()
+                .where(
+                    _valid_dose(prior, programme, snapshot_day, counted_as_dose=counted_as_dose),
+                    tuple_(prior.date, prior.id) < tuple_(HealthEvent.date, HealthEvent.id),
+                )
+                .correlate_except(prior),
+                # A dose whose booster date (or vet-set next-due date)
+                # is beyond the round's lead. A boosted animal's latest
+                # dose qualifies above, and DISTINCT ON takes the latest
+                # qualifying dose, so a first dose never stands in for
+                # a booster already given.
+                and_(
+                    HealthEvent.next_due_date.is_(None),
+                    HealthEvent.date > asked_from - interval,
+                ),
+                HealthEvent.next_due_date > asked_from,
+            )
+        )
+    return conditions
+
+
+async def course_credited_dose_ids(
+    db: AsyncSession,
+    round_: HealthRound,
+    step: CourseStep,
+    component: str,
+    snapshot_day: date,
+    *,
+    category: str,
+    event_ids: Sequence[int],
+    counted_as_dose: Sequence[int] = (),
+) -> set[int]:
+    """Which of ``event_ids`` the young-stock round's own pre-credit
+    (precredit_course_coverage) admits as ``component``'s dose as of
+    ``snapshot_day``, read without crediting (hfu-09: a void re-checks the
+    credit a voided earlier dose may have primed). ``counted_as_dose``: see
+    _valid_dose."""
+    programme = next((item for item in step.programmes if item.name == component), None)
+    if programme is None or not event_ids:
+        return set()
+    rows = await db.execute(
+        select(HealthEvent.id)
+        .join(Animal, Animal.id == HealthEvent.animal_id)
+        .where(
+            HealthEvent.farm_id == round_.farm_id,
+            HealthEvent.type == category,
+            HealthEvent.id.in_(sorted(set(event_ids))),
+            *_course_credit_conditions(
+                programme, step.kind, snapshot_day, counted_as_dose=counted_as_dose
+            ),
+            live_health_event(),
+        )
+    )
+    return {int(event_id) for event_id in rows.scalars()}

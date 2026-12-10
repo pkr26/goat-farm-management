@@ -107,6 +107,17 @@ export function farmToday(now: Date = new Date()): string {
   return todayInTimeZone(activeFarmTimezone, now);
 }
 
+/** The farm-local YYYY-MM-DD of a backend instant (naive values are UTC),
+ * or null when it does not parse: the farm day a record was entered on
+ * (hfu-09: its creator may void it that day). */
+export function farmDateOfInstant(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const hasOffset = /(?:Z|[+-]\d{2}:?\d{2})$/.test(iso);
+  const instant = new Date(hasOffset ? iso : `${iso}Z`);
+  if (Number.isNaN(instant.getTime())) return null;
+  return todayInTimeZone(activeFarmTimezone, instant);
+}
+
 /** Construct a UTC calendar date without Date.UTC's surprising 1900 offset
  * for years 0–99. Returning null on a failed round-trip also prevents the
  * Date constructor from silently normalizing impossible values such as 30

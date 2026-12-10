@@ -23,6 +23,7 @@ from ..models import (
     PurchaseBatch,
     Transaction,
     TransactionType,
+    live_health_event,
 )
 from ..schemas.common import (
     COMMON_ERROR_RESPONSES,
@@ -409,6 +410,8 @@ async def _reconcile_source_record(
                     HealthEvent.farm_id == farm.id,
                     HealthEvent.animal_id == animal.id,
                     HealthEvent.withdrawal_until >= payload.date,
+                    # hfu-09: a voided record holds nothing.
+                    live_health_event(),
                 )
             )
         ).scalar_one_or_none()

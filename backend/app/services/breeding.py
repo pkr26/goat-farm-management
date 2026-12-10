@@ -36,6 +36,7 @@ from ..models import (
     TaskStatus,
     WeightRecord,
     expected_kidding_date,
+    live_health_event,
     planned_ultrasound_date,
 )
 from ..models.helpers import herd_recorded_service_clause
@@ -315,6 +316,11 @@ def _uncleared_hold_began_after_sql(
             and_(
                 HealthEvent.farm_id == placed.farm_id,
                 HealthEvent.id == placed.health_event_id,
+                # hfu-09: a voided suspicion keeps its restriction, but its
+                # observed date was declared wrong, so the episode dates from
+                # the day its PLACED action was keyed in (as a mortality
+                # hold's does).
+                live_health_event(),
             ),
         )
         .where(
@@ -1299,8 +1305,8 @@ async def refresh_pre_kidding_et_clauses(
     PENDING, or not a pre-kidding duty, is left alone. title_args is
     reassigned, never mutated in place, so the change is flushed.
 
-    hfu-09 (deferred) hand-off: a voided ET dose must call this again for its
-    animal, so a clause naming that dose is dropped.
+    hfu-09: the void calls this for the does whose voided record gave ET,
+    and closes ET vet checks naming a voided dose (services/health_void).
     """
     by_doe: dict[int, list[Task]] = {}
     for task in tasks:

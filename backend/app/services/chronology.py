@@ -13,6 +13,7 @@ from ..models import (
     HealthEvent,
     KiddingRecord,
     WeightRecord,
+    live_health_event,
 )
 from ..models.helpers import herd_recorded_service_clause
 from ..utils import today
@@ -89,6 +90,8 @@ async def require_status_after_recorded_facts(
         .where(
             HealthEvent.farm_id == animal.farm_id,
             HealthEvent.animal_id == animal.id,
+            # hfu-09: a voided record is no fact about the animal.
+            live_health_event(),
         )
         .scalar_subquery()
     )
@@ -197,6 +200,7 @@ async def require_purchase_before_recorded_facts(
             HealthEvent.farm_id == animal.farm_id,
             HealthEvent.animal_id == animal.id,
             *seller_records_excluded,
+            live_health_event(),
         )
         .scalar_subquery()
     )

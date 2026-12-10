@@ -145,7 +145,7 @@ describe("the deworming round panel in Telugu (te-fu-02 D2)", () => {
     expect(within(select).queryByRole("option", { name: "Deworming" })).not.toBeInTheDocument();
     const user = userEvent.setup();
     await user.selectOptions(select, option);
-    expect(onComponentChange).toHaveBeenCalledWith("Deworming");
+    expect(onComponentChange).toHaveBeenCalledWith("Deworming", "Deworming");
     expect(onComponentChange).not.toHaveBeenCalledWith(DEWORM);
   });
 
@@ -212,6 +212,6 @@ describe("the deworming round panel in English is unchanged", () => {
     expect(panel.textContent ?? "").not.toMatch(/[ఀ-౿]/u);
     const user = userEvent.setup();
     await user.selectOptions(select, option);
-    expect(onComponentChange).toHaveBeenCalledWith("Deworming");
+    expect(onComponentChange).toHaveBeenCalledWith("Deworming", "Deworming");
   });
 });

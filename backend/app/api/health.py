@@ -11,6 +11,7 @@ from sqlalchemy import String, and_, exists, false, func, literal, or_, select
 from sqlalchemy.orm import selectinload
 from sqlalchemy.sql.elements import ColumnElement
 
+from ..audit import note_transient_security_signal
 from ..deps import CurrentFarm, CurrentMembership, CurrentUser, DbSession, require_perm
 from ..models import (
     MAX_WITHDRAWAL_DAYS,
@@ -30,6 +31,7 @@ from ..models import (
     TaskCategory,
     TaskStatus,
     VaccineTemplate,
+    live_health_event,
 )
 from ..schemas.animals import BucketStr
 from ..schemas.common import (
@@ -57,11 +59,19 @@ from ..schemas.health import (
     HealthEventListOut,
     HealthEventMutationOut,
     HealthEventOut,
+    HealthEventUnaskedOut,
+    HealthEventVoidIn,
+    HealthEventVoidOut,
+    HealthEventVoidPreviewIn,
+    HealthEventVoidPreviewOut,
     HealthPurchaseBatchOptionListOut,
     HealthPurchaseBatchOptionOut,
+    HealthRoundCombinedTargetOut,
     HealthRoundOut,
     HealthRoundTargetChangeIn,
     HealthRoundTargetOut,
+    HealthVoidCatchUpOut,
+    HealthVoidClosedDutyOut,
     MovementRestrictionActionOut,
     MovementRestrictionClearIn,
     MovementRestrictionHistoryOut,
@@ -77,6 +87,7 @@ from ..schemas.health import (
 from ..schemas.summaries import AnimalIdentityOut
 from ..services import (
     IdempotencyKey,
+    RequiredIdempotencyKey,
     canonical_target_for_task,
     complete_task,
     execute_idempotent,
@@ -99,11 +110,14 @@ from ..services.breeding import (
     refresh_pre_kidding_et_clauses,
 )
 from ..services.health import (
+    COMBINED_ROUND_TARGETS,
     ET_REPEAT_WINDOW_DAYS,
     ET_TEMPLATE,
     ET_TEMPLATES,
     dose_gives_et,
     is_pre_kidding_booster_duty,
+    is_void_catch_up_round,
+    round_component_parts,
 )
 from ..services.health_rounds import (
     PregnancyNote,
@@ -131,6 +145,7 @@ from ..services.health_rounds import (
     round_eligibility_clause,
     round_is_complete,
 )
+from ..services.health_void import CatchUp, HealthVoidOutcome, UnaskedDose, void_health_events
 from ..services.young_stock import has_booster_round, next_due_short_gap_days
 from ..utils import DEFAULT_BUSINESS_TIMEZONE, business_date, today, utcnow
 from ._shared import sms_safe_text, visible_to
@@ -157,6 +172,18 @@ QUARANTINE_ROUND_ADDITION_DETAIL = (
     "A selected animal is in purchase-batch quarantine and its batch schedule gives its "
     "vaccines and deworming; add it only if the vet ordered this dose during quarantine "
     "(quarantine_acknowledged)"
+)
+
+# hfu-09: POST /api/health/events/{event_id}/void refusals. Fixed sentences:
+# lib/server-error-phrases.ts PHRASES maps them byte-exact (the entry one
+# cannot be reached from the client and falls back to the generic message).
+HEALTH_ALREADY_VOIDED_DETAIL = "Health record is already voided"
+HEALTH_VOID_OWNER_ONLY_DETAIL = "Only the farm owner can void this health record"
+WITHDRAWAL_VOID_ACK_DETAIL = (
+    "Voiding this record lifts a medicine withdrawal; confirm it to continue"
+)
+HEALTH_VOID_ENTRY_UNAVAILABLE_DETAIL = (
+    "This record cannot be voided as a whole entry; void each animal's record"
 )
 
 # hfu-10: an unlinked pen write naming a product, for an animal that already
@@ -296,7 +323,8 @@ def _note_out(note: PregnancyNote) -> PregnancyNoteOut:
 
 def _same_product(name: str) -> ColumnElement[bool]:
     """The recorded product is this one, ignoring case and surrounding spaces
-    (both sides normalized in SQL, so one lower() decides)."""
+    (both sides normalized in SQL, so one lower() decides). A fragment: the
+    statement it joins applies the live filter (hfu-09)."""
     return func.lower(func.btrim(HealthEvent.product_name)) == func.lower(
         func.btrim(literal(name, String))
     )
@@ -356,9 +384,14 @@ async def _round_out(
         if cohort.components
         else round_eligibility_clause(task.farm_id)
     )
-    left_to_protocol = in_batch_quarantine_clause()
+    left_to_protocol: ColumnElement[bool] = in_batch_quarantine_clause()
     ran_for_the_herd = task.status in (TaskStatus.DONE.value, TaskStatus.VERIFIED.value)
-    if task.status != TaskStatus.PENDING.value and round_ is not None:
+    void_catch_up = is_void_catch_up_round(task)
+    if void_catch_up:
+        # hfu-09: a void catch-up asks only the animals it lists, quarantine
+        # arrivals included; it leaves nobody to a batch protocol.
+        left_to_protocol = false()
+    elif task.status != TaskStatus.PENDING.value and round_ is not None:
         # A closed round left off the batches on the farm while it ran: a
         # DONE or VERIFIED round, those bought by the day it closed (hfu-13:
         # the release catches each of them up); a SKIPPED round, those
@@ -438,6 +471,9 @@ async def _round_out(
                     .where(
                         HealthRoundCoverage.task_id == task.id,
                         HealthRoundCoverage.animal_id.in_([row[0].animal_id for row in rows]),
+                        # hfu-09: a void removes the coverage citing it; a
+                        # voided record never marks a dose either way.
+                        live_health_event(),
                     )
                 )
             ).all():
@@ -524,6 +560,11 @@ async def _round_out(
             list(cohort.young_stock_gap) if left_to_course is not None else []
         ),
         young_stock_min_age_months=(cohort.min_age_months if left_to_course is not None else None),
+        combined_targets=[
+            HealthRoundCombinedTargetOut(target=combined, components=list(parts), template=parts[0])
+            for combined, parts in COMBINED_ROUND_TARGETS.items()
+            if all(part in components for part in parts)
+        ],
         targets=targets,
         limit=limit,
         offset=offset,
@@ -1099,6 +1140,8 @@ async def clear_movement_restriction(
             .limit(1)
         )
     ).scalar_one_or_none()
+    # A history read (hfu-09): a voided suspicion keeps its notification date
+    # on the record, which stays in the log, so it is read voided or not.
     notification_is_recorded_elsewhere = (
         placed_health_event_id is not None
         and (
@@ -1125,7 +1168,11 @@ async def list_events(
     limit: Annotated[int, Query(ge=1, le=200)] = 100,
     offset: Annotated[int, Query(ge=0, le=MAX_PAGE_OFFSET)] = 0,
 ) -> HealthEventListOut:
-    """A requested page of health events, newest first, with its full count."""
+    """A requested page of health events, newest first, with its full count.
+
+    A history read (hfu-09): voided records stay in the log and in ``total``,
+    marked by ``voided_at`` and ``void_reason``.
+    """
     where = HealthEvent.farm_id == farm.id
     total = (
         await db.execute(select(func.count()).select_from(HealthEvent).where(where))
@@ -1212,6 +1259,8 @@ def _recent_dose_clause(
         HealthEvent.date <= on + window,
         HealthEvent.date != on,
         _same_product(product_name),
+        # hfu-09: a voided record was never given.
+        live_health_event(),
     )
 
 
@@ -1236,6 +1285,8 @@ async def _pen_set_dose_report(
         await db.execute(
             select(HealthEvent.animal_id, HealthEvent.date, HealthEvent.product_name)
             .where(
+                # hfu-09: live records only, on both branches.
+                live_health_event(),
                 or_(
                     _recent_dose_clause(farm_id, animal_ids, event_type, on, product_name),
                     and_(
@@ -1246,7 +1297,7 @@ async def _pen_set_dose_report(
                         named,
                         ~_same_product(product_name),
                     ),
-                )
+                ),
             )
             .order_by(HealthEvent.animal_id, HealthEvent.date.desc(), HealthEvent.id.desc())
         )
@@ -1292,6 +1343,9 @@ async def _bulk_target_snapshot(
     partial = False
     # hfu-04: the herd round under review, whose overlaps each row reports.
     herd_round: HealthRound | None = None
+    # hfu-09: the round components the reviewed record covers (one, or both
+    # halves of a combined ET + Tetanus vial on a round asking both).
+    round_parts: tuple[str, ...] = ()
     # hfu-17: the batch protocol duty under review.
     batch_duty: Task | None = None
     filters: list[ColumnElement[bool]] = [
@@ -1335,9 +1389,10 @@ async def _bulk_target_snapshot(
             round_ = await db.get(HealthRound, task.id)
             if round_ is None:
                 raise stale_state_conflict(detail="Start the herd round before reviewing targets")
-            component = target.round_component
-            if component not in round_.required_components:
+            parts = round_component_parts(round_.required_components, target.round_component)
+            if parts is None:
                 raise HTTPException(status_code=422, detail="Select a required round component")
+            round_parts = parts
             filters.extend(
                 [
                     exists().where(
@@ -1348,10 +1403,16 @@ async def _bulk_target_snapshot(
                         HealthRoundExclusion.task_id == task.id,
                         HealthRoundExclusion.animal_id == Animal.id,
                     ),
-                    ~exists().where(
-                        HealthRoundCoverage.task_id == task.id,
-                        HealthRoundCoverage.animal_id == Animal.id,
-                        HealthRoundCoverage.component == component,
+                    # A combined vial is listed only for animals that still
+                    # lack every component it gives (the writer refuses a
+                    # partly covered one, require_round_targets).
+                    *(
+                        ~exists().where(
+                            HealthRoundCoverage.task_id == task.id,
+                            HealthRoundCoverage.animal_id == Animal.id,
+                            HealthRoundCoverage.component == part,
+                        )
+                        for part in parts
                     ),
                 ]
             )
@@ -1420,6 +1481,8 @@ async def _bulk_target_snapshot(
             HealthEvent.type == repeat.type,
             HealthEvent.date == repeat.date,
             _same_product(repeat.product_name),
+            # hfu-09: a voided record does not keep the animal off the set.
+            live_health_event(),
         )
         if not target.include_same_day_repeats:
             # Bounded like matching_count: past the bound it is unknown.
@@ -1533,11 +1596,11 @@ async def _bulk_target_snapshot(
             product_name=repeat.product_name,
         )
     also_asked_by: list[list[RoundAskOut]] = []
-    if herd_round is not None and target.round_component is not None:
+    if herd_round is not None and round_parts:
         # Another open round asking the same animal for the same vaccine,
         # or (hfu-17) its batch protocol duty giving it: the crew must give
         # it once (one statement each for the whole set).
-        component_asked = [target.round_component]
+        component_asked = list(round_parts)
         asks = await other_rounds_asking(db, herd_round, ids, component_asked)
         batch_asks = await batch_duties_asking(db, herd_round, ids, component_asked)
         also_asked_by = [
@@ -1547,13 +1610,13 @@ async def _bulk_target_snapshot(
         # health-fu-03: a herd round's pen review marks its pregnant does as
         # the round panel does: below gestation day 45 for its deworming, and
         # her pre-kidding ET + TT pending within 14 days for its ET.
-        note_kinds = pregnancy_note_kinds([target.round_component], batch_duty=False)
+        note_kinds = pregnancy_note_kinds(list(round_parts), batch_duty=False)
     # health-fu-03: a review whose record gives ET says, before anyone doses,
     # which listed animals had an ET dose within 14 days of its date: the
     # record route refuses them unless the vet ordered another dose, or the
     # dose was already given (then the vet gets a check duty).
     et_day: date | None = None
-    gives_et_here = (herd_round is not None and target.round_component in ET_TEMPLATES) or (
+    gives_et_here = (herd_round is not None and bool(ET_TEMPLATES.intersection(round_parts))) or (
         batch_duty is not None
         and ET_TEMPLATE in batch_duty_programmes(batch_duty.title, batch_duty.category)[0]
     )
@@ -2203,7 +2266,10 @@ async def _record_event_mutation(
             raise HTTPException(
                 status_code=422, detail="Health event type must match the linked task"
             )
-        if event_date < task.due_date:
+        if event_date < task.due_date and not is_void_catch_up_round(task):
+            # hfu-09: a void catch-up takes the right dose with its true,
+            # earlier date (a go-live correction recorded through the duty);
+            # its own rule then decides whether that dose answers it.
             raise lifecycle_conflict(detail="This linked health duty is not due yet")
         if task.purchase_batch_id is not None:
             if payload.scope != "batch" or batch_id != task.purchase_batch_id:
@@ -2303,6 +2369,7 @@ async def _record_event_mutation(
                     HealthEvent.type == payload.type,
                     HealthEvent.date == event_date,
                     _same_product(product_name),
+                    live_health_event(),
                 )
                 .limit(1)
             )
@@ -2325,7 +2392,8 @@ async def _record_event_mutation(
                             payload.type,
                             event_date,
                             product_name,
-                        )
+                        ),
+                        live_health_event(),
                     )
                     .limit(1)
                 )
@@ -2390,7 +2458,21 @@ async def _record_event_mutation(
         purchase_batch_id=batch_id,
         created_by_id=user.id,
     )
-    if round_ is not None:
+    if round_ is not None and task is not None and is_void_catch_up_round(task):
+        # hfu-09: a void catch-up is credited by its own rule (the one the
+        # void decided by), as of the later of the dose's date and its due
+        # date: a dose too old to make the animal current is saved, and the
+        # duty keeps asking.
+        await precredit_round_coverage(
+            db,
+            await round_cohort_for_task(db, task),
+            round_,
+            task.category,
+            max(event_date, task.due_date),
+            credited_at=utcnow(),
+            animal_ids=[event.animal_id for event in events if event.animal_id is not None],
+        )
+    elif round_ is not None:
         await add_round_coverage(db, round_, events, round_components)
     if task is not None and (round_ is None or await round_is_complete(db, round_)):
         await complete_task(db, task, user)
@@ -2502,6 +2584,331 @@ async def record_event(
             f"movement-restriction:health:{result.root[0].id}",
         )
     return result
+
+
+def _creator_may_void(
+    events: list[HealthEvent], user: CurrentUser, farm: CurrentFarm, business_day: date
+) -> bool:
+    """The recorder's own same-day correction (hfu-09): every targeted record
+    is theirs, entered on this farm day, and none holds a current medicine
+    withdrawal or a scheduled-disease suspicion (those need the owner)."""
+    return all(
+        event.created_by_id == user.id
+        and business_date(event.created_at, farm.timezone) == business_day
+        and (event.withdrawal_until is None or event.withdrawal_until < business_day)
+        and not event.suspected_scheduled_disease
+        for event in events
+    )
+
+
+class _VoidRun(NamedTuple):
+    outcome: HealthVoidOutcome
+    animals: dict[int, Animal]
+    entry_live_count: int | None
+    withdrawal_until: date | None
+
+
+async def _void_core(
+    db: DbSession,
+    farm: CurrentFarm,
+    user: CurrentUser,
+    event_id: int,
+    *,
+    scope: str,
+    ask_again: bool,
+    acknowledged: bool,
+    reason: str,
+) -> _VoidRun:
+    """Check, lock and void one record or its whole entry (hfu-09).
+
+    Shared by the void and its preview, which then rolls back. The target
+    read is a history read: it sees voided records, to refuse them.
+    """
+    clicked: HealthEvent | None = None
+    if 1 <= event_id <= MAX_INT32_ID:
+        clicked = (
+            await db.execute(
+                select(HealthEvent).where(
+                    HealthEvent.id == event_id, HealthEvent.farm_id == farm.id
+                )
+            )
+        ).scalar_one_or_none()
+    if clicked is None:
+        raise HTTPException(status_code=404, detail="Health record not found")
+    if scope == "entry" and clicked.entry_id is None:
+        raise HTTPException(status_code=422, detail=HEALTH_VOID_ENTRY_UNAVAILABLE_DETAIL)
+    # Discovery read: who and what is targeted. Entry membership, the animal,
+    # the creator, the dates and the hold never change; only the void state
+    # is read again under the locks below.
+    members = (
+        list(
+            (
+                await db.execute(
+                    select(HealthEvent)
+                    .where(
+                        HealthEvent.farm_id == farm.id,
+                        HealthEvent.entry_id == clicked.entry_id,
+                    )
+                    .order_by(HealthEvent.id)
+                )
+            ).scalars()
+        )
+        if clicked.entry_id is not None
+        else [clicked]
+    )
+    business_day = today(farm.timezone)
+    entry_live = [event for event in members if event.voided_at is None]
+    live = entry_live if scope == "entry" else [clicked] if clicked.voided_at is None else []
+    if farm.owner_id != user.id and not _creator_may_void(
+        live or [clicked], user, farm, business_day
+    ):
+        note_transient_security_signal("rbac.denied")
+        raise HTTPException(status_code=403, detail=HEALTH_VOID_OWNER_ONLY_DETAIL)
+    if clicked.voided_at is not None or not live:
+        raise lifecycle_conflict(detail=HEALTH_ALREADY_VOIDED_DETAIL)
+    withdrawal_until = max(
+        (
+            event.withdrawal_until
+            for event in live
+            if event.withdrawal_until is not None and event.withdrawal_until >= business_day
+        ),
+        default=None,
+    )
+    if withdrawal_until is not None and not acknowledged:
+        raise lifecycle_conflict(detail=WITHDRAWAL_VOID_ACK_DETAIL)
+    entry_live_count = len(entry_live) if clicked.entry_id is not None else None
+
+    # Locks: FARM (the manual-duty queue) only when a catch-up round may be
+    # issued, then ANIMAL rows ascending, then the records; the round TASK
+    # rows and the ledger row follow in void_health_events.
+    if ask_again and any(
+        event.type == HealthEventType.VACCINE.value and event.animal_id is not None
+        for event in live
+    ):
+        await lock_manual_task_queue(db, farm)
+    animal_ids = sorted({event.animal_id for event in live if event.animal_id is not None})
+    animals = (
+        {
+            animal.id: animal
+            for animal in (
+                await db.execute(
+                    select(Animal)
+                    .where(Animal.farm_id == farm.id, Animal.id.in_(animal_ids))
+                    .order_by(Animal.id)
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                )
+            ).scalars()
+        }
+        if animal_ids
+        else {}
+    )
+    locked = list(
+        (
+            await db.execute(
+                select(HealthEvent)
+                .where(
+                    HealthEvent.farm_id == farm.id,
+                    HealthEvent.id.in_([event.id for event in live]),
+                )
+                .order_by(HealthEvent.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        ).scalars()
+    )
+    targets = [event for event in locked if event.voided_at is None]
+    if clicked.voided_at is not None or not targets:
+        # A concurrent void committed while this one waited.
+        raise lifecycle_conflict(detail=HEALTH_ALREADY_VOIDED_DETAIL)
+    outcome = await void_health_events(
+        db,
+        farm,
+        user,
+        targets,
+        animals,
+        reason=reason,
+        ask_again=ask_again,
+        business_day=business_day,
+    )
+    return _VoidRun(outcome, animals, entry_live_count, withdrawal_until)
+
+
+def _unasked_out(lines: list[UnaskedDose]) -> list[HealthEventUnaskedOut]:
+    return [
+        HealthEventUnaskedOut(
+            animal_id=line.animal_id,
+            animal_tag=line.animal_tag,
+            component=line.component,
+            reason=line.reason,
+        )
+        for line in lines
+    ]
+
+
+def _catch_up_out(
+    catch_up: CatchUp, animals: dict[int, Animal], *, with_task: bool
+) -> HealthVoidCatchUpOut:
+    return HealthVoidCatchUpOut(
+        task_id=catch_up.task.id if with_task else None,
+        components=list(catch_up.components),
+        herd_components=list(catch_up.herd_components),
+        animal_ids=list(catch_up.animal_ids),
+        animal_tags=[
+            animals[animal_id].tag_number if animal_id in animals else str(animal_id)
+            for animal_id in catch_up.animal_ids
+        ],
+    )
+
+
+@router.post("/events/{event_id}/void")
+async def void_event(
+    event_id: int,
+    payload: HealthEventVoidIn,
+    response: Response,
+    db: DbSession,
+    user: CurrentUser,
+    farm: CurrentFarm,
+    _perms: MANAGE,
+    # Required like the feeding void: a replayed void must not re-book the
+    # ledger, issue a second catch-up round or close a duty twice.
+    idempotency_key: RequiredIdempotencyKey,
+) -> HealthEventVoidOut:
+    """Void a wrong health record, or its whole submission (hfu-09).
+
+    Append-only: the record stays in the log with ``voided_at``,
+    ``voided_by_id`` and ``void_reason``, and no dose, withdrawal, schedule,
+    round or chronology reader counts it any more. To correct a record, void
+    it and record the right one (before or after the void).
+
+    Needs ``health.manage``, and then the farm owner (any record, any day) or
+    the record's creator on the farm day it was entered, for a record with no
+    current medicine withdrawal or scheduled-disease suspicion (403
+    otherwise). 404 for another farm's record. 409 ``LIFECYCLE_CONFLICT``
+    when it is already voided, or when a voided record holds a withdrawal
+    through today or later and ``lift_withdrawal_acknowledged`` is not set.
+    ``scope`` 'entry' voids every live record of the submission (422 for a
+    record without ``entry_id``).
+
+    In one transaction: the coverage the records gave herd rounds is
+    removed; an open round re-credits the animal from its live records (a
+    same-day twin) or asks again; a closed round stays closed. With
+    ``ask_again``, the vaccines a goat now owes and no duty asks go on a
+    catch-up round due today (``catch_ups``; ``catch_up_task_id`` is the
+    first), and every gap no duty asks is listed in ``unasked`` with its
+    reason. A pending vet check about two close ET doses, one of them voided,
+    is closed (``vet_checks_closed``). A suspicion's movement restriction
+    stays (``restriction_kept_animal_ids``). The entry's expense is voided
+    and re-booked for its live records (``ledger_adjusted``) when they still
+    add up to it. POST /void-preview shows all of this first.
+    """
+
+    async def mutate() -> HealthEventVoidOut:
+        run = await _void_core(
+            db,
+            farm,
+            user,
+            event_id,
+            scope=payload.scope,
+            ask_again=payload.ask_again,
+            acknowledged=payload.lift_withdrawal_acknowledged,
+            reason=payload.reason,
+        )
+        voided_out = []
+        for event in run.outcome.voided:
+            out = HealthEventOut.model_validate(event)
+            animal = run.animals.get(event.animal_id) if event.animal_id is not None else None
+            out.animal_tag = animal.tag_number if animal is not None else None
+            voided_out.append(out)
+        catch_ups = [
+            _catch_up_out(catch_up, run.animals, with_task=True)
+            for catch_up in run.outcome.catch_ups
+        ]
+        return HealthEventVoidOut(
+            voided=voided_out,
+            catch_up_task_id=catch_ups[0].task_id if catch_ups else None,
+            catch_ups=catch_ups,
+            unasked=_unasked_out(run.outcome.unasked),
+            vet_checks_closed=[
+                HealthVoidClosedDutyOut(
+                    task_id=duty.task_id, animal_id=duty.animal_id, animal_tag=duty.animal_tag
+                )
+                for duty in run.outcome.vet_checks_closed
+            ],
+            restriction_kept_animal_ids=run.outcome.restriction_kept_animal_ids,
+            ledger_adjusted=run.outcome.ledger_adjusted,
+        )
+
+    return await execute_idempotent(
+        db,
+        http_response=response,
+        key=idempotency_key,
+        farm_id=farm.id,
+        actor_id=user.id,
+        operation="POST /api/health/events/{event_id}/void",
+        payload=payload,
+        path_identity={"event_id": event_id},
+        success_status=200,
+        response_type=HealthEventVoidOut,
+        mutate=mutate,
+    )
+
+
+@router.post("/events/{event_id}/void-preview")
+async def preview_void_event(
+    event_id: int,
+    payload: HealthEventVoidPreviewIn,
+    db: DbSession,
+    user: CurrentUser,
+    farm: CurrentFarm,
+    _perms: MANAGE,
+) -> HealthEventVoidPreviewOut:
+    """What POST /void would do for this scope, before anyone confirms (hfu-09).
+
+    It runs the void itself, with ``ask_again`` ticked and the withdrawal
+    acknowledged, under the same checks, locks and refusals, reads what it
+    did, and rolls it all back: nothing is saved. ``unasked_without_ask_again``
+    says what the void would report with ``ask_again`` unticked instead of
+    putting it on ``catch_ups``. ``withdrawal_until`` is set when the void
+    lifts a medicine withdrawal (POST /void then needs
+    ``lift_withdrawal_acknowledged``).
+    """
+    try:
+        run = await _void_core(
+            db,
+            farm,
+            user,
+            event_id,
+            scope=payload.scope,
+            ask_again=True,
+            acknowledged=True,
+            reason="Preview",
+        )
+        preview = HealthEventVoidPreviewOut(
+            scope=payload.scope,
+            target_count=len(run.outcome.voided),
+            entry_live_count=run.entry_live_count,
+            withdrawal_until=run.withdrawal_until,
+            catch_ups=[
+                _catch_up_out(catch_up, run.animals, with_task=False)
+                for catch_up in run.outcome.catch_ups
+            ],
+            unasked=_unasked_out(run.outcome.unasked),
+            unasked_without_ask_again=_unasked_out(run.outcome.unasked_without_ask_again),
+            vet_checks_closed=[
+                HealthVoidClosedDutyOut(
+                    task_id=duty.task_id, animal_id=duty.animal_id, animal_tag=duty.animal_tag
+                )
+                for duty in run.outcome.vet_checks_closed
+            ],
+            restriction_kept_animal_ids=run.outcome.restriction_kept_animal_ids,
+            ledger_adjusted=run.outcome.ledger_adjusted,
+        )
+    finally:
+        # Nothing the preview did is kept: the records, coverage, catch-up
+        # rounds, closed duties and ledger rows all roll back.
+        await db.rollback()
+    return preview
 
 
 @router.get("/schedule/{animal_id}")

@@ -540,6 +540,10 @@ const te: Partial<Record<MessageKey, string>> = {
     "బూస్టర్ టీకా రౌండ్ ({month} {year}): {components} — లిస్టులో ఉన్న మేకలకు మాత్రమే (వాటికి రెండో డోసు సమయం వచ్చింది; ఈ మధ్యే మొదటి డోసు పడిన మేకలకు ఇంకా సమయం రాలేదు)",
   "taskGen.quarantine_release_catch_up_round":
     "క్వారంటైన్ తర్వాత మిగిలిన టీకా (బ్యాచ్ #{batch_id}): {components} — బ్యాచ్ క్వారంటైన్‌లో ఉన్నప్పుడు మందకు ఈ టీకా వేశారు; లిస్టులోని మేకలకు మాత్రమే",
+  // hfu-09: issued by a voided health record for the vaccines its animals
+  // now owe; lists those animals only.
+  "taskGen.health_record_void_catch_up_round":
+    "రద్దయిన నమోదు తర్వాత మిగిలిన టీకా: {components} — లిస్టులోని మేకలకు మాత్రమే",
   "taskGen.deworming_round":
     "నులిపురుగుల మందు రౌండ్ ({month} {year}) — పెద్ద మేకలు; 1–6 నెలల పిల్లలకు ప్రతి 3 నెలలకు",
   "taskGen.hoof_trimming_round":
@@ -599,6 +603,13 @@ const te: Partial<Record<MessageKey, string>> = {
   "taskGen.programme.hs": "గొంతువాపు (HS)",
   "taskGen.programme.ccpp": "CCPP",
   "taskGen.programme.deworming": "నులిపురుగుల మందు",
+  // hfu-09: every seeded programme has a label (a void can name any of them).
+  "taskGen.programme.tt": "ధనుర్వాతం (TT)",
+  "taskGen.programme.pre_kidding": "ప్రసూతికి ముందు ET+TT టీకా",
+  "taskGen.programme.black_quarter": "జబ్బవాపు (బ్లాక్ క్వార్టర్)",
+  "taskGen.programme.johnes": "జోన్స్ వ్యాధి",
+  "taskGen.programme.anthrax": "దొమ్మ రోగం (ఆంత్రాక్స్)",
+  "taskGen.programme.anti_coccidial": "కాక్సిడియోసిస్ నివారణ మందు (డ్రెంచ్)",
 
   // ---------- auth (login / register / brand panel) ----------
   "auth.welcomeBack": "తిరిగి స్వాగతం",
@@ -931,6 +942,42 @@ const te: Partial<Record<MessageKey, string>> = {
   "health.table.nextDue": "తదుపరి గడువు",
   "health.table.notes": "గమనికలు",
   "health.table.traceability": "గుర్తింపు & నిలిపివేతలు",
+  // hfu-09: voiding a wrong health record (never edited or deleted).
+  "health.table.actions": "చర్యలు",
+  "health.void.action": "నమోదు రద్దు చేయండి",
+  "health.void.title": "ఈ ఆరోగ్య నమోదును రద్దు చేయండి",
+  "health.void.reasonLabel": "ఈ నమోదు ఎందుకు తప్పు?",
+  "health.void.reasonRequired": "ఈ నమోదు ఎందుకు తప్పో రాయండి.",
+  "health.void.scopeLegend": "ఏది రద్దు చేయాలి?",
+  "health.void.scopeEvent": "{tag} మాత్రమే",
+  "health.void.scopeEntry": "మొత్తం నమోదు ({count} మేకలు)",
+  "health.void.askAgain": "{component} ను మళ్లీ పనుల బోర్డులో అడగండి",
+  "health.void.askAgainHint":
+    "ఈ మేకకు అది అసలు అవసరం లేకపోతేనే టిక్ తీసేయండి (ఉదాహరణకు, నమోదు తప్పు మేకపై జరిగితే).",
+  "health.void.withdrawalConfirm":
+    "ఈ నమోదులో {date} వరకు మందు అవశేష కాలం ఉంది. దీన్ని రద్దు చేస్తే {tag} ను ఆ లోపే అమ్మవచ్చు. ఈ మందు {tag} కు ఇవ్వలేదని నేను నిర్ధారిస్తున్నాను.",
+  "health.void.withdrawalConfirmEntry":
+    "ఈ నమోదులో {date} వరకు మందు అవశేష కాలం ఉంది. దీన్ని రద్దు చేస్తే ఇందులోని {count} మేకలను ఆ లోపే అమ్మవచ్చు. ఈ మందు వాటికి ఇవ్వలేదని నేను నిర్ధారిస్తున్నాను.",
+  "health.void.restrictionStays":
+    "ఈ నమోదు పెట్టిన కదలిక నిషేధం క్లియర్ చేసే వరకు అలాగే ఉంటుంది.",
+  "health.void.voided": "రద్దయింది: {reason}",
+  "health.void.toast": "{count} మేకల నమోదు రద్దయింది.",
+  "health.void.toastOne": "1 మేక నమోదు రద్దయింది.",
+  "health.void.unasked":
+    "ఇప్పుడు {tag} కు {component} కోసం ఏ పని కూడా అడగడం లేదు. డోసు వేసినప్పుడు నమోదు చేయండి, లేదా పశువైద్యుడిని అడగండి.",
+  "health.void.unaskedQuarantine":
+    "{tag} క్వారంటైన్‌లో ఉన్నంత వరకు {component} కోసం ఏ పని కూడా అడగదు: ఇది బ్యాచ్ క్వారంటైన్ షెడ్యూల్‌లో లేదు. పశువైద్యుడు చెబితే తప్ప విడుదలకు ముందు వేయకండి.",
+  "health.void.unaskedAge":
+    "{tag} కు ఇంకా {component} కోసం ఏ పని కూడా అడగడం లేదు: దీనికి ఇంకా ఆ వయసు రాలేదు. ఎప్పుడు వేయాలో టీకా షెడ్యూల్‌లో చూడండి.",
+  "health.void.vetCheckClosed":
+    "{tag} కు దగ్గర దగ్గరగా రెండు ET మోతాదులు వేశారన్న పశువైద్యుడి తనిఖీ పనిని మూసివేశాం: వాటిలో ఒక నమోదు రద్దయింది.",
+  "health.void.catchUpCreated": "{components} కోసం ఒక క్యాచ్-అప్ రౌండ్ పనుల బోర్డులో ఉంది.",
+  "health.void.catchUpLink": "క్యాచ్-అప్ పనిని తెరవండి",
+  "health.void.ledgerUnchanged": "ఈ నమోదుతో రాసిన ఖర్చు మారలేదు.",
+  "health.void.voiding": "రద్దు చేస్తోంది…",
+  "health.void.keep": "అలాగే ఉంచండి",
+  "health.void.previewLoading": "ఈ రద్దుతో ఏమి మారుతుందో చూస్తోంది…",
+  "health.void.previewFailed": "ఈ రద్దుతో ఏమి మారుతుందో చూడలేకపోయాం. మళ్లీ ప్రయత్నించండి.",
 
   // ---------- planner ----------
   "planner.useMyHerd": "నా మందను వాడండి",
@@ -1742,6 +1789,11 @@ const te: Partial<Record<MessageKey, string>> = {
   "serverErrors.feedingVoidNotAllowed":
     "వేరే కార్మికుడి నమోదును గానీ, ముందు రోజుల నమోదును గానీ మేనేజర్ మాత్రమే రద్దు చేయగలరు.",
   "serverErrors.feedingAlreadyCancelled": "ఈ నమోదు ఇప్పటికే రద్దయింది.",
+  // hfu-09: a refused health-record void.
+  "serverErrors.withdrawalVoidAck":
+    "ఈ నమోదులో మందు అవశేష కాలం ఉంది. రద్దు చేయాలంటే నిర్ధారణను టిక్ చేయండి.",
+  "serverErrors.healthAlreadyVoided": "ఈ నమోదు ఇప్పటికే రద్దయింది.",
+  "serverErrors.healthVoidOwnerOnly": "ఈ నమోదును ఫారం యజమాని మాత్రమే రద్దు చేయగలరు.",
   "serverErrors.weighingNeedsWeights":
     "ముందు బరువులు నమోదు చేయండి: ప్రతి మేక పేజీ తెరిచి \"బరువు నమోదు చేయండి\" వాడండి. రౌండ్ చేయలేకపోతే, కారణం రాసి వదిలేయండి.",
   "serverErrors.lifecycleConflict": "ఈ చర్య ప్రస్తుత స్థితికి సరిపోదు — రిఫ్రెష్ చేసి మళ్లీ ప్రయత్నించండి.",
@@ -3833,6 +3885,9 @@ const te: Partial<Record<MessageKey, string>> = {
   "health.round.progress": "{total} మేకల్లో {covered} పూర్తి · {excluded} మినహాయింపు · ఇంకా {remaining} భాగ మోతాదులు మిగిలాయి",
   "health.round.component": "నమోదు చేస్తున్న భాగం",
   "health.round.pickComponent": "అవసరమైన భాగాన్ని ఎంచుకోండి",
+  // hfu-09: a round asking both halves of a combined vial (ET + TT).
+  "health.round.combinedHint":
+    "{label} ఒక్క టీకా రెండింటినీ ఇస్తుంది: రెండింటినీ ఒకేసారి నమోదు చేయడానికి దీన్ని ఎంచుకోండి.",
   "health.round.snapshot": "{date} న నమోదు చేయబడింది",
   "health.round.coverage": "నమోదైన భాగాలు",
   "health.round.exclusion": "మినహాయింపు కారణం",

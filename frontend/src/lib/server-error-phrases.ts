@@ -215,6 +215,16 @@ const FEEDING_VOID_NOT_ALLOWED_DETAIL =
   "Only a manager can cancel another worker's feeding entry or one from an earlier day";
 const FEEDING_ALREADY_VOIDED_DETAIL = "This feeding entry was already cancelled";
 
+/** 403 / 409 from POST /api/health/events/{event_id}/void and its preview
+ *  (backend api/health.py WITHDRAWAL_VOID_ACK_DETAIL,
+ *  HEALTH_ALREADY_VOIDED_DETAIL and HEALTH_VOID_OWNER_ONLY_DETAIL, hfu-09).
+ *  The entry-unavailable 422 cannot be reached from the dialog (it offers
+ *  the whole entry only for a record that has one) and falls back. */
+export const WITHDRAWAL_VOID_ACK_DETAIL =
+  "Voiding this record lifts a medicine withdrawal; confirm it to continue";
+const HEALTH_ALREADY_VOIDED_DETAIL = "Health record is already voided";
+const HEALTH_VOID_OWNER_ONLY_DETAIL = "Only the farm owner can void this health record";
+
 /** 409 from POST /api/tasks/{task_id}/complete (backend api/tasks.py
  *  WEIGHING_NEEDS_WEIGHTS_DETAIL, duties-fu-01): the monthly weighing round
  *  (or, since duties-fu-03, a manual herd-level weighing duty) was closed with
@@ -427,6 +437,10 @@ const PHRASES: Record<string, Parameters<TFn>[0]> = {
   // ui-bug-04: why an Undo or Correct was refused, in the worker's language.
   [FEEDING_VOID_NOT_ALLOWED_DETAIL]: "serverErrors.feedingVoidNotAllowed",
   [FEEDING_ALREADY_VOIDED_DETAIL]: "serverErrors.feedingAlreadyCancelled",
+  // hfu-09: why a health-record void was refused, in the worker's language.
+  [WITHDRAWAL_VOID_ACK_DETAIL]: "serverErrors.withdrawalVoidAck",
+  [HEALTH_ALREADY_VOIDED_DETAIL]: "serverErrors.healthAlreadyVoided",
+  [HEALTH_VOID_OWNER_ONLY_DETAIL]: "serverErrors.healthVoidOwnerOnly",
   // duties-fu-01: a bare Done on the weighing round says what to record
   // first, rather than the generic lifecycle sentence.
   [WEIGHING_NEEDS_WEIGHTS_DETAIL]: "serverErrors.weighingNeedsWeights",

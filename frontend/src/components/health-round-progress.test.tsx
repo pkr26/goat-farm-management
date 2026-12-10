@@ -33,7 +33,7 @@ describe("HealthRoundProgress", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Start herd round" }));
     const component = await screen.findByRole("combobox", { name: "Component being recorded" });
     fireEvent.change(component, { target: { value: "Enterotoxaemia (ET)" } });
-    expect(change).toHaveBeenCalledWith("Enterotoxaemia (ET)");
+    expect(change).toHaveBeenCalledWith("Enterotoxaemia (ET)", "Enterotoxaemia (ET)");
     expect(screen.getByText(/3 component doses remaining/)).toBeInTheDocument();
     expect(screen.getByText(/Recorded components: Haemorrhagic/)).toBeInTheDocument();
   });

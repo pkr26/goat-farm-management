@@ -109,6 +109,16 @@ from an earlier day"). The cancel returns exactly the stock the entry debited an
 the entry in history with its reason; a correction records the replacement for the same
 date in the same transaction.
 
+A wrong health record is voided, never edited or deleted
+(`POST /api/health/events/{event_id}/void`, hfu-09). It needs `health.manage`, and then
+the farm owner (any record, any day) or the record's creator on the farm day it was
+entered, for a record with no medicine withdrawal through today and no suspected
+scheduled disease. Anyone else gets a 403 (detail "Only the farm owner can void this
+health record"). The route REQUIRES an `Idempotency-Key`: a replay returns the first
+answer and never re-books the expense or issues a second catch-up round. Its preview
+(`POST /api/health/events/{event_id}/void-preview`) has the same checks, persists
+nothing and takes no key.
+
 Who sees which duty (duties-03; ISO/IEC 27001:2022 A.5.15 and A.5.18, OWASP ASVS 5.0
 8.2.2). A worker sees the duties of their own role and those assigned to them personally.
 The farm-wide supervisory view is its own permission, "See the whole team's duties"

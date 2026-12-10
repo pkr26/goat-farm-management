@@ -112,9 +112,10 @@ export function pregnancyNoteText(note: PregnancyNoteOut, t: TFn, language: Lang
 
 /** The programmes a purchase batch's quarantine protocol gives (backend
  *  health_rounds.QUARANTINE_PROTOCOL_PROGRAMMES: day-4 deworming, day-10 PPR,
- *  day-20 ET + Tetanus recorded as ET, day-30 Goat Pox, day-40 FMD). */
+ *  day-20 ET + Tetanus, which gives ET and Tetanus (TT) (hfu-09), day-30
+ *  Goat Pox, day-40 FMD). */
 const QUARANTINE_PROTOCOL_PROGRAMMES: ReadonlySet<string> = new Set([
-  "Deworming", "PPR", "Enterotoxaemia (ET)", "Goat Pox", "FMD",
+  "Deworming", "PPR", "Enterotoxaemia (ET)", "Tetanus (TT)", "Goat Pox", "FMD",
 ]);
 
 /** A ticked target as the panel last saw it: its tag and the components
@@ -180,7 +181,9 @@ export function HealthRoundProgress({
 }: {
   taskId: number;
   component: string;
-  onComponentChange: (value: string) => void;
+  /** The component picked (or, hfu-09, a combined vial's target) and the
+   *  programme its record is linked to. */
+  onComponentChange: (value: string, templateName: string) => void;
   onCohortChange: () => void;
   onPendingChange?: (pending: boolean) => void;
   disabled?: boolean;
@@ -317,6 +320,9 @@ export function HealthRoundProgress({
     }
   }
   const nothingToStart = round !== undefined && round.task_status === "PENDING" && round.available_additions === 0;
+  /** hfu-09: the combined vials this round takes as one record (ET + TT on a
+   *  round asking both: in practice a void's catch-up round). */
+  const combinedTargets = round?.combined_targets ?? [];
   /** hfu-17: this round's vaccines the picked quarantine animal's batch
    *  schedule also gives, in the round's order. */
   const protocolOverlap = quarantineAdd && round !== undefined
@@ -398,12 +404,28 @@ export function HealthRoundProgress({
         </> : <>
           <p className="text-xs text-muted-foreground">{t("health.round.snapshot", { date: formatDate(round.snapshot_at) })}</p>
           <Label htmlFor={`round-component-${taskId}`}>{t("health.round.component")}</Label>
-          <select id={`round-component-${taskId}`} value={round.required_components.includes(component) ? component : ""}
-            disabled={busy} onChange={(event) => onComponentChange(event.target.value)}
+          <select id={`round-component-${taskId}`}
+            value={round.required_components.includes(component)
+              || combinedTargets.some((item) => item.target === component) ? component : ""}
+            disabled={busy} onChange={(event) => {
+              const value = event.target.value;
+              // hfu-09: a combined vial (ET + TT) is recorded once, linked to
+              // its first component, and covers both.
+              const combined = combinedTargets.find((item) => item.target === value);
+              onComponentChange(value, combined ? combined.template : value);
+            }}
             className="h-10 w-full rounded-md border bg-background px-3">
             <option value="">{t("health.round.pickComponent")}</option>
             {round.required_components.map((item) => <option key={item} value={item}>{programmeLabel(item, language)}</option>)}
+            {combinedTargets.map((item) => (
+              <option key={item.target} value={item.target}>{programmeLabel(item.target, language)}</option>
+            ))}
           </select>
+          {combinedTargets.length > 0 && (
+            <p className="text-xs text-muted-foreground" data-testid="round-combined-hint">
+              {t("health.round.combinedHint", { label: programmeLabel(combinedTargets[0].target, language) })}
+            </p>
+          )}
           <ul className="max-h-52 space-y-2 overflow-y-auto">
             {round.targets.map((target) => <li key={target.animal_id} className="rounded border p-2">
               <label className="flex items-center gap-2">

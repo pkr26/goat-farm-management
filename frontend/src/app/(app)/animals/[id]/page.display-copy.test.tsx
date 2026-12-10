@@ -493,6 +493,8 @@ describe("AnimalProfilePage rendering and dialog contracts", () => {
         "₹45.50",
         "10 Jul 2027",
         "Lot PPR-2607 · Cert CERT-41 · Withdrawal to 20 Jul 2026 · Scheduled-disease hold",
+        // hfu-09: the owner may void any live record.
+        "Void record",
       ]);
       expect(cellTexts(rows[1])).toEqual([
         "12 Jul 2026",
@@ -501,6 +503,7 @@ describe("AnimalProfilePage rendering and dialog contracts", () => {
         "—",
         "—",
         "—",
+        "Void record",
       ]);
     });
 

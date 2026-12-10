@@ -81,6 +81,10 @@ import type {
   HealthEventIn,
   HealthEventListOut,
   HealthEventMutationOut,
+  HealthEventVoidIn,
+  HealthEventVoidOut,
+  HealthEventVoidPreviewIn,
+  HealthEventVoidPreviewOut,
   HealthPurchaseBatchOptionListOut,
   HealthPurchaseBatchOptionsApiHealthPurchaseBatchesGetParams,
   HealthRoundOut,
@@ -8285,6 +8289,9 @@ export const getListEventsApiHealthEventsGetUrl = (params?: ListEventsApiHealthE
 
 /**
  * A requested page of health events, newest first, with its full count.
+ *
+ * A history read (hfu-09): voided records stay in the log and in ``total``,
+ * marked by ``voided_at`` and ``void_reason``.
  * @summary List Events
  */
 export const listEventsApiHealthEventsGet = async (params?: ListEventsApiHealthEventsGetParams, options?: Parameters<typeof customInstance>[1]): Promise<listEventsApiHealthEventsGetResponse> => {
@@ -8883,6 +8890,324 @@ export const usePreviewBulkEventTargetsApiHealthEventsPreviewPost = <TError = Er
         TContext
       > => {
       return useMutation(getPreviewBulkEventTargetsApiHealthEventsPreviewPostMutationOptions(options), queryClient);
+    }
+
+export type voidEventApiHealthEventsEventIdVoidPostResponse200 = {
+  data: HealthEventVoidOut
+  status: 200
+}
+
+export type voidEventApiHealthEventsEventIdVoidPostResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type voidEventApiHealthEventsEventIdVoidPostResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type voidEventApiHealthEventsEventIdVoidPostResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type voidEventApiHealthEventsEventIdVoidPostResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type voidEventApiHealthEventsEventIdVoidPostResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type voidEventApiHealthEventsEventIdVoidPostResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type voidEventApiHealthEventsEventIdVoidPostResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type voidEventApiHealthEventsEventIdVoidPostResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type voidEventApiHealthEventsEventIdVoidPostResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type voidEventApiHealthEventsEventIdVoidPostResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type voidEventApiHealthEventsEventIdVoidPostResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type voidEventApiHealthEventsEventIdVoidPostResponseSuccess = (voidEventApiHealthEventsEventIdVoidPostResponse200) & {
+  headers: Headers;
+};
+export type voidEventApiHealthEventsEventIdVoidPostResponseError = (voidEventApiHealthEventsEventIdVoidPostResponse400 | voidEventApiHealthEventsEventIdVoidPostResponse401 | voidEventApiHealthEventsEventIdVoidPostResponse403 | voidEventApiHealthEventsEventIdVoidPostResponse404 | voidEventApiHealthEventsEventIdVoidPostResponse409 | voidEventApiHealthEventsEventIdVoidPostResponse413 | voidEventApiHealthEventsEventIdVoidPostResponse414 | voidEventApiHealthEventsEventIdVoidPostResponse422 | voidEventApiHealthEventsEventIdVoidPostResponse429 | voidEventApiHealthEventsEventIdVoidPostResponse500 | voidEventApiHealthEventsEventIdVoidPostResponse503) & {
+  headers: Headers;
+};
+
+export type voidEventApiHealthEventsEventIdVoidPostResponse = (voidEventApiHealthEventsEventIdVoidPostResponseSuccess | voidEventApiHealthEventsEventIdVoidPostResponseError)
+
+export const getVoidEventApiHealthEventsEventIdVoidPostUrl = (eventId: number,) => {
+
+
+
+
+  return `/api/health/events/${eventId}/void`
+}
+
+/**
+ * Void a wrong health record, or its whole submission (hfu-09).
+ *
+ * Append-only: the record stays in the log with ``voided_at``,
+ * ``voided_by_id`` and ``void_reason``, and no dose, withdrawal, schedule,
+ * round or chronology reader counts it any more. To correct a record, void
+ * it and record the right one (before or after the void).
+ *
+ * Needs ``health.manage``, and then the farm owner (any record, any day) or
+ * the record's creator on the farm day it was entered, for a record with no
+ * current medicine withdrawal or scheduled-disease suspicion (403
+ * otherwise). 404 for another farm's record. 409 ``LIFECYCLE_CONFLICT``
+ * when it is already voided, or when a voided record holds a withdrawal
+ * through today or later and ``lift_withdrawal_acknowledged`` is not set.
+ * ``scope`` 'entry' voids every live record of the submission (422 for a
+ * record without ``entry_id``).
+ *
+ * In one transaction: the coverage the records gave herd rounds is
+ * removed; an open round re-credits the animal from its live records (a
+ * same-day twin) or asks again; a closed round stays closed. With
+ * ``ask_again``, the vaccines a goat now owes and no duty asks go on a
+ * catch-up round due today (``catch_ups``; ``catch_up_task_id`` is the
+ * first), and every gap no duty asks is listed in ``unasked`` with its
+ * reason. A pending vet check about two close ET doses, one of them voided,
+ * is closed (``vet_checks_closed``). A suspicion's movement restriction
+ * stays (``restriction_kept_animal_ids``). The entry's expense is voided
+ * and re-booked for its live records (``ledger_adjusted``) when they still
+ * add up to it. POST /void-preview shows all of this first.
+ * @summary Void Event
+ */
+export const voidEventApiHealthEventsEventIdVoidPost = async (eventId: number,
+    healthEventVoidIn: HealthEventVoidIn, options?: Parameters<typeof customInstance>[1]): Promise<voidEventApiHealthEventsEventIdVoidPostResponse> => {
+
+  return customInstance<voidEventApiHealthEventsEventIdVoidPostResponse>(getVoidEventApiHealthEventsEventIdVoidPostUrl(eventId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(healthEventVoidIn)
+  }
+);}
+
+
+
+
+
+export const getVoidEventApiHealthEventsEventIdVoidPostMutationOptions = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof voidEventApiHealthEventsEventIdVoidPost>>, TError,{eventId: number;data: HealthEventVoidIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof voidEventApiHealthEventsEventIdVoidPost>>, TError,{eventId: number;data: HealthEventVoidIn}, TContext> => {
+
+const mutationKey = ['voidEventApiHealthEventsEventIdVoidPost'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof voidEventApiHealthEventsEventIdVoidPost>>, {eventId: number;data: HealthEventVoidIn}> = (props) => {
+          const {eventId,data} = props ?? {};
+
+          return  voidEventApiHealthEventsEventIdVoidPost(eventId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type VoidEventApiHealthEventsEventIdVoidPostMutationResult = NonNullable<Awaited<ReturnType<typeof voidEventApiHealthEventsEventIdVoidPost>>>
+    export type VoidEventApiHealthEventsEventIdVoidPostMutationBody = HealthEventVoidIn
+    export type VoidEventApiHealthEventsEventIdVoidPostMutationError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+    /**
+ * @summary Void Event
+ */
+export const useVoidEventApiHealthEventsEventIdVoidPost = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof voidEventApiHealthEventsEventIdVoidPost>>, TError,{eventId: number;data: HealthEventVoidIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof voidEventApiHealthEventsEventIdVoidPost>>,
+        TError,
+        {eventId: number;data: HealthEventVoidIn},
+        TContext
+      > => {
+      return useMutation(getVoidEventApiHealthEventsEventIdVoidPostMutationOptions(options), queryClient);
+    }
+
+export type previewVoidEventApiHealthEventsEventIdVoidPreviewPostResponse200 = {
+  data: HealthEventVoidPreviewOut
+  status: 200
+}
+
+export type previewVoidEventApiHealthEventsEventIdVoidPreviewPostResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type previewVoidEventApiHealthEventsEventIdVoidPreviewPostResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type previewVoidEventApiHealthEventsEventIdVoidPreviewPostResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type previewVoidEventApiHealthEventsEventIdVoidPreviewPostResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type previewVoidEventApiHealthEventsEventIdVoidPreviewPostResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type previewVoidEventApiHealthEventsEventIdVoidPreviewPostResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type previewVoidEventApiHealthEventsEventIdVoidPreviewPostResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type previewVoidEventApiHealthEventsEventIdVoidPreviewPostResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type previewVoidEventApiHealthEventsEventIdVoidPreviewPostResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type previewVoidEventApiHealthEventsEventIdVoidPreviewPostResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type previewVoidEventApiHealthEventsEventIdVoidPreviewPostResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type previewVoidEventApiHealthEventsEventIdVoidPreviewPostResponseSuccess = (previewVoidEventApiHealthEventsEventIdVoidPreviewPostResponse200) & {
+  headers: Headers;
+};
+export type previewVoidEventApiHealthEventsEventIdVoidPreviewPostResponseError = (previewVoidEventApiHealthEventsEventIdVoidPreviewPostResponse400 | previewVoidEventApiHealthEventsEventIdVoidPreviewPostResponse401 | previewVoidEventApiHealthEventsEventIdVoidPreviewPostResponse403 | previewVoidEventApiHealthEventsEventIdVoidPreviewPostResponse404 | previewVoidEventApiHealthEventsEventIdVoidPreviewPostResponse409 | previewVoidEventApiHealthEventsEventIdVoidPreviewPostResponse413 | previewVoidEventApiHealthEventsEventIdVoidPreviewPostResponse414 | previewVoidEventApiHealthEventsEventIdVoidPreviewPostResponse422 | previewVoidEventApiHealthEventsEventIdVoidPreviewPostResponse429 | previewVoidEventApiHealthEventsEventIdVoidPreviewPostResponse500 | previewVoidEventApiHealthEventsEventIdVoidPreviewPostResponse503) & {
+  headers: Headers;
+};
+
+export type previewVoidEventApiHealthEventsEventIdVoidPreviewPostResponse = (previewVoidEventApiHealthEventsEventIdVoidPreviewPostResponseSuccess | previewVoidEventApiHealthEventsEventIdVoidPreviewPostResponseError)
+
+export const getPreviewVoidEventApiHealthEventsEventIdVoidPreviewPostUrl = (eventId: number,) => {
+
+
+
+
+  return `/api/health/events/${eventId}/void-preview`
+}
+
+/**
+ * What POST /void would do for this scope, before anyone confirms (hfu-09).
+ *
+ * It runs the void itself, with ``ask_again`` ticked and the withdrawal
+ * acknowledged, under the same checks, locks and refusals, reads what it
+ * did, and rolls it all back: nothing is saved. ``unasked_without_ask_again``
+ * says what the void would report with ``ask_again`` unticked instead of
+ * putting it on ``catch_ups``. ``withdrawal_until`` is set when the void
+ * lifts a medicine withdrawal (POST /void then needs
+ * ``lift_withdrawal_acknowledged``).
+ * @summary Preview Void Event
+ */
+export const previewVoidEventApiHealthEventsEventIdVoidPreviewPost = async (eventId: number,
+    healthEventVoidPreviewIn: HealthEventVoidPreviewIn, options?: Parameters<typeof customInstance>[1]): Promise<previewVoidEventApiHealthEventsEventIdVoidPreviewPostResponse> => {
+
+  return customInstance<previewVoidEventApiHealthEventsEventIdVoidPreviewPostResponse>(getPreviewVoidEventApiHealthEventsEventIdVoidPreviewPostUrl(eventId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(healthEventVoidPreviewIn)
+  }
+);}
+
+
+
+
+
+export const getPreviewVoidEventApiHealthEventsEventIdVoidPreviewPostMutationOptions = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewVoidEventApiHealthEventsEventIdVoidPreviewPost>>, TError,{eventId: number;data: HealthEventVoidPreviewIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof previewVoidEventApiHealthEventsEventIdVoidPreviewPost>>, TError,{eventId: number;data: HealthEventVoidPreviewIn}, TContext> => {
+
+const mutationKey = ['previewVoidEventApiHealthEventsEventIdVoidPreviewPost'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof previewVoidEventApiHealthEventsEventIdVoidPreviewPost>>, {eventId: number;data: HealthEventVoidPreviewIn}> = (props) => {
+          const {eventId,data} = props ?? {};
+
+          return  previewVoidEventApiHealthEventsEventIdVoidPreviewPost(eventId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PreviewVoidEventApiHealthEventsEventIdVoidPreviewPostMutationResult = NonNullable<Awaited<ReturnType<typeof previewVoidEventApiHealthEventsEventIdVoidPreviewPost>>>
+    export type PreviewVoidEventApiHealthEventsEventIdVoidPreviewPostMutationBody = HealthEventVoidPreviewIn
+    export type PreviewVoidEventApiHealthEventsEventIdVoidPreviewPostMutationError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+    /**
+ * @summary Preview Void Event
+ */
+export const usePreviewVoidEventApiHealthEventsEventIdVoidPreviewPost = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewVoidEventApiHealthEventsEventIdVoidPreviewPost>>, TError,{eventId: number;data: HealthEventVoidPreviewIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof previewVoidEventApiHealthEventsEventIdVoidPreviewPost>>,
+        TError,
+        {eventId: number;data: HealthEventVoidPreviewIn},
+        TContext
+      > => {
+      return useMutation(getPreviewVoidEventApiHealthEventsEventIdVoidPreviewPostMutationOptions(options), queryClient);
     }
 
 export type vaccinationScheduleApiHealthScheduleAnimalIdGetResponse200 = {

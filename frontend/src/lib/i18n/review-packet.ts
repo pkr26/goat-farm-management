@@ -73,6 +73,10 @@ export const NATIVE_REVIEW_REFUSAL_KEYS: readonly MessageKey[] = [
   "serverErrors.illegalMoveNoneAllowed",
   "serverErrors.feedShortage",
   "serverErrors.ownerDeleteBlocked",
+  // hfu-09: a refused health-record void.
+  "serverErrors.withdrawalVoidAck",
+  "serverErrors.healthAlreadyVoided",
+  "serverErrors.healthVoidOwnerOnly",
 ];
 
 /** Keys outside the sections below that still need the native review. A
@@ -484,6 +488,9 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "animals.filter.searchAriaLabel",
   "animals.pageDescription",
   "animals.empty.noneActive",
+  // hfu-09: the column of the health log and the animal's health list that
+  // holds the Void record action.
+  "health.table.actions",
   // te-fu-03: the SMS alert class for the kidding watch (a fourth name for
   // it), the range line under every paged list, the purchase review's finance
   // line, and the duty board's verify tab and button, whose word the cleaning
@@ -519,6 +526,7 @@ export interface ReviewFlag {
 }
 
 const NEW_HFU_02 = "New in hfu-02 (quarantine release joins open rounds); no native speaker has read it.";
+const NEW_HFU_09 = "New in hfu-09 (voiding a wrong health record); no native speaker has read it.";
 const NEW_HFU_04 = "New in hfu-04 (round cohort editor, double-dose marker); no native speaker has read it.";
 const CHANGED_HFU_04 = "Rewritten in hfu-04; no native speaker has read it.";
 const NEW_HFU_10 = "New in hfu-10 (pen treatments in sets); no native speaker has read it.";
@@ -2462,6 +2470,76 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
     note:
       "Changed in te-fu-03 from 'తీసివేయబడింది' to the CULLED status label's word " +
       `(status.CULLED). ${CULLED_WORD}`,
+  },
+  // hfu-09: voiding a wrong health record, and the labels a void can name.
+  ...(
+    [
+      "health.table.actions",
+      "health.void.action",
+      "health.void.title",
+      "health.void.reasonLabel",
+      "health.void.reasonRequired",
+      "health.void.scopeLegend",
+      "health.void.scopeEvent",
+      "health.void.scopeEntry",
+      "health.void.askAgain",
+      "health.void.askAgainHint",
+      "health.void.withdrawalConfirm",
+      "health.void.withdrawalConfirmEntry",
+      "health.void.restrictionStays",
+      "health.void.voided",
+      "health.void.toast",
+      "health.void.toastOne",
+      "health.void.unasked",
+      "health.void.unaskedQuarantine",
+      "health.void.unaskedAge",
+      "health.void.vetCheckClosed",
+      "health.void.catchUpLink",
+      "health.void.ledgerUnchanged",
+      "health.void.voiding",
+      "health.void.keep",
+      "health.void.previewLoading",
+      "health.void.previewFailed",
+      "health.round.combinedHint",
+      "taskGen.programme.tt",
+      "taskGen.programme.pre_kidding",
+      "taskGen.programme.johnes",
+      "serverErrors.withdrawalVoidAck",
+      "serverErrors.healthAlreadyVoided",
+      "serverErrors.healthVoidOwnerOnly",
+    ] as const
+  ).map((key) => ({ key, note: NEW_HFU_09 })),
+  {
+    key: "health.void.catchUpCreated",
+    watch: "క్యాచ్-అప్ రౌండ్",
+    note:
+      `${NEW_HFU_09} This line calls the catch-up 'క్యాచ్-అప్ రౌండ్', while its duty title ` +
+      "(taskGen.health_record_void_catch_up_round) and the quarantine catch-up's say " +
+      "'మిగిలిన టీకా'. Choose one word for the crew and use it in both.",
+  },
+  {
+    key: "taskGen.health_record_void_catch_up_round",
+    watch: "మిగిలిన టీకా",
+    note:
+      `${NEW_HFU_09} The duty a void puts on the board for the vaccines its goats now owe; ` +
+      "compare the dialog's 'క్యాచ్-అప్ రౌండ్' (health.void.catchUpCreated).",
+  },
+  {
+    key: "taskGen.programme.black_quarter",
+    watch: "జబ్బవాపు",
+    note: `${NEW_HFU_09} Check that the crew knows Black Quarter as 'జబ్బవాపు'.`,
+  },
+  {
+    key: "taskGen.programme.anthrax",
+    watch: "దొమ్మ రోగం",
+    note: `${NEW_HFU_09} Check that the crew knows Anthrax as 'దొమ్మ రోగం'.`,
+  },
+  {
+    key: "taskGen.programme.anti_coccidial",
+    watch: "కాక్సిడియోసిస్",
+    note:
+      `${NEW_HFU_09} The anti-coccidial drench (amprolium for kids of 1-3 months): is ` +
+      "'కాక్సిడియోసిస్ నివారణ మందు' a word the crew uses, or do they name the drug?",
   },
 ];
 

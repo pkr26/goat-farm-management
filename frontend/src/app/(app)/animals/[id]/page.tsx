@@ -28,9 +28,11 @@ import {
   StatusChangeInMortalityCauseCode,
   StatusChangeInNewStatus,
   type AnimalProfileOut,
+  type HealthEventOut,
 } from "@/api/generated/models";
 import { DataTableCard } from "@/components/data-table-card";
 import { EmptyState } from "@/components/empty-state";
+import { HealthEventVoidDialog } from "@/components/health-event-void-dialog";
 import { ErrorState } from "@/components/error-state";
 import { PageHeader } from "@/components/page-header";
 import { PermissionGate } from "@/components/permission-gate";
@@ -79,6 +81,7 @@ import {
   isPersistableNonnegativeMoney,
 } from "@/lib/persisted-numbers";
 import { usePermissions, type PermissionsState } from "@/lib/use-permissions";
+import { canVoidHealthEvent, useHealthVoidViewer } from "@/lib/health-void";
 import { useSingleFlight } from "@/lib/use-single-flight";
 import { cn } from "@/lib/utils";
 
@@ -1834,9 +1837,12 @@ function ProfileBody({
   onHealthEventsOffsetChange: (offset: number) => void;
   onBreedingsOffsetChange: (offset: number) => void;
 }) {
-  const { can } = usePermissions();
+  const { can, isOwner } = usePermissions();
   const { language } = useLanguage();
   const t = useT();
+  // hfu-09: the record a Void record action opened, if any.
+  const [voiding, setVoiding] = useState<HealthEventOut | null>(null);
+  const voidViewer = useHealthVoidViewer(can("health.manage"), isOwner);
   const a = profile.animal;
   const vocabulary = farmVocabulary;
   // Farm-vocabulary nouns with a Telugu rendering for the localized surface
@@ -2320,18 +2326,41 @@ function ProfileBody({
                   <TableHead className="text-right">{t("animalDetail.healthEvents.cost")}</TableHead>
                   <TableHead>{t("animalDetail.healthEvents.nextDue")}</TableHead>
                   <TableHead>{t("animalDetail.healthEvents.traceability")}</TableHead>
+                  <TableHead>{t("health.table.actions")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {profile.health_events.map((h) => (
-                  <TableRow key={h.id}>
-                    <TableCell>{formatDate(h.date)}</TableCell>
-                    <TableCell>{enumLabel("eventType", h.type, language)}</TableCell>
-                    <TableCell>{h.product_name ?? h.disease_target ?? "—"}</TableCell>
-                    <TableCell className="text-right">{formatMoney(h.cost)}</TableCell>
-                    <TableCell>{formatDate(h.next_due_date)}</TableCell>
+                {profile.health_events.map((h) => {
+                  // hfu-09: a voided record stays as struck history.
+                  const voided = h.voided_at != null;
+                  const struck = voided ? "line-through" : undefined;
+                  return (
+                  <TableRow
+                    key={h.id}
+                    data-testid={`animal-health-event-${h.id}`}
+                    data-voided={voided ? "true" : "false"}
+                    className={voided ? "text-muted-foreground" : undefined}
+                  >
                     <TableCell>
-                      <span className="text-xs">
+                      <span className={struck}>{formatDate(h.date)}</span>
+                      {voided && (
+                        <span
+                          className="block text-xs"
+                          data-testid={`animal-health-event-voided-${h.id}`}
+                        >
+                          {t("health.void.voided", { reason: h.void_reason ?? "" })}
+                        </span>
+                      )}
+                    </TableCell>
+                    <TableCell>{enumLabel("eventType", h.type, language)}</TableCell>
+                    <TableCell className={struck}>{h.product_name ?? h.disease_target ?? "—"}</TableCell>
+                    <TableCell className={cn("text-right", struck)}>{formatMoney(h.cost)}</TableCell>
+                    <TableCell className={struck}>{formatDate(h.next_due_date)}</TableCell>
+                    <TableCell>
+                      <span
+                        className={cn("text-xs", struck)}
+                        data-testid={voided ? `animal-health-event-voided-trace-${h.id}` : undefined}
+                      >
                         {[
                           h.product_lot ? t("animalDetail.healthEvents.traceLot", { lot: h.product_lot }) : null,
                           h.certificate_number ? t("animalDetail.healthEvents.traceCert", { cert: h.certificate_number }) : null,
@@ -2346,11 +2375,33 @@ function ProfileBody({
                           .join(" · ") || "—"}
                       </span>
                     </TableCell>
+                    <TableCell>
+                      {canVoidHealthEvent(h, voidViewer) && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          data-testid={`animal-health-event-void-${h.id}`}
+                          onClick={() => setVoiding(h)}
+                        >
+                          {t("health.void.action")}
+                        </Button>
+                      )}
+                    </TableCell>
                   </TableRow>
-                ))}
+                  );
+                })}
               </TableBody>
             </Table>
           )}
+          <HealthEventVoidDialog
+            event={voiding}
+            tag={a.tag_number}
+            onClose={() => {
+              setVoiding(null);
+              refresh();
+            }}
+          />
           <PaginationControls
             total={profile.health_events_total}
             limit={profile.history_limit}
