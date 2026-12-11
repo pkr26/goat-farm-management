@@ -22,6 +22,7 @@ import asyncio
 import fcntl
 import hashlib
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -35,13 +36,22 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from pydantic import SecretStr, ValidationError
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 import app.api.auth as auth_api
+import app.api.team as team_api
 import app.security as security_api
 from app.core.config import Settings, get_settings
 from app.db import get_sessionmaker
-from app.models import FarmMembership, Role, User
+from app.main import create_app
+from app.models import (
+    FarmMembership,
+    IdempotencyRecord,
+    RefreshSession,
+    Role,
+    SecurityEvent,
+    User,
+)
 from app.ratelimit import SlidingWindowRateLimiter, auth_limiter
 from app.security import (
     AccessDecodeResult,
@@ -50,7 +60,7 @@ from app.security import (
     issue_access_token,
 )
 
-from .conftest import login, owner_with_farm, register
+from .conftest import login, login_and_rotate, owner_with_farm, register
 from .test_auth_extended import forge_token, insert_user, make_pbkdf2_hash, set_refresh_cookie
 from .type_helpers import json_int
 
@@ -235,6 +245,396 @@ async def test_unaffiliated_account_add_and_created_account_reset_still_work(
         "/api/auth/login", json={"email": "new@farm.in", "password": "workerpass123"}
     )
     assert resp.status_code == 401
+
+
+# ---------------------------------------------------------------------------
+# security-01 — tablet-PIN rotation stays inside the farm
+# (be-team-owner-1, x-tenancy-platform-1)
+# ---------------------------------------------------------------------------
+PIN_INACTIVE_REASON = "Reactivate this membership before setting a tablet PIN."
+PIN_OWNER_REASON = "Farm owners cannot sign in with a tablet PIN."
+
+
+def _browser() -> httpx.AsyncClient:
+    """A separate cookie jar: one device's refresh cookie per client."""
+    return httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app()), base_url="http://test"
+    )
+
+
+async def _own_farm(
+    device: httpx.AsyncClient, headers: dict[str, str], name: str
+) -> dict[str, str]:
+    """The worker starts a farm of their own (farm creation takes a key)."""
+    created = await device.post(
+        "/api/auth/farms",
+        json={"name": name},
+        headers=headers | {"Idempotency-Key": "own-farm-" + name.replace(" ", "-")},
+    )
+    assert created.status_code == 201, created.text
+    return headers | {"X-Farm-Id": str(created.json()["id"])}
+
+
+async def _tablet_login(
+    tablet: httpx.AsyncClient, farm_id: int, membership_id: int, pin: str
+) -> httpx.Response:
+    return await tablet.post(
+        "/api/auth/worker-login",
+        json={"farm_id": farm_id, "membership_id": membership_id, "pin": pin},
+    )
+
+
+def _family(headers: dict[str, str]) -> str:
+    claims = decode_access_claims(headers["Authorization"].removeprefix("Bearer "))
+    assert claims is not None and claims.family_id is not None
+    return claims.family_id
+
+
+async def _family_states(family_id: str) -> list[bool]:
+    """``revoked`` for every refresh row of one family, oldest first."""
+    async with get_sessionmaker()() as db:
+        rows = await db.scalars(
+            select(RefreshSession.revoked_at)
+            .where(RefreshSession.family_id == family_id)
+            .order_by(RefreshSession.id)
+        )
+        return [revoked_at is not None for revoked_at in rows]
+
+
+async def _pin_credential(membership_id: int) -> tuple[str | None, int]:
+    async with get_sessionmaker()() as db:
+        row = (
+            await db.execute(
+                select(FarmMembership.pin_hash, User.token_version)
+                .join(User, User.id == FarmMembership.user_id)
+                .where(FarmMembership.id == membership_id)
+            )
+        ).one()
+        return row[0], row[1]
+
+
+async def _revoked_session_count() -> int:
+    async with get_sessionmaker()() as db:
+        return int(
+            await db.scalar(
+                select(func.count())
+                .select_from(RefreshSession)
+                .where(RefreshSession.revoked_at.is_not(None))
+            )
+            or 0
+        )
+
+
+async def _pin_reset_events() -> list[SecurityEvent]:
+    async with get_sessionmaker()() as db:
+        return list(
+            await db.scalars(
+                select(SecurityEvent)
+                .where(SecurityEvent.event == "team.worker.pin_reset")
+                .order_by(SecurityEvent.id)
+            )
+        )
+
+
+async def _pin_reset_results() -> int:
+    async with get_sessionmaker()() as db:
+        return int(
+            await db.scalar(
+                select(func.count())
+                .select_from(IdempotencyRecord)
+                .where(IdempotencyRecord.operation == "team.workers.reset-pin")
+            )
+            or 0
+        )
+
+
+async def test_reset_pin_on_affiliated_account_revokes_only_that_membership_pin_families(
+    client: httpx.AsyncClient,
+) -> None:
+    """The audit's probe: a worker farm A provisioned rotates the password and
+    starts farm H. Every PIN set or reset on A used to bump the account's
+    access generation and revoke every refresh session it had, signing the
+    worker out of their own farm (repeatable every ~30 s). A controls only
+    A's tablet credential, so only that membership's PIN families may die."""
+    owner_a = await owner_with_farm(client, email="pin-scope-owner@farm.in")
+    farm_a = int(owner_a["X-Farm-Id"])
+    email = "pin-scope-worker@farm.in"
+    created = await _add_worker(client, owner_a, email, role_code="CLEANER")
+    assert created.status_code == 201, created.text
+    membership_id = json_int(created.json()["id"])
+    endpoint = f"/api/team/workers/{membership_id}/reset-pin"
+    async with _browser() as own_device, _browser() as tablet:
+        worker = await login_and_rotate(own_device, email, "workerpass123")
+        home = await _own_farm(own_device, worker, "Home Farm")
+        _, version_before = await _pin_credential(membership_id)
+
+        first = await client.post(endpoint, headers=owner_a, json={"pin": "4321"})
+        assert first.status_code == 200, first.text
+        # Setting the PIN alone already reached farm H before the fix.
+        assert (await own_device.get("/api/team", headers=home)).status_code == 200
+
+        signed_in = await _tablet_login(tablet, farm_a, membership_id, "4321")
+        assert signed_in.status_code == 200, signed_in.text
+        pin = {"Authorization": f"Bearer {signed_in.json()['access_token']}"}
+        pin_family, password_family = _family(pin), _family(worker)
+
+        rotated = await client.post(endpoint, headers=owner_a, json={"pin": "9876"})
+        assert rotated.status_code == 200, rotated.text
+        assert rotated.json()["pin_set"] is True
+        # Reset-password stays refused for this account; so does its advert.
+        assert rotated.json()["can_reset_password"] is False
+
+        # The PIN family on farm A is revoked, bearer and cookie alike.
+        assert await _family_states(pin_family) == [True]
+        assert (await tablet.get("/api/auth/me", headers=pin)).status_code == 401
+        assert (await tablet.post("/api/auth/refresh")).status_code == 401
+        # The worker's own password session on farm H is untouched.
+        assert not any(await _family_states(password_family))
+        assert (await own_device.get("/api/auth/me", headers=worker)).status_code == 200
+        assert (await own_device.get("/api/team", headers=home)).status_code == 200
+        assert (await own_device.post("/api/auth/refresh")).status_code == 200
+        pin_hash, version_after = await _pin_credential(membership_id)
+        assert version_after == version_before, "the account's access generation is not A's"
+
+        # The rotation itself still bites on A's tablet.
+        assert (await _tablet_login(tablet, farm_a, membership_id, "4321")).status_code == 401
+        assert (await _tablet_login(tablet, farm_a, membership_id, "9876")).status_code == 200
+
+    events = await _pin_reset_events()
+    assert [event.targets["revocation_scope"] for event in events] == [
+        "membership_pin",
+        "membership_pin",
+    ]
+    assert [event.targets["revoked_sessions"] for event in events] == [0, 1]
+    assert all(event.targets["membership_id"] == membership_id for event in events)
+    assert pin_hash is not None and pin_hash not in str([event.targets for event in events])
+
+
+async def test_reset_pin_on_farm_controlled_account_still_signs_out_everywhere(
+    client: httpx.AsyncClient,
+) -> None:
+    """An account this farm provisioned, with no other farm, keeps today's
+    account-wide sign-out (a borrowed tablet and the worker's browser both
+    die), and the audit row says so."""
+    owner = await owner_with_farm(client, email="pin-account-owner@farm.in")
+    email = "pin-account-worker@farm.in"
+    created = await _add_worker(client, owner, email, role_code="CLEANER")
+    assert created.status_code == 201, created.text
+    membership_id = json_int(created.json()["id"])
+    endpoint = f"/api/team/workers/{membership_id}/reset-pin"
+    async with _browser() as own_device, _browser() as tablet:
+        await login_and_rotate(own_device, email, "workerpass123")
+        first = await client.post(endpoint, headers=owner, json={"pin": "4321"})
+        assert first.status_code == 200, first.text
+        worker = await login(own_device, email, "workerpass123!r1")
+        signed_in = await _tablet_login(tablet, int(owner["X-Farm-Id"]), membership_id, "4321")
+        assert signed_in.status_code == 200, signed_in.text
+        pin = {"Authorization": f"Bearer {signed_in.json()['access_token']}"}
+        _, version_before = await _pin_credential(membership_id)
+
+        rotated = await client.post(endpoint, headers=owner, json={"pin": "9876"})
+        assert rotated.status_code == 200, rotated.text
+        assert rotated.json()["can_reset_password"] is True
+        for device, bearer in ((own_device, worker), (tablet, pin)):
+            assert all(await _family_states(_family(bearer)))
+            assert (await device.get("/api/auth/me", headers=bearer)).status_code == 401
+            assert (await device.post("/api/auth/refresh")).status_code == 401
+        _, version_after = await _pin_credential(membership_id)
+        assert version_after == version_before + 1
+    last = (await _pin_reset_events())[-1]
+    assert last.targets["revocation_scope"] == "account"
+    assert last.targets["revoked_sessions"] == 2
+    # The owner's own session is not the worker's.
+    assert (await client.get("/api/team", headers=owner)).status_code == 200
+
+
+async def test_reset_pin_refused_on_inactive_membership(client: httpx.AsyncClient) -> None:
+    """The audit's step 3-4: the worker left, the owner deactivated the
+    membership, and a PIN reset still answered 200 and signed the worker out
+    everywhere. Reset-password refuses an inactive membership; so does this."""
+    owner = await owner_with_farm(client, email="pin-inactive-owner@farm.in")
+    email = "pin-inactive-worker@farm.in"
+    created = await _add_worker(client, owner, email, role_code="CLEANER")
+    assert created.status_code == 201, created.text
+    membership_id = json_int(created.json()["id"])
+    async with _browser() as own_device:
+        worker = await login_and_rotate(own_device, email, "workerpass123")
+        deactivated = await client.put(
+            f"/api/team/workers/{membership_id}/status",
+            headers=owner,
+            json={"is_active": False},
+        )
+        assert deactivated.status_code == 200, deactivated.text
+        before = await _pin_credential(membership_id)
+        revoked_before = await _revoked_session_count()
+
+        refused = await client.post(
+            f"/api/team/workers/{membership_id}/reset-pin",
+            headers=owner | {"Idempotency-Key": "pin-inactive"},
+            json={"pin": "4321"},
+        )
+        assert refused.status_code == 400, refused.text
+        assert refused.json()["detail"] == PIN_INACTIVE_REASON
+        assert await _pin_credential(membership_id) == before
+        assert await _revoked_session_count() == revoked_before
+        assert await _pin_reset_events() == []
+        assert await _pin_reset_results() == 0
+        assert (await own_device.get("/api/auth/me", headers=worker)).status_code == 200
+        assert (await own_device.post("/api/auth/refresh")).status_code == 200
+
+
+async def test_reset_pin_refused_for_farm_owner_membership(client: httpx.AsyncClient) -> None:
+    """An owner may hold an operational membership (an imported identity, or
+    the successor of an ownership transfer). PIN sign-in always refuses the
+    farm owner, so an owner PIN only put the owner on the tablet roster, and
+    setting it signed the owner out of every farm and device."""
+    owner = await owner_with_farm(client, email="pin-self-owner@farm.in")
+    farm_id = int(owner["X-Farm-Id"])
+    me = await client.get("/api/auth/me", headers=owner)
+    assert me.status_code == 200, me.text
+    async with get_sessionmaker()() as db:
+        role = (await db.execute(select(Role).where(Role.farm_id == farm_id))).scalars().first()
+        assert role is not None
+        membership = FarmMembership(
+            farm_id=farm_id,
+            user_id=json_int(me.json()["id"]),
+            role_id=role.id,
+            is_active=True,
+            account_provisioned_by_farm=False,
+        )
+        db.add(membership)
+        await db.commit()
+        membership_id = membership.id
+    before = await _pin_credential(membership_id)
+    revoked_before = await _revoked_session_count()
+
+    refused = await client.post(
+        f"/api/team/workers/{membership_id}/reset-pin",
+        headers=owner | {"Idempotency-Key": "pin-self-owner"},
+        json={"pin": "4321"},
+    )
+    assert refused.status_code == 400, refused.text
+    assert refused.json()["detail"] == PIN_OWNER_REASON
+    assert await _pin_credential(membership_id) == before
+    assert before[0] is None
+    assert await _revoked_session_count() == revoked_before
+    assert await _pin_reset_events() == []
+    assert await _pin_reset_results() == 0
+    assert (await client.get("/api/team", headers=owner)).status_code == 200
+    roster = await client.get("/api/team", headers=owner)
+    row = next(item for item in roster.json()["memberships"] if item["id"] == membership_id)
+    assert row["pin_set"] is False
+
+
+async def test_committed_pin_reset_still_replays_after_the_membership_is_deactivated(
+    client: httpx.AsyncClient,
+) -> None:
+    """The new refusal must not turn a lost response into a false failure: a
+    retry of a reset that already committed replays it, even though a new
+    reset of the now-inactive membership is refused."""
+    owner = await owner_with_farm(client, email="pin-replay-owner@farm.in")
+    created = await _add_worker(client, owner, "pin-replay-worker@farm.in", role_code="CLEANER")
+    assert created.status_code == 201, created.text
+    membership_id = json_int(created.json()["id"])
+    endpoint = f"/api/team/workers/{membership_id}/reset-pin"
+    headers = owner | {"Idempotency-Key": "pin-replay-once"}
+    committed = await client.post(endpoint, headers=headers, json={"pin": "4321"})
+    assert committed.status_code == 200, committed.text
+    deactivated = await client.put(
+        f"/api/team/workers/{membership_id}/status", headers=owner, json={"is_active": False}
+    )
+    assert deactivated.status_code == 200, deactivated.text
+    state = await _pin_credential(membership_id)
+
+    replayed = await client.post(endpoint, headers=headers, json={"pin": "4321"})
+    assert replayed.status_code == 200, replayed.text
+    assert replayed.headers.get("Idempotency-Replayed") == "true"
+    assert replayed.json() == committed.json()
+    fresh = await client.post(
+        endpoint, headers=owner | {"Idempotency-Key": "pin-replay-new"}, json={"pin": "4321"}
+    )
+    assert fresh.status_code == 400, fresh.text
+    assert fresh.json()["detail"] == PIN_INACTIVE_REASON
+    reused = await client.post(endpoint, headers=headers, json={"pin": "5678"})
+    assert reused.status_code == 409, reused.text
+    assert await _pin_credential(membership_id) == state
+    assert len(await _pin_reset_events()) == 1
+
+
+async def test_scoped_pin_rotation_mid_verify_cannot_ride_the_old_pin(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A scoped rotation leaves the account's access generation alone, so the
+    in-flight sign-in that proved the old PIN must fail on the locked
+    pin_hash recheck instead: no PIN session is minted from the old PIN."""
+    owner = await owner_with_farm(client, email="pin-midverify-owner@farm.in")
+    farm_id = int(owner["X-Farm-Id"])
+    email = "pin-midverify-worker@farm.in"
+    created = await _add_worker(client, owner, email, role_code="CLEANER")
+    assert created.status_code == 201, created.text
+    membership_id = json_int(created.json()["id"])
+    async with _browser() as own_device, _browser() as tablet, _browser() as rotator:
+        worker = await login_and_rotate(own_device, email, "workerpass123")
+        await _own_farm(own_device, worker, "Mid-verify home farm")
+        first = await client.post(
+            f"/api/team/workers/{membership_id}/reset-pin", headers=owner, json={"pin": "4321"}
+        )
+        assert first.status_code == 200, first.text
+        _, version_before = await _pin_credential(membership_id)
+        real_verify = security_api.verify_password_async
+        rotated: list[httpx.Response] = []
+
+        async def rotate_mid_verify(pin: str, stored: str) -> tuple[bool, bool]:
+            result = await real_verify(pin, stored)
+            rotated.append(
+                await rotator.post(
+                    f"/api/team/workers/{membership_id}/reset-pin",
+                    headers=owner,
+                    json={"pin": "9876"},
+                )
+            )
+            return result
+
+        monkeypatch.setattr(auth_api, "verify_password_async", rotate_mid_verify)
+        refused = await _tablet_login(tablet, farm_id, membership_id, "4321")
+        monkeypatch.setattr(auth_api, "verify_password_async", real_verify)
+        assert [response.status_code for response in rotated] == [200], rotated[0].text
+        assert refused.status_code == 401, refused.text
+        assert refused.json()["detail"] == "Invalid PIN."
+        _, version_after = await _pin_credential(membership_id)
+        assert version_after == version_before
+        async with get_sessionmaker()() as db:
+            minted = await db.scalar(
+                select(func.count())
+                .select_from(RefreshSession)
+                .where(
+                    RefreshSession.membership_id == membership_id,
+                    RefreshSession.session_origin == "PIN",
+                )
+            )
+        assert minted == 0
+        assert (await _tablet_login(tablet, farm_id, membership_id, "9876")).status_code == 200
+
+
+def test_pin_reset_refusals_match_the_frontend_phrases() -> None:
+    """The Team page maps both refusals byte-exactly to sentences in the
+    owner's language (lib/server-error-phrases.ts); a rewording here must
+    move there too, or the owner reads the backend's English."""
+    phrases = (
+        Path(__file__).resolve().parents[2] / "frontend" / "src" / "lib" / "server-error-phrases.ts"
+    )
+    if not phrases.exists():  # backend-only checkout
+        pytest.skip("frontend/src/lib/server-error-phrases.ts not present")
+    source = phrases.read_text(encoding="utf-8")
+    for name, detail in (
+        ("PIN_RESET_INACTIVE_DETAIL", PIN_INACTIVE_REASON),
+        ("PIN_RESET_OWNER_DETAIL", PIN_OWNER_REASON),
+    ):
+        found = re.search(rf'export const {name} =\s*"([^"]*)";', source)
+        assert found is not None, name
+        assert found.group(1) == detail
+    assert team_api.PIN_RESET_INACTIVE_REASON == PIN_INACTIVE_REASON
+    assert team_api.PIN_RESET_OWNER_REASON == PIN_OWNER_REASON
 
 
 # ---------------------------------------------------------------------------

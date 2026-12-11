@@ -548,6 +548,12 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "account.delete.codeLabel",
   "team.transfer.codeLabel",
   "serverErrors.stepUpCodeRequired",
+  // security-01: the PIN dialog's help (a rotation reaches every device only
+  // for an account this farm controls) and its two refusals. Before te-fu-03's
+  // block, whose place at the end of this list its own test pins.
+  "team.pin.resetHelp",
+  "serverErrors.pinMembershipInactive",
+  "serverErrors.pinFarmOwner",
   // te-fu-03: the SMS alert class for the kidding watch (a fourth name for
   // it), the range line under every paged list, the purchase review's finance
   // line, and the duty board's verify tab and button, whose word the cleaning
@@ -791,6 +797,11 @@ const NEW_SECURITY_04 =
   "New in security-04 (with two-factor on, changing the password, deleting the account and " +
   "transferring the farm also ask for the authenticator code or a recovery code); no native " +
   "speaker has read it.";
+
+const NEW_SECURITY_01 =
+  "New in security-01 (a farm's tablet-PIN reset signs the worker out of this farm's tablets, " +
+  "and out of every device only when this farm created the account and it has no other farm; " +
+  "no PIN for an inactive member or the owner); no native speaker has read it.";
 
 const NEW_UI_BUG_01 =
   "New in ui-bug-01 (the owner's one-time Team-page notice after the Farm Manager lost Plan " +
@@ -2952,6 +2963,34 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       "login.totpPrompt ('the code shown in your authenticator app'), without its '6 digits', " +
       "since a recovery code (XXXXX-XXXXX, login.totpRecoveryHint) is also accepted. It must " +
       "read as 'type the code', never as 'your password is wrong'.",
+  },
+  {
+    key: "team.pin.resetHelp",
+    watch: "అన్ని పరికరాల్లోనూ సైన్ అవుట్ అవుతారు",
+    note:
+      `${NEW_SECURITY_01} The owner reads it in the tablet-PIN dialog (team.pin.title). Its ` +
+      "first sentence: the new PIN always signs the worker out of this farm's tablets. Its " +
+      "second: only when this farm made the account and the worker has no other farm (owns none, " +
+      "works on none) are they signed out everywhere. It must never read as 'always everywhere' " +
+      "or 'never on other devices'. 'సైన్ అవుట్' follows account.password's 'అన్ని పరికరాలు " +
+      "సైన్ అవుట్ అవుతాయి'; 'ఫారమే' stresses 'this farm itself'. The rest is unchanged.",
+  },
+  {
+    key: "serverErrors.pinMembershipInactive",
+    watch: "యాక్టివేట్ చేసి",
+    note:
+      `${NEW_SECURITY_01} Shown in the PIN dialog when the worker was deactivated meanwhile ` +
+      "(another tab, or a manager). It sends the owner to the row's Activate button " +
+      "(team.actions.activate, 'యాక్టివేట్ చేయండి'), then back to 'టాబ్లెట్ పిన్ పెట్టు' " +
+      "(team.pin.set). It must not suggest the PIN was saved.",
+  },
+  {
+    key: "serverErrors.pinFarmOwner",
+    watch: "పాస్‌వర్డ్‌తోనే ప్రవేశిస్తారు",
+    note:
+      `${NEW_SECURITY_01} The owner tried to give their own membership a tablet PIN; the owner ` +
+      "always signs in with the password. 'ప్రవేశిస్తారు' follows team.pin.credentialLabel's " +
+      "'ప్రవేశ పద్ధతి' (sign-in method).",
   },
 ];
 

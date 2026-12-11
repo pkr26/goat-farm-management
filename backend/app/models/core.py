@@ -444,8 +444,10 @@ class RefreshSession(Base):
     Re-presenting a consumed or revoked jti means a rotated-away token was
     replayed — theft per RFC 6819 §5.2.2.3 — so the whole family is revoked.
     Logout, password change, and owner-initiated worker password resets revoke
-    rows outright. A farm-membership deactivation is intentionally tenant-local
-    and leaves the account's global refresh families intact. The jti alone is
+    rows outright. A tablet-PIN rotation revokes that membership's PIN rows, and
+    every row only when the farm controls the account (security-01). A
+    farm-membership deactivation is intentionally tenant-local and leaves the
+    account's global refresh families intact. The jti alone is
     useless without the signing key, so it is stored plain (not hashed).
     """
 

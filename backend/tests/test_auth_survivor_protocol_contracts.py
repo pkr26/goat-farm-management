@@ -963,9 +963,12 @@ async def test_backward_clock_rotation_cannot_replay_a_successor_at_its_exact_ex
     assert await _family_revoked(successor)
 
 
-async def test_transferred_owner_can_rotate_a_retained_pin_but_cannot_sign_in_with_it(
+async def test_transferred_owner_cannot_set_a_pin_on_the_retained_membership(
     client: httpx.AsyncClient,
 ) -> None:
+    """security-01 re-baseline: the successor's retained membership once took a
+    self-set PIN (signing the new owner out everywhere) that PIN sign-in then
+    refused. The PIN is now refused at the reset, and nothing is revoked."""
     owner = await owner_with_farm(client, "owner-pin-transfer@farm.in")
     worker = await _password_worker(client, owner, "owner-pin-successor@farm.in")
     await login_and_rotate(client, "owner-pin-successor@farm.in", "workerpass123")
@@ -984,20 +987,18 @@ async def test_transferred_owner_can_rotate_a_retained_pin_but_cannot_sign_in_wi
         "Authorization": f"Bearer {password_login.json()['access_token']}",
         "X-Farm-Id": owner["X-Farm-Id"],
     }
-    reset = await client.post(
+    password_cookie = _cookie(client)
+    refused = await client.post(
         f"/api/team/workers/{worker['id']}/reset-pin", headers=successor, json={"pin": "4321"}
     )
-    assert reset.status_code == 200, reset.text
-    # PIN reset revokes the old password family, so reauthenticate through
-    # the supported owner/password path before demonstrating the refusal.
-    password_login = await client.post(
-        "/api/auth/login",
-        json={"email": "owner-pin-successor@farm.in", "password": "workerpass123!r1"},
-    )
-    assert password_login.status_code == 200, password_login.text
-    successor["Authorization"] = f"Bearer {password_login.json()['access_token']}"
-    password_cookie = _cookie(client)
+    assert refused.status_code == 400, refused.text
+    assert refused.json()["detail"] == "Farm owners cannot sign in with a tablet PIN."
+    async with get_sessionmaker()() as db:
+        retained = await db.get(FarmMembership, worker["id"])
+        assert retained is not None and retained.pin_hash is None
     denied = await _worker_login(client, int(owner["X-Farm-Id"]), worker["id"], "4321")
     assert denied.status_code == 401, denied.text
     assert _cookie(client) == password_cookie
+    # The refused reset revoked nothing: the new owner's session still works.
     assert (await client.get("/api/team", headers=successor)).status_code == 200
+    assert (await client.post("/api/auth/refresh")).status_code == 200

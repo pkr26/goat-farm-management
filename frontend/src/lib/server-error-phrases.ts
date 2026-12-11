@@ -398,6 +398,14 @@ export const ROLE_CHANGE_NOTICE_SETTLED_DETAIL =
   "This role-change notice was already answered or no longer applies.";
 export const ROLE_CHANGE_OWNER_ONLY_DETAIL = "Only the farm owner can answer role-change notices.";
 
+/** 400s from POST /api/team/workers/{membership_id}/reset-pin (backend
+ *  api/team.py PIN_RESET_INACTIVE_REASON and PIN_RESET_OWNER_REASON,
+ *  security-01): a tablet PIN is set only on an active member who is not the
+ *  farm owner. The Team page offers the PIN button only to such rows, so the
+ *  owner meets these after a deactivation in another tab or by a manager. */
+export const PIN_RESET_INACTIVE_DETAIL = "Reactivate this membership before setting a tablet PIN.";
+export const PIN_RESET_OWNER_DETAIL = "Farm owners cannot sign in with a tablet PIN.";
+
 /** 400 from POST /api/auth/change-password, DELETE /api/auth/account and
  *  POST /api/auth/farms/{id}/transfer-ownership (backend api/auth.py
  *  SECOND_FACTOR_REQUIRED_DETAIL, security-04): the account's two-factor is on
@@ -517,6 +525,9 @@ const PHRASES: Record<string, Parameters<TFn>[0]> = {
   [ROLE_CHANGE_NOTICE_NOT_FOUND_DETAIL]: "serverErrors.roleChangeNoticeClosed",
   [ROLE_CHANGE_NOTICE_SETTLED_DETAIL]: "serverErrors.roleChangeNoticeClosed",
   [ROLE_CHANGE_OWNER_ONLY_DETAIL]: "serverErrors.roleChangeOwnerOnly",
+  // security-01: the PIN dialog's refusals, in the owner's language.
+  [PIN_RESET_INACTIVE_DETAIL]: "serverErrors.pinMembershipInactive",
+  [PIN_RESET_OWNER_DETAIL]: "serverErrors.pinFarmOwner",
   // breeding-fu-02: the dam's weaning, or its skip, before her batch's release.
   [WEANING_AWAITS_QUARANTINE_RELEASE_DETAIL]: "serverErrors.awaitsQuarantineRelease",
   [SKIP_AWAITS_QUARANTINE_RELEASE_DETAIL]: "serverErrors.awaitsQuarantineRelease",

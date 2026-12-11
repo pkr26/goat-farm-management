@@ -8,7 +8,7 @@ from typing import Annotated
 
 from fastapi import Depends, Header, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import delete, or_, select, update
+from sqlalchemy import ColumnElement, delete, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -344,13 +344,64 @@ def _rotation_exempt(method: str, path: str) -> bool:
 CurrentUser = Annotated[User, Depends(current_user)]
 
 
-async def revoke_user_sessions(db: AsyncSession, user_id: int) -> None:
+async def _revoke_refresh_rows(db: AsyncSession, *conditions: ColumnElement[bool]) -> int:
+    """Revoke every unrevoked refresh row matching ``conditions``.
+
+    Return how many signed-in sessions that ended: the refresh families that
+    still had a live row (neither consumed by a rotation nor expired). Already
+    consumed rotations are revoked too, so a replay of one is refused as
+    revoked, but they are not counted again.
+    """
+    now = utcnow()
+    revoked = (
+        await db.execute(
+            update(RefreshSession)
+            .where(*conditions, RefreshSession.revoked_at.is_(None))
+            .values(revoked_at=now)
+            .returning(
+                RefreshSession.family_id, RefreshSession.consumed_at, RefreshSession.expires_at
+            )
+        )
+    ).all()
+    return len(
+        {
+            family_id
+            for family_id, consumed_at, expires_at in revoked
+            if consumed_at is None and expires_at > now
+        }
+    )
+
+
+async def revoke_user_sessions(db: AsyncSession, user_id: int) -> int:
     """Revoke every live refresh session the user holds (logout-everywhere:
-    password change and owner-initiated worker reset). The caller commits."""
-    await db.execute(
-        update(RefreshSession)
-        .where(RefreshSession.user_id == user_id, RefreshSession.revoked_at.is_(None))
-        .values(revoked_at=utcnow())
+    password change, an owner-initiated worker password reset, and a tablet-PIN
+    rotation on an account the farm controls). The caller holds the User lock
+    and commits. Returns the number of signed-in sessions ended."""
+    return await _revoke_refresh_rows(db, RefreshSession.user_id == user_id)
+
+
+async def revoke_membership_pin_sessions(
+    db: AsyncSession, *, user_id: int, farm_id: int, membership_id: int
+) -> int:
+    """Revoke only the tablet-PIN refresh families of one farm membership.
+
+    A farm controls its own tablet credential, not the global account: a
+    PIN rotation on an account that also owns or works on another farm, or
+    that this farm did not create, ends just these sessions (security-01).
+    Their access tokens die on the next request, because
+    ``require_live_authenticated_session`` finds the family revoked; the
+    account's password sessions, its other farms and its access generation
+    are untouched. The user_id filter keeps the statement on
+    ix_refresh_sessions_user_created_id. Lock order is the caller's
+    Membership -> User -> RefreshSession; the caller commits. Returns the
+    number of signed-in tablet sessions ended.
+    """
+    return await _revoke_refresh_rows(
+        db,
+        RefreshSession.user_id == user_id,
+        RefreshSession.session_origin == "PIN",
+        RefreshSession.farm_id == farm_id,
+        RefreshSession.membership_id == membership_id,
     )
 
 

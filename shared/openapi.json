@@ -17628,7 +17628,7 @@
           "team"
         ],
         "summary": "Reset Pin",
-        "description": "Owner-only set/rotation of one membership's tablet PIN.\n\nRotating the PIN is an account-security change: every existing session is\nrevoked (a borrowed tablet signed in under the old PIN stops working\nimmediately), mirroring the password-reset endpoint's semantics.",
+        "description": "Owner-only set/rotation of one membership's tablet PIN.\n\nThe PIN is this farm's credential for one active, non-owner membership\n(security-01). Rotating it always ends that membership's tablet sessions,\nso a borrowed tablet signed in under the old PIN stops working at once.\nHow far beyond that it reaches depends on who controls the account: when\nthis farm provisioned it and it has no other farm (the password-reset\nrule), the whole account is signed out, as a password reset does.\nOtherwise the account belongs to its holder (they own or work on another\nfarm, or this farm did not create it), and only this membership's PIN\nsessions end; its password sessions, other farms and access generation\nare left alone.",
         "operationId": "reset_pin_api_team_workers__membership_id__reset_pin_post",
         "security": [
           {

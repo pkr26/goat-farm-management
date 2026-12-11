@@ -513,8 +513,16 @@ than 72 hours require review and are never silently expired. PIN model:
   intact. Cancelled and late setup requests cannot install a manager identity on the
   tablet.
 - PINs are per-membership Argon2 credentials, provisioned/reset by the farm owner only
-  (`POST /api/team/workers` with `pin`, `POST /api/team/workers/{id}/reset-pin`);
-  rotation revokes every session. Exactly one credential per worker: a password
+  (`POST /api/team/workers` with `pin`, `POST /api/team/workers/{id}/reset-pin`).
+  A reset is refused (400) for an inactive membership ("Reactivate this membership
+  before setting a tablet PIN.") and for the farm owner's own membership ("Farm owners
+  cannot sign in with a tablet PIN."), again under the row locks (security-01). A
+  rotation always ends that membership's tablet sessions on this farm. It signs the
+  whole account out (every session and device, and its access tokens) only when this
+  farm provisioned the account and it owns and works on no other farm, the rule that
+  allows a password reset. Otherwise the account is its holder's: their password
+  sessions and other farms are left alone, so a former employer cannot keep a worker
+  who now runs their own farm signed out. Exactly one credential per worker: a password
   (force-rotated via the must-change fence) or a tablet PIN — never both; a PIN-only
   worker's web password is an unguessable random hash, so the web login door stays shut.
   Production requires the full 12-digit PIN length; shorter legacy PINs are rejected at

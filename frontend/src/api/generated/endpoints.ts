@@ -15728,9 +15728,16 @@ export const getResetPinApiTeamWorkersMembershipIdResetPinPostUrl = (membershipI
 /**
  * Owner-only set/rotation of one membership's tablet PIN.
  *
- * Rotating the PIN is an account-security change: every existing session is
- * revoked (a borrowed tablet signed in under the old PIN stops working
- * immediately), mirroring the password-reset endpoint's semantics.
+ * The PIN is this farm's credential for one active, non-owner membership
+ * (security-01). Rotating it always ends that membership's tablet sessions,
+ * so a borrowed tablet signed in under the old PIN stops working at once.
+ * How far beyond that it reaches depends on who controls the account: when
+ * this farm provisioned it and it has no other farm (the password-reset
+ * rule), the whole account is signed out, as a password reset does.
+ * Otherwise the account belongs to its holder (they own or work on another
+ * farm, or this farm did not create it), and only this membership's PIN
+ * sessions end; its password sessions, other farms and access generation
+ * are left alone.
  * @summary Reset Pin
  */
 export const resetPinApiTeamWorkersMembershipIdResetPinPost = async (membershipId: number,

@@ -1971,6 +1971,10 @@ const en = {
   "serverErrors.roleChangeNoticeClosed":
     "This notice was already answered or no longer applies. The page now shows the role as it is.",
   "serverErrors.roleChangeOwnerOnly": "Only the farm owner can answer this notice.",
+  // security-01: a tablet PIN is set only on an active member who is not the owner.
+  "serverErrors.pinMembershipInactive":
+    "This worker is deactivated. Activate them first, then set the tablet PIN.",
+  "serverErrors.pinFarmOwner": "The farm owner signs in with a password, not a tablet PIN.",
   "serverErrors.weighingNeedsWeights":
     "Record the weights first: open each animal and use Record weight. If the round cannot be done, skip it with a reason.",
   "serverErrors.lifecycleConflict": "This action no longer matches the current state — refresh and try again.",
@@ -4248,7 +4252,7 @@ const en = {
   "team.pin.set": "Set tablet PIN",
   "team.pin.reset": "Reset tablet PIN",
   "team.pin.title": "Tablet PIN for {name}",
-  "team.pin.resetHelp": "This replaces this farm's worker PIN and revokes the worker's current sessions. An active role is required for tablet sign-in. Workers still awaiting their first password change must complete it before using a PIN. Share the new PIN privately.",
+  "team.pin.resetHelp": "This replaces the worker's tablet PIN for this farm and signs them out of this farm's tablets. If this farm created their account and they have no other farm, it also signs them out on every device. An active role is required for tablet sign-in. Workers still awaiting their first password change must complete it before using a PIN. Share the new PIN privately.",
   "team.pin.passwordResetHelp": "This changes the worker's account password and revokes their current sessions. They must change the temporary password at their next sign-in.",
   "team.pin.save": "Save PIN",
   "team.pin.saved": "Worker PIN saved",

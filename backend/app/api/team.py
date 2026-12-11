@@ -26,6 +26,7 @@ from ..deps import (
     DbSession,
     require_live_session_family,
     require_perm,
+    revoke_membership_pin_sessions,
     revoke_user_sessions,
 )
 from ..models import (
@@ -117,6 +118,12 @@ CANT_ADD_TO_TEAM = "That email can't be added to this farm's team."
 RESET_PASSWORD_INACTIVE_REASON = "Reactivate this membership before resetting the password."
 RESET_PASSWORD_SELF_SERVICE_REASON = "This account must use self-service password recovery."
 RESET_PASSWORD_OWNER_ONLY_REASON = "Only the farm owner can reset worker passwords."
+# security-01: the memberships no tablet PIN may be set on. A PIN rotation used
+# to reach every session of the global account, including a former worker's own
+# farm; worker_login always refuses the farm owner, so an owner PIN was useless.
+PIN_RESET_INACTIVE_REASON = "Reactivate this membership before setting a tablet PIN."
+PIN_RESET_OWNER_REASON = "Farm owners cannot sign in with a tablet PIN."
+PIN_RESET_OPERATION = "team.workers.reset-pin"
 ROLE_SCOPE_REASON = "You can only manage workers and roles within your own permissions."
 TEAM_CAPACITY_REASON = "This farm has reached its team-member limit."
 ROLE_CAPACITY_REASON = "This farm has reached its role limit."
@@ -215,7 +222,6 @@ class PreparedPinReset:
     reset preparation: everything expensive happens before any lock)."""
 
     membership_id: int
-    target_user_id: int
     pin_hash: str
     # Raw PIN only so execute_idempotent's SENSITIVE-operation HMAC can
     # fingerprint the request; nothing raw is persisted (services.idempotency).
@@ -418,15 +424,37 @@ async def _prepare_pin_reset(
     user: CurrentUser,
     farm: CurrentFarm,
     perms: TEAM_PERM,
+    idempotency_key: IdempotencyKey = None,
 ) -> PreparedPinReset:
     """Authorize the owner and hash the PIN without holding a connection."""
     if user.id != farm.owner_id:
         raise HTTPException(status_code=403, detail=RESET_PASSWORD_OWNER_ONLY_REASON)
     _validate_worker_pin(payload.pin)
-    # Tenant ownership and existence only — a PIN may be set on any live
-    # membership (unlike a password reset, which additionally requires this
-    # farm to have provisioned the account).
-    target_user_id = (await _get_membership(db, farm, membership_id)).user_id
+    # Tenant ownership, an active membership and a non-owner target, before
+    # Argon (security-01). Unlike a password reset, the account need not be
+    # one this farm provisioned: the PIN is this membership's own credential,
+    # and the mutation decides under its locks how far the rotation reaches.
+    membership = await _get_membership(db, farm, membership_id)
+    refusal = _pin_reset_refusal(membership, farm)
+    if refusal is not None and (
+        idempotency_key is None
+        or await replay_idempotent_if_committed(
+            db,
+            # Probe only: execute_idempotent replays the result below.
+            http_response=Response(),
+            key=idempotency_key,
+            farm_id=farm.id,
+            actor_id=user.id,
+            operation=PIN_RESET_OPERATION,
+            payload=WorkerPinResetIn(pin=payload.pin),
+            path_identity={"membership_id": membership_id},
+            response_type=MembershipOut,
+        )
+        is None
+    ):
+        # A retry of a reset that committed before the membership changed
+        # still replays its result instead of reporting a false failure.
+        raise HTTPException(status_code=400, detail=refusal)
     actor_id = user.id
     actor_token_version = user.token_version
     actor_family_id = request.state.authenticated_family_id
@@ -434,7 +462,6 @@ async def _prepare_pin_reset(
     await db.rollback()
     return PreparedPinReset(
         membership_id=membership_id,
-        target_user_id=target_user_id,
         pin_hash=await _hash_team_password(payload.pin, actor_id=actor_id),
         raw_pin=payload.pin,
         actor_id=actor_id,
@@ -456,7 +483,6 @@ async def _reauthorize_prepared_owner(
     actor_token_version: int,
     actor_family_id: str,
     farm_id: int,
-    exclusive_actor: bool = False,
 ) -> tuple[User, Farm]:
     """Revalidate the exact owner snapshot after off-transaction preparation."""
     user = (
@@ -468,7 +494,7 @@ async def _reauthorize_prepared_owner(
                 User.deleted_at.is_(None),
             )
             .execution_options(populate_existing=True)
-            .with_for_update(read=not exclusive_actor)
+            .with_for_update(read=True)
         )
     ).scalar_one_or_none()
     if user is None:
@@ -495,6 +521,21 @@ def _reset_password_policy(
         # different team, or predates secure provisioning.
         return False, RESET_PASSWORD_SELF_SERVICE_REASON
     return True, None
+
+
+def _pin_reset_refusal(membership: FarmMembership, farm: Farm) -> str | None:
+    """Why no tablet PIN may be set on this membership, or None (security-01).
+
+    The farm owner never signs in by PIN (worker_login refuses the owner), so
+    an owner PIN only adds the owner to the tablet roster. An inactive
+    membership is someone who left: reactivating it is the deliberate step
+    before they get a tablet credential again, as for a password reset.
+    """
+    if membership.user_id == farm.owner_id:
+        return PIN_RESET_OWNER_REASON
+    if not membership.is_active:
+        return PIN_RESET_INACTIVE_REASON
+    return None
 
 
 async def _reset_password_policy_for_membership(
@@ -704,7 +745,8 @@ async def _locked_membership(
 
     FOR NO KEY UPDATE membership lock → self-service guard → Membership→User
     pin → Membership→Role pin → peer-manager re-guard. change_role
-    and set_worker_status repeat this sequence verbatim; reset_password runs
+    and set_worker_status repeat this sequence verbatim (reset_pin too, with the
+    farm-owner refusal as its self-service guard); reset_password runs
     the owner-only variant (password-reset eligibility excludes farm owners, and
     ``pin_user=False`` because it takes the stronger FOR UPDATE User row lock
     itself and must keep its own distinct 400 on a vanished account).
@@ -1380,28 +1422,42 @@ async def reset_pin(
 ) -> MembershipOut:
     """Owner-only set/rotation of one membership's tablet PIN.
 
-    Rotating the PIN is an account-security change: every existing session is
-    revoked (a borrowed tablet signed in under the old PIN stops working
-    immediately), mirroring the password-reset endpoint's semantics.
+    The PIN is this farm's credential for one active, non-owner membership
+    (security-01). Rotating it always ends that membership's tablet sessions,
+    so a borrowed tablet signed in under the old PIN stops working at once.
+    How far beyond that it reaches depends on who controls the account: when
+    this farm provisioned it and it has no other farm (the password-reset
+    rule), the whole account is signed out, as a password reset does.
+    Otherwise the account belongs to its holder (they own or work on another
+    farm, or this farm did not create it), and only this membership's PIN
+    sessions end; its password sessions, other farms and access generation
+    are left alone.
     """
     if membership_id != prepared.membership_id:
         raise HTTPException(status_code=400, detail="Path and body disagree about the worker.")
 
     async def mutate() -> MembershipOut:
-        # Ownership transfer retains the successor's membership. When that
-        # owner rotates their own PIN, actor and target are the same User.
-        # Lock it exclusively before Membership so concurrent owner requests
-        # cannot hold SHARE while waiting for our Membership lock and block
-        # the later credential-update upgrade in the inverse direction.
         user, farm = await _reauthorize_prepared_owner(
             db,
             actor_id=prepared.actor_id,
             actor_token_version=prepared.actor_token_version,
             actor_family_id=prepared.actor_family_id,
             farm_id=prepared.farm_id,
-            exclusive_actor=prepared.target_user_id == prepared.actor_id,
         )
-        membership = await _locked_membership(db, farm, user, prepared.membership_id)
+        # The reauthorized actor is the farm owner, so the self-service guard
+        # is the owner refusal. It runs before any User lock: an owner target
+        # never reaches the FOR UPDATE below on the actor's own row, which the
+        # actor holds FOR SHARE (no lock upgrade, so no upgrade deadlock).
+        membership = await _locked_membership(
+            db,
+            farm,
+            user,
+            prepared.membership_id,
+            self_service_detail=PIN_RESET_OWNER_REASON,
+        )
+        # Serialize with farm creation and new affiliations before the
+        # eligibility query, exactly as reset-password does; otherwise the
+        # account could gain a farm between the check and the revocation.
         locked_user = (
             await db.execute(
                 select(User)
@@ -1412,28 +1468,46 @@ async def reset_pin(
         ).scalar_one_or_none()
         if locked_user is None:
             raise HTTPException(status_code=400, detail="Worker account no longer exists")
+        # Both refusals again under the locks: a deactivation that committed
+        # while the PIN was hashing is seen here.
+        refusal = _pin_reset_refusal(membership, farm)
+        if refusal is not None:
+            raise HTTPException(status_code=400, detail=refusal)
+        reset_policy = await _reset_password_policy_for_membership(db, membership)
+        account_wide = reset_policy[0]
         membership.pin_hash = prepared.pin_hash
         membership.pin_updated_at = utcnow()
-        locked_user.token_version += 1
-        await revoke_user_sessions(db, membership.user_id)
+        if account_wide:
+            locked_user.token_version += 1
+            revoked = await revoke_user_sessions(db, membership.user_id)
+        else:
+            # PIN bearers die on their next request (their family is revoked),
+            # and an in-flight PIN sign-in fails its locked pin_hash recheck.
+            revoked = await revoke_membership_pin_sessions(
+                db,
+                user_id=membership.user_id,
+                farm_id=farm.id,
+                membership_id=membership.id,
+            )
         await db.flush()
         _audit_event(
             db,
             "team.worker.pin_reset",
             farm_id=farm.id,
             actor_id=user.id,
-            summary="rotated worker tablet PIN and revoked sessions",
+            summary=(
+                "rotated worker tablet PIN and revoked the account's sessions"
+                if account_wide
+                else "rotated worker tablet PIN and revoked this membership's tablet sessions"
+            ),
             targets={
                 "membership_id": membership.id,
                 "user_id": membership.user_id,
+                "revocation_scope": "account" if account_wide else "membership_pin",
+                "revoked_sessions": revoked,
             },
         )
-        return _membership_out(
-            membership,
-            await _reset_password_policy_for_membership(db, membership),
-            user,
-            farm,
-        )
+        return _membership_out(membership, reset_policy, user, farm)
 
     # Same keyed-HMAC fingerprint contract as the password-bearing create
     # (the raw PIN never enters the idempotency record or its response).
@@ -1443,7 +1517,7 @@ async def reset_pin(
         key=idempotency_key,
         farm_id=prepared.farm_id,
         actor_id=prepared.actor_id,
-        operation="team.workers.reset-pin",
+        operation=PIN_RESET_OPERATION,
         payload=WorkerPinResetIn(pin=prepared.raw_pin),
         path_identity={"membership_id": prepared.membership_id},
         success_status=200,

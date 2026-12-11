@@ -20,8 +20,16 @@ treated as theft and revokes the whole token family (with a three-second idempot
 grace for simultaneous tabs), and logout / password change / owner-initiated worker
 password reset revoke the user's sessions server-side. Farm-membership deactivation is
 tenant-local: it immediately removes that farm's access without logging the same account
-out of unrelated farms. Access JWTs carry a server-checked revocation version, so those
-security events invalidate already-issued bearer tokens as well as refresh sessions. API
+out of unrelated farms. A tablet-PIN rotation (`POST /api/team/workers/{id}/reset-pin`,
+owner-only, refused for an inactive membership and for the farm owner) is tenant-local
+the same way unless the farm controls the account: it always revokes that membership's
+PIN refresh families (their bearer tokens fail at once, because every request rechecks
+its family), and it revokes every session and bumps the access version only when this
+farm provisioned the account and it has no other farm, the password-reset rule
+(security-01; the audit event records `revocation_scope` `account` or
+`membership_pin` and `revoked_sessions`). Access JWTs carry a server-checked revocation
+version, so those security events invalidate already-issued bearer tokens as well as
+refresh sessions. API
 responses are marked `Cache-Control: no-store`. Refresh families and retained rotations
 are hard-capped per user/family; old consumed rows can be compacted without weakening
 replay detection because every newly issued token carries its signed family identifier.
