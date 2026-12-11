@@ -655,6 +655,15 @@ sits unused for 12 hours enters the PIN again; tablets in use are not affected, 
 each refresh renews the shift. The downgrade changes nothing; the previous API issues
 14-day PIN sessions again from each session's next refresh.
 
+### Deactivating a worker ends their tablet sessions (security-13)
+
+Deactivating a farm membership now also revokes that membership's tablet PIN sessions, so
+a later reactivation does not sign an old (perhaps stolen) tablet back in. Data revision
+`d0e2f4a6b8c1` revokes the PIN sessions still held by memberships that were deactivated
+before the upgrade; nothing else changes. When such a worker is reactivated they enter
+their PIN again on the tablet. The downgrade changes nothing: un-revoking those sessions
+would reopen the hole, and the previous API simply finds them revoked.
+
 ## Proxy trust
 
 Run exactly one API process (see [Configuration](configuration.md)) behind a

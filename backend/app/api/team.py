@@ -1307,6 +1307,29 @@ async def set_worker_status(
     # history rewrite is needed; role peers gain operational fallback only
     # while this membership is inactive. Assigning the requested value makes
     # transport/application retries a no-op instead of a second inversion.
+    revoked_pin_sessions = 0
+    if not membership.is_active:
+        # security-13: a deactivated membership's tablet sessions end for
+        # good. Refresh and every request refuse them only while the
+        # membership stays inactive, so without this a reactivation (often
+        # the next day, PIN unchanged) would sign a stolen shed tablet back
+        # in under this worker. PIN families belong to this one membership
+        # on this one farm, so the revocation stays tenant-local: the
+        # account's password sessions, its other farms and its access
+        # generation are untouched, and the worker signs in again with the
+        # same PIN after reactivation. A retry finds nothing left (no PIN
+        # sign-in or refresh succeeds while inactive). Lock order is the
+        # helper's Membership -> User -> RefreshSession: the membership is
+        # held FOR NO KEY UPDATE and its User FOR SHARE by _locked_membership,
+        # so a racing tablet refresh or PIN sign-in (Membership FOR SHARE
+        # first) either commits its row before this UPDATE reads, or waits
+        # and then finds the membership inactive.
+        revoked_pin_sessions = await revoke_membership_pin_sessions(
+            db,
+            user_id=membership.user_id,
+            farm_id=farm.id,
+            membership_id=membership.id,
+        )
     _audit_event(
         db,
         "team.worker.status_change",
@@ -1318,6 +1341,7 @@ async def set_worker_status(
             "user_id": membership.user_id,
             "from_is_active": was_active,
             "to_is_active": membership.is_active,
+            "revoked_pin_sessions": revoked_pin_sessions,
         },
     )
     await db.commit()

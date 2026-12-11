@@ -446,8 +446,9 @@ class RefreshSession(Base):
     Logout, password change, and owner-initiated worker password resets revoke
     rows outright. A tablet-PIN rotation revokes that membership's PIN rows, and
     every row only when the farm controls the account (security-01). A
-    farm-membership deactivation is intentionally tenant-local and leaves the
-    account's global refresh families intact. The jti alone is
+    farm-membership deactivation is intentionally tenant-local: it revokes
+    that membership's PIN rows (security-13) and leaves the account's global
+    refresh families intact. The jti alone is
     useless without the signing key, so it is stored plain (not hashed).
     """
 

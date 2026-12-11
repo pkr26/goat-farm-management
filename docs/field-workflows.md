@@ -522,7 +522,13 @@ than 72 hours require review and are never silently expired. PIN model:
   farm provisioned the account and it owns and works on no other farm, the rule that
   allows a password reset. Otherwise the account is its holder's: their password
   sessions and other farms are left alone, so a former employer cannot keep a worker
-  who now runs their own farm signed out. Exactly one credential per worker: a password
+  who now runs their own farm signed out. Deactivating a worker also ends their tablet
+  sessions on this farm for good (security-13): reactivating them later, PIN unchanged,
+  does not sign a lost or stolen tablet back in, and the worker enters the PIN again.
+  Their password sessions and other farms are left alone. For a lost tablet, either step
+  ends its sessions; if a PIN may also be known (written down, or watched being typed),
+  rotate it, because a reactivated membership accepts its old PIN. Exactly one credential
+  per worker: a password
   (force-rotated via the must-change fence) or a tablet PIN — never both; a PIN-only
   worker's web password is an unguessable random hash, so the web login door stays shut.
   Production requires the full 12-digit PIN length; shorter legacy PINs are rejected at
