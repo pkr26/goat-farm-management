@@ -6,7 +6,7 @@
  * Aimed at what page.feeding-fu-03.test.tsx does not pin:
  * - who reads which hint, by the real presets: a store keeper who records
  *   money (finance.manage, not the owner) gets the owner's warning and the
- *   price field; the Farm Manager (finance.view only) gets the crew's hint;
+ *   price field; the Farm Manager (no money rights since ui-bug-01) gets the crew's hint;
  * - the phone card's Add stock says the same as the table's;
  * - the words the hints send the owner to are the Finance page's own: the
  *   sidebar's Finance (ఆర్థికం) and the Feed (మేత) expense category;
@@ -50,7 +50,7 @@ beforeAll(() => {
 
 /** The seeded presets (backend app/permissions.py), feeding-relevant part. */
 const FEEDER = ["dashboard.view", "feeding.view", "feeding.manage", "buckets.view", "tasks.view"];
-const MANAGER = [...FEEDER, "animals.view", "feeding.rations", "finance.view", "simulation.view"];
+const MANAGER = [...FEEDER, "animals.view", "feeding.rations"];
 const STORE_KEEPER = ["feeding.view", "feeding.manage", "finance.view", "finance.manage"];
 
 const OWNER_SENTENCE_EN = "If the crew already added this delivery, do not add it again";

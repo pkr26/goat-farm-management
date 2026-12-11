@@ -48,12 +48,15 @@ from .constants import (
     WEANING_DAYS,
 )
 from .core import (
+    ROLE_CHANGE_NOTICE_KINDS,
+    ROLE_CHANGE_NOTICE_STATUSES,
     ConsumedMfaChallenge,
     Farm,
     FarmMembership,
     FarmOwnerHistory,
     RefreshSession,
     Role,
+    RolePresetChange,
     TotpRecoveryCode,
     User,
 )
@@ -98,6 +101,7 @@ from .health import (
     HealthRoundTarget,
     MovementRestrictionAction,
     VaccineTemplate,
+    live_health_event,
 )
 from .helpers import (
     QUARANTINE_PROTOCOL,
@@ -184,6 +188,8 @@ __all__ = [
     "QUARANTINE_RELEASE_TITLE_KEY",
     "QUARANTINE_REST_TITLE_KEY",
     "RELEASE_BY_SEX_PENS",
+    "ROLE_CHANGE_NOTICE_KINDS",
+    "ROLE_CHANGE_NOTICE_STATUSES",
     "SHIFT_SPLIT",
     "ULTRASOUND_AFTER_BREEDING_DAYS",
     "VERIFICATION_REQUIRED_CATEGORIES",
@@ -245,6 +251,7 @@ __all__ = [
     "QuarantineTaskSpec",
     "RefreshSession",
     "Role",
+    "RolePresetChange",
     "ScreeningBatch",
     "ScreeningCallReservation",
     "ScreeningContentClaim",
@@ -277,6 +284,7 @@ __all__ = [
     "WeightRecord",
     "conception_rate",
     "expected_kidding_date",
+    "live_health_event",
     "planned_ultrasound_date",
     "quarantine_release_args",
     "quarantine_release_bucket",

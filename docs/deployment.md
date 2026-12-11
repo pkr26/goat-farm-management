@@ -582,6 +582,67 @@ log names each role concerned (`duties-fu-02: farm … role …`):
   "You can only manage workers and roles within your own permissions." The owner can
   still manage them.
 
+### Farm Manager loses Plan and Money (ui-bug-01)
+
+Revisions `a4c6e8f0b2d5` (the `role_preset_changes` table) and `b5d7f9a1c3e6` (the data)
+take Plan (`simulation.view`) and Money (`finance.view`) off every live Farm Manager role
+still at the bundle an unedited farm holds, rewrite the app's own Farm Manager texts to
+true ones and drop "parlour" from the Accountant text. After the upgrade the farm owner
+sees one notice per trimmed Farm Manager on the Team page, with Keep as is and Give back.
+Review the migration log (`ui-bug-01: …`): every customised Farm Manager (its permissions
+were left as they are), and every delegated team admin that can now edit the Farm
+Manager role.
+
+Before rollout, rehearse on a restored copy and share two counts with the owner: the Farm
+Managers the upgrade will trim (this read-only query), and the customised ones, which are
+the live Farm Managers at neither this bundle nor the same bundle without `finance.view`
+and `simulation.view` (the upgrade log lists those too):
+
+```sql
+SELECT count(*) FROM roles
+WHERE code = 'MANAGER' AND deleted_at IS NULL
+  AND (permissions - 'milk.view' - 'milk.manage' - 'milk.quality')
+      @> '["dashboard.view","animals.view","animals.create","animals.move","animals.weight","animals.status","buckets.view","breeding.view","breeding.manage","kidding.view","kidding.manage","health.view","health.manage","purchases.view","purchases.manage","feeding.view","feeding.manage","feeding.rations","tasks.view","tasks.view_all","tasks.create","tasks.complete","tasks.verify","finance.view","simulation.view","reports.view"]'::jsonb
+  AND (permissions - 'milk.view' - 'milk.manage' - 'milk.quality')
+      <@ '["dashboard.view","animals.view","animals.create","animals.move","animals.weight","animals.status","buckets.view","breeding.view","breeding.manage","kidding.view","kidding.manage","health.view","health.manage","purchases.view","purchases.manage","feeding.view","feeding.manage","feeding.rations","tasks.view","tasks.view_all","tasks.create","tasks.complete","tasks.verify","finance.view","simulation.view","reports.view"]'::jsonb;
+```
+
+After every API and worker container runs the new image, recount the old-bundle Farm
+Managers that have no `b5d7f9a1c3e6` record and that the owner did not give Plan and
+Money back to. A container still on the old image can seed a farm in the rollout window:
+
+```sql
+SELECT count(*) FROM roles AS r
+WHERE r.code = 'MANAGER' AND r.deleted_at IS NULL
+  AND (r.permissions - 'milk.view' - 'milk.manage' - 'milk.quality')
+      @> '["dashboard.view","animals.view","animals.create","animals.move","animals.weight","animals.status","buckets.view","breeding.view","breeding.manage","kidding.view","kidding.manage","health.view","health.manage","purchases.view","purchases.manage","feeding.view","feeding.manage","feeding.rations","tasks.view","tasks.view_all","tasks.create","tasks.complete","tasks.verify","finance.view","simulation.view","reports.view"]'::jsonb
+  AND (r.permissions - 'milk.view' - 'milk.manage' - 'milk.quality')
+      <@ '["dashboard.view","animals.view","animals.create","animals.move","animals.weight","animals.status","buckets.view","breeding.view","breeding.manage","kidding.view","kidding.manage","health.view","health.manage","purchases.view","purchases.manage","feeding.view","feeding.manage","feeding.rations","tasks.view","tasks.view_all","tasks.create","tasks.complete","tasks.verify","finance.view","simulation.view","reports.view"]'::jsonb
+  AND NOT EXISTS (
+      SELECT 1 FROM role_preset_changes AS c
+      WHERE c.farm_id = r.farm_id AND c.role_id = r.id AND c.migration = 'b5d7f9a1c3e6')
+  AND COALESCE((
+      SELECT e.targets ->> 'outcome' FROM security_events AS e
+      WHERE e.event = 'team.role.change_notice_settled'
+        AND e.targets @> jsonb_build_object(
+            'farm_id', r.farm_id, 'role_id', r.id, 'migration', 'b5d7f9a1c3e6')
+      ORDER BY e.id DESC LIMIT 1), '') <> 'given_back';
+```
+
+If it is not zero, run `alembic downgrade a4c6e8f0b2d5 && alembic upgrade head` with
+writers quiesced. That is safe: the owner's Give back answers are honoured, every other
+answered Farm Manager is at the new bundle or is asked again, and unanswered notices are
+reopened.
+
+Rollback order: quiesce writers, repin the previous API and worker images, and only then
+run `alembic downgrade` to the target revision. The API from this release reads
+`role_preset_changes` (the Team page, role saves and the notice), so it answers 500 on
+those routes once `a4c6e8f0b2d5` is downgraded. The downgrade gives Plan and Money back
+only to Farm Managers whose notice was never answered; it logs one line per role with its
+reason, and a warning for each Farm Manager at the new bundle with no `b5d7f9a1c3e6`
+record (seeded by this release, or trimmed by hand before it), which keeps the new
+bundle.
+
 ## Proxy trust
 
 Run exactly one API process (see [Configuration](configuration.md)) behind a

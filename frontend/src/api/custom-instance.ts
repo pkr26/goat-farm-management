@@ -17,9 +17,10 @@
  * backend answers 422. Re-check on orval upgrades.
  *
  * Drift tripwire: every route the spec marks
- * `Idempotency-Key: required` (currently seven POSTs: auth/farms,
+ * `Idempotency-Key: required` (currently eight POSTs: auth/farms,
  * feeding/dispense, feeding/mix, feeding/inventory/{id}/add,
- * feeding/records/{id}/void, finance/new, purchases/new) MUST stay covered by isIdempotencyProtectedMutation in
+ * feeding/records/{id}/void, health/events/{id}/void, finance/new,
+ * purchases/new) MUST stay covered by isIdempotencyProtectedMutation in
  * src/lib/idempotent-request.ts. backend/tests/test_contract_drift.py
  * asserts that superset relationship against shared/openapi.json, so adding
  * a required-key route without extending the registry fails CI instead of

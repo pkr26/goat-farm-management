@@ -90,8 +90,30 @@ Farm-born kids get their own duties; they no longer wait for the next whole-herd
   the reason and tap "Exclude selected targets" (Enter in the reason box does the same
   when only one action fits). The record button waits while a ticked goat, a chosen
   arrival or a typed reason is not saved: save it, or clear it (untick, delete the
-  reason, set the arrival to none), then review the pen again. A recorded dose cannot
-  be edited, so check the list before recording.
+  reason, set the arrival to none), then review the pen again. Check the list before
+  recording: a recorded dose is never edited.
+- **A wrong health record is voided, not edited** (hfu-09). On the health log, or on
+  the animal's health list, tap "Void record" on its row. The farm owner may void any
+  record on any day; the person who entered a record may void it on the farm day they
+  entered it, unless it holds a medicine withdrawal or a scheduled-disease suspicion
+  (ask the owner). Write why the record is wrong. When the record was entered with other
+  animals in one pen or batch entry, choose "Only <tag>" or "The whole entry". Before you
+  confirm, the dialog shows what the void will do: whether a catch-up duty will ask for a
+  vaccine again (the "Ask for ... again on the duty board" box, ticked; untick it only if
+  the goat never needed that vaccine, for example the record was on the wrong goat), each
+  dose no duty will ask for and why (a quarantine arrival's vaccine her batch schedule
+  never gives, a kid still too young, a goat the vet kept out of the round, a deworming,
+  the pre-kidding course), a vet check about two close ET doses that it closes, a
+  movement restriction that stays until it is cleared, and an expense left as booked. A
+  record still holding a medicine withdrawal needs the box "I confirm this medicine was
+  not given to <tag>": the void lets the animal be sold before that date. The voided
+  record stays in the log, struck through, with its reason; no round, schedule, sale
+  check or report counts it. To correct it, record the right one (before or after the
+  void). If the voided record was a round's record and the dose really was given, record
+  it again through the round, or with its vaccine chosen in "Schedule/template name": an
+  open herd round counts a dose recorded from the goat's page only with its vaccine
+  chosen. For an "ET + TT" catch-up, give one combined vial and pick "ET + TT" in the
+  round panel: one record covers both.
 - **A pen with more than 250 animals still needing the dose** (300 does in Foundation,
   400 male kids) is recorded in sets. The review lists the first 250 of them, in the
   order they were entered, and says how many still need it ("Reviewing 250 of the 310
@@ -458,6 +480,17 @@ its order, is in [Deployment](deployment.md#vaccination-records-at-go-live)):
    again. A manager or the vet works and records these rounds on the web app's health
    form, one vaccine at a time, as described above; tell the crew not to tap "Done" on
    them.
+5. **Void a wrong back-dated dose; do not leave it.** A dose typed with the wrong date or
+   on the wrong animal in step 1 keeps the goat counted as dosed (or held from sale) for
+   good. Void it on the health log ("Void record", see
+   [Kids' vaccinations and parasite checks](#kids-vaccinations-and-parasite-checks)),
+   then record the right dose with its real date, before or after the void, from the
+   goat's page or through the catch-up duty the void puts on the board. That duty asks
+   only while the goat really owes the dose: it stops asking once the right dose counts
+   by its rule, and it accepts the right dose with its true, earlier date. A dose a closed
+   herd round lost is judged as that round judged the goat on the day it took her in, and
+   also by her own schedule, so a corrected date never asks a dose months early. Leave
+   "Ask for ... again" ticked for a wrong date; untick it for a record on the wrong goat.
 
 ## Worker tablet app
 

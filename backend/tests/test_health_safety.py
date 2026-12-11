@@ -1047,18 +1047,24 @@ async def test_schedule_query_work_is_bounded_by_templates_not_event_history(
     canonical_query = next(
         statement for statement in health_event_queries if "UNION ALL" in statement
     )
-    legacy_query = next(
-        statement
-        for statement in health_event_queries
-        if "health_events.schedule_template_id IS NULL" in statement
+    scan_query = next(
+        statement for statement in health_event_queries if "UNION ALL" not in statement
     )
-    # Each template uses two bounded probes: newest-two for current status and
-    # earliest-one for the permanent primary-dose booster anchor. Work scales
-    # with template count, never with the animal's lifetime event volume.
-    expected_template_probes = 2 * len(expanded.json()["rows"])
-    assert canonical_query.count("LIMIT") == expected_template_probes
-    assert canonical_query.count("health_events.schedule_template_id =") == expected_template_probes
-    assert legacy_query.count("LIMIT") == 1
+    # hfu-09 (services/health.load_dose_evidence): one set-based statement
+    # serves any number of animals, so the per-programme probes are LATERAL
+    # joins over a VALUES list of (animal, programme) pairs instead of one
+    # UNION ALL branch per template. Each programme still reads at most two
+    # bounded index probes: newest-two for current status and earliest-one for
+    # the permanent primary-dose booster anchor. Work scales with programme
+    # count, never with the animal's lifetime event volume.
+    assert canonical_query.count("LATERAL") == 2
+    assert canonical_query.count("LIMIT") == 2
+    probe = "health_events.schedule_template_id = wanted_programmes.template_id"
+    assert probe in canonical_query
+    # The text scan (records of any linkage, read by record_programme_names)
+    # is one bounded LATERAL probe per animal.
+    assert scan_query.count("LATERAL") == 1
+    assert scan_query.count("LIMIT") == 1
 
 
 async def test_new_schedule_links_are_canonical_immutable_and_indexed(

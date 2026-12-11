@@ -15,6 +15,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ..db import Base, JSONText
@@ -286,6 +287,98 @@ class Role(Base):
             logger.warning("Role id=%s has corrupt permissions JSON — treating as empty", self.id)
             return set()
         return {p for p in decoded if isinstance(p, str)}
+
+
+# What a role_preset_changes row can ask the farm owner (RolePresetChange).
+# manager_plan_and_money: migration b5d7f9a1c3e6 took Plan (simulation.view)
+# and Money (finance.view) off an unedited Farm Manager role (ui-bug-01).
+ROLE_CHANGE_NOTICE_KINDS: tuple[str, ...] = ("manager_plan_and_money",)
+# open until the farm owner answers: Keep as is (kept), Give back
+# (given_back) or the owner's own save of the role (owner_edited).
+ROLE_CHANGE_NOTICE_STATUSES: tuple[str, ...] = ("open", "kept", "given_back", "owner_edited")
+_NOTICE_KINDS_SQL = ", ".join(f"'{kind}'" for kind in ROLE_CHANGE_NOTICE_KINDS)
+_NOTICE_STATUSES_SQL = ", ".join(f"'{status}'" for status in ROLE_CHANGE_NOTICE_STATUSES)
+_SETTLED_STATUSES_SQL = ", ".join(f"'{status}'" for status in ROLE_CHANGE_NOTICE_STATUSES[1:])
+
+
+class RolePresetChange(Base):
+    """One data migration's change to one role, and the owner notice it opened.
+
+    A preset data migration that changes a stored role records here exactly
+    what it changed (the previous and written permission arrays and texts),
+    so its downgrade inverts its own recorded delta and nothing else. A
+    change that took permissions away also carries a notice for the farm
+    owner (``notice_kind``), open until the owner answers it on the Team page.
+
+    Only migrations insert and delete rows. The only other writer is
+    ``services.role_change_notices._settle``, which moves an open notice to
+    kept, given_back or owner_edited once, for the farm owner only; the
+    trigger trg_role_preset_changes_settle_once (revision a4c6e8f0b2d5)
+    refuses every other UPDATE. Notices are never derived from
+    security_events (ui-bug-01).
+    """
+
+    __tablename__ = "role_preset_changes"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["farm_id", "role_id"],
+            ["roles.farm_id", "roles.id"],
+            name="fk_role_preset_changes_role",
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint(
+            "farm_id", "role_id", "migration", name="uq_role_preset_changes_role_migration"
+        ),
+        CheckConstraint(
+            "jsonb_typeof(removed_permissions) = 'array'",
+            name="ck_role_preset_changes_removed_permissions_json_array",
+        ),
+        CheckConstraint(
+            "jsonb_typeof(previous_permissions) = 'array'",
+            name="ck_role_preset_changes_previous_permissions_json_array",
+        ),
+        CheckConstraint(
+            "jsonb_typeof(written_permissions) = 'array'",
+            name="ck_role_preset_changes_written_permissions_json_array",
+        ),
+        CheckConstraint(
+            f"notice_kind IN ({_NOTICE_KINDS_SQL})", name="ck_role_preset_changes_notice_kind"
+        ),
+        CheckConstraint(
+            f"notice_status IN ({_NOTICE_STATUSES_SQL})",
+            name="ck_role_preset_changes_notice_status",
+        ),
+        # A notice has both a kind and a status, and asks about something
+        # that was taken away.
+        CheckConstraint(
+            "(notice_kind IS NULL) = (notice_status IS NULL) "
+            "AND (notice_kind IS NULL OR removed_permissions <> '[]'::jsonb)",
+            name="ck_role_preset_changes_notice_shape",
+        ),
+        CheckConstraint(
+            "(settled_at IS NOT NULL) = "
+            f"COALESCE(notice_status IN ({_SETTLED_STATUSES_SQL}), false)",
+            name="ck_role_preset_changes_settled",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farms.id"))
+    role_id: Mapped[int]
+    # The data migration's revision id (b5d7f9a1c3e6).
+    migration: Mapped[str] = mapped_column(String(32))
+    removed_permissions: Mapped[list[str]] = mapped_column(JSONB)
+    previous_permissions: Mapped[list[str]] = mapped_column(JSONB)
+    written_permissions: Mapped[list[str]] = mapped_column(JSONB)
+    previous_description: Mapped[str | None] = mapped_column(String(255))
+    written_description: Mapped[str | None] = mapped_column(String(255))
+    description_changed: Mapped[bool]
+    notice_kind: Mapped[str | None] = mapped_column(String(40))
+    notice_status: Mapped[str | None] = mapped_column(String(16))
+    settled_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = mapped_column(
+        default=utcnow, server_default=text("timezone('UTC', now())")
+    )
 
 
 class FarmMembership(Base):

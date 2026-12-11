@@ -4,6 +4,7 @@
  * Goat Farm Management API
  * OpenAPI spec version: 2.0.0
  */
+import type { HealthRoundCombinedTargetOut } from './healthRoundCombinedTargetOut';
 import type { HealthRoundTargetOut } from './healthRoundTargetOut';
 
 export interface HealthRoundOut {
@@ -22,6 +23,7 @@ export interface HealthRoundOut {
   young_stock_animals?: number;
   young_stock_gap_components?: string[];
   young_stock_min_age_months?: number | null;
+  combined_targets?: HealthRoundCombinedTargetOut[];
   targets: HealthRoundTargetOut[];
   limit: number;
   offset: number;

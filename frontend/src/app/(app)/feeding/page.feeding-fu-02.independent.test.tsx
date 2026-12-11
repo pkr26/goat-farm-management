@@ -55,17 +55,15 @@ const ACIDIFIER_DETAIL =
   "This ration contains ammonium chloride (a urine acidifier for male kids) and this bucket can hold pregnant or lactating does, who must not be fed it. If it was really fed, record it again with acidifier_acknowledged set to true.";
 
 const NEW_AUTOMATIC_EN =
-  "Now automatic: the standard amount for this bucket, on a dry-matter basis. No weighed adult or weaned animal here yet.";
+  "Now automatic: the standard amount for this bucket, on a dry-matter basis. No animal 60 days or older has been weighed here yet.";
 const NEW_AUTOMATIC_TE =
-  "ఇప్పుడు ఆటోమేటిక్: ఈ దొడ్డికి ఉన్న మామూలు మోతాదు, పొడి పదార్థం లెక్కతో. ఇక్కడ బరువు తూచిన పెద్ద మేక గానీ పాలు మానిన పిల్ల గానీ ఇంకా లేదు.";
+  "ఇప్పుడు ఆటోమేటిక్: ఈ దొడ్డికి ఉన్న మామూలు మోతాదు, పొడి పదార్థం లెక్కతో. ఇక్కడ 60 రోజులు నిండిన ఏ మేకకూ ఇంకా బరువు తూచలేదు.";
 const WEIGHED_EN =
   "Now automatic, on a dry-matter basis: lines with weighed animals follow their mean body weight; any other line gets the standard amount for this bucket.";
 const IDLE_EN =
   "These buckets are not on today's plan. A fixed ration here applies to the animals that arrive; an archived one applies only if you restore it. Check, reset or restore it here.";
 const IDLE_TE =
   "ఈ దొడ్లు ఈ రోజు ప్లాన్‌లో లేవు. ఇక్కడ నిర్ణయించిన మోతాదు కొత్తగా వచ్చే మేకలకు వర్తిస్తుంది; పాత (ఆర్కైవ్ చేసిన) మోతాదు మీరు మళ్లీ వాడితేనే వర్తిస్తుంది. ఇక్కడే సరిచూడండి, ఆటోమేటిక్‌కు మార్చండి లేదా మళ్లీ వాడండి.";
-const TOAST_EN =
-  "Not recorded: this feed contains ammonium chloride, and this bucket can hold pregnant or nursing does. If it was really fed, tick the confirmation and record it again.";
 const TOAST_TE =
   "నమోదు కాలేదు: ఈ మేతలో అమ్మోనియం క్లోరైడ్ ఉంది, ఈ దొడ్డిలో చూడి మేకలు లేదా పాలిచ్చే మేకలు ఉండొచ్చు. నిజంగానే పెట్టి ఉంటే, నిర్ధారణ పెట్టెను టిక్ చేసి మళ్లీ నమోదు చేయండి.";
 
@@ -353,7 +351,7 @@ describe("5. the automatic status copy", () => {
     const user = await renderPage();
     const status = within(await openRation(user, "MALE_KIDS")).getByTestId("ration-status");
     expect(status).toHaveTextContent(WEIGHED_EN);
-    expect(status).not.toHaveTextContent(/No weighed adult/);
+    expect(status).not.toHaveTextContent(/has been weighed here yet/);
   });
 
   it("a fixed ration says it is fixed, whatever is weighed", async () => {
@@ -378,7 +376,7 @@ describe("5. the automatic status copy", () => {
     const status = within(await openRation(user, "MALE_KIDS")).getByTestId("ration-status");
     expect(status).toHaveAttribute("data-fixed", "true");
     expect(status).toHaveTextContent(/^Now fixed by the farm at 1\.1/);
-    expect(status).not.toHaveTextContent(/No weighed adult/);
+    expect(status).not.toHaveTextContent(/has been weighed here yet/);
   });
 
   it("a weighed orphan kid on the adult line reads the new sentence in Telugu", async () => {
@@ -470,7 +468,16 @@ describe("8. the 422 brings up the confirmation", () => {
         qty_kg: 4,
       },
     });
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(TOAST_EN, scoped("feeding:entry")));
+    // feeding-fu-04: a correction's refusal is the correction's own message.
+    // The new entry's "Not recorded ... record it again" would send the
+    // manager to Record dispensing, beside the uncorrected entry: its feed
+    // counted twice.
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "Not corrected: 4.0 kg Maintenance 75:25 → Breeding, Morning is still recorded as it was. The new ration contains ammonium chloride, and Pregnancy B can hold pregnant or nursing does. If it was really fed, tick the confirmation below and press Save correction.",
+        scoped("feeding:entry"),
+      ),
+    );
     const warning = await within(dialog).findByTestId("dispense-acidifier-warning");
     expect(warning).toHaveTextContent(
       "Fattening 50:50 contains ammonium chloride, a urine acidifier meant for male kids. Pregnancy B can hold pregnant or nursing does, and they must not eat it.",
@@ -479,7 +486,12 @@ describe("8. the 422 brings up the confirmation", () => {
     expect(screen.getByRole("dialog", { name: "Correct entry" })).toBe(dialog);
     expect(toast.success).not.toHaveBeenCalled();
 
-    await user.click(within(dialog).getByRole("checkbox", { name: "It was really fed to Pregnancy B: record it anyway." }));
+    // feeding-fu-04: the correction's tick box saves the correction.
+    await user.click(
+      within(dialog).getByRole("checkbox", {
+        name: "It was really fed to Pregnancy B: save the correction anyway.",
+      }),
+    );
     await user.click(within(dialog).getByRole("button", { name: "Save correction" }));
     await waitFor(() => expect(voidCalls).toHaveLength(2));
     expect(voidCalls[1].body).toEqual({
@@ -575,7 +587,8 @@ describe("8. the 422 brings up the confirmation", () => {
     await user.click(screen.getByRole("button", { name: "Record dispensing" }));
     const again = await screen.findByRole("dialog");
     await pick(user, again, 0, "Pregnancy B");
-    await pick(user, again, 2, "Fattening 50:50");
+    // feeding-fu-04: the refused ration's option carries the acidifier tag.
+    await pick(user, again, 2, "Fattening 50:50 — contains ammonium chloride, not for does");
     expect(within(again).getByTestId("dispense-acidifier-warning")).toBeInTheDocument();
     expect(within(again).getByTestId("dispense-acidifier-ack")).not.toBeChecked();
     await user.type(within(again).getByLabelText("Quantity (kg) *"), "2");

@@ -262,7 +262,11 @@ export function isIdempotencyProtectedMutation(url: string, method?: string): bo
     /^\/api\/feeding\/inventory\/\d+\/add$/.test(path) ||
     // Cancelling a feeding entry returns its stock and may record a
     // replacement (ui-bug-04): the server REQUIRES the key.
-    /^\/api\/feeding\/records\/\d+\/void$/.test(path)
+    /^\/api\/feeding\/records\/\d+\/void$/.test(path) ||
+    // Voiding a health record re-books its expense and may issue a catch-up
+    // round (hfu-09): the server REQUIRES the key. Its preview
+    // (/void-preview) persists nothing and is not protected.
+    /^\/api\/health\/events\/\d+\/void$/.test(path)
   );
 }
 

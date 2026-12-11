@@ -13,6 +13,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { CORRECTION_KEYS } from "@/app/(app)/feeding/save-messages";
 import { enumCodes, teluguEnumLabel } from "@/lib/enum-labels";
 
 import en, { type MessageKey } from "./en";
@@ -608,6 +609,83 @@ describe("te-fu-03's additions to the packet", () => {
       "pagination.showing",
       "purchases.review.financeEntry",
     ]) {
+      expect(packet, key).toContain(`| \`${key}\` |`);
+    }
+  });
+});
+
+describe("feeding-fu-04's additions to the packet", () => {
+  const TE = te as Readonly<Partial<Record<MessageKey, string>>>;
+  /** The extras feeding-fu-04 inserted (confirm and statusAutomatic were
+   *  already extras: they get flags only). */
+  const INSERTED: readonly MessageKey[] = [
+    "feeding.overPlan.confirmDone",
+    "feeding.overPlan.notRecorded",
+    "feeding.overPlan.notRecordedDone",
+    "feeding.dispense.notRecordedFarmChanged",
+    "feeding.plan.belowNeed",
+    "feeding.plan.belowNeedCrew",
+    ...CORRECTION_KEYS,
+  ];
+  /** Every te string feeding-fu-04 added or changed, plus belowNeed. */
+  const FLAGGED: readonly MessageKey[] = [
+    "feeding.overPlan.confirm",
+    "feeding.ration.statusAutomatic",
+    ...INSERTED,
+  ];
+
+  it("inserts each extra once, before te-fu-03's tail", () => {
+    expect(INSERTED).toHaveLength(21);
+    const tail = NATIVE_REVIEW_EXTRA_KEYS.indexOf("team.notifications.class.kidding_watch");
+    expect(tail).toBeGreaterThan(-1);
+    for (const key of INSERTED) {
+      expect(NATIVE_REVIEW_EXTRA_KEYS.filter((extra) => extra === key), key).toHaveLength(1);
+      expect(NATIVE_REVIEW_EXTRA_KEYS.indexOf(key), key).toBeLessThan(tail);
+    }
+  });
+
+  it("gives each new or changed string one row with today's Telugu and a live feeding-fu-04 flag", () => {
+    expect(FLAGGED).toHaveLength(23);
+    for (const key of FLAGGED) {
+      expect(ROWS.filter((row) => row.key === key), key).toHaveLength(1);
+      expect(ROW_BY_KEY.get(key)?.te, key).toBe(TE[key]);
+      const flags = NATIVE_REVIEW_FLAGS.filter(
+        (flag) => flag.key === key && flag.note.includes("feeding-fu-04"),
+      );
+      expect(flags, key).toHaveLength(1);
+      expect(flags[0].watch, key).toBeTruthy();
+      expect(TE[key], key).toContain(flags[0].watch);
+    }
+  });
+
+  it("tells the reviewer that a correction never says 'record it again'", () => {
+    for (const key of CORRECTION_KEYS) {
+      const note = NATIVE_REVIEW_FLAGS.find(
+        (flag) => flag.key === key && flag.note.includes("feeding-fu-04"),
+      )?.note;
+      expect(note, key).toContain(
+        "never 'record it again' (a new entry beside the old one would count the feed twice)",
+      );
+    }
+    expect(flagNotes("feeding.correct.alreadyCancelled")).toContain(
+      "may be the reader's own earlier correction",
+    );
+    expect(flagNotes("feeding.correct.alreadyCancelled")).toContain("never read as 'not corrected'");
+  });
+
+  it("names only keys the catalogs hold, and no section by number", () => {
+    const notes = NATIVE_REVIEW_FLAGS.filter((flag) => flag.note.includes("feeding-fu-04"));
+    for (const flag of notes) {
+      for (const [named] of flag.note.matchAll(/\b(?:feeding|serverErrors|common|worker|farmSelect)\.[\w.]+\w/g)) {
+        expect(KEYS, `${flag.key}: ${named}`).toContain(named);
+      }
+      expect(flag.note).not.toMatch(/section \d/i);
+    }
+  });
+
+  it("writes the rows into the committed packet", () => {
+    const packet = readFileSync(PACKET_FILE, "utf8");
+    for (const key of FLAGGED) {
       expect(packet, key).toContain(`| \`${key}\` |`);
     }
   });

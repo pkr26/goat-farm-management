@@ -74,11 +74,7 @@ import { useMutationError } from "@/lib/mutations";
 import { captureFarmScope } from "@/lib/farm-scope-guard";
 import { farmToday, formatDate, formatNumber } from "@/lib/format";
 import { useLanguage, useT, type MessageKey, type TFn } from "@/lib/i18n";
-import {
-  ACIDIFIER_FOR_DOES_DETAIL,
-  mapServerError,
-  serverReasonMessage,
-} from "@/lib/server-error-phrases";
+import { mapServerError, serverReasonMessage } from "@/lib/server-error-phrases";
 import { invalidateFarmData } from "@/lib/query-invalidation";
 import {
   formatPersistedKg,
@@ -89,6 +85,18 @@ import { enumLabel } from "@/lib/enum-labels";
 import { usePermissions, type PermissionsState } from "@/lib/use-permissions";
 import { useSingleFlight } from "@/lib/use-single-flight";
 import { MAX_PAGE_OFFSET, useUrlState, type UrlStateUpdate } from "@/lib/use-url-state";
+
+import {
+  acidifierAckText,
+  classifySaveError,
+  entryLabel,
+  isAcidifierRefusal,
+  overPlanQuestion,
+  saveFailureMessage,
+  type MessageContext,
+  type SaveAction,
+  type SaveFailure,
+} from "./save-messages";
 
 /** Explicit virtual recipe used by quarantine animals on days 1–3. */
 const DRY_ROUGHAGE = "DRY_ROUGHAGE_ONLY";
@@ -173,6 +181,23 @@ function meetsPlannedQuantity(actual: number, planned: number): boolean {
  *  amount above this multiple of what the plan still asks for that ration and
  *  shift today needs a confirmation. The factor is a product choice. */
 const OVER_PLAN_FACTOR = 1.5;
+
+/** The over-plan check trusts a cached plan this long (feeding-fu-04); an
+ *  older one is fetched again first, so an entry recorded moments ago on
+ *  another device counts. */
+const OVER_PLAN_FRESH_MS = 30_000;
+
+/** How long the check waits for that fetch (or for a plan refresh already
+ *  running) before it reads the cached plan instead: a slow, paused
+ *  (offline) or hung fetch never holds the save. */
+const OVER_PLAN_REFETCH_WAIT_MS = 5_000;
+
+/** Whether a plan fetched at `updatedAt` (epoch ms) is recent enough for the
+ *  over-plan check to read without fetching it again. Called from the save,
+ *  never during render. */
+function overPlanCacheIsFresh(updatedAt: number): boolean {
+  return Date.now() - updatedAt <= OVER_PLAN_FRESH_MS;
+}
 
 /** kg the plan still asks for one ration (bucket + recipe) and shift today,
  *  from the full-day totals of the entries that still count; null when today's
@@ -464,8 +489,18 @@ function RationFixedBadge({ t }: { t: TFn }) {
   );
 }
 
-/** A fixed amount under BELOW_NEED_SHARE_PCT of the line's dry-matter need. */
-function RationBelowNeed({ line, t }: { line: PlanLineOut; t: TFn }) {
+/** A fixed amount under BELOW_NEED_SHARE_PCT of the line's dry-matter need.
+ *  Only a feeding.rations holder can change the ration (feeding-fu-04): the
+ *  crew is told to tell the farm manager instead of to check it. */
+function RationBelowNeed({
+  line,
+  canSetRations,
+  t,
+}: {
+  line: PlanLineOut;
+  canSetRations: boolean;
+  t: TFn;
+}) {
   const pct = fixedBelowNeedPct(line);
   if (pct == null) return null;
   return (
@@ -474,7 +509,9 @@ function RationBelowNeed({ line, t }: { line: PlanLineOut; t: TFn }) {
       data-tone="warning"
       className="mt-1 block text-xs font-medium text-warning-tint-foreground"
     >
-      {t("feeding.plan.belowNeed", { pct: formatNumber(Math.round(pct)) })}
+      {t(canSetRations ? "feeding.plan.belowNeed" : "feeding.plan.belowNeedCrew", {
+        pct: formatNumber(Math.round(pct)),
+      })}
     </span>
   );
 }
@@ -987,6 +1024,17 @@ function entryScope(entry: Pick<FeedingRecordOut, "id">): string {
   return `feeding:entry:${entry.id}`;
 }
 
+/** An over-plan question in the open dialog (feeding-fu-04): `key` pins it to
+ *  the exact entry it was asked for, `plan` is what the shift's plan had
+ *  left; the save it belongs to is kept so a dismissal can report it. */
+type OverPlanQuestion = {
+  key: string;
+  plan: number;
+  qty: number;
+  action: SaveAction;
+  values: DispenseValues;
+};
+
 function FeedingPageContent({ perms }: { perms: PermissionsState }) {
   const mutationErrorMessage = useMutationError();
   const { can } = perms;
@@ -1026,10 +1074,16 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
    *  to mix more instead of a toast that vanishes. */
   const [dispenseShortage, setDispenseShortage] = useState<string | null>(null);
   /** Whether the dispense dialog is open when an answer lands: one closed
-   *  mid-flight has nowhere to show the shortage, so it toasts. */
+   *  mid-flight has nowhere to show the shortage or the over-plan question,
+   *  so it toasts. A page left mid-flight counts as closed (feeding-fu-04):
+   *  its dialog is gone too, while the one Toaster still shows. The dialog's
+   *  onOpenChange(false) clears it synchronously, before anything else. */
   const dispenseOpenRef = useRef(false);
   useEffect(() => {
     dispenseOpenRef.current = dispenseOpen;
+    return () => {
+      dispenseOpenRef.current = false;
+    };
   }, [dispenseOpen]);
   const [historyOffset, setHistoryOffset] = useState(() =>
     getUrlNumber("offset", 0, 0, MAX_PAGE_OFFSET),
@@ -1175,10 +1229,14 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
   const [undoReason, setUndoReason] = useState("");
   const [undoReasonMissing, setUndoReasonMissing] = useState(false);
   /** An amount over OVER_PLAN_FACTOR x the shift's remaining plan, waiting for
-   *  "Yes, record". `key` pins it to the exact entry it was shown for. */
-  const [overPlan, setOverPlan] = useState<{ key: string; plan: number; qty: number } | null>(
-    null,
-  );
+   *  its Yes. `key` pins it to the exact entry it was shown for. */
+  const [overPlan, setOverPlan] = useState<OverPlanQuestion | null>(null);
+  /** The question a flight put into the open dialog and no press has answered
+   *  yet (feeding-fu-04). Written in the same synchronous step as the
+   *  question, so a dismissal a moment later (before React renders it) still
+   *  sees it; cleared by the next flight, "Change the amount", a success and
+   *  the dialog triggers. */
+  const overPlanQuestionRef = useRef<OverPlanQuestion | null>(null);
   // The submit button's only guard was react-hook-form's `isSubmitting`, which
   // the header trigger's reset() clears mid-flight — and that reset also
   // re-seeds bucket/recipe, changing the request body enough to mint a NEW
@@ -1191,6 +1249,7 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
     handleSubmit,
     reset,
     control,
+    getValues,
     setValue,
     setError,
     clearErrors,
@@ -1214,17 +1273,15 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
     (acidifierCautionBuckets.has(bucket) && acidifierCodes.has(recipeCode)) ||
     refusedAcidifierPairs.has(acidifierPairKey(bucket, recipeCode));
   // For a bucket that may hold pregnant or lactating does, the acidifier
-  // rations go last and carry a warning in their label.
-  const cautionBucket = acidifierCautionBuckets.has(wBucket);
+  // rations go last and carry a warning in their label: those the catalog
+  // flags, and (feeding-fu-04) one the API refused for this bucket, which
+  // the page knows of only from that refusal when the catalog failed.
+  const acidifierForBucket = (code: string) => needsAcidifierAck(wBucket, code);
   const orderedRecipeOptions = [...recipeOptions].sort(
-    ([a], [b]) =>
-      Number(cautionBucket && acidifierCodes.has(a)) -
-      Number(cautionBucket && acidifierCodes.has(b)),
+    ([a], [b]) => Number(acidifierForBucket(a)) - Number(acidifierForBucket(b)),
   );
   const recipeOptionLabel = (code: string, name: string) =>
-    cautionBucket && acidifierCodes.has(code)
-      ? `${name} — ${t("feeding.dispense.acidifierTag")}`
-      : name;
+    acidifierForBucket(code) ? `${name} — ${t("feeding.dispense.acidifierTag")}` : name;
   /** value → label map for the root `items` prop: without it, Base UI's
    * Select.Value renders the raw value in the closed trigger. */
   const recipeItems: Record<string, string> = Object.fromEntries(
@@ -1281,12 +1338,71 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
     return JSON.stringify([correcting?.id ?? null, bucket, shift, recipe, qtyKg, date]);
   }
 
+  /** The overPlanKey of what the form holds now: one composition for the
+   *  render (a changed entry drops a stale question) and for a dismissal. */
+  function liveOverPlanKeyOf(
+    v: Pick<DispenseInput, "bucket" | "shift" | "recipe_code" | "qty_kg" | "date">,
+  ): string {
+    return overPlanKey(
+      v.bucket,
+      v.shift,
+      v.recipe_code,
+      quantizePersistedKg(Number(v.qty_kg)),
+      String(v.date ?? ""),
+    );
+  }
+
+  /** The plan the over-plan check reads (feeding-fu-04): the cached plan when
+   *  it was fetched within OVER_PLAN_FRESH_MS and is neither invalidated nor
+   *  being fetched; otherwise the plan fetched again (joining a fetch already
+   *  running, such as the refresh after the previous save), so an entry
+   *  recorded moments ago on another device counts. A fetch that fails, or
+   *  has not answered within OVER_PLAN_REFETCH_WAIT_MS (slow or offline),
+   *  falls back to the cached plan: the check is a soft guard and never
+   *  holds a save. A backdated entry is not checked, so not fetched. */
+  async function planForOverPlanCheck(
+    values: DispenseValues,
+  ): Promise<FeedingPlanOut | undefined> {
+    const cachedAnswer = queryClient.getQueryData<typeof query.data>(query.queryKey);
+    const cached = cachedAnswer?.status === 200 ? cachedAnswer.data : payload;
+    if (values.date !== farmToday()) return cached;
+    const state = queryClient.getQueryState(query.queryKey);
+    const settled = state === undefined || (!state.isInvalidated && state.fetchStatus === "idle");
+    if (settled && overPlanCacheIsFresh(state?.dataUpdatedAt ?? query.dataUpdatedAt)) return cached;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const fetched = await Promise.race([
+        query.refetch({ cancelRefetch: false }),
+        new Promise<null>((resolve) => {
+          timer = setTimeout(() => resolve(null), OVER_PLAN_REFETCH_WAIT_MS);
+        }),
+      ]);
+      if (fetched?.status === "success" && fetched.data?.status === 200) {
+        return fetched.data.data;
+      }
+    } catch {
+      // The cached plan below.
+    } finally {
+      clearTimeout(timer);
+    }
+    return cached;
+  }
+
   /** The soft over-plan guard: only today's plan is known, so a backdated or
    *  off-plan entry is not checked. A correction leaves out the entry it
-   *  cancels when that entry fed the same ration and shift today. */
-  function overPlanFor(values: DispenseValues): { key: string; plan: number; qty: number } | null {
+   *  cancels when that entry fed the same ration and shift today, read from
+   *  the checked plan's own copy of it (feeding-fu-04): an entry the plan
+   *  shows as cancelled (by another device, or by an earlier correction whose
+   *  answer was lost) no longer counts there, so it is not left out twice. */
+  function overPlanFor(
+    values: DispenseValues,
+    plan: FeedingPlanOut | undefined,
+  ): { key: string; plan: number; qty: number } | null {
     if (values.date !== farmToday()) return null;
-    const original = correcting;
+    const original =
+      correcting === null
+        ? null
+        : (plan?.records.find((record) => record.id === correcting.id) ?? correcting);
     const excludingKg =
       original &&
       original.voided_at == null &&
@@ -1297,7 +1413,7 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
         ? original.qty_kg
         : 0;
     const remaining = remainingShiftPlanKg(
-      payload,
+      plan,
       values.bucket,
       values.recipe_code,
       values.shift,
@@ -1312,18 +1428,103 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
     };
   }
 
-  const liveOverPlanKey = overPlanKey(
-    wBucket,
-    wShift,
-    wRecipeCode,
-    quantizePersistedKg(Number(wQty)),
-    String(wDate ?? ""),
-  );
+  const liveOverPlanKey = liveOverPlanKeyOf({
+    bucket: wBucket,
+    shift: wShift,
+    recipe_code: wRecipeCode,
+    qty_kg: wQty,
+    date: wDate,
+  });
   // A changed amount, ration, shift or date drops a stale warning.
   const overPlanShown = overPlan !== null && overPlan.key === liveOverPlanKey ? overPlan : null;
 
   function dispensedToast(values: DispenseValues, storedKg: number): string {
     return t("feeding.dispensedToast", entryVars({ ...values, qty_kg: storedKg }));
+  }
+
+  /** What this save is: a correction of the entry the dialog holds, or a
+   *  new entry. */
+  function saveAction(): SaveAction {
+    return correcting ? { kind: "correction", entry: correcting } : { kind: "new" };
+  }
+
+  /** How a correction names its entry: the history Correct button's text. */
+  function correctedLabel(entry: FeedingRecordOut): string {
+    return entryLabel(entryVars(entry), entry.date, farmToday(), t, language);
+  }
+
+  function messageContext(action: SaveAction, values: DispenseValues): MessageContext {
+    return {
+      t,
+      typed: t("feeding.entry.summary", entryVars(values)),
+      corrected: action.kind === "correction" ? correctedLabel(action.entry) : null,
+      bucket: enumLabel("bucket", values.bucket, language),
+      fallback: t("common.somethingWentWrong"),
+    };
+  }
+
+  /** The one place a save that did not go through is told (feeding-fu-04):
+   *  in the dialog while it is open (the over-plan question, the shortage
+   *  box), otherwise (dialog closed, page left) as a toast, worded by
+   *  save-messages for the kind of save, the failure and where it shows. */
+  function reportSaveFailure(action: SaveAction, values: DispenseValues, failure: SaveFailure) {
+    const open = dispenseOpenRef.current;
+    if (open && failure.type === "overPlan") {
+      const question: OverPlanQuestion = {
+        key: failure.key,
+        plan: failure.plan,
+        qty: failure.qty,
+        action,
+        values,
+      };
+      overPlanQuestionRef.current = question;
+      setOverPlan(question);
+      return;
+    }
+    const message = saveFailureMessage(
+      action,
+      failure,
+      open ? "dialog" : "gone",
+      messageContext(action, values),
+    );
+    if (open && failure.type === "shortage") {
+      setDispenseShortage(message.text);
+      return;
+    }
+    const scope = action.kind === "correction" ? entryScope(action.entry) : dispenseScope(values);
+    // Unscoped (the farm changed): a success on the farm now open must not
+    // close it (lib/toast's `scope` rule).
+    if (message.scoped) toast.error(message.text, { scope });
+    else toast.error(message.text);
+    // The outcome is unknown, or the entry changed elsewhere: show the
+    // entries as they now are.
+    if (message.refetch) invalidateFarmData(queryClient);
+  }
+
+  /** An over-plan question dismissed unanswered (the dialog closed, the page
+   *  left): nothing was saved, so say so where it is seen. Reads the
+   *  question's ref, not the render's state: a question set a moment before
+   *  the dismissal has not rendered yet. Not a question the reader already
+   *  answered (a press, "Change the amount", an edit that hides it, or "only
+   *  cancel it"). Reports at most once. */
+  function abandonOverPlanQuestion() {
+    const question = overPlanQuestionRef.current;
+    overPlanQuestionRef.current = null;
+    if (!question || (correcting && onlyCancel)) return;
+    if (question.key !== liveOverPlanKeyOf(getValues())) return;
+    setOverPlan(null);
+    reportSaveFailure(question.action, question.values, {
+      type: "overPlan",
+      key: question.key,
+      plan: question.plan,
+      qty: question.qty,
+    });
+  }
+
+  /** Drop the question, answered or out of date. */
+  function clearOverPlan() {
+    overPlanQuestionRef.current = null;
+    setOverPlan(null);
   }
 
   function voidErrorToast(err: unknown, entry: FeedingRecordOut) {
@@ -1388,7 +1589,7 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
     setCorrectReason(t("feeding.void.defaultReason"));
     setCorrectReasonMissing(false);
     setOnlyCancel(false);
-    setOverPlan(null);
+    clearOverPlan();
     setDispenseShortage(null);
     setDispenseOpen(true);
   }
@@ -1400,7 +1601,11 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
       return;
     }
     await dispenseFlight.run(async () => {
-      if (await cancelEntry(entry, reason)) setDispenseOpen(false);
+      if (await cancelEntry(entry, reason)) {
+        // The entry is cancelled: no question about it is left to answer.
+        clearOverPlan();
+        setDispenseOpen(false);
+      }
     });
   }
 
@@ -1415,15 +1620,17 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
     if (acknowledgementNeeded && values.acidifier_acknowledged !== true) {
       setError("acidifier_acknowledged", {
         type: "required",
-        message: t("feeding.dispense.acidifierAckRequired"),
+        message: acidifierAckText(
+          saveAction(),
+          enumLabel("bucket", values.bucket, language),
+          t,
+        ).required,
       });
       return;
     }
-    const over = overPlanFor(values);
-    if (over && !(overPlanConfirmed && overPlan?.key === over.key)) {
-      setOverPlan(over);
-      return;
-    }
+    const action = saveAction();
+    // The question a Yes answers (null when this is a plain Record or Save).
+    const confirmed = overPlanConfirmed ? overPlan : null;
     const fed = {
       bucket: values.bucket,
       shift: values.shift,
@@ -1433,8 +1640,28 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
     // Sent only when it applies: every other request body stays exactly
     // what it was before the field existed.
     const acknowledgement = acknowledgementNeeded ? { acidifier_acknowledged: true } : {};
+    // One flight from the over-plan check to the answer (feeding-fu-04): the
+    // check may fetch the plan again first, and a second press meanwhile
+    // must neither ask twice nor post twice. Every way out of it is a
+    // success, reportSaveFailure, or the farm fence after the request left.
     await dispenseFlight.run(async () => {
+      // This press answers any question on screen.
+      overPlanQuestionRef.current = null;
       const farmScope = captureFarmScope();
+      const over = overPlanFor(values, await planForOverPlanCheck(values));
+      if (!farmScope()) {
+        // The farm changed, or the session ended, while the plan was fetched.
+        // Nothing has been sent, and nothing is: the API client stamps a
+        // request with the farm selected when it starts.
+        reportSaveFailure(action, values, { type: "farmChanged" });
+        return;
+      }
+      // A Yes holds for the entry it was asked about and the plan left then:
+      // if more was recorded meanwhile, the question is asked again with it.
+      if (over && !(confirmed && confirmed.key === over.key && confirmed.plan === over.plan)) {
+        reportSaveFailure(action, values, { type: "overPlan", ...over });
+        return;
+      }
       setDispenseShortage(null);
       try {
         if (entry) {
@@ -1466,42 +1693,45 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
               : quantizePersistedKg(values.qty_kg);
           toast.success(dispensedToast(values, stored), { scope: dispenseScope(values) });
         }
-        setOverPlan(null);
+        clearOverPlan();
         invalidateFarmData(queryClient);
         setDispenseOpen(false);
       } catch (err) {
         if (!farmScope()) return;
-        if (
-          err instanceof ApiError &&
-          err.status === 422 &&
-          err.detail === ACIDIFIER_FOR_DOES_DETAIL
-        ) {
+        if (isAcidifierRefusal(err)) {
           // The API knows this ration carries ammonium chloride for this
-          // bucket: show the warning and the confirmation the toast asks for.
+          // bucket: show the warning and the confirmation, and tag the ration.
           const refused = acidifierPairKey(values.bucket, values.recipe_code);
           setRefusedAcidifierPairs((pairs) => new Set(pairs).add(refused));
         }
         // frontend-02 (UI-017): short ready-mixed stock is said in the dialog,
-        // with the mix's name and both kg, and a Mix feed link. Nothing was
-        // recorded or cancelled; the entry is still in the form to send again.
+        // with the mix's name and both kg, and a Mix feed link.
         const shortage =
           err instanceof ApiError && err.reason === "FEED_SHORTAGE"
             ? serverReasonMessage(t, { reason: err.reason, params: err.params, recipeLabel })
             : null;
-        if (shortage !== null) {
-          if (dispenseOpenRef.current) setDispenseShortage(shortage);
-          else toast.error(shortage, { scope: entry ? entryScope(entry) : dispenseScope(values) });
-          return;
-        }
-        if (entry) voidErrorToast(err, entry);
-        else {
-          toast.error(mutationErrorMessage(err, t("common.somethingWentWrong")), {
-            scope: dispenseScope(values),
-          });
-        }
+        const server = mutationErrorMessage(err, t("common.somethingWentWrong"));
+        reportSaveFailure(action, values, classifySaveError(err, server, shortage));
       }
     });
   }
+
+  // The latest abandonOverPlanQuestion, for the unmount below: it must see
+  // the question and the form as they are when the page is left.
+  const abandonRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    abandonRef.current = abandonOverPlanQuestion;
+  });
+  // A page left counts as a closed dialog: an answer that lands later toasts,
+  // and a question left unanswered on it is reported.
+  useEffect(
+    () => () => {
+      dispenseOpenRef.current = false;
+      // The latest closure, read at unmount on purpose.
+      abandonRef.current();
+    },
+    [],
+  );
 
   if (query.isLoading || !payload) {
     // Loading and failure keep the header and the section tabs (UI-069): a
@@ -1615,6 +1845,11 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
     });
   }
 
+  // The question's words, by what this save is (feeding-fu-04).
+  const overPlanText = overPlanShown
+    ? overPlanQuestion(saveAction(), overPlanShown.plan, overPlanShown.qty, t)
+    : null;
+
   return (
     <div className="space-y-6">
       {query.isError && <StaleDataNotice onRetry={() => void query.refetch()} />}
@@ -1637,7 +1872,7 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                   acidifier_acknowledged: false,
                 });
                 setCorrecting(null);
-                setOverPlan(null);
+                clearOverPlan();
                 setDispenseShortage(null);
                 setDispenseOpen(true);
               }}
@@ -1792,7 +2027,7 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                       {isFixedLine(line) && <RationFixedBadge t={t} />}
                     </p>
                     {!followsBucketRation(line) && <RationCreepRamp t={t} />}
-                    <RationBelowNeed line={line} t={t} />
+                    <RationBelowNeed line={line} canSetRations={canSetRations} t={t} />
                     <LatePregnantRest line={line} t={t} />
                     {planLineNotes(line, t).map((note) => (
                       <p key={note} className="mt-1 text-xs text-muted-foreground tabular-nums">
@@ -1871,7 +2106,7 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                           {note}
                         </span>
                       ))}
-                      <RationBelowNeed line={line} t={t} />
+                      <RationBelowNeed line={line} canSetRations={canSetRations} t={t} />
                       <LatePregnantRest line={line} t={t} />
                     </TableCell>
                     <TableCell className="text-right tabular-nums">{line.heads}</TableCell>
@@ -2036,6 +2271,9 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                               size="sm"
                               variant="outline"
                               data-testid={`entry-undo-${r.id}`}
+                              // feeding-fu-04: a screen reader names the
+                              // entry, not one "Undo" per row.
+                              aria-label={`${t("feeding.entry.undo")}: ${entrySummary(r)}`}
                               disabled={voidFlight.pending || dispenseFlight.pending}
                               onClick={() => openUndo(r)}
                             >
@@ -2048,6 +2286,7 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                               size="sm"
                               variant="outline"
                               data-testid={`entry-correct-${r.id}`}
+                              aria-label={`${t("feeding.entry.correct")}: ${entrySummary(r)}`}
                               disabled={voidFlight.pending || dispenseFlight.pending}
                               onClick={() => openCorrect(r)}
                             >
@@ -2258,7 +2497,13 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
       <Dialog
         open={dispenseOpen}
         onOpenChange={(nextOpen) => {
-          if (!nextOpen) setDispenseShortage(null);
+          if (!nextOpen) {
+            // Closed: an answer that lands from now on toasts, and a question
+            // left unanswered is reported (feeding-fu-04).
+            dispenseOpenRef.current = false;
+            setDispenseShortage(null);
+            abandonOverPlanQuestion();
+          }
           setDispenseOpen(nextOpen);
         }}
       >
@@ -2399,9 +2644,7 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                       <SelectItem
                         key={code}
                         value={code}
-                        data-acidifier={
-                          cautionBucket && acidifierCodes.has(code) ? "true" : undefined
-                        }
+                        data-acidifier={acidifierForBucket(code) ? "true" : undefined}
                       >
                         {recipeOptionLabel(code, name)}
                       </SelectItem>
@@ -2454,9 +2697,7 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                       )}
                     />
                     <Label htmlFor="dispense-acidifier-ack" className="font-normal">
-                      {t("feeding.dispense.acidifierAck", {
-                        bucket: enumLabel("bucket", wBucket, language),
-                      })}
+                      {acidifierAckText(saveAction(), enumLabel("bucket", wBucket, language), t).label}
                     </Label>
                   </div>
                   {errors.acidifier_acknowledged && (
@@ -2518,12 +2759,9 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
               >
                 <p className="flex gap-2 font-medium">
                   <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-                  <span>
-                    {t("feeding.overPlan.confirm", {
-                      plan: formatPersistedKg(overPlanShown.plan),
-                      qty: formatPersistedKg(overPlanShown.qty),
-                    })}
-                  </span>
+                  {/* {plan} is what the shift's plan still asks for; a correction
+                   *  is asked to correct its entry, never to record (save-messages). */}
+                  <span>{overPlanText?.text}</span>
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <Button
@@ -2532,18 +2770,18 @@ function FeedingPageContent({ perms }: { perms: PermissionsState }) {
                     data-testid="dispense-over-plan-confirm"
                     onClick={() => void handleSubmit((values) => onDispense(values, true))()}
                   >
-                    {t("feeding.overPlan.yes", { qty: formatPersistedKg(overPlanShown.qty) })}
+                    {overPlanText?.yes}
                   </Button>
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
                     onClick={() => {
-                      setOverPlan(null);
+                      clearOverPlan();
                       document.getElementById("qty_kg")?.focus();
                     }}
                   >
-                    {t("feeding.overPlan.change")}
+                    {overPlanText?.change}
                   </Button>
                 </div>
               </div>

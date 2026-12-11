@@ -45,7 +45,6 @@ const MANAGER = [
   "feeding.view",
   "feeding.manage",
   "feeding.rations",
-  "finance.view",
   "tasks.view",
 ];
 

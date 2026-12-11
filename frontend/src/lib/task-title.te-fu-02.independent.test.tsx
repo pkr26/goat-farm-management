@@ -82,10 +82,22 @@ describe("programmeLabel maps the exact seeded name only (te-fu-02 D2)", () => {
     expect(programmeLabel("Deworming", "en")).toBe("Deworming");
   });
 
-  it.each(["deworming", "DEWORMING", "Deworming ", "Deworming round", "Anti-coccidial drench", "ET + TT pre-kidding"])(
-    "renders the near-miss or other programme %j as sent, never as the dewormer",
+  it.each(["deworming", "DEWORMING", "Deworming ", "Deworming round"])(
+    "renders the near-miss %j as sent, never as the dewormer",
     (name) => {
       expect(programmeLabel(name, "te")).toBe(name);
+      expect(programmeLabel(name, "en")).toBe(name);
+    },
+  );
+
+  // hfu-09 labels every seeded programme (a void can name any of them): the
+  // anti-coccidial drench and the pre-kidding course get their own words,
+  // never the dewormer's.
+  it.each(["Anti-coccidial drench", "ET + TT pre-kidding"])(
+    "labels the other programme %j by its own word, never as the dewormer",
+    (name) => {
+      expect(programmeLabel(name, "te")).not.toBe(DEWORM);
+      expect(programmeLabel(name, "te")).not.toContain(DEWORM);
       expect(programmeLabel(name, "en")).toBe(name);
     },
   );

@@ -123,13 +123,32 @@ const PROGRAMME_LABEL_KEYS: Readonly<Record<string, MessageKey>> = {
   "Haemorrhagic Septicaemia (HS)": "taskGen.programme.hs",
   CCPP: "taskGen.programme.ccpp",
   Deworming: "taskGen.programme.deworming",
+  // hfu-09: every seeded programme, so a void's catch-up round and its
+  // unasked lines never name one in English (a combined ET + TT record
+  // gives tetanus; the pre-kidding course, the annual Black Quarter,
+  // Johne's and Anthrax vaccines and the anti-coccidial drench can be
+  // voided too).
+  "Tetanus (TT)": "taskGen.programme.tt",
+  "ET + TT pre-kidding": "taskGen.programme.pre_kidding",
+  "Black Quarter": "taskGen.programme.black_quarter",
+  "Johne's Disease": "taskGen.programme.johnes",
+  Anthrax: "taskGen.programme.anthrax",
+  "Anti-coccidial drench": "taskGen.programme.anti_coccidial",
 };
 
-/** A seeded programme name in the worker's language (unknown names as sent). */
+/** A seeded programme name in the worker's language (unknown names as
+ * sent). A combined round target whose " + "-separated parts are all
+ * programmes ("Enterotoxaemia (ET) + Tetanus (TT)", hfu-09) renders part by
+ * part. */
 export function programmeLabel(name: string, language: Language): string {
-  return Object.hasOwn(PROGRAMME_LABEL_KEYS, name)
-    ? translate(language, PROGRAMME_LABEL_KEYS[name])
-    : name;
+  if (Object.hasOwn(PROGRAMME_LABEL_KEYS, name)) {
+    return translate(language, PROGRAMME_LABEL_KEYS[name]);
+  }
+  const parts = name.split(" + ");
+  if (parts.length > 1 && parts.every((part) => Object.hasOwn(PROGRAMME_LABEL_KEYS, part))) {
+    return parts.map((part) => translate(language, PROGRAMME_LABEL_KEYS[part])).join(" + ");
+  }
+  return name;
 }
 
 /** Duty keys whose catalog text names one fixed destination pen. Their

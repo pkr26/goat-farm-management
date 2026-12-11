@@ -50,6 +50,7 @@ import {
   pregnancyNoteText,
 } from "@/components/health-round-progress";
 import { EmptyState } from "@/components/empty-state";
+import { HealthEventVoidDialog } from "@/components/health-event-void-dialog";
 import {
   HealthAnimalPicker,
   HealthPurchaseBatchPicker,
@@ -122,6 +123,7 @@ import {
   NO_ANIMALS_MATCH_DETAIL,
 } from "@/lib/server-error-phrases";
 import { usePermissions, type PermissionsState } from "@/lib/use-permissions";
+import { canVoidHealthEvent, useHealthVoidViewer } from "@/lib/health-void";
 import { useSingleFlight } from "@/lib/use-single-flight";
 import { MAX_PAGE_OFFSET, useUrlState } from "@/lib/use-url-state";
 
@@ -203,6 +205,14 @@ function EventAnimalLabel({
   // Animal-scoped rows keep #id; reaching this branch with every id null
   // means the event targeted a whole bucket.
   return <span className="text-muted-foreground">{t("health.log.bucketWide")}</span>;
+}
+
+/** The record's target as plain text (the void dialog names it, hfu-09). */
+function eventTargetText(event: HealthEventOut, t: TFn): string {
+  if (event.animal_tag) return event.animal_tag;
+  if (event.purchase_batch_id) return t("health.log.batchTarget", { id: event.purchase_batch_id });
+  if (event.animal_id !== null) return `#${event.animal_id}`;
+  return t("health.log.bucketWide");
 }
 
 /** Builds the exported schema used for direct testing: native date inputs
@@ -712,6 +722,10 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
   const { language } = useLanguage();
   const allowed = can("health.view");
   const canManage = can("health.manage");
+  // hfu-09: a wrong record is voided (never edited); the owner voids any live
+  // record, its recorder their own same-day record without a hold.
+  const [voiding, setVoiding] = useState<HealthEventOut | null>(null);
+  const voidViewer = useHealthVoidViewer(canManage, perms.isOwner);
   const canViewAnimals = can("animals.view");
   const canViewTasks = can("tasks.view");
   /** value → label map for the root `items` prop: without it, Base UI's
@@ -2217,29 +2231,52 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
              * a 900px table inside a 390px phone is not a log, it's a scroll
              * toy. Cards carry the key fields (date, type, animal, next due). */}
             <div className="space-y-2 md:hidden">
-              {events.map((e) => (
-                <div key={e.id} className="rounded-xl border bg-card p-3">
+              {events.map((e) => {
+                const voided = e.voided_at != null;
+                // hfu-09: a voided record stays as struck history and never
+                // shows a live hold, suspicion or next-due badge.
+                const struck = voided ? " line-through" : "";
+                return (
+                <div
+                  key={e.id}
+                  className={`rounded-xl border bg-card p-3${voided ? " text-muted-foreground" : ""}`}
+                  data-testid={`health-event-card-${e.id}`}
+                  data-voided={voided ? "true" : "false"}
+                >
                   <div className="flex items-center justify-between gap-2">
                     <StatusBadge status={e.type}>{enumLabel("eventType", e.type, language)}</StatusBadge>
-                    <span className="text-xs text-muted-foreground">{formatDate(e.date)}</span>
+                    <span className={`text-xs text-muted-foreground${struck}`}>{formatDate(e.date)}</span>
                   </div>
-                  <p className="mt-1 text-sm font-medium">
+                  <p className={`mt-1 text-sm font-medium${struck}`}>
                     <EventAnimalLabel event={e} canViewAnimals={canViewAnimals} />
                   </p>
+                  {voided && (
+                    <p className="mt-0.5 text-xs" data-testid={`health-event-voided-card-${e.id}`}>
+                      {t("health.void.voided", { reason: e.void_reason ?? "" })}
+                    </p>
+                  )}
                   {e.product_name && (
-                    <p className="mt-0.5 text-xs text-muted-foreground">{e.product_name}</p>
+                    <p className={`mt-0.5 text-xs text-muted-foreground${struck}`}>{e.product_name}</p>
                   )}
                   {/* Food-safety fields must not be desktop-only: a sale
                    * withdrawal hold and the lot/expiry trail are what a phone
                    * user in the shed most needs to see. On a meat-goat farm
                    * the constraint is slaughter/sale, not milk. */}
-                  {e.withdrawal_until && (
-                    <Badge variant="destructive" className="mt-1">
-                      {t("health.notForSaleUntil", { date: formatDate(e.withdrawal_until) })}
-                    </Badge>
-                  )}
+                  {e.withdrawal_until &&
+                    (voided ? (
+                      <p
+                        className="mt-1 text-xs line-through"
+                        data-testid={`health-event-voided-hold-card-${e.id}`}
+                      >
+                        {t("health.notForSaleUntil", { date: formatDate(e.withdrawal_until) })}
+                      </p>
+                    ) : (
+                      <Badge variant="destructive" className="mt-1">
+                        {t("health.notForSaleUntil", { date: formatDate(e.withdrawal_until) })}
+                      </Badge>
+                    ))}
                   {(e.product_lot || e.product_expires_on) && (
-                    <p className="mt-0.5 text-xs text-muted-foreground">
+                    <p className={`mt-0.5 text-xs text-muted-foreground${struck}`}>
                       {e.product_lot && <>{t("health.log.lot", { lot: e.product_lot })}</>}
                       {e.product_lot && e.product_expires_on && " · "}
                       {e.product_expires_on && (
@@ -2252,10 +2289,11 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                       {t("health.log.certificate", { number: e.certificate_number })}
                     </p>
                   )}
-                  <p className="mt-1 text-xs text-muted-foreground">
+                  <p className={`mt-1 text-xs text-muted-foreground${struck}`}>
                     {e.next_due_date ? (
                       <>
-                        {t("health.table.nextDue")}: <NextDue date={e.next_due_date} />
+                        {t("health.table.nextDue")}:{" "}
+                        {voided ? formatDate(e.next_due_date) : <NextDue date={e.next_due_date} />}
                         {e.schedule_template_name && (
                           <span className="block">
                             {programmeLabel(e.schedule_template_name, language)}
@@ -2267,13 +2305,31 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                       t("health.log.noNextDue")
                     )}
                   </p>
-                  {e.suspected_scheduled_disease && (
-                    <Badge variant="destructive" className="mt-1">
-                      {t("health.log.scheduledDiseaseSuspected")}
-                    </Badge>
+                  {e.suspected_scheduled_disease &&
+                    (voided ? (
+                      <p className="mt-1 text-xs line-through">
+                        {t("health.log.scheduledDiseaseSuspected")}
+                      </p>
+                    ) : (
+                      <Badge variant="destructive" className="mt-1">
+                        {t("health.log.scheduledDiseaseSuspected")}
+                      </Badge>
+                    ))}
+                  {canVoidHealthEvent(e, voidViewer) && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="mt-2"
+                      data-testid={`health-event-void-card-${e.id}`}
+                      onClick={() => setVoiding(e)}
+                    >
+                      {t("health.void.action")}
+                    </Button>
                   )}
                 </div>
-              ))}
+                );
+              })}
             </div>
             <div className="hidden md:block">
             <Table className="min-w-[900px]">
@@ -2290,27 +2346,46 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                 <TableHead>{t("health.table.nextDue")}</TableHead>
                 <TableHead>{t("health.table.notes")}</TableHead>
                 <TableHead>{t("health.table.traceability")}</TableHead>
+                <TableHead>{t("health.table.actions")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {events.map((e) => (
-                <TableRow key={e.id}>
-                  <TableCell>{formatDate(e.date)}</TableCell>
+              {events.map((e) => {
+                const voided = e.voided_at != null;
+                const struck = voided ? "line-through" : undefined;
+                return (
+                <TableRow
+                  key={e.id}
+                  data-testid={`health-event-row-${e.id}`}
+                  data-voided={voided ? "true" : "false"}
+                  className={voided ? "text-muted-foreground" : undefined}
+                >
+                  <TableCell>
+                    <span className={struck}>{formatDate(e.date)}</span>
+                    {voided && (
+                      <span className="block text-xs" data-testid={`health-event-voided-${e.id}`}>
+                        {t("health.void.voided", { reason: e.void_reason ?? "" })}
+                      </span>
+                    )}
+                  </TableCell>
                   <TableCell>
                     <StatusBadge status={e.type}>{enumLabel("eventType", e.type, language)}</StatusBadge>
                   </TableCell>
-                  <TableCell>
+                  <TableCell className={struck}>
                     <EventAnimalLabel event={e} canViewAnimals={canViewAnimals} />
                   </TableCell>
-                  <TableCell>{e.product_name ?? "—"}</TableCell>
-                  <TableCell>{e.disease_target ?? "—"}</TableCell>
-                  <TableCell>{e.dose ?? "—"}</TableCell>
-                  <TableCell>{enumLabel("adminRoute", e.route, language)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{formatMoney(e.cost)}</TableCell>
-                  <TableCell>
+                  <TableCell className={struck}>{e.product_name ?? "—"}</TableCell>
+                  <TableCell className={struck}>{e.disease_target ?? "—"}</TableCell>
+                  <TableCell className={struck}>{e.dose ?? "—"}</TableCell>
+                  <TableCell className={struck}>{enumLabel("adminRoute", e.route, language)}</TableCell>
+                  <TableCell className={`text-right tabular-nums${voided ? " line-through" : ""}`}>
+                    {formatMoney(e.cost)}
+                  </TableCell>
+                  <TableCell className={struck}>
                     {e.next_due_date ? (
                       <span>
-                        <NextDue date={e.next_due_date} />
+                        {/* hfu-09: a voided dose sets no next due date: plain struck history. */}
+                        {voided ? formatDate(e.next_due_date) : <NextDue date={e.next_due_date} />}
                         {e.schedule_template_name && (
                           <span className="mt-1 block text-xs text-muted-foreground">
                             {programmeLabel(e.schedule_template_name, language)}
@@ -2322,7 +2397,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                       "—"
                     )}
                   </TableCell>
-                  <TableCell className="max-w-48">
+                  <TableCell className={`max-w-48${voided ? " line-through" : ""}`}>
                     {e.notes ? (
                       <span title={e.notes} className="block truncate">{e.notes}</span>
                     ) : (
@@ -2330,10 +2405,18 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                     )}
                   </TableCell>
                   <TableCell>
-                    <div className="min-w-48 space-y-1 text-xs">
-                      {e.suspected_scheduled_disease && (
-                        <Badge variant="destructive">{t("health.log.scheduledDiseaseSuspected")}</Badge>
-                      )}
+                    {/* hfu-09: a voided record holds nothing: its hold and
+                     * suspicion stay as struck history, never a live badge. */}
+                    <div
+                      className={`min-w-48 space-y-1 text-xs${voided ? " line-through" : ""}`}
+                      data-testid={voided ? `health-event-voided-hold-${e.id}` : undefined}
+                    >
+                      {e.suspected_scheduled_disease &&
+                        (voided ? (
+                          <p>{t("health.log.scheduledDiseaseSuspected")}</p>
+                        ) : (
+                          <Badge variant="destructive">{t("health.log.scheduledDiseaseSuspected")}</Badge>
+                        ))}
                       {e.product_lot && <p>{t("health.log.lot", { lot: e.product_lot })}</p>}
                       {e.product_manufactured_on && (
                         <p>{t("health.log.manufactured", { date: formatDate(e.product_manufactured_on) })}</p>
@@ -2369,8 +2452,22 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                         !e.isolation_started_at && <span>—</span>}
                     </div>
                   </TableCell>
+                  <TableCell>
+                    {canVoidHealthEvent(e, voidViewer) && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        data-testid={`health-event-void-${e.id}`}
+                        onClick={() => setVoiding(e)}
+                      >
+                        {t("health.void.action")}
+                      </Button>
+                    )}
+                  </TableCell>
                 </TableRow>
-              ))}
+                );
+              })}
             </TableBody>
           </Table>
             </div>
@@ -2390,6 +2487,12 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
           disabled={eventsSettling}
         />
       </DataTableCard>
+
+      <HealthEventVoidDialog
+        event={voiding}
+        tag={voiding ? eventTargetText(voiding, t) : ""}
+        onClose={() => setVoiding(null)}
+      />
 
       <Dialog
         open={open}
@@ -2411,10 +2514,12 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
           {roundPanelShown ? (
             <HealthRoundProgress key={wTaskId} taskId={Number(wTaskId)} component={wDiseaseTarget || ""}
               disabled={recordMutation.isPending}
-              onComponentChange={(component) => {
+              onComponentChange={(component, templateName) => {
                 setBulkPreview(null);
+                // hfu-09: a combined vial records its target ("Enterotoxaemia
+                // (ET) + Tetanus (TT)") linked to its first component.
                 setValue("disease_target", component, { shouldValidate: true });
-                setValue("schedule_template_name", component);
+                setValue("schedule_template_name", templateName);
               }}
               onPendingChange={(pending) => {
                 // Every cohort edit invalidates the reviewed snapshot, and a

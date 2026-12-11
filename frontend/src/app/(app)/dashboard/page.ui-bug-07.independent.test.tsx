@@ -43,8 +43,7 @@ const PRESETS = {
     "animals.status", "buckets.view", "breeding.view", "breeding.manage", "kidding.view",
     "kidding.manage", "health.view", "health.manage", "purchases.view", "purchases.manage",
     "feeding.view", "feeding.manage", "feeding.rations", "tasks.view", "tasks.view_all",
-    "tasks.create", "tasks.complete", "tasks.verify", "finance.view", "simulation.view",
-    "reports.view",
+    "tasks.create", "tasks.complete", "tasks.verify", "reports.view",
   ],
   MOVER: [
     "dashboard.view", "animals.view", "animals.move", "animals.weight", "buckets.view",

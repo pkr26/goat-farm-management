@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime as dt
 from datetime import datetime
 from decimal import Decimal
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
     Boolean,
@@ -23,6 +23,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.sql.elements import ColumnElement
 
 from ..db import Base
 from ..utils import today, utcnow
@@ -137,6 +138,23 @@ class HealthEvent(Base):
             "(authority_notified_at IS NULL AND isolation_started_at IS NULL)",
             name="ck_health_events_compliance_requires_suspicion",
         ),
+        # hfu-09: a wrong record is voided (POST /api/health/events/{id}/void),
+        # never edited or deleted. Mirrors ck_transactions_void_state and
+        # ck_feeding_records_void_state: all three NULL, or a stamp with a
+        # non-blank reason. trg_health_events_void_once (migration
+        # f1a3c5e7b9d2) refuses un-voiding, re-voiding and moving a record to
+        # another entry.
+        CheckConstraint(
+            "(voided_at IS NULL AND voided_by_id IS NULL AND void_reason IS NULL) OR "
+            "(voided_at IS NOT NULL AND void_reason IS NOT NULL AND btrim(void_reason) <> '')",
+            name="ck_health_events_void_state",
+        ),
+        # The entry is the first record of its submission, so it never names a
+        # later row.
+        CheckConstraint(
+            "entry_id IS NULL OR entry_id <= id",
+            name="ck_health_events_entry_order",
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -184,6 +202,18 @@ class HealthEvent(Base):
     isolation_started_at: Mapped[dt.date | None] = mapped_column(Date)
     notes: Mapped[str | None] = mapped_column(Text)
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    # hfu-09. A voided record stays in the log (struck through) and every
+    # dose, withdrawal and chronology reader ignores it: each one filters
+    # with live_health_event explicitly (tests/test_health_void_readers.py
+    # checks every statement). Naive UTC like every stored timestamp.
+    voided_at: Mapped[datetime | None]
+    voided_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    void_reason: Mapped[str | None] = mapped_column(String(255))
+    # The first record's id of the submission this record was entered with
+    # (record_health_event; the migration backfills only what it can prove).
+    # The submission's expense is one ledger row (source_id = entry_id), so a
+    # void can re-book exactly what the entry's live records still carry.
+    entry_id: Mapped[int | None] = mapped_column(Integer)
 
     animal: Mapped[Animal | None] = relationship(foreign_keys=[animal_id])
 
@@ -204,6 +234,32 @@ Index(
     HealthEvent.date.desc(),
     HealthEvent.id.desc(),
 )
+# hfu-09: a void finds the rest of its submission (scope 'entry', the ledger).
+Index("ix_health_events_farm_entry", HealthEvent.farm_id, HealthEvent.entry_id)
+# hfu-09: the schedule's dose evidence reads each animal's newest records of
+# any linkage (services/health.load_dose_evidence), an index probe bounded by
+# LEGACY_SCHEDULE_SCAN_LIMIT however long the animal's history.
+Index(
+    "ix_health_events_animal_date_id",
+    HealthEvent.animal_id,
+    HealthEvent.date.desc(),
+    HealthEvent.id.desc(),
+)
+
+
+def live_health_event(event: Any = HealthEvent) -> ColumnElement[bool]:
+    """``event`` (HealthEvent or an alias of it) is a live, unvoided record (hfu-09).
+
+    Every dose, withdrawal, chronology and schedule reader puts this clause in
+    each statement that reads health records; a history read (the health
+    log, the animal profile, the restriction-clear probe, the void's own
+    target read) is declared as one. There is no session-wide filter: it
+    could not reach the ``exists()`` subqueries and ``INSERT ... SELECT``
+    statements the round pre-credits read doses through, so
+    tests/test_health_void_readers.py checks every statement instead.
+    """
+    clause: ColumnElement[bool] = event.voided_at.is_(None)
+    return clause
 
 
 class MovementRestrictionAction(Base):

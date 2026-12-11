@@ -6,6 +6,7 @@
  */
 import type { MembershipOut } from './membershipOut';
 import type { PermissionGroupOut } from './permissionGroupOut';
+import type { RoleChangeNoticeOut } from './roleChangeNoticeOut';
 import type { RoleOut } from './roleOut';
 import type { TeamOutPermissionLabels } from './teamOutPermissionLabels';
 
@@ -14,4 +15,5 @@ export interface TeamOut {
   roles: RoleOut[];
   permission_groups: PermissionGroupOut[];
   permission_labels: TeamOutPermissionLabels;
+  role_changes?: RoleChangeNoticeOut[];
 }

@@ -36,4 +36,9 @@ export interface HealthEventOut {
   notes: string | null;
   created_at: string;
   animal_tag?: string | null;
+  created_by_id?: number | null;
+  voided_at?: string | null;
+  voided_by_id?: number | null;
+  void_reason?: string | null;
+  entry_id?: number | null;
 }

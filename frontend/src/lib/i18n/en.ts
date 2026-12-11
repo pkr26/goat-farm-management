@@ -257,8 +257,10 @@ const en = {
   // does there eat another pen's amount ({pens}).
   "feeding.ration.scopeAmountClass":
     "Nursing and late-pregnant does here are not changed by it: they get their own pen's amount ({pens}), which is set on that pen's Daily ration.",
+  // feeding-fu-04: a line's mean weight counts only animals 60 days or older
+  // (GOAT_PROFILE.weaning_days), so a weighed kid moved early does not count.
   "feeding.ration.statusAutomatic":
-    "Now automatic: the standard amount for this bucket, on a dry-matter basis. No weighed adult or weaned animal here yet.",
+    "Now automatic: the standard amount for this bucket, on a dry-matter basis. No animal 60 days or older has been weighed here yet.",
   "feeding.ration.statusAutomaticWeighed":
     "Now automatic, on a dry-matter basis: lines with weighed animals follow their mean body weight; any other line gets the standard amount for this bucket.",
   "feeding.ration.statusFixed": "Now fixed by the farm at {kg} kg/head since {date}.",
@@ -306,7 +308,25 @@ const en = {
     "It was really fed to {bucket}: record it anyway.",
   "feeding.dispense.acidifierAckRequired": "Tick the confirmation to record this feed.",
   // ---------- dispensing: over-plan check, undo and correct (ui-bug-04) ----------
-  "feeding.overPlan.confirm": "That is more than the plan ({plan} kg). Record {qty} kg?",
+  // feeding-fu-04: {plan} is what the shift's plan still asks for (its plan
+  // less what is already recorded), not the whole shift's plan. New entries
+  // only (a correction's question is feeding.correct.overPlanConfirm).
+  "feeding.overPlan.confirm": "Only {plan} kg of this shift's plan is left. Record {qty} kg?",
+  // feeding-fu-04, new entries only: the shift's plan is recorded in full
+  // (what is left is at most MIN_PERSISTED_KG).
+  "feeding.overPlan.confirmDone":
+    "This shift's plan is already recorded in full. Record {qty} kg more?",
+  // feeding-fu-04, new entries only: the same question as a toast, when the
+  // dialog was closed (or the page left) before it could be asked or before
+  // it was answered. Nothing was saved.
+  "feeding.overPlan.notRecorded":
+    "Not recorded: only {plan} kg of this shift's plan is left. If {qty} kg was really fed, record it again and choose Yes.",
+  "feeding.overPlan.notRecordedDone":
+    "Not recorded: this shift's plan is already recorded in full. If {qty} kg more was really fed, record it again and choose Yes.",
+  // feeding-fu-04, new entries only: the farm changed (or the session ended)
+  // while the save was still checking today's plan, so nothing was sent.
+  "feeding.dispense.notRecordedFarmChanged":
+    "Not recorded: {entry}. The farm changed (or you signed out) before it was saved. Open that farm again and record it there.",
   "feeding.overPlan.yes": "Yes, record {qty} kg",
   "feeding.overPlan.change": "Change the amount",
   "feeding.entry.undo": "Undo",
@@ -330,6 +350,44 @@ const en = {
     "This entry is cancelled and its feed goes back to stock; what you enter below is recorded instead, for the same date.",
   "feeding.correct.onlyCancel": "Nothing else was fed — only cancel it",
   "feeding.correct.submit": "Save correction",
+  // ---------- correcting an entry: what the save says (feeding-fu-04) ----------
+  // Correction only (built by feeding/save-messages.ts): never sends the
+  // reader to record a new entry (that would count the feed twice). The
+  // corrected entry stays recorded until the correction saves; {entry} names
+  // it (feeding.entry.summary, with its date when it is not today's), and
+  // {plan} leaves it out, as the over-plan check does.
+  "feeding.correct.overPlanConfirm":
+    "Leaving this entry out, only {plan} kg of this shift's plan is left. Correct it to {qty} kg?",
+  "feeding.correct.overPlanConfirmDone":
+    "Leaving this entry out, this shift's plan is already recorded in full. Correct it to {qty} kg?",
+  "feeding.correct.overPlanYes": "Yes, correct it to {qty} kg",
+  "feeding.correct.notSavedOverPlan":
+    "Not corrected: {entry} is still recorded as it was. Leaving it out, only {plan} kg of this shift's plan is left. If {qty} kg was really fed instead, press Correct on that entry again and choose Yes.",
+  "feeding.correct.notSavedOverPlanDone":
+    "Not corrected: {entry} is still recorded as it was. Leaving it out, this shift's plan is already recorded in full. If {qty} kg was really fed instead, press Correct on that entry again and choose Yes.",
+  "feeding.correct.notSavedFarmChanged":
+    "Not corrected: {entry} is still recorded as it was. The farm changed (or you signed out) before the correction was saved. Open that farm again and correct it there.",
+  "feeding.correct.acidifierAck": "It was really fed to {bucket}: save the correction anyway.",
+  "feeding.correct.acidifierAckRequired": "Tick the confirmation to save this correction.",
+  // The API refused the correction; {reason} is its sentence (never one that
+  // tells the reader to record: save-messages.ts reasonSlot).
+  "feeding.correct.notSavedRefused":
+    "Not corrected: {entry} is still recorded as it was. {reason} To correct it, press Correct on that entry again.",
+  "feeding.correct.notSavedRefusedInDialog":
+    "Not corrected: {entry} is still recorded as it was. {reason}",
+  "feeding.correct.notSavedAcidifier":
+    "Not corrected: {entry} is still recorded as it was. The new ration contains ammonium chloride, and {bucket} can hold pregnant or nursing does. If it was really fed, press Correct on that entry again and tick the confirmation.",
+  "feeding.correct.notSavedAcidifierInDialog":
+    "Not corrected: {entry} is still recorded as it was. The new ration contains ammonium chloride, and {bucket} can hold pregnant or nursing does. If it was really fed, tick the confirmation below and press Save correction.",
+  // No definite answer came (offline, a server fault): it may have saved.
+  "feeding.correct.maybeNotSaved":
+    "The correction may not have been saved: {entry}. Check the feeding entries: if it still shows as it was, press Correct on it again.",
+  "feeding.correct.maybeNotSavedInDialog":
+    "The correction may not have been saved: {entry}. Press Save correction again: if it was saved, it is not saved twice.",
+  // Never says the correction failed: the reader's own earlier correction
+  // may be what cancelled the entry.
+  "feeding.correct.alreadyCancelled":
+    "This correction changed nothing: {entry} was already cancelled, perhaps by an earlier correction of yours that was saved. Check the feeding entries to see what is recorded now.",
 
   // ---------- login ----------
   "login.totpPrompt":
@@ -459,6 +517,10 @@ const en = {
   // had while the batch was in quarantine (CCPP, HS); lists that batch only.
   "taskGen.quarantine_release_catch_up_round":
     "Catch-up after quarantine (batch #{batch_id}): {components} — the herd had this vaccine while the batch was in quarantine; listed animals only",
+  // hfu-09: issued by a voided health record for the vaccines its animals
+  // now owe; lists those animals only.
+  "taskGen.health_record_void_catch_up_round":
+    "Catch-up after a voided record: {components} — listed animals only",
   "taskGen.deworming_round":
     "Deworming round ({month} {year}) — adults; kids 1–6 months every 3 months",
   "taskGen.hoof_trimming_round": "Hoof trimming round (6-monthly) — trim all ages, heel to toe",
@@ -534,6 +596,13 @@ const en = {
   "taskGen.programme.hs": "Haemorrhagic Septicaemia (HS)",
   "taskGen.programme.ccpp": "CCPP",
   "taskGen.programme.deworming": "Deworming",
+  // hfu-09: every seeded programme has a label (a void can name any of them).
+  "taskGen.programme.tt": "Tetanus (TT)",
+  "taskGen.programme.pre_kidding": "ET + TT pre-kidding",
+  "taskGen.programme.black_quarter": "Black Quarter",
+  "taskGen.programme.johnes": "Johne's Disease",
+  "taskGen.programme.anthrax": "Anthrax",
+  "taskGen.programme.anti_coccidial": "Anti-coccidial drench",
 
   // ---------- auth (login / register / brand panel) ----------
   "auth.welcomeBack": "Welcome back",
@@ -930,6 +999,42 @@ const en = {
   "health.table.nextDue": "Next due",
   "health.table.notes": "Notes",
   "health.table.traceability": "Traceability & holds",
+  // hfu-09: voiding a wrong health record (never edited or deleted).
+  "health.table.actions": "Actions",
+  "health.void.action": "Void record",
+  "health.void.title": "Void this health record",
+  "health.void.reasonLabel": "Why is this record wrong?",
+  "health.void.reasonRequired": "Write why this record is wrong.",
+  "health.void.scopeLegend": "What to void",
+  "health.void.scopeEvent": "Only {tag}",
+  "health.void.scopeEntry": "The whole entry ({count} animals)",
+  "health.void.askAgain": "Ask for {component} again on the duty board",
+  "health.void.askAgainHint":
+    "Untick only if this goat never needed it (for example, the record was on the wrong goat).",
+  "health.void.withdrawalConfirm":
+    "This record holds a medicine withdrawal until {date}. Voiding it lets {tag} be sold before then. I confirm this medicine was not given to {tag}.",
+  "health.void.withdrawalConfirmEntry":
+    "This entry holds a medicine withdrawal until {date}. Voiding it lets its {count} animals be sold before then. I confirm this medicine was not given to them.",
+  "health.void.restrictionStays":
+    "The movement restriction this record placed stays until it is cleared.",
+  "health.void.voided": "Voided: {reason}",
+  "health.void.toast": "Record voided for {count} animals.",
+  "health.void.toastOne": "Record voided for 1 animal.",
+  "health.void.unasked":
+    "No duty now asks for {component} for {tag}. Record the dose when it is given, or ask the vet.",
+  "health.void.unaskedQuarantine":
+    "Not asked while {tag} is in quarantine: {component} is not in the batch's quarantine schedule. Do not give it before the release unless the vet says so.",
+  "health.void.unaskedAge":
+    "No duty asks for {component} for {tag} yet: {tag} is too young for it. The vaccination schedule shows when it is due.",
+  "health.void.vetCheckClosed":
+    "The vet check about two close ET doses for {tag} is closed: one of those records was voided.",
+  "health.void.catchUpCreated": "A catch-up round for {components} is on the duty board.",
+  "health.void.catchUpLink": "Open the catch-up duty",
+  "health.void.ledgerUnchanged": "The expense booked with this entry is unchanged.",
+  "health.void.voiding": "Voiding…",
+  "health.void.keep": "Keep record",
+  "health.void.previewLoading": "Checking what this void changes…",
+  "health.void.previewFailed": "Could not check what this void changes. Try again.",
 
   // ---------- planner ----------
   "planner.useMyHerd": "Use my herd",
@@ -1856,6 +1961,14 @@ const en = {
   "serverErrors.feedingVoidNotAllowed":
     "Only a manager can cancel another worker's entry or one from an earlier day.",
   "serverErrors.feedingAlreadyCancelled": "This entry was already cancelled.",
+  // hfu-09: a refused health-record void.
+  "serverErrors.withdrawalVoidAck":
+    "This record holds a medicine withdrawal. Tick the confirmation to void it.",
+  "serverErrors.healthAlreadyVoided": "This record is already voided.",
+  "serverErrors.healthVoidOwnerOnly": "Only the farm owner can void this record.",
+  "serverErrors.roleChangeNoticeClosed":
+    "This notice was already answered or no longer applies. The page now shows the role as it is.",
+  "serverErrors.roleChangeOwnerOnly": "Only the farm owner can answer this notice.",
   "serverErrors.weighingNeedsWeights":
     "Record the weights first: open each animal and use Record weight. If the round cannot be done, skip it with a reason.",
   "serverErrors.lifecycleConflict": "This action no longer matches the current state — refresh and try again.",
@@ -3151,6 +3264,19 @@ const en = {
   "team.roles.retryCreate": "Retry create role",
   "team.roles.save": "Save role",
   "team.roles.create": "Create role",
+  "team.roleChange.title": "{name} no longer sees Plan or Money",
+  "team.roleChange.titlePlan": "{name} no longer sees Plan",
+  "team.roleChange.titleMoney": "{name} no longer sees Money",
+  "team.roleChange.body":
+    "Planner, Simulation, Ops Simulation and Finance are no longer in this role's menu. The farm's plans and money stay with you unless this role's work needs them.",
+  "team.roleChange.bodyPlan":
+    "Planner, Simulation and Ops Simulation are no longer in this role's menu. The farm's plans stay with you unless this role's work needs them.",
+  "team.roleChange.bodyMoney":
+    "Finance is no longer in this role's menu. The farm's money stays with you unless this role's work needs it.",
+  "team.roleChange.keep": "Keep as is",
+  "team.roleChange.giveBack": "Give back",
+  "team.roleChange.givenBack": "{name} can see Plan and Money again.",
+  "team.roleChange.kept": "{name} stays as it is now.",
   "team.validation.emailInvalid": "Enter a valid email address",
   "team.validation.emailMax": "Email must be at most 254 characters",
   "team.validation.pickRole": "Pick a role",
@@ -3318,6 +3444,10 @@ const en = {
   "feeding.plan.buckSupplement": "includes {kg} kg breeding-season supplement",
   "feeding.plan.fixedBadge": "Fixed by farm",
   "feeding.plan.belowNeed": "Fixed amount gives {pct}% of the dry-matter need — check the ration",
+  // feeding-fu-04: the same warning to whoever cannot change the ration
+  // (no feeding.rations: the feed crew).
+  "feeding.plan.belowNeedCrew":
+    "Fixed amount gives {pct}% of the dry-matter need — tell the farm manager",
   "feeding.plan.creepRamp": "follows the age ramp",
   "feeding.plan.recordedLine": "Recorded {dispensed} / {daily} kg",
   "feeding.plan.recordedAllocation": "Shared allocation recorded {dispensed} / {daily} kg",
@@ -4029,6 +4159,8 @@ const en = {
   "health.round.progress": "{covered} of {total} targets covered · {excluded} excluded · {remaining} component doses remaining",
   "health.round.component": "Component being recorded",
   "health.round.pickComponent": "Select a required component",
+  // hfu-09: a round asking both halves of a combined vial (ET + TT).
+  "health.round.combinedHint": "One vial of {label} gives both: choose it to record both at once.",
   "health.round.snapshot": "Declared on {date}",
   "health.round.coverage": "Recorded components",
   "health.round.exclusion": "Exclusion reason",

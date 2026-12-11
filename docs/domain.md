@@ -549,6 +549,81 @@ vaccination or deworming duty chooses it.
 - Key records (bucket moves, health events, feeding, weights, breedings, kiddings,
   transactions) carry `created_by_id` for attribution.
 
+### Voiding a wrong health record
+
+A health record is append-only: a wrong one is voided
+(`POST /api/health/events/{event_id}/void`, hfu-09), never edited or deleted. The record
+keeps its row with `voided_at`, `voided_by_id` and `void_reason`; the health log, the
+animal's health list and their counts keep showing it, struck through. Every dose,
+withdrawal, schedule, round and chronology reader ignores it (`live_health_event`;
+`tests/test_health_void_readers.py` checks each statement that reads health records).
+`entry_id` names the first record of the submission each record was entered with, so a
+whole pen entry can be voided at once.
+
+- **Who.** `health.manage`, and then the farm owner (any record, any day) or the record's
+  creator on the farm day it was entered, for a record with no withdrawal through today
+  and no suspected scheduled disease. A withdrawal through today or later needs
+  `lift_withdrawal_acknowledged`. A replay of the same `Idempotency-Key` returns the first
+  answer. `POST /void-preview` runs the void and rolls it back: the dialog shows exactly
+  what the void will do.
+- **Which programmes a record is a dose of** (`record_programme_names`, the one definition
+  the schedule page, the void, its catch-up and the quarantine sets share). A record linked
+  to a schedule programme counts for it and for every schedule programme its product or
+  target names: the quarantine's day-20 "Enterotoxaemia (ET) + Tetanus (TT)" record, linked
+  to ET, is the yearly Tetanus dose too, and a TT-linked "ET + TT" is an ET dose. A record
+  linked to the pre-kidding ET + TT course counts for that course only (Q4). A record
+  linked to none counts for every programme its text names. The per-animal schedule page
+  reads these doses (`load_dose_evidence`), so it shows TT given for a bought goat's
+  day-20 dose. The quarantine protocol is read the same way: its duties give deworming,
+  PPR, ET, TT, Goat Pox and FMD (`QUARANTINE_PROTOCOL_PROGRAMMES`).
+- **Rounds.** Coverage citing a voided record is removed; so is an open round's credit of a
+  live dose that a voided record primed (a pen entered twice, the older copy voided: the
+  newer copy may now be a lone dose past its booster date), re-checked by the round's own
+  rule. An open round then re-credits the goat by its own rule and from a live same-day twin
+  of the voided record (a duplicate entry): for the round's own dose however that twin was
+  typed; for a dose it credited from before she joined, when its own rule, counting the twin
+  as that dose, still admits it (so a pen entered twice as "PPR" and as "PPR + Goat Pox" stays
+  covered, while a copy left as a lone dose past its booster date is asked again).
+  A DONE or VERIFIED round stays closed, as history.
+- **Asking again.** For each active goat and each programme (or vaccine on no programme)
+  the voided records gave, in this order: a programme that never repeats (the pre-kidding
+  course, the anti-coccidial drench) or a vaccine on no programme (Rabies) is covered by a
+  live same-day twin, else reported; an open round or a pending quarantine duty of her
+  batch that will dose her asks it (nothing more); her schedule shows its first dose not
+  due yet: reported (age); she does not owe it: nothing; else she owes it. A goat a round
+  excluded for that vaccine (the vet's hold), a quarantine arrival whose batch schedule
+  never gives it (HS, CCPP: not before the release unless the vet says so), and any
+  deworming are reported, never asked. Otherwise, with ask-again ticked, she goes on a
+  herd-level catch-up round due today (`health_record_void_catch_up_round`, "Catch-up
+  after a voided record"), one per distinct set of what its goats owe, at most 1,000 goats
+  each; with it unticked she is reported. Every report names its reason (`unasked`).
+- **The two rules and the anchor.** "Owes it" is decided by one function
+  (`catch_up_pair_standing`) the void decides with and the catch-up credits with. By her
+  own schedule (the schedule rule): the schedule row is overdue, unknown, or due today or
+  earlier. A dose a CLOSED herd round lost (and no open round lost) is also judged as that
+  round judged her on the day it took her in (the herd rule, anchored on that day, stored
+  in the catch-up's `herd_anchors`): owed when that round would not have counted any of her
+  live doses then nor any she had since, or her schedule asks it. The catch-up credits a
+  goat by exactly her rule and anchor, so a right dose recorded after the void, with its
+  true earlier date and however it is typed, closes her ask exactly when it would have
+  stopped the void from asking. The one exception: a vet-set next-due date on her latest
+  dose can make a dose recorded later turn the programme due.
+- **Combined vial.** A round asking both ET and TT (in practice a void's catch-up) takes
+  "Enterotoxaemia (ET) + Tetanus (TT)" as one pen review and one record, linked to ET,
+  which covers both. ET + HS stay two separate records.
+- **ET vet checks.** A pending vet check about two close ET doses, one of which no longer
+  stands, is closed (skipped by the voiding user, "One of the two ET doses this check
+  names was voided"), and the goat's pending pre-kidding duties' ET clause is refreshed.
+- **Withdrawal, restriction, ledger.** The sale and cull guards and the dashboard stop
+  seeing a voided withdrawal. A voided suspicion's movement restriction and its PLACED
+  action stay until cleared (`POST /api/health/restrictions/{id}/clear`); for the
+  breeding hold that episode dates from when it was keyed in. The entry's expense is
+  voided and re-booked for its live records when they still add up to it; otherwise it is
+  left as booked (`ledger_adjusted` false).
+- **Downgrade.** The older release has no void: the downgrade deletes the voided records
+  (except a voided suspicion an immutable restriction action cites), skips pending void
+  catch-up rounds, and loses the void reasons and entry grouping.
+
 ## Young-stock course
 
 The seeded vaccine templates carry each programme's first-dose age and booster

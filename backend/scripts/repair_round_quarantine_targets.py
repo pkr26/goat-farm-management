@@ -195,6 +195,7 @@ from app.models import (  # noqa: E402
     TaskStatus,
     User,
     VaccineTemplate,
+    live_health_event,
 )
 from app.services.cadence import (  # noqa: E402
     _CALENDAR_ROUNDS,
@@ -707,6 +708,8 @@ async def _validly_dosed(
                 HealthEvent.schedule_template_id == programme.template_id,
                 HealthEvent.animal_id.in_(sorted(set(animal_ids))),
                 HealthEvent.date <= day,
+                # hfu-09: a voided record is no dose.
+                live_health_event(),
             )
             .order_by(HealthEvent.animal_id, HealthEvent.date, HealthEvent.id)
         )
@@ -872,6 +875,7 @@ async def _credit_doses_since_due(
                     HealthEvent.schedule_template_id == template_id,
                     HealthEvent.animal_id.in_(owing),
                     HealthEvent.date <= day,
+                    live_health_event(),
                 )
                 .order_by(HealthEvent.animal_id, HealthEvent.date, HealthEvent.id)
             )
@@ -1046,6 +1050,7 @@ async def _credited_dose_days(
         .join(HealthEvent, HealthEvent.id == HealthRoundCoverage.health_event_id)
         .where(
             HealthRoundCoverage.task_id == task_id,
+            live_health_event(),
             HealthRoundCoverage.animal_id.in_(sorted({animal_id for animal_id, _ in wanted})),
         )
     )

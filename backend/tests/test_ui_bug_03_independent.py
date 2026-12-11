@@ -381,7 +381,11 @@ async def test_a_manager_the_owner_gave_money_rights_books_the_expense(
         await _restock(client, manager, bran, {"qty_kg": 20, "price_per_kg": 18})
     ).status_code == 403
     role = await _team_role(client, owner, "MANAGER")
-    granted = await _put_role(client, owner, role, [*role["permissions"], "finance.manage"])
+    # The owner gives money rights: since ui-bug-01 the Farm Manager holds no
+    # finance.view, and finance.manage needs it.
+    granted = await _put_role(
+        client, owner, role, [*role["permissions"], "finance.view", "finance.manage"]
+    )
     assert granted.status_code == 200, granted.text
 
     priced = await _restock(client, manager, bran, {"qty_kg": 20, "price_per_kg": 18})

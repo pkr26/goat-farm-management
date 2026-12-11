@@ -1,5 +1,7 @@
 """Pydantic schemas for the team module (workers, roles, permissions)."""
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
 from .auth import MAX_EMAIL_LENGTH, EmailMixin, PasswordString
@@ -119,8 +121,37 @@ class PermissionGroupOut(BaseModel):
     codes: list[str]
 
 
+# What a role-change notice asks (models.core.ROLE_CHANGE_NOTICE_KINDS).
+RoleChangeNoticeKind = Literal["manager_plan_and_money"]
+
+
+class RoleChangeNoticeOut(BaseModel):
+    """A permission change a data migration made to one of the farm's roles.
+
+    Shown to the farm owner on the Team page (for example "Farm Manager no
+    longer sees Plan or Money", ui-bug-01) until the owner answers it: Keep
+    as is (``POST /api/team/role-changes/{notice_id}/dismiss``), Give back
+    (``PUT /api/team/roles/{role_id}`` re-adding ``missing_permissions``), or
+    the owner's own save of the role. The state lives in role_preset_changes.
+    """
+
+    notice_id: int
+    role_id: int
+    kind: RoleChangeNoticeKind
+    # What the migration removed.
+    removed_permissions: list[str]
+    # What the role still lacks of it (catalog order); never empty.
+    missing_permissions: list[str]
+    # The description to save with a Give back, so the role card stays true
+    # once the permissions are back (the role's own text when the owner
+    # wrote one; null when it has none).
+    give_back_description: str | None
+
+
 class TeamOut(BaseModel):
     memberships: list[MembershipOut]
     roles: list[RoleOut]
     permission_groups: list[PermissionGroupOut]
     permission_labels: dict[str, str]
+    # Owner only; always [] for anyone else.
+    role_changes: list[RoleChangeNoticeOut] = Field(default_factory=list)

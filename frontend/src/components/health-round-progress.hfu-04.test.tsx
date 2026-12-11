@@ -444,7 +444,7 @@ describe("component names, the explainer and Start (hfu-04)", () => {
     expect(screen.queryByRole("option", { name: ET })).not.toBeInTheDocument();
     const user = userEvent.setup();
     await user.selectOptions(screen.getByRole("combobox", { name: te["health.round.component"] ?? "" }), option);
-    expect(onComponentChange).toHaveBeenCalledWith(ET);
+    expect(onComponentChange).toHaveBeenCalledWith(ET, ET);
     expect(screen.getByText(`${te["health.round.coverage"]}: ${te["taskGen.programme.hs"]}`)).toBeInTheDocument();
     expect(screen.getByTestId("round-target-earlier-5")).toHaveTextContent(
       fill(te["health.round.coveredEarlier"] ?? "", { components: te["taskGen.programme.hs"] ?? "" }));

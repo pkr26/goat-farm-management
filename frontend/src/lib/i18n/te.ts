@@ -363,7 +363,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "feeding.ration.scopeAmountClass":
     "ఇక్కడ పాలిచ్చే, చివరి దశ చూడి మేకలకు ఇది మారదు: వాటికి వాటి సొంత దొడ్డి మోతాదు ({pens}) ఇస్తారు; అది ఆ దొడ్డి రోజువారీ మేతలోనే మారుతుంది.",
   "feeding.ration.statusAutomatic":
-    "ఇప్పుడు ఆటోమేటిక్: ఈ దొడ్డికి ఉన్న మామూలు మోతాదు, పొడి పదార్థం లెక్కతో. ఇక్కడ బరువు తూచిన పెద్ద మేక గానీ పాలు మానిన పిల్ల గానీ ఇంకా లేదు.",
+    "ఇప్పుడు ఆటోమేటిక్: ఈ దొడ్డికి ఉన్న మామూలు మోతాదు, పొడి పదార్థం లెక్కతో. ఇక్కడ 60 రోజులు నిండిన ఏ మేకకూ ఇంకా బరువు తూచలేదు.",
   "feeding.ration.statusAutomaticWeighed":
     "ఇప్పుడు ఆటోమేటిక్, పొడి పదార్థం లెక్కతో: బరువు చూసిన మేకల వరుసలకు వాటి సగటు బరువు ప్రకారం, మిగతా వరుసలకు ఈ దొడ్డి మామూలు మోతాదు.",
   "feeding.ration.statusFixed": "ఇప్పుడు ఫారం నిర్ణయించిన మోతాదు: మేకకు {kg} కిలో ({date} నుండి).",
@@ -412,7 +412,16 @@ const te: Partial<Record<MessageKey, string>> = {
   "feeding.dispense.acidifierAck": "ఇది నిజంగానే {bucket} దొడ్డికి పెట్టాం: అయినా నమోదు చేయండి.",
   "feeding.dispense.acidifierAckRequired": "ఈ మేత నమోదు చేయాలంటే నిర్ధారణ పెట్టెను టిక్ చేయండి.",
   // ---------- మేత నమోదు: ప్రణాళిక కంటే ఎక్కువ, రద్దు, సవరణ (ui-bug-04) ----------
-  "feeding.overPlan.confirm": "ఇది ప్రణాళిక ({plan} కిలోలు) కంటే ఎక్కువ. {qty} కిలోలు నమోదు చేయాలా?",
+  "feeding.overPlan.confirm":
+    "ఈ షిఫ్ట్ ప్రణాళికలో {plan} కిలోలు మాత్రమే మిగిలాయి. {qty} కిలోలు నమోదు చేయాలా?",
+  "feeding.overPlan.confirmDone":
+    "ఈ షిఫ్ట్ ప్రణాళిక మొత్తం ఇప్పటికే నమోదైంది. ఇంకా {qty} కిలోలు నమోదు చేయాలా?",
+  "feeding.overPlan.notRecorded":
+    "నమోదు కాలేదు: ఈ షిఫ్ట్ ప్రణాళికలో {plan} కిలోలు మాత్రమే మిగిలాయి. నిజంగానే {qty} కిలోలు పెట్టి ఉంటే, మళ్లీ నమోదు చేసి ‘అవును’ నొక్కండి.",
+  "feeding.overPlan.notRecordedDone":
+    "నమోదు కాలేదు: ఈ షిఫ్ట్ ప్రణాళిక మొత్తం ఇప్పటికే నమోదైంది. నిజంగానే ఇంకా {qty} కిలోలు పెట్టి ఉంటే, మళ్లీ నమోదు చేసి ‘అవును’ నొక్కండి.",
+  "feeding.dispense.notRecordedFarmChanged":
+    "నమోదు కాలేదు: {entry}. ఇది సేవ్ అయ్యేలోపే ఫారం మారింది (లేదా మీరు సైన్ అవుట్ అయ్యారు). ఆ ఫారం మళ్లీ తెరిచి అక్కడ నమోదు చేయండి.",
   "feeding.overPlan.yes": "అవును, {qty} కిలోలు నమోదు చేయండి",
   "feeding.overPlan.change": "పరిమాణం మార్చండి",
   "feeding.entry.undo": "రద్దు చేయి",
@@ -436,6 +445,35 @@ const te: Partial<Record<MessageKey, string>> = {
     "ఈ నమోదు రద్దవుతుంది, దాని మేత నిల్వకు తిరిగి చేరుతుంది; కింద మీరు రాసినది అదే తేదీకి నమోదవుతుంది.",
   "feeding.correct.onlyCancel": "వేరే మేత ఏమీ పెట్టలేదు — రద్దు మాత్రమే చేయండి",
   "feeding.correct.submit": "సవరణ సేవ్ చేయండి",
+  // feeding-fu-04: a correction's own words (feeding/save-messages.ts); they
+  // never tell the reader to record a new entry.
+  "feeding.correct.overPlanConfirm":
+    "ఈ నమోదును లెక్కలోకి తీసుకోకుండా, ఈ షిఫ్ట్ ప్రణాళికలో {plan} కిలోలు మాత్రమే మిగిలాయి. దీన్ని {qty} కిలోలుగా సరిచేయాలా?",
+  "feeding.correct.overPlanConfirmDone":
+    "ఈ నమోదును లెక్కలోకి తీసుకోకుండానే ఈ షిఫ్ట్ ప్రణాళిక మొత్తం ఇప్పటికే నమోదైంది. దీన్ని {qty} కిలోలుగా సరిచేయాలా?",
+  "feeding.correct.overPlanYes": "అవును, {qty} కిలోలుగా సరిచేయండి",
+  "feeding.correct.notSavedOverPlan":
+    "సవరణ సేవ్ కాలేదు: {entry} ముందు ఉన్నట్టే నమోదై ఉంది. దాన్ని లెక్కలోకి తీసుకోకుండా, ఈ షిఫ్ట్ ప్రణాళికలో {plan} కిలోలు మాత్రమే మిగిలాయి. దానికి బదులు నిజంగా {qty} కిలోలు పెట్టి ఉంటే, ఆ నమోదు దగ్గర మళ్లీ ‘సరిచేయి’ నొక్కి ‘అవును’ నొక్కండి.",
+  "feeding.correct.notSavedOverPlanDone":
+    "సవరణ సేవ్ కాలేదు: {entry} ముందు ఉన్నట్టే నమోదై ఉంది. దాన్ని లెక్కలోకి తీసుకోకుండానే ఈ షిఫ్ట్ ప్రణాళిక మొత్తం ఇప్పటికే నమోదైంది. దానికి బదులు నిజంగా {qty} కిలోలు పెట్టి ఉంటే, ఆ నమోదు దగ్గర మళ్లీ ‘సరిచేయి’ నొక్కి ‘అవును’ నొక్కండి.",
+  "feeding.correct.notSavedFarmChanged":
+    "సవరణ సేవ్ కాలేదు: {entry} ముందు ఉన్నట్టే నమోదై ఉంది. సవరణ సేవ్ అయ్యేలోపే ఫారం మారింది (లేదా మీరు సైన్ అవుట్ అయ్యారు). ఆ ఫారం మళ్లీ తెరిచి అక్కడ ఈ నమోదును సరిచేయండి.",
+  "feeding.correct.acidifierAck": "ఇది నిజంగానే {bucket} దొడ్డికి పెట్టాం: అయినా సవరణ సేవ్ చేయండి.",
+  "feeding.correct.acidifierAckRequired": "ఈ సవరణ సేవ్ చేయాలంటే నిర్ధారణ పెట్టెను టిక్ చేయండి.",
+  "feeding.correct.notSavedRefused":
+    "సవరణ సేవ్ కాలేదు: {entry} ముందు ఉన్నట్టే నమోదై ఉంది. {reason} సరిచేయాలంటే, ఆ నమోదు దగ్గర మళ్లీ ‘సరిచేయి’ నొక్కండి.",
+  "feeding.correct.notSavedRefusedInDialog":
+    "సవరణ సేవ్ కాలేదు: {entry} ముందు ఉన్నట్టే నమోదై ఉంది. {reason}",
+  "feeding.correct.notSavedAcidifier":
+    "సవరణ సేవ్ కాలేదు: {entry} ముందు ఉన్నట్టే నమోదై ఉంది. కొత్త మేతలో అమ్మోనియం క్లోరైడ్ ఉంది, {bucket} దొడ్డిలో చూడి మేకలు లేదా పాలిచ్చే మేకలు ఉండొచ్చు. నిజంగానే అదే పెట్టి ఉంటే, ఆ నమోదు దగ్గర మళ్లీ ‘సరిచేయి’ నొక్కి నిర్ధారణ పెట్టెను టిక్ చేయండి.",
+  "feeding.correct.notSavedAcidifierInDialog":
+    "సవరణ సేవ్ కాలేదు: {entry} ముందు ఉన్నట్టే నమోదై ఉంది. కొత్త మేతలో అమ్మోనియం క్లోరైడ్ ఉంది, {bucket} దొడ్డిలో చూడి మేకలు లేదా పాలిచ్చే మేకలు ఉండొచ్చు. నిజంగానే అదే పెట్టి ఉంటే, కింద నిర్ధారణ పెట్టెను టిక్ చేసి ‘సవరణ సేవ్ చేయండి’ నొక్కండి.",
+  "feeding.correct.maybeNotSaved":
+    "సవరణ సేవ్ అయ్యిందో లేదో తెలియలేదు: {entry}. మేత నమోదులు చూడండి: అది ఇప్పటికీ ముందు ఉన్నట్టే ఉంటే, దాని దగ్గర మళ్లీ ‘సరిచేయి’ నొక్కండి.",
+  "feeding.correct.maybeNotSavedInDialog":
+    "సవరణ సేవ్ అయ్యిందో లేదో తెలియలేదు: {entry}. ‘సవరణ సేవ్ చేయండి’ మళ్లీ నొక్కండి: ఇది ఇప్పటికే సేవ్ అయి ఉంటే, రెండోసారి సేవ్ కాదు.",
+  "feeding.correct.alreadyCancelled":
+    "ఈ సవరణతో ఏమీ మారలేదు: {entry} ఇప్పటికే రద్దయింది — మీరు ఇంతకు ముందు చేసిన సవరణ సేవ్ అయి ఉండొచ్చు. ఇప్పుడు ఏమి నమోదై ఉందో మేత నమోదుల్లో చూడండి.",
 
   // ---------- login ----------
   "login.totpPrompt":
@@ -540,6 +578,10 @@ const te: Partial<Record<MessageKey, string>> = {
     "బూస్టర్ టీకా రౌండ్ ({month} {year}): {components} — లిస్టులో ఉన్న మేకలకు మాత్రమే (వాటికి రెండో డోసు సమయం వచ్చింది; ఈ మధ్యే మొదటి డోసు పడిన మేకలకు ఇంకా సమయం రాలేదు)",
   "taskGen.quarantine_release_catch_up_round":
     "క్వారంటైన్ తర్వాత మిగిలిన టీకా (బ్యాచ్ #{batch_id}): {components} — బ్యాచ్ క్వారంటైన్‌లో ఉన్నప్పుడు మందకు ఈ టీకా వేశారు; లిస్టులోని మేకలకు మాత్రమే",
+  // hfu-09: issued by a voided health record for the vaccines its animals
+  // now owe; lists those animals only.
+  "taskGen.health_record_void_catch_up_round":
+    "రద్దయిన నమోదు తర్వాత మిగిలిన టీకా: {components} — లిస్టులోని మేకలకు మాత్రమే",
   "taskGen.deworming_round":
     "నులిపురుగుల మందు రౌండ్ ({month} {year}) — పెద్ద మేకలు; 1–6 నెలల పిల్లలకు ప్రతి 3 నెలలకు",
   "taskGen.hoof_trimming_round":
@@ -599,6 +641,13 @@ const te: Partial<Record<MessageKey, string>> = {
   "taskGen.programme.hs": "గొంతువాపు (HS)",
   "taskGen.programme.ccpp": "CCPP",
   "taskGen.programme.deworming": "నులిపురుగుల మందు",
+  // hfu-09: every seeded programme has a label (a void can name any of them).
+  "taskGen.programme.tt": "ధనుర్వాతం (TT)",
+  "taskGen.programme.pre_kidding": "ప్రసూతికి ముందు ET+TT టీకా",
+  "taskGen.programme.black_quarter": "జబ్బవాపు (బ్లాక్ క్వార్టర్)",
+  "taskGen.programme.johnes": "జోన్స్ వ్యాధి",
+  "taskGen.programme.anthrax": "దొమ్మ రోగం (ఆంత్రాక్స్)",
+  "taskGen.programme.anti_coccidial": "కాక్సిడియోసిస్ నివారణ మందు (డ్రెంచ్)",
 
   // ---------- auth (login / register / brand panel) ----------
   "auth.welcomeBack": "తిరిగి స్వాగతం",
@@ -931,6 +980,42 @@ const te: Partial<Record<MessageKey, string>> = {
   "health.table.nextDue": "తదుపరి గడువు",
   "health.table.notes": "గమనికలు",
   "health.table.traceability": "గుర్తింపు & నిలిపివేతలు",
+  // hfu-09: voiding a wrong health record (never edited or deleted).
+  "health.table.actions": "చర్యలు",
+  "health.void.action": "నమోదు రద్దు చేయండి",
+  "health.void.title": "ఈ ఆరోగ్య నమోదును రద్దు చేయండి",
+  "health.void.reasonLabel": "ఈ నమోదు ఎందుకు తప్పు?",
+  "health.void.reasonRequired": "ఈ నమోదు ఎందుకు తప్పో రాయండి.",
+  "health.void.scopeLegend": "ఏది రద్దు చేయాలి?",
+  "health.void.scopeEvent": "{tag} మాత్రమే",
+  "health.void.scopeEntry": "మొత్తం నమోదు ({count} మేకలు)",
+  "health.void.askAgain": "{component} ను మళ్లీ పనుల బోర్డులో అడగండి",
+  "health.void.askAgainHint":
+    "ఈ మేకకు అది అసలు అవసరం లేకపోతేనే టిక్ తీసేయండి (ఉదాహరణకు, నమోదు తప్పు మేకపై జరిగితే).",
+  "health.void.withdrawalConfirm":
+    "ఈ నమోదులో {date} వరకు మందు అవశేష కాలం ఉంది. దీన్ని రద్దు చేస్తే {tag} ను ఆ లోపే అమ్మవచ్చు. ఈ మందు {tag} కు ఇవ్వలేదని నేను నిర్ధారిస్తున్నాను.",
+  "health.void.withdrawalConfirmEntry":
+    "ఈ నమోదులో {date} వరకు మందు అవశేష కాలం ఉంది. దీన్ని రద్దు చేస్తే ఇందులోని {count} మేకలను ఆ లోపే అమ్మవచ్చు. ఈ మందు వాటికి ఇవ్వలేదని నేను నిర్ధారిస్తున్నాను.",
+  "health.void.restrictionStays":
+    "ఈ నమోదు పెట్టిన కదలిక నిషేధం క్లియర్ చేసే వరకు అలాగే ఉంటుంది.",
+  "health.void.voided": "రద్దయింది: {reason}",
+  "health.void.toast": "{count} మేకల నమోదు రద్దయింది.",
+  "health.void.toastOne": "1 మేక నమోదు రద్దయింది.",
+  "health.void.unasked":
+    "ఇప్పుడు {tag} కు {component} కోసం ఏ పని కూడా అడగడం లేదు. డోసు వేసినప్పుడు నమోదు చేయండి, లేదా పశువైద్యుడిని అడగండి.",
+  "health.void.unaskedQuarantine":
+    "{tag} క్వారంటైన్‌లో ఉన్నంత వరకు {component} కోసం ఏ పని కూడా అడగదు: ఇది బ్యాచ్ క్వారంటైన్ షెడ్యూల్‌లో లేదు. పశువైద్యుడు చెబితే తప్ప విడుదలకు ముందు వేయకండి.",
+  "health.void.unaskedAge":
+    "{tag} కు ఇంకా {component} కోసం ఏ పని కూడా అడగడం లేదు: దీనికి ఇంకా ఆ వయసు రాలేదు. ఎప్పుడు వేయాలో టీకా షెడ్యూల్‌లో చూడండి.",
+  "health.void.vetCheckClosed":
+    "{tag} కు దగ్గర దగ్గరగా రెండు ET మోతాదులు వేశారన్న పశువైద్యుడి తనిఖీ పనిని మూసివేశాం: వాటిలో ఒక నమోదు రద్దయింది.",
+  "health.void.catchUpCreated": "{components} కోసం ఒక క్యాచ్-అప్ రౌండ్ పనుల బోర్డులో ఉంది.",
+  "health.void.catchUpLink": "క్యాచ్-అప్ పనిని తెరవండి",
+  "health.void.ledgerUnchanged": "ఈ నమోదుతో రాసిన ఖర్చు మారలేదు.",
+  "health.void.voiding": "రద్దు చేస్తోంది…",
+  "health.void.keep": "అలాగే ఉంచండి",
+  "health.void.previewLoading": "ఈ రద్దుతో ఏమి మారుతుందో చూస్తోంది…",
+  "health.void.previewFailed": "ఈ రద్దుతో ఏమి మారుతుందో చూడలేకపోయాం. మళ్లీ ప్రయత్నించండి.",
 
   // ---------- planner ----------
   "planner.useMyHerd": "నా మందను వాడండి",
@@ -1742,6 +1827,14 @@ const te: Partial<Record<MessageKey, string>> = {
   "serverErrors.feedingVoidNotAllowed":
     "వేరే కార్మికుడి నమోదును గానీ, ముందు రోజుల నమోదును గానీ మేనేజర్ మాత్రమే రద్దు చేయగలరు.",
   "serverErrors.feedingAlreadyCancelled": "ఈ నమోదు ఇప్పటికే రద్దయింది.",
+  // hfu-09: a refused health-record void.
+  "serverErrors.withdrawalVoidAck":
+    "ఈ నమోదులో మందు అవశేష కాలం ఉంది. రద్దు చేయాలంటే నిర్ధారణను టిక్ చేయండి.",
+  "serverErrors.healthAlreadyVoided": "ఈ నమోదు ఇప్పటికే రద్దయింది.",
+  "serverErrors.healthVoidOwnerOnly": "ఈ నమోదును ఫారం యజమాని మాత్రమే రద్దు చేయగలరు.",
+  "serverErrors.roleChangeNoticeClosed":
+    "ఈ పాత్ర మార్పుపై ఇప్పటికే నిర్ణయం తీసుకున్నారు, లేదా అది ఇక వర్తించదు. పాత్ర ఇప్పుడు ఎలా ఉందో పేజీ చూపిస్తుంది.",
+  "serverErrors.roleChangeOwnerOnly": "ఈ పాత్ర మార్పుపై ఫారం యజమాని మాత్రమే నిర్ణయం తీసుకోగలరు.",
   "serverErrors.weighingNeedsWeights":
     "ముందు బరువులు నమోదు చేయండి: ప్రతి మేక పేజీ తెరిచి \"బరువు నమోదు చేయండి\" వాడండి. రౌండ్ చేయలేకపోతే, కారణం రాసి వదిలేయండి.",
   "serverErrors.lifecycleConflict": "ఈ చర్య ప్రస్తుత స్థితికి సరిపోదు — రిఫ్రెష్ చేసి మళ్లీ ప్రయత్నించండి.",
@@ -2995,6 +3088,19 @@ const te: Partial<Record<MessageKey, string>> = {
   "team.roles.retryCreate": "పాత్ర సృష్టి మళ్లీ ప్రయత్నించండి",
   "team.roles.save": "పాత్రను సేవ్ చేయండి",
   "team.roles.create": "పాత్రను సృష్టించండి",
+  "team.roleChange.title": "{name} పాత్రకు ఇక ప్లాన్, డబ్బు లెక్కలు కనిపించవు",
+  "team.roleChange.titlePlan": "{name} పాత్రకు ఇక ప్లాన్ పేజీలు కనిపించవు",
+  "team.roleChange.titleMoney": "{name} పాత్రకు ఇక డబ్బు లెక్కలు కనిపించవు",
+  "team.roleChange.body":
+    "ప్లానర్, సిమ్యులేషన్, ఆప్స్ సిమ్యులేషన్, ఆర్థికం పేజీలు ఇక ఈ పాత్ర మెనూలో ఉండవు. ఫారం ప్లాన్లు, డబ్బు లెక్కలు మీ దగ్గరే ఉంటాయి — ఈ పాత్ర పనికి నిజంగా అవసరమైతేనే తిరిగి ఇవ్వండి.",
+  "team.roleChange.bodyPlan":
+    "ప్లానర్, సిమ్యులేషన్, ఆప్స్ సిమ్యులేషన్ పేజీలు ఇక ఈ పాత్ర మెనూలో ఉండవు. ఫారం ప్లాన్లు మీ దగ్గరే ఉంటాయి — ఈ పాత్ర పనికి నిజంగా అవసరమైతేనే తిరిగి ఇవ్వండి.",
+  "team.roleChange.bodyMoney":
+    "ఆర్థికం పేజీ ఇక ఈ పాత్ర మెనూలో ఉండదు. ఫారం డబ్బు లెక్కలు మీ దగ్గరే ఉంటాయి — ఈ పాత్ర పనికి నిజంగా అవసరమైతేనే తిరిగి ఇవ్వండి.",
+  "team.roleChange.keep": "ఇలాగే ఉంచండి",
+  "team.roleChange.giveBack": "తిరిగి ఇవ్వండి",
+  "team.roleChange.givenBack": "{name} పాత్రకు ప్లాన్, డబ్బు లెక్కలు మళ్లీ కనిపిస్తాయి.",
+  "team.roleChange.kept": "{name} పాత్ర ఇప్పుడు ఉన్నట్టే ఉంటుంది.",
   "team.validation.emailInvalid": "సరైన ఇమెయిల్ చిరునామా నమోదు చేయండి",
   "team.validation.emailMax": "ఇమెయిల్ గరిష్ఠంగా 254 అక్షరాలు ఉండాలి",
   "team.validation.pickRole": "పాత్రను ఎంచుకోండి",
@@ -3163,6 +3269,8 @@ const te: Partial<Record<MessageKey, string>> = {
   "feeding.plan.fixedBadge": "ఫారం నిర్ణయించింది",
   "feeding.plan.belowNeed":
     "నిర్ణయించిన మోతాదు పొడి పదార్థం అవసరంలో {pct}% మాత్రమే — మేత సరిచూడండి",
+  "feeding.plan.belowNeedCrew":
+    "నిర్ణయించిన మోతాదు పొడి పదార్థం అవసరంలో {pct}% మాత్రమే — ఫారం మేనేజర్‌కు చెప్పండి",
   "feeding.plan.creepRamp": "వయసు ప్రకారం పెరుగుతుంది",
   "feeding.plan.recordedLine": "నమోదైంది {dispensed} / {daily} కి.గ్రా",
   "feeding.plan.recordedAllocation": "ఉమ్మడి కేటాయింపులో నమోదైంది {dispensed} / {daily} కి.గ్రా",
@@ -3833,6 +3941,9 @@ const te: Partial<Record<MessageKey, string>> = {
   "health.round.progress": "{total} మేకల్లో {covered} పూర్తి · {excluded} మినహాయింపు · ఇంకా {remaining} భాగ మోతాదులు మిగిలాయి",
   "health.round.component": "నమోదు చేస్తున్న భాగం",
   "health.round.pickComponent": "అవసరమైన భాగాన్ని ఎంచుకోండి",
+  // hfu-09: a round asking both halves of a combined vial (ET + TT).
+  "health.round.combinedHint":
+    "{label} ఒక్క టీకా రెండింటినీ ఇస్తుంది: రెండింటినీ ఒకేసారి నమోదు చేయడానికి దీన్ని ఎంచుకోండి.",
   "health.round.snapshot": "{date} న నమోదు చేయబడింది",
   "health.round.coverage": "నమోదైన భాగాలు",
   "health.round.exclusion": "మినహాయింపు కారణం",

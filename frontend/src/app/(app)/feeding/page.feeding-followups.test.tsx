@@ -556,12 +556,13 @@ describe("D. accurate scope and status copy", () => {
     const user = await renderPage();
     const dialog = await openRation(user, "Male kids");
     expect(dialog).toHaveTextContent("Fixes one daily amount for every animal in Male kids.");
-    // feeding-fu-02: the status names "adult or weaned" animals (none is
-    // weighed yet); nothing else in the dialog says "adult".
+    // feeding-fu-02: nothing outside the status says "adult". feeding-fu-04:
+    // the status names animals 60 days or older (the age the line's mean
+    // weight counts from), none of them weighed yet.
     const status = within(dialog).getByTestId("ration-status");
     expect(textOutside(dialog, status)).not.toMatch(/adult/i);
     expect(status).toHaveTextContent(
-      "Now automatic: the standard amount for this bucket, on a dry-matter basis. No weighed adult or weaned animal here yet.",
+      "Now automatic: the standard amount for this bucket, on a dry-matter basis. No animal 60 days or older has been weighed here yet.",
     );
   });
 

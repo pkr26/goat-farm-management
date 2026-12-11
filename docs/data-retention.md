@@ -51,8 +51,10 @@ Two settings now protect this history. Both are validated at boot:
   `ccpp_round`, `deworming_round`, `ppr_vaccination_round`, the young-stock course's
   `young_stock_first_dose_round` and `young_stock_booster_round`, and the
   `quarantine_release_catch_up_round` a purchase batch's release issues for the CCPP or
-  HS the herd had while the batch was in quarantine (`CADENCE_HERD_ROUND_KEYS` in
-  `cadence.py`). Health-round targets, coverage and attributed exclusions are deleted
+  HS the herd had while the batch was in quarantine, and the
+  `health_record_void_catch_up_round` a voided health record issues for the vaccines its
+  animals then owe (hfu-09) (`CADENCE_HERD_ROUND_KEYS` in `cadence.py`). A voided health
+  record itself is never deleted: it stays in the log with its reason. Health-round targets, coverage and attributed exclusions are deleted
   with their task by a foreign-key cascade. Keeping the round therefore also keeps the
   record of which animals were dosed or excluded, and why, for more than three years.
   That is long enough for a 3-yearly PPR programme if the farm's veterinarian adopts

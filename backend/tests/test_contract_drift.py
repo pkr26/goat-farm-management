@@ -242,9 +242,14 @@ def test_conftest_auto_key_hook_matches_the_spec_required_header_set() -> None:
             "/api/feeding/inventory-add",
             spec_path,
         )
-        return re.sub(
+        normalized = re.sub(
             r"^/api/feeding/records/\{record_id\}/void$",
             "/api/feeding/records-void",
+            normalized,
+        )
+        return re.sub(
+            r"^/api/health/events/\{event_id\}/void$",
+            "/api/health/events-void",
             normalized,
         )
 

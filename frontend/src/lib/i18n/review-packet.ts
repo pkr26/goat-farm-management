@@ -73,6 +73,10 @@ export const NATIVE_REVIEW_REFUSAL_KEYS: readonly MessageKey[] = [
   "serverErrors.illegalMoveNoneAllowed",
   "serverErrors.feedShortage",
   "serverErrors.ownerDeleteBlocked",
+  // hfu-09: a refused health-record void.
+  "serverErrors.withdrawalVoidAck",
+  "serverErrors.healthAlreadyVoided",
+  "serverErrors.healthVoidOwnerOnly",
 ];
 
 /** Keys outside the sections below that still need the native review. A
@@ -484,6 +488,53 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "animals.filter.searchAriaLabel",
   "animals.pageDescription",
   "animals.empty.noneActive",
+  // hfu-09: the column of the health log and the animal's health list that
+  // holds the Void record action.
+  "health.table.actions",
+  // ui-bug-01: the owner's Plan and Money notice on the Team page, its partial
+  // forms and its refusals (before te-fu-03's block, whose test pins the tail).
+  "team.roleChange.title",
+  "team.roleChange.titlePlan",
+  "team.roleChange.titleMoney",
+  "team.roleChange.body",
+  "team.roleChange.bodyPlan",
+  "team.roleChange.bodyMoney",
+  "team.roleChange.keep",
+  "team.roleChange.giveBack",
+  "team.roleChange.givenBack",
+  "team.roleChange.kept",
+  "serverErrors.roleChangeNoticeClosed",
+  "serverErrors.roleChangeOwnerOnly",
+  // feeding-fu-04: the over-plan question says how much of the shift's plan
+  // is left (feeding.overPlan.confirm, changed, is listed under ui-bug-04) or
+  // that the shift is recorded in full; the same question as a toast when the
+  // dialog was gone, and a save cut off by a farm switch or sign-out; the
+  // crew's fixed-ration warning beside the manager's (belowNeed, unchanged,
+  // listed for the pair). feeding.ration.statusAutomatic, changed, is listed
+  // under feeding-fu-02. Before te-fu-03's block, whose test pins the tail.
+  "feeding.overPlan.confirmDone",
+  "feeding.overPlan.notRecorded",
+  "feeding.overPlan.notRecordedDone",
+  "feeding.dispense.notRecordedFarmChanged",
+  "feeding.plan.belowNeed",
+  "feeding.plan.belowNeedCrew",
+  // feeding-fu-04: a correction's own words (feeding/save-messages.ts). Each
+  // says what the correction did, never "record it again".
+  "feeding.correct.overPlanConfirm",
+  "feeding.correct.overPlanConfirmDone",
+  "feeding.correct.overPlanYes",
+  "feeding.correct.notSavedOverPlan",
+  "feeding.correct.notSavedOverPlanDone",
+  "feeding.correct.notSavedFarmChanged",
+  "feeding.correct.acidifierAck",
+  "feeding.correct.acidifierAckRequired",
+  "feeding.correct.notSavedRefused",
+  "feeding.correct.notSavedRefusedInDialog",
+  "feeding.correct.notSavedAcidifier",
+  "feeding.correct.notSavedAcidifierInDialog",
+  "feeding.correct.maybeNotSaved",
+  "feeding.correct.maybeNotSavedInDialog",
+  "feeding.correct.alreadyCancelled",
   // te-fu-03: the SMS alert class for the kidding watch (a fourth name for
   // it), the range line under every paged list, the purchase review's finance
   // line, and the duty board's verify tab and button, whose word the cleaning
@@ -519,6 +570,7 @@ export interface ReviewFlag {
 }
 
 const NEW_HFU_02 = "New in hfu-02 (quarantine release joins open rounds); no native speaker has read it.";
+const NEW_HFU_09 = "New in hfu-09 (voiding a wrong health record); no native speaker has read it.";
 const NEW_HFU_04 = "New in hfu-04 (round cohort editor, double-dose marker); no native speaker has read it.";
 const CHANGED_HFU_04 = "Rewritten in hfu-04; no native speaker has read it.";
 const NEW_HFU_10 = "New in hfu-10 (pen treatments in sets); no native speaker has read it.";
@@ -709,6 +761,25 @@ const CHANGED_ANIMALS_FU_02 =
   "Changed in animals-fu-02: the Animals list's search box finds a goat by its tag or its name " +
   "(GET /api/animals matches both), so it no longer says 'by tag' alone. No native speaker has " +
   "read it.";
+const NEW_FEEDING_FU_04 =
+  "New in feeding-fu-04 (feeding page polish: the over-plan question, a save that did not go " +
+  "through, the crew's ration warning); no native speaker has read it.";
+const CHANGED_FEEDING_FU_04 = "Changed in feeding-fu-04; no native speaker has read it.";
+/** The rule every correction message keeps (feeding-fu-04). */
+const NEVER_RECORD_AGAIN =
+  "Rule: never 'record it again' (a new entry beside the old one would count the feed twice); " +
+  "the entry being corrected stays recorded until the correction saves.";
+
+const NEW_UI_BUG_01 =
+  "New in ui-bug-01 (the owner's one-time Team-page notice after the Farm Manager lost Plan " +
+  "(Planner, Simulation, Ops Simulation) and Money (Finance)); no native speaker has read it.";
+const UI_BUG_01_NAME =
+  "{name} is the role's stored name, often English ('Farm Manager'); check the sentence reads " +
+  "well with an English name before 'పాత్రకు'.";
+const UI_BUG_01_NAV =
+  "The page names must match the menu's own words (nav.planner, nav.simulation, " +
+  "nav.opsSimulation, nav.finance). 'మెనూ' is used here for the first time in the app: is it " +
+  "the word the owner uses for the side menu?";
 
 const FEED_REORDER_FU_01 =
   "Shown under a Buy feed duty the app closed by itself, on the Farm Manager's Completed " +
@@ -2462,6 +2533,358 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
     note:
       "Changed in te-fu-03 from 'తీసివేయబడింది' to the CULLED status label's word " +
       `(status.CULLED). ${CULLED_WORD}`,
+  },
+  // hfu-09: voiding a wrong health record, and the labels a void can name.
+  ...(
+    [
+      "health.table.actions",
+      "health.void.action",
+      "health.void.title",
+      "health.void.reasonLabel",
+      "health.void.reasonRequired",
+      "health.void.scopeLegend",
+      "health.void.scopeEvent",
+      "health.void.scopeEntry",
+      "health.void.askAgain",
+      "health.void.askAgainHint",
+      "health.void.withdrawalConfirm",
+      "health.void.withdrawalConfirmEntry",
+      "health.void.restrictionStays",
+      "health.void.voided",
+      "health.void.toast",
+      "health.void.toastOne",
+      "health.void.unasked",
+      "health.void.unaskedQuarantine",
+      "health.void.unaskedAge",
+      "health.void.vetCheckClosed",
+      "health.void.catchUpLink",
+      "health.void.ledgerUnchanged",
+      "health.void.voiding",
+      "health.void.keep",
+      "health.void.previewLoading",
+      "health.void.previewFailed",
+      "health.round.combinedHint",
+      "taskGen.programme.tt",
+      "taskGen.programme.pre_kidding",
+      "taskGen.programme.johnes",
+      "serverErrors.withdrawalVoidAck",
+      "serverErrors.healthAlreadyVoided",
+      "serverErrors.healthVoidOwnerOnly",
+    ] as const
+  ).map((key) => ({ key, note: NEW_HFU_09 })),
+  {
+    key: "health.void.catchUpCreated",
+    watch: "క్యాచ్-అప్ రౌండ్",
+    note:
+      `${NEW_HFU_09} This line calls the catch-up 'క్యాచ్-అప్ రౌండ్', while its duty title ` +
+      "(taskGen.health_record_void_catch_up_round) and the quarantine catch-up's say " +
+      "'మిగిలిన టీకా'. Choose one word for the crew and use it in both.",
+  },
+  {
+    key: "taskGen.health_record_void_catch_up_round",
+    watch: "మిగిలిన టీకా",
+    note:
+      `${NEW_HFU_09} The duty a void puts on the board for the vaccines its goats now owe; ` +
+      "compare the dialog's 'క్యాచ్-అప్ రౌండ్' (health.void.catchUpCreated).",
+  },
+  {
+    key: "taskGen.programme.black_quarter",
+    watch: "జబ్బవాపు",
+    note: `${NEW_HFU_09} Check that the crew knows Black Quarter as 'జబ్బవాపు'.`,
+  },
+  {
+    key: "taskGen.programme.anthrax",
+    watch: "దొమ్మ రోగం",
+    note: `${NEW_HFU_09} Check that the crew knows Anthrax as 'దొమ్మ రోగం'.`,
+  },
+  {
+    key: "taskGen.programme.anti_coccidial",
+    watch: "కాక్సిడియోసిస్",
+    note:
+      `${NEW_HFU_09} The anti-coccidial drench (amprolium for kids of 1-3 months): is ` +
+      "'కాక్సిడియోసిస్ నివారణ మందు' a word the crew uses, or do they name the drug?",
+  },
+  // ui-bug-01: the owner's Plan and Money notice on the Team page.
+  {
+    key: "team.roleChange.title",
+    watch: "ప్లాన్, డబ్బు లెక్కలు",
+    note:
+      `${NEW_UI_BUG_01} 'ప్లాన్, డబ్బు లెక్కలు' stands for the app's Plan and Money pages; ` +
+      `is it how the owner would say them? ${UI_BUG_01_NAME}`,
+  },
+  {
+    key: "team.roleChange.titlePlan",
+    watch: "ప్లాన్ పేజీలు",
+    note:
+      `${NEW_UI_BUG_01} Shown when a team admin already gave Money back and only Plan is ` +
+      `missing. ${UI_BUG_01_NAME}`,
+  },
+  {
+    key: "team.roleChange.titleMoney",
+    watch: "డబ్బు లెక్కలు",
+    note:
+      `${NEW_UI_BUG_01} Shown when a team admin already gave Plan back and only Money is ` +
+      `missing. ${UI_BUG_01_NAME}`,
+  },
+  ...(["team.roleChange.body", "team.roleChange.bodyPlan", "team.roleChange.bodyMoney"] as const).map(
+    (key) => ({ key, watch: "మెనూలో", note: `${NEW_UI_BUG_01} ${UI_BUG_01_NAV}` }),
+  ),
+  {
+    key: "team.roleChange.keep",
+    watch: "ఇలాగే ఉంచండి",
+    note: `${NEW_UI_BUG_01} The button that keeps the Farm Manager without Plan and Money.`,
+  },
+  {
+    key: "team.roleChange.giveBack",
+    note: `${NEW_UI_BUG_01} The button that gives Plan and Money back to the role.`,
+  },
+  {
+    key: "team.roleChange.givenBack",
+    watch: "మళ్లీ కనిపిస్తాయి",
+    note: `${NEW_UI_BUG_01} The confirmation after Give back. ${UI_BUG_01_NAME}`,
+  },
+  {
+    key: "team.roleChange.kept",
+    watch: "ఉన్నట్టే",
+    note: `${NEW_UI_BUG_01} The confirmation after Keep as is. ${UI_BUG_01_NAME}`,
+  },
+  {
+    key: "serverErrors.roleChangeNoticeClosed",
+    watch: "నిర్ణయం",
+    note:
+      `${NEW_UI_BUG_01} Shown when the notice was already answered in another tab. 'సూచన' ` +
+      "was avoided for 'notice' because the app already uses it for a suggestion; the " +
+      "sentence speaks of the decision (నిర్ణయం) instead.",
+  },
+  {
+    key: "serverErrors.roleChangeOwnerOnly",
+    note: `${NEW_UI_BUG_01} Shown to a team admin who is not the farm owner.`,
+  },
+  // ---- feeding-fu-04: feeding page polish ----
+  {
+    key: "feeding.overPlan.confirm",
+    watch: "మాత్రమే మిగిలాయి",
+    note:
+      `${CHANGED_FEEDING_FU_04} It said 'ఇది ప్రణాళిక ({plan} కిలోలు) కంటే ఎక్కువ' (more than ` +
+      "the plan), but {plan} is what the shift's plan still asks for after the entries already " +
+      "recorded, not the whole shift. The feeder must take from it 'only this much of this " +
+      "shift is left to feed; are you sure you gave more?'. 'మిగిలాయి' agrees with the plural " +
+      "'కిలోలు'. 'షిఫ్ట్' is the feeding page's word for a feeding round, morning, afternoon or " +
+      "night (feeding.log.col.shift). For a new entry only: the Correct dialog asks " +
+      "feeding.correct.overPlanConfirm.",
+  },
+  {
+    key: "feeding.overPlan.confirmDone",
+    watch: "మొత్తం ఇప్పటికే నమోదైంది",
+    note:
+      `${NEW_FEEDING_FU_04} Shown in place of feeding.overPlan.confirm when nothing of the ` +
+      "shift's plan is left: the whole shift is already recorded and {qty} kg would be extra. " +
+      "The feeder must take from it 'this shift is already fed in full; record this much more " +
+      "only if it was really given'. 'నమోదైంది' agrees with ప్రణాళిక (the plan), not with కిలోలు.",
+  },
+  {
+    key: "feeding.overPlan.notRecorded",
+    watch: "నమోదు కాలేదు",
+    note:
+      `${NEW_FEEDING_FU_04} A toast in place of feeding.overPlan.confirm when the feeder ` +
+      "closed the dialog (or left the page) before the question was asked or answered: nothing " +
+      "was recorded. The feeder must take from it 'this was NOT saved; if you really gave this " +
+      "much, enter it again and press Yes', never 'it was saved'. 'నమోదు కాలేదు', 'నిజంగానే … " +
+      "పెట్టి ఉంటే' and 'మళ్లీ నమోదు చేసి' follow serverErrors.acidifierForDoes; ‘అవును’ names " +
+      "the question's Yes button (feeding.overPlan.yes). For a new entry only: a correction's " +
+      "toast is feeding.correct.notSavedOverPlan.",
+  },
+  {
+    key: "feeding.overPlan.notRecordedDone",
+    watch: "మొత్తం ఇప్పటికే నమోదైంది",
+    note:
+      `${NEW_FEEDING_FU_04} The toast form of feeding.overPlan.confirmDone (the whole shift ` +
+      "is already recorded), shown like feeding.overPlan.notRecorded. The feeder must take from " +
+      "it 'this extra feed was NOT saved; enter it again and press Yes only if it was really " +
+      "given'. Decide it with feeding.overPlan.confirmDone and feeding.overPlan.notRecorded.",
+  },
+  {
+    key: "feeding.dispense.notRecordedFarmChanged",
+    watch: "ఫారం మారింది",
+    note:
+      `${NEW_FEEDING_FU_04} A toast when the farm was switched (or the person signed out) ` +
+      "in the few seconds a save spends checking today's plan: the entry was not sent to any " +
+      "farm. {entry} is the entry as typed (feeding.entry.summary). The feeder must take from " +
+      "it 'this feed was NOT saved; go back to that farm in the app and enter it there', never " +
+      "'it was saved'. 'ఫారం మారింది' means the app's selected farm changed, as in " +
+      "worker.dutyDiscarded; 'ఆ ఫారం మళ్లీ తెరిచి' means open that farm again in the app, not " +
+      "walk back to the farm. 'సైన్ అవుట్' follows farmSelect.signOut.",
+  },
+  {
+    key: "feeding.plan.belowNeed",
+    watch: "మేత సరిచూడండి",
+    note:
+      "Unchanged; listed beside feeding.plan.belowNeedCrew (feeding-fu-04). Only those who can " +
+      "change a pen's ration (the owner, the Farm Manager) read this one now; the feed crew " +
+      "reads feeding.plan.belowNeedCrew. Read the two together.",
+  },
+  {
+    key: "feeding.plan.belowNeedCrew",
+    watch: "ఫారం మేనేజర్‌కు చెప్పండి",
+    note:
+      `${NEW_FEEDING_FU_04} The feed crew's form of feeding.plan.belowNeed, under a plan line ` +
+      "whose amount the farm fixed below what the animals need: the crew cannot change the " +
+      "ration, so the warning sends them to the farm manager. The feeder must take from it " +
+      "'this pen's fixed amount is short; tell the farm manager', never 'give more on your " +
+      "own'.",
+  },
+  {
+    key: "feeding.ration.statusAutomatic",
+    watch: "60 రోజులు నిండిన",
+    note:
+      `${CHANGED_FEEDING_FU_04} It said no weighed adult or weaned kid was here; the plan's ` +
+      "mean weight counts only animals 60 days or older, so a kid weighed but moved into its " +
+      "pen before day 60 does not count. '60 రోజులు నిండిన' (60 days complete) must read as 'at " +
+      "least 60 days old', and 'ఏ మేకకూ … బరువు తూచలేదు' as 'none of them has been weighed yet'.",
+  },
+  // ---- feeding-fu-04: a correction's own words ----
+  {
+    key: "feeding.correct.overPlanConfirm",
+    watch: "కిలోలుగా సరిచేయాలా",
+    note:
+      `${NEW_FEEDING_FU_04} The Correct entry dialog's over-plan question. {plan} leaves the ` +
+      "entry being corrected out of the shift's total, as the check does ('లెక్కలోకి " +
+      "తీసుకోకుండా'). The manager must take from it 'without this entry, only this much of the " +
+      "shift is left; change this entry to {qty} kg?', not a new entry. " +
+      `${NEVER_RECORD_AGAIN} 'సరిచేయాలా' follows feeding.correct.title.`,
+  },
+  {
+    key: "feeding.correct.overPlanConfirmDone",
+    watch: "లెక్కలోకి తీసుకోకుండానే",
+    note:
+      `${NEW_FEEDING_FU_04} The correction's form of feeding.overPlan.confirmDone, when the ` +
+      "rest of the shift is already recorded by other entries. A correction replaces its " +
+      "entry, so the question is about the corrected amount, never about kg MORE: it must not " +
+      `say 'ఇంకా {qty} కిలోలు'. ${NEVER_RECORD_AGAIN}`,
+  },
+  {
+    key: "feeding.correct.overPlanYes",
+    watch: "కిలోలుగా సరిచేయండి",
+    note:
+      `${NEW_FEEDING_FU_04} The Yes button of the correction's over-plan question: it saves ` +
+      `the correction (the entry is replaced), not a new entry. ${NEVER_RECORD_AGAIN}`,
+  },
+  {
+    key: "feeding.correct.notSavedOverPlan",
+    watch: "‘సరిచేయి’ నొక్కి ‘అవును’",
+    note:
+      `${NEW_FEEDING_FU_04} A toast when the Correct entry dialog was closed (or the page left) ` +
+      "before its over-plan question was asked or answered. {entry} is the entry being " +
+      "corrected; it stays recorded as it was. The reader must take from it 'the correction " +
+      "was NOT saved; the old entry is still there; if this amount was really fed instead, " +
+      `press Correct on that entry again and choose Yes'. ${NEVER_RECORD_AGAIN} ‘సరిచేయి’ ` +
+      "names the entry's Correct button (feeding.entry.correct) and ‘అవును’ the question's Yes. " +
+      "'దానికి బదులు' (instead of it) says the amount replaces the entry.",
+  },
+  {
+    key: "feeding.correct.notSavedOverPlanDone",
+    watch: "మొత్తం ఇప్పటికే నమోదైంది",
+    note:
+      `${NEW_FEEDING_FU_04} The toast form of feeding.correct.overPlanConfirmDone, shown like ` +
+      "feeding.correct.notSavedOverPlan when the rest of the shift is already recorded by " +
+      "other entries. The reader must take from it 'the correction was NOT saved; the old " +
+      "entry is still there; correct it again only if this amount was really fed instead', " +
+      `never kg MORE. ${NEVER_RECORD_AGAIN}`,
+  },
+  {
+    key: "feeding.correct.notSavedFarmChanged",
+    watch: "ఫారం మారింది",
+    note:
+      `${NEW_FEEDING_FU_04} The correction's form of feeding.dispense.notRecordedFarmChanged: ` +
+      "{entry} is the entry being corrected, which stays recorded as it was. The reader must " +
+      "take from it 'the correction was NOT saved; the old entry is still there; open that farm " +
+      `again and correct it there'. ${NEVER_RECORD_AGAIN} 'సవరణ' follows feeding.correct.submit.`,
+  },
+  {
+    key: "feeding.correct.acidifierAck",
+    watch: "అయినా సవరణ సేవ్ చేయండి",
+    note:
+      `${NEW_FEEDING_FU_04} The ammonium-chloride tick box in the Correct entry dialog (the ` +
+      "Record dialog keeps feeding.dispense.acidifierAck). The manager must take from it 'yes, " +
+      `this pen really got it: save this correction anyway'. ${NEVER_RECORD_AGAIN}`,
+  },
+  {
+    key: "feeding.correct.acidifierAckRequired",
+    watch: "సవరణ సేవ్ చేయాలంటే",
+    note:
+      `${NEW_FEEDING_FU_04} The tick box's error in the Correct entry dialog (the Record ` +
+      `dialog keeps feeding.dispense.acidifierAckRequired). ${NEVER_RECORD_AGAIN}`,
+  },
+  {
+    key: "feeding.correct.notSavedRefused",
+    watch: "సరిచేయాలంటే",
+    note:
+      `${NEW_FEEDING_FU_04} A toast when the server refused a correction after its dialog ` +
+      "was closed (short ready mix, a permission): {entry} is the entry being corrected, still " +
+      "recorded as it was, and {reason} is the server's sentence (serverErrors.feedShortage, " +
+      "serverErrors.feedingVoidNotAllowed and the like; a sentence written for a new entry is " +
+      "replaced by common.somethingWentWrong). The reader must take from it 'the correction " +
+      "was NOT saved; the old entry is still there; to fix it, press Correct on that entry " +
+      `again'. ${NEVER_RECORD_AGAIN} Read it with a {reason} in place.`,
+  },
+  {
+    key: "feeding.correct.notSavedRefusedInDialog",
+    watch: "ముందు ఉన్నట్టే నమోదై ఉంది",
+    note:
+      `${NEW_FEEDING_FU_04} The same refusal while the Correct entry dialog is still open ` +
+      "(a toast, and for a short mix the box in the dialog with the Mix feed link): only the " +
+      "reason follows, since the form is still there to change. The reader must take from it " +
+      `'the correction was NOT saved; the old entry is still there'. ${NEVER_RECORD_AGAIN}`,
+  },
+  {
+    key: "feeding.correct.notSavedAcidifier",
+    watch: "‘సరిచేయి’ నొక్కి నిర్ధారణ",
+    note:
+      `${NEW_FEEDING_FU_04} A toast when a correction to an ammonium-chloride ration for a pen ` +
+      "that can hold pregnant or nursing does was refused after its dialog was closed (the page " +
+      "could not ask first). {bucket} is the pen. The reader must take from it 'the correction " +
+      "was NOT saved; the old entry is still there; if that feed was really given, press Correct " +
+      `on the entry again and tick the box'. ${NEVER_RECORD_AGAIN} 'కొత్త మేత' is the ration the ` +
+      "correction would record.",
+  },
+  {
+    key: "feeding.correct.notSavedAcidifierInDialog",
+    watch: "కింద నిర్ధారణ పెట్టెను",
+    note:
+      `${NEW_FEEDING_FU_04} The same refusal with the Correct entry dialog still open: the ` +
+      "warning and the tick box appear below it. The reader must take from it 'NOT saved; tick " +
+      `the box below and press Save correction if it was really fed'. ${NEVER_RECORD_AGAIN} ` +
+      "‘సవరణ సేవ్ చేయండి’ names the dialog's button (feeding.correct.submit).",
+  },
+  {
+    key: "feeding.correct.maybeNotSaved",
+    watch: "సేవ్ అయ్యిందో లేదో తెలియలేదు",
+    note:
+      `${NEW_FEEDING_FU_04} A toast when no clear answer came for a correction after its ` +
+      "dialog was closed (no signal, a server fault): it may or may not have been saved. The " +
+      "reader must take from it 'we do not know: check the feeding entries, and only if this " +
+      "entry still shows as it was, press Correct on it again', never 'it was not saved'. " +
+      `${NEVER_RECORD_AGAIN} 'ఇప్పటికీ' means 'still', not 'more'.`,
+  },
+  {
+    key: "feeding.correct.maybeNotSavedInDialog",
+    watch: "రెండోసారి సేవ్ కాదు",
+    note:
+      `${NEW_FEEDING_FU_04} The same unknown outcome with the Correct entry dialog still open. ` +
+      "The reader must take from it 'we do not know; press Save correction again: it cannot be " +
+      `saved twice'. ${NEVER_RECORD_AGAIN} 'రెండోసారి సేవ్ కాదు' must read as 'will not be ` +
+      "saved a second time', a promise, not a refusal.",
+  },
+  {
+    key: "feeding.correct.alreadyCancelled",
+    watch: "ఈ సవరణతో ఏమీ మారలేదు",
+    note:
+      `${NEW_FEEDING_FU_04} Shown when the server says the entry was already cancelled. That ` +
+      "may be the reader's own earlier correction, saved although its answer was lost, so it " +
+      "must never read as 'not corrected' or 'the correction failed'. The reader must take " +
+      "from it 'nothing changed now; maybe your own earlier correction did it; check the " +
+      `feeding entries'. ${NEVER_RECORD_AGAIN} 'సేవ్ అయి ఉండొచ్చు' must read as 'may have been ` +
+      "saved'.",
   },
 ];
 
