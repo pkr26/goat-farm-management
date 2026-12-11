@@ -755,7 +755,8 @@ function InventoryPageContent({ perms }: { perms: PermissionsState }) {
         {lowOnly && (
           <div
             data-testid="low-stock-filter"
-            className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning-tint-border bg-warning-tint/50 px-3 py-2 text-sm"
+            data-tone="warning"
+            className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning-tint/50 px-3 py-2 text-sm"
           >
             <span>{t("feedingInventory.lowFilter.showing")}</span>
             <Link
@@ -799,7 +800,7 @@ function InventoryPageContent({ perms }: { perms: PermissionsState }) {
                 <div
                   key={item.id}
                   data-low={low}
-                  className="space-y-1.5 rounded-xl border bg-card p-3 shadow-xs data-[low=true]:border-warning-tint-border data-[low=true]:bg-warning-tint/50"
+                  className="space-y-1.5 rounded-xl border bg-card p-3 shadow-xs data-[low=true]:border-warning/40 data-[low=true]:bg-warning-tint/50"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-medium">{item.ingredient}</span>

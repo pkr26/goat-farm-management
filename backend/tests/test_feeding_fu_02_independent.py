@@ -574,8 +574,10 @@ async def test_a_weighed_suckling_kid_or_orphan_leaves_no_weighed_line(
 ) -> None:
     """RECOVERY: an unweighed doe and her weighed 30-day kid. FOUNDATION: a
     weighed 30-day orphan eating from the adult line. Neither weight prices a
-    line, so the page reads "No weighed adult or weaned animal here yet" —
-    true, where the old "No animal here has a recorded weight" was false.
+    line, so the page reads "No animal 60 days or older has been weighed here
+    yet" (feeding-fu-04; feeding-fu-02's "No weighed adult or weaned animal
+    here yet") — true, where the old "No animal here has a recorded weight"
+    was false.
     A weighed 70-day weaned kid in FEMALE_KIDS does price its line."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])

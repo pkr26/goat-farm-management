@@ -198,7 +198,8 @@ describe("ui-bug-04: Undo and Correct on today's entries", () => {
     expect(screen.queryByTestId("entry-undo-2")).toBeNull();
     expect(screen.queryByTestId("entry-undo-3")).toBeNull();
     expect(screen.queryByTestId("entry-undo-4")).toBeNull();
-    expect(screen.queryAllByRole("button", { name: "Correct" })).toHaveLength(0);
+    // feeding-fu-04: the button's name is "Correct: <the entry>".
+    expect(screen.queryAllByRole("button", { name: /^Correct\b/ })).toHaveLength(0);
   });
 
   it("offers Correct on every entry to a feeding.rations holder", async () => {
@@ -387,7 +388,7 @@ describe("ui-bug-04: what the save toast says, and the over-plan check", () => {
     await user.click(within(dialog).getByRole("button", { name: "Record" }));
 
     const warning = await within(dialog).findByTestId("dispense-over-plan");
-    expect(warning).toHaveTextContent("That is more than the plan (12.0 kg). Record 144.0 kg?");
+    expect(warning).toHaveTextContent("Only 12.0 kg of this shift's plan is left. Record 144.0 kg?");
     expect(dispenseBodies).toHaveLength(0);
 
     await user.click(within(dialog).getByRole("button", { name: "Yes, record 144.0 kg" }));
@@ -410,7 +411,7 @@ describe("ui-bug-04: what the save toast says, and the over-plan check", () => {
     await user.type(qty, "4");
     await user.click(within(dialog).getByRole("button", { name: "Record" }));
     expect(await within(dialog).findByTestId("dispense-over-plan")).toHaveTextContent(
-      "That is more than the plan (2.0 kg). Record 4.0 kg?",
+      "Only 2.0 kg of this shift's plan is left. Record 4.0 kg?",
     );
     await user.clear(qty);
     await user.type(qty, "2");

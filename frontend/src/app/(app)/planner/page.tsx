@@ -1335,8 +1335,9 @@ function PlannerPageContent({ perms }: { perms: PermissionsState }) {
                 return (
                   <div
                     key={index}
+                    data-tone={missed ? "warning" : undefined}
                     className={`flex items-start gap-3 rounded-lg border p-3 ${
-                      missed ? "border-warning-tint-border bg-warning-tint/30" : "border-border"
+                      missed ? "border-warning/40 bg-warning-tint/30" : "border-border"
                     }`}
                   >
                     <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />

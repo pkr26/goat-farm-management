@@ -909,9 +909,14 @@ describe("PlannerPage editor and persistence: run gates and report rendering", (
     await user.click(screen.getByRole("button", { name: "Plan" }));
 
     const missed = screen.getByText("Buy early").closest("div.rounded-lg")!;
+    expect(missed).toHaveAttribute("data-tone", "warning");
     expect(missed.className).toContain("bg-warning-tint/30");
-    expect(missed.className).toContain("border-warning-tint-border");
+    // feeding-fu-04: border-warning-tint-border named no token (globals.css
+    // defines none), so the missed row kept the plain border.
+    expect(missed.className).toContain("border-warning/40");
+    expect(missed.className).not.toContain("border-warning-tint-border");
     const atStart = screen.getByText("Breed now").closest("div.rounded-lg")!;
+    expect(atStart).not.toHaveAttribute("data-tone");
     expect(atStart.className).not.toContain("bg-warning-tint");
     expect(atStart.className).toContain("border-border");
     const later = screen.getByText("Sell later").closest("div.rounded-lg")!;

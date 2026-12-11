@@ -126,9 +126,9 @@ const MALES = line({
 });
 
 const STATUS_AUTOMATIC_EN =
-  "Now automatic: the standard amount for this bucket, on a dry-matter basis. No weighed adult or weaned animal here yet.";
+  "Now automatic: the standard amount for this bucket, on a dry-matter basis. No animal 60 days or older has been weighed here yet.";
 const STATUS_AUTOMATIC_TE =
-  "ఇప్పుడు ఆటోమేటిక్: ఈ దొడ్డికి ఉన్న మామూలు మోతాదు, పొడి పదార్థం లెక్కతో. ఇక్కడ బరువు తూచిన పెద్ద మేక గానీ పాలు మానిన పిల్ల గానీ ఇంకా లేదు.";
+  "ఇప్పుడు ఆటోమేటిక్: ఈ దొడ్డికి ఉన్న మామూలు మోతాదు, పొడి పదార్థం లెక్కతో. ఇక్కడ 60 రోజులు నిండిన ఏ మేకకూ ఇంకా బరువు తూచలేదు.";
 
 type RationRow = {
   bucket: string;
@@ -344,9 +344,10 @@ describe("8. the API's acidifier refusal brings up the confirmation when the cat
     await pick(user, dialog, 0, "Male kids");
     await pick(user, dialog, 2, "Fattening 50:50");
     expect(within(dialog).queryByTestId("dispense-acidifier-warning")).toBeNull();
-    // Back to the refused pen: asked again, unticked.
+    // Back to the refused pen: asked again, unticked. feeding-fu-04: the
+    // refused ration's option carries the acidifier tag there.
     await pick(user, dialog, 0, "Pregnancy B");
-    await pick(user, dialog, 2, "Fattening 50:50");
+    await pick(user, dialog, 2, "Fattening 50:50 — contains ammonium chloride, not for does");
     expect(within(dialog).getByRole("checkbox")).not.toBeChecked();
   });
 });

@@ -595,16 +595,33 @@ _URINARY_ACIDIFIER_NAME = re.compile(r"ammonium ?chloride|\bnh4 ?cl\b")
 _NAME_SEPARATORS = re.compile(r"[\W_]+")
 
 
+def _without_format_characters(text: str) -> str:
+    """``text`` without its Unicode format characters (category Cf): the soft
+    hyphen, the zero-width space, joiner and non-joiner, the word joiner and
+    the byte-order mark. They are invisible, so a name pasted from a PDF or
+    typed on a phone keyboard can carry one inside a word; left in, the
+    separator fold would split the word there."""
+    return "".join(char for char in text if unicodedata.category(char) != "Cf")
+
+
 def is_urinary_acidifier_ingredient(ingredient: str) -> bool:
     """Whether an ingredient name is a urinary acidifier: ammonium chloride
     under any spelling of the seeded ``AMMONIUM_CHLORIDE_INGREDIENT``.
 
     Case, whitespace and punctuation are ignored ("Ammonium-chloride",
     "ammonium_chloride (feed grade)"), a grade suffix is allowed, and the
-    formula counts ("NH4Cl", "NH4 Cl", a subscript 4 too). A name that
-    slipped through would fail open (no doe warning, no acknowledgement), so
-    the match is broad."""
-    folded = unicodedata.normalize("NFKC", ingredient).casefold()
+    formula counts ("NH4Cl", "NH4 Cl", a subscript 4 too). Invisible format
+    characters (category Cf: "Ammo<soft hyphen>nium chloride") are dropped
+    after NFKC and before the case fold (feeding-fu-04). A name that slipped
+    through would fail open (no doe warning, no acknowledgement), so the
+    match is broad.
+
+    Precondition: recipe lines are seeded today, and the name match is a
+    backstop for spelling drift, not a parser of free text. It still misses
+    a misspelling ("Amonium chloride"), another script or a trade name, so
+    any future recipe editor must pick the acidifier from a fixed ingredient
+    list (``AMMONIUM_CHLORIDE_INGREDIENT``), never take it as typed text."""
+    folded = _without_format_characters(unicodedata.normalize("NFKC", ingredient)).casefold()
     words = _NAME_SEPARATORS.sub(" ", folded).strip()
     return _URINARY_ACIDIFIER_NAME.search(words) is not None
 

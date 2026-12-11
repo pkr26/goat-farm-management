@@ -258,11 +258,13 @@ describe("ui-bug-04 (independent): the over-plan check", () => {
     await user.click(within(dialog).getByRole("button", { name: "Save correction" }));
 
     // 144 is being cancelled: 12 kg of the morning plan remain, so 30 asks.
+    // feeding-fu-04: a correction is asked to correct its entry, never to
+    // "Record" (which reads as a new entry beside it).
     expect(await within(dialog).findByTestId("dispense-over-plan")).toHaveTextContent(
-      "That is more than the plan (12.0 kg). Record 30.0 kg?",
+      "Leaving this entry out, only 12.0 kg of this shift's plan is left. Correct it to 30.0 kg?",
     );
     expect(voidCalls).toHaveLength(0);
-    await user.click(within(dialog).getByRole("button", { name: "Yes, record 30.0 kg" }));
+    await user.click(within(dialog).getByRole("button", { name: "Yes, correct it to 30.0 kg" }));
     await waitFor(() => expect(voidCalls).toHaveLength(1));
     expect(voidCalls[0].body).toEqual({
       reason: "Entered by mistake",
@@ -291,8 +293,9 @@ describe("ui-bug-04 (independent): the over-plan check", () => {
     await user.click(within(dialog).getByRole("button", { name: "Save correction" }));
 
     // Night: 12 planned, 10 already fed, 2 remain: 4 kg is over 1.5x.
+    // feeding-fu-04: the correction's own question.
     expect(await within(dialog).findByTestId("dispense-over-plan")).toHaveTextContent(
-      "That is more than the plan (2.0 kg). Record 4.0 kg?",
+      "Leaving this entry out, only 2.0 kg of this shift's plan is left. Correct it to 4.0 kg?",
     );
     expect(voidCalls).toHaveLength(0);
   });
@@ -304,8 +307,10 @@ describe("ui-bug-04 (independent): the over-plan check", () => {
     const dialog = await screen.findByRole("dialog", { name: "Record dispensing" });
     await user.type(within(dialog).getByLabelText("Quantity (kg) *"), "1");
     await user.click(within(dialog).getByRole("button", { name: "Record" }));
+    // feeding-fu-04: a shift recorded in full asks about the kg more, not
+    // against a 0.0 kg plan.
     expect(await within(dialog).findByTestId("dispense-over-plan")).toHaveTextContent(
-      "That is more than the plan (0.0 kg). Record 1.0 kg?",
+      "This shift's plan is already recorded in full. Record 1.0 kg more?",
     );
     expect(dispenseBodies).toHaveLength(0);
   });
@@ -551,8 +556,9 @@ describe("ui-bug-04 (independent): Telugu", () => {
     const dialog = await screen.findByRole("dialog", { name: "మేత నమోదు చేయండి" });
     await user.type(within(dialog).getByLabelText("పరిమాణం (కి.గ్రా) *"), "144");
     await user.click(within(dialog).getByRole("button", { name: "నమోదు చేయండి" }));
+    // feeding-fu-04: what is left of the shift's plan.
     expect(await within(dialog).findByTestId("dispense-over-plan")).toHaveTextContent(
-      "ఇది ప్రణాళిక (12.0 కిలోలు) కంటే ఎక్కువ. 144.0 కిలోలు నమోదు చేయాలా?",
+      "ఈ షిఫ్ట్ ప్రణాళికలో 12.0 కిలోలు మాత్రమే మిగిలాయి. 144.0 కిలోలు నమోదు చేయాలా?",
     );
     await user.click(
       within(dialog).getByRole("button", { name: "అవును, 144.0 కిలోలు నమోదు చేయండి" }),

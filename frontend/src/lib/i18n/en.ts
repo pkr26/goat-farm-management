@@ -257,8 +257,10 @@ const en = {
   // does there eat another pen's amount ({pens}).
   "feeding.ration.scopeAmountClass":
     "Nursing and late-pregnant does here are not changed by it: they get their own pen's amount ({pens}), which is set on that pen's Daily ration.",
+  // feeding-fu-04: a line's mean weight counts only animals 60 days or older
+  // (GOAT_PROFILE.weaning_days), so a weighed kid moved early does not count.
   "feeding.ration.statusAutomatic":
-    "Now automatic: the standard amount for this bucket, on a dry-matter basis. No weighed adult or weaned animal here yet.",
+    "Now automatic: the standard amount for this bucket, on a dry-matter basis. No animal 60 days or older has been weighed here yet.",
   "feeding.ration.statusAutomaticWeighed":
     "Now automatic, on a dry-matter basis: lines with weighed animals follow their mean body weight; any other line gets the standard amount for this bucket.",
   "feeding.ration.statusFixed": "Now fixed by the farm at {kg} kg/head since {date}.",
@@ -306,7 +308,25 @@ const en = {
     "It was really fed to {bucket}: record it anyway.",
   "feeding.dispense.acidifierAckRequired": "Tick the confirmation to record this feed.",
   // ---------- dispensing: over-plan check, undo and correct (ui-bug-04) ----------
-  "feeding.overPlan.confirm": "That is more than the plan ({plan} kg). Record {qty} kg?",
+  // feeding-fu-04: {plan} is what the shift's plan still asks for (its plan
+  // less what is already recorded), not the whole shift's plan. New entries
+  // only (a correction's question is feeding.correct.overPlanConfirm).
+  "feeding.overPlan.confirm": "Only {plan} kg of this shift's plan is left. Record {qty} kg?",
+  // feeding-fu-04, new entries only: the shift's plan is recorded in full
+  // (what is left is at most MIN_PERSISTED_KG).
+  "feeding.overPlan.confirmDone":
+    "This shift's plan is already recorded in full. Record {qty} kg more?",
+  // feeding-fu-04, new entries only: the same question as a toast, when the
+  // dialog was closed (or the page left) before it could be asked or before
+  // it was answered. Nothing was saved.
+  "feeding.overPlan.notRecorded":
+    "Not recorded: only {plan} kg of this shift's plan is left. If {qty} kg was really fed, record it again and choose Yes.",
+  "feeding.overPlan.notRecordedDone":
+    "Not recorded: this shift's plan is already recorded in full. If {qty} kg more was really fed, record it again and choose Yes.",
+  // feeding-fu-04, new entries only: the farm changed (or the session ended)
+  // while the save was still checking today's plan, so nothing was sent.
+  "feeding.dispense.notRecordedFarmChanged":
+    "Not recorded: {entry}. The farm changed (or you signed out) before it was saved. Open that farm again and record it there.",
   "feeding.overPlan.yes": "Yes, record {qty} kg",
   "feeding.overPlan.change": "Change the amount",
   "feeding.entry.undo": "Undo",
@@ -330,6 +350,44 @@ const en = {
     "This entry is cancelled and its feed goes back to stock; what you enter below is recorded instead, for the same date.",
   "feeding.correct.onlyCancel": "Nothing else was fed — only cancel it",
   "feeding.correct.submit": "Save correction",
+  // ---------- correcting an entry: what the save says (feeding-fu-04) ----------
+  // Correction only (built by feeding/save-messages.ts): never sends the
+  // reader to record a new entry (that would count the feed twice). The
+  // corrected entry stays recorded until the correction saves; {entry} names
+  // it (feeding.entry.summary, with its date when it is not today's), and
+  // {plan} leaves it out, as the over-plan check does.
+  "feeding.correct.overPlanConfirm":
+    "Leaving this entry out, only {plan} kg of this shift's plan is left. Correct it to {qty} kg?",
+  "feeding.correct.overPlanConfirmDone":
+    "Leaving this entry out, this shift's plan is already recorded in full. Correct it to {qty} kg?",
+  "feeding.correct.overPlanYes": "Yes, correct it to {qty} kg",
+  "feeding.correct.notSavedOverPlan":
+    "Not corrected: {entry} is still recorded as it was. Leaving it out, only {plan} kg of this shift's plan is left. If {qty} kg was really fed instead, press Correct on that entry again and choose Yes.",
+  "feeding.correct.notSavedOverPlanDone":
+    "Not corrected: {entry} is still recorded as it was. Leaving it out, this shift's plan is already recorded in full. If {qty} kg was really fed instead, press Correct on that entry again and choose Yes.",
+  "feeding.correct.notSavedFarmChanged":
+    "Not corrected: {entry} is still recorded as it was. The farm changed (or you signed out) before the correction was saved. Open that farm again and correct it there.",
+  "feeding.correct.acidifierAck": "It was really fed to {bucket}: save the correction anyway.",
+  "feeding.correct.acidifierAckRequired": "Tick the confirmation to save this correction.",
+  // The API refused the correction; {reason} is its sentence (never one that
+  // tells the reader to record: save-messages.ts reasonSlot).
+  "feeding.correct.notSavedRefused":
+    "Not corrected: {entry} is still recorded as it was. {reason} To correct it, press Correct on that entry again.",
+  "feeding.correct.notSavedRefusedInDialog":
+    "Not corrected: {entry} is still recorded as it was. {reason}",
+  "feeding.correct.notSavedAcidifier":
+    "Not corrected: {entry} is still recorded as it was. The new ration contains ammonium chloride, and {bucket} can hold pregnant or nursing does. If it was really fed, press Correct on that entry again and tick the confirmation.",
+  "feeding.correct.notSavedAcidifierInDialog":
+    "Not corrected: {entry} is still recorded as it was. The new ration contains ammonium chloride, and {bucket} can hold pregnant or nursing does. If it was really fed, tick the confirmation below and press Save correction.",
+  // No definite answer came (offline, a server fault): it may have saved.
+  "feeding.correct.maybeNotSaved":
+    "The correction may not have been saved: {entry}. Check the feeding entries: if it still shows as it was, press Correct on it again.",
+  "feeding.correct.maybeNotSavedInDialog":
+    "The correction may not have been saved: {entry}. Press Save correction again: if it was saved, it is not saved twice.",
+  // Never says the correction failed: the reader's own earlier correction
+  // may be what cancelled the entry.
+  "feeding.correct.alreadyCancelled":
+    "This correction changed nothing: {entry} was already cancelled, perhaps by an earlier correction of yours that was saved. Check the feeding entries to see what is recorded now.",
 
   // ---------- login ----------
   "login.totpPrompt":
@@ -3386,6 +3444,10 @@ const en = {
   "feeding.plan.buckSupplement": "includes {kg} kg breeding-season supplement",
   "feeding.plan.fixedBadge": "Fixed by farm",
   "feeding.plan.belowNeed": "Fixed amount gives {pct}% of the dry-matter need — check the ration",
+  // feeding-fu-04: the same warning to whoever cannot change the ration
+  // (no feeding.rations: the feed crew).
+  "feeding.plan.belowNeedCrew":
+    "Fixed amount gives {pct}% of the dry-matter need — tell the farm manager",
   "feeding.plan.creepRamp": "follows the age ramp",
   "feeding.plan.recordedLine": "Recorded {dispensed} / {daily} kg",
   "feeding.plan.recordedAllocation": "Shared allocation recorded {dispensed} / {daily} kg",

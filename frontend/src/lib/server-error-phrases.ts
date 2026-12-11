@@ -213,7 +213,7 @@ const FEED_PRICE_NEEDS_FINANCE_DETAIL = "Only someone who records money can ente
  *  FEEDING_ALREADY_VOIDED_DETAIL, ui-bug-04). */
 const FEEDING_VOID_NOT_ALLOWED_DETAIL =
   "Only a manager can cancel another worker's feeding entry or one from an earlier day";
-const FEEDING_ALREADY_VOIDED_DETAIL = "This feeding entry was already cancelled";
+export const FEEDING_ALREADY_VOIDED_DETAIL = "This feeding entry was already cancelled";
 
 /** 403 / 409 from POST /api/health/events/{event_id}/void and its preview
  *  (backend api/health.py WITHDRAWAL_VOID_ACK_DETAIL,

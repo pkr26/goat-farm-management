@@ -501,8 +501,10 @@ describe("feeding-fu-03 (independent): the correction keeps every guard", () => 
     await user.clear(qty);
     await user.type(qty, "4");
     await user.click(within(dialog).getByRole("button", { name: "Save correction" }));
+    // feeding-fu-04: the correction's own words ("record this feed" read as
+    // a new entry beside the corrected one).
     expect(
-      await within(dialog).findByText("Tick the confirmation to record this feed."),
+      await within(dialog).findByText("Tick the confirmation to save this correction."),
     ).toBeInTheDocument();
     expect(voidCalls).toHaveLength(0);
 
@@ -591,9 +593,11 @@ describe("feeding-fu-03 (independent): refusals from the history", () => {
     await user.clear(qty);
     await user.type(qty, "14.4");
     await user.click(within(dialog).getByRole("button", { name: "Save correction" }));
+    // feeding-fu-04: a refused correction says its entry (with its date: it
+    // is not today's) is still recorded as it was, then the reason.
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
-        "Only a manager can cancel another worker's entry or one from an earlier day.",
+        `Not corrected: 144.0 kg Maintenance 75:25 → Breeding, Night, ${formatDate(YESTERDAY, "en")} is still recorded as it was. Only a manager can cancel another worker's entry or one from an earlier day.`,
         scoped("feeding:entry"),
       ),
     );
