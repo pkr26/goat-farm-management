@@ -15,9 +15,27 @@ exactly once at activation and re-revealable only through *Regenerate recovery c
 redeems the login TOTP challenge and emits the `auth.totp.recovery_code_used` security
 event — alert on it: that login did not prove possession of the authenticator device.
 
-If both the authenticator device and every unused recovery code are lost, run the
-shipped break-glass script against the external database through the production stack's
-one-shot `migrate` service — the only container carrying the DDL-role
+If both the authenticator device and every unused recovery code are lost, the operator
+can drop the second factor with the shipped break-glass script. This is also the path
+for a stolen phone that held both the authenticator app and a signed-in Herdly, so the
+reset signs out every session of the account, including the thief's.
+
+**Before running anything:**
+
+1. Verify the requester's identity out of band. Call the owner back on the phone number
+   already on file for the farm (never a number given in the request), or meet in
+   person, and ask for details only the owner would know, such as the farm's village and
+   the last sale or purchase recorded. A request that arrives only as a message from a
+   new number, or that pushes for speed, is the social-engineering pattern this reset
+   invites: stop and verify.
+2. Open a ticket that records who asked, how their identity was verified, and who will
+   run the reset. Its short reference (for example `INC-2026-0042`) is the `--ticket`
+   value: 3-64 letters, digits, `.`, `_`, `:` or `-`, starting with a letter or digit.
+   Never use a name, email address, phone number or free text: the reference is stored
+   in the append-only `security_events` table and in the log projection.
+
+Run the script against the external database through the production stack's one-shot
+`migrate` service, the only container carrying the DDL-role
 `GOATFARM_MIGRATION_DATABASE_URL` and the database CA. (The production Compose file has
 no `db` service by design and the backend image ships no `psql`, so hand-typed `psql`
 against "the compose database" fails exactly when it is needed.)
@@ -27,31 +45,68 @@ against "the compose database" fails exactly when it is needed.)
 docker compose --env-file /secure/goatfarm.production.env \
   -f docker-compose.production.yml run --rm --no-deps migrate \
   python scripts/totp_breakglass.py --email owner@example.in
-# Reset:
+# Reset (refused with exit 2, changing nothing, without a well-formed --ticket):
 docker compose --env-file /secure/goatfarm.production.env \
   -f docker-compose.production.yml run --rm --no-deps migrate \
-  python scripts/totp_breakglass.py --email owner@example.in --apply
+  python scripts/totp_breakglass.py --email owner@example.in --apply --ticket INC-2026-0042
 ```
 
 From the backend directory in an installed checkout, run `.venv/bin/python
-scripts/totp_breakglass.py --email … [--apply]`. It matches the one live account for the
-lowercase email under a row lock (refusing ambiguous or tombstoned matches) and performs
-exactly this reset in one transaction:
+scripts/totp_breakglass.py --email … [--apply --ticket …]`. It matches the one live
+account for the lowercase email under a row lock (refusing ambiguous or tombstoned
+matches). The dry run prints the account, its unused recovery codes and its
+`live_sessions` (signed-in sessions the reset would end). `--apply` performs exactly this
+reset in one transaction:
 
 ```sql
--- Break-glass: drop the second factor for one account.
+-- Break-glass: drop the second factor for one account and sign out every session.
 UPDATE users SET totp_secret_enc = NULL, totp_state = NULL, totp_last_step = NULL,
                  token_version = token_version + 1
  WHERE id = <the one live account matching the email>;
 DELETE FROM totp_recovery_codes WHERE user_id = <the same account>;
+UPDATE refresh_sessions SET revoked_at = <now, UTC>
+ WHERE user_id = <the same account> AND revoked_at IS NULL;
+INSERT INTO security_events (event, summary, targets)
+VALUES ('auth.totp.breakglass_reset',
+        'operator break-glass removed the TOTP second factor and signed out every session',
+        jsonb_build_object('user_id', <the same account>,
+                           'totp_state_before', <its totp_state before the reset>,
+                           'revoked_sessions', <signed-in sessions ended>,
+                           'revoked_session_rows', <refresh_sessions rows revoked>,
+                           'recovery_codes_deleted', <totp_recovery_codes rows deleted>,
+                           'ticket', '<the --ticket reference>'));
 ```
 
 A dry run that finds a second factor deliberately exits nonzero — a counted reset must
 never look like a completed recovery (the same convention as `rekey_totp_secrets.py`).
+A dry run, a refusal and an account with no second factor write nothing, not even an
+event.
 
-The `token_version` bump signs out every existing session for that account, so a
-previously stolen bearer token loses access. Re-enroll immediately after signing back in
-— a factor-less account has no second factor until then.
+Both steps of the sign-out are needed. The `token_version` bump ends bearer access tokens
+and any in-flight login challenge. The `refresh_sessions` revoke ends the refresh cookie
+on every device: `/api/auth/refresh` authorizes from those rows alone and mints its new
+access token at the current version, so a version bump on its own would let a stolen,
+signed-in phone keep refreshing indefinitely.
+
+After commit the script prints the `security_event event='auth.totp.breakglass_reset' …`
+projection line and an `applied (ticket=…)` line with the counts. Copy both into the
+ticket. The `security_events` row is the durable record.
+
+**After the reset,** tell the owner to:
+
+1. Sign in with the password. No code is asked for: the account has no second factor.
+2. If the lost or stolen device had the password saved, or there is any doubt, change
+   their password at once (Account → Change password). That also signs out every other
+   session again.
+3. Re-enroll two-factor immediately and keep the new recovery codes on paper, away from
+   the phone.
+
+**Resets run before this fix.** A reset run before security-03 (December 2026) bumped
+`token_version` only: the account's refresh cookies stayed alive and no
+`auth.totp.breakglass_reset` row exists for it (check the operator tickets). Have that
+owner change their password now, which revokes every refresh session. Re-running the
+script does not help: it does nothing for an account with no second factor, and on an
+account that has re-enrolled it would remove the new factor.
 
 ## TOTP encryption migration
 

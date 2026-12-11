@@ -3264,6 +3264,52 @@ def test_breakglass_runbook_targets_the_migration_service_not_a_missing_db() -> 
     # The script ships in the image the migrate service runs.
     assert "COPY backend/scripts/totp_breakglass.py ./scripts/totp_breakglass.py" in dockerfile
     assert "!backend/scripts/totp_breakglass.py" in (REPO_ROOT / ".dockerignore").read_text()
+    # …with the shared break-glass helpers it imports (security-03), or the
+    # reset dies with ModuleNotFoundError in the middle of the incident.
+    assert (
+        "COPY backend/scripts/_breakglass_common.py ./scripts/_breakglass_common.py" in dockerfile
+    )
+    assert "!backend/scripts/_breakglass_common.py" in (REPO_ROOT / ".dockerignore").read_text()
+    # security-03: the runbook documents the whole reset — every refresh
+    # session revoked, the durable event, the ticket and the owner's
+    # post-recovery steps — not just the token_version bump.
+    assert "--apply --ticket" in runbook
+    assert "UPDATE refresh_sessions SET revoked_at" in runbook
+    assert "auth.totp.breakglass_reset" in runbook
+    assert "out of band" in runbook
+    assert "change their password" in runbook
+
+
+def test_shipped_operator_scripts_ship_every_sibling_module_they_import() -> None:
+    """A script copied into the image runs as ``python scripts/<name>.py``, so a
+    sibling helper it imports (security-03's _breakglass_common.py) resolves
+    from /app/scripts only if the Dockerfile copies it there and .dockerignore
+    lets it into the build context. Missing either is invisible until an
+    operator runs the script in production."""
+    dockerfile = (REPO_ROOT / "Dockerfile").read_text()
+    dockerignore = (REPO_ROOT / ".dockerignore").read_text().splitlines()
+    scripts_dir = REPO_ROOT / "backend" / "scripts"
+    siblings = {path.stem for path in scripts_dir.glob("*.py")}
+    shipped = re.findall(r"^COPY backend/scripts/(\S+)\.py \./scripts/\1\.py$", dockerfile, re.M)
+    assert "totp_breakglass" in shipped
+
+    checked: list[tuple[str, str]] = []
+    for name in shipped:
+        tree = ast.parse((scripts_dir / f"{name}.py").read_text())
+        imported: set[str] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                imported.update(alias.name.split(".")[0] for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                imported.add(node.module.split(".")[0])
+        for module in sorted(imported & siblings):
+            assert f"COPY backend/scripts/{module}.py ./scripts/{module}.py" in dockerfile, (
+                name,
+                module,
+            )
+            assert f"!backend/scripts/{module}.py" in dockerignore, (name, module)
+            checked.append((name, module))
+    assert ("totp_breakglass", "_breakglass_common") in checked
 
 
 def test_release_requires_green_ci_and_security_for_a_tagged_main_commit() -> None:

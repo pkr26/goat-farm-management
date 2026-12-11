@@ -272,8 +272,15 @@ code can complete the login challenge.
 There is no self-service email/SMS or support recovery channel. Farm owners can reset
 only accounts provisioned by that farm. An operator can recover a lost second factor
 through the [TOTP reset
-runbook](security-operations.md#totp-recovery-and-operator-reset). Any future recovery
-channel must preserve the account identity and second-factor guarantees.
+runbook](security-operations.md#totp-recovery-and-operator-reset), after verifying the
+owner's identity out of band and opening a ticket. The reset signs out every session of
+the account: it bumps `token_version` (bearer tokens and in-flight login challenges) and
+revokes every refresh session (the refresh cookie on every device, a stolen phone's
+included). In the same transaction it records an append-only `auth.totp.breakglass_reset`
+security event carrying the ticket reference, and `--apply` is refused without one
+(security-03). The owner then changes the password if the lost device had it saved, and
+re-enrolls two-factor at once. Any future recovery channel must preserve the account
+identity and second-factor guarantees.
 
 ## Retrying side-effecting requests
 

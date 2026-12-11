@@ -7,7 +7,9 @@ import base64
 import hashlib
 import json
 import logging
+import os
 import runpy
+import sys
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -25,7 +27,7 @@ from app.api import auth as auth_api
 from app.audit import drain_transient_security_signals, emit_transient_security_signal_summary
 from app.core.config import get_settings
 from app.db import get_engine, get_sessionmaker
-from app.models import SecurityEvent, TotpRecoveryCode, User
+from app.models import RefreshSession, SecurityEvent, TotpRecoveryCode, User
 from app.ratelimit import auth_limiter
 from app.security import (
     TOTP_ENVELOPE_PREFIX,
@@ -104,8 +106,17 @@ def test_rekey_totals_keep_unavailable_diagnostics_bounded() -> None:
 # the README runbook points at, exercised against the real database — the
 # production path runs it through the one-shot `migrate` Compose service
 # because the production stack has no `db` service and no psql binary.
+#
+# security-03 (be-auth-api-1, ops-backup-recovery-5): the reset exists for a
+# lost or STOLEN phone, so it must sign out every refresh family (the thief's
+# signed-in PWA included), leave a durable auth.totp.breakglass_reset event and
+# carry the operator's ticket reference. The token_version bump alone never
+# reached refresh cookies: /api/auth/refresh mints at the bumped version.
 # ---------------------------------------------------------------------------
 _BREAKGLASS_SCRIPT = str(Path(__file__).resolve().parents[1] / "scripts" / "totp_breakglass.py")
+_BREAKGLASS_EVENT = "auth.totp.breakglass_reset"
+_BREAKGLASS_TICKET = "INC-2026-0042"
+_REFRESH_COOKIE = get_settings().refresh_cookie_name
 
 
 def _load_breakglass() -> dict[str, Any]:
@@ -117,12 +128,84 @@ async def _breakglass_user(email: str) -> User:
         return (await db.execute(select(User).where(User.email == email))).scalar_one()
 
 
+async def _breakglass_events() -> list[SecurityEvent]:
+    async with get_sessionmaker()() as db:
+        return list(
+            (
+                await db.execute(
+                    select(SecurityEvent)
+                    .where(SecurityEvent.event == _BREAKGLASS_EVENT)
+                    .order_by(SecurityEvent.id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+
+
+async def _refresh_rows(user_id: int) -> list[RefreshSession]:
+    async with get_sessionmaker()() as db:
+        return list(
+            (
+                await db.execute(
+                    select(RefreshSession)
+                    .where(RefreshSession.user_id == user_id)
+                    .order_by(RefreshSession.id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+
+
+async def _unused_recovery_codes(user_id: int) -> int:
+    async with get_sessionmaker()() as db:
+        return (
+            await db.execute(
+                select(func.count())
+                .select_from(TotpRecoveryCode)
+                .where(TotpRecoveryCode.user_id == user_id, TotpRecoveryCode.used_at.is_(None))
+            )
+        ).scalar_one()
+
+
+def _present_refresh_cookie(client: httpx.AsyncClient, token: str) -> None:
+    # Scope to the httpx test host (as tests/test_auth_extended.py does) so the
+    # presented token replaces, rather than duplicates, the jar's cookie.
+    client.cookies.clear()
+    client.cookies.set(_REFRESH_COOKIE, token, domain="test.local", path="/")
+
+
+async def _owner_with_two_signed_in_devices(
+    client: httpx.AsyncClient, email: str
+) -> tuple[dict[str, str], list[str]]:
+    """A TOTP-active owner holding two live refresh families: the owner's own
+    browser (rotated once, so a consumed predecessor still sits inside the
+    reuse grace) and a second device signed in through the login challenge —
+    the stolen phone. Returns that phone's bearer and every refresh cookie
+    issued, oldest first."""
+    headers = await register(client, email)
+    _secret, codes = await _enroll_and_activate(client, headers)
+    browser_first = client.cookies.get(_REFRESH_COOKIE)
+    rotated = await client.post("/api/auth/refresh")
+    assert rotated.status_code == 200, rotated.text
+    browser_current = client.cookies.get(_REFRESH_COOKIE)
+    assert browser_first and browser_current and browser_current != browser_first
+    mfa_token = await _mfa_login(client, email)
+    phone = await _redeem(client, email, mfa_token, codes[0])
+    assert phone.status_code == 200, phone.text
+    phone_cookie = client.cookies.get(_REFRESH_COOKIE)
+    assert phone_cookie and phone_cookie not in {browser_first, browser_current}
+    phone_bearer = {"Authorization": f"Bearer {json_string(phone.json()['access_token'])}"}
+    return phone_bearer, [browser_first, browser_current, phone_cookie]
+
+
 async def test_breakglass_dry_run_reports_work_and_changes_nothing(
     client: httpx.AsyncClient, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A dry run that finds a second factor must exit nonzero (automation
     must never mistake a counted reset for a completed one) and leave every
-    credential untouched."""
+    credential untouched: no session revoked, no security event written."""
     script = _load_breakglass()
     headers = await register(client, "breakglass-dry@farm.in")
     await _enroll_and_activate(client, headers)
@@ -138,7 +221,14 @@ async def test_breakglass_dry_run_reports_work_and_changes_nothing(
     out = capsys.readouterr()
     assert "user_id=" in out.out
     assert "unused_recovery_codes=10" in out.out
+    # The operator sees how many signed-in sessions the reset would end.
+    assert "live_sessions=1" in out.out
     assert "--apply" in out.err
+    assert "--ticket" in out.err
+    assert await _breakglass_events() == []
+    rows = await _refresh_rows(after.id)
+    assert rows
+    assert all(row.revoked_at is None for row in rows)
     login = await client.post(
         "/api/auth/login",
         json={"email": "breakglass-dry@farm.in", "password": OWNER_PW},
@@ -148,26 +238,34 @@ async def test_breakglass_dry_run_reports_work_and_changes_nothing(
 
 
 async def test_breakglass_apply_drops_the_factor_and_signs_out_every_session(
-    client: httpx.AsyncClient, capsys: pytest.CaptureFixture[str]
+    client: httpx.AsyncClient,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """--apply performs exactly the documented reset: factor gone, recovery
-    codes wiped, token_version bumped — and a challenge token minted BEFORE
-    the reset dies with it."""
+    codes wiped, token_version bumped, EVERY refresh family revoked (a cookie
+    captured before the reset — the stolen phone's included — gets 401 from
+    /api/auth/refresh instead of a fresh token at the bumped version), and
+    one durable auth.totp.breakglass_reset event carrying the ticket."""
     script = _load_breakglass()
-    headers = await register(client, "breakglass-apply@farm.in")
-    await _enroll_and_activate(client, headers)
-    before = await _breakglass_user("breakglass-apply@farm.in")
-    login = await client.post(
-        "/api/auth/login",
-        json={"email": "breakglass-apply@farm.in", "password": OWNER_PW},
-    )
+    email = "breakglass-apply@farm.in"
+    phone_bearer, cookies = await _owner_with_two_signed_in_devices(client, email)
+    before = await _breakglass_user(email)
+    rows_before = await _refresh_rows(before.id)
+    # browser: consumed predecessor + live successor; phone: one live row.
+    assert len(rows_before) == 3
+    assert all(row.revoked_at is None for row in rows_before)
+    login = await client.post("/api/auth/login", json={"email": email, "password": OWNER_PW})
     stale_mfa_token = login.json()["mfa_token"]
 
     # Case-insensitive email match, as documented.
-    rc = await script["_breakglass"]("BREAKGLASS-APPLY@farm.in", apply=True)
+    with caplog.at_level(logging.INFO, logger="goatfarm.audit"):
+        rc = await script["_breakglass"](
+            "BREAKGLASS-APPLY@farm.in", apply=True, ticket=_BREAKGLASS_TICKET
+        )
 
     assert rc == 0
-    after = await _breakglass_user("breakglass-apply@farm.in")
+    after = await _breakglass_user(email)
     assert after.totp_state is None
     assert after.totp_secret_enc is None
     assert after.totp_last_step is None
@@ -181,21 +279,105 @@ async def test_breakglass_apply_drops_the_factor_and_signs_out_every_session(
             )
         ).scalar_one()
     assert remaining_codes == 0
+    rows_after = await _refresh_rows(after.id)
+    assert [row.id for row in rows_after] == [row.id for row in rows_before]
+    assert all(row.revoked_at is not None for row in rows_after)
+
+    events = await _breakglass_events()
+    assert len(events) == 1
+    assert events[0].targets == {
+        "user_id": after.id,
+        "totp_state_before": "ACTIVE",
+        "revoked_sessions": 2,
+        "revoked_session_rows": 3,
+        "recovery_codes_deleted": 10,
+        "ticket": _BREAKGLASS_TICKET,
+    }
+    projected = [
+        record.getMessage()
+        for record in caplog.records
+        if record.getMessage().startswith(f"security_event event={_BREAKGLASS_EVENT!r}")
+    ]
+    assert len(projected) == 1, projected
+    assert f"ticket={_BREAKGLASS_TICKET!r}" in projected[0]
+    assert f"user_id={after.id!r}" in projected[0]
+
     out = capsys.readouterr()
     assert "recovery codes deleted=10" in out.out
-    # The pre-reset challenge is refused (token_version moved under it)…
+    assert "sessions signed out=2" in out.out
+    assert "refresh-token rows revoked=3" in out.out
+    assert f"ticket={_BREAKGLASS_TICKET}" in out.out
+
+    # Every refresh cookie issued before the reset is dead: the owner's
+    # browser (its consumed predecessor too, even inside the reuse grace)
+    # and the stolen phone.
+    for cookie in cookies:
+        _present_refresh_cookie(client, cookie)
+        refreshed = await client.post("/api/auth/refresh")
+        assert refreshed.status_code == 401, refreshed.text
+    # The phone's bearer is dead too…
+    me = await client.get("/api/auth/me", headers=phone_bearer)
+    assert me.status_code == 401, me.text
+    # …the pre-reset challenge is refused (token_version moved under it)…
     stale = await client.post(
         "/api/auth/totp/challenge", json={"mfa_token": stale_mfa_token, "code": "000000"}
     )
     assert stale.status_code == 401, stale.text
     # …and a fresh password login needs no second factor any more.
-    fresh = await client.post(
-        "/api/auth/login",
-        json={"email": "breakglass-apply@farm.in", "password": OWNER_PW},
-    )
+    client.cookies.clear()
+    fresh = await client.post("/api/auth/login", json={"email": email, "password": OWNER_PW})
     assert fresh.status_code == 200, fresh.text
     assert fresh.json()["mfa_token"] is None
     assert fresh.json()["access_token"]
+
+
+@pytest.mark.parametrize(
+    "ticket",
+    [
+        None,
+        "",
+        "ab",
+        "x" * 65,
+        "INC 42",
+        "owner@example.in",
+        "INC-42\n",
+        "-INC-42",
+        "...",
+        "రైతు-42",
+    ],
+)
+async def test_breakglass_apply_without_ticket_refuses_and_changes_nothing(
+    client: httpx.AsyncClient, capsys: pytest.CaptureFixture[str], ticket: str | None
+) -> None:
+    """--apply needs a short ticket reference (never free text, a name, an
+    email or a phone number: it lands in append-only rows and the SIEM). A
+    missing or malformed one exits 2 before anything changes — the factor,
+    the recovery codes, token_version and every session stay as they were."""
+    script = _load_breakglass()
+    email = "breakglass-noticket@farm.in"
+    headers = await register(client, email)
+    await _enroll_and_activate(client, headers)
+    before = await _breakglass_user(email)
+    capsys.readouterr()
+
+    if ticket is None:
+        rc = await script["_breakglass"](email, apply=True)
+    else:
+        rc = await script["_breakglass"](email, apply=True, ticket=ticket)
+
+    assert rc == 2
+    assert "--ticket" in capsys.readouterr().err
+    after = await _breakglass_user(email)
+    assert after.totp_state == "ACTIVE"
+    assert after.totp_secret_enc == before.totp_secret_enc
+    assert after.totp_last_step == before.totp_last_step
+    assert after.token_version == before.token_version
+    assert await _unused_recovery_codes(after.id) == 10
+    assert all(row.revoked_at is None for row in await _refresh_rows(after.id))
+    assert await _breakglass_events() == []
+    # The owner's live session still refreshes: nothing was signed out.
+    refreshed = await client.post("/api/auth/refresh")
+    assert refreshed.status_code == 200, refreshed.text
 
 
 async def test_breakglass_refuses_unknown_and_tombstoned_accounts(
@@ -206,7 +388,7 @@ async def test_breakglass_refuses_unknown_and_tombstoned_accounts(
     (Tombstones are created directly: the profile-scrubbing CHECK constraint
     means a deleted row can never still carry an ACTIVE second factor.)"""
     script = _load_breakglass()
-    assert await script["_breakglass"]("nobody@farm.in", apply=True) == 2
+    assert await script["_breakglass"]("nobody@farm.in", apply=True, ticket=_BREAKGLASS_TICKET) == 2
     assert "No account matches" in capsys.readouterr().err
 
     async with get_sessionmaker()() as db:
@@ -222,39 +404,111 @@ async def test_breakglass_refuses_unknown_and_tombstoned_accounts(
         )
         await db.commit()
 
-    assert await script["_breakglass"]("deleted-breakglass-0001@deleted.invalid", apply=True) == 2
+    assert (
+        await script["_breakglass"](
+            "deleted-breakglass-0001@deleted.invalid", apply=True, ticket=_BREAKGLASS_TICKET
+        )
+        == 2
+    )
     assert "No account matches" in capsys.readouterr().err
+    assert await _breakglass_events() == []
 
 
 async def test_breakglass_without_a_second_factor_is_a_clean_success(
     client: httpx.AsyncClient, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Nothing to break: exit 0 with an explicit message, not an error."""
+    """Nothing to break: exit 0 with an explicit message, not an error — and
+    no session is revoked and no event written for a reset that never ran."""
     script = _load_breakglass()
     await register(client, "breakglass-nofactor@farm.in")
+    user = await _breakglass_user("breakglass-nofactor@farm.in")
 
-    rc = await script["_breakglass"]("breakglass-nofactor@farm.in", apply=True)
+    rc = await script["_breakglass"](
+        "breakglass-nofactor@farm.in", apply=True, ticket=_BREAKGLASS_TICKET
+    )
 
     assert rc == 0
     assert "No second factor present" in capsys.readouterr().out
+    assert await _breakglass_events() == []
+    assert all(row.revoked_at is None for row in await _refresh_rows(user.id))
+
+
+async def test_breakglass_run_by_path_prints_the_committed_security_event(
+    client: httpx.AsyncClient, tmp_path: Path
+) -> None:
+    """The operator runs the FILE (python scripts/totp_breakglass.py in the
+    migrate container), from any working directory: the shared
+    _breakglass_common helpers must import from the script's own folder, and
+    the committed security_event projection must reach stdout, which is the
+    operator's copy for the ticket (the script has no API logging setup)."""
+    email = "breakglass-cli@farm.in"
+    headers = await register(client, email)
+    await _enroll_and_activate(client, headers)
+
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        _BREAKGLASS_SCRIPT,
+        "--email",
+        email,
+        "--apply",
+        "--ticket",
+        _BREAKGLASS_TICKET,
+        cwd=tmp_path,
+        env=dict(os.environ),
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    raw_out, raw_err = await asyncio.wait_for(process.communicate(), timeout=120)
+    out, err = raw_out.decode(), raw_err.decode()
+
+    assert process.returncode == 0, err
+    assert "Traceback" not in err
+    assert f"security_event event={_BREAKGLASS_EVENT!r}" in out
+    assert f"ticket={_BREAKGLASS_TICKET!r}" in out
+    assert "sessions signed out=1" in out
+    assert len(await _breakglass_events()) == 1
+    assert (await _breakglass_user(email)).totp_state is None
 
 
 def test_breakglass_main_plumbs_arguments_and_exit_codes(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """main() passes the parsed email/--apply through to _breakglass and
-    propagates its exit code (the rekey-style plumbing contract)."""
+    """main() passes the parsed email/--apply/--ticket through to _breakglass
+    and propagates its exit code (the rekey-style plumbing contract). --apply
+    without a well-formed --ticket exits 2 before any database work; a dry
+    run needs no ticket."""
     script = _load_breakglass()
-    seen: dict[str, Any] = {}
+    seen: list[dict[str, Any]] = []
+    logging_setups: list[bool] = []
 
-    async def fake_breakglass(email: str, *, apply: bool) -> int:
-        seen.update(email=email, apply=apply)
+    async def fake_breakglass(email: str, *, apply: bool, ticket: str | None = None) -> int:
+        seen.append({"email": email, "apply": apply, "ticket": ticket})
         return 2
 
-    monkeypatch.setitem(script["main"].__globals__, "_breakglass", fake_breakglass)
+    module_globals = script["main"].__globals__
+    monkeypatch.setitem(module_globals, "_breakglass", fake_breakglass)
+    monkeypatch.setitem(
+        module_globals, "configure_operator_logging", lambda: logging_setups.append(True)
+    )
 
+    argv = ["--email", "owner@example.in", "--apply", "--ticket", _BREAKGLASS_TICKET]
+    assert script["main"](argv) == 2
+    assert seen == [{"email": "owner@example.in", "apply": True, "ticket": _BREAKGLASS_TICKET}]
+    assert logging_setups == [True]
+
+    seen.clear()
+    assert script["main"](["--email", "owner@example.in"]) == 2
+    assert seen == [{"email": "owner@example.in", "apply": False, "ticket": None}]
+
+    seen.clear()
+    capsys.readouterr()
     assert script["main"](["--email", "owner@example.in", "--apply"]) == 2
-    assert seen == {"email": "owner@example.in", "apply": True}
+    assert "--ticket" in capsys.readouterr().err
+    assert (
+        script["main"](["--email", "x@example.in", "--apply", "--ticket", "call 98480 12345"]) == 2
+    )
+    assert "--ticket" in capsys.readouterr().err
+    assert seen == []
 
     with pytest.raises(SystemExit):
         script["_parse_args"]([])
