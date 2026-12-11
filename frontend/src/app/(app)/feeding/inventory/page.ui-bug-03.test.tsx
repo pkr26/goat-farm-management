@@ -39,7 +39,7 @@ beforeAll(() => {
 });
 
 const FEEDER = ["dashboard.view", "feeding.view", "feeding.manage", "buckets.view", "tasks.view", "tasks.complete"];
-const MANAGER = ["dashboard.view", "feeding.view", "feeding.manage", "feeding.rations", "finance.view"];
+const MANAGER = ["dashboard.view", "feeding.view", "feeding.manage", "feeding.rations"];
 const STORE_KEEPER = ["feeding.view", "feeding.manage", "finance.view", "finance.manage"];
 
 // feeding-fu-03: the bill is recorded under Finance (the old "They enter the

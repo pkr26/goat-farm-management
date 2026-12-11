@@ -137,6 +137,55 @@ hold `tasks.view` and `tasks.complete`. Farms seeded before this release receive
 `tasks.view_all` through Alembic revision `e4b6d8f0a2c5`. It applied to every live Farm
 Manager role that held `tasks.view`; custom roles are not granted it.
 
+The Farm Manager preset holds no Money (`finance.view`, the ledger and P&L) and no Plan
+(`simulation.view`: Planner, Simulation, Ops Simulation) (ui-bug-01, UI decisions 2 and
+3: least privilege and segregation of duties, NIST SP 800-53 AC-5/AC-6, ISO/IEC
+27001:2022 A.5.3, A.5.15 and A.5.18). It still records purchases and sales and sees what
+was paid for stock through `purchases.view`; the books and the plans are the owner's,
+the Accountant's and the read-only Auditor's. Every Farm Manager text the app writes
+comes from one rule (`app.permissions.manager_description`): the daily-operations areas,
+"and sees the whole team's duties" only with `tasks.view_all`, then "No money, planning
+or team admin." when the role holds no Money, Plan or team admin, "Also sees money and
+planning; no team admin." when it holds both views without team admin, and no clause
+otherwise. Saving the Farm Manager role with one of the app's own Farm Manager texts (the
+role editor pre-fills the stored one) stores the text that is true of the saved
+permissions, whoever saves it; the owner's own words are kept.
+
+Existing farms get this through two Alembic revisions. Schema revision `a4c6e8f0b2d5`
+adds `role_preset_changes`, one row per role a preset data migration changed, with the
+exact permission array and text before and after, and the owner notice the change opened.
+Data revision `b5d7f9a1c3e6` takes the two codes off every live Farm Manager role whose
+permissions are still the bundle every unedited era reaches (the retired milk codes a
+Manager seeded from 1 to 8 Sep 2026 still stores are ignored), in place, and records it.
+A customised Farm Manager keeps its permissions; where it carries one of the app's own
+Farm Manager texts, that text becomes the one that is true of what it holds, and the
+owner's own words are kept. The Accountant text no longer speaks of a "parlour". The
+migration log lists every customised Farm Manager for the owner.
+
+The farm owner sees a one-time notice on the Team page for each trimmed Farm Manager
+role, and only the farm owner answers it: Keep as is
+(`POST /api/team/role-changes/{notice_id}/dismiss`), Give back (an ordinary
+`PUT /api/team/roles/{role_id}` that re-adds the missing codes with the true text), or
+the owner's own save of the role. Keep as is raises the role's revision, so a role form
+opened before it must be refreshed. A delegated team admin never answers the notice: their
+save of the role leaves it open, and if they re-add one of the two codes the notice asks
+only about the other. An ownership transfer neither answers nor reopens it; the new owner
+answers it. After the trim, a delegated team admin whose role holds every code the
+trimmed Farm Manager role stores, plus `team.manage`, can edit that role and assign
+workers to it (`_guard_role_scope`); on a milk-era Manager the retired milk codes it
+still stores keep such admins out. The migration log names each such admin.
+
+A rollback (`b5d7f9a1c3e6` downgraded) inverts only what that revision recorded and
+never reads the `security_events` ledger: a Farm Manager whose notice is still unanswered
+gets Plan and Money back (its exact previous array, or the two codes appended if the role
+was saved since); one the owner kept, gave back or answered by saving keeps what it now
+holds; a Farm Manager with no record (seeded by this release, or trimmed by hand before
+it) is left as is and logged. A text the revision wrote comes back as it was where it is
+still the written one. A redeploy after a rollback honours the owner's Give back: a Farm
+Manager whose latest answer was Give back is not trimmed again; any other Manager back at
+the old bundle is trimmed again and the owner is asked again. The descriptions are pinned
+by `tests/test_role_preset_descriptions.py`.
+
 ## Legacy password imports
 
 Legacy `pbkdf2_sha256$iterations$salt_hex$digest_hex` password hashes (pre-migration

@@ -491,6 +491,20 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   // hfu-09: the column of the health log and the animal's health list that
   // holds the Void record action.
   "health.table.actions",
+  // ui-bug-01: the owner's Plan and Money notice on the Team page, its partial
+  // forms and its refusals (before te-fu-03's block, whose test pins the tail).
+  "team.roleChange.title",
+  "team.roleChange.titlePlan",
+  "team.roleChange.titleMoney",
+  "team.roleChange.body",
+  "team.roleChange.bodyPlan",
+  "team.roleChange.bodyMoney",
+  "team.roleChange.keep",
+  "team.roleChange.giveBack",
+  "team.roleChange.givenBack",
+  "team.roleChange.kept",
+  "serverErrors.roleChangeNoticeClosed",
+  "serverErrors.roleChangeOwnerOnly",
   // te-fu-03: the SMS alert class for the kidding watch (a fourth name for
   // it), the range line under every paged list, the purchase review's finance
   // line, and the duty board's verify tab and button, whose word the cleaning
@@ -717,6 +731,17 @@ const CHANGED_ANIMALS_FU_02 =
   "Changed in animals-fu-02: the Animals list's search box finds a goat by its tag or its name " +
   "(GET /api/animals matches both), so it no longer says 'by tag' alone. No native speaker has " +
   "read it.";
+
+const NEW_UI_BUG_01 =
+  "New in ui-bug-01 (the owner's one-time Team-page notice after the Farm Manager lost Plan " +
+  "(Planner, Simulation, Ops Simulation) and Money (Finance)); no native speaker has read it.";
+const UI_BUG_01_NAME =
+  "{name} is the role's stored name, often English ('Farm Manager'); check the sentence reads " +
+  "well with an English name before 'పాత్రకు'.";
+const UI_BUG_01_NAV =
+  "The page names must match the menu's own words (nav.planner, nav.simulation, " +
+  "nav.opsSimulation, nav.finance). 'మెనూ' is used here for the first time in the app: is it " +
+  "the word the owner uses for the side menu?";
 
 const FEED_REORDER_FU_01 =
   "Shown under a Buy feed duty the app closed by itself, on the Farm Manager's Completed " +
@@ -2540,6 +2565,62 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
     note:
       `${NEW_HFU_09} The anti-coccidial drench (amprolium for kids of 1-3 months): is ` +
       "'కాక్సిడియోసిస్ నివారణ మందు' a word the crew uses, or do they name the drug?",
+  },
+  // ui-bug-01: the owner's Plan and Money notice on the Team page.
+  {
+    key: "team.roleChange.title",
+    watch: "ప్లాన్, డబ్బు లెక్కలు",
+    note:
+      `${NEW_UI_BUG_01} 'ప్లాన్, డబ్బు లెక్కలు' stands for the app's Plan and Money pages; ` +
+      `is it how the owner would say them? ${UI_BUG_01_NAME}`,
+  },
+  {
+    key: "team.roleChange.titlePlan",
+    watch: "ప్లాన్ పేజీలు",
+    note:
+      `${NEW_UI_BUG_01} Shown when a team admin already gave Money back and only Plan is ` +
+      `missing. ${UI_BUG_01_NAME}`,
+  },
+  {
+    key: "team.roleChange.titleMoney",
+    watch: "డబ్బు లెక్కలు",
+    note:
+      `${NEW_UI_BUG_01} Shown when a team admin already gave Plan back and only Money is ` +
+      `missing. ${UI_BUG_01_NAME}`,
+  },
+  ...(["team.roleChange.body", "team.roleChange.bodyPlan", "team.roleChange.bodyMoney"] as const).map(
+    (key) => ({ key, watch: "మెనూలో", note: `${NEW_UI_BUG_01} ${UI_BUG_01_NAV}` }),
+  ),
+  {
+    key: "team.roleChange.keep",
+    watch: "ఇలాగే ఉంచండి",
+    note: `${NEW_UI_BUG_01} The button that keeps the Farm Manager without Plan and Money.`,
+  },
+  {
+    key: "team.roleChange.giveBack",
+    note: `${NEW_UI_BUG_01} The button that gives Plan and Money back to the role.`,
+  },
+  {
+    key: "team.roleChange.givenBack",
+    watch: "మళ్లీ కనిపిస్తాయి",
+    note: `${NEW_UI_BUG_01} The confirmation after Give back. ${UI_BUG_01_NAME}`,
+  },
+  {
+    key: "team.roleChange.kept",
+    watch: "ఉన్నట్టే",
+    note: `${NEW_UI_BUG_01} The confirmation after Keep as is. ${UI_BUG_01_NAME}`,
+  },
+  {
+    key: "serverErrors.roleChangeNoticeClosed",
+    watch: "నిర్ణయం",
+    note:
+      `${NEW_UI_BUG_01} Shown when the notice was already answered in another tab. 'సూచన' ` +
+      "was avoided for 'notice' because the app already uses it for a suggestion; the " +
+      "sentence speaks of the decision (నిర్ణయం) instead.",
+  },
+  {
+    key: "serverErrors.roleChangeOwnerOnly",
+    note: `${NEW_UI_BUG_01} Shown to a team admin who is not the farm owner.`,
   },
 ];
 

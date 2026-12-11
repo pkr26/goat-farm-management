@@ -1794,6 +1794,9 @@ const te: Partial<Record<MessageKey, string>> = {
     "ఈ నమోదులో మందు అవశేష కాలం ఉంది. రద్దు చేయాలంటే నిర్ధారణను టిక్ చేయండి.",
   "serverErrors.healthAlreadyVoided": "ఈ నమోదు ఇప్పటికే రద్దయింది.",
   "serverErrors.healthVoidOwnerOnly": "ఈ నమోదును ఫారం యజమాని మాత్రమే రద్దు చేయగలరు.",
+  "serverErrors.roleChangeNoticeClosed":
+    "ఈ పాత్ర మార్పుపై ఇప్పటికే నిర్ణయం తీసుకున్నారు, లేదా అది ఇక వర్తించదు. పాత్ర ఇప్పుడు ఎలా ఉందో పేజీ చూపిస్తుంది.",
+  "serverErrors.roleChangeOwnerOnly": "ఈ పాత్ర మార్పుపై ఫారం యజమాని మాత్రమే నిర్ణయం తీసుకోగలరు.",
   "serverErrors.weighingNeedsWeights":
     "ముందు బరువులు నమోదు చేయండి: ప్రతి మేక పేజీ తెరిచి \"బరువు నమోదు చేయండి\" వాడండి. రౌండ్ చేయలేకపోతే, కారణం రాసి వదిలేయండి.",
   "serverErrors.lifecycleConflict": "ఈ చర్య ప్రస్తుత స్థితికి సరిపోదు — రిఫ్రెష్ చేసి మళ్లీ ప్రయత్నించండి.",
@@ -3047,6 +3050,19 @@ const te: Partial<Record<MessageKey, string>> = {
   "team.roles.retryCreate": "పాత్ర సృష్టి మళ్లీ ప్రయత్నించండి",
   "team.roles.save": "పాత్రను సేవ్ చేయండి",
   "team.roles.create": "పాత్రను సృష్టించండి",
+  "team.roleChange.title": "{name} పాత్రకు ఇక ప్లాన్, డబ్బు లెక్కలు కనిపించవు",
+  "team.roleChange.titlePlan": "{name} పాత్రకు ఇక ప్లాన్ పేజీలు కనిపించవు",
+  "team.roleChange.titleMoney": "{name} పాత్రకు ఇక డబ్బు లెక్కలు కనిపించవు",
+  "team.roleChange.body":
+    "ప్లానర్, సిమ్యులేషన్, ఆప్స్ సిమ్యులేషన్, ఆర్థికం పేజీలు ఇక ఈ పాత్ర మెనూలో ఉండవు. ఫారం ప్లాన్లు, డబ్బు లెక్కలు మీ దగ్గరే ఉంటాయి — ఈ పాత్ర పనికి నిజంగా అవసరమైతేనే తిరిగి ఇవ్వండి.",
+  "team.roleChange.bodyPlan":
+    "ప్లానర్, సిమ్యులేషన్, ఆప్స్ సిమ్యులేషన్ పేజీలు ఇక ఈ పాత్ర మెనూలో ఉండవు. ఫారం ప్లాన్లు మీ దగ్గరే ఉంటాయి — ఈ పాత్ర పనికి నిజంగా అవసరమైతేనే తిరిగి ఇవ్వండి.",
+  "team.roleChange.bodyMoney":
+    "ఆర్థికం పేజీ ఇక ఈ పాత్ర మెనూలో ఉండదు. ఫారం డబ్బు లెక్కలు మీ దగ్గరే ఉంటాయి — ఈ పాత్ర పనికి నిజంగా అవసరమైతేనే తిరిగి ఇవ్వండి.",
+  "team.roleChange.keep": "ఇలాగే ఉంచండి",
+  "team.roleChange.giveBack": "తిరిగి ఇవ్వండి",
+  "team.roleChange.givenBack": "{name} పాత్రకు ప్లాన్, డబ్బు లెక్కలు మళ్లీ కనిపిస్తాయి.",
+  "team.roleChange.kept": "{name} పాత్ర ఇప్పుడు ఉన్నట్టే ఉంటుంది.",
   "team.validation.emailInvalid": "సరైన ఇమెయిల్ చిరునామా నమోదు చేయండి",
   "team.validation.emailMax": "ఇమెయిల్ గరిష్ఠంగా 254 అక్షరాలు ఉండాలి",
   "team.validation.pickRole": "పాత్రను ఎంచుకోండి",

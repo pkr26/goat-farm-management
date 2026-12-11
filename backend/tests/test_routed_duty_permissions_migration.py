@@ -47,6 +47,7 @@ from tests.conftest import (
     owner_with_farm,
     provisioned_worker_login,
 )
+from tests.test_ui_bug_03_feeding_rations import _stale_roles
 
 MIGRATION_FILE = "7c3a5e9b1d24_routed_duty_assignee_permissions.py"
 REVISION = "7c3a5e9b1d24"
@@ -363,8 +364,10 @@ async def test_existing_farm_mover_and_vet_can_do_their_duties_after_the_upgrade
                 farm_id,
                 code,
             )
-        team = (await client.get("/api/team", headers=owner)).json()
-        stale_mover = next(role for role in team["roles"] if role["code"] == "MOVER")
+        # Below a4c6e8f0b2d5 the current API needs role_preset_changes;
+        # production repins the previous image before a downgrade
+        # (docs/deployment.md).
+        stale_mover = next(role for role in await _stale_roles(farm_id) if role["code"] == "MOVER")
         weigh = await client.post(
             f"/api/animals/{animal_id}/weight", json={"weight_kg": 21.0}, headers=workers["MOVER"]
         )

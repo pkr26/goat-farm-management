@@ -18,6 +18,7 @@ import {
   useCreateRoleApiTeamRolesPost,
   useCreateWorkerApiTeamWorkersPost,
   useDeleteRoleApiTeamRolesRoleIdDelete,
+  useDismissRoleChangeApiTeamRoleChangesNoticeIdDismissPost,
   useGetNotificationPrefsApiTeamWorkersMembershipIdNotificationsGet,
   useResetPasswordApiTeamWorkersMembershipIdResetPasswordPost,
   useResetPinApiTeamWorkersMembershipIdResetPinPost,
@@ -29,6 +30,7 @@ import {
 import type {
   MembershipOut,
   NotificationPrefsOut,
+  RoleChangeNoticeOut,
   RoleOut,
   TeamOut,
 } from "@/api/generated/models";
@@ -1585,6 +1587,146 @@ function RoleDialog({
   );
 }
 
+/** What data migration b5d7f9a1c3e6 took off an unedited Farm Manager role:
+ * Plan (simulation.view) and Money (finance.view). The notice's words name
+ * exactly these, so a notice of any other kind is not rendered with them. */
+const PLAN_AND_MONEY_NOTICE = "manager_plan_and_money";
+const PLAN = "simulation.view";
+const MONEY = "finance.view";
+
+/** Which words fit what the role still lacks: both, only Plan, or only Money. */
+function noticeVariant(missing: readonly string[]): "both" | "plan" | "money" | null {
+  const plan = missing.includes(PLAN);
+  const money = missing.includes(MONEY);
+  if (plan && money) return "both";
+  if (plan) return "plan";
+  if (money) return "money";
+  return null;
+}
+
+/** The farm owner's one-time notice for a Farm Manager role the upgrade
+ * trimmed (ui-bug-01). Give back re-adds what the role still lacks through
+ * the ordinary role update, with the server's true description and the
+ * role's current revision; Keep as is answers the notice and makes older role
+ * forms stale. Either one, or the owner's own save of the role, closes it. */
+function RoleChangeNotice({
+  notice,
+  role,
+  authority,
+}: {
+  notice: RoleChangeNoticeOut;
+  role: RoleOut;
+  authority: TeamAuthority;
+}) {
+  const t = useT();
+  const invalidate = useInvalidateTeam();
+  const mutationErrorMessage = useMutationError();
+  const updateMutation = useUpdateRoleApiTeamRolesRoleIdPut();
+  const dismissMutation = useDismissRoleChangeApiTeamRoleChangesNoticeIdDismissPost();
+  const flight = useSingleFlight();
+  const [error, setError] = useState<string | null>(null);
+  const variant = noticeVariant(notice.missing_permissions);
+  const titleId = `role-change-${notice.notice_id}-title`;
+  const scope = `team:roleChange:${notice.notice_id}`;
+
+  async function settle(action: "giveBack" | "keep") {
+    if (!authority.canStart()) return;
+    await flight.run(async () => {
+      const farmScope = captureFarmScope();
+      setError(null);
+      try {
+        if (action === "giveBack") {
+          await updateMutation.mutateAsync({
+            roleId: role.id,
+            data: {
+              name: role.name,
+              description: notice.give_back_description,
+              permissions: [...new Set([...role.permissions, ...notice.missing_permissions])],
+              expected_revision: role.revision,
+            },
+          });
+          if (!farmScope()) return;
+          toast.success(t("team.roleChange.givenBack", { name: role.name }), { scope });
+        } else {
+          await dismissMutation.mutateAsync({ noticeId: notice.notice_id });
+          if (!farmScope()) return;
+          toast.success(t("team.roleChange.kept", { name: role.name }), { scope });
+        }
+        await invalidate();
+      } catch (err) {
+        if (!farmScope()) return;
+        // The notice or the role changed since this snapshot (another tab, a
+        // team admin): refresh first, so what is shown and any retry are
+        // built from the current state.
+        if (err instanceof ApiError && (err.status === 404 || err.status === 409)) {
+          await invalidate();
+        }
+        const message = mutationErrorMessage(err);
+        setError(message);
+        toast.error(message, { scope });
+      }
+    });
+  }
+
+  if (variant === null) return null;
+  const titleKey =
+    variant === "both"
+      ? "team.roleChange.title"
+      : variant === "plan"
+        ? "team.roleChange.titlePlan"
+        : "team.roleChange.titleMoney";
+  const bodyKey =
+    variant === "both"
+      ? "team.roleChange.body"
+      : variant === "plan"
+        ? "team.roleChange.bodyPlan"
+        : "team.roleChange.bodyMoney";
+  const busy = authority.blocked || flight.pending;
+  return (
+    <section
+      aria-labelledby={titleId}
+      data-testid={`role-change-notice-${notice.notice_id}`}
+      className="flex flex-col gap-3 rounded-lg border border-info/40 bg-info-tint p-4 text-sm text-info-tint-foreground dark:border-info/30 sm:flex-row sm:items-center sm:justify-between"
+    >
+      <div className="flex gap-3">
+        <ShieldCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+        <div className="space-y-1">
+          <h2 id={titleId} className="font-medium">
+            {t(titleKey, { name: role.name })}
+          </h2>
+          <p>{t(bodyKey)}</p>
+          {error && (
+            <p role="alert" className="text-destructive">
+              {error}
+            </p>
+          )}
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-2 sm:shrink-0">
+        <Button
+          type="button"
+          size="sm"
+          disabled={busy}
+          data-testid={`role-change-keep-${notice.notice_id}`}
+          onClick={() => void settle("keep")}
+        >
+          {t("team.roleChange.keep")}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={busy}
+          data-testid={`role-change-give-back-${notice.notice_id}`}
+          onClick={() => void settle("giveBack")}
+        >
+          {t("team.roleChange.giveBack")}
+        </Button>
+      </div>
+    </section>
+  );
+}
+
 function RoleCard({
   role,
   team,
@@ -1883,6 +2025,25 @@ function TeamPageContent({ perms }: { perms: PermissionsState }) {
           {t("team.waitingForData")}
         </p>
       )}
+
+      {isOwner &&
+        (payload.role_changes ?? [])
+          .filter(
+            (notice) =>
+              notice.kind === PLAN_AND_MONEY_NOTICE &&
+              noticeVariant(notice.missing_permissions) !== null,
+          )
+          .map((notice) => {
+            const role = roles.find((candidate) => candidate.id === notice.role_id);
+            return role ? (
+              <RoleChangeNotice
+                key={notice.notice_id}
+                notice={notice}
+                role={role}
+                authority={authority}
+              />
+            ) : null;
+          })}
 
       <DataTableCard
         title={t("team.workers.title")}

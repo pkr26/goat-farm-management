@@ -42,6 +42,7 @@ from ..permissions import (
     PERMISSION_GROUPS,
     PERMISSIONS,
     ROLE_PRESET_CODES,
+    normalise_manager_description,
 )
 from ..ratelimit import auth_limiter
 from ..schemas.common import (
@@ -58,6 +59,7 @@ from ..schemas.team import (
     PasswordResetIn,
     PermissionGroupOut,
     RoleChangeIn,
+    RoleChangeNoticeOut,
     RoleIn,
     RoleOut,
     RoleUpdateIn,
@@ -74,6 +76,12 @@ from ..security import (
 )
 from ..services import IdempotencyKey, execute_idempotent
 from ..services.idempotency import replay_idempotent_if_committed
+from ..services.role_change_notices import (
+    KeepOutcome,
+    keep,
+    open_notices,
+    settle_after_owner_role_update,
+)
 from ..utils import utcnow
 
 router = APIRouter(prefix="/api/team", tags=["team"], responses=COMMON_ERROR_RESPONSES)
@@ -124,6 +132,10 @@ TEAM_PASSWORD_WORK_LIMIT_REASON = "Too many worker password operations — pleas
 TEAM_PASSWORD_WORK_SCOPE = "team-password-work"
 TEAM_PASSWORD_RESERVATION_SCOPE = "team-password-work-in-flight"
 MAX_WORKER_IDEMPOTENCY_GATES = 10_000
+# The owner's role-change notices (ui-bug-01, services.role_change_notices).
+ROLE_CHANGE_NOTICE_NOT_FOUND = "Role-change notice not found."
+ROLE_CHANGE_NOTICE_SETTLED = "This role-change notice was already answered or no longer applies."
+ROLE_CHANGE_OWNER_ONLY_REASON = "Only the farm owner can answer role-change notices."
 
 # Namespace for the per-farm team/role provisioning mutex. Advisory lock keys
 # are global to the database, so every acquisition of it must pass this.
@@ -906,6 +918,23 @@ async def team_page(
         roles=[_role_out(role, member_counts[role.id]) for role in roles],
         permission_groups=[PermissionGroupOut(group=g, codes=c) for g, c in PERMISSION_GROUPS],
         permission_labels=dict(PERMISSIONS),
+        # Owner only: answering a role-change notice is the farm owner's call
+        # (an access review); a delegated team admin never sees one.
+        role_changes=(
+            [
+                RoleChangeNoticeOut(
+                    notice_id=notice.notice_id,
+                    role_id=notice.role_id,
+                    kind="manager_plan_and_money",
+                    removed_permissions=list(notice.removed_permissions),
+                    missing_permissions=list(notice.missing_permissions),
+                    give_back_description=notice.give_back_description,
+                )
+                for notice in await open_notices(db, farm.id, roles)
+            ]
+            if user.id == farm.owner_id
+            else []
+        ),
     )
 
 
@@ -1611,11 +1640,16 @@ async def update_role(
         raise HTTPException(
             status_code=400, detail="Name is required and must be unique on this farm."
         )
+    cleaned = _clean_permissions(payload.permissions, perms, preserve=role.permission_set())
+    description = (payload.description or "").strip() or None
+    if role.code == "MANAGER":
+        # One of the app's own Farm Manager texts (the editor pre-fills the
+        # stored one) becomes the text true of the saved permissions, for any
+        # editor; words someone typed are kept (ui-bug-01).
+        description = normalise_manager_description(description, cleaned)
     role.name = name
-    role.description = (payload.description or "").strip() or None
-    role.permissions = json.dumps(
-        _clean_permissions(payload.permissions, perms, preserve=role.permission_set())
-    )
+    role.description = description
+    role.permissions = json.dumps(cleaned)
     role.revision += 1
     _audit_event(
         db,
@@ -1625,6 +1659,9 @@ async def update_role(
         summary="updated role name/description/permissions",
         targets={"role_id": role.id, "revision": role.revision},
     )
+    # The farm owner's save answers the role's open notices (Give back when
+    # it holds every removed code again); a delegated team admin's never does.
+    await settle_after_owner_role_update(db, farm=farm, user=user, role=role)
     try:
         await db.commit()
     except IntegrityError:  # concurrent rename collided with another role
@@ -1688,4 +1725,33 @@ async def delete_role(
         targets={"role_id": role.id},
     )
     await db.commit()
+    return Response(status_code=204)
+
+
+@router.post("/role-changes/{notice_id}/dismiss", status_code=204)
+async def dismiss_role_change(
+    notice_id: int,
+    db: DbSession,
+    user: CurrentUser,
+    farm: CurrentFarm,
+    perms: TEAM_PERM,
+) -> Response:
+    """Keep as is: the farm owner keeps a migrated role as it now is (owner only).
+
+    An access review (ISO/IEC 27001:2022 A.5.18), recorded once as a
+    team.role.change_notice_settled event. Keeping an already kept notice
+    is a no-op success; a notice answered another way, or one whose role
+    already holds everything it lost, is a 409. Keep raises the role's
+    revision, so a role form or Give back opened before it is refused as
+    stale.
+    """
+    if user.id != farm.owner_id:
+        raise HTTPException(status_code=403, detail=ROLE_CHANGE_OWNER_ONLY_REASON)
+    outcome = await keep(db, farm=farm, user=user, notice_id=notice_id)
+    if outcome is KeepOutcome.NOT_FOUND:
+        raise HTTPException(status_code=404, detail=ROLE_CHANGE_NOTICE_NOT_FOUND)
+    if outcome is KeepOutcome.SETTLED_OTHERWISE:
+        raise lifecycle_conflict(detail=ROLE_CHANGE_NOTICE_SETTLED)
+    if outcome is KeepOutcome.KEPT:
+        await db.commit()
     return Response(status_code=204)

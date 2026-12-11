@@ -42,7 +42,7 @@ from sqlalchemy import Connection, text
 from app.db import get_engine
 from app.permissions import ROLE_PRESETS
 from tests.conftest import BACKEND_DIR, create_farm, owner_with_farm
-from tests.test_ui_bug_03_feeding_rations import _alembic, _direct
+from tests.test_ui_bug_03_feeding_rations import _alembic, _direct, _stale_roles
 
 REVISION = "d7f9b1c3e5a8"
 PARENT = "c5e7f9b1d3a6"
@@ -705,7 +705,10 @@ async def test_through_alembic_the_team_page_shows_the_new_texts(
                 farm_id,
                 code,
             )
-        roles = (await client.get("/api/team", headers=owner)).json()["roles"]
+        # Below a4c6e8f0b2d5 the current API needs role_preset_changes;
+        # production repins the previous image before a downgrade
+        # (docs/deployment.md).
+        roles = await _stale_roles(farm_id)
         stale = {role["code"]: role for role in roles if role["code"] in ("MOVER", "VET")}
         assert stale["MOVER"]["description"] == OLD_MOVER
         await get_engine().dispose()

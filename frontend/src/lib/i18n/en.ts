@@ -1908,6 +1908,9 @@ const en = {
     "This record holds a medicine withdrawal. Tick the confirmation to void it.",
   "serverErrors.healthAlreadyVoided": "This record is already voided.",
   "serverErrors.healthVoidOwnerOnly": "Only the farm owner can void this record.",
+  "serverErrors.roleChangeNoticeClosed":
+    "This notice was already answered or no longer applies. The page now shows the role as it is.",
+  "serverErrors.roleChangeOwnerOnly": "Only the farm owner can answer this notice.",
   "serverErrors.weighingNeedsWeights":
     "Record the weights first: open each animal and use Record weight. If the round cannot be done, skip it with a reason.",
   "serverErrors.lifecycleConflict": "This action no longer matches the current state — refresh and try again.",
@@ -3203,6 +3206,19 @@ const en = {
   "team.roles.retryCreate": "Retry create role",
   "team.roles.save": "Save role",
   "team.roles.create": "Create role",
+  "team.roleChange.title": "{name} no longer sees Plan or Money",
+  "team.roleChange.titlePlan": "{name} no longer sees Plan",
+  "team.roleChange.titleMoney": "{name} no longer sees Money",
+  "team.roleChange.body":
+    "Planner, Simulation, Ops Simulation and Finance are no longer in this role's menu. The farm's plans and money stay with you unless this role's work needs them.",
+  "team.roleChange.bodyPlan":
+    "Planner, Simulation and Ops Simulation are no longer in this role's menu. The farm's plans stay with you unless this role's work needs them.",
+  "team.roleChange.bodyMoney":
+    "Finance is no longer in this role's menu. The farm's money stays with you unless this role's work needs it.",
+  "team.roleChange.keep": "Keep as is",
+  "team.roleChange.giveBack": "Give back",
+  "team.roleChange.givenBack": "{name} can see Plan and Money again.",
+  "team.roleChange.kept": "{name} stays as it is now.",
   "team.validation.emailInvalid": "Enter a valid email address",
   "team.validation.emailMax": "Email must be at most 254 characters",
   "team.validation.pickRole": "Pick a role",

@@ -9,6 +9,7 @@ Keep this module free of SQLAlchemy imports so routers, services and tests can
 use it anywhere.
 """
 
+from collections.abc import Iterable
 from typing import TypedDict
 
 # (code, label) — ordered for the role editor's permission matrix, grouped by
@@ -139,10 +140,22 @@ ROLE_PRESETS: list[RolePreset] = [
         "code": "MANAGER",
         "name": "Farm Manager",
         "description": (
-            "Runs day-to-day operations end to end: herd, breeding, health, feeding, "
-            "purchases and duties, and sees the whole team's duties. No payroll, "
-            "simulations or team admin."
+            "Runs day-to-day operations: herd, breeding, health, feeding, purchases and "
+            "duties, and sees the whole team's duties. No money, planning or team admin."
         ),
+        # Least privilege and segregation of duties (UI decisions 2 and 3;
+        # NIST SP 800-53 AC-5/AC-6, ISO/IEC 27001:2022 A.5.3/A.5.15/A.5.18):
+        # no simulation.view (Plan: Planner, Simulation, Ops Simulation hold
+        # the owner's business plans and no daily operation needs them) and no
+        # finance.view (Money: the ledger and P&L). Read-only Money cannot pay
+        # a bill, purchase prices stay visible through purchases.view
+        # (api._shared.animal_out), and the role that records purchases and
+        # sales should not also review the books by default. Existing farms'
+        # unedited Farm Manager roles lost both through data migration
+        # b5d7f9a1c3e6 (ui-bug-01), and the farm owner can give them back with
+        # the Team page notice's Give back (MANAGER_GIVE_BACK_PERMISSIONS
+        # below). The description is manager_description() of this bundle and
+        # is pinned to it by tests/test_role_preset_descriptions.py.
         "permissions": [
             "dashboard.view",
             "animals.view",
@@ -169,8 +182,6 @@ ROLE_PRESETS: list[RolePreset] = [
             "tasks.create",
             "tasks.complete",
             "tasks.verify",
-            "finance.view",
-            "simulation.view",
             "reports.view",
         ],
     },
@@ -286,9 +297,7 @@ ROLE_PRESETS: list[RolePreset] = [
     {
         "code": "ACCOUNTANT",
         "name": "Accountant",
-        "description": (
-            "Records income and expenses and watches the P&L; no herd or parlour duties."
-        ),
+        "description": "Records income and expenses and watches the P&L; no herd duties.",
         # Office duties only: INSURANCE (policy renewals) routes here via
         # TASK_CATEGORY_ROLE_MAP, and a duty-facing role must be able to open
         # and close its duties.
@@ -322,6 +331,99 @@ ROLE_PRESETS: list[RolePreset] = [
         ],
     },
 ]
+
+# The Farm Manager's texts (ui-bug-01). Every Farm Manager text the app
+# writes (the preset above, the Team page notice's Give back, a save of the
+# role whose text is one of the app's own, and the frozen copy in data
+# migration b5d7f9a1c3e6) comes from manager_description(), so a role card
+# never denies what the role holds nor claims what it lacks.
+_MANAGER_AREAS = "Runs day-to-day operations: herd, breeding, health, feeding, purchases and duties"
+_TEAM_DUTIES_CLAUSE = ", and sees the whole team's duties"
+_DENY_CLAUSE = " No money, planning or team admin."
+_GIVE_BACK_CLAUSE = " Also sees money and planning; no team admin."
+# Money (finance.*) and Plan (simulation.*): the catalog codes the deny
+# clause speaks of, with team admin.
+_MONEY_AND_PLAN_CODES = frozenset(
+    code for code, _label in PERMISSIONS if code.startswith(("finance.", "simulation."))
+)
+_TEAM_ADMIN = "team.manage"
+
+
+def manager_description(permissions: Iterable[str]) -> str:
+    """The Farm Manager text that is true of ``permissions``.
+
+    The daily-operations areas, then ", and sees the whole team's duties"
+    only with tasks.view_all, then one clause: "No money, planning or team
+    admin." when no finance.*, simulation.* or team.manage code is held;
+    "Also sees money and planning; no team admin." when finance.view and
+    simulation.view are held without team.manage; otherwise none (any other
+    mix has no short sentence that is true of it). Codes outside the catalog
+    (the retired milk.* codes) authorise nothing and are ignored.
+    """
+    held = {code for code in permissions if code in ALL_PERMISSIONS}
+    text = _MANAGER_AREAS
+    if TASKS_VIEW_ALL in held:
+        text += _TEAM_DUTIES_CLAUSE
+    text += "."
+    if not held & _MONEY_AND_PLAN_CODES and _TEAM_ADMIN not in held:
+        return text + _DENY_CLAUSE
+    if {"finance.view", "simulation.view"} <= held and _TEAM_ADMIN not in held:
+        return text + _GIVE_BACK_CLAUSE
+    return text
+
+
+# What the owner's Give back on the Team page re-adds to a Farm Manager role
+# that migration b5d7f9a1c3e6 trimmed (Plan and Money), and the text the
+# preset bundle carries with them.
+MANAGER_GIVE_BACK_PERMISSIONS: tuple[str, ...] = ("finance.view", "simulation.view")
+_MANAGER_PRESET_PERMISSIONS: tuple[str, ...] = tuple(
+    next(preset["permissions"] for preset in ROLE_PRESETS if preset["code"] == "MANAGER")
+)
+MANAGER_GIVE_BACK_DESCRIPTION = manager_description(
+    (*_MANAGER_PRESET_PERMISSIONS, *MANAGER_GIVE_BACK_PERMISSIONS)
+)
+# The six texts manager_description() can produce.
+MANAGER_PRESET_TEXTS: frozenset[str] = frozenset(
+    manager_description(codes)
+    for view_all in ((), (TASKS_VIEW_ALL,))
+    for codes in (
+        ("tasks.view", *view_all),
+        ("tasks.view", *view_all, *MANAGER_GIVE_BACK_PERMISSIONS),
+        ("tasks.view", *view_all, _TEAM_ADMIN),
+    )
+)
+# The Farm Manager texts earlier releases seeded, byte-exact from git: the
+# goat-era text (896a6201), the milk-era text seeded from 1 to 8 Sep 2026
+# (c25894d4, b85a879f) and the duties-03 text (32b21e41). Recognised, so a
+# save or a Give back replaces them with the true text; never written.
+LEGACY_MANAGER_TEXTS: frozenset[str] = frozenset(
+    {
+        "Runs day-to-day operations end to end: herd, breeding, health, feeding, "
+        "purchases and duties. No payroll, simulations or team admin.",
+        "Runs day-to-day operations end to end: herd, breeding, health, feeding, "
+        "milking, purchases and duties. No payroll, simulations or team admin.",
+        "Runs day-to-day operations end to end: herd, breeding, health, feeding, "
+        "purchases and duties, and sees the whole team's duties. No payroll, "
+        "simulations or team admin.",
+    }
+)
+# Every Farm Manager text the app has ever written.
+MANAGER_APP_TEXTS: frozenset[str] = MANAGER_PRESET_TEXTS | LEGACY_MANAGER_TEXTS
+
+
+def normalise_manager_description(
+    description: str | None, permissions: Iterable[str]
+) -> str | None:
+    """The text to store on a Farm Manager role saved with ``permissions``.
+
+    One of the app's own Farm Manager texts becomes the one that is true of
+    the saved permissions; words the owner or a team admin typed, and no
+    text at all, are kept as they are (UI-036 decides about those).
+    """
+    if description is not None and description in MANAGER_APP_TEXTS:
+        return manager_description(permissions)
+    return description
+
 
 # The finite database vocabulary for Role.code. Custom roles always use NULL;
 # this identity is server-owned and never accepted from an API payload.

@@ -121,6 +121,8 @@ RESTORE_ALLOWED_REVISIONS=(
     "c5e7f9b1d3a6"
     "d7f9b1c3e5a8"
     "f1a3c5e7b9d2"
+    "a4c6e8f0b2d5"
+    "b5d7f9a1c3e6"
 )
 
 revision="${1:-}"

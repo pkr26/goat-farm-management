@@ -705,6 +705,38 @@ async def _direct(sql: str, *args: object) -> list[asyncpg.Record]:
         await connection.close()
 
 
+async def _stale_roles(farm_id: int) -> list[dict[str, Any]]:
+    """The farm's live roles as GET /api/team listed them, read by direct SQL.
+
+    Below a4c6e8f0b2d5 the current API needs role_preset_changes; production
+    repins the previous image before a downgrade (docs/deployment.md), so a
+    test that downgrades reads the role form it would have had straight from
+    the table. Permissions are rendered as _role_out does: catalog codes in
+    PERMISSION_GROUPS order.
+    """
+    rows = await _direct(
+        "SELECT id, code, name, description, permissions::text AS p, revision FROM roles "
+        "WHERE farm_id = $1 AND deleted_at IS NULL ORDER BY id",
+        farm_id,
+    )
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        stored = set(json.loads(row["p"]))
+        out.append(
+            {
+                "id": row["id"],
+                "code": row["code"],
+                "name": row["name"],
+                "description": row["description"],
+                "permissions": [
+                    code for _group, codes in PERMISSION_GROUPS for code in codes if code in stored
+                ],
+                "revision": row["revision"],
+            }
+        )
+    return out
+
+
 async def test_an_existing_farm_manager_keeps_setting_rations_after_the_upgrade(
     client: httpx.AsyncClient,
 ) -> None:
@@ -725,8 +757,12 @@ async def test_an_existing_farm_manager_keeps_setting_rations_after_the_upgrade(
             farm_id,
         )
         assert "feeding.rations" not in json.loads(stored[0]["p"])
-        team = (await client.get("/api/team", headers=owner)).json()
-        stale_manager = next(role for role in team["roles"] if role["code"] == "MANAGER")
+        # Below a4c6e8f0b2d5 the current API needs role_preset_changes;
+        # production repins the previous image before a downgrade
+        # (docs/deployment.md).
+        stale_manager = next(
+            role for role in await _stale_roles(farm_id) if role["code"] == "MANAGER"
+        )
         refused = await _save(client, manager, 1.5)
         assert refused.status_code == 403, refused.text
         await get_engine().dispose()

@@ -18704,6 +18704,172 @@
         }
       }
     },
+    "/api/team/role-changes/{notice_id}/dismiss": {
+      "post": {
+        "tags": [
+          "team"
+        ],
+        "summary": "Dismiss Role Change",
+        "description": "Keep as is: the farm owner keeps a migrated role as it now is (owner only).\n\nAn access review (ISO/IEC 27001:2022 A.5.18), recorded once as a\nteam.role.change_notice_settled event. Keeping an already kept notice\nis a no-op success; a notice answered another way, or one whose role\nalready holds everything it lost, is a 409. Keep raises the role's\nrevision, so a role form or Give back opened before it is refused as\nstale.",
+        "operationId": "dismiss_role_change_api_team_role_changes__notice_id__dismiss_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "notice_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Notice Id"
+            }
+          },
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/simulation/defaults/breeds": {
       "get": {
         "tags": [
@@ -37535,6 +37701,59 @@
         ],
         "title": "RoleChangeIn"
       },
+      "RoleChangeNoticeOut": {
+        "properties": {
+          "notice_id": {
+            "type": "integer",
+            "title": "Notice Id"
+          },
+          "role_id": {
+            "type": "integer",
+            "title": "Role Id"
+          },
+          "kind": {
+            "type": "string",
+            "const": "manager_plan_and_money",
+            "title": "Kind"
+          },
+          "removed_permissions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Removed Permissions"
+          },
+          "missing_permissions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missing Permissions"
+          },
+          "give_back_description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Give Back Description"
+          }
+        },
+        "type": "object",
+        "required": [
+          "notice_id",
+          "role_id",
+          "kind",
+          "removed_permissions",
+          "missing_permissions",
+          "give_back_description"
+        ],
+        "title": "RoleChangeNoticeOut",
+        "description": "A permission change a data migration made to one of the farm's roles.\n\nShown to the farm owner on the Team page (for example \"Farm Manager no\nlonger sees Plan or Money\", ui-bug-01) until the owner answers it: Keep\nas is (``POST /api/team/role-changes/{notice_id}/dismiss``), Give back\n(``PUT /api/team/roles/{role_id}`` re-adding ``missing_permissions``), or\nthe owner's own save of the role. The state lives in role_preset_changes."
+      },
       "RoleIn": {
         "properties": {
           "name": {
@@ -41448,6 +41667,13 @@
             },
             "type": "object",
             "title": "Permission Labels"
+          },
+          "role_changes": {
+            "items": {
+              "$ref": "#/components/schemas/RoleChangeNoticeOut"
+            },
+            "type": "array",
+            "title": "Role Changes"
           }
         },
         "type": "object",

@@ -64,7 +64,7 @@ const WEEKS_AGO = addDays(TODAY, -40);
 
 /** The seeded presets' feeding-relevant bundles (backend app/permissions.py). */
 const FEEDER = ["dashboard.view", "feeding.view", "feeding.manage", "buckets.view", "tasks.view"];
-const MANAGER = [...FEEDER, "animals.view", "feeding.rations", "finance.view"];
+const MANAGER = [...FEEDER, "animals.view", "feeding.rations"];
 
 const ME = TEST_USER.id;
 const THE_FEEDER = ME + 12;

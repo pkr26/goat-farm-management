@@ -347,6 +347,7 @@ export * from './restrictedAnimalOut';
 export * from './riskAssumptions';
 export * from './riskVariable';
 export * from './roleChangeIn';
+export * from './roleChangeNoticeOut';
 export * from './roleIn';
 export * from './roleOut';
 export * from './roleUpdateIn';

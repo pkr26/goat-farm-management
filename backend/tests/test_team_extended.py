@@ -72,8 +72,8 @@ PRESET_PERMS: dict[str, set[str]] = {
         "tasks.view",
         "tasks.complete",
     },
-    # The owner's deputy: every operational module, but no payroll, scenario
-    # management or team admin.
+    # The owner's deputy for daily operations: no money, planning or team
+    # admin (UI decisions 2 and 3, ui-bug-01).
     "MANAGER": {
         "dashboard.view",
         "animals.view",
@@ -100,8 +100,6 @@ PRESET_PERMS: dict[str, set[str]] = {
         "tasks.create",
         "tasks.complete",
         "tasks.verify",
-        "finance.view",
-        "simulation.view",
         "reports.view",
     },
     "BUYER": {

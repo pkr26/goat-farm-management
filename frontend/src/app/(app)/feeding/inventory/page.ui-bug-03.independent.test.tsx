@@ -41,7 +41,7 @@ beforeAll(() => {
 });
 
 const FEEDER = ["dashboard.view", "feeding.view", "feeding.manage", "buckets.view", "tasks.view", "tasks.complete"];
-const MANAGER = ["dashboard.view", "feeding.view", "feeding.manage", "feeding.rations", "finance.view"];
+const MANAGER = ["dashboard.view", "feeding.view", "feeding.manage", "feeding.rations"];
 /** Seeded Accountant plus the feeding view: prices, never receives. */
 const ACCOUNTANT = ["dashboard.view", "animals.view", "feeding.view", "finance.view", "finance.manage"];
 const STORE_KEEPER = ["feeding.view", "feeding.manage", "finance.view", "finance.manage"];

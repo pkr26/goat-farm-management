@@ -16527,6 +16527,154 @@ export const useDeleteRoleApiTeamRolesRoleIdDelete = <TError = ErrorType<ErrorOu
       return useMutation(getDeleteRoleApiTeamRolesRoleIdDeleteMutationOptions(options), queryClient);
     }
 
+export type dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPostResponse204 = {
+  data: void
+  status: 204
+}
+
+export type dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPostResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPostResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPostResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPostResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPostResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPostResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPostResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPostResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPostResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPostResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPostResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPostResponseSuccess = (dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPostResponse204) & {
+  headers: Headers;
+};
+export type dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPostResponseError = (dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPostResponse400 | dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPostResponse401 | dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPostResponse403 | dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPostResponse404 | dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPostResponse409 | dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPostResponse413 | dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPostResponse414 | dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPostResponse422 | dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPostResponse429 | dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPostResponse500 | dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPostResponse503) & {
+  headers: Headers;
+};
+
+export type dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPostResponse = (dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPostResponseSuccess | dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPostResponseError)
+
+export const getDismissRoleChangeApiTeamRoleChangesNoticeIdDismissPostUrl = (noticeId: number,) => {
+
+
+
+
+  return `/api/team/role-changes/${noticeId}/dismiss`
+}
+
+/**
+ * Keep as is: the farm owner keeps a migrated role as it now is (owner only).
+ *
+ * An access review (ISO/IEC 27001:2022 A.5.18), recorded once as a
+ * team.role.change_notice_settled event. Keeping an already kept notice
+ * is a no-op success; a notice answered another way, or one whose role
+ * already holds everything it lost, is a 409. Keep raises the role's
+ * revision, so a role form or Give back opened before it is refused as
+ * stale.
+ * @summary Dismiss Role Change
+ */
+export const dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPost = async (noticeId: number, options?: Parameters<typeof customInstance>[1]): Promise<dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPostResponse> => {
+
+  return customInstance<dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPostResponse>(getDismissRoleChangeApiTeamRoleChangesNoticeIdDismissPostUrl(noticeId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getDismissRoleChangeApiTeamRoleChangesNoticeIdDismissPostMutationOptions = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPost>>, TError,{noticeId: number}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPost>>, TError,{noticeId: number}, TContext> => {
+
+const mutationKey = ['dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPost'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPost>>, {noticeId: number}> = (props) => {
+          const {noticeId} = props ?? {};
+
+          return  dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPost(noticeId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DismissRoleChangeApiTeamRoleChangesNoticeIdDismissPostMutationResult = NonNullable<Awaited<ReturnType<typeof dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPost>>>
+
+    export type DismissRoleChangeApiTeamRoleChangesNoticeIdDismissPostMutationError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+    /**
+ * @summary Dismiss Role Change
+ */
+export const useDismissRoleChangeApiTeamRoleChangesNoticeIdDismissPost = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPost>>, TError,{noticeId: number}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof dismissRoleChangeApiTeamRoleChangesNoticeIdDismissPost>>,
+        TError,
+        {noticeId: number},
+        TContext
+      > => {
+      return useMutation(getDismissRoleChangeApiTeamRoleChangesNoticeIdDismissPostMutationOptions(options), queryClient);
+    }
+
 export type listBreedsApiSimulationDefaultsBreedsGetResponse200 = {
   data: BreedsOut
   status: 200

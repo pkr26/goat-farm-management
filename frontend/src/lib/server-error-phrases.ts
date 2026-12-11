@@ -383,6 +383,17 @@ const SKIP_AWAITS_QUARANTINE_RELEASE_DETAIL =
 export const QUARANTINE_NO_RELEASE_PATTERN =
   /^(.+) is in quarantine with no purchase-batch release pending — move her out of quarantine (?:first, then record the pregnancy|before recording the kidding)$/;
 
+/** The refusals of the owner's role-change notice on the Team page (ui-bug-01):
+ *  POST /api/team/role-changes/{notice_id}/dismiss answers 404 for a notice
+ *  that is not this farm's open one, 409 (LIFECYCLE_CONFLICT) for one already
+ *  answered or no longer applying, and 403 to anyone but the farm owner
+ *  (backend api/team.py ROLE_CHANGE_NOTICE_NOT_FOUND,
+ *  ROLE_CHANGE_NOTICE_SETTLED and ROLE_CHANGE_OWNER_ONLY_REASON). */
+export const ROLE_CHANGE_NOTICE_NOT_FOUND_DETAIL = "Role-change notice not found.";
+export const ROLE_CHANGE_NOTICE_SETTLED_DETAIL =
+  "This role-change notice was already answered or no longer applies.";
+export const ROLE_CHANGE_OWNER_ONLY_DETAIL = "Only the farm owner can answer role-change notices.";
+
 /** 422 from POST /api/health/rounds/{id}/start (backend services/health_rounds.py
  *  ROUND_HAS_NO_MEMBERS_DETAIL): nobody the round's rule admits is on the farm. */
 const ROUND_HAS_NO_MEMBERS_DETAIL =
@@ -467,6 +478,10 @@ const PHRASES: Record<string, Parameters<TFn>[0]> = {
   // decision-7-extras: only a male (or a batch of males) is kept for breeding.
   [RETAIN_AS_SIRE_NEEDS_MALE_DETAIL]: "serverErrors.retainAsSireMale",
   [SIRE_PURPOSE_NEEDS_MALES_DETAIL]: "serverErrors.sirePurposeMale",
+  // ui-bug-01: the Team-page notice's refusals, in the owner's language.
+  [ROLE_CHANGE_NOTICE_NOT_FOUND_DETAIL]: "serverErrors.roleChangeNoticeClosed",
+  [ROLE_CHANGE_NOTICE_SETTLED_DETAIL]: "serverErrors.roleChangeNoticeClosed",
+  [ROLE_CHANGE_OWNER_ONLY_DETAIL]: "serverErrors.roleChangeOwnerOnly",
   // breeding-fu-02: the dam's weaning, or its skip, before her batch's release.
   [WEANING_AWAITS_QUARANTINE_RELEASE_DETAIL]: "serverErrors.awaitsQuarantineRelease",
   [SKIP_AWAITS_QUARANTINE_RELEASE_DETAIL]: "serverErrors.awaitsQuarantineRelease",
