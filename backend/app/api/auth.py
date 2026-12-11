@@ -121,6 +121,7 @@ from ..security import (
     normalize_totp_recovery_code,
     password_policy_error,
     prime_dummy_password_hash,
+    prime_dummy_recovery_code_hash,
     verify_password_async,
     verify_password_with_work_async,
     verify_totp_code,
@@ -197,7 +198,10 @@ ACCOUNT_DELETE_SCOPE = "account-delete"
 ACCOUNT_PASSWORD_CONFIRM_ACCOUNT_SCOPE = "account-password-confirm"
 # Both account password workflows share one reservation, as the two team
 # password endpoints do: with a scope each, one account could hold two of the
-# global Argon slots at once and 429 every other user's login.
+# global Argon slots at once and 429 every other user's login. The TOTP
+# lifecycle's password checks, the step-up recovery-code checks and (since
+# security-05) the recovery-code mints of /totp/confirm and
+# /totp/recovery/regenerate take the same one.
 ACCOUNT_PASSWORD_RESERVATION_SCOPE = "account-password-work"
 
 # Lazily built (Argon2 needs the settings and costs real CPU at first use).
@@ -214,6 +218,16 @@ def _dummy_password_hash() -> str:
     if _DUMMY_PASSWORD_HASH is None:
         _DUMMY_PASSWORD_HASH = prime_dummy_password_hash()
     return _DUMMY_PASSWORD_HASH
+
+
+def _dummy_recovery_code_hash() -> str:
+    """The recovery-code check's dummy when no unused code is left.
+
+    Hashed at the recovery-code profile (security-05), so the one verify paid
+    for 'no codes left' costs what checking one real code costs; the password
+    dummy would now be the slower of the two and reveal the empty set. Primed at
+    startup with the password dummy."""
+    return prime_dummy_recovery_code_hash()
 
 
 def _client_key(request: Request) -> str:
@@ -2572,6 +2586,18 @@ TOTP_RECOVERY_REGEN_SCOPE = "totp-recovery-regen"
 # Recovery-code redemption runs up to ten sequential Argon2 verifies in one request, so it takes the
 # same one-per-account work reservation as the other credential workflows.
 TOTP_RECOVERY_RESERVATION_SCOPE = "totp-recovery-work"
+# security-05: minting a recovery-code set (activation and regeneration) is ten Argon2 hashes, the
+# most expensive thing an account can start on demand. enroll -> confirm -> disable each clears its
+# own budget on success, so without this ledger one self-registered account could loop mints without
+# end. Every mint that reached the native pool is charged, whatever its outcome, and nothing resets
+# the ledger: the window is the only way back. Three an hour covers turning two-factor on and
+# renewing the codes twice.
+TOTP_ACTIVATION_SCOPE = "totp-activation"
+TOTP_ACTIVATION_MAX_MINTS = 3
+TOTP_ACTIVATION_WINDOW_SECONDS = 3600
+TOTP_ACTIVATION_LIMITED_DETAIL = (
+    "Two-factor was switched on or given new recovery codes too often. Try again in an hour."
+)
 # Garbage mfa_tokens each cost an RS256 verify, so the challenge path carries
 # the same pre-verification budget as /refresh (REFRESH_PREVERIFY_SCOPE): a
 # per-token bucket keyed on a hash of the PRESENTED token refuses a repeat of
@@ -2676,31 +2702,44 @@ async def _confirm_current_password(
     user: User,
     *,
     scope: str,
+    reservation: _PasswordWorkReservation | None = None,
 ) -> None:
-    """Shared password confirmation for TOTP enrollment/disable.
+    """Shared password confirmation for the TOTP lifecycle and farm transfer.
 
     Mirrors change-password's budgeting (shared per-account ceiling, so
     endpoint-switching cannot double the guessing rate) and its
-    lock-free-verify-then-reload shape."""
+    lock-free-verify-then-reload shape.
+
+    ``reservation`` is the caller's account password-work reservation when the
+    caller holds one across further Argon2 work (recovery-code regeneration
+    keeps it from this verify through its mint, security-05). This helper then
+    neither takes nor releases one of its own; otherwise it takes the
+    account's and returns it before returning."""
     user_id = user.id
     password_hash = user.password_hash
     rate_key = f"{_client_key(request)}|{user_id}"
     scopes = (scope, ACCOUNT_PASSWORD_CONFIRM_ACCOUNT_SCOPE, rate_key, user_id)
     if _account_password_blocked(*scopes):
         raise _too_many_attempts()
-    reservation = _reserve_password_work(ACCOUNT_PASSWORD_RESERVATION_SCOPE, str(user_id))
+    owned = reservation is None
+    active = (
+        _reserve_password_work(ACCOUNT_PASSWORD_RESERVATION_SCOPE, str(user_id))
+        if reservation is None
+        else reservation
+    )
     try:
         if _account_password_blocked(*scopes):
             raise _too_many_attempts()
         await db.rollback()  # never hold a transaction over Argon2
-        ok, _needs_rehash = await reservation.run(
+        ok, _needs_rehash = await active.run(
             lambda: verify_password_async(payload_password, password_hash)
         )
         _record_account_password_attempt(*scopes)
         if not ok:
             raise HTTPException(status_code=400, detail="Current password is incorrect.")
     finally:
-        reservation.release_when_idle()
+        if owned:
+            active.release_when_idle()
 
 
 # ---------------------------------------------------------------------------
@@ -2858,7 +2897,7 @@ async def _verify_step_up_recovery_code(
         if not candidates:
             # Same timing parity as the login challenge: no unused codes still
             # pays one verify, so the answer time hides the remaining count.
-            await active.run(lambda: verify_password_async(normalized, _dummy_password_hash()))
+            await active.run(lambda: verify_password_async(normalized, _dummy_recovery_code_hash()))
             return None
         for candidate_id, code_hash in candidates:
             ok, _needs_rehash = await active.run(
@@ -3083,6 +3122,63 @@ async def _prepare_totp_recovery_codes() -> tuple[list[str], list[str]]:
     return codes, hashes
 
 
+def _totp_activation_limited() -> HTTPException:
+    return HTTPException(
+        status_code=429,
+        detail=TOTP_ACTIVATION_LIMITED_DETAIL,
+        headers={"Retry-After": str(TOTP_ACTIVATION_WINDOW_SECONDS)},
+    )
+
+
+def _totp_activation_blocked(user_id: int) -> bool:
+    """Whether this account has used its recovery-code mints for the window.
+
+    Read under the account's password-work reservation, which is also where
+    every charge is written, so two requests of one account cannot both pass
+    the check before either is charged."""
+    if not get_settings().auth_rate_limit_enabled:
+        return False
+    blocked = auth_limiter.is_blocked(
+        TOTP_ACTIVATION_SCOPE,
+        str(user_id),
+        TOTP_ACTIVATION_MAX_MINTS,
+        TOTP_ACTIVATION_WINDOW_SECONDS,
+    )
+    if blocked:
+        metrics.record_auth_rate_limit_rejection(TOTP_ACTIVATION_SCOPE)
+    return blocked
+
+
+def _record_totp_activation(user_id: int) -> None:
+    if get_settings().auth_rate_limit_enabled:
+        auth_limiter.record(
+            TOTP_ACTIVATION_SCOPE,
+            str(user_id),
+            TOTP_ACTIVATION_WINDOW_SECONDS,
+            max_attempts=TOTP_ACTIVATION_MAX_MINTS,
+        )
+
+
+async def _mint_totp_recovery_codes(
+    reservation: _PasswordWorkReservation, user_id: int
+) -> tuple[list[str], list[str]]:
+    """Mint a recovery-code set inside the account's password-work reservation.
+
+    The mint is charged to the activation budget once it may have reached the
+    native pool: a cancelled or later-refused request spent the same Argon2
+    work as a successful one. A refusal from the pool itself did no work and
+    costs nothing."""
+    try:
+        minted = await reservation.run(_prepare_totp_recovery_codes)
+    except PasswordWorkCapacityError:
+        raise
+    except BaseException:
+        _record_totp_activation(user_id)
+        raise
+    _record_totp_activation(user_id)
+    return minted
+
+
 async def _replace_totp_recovery_codes(db: AsyncSession, user_id: int, hashes: list[str]) -> None:
     """Atomically replace hashes inside the caller's final locked transaction."""
     await db.execute(delete(TotpRecoveryCode).where(TotpRecoveryCode.user_id == user_id))
@@ -3139,62 +3235,74 @@ async def totp_confirm(
         metrics.record_auth_rate_limit_rejection(TOTP_CONFIRM_USER_SCOPE)
         await db.rollback()
         raise _too_many_attempts()
-    encrypted = snapshot.totp_secret_enc
-    decrypted = await _decrypt_totp_secret_or_unavailable(db, encrypted)
-    matched = verify_totp_code(decrypted.secret, payload.code, at=utcnow(), last_used_step=None)
-    if matched is None:
-        auth_limiter.record(
-            TOTP_CONFIRM_USER_SCOPE,
-            str(user_id),
-            s.auth_rate_limit_window_seconds,
-            max_attempts=TOTP_CHALLENGE_MAX_ATTEMPTS,
-        )
-        auth_limiter.record(
-            TOTP_CONFIRM_USER_SCOPE,
-            composite_key,
-            s.auth_rate_limit_window_seconds,
-            max_attempts=TOTP_CHALLENGE_MAX_ATTEMPTS,
-        )
+    # security-05: the account's one password-work reservation, taken before
+    # the code is even checked and held until the activation commits. A
+    # double-submitted Confirm is the immediate busy 429 here, before any
+    # hashing, and no other password workflow of this account (enrollment,
+    # change-password, deletion) runs while the codes are minted.
+    reservation = _reserve_password_work(ACCOUNT_PASSWORD_RESERVATION_SCOPE, str(user_id))
+    try:
+        if _totp_activation_blocked(user_id):
+            await db.rollback()
+            raise _totp_activation_limited()
+        encrypted = snapshot.totp_secret_enc
+        decrypted = await _decrypt_totp_secret_or_unavailable(db, encrypted)
+        matched = verify_totp_code(decrypted.secret, payload.code, at=utcnow(), last_used_step=None)
+        if matched is None:
+            auth_limiter.record(
+                TOTP_CONFIRM_USER_SCOPE,
+                str(user_id),
+                s.auth_rate_limit_window_seconds,
+                max_attempts=TOTP_CHALLENGE_MAX_ATTEMPTS,
+            )
+            auth_limiter.record(
+                TOTP_CONFIRM_USER_SCOPE,
+                composite_key,
+                s.auth_rate_limit_window_seconds,
+                max_attempts=TOTP_CHALLENGE_MAX_ATTEMPTS,
+            )
+            await db.rollback()
+            raise HTTPException(status_code=400, detail="That code is not valid right now.")
+        # Release the read transaction and pool checkout before ten Argon2 hashes.
+        # The exact snapshot is revalidated under the final row lock below.
         await db.rollback()
-        raise HTTPException(status_code=400, detail="That code is not valid right now.")
-    # Release the read transaction and pool checkout before ten Argon2 hashes.
-    # The exact snapshot is revalidated under the final row lock below.
-    await db.rollback()
-    codes, hashes = await _prepare_totp_recovery_codes()
-    locked = (
-        await db.execute(
-            select(User)
-            .where(User.id == user_id, User.deleted_at.is_(None))
-            .execution_options(populate_existing=True)
-            .with_for_update()
+        codes, hashes = await _mint_totp_recovery_codes(reservation, user_id)
+        locked = (
+            await db.execute(
+                select(User)
+                .where(User.id == user_id, User.deleted_at.is_(None))
+                .execution_options(populate_existing=True)
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+        if locked is None:
+            raise HTTPException(status_code=401, detail="Account no longer exists.")
+        await _require_authenticated_generation(db, request, locked, authenticated_token_version)
+        if (
+            locked.totp_state != "PENDING"
+            or locked.totp_secret_enc != encrypted
+            or locked.totp_last_step != snapshot.totp_last_step
+        ):
+            await db.rollback()
+            raise stale_state_conflict(detail="Two-factor enrollment changed; try again.")
+        locked.totp_state = "ACTIVE"
+        locked.totp_last_step = matched
+        if decrypted.needs_rewrap:
+            locked.totp_secret_enc = encrypt_totp_secret(decrypted.secret)
+        await _replace_totp_recovery_codes(db, locked.id, hashes)
+        security_event(
+            "auth.totp.enabled",
+            "TOTP second factor activated; recovery codes minted",
+            session=db,
+            user_id=locked.id,
         )
-    ).scalar_one_or_none()
-    if locked is None:
-        raise HTTPException(status_code=401, detail="Account no longer exists.")
-    await _require_authenticated_generation(db, request, locked, authenticated_token_version)
-    if (
-        locked.totp_state != "PENDING"
-        or locked.totp_secret_enc != encrypted
-        or locked.totp_last_step != snapshot.totp_last_step
-    ):
-        await db.rollback()
-        raise stale_state_conflict(detail="Two-factor enrollment changed; try again.")
-    locked.totp_state = "ACTIVE"
-    locked.totp_last_step = matched
-    if decrypted.needs_rewrap:
-        locked.totp_secret_enc = encrypt_totp_secret(decrypted.secret)
-    await _replace_totp_recovery_codes(db, locked.id, hashes)
-    security_event(
-        "auth.totp.enabled",
-        "TOTP second factor activated; recovery codes minted",
-        session=db,
-        user_id=locked.id,
-    )
-    await db.commit()
-    if s.auth_rate_limit_enabled:
-        auth_limiter.reset(TOTP_CONFIRM_USER_SCOPE, str(user_id))
-        auth_limiter.reset(TOTP_CONFIRM_USER_SCOPE, composite_key)
-    return TotpRecoveryCodesOut(codes=codes)
+        await db.commit()
+        if s.auth_rate_limit_enabled:
+            auth_limiter.reset(TOTP_CONFIRM_USER_SCOPE, str(user_id))
+            auth_limiter.reset(TOTP_CONFIRM_USER_SCOPE, composite_key)
+        return TotpRecoveryCodesOut(codes=codes)
+    finally:
+        reservation.release_when_idle()
 
 
 @router.post("/totp/disable", status_code=204)
@@ -3344,112 +3452,126 @@ async def totp_recovery_regenerate(
     new codes are revealed here exactly once, like enrollment's."""
     user_id = user.id  # _confirm_current_password rolls back and expires `user`
     authenticated_token_version = user.token_version
-    # Proof 1 — password, verified outside any transaction (Argon2).
-    await _confirm_current_password(
-        db,
-        request,
-        payload.current_password,
-        user,
-        scope=TOTP_RECOVERY_REGEN_SCOPE,
-    )
-    # Proof 2 — snapshot and verify a live TOTP code with the same guess
-    # budget as disable. Expensive recovery-code hashing happens after the
-    # read transaction is released; a final lock revalidates this snapshot.
-    snapshot = (
-        await db.execute(
-            select(
-                User.token_version, User.totp_state, User.totp_secret_enc, User.totp_last_step
-            ).where(User.id == user_id, User.deleted_at.is_(None))
+    # security-05: ONE account password-work reservation from the password
+    # verify through the ten-hash mint and the commit. The helper used to
+    # release its own before minting began, so concurrent regenerations (or a
+    # regeneration beside a password change) held several native slots.
+    reservation = _reserve_password_work(ACCOUNT_PASSWORD_RESERVATION_SCOPE, str(user_id))
+    try:
+        # The activation budget is checked first: a refused regeneration does
+        # no Argon2 work at all, not even the password verify.
+        if _totp_activation_blocked(user_id):
+            await db.rollback()
+            raise _totp_activation_limited()
+        # Proof 1 — password, verified outside any transaction (Argon2).
+        await _confirm_current_password(
+            db,
+            request,
+            payload.current_password,
+            user,
+            scope=TOTP_RECOVERY_REGEN_SCOPE,
+            reservation=reservation,
         )
-    ).one_or_none()
-    if snapshot is None:
-        raise HTTPException(status_code=401, detail="Account no longer exists.")
-    if snapshot.token_version != authenticated_token_version:
-        raise HTTPException(status_code=401, detail="Session is no longer valid")
-    if snapshot.totp_state != "ACTIVE" or snapshot.totp_secret_enc is None:
+        # Proof 2 — snapshot and verify a live TOTP code with the same guess
+        # budget as disable. Expensive recovery-code hashing happens after the
+        # read transaction is released; a final lock revalidates this snapshot.
+        snapshot = (
+            await db.execute(
+                select(
+                    User.token_version, User.totp_state, User.totp_secret_enc, User.totp_last_step
+                ).where(User.id == user_id, User.deleted_at.is_(None))
+            )
+        ).one_or_none()
+        if snapshot is None:
+            raise HTTPException(status_code=401, detail="Account no longer exists.")
+        if snapshot.token_version != authenticated_token_version:
+            raise HTTPException(status_code=401, detail="Session is no longer valid")
+        if snapshot.totp_state != "ACTIVE" or snapshot.totp_secret_enc is None:
+            await db.rollback()
+            raise lifecycle_conflict(detail="Two-factor is not active.")
+        s = get_settings()
+        composite_key = f"{_client_key(request)}|{user_id}"
+        if s.auth_rate_limit_enabled and (
+            auth_limiter.is_blocked(
+                TOTP_RECOVERY_REGEN_SCOPE,
+                str(user_id),
+                TOTP_CHALLENGE_MAX_ATTEMPTS,
+                s.auth_rate_limit_window_seconds,
+            )
+            or auth_limiter.is_blocked(
+                TOTP_RECOVERY_REGEN_SCOPE,
+                composite_key,
+                TOTP_CHALLENGE_MAX_ATTEMPTS,
+                s.auth_rate_limit_window_seconds,
+            )
+        ):
+            metrics.record_auth_rate_limit_rejection(TOTP_RECOVERY_REGEN_SCOPE)
+            await db.rollback()
+            raise _too_many_attempts()
+        decrypted = await _decrypt_totp_secret_or_unavailable(db, snapshot.totp_secret_enc)
+        matched = verify_totp_code(
+            decrypted.secret, payload.code, at=utcnow(), last_used_step=snapshot.totp_last_step
+        )
+        if matched is None:
+            auth_limiter.record(
+                TOTP_RECOVERY_REGEN_SCOPE,
+                str(user_id),
+                s.auth_rate_limit_window_seconds,
+                max_attempts=TOTP_CHALLENGE_MAX_ATTEMPTS,
+            )
+            auth_limiter.record(
+                TOTP_RECOVERY_REGEN_SCOPE,
+                composite_key,
+                s.auth_rate_limit_window_seconds,
+                max_attempts=TOTP_CHALLENGE_MAX_ATTEMPTS,
+            )
+            await db.rollback()
+            raise HTTPException(status_code=400, detail="That code is not valid right now.")
         await db.rollback()
-        raise lifecycle_conflict(detail="Two-factor is not active.")
-    s = get_settings()
-    composite_key = f"{_client_key(request)}|{user_id}"
-    if s.auth_rate_limit_enabled and (
-        auth_limiter.is_blocked(
+        codes, hashes = await _mint_totp_recovery_codes(reservation, user_id)
+        locked = (
+            await db.execute(
+                select(User)
+                .where(User.id == user_id, User.deleted_at.is_(None))
+                .execution_options(populate_existing=True)
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+        if locked is None:
+            raise HTTPException(status_code=401, detail="Account no longer exists.")
+        await _require_authenticated_generation(db, request, locked, authenticated_token_version)
+        if (
+            locked.totp_state != "ACTIVE"
+            or locked.totp_secret_enc != snapshot.totp_secret_enc
+            or locked.totp_last_step != snapshot.totp_last_step
+        ):
+            await db.rollback()
+            raise stale_state_conflict(detail="Two-factor state changed; try again.")
+        locked.totp_last_step = matched
+        if decrypted.needs_rewrap:
+            locked.totp_secret_enc = encrypt_totp_secret(decrypted.secret)
+        await _replace_totp_recovery_codes(db, locked.id, hashes)
+        security_event(
+            "auth.totp.recovery_codes_regenerated",
+            "recovery-code set revoked and re-minted",
+            session=db,
+            user_id=user_id,
+        )
+        await db.commit()
+        # Password proof committed successfully — clear the confirmation budget like
+        # change_password/delete_account do.
+        _reset_account_password_attempts(
             TOTP_RECOVERY_REGEN_SCOPE,
-            str(user_id),
-            TOTP_CHALLENGE_MAX_ATTEMPTS,
-            s.auth_rate_limit_window_seconds,
+            ACCOUNT_PASSWORD_CONFIRM_ACCOUNT_SCOPE,
+            f"{_client_key(request)}|{user_id}",
+            user_id,
         )
-        or auth_limiter.is_blocked(
-            TOTP_RECOVERY_REGEN_SCOPE,
-            composite_key,
-            TOTP_CHALLENGE_MAX_ATTEMPTS,
-            s.auth_rate_limit_window_seconds,
-        )
-    ):
-        metrics.record_auth_rate_limit_rejection(TOTP_RECOVERY_REGEN_SCOPE)
-        await db.rollback()
-        raise _too_many_attempts()
-    decrypted = await _decrypt_totp_secret_or_unavailable(db, snapshot.totp_secret_enc)
-    matched = verify_totp_code(
-        decrypted.secret, payload.code, at=utcnow(), last_used_step=snapshot.totp_last_step
-    )
-    if matched is None:
-        auth_limiter.record(
-            TOTP_RECOVERY_REGEN_SCOPE,
-            str(user_id),
-            s.auth_rate_limit_window_seconds,
-            max_attempts=TOTP_CHALLENGE_MAX_ATTEMPTS,
-        )
-        auth_limiter.record(
-            TOTP_RECOVERY_REGEN_SCOPE,
-            composite_key,
-            s.auth_rate_limit_window_seconds,
-            max_attempts=TOTP_CHALLENGE_MAX_ATTEMPTS,
-        )
-        await db.rollback()
-        raise HTTPException(status_code=400, detail="That code is not valid right now.")
-    await db.rollback()
-    codes, hashes = await _prepare_totp_recovery_codes()
-    locked = (
-        await db.execute(
-            select(User)
-            .where(User.id == user_id, User.deleted_at.is_(None))
-            .execution_options(populate_existing=True)
-            .with_for_update()
-        )
-    ).scalar_one_or_none()
-    if locked is None:
-        raise HTTPException(status_code=401, detail="Account no longer exists.")
-    await _require_authenticated_generation(db, request, locked, authenticated_token_version)
-    if (
-        locked.totp_state != "ACTIVE"
-        or locked.totp_secret_enc != snapshot.totp_secret_enc
-        or locked.totp_last_step != snapshot.totp_last_step
-    ):
-        await db.rollback()
-        raise stale_state_conflict(detail="Two-factor state changed; try again.")
-    locked.totp_last_step = matched
-    if decrypted.needs_rewrap:
-        locked.totp_secret_enc = encrypt_totp_secret(decrypted.secret)
-    await _replace_totp_recovery_codes(db, locked.id, hashes)
-    security_event(
-        "auth.totp.recovery_codes_regenerated",
-        "recovery-code set revoked and re-minted",
-        session=db,
-        user_id=user_id,
-    )
-    await db.commit()
-    # Password proof committed successfully — clear the confirmation budget like
-    # change_password/delete_account do.
-    _reset_account_password_attempts(
-        TOTP_RECOVERY_REGEN_SCOPE,
-        ACCOUNT_PASSWORD_CONFIRM_ACCOUNT_SCOPE,
-        f"{_client_key(request)}|{user_id}",
-        user_id,
-    )
-    if s.auth_rate_limit_enabled:
-        auth_limiter.reset(TOTP_RECOVERY_REGEN_SCOPE, str(user_id))
-        auth_limiter.reset(TOTP_RECOVERY_REGEN_SCOPE, composite_key)
-    return TotpRecoveryCodesOut(codes=codes)
+        if s.auth_rate_limit_enabled:
+            auth_limiter.reset(TOTP_RECOVERY_REGEN_SCOPE, str(user_id))
+            auth_limiter.reset(TOTP_RECOVERY_REGEN_SCOPE, composite_key)
+        return TotpRecoveryCodesOut(codes=codes)
+    finally:
+        reservation.release_when_idle()
 
 
 def _mfa_token_key(token: str) -> str:
@@ -3641,7 +3763,7 @@ async def totp_challenge(
                 # Zero unused codes still pays one dummy verify (S4): the
                 # response time must not reveal the remaining-code count.
                 await reservation.run(
-                    lambda: verify_password_async(normalized, _dummy_password_hash())
+                    lambda: verify_password_async(normalized, _dummy_recovery_code_hash())
                 )
             for candidate_id, code_hash in candidates:
                 ok, _needs_rehash = await reservation.run(

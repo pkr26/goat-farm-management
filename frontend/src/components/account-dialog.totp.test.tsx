@@ -491,6 +491,43 @@ describe("AccountDialog enroll/confirm hardening", () => {
     expect(within(totp).getByRole("button", { name: /^activate$/i })).toBeEnabled();
   });
 
+  it("says the wait is an hour when activation hits the hourly mint limit (security-05)", async () => {
+    mocks.apiFetch.mockImplementation(async (path: string) => {
+      if (path === "/api/auth/totp/enroll") {
+        return {
+          secret: "JBSWY3DPEHPK3PXP",
+          otpauth_uri: "otpauth://totp/Herdly:x?secret=JBSWY3DPEHPK3PXP",
+        };
+      }
+      if (path === "/api/auth/totp/confirm") {
+        throw new ApiError(
+          429,
+          "Two-factor was switched on or given new recovery codes too often. Try again in an hour.",
+        );
+      }
+      throw new Error(`unexpected ${path}`);
+    });
+    const user = userEvent.setup();
+    render(<AccountDialog name="Owner" email="owner@goatfarm.test" />);
+    await openAccount(user);
+    const totp = screen.getByRole("region", { name: /two-factor authentication/i });
+
+    await user.click(screen.getByRole("button", { name: /enable two-factor/i }));
+    await user.type(within(totp).getByLabelText(/current password/i), "owner-password-1");
+    await user.click(within(totp).getByRole("button", { name: /start enrollment/i }));
+    await user.type(await within(totp).findByLabelText(/authenticator code/i), "123456");
+    await user.click(within(totp).getByRole("button", { name: /^activate$/i }));
+
+    expect(
+      await within(totp).findByText(
+        "You have turned on two-factor or made new recovery codes too many times. Try again in an hour.",
+      ),
+    ).toBeTruthy();
+    // Nothing was activated, and the owner can try again later from here.
+    expect(mocks.updateUser).not.toHaveBeenCalled();
+    expect(within(totp).getByRole("button", { name: /^activate$/i })).toBeEnabled();
+  });
+
   it("resets the copied label on a second activation and stays operable after it", async () => {
     const clipboard = vi.fn().mockResolvedValue(undefined);
     let activations = 0;

@@ -1898,6 +1898,8 @@ const te: Partial<Record<MessageKey, string>> = {
   "serverErrors.notDueYet": "ఈ పని గడువు ఇంకా రాలేదు.",
   "serverErrors.currentPasswordIncorrect": "మీ ప్రస్తుత పాస్‌వర్డ్ తప్పు.",
   "serverErrors.stepUpCodeRequired": "మీ ఆథెంటికేటర్ యాప్‌లో కనిపించే కోడ్‌ను నమోదు చేయండి.",
+  "serverErrors.totpActivationLimited":
+    "మీరు రెండు-దశల ధృవీకరణను ప్రారంభించడం లేదా రికవరీ కోడ్‌లను తిరిగి సృష్టించడం చాలాసార్లు చేశారు. ఒక గంట తర్వాత మళ్లీ ప్రయత్నించండి.",
   "serverErrors.mustChangePassword": "ఈ పాస్‌వర్డ్‌ను ఫారం యజమాని సెట్ చేశారు — ఫారం వాడే ముందు మార్చండి.",
   "serverErrors.idempotencyConflict": "ఈ చర్య ఇప్పటికే వేరే వివరాలతో పూర్తయింది. రిఫ్రెష్ చేసి చూడండి.",
   "serverErrors.batchTooManyPhotos": "ఈ నడవడిలో చాలా ఫోటోలు.",

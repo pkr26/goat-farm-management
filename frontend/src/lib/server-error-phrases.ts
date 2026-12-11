@@ -418,6 +418,14 @@ export const SECOND_FACTOR_REQUIRED_DETAIL = "Enter the code from your authentic
  *  authenticator or recovery code. */
 const TOTP_CODE_INVALID_DETAIL = "That code is not valid right now.";
 
+/** 429 from POST /api/auth/totp/confirm and /totp/recovery/regenerate (backend
+ *  api/auth.py TOTP_ACTIVATION_LIMITED_DETAIL, security-05): the account turned
+ *  two-factor on or made new recovery codes three times within the hour. The
+ *  wait is up to an hour (Retry-After 3600), so the generic "wait a few
+ *  minutes" 429 sentence would send the owner back too soon. */
+export const TOTP_ACTIVATION_LIMITED_DETAIL =
+  "Two-factor was switched on or given new recovery codes too often. Try again in an hour.";
+
 /** Whether a refusal asks for the second factor (security-04): the account and
  *  ownership-transfer dialogs then show their code field, even when the
  *  signed-in user's two-factor state was stale. */
@@ -467,6 +475,9 @@ const PHRASES: Record<string, Parameters<TFn>[0]> = {
   // login form already words the same way.
   [SECOND_FACTOR_REQUIRED_DETAIL]: "serverErrors.stepUpCodeRequired",
   [TOTP_CODE_INVALID_DETAIL]: "login.totpCodeInvalid",
+  // security-05: the hourly limit on recovery-code mints (two-factor switched
+  // on, or new recovery codes made).
+  [TOTP_ACTIVATION_LIMITED_DETAIL]: "serverErrors.totpActivationLimited",
   "Idempotency-Key was already used with a different request":
     "serverErrors.idempotencyConflict",
   // Wrong-lifecycle answer the kidding router has answered with 409 since the A3

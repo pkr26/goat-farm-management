@@ -853,6 +853,15 @@ class Settings(BaseSettings):
     argon2_memory_cost: int = Field(default=65536, ge=8, le=131_072)  # KiB (64 MiB)
     argon2_parallelism: int = Field(default=4, ge=1, le=8)
     argon2_hash_len: int = Field(default=32, ge=16, le=64)
+    # security-05: two-factor recovery codes are random ~49.5-bit secrets
+    # (31^10 candidates), not human passwords, so they are hashed with their
+    # own cheaper Argon2id profile: OWASP's minimum (19 MiB, 2 passes, 1 lane).
+    # Every hash records its own parameters, so codes minted under an earlier
+    # profile keep verifying after a change. The hash length is the password
+    # profile's.
+    argon2_recovery_time_cost: int = Field(default=2, ge=1, le=6)
+    argon2_recovery_memory_cost: int = Field(default=19 * 1024, ge=8, le=131_072)  # KiB
+    argon2_recovery_parallelism: int = Field(default=1, ge=1, le=8)
     # Password work is CPU/memory hard and must never execute on the asyncio
     # event loop.  A small dedicated pool bounds both memory (workers ×
     # memory_cost) and queued work; excess requests fail fast with HTTP 429.
@@ -1485,6 +1494,11 @@ class Settings(BaseSettings):
             raise ValueError(
                 "GOATFARM_ARGON2_MEMORY_COST must be at least 8 * GOATFARM_ARGON2_PARALLELISM"
             )
+        if self.argon2_recovery_memory_cost < 8 * self.argon2_recovery_parallelism:
+            raise ValueError(
+                "GOATFARM_ARGON2_RECOVERY_MEMORY_COST must be at least "
+                "8 * GOATFARM_ARGON2_RECOVERY_PARALLELISM"
+            )
         if (
             self.notifications_per_farm_delivery_concurrency
             > self.notifications_delivery_concurrency
@@ -1701,6 +1715,14 @@ class Settings(BaseSettings):
             problems.append("GOATFARM_ARGON2_MEMORY_COST must be at least 19456 KiB in production")
         if self.argon2_hash_len < 32:
             problems.append("GOATFARM_ARGON2_HASH_LEN must be at least 32 in production")
+        # The recovery-code profile may be cheaper than the password profile,
+        # never below OWASP's Argon2id minimum.
+        if self.argon2_recovery_time_cost < 2:
+            problems.append("GOATFARM_ARGON2_RECOVERY_TIME_COST must be at least 2 in production")
+        if self.argon2_recovery_memory_cost < 19 * 1024:
+            problems.append(
+                "GOATFARM_ARGON2_RECOVERY_MEMORY_COST must be at least 19456 KiB in production"
+            )
         if self.db_sslmode != "verify-full":
             problems.append(
                 f"GOATFARM_DB_SSLMODE={self.db_sslmode!r} is unsafe in production — "

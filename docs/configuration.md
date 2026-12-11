@@ -82,6 +82,15 @@ PostgreSQL endpoint or session pooling).
 Argon2 hashing and verification run off the event loop in a dedicated, queue-free pool
 bounded by `GOATFARM_ARGON2_WORKER_THREADS` (two by default); excess password work gets
 a retryable `429` instead of blocking readiness or allocating an unbounded queue.
+Minting a set of two-factor recovery codes (ten hashes in one job) may hold at most
+`GOATFARM_ARGON2_WORKER_THREADS - 1` of those slots (one when there is a single
+thread), so minting never turns away every sign-in. Recovery codes use their own
+cheaper Argon2id profile, `GOATFARM_ARGON2_RECOVERY_TIME_COST`,
+`GOATFARM_ARGON2_RECOVERY_MEMORY_COST` and `GOATFARM_ARGON2_RECOVERY_PARALLELISM`
+(2 passes, 19456 KiB, 1 lane by default: OWASP's minimum, which production enforces
+as a floor); the codes are random ~49.5-bit secrets, not chosen passwords. A stored
+hash records its own parameters, so codes minted under an earlier profile keep
+verifying (security-05).
 Rejected refresh tokens use the base `GOATFARM_AUTH_RATE_LIMIT_MAX_ATTEMPTS` per-IP
 ceiling, checked before the next JWT decode. A separate all-refresh predecode ceiling is
 ten times that value, so successful page loads do not consume the smaller invalid-only

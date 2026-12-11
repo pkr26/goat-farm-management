@@ -82,17 +82,35 @@ _password_executor = ThreadPoolExecutor(
     thread_name_prefix="goatfarm-argon2",
 )
 _password_slots = threading.BoundedSemaphore(_password_worker_count)
+# security-05: a recovery-code mint (ten hashes in one native job) may hold at
+# most all but one of the native slots, so minting can never be what turns
+# away every login, PIN sign-in and password change. A one-thread pool has no
+# slot to spare and lets its single mint through.
+_recovery_mint_slot_count = max(1, _password_worker_count - 1)
+_recovery_mint_slots = threading.BoundedSemaphore(_recovery_mint_slot_count)
 
 
-async def _run_password_work[ResultT](work: Callable[[], ResultT]) -> ResultT:
+async def _run_password_work[ResultT](
+    work: Callable[[], ResultT],
+    *,
+    admission: threading.BoundedSemaphore | None = None,
+) -> ResultT:
     """Run CPU/memory-hard password work off-loop with no unbounded queue.
 
     A cancelled HTTP request does not free its slot until the native Argon2
     call actually finishes; otherwise repeated disconnects could enqueue an
     arbitrary number of 64-MiB jobs behind the fixed worker count.
+
+    ``admission`` is an optional narrower cap taken before the pool slot
+    (recovery-code minting's). It is held and returned exactly like the slot:
+    by the executor thread when the native work ends.
     """
     slots = _password_slots
+    if admission is not None and not admission.acquire(blocking=False):
+        raise PasswordWorkCapacityError("Password service is busy")
     if not slots.acquire(blocking=False):
+        if admission is not None:
+            admission.release()
         raise PasswordWorkCapacityError("Password service is busy")
     release_lock = threading.Lock()
     released = False
@@ -104,6 +122,8 @@ async def _run_password_work[ResultT](work: Callable[[], ResultT]) -> ResultT:
                 return
             released = True
         slots.release()
+        if admission is not None:
+            admission.release()
 
     def run_and_release() -> ResultT:
         # Release in the executor thread itself. An asyncio Future completion
@@ -321,13 +341,47 @@ def looks_like_totp_recovery_code(raw: str) -> bool:
     )
 
 
+def _recovery_code_hasher() -> PasswordHasher:
+    """Argon2id at the recovery-code profile (security-05).
+
+    The codes are random ~49.5-bit secrets, so OWASP's minimum profile keeps
+    offline search impractical while making a ten-code mint several times
+    cheaper than ten password hashes. Verification needs no hasher of its
+    own: an Argon2 hash carries its parameters, so verify_password checks
+    codes minted under this profile and under the earlier full-cost one."""
+    s = get_settings()
+    return PasswordHasher(
+        time_cost=s.argon2_recovery_time_cost,
+        memory_cost=s.argon2_recovery_memory_cost,
+        parallelism=s.argon2_recovery_parallelism,
+        hash_len=s.argon2_hash_len,
+    )
+
+
 def hash_totp_recovery_code(code: str) -> str:
-    return _password_hasher().hash(normalize_totp_recovery_code(code))
+    return _recovery_code_hasher().hash(normalize_totp_recovery_code(code))
+
+
+@lru_cache(maxsize=1)
+def prime_dummy_recovery_code_hash() -> str:
+    """A recovery-profile hash for the no-unused-codes path.
+
+    A recovery-code check with no unused code left still pays one verify; at
+    the recovery profile it costs what checking one real code costs, so the
+    answer time cannot tell 'none left' from 'one left'."""
+    return _recovery_code_hasher().hash(generate_totp_recovery_code())
 
 
 async def hash_totp_recovery_codes_async(codes: list[str]) -> list[str]:
-    """Hash a whole mint batch off the event loop (Argon2 is CPU-bound)."""
-    return await _run_password_work(lambda: [hash_totp_recovery_code(c) for c in codes])
+    """Hash a whole mint batch off the event loop (Argon2 is CPU-bound).
+
+    The batch also takes the mint cap, so minting always leaves at least one
+    native slot to sign-ins (when the pool has more than one); a full cap is
+    the same retryable PasswordWorkCapacityError as a full pool."""
+    return await _run_password_work(
+        lambda: [hash_totp_recovery_code(c) for c in codes],
+        admission=_recovery_mint_slots,
+    )
 
 
 # ---------------------------------------------------------------------------

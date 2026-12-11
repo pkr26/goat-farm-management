@@ -306,6 +306,21 @@ authenticator means an owner-provisioned reset is impossible for the owner accou
 itself — keep the one-use recovery codes generated during enrollment securely; an unused
 code can complete the login challenge.
 
+Turning two-factor on (`POST /api/auth/totp/confirm`) and making new recovery codes
+(`POST /api/auth/totp/recovery/regenerate`) each mint ten recovery codes, ten Argon2
+hashes (security-05). Both hold the account's password-work reservation (the one a
+password change and an account deletion take) from before the code check (confirm) or
+the password check (regenerate) until the new codes are stored: a double-clicked Confirm,
+or a password change, account deletion or new enrollment for the same account during
+that time, gets the retryable 429 "Password service is busy". An account may mint three
+times an hour; the fourth confirm or regenerate is a 429 "Two-factor was switched on or
+given new recovery codes too often. Try again in an hour." (`Retry-After: 3600`) before
+any hashing. Every mint that reached the hashing pool counts, a successful one included,
+and nothing but the passing hour clears the count, so switching two-factor on and off in
+a loop cannot keep the password service busy for other users. Recovery codes are hashed
+with a cheaper Argon2id profile (OWASP's minimum) than passwords; see
+[Configuration](configuration.md#password-and-token-work-limits).
+
 Once two-factor is on, the identity operations need it too (security-04): changing the
 password (`POST /api/auth/change-password`), deleting the account (`DELETE
 /api/auth/account`) and transferring a farm (`POST

@@ -33,6 +33,10 @@ SETTINGS_DEFAULTS: dict[str, object] = {
     "argon2_hash_len": 32,
     "argon2_memory_cost": 65536,
     "argon2_parallelism": 4,
+    # security-05: the recovery-code profile, OWASP's Argon2id minimum.
+    "argon2_recovery_memory_cost": 19456,
+    "argon2_recovery_parallelism": 1,
+    "argon2_recovery_time_cost": 2,
     "argon2_time_cost": 3,
     "argon2_worker_threads": 2,
     "auth_rate_limit_enabled": True,

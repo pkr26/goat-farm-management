@@ -2063,6 +2063,10 @@ const en = {
   // security-04: a two-factor account's password change, deletion or farm
   // transfer sent without the authenticator (or recovery) code.
   "serverErrors.stepUpCodeRequired": "Enter the code from your authenticator app.",
+  // security-05: two-factor switched on, or new recovery codes made, three
+  // times within the hour.
+  "serverErrors.totpActivationLimited":
+    "You have turned on two-factor or made new recovery codes too many times. Try again in an hour.",
   "serverErrors.mustChangePassword": "This password was set by the farm owner — change it before using the farm.",
   "serverErrors.idempotencyConflict": "This action was already completed with different details. Refresh and check.",
   "serverErrors.batchTooManyPhotos": "Too many photos in this walkthrough.",

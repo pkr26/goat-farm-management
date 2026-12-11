@@ -18,7 +18,11 @@ A recovery code can also stand in for the authenticator code a two-factor accoun
 to change its password, delete itself or transfer a farm (security-04); the same event
 then carries `purpose` (`password_change`, `account_delete` or `ownership_transfer`).
 Wrong codes on those three routes are counted by the `auth.totp.step_up_failed` signal
-and throttled under the `totp-step-up` scope.
+and throttled under the `totp-step-up` scope. Minting a set (activation or *Regenerate
+recovery codes*) is limited to three times an hour per account under the
+`totp-activation` scope (security-05); refusals appear in the throttle summary under that
+name. Codes minted before security-05 keep their full-cost hashes and keep working; new
+sets use the cheaper recovery-code profile.
 
 If both the authenticator device and every unused recovery code are lost, the operator
 can drop the second factor with the shipped break-glass script. This is also the path

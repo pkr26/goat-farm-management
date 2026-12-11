@@ -554,6 +554,10 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "team.pin.resetHelp",
   "serverErrors.pinMembershipInactive",
   "serverErrors.pinFarmOwner",
+  // security-05: the owner turned two-factor on or made new recovery codes
+  // three times within the hour. Before te-fu-03's block, whose place at the
+  // end of this list its own test pins.
+  "serverErrors.totpActivationLimited",
   // te-fu-03: the SMS alert class for the kidding watch (a fourth name for
   // it), the range line under every paged list, the purchase review's finance
   // line, and the duty board's verify tab and button, whose word the cleaning
@@ -802,6 +806,10 @@ const NEW_SECURITY_01 =
   "New in security-01 (a farm's tablet-PIN reset signs the worker out of this farm's tablets, " +
   "and out of every device only when this farm created the account and it has no other farm; " +
   "no PIN for an inactive member or the owner); no native speaker has read it.";
+
+const NEW_SECURITY_05 =
+  "New in security-05 (turning two-factor on and making new recovery codes are limited to three " +
+  "times an hour); no native speaker has read it.";
 
 const NEW_UI_BUG_01 =
   "New in ui-bug-01 (the owner's one-time Team-page notice after the Farm Manager lost Plan " +
@@ -2991,6 +2999,16 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       `${NEW_SECURITY_01} The owner tried to give their own membership a tablet PIN; the owner ` +
       "always signs in with the password. 'ప్రవేశిస్తారు' follows team.pin.credentialLabel's " +
       "'ప్రవేశ పద్ధతి' (sign-in method).",
+  },
+  {
+    key: "serverErrors.totpActivationLimited",
+    watch: "ఒక గంట తర్వాత",
+    note:
+      `${NEW_SECURITY_05} Shown in the Account dialog's two-factor box when the owner turns ` +
+      "two-factor on, or makes new recovery codes, for the fourth time within an hour. The words " +
+      "follow totp.enable ('రెండు-దశల ధృవీకరణ ప్రారంభించండి') and totp.recoveryRegenerate " +
+      "('రికవరీ కోడ్‌లను తిరిగి సృష్టించండి'). It must read as 'wait an hour, then it works', " +
+      "never as 'your code was wrong' or 'two-factor is broken'.",
   },
 ];
 

@@ -22,6 +22,7 @@ from app.schemas.common import MAX_INT32_ID
 from app.security import (
     RefreshClaims,
     decode_refresh_claims,
+    generate_totp_secret_b32,
     verify_password_async,
     verify_totp_code,
 )
@@ -383,6 +384,13 @@ async def test_confirmation_revalidates_a_reenrolled_secret_after_real_hash_work
     client: httpx.AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """security-05 re-baseline. A public re-enrollment can no longer land while
+    a confirm mints: the confirm holds the account's password-work reservation
+    through its hashing, so the enrollment is the retryable busy 429 and changes
+    nothing (it used to replace the secret mid-mint). The final lock's
+    revalidation stays the last line against any secret that does change in
+    that window, so the replacement is then written directly, as no public
+    route can, and the confirm must still refuse it."""
     email = "reenroll-confirm-contract@farm.in"
     headers = await register(client, email)
     first = await client.post(
@@ -406,12 +414,22 @@ async def test_confirmation_revalidates_a_reenrolled_secret_after_real_hash_work
     )
     try:
         await asyncio.wait_for(prepared.wait(), 20)
+        enrolled = await _factor(email)
         replacement = await client.post(
             "/api/auth/totp/enroll", headers=headers, json={"current_password": OWNER_PW}
         )
-        assert replacement.status_code == 200, replacement.text
-        assert replacement.json()["secret"] != first.json()["secret"]
+        assert replacement.status_code == 429, replacement.text
+        assert replacement.json()["detail"].startswith("Password service is busy")
+        assert await _factor(email) == enrolled
+        async with get_sessionmaker()() as db:
+            await db.execute(
+                update(User)
+                .where(User.email == email)
+                .values(totp_secret_enc=security.encrypt_totp_secret(generate_totp_secret_b32()))
+            )
+            await db.commit()
         before = await _factor(email)
+        assert before[1] != enrolled[1]
     finally:
         release.set()
         response = await asyncio.wait_for(confirmation, 20)

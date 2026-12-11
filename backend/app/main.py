@@ -58,7 +58,12 @@ from .deps import deactivate_deleted_user_memberships, purge_expired_refresh_ses
 from .models import Farm
 from .schemas.common import ERROR_CODES_BY_STATUS, RequestValidationErrorOut
 from .schemas.ops import HealthStatusOut, ReadinessStatusOut, ReadinessUnavailableOut
-from .security import PasswordWorkCapacityError, prime_dummy_password_hash, validate_jwt_keypair
+from .security import (
+    PasswordWorkCapacityError,
+    prime_dummy_password_hash,
+    prime_dummy_recovery_code_hash,
+    validate_jwt_keypair,
+)
 from .seed import repair_legacy_data_batch, seed_startup
 from .services.animals import skip_inactive_animal_tasks_batch
 from .services.cadence import ensure_cadence_farm_batch
@@ -915,9 +920,11 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
             "its IP to GOATFARM_TRUSTED_PROXY_HOSTS or the per-IP auth ledgers "
             "become deployment-wide (one attacker locks out all signups)."
         )
-    # Warm the timing-equalization dummy hash so the first unknown-email
-    # login pays no cold-start cost.
+    # Warm the timing-equalization dummy hashes so the first unknown-email
+    # login, and the first recovery-code check with no unused code left, pay
+    # no cold-start cost (the recovery one is at the recovery-code profile).
     prime_dummy_password_hash()
+    prime_dummy_recovery_code_hash()
     singleton_connection = await _acquire_production_singleton_lease(settings)
     try:
         async with get_sessionmaker()() as db:

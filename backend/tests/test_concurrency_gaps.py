@@ -11,20 +11,28 @@ workload and the cross-tenant dimension:
 - farms A and B hammered simultaneously — every request succeeds inside
   its own tenant and neither farm's state leaks into the other's (the
   per-farm advisory locks must not serialize unrelated tenants into
-  failures).
+  failures);
+- one account double-submitting two-factor Confirm while another user signs
+  in — the duplicate is refused before any Argon2 work and the bystander's
+  login keeps its native slot (security-05).
 """
 
 import asyncio
+import threading
+import time
 from datetime import timedelta
 
 import httpx
+import pytest
 from sqlalchemy import select
 
+from app import security
 from app.db import get_sessionmaker
 from app.models import FeedInventory, KiddingRecord, KidEntry, Task
+from app.security import TOTP_STEP_SECONDS, _totp_code_for_step
 from app.utils import today
 
-from .conftest import owner_with_farm
+from .conftest import OWNER_PW, owner_with_farm, register
 from .test_e2e_lifecycle_audit import breed, make_animal
 from .type_helpers import JsonObject
 
@@ -198,3 +206,59 @@ async def test_cross_farm_parallel_hammer_stays_isolated(client: httpx.AsyncClie
     assert a_tags == {f"HA-{i}" for i in range(6)}, sorted(a_tags)
     assert b_tags == {f"HB-{i}" for i in range(6)}, sorted(b_tags)
     assert not (a_tags & b_tags)
+
+
+async def test_double_totp_confirm_leaves_other_users_logins_alone(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The audit probe (be-auth-api-3, x-concurrency-G3), with the fixed
+    expectation. One account sends two concurrent /totp/confirm requests with
+    the same valid code while another user signs in. Before security-05 both
+    confirms ran their ten-hash mint at once, filling both native Argon2 slots,
+    and the bystander's login got 429 'Password service is busy' (confirms
+    ended [200, 409]). Now the duplicate is refused before hashing, only one
+    slot is busy, and the bystander signs in."""
+    if security._password_worker_count != 2:
+        raise RuntimeError("The probe needs the default two native Argon2 slots")
+    headers = await register(client, "probe-double-confirm@farm.in")
+    await register(client, "probe-bystander@farm.in")
+    enroll = await client.post(
+        "/api/auth/totp/enroll", json={"current_password": OWNER_PW}, headers=headers
+    )
+    assert enroll.status_code == 200, enroll.text
+    secret = enroll.json()["secret"]
+    step = int(time.time() // TOTP_STEP_SECONDS)
+    code = _totp_code_for_step(secret, step)
+
+    entered = threading.Event()
+    release = threading.Event()
+    real_hash_code = security.hash_totp_recovery_code
+
+    def stalled_hash_code(recovery_code: str) -> str:
+        entered.set()
+        if not release.wait(timeout=30):
+            raise RuntimeError("The stalled mint was never released")
+        return real_hash_code(recovery_code)
+
+    monkeypatch.setattr(security, "hash_totp_recovery_code", stalled_hash_code)
+
+    async def confirm() -> httpx.Response:
+        return await client.post("/api/auth/totp/confirm", json={"code": code}, headers=headers)
+
+    first = asyncio.create_task(confirm())
+    try:
+        assert await asyncio.to_thread(entered.wait, 10)
+        duplicate = await asyncio.wait_for(confirm(), timeout=5)
+        login = await asyncio.wait_for(
+            client.post(
+                "/api/auth/login",
+                json={"email": "probe-bystander@farm.in", "password": OWNER_PW},
+            ),
+            timeout=10,
+        )
+    finally:
+        release.set()
+    accepted = await asyncio.wait_for(first, timeout=30)
+    assert [accepted.status_code, duplicate.status_code] == [200, 429], duplicate.text
+    assert duplicate.json()["detail"].startswith("Password service is busy")
+    assert login.status_code == 200, login.text

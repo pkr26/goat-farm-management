@@ -10,12 +10,14 @@ import logging
 import os
 import runpy
 import sys
+import threading
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import argon2
 import httpx
 import pytest
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -2091,3 +2093,497 @@ async def test_enroll_over_active_is_a_coded_lifecycle_conflict(
     assert refused.status_code == 409, refused.text
     assert refused.json()["code"] == "LIFECYCLE_CONFLICT"
     assert refused.json()["detail"].startswith("Two-factor is already enabled.")
+
+
+# --- security-05 (be-auth-api-3, x-concurrency-G3): recovery-code minting ---
+#
+# Minting a recovery-code set is ten Argon2 hashes in one native job. It now
+# runs under the account's one password-work reservation, a per-account
+# activation budget bounds how often an account can mint, minting can never
+# take the last native slot, and the codes use their own cheaper profile.
+
+ACTIVATION_LIMITED_DETAIL = (
+    "Two-factor was switched on or given new recovery codes too often. Try again in an hour."
+)
+
+
+async def _user_id(email: str) -> int:
+    async with get_sessionmaker()() as db:
+        return int((await db.execute(select(User.id).where(User.email == email))).scalar_one())
+
+
+async def _pending_secret(client: httpx.AsyncClient, headers: dict[str, str]) -> str:
+    enroll = await client.post(
+        "/api/auth/totp/enroll", json={"current_password": OWNER_PW}, headers=headers
+    )
+    assert enroll.status_code == 200, enroll.text
+    return json_string(enroll.json()["secret"])
+
+
+async def test_concurrent_confirm_same_account_hashes_one_batch(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A double-submitted Confirm: the duplicate is refused with the retryable
+    busy 429 before any hashing, and only one ten-hash batch ever runs. Before
+    security-05 both requests minted, holding two native slots at once."""
+    headers = await register(client, "totp-double-confirm@farm.in")
+    secret = await _pending_secret(client, headers)
+    batches = 0
+    started = asyncio.Event()
+    release = asyncio.Event()
+    real_hash = security.hash_totp_recovery_codes_async
+
+    async def counted_stalled_hash(codes: list[str]) -> list[str]:
+        nonlocal batches
+        batches += 1
+        started.set()
+        await release.wait()
+        return await real_hash(codes)
+
+    monkeypatch.setattr(auth_api, "hash_totp_recovery_codes_async", counted_stalled_hash)
+    code, _step = _current_code(secret)
+    first = asyncio.create_task(
+        client.post("/api/auth/totp/confirm", json={"code": code}, headers=headers)
+    )
+    try:
+        await asyncio.wait_for(started.wait(), timeout=5)
+        duplicate = await asyncio.wait_for(
+            client.post("/api/auth/totp/confirm", json={"code": code}, headers=headers),
+            timeout=5,
+        )
+    finally:
+        release.set()
+    assert duplicate.status_code == 429, duplicate.text
+    assert duplicate.json()["detail"].startswith("Password service is busy")
+    assert duplicate.headers["Retry-After"] == "1"
+    accepted = await asyncio.wait_for(first, timeout=20)
+    assert accepted.status_code == 200, accepted.text
+    assert len(accepted.json()["codes"]) == 10
+    assert batches == 1
+
+
+async def test_regenerate_holds_one_reservation_from_password_to_mint(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regeneration keeps the account's reservation from its password verify
+    through the ten-hash mint: a concurrent change-password for the same
+    account is the busy 429 while the codes are minted. Before security-05 the
+    password helper released the reservation before minting began."""
+    email = "totp-regen-one-reservation@farm.in"
+    headers = await register(client, email)
+    secret, _codes = await _enroll_and_activate(client, headers)
+    user_id = await _user_id(email)
+    reservation_key = (auth_api.ACCOUNT_PASSWORD_RESERVATION_SCOPE, str(user_id))
+    held_while_minting: list[int] = []
+    started = asyncio.Event()
+    release = asyncio.Event()
+    real_hash = security.hash_totp_recovery_codes_async
+
+    async def stalled_hash(codes: list[str]) -> list[str]:
+        held_while_minting.append(auth_limiter._reservations.get(reservation_key, 0))
+        started.set()
+        await release.wait()
+        return await real_hash(codes)
+
+    monkeypatch.setattr(auth_api, "hash_totp_recovery_codes_async", stalled_hash)
+    code, _step = _current_code(secret, drift=1)
+    regenerate = asyncio.create_task(
+        client.post(
+            "/api/auth/totp/recovery/regenerate",
+            json={"current_password": OWNER_PW, "code": code},
+            headers=headers,
+        )
+    )
+    try:
+        await asyncio.wait_for(started.wait(), timeout=5)
+        change = await asyncio.wait_for(
+            client.post(
+                "/api/auth/change-password",
+                json={
+                    "current_password": OWNER_PW,
+                    "new_password": "a-brand-new-pass-123",
+                    "code": code,
+                },
+                headers=headers,
+            ),
+            timeout=10,
+        )
+    finally:
+        release.set()
+    assert change.status_code == 429, change.text
+    assert change.json()["detail"].startswith("Password service is busy")
+    regenerated = await asyncio.wait_for(regenerate, timeout=20)
+    assert regenerated.status_code == 200, regenerated.text
+    assert held_while_minting == [1]
+    # The refused change touched nothing: the old password still signs in.
+    assert (await _mfa_login(client, email)) != ""
+    assert not auth_limiter._reservations
+
+
+async def test_recovery_minting_leaves_an_argon_slot_for_logins(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With the default two native slots, two accounts confirming at once
+    cannot both mint: one is the busy 429, and a third user's login still
+    gets the remaining slot. Before security-05 the two mints filled the
+    whole pool and every other login was 'Password service is busy'."""
+    if security._password_worker_count != 2:
+        raise RuntimeError("This witness needs the default two native Argon2 slots")
+    first_headers = await register(client, "totp-mint-first@farm.in")
+    second_headers = await register(client, "totp-mint-second@farm.in")
+    await register(client, "totp-mint-bystander@farm.in")
+    first_secret = await _pending_secret(client, first_headers)
+    second_secret = await _pending_secret(client, second_headers)
+
+    entered = threading.Event()
+    release = threading.Event()
+    real_hash_code = security.hash_totp_recovery_code
+
+    def stalled_hash_code(code: str) -> str:
+        entered.set()
+        if not release.wait(timeout=30):
+            raise RuntimeError("The stalled mint was never released")
+        return real_hash_code(code)
+
+    monkeypatch.setattr(security, "hash_totp_recovery_code", stalled_hash_code)
+    first_code, _ = _current_code(first_secret)
+    second_code, _ = _current_code(second_secret)
+    first = asyncio.create_task(
+        client.post("/api/auth/totp/confirm", json={"code": first_code}, headers=first_headers)
+    )
+    try:
+        assert await asyncio.to_thread(entered.wait, 10)
+        second = await asyncio.wait_for(
+            client.post(
+                "/api/auth/totp/confirm", json={"code": second_code}, headers=second_headers
+            ),
+            timeout=5,
+        )
+        bystander = await asyncio.wait_for(
+            client.post(
+                "/api/auth/login",
+                json={"email": "totp-mint-bystander@farm.in", "password": OWNER_PW},
+            ),
+            timeout=10,
+        )
+    finally:
+        release.set()
+    assert second.status_code == 429, second.text
+    assert second.json()["detail"].startswith("Password service is busy")
+    assert bystander.status_code == 200, bystander.text
+    assert bystander.json()["access_token"]
+    assert (await asyncio.wait_for(first, timeout=30)).status_code == 200
+    # The refused mint did no work and charged nothing: it simply retries.
+    retried = await client.post(
+        "/api/auth/totp/confirm", json={"code": second_code}, headers=second_headers
+    )
+    assert retried.status_code == 200, retried.text
+
+
+async def test_recovery_mint_cap_is_held_until_native_work_finishes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The mint cap behaves like the native pool's own slots: a cancelled
+    caller does not free it while its hashes still run, and it frees itself
+    when they finish."""
+    monkeypatch.setattr(security, "_recovery_mint_slots", threading.BoundedSemaphore(1))
+    entered = threading.Event()
+    release = threading.Event()
+    real_hash_code = security.hash_totp_recovery_code
+
+    def stalled_hash_code(code: str) -> str:
+        entered.set()
+        if not release.wait(timeout=30):
+            raise RuntimeError("The stalled mint was never released")
+        return real_hash_code(code)
+
+    monkeypatch.setattr(security, "hash_totp_recovery_code", stalled_hash_code)
+    mint = asyncio.create_task(security.hash_totp_recovery_codes_async(["ABCDE-FGHJK"]))
+    try:
+        assert await asyncio.to_thread(entered.wait, 10)
+        with pytest.raises(security.PasswordWorkCapacityError):
+            await security.hash_totp_recovery_codes_async(["ABCDE-FGHJK"])
+        # Ordinary password work still finds a native slot.
+        ok, _needs_rehash = await security.verify_password_async(
+            "dummy-password-for-timing-equalization", security.prime_dummy_password_hash()
+        )
+        assert ok
+        mint.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await mint
+        with pytest.raises(security.PasswordWorkCapacityError):
+            await security.hash_totp_recovery_codes_async(["ABCDE-FGHJK"])
+    finally:
+        release.set()
+    for _ in range(200):
+        try:
+            minted = await security.hash_totp_recovery_codes_async(["ABCDE-FGHJK"])
+        except security.PasswordWorkCapacityError:
+            await asyncio.sleep(0.02)
+            continue
+        break
+    else:
+        raise AssertionError("The mint cap was never returned after the native work finished")
+    assert len(minted) == 1 and minted[0].startswith("$argon2id$")
+
+
+async def test_activation_cycle_budget_bounds_enroll_confirm_disable_loop(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """enroll -> confirm -> disable used to be an unbounded loop of ten-hash
+    mints, because each successful step cleared its own budget. Successful
+    mints now count against a per-account hourly budget that success never
+    clears: the fourth activation in an hour is refused before any hashing."""
+    monkeypatch.setattr(get_settings(), "auth_rate_limit_enabled", True)
+    email = "totp-activation-cycle@farm.in"
+    headers = await register(client, email)
+    for cycle in range(3):
+        secret, _codes = await _enroll_and_activate(client, headers)
+        code, _step = _current_code(secret, drift=1)
+        disabled = await client.post(
+            "/api/auth/totp/disable",
+            json={"current_password": OWNER_PW, "code": code},
+            headers=headers,
+        )
+        assert disabled.status_code == 204, (cycle, disabled.text)
+
+    # Enrolling mints nothing and stays allowed.
+    secret = await _pending_secret(client, headers)
+    batches = 0
+    real_hash = security.hash_totp_recovery_codes_async
+
+    async def counted_hash(codes: list[str]) -> list[str]:
+        nonlocal batches
+        batches += 1
+        return await real_hash(codes)
+
+    monkeypatch.setattr(auth_api, "hash_totp_recovery_codes_async", counted_hash)
+    code, _step = _current_code(secret)
+    refused = await client.post("/api/auth/totp/confirm", json={"code": code}, headers=headers)
+    assert refused.status_code == 429, refused.text
+    assert refused.json()["detail"] == ACTIVATION_LIMITED_DETAIL
+    assert refused.headers["Retry-After"] == "3600"
+    assert batches == 0
+    async with get_sessionmaker()() as db:
+        state = (await db.execute(select(User.totp_state).where(User.email == email))).scalar_one()
+    assert state == "PENDING"
+    # The refusal is not a wrong code: the confirm guess budget is untouched.
+    assert not auth_limiter.has_attempts(
+        auth_api.TOTP_CONFIRM_USER_SCOPE, str(await _user_id(email))
+    )
+
+
+async def test_activation_budget_counts_regenerations_before_the_password_check(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regeneration mints from the same budget as activation, and a refused
+    regeneration spends no Argon2 work at all, not even the password verify."""
+    monkeypatch.setattr(get_settings(), "auth_rate_limit_enabled", True)
+    email = "totp-activation-regen@farm.in"
+    headers = await register(client, email)
+    secret, _codes = await _enroll_and_activate(client, headers)
+
+    async def regenerate() -> httpx.Response:
+        # Each regeneration spends its step; free the step so the next one can
+        # be tried inside the same 30 seconds.
+        async with get_sessionmaker()() as db:
+            await db.execute(update(User).where(User.email == email).values(totp_last_step=None))
+            await db.commit()
+        code, _step = _current_code(secret)
+        return await client.post(
+            "/api/auth/totp/recovery/regenerate",
+            json={"current_password": OWNER_PW, "code": code},
+            headers=headers,
+        )
+
+    for attempt in range(2):
+        allowed = await regenerate()
+        assert allowed.status_code == 200, (attempt, allowed.text)
+
+    verifies = 0
+    real_verify = verify_password_async
+
+    async def counted_verify(password: str, stored: str) -> tuple[bool, bool]:
+        nonlocal verifies
+        verifies += 1
+        return await real_verify(password, stored)
+
+    monkeypatch.setattr(auth_api, "verify_password_async", counted_verify)
+    refused = await regenerate()
+    assert refused.status_code == 429, refused.text
+    assert refused.json()["detail"] == ACTIVATION_LIMITED_DETAIL
+    assert verifies == 0
+
+
+async def test_new_recovery_codes_use_recovery_profile_and_full_cost_codes_still_redeem(
+    client: httpx.AsyncClient,
+) -> None:
+    """New codes are hashed with the dedicated recovery-code profile (OWASP's
+    minimum Argon2id: 19 MiB, 2 passes, 1 lane). Argon2 hashes carry their own
+    parameters, so a code minted under the old full-cost profile still redeems."""
+    settings = get_settings()
+    assert (
+        settings.argon2_recovery_time_cost,
+        settings.argon2_recovery_memory_cost,
+        settings.argon2_recovery_parallelism,
+    ) == (2, 19456, 1)
+    email = "totp-recovery-profile@farm.in"
+    headers = await register(client, email)
+    _secret, codes = await _enroll_and_activate(client, headers)
+    user_id = await _user_id(email)
+    async with get_sessionmaker()() as db:
+        rows = list(
+            (
+                await db.execute(
+                    select(TotpRecoveryCode)
+                    .where(TotpRecoveryCode.user_id == user_id)
+                    .order_by(TotpRecoveryCode.id)
+                )
+            ).scalars()
+        )
+    assert len(rows) == 10
+    for row in rows:
+        params = argon2.extract_parameters(row.code_hash)
+        assert params.type is argon2.Type.ID
+        assert (params.time_cost, params.memory_cost, params.parallelism) == (2, 19456, 1)
+        assert params.hash_len == settings.argon2_hash_len
+
+    # A pre-security-05 code: the same normalized text under the password profile.
+    legacy_code = "ABCDE-FGHJK"
+    legacy_hash = security._password_hasher().hash(legacy_code)
+    legacy_params = argon2.extract_parameters(legacy_hash)
+    assert (legacy_params.time_cost, legacy_params.memory_cost) == (
+        settings.argon2_time_cost,
+        settings.argon2_memory_cost,
+    )
+    async with get_sessionmaker()() as db:
+        await db.execute(
+            update(TotpRecoveryCode)
+            .where(TotpRecoveryCode.id == rows[0].id)
+            .values(code_hash=legacy_hash)
+        )
+        await db.commit()
+    mfa_token = await _mfa_login(client, email)
+    legacy = await _redeem(client, email, mfa_token, legacy_code.lower())
+    assert legacy.status_code == 200, legacy.text
+    mfa_token = await _mfa_login(client, email)
+    fresh = await _redeem(client, email, mfa_token, codes[1])
+    assert fresh.status_code == 200, fresh.text
+
+
+@pytest.mark.parametrize("path", ["challenge", "step-up"])
+async def test_zero_unused_codes_dummy_verify_uses_the_recovery_profile(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    """The no-codes-left dummy verify costs what one real code's verify costs,
+    so the answer time still cannot tell 'none left' from 'one left'."""
+    email = f"totp-recovery-dummy-{path}@farm.in"
+    headers = await register(client, email)
+    _secret, codes = await _enroll_and_activate(client, headers)
+    user_id = await _user_id(email)
+    async with get_sessionmaker()() as db:
+        await db.execute(
+            update(TotpRecoveryCode)
+            .where(TotpRecoveryCode.user_id == user_id)
+            .values(used_at=utcnow())
+        )
+        await db.commit()
+
+    verified_hashes: list[str] = []
+    real_verify = verify_password_async
+
+    async def recording_verify(password: str, stored: str) -> tuple[bool, bool]:
+        verified_hashes.append(stored)
+        return await real_verify(password, stored)
+
+    monkeypatch.setattr(auth_api, "verify_password_async", recording_verify)
+    if path == "challenge":
+        mfa_token = await _mfa_login(client, email)
+        refused = await _redeem(client, email, mfa_token, codes[0])
+        assert refused.status_code == 401, refused.text
+    else:
+        refused = await client.post(
+            "/api/auth/change-password",
+            json={
+                "current_password": OWNER_PW,
+                "new_password": "a-brand-new-pass-123",
+                "code": codes[0],
+            },
+            headers=headers,
+        )
+        assert refused.status_code == 400, refused.text
+    dummy = argon2.extract_parameters(verified_hashes[-1])
+    settings = get_settings()
+    assert (dummy.time_cost, dummy.memory_cost, dummy.parallelism) == (
+        settings.argon2_recovery_time_cost,
+        settings.argon2_recovery_memory_cost,
+        settings.argon2_recovery_parallelism,
+    )
+
+
+@pytest.mark.parametrize("operation", ["confirm", "regenerate"])
+async def test_final_reload_refuses_an_account_removed_during_the_mint(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, operation: str
+) -> None:
+    """No public route can remove the account while its mint holds the
+    password-work reservation any more (security-05), so the removal is written
+    directly: the final lock's recheck must still refuse to activate or store
+    codes for an account that is gone."""
+    email = f"totp-mint-removed-{operation}@farm.in"
+    headers = await register(client, email)
+    if operation == "confirm":
+        secret = await _pending_secret(client, headers)
+        code, _step = _current_code(secret)
+        path, body = "/api/auth/totp/confirm", {"code": code}
+    else:
+        secret, _codes = await _enroll_and_activate(client, headers)
+        code, _step = _current_code(secret, drift=1)
+        path = "/api/auth/totp/recovery/regenerate"
+        body = {"current_password": OWNER_PW, "code": code}
+    user_id = await _user_id(email)
+    async with get_sessionmaker()() as db:
+        stored_before = list(
+            (
+                await db.execute(
+                    select(TotpRecoveryCode.code_hash)
+                    .where(TotpRecoveryCode.user_id == user_id)
+                    .order_by(TotpRecoveryCode.id)
+                )
+            ).scalars()
+        )
+    real_hash = security.hash_totp_recovery_codes_async
+
+    async def remove_then_hash(codes: list[str]) -> list[str]:
+        async with get_sessionmaker()() as concurrent:
+            # The scrubbed tombstone delete_account writes (the profile CHECK
+            # requires it), with the factor dropped and the generation bumped.
+            await concurrent.execute(
+                update(User)
+                .where(User.id == user_id)
+                .values(
+                    deleted_at=utcnow(),
+                    email=f"deleted-{user_id}-mint@deleted.invalid",
+                    name=None,
+                    token_version=User.token_version + 1,
+                    totp_secret_enc=None,
+                    totp_state=None,
+                    totp_last_step=None,
+                )
+            )
+            await concurrent.commit()
+        return await real_hash(codes)
+
+    monkeypatch.setattr(auth_api, "hash_totp_recovery_codes_async", remove_then_hash)
+    response = await client.post(path, json=body, headers=headers)
+    assert response.status_code == 401, response.text
+    async with get_sessionmaker()() as db:
+        stored_after = list(
+            (
+                await db.execute(
+                    select(TotpRecoveryCode.code_hash)
+                    .where(TotpRecoveryCode.user_id == user_id)
+                    .order_by(TotpRecoveryCode.id)
+                )
+            ).scalars()
+        )
+    assert stored_after == stored_before
