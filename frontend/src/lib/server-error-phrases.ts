@@ -128,6 +128,10 @@ function reasonSentence(t: TFn, context: ServerErrorContext): string | null {
     // her batch's release (her weaning, its skip, a new pregnancy).
     case "AWAITS_QUARANTINE_RELEASE":
       return t("serverErrors.awaitsQuarantineRelease");
+    // security-04: a two-factor account's password change, deletion or farm
+    // transfer sent without its authenticator (or recovery) code.
+    case "SECOND_FACTOR_REQUIRED":
+      return t("serverErrors.stepUpCodeRequired");
     default:
       return null;
   }
@@ -394,6 +398,32 @@ export const ROLE_CHANGE_NOTICE_SETTLED_DETAIL =
   "This role-change notice was already answered or no longer applies.";
 export const ROLE_CHANGE_OWNER_ONLY_DETAIL = "Only the farm owner can answer role-change notices.";
 
+/** 400 from POST /api/auth/change-password, DELETE /api/auth/account and
+ *  POST /api/auth/farms/{id}/transfer-ownership (backend api/auth.py
+ *  SECOND_FACTOR_REQUIRED_DETAIL, security-04): the account's two-factor is on
+ *  and no code came. It carries the reason SECOND_FACTOR_REQUIRED, which comes
+ *  first; the detail is pinned for a path that drops it. */
+export const SECOND_FACTOR_REQUIRED_DETAIL = "Enter the code from your authenticator app.";
+
+/** 400 from the TOTP routes and the three step-up routes above (backend
+ *  api/auth.py TOTP_CODE_INVALID_DETAIL): a wrong, already used or malformed
+ *  authenticator or recovery code. */
+const TOTP_CODE_INVALID_DETAIL = "That code is not valid right now.";
+
+/** Whether a refusal asks for the second factor (security-04): the account and
+ *  ownership-transfer dialogs then show their code field, even when the
+ *  signed-in user's two-factor state was stale. */
+export function isSecondFactorRequiredRefusal(
+  detail: string,
+  status: number | undefined,
+  context?: ServerErrorContext,
+): boolean {
+  return (
+    status === 400 &&
+    (context?.reason === "SECOND_FACTOR_REQUIRED" || detail === SECOND_FACTOR_REQUIRED_DETAIL)
+  );
+}
+
 /** 422 from POST /api/health/rounds/{id}/start (backend services/health_rounds.py
  *  ROUND_HAS_NO_MEMBERS_DETAIL): nobody the round's rule admits is on the farm. */
 const ROUND_HAS_NO_MEMBERS_DETAIL =
@@ -424,6 +454,11 @@ const PHRASES: Record<string, Parameters<TFn>[0]> = {
   // 409 from a herd round's start, exclusion or linked record before its due date.
   "This linked health duty is not due yet": "serverErrors.notDueYet",
   "Current password is incorrect.": "serverErrors.currentPasswordIncorrect",
+  // security-04: the second factor of a password change, an account deletion
+  // or a farm transfer; also the TOTP dialogs' wrong-code answer, which the
+  // login form already words the same way.
+  [SECOND_FACTOR_REQUIRED_DETAIL]: "serverErrors.stepUpCodeRequired",
+  [TOTP_CODE_INVALID_DETAIL]: "login.totpCodeInvalid",
   "Idempotency-Key was already used with a different request":
     "serverErrors.idempotencyConflict",
   // Wrong-lifecycle answer the kidding router has answered with 409 since the A3

@@ -14,6 +14,11 @@ exactly once at activation and re-revealable only through *Regenerate recovery c
 (password + a live authenticator code; the whole prior set is revoked). A recovery code
 redeems the login TOTP challenge and emits the `auth.totp.recovery_code_used` security
 event — alert on it: that login did not prove possession of the authenticator device.
+A recovery code can also stand in for the authenticator code a two-factor account gives
+to change its password, delete itself or transfer a farm (security-04); the same event
+then carries `purpose` (`password_change`, `account_delete` or `ownership_transfer`).
+Wrong codes on those three routes are counted by the `auth.totp.step_up_failed` signal
+and throttled under the `totp-step-up` scope.
 
 If both the authenticator device and every unused recovery code are lost, the operator
 can drop the second factor with the shipped break-glass script. This is also the path

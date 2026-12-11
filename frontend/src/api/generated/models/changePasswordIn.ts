@@ -13,4 +13,5 @@ export interface ChangePasswordIn {
      * @maxLength 128
      */
   new_password: string;
+  code?: string | null;
 }

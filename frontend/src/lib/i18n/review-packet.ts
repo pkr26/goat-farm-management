@@ -539,6 +539,15 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   // heard yet (no signal in the shed). Listed before te-fu-03's block, whose
   // place at the end of this list its own test pins.
   "worker.endShift.pendingRevocation",
+  // security-04: with two-factor on, the owner's password change, account
+  // deletion and farm transfer ask for the authenticator (or a recovery) code:
+  // the three code fields' labels and the refusal when the code is missing.
+  // Before te-fu-03's block, whose place at the end of this list its own test
+  // pins.
+  "account.password.codeLabel",
+  "account.delete.codeLabel",
+  "team.transfer.codeLabel",
+  "serverErrors.stepUpCodeRequired",
   // te-fu-03: the SMS alert class for the kidding watch (a fourth name for
   // it), the range line under every paged list, the purchase review's finance
   // line, and the duty board's verify tab and button, whose word the cleaning
@@ -777,6 +786,11 @@ const NEVER_RECORD_AGAIN =
 const NEW_SECURITY_07 =
   "New in security-07 (End shift with no signal is finished once the tablet is back online); " +
   "no native speaker has read it.";
+
+const NEW_SECURITY_04 =
+  "New in security-04 (with two-factor on, changing the password, deleting the account and " +
+  "transferring the farm also ask for the authenticator code or a recovery code); no native " +
+  "speaker has read it.";
 
 const NEW_UI_BUG_01 =
   "New in ui-bug-01 (the owner's one-time Team-page notice after the Farm Manager lost Plan " +
@@ -2905,6 +2919,39 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       "the net comes back', never 'you are still signed in' or 'wait before handing the tablet " +
       "over'. 'సైన్ అవుట్' follows farmSelect.signOut and 'ఆన్‌లైన్ అయినప్పుడు' follows " +
       "worker.queued; if the crew calls it ending the shift, 'షిఫ్ట్ ముగింపు' is an option.",
+  },
+  {
+    key: "account.password.codeLabel",
+    watch: "ఆథెంటికేటర్ కోడ్",
+    note:
+      `${NEW_SECURITY_04} The label of the code box under 'current password' when the owner ` +
+      "changes the password; built like account.password.currentLabel ('for the password " +
+      "change'). 'ఆథెంటికేటర్ కోడ్' is login.totpCodeLabel's word; the catalog also spells it " +
+      "'ఆథంటికేటర్' (login.totpRecoveryHint, shown under this box): the reviewer picks one " +
+      "spelling for both.",
+  },
+  {
+    key: "account.delete.codeLabel",
+    watch: "ఆథెంటికేటర్ కోడ్",
+    note:
+      `${NEW_SECURITY_04} The code box beside account.delete.passwordLabel, built the same way ` +
+      "('for the account deletion'). Same spelling question as account.password.codeLabel.",
+  },
+  {
+    key: "team.transfer.codeLabel",
+    watch: "ఆథెంటికేటర్ కోడ్",
+    note:
+      `${NEW_SECURITY_04} The code box under team.transfer.password ('your current password') ` +
+      "in the farm-transfer dialog; 'మీ' matches that label.",
+  },
+  {
+    key: "serverErrors.stepUpCodeRequired",
+    watch: "కనిపించే కోడ్‌ను నమోదు చేయండి",
+    note:
+      `${NEW_SECURITY_04} The refusal when the code box was left empty; worded after ` +
+      "login.totpPrompt ('the code shown in your authenticator app'), without its '6 digits', " +
+      "since a recovery code (XXXXX-XXXXX, login.totpRecoveryHint) is also accepted. It must " +
+      "read as 'type the code', never as 'your password is wrong'.",
   },
 ];
 

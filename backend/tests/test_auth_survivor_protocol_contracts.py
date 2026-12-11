@@ -471,21 +471,31 @@ async def test_old_mfa_challenge_cannot_follow_a_changed_account_or_factor(
 ) -> None:
     email = "changed-challenge-contract@farm.in"
     headers = await register(client, email)
-    secret, _ = await _enroll_and_activate(client, headers)
+    secret, recovery_codes = await _enroll_and_activate(client, headers)
     login = await client.post("/api/auth/login", json={"email": email, "password": OWNER_PW})
     assert login.status_code == 200, login.text
     challenge = login.json()["mfa_token"]
     code, _ = _current_code(secret, drift=1)
+    # security-04: password change and deletion on a two-factor account prove
+    # the factor. A recovery code does, leaving the authenticator step the
+    # challenge below presents unspent.
     if change == "password":
         changed = await client.post(
             "/api/auth/change-password",
             headers=headers,
-            json={"current_password": OWNER_PW, "new_password": "changed-password123"},
+            json={
+                "current_password": OWNER_PW,
+                "new_password": "changed-password123",
+                "code": recovery_codes[0],
+            },
         )
         assert changed.status_code == 200, changed.text
     elif change == "delete":
         changed = await client.request(
-            "DELETE", "/api/auth/account", headers=headers, json={"current_password": OWNER_PW}
+            "DELETE",
+            "/api/auth/account",
+            headers=headers,
+            json={"current_password": OWNER_PW, "code": recovery_codes[0]},
         )
         assert changed.status_code == 204, changed.text
     else:

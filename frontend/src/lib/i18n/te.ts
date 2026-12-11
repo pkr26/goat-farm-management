@@ -1894,6 +1894,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "serverErrors.useLinkedForm": "ఈ పనిని మూసివేయాలంటే దాని వివరాలు నమోదు చేయండి.",
   "serverErrors.notDueYet": "ఈ పని గడువు ఇంకా రాలేదు.",
   "serverErrors.currentPasswordIncorrect": "మీ ప్రస్తుత పాస్‌వర్డ్ తప్పు.",
+  "serverErrors.stepUpCodeRequired": "మీ ఆథెంటికేటర్ యాప్‌లో కనిపించే కోడ్‌ను నమోదు చేయండి.",
   "serverErrors.mustChangePassword": "ఈ పాస్‌వర్డ్‌ను ఫారం యజమాని సెట్ చేశారు — ఫారం వాడే ముందు మార్చండి.",
   "serverErrors.idempotencyConflict": "ఈ చర్య ఇప్పటికే వేరే వివరాలతో పూర్తయింది. రిఫ్రెష్ చేసి చూడండి.",
   "serverErrors.batchTooManyPhotos": "ఈ నడవడిలో చాలా ఫోటోలు.",
@@ -3843,6 +3844,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "account.password.currentLabel": "పాస్‌వర్డ్ మార్పు కోసం ప్రస్తుత పాస్‌వర్డ్",
   "account.password.newLabel": "కొత్త పాస్‌వర్డ్",
   "account.password.confirmLabel": "కొత్త పాస్‌వర్డ్ నిర్ధారించండి",
+  "account.password.codeLabel": "పాస్‌వర్డ్ మార్పు కోసం ఆథెంటికేటర్ కోడ్",
   "account.password.hint":
     "పాస్‌వర్డ్ మార్చడం వల్ల మిగతా అన్ని పరికరాలు సైన్ అవుట్ అవుతాయి; ఈ పరికరం మాత్రమే క్రియాశీలంగా ఉంటుంది.",
   "account.password.submitting": "మారుస్తోంది…",
@@ -3861,6 +3863,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "account.delete.confirmPrompt":
     "మీ సైన్-ఇన్ గుర్తింపు మరియు ఫారం యాక్సెస్ తొలగింపును నిర్ధారించడానికి మీ ప్రస్తుత పాస్‌వర్డ్ నమోదు చేయండి.",
   "account.delete.passwordLabel": "ఖాతా తొలగింపు కోసం ప్రస్తుత పాస్‌వర్డ్",
+  "account.delete.codeLabel": "ఖాతా తొలగింపు కోసం ఆథెంటికేటర్ కోడ్",
   "account.delete.confirm": "ఖాతా మరియు యాక్సెస్ తొలగించండి",
   "account.delete.deleting": "తొలగిస్తోంది…",
   "account.delete.toast":
@@ -4317,6 +4320,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "team.transfer.recipient": "కొత్త ఫారం యజమాని",
   "team.transfer.recipientPlaceholder": "కొత్త ఫారం యజమానిని ఎంచుకోండి",
   "team.transfer.password": "మీ ప్రస్తుత పాస్‌వర్డ్",
+  "team.transfer.codeLabel": "మీ ఆథెంటికేటర్ కోడ్",
   "team.transfer.confirm": "ఎంచుకున్న సభ్యుడు యజమాని అవుతారని, నాకు యజమాని అధికారం పోతుందని అర్థం చేసుకున్నాను.",
   "team.transfer.transferring": "యాజమాన్యం బదిలీ జరుగుతోంది…",
   "team.transfer.success": "ఫారం యాజమాన్యం బదిలీ అయింది. మీకు ప్రవేశం ఉన్న ఫారాన్ని ఎంచుకోండి.",

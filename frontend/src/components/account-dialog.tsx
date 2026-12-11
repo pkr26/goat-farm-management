@@ -31,14 +31,25 @@ import {
 import { useAuth } from "@/lib/auth-context";
 import { farmToday } from "@/lib/format";
 import { type TFn, useT } from "@/lib/i18n";
-import { mapServerError } from "@/lib/server-error-phrases";
+import { isSecondFactorRequiredRefusal, mapServerError } from "@/lib/server-error-phrases";
+import { STEP_UP_CODE_PATTERN, stepUpCode } from "@/lib/step-up-code";
 
-function buildPasswordSchema(t: TFn) {
+function buildPasswordSchema(t: TFn, needsCode: boolean) {
+  // security-04: with two-factor on, the change also needs the authenticator
+  // (or a recovery) code; without it the field is not shown and not sent.
+  const code = needsCode
+    ? z
+        .string()
+        .trim()
+        .min(1, t("serverErrors.stepUpCodeRequired"))
+        .regex(STEP_UP_CODE_PATTERN, t("login.totpCodeInvalid"))
+    : z.string();
   return z
     .object({
       current_password: z.string().min(1, t("account.validation.currentRequired")).max(128),
       new_password: z.string().min(12, t("account.validation.newTooShort")).max(128),
       confirm_password: z.string().min(1, t("account.validation.confirmRequired")).max(128),
+      code,
     })
     .refine((values) => values.new_password === values.confirm_password, {
       path: ["confirm_password"],
@@ -76,7 +87,12 @@ export function AccountDialog({ name, email, passwordOnly = false }: {
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
   const [codesCopied, setCodesCopied] = useState(false);
   const [deletePassword, setDeletePassword] = useState("");
+  const [deleteCode, setDeleteCode] = useState("");
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  // security-04: the server asked for the second factor although the signed-in
+  // user's two-factor state said off (it was switched on elsewhere).
+  const [codeRequested, setCodeRequested] = useState(false);
+  const needsCode = user?.totp_state === "ACTIVE" || codeRequested;
   const [activeAction, setActiveAction] = useState<AccountAction | null>(null);
   const activeActionRef = useRef<AccountAction | null>(null);
   const dialogEpoch = useRef(0);
@@ -85,7 +101,7 @@ export function AccountDialog({ name, email, passwordOnly = false }: {
   // Rebuilt when the language changes so client-side validation messages
   // render in the active language; react-hook-form re-reads the resolver
   // option every render.
-  const passwordSchema = useMemo(() => buildPasswordSchema(t), [t]);
+  const passwordSchema = useMemo(() => buildPasswordSchema(t, needsCode), [t, needsCode]);
   const {
     register,
     handleSubmit,
@@ -93,7 +109,7 @@ export function AccountDialog({ name, email, passwordOnly = false }: {
     formState: { errors, isSubmitting },
   } = useForm<PasswordValues>({
     resolver: zodResolver(passwordSchema),
-    defaultValues: { current_password: "", new_password: "", confirm_password: "" },
+    defaultValues: { current_password: "", new_password: "", confirm_password: "", code: "" },
   });
 
   useEffect(() => {
@@ -134,7 +150,9 @@ export function AccountDialog({ name, email, passwordOnly = false }: {
     setExportError(null);
     setDeleteMode(false);
     setDeletePassword("");
+    setDeleteCode("");
     setDeleteError(null);
+    setCodeRequested(false);
     setTotpMode("idle");
     setTotpEnrollment(null);
     setTotpPassword("");
@@ -344,13 +362,22 @@ export function AccountDialog({ name, email, passwordOnly = false }: {
   }
 
   async function deleteAccount() {
-    if (!deletePassword || !beginAction("delete")) return;
+    if (!deletePassword) return;
+    const code = needsCode ? stepUpCode(deleteCode) : null;
+    if (needsCode && code === null) {
+      setDeleteError(
+        deleteCode.trim() ? t("login.totpCodeInvalid") : t("serverErrors.stepUpCodeRequired"),
+      );
+      return;
+    }
+    if (!beginAction("delete")) return;
     const operationEpoch = dialogEpoch.current;
     const sessionEpoch = authSessionEpochValue();
     setDeleteError(null);
     try {
       const payload = {
         current_password: deletePassword,
+        ...(code !== null ? { code } : {}),
       } satisfies AccountDeleteIn;
       await apiFetch<void>("/api/auth/account", {
         method: "DELETE",
@@ -364,6 +391,12 @@ export function AccountDialog({ name, email, passwordOnly = false }: {
         authSessionEpochValue() === sessionEpoch &&
         operationEpoch === dialogEpoch.current
       ) {
+        if (
+          error instanceof ApiError &&
+          isSecondFactorRequiredRefusal(error.detail, error.status, error)
+        ) {
+          setCodeRequested(true);
+        }
         setDeleteError(
           error instanceof ApiError
             ? mapServerError(t, error.detail, error.status, error.code, error)
@@ -385,10 +418,12 @@ export function AccountDialog({ name, email, passwordOnly = false }: {
     const sessionEpoch = authSessionEpochValue();
     setServerError(null);
     try {
+      const code = needsCode ? stepUpCode(values.code) : null;
       const response = await mutation.mutateAsync({
         data: {
           current_password: values.current_password,
           new_password: values.new_password,
+          ...(code !== null ? { code } : {}),
         },
       });
       if (authSessionEpochValue() !== sessionEpoch) return;
@@ -436,6 +471,12 @@ export function AccountDialog({ name, email, passwordOnly = false }: {
         authSessionEpochValue() === sessionEpoch &&
         operationEpoch === dialogEpoch.current
       ) {
+        if (
+          error instanceof ApiError &&
+          isSecondFactorRequiredRefusal(error.detail, error.status, error)
+        ) {
+          setCodeRequested(true);
+        }
         setServerError(
           error instanceof ApiError
             ? mapServerError(t, error.detail, error.status, error.code, error)
@@ -564,6 +605,34 @@ export function AccountDialog({ name, email, passwordOnly = false }: {
               </p>
             )}
           </div>
+          {needsCode && (
+            <div className="space-y-1.5">
+              <Label htmlFor="account-password-code">{t("account.password.codeLabel")}</Label>
+              <Input
+                id="account-password-code"
+                className={passwordOnly ? "h-11" : undefined}
+                maxLength={11}
+                autoComplete="one-time-code"
+                spellCheck={false}
+                data-testid="account-password-code"
+                aria-invalid={Boolean(errors.code) || undefined}
+                aria-describedby={
+                  errors.code
+                    ? "account-password-code-error account-password-code-hint"
+                    : "account-password-code-hint"
+                }
+                {...register("code")}
+              />
+              <p id="account-password-code-hint" className="text-xs text-muted-foreground">
+                {t("login.totpRecoveryHint")}
+              </p>
+              {errors.code && (
+                <p id="account-password-code-error" role="alert" className="text-sm text-destructive">
+                  {errors.code.message}
+                </p>
+              )}
+            </div>
+          )}
           <div className="space-y-1.5">
             <Label htmlFor="account-new-password">{t("account.password.newLabel")}</Label>
             <Input
@@ -931,6 +1000,25 @@ export function AccountDialog({ name, email, passwordOnly = false }: {
                   onChange={(event) => setDeletePassword(event.target.value)}
                 />
               </div>
+              {needsCode && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="account-delete-code">{t("account.delete.codeLabel")}</Label>
+                  <Input
+                    id="account-delete-code"
+                    maxLength={11}
+                    disabled={activeAction !== null}
+                    autoComplete="one-time-code"
+                    spellCheck={false}
+                    data-testid="account-delete-code"
+                    aria-describedby="account-delete-code-hint"
+                    value={deleteCode}
+                    onChange={(event) => setDeleteCode(event.target.value)}
+                  />
+                  <p id="account-delete-code-hint" className="text-xs text-muted-foreground">
+                    {t("login.totpRecoveryHint")}
+                  </p>
+                </div>
+              )}
               <div className="flex flex-wrap gap-2">
                 <Button
                   type="button"
@@ -939,6 +1027,7 @@ export function AccountDialog({ name, email, passwordOnly = false }: {
                   onClick={() => {
                     setDeleteMode(false);
                     setDeletePassword("");
+                    setDeleteCode("");
                     setDeleteError(null);
                   }}
                 >
@@ -947,7 +1036,9 @@ export function AccountDialog({ name, email, passwordOnly = false }: {
                 <Button
                   type="button"
                   variant="destructive"
-                  disabled={!deletePassword || activeAction !== null}
+                  disabled={
+                    !deletePassword || (needsCode && !deleteCode.trim()) || activeAction !== null
+                  }
                   onClick={() => void deleteAccount()}
                 >
                   {activeAction === "delete" ? t("account.delete.deleting") : t("account.delete.confirm")}

@@ -1592,7 +1592,8 @@ export const getChangePasswordApiAuthChangePasswordPostUrl = () => {
 }
 
 /**
- * Self-service password change. Requires the current password,
+ * Self-service password change. Requires the current password (and, on
+ * a two-factor account, ``code``: an authenticator or recovery code),
  * revokes EVERY outstanding refresh session, then
  * issues a fresh pair so the current device stays signed in.
  * @summary Change Password
@@ -2082,7 +2083,8 @@ export const getDeleteAccountApiAuthAccountDeleteUrl = () => {
 }
 
 /**
- * Remove account access and profile data after password confirmation.
+ * Remove account access and profile data after password confirmation
+ * (and, on a two-factor account, ``code``: an authenticator or recovery code).
  *
  * Farm operational and audit rows retain a pseudonymous actor reference so
  * attributed history is not silently rewritten when a worker leaves.
@@ -2708,7 +2710,9 @@ export const getTransferFarmOwnershipApiAuthFarmsFarmIdTransferOwnershipPostUrl 
 /**
  * Transfer the farm to an active member before deleting the former owner's account.
  *
- * The successor must already have taken sole possession of a password.
+ * The successor must already have taken sole possession of a password. The
+ * owner confirms the current password and, when their two-factor is on,
+ * ``code`` (an authenticator or recovery code).
  * Operational records retain their farm and actor IDs throughout transfer.
  * @summary Transfer Farm Ownership
  */

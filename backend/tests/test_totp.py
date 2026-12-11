@@ -972,14 +972,17 @@ async def test_challenge_dies_with_a_password_change(
     client: httpx.AsyncClient,
 ) -> None:
     headers = await register(client, "totp-ver@farm.in")
-    secret, _codes = await _enroll_and_activate(client, headers)
+    secret, codes = await _enroll_and_activate(client, headers)
     login = await client.post(
         "/api/auth/login", json={"email": "totp-ver@farm.in", "password": OWNER_PW}
     )
     mfa_token = login.json()["mfa_token"]
+    # security-04: a two-factor account's password change proves the factor.
+    # A recovery code does, so no authenticator step is spent before the
+    # challenge below.
     changed = await client.post(
         "/api/auth/change-password",
-        json={"current_password": OWNER_PW, "new_password": "New-Pass-12345!"},
+        json={"current_password": OWNER_PW, "new_password": "New-Pass-12345!", "code": codes[0]},
         headers=headers,
     )
     assert changed.status_code == 200

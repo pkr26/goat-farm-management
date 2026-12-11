@@ -178,13 +178,34 @@ class TotpRecoveryRegenerateIn(StrictInputModel):
     code: str = Field(min_length=6, max_length=6, pattern=r"^[0-9]{6}$")
 
 
+# security-04 (be-auth-api-2): the second factor of an identity operation on
+# a two-factor account, in TotpChallengeIn.code's shape: a 6-digit
+# authenticator code or a single-use recovery code (XXXXX-XXXXX,
+# case-insensitive). Optional on the wire, so accounts without two-factor send
+# what they always sent; the server answers 400 (reason SECOND_FACTOR_REQUIRED)
+# when the account's factor is ACTIVE and no code came.
+StepUpCode = (
+    Annotated[
+        str,
+        Field(
+            min_length=6,
+            max_length=11,
+            pattern=r"^([0-9]{6}|[A-Za-z0-9]{5}-[A-Za-z0-9]{5})$",
+        ),
+    ]
+    | None
+)
+
+
 class AccountDeleteIn(StrictInputModel):
     current_password: PasswordString = Field(min_length=1, max_length=128)
+    code: StepUpCode = None
 
 
 class FarmOwnershipTransferIn(StrictInputModel):
     membership_id: int = Field(ge=1, le=MAX_INT32_ID)
     current_password: PasswordString = Field(min_length=1, max_length=128)
+    code: StepUpCode = None
 
 
 class ChangePasswordIn(StrictInputModel):
@@ -192,6 +213,7 @@ class ChangePasswordIn(StrictInputModel):
     # verifier/hasher.
     current_password: PasswordString = Field(max_length=128)
     new_password: PasswordString = Field(min_length=1, max_length=128)
+    code: StepUpCode = None
 
 
 class AccountIdentityExport(BaseModel):

@@ -363,13 +363,19 @@ async def test_public_account_removal_wins_before_totp_revalidation(
                     )
                     if not completed or not reached_seam.is_set() or pending_request.done():
                         raise RuntimeError("The owned TOTP request did not reach its genuine seam")
+                    removal_payload = {"current_password": PASSWORD}
+                    if seam.startswith("regenerate_"):
+                        # security-04: the regenerate seams' factor is ACTIVE, so
+                        # deletion proves it. The paused regenerate has not spent
+                        # its step, so the current code is still unspent.
+                        removal_payload["code"] = _current_code(secret)[0]
                     removal = asyncio.create_task(
                         _request(
                             remover,
                             "DELETE",
                             "/api/auth/account",
                             headers=headers,
-                            payload={"current_password": PASSWORD},
+                            payload=removal_payload,
                         )
                     )
                     owned_requests.append(removal)

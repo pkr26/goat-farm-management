@@ -2056,6 +2056,9 @@ const en = {
   "serverErrors.useLinkedForm": "Close this duty through its linked form.",
   "serverErrors.notDueYet": "This duty is not due yet.",
   "serverErrors.currentPasswordIncorrect": "Your current password is incorrect.",
+  // security-04: a two-factor account's password change, deletion or farm
+  // transfer sent without the authenticator (or recovery) code.
+  "serverErrors.stepUpCodeRequired": "Enter the code from your authenticator app.",
   "serverErrors.mustChangePassword": "This password was set by the farm owner — change it before using the farm.",
   "serverErrors.idempotencyConflict": "This action was already completed with different details. Refresh and check.",
   "serverErrors.batchTooManyPhotos": "Too many photos in this walkthrough.",
@@ -4060,6 +4063,8 @@ const en = {
   "account.password.currentLabel": "Current password for password change",
   "account.password.newLabel": "New password",
   "account.password.confirmLabel": "Confirm new password",
+  // security-04: shown when two-factor is on.
+  "account.password.codeLabel": "Authenticator code for password change",
   "account.password.hint":
     "Changing your password signs out every other device and keeps this one active.",
   "account.password.submitting": "Changing…",
@@ -4078,6 +4083,7 @@ const en = {
   "account.delete.confirmPrompt":
     "Enter your current password to confirm deletion of your sign-in identity and farm access.",
   "account.delete.passwordLabel": "Current password to delete account",
+  "account.delete.codeLabel": "Authenticator code to delete account",
   "account.delete.confirm": "Delete account and access",
   "account.delete.deleting": "Deleting…",
   "account.delete.toast":
@@ -4538,6 +4544,7 @@ const en = {
   "team.transfer.recipient": "New farm owner",
   "team.transfer.recipientPlaceholder": "Choose a new farm owner",
   "team.transfer.password": "Your current password",
+  "team.transfer.codeLabel": "Your authenticator code",
   "team.transfer.confirm": "I understand that the selected member will become the owner and that I will lose owner authority.",
   "team.transfer.transferring": "Transferring ownership…",
   "team.transfer.success": "Farm ownership transferred. Choose an accessible farm.",

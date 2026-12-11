@@ -35,7 +35,8 @@ immediately, before their retained rows converge in the background. Tokens requi
 issuer, audience, subject, kind, id, issued-at and expiry claims; configure stable
 `GOATFARM_JWT_ISSUER` and `GOATFARM_JWT_AUDIENCE` values for every environment. `POST
 /api/auth/change-password` gives users self-service password change (requires the
-current password; revokes all other sessions).
+current password and, when two-factor is on, the authenticator code or a recovery code;
+revokes all other sessions).
 
 Sign-out in the SPA is durable (security-07). The refresh cookie is httpOnly, so only the
 server's answer to `POST /api/auth/logout` revokes and deletes it. Before sending it, the
@@ -289,6 +290,26 @@ is no external recovery channel (see [Account recovery](#account-recovery)), los
 authenticator means an owner-provisioned reset is impossible for the owner account
 itself — keep the one-use recovery codes generated during enrollment securely; an unused
 code can complete the login challenge.
+
+Once two-factor is on, the identity operations need it too (security-04): changing the
+password (`POST /api/auth/change-password`), deleting the account (`DELETE
+/api/auth/account`) and transferring a farm (`POST
+/api/auth/farms/{farm_id}/transfer-ownership`) take `code`, a current authenticator code
+or an unused recovery code, beside the current password. A signed-in session plus a
+phished password is therefore not enough to lock the owner out, delete the account or
+move the farm. Without `code` the answer is 400 "Enter the code from your authenticator
+app." (reason `SECOND_FACTOR_REQUIRED`), and nothing changes. A wrong code is a 400 "That
+code is not valid right now." charged to one guess budget the three routes share (5
+wrong codes per window, counted per account and per address and account, as for
+disable), and an exhausted budget answers 429 even to a correct code. An authenticator code is single-use: a step already
+used to sign in or for another of these operations is refused, and a successful operation
+spends its step. A recovery code is spent and recorded as `auth.totp.recovery_code_used`
+with a `purpose` (`password_change`, `account_delete` or `ownership_transfer`); the
+operation's own event (`auth.password.changed`, `auth.account.deleted`,
+`auth.farm.ownership_transferred`) says which factor was used in `second_factor` (`totp`,
+`recovery_code`, or null without two-factor). The account and ownership-transfer dialogs
+show the code field when two-factor is on. An owner who lost both the authenticator and
+every recovery code can do none of the three until the operator reset below.
 
 ## Account recovery
 

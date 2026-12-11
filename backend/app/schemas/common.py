@@ -222,6 +222,10 @@ ET_REPEAT_REASON = "ET_REPEAT"
 # be completed or skipped before it, and a new pregnancy is recorded after it.
 # No params.
 AWAITS_QUARANTINE_RELEASE_REASON = "AWAITS_QUARANTINE_RELEASE"
+# security-04 (400): password change, account deletion or farm-ownership
+# transfer on an account whose two-factor is on, sent without ``code`` (an
+# authenticator code or a recovery code). No params.
+SECOND_FACTOR_REQUIRED_REASON = "SECOND_FACTOR_REQUIRED"
 
 ErrorParamValue = str | int | float | list[str]
 ErrorParams = dict[str, ErrorParamValue]

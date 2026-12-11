@@ -13,16 +13,20 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { authSessionEpochValue, currentRequestScope } from "@/lib/api-client";
+import { ApiError, authSessionEpochValue, currentRequestScope } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { captureFarmScope } from "@/lib/farm-scope-guard";
 import { useT } from "@/lib/i18n";
 import { useMutationError } from "@/lib/mutations";
+import { isSecondFactorRequiredRefusal } from "@/lib/server-error-phrases";
+import { stepUpCode } from "@/lib/step-up-code";
 import { useSingleFlight } from "@/lib/use-single-flight";
 
 /** The server verifies password possession/rotation under its ownership lock.
  * A missing PIN flag is unknown, so legacy roster snapshots cannot establish
- * recipient eligibility. No credential or operational data is copied. */
+ * recipient eligibility. No credential or operational data is copied. With
+ * two-factor on, the owner also gives the authenticator (or a recovery) code
+ * (security-04). */
 export function OwnershipTransferDialog({ memberships, isOwner, blocked, canStart }: {
   memberships: MembershipOut[]; isOwner: boolean; blocked: boolean; canStart: () => boolean;
 }) {
@@ -36,27 +40,38 @@ export function OwnershipTransferDialog({ memberships, isOwner, blocked, canStar
   const [open, setOpen] = useState(false);
   const [recipient, setRecipient] = useState("");
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  // The server asked for the second factor although the signed-in user's
+  // two-factor state said off (it was switched on elsewhere).
+  const [codeRequested, setCodeRequested] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const needsCode = user?.totp_state === "ACTIVE" || codeRequested;
   const eligible = memberships.filter((member) => member.is_active && member.pin_set === false && member.user_id !== user?.id);
   const items = Object.fromEntries(eligible.map((member) => [String(member.id), `${member.name || member.email} — ${member.email}`]));
 
   function dismiss() {
     if (flight.pending) return;
-    setOpen(false); setRecipient(""); setPassword(""); setConfirmed(false); setError(null);
+    setOpen(false); setRecipient(""); setPassword(""); setCode(""); setCodeRequested(false); setConfirmed(false); setError(null);
   }
 
   async function transfer() {
     if (!isOwner || farmId === null || !canStart() || !confirmed || !password || !eligible.some((member) => String(member.id) === recipient)) return;
+    const typedCode = needsCode ? stepUpCode(code) : null;
+    if (needsCode && typedCode === null) {
+      setError(code.trim() ? t("login.totpCodeInvalid") : t("serverErrors.stepUpCodeRequired"));
+      return;
+    }
     const requestedFarmId = farmId;
     await flight.run(async () => {
       const farmScope = captureFarmScope();
       const sessionEpoch = authSessionEpochValue();
       setError(null);
       try {
-        const response = await mutation.mutateAsync({ farmId: requestedFarmId, data: { membership_id: Number(recipient), current_password: password } });
+        const response = await mutation.mutateAsync({ farmId: requestedFarmId, data: { membership_id: Number(recipient), current_password: password, ...(typedCode !== null ? { code: typedCode } : {}) } });
         if (response.status !== 200 || !farmScope() || sessionEpoch !== authSessionEpochValue()) return;
         setPassword("");
+        setCode("");
         setConfirmed(false);
         // Refreshing can intentionally remove this farm from the former
         // owner's list. Check session identity and unrelated farm switches,
@@ -73,6 +88,7 @@ export function OwnershipTransferDialog({ memberships, isOwner, blocked, canStar
         router.replace("/farm-select");
       } catch (cause) {
         if (!farmScope() || sessionEpoch !== authSessionEpochValue()) return;
+        if (cause instanceof ApiError && isSecondFactorRequiredRefusal(cause.detail, cause.status, cause)) setCodeRequested(true);
         const detail = mutationError(cause);
         setError(detail); toast.error(detail);
       }
@@ -102,9 +118,13 @@ export function OwnershipTransferDialog({ memberships, isOwner, blocked, canStar
             <div className="space-y-1.5"><Label htmlFor="transfer-password">{t("team.transfer.password")}</Label>
               <Input id="transfer-password" type="password" value={password} maxLength={128} autoComplete="current-password" required onChange={(event) => setPassword(event.target.value)} />
             </div>
+            {needsCode && <div className="space-y-1.5"><Label htmlFor="transfer-code">{t("team.transfer.codeLabel")}</Label>
+              <Input id="transfer-code" data-testid="transfer-code" value={code} maxLength={11} autoComplete="one-time-code" spellCheck={false} aria-describedby="transfer-code-hint" required onChange={(event) => setCode(event.target.value)} />
+              <p id="transfer-code-hint" className="text-xs text-muted-foreground">{t("login.totpRecoveryHint")}</p>
+            </div>}
             <label className="flex items-start gap-2 text-sm"><Checkbox checked={confirmed} onCheckedChange={(value) => setConfirmed(value === true)} />{t("team.transfer.confirm")}</label>
             <DialogFooter><Button type="button" variant="outline" onClick={dismiss}>{t("common.cancel")}</Button>
-              <Button type="submit" variant="destructive" disabled={!confirmed || !password || !eligible.some((member) => String(member.id) === recipient)}>{t(flight.pending ? "team.transfer.transferring" : "team.transfer.action")}</Button></DialogFooter>
+              <Button type="submit" variant="destructive" disabled={!confirmed || !password || (needsCode && !code.trim()) || !eligible.some((member) => String(member.id) === recipient)}>{t(flight.pending ? "team.transfer.transferring" : "team.transfer.action")}</Button></DialogFooter>
           </fieldset>
         </form>
       </DialogContent>

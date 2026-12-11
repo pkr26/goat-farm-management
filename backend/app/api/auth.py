@@ -9,9 +9,10 @@ import urllib.parse
 import uuid
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import partial
-from typing import Annotated, Any, NoReturn, cast
+from typing import Annotated, Any, Literal, NoReturn, cast
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -86,6 +87,8 @@ from ..schemas.common import (
     JSON_CONTENT_TYPE_ERROR_RESPONSE,
     MAX_INT32_ID,
     OWNER_DELETE_BLOCKED_REASON,
+    SECOND_FACTOR_REQUIRED_REASON,
+    ReasonedHTTPException,
     lifecycle_conflict,
     stale_state_conflict,
     standing_quota,
@@ -1910,7 +1913,8 @@ async def change_password(
     db: DbSession,
     user: CurrentUser,
 ) -> TokenOut:
-    """Self-service password change. Requires the current password,
+    """Self-service password change. Requires the current password (and, on
+    a two-factor account, ``code``: an authenticator or recovery code),
     revokes EVERY outstanding refresh session, then
     issues a fresh pair so the current device stays signed in."""
     # Snapshot every scalar before rollback expires the dependency-loaded ORM
@@ -1919,12 +1923,14 @@ async def change_password(
     user_id = user.id
     authenticated_token_version = user.token_version
     authenticated_password_hash = user.password_hash
+    factor = _SecondFactorSnapshot.of(user)
     rate_key = f"{_client_key(request)}|{user_id}"
     # (composite scope, account scope, composite key, account id) for the
     # budget helpers above.
     scopes = (CHANGE_PASSWORD_SCOPE, ACCOUNT_PASSWORD_CONFIRM_ACCOUNT_SCOPE, rate_key, user_id)
     if _account_password_blocked(*scopes):
         raise _too_many_attempts()
+    _admit_step_up(request, user_id, factor, payload.code)
     reservation = _reserve_password_work(ACCOUNT_PASSWORD_RESERVATION_SCOPE, str(user_id))
     try:
         if _account_password_blocked(*scopes):
@@ -1967,6 +1973,16 @@ async def change_password(
         error = password_policy_error(payload.new_password)
         if error:
             raise HTTPException(status_code=400, detail=error)
+        # security-04: the second factor, inside this same reservation (a
+        # recovery code is up to ten more Argon2 verifies).
+        proof = await _prove_step_up_second_factor(
+            db,
+            request,
+            user_id=user_id,
+            snapshot=factor,
+            code=payload.code,
+            reservation=reservation,
+        )
         replacement_hash = await reservation.run(lambda: hash_password_async(payload.new_password))
 
         locked_user = (
@@ -1990,6 +2006,15 @@ async def change_password(
         await _require_authenticated_generation(
             db, request, locked_user, authenticated_token_version
         )
+        second_factor = await _claim_step_up_second_factor(
+            db,
+            request,
+            locked_user,
+            snapshot=factor,
+            proof=proof,
+            code=payload.code,
+            purpose="password_change",
+        )
         locked_user.password_hash = replacement_hash
         locked_user.token_version += 1
         # A completed self-service change proves sole possession of the
@@ -2005,11 +2030,14 @@ async def change_password(
             "Password changed (all sessions revoked)",
             session=db,
             user_id=locked_user.id,
+            second_factor=second_factor,
         )
         await db.commit()
         # Only a completed change proves the caller knew the current password
         # AND consumed no further budget; clear it after the commit.
         _reset_account_password_attempts(*scopes)
+        if second_factor is not None:
+            _reset_step_up_budget(request, user_id)
         return out
     finally:
         reservation.release_when_idle()
@@ -2118,7 +2146,8 @@ async def delete_account(
     db: DbSession,
     user: CurrentUser,
 ) -> Response:
-    """Remove account access and profile data after password confirmation.
+    """Remove account access and profile data after password confirmation
+    (and, on a two-factor account, ``code``: an authenticator or recovery code).
 
     Farm operational and audit rows retain a pseudonymous actor reference so
     attributed history is not silently rewritten when a worker leaves.
@@ -2126,12 +2155,14 @@ async def delete_account(
     user_id = user.id
     authenticated_token_version = user.token_version
     authenticated_password_hash = user.password_hash
+    factor = _SecondFactorSnapshot.of(user)
     rate_key = f"{_client_key(request)}|{user_id}"
     # (composite scope, account scope, composite key, account id) for the
     # budget helpers above.
     scopes = (ACCOUNT_DELETE_SCOPE, ACCOUNT_PASSWORD_CONFIRM_ACCOUNT_SCOPE, rate_key, user_id)
     if _account_password_blocked(*scopes):
         raise _too_many_attempts()
+    _admit_step_up(request, user_id, factor, payload.code)
     reservation = _reserve_password_work(ACCOUNT_PASSWORD_RESERVATION_SCOPE, str(user_id))
     try:
         if _account_password_blocked(*scopes):
@@ -2158,6 +2189,15 @@ async def delete_account(
                     lambda: verify_password_async(payload.current_password, _dummy_password_hash())
                 )
             raise HTTPException(status_code=400, detail="Current password is incorrect.")
+        # security-04: the second factor, inside this same reservation.
+        proof = await _prove_step_up_second_factor(
+            db,
+            request,
+            user_id=user_id,
+            snapshot=factor,
+            code=payload.code,
+            reservation=reservation,
+        )
 
         # Produce unusable replacement material before acquiring the User
         # write lock. Exact snapshot comparison below discards it safely if a
@@ -2197,6 +2237,16 @@ async def delete_account(
                 ),
                 reason=OWNER_DELETE_BLOCKED_REASON,
             )
+        # Spent only once nothing else refuses the deletion.
+        second_factor = await _claim_step_up_second_factor(
+            db,
+            request,
+            locked_user,
+            snapshot=factor,
+            proof=proof,
+            code=payload.code,
+            purpose="account_delete",
+        )
 
         # User.deleted_at is the synchronous authorization barrier. Retained
         # memberships remain immutable FK/audit anchors and are deactivated by
@@ -2219,9 +2269,12 @@ async def delete_account(
             "Account deleted",
             session=db,
             user_id=locked_user.id,
+            second_factor=second_factor,
         )
         await db.commit()
         _reset_account_password_attempts(*scopes)
+        if second_factor is not None:
+            _reset_step_up_budget(request, user_id)
 
         _delete_refresh_cookie(response)
         response.status_code = 204
@@ -2283,19 +2336,34 @@ async def transfer_farm_ownership(
 ) -> FarmOut:
     """Transfer the farm to an active member before deleting the former owner's account.
 
-    The successor must already have taken sole possession of a password.
+    The successor must already have taken sole possession of a password. The
+    owner confirms the current password and, when their two-factor is on,
+    ``code`` (an authenticator or recovery code).
     Operational records retain their farm and actor IDs throughout transfer.
     """
     if not 1 <= farm_id <= MAX_INT32_ID:
         raise HTTPException(status_code=404, detail="Farm not found")
     actor_id, expected_version = user.id, user.token_version
+    factor = _SecondFactorSnapshot.of(user)
     owned = (
         await db.execute(select(Farm.id).where(Farm.id == farm_id, Farm.owner_id == actor_id))
     ).scalar_one_or_none()
     if owned is None:
         raise HTTPException(status_code=404, detail="Farm not found")
+    _admit_step_up(request, actor_id, factor, payload.code)
     await _confirm_current_password(
         db, request, payload.current_password, user, scope=ACCOUNT_DELETE_SCOPE
+    )
+    # security-04: the password confirmation above holds (and releases) its
+    # own reservation, so a recovery code's verifies take the same per-account
+    # reservation again rather than running unreserved.
+    proof = await _prove_step_up_second_factor(
+        db,
+        request,
+        user_id=actor_id,
+        snapshot=factor,
+        code=payload.code,
+        reservation=None,
     )
     # Ownership changes are rare. Serialize transfers before taking any row
     # lock, preventing reciprocal cross-farm transfers from inverting users.
@@ -2313,6 +2381,17 @@ async def transfer_farm_ownership(
     if actor is None:
         raise HTTPException(status_code=401, detail="Account no longer exists")
     await _require_authenticated_generation(db, request, actor, expected_version)
+    # Spent under the actor lock (User before its recovery codes, as the login
+    # challenge orders them); any later refusal rolls the spend back.
+    second_factor = await _claim_step_up_second_factor(
+        db,
+        request,
+        actor,
+        snapshot=factor,
+        proof=proof,
+        code=payload.code,
+        purpose="ownership_transfer",
+    )
     farm = (
         await db.execute(
             select(Farm)
@@ -2389,8 +2468,11 @@ async def transfer_farm_ownership(
         farm_id=farm_id,
         user_id=actor_id,
         new_owner_id=successor.id,
+        second_factor=second_factor,
     )
     await db.commit()
+    if second_factor is not None:
+        _reset_step_up_budget(request, actor_id)
     return FarmOut(
         id=farm.id, name=farm.name, location=farm.location, timezone=farm.timezone, role=None
     )
@@ -2619,6 +2701,291 @@ async def _confirm_current_password(
             raise HTTPException(status_code=400, detail="Current password is incorrect.")
     finally:
         reservation.release_when_idle()
+
+
+# ---------------------------------------------------------------------------
+# Step-up second factor (security-04, be-auth-api-2)
+#
+# Password change, account deletion and farm-ownership transfer are identity
+# operations. On an account whose second factor is ACTIVE, a live session plus
+# the password is exactly the actor enrollment and regeneration refuse (a
+# phished password and an unlocked farm-office PC, without the authenticator),
+# so these three routes also prove the factor: a current authenticator code or
+# an unused recovery code. Accounts without an ACTIVE factor are unchanged.
+#
+# The proof runs in two halves, like the password proof it follows. Verification
+# happens without any row lock (a recovery code costs up to ten Argon2
+# verifies, which never run inside a transaction). The decision is then re-taken
+# under the route's final User FOR UPDATE lock: the factor must be the one the
+# request verified, a TOTP step must still be unspent (and is spent there), and
+# a recovery code is claimed with the login challenge's conditional UPDATE.
+# ---------------------------------------------------------------------------
+
+# One guess budget for the three routes, per account and per (IP, account),
+# TOTP_CHALLENGE_MAX_ATTEMPTS per window like disable: switching between the
+# routes adds no guesses. Charged on every wrong code, spent step or claimed
+# recovery code; cleared only by a committed step-up.
+TOTP_STEP_UP_SCOPE = "totp-step-up"
+SECOND_FACTOR_REQUIRED_DETAIL = "Enter the code from your authenticator app."
+TOTP_CODE_INVALID_DETAIL = "That code is not valid right now."
+TWO_FACTOR_CHANGED_DETAIL = "Two-factor state changed; try again."
+
+type StepUpPurpose = Literal["password_change", "account_delete", "ownership_transfer"]
+type SecondFactorKind = Literal["totp", "recovery_code"]
+
+
+@dataclass(frozen=True, slots=True)
+class _SecondFactorSnapshot:
+    """The second factor as the request authenticated it (the CurrentUser row).
+
+    Taken before any rollback expires the ORM object; the final lock compares
+    the row against it."""
+
+    state: str | None
+    secret_enc: bytes | None
+    last_step: int | None
+
+    @classmethod
+    def of(cls, user: User) -> "_SecondFactorSnapshot":
+        return cls(user.totp_state, user.totp_secret_enc, user.totp_last_step)
+
+    @property
+    def required(self) -> bool:
+        return self.state == "ACTIVE" and self.secret_enc is not None
+
+
+@dataclass(frozen=True, slots=True)
+class _SecondFactorProof:
+    """A verified, not yet spent, second factor."""
+
+    kind: SecondFactorKind
+    totp_step: int | None = None
+    decrypted: DecryptedTotpSecret | None = None
+    recovery_code_id: int | None = None
+
+
+def _second_factor_required() -> ReasonedHTTPException:
+    # The detail is byte-pinned by the frontend's phrase map; the reason is the
+    # stable code the account and transfer dialogs key their code field on.
+    return ReasonedHTTPException(
+        400, detail=SECOND_FACTOR_REQUIRED_DETAIL, reason=SECOND_FACTOR_REQUIRED_REASON
+    )
+
+
+def _step_up_budget_keys(request: Request, user_id: int) -> tuple[str, str]:
+    return str(user_id), f"{_client_key(request)}|{user_id}"
+
+
+def _step_up_blocked(request: Request, user_id: int) -> bool:
+    s = get_settings()
+    if not s.auth_rate_limit_enabled:
+        return False
+    window = s.auth_rate_limit_window_seconds
+    account_key, composite_key = _step_up_budget_keys(request, user_id)
+    blocked = auth_limiter.is_blocked(
+        TOTP_STEP_UP_SCOPE, account_key, TOTP_CHALLENGE_MAX_ATTEMPTS, window
+    ) or auth_limiter.is_blocked(
+        TOTP_STEP_UP_SCOPE, composite_key, TOTP_CHALLENGE_MAX_ATTEMPTS, window
+    )
+    if blocked:
+        metrics.record_auth_rate_limit_rejection(TOTP_STEP_UP_SCOPE)
+    return blocked
+
+
+def _record_step_up_failure(request: Request, user_id: int) -> None:
+    window = get_settings().auth_rate_limit_window_seconds
+    for key in _step_up_budget_keys(request, user_id):
+        auth_limiter.record(
+            TOTP_STEP_UP_SCOPE, key, window, max_attempts=TOTP_CHALLENGE_MAX_ATTEMPTS
+        )
+
+
+def _reset_step_up_budget(request: Request, user_id: int) -> None:
+    for key in _step_up_budget_keys(request, user_id):
+        auth_limiter.reset(TOTP_STEP_UP_SCOPE, key)
+
+
+def _admit_step_up(
+    request: Request, user_id: int, snapshot: _SecondFactorSnapshot, code: str | None
+) -> None:
+    """Entry gate, before any Argon2 work: a two-factor account sends a code,
+    and an exhausted step-up budget refuses even a correct one."""
+    if not snapshot.required:
+        return
+    if code is None:
+        raise _second_factor_required()
+    if _step_up_blocked(request, user_id):
+        raise _too_many_attempts()
+
+
+async def _refuse_step_up_code(db: AsyncSession, request: Request, user_id: int) -> NoReturn:
+    _record_step_up_failure(request, user_id)
+    await db.rollback()
+    note_transient_security_signal("auth.totp.step_up_failed")
+    raise HTTPException(status_code=400, detail=TOTP_CODE_INVALID_DETAIL)
+
+
+async def _verify_step_up_recovery_code(
+    db: AsyncSession,
+    request: Request,
+    user_id: int,
+    code: str,
+    reservation: _PasswordWorkReservation | None,
+) -> int | None:
+    """The id of the unused recovery code ``code`` matches, or None.
+
+    Up to ten sequential Argon2 verifies, under the account's password-work
+    reservation: the route's own when it holds one through its password and
+    hash work (change-password, deletion), otherwise one taken here."""
+    normalized = normalize_totp_recovery_code(code)
+    candidates = list(
+        (
+            await db.execute(
+                select(TotpRecoveryCode.id, TotpRecoveryCode.code_hash)
+                .where(TotpRecoveryCode.user_id == user_id, TotpRecoveryCode.used_at.is_(None))
+                .order_by(TotpRecoveryCode.id)
+            )
+        ).all()
+    )
+    await db.rollback()  # never hold a transaction over Argon2
+    owned = reservation is None
+    active = (
+        _reserve_password_work(ACCOUNT_PASSWORD_RESERVATION_SCOPE, str(user_id))
+        if reservation is None
+        else reservation
+    )
+    try:
+        if not candidates:
+            # Same timing parity as the login challenge: no unused codes still
+            # pays one verify, so the answer time hides the remaining count.
+            await active.run(lambda: verify_password_async(normalized, _dummy_password_hash()))
+            return None
+        for candidate_id, code_hash in candidates:
+            ok, _needs_rehash = await active.run(
+                partial(verify_password_async, normalized, code_hash)
+            )
+            if ok:
+                return int(candidate_id)
+        return None
+    except PasswordWorkCapacityError:
+        # The shared Argon2 pool refused the job before any work: not a guess.
+        raise
+    except BaseException:
+        # A disconnect can abandon the await after native work was submitted:
+        # charge before unwinding, as the password confirmations do.
+        _record_step_up_failure(request, user_id)
+        raise
+    finally:
+        if owned:
+            active.release_when_idle()
+
+
+async def _prove_step_up_second_factor(
+    db: AsyncSession,
+    request: Request,
+    *,
+    user_id: int,
+    snapshot: _SecondFactorSnapshot,
+    code: str | None,
+    reservation: _PasswordWorkReservation | None,
+) -> _SecondFactorProof | None:
+    """Verify (without spending) the second factor after the password proof.
+
+    None when the authenticated account has no ACTIVE factor. Wrong codes are
+    charged to the step-up budget and answered 400. Ends with no transaction
+    open (the caller's next statement opens its locking one)."""
+    if not snapshot.required:
+        return None
+    if code is None:
+        raise _second_factor_required()
+    if _step_up_blocked(request, user_id):
+        await db.rollback()
+        raise _too_many_attempts()
+    if looks_like_totp_recovery_code(code):
+        candidate_id = await _verify_step_up_recovery_code(db, request, user_id, code, reservation)
+        if candidate_id is None:
+            await _refuse_step_up_code(db, request, user_id)
+        return _SecondFactorProof(kind="recovery_code", recovery_code_id=candidate_id)
+    encrypted = snapshot.secret_enc
+    if encrypted is None:  # unreachable: required checks it
+        raise _second_factor_required()
+    decrypted = await _decrypt_totp_secret_or_unavailable(db, encrypted)
+    matched = verify_totp_code(
+        decrypted.secret, code, at=utcnow(), last_used_step=snapshot.last_step
+    )
+    if matched is None:
+        await _refuse_step_up_code(db, request, user_id)
+    await db.rollback()
+    return _SecondFactorProof(kind="totp", totp_step=matched, decrypted=decrypted)
+
+
+async def _claim_step_up_second_factor(
+    db: AsyncSession,
+    request: Request,
+    locked: User,
+    *,
+    snapshot: _SecondFactorSnapshot,
+    proof: _SecondFactorProof | None,
+    code: str | None,
+    purpose: StepUpPurpose,
+) -> SecondFactorKind | None:
+    """Re-check and spend the verified factor under the route's final User lock.
+
+    Returns which factor was proven (for the operation's security event), or
+    None for an account without an ACTIVE factor. Every refusal rolls back,
+    releasing the lock, before it raises."""
+    user_id = locked.id
+    if not snapshot.required:
+        if locked.totp_state != "ACTIVE":
+            return None
+        # Two-factor was switched on after this request authenticated: its
+        # password-only proof no longer suffices.
+        await db.rollback()
+        if code is None:
+            raise _second_factor_required()
+        raise stale_state_conflict(detail=TWO_FACTOR_CHANGED_DETAIL)
+    if (
+        proof is None
+        or locked.totp_state != "ACTIVE"
+        or locked.totp_secret_enc != snapshot.secret_enc
+    ):
+        # Disabled, or replaced by a new enrollment, since the code was checked.
+        await db.rollback()
+        raise stale_state_conflict(detail=TWO_FACTOR_CHANGED_DETAIL)
+    if proof.kind == "totp":
+        step = proof.totp_step
+        if step is None or (locked.totp_last_step is not None and locked.totp_last_step >= step):
+            # A sign-in or another step-up spent this step (or a later one)
+            # meanwhile: the code is single-use.
+            await _refuse_step_up_code(db, request, user_id)
+        locked.totp_last_step = step
+        if proof.decrypted is not None and proof.decrypted.needs_rewrap:
+            locked.totp_secret_enc = encrypt_totp_secret(proof.decrypted.secret)
+        return "totp"
+    claimed = cast(
+        CursorResult[Any],
+        await db.execute(
+            update(TotpRecoveryCode)
+            .where(
+                TotpRecoveryCode.id == proof.recovery_code_id,
+                TotpRecoveryCode.user_id == user_id,
+                TotpRecoveryCode.used_at.is_(None),
+            )
+            .values(used_at=utcnow())
+        ),
+    )
+    if claimed.rowcount != 1:
+        await _refuse_step_up_code(db, request, user_id)
+    # The event an operator alerts on: this identity operation did NOT prove
+    # possession of the authenticator device.
+    security_event(
+        "auth.totp.recovery_code_used",
+        "identity operation completed with a single-use recovery code",
+        session=db,
+        user_id=user_id,
+        purpose=purpose,
+    )
+    return "recovery_code"
 
 
 def _otpauth_uri(secret_b32: str, email: str) -> str:
