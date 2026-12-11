@@ -24,6 +24,7 @@ from app.models import Animal, KiddingRecord, KidEntry
 from app.utils import today
 
 from .conftest import owner_with_farm
+from .test_animals_extended import worker_headers
 from .test_e2e_lifecycle_audit import breed, make_animal, record_kidding
 from .type_helpers import JsonObject
 
@@ -301,3 +302,54 @@ async def test_gestation_window_violation_is_a_422_input_shape_error(
     over_cap["kids"] = [{"sex": "F", "status": "ALIVE", "birth_weight": 2.5} for _ in range(5)]
     cap_resp = await client.post("/api/kidding", json=over_cap, headers=owner)
     assert cap_resp.status_code == 422, (cap_resp.status_code, cap_resp.text[:200])
+
+
+async def test_a_neonatal_death_narrative_needs_health_view(client: httpx.AsyncClient) -> None:
+    """security-06: a kid that dies after a live birth is kept as a DEAD
+    animal whose exit narrative records it ('Neonatal mortality recorded').
+    Like every death narrative it is clinical: the vet and the owner read it,
+    the Animal Mover and the Accountant (no health.view) read null, on the
+    profile and in the register."""
+    owner = await owner_with_farm(client, email="neonatal-note@farm.in")
+    _doe, br = await _confirmed_pregnancy(client, owner, tag="NEO", bred_days_ago=150)
+    litter = await record_kidding(
+        client,
+        owner,
+        br["id"],
+        today() - timedelta(days=2),
+        [
+            {"sex": "M", "status": "ALIVE", "birth_weight": 2.5},
+            {
+                "sex": "F",
+                "status": "DIED",
+                "birth_weight": 1.9,
+                "mortality_reported_at": today().isoformat(),
+            },
+        ],
+    )
+    (died,) = [kid for kid in litter["kids"] if kid["status"] == "DIED"]
+    kid_id = died["animal_id"]
+    assert isinstance(kid_id, int)
+
+    readers = {
+        "owner": (owner, "Neonatal mortality recorded"),
+        "VET": (
+            await worker_headers(client, owner, "VET", "neonatal-vet@farm.in"),
+            "Neonatal mortality recorded",
+        ),
+        "MOVER": (await worker_headers(client, owner, "MOVER", "neonatal-mover@farm.in"), None),
+        "ACCOUNTANT": (
+            await worker_headers(client, owner, "ACCOUNTANT", "neonatal-accounts@farm.in"),
+            None,
+        ),
+    }
+    for reader, (headers, expected) in readers.items():
+        profile = await client.get(f"/api/animals/{kid_id}", headers=headers)
+        assert profile.status_code == 200, (reader, profile.text)
+        kid = profile.json()["animal"]
+        assert (kid["status"], kid["status_notes"]) == ("DEAD", expected), reader
+        register = await client.get("/api/animals", params={"status": "DEAD"}, headers=headers)
+        assert register.status_code == 200, (reader, register.text)
+        assert [(row["id"], row["status_notes"]) for row in register.json()["animals"]] == [
+            (kid_id, expected)
+        ], reader

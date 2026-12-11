@@ -91,6 +91,21 @@ def sms_safe_text(value: str | None) -> str:
     return " ".join(text.split())
 
 
+# The exit narrative (status_notes) is the free text typed with a sale, death
+# or cull, plus the server's advisories ("sold below the 24–28 kg market
+# window", "Neonatal mortality recorded"). It restates in prose what the
+# structured masks in animal_out withhold, so it is read with the exit it
+# describes (security-06): a death's story is clinical, a sale's is commercial
+# (price, buyer, cash) and a cull's mixes the clinical reason with the price.
+# Any other status needs health.view, like the animal's own notes.
+_STATUS_NOTES_AUDIENCE: dict[str, frozenset[str]] = {
+    AnimalStatus.DEAD.value: frozenset({"health.view"}),
+    AnimalStatus.SOLD.value: frozenset({"finance.view"}),
+    AnimalStatus.CULLED.value: frozenset({"health.view", "finance.view"}),
+}
+_STATUS_NOTES_DEFAULT_AUDIENCE = frozenset({"health.view"})
+
+
 @dataclass(frozen=True)
 class AnimalComputedFacts:
     """Bounded SQL-derived facts for read-heavy animal views."""
@@ -293,6 +308,13 @@ def animal_out(
         # Free text has no enforceable domain classification and commonly
         # carries clinical or commercial narrative; fail closed.
         out.notes = None
+    # The exit narrative goes to the exit's audience (_STATUS_NOTES_AUDIENCE).
+    # tests/test_animal_field_classification.py lists every AnimalOut field as
+    # visible to every animals.view holder or masked in this function, so a
+    # new field fails CI until it is classified there (and, if masked, here).
+    exit_audience = _STATUS_NOTES_AUDIENCE.get(animal.status, _STATUS_NOTES_DEFAULT_AUDIENCE)
+    if not exit_audience.issubset(permissions):
+        out.status_notes = None
     return out
 
 

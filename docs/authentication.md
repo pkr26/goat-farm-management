@@ -225,6 +225,22 @@ Manager whose latest answer was Give back is not trimmed again; any other Manage
 the old bundle is trimmed again and the owner is asked again. The descriptions are pinned
 by `tests/test_role_preset_descriptions.py`.
 
+An animal record (`AnimalOut`: the register, the animal profile and a purchase batch's
+detail) is filtered field by field for its reader in `app.api._shared.animal_out`. The
+purchase price needs `finance.view` or `purchases.view`; the sale price and buyer need
+`finance.view`; the supplier and purchase date need `purchases.view`; the breeding
+verdicts need `breeding.view`; why an animal is held (every reader sees that it is), the
+death record and the animal's notes need `health.view`. The note typed with a sale, death
+or cull (`status_notes`, with the server's advisories such as "Neonatal mortality
+recorded") follows the exit it describes (security-06): `health.view` for a death,
+`finance.view` for a sale, both for a cull. So the Animal Mover reads none of these notes,
+the Accountant reads sale notes but not death or cull notes, and the Veterinarian, the
+Procurement Officer and a Farm Manager without Money read death notes but not sale or cull
+notes.
+`tests/test_animal_field_classification.py` lists every `AnimalOut` field as one every
+`animals.view` holder sees or as a masked one, so a field added later fails CI until
+someone decides who may read it.
+
 ## Legacy password imports
 
 Legacy `pbkdf2_sha256$iterations$salt_hex$digest_hex` password hashes (pre-migration

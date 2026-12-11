@@ -3019,7 +3019,13 @@ async def test_animal_reads_redact_nested_fields_by_effective_permissions(
 
     sold = await make_animal(client, owner, tag="PRIVATE-SOLD")
     sold_response = await mark_status(
-        client, owner, sold["id"], "SOLD", sale_price=9876, buyer_name="Private Buyer"
+        client,
+        owner,
+        sold["id"],
+        "SOLD",
+        sale_price=9876,
+        buyer_name="Private Buyer",
+        notes="Sold to Ramesh for 15000 cash",
     )
     assert sold_response.status_code == 200, sold_response.text
     dead = await make_animal(client, owner, tag="PRIVATE-DEAD")
@@ -3030,6 +3036,7 @@ async def test_animal_reads_redact_nested_fields_by_effective_permissions(
         "DEAD",
         mortality_cause="Private diagnosis",
         mortality_reported_at=iso(today()),
+        notes="Vet suspects PPR; carcass buried",
     )
     assert dead_response.status_code == 200, dead_response.text
     # A grown male kid, so the suggestion comes from the market rule (age +
@@ -3228,9 +3235,260 @@ async def test_animal_reads_redact_nested_fields_by_effective_permissions(
     assert (await get_animal(client, owner, dead["id"]))["mortality_cause"] == ("Private diagnosis")
     assert (await get_animal(client, mover, dead["id"]))["mortality_cause"] is None
 
+    # security-06: the exit narrative (status_notes) restates the death's
+    # clinical story or the sale's price and buyer in free text. It is shown
+    # with the permission for the exit it describes, health.view for a death
+    # and finance.view for a sale, on the profile and in the register alike.
+    sale_note = "Sold to Ramesh for 15000 cash"
+    death_note = "Vet suspects PPR; carcass buried"
+
+    async def exit_narratives(headers: dict[str, str]) -> dict[str, object]:
+        listed = {
+            row["id"]: row["status_notes"]
+            for row in await list_animals(
+                client, headers, include_all_statuses="true", q="PRIVATE-"
+            )
+        }
+        return {
+            "profile SOLD": (await get_animal(client, headers, sold["id"]))["status_notes"],
+            "profile DEAD": (await get_animal(client, headers, dead["id"]))["status_notes"],
+            "register SOLD": listed[sold["id"]],
+            "register DEAD": listed[dead["id"]],
+        }
+
+    def shown(sold_note: str | None, dead_note: str | None) -> dict[str, object]:
+        return {
+            "profile SOLD": sold_note,
+            "profile DEAD": dead_note,
+            "register SOLD": sold_note,
+            "register DEAD": dead_note,
+        }
+
+    assert await exit_narratives(mover) == shown(None, None)
+    assert await exit_narratives(vet) == shown(None, death_note)
+    assert await exit_narratives(clinic_only) == shown(None, death_note)
+    assert await exit_narratives(animal_finance) == shown(sale_note, None)
+    assert await exit_narratives(animal_purchases) == shown(None, None)
+    assert await exit_narratives(owner) == shown(sale_note, death_note)
+
     forbidden = await client.get(f"/api/animals/{primary['id']}", headers=finance_only)
     assert forbidden.status_code == 403
     assert forbidden.json()["detail"] == "Missing permission: animals.view"
+
+
+# security-06 (be-animals-4, be-platform-7, x-tenancy-livestock-1): the free
+# text typed with an exit, and who of the seeded roles may read it back.
+EXIT_NARRATIVES = {
+    "SOLD": "Sold to Ramesh for 15000 cash",
+    "DEAD": "Vet suspects PPR; carcass buried",
+    "CULLED": "Culled for chronic mastitis; Rs 6000 from the butcher",
+}
+# The exits whose narrative each reader is shown: health.view for a death,
+# finance.view for a sale, both for a cull.
+EXIT_NARRATIVE_READERS: dict[str, set[str]] = {
+    "owner": {"SOLD", "DEAD", "CULLED"},
+    "MOVER": set(),  # animals.view only
+    "ACCOUNTANT": {"SOLD"},  # finance.view, no health.view
+    "VET": {"DEAD"},  # health.view, no finance.view
+    "BUYER": {"DEAD"},  # Procurement Officer: health.view, no finance.view
+    "MANAGER": {"DEAD"},  # health.view; Money left the preset (ui-bug-01)
+    "VIEWER": {"SOLD", "DEAD", "CULLED"},  # Auditor: health.view and finance.view
+}
+
+
+async def record_exits(
+    client: httpx.AsyncClient, owner: dict[str, str], ids: dict[str, int]
+) -> None:
+    """Record each animal's exit with its narrative, and the structured facts
+    the narrative restates."""
+    facts: dict[str, dict[str, object]] = {
+        "SOLD": {"sale_price": 15000, "buyer_name": "Ramesh"},
+        "DEAD": {"mortality_cause": "PPR suspected", "mortality_reported_at": iso(today())},
+        "CULLED": {"sale_price": 6000, "buyer_name": "Bodhan butcher"},
+    }
+    for status, animal_id in ids.items():
+        response = await mark_status(
+            client, owner, animal_id, status, notes=EXIT_NARRATIVES[status], **facts[status]
+        )
+        assert response.status_code == 200, response.text
+        # The owner who typed it reads it back in the status response.
+        assert response.json()["status_notes"] == EXIT_NARRATIVES[status]
+
+
+async def test_exit_narrative_is_shown_with_the_exit_it_describes(
+    client: httpx.AsyncClient,
+) -> None:
+    """Probe from the audit: a Mover read 'Vet suspects PPR; carcass buried'
+    and 'Sold to Ramesh for 15000 cash' in status_notes while the cause of
+    death, the price and the buyer came back null. Every seeded reader of the
+    register now gets the narrative only with the exit's permission, on the
+    profile and in the register with any status filter."""
+    owner = await owner_with_farm(client)
+    ids = {
+        status: json_int((await make_animal(client, owner, tag=f"EXIT-{status}"))["id"])
+        for status in EXIT_NARRATIVES
+    }
+    await record_exits(client, owner, ids)
+
+    readers: dict[str, dict[str, str]] = {"owner": owner}
+    for code in EXIT_NARRATIVE_READERS:
+        if code != "owner":
+            readers[code] = await worker_headers(
+                client, owner, code, f"exit-{code.lower()}@farm.in"
+            )
+
+    for reader, headers in readers.items():
+        expected = {
+            ids[status]: (note if status in EXIT_NARRATIVE_READERS[reader] else None)
+            for status, note in EXIT_NARRATIVES.items()
+        }
+        profiles = {
+            animal_id: (await get_animal(client, headers, animal_id))["status_notes"]
+            for animal_id in expected
+        }
+        assert profiles == expected, reader
+        register = await list_animals(client, headers, include_all_statuses="true", q="EXIT-")
+        assert {row["id"]: row["status_notes"] for row in register} == expected, reader
+        for status in EXIT_NARRATIVES:
+            filtered = await list_animals(client, headers, status=status, q="EXIT-")
+            assert [(row["id"], row["status_notes"]) for row in filtered] == [
+                (ids[status], expected[ids[status]])
+            ], (reader, status)
+
+
+async def test_purchase_batch_detail_shows_exit_narratives_by_the_same_rule(
+    client: httpx.AsyncClient,
+) -> None:
+    """A purchase batch's detail lists its animals as AnimalOut for readers
+    who hold animals.view, so it follows the profile's rule: a goat that
+    died in quarantine, one culled there and one sold after the owner took
+    it out of quarantine early."""
+    owner = await owner_with_farm(client)
+    batch = await client.post(
+        "/api/purchases/new",
+        json={
+            "date": iso(today() - timedelta(days=10)),
+            "supplier": "Armoor weekly shandy",
+            "count": 3,
+            "sex": "F",
+            "avg_age_months": 14,
+            "avg_weight_kg": 24,
+            "ear_tags": ["EXIT-B-SOLD", "EXIT-B-DEAD", "EXIT-B-CULLED"],
+            "create_animals": True,
+        },
+        headers=owner,
+    )
+    assert batch.status_code == 201, batch.text
+    batch_id = json_int(batch.json()["id"])
+    detail = await client.get(f"/api/purchases/{batch_id}", headers=owner)
+    assert detail.status_code == 200, detail.text
+    ids = {
+        row["tag_number"].removeprefix("EXIT-B-"): json_int(row["id"])
+        for row in json_objects(detail.json()["animals"])
+    }
+    assert set(ids) == set(EXIT_NARRATIVES), ids
+    # A sale needs the goat out of quarantine: the owner's override, while
+    # the batch's protocol is untouched.
+    released = await client.post(
+        f"/api/animals/{ids['SOLD']}/move",
+        json={
+            "to_bucket": "FOUNDATION",
+            "reason": "Quarantined at the seller's farm",
+            "history_override": True,
+        },
+        headers=owner,
+    )
+    assert released.status_code == 200, released.text
+    await record_exits(client, owner, ids)
+
+    readers: dict[str, tuple[dict[str, str], set[str]]] = {
+        "owner": (owner, {"SOLD", "DEAD", "CULLED"}),
+        "VET": (await worker_headers(client, owner, "VET", "batch-vet@farm.in"), {"DEAD"}),
+        "BUYER": (await worker_headers(client, owner, "BUYER", "batch-buyer@farm.in"), {"DEAD"}),
+        "VIEWER": (
+            await worker_headers(client, owner, "VIEWER", "batch-auditor@farm.in"),
+            {"SOLD", "DEAD", "CULLED"},
+        ),
+        "batch accounts": (
+            await custom_worker_headers(
+                client,
+                owner,
+                name="Batch Accounts",
+                email="batch-accounts@farm.in",
+                permissions=["animals.view", "purchases.view", "finance.view"],
+            ),
+            {"SOLD"},
+        ),
+        "batch clerk": (
+            await custom_worker_headers(
+                client,
+                owner,
+                name="Batch Clerk",
+                email="batch-clerk@farm.in",
+                permissions=["animals.view", "purchases.view"],
+            ),
+            set(),
+        ),
+    }
+    for reader, (headers, exits_shown) in readers.items():
+        response = await client.get(f"/api/purchases/{batch_id}", headers=headers)
+        assert response.status_code == 200, (reader, response.text)
+        rows = {
+            json_int(row["id"]): row["status_notes"]
+            for row in json_objects(response.json()["animals"])
+        }
+        assert rows == {
+            ids[status]: (note if status in exits_shown else None)
+            for status, note in EXIT_NARRATIVES.items()
+        }, reader
+
+
+async def test_the_status_response_and_its_replay_mask_the_narrative_like_a_read(
+    client: httpx.AsyncClient,
+) -> None:
+    """The status change answers with the animal as its recorder may read it.
+    A Farm Manager without Money records a sale with its narrative but, like
+    the price and the buyer, does not get the narrative back; a death's comes
+    back. An Idempotency-Key replay returns the same masked answer, and the
+    narrative is stored as typed for those allowed to read it."""
+    owner = await owner_with_farm(client)
+    manager = await worker_headers(client, owner, "MANAGER", "exit-manager@farm.in")
+    sold = await make_animal(client, owner, tag="EXIT-MGR-SOLD")
+    dead = await make_animal(client, owner, tag="EXIT-MGR-DEAD")
+    sale = {
+        "new_status": "SOLD",
+        "sale_price": 15000,
+        "buyer_name": "Ramesh",
+        "notes": EXIT_NARRATIVES["SOLD"],
+    }
+    keyed = manager | {"Idempotency-Key": "exit-manager-sale"}
+    first = await client.post(f"/api/animals/{sold['id']}/status", json=sale, headers=keyed)
+    assert first.status_code == 200, first.text
+    replay = await client.post(f"/api/animals/{sold['id']}/status", json=sale, headers=keyed)
+    assert replay.status_code == 200, replay.text
+    assert replay.headers.get("Idempotency-Replayed") == "true"
+    for body in (first.json(), replay.json()):
+        assert (body["status"], body["sale_price"], body["buyer_name"], body["status_notes"]) == (
+            "SOLD",
+            None,
+            None,
+            None,
+        )
+    death = await mark_status(
+        client,
+        manager,
+        dead["id"],
+        "DEAD",
+        mortality_cause="PPR suspected",
+        mortality_reported_at=iso(today()),
+        notes=EXIT_NARRATIVES["DEAD"],
+    )
+    assert death.status_code == 200, death.text
+    assert death.json()["status_notes"] == EXIT_NARRATIVES["DEAD"]
+    assert (await get_animal(client, owner, sold["id"]))["status_notes"] == (
+        EXIT_NARRATIVES["SOLD"]
+    )
+    assert (await get_animal(client, manager, sold["id"]))["status_notes"] is None
 
 
 async def test_mover_can_view_move_and_weigh_but_not_create_or_status(
