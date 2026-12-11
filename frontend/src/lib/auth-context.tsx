@@ -4,6 +4,11 @@
  * Auth + active-farm state. The access token lives in memory (api-client);
  * on first load we silently try /api/auth/refresh (httpOnly cookie). The
  * selected farm persists in localStorage and is sent as X-Farm-Id.
+ *
+ * Sign-out is durable (security-07): a logout the server never answered
+ * leaves a pending-revocation marker (lib/pending-revocation.ts). While it
+ * exists the app never refreshes; it revokes the cookie instead, at launch,
+ * on 'online' and when the page becomes visible again.
  */
 
 import { useQueryClient } from "@tanstack/react-query";
@@ -23,8 +28,10 @@ import type { FarmOut, UserOut } from "@/api/generated/models";
 import {
   apiFetch,
   authSessionEpochValue,
+  logoutCurrentSession,
   refreshSession,
   refreshSessionDetailed,
+  revokeRefreshCookieOnly,
   setAccessToken,
   setCurrentFarmId,
   setOnAuthFailure,
@@ -34,6 +41,12 @@ import { clearWorkerOutboxBackoff } from "@/lib/worker-outbox";
 import { endOfflineShift } from "@/lib/worker-offline-shift";
 import { safeStorage } from "@/lib/safe-storage";
 import { setActiveFarmTimezone } from "@/lib/format";
+import {
+  beginPendingRevocationAttempt,
+  clearPendingRevocation,
+  readPendingRevocation,
+  writePendingRevocation,
+} from "@/lib/pending-revocation";
 
 // Raw auth responses stay anchored to generated contract models so backend
 // schema drift breaks tsc here instead of silently diverging.
@@ -220,6 +233,38 @@ function isAuthSessionChangedError(error: unknown): boolean {
   );
 }
 
+/** Revoke the installed session's refresh cookie and REMEMBER the attempt
+ * until the server answers it (security-07). The marker is written before
+ * the request, and only a definitive answer clears it; a network error, a
+ * timeout or a 5xx keeps it, so the next launch revokes the cookie instead
+ * of refreshing it. Call synchronously before the local teardown: the
+ * request captures the installed bearer at call time. Never rejects. */
+function revokeDurably(userId: number | null): Promise<void> {
+  const marker = writePendingRevocation(userId);
+  const endAttempt = beginPendingRevocationAttempt();
+  return logoutCurrentSession()
+    .then(async (outcome) => {
+      if (outcome === "definitive") {
+        clearPendingRevocation(marker);
+      } else if (outcome === "cookie-mismatch") {
+        // The jar holds another session's cookie (signed in from another
+        // tab, which this sign-out has just signed out too). Revoke it by
+        // itself; the marker stays until that is answered.
+        await revokeRefreshCookieOnly();
+      }
+    })
+    .catch(() => {})
+    .finally(endAttempt);
+}
+
+/** Finish a pending revocation when the browser can reach the server. A
+ * cookie-only logout; never a refresh. */
+function retryPendingRevocation(): void {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+  if (readPendingRevocation() === null) return;
+  void revokeRefreshCookieOnly().catch(() => {});
+}
+
 function providerUnmountedError(): Error {
   const error = new Error("The authentication provider was unmounted.");
   error.name = "AbortError";
@@ -376,10 +421,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     publishCrossTabLogout();
     // Fire the revocation while the bearer token is still installed, but
     // never block local teardown on it. A request that neither resolves nor
-    // rejects would otherwise leave a shared terminal signed in.
-    const revoked = apiFetch(options?.sessionOnly ? "/api/auth/logout-session" : "/api/auth/logout", { method: "POST" }).catch(() => {
-      /* cookie may already be gone */
-    });
+    // rejects would otherwise leave a shared terminal signed in. A cookie
+    // sign-out is durable (security-07): if the server never answers, the
+    // pending marker keeps the cookie from being refreshed and revokes it
+    // later. The cookie-free tablet setup revokes only its own bearer family
+    // and leaves the cookie, and any pending revocation, untouched.
+    const revoked: Promise<void> = options?.sessionOnly
+      ? apiFetch("/api/auth/logout-session", { method: "POST" }).then(() => undefined, () => {
+        /* the exact bearer family may already be gone */
+      })
+      : revokeDurably(userRef.current?.id ?? null);
     clearSession();
     router.replace("/login");
     const task = (async () => {
@@ -536,10 +587,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           // Fired while the bearer is still installed but never awaited, for
           // the same reason as signOut: a black-holed connection would
           // otherwise hang the login form forever with a live token.
-          void apiFetch(sessionOnly ? "/api/auth/logout-session" : "/api/auth/logout", { method: "POST" }).catch(() => {
-            // A network-wide outage can also block logout; local state is
-            // still cleared and the refresh cookie remains httpOnly.
-          });
+          // A cookie sign-in's revocation is durable like signOut's
+          // (security-07): an outage that also blocks this logout leaves a
+          // pending marker, so the next launch revokes the new cookie
+          // instead of silently restoring a sign-in the form reported as
+          // failed.
+          if (sessionOnly) {
+            void apiFetch("/api/auth/logout-session", { method: "POST" }).catch(() => {
+              /* the exact bearer family may already be gone */
+            });
+          } else {
+            void revokeDurably(u.id);
+          }
         }
         // A failed establishment is a session death, not a handover choice: queued
         // writes (possibly this actor's, preserved by an earlier forced logout) must
@@ -556,6 +615,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signIn = useCallback(
     async (accessToken: string, u: SessionUser, options?: { sessionOnly?: boolean }) => {
+      // The sign-in response's Set-Cookie replaced the cookie a pending
+      // revocation was meant for (security-07). The API client already
+      // cleared it inside the cookie lock when that answer arrived; this is
+      // the backstop for an answer it could not read as a session. The
+      // cookie-free tablet setup set none, so the old worker's cookie, and
+      // its revocation, remain.
+      if (!options?.sessionOnly) clearPendingRevocation();
       bootstrapSuperseded.current = true;
       explicitSessionPending.current = true;
       forcedLogout.current = false;
@@ -714,6 +780,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const releaseOfflineGate = pathname === "/worker/offline";
       if (releaseOfflineGate) setLoading(false);
       try {
+        if (readPendingRevocation() !== null) {
+          // security-07: an End shift (or any sign-out) the server never
+          // answered. The cookie still names that account, so never refresh
+          // it: revoke it when online, and stay signed out either way. Not
+          // awaited: the PIN pad must not wait on a slow network, and a
+          // sign-in form settles the same flight before it posts.
+          retryPendingRevocation();
+          return;
+        }
         // Offline cached pages have no server authentication. Release the
         // loading gate immediately so the bounded shift can be recovered;
         // a refresh timeout must not hide already committed local work.
@@ -757,6 +832,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // security-07: while signed out with a sign-out still pending, finish it
+  // as soon as the device is back online or the tablet is picked up again.
+  useEffect(() => {
+    if (user !== null) return;
+    const onOnline = () => retryPendingRevocation();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") retryPendingRevocation();
+    };
+    window.addEventListener("online", onOnline);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [user]);
 
   useEffect(() => {
     const shouldRedirect =

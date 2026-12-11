@@ -254,6 +254,8 @@ services:
       GOATFARM_WORKER_PIN_MIN_LENGTH: ${GOATFARM_WORKER_PIN_MIN_LENGTH:-12}
       GOATFARM_WORKER_PIN_RATE_LIMIT_MAX_ATTEMPTS: ${GOATFARM_WORKER_PIN_RATE_LIMIT_MAX_ATTEMPTS:-10}
       GOATFARM_WORKER_PIN_RATE_LIMIT_WINDOW_SECONDS: ${GOATFARM_WORKER_PIN_RATE_LIMIT_WINDOW_SECONDS:-300}
+      # A tablet PIN session lasts one shift (security-07); never above the refresh TTL.
+      GOATFARM_WORKER_PIN_REFRESH_TTL_SECONDS: ${GOATFARM_WORKER_PIN_REFRESH_TTL_SECONDS:-43200}
       # Set false on deployments without shared tablets: the unauthenticated
       # worker roster is an enumeration oracle by documented design, and sites
       # that never show the tap-your-name screen can close it entirely.

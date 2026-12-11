@@ -7,6 +7,13 @@
 Login/register issue an RS256 **access JWT** (30 min, `Authorization: Bearer`, held in
 memory only by the SPA) plus a rotating **refresh JWT** (14 d, httpOnly `SameSite=Lax`
 cookie scoped to `/`; production uses the host-bound `__Host-goatfarm_refresh` name).
+A worker's tablet PIN sign-in gets a refresh session of one shift instead: 12 h
+(`GOATFARM_WORKER_PIN_REFRESH_TTL_SECONDS`, at least 900 s, never above the refresh TTL)
+for the session row, the signed token and the cookie's Max-Age alike, renewed for another
+12 h by each refresh, so an abandoned PIN session dies 12 h after its last use
+(security-07). Data revision `c6e8a0b2d4f7` capped the live PIN sessions issued before
+that at 12 h from the upgrade (the server checks the row's expiry, so older cookies that
+still say 14 days stop working); its downgrade changes nothing.
 Every refresh token is backed by a server-side **session row**: refresh consumes the
 presented token and rotates it, presenting an already-consumed or revoked token is
 treated as theft and revokes the whole token family (with a three-second idempotent
@@ -29,6 +36,22 @@ issuer, audience, subject, kind, id, issued-at and expiry claims; configure stab
 `GOATFARM_JWT_ISSUER` and `GOATFARM_JWT_AUDIENCE` values for every environment. `POST
 /api/auth/change-password` gives users self-service password change (requires the
 current password; revokes all other sessions).
+
+Sign-out in the SPA is durable (security-07). The refresh cookie is httpOnly, so only the
+server's answer to `POST /api/auth/logout` revokes and deletes it. Before sending it, the
+SPA stores a pending-revocation marker (`herdly.pendingRevocation.v1`: the account id and
+a time, never a token) and clears it only on a definitive answer (2xx, or a 4xx such as
+401/403 that a retry would repeat). A network error, a timeout, a 5xx, 408, 429 or a
+captive portal's page keeps it. While it exists the SPA never calls `/api/auth/refresh`;
+it sends a bearer-less, cookie-only logout under the auth-cookie lock instead, at launch,
+on `online`, when the page becomes visible, and before any sign-in form posts
+credentials. A cookie-only logout revokes the cookie's whole family, PIN families
+included. A normal sign-in clears the marker (its Set-Cookie replaced the old cookie):
+the API client clears it while it still holds the auth-cookie lock, as soon as that
+sign-in's token answer arrives, so a revocation queued behind the sign-in (in any tab) or
+fired by `online` before the form finishes never presents the new session's cookie. The
+cookie-free tablet setup (its password step and its TOTP exchange) and a login answered
+with a TOTP challenge set no cookie and leave the marker in place.
 
 ## Farm context
 

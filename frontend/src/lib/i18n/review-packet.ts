@@ -535,6 +535,10 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "feeding.correct.maybeNotSaved",
   "feeding.correct.maybeNotSavedInDialog",
   "feeding.correct.alreadyCancelled",
+  // security-07: the PIN pad's line after an End shift the server has not
+  // heard yet (no signal in the shed). Listed before te-fu-03's block, whose
+  // place at the end of this list its own test pins.
+  "worker.endShift.pendingRevocation",
   // te-fu-03: the SMS alert class for the kidding watch (a fourth name for
   // it), the range line under every paged list, the purchase review's finance
   // line, and the duty board's verify tab and button, whose word the cleaning
@@ -769,6 +773,10 @@ const CHANGED_FEEDING_FU_04 = "Changed in feeding-fu-04; no native speaker has r
 const NEVER_RECORD_AGAIN =
   "Rule: never 'record it again' (a new entry beside the old one would count the feed twice); " +
   "the entry being corrected stays recorded until the correction saves.";
+
+const NEW_SECURITY_07 =
+  "New in security-07 (End shift with no signal is finished once the tablet is back online); " +
+  "no native speaker has read it.";
 
 const NEW_UI_BUG_01 =
   "New in ui-bug-01 (the owner's one-time Team-page notice after the Farm Manager lost Plan " +
@@ -2885,6 +2893,18 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       "from it 'nothing changed now; maybe your own earlier correction did it; check the " +
       `feeding entries'. ${NEVER_RECORD_AGAIN} 'సేవ్ అయి ఉండొచ్చు' must read as 'may have been ` +
       "saved'.",
+  },
+  {
+    key: "worker.endShift.pendingRevocation",
+    watch: "సైన్ అవుట్ పూర్తవుతుంది",
+    note:
+      `${NEW_SECURITY_07} Shown on the PIN pad after a worker taps End shift (షిఫ్ట్ ముగించు, ` +
+      "worker.endShift) where the tablet has no signal. The worker is already signed out on " +
+      "the tablet; the server is told once the tablet is online again, with nothing for anyone " +
+      "to do. The crew must take from it 'you are signed out; the rest happens by itself when " +
+      "the net comes back', never 'you are still signed in' or 'wait before handing the tablet " +
+      "over'. 'సైన్ అవుట్' follows farmSelect.signOut and 'ఆన్‌లైన్ అయినప్పుడు' follows " +
+      "worker.queued; if the crew calls it ending the shift, 'షిఫ్ట్ ముగింపు' is an option.",
   },
 ];
 

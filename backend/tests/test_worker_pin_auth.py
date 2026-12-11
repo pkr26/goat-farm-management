@@ -10,17 +10,21 @@ replay, and the production PIN-length validator.
 """
 
 import json
+import re
 from collections.abc import Iterator
+from datetime import timedelta
 
 import httpx
 import pytest
+from pydantic import ValidationError
 from sqlalchemy import func, select
 
 from app.audit import drain_transient_security_signals, emit_transient_security_signal_summary
-from app.core.config import Settings
+from app.core.config import Settings, get_settings
 from app.db import get_sessionmaker
-from app.models import FarmMembership, SecurityEvent
+from app.models import FarmMembership, RefreshSession, SecurityEvent
 from app.ratelimit import auth_limiter
+from app.security import decode_refresh_claims
 from app.utils import today, utcnow
 
 from .conftest import OWNER_PW, owner_with_farm
@@ -917,3 +921,146 @@ async def test_duty_completion_and_skip_are_idempotently_replayable(
     )
     assert conflict.status_code == 409, conflict.text
     assert "different request" in conflict.json()["detail"]
+
+
+# --- security-07: a PIN session lasts one shift, not the 14-day refresh TTL ---
+
+SHIFT_SECONDS = 12 * 60 * 60
+PASSWORD_SECONDS = 14 * 24 * 60 * 60
+
+
+def _refresh_max_age(response: httpx.Response) -> int:
+    """The Max-Age of the refresh cookie this response set."""
+    name = get_settings().refresh_cookie_name
+    for header in response.headers.get_list("set-cookie"):
+        if header.startswith(f"{name}="):
+            match = re.search(r"Max-Age=(\d+)", header)
+            assert match is not None, header
+            return int(match.group(1))
+    raise AssertionError(f"no refresh cookie was set: {response.headers}")
+
+
+def _jar_cookie(client: httpx.AsyncClient) -> str:
+    value = client.cookies.get(get_settings().refresh_cookie_name)
+    assert value, "the client holds no refresh cookie"
+    return value
+
+
+async def _row_for(cookie: str) -> RefreshSession:
+    claims = decode_refresh_claims(cookie)
+    assert claims is not None
+    async with get_sessionmaker()() as db:
+        row = (
+            await db.execute(select(RefreshSession).where(RefreshSession.jti == claims.jti))
+        ).scalar_one()
+    # The signed expiry and the server-side row agree to the second.
+    assert abs((claims.expires_at - row.expires_at).total_seconds()) < 1
+    return row
+
+
+async def test_pin_refresh_session_lasts_one_shift_and_slides_on_rotation(
+    client: httpx.AsyncClient,
+) -> None:
+    """fe-worker-offline-1: an End shift that never reached the server left a
+    14-day PIN refresh family behind. A PIN session is now one shift (12 h):
+    the row, the signed token and the cookie's Max-Age all say so, and every
+    rotation gives another 12 h from that refresh, not 14 days."""
+    owner = await owner_with_farm(client, email="pin-owner-shift@farm.in")
+    membership_id, farm_id = await _make_pin_worker(client, owner, email="pin-worker-shift@farm.in")
+
+    login = await _worker_login(client, farm_id, membership_id, "4321")
+    assert login.status_code == 200, login.text
+    assert _refresh_max_age(login) == SHIFT_SECONDS
+    first = await _row_for(_jar_cookie(client))
+    assert first.session_origin == "PIN"
+    assert first.expires_at - first.created_at == timedelta(seconds=SHIFT_SECONDS)
+
+    rotated = await client.post("/api/auth/refresh")
+    assert rotated.status_code == 200, rotated.text
+    assert _refresh_max_age(rotated) == SHIFT_SECONDS
+    second = await _row_for(_jar_cookie(client))
+    assert second.jti != first.jti
+    assert second.family_id == first.family_id
+    assert second.session_origin == "PIN"
+    assert second.expires_at - second.created_at == timedelta(seconds=SHIFT_SECONDS)
+    assert second.expires_at >= first.expires_at
+
+    # Password sign-in keeps the 14-day family.
+    password = await client.post(
+        "/api/auth/login", json={"email": "pin-owner-shift@farm.in", "password": OWNER_PW}
+    )
+    assert password.status_code == 200, password.text
+    assert _refresh_max_age(password) == PASSWORD_SECONDS
+    owner_row = await _row_for(_jar_cookie(client))
+    assert owner_row.session_origin == "PASSWORD"
+    assert owner_row.expires_at - owner_row.created_at == timedelta(seconds=PASSWORD_SECONDS)
+    owner_rotated = await client.post("/api/auth/refresh")
+    assert owner_rotated.status_code == 200, owner_rotated.text
+    assert _refresh_max_age(owner_rotated) == PASSWORD_SECONDS
+
+
+async def test_pin_refresh_session_never_outlives_the_refresh_ttl(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = await owner_with_farm(client, email="pin-owner-short@farm.in")
+    membership_id, farm_id = await _make_pin_worker(client, owner, email="pin-worker-short@farm.in")
+    monkeypatch.setattr(get_settings(), "refresh_token_ttl_seconds", 3600)
+    login = await _worker_login(client, farm_id, membership_id, "4321")
+    assert login.status_code == 200, login.text
+    assert _refresh_max_age(login) == 3600
+    row = await _row_for(_jar_cookie(client))
+    assert row.expires_at - row.created_at == timedelta(seconds=3600)
+
+
+async def test_pin_refresh_session_follows_the_configured_shift(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = await owner_with_farm(client, email="pin-owner-eight@farm.in")
+    membership_id, farm_id = await _make_pin_worker(client, owner, email="pin-worker-eight@farm.in")
+    monkeypatch.setattr(get_settings(), "worker_pin_refresh_ttl_seconds", 8 * 3600)
+    login = await _worker_login(client, farm_id, membership_id, "4321")
+    assert login.status_code == 200, login.text
+    assert _refresh_max_age(login) == 8 * 3600
+    row = await _row_for(_jar_cookie(client))
+    assert row.expires_at - row.created_at == timedelta(seconds=8 * 3600)
+
+
+def test_worker_pin_refresh_ttl_setting_bounds() -> None:
+    assert settings_from_input(Settings, env_file=None).worker_pin_refresh_ttl_seconds == (
+        SHIFT_SECONDS
+    )
+    with pytest.raises(ValidationError):
+        settings_from_input(Settings, env_file=None, worker_pin_refresh_ttl_seconds=899)
+    assert (
+        settings_from_input(
+            Settings, env_file=None, worker_pin_refresh_ttl_seconds=900
+        ).worker_pin_refresh_ttl_seconds
+        == 900
+    )
+
+
+async def test_cookie_only_logout_ends_the_pin_family(client: httpx.AsyncClient) -> None:
+    """The tablet finishes an offline End shift with a bearer-less, cookie-only
+    POST /api/auth/logout (lib/api-client revokeRefreshCookieOnly). That alone
+    must end the PIN family: the old cookie can never refresh again and the
+    shift's bearer dies with it."""
+    owner = await owner_with_farm(client, email="pin-owner-cookie@farm.in")
+    membership_id, farm_id = await _make_pin_worker(
+        client, owner, email="pin-worker-cookie@farm.in"
+    )
+    login = await _worker_login(client, farm_id, membership_id, "4321")
+    assert login.status_code == 200, login.text
+    bearer = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    cookie = _jar_cookie(client)
+
+    revoked = await client.post("/api/auth/logout")
+    assert revoked.status_code == 204, revoked.text
+    assert client.cookies.get(get_settings().refresh_cookie_name) is None
+    row = await _row_for(cookie)
+    assert row.revoked_at is not None
+
+    client.cookies.set(get_settings().refresh_cookie_name, cookie, domain="test.local", path="/")
+    again = await client.post("/api/auth/refresh")
+    assert again.status_code == 401, again.text
+    me = await client.get("/api/auth/me", headers=bearer)
+    assert me.status_code == 401, me.text

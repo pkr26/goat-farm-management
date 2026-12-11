@@ -1830,6 +1830,8 @@ const en = {
   "worker.endShiftConfirm.description_one": "{count} saved duty has not been sent yet. It will stay on this tablet for you to send or review after signing in again.",
   "worker.endShiftConfirm.description_many": "{count} saved duties have not been sent yet. They will stay on this tablet for you to send or review after signing in again.",
   "worker.endShiftConfirm.confirm": "Keep duties and end shift",
+  // security-07: the PIN pad after an End shift the server never heard.
+  "worker.endShift.pendingRevocation": "Sign-out will finish when the tablet is back online.",
   "worker.receipts.title": "Saved duties and delivery receipts",
   "worker.receipts.description": "Only your duties for this farm appear here. Offline drafts require your confirmation after sign-in. Other duties needing review stay saved: check what happened with your manager before recording another action. Download receipts to keep a copy.",
   "worker.receipts.task": "Duty {id}",

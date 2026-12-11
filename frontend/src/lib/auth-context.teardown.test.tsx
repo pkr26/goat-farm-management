@@ -550,3 +550,214 @@ describe("AuthProvider signOut — the returned promise tracks the revocation", 
     expect(replaceMock).toHaveBeenCalledWith("/login");
   });
 });
+
+/** Hands signIn to the test, for the tablet-setup (sessionOnly) and normal
+ *  sign-in variants. */
+function SessionCapture({ capture }: { capture: (auth: ReturnType<typeof useAuth>) => void }) {
+  const auth = useAuth();
+  useEffect(() => capture(auth), [capture, auth]);
+  return null;
+}
+
+describe("AuthProvider — an End shift that never reached the server is finished later (security-07)", () => {
+  // The persisted marker's storage key. Written literally so the test pins
+  // the durable contract rather than whatever the module exports.
+  const MARKER = "herdly.pendingRevocation.v1";
+  const SESSION = { access_token: "worker-token", user: { id: 9, email: "ravi@farm.in", name: "Ravi" } };
+
+  type Calls = { refresh: number; logout: { bearer: string | null }[] };
+
+  /** The bootstrap refresh would restore Ravi's session; the logout answer
+   *  is set per phase. */
+  function routeAuth(logoutAnswer: { current: () => Response }): Calls {
+    const calls: Calls = { refresh: 0, logout: [] };
+    server.use(
+      http.post("/api/auth/refresh", () => {
+        calls.refresh += 1;
+        return HttpResponse.json(SESSION);
+      }),
+      http.post("/api/auth/logout", ({ request }) => {
+        calls.logout.push({ bearer: request.headers.get("Authorization") });
+        return logoutAnswer.current();
+      }),
+      http.post("/api/auth/logout-session", () => new HttpResponse(null, { status: 204 })),
+    );
+    return calls;
+  }
+
+  beforeEach(() => {
+    pushMock.mockClear();
+    replaceMock.mockClear();
+    setAccessToken(null);
+    setCurrentFarmId(null);
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    clearWorkerOutboxBackoff();
+  });
+
+  it("an offline sign-out persists the revocation, and the next launch revokes the cookie instead of refreshing", async () => {
+    const answer = { current: () => HttpResponse.error() as Response };
+    const calls = routeAuth(answer);
+    const user = userEvent.setup();
+    const first = renderWithProviders(<Probe />);
+    await waitFor(() => expect(screen.getByTestId("user")).toHaveTextContent("ravi@farm.in"));
+    expect(calls.refresh).toBe(1);
+
+    // End shift with no signal: the logout never reaches the server.
+    await user.click(screen.getByRole("button", { name: "sign-out" }));
+    await waitFor(() => expect(calls.logout).toHaveLength(1));
+    expect(calls.logout[0]?.bearer).toBe("Bearer worker-token");
+    await waitFor(() => expect(screen.getByTestId("user")).toHaveTextContent("none"));
+    await act(async () => {
+      await settle(0);
+    });
+    expect(localStorage.getItem(MARKER)).not.toBeNull();
+    first.unmount();
+
+    // Next morning the tablet launches with signal. The refresh cookie is
+    // still Ravi's: the launch must revoke it, never refresh it.
+    answer.current = () => new HttpResponse(null, { status: 204 });
+    renderWithProviders(<Probe />);
+    await expectLoaded();
+    await waitFor(() => expect(calls.logout).toHaveLength(2));
+    expect(calls.logout[1]?.bearer).toBeNull();
+    await waitFor(() => expect(localStorage.getItem(MARKER)).toBeNull());
+    await act(async () => {
+      await settle();
+    });
+    expect(calls.refresh).toBe(1);
+    expect(screen.getByTestId("user")).toHaveTextContent("none");
+  });
+
+  it("keeps the revocation pending on a 503, stays signed out, and finishes it when the tablet comes online", async () => {
+    localStorage.setItem(MARKER, JSON.stringify({ userId: 9, at: Date.now(), id: "end-shift-1" }));
+    const answer = { current: () => HttpResponse.json({ detail: "Unavailable" }, { status: 503 }) as Response };
+    const calls = routeAuth(answer);
+    renderWithProviders(<Probe />);
+    await expectLoaded();
+    await waitFor(() => expect(calls.logout).toHaveLength(1));
+    await act(async () => {
+      await settle();
+    });
+    expect(localStorage.getItem(MARKER)).not.toBeNull();
+    expect(calls.refresh).toBe(0);
+    expect(screen.getByTestId("user")).toHaveTextContent("none");
+
+    answer.current = () => new HttpResponse(null, { status: 204 });
+    await act(async () => {
+      window.dispatchEvent(new Event("online"));
+    });
+    await waitFor(() => expect(calls.logout).toHaveLength(2));
+    expect(calls.logout[1]?.bearer).toBeNull();
+    await waitFor(() => expect(localStorage.getItem(MARKER)).toBeNull());
+    expect(calls.refresh).toBe(0);
+    expect(screen.getByTestId("user")).toHaveTextContent("none");
+  });
+
+  it("retries a pending revocation when the signed-out tablet becomes visible again", async () => {
+    localStorage.setItem(MARKER, JSON.stringify({ userId: 9, at: Date.now(), id: "end-shift-2" }));
+    const answer = { current: () => HttpResponse.error() as Response };
+    const calls = routeAuth(answer);
+    renderWithProviders(<Probe />);
+    await expectLoaded();
+    await waitFor(() => expect(calls.logout).toHaveLength(1));
+    await act(async () => {
+      await settle();
+    });
+    expect(localStorage.getItem(MARKER)).not.toBeNull();
+
+    answer.current = () => new HttpResponse(null, { status: 204 });
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() => expect(localStorage.getItem(MARKER)).toBeNull());
+    expect(calls.logout).toHaveLength(2);
+    expect(calls.refresh).toBe(0);
+  });
+
+  it("an offline launch neither refreshes nor revokes, and keeps the revocation pending", async () => {
+    const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    localStorage.setItem(MARKER, JSON.stringify({ userId: 9, at: Date.now(), id: "end-shift-3" }));
+    const calls = routeAuth({ current: () => new HttpResponse(null, { status: 204 }) });
+    try {
+      renderWithProviders(<Probe />);
+      await expectLoaded();
+      await act(async () => {
+        await settle();
+      });
+      expect(calls.refresh).toBe(0);
+      expect(calls.logout).toHaveLength(0);
+      expect(localStorage.getItem(MARKER)).not.toBeNull();
+      expect(screen.getByTestId("user")).toHaveTextContent("none");
+    } finally {
+      online.mockRestore();
+    }
+  });
+
+  it("a sign-out the server answers leaves nothing pending", async () => {
+    const calls = routeAuth({ current: () => new HttpResponse(null, { status: 204 }) });
+    const user = userEvent.setup();
+    renderWithProviders(<Probe />);
+    await waitFor(() => expect(screen.getByTestId("user")).toHaveTextContent("ravi@farm.in"));
+    await user.click(screen.getByRole("button", { name: "sign-out" }));
+    await waitFor(() => expect(calls.logout).toHaveLength(1));
+    await act(async () => {
+      await settle(0);
+    });
+    expect(localStorage.getItem(MARKER)).toBeNull();
+  });
+
+  it("revokes the jar's cookie by itself when the server says it belongs to another session", async () => {
+    // Another tab replaced the cookie with a different account; this sign-out
+    // signs every tab out, so that cookie must not survive either.
+    const answers = [
+      () => HttpResponse.json({ detail: "Refresh cookie and bearer token identify different accounts" }, { status: 401 }) as Response,
+      () => new HttpResponse(null, { status: 204 }),
+    ];
+    const calls = routeAuth({ current: () => (answers.shift() ?? (() => new HttpResponse(null, { status: 204 })))() });
+    const user = userEvent.setup();
+    renderWithProviders(<Probe />);
+    await waitFor(() => expect(screen.getByTestId("user")).toHaveTextContent("ravi@farm.in"));
+    await user.click(screen.getByRole("button", { name: "sign-out" }));
+    await waitFor(() => expect(calls.logout).toHaveLength(2));
+    expect(calls.logout.map((call) => call.bearer)).toEqual(["Bearer worker-token", null]);
+    await waitFor(() => expect(localStorage.getItem(MARKER)).toBeNull());
+  });
+
+  it("a normal sign-in clears a pending revocation; a cookie-free tablet setup keeps it", async () => {
+    localStorage.setItem(MARKER, JSON.stringify({ userId: 9, at: Date.now(), id: "end-shift-4" }));
+    const calls = routeAuth({ current: () => HttpResponse.json({ detail: "Unavailable" }, { status: 503 }) });
+    let auth!: ReturnType<typeof useAuth>;
+    renderWithProviders(
+      <>
+        <Probe />
+        <SessionCapture capture={(value) => { auth = value; }} />
+      </>,
+    );
+    await expectLoaded();
+    await waitFor(() => expect(calls.logout).toHaveLength(1));
+    await act(async () => {
+      await settle();
+    });
+    expect(localStorage.getItem(MARKER)).not.toBeNull();
+
+    // The manager's tablet setup is cookie-free: Ravi's cookie stays in the
+    // jar, so the revocation stays pending through it and its sign-out.
+    await act(async () => {
+      await auth.signIn("setup-token", { id: 4, email: "manager@farm.in", name: "Manager", must_change_password: false, totp_state: "ACTIVE" }, { sessionOnly: true });
+    });
+    expect(screen.getByTestId("user")).toHaveTextContent("manager@farm.in");
+    expect(localStorage.getItem(MARKER)).not.toBeNull();
+    await act(async () => {
+      await auth.signOut({ sessionOnly: true });
+    });
+    expect(localStorage.getItem(MARKER)).not.toBeNull();
+
+    // A normal sign-in's response replaced the cookie: nothing left to revoke.
+    await act(async () => {
+      await auth.signIn("bob-token", { id: 12, email: "bob@farm.in", name: "Bob", must_change_password: false, totp_state: null });
+    });
+    expect(screen.getByTestId("user")).toHaveTextContent("bob@farm.in");
+    expect(localStorage.getItem(MARKER)).toBeNull();
+    expect(calls.refresh).toBe(0);
+  });
+});

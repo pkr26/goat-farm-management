@@ -13,6 +13,7 @@ import { currentRequestScope, setAccessToken, setCurrentFarmId } from "@/lib/api
 import type { WorkerOperation } from "@/lib/worker-outbox";
 import { server } from "@/test/msw-server";
 import { createTestQueryClient, renderWithProviders } from "@/test/render";
+import { settle } from "@/test/settle";
 
 import WorkerLayout, {
   readTabletFarmId,
@@ -751,6 +752,53 @@ describe("WorkerShell session gate", () => {
 
     expect(await screen.findByRole("status")).toHaveTextContent("Loading…");
     expect(replaceMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("WorkerShell pending sign-out notice (security-07)", () => {
+  const MARKER = "herdly.pendingRevocation.v1";
+
+  beforeEach(() => {
+    // The real AuthProvider under the mocked hook tries the revocation once;
+    // the server is down, so the sign-out stays pending.
+    server.use(http.post("/api/auth/logout", () => HttpResponse.json({ detail: "Unavailable" }, { status: 503 })));
+  });
+
+  it("tells the signed-out tablet its End shift will finish once it is back online", async () => {
+    authState.user = null;
+    authState.farmId = null;
+    navState.pathname = "/worker/login";
+    window.localStorage.setItem(MARKER, JSON.stringify({ userId: 7, at: Date.now(), id: "end-shift" }));
+    renderShell(<p>PIN pad</p>);
+
+    const notice = await screen.findByTestId("worker-pending-revocation");
+    expect(notice).toHaveTextContent("Sign-out will finish when the tablet is back online.");
+    expect(notice).toHaveAttribute("role", "status");
+    expect(screen.getByText("PIN pad")).toBeInTheDocument();
+  });
+
+  it("clears the notice once the revocation is no longer pending", async () => {
+    authState.user = null;
+    authState.farmId = null;
+    navState.pathname = "/worker/login";
+    window.localStorage.setItem(MARKER, JSON.stringify({ userId: 7, at: Date.now(), id: "end-shift" }));
+    renderShell(<p>PIN pad</p>);
+    await screen.findByTestId("worker-pending-revocation");
+
+    server.use(http.post("/api/auth/logout", () => new HttpResponse(null, { status: 204 })));
+    window.dispatchEvent(new Event("online"));
+    await waitFor(() => expect(screen.queryByTestId("worker-pending-revocation")).not.toBeInTheDocument());
+    expect(window.localStorage.getItem(MARKER)).toBeNull();
+  });
+
+  it("shows nothing when no sign-out is pending", async () => {
+    authState.user = null;
+    authState.farmId = null;
+    navState.pathname = "/worker/login";
+    renderShell(<p>PIN pad</p>);
+    await screen.findByText("PIN pad");
+    await settle();
+    expect(screen.queryByTestId("worker-pending-revocation")).not.toBeInTheDocument();
   });
 });
 

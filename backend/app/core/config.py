@@ -1005,6 +1005,11 @@ class Settings(BaseSettings):
     worker_pin_min_length: int = Field(default=4, ge=4, le=12)
     worker_pin_rate_limit_max_attempts: int = Field(default=10, ge=1, le=100)
     worker_pin_rate_limit_window_seconds: int = Field(default=300, ge=30, le=3600)
+    # A tablet PIN refresh session lasts one shift (security-07): an End shift
+    # that never reached the server cannot leave a 14-day family behind on a
+    # shared tablet. Every rotation slides it, so a worker idle for longer must
+    # enter the PIN again. Issuance never exceeds refresh_token_ttl_seconds.
+    worker_pin_refresh_ttl_seconds: int = Field(default=12 * 60 * 60, ge=900, le=60 * 60 * 24 * 365)
     # The unauthenticated roster behind the tablet's tap-your-name screen is
     # an enumeration oracle by documented design (names only, hard-throttled).
     # Deployments with no shared tablets can close it entirely; the endpoint

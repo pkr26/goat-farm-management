@@ -536,6 +536,18 @@ than 72 hours require review and are never silently expired. PIN model:
   replayable only after the original worker signs in to the same farm. A fresh live
   session and farm epoch are checked before every replay. Multiple tabs share
   transactional writes and a replay lease.
+- End shift holds even with no signal (security-07). The worker is signed out on the
+  tablet at once. If the server did not hear the sign-out, the tablet remembers it
+  (`herdly.pendingRevocation.v1`), the PIN pad says "Sign-out will finish when the
+  tablet is back online", and the tablet never uses that worker's refresh cookie to sign
+  anyone back in. It finishes the sign-out on its own (a cookie-only
+  `POST /api/auth/logout`) at the next launch with signal, when the connection returns,
+  when the tablet is picked up again, and before the next PIN, password or tablet-setup
+  sign-in is sent. Only the server's answer clears it; a 5xx keeps the tablet signed out
+  until it gets one or someone signs in. A PIN session also idles out after one shift:
+  12 hours after the last refresh (`GOATFARM_WORKER_PIN_REFRESH_TTL_SECONDS`), so a
+  tablet that never comes back online cannot keep it longer, and a worker idle that long
+  enters the PIN again.
 - An online, authorized board may save a minimal, credential-free snapshot for an
   ongoing 12-hour shift. `/worker/offline` can reopen it in the same browser tab after a
   connectivity-loss reload; it grants no API authority. Cached manual-duty actions are

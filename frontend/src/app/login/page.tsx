@@ -21,7 +21,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { apiFetch, ApiError, authSessionEpochValue } from "@/lib/api-client";
+import { apiFetch, ApiError, authSessionEpochValue, settlePendingRevocation } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useT, type TFn } from "@/lib/i18n";
 import {
@@ -130,6 +130,11 @@ function LoginPageContent() {
     await submission.run(async () => {
       setServerError(null);
       try {
+        // security-07: finish a sign-out the server never heard (an End
+        // shift with no signal) before this sign-in's cookie replaces the
+        // old one. Bounded and best-effort: it never blocks the sign-in.
+        await settlePendingRevocation();
+        if (!mounted.current) return;
         if (mfaToken !== null) {
           // Second step: exchange the challenge token + code for a session.
           const body = await apiFetch<TokenOut>("/api/auth/totp/challenge", {

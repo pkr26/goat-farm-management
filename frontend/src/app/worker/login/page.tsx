@@ -28,7 +28,13 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { apiFetch, ApiError, authSessionEpochValue, revokeTabletSetupSession } from "@/lib/api-client";
+import {
+  apiFetch,
+  ApiError,
+  authSessionEpochValue,
+  revokeTabletSetupSession,
+  settlePendingRevocation,
+} from "@/lib/api-client";
 import { failedSessionEstablishmentEpoch, useAuth, type FarmEntry } from "@/lib/auth-context";
 import { useT } from "@/lib/i18n";
 import { safeStorage } from "@/lib/safe-storage";
@@ -164,6 +170,11 @@ export default function WorkerLoginPage() {
     const isCurrent = () => attemptGeneration.current === attempt && !controller.signal.aborted &&
       expectedEpoch === authSessionEpochValue();
     try {
+      // security-07: finish the previous worker's End shift first, so their
+      // refresh family is revoked on the server before this sign-in's
+      // cookie replaces theirs. Bounded and best-effort: never blocks.
+      await settlePendingRevocation();
+      if (!isCurrent()) return;
       // TokenOut is the generated contract (the login page anchors to it deliberately
       // so backend renames break tsc); the inline type here was a drift risk.
       const body = await apiFetch<TokenOut>(
@@ -233,6 +244,10 @@ export default function WorkerLoginPage() {
     const isCurrent = () => attemptGeneration.current === attempt && !controller.signal.aborted &&
       expectedEpoch === authSessionEpochValue();
     try {
+      // security-07: the setup is cookie-free and leaves a pending
+      // revocation in place; try to finish it first all the same.
+      await settlePendingRevocation();
+      if (!isCurrent()) return;
       const body = await apiFetch<LoginOut>("/api/auth/login", {
         method: "POST",
         body: JSON.stringify({ email, password, tablet_setup: true }),
@@ -288,6 +303,8 @@ export default function WorkerLoginPage() {
     const isCurrent = () => attemptGeneration.current === attempt && !controller.signal.aborted &&
       expectedEpoch === authSessionEpochValue();
     try {
+      await settlePendingRevocation();
+      if (!isCurrent()) return;
       const body = await apiFetch<TokenOut>("/api/auth/totp/challenge", {
         method: "POST",
         body: JSON.stringify({ mfa_token: mfaToken, code }),

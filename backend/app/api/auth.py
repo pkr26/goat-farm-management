@@ -683,6 +683,24 @@ async def _make_refresh_session_slot(
         await db.execute(delete(RefreshSession).where(RefreshSession.id.in_(overflow_ids)))
 
 
+def _refresh_lifetime_seconds(scope: SessionScope, *, transient: bool) -> int:
+    """How long a newly issued (or rotated) refresh session lives.
+
+    A transient tablet-setup grant lives no longer than its access token. A
+    worker PIN session lives one shift (security-07): the shared tablet's End
+    shift can fail offline, and the httpOnly cookie it could not revoke must
+    not stay usable for the 14-day password TTL. Each rotation slides the
+    shift window; it never exceeds the refresh TTL. The row's expires_at, the
+    signed token's exp and the cookie's Max-Age all use this one value.
+    """
+    s = get_settings()
+    if transient:
+        return min(s.access_token_ttl_seconds, s.refresh_token_ttl_seconds)
+    if scope.origin == "PIN":
+        return min(s.worker_pin_refresh_ttl_seconds, s.refresh_token_ttl_seconds)
+    return s.refresh_token_ttl_seconds
+
+
 async def _issue_tokens(
     db: AsyncSession,
     user: User,
@@ -697,7 +715,6 @@ async def _issue_tokens(
     (new family unless rotating within `family_id`). The caller commits."""
     if user.deleted_at is not None:
         raise HTTPException(status_code=401, detail="Account no longer exists")
-    s = get_settings()
     jti = uuid.uuid4().hex
     effective_family_id = family_id or uuid.uuid4().hex
     await _make_refresh_session_slot(
@@ -708,11 +725,8 @@ async def _issue_tokens(
         preserve_session_id=replacement_for.id if replacement_for is not None else None,
     )
     issued_at = utcnow()
-    expires_at = issued_at + timedelta(
-        seconds=min(s.access_token_ttl_seconds, s.refresh_token_ttl_seconds)
-        if transient
-        else s.refresh_token_ttl_seconds
-    )
+    lifetime_seconds = _refresh_lifetime_seconds(scope, transient=transient)
+    expires_at = issued_at + timedelta(seconds=lifetime_seconds)
     session = RefreshSession(
         user_id=user.id,
         jti=jti,
@@ -738,6 +752,7 @@ async def _issue_tokens(
                 issued_at=issued_at,
                 expires_at=expires_at,
             ),
+            max_age=lifetime_seconds,
         )
     return TokenOut(
         access_token=issue_access_token(

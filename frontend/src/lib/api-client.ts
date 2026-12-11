@@ -11,6 +11,11 @@ import {
   isIdempotencyProtectedMutation,
   runIdempotencyProtectedRequest,
 } from "@/lib/idempotent-request";
+import {
+  beginPendingRevocationAttempt,
+  clearPendingRevocation,
+  readPendingRevocation,
+} from "@/lib/pending-revocation";
 
 let accessToken: string | null = null;
 let accessTokenActorScope: string | null = null;
@@ -49,8 +54,12 @@ function parseRefreshSessionResult(body: unknown): RefreshSessionResult | null {
 let refreshPromise: Promise<RefreshOutcome> | null = null;
 let refreshPromiseEpoch: number | null = null;
 
-function tokenActorScope(token: string | null): string | null {
-  if (!token || typeof globalThis.atob !== "function") return null;
+/** A JWT's claims, decoded WITHOUT verification: only for local
+ *  bookkeeping, never for an authority decision the server does not repeat. */
+function unverifiedJwtClaims(token: unknown): Record<string, unknown> | null {
+  if (typeof token !== "string" || token === "" || typeof globalThis.atob !== "function") {
+    return null;
+  }
   const payload = token.split(".")[1];
   if (!payload) return null;
   try {
@@ -58,13 +67,21 @@ function tokenActorScope(token: string | null): string | null {
       Math.ceil(payload.length / 4) * 4,
       "=",
     );
-    const parsed = JSON.parse(globalThis.atob(padded)) as { sub?: unknown };
-    return typeof parsed.sub === "string" || typeof parsed.sub === "number"
-      ? String(parsed.sub)
+    const parsed: unknown = JSON.parse(globalThis.atob(padded));
+    return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
       : null;
   } catch {
     return null;
   }
+}
+
+function tokenActorScope(token: string | null): string | null {
+  const parsed = unverifiedJwtClaims(token);
+  if (parsed === null) return null;
+  return typeof parsed.sub === "string" || typeof parsed.sub === "number"
+    ? String(parsed.sub)
+    : null;
 }
 
 export function setAccessToken(
@@ -134,6 +151,13 @@ const REFRESH_REQUEST_TIMEOUT_MS = 10_000;
 const AUTH_COOKIE_LOCK_NAME = "goatfarm-auth-refresh";
 const AUTH_COOKIE_MUTATION_LOCK_WAIT_TIMEOUT_MS = 62_000;
 const REFRESH_LOCK_WAIT_TIMEOUT_MS = AUTH_COOKIE_MUTATION_LOCK_WAIT_TIMEOUT_MS;
+
+/** Requests that can SET the refresh cookie (sign-in, registration, the TOTP
+ * exchange, password change, refresh rotation). A cookie-only revocation
+ * must never run after one of them has replaced the cookie it means to
+ * revoke: it would end the new session instead (security-07). */
+let cookieWritesInFlight = 0;
+let cookieWritesSettled = 0;
 
 class AuthCookieCoordinationError extends Error {
   constructor(
@@ -264,17 +288,29 @@ async function performRefresh(
   // exclusively authoritative and no consumer can mistake a newer session's
   // takeover for a verdict it may destroy state on.
   if (authSessionEpoch !== expectedEpoch) return { kind: "unavailable" };
+  // security-07: a sign-out the server has not heard yet. The cookie in the
+  // jar belongs to the account that signed out; refreshing it would sign
+  // that account back in. Only the cookie-only revocation may present it.
+  // Checked inside the cookie lock, so a refresh queued behind a sign-out
+  // that has just failed is refused too. Not the server's verdict, so not
+  // "rejected".
+  if (readPendingRevocation() !== null) return { kind: "unavailable" };
   const requestTimeout = new AbortController();
   const requestTimer = setTimeout(
     () => requestTimeout.abort(),
     REFRESH_REQUEST_TIMEOUT_MS,
   );
   try {
-    const resp = await fetch("/api/auth/refresh", {
-      method: "POST",
-      credentials: "include",
-      signal: requestTimeout.signal,
-    });
+    let resp: Response;
+    try {
+      resp = await fetch("/api/auth/refresh", {
+        method: "POST",
+        credentials: "include",
+        signal: requestTimeout.signal,
+      });
+    } finally {
+      cookieWritesSettled += 1;
+    }
     if (!resp.ok) {
       if (isTransientRefreshStatus(resp.status)) return { kind: "unavailable" };
       // FE-2: a non-transient status counts as the server's authoritative "rejected"
@@ -339,6 +375,7 @@ async function performCoordinatedRefresh(
   // httpOnly cookie, so they present the current token rather than replaying
   // the old one. The backend's short replay grace remains the fallback for
   // browsers without Web Locks and network-level races.
+  cookieWritesInFlight += 1;
   try {
     return await withAuthCookieLock(
       () => performRefresh(expectedEpoch, expectedActorScope),
@@ -349,6 +386,8 @@ async function performCoordinatedRefresh(
       return { kind: "unavailable" };
     }
     throw error;
+  } finally {
+    cookieWritesInFlight -= 1;
   }
 }
 
@@ -750,6 +789,80 @@ function isLogoutRoute(path: string, method?: string): boolean {
   return (method ?? "GET").toUpperCase() === "POST" && route === "/api/auth/logout";
 }
 
+/** A request's JSON body, or null when it is not readable JSON text. */
+function requestJsonBody(init: RequestInit): Record<string, unknown> | null {
+  if (typeof init.body !== "string") return null;
+  try {
+    const parsed: unknown = JSON.parse(init.body);
+    return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** security-07: did this answered sign-in REPLACE the refresh cookie in the
+ * jar? Asked only while a sign-out is still owed, inside the cookie lock, so
+ * that sign-out's revocation is superseded before any queued or later
+ * cookie-only revocation (this tab's or another tab's) could present the NEW
+ * cookie and end the session that has just been opened. Waiting for
+ * signIn() left a window between this answer and the form's signIn() call.
+ *
+ * True only for this API's own JSON answer carrying a fresh access token
+ * from a route that sets the cookie along with it. The cookie-free tablet
+ * setup (its password step, tablet_setup=true, and its TOTP exchange, whose
+ * challenge carries the same claim) and a login answered with a TOTP
+ * challenge set none. Anything unexpected is "no": the marker then waits
+ * for signIn() as before, and a sign-in that failed after its cookie landed
+ * leaves that orphaned cookie owed a revocation, which is the safe side. */
+async function replacedRefreshCookie(
+  path: string,
+  init: RequestInit,
+  resp: Response,
+): Promise<boolean> {
+  try {
+    if (!resp.ok || resp.redirected) return false;
+    const contentType = (resp.headers.get("content-type") ?? "").toLowerCase();
+    if (!contentType.startsWith("application/json")) return false;
+    const requestPath = path.split(/[?#]/, 1)[0];
+    const route =
+      requestPath.length > 1 && requestPath.endsWith("/") ? requestPath.slice(0, -1) : requestPath;
+    switch (route) {
+      case "/api/auth/worker-login":
+      case "/api/auth/register":
+      case "/api/auth/change-password":
+        break;
+      case "/api/auth/login": {
+        const request = requestJsonBody(init);
+        // Only a plainly cookie-issuing login counts: anything the server
+        // might read as tablet_setup leaves the marker owed.
+        if (request === null) return false;
+        if (request.tablet_setup !== undefined && request.tablet_setup !== false) return false;
+        break;
+      }
+      case "/api/auth/totp/challenge": {
+        const claims = unverifiedJwtClaims(requestJsonBody(init)?.mfa_token);
+        // The server reads a missing claim as false (a cookie sign-in).
+        if (claims === null) return false;
+        if (claims.tablet_setup !== undefined && claims.tablet_setup !== false) return false;
+        break;
+      }
+      default:
+        return false;
+    }
+    // Read from a copy, still inside the lock (the request's own timeout
+    // bounds it): a token answer is a few hundred bytes, and only the whole
+    // answer proves a session was minted rather than a TOTP challenge.
+    const body: unknown = await resp.clone().json();
+    if (body === null || typeof body !== "object") return false;
+    const token = (body as { access_token?: unknown }).access_token;
+    return typeof token === "string" && token !== "";
+  } catch {
+    return false;
+  }
+}
+
 /** The value a request-timeout abort rejects fetch with. AbortSignal.timeout
  *  produces a DOMException named "TimeoutError"; the manual fallback below
  *  must produce the same shape so the offline queue classifies a timed-out
@@ -838,6 +951,7 @@ async function rawFetch(
   // key, so an explicit retry replays the same Idempotency-Key rather than
   // committing twice.
   const cookieMutation = isRefreshCookieMutation(path, init.method);
+  const cookieWrite = cookieMutation && !isLogoutRoute(path, init.method);
   const execute = () => {
     assertRequestScope(requiredScope);
     // Start an internally owned request timeout only after a queued cookie
@@ -879,9 +993,33 @@ async function rawFetch(
     return fetch(path, preparedInit);
   };
   if (!cookieMutation) return execute();
+  if (cookieWrite) cookieWritesInFlight += 1;
   try {
     return await withAuthCookieLock(
-      execute,
+      cookieWrite
+        ? async () => {
+          // security-07: the sign-out still owed when this request is sent.
+          // Its revocation targets the cookie this request may replace.
+          const owed = readPendingRevocation();
+          try {
+            const resp = await execute();
+            // A sign-in whose cookie replaced the owed one supersedes the
+            // owed revocation here, before the lock is released: a
+            // revocation queued behind this request (or fired by 'online'
+            // before the form reaches signIn()) must find nothing to revoke
+            // rather than the new session's cookie. Compare-and-clear, so a
+            // newer sign-out's marker is left to its own attempt.
+            if (owed !== null && (await replacedRefreshCookie(path, init, resp))) {
+              clearPendingRevocation(owed);
+            }
+            return resp;
+          } finally {
+            // Still inside the lock: the response's Set-Cookie (if any)
+            // has been applied by the time a queued revocation runs.
+            cookieWritesSettled += 1;
+          }
+        }
+        : execute,
       AUTH_COOKIE_MUTATION_LOCK_WAIT_TIMEOUT_MS,
     );
   } catch (error) {
@@ -892,6 +1030,154 @@ async function rawFetch(
       throw new ApiError(429, error.message);
     }
     throw error;
+  } finally {
+    if (cookieWrite) cookieWritesInFlight -= 1;
+  }
+}
+
+/** How a sign-out's logout was answered (security-07).
+ *
+ * "definitive": the server answered (2xx, or a 4xx such as 401/403 that a
+ * retry would only repeat); the refresh cookie is revoked and deleted, or
+ * is not this browser's to revoke. "transient": the server never answered
+ * (network error, timeout, 5xx, 408, 429, or a captive portal's or proxy's
+ * page instead of this API's answer); the cookie may still be live, so the
+ * pending revocation is kept. "superseded": a newer session replaced this
+ * one before the request was sent, so it was not sent. */
+export type RevocationOutcome = "definitive" | "transient" | "superseded";
+
+/** A revocation holds the shared cookie lock while it waits, so it gets a
+ * shorter leash than ordinary requests: a black-holed one must not keep the
+ * next worker's PIN sign-in queued behind it for a full minute. */
+const REVOCATION_REQUEST_TIMEOUT_MS = 15_000;
+
+function classifyRevocationAnswer(resp: Response): "definitive" | "transient" {
+  // A redirect or a non-JSON page was not answered by this API (a captive
+  // portal's login page, a proxy's error page). The backend's own answers
+  // are 204 with no body or a JSON error.
+  if (resp.redirected) return "transient";
+  const contentType = (resp.headers.get("content-type") ?? "").toLowerCase();
+  const foreign = contentType !== "" && !contentType.startsWith("application/json");
+  if (foreign) return "transient";
+  if (resp.ok) return "definitive";
+  return isTransientRefreshStatus(resp.status) ? "transient" : "definitive";
+}
+
+function isAuthSessionChangedError(error: unknown): boolean {
+  return error instanceof Error && error.name === "AuthSessionChangedError";
+}
+
+/** signOut's revocation: POST /api/auth/logout with the installed bearer and
+ * the cookie, classified. Call it synchronously BEFORE the local teardown:
+ * the bearer is captured at call time, exactly as apiFetch did, and the
+ * request keeps rawFetch's fence (it is sent after the teardown only as that
+ * teardown's own logout, never once a newer session is installed).
+ *
+ * "cookie-mismatch": the server refused the pair because the cookie in the
+ * jar names another session than the bearer (its only 401 here), and
+ * revoked nothing. The signed-out device still holds that cookie, so the
+ * caller finishes with a cookie-only revocation. */
+export async function logoutCurrentSession(): Promise<RevocationOutcome | "cookie-mismatch"> {
+  let resp: Response;
+  try {
+    resp = await rawFetch("/api/auth/logout", {
+      method: "POST",
+      signal: composeRequestSignal(undefined, REVOCATION_REQUEST_TIMEOUT_MS),
+    });
+  } catch (error) {
+    return isAuthSessionChangedError(error) ? "superseded" : "transient";
+  }
+  const outcome = classifyRevocationAnswer(resp);
+  return outcome === "definitive" && resp.status === 401 ? "cookie-mismatch" : outcome;
+}
+
+let cookieOnlyRevocation: Promise<RevocationOutcome | "none"> | null = null;
+
+async function performCookieOnlyRevocation(
+  settledAtCall: number,
+): Promise<RevocationOutcome | "none"> {
+  const endAttempt = beginPendingRevocationAttempt();
+  try {
+    return await withAuthCookieLock(async () => {
+      const marker = readPendingRevocation();
+      if (marker === null) return "none";
+      // A sign-in that finished while this waited for the lock replaced the
+      // cookie: revoking now would end that new session.
+      if (cookieWritesSettled !== settledAtCall) return "superseded";
+      let resp: Response;
+      try {
+        resp = await fetch("/api/auth/logout", {
+          method: "POST",
+          // No Authorization and no X-Farm-Id: the cookie alone names the
+          // family. An installed cookie-free tablet-setup bearer must never
+          // ride along: the server refuses a cookie and bearer of different
+          // accounts (401) and would revoke nothing.
+          credentials: "include",
+          signal: composeRequestSignal(undefined, REVOCATION_REQUEST_TIMEOUT_MS),
+        });
+      } catch {
+        return "transient";
+      }
+      const outcome = classifyRevocationAnswer(resp);
+      if (outcome === "definitive") clearPendingRevocation(marker);
+      return outcome;
+    }, AUTH_COOKIE_MUTATION_LOCK_WAIT_TIMEOUT_MS);
+  } catch {
+    // The cookie lock could not be had: try again later.
+    return "transient";
+  } finally {
+    endAttempt();
+  }
+}
+
+/** Finish a pending sign-out (security-07): a bearer-less, cookie-bearing
+ * POST /api/auth/logout under the auth-cookie lock. The server revokes the
+ * cookie's whole family, PIN families included, and deletes the cookie. The
+ * marker is cleared only on a definitive answer. "none": nothing was
+ * pending. "superseded": a sign-in is replacing the cookie, so nothing was
+ * sent. Concurrent callers share one flight. */
+export function revokeRefreshCookieOnly(): Promise<RevocationOutcome | "none"> {
+  if (cookieOnlyRevocation !== null) return cookieOnlyRevocation;
+  if (readPendingRevocation() === null) return Promise.resolve("none");
+  // A sign-in already on its way holds (or waits for) the cookie lock ahead
+  // of this request; its new cookie must not be the one revoked.
+  if (cookieWritesInFlight > 0) return Promise.resolve("superseded");
+  const flight = performCookieOnlyRevocation(cookieWritesSettled);
+  cookieOnlyRevocation = flight;
+  const release = () => {
+    if (cookieOnlyRevocation === flight) cookieOnlyRevocation = null;
+  };
+  void flight.then(release, release);
+  return flight;
+}
+
+/** How long a sign-in form waits for a pending revocation before posting
+ * its credentials anyway. */
+export const SETTLE_PENDING_REVOCATION_BUDGET_MS = 4_000;
+
+/** Best-effort, bounded: called by every sign-in form before it posts
+ * credentials, so the old worker's family is revoked on the server before
+ * the new sign-in's cookie replaces it in the jar. Never throws and never
+ * blocks the sign-in beyond its budget; "pending" means it gave up waiting
+ * (the attempt may still finish in the background, ahead of the sign-in in
+ * the cookie lock). */
+export async function settlePendingRevocation(
+  budgetMs: number = SETTLE_PENDING_REVOCATION_BUDGET_MS,
+): Promise<RevocationOutcome | "none" | "pending"> {
+  if (readPendingRevocation() === null) return "none";
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return "pending";
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      revokeRefreshCookieOnly(),
+      new Promise<"pending">((resolve) => {
+        timer = setTimeout(() => resolve("pending"), budgetMs);
+      }),
+    ]);
+  } catch {
+    return "pending";
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
   }
 }
 

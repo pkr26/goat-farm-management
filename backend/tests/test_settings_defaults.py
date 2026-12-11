@@ -169,6 +169,8 @@ SETTINGS_DEFAULTS: dict[str, object] = {
     "worker_pin_min_length": 4,
     "worker_pin_rate_limit_max_attempts": 10,
     "worker_pin_rate_limit_window_seconds": 300,
+    # security-07: a PIN refresh session lasts one shift (12 h), not 14 days.
+    "worker_pin_refresh_ttl_seconds": 43200,
     "worker_roster_enabled": False,
 }
 

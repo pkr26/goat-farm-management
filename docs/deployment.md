@@ -643,6 +643,18 @@ reason, and a warning for each Farm Manager at the new bundle with no `b5d7f9a1c
 record (seeded by this release, or trimmed by hand before it), which keeps the new
 bundle.
 
+### Tablet PIN sessions last one shift (security-07)
+
+The API now issues a tablet PIN refresh session for one shift, 12 hours after its last
+refresh (`GOATFARM_WORKER_PIN_REFRESH_TTL_SECONDS`, default `43200`, at least `900`, never
+longer than the refresh TTL; the production compose forwards it). Password sessions keep
+14 days. Data revision `c6e8a0b2d4f7` caps every live PIN session issued before the
+upgrade at 12 hours from the upgrade, so a tablet whose End shift never reached the server
+cannot keep that worker's session for the rest of the old 14 days. A worker whose tablet
+sits unused for 12 hours enters the PIN again; tablets in use are not affected, because
+each refresh renews the shift. The downgrade changes nothing; the previous API issues
+14-day PIN sessions again from each session's next refresh.
+
 ## Proxy trust
 
 Run exactly one API process (see [Configuration](configuration.md)) behind a
