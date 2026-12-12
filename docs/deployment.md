@@ -196,6 +196,15 @@ docker compose --env-file /secure/goatfarm.production.env \
   -f docker-compose.production.yml up -d
 ```
 
+When `config-guard` names an unknown `GOATFARM_*` variable, correct its spelling if the
+line is one you added. If the name is one the template above sets, the release is at
+fault: report it as a release defect and do not delete the line. Compose needs every
+image and path setting in the template and refuses to start without it, so deleting the
+line only swaps the guard's refusal for Compose's. Backend images released before the
+edge image settings were recognised refuse `GOATFARM_EDGE_IMAGE_REPOSITORY` and
+`GOATFARM_EDGE_IMAGE_DIGEST`; the workaround is in [Edge image settings and older backend
+images](#edge-image-settings-and-older-backend-images-ops-02).
+
 Do not replace the digest variables with mutable tags. Read the three multi-architecture
 manifest digests from the GitHub release published by the gated release workflow; the
 release notes pin the exact digests the workflow scanned. The images carry
@@ -678,6 +687,34 @@ again. The Team page's "Worker tablets" card then lists it. The new knobs
 files; the cookie name upgrades to `__Host-herdly_tablet` in production on its own. The
 downgrade drops the table (the number of rows is logged): every tablet takes the anonymous
 path again and must be set up again after a re-upgrade.
+
+### Edge image settings and older backend images (ops-02)
+
+`docker-compose.production.yml` requires `GOATFARM_EDGE_IMAGE_REPOSITORY` and
+`GOATFARM_EDGE_IMAGE_DIGEST`, and the env-file template above sets both, but until this
+release the backend image's `config-guard` did not recognise the two names. It stopped
+with `unknown GOATFARM_* environment variable(s): GOATFARM_EDGE_IMAGE_DIGEST,
+GOATFARM_EDGE_IMAGE_REPOSITORY`, so the migration never ran and no service started. This
+release's backend image accepts them. Nothing else changes: there is no migration or data
+change, and the env file stays exactly as the template shows.
+
+The guard runs inside the backend image, so a rollout or rollback that still uses an older
+backend digest is refused the same way. For that rollout only, move the two lines out of
+the env file and export them, with the edge digest of the release you are deploying, in
+the shell that runs every `docker compose` command of the rollout (`config`,
+`run ... config-guard`, `pull` and `up`):
+
+```bash
+export GOATFARM_EDGE_IMAGE_REPOSITORY=ghcr.io/<owner>/goatfarm-edge
+export GOATFARM_EDGE_IMAGE_DIGEST=sha256:<published-edge-manifest-digest>
+```
+
+Compose takes shell values before the env file, so the edge still runs its pinned image,
+and the older guard checks only the names written in the file. Deleting the two lines
+without exporting them makes Compose refuse to start instead (`set the edge registry
+repository`). Once the backend runs this release or a later one, put the two lines back
+in the env file and `unset GOATFARM_EDGE_IMAGE_REPOSITORY GOATFARM_EDGE_IMAGE_DIGEST`:
+a value left in the shell would keep overriding the file's digest at the next rollout.
 
 ## Proxy trust
 

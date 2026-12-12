@@ -531,6 +531,22 @@ def _fresh_totp_rate_limits() -> Iterator[None]:
     auth_limiter.clear()
 
 
+@pytest.fixture(autouse=True)
+def _drop_cached_test_keyring() -> Iterator[None]:
+    """Leave no test keyring in the process-wide caches after a test here.
+
+    Several tests point GOATFARM_TOTP_* at test keys with monkeypatch and then
+    rebuild the cached Settings and TOTP keyring. monkeypatch restores the
+    environment at teardown, but those caches would otherwise keep the test
+    keys, and a later module that snapshots get_settings() (for example
+    test_mutation38_team_quota_preflight_argon.py, compared against a fresh
+    build) would see keys the environment no longer has.
+    """
+    yield
+    security._reset_totp_key_cache_for_tests()
+    get_settings.cache_clear()
+
+
 @pytest.fixture
 def stable_totp_key(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Use a fresh stable-key Settings snapshot without leaking it to tests."""

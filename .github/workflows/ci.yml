@@ -540,6 +540,30 @@ jobs:
           push: false
           load: true
           tags: goatfarm-backend:ci
+      - name: Check the guide's production env file with the built config-guard
+        # ops-02: docs/deployment.md's dotenv block is the production
+        # --env-file operators copy, and config-guard is the first thing they
+        # run on it. Render the block with dummy digests, secrets and host
+        # paths, run the guard that ships in this image exactly as the
+        # production config-guard service does (command, read-only bind,
+        # network none, read-only root, dropped capabilities, 128m/0.25 cpu),
+        # then let Compose resolve every required production interpolation.
+        # A guard that refuses a name the guide sets, or a guide that misses
+        # a name Compose requires, fails here instead of on a farm's server.
+        run: |
+          deploy_dir="${RUNNER_TEMP}/production-env"
+          env_file="${deploy_dir}/goatfarm.production.env"
+          mkdir -p "${deploy_dir}/goatfarm-jwt"
+          touch "${deploy_dir}/goatfarm-postgres-ca.pem"
+          python3 .github/scripts/render_deployment_env.py docs/deployment.md \
+            --secure-dir "${deploy_dir}" --output "${env_file}"
+          docker run --rm --network none --read-only \
+            --cap-drop ALL --security-opt no-new-privileges:true \
+            --memory 128m --cpus 0.25 \
+            -v "${env_file}:/run/config/compose.env:ro" \
+            goatfarm-backend:ci python scripts/compose_env_guard.py /run/config/compose.env
+          docker compose -f docker-compose.production.yml --env-file "${env_file}" \
+            config --quiet
       - name: Build frontend image
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:

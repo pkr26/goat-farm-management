@@ -123,16 +123,28 @@ def test_secret_guard_respects_empty_overrides_and_rejects_shared_directories(
         "GOATFARM_WORKER_DATABASE_URL": "postgresql+asyncpg://worker:fixture@db/farm",
         "GOATFARM_IDEMPOTENCY_REQUEST_HMAC_SECRET": "fixture" * 8,
     }
-    envfile.write_text("".join(f"{k}={v}\n" for k, v in plain.items()))
+    # ops-02: a realistic production env file also carries the Compose-only
+    # inputs docker-compose.production.yml requires, the edge image pair
+    # included; the guard must accept every one of them.
+    compose_only = {
+        "GOATFARM_BACKEND_IMAGE_REPOSITORY": "ghcr.io/example/goatfarm-backend",
+        "GOATFARM_BACKEND_IMAGE_DIGEST": "sha256:" + "1" * 64,
+        "GOATFARM_FRONTEND_IMAGE_REPOSITORY": "ghcr.io/example/goatfarm-frontend",
+        "GOATFARM_FRONTEND_IMAGE_DIGEST": "sha256:" + "2" * 64,
+        "GOATFARM_EDGE_IMAGE_REPOSITORY": "ghcr.io/example/goatfarm-edge",
+        "GOATFARM_EDGE_IMAGE_DIGEST": "sha256:" + "3" * 64,
+        "GOATFARM_DB_CA_FILE": "/secure/goatfarm-postgres-ca.pem",
+        "GOATFARM_JWT_SECRET_DIR": "/secure/goatfarm-jwt",
+        "GOATFARM_COMPOSE_ENV_FILE": str(envfile),
+    }
+    plain_text = "".join(f"{k}={v}\n" for k, v in {**compose_only, **plain}.items())
+    envfile.write_text(plain_text)
     env = _scrubbed_env()
     env.update({"GOATFARM_DATABASE_URL": "", "GOATFARM_DATABASE_URL_FILE": "/run/secrets/app/db"})
     command = [sys.executable, str(REPO / "backend/scripts/compose_env_guard.py"), str(envfile)]
     result = subprocess.run(command, env=env, capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stderr
-    envfile.write_text(
-        "".join(f"{k}={v}\n" for k, v in plain.items())
-        + "GOATFARM_DATABASE_URL_FILE=/run/secrets/app/stale\n"
-    )
+    envfile.write_text(plain_text + "GOATFARM_DATABASE_URL_FILE=/run/secrets/app/stale\n")
     env.update(
         {"GOATFARM_DATABASE_URL": plain["GOATFARM_DATABASE_URL"], "GOATFARM_DATABASE_URL_FILE": ""}
     )

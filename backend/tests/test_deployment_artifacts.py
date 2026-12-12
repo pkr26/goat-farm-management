@@ -14,6 +14,7 @@ import configparser
 import errno
 import hashlib
 import http.client
+import importlib.util
 import ipaddress
 import json
 import os
@@ -23,15 +24,16 @@ import signal
 import subprocess
 import sys
 import time
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
 import pytest
 import yaml
+from dotenv import dotenv_values
 from pydantic import SecretStr
 from sqlalchemy.engine import make_url
 
@@ -60,6 +62,8 @@ PINNED_COPY_HELPER = REPO_ROOT / "backend" / "scripts" / "pinned_copy.py"
 RECOVERY_HELPER = REPO_ROOT / "backend" / "scripts" / "recovery_inventory.py"
 BACKUP_FRESHNESS_HELPER = REPO_ROOT / "backend" / "scripts" / "check_backup_freshness.py"
 ENV_LIB = REPO_ROOT / "backend" / "scripts" / "backup_env.sh"
+COMPOSE_ENV_GUARD = REPO_ROOT / "backend" / "scripts" / "compose_env_guard.py"
+DEPLOYMENT_ENV_RENDERER = REPO_ROOT / ".github" / "scripts" / "render_deployment_env.py"
 SIGNER_A = "A" * 40
 SIGNER_B = "B" * 40
 
@@ -3904,6 +3908,10 @@ def test_compose_env_guard_rejects_names_compose_would_otherwise_drop(tmp_path: 
         "GOATFARM_BACKEND_IMAGE_DIGEST=sha256:abc\n"
         "GOATFARM_FRONTEND_IMAGE_REPOSITORY=ghcr.io/example/frontend\n"
         "GOATFARM_FRONTEND_IMAGE_DIGEST=sha256:def\n"
+        # ops-02: docker-compose.production.yml requires the edge image pair
+        # too, so a real production env file always carries it.
+        "GOATFARM_EDGE_IMAGE_REPOSITORY=ghcr.io/example/edge\n"
+        "GOATFARM_EDGE_IMAGE_DIGEST=sha256:fed\n"
         "GOATFARM_DB_CA_FILE=/secure/ca.pem\n"
         "GOATFARM_JWT_SECRET_DIR=/secure/jwt\n"
         "GOATFARM_COMPOSE_ENV_FILE=/secure/production.env\n"
@@ -4152,6 +4160,310 @@ def test_compose_env_guard_imports_app_without_an_installed_project(
     )
     assert result.returncode == 1
     assert "No module named 'app'" in result.stderr
+
+
+# ops-02 (ops-containers-edge-1): the config-guard allowlist, the Compose
+# interpolations and the deployment guide's env-file template are three lists
+# kept by hand. The tests below tie them together: a Compose change that adds
+# a GOATFARM_* name, or a guide change that sets one, fails here until the
+# guard knows the name, instead of stopping an operator's documented deploy.
+
+
+def _guard_known_names() -> set[str]:
+    """Every GOATFARM_* name the config-guard preflight accepts."""
+    from scripts import compose_env_guard
+
+    return compose_env_guard.known_names()
+
+
+def _run_compose_env_guard(env_file: Path) -> subprocess.CompletedProcess[str]:
+    """Run the config-guard preflight from source on ``env_file``.
+
+    GOATFARM_* names are scrubbed from the environment: the guard also reads
+    shell overrides (Compose's precedence), and conftest exports a database
+    URL into this process.
+    """
+    scrubbed = {key: value for key, value in os.environ.items() if not key.startswith("GOATFARM_")}
+    return subprocess.run(
+        [sys.executable, str(COMPOSE_ENV_GUARD), str(env_file)],
+        cwd=REPO_ROOT / "backend",
+        capture_output=True,
+        text=True,
+        check=False,
+        env=scrubbed,
+        timeout=60,
+    )
+
+
+def _deployment_env_renderer() -> ModuleType:
+    """The renderer CI's docker job and these tests share."""
+    spec = importlib.util.spec_from_file_location("render_deployment_env", DEPLOYMENT_ENV_RENDERER)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# A Compose variable reference: ``$$`` is a literal dollar sign; otherwise
+# ``${NAME...}`` or a bare ``$NAME``.
+_COMPOSE_REFERENCE = re.compile(
+    r"\$(?:\$|\{(?P<braced>[A-Za-z_][A-Za-z0-9_]*)|(?P<bare>[A-Za-z_][A-Za-z0-9_]*))"
+)
+
+
+def _interpolations_in(text: str) -> Iterator[tuple[str, bool]]:
+    """(name, required) for each variable Compose interpolates in ``text``.
+
+    Required means ``${NAME:?...}`` or ``${NAME?...}``. A required reference
+    nested in another variable's default counts as required, which is stricter
+    than Compose; every such name in the production file is also required on
+    its own elsewhere.
+    """
+    for match in _COMPOSE_REFERENCE.finditer(text):
+        if braced := match.group("braced"):
+            yield braced, text.startswith((":?", "?"), match.end())
+        elif bare := match.group("bare"):
+            yield bare, False
+
+
+def _compose_values(node: object) -> Iterator[str]:
+    """Every string value in a parsed compose file; Compose never interpolates keys."""
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, Mapping):
+        for value in node.values():
+            yield from _compose_values(value)
+    elif isinstance(node, list):
+        for item in node:
+            yield from _compose_values(item)
+
+
+def _compose_interpolations(compose_file: Path) -> tuple[set[str], set[str]]:
+    """(every interpolated name, the names Compose refuses to render without)."""
+    names: set[str] = set()
+    required: set[str] = set()
+    for text in _compose_values(yaml.safe_load(compose_file.read_text())):
+        for name, is_required in _interpolations_in(text):
+            names.add(name)
+            if is_required:
+                required.add(name)
+    return names, required
+
+
+def test_compose_interpolations_are_known_to_the_guard() -> None:
+    """ops-02: every GOATFARM_* name a compose file interpolates passes config-guard.
+
+    docker-compose.production.yml requires GOATFARM_EDGE_IMAGE_REPOSITORY and
+    GOATFARM_EDGE_IMAGE_DIGEST, but the guard's allowlist never learned them,
+    so the env file the deployment guide prescribes was refused and nothing
+    started. Operators set these names in the same --env-file the guard
+    validates, so each one must be a settings field or in NON_APP_ENV_VARS.
+    """
+    known = _guard_known_names()
+    for compose_name in ("docker-compose.production.yml", "docker-compose.yml"):
+        names, _ = _compose_interpolations(REPO_ROOT / compose_name)
+        goatfarm = {name for name in names if name.startswith("GOATFARM_")}
+        assert len(goatfarm) > 50, compose_name
+        assert sorted(goatfarm - known) == [], compose_name
+
+    names, required = _compose_interpolations(REPO_ROOT / "docker-compose.production.yml")
+    assert {"GOATFARM_EDGE_IMAGE_REPOSITORY", "GOATFARM_EDGE_IMAGE_DIGEST"} <= required
+    assert "GOATFARM_TRUSTED_PROXY_HOSTS" in names - required
+    # The extractor follows nested defaults and bare references, and skips the
+    # escaped $$ that Compose passes to a container's shell unchanged.
+    sample = 'if [ "$$GOATFARM_ESCAPED" ]; then ${GOATFARM_A:-${GOATFARM_B:?set B}} $GOATFARM_C'
+    assert list(_interpolations_in(sample)) == [
+        ("GOATFARM_A", False),
+        ("GOATFARM_B", True),
+        ("GOATFARM_C", False),
+    ]
+
+
+def test_deployment_doc_dotenv_block_passes_config_guard(tmp_path: Path) -> None:
+    """ops-02 (ops-containers-edge-1): the guide's env file passes the guide's first check.
+
+    Following docs/deployment.md, config-guard exited 2 on the guide's own
+    template (unknown GOATFARM_EDGE_IMAGE_*), so migrate and backend never ran;
+    deleting the two lines only made Compose refuse instead. CI's docker job
+    repeats this with the built image's guard and `docker compose config`;
+    here the guard runs from source, and the required-variable check stands in
+    for Compose.
+    """
+    renderer = _deployment_env_renderer()
+    rendered: str = renderer.render((REPO_ROOT / "docs" / "deployment.md").read_text())
+    env_file = tmp_path / "goatfarm.production.env"
+    env_file.write_text(rendered)
+
+    result = _run_compose_env_guard(env_file)
+    assert result.returncode == 0, result.stderr
+
+    # Compose renders the production file only when every ${NAME:?...} it
+    # requires is set and not empty; the guide sets every one of them.
+    _, required = _compose_interpolations(REPO_ROOT / "docker-compose.production.yml")
+    values = dotenv_values(env_file)
+    assert {"GOATFARM_EDGE_IMAGE_REPOSITORY", "GOATFARM_EDGE_IMAGE_DIGEST"} <= set(values)
+    assert sorted(name for name in required if not values.get(name)) == []
+
+    # The optional file-delivery lines the guide leaves commented out for an
+    # operator to uncomment are spelled as the guard expects too.
+    commented = set(re.findall(r"^# (GOATFARM_[A-Z0-9_]+)=\S*$", rendered, re.MULTILINE))
+    assert "GOATFARM_DATABASE_URL_FILE" in commented
+    assert sorted(commented - _guard_known_names()) == []
+
+    # A misspelt name added to the guide's file is still refused.
+    misspelt = tmp_path / "misspelt.env"
+    misspelt.write_text(rendered + "GOATFARM_EDGE_IMAGE_DIGST=sha256:" + "0" * 64 + "\n")
+    result = _run_compose_env_guard(misspelt)
+    assert result.returncode == 2
+    assert "GOATFARM_EDGE_IMAGE_DIGST" in result.stderr
+
+
+def test_root_env_example_production_lines_pass_config_guard(tmp_path: Path) -> None:
+    """ops-02: the root .env.example's production lines pass config-guard.
+
+    Its commented production lines name the three release images and the
+    env-file path. Uncommented (plus the two production-only host paths the
+    compose file requires), the guard refused the edge pair, exactly like the
+    guide's template.
+    """
+    example = (REPO_ROOT / ".env.example").read_text()
+    production_line = re.compile(
+        r"^# (GOATFARM_(?:(?:BACKEND|FRONTEND|EDGE)_IMAGE_(?:REPOSITORY|DIGEST)"
+        r"|COMPOSE_ENV_FILE)=\S+)$",
+        re.MULTILINE,
+    )
+    uncommented, count = production_line.subn(r"\1", example)
+    assert count == 7, "the production image and env-file lines moved"
+    env_file = tmp_path / "production.env"
+    env_file.write_text(
+        uncommented
+        + "GOATFARM_DB_CA_FILE=/secure/goatfarm-postgres-ca.pem\n"
+        + "GOATFARM_JWT_SECRET_DIR=/secure/goatfarm-jwt\n"
+    )
+    result = _run_compose_env_guard(env_file)
+    assert result.returncode == 0, result.stderr
+
+    # Every other commented setting an operator may uncomment is spelled as
+    # the guard expects.
+    commented = set(re.findall(r"^# (GOATFARM_[A-Z0-9_]+)=\S*$", example, re.MULTILINE))
+    assert {"GOATFARM_EDGE_IMAGE_REPOSITORY", "GOATFARM_EDGE_IMAGE_DIGEST"} <= commented
+    assert sorted(commented - _guard_known_names()) == []
+
+
+def test_deployment_env_renderer_fills_every_placeholder(tmp_path: Path) -> None:
+    """The renderer gives each placeholder a dummy of the right shape and
+    refuses one it does not know, so CI never feeds the guard or Compose a
+    literal ``<...>``."""
+    renderer = _deployment_env_renderer()
+    document = (REPO_ROOT / "docs" / "deployment.md").read_text()
+    secure = (tmp_path / "secure").resolve()
+    rendered: str = renderer.render(document, secure)
+    settings = {
+        name: value
+        for name, _, value in (
+            line.partition("=")
+            for line in rendered.splitlines()
+            if line.strip() and not line.startswith("#")
+        )
+    }
+    assert [value for value in settings.values() if "<" in value or ">" in value] == []
+    for image in ("backend", "frontend", "edge"):
+        prefix = f"GOATFARM_{image.upper()}_IMAGE"
+        assert settings[f"{prefix}_REPOSITORY"] == f"ghcr.io/example/goatfarm-{image}"
+        assert re.fullmatch(r"sha256:[0-9a-f]{64}", settings[f"{prefix}_DIGEST"])
+    assert settings["GOATFARM_COMPOSE_ENV_FILE"] == str(secure / "goatfarm.production.env")
+    assert settings["GOATFARM_DB_CA_FILE"] == str(secure / "goatfarm-postgres-ca.pem")
+    assert settings["GOATFARM_JWT_SECRET_DIR"] == str(secure / "goatfarm-jwt")
+    assert len(settings["GOATFARM_IDEMPOTENCY_REQUEST_HMAC_SECRET"]) >= 32
+    totp_key = settings["GOATFARM_TOTP_ENCRYPTION_KEY"]
+    assert len(base64.urlsafe_b64decode(totp_key + "=" * (-len(totp_key) % 4))) == 32
+    # Comment lines, such as the optional *_FILE routes, are copied unchanged.
+    assert "\n# GOATFARM_API_SECRET_DIR=/secure/goatfarm/api\n" in rendered
+
+    with pytest.raises(ValueError, match="<release-tag>"):
+        renderer.render("```dotenv\nGOATFARM_X=<release-tag>\n```\n")
+    with pytest.raises(ValueError, match="exactly one"):
+        renderer.render("```bash\nexport GOATFARM_X=1\n```\n")
+
+    output = tmp_path / "cli.env"
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(DEPLOYMENT_ENV_RENDERER),
+            str(REPO_ROOT / "docs" / "deployment.md"),
+            "--secure-dir",
+            str(secure),
+            "--output",
+            str(output),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    assert output.read_text() == rendered
+
+
+def test_ci_docker_job_runs_the_built_guard_on_the_documented_env_file() -> None:
+    """ops-02: CI checks the guide's env file against the guard that ships.
+
+    The guard runs inside the signed backend image, so the source-level test
+    is not enough on its own. The docker job renders the guide's template,
+    runs the freshly built image's guard on it with the production service's
+    exact command, mount and hardening, and lets Compose resolve the
+    production file with it.
+    """
+    workflow = json_object(
+        yaml.load(
+            (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(),
+            Loader=yaml.BaseLoader,
+        )
+    )
+    steps = json_objects(json_object(json_object(workflow["jobs"])["docker"])["steps"])
+    names = [step.get("name") for step in steps]
+    check = "Check the guide's production env file with the built config-guard"
+    assert names.index("Build backend image") < names.index(check)
+    command = json_string(steps[names.index(check)]["run"])
+    assert "python3 .github/scripts/render_deployment_env.py docs/deployment.md" in command
+
+    production = yaml.safe_load((REPO_ROOT / "docker-compose.production.yml").read_text())
+    guard = production["services"]["config-guard"]
+    service_command = " ".join(guard["command"])
+    assert service_command == "python scripts/compose_env_guard.py /run/config/compose.env"
+    assert f"goatfarm-backend:ci {service_command}" in command
+    assert ':/run/config/compose.env:ro"' in command
+    assert guard["network_mode"] == "none" and guard["read_only"] is True
+    assert (guard["mem_limit"], guard["cpus"]) == ("128m", 0.25)
+    for flag in (
+        "--network none",
+        "--read-only",
+        "--cap-drop ALL",
+        "--security-opt no-new-privileges:true",
+        "--memory 128m",
+        "--cpus 0.25",
+    ):
+        assert flag in command, flag
+    assert "docker compose -f docker-compose.production.yml --env-file" in command
+    assert "config --quiet" in command
+
+
+def test_deployment_guide_treats_a_guard_refusal_of_its_template_as_a_release_defect() -> None:
+    """ops-02: an operator told to delete a refused template line only trades the
+    guard's refusal for Compose's. The guide says to report it and links the
+    workaround for a backend image whose guard predates the edge image pair."""
+    runbook = (REPO_ROOT / "docs" / "deployment.md").read_text()
+    preflight = runbook.split("Then render and execute the name preflight", 1)[1]
+    preflight = preflight.split("\n## ", 1)[0]
+    assert "release defect" in preflight
+    assert "do not delete the line" in preflight
+    assert "(#edge-image-settings-and-older-backend-images-ops-02)" in preflight
+    notes = runbook.split("\n### Edge image settings and older backend images (ops-02)\n", 1)[1]
+    notes = notes.split("\n## ", 1)[0].split("\n### ", 1)[0]
+    assert "export GOATFARM_EDGE_IMAGE_REPOSITORY=" in notes
+    assert "export GOATFARM_EDGE_IMAGE_DIGEST=" in notes
+    # A shell value outlives the rollout and would override a later digest.
+    assert "unset GOATFARM_EDGE_IMAGE_REPOSITORY GOATFARM_EDGE_IMAGE_DIGEST" in notes
 
 
 def _run_edge_config_validation(**overrides: str) -> subprocess.CompletedProcess[str]:

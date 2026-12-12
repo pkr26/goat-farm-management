@@ -95,10 +95,16 @@ NON_APP_ENV_VARS = frozenset(
         # docker-compose.production.yml interpolation/secret-mount inputs.
         # The preflight guard validates their spelling before Compose starts;
         # they are deliberately never forwarded into the API/worker process.
+        # Every GOATFARM_* name either compose file interpolates must be known
+        # here or as a settings field (test_deployment_artifacts.py enforces
+        # it): the guard refusing a name the compose file requires stops every
+        # service from starting.
         "GOATFARM_BACKEND_IMAGE_REPOSITORY",
         "GOATFARM_BACKEND_IMAGE_DIGEST",
         "GOATFARM_FRONTEND_IMAGE_REPOSITORY",
         "GOATFARM_FRONTEND_IMAGE_DIGEST",
+        "GOATFARM_EDGE_IMAGE_REPOSITORY",
+        "GOATFARM_EDGE_IMAGE_DIGEST",
         "GOATFARM_DB_CA_FILE",
         "GOATFARM_JWT_SECRET_DIR",
         "GOATFARM_COMPOSE_ENV_FILE",
