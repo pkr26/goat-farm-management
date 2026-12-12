@@ -512,7 +512,8 @@ jobs:
   # land on main unnoticed.
   docker:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # The edge image build and its nginx checks (ops-03) add a few minutes.
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:16@sha256:63e83b5a3dc36a917dccb76fe1bd2ac51f1ec9c1deb47ff20d4f04233bf6eae9
@@ -532,6 +533,115 @@ jobs:
         with:
           version: v0.37.2
           driver-opts: image=moby/buildkit:v0.33.1@sha256:cec9f139f45e93c5c69c60f8b07cfad9f43f4ef6b6a6cd917527fea5ff2e3dea
+      - name: Build edge image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: docker/edge/Dockerfile
+          push: false
+          load: true
+          tags: goatfarm-edge:ci
+      - name: Check both edge templates with nginx -t in the built edge image
+        # ops-03: nginx refused the production template's auth-flood map entry
+        # (an unquoted regex with spaces) while every text check passed, so
+        # the edge, the only published listener, restarted in a loop. Render
+        # each template through the real entrypoint in its config-test mode
+        # and let the built image's nginx parse it, under the Compose edge
+        # service's runtime flags: read-only root, its three tmpfs mounts, ALL
+        # capabilities dropped but CHOWN/SETGID/SETUID, no-new-privileges,
+        # 256m and 0.5 cpu. The dev template runs locally and on staging hosts
+        # (production settings); nginx -t needs no network.
+        run: |
+          edge_runtime=(
+            --read-only
+            --tmpfs /var/cache/nginx:size=64m
+            --tmpfs /var/run:size=1m
+            --tmpfs /etc/nginx/conf.d:size=1m
+            --cap-drop ALL
+            --cap-add CHOWN --cap-add SETGID --cap-add SETUID
+            --security-opt no-new-privileges:true
+            --memory 256m --cpus 0.5
+          )
+          check_edge_template() {
+            docker run --rm --network none "${edge_runtime[@]}" \
+              -v "${PWD}/docker/$1:/edge-proxy.template:ro" \
+              -v "${PWD}/docker/edge-entrypoint.sh:/edge-entrypoint.sh:ro" \
+              -e "GOATFARM_ENVIRONMENT=$2" \
+              -e "GOATFARM_EDGE_PUBLIC_SCHEME=$3" \
+              -e GOATFARM_EDGE_BIND_HOST=127.0.0.1 \
+              -e GOATFARM_EDGE_CONFIG_TEST=true \
+              goatfarm-edge:ci /bin/sh /edge-entrypoint.sh
+          }
+          check_edge_template edge-proxy.dev.conf.template development http
+          check_edge_template edge-proxy.dev.conf.template production https
+          check_edge_template edge-proxy.production.conf.template production https
+      - name: Smoke-test the production edge from the built edge image
+        # ops-03: start the production edge as Compose runs it (the same
+        # flags, template, entrypoint and production settings) on a
+        # user-defined network, so Docker's resolver at 127.0.0.11 answers for
+        # a stub backend and frontend. Ready means the Compose health check
+        # passes inside the edge. Then .github/scripts/edge_smoke.py checks,
+        # through the published port, both upstream routes and the login flood
+        # limit: a burst sharing one rightmost X-Forwarded-For address gets
+        # 429 with Retry-After, and a different rightmost address does not.
+        run: |
+          edge_runtime=(
+            --read-only
+            --tmpfs /var/cache/nginx:size=64m
+            --tmpfs /var/run:size=1m
+            --tmpfs /etc/nginx/conf.d:size=1m
+            --cap-drop ALL
+            --cap-add CHOWN --cap-add SETGID --cap-add SETUID
+            --security-opt no-new-privileges:true
+            --memory 256m --cpus 0.5
+          )
+          network=goatfarm-edge-smoke
+          upstream_conf="${RUNNER_TEMP}/edge-smoke-upstream.conf"
+          cat >"${upstream_conf}" <<'EOF'
+          # Stub upstreams on the ports the edge proxies to: backend 8000, frontend 3000.
+          server {
+              listen 8000;
+              listen 3000;
+              location / {
+                  return 200 "stub upstream\n";
+              }
+          }
+          EOF
+          cleanup_edge_smoke() {
+            docker logs goatfarm-edge-smoke || true
+            docker rm --force goatfarm-edge-smoke goatfarm-edge-smoke-upstream || true
+            docker network rm "${network}" || true
+          }
+          trap cleanup_edge_smoke EXIT
+          docker network create "${network}"
+          docker run --detach --name goatfarm-edge-smoke-upstream \
+            --network "${network}" --network-alias backend --network-alias frontend \
+            -v "${upstream_conf}:/etc/nginx/conf.d/default.conf:ro" \
+            --entrypoint nginx goatfarm-edge:ci -g 'daemon off;'
+          docker run --detach --name goatfarm-edge-smoke \
+            --network "${network}" --publish 127.0.0.1:3080:3000 "${edge_runtime[@]}" \
+            -v "${PWD}/docker/edge-proxy.production.conf.template:/edge-proxy.template:ro" \
+            -v "${PWD}/docker/edge-entrypoint.sh:/edge-entrypoint.sh:ro" \
+            -e GOATFARM_ENVIRONMENT=production \
+            -e GOATFARM_EDGE_PUBLIC_SCHEME=https \
+            -e GOATFARM_EDGE_BIND_HOST=127.0.0.1 \
+            goatfarm-edge:ci /bin/sh /edge-entrypoint.sh
+          edge_smoke_ready() {
+            docker exec goatfarm-edge-smoke-upstream wget -q -O /dev/null http://127.0.0.1:8000/ &&
+              docker exec goatfarm-edge-smoke-upstream wget -q -O /dev/null http://127.0.0.1:3000/ &&
+              docker exec goatfarm-edge-smoke wget -q --spider http://127.0.0.1:3000/edge-healthz
+          }
+          for attempt in $(seq 1 30); do
+            if edge_smoke_ready; then
+              break
+            fi
+            if [ "$attempt" -eq 30 ]; then
+              echo "The production edge or its stub upstream never passed the readiness checks" >&2
+              exit 1
+            fi
+            sleep 1
+          done
+          python3 .github/scripts/edge_smoke.py http://127.0.0.1:3080 --burst 20
       - name: Build backend image
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:

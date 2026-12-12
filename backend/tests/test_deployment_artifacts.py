@@ -49,6 +49,7 @@ from scripts import (
 )
 
 from .conftest import _admin_sql, database_direct_url
+from .nginx_grammar import nginx_map_blocks, nginx_statements
 from .type_helpers import json_object, json_objects, json_string
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -3615,7 +3616,13 @@ def test_production_compose_is_a_standalone_external_tls_topology() -> None:
     assert "default $binary_remote_addr;" in map_block.group(1)
     # Rightmost entry: an optional "everything up to the last comma," prefix
     # before the captured token — never the bare first-capture form.
-    assert "~^(?:.*,)?[ \\t]*(?<client_addr>[^, \\t]+)[ \\t]*$ $client_addr;" in map_block.group(1)
+    # ops-03: the key is quoted. Its character classes hold spaces, and nginx
+    # ends an unquoted argument at a space, so the unquoted entry became five
+    # arguments and nginx refused the whole file (test_every_edge_map_entry_*
+    # below parses it with nginx's own grammar).
+    map_entries = map_block.group(1)
+    assert '"~^(?:.*,)?[ \\t]*(?<client_addr>[^, \\t]+)[ \\t]*$" $client_addr;' in map_entries
+    assert "~^(?:.*,)?[ \\t]*(?<client_addr>[^, \\t]+)[ \\t]*$ $client_addr;" not in template
     assert "map $http_x_forwarded_for $auth_flood_key" in template
     assert "__GOATFARM_EDGE_PUBLIC_SCHEME__" in template
     assert "__GOATFARM_EDGE_MAX_BODY_SIZE__" in template
@@ -4648,6 +4655,14 @@ def test_edge_runtime_csp_is_validated_before_the_template_is_rendered(tmp_path:
     # the operator sets no rate knobs.
     assert "limit_req_zone $auth_flood_key zone=auth_flood:10m rate=5r/s;" in rendered_text
     assert "map $http_x_forwarded_for $auth_flood_key" in rendered_text
+    # ops-03: rendering leaves the quoted flood-key entry byte-for-byte, and
+    # nginx's grammar still reads every map entry as exactly two arguments.
+    assert (
+        '    "~^(?:.*,)?[ \\t]*(?<client_addr>[^, \\t]+)[ \\t]*$" $client_addr;\n' in rendered_text
+    )
+    assert [
+        len(entry) for block in nginx_map_blocks(nginx_statements(rendered_text)) for entry in block
+    ] == [2, 2]
     assert "burst=20 nodelay;" in rendered_text
     assert "proxy_set_header X-Forwarded-Proto http;" in rendered_text
     assert "client_max_body_size 2m;" in rendered_text
@@ -4729,6 +4744,235 @@ def test_edge_runtime_csp_is_validated_before_the_template_is_rendered(tmp_path:
     assert "limit_req_zone $binary_remote_addr zone=auth_flood:10m rate=5r/s;" in local_text
     assert "burst=20 nodelay;" in local_text
     assert "error_page 429 = @auth_flood_rejected;" in local_text
+
+
+# ---------------------------------------------------------------------------
+# ops-03: nginx's own configuration grammar for the edge templates
+# ---------------------------------------------------------------------------
+EDGE_TEMPLATES = ("edge-proxy.dev.conf.template", "edge-proxy.production.conf.template")
+# The production flood key, as nginx hands it to PCRE: quotes removed and
+# backslash-t turned into a real tab (so each class is "space or tab").
+PRODUCTION_FLOOD_KEY_REGEX = "~^(?:.*,)?[ \t]*(?<client_addr>[^, \t]+)[ \t]*$"
+# The entry as it shipped before ops-03: unquoted, so nginx split it.
+UNQUOTED_FLOOD_KEY_ENTRY = "~^(?:.*,)?[ \\t]*(?<client_addr>[^, \\t]+)[ \\t]*$ $client_addr;"
+
+
+def test_nginx_grammar_port_splits_arguments_like_nginx() -> None:
+    """The port behaves like ngx_conf_read_token on the shapes the templates use."""
+    assert nginx_statements("a \"b c\" 'd\te' f\\ g $h ${i}j;\n") == [
+        (["a", "b c", "d\te", "f\\ g", "$h", "${i}j"], ";")
+    ]
+    assert nginx_statements("x {\n  # a ; comment { }\n  y z; }\n") == [
+        (["x"], "{"),
+        (["y", "z"], ";"),
+        ([], "}"),
+    ]
+    # Quoted arguments are unescaped: \t, \r, \n become control characters
+    # and \", \' and \\ lose their backslash; other escapes keep it.
+    assert nginx_statements('return 200 "ok\\n" "a\\"b" "\\d";') == [
+        (["return", "200", "ok\n", 'a"b', "\\d"], ";")
+    ]
+    assert nginx_statements('if ($a = "b") { }') == [
+        (["if", "($a", "=", "b", ")"], "{"),
+        ([], "}"),
+    ]
+    for broken in ('a "b"c;', "a;}}", "a b", "; a;", 'a "b;'):
+        with pytest.raises(ValueError):
+            nginx_map_blocks(nginx_statements(broken))
+    # The entry that shipped before ops-03: nginx reads five arguments, which
+    # ngx_http_map refuses ("invalid number of the map parameters").
+    (entries,) = nginx_map_blocks(nginx_statements(f"map $a $b {{\n{UNQUOTED_FLOOD_KEY_ENTRY}\n}}"))
+    assert entries == [
+        [
+            "~^(?:.*,)?[",
+            "\t]*(?<client_addr>[^,",
+            "\t]+)[",
+            "\t]*$",
+            "$client_addr",
+        ]
+    ]
+
+
+@pytest.mark.parametrize("template_name", EDGE_TEMPLATES)
+def test_every_edge_map_entry_has_exactly_two_nginx_arguments(template_name: str) -> None:
+    """ops-03: ngx_http_map refuses any entry that is not exactly two arguments.
+
+    The production template's flood-key entry was an unquoted regex with
+    spaces in its character classes. nginx split it into five arguments and
+    stopped with "invalid number of the map parameters", so the production
+    edge (the only published listener) restarted in a loop. Parse both
+    templates with nginx's own argument rules.
+    """
+    template = (REPO_ROOT / "docker" / template_name).read_text()
+    statements = nginx_statements(template)
+    blocks = nginx_map_blocks(statements)
+    for block in blocks:
+        for entry in block:
+            assert len(entry) == 2, (template_name, entry)
+    if template_name == "edge-proxy.production.conf.template":
+        assert blocks == [
+            [["default", "$binary_remote_addr"], [PRODUCTION_FLOOD_KEY_REGEX, "$client_addr"]]
+        ]
+        assert ["map", "$http_x_forwarded_for", "$auth_flood_key"] in [
+            args for args, terminator in statements if terminator == "{"
+        ]
+    else:
+        assert blocks == []
+
+
+def test_production_flood_key_regex_selects_the_rightmost_forwarded_address() -> None:
+    """Quoting changes nothing nginx matches: the key is still the rightmost entry.
+
+    The trusted TLS terminator appends the address it saw, so only the
+    rightmost X-Forwarded-For entry is the client's; anything to its left came
+    from the client. A header with no usable entry falls back to the map's
+    default, the socket address.
+    """
+    template = (REPO_ROOT / "docker" / "edge-proxy.production.conf.template").read_text()
+    ((_, (key, value)),) = nginx_map_blocks(nginx_statements(template))
+    assert value == "$client_addr"
+    assert key.startswith("~")
+    # Python spells PCRE's named group (?<name>...) as (?P<name>...).
+    pattern = re.compile(key.removeprefix("~").replace("(?<", "(?P<"))
+    for forwarded_for, client in (
+        ("203.0.113.7", "203.0.113.7"),
+        ("198.51.100.9, 203.0.113.7", "203.0.113.7"),
+        ("198.51.100.9,203.0.113.7", "203.0.113.7"),
+        ("spoofed, 198.51.100.9,\t 203.0.113.7 \t", "203.0.113.7"),
+        ("203.0.113.7, 192.0.2.44", "192.0.2.44"),
+        ("2001:db8::7", "2001:db8::7"),
+    ):
+        match = pattern.match(forwarded_for)
+        assert match is not None, forwarded_for
+        assert match.group("client_addr") == client, forwarded_for
+    assert pattern.match("") is None
+
+
+def _run_edge_entrypoint(
+    tmp_path: Path, template_name: str, **overrides: str
+) -> tuple[subprocess.CompletedProcess[str], Path, list[str] | None]:
+    """Run the real entrypoint against a stand-in nginx that records its arguments."""
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir(exist_ok=True)
+    nginx_argv = tmp_path / "nginx-argv"
+    nginx_argv.unlink(missing_ok=True)
+    _write_executable(
+        fake_bin / "nginx",
+        '#!/bin/sh\nprintf \'%s\\n\' "$@" > "$FAKE_NGINX_ARGV"\nexit "${FAKE_NGINX_STATUS:-0}"\n',
+    )
+    rendered = tmp_path / "default.conf"
+    rendered.unlink(missing_ok=True)
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith(("GOATFARM_", "EDGE_"))
+    }
+    env.update(
+        {
+            "PATH": f"{fake_bin}:{env.get('PATH', '/usr/bin:/bin')}",
+            "FAKE_NGINX_ARGV": str(nginx_argv),
+            "GOATFARM_ENVIRONMENT": "production",
+            "GOATFARM_EDGE_PUBLIC_SCHEME": "https",
+            "GOATFARM_EDGE_BIND_HOST": "127.0.0.1",
+            "EDGE_TEMPLATE_PATH": str(REPO_ROOT / "docker" / template_name),
+            "EDGE_RENDERED_CONFIG_PATH": str(rendered),
+        }
+    )
+    env.update(overrides)
+    result = subprocess.run(
+        ["/bin/sh", str(REPO_ROOT / "docker" / "edge-entrypoint.sh")],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=10,
+    )
+    argv = nginx_argv.read_text().splitlines() if nginx_argv.exists() else None
+    return result, rendered, argv
+
+
+@pytest.mark.parametrize("template_name", EDGE_TEMPLATES)
+def test_edge_config_test_mode_renders_the_template_then_runs_nginx_t(
+    tmp_path: Path, template_name: str
+) -> None:
+    """ops-03: GOATFARM_EDGE_CONFIG_TEST=true hands the rendered file to ``nginx -t``.
+
+    CI uses it to parse each template with the built image's own nginx, under
+    the same entrypoint, rendering and global directives as a real start.
+    """
+    result, rendered, argv = _run_edge_entrypoint(
+        tmp_path, template_name, GOATFARM_EDGE_CONFIG_TEST="true"
+    )
+    assert result.returncode == 0, result.stderr
+    assert argv == ["-t", "-g", "daemon off;"]
+    assert "nginx -t" in result.stderr
+    rendered_text = rendered.read_text()
+    assert "__GOATFARM_EDGE_" not in rendered_text
+    assert "proxy_set_header X-Forwarded-Proto https;" in rendered_text
+
+    # nginx's verdict is the container's exit status.
+    failed, _, failed_argv = _run_edge_entrypoint(
+        tmp_path, template_name, GOATFARM_EDGE_CONFIG_TEST="true", FAKE_NGINX_STATUS="1"
+    )
+    assert failed.returncode == 1
+    assert failed_argv == ["-t", "-g", "daemon off;"]
+
+    # Unset or false: the normal start, unchanged.
+    for overrides in ({}, {"GOATFARM_EDGE_CONFIG_TEST": "false"}):
+        started, started_rendered, started_argv = _run_edge_entrypoint(
+            tmp_path, template_name, **overrides
+        )
+        assert started.returncode == 0, started.stderr
+        assert started_argv == ["-g", "daemon off;"]
+        assert started_rendered.read_text() == rendered_text
+
+    # Anything else is refused before rendering, so a mistyped knob can never
+    # start a serving edge that CI believes is only being tested.
+    for value in ("yes", "1", "TRUE", "true "):
+        refused, refused_rendered, refused_argv = _run_edge_entrypoint(
+            tmp_path, template_name, GOATFARM_EDGE_CONFIG_TEST=value
+        )
+        assert refused.returncode == 2, value
+        assert "GOATFARM_EDGE_CONFIG_TEST must be true or false" in refused.stderr
+        assert refused_argv is None
+        assert not refused_rendered.exists()
+
+
+def test_compose_never_starts_the_edge_in_a_test_only_mode() -> None:
+    """ops-03: the config-test (and validate-only) knobs are CI-only.
+
+    A container started with either one exits instead of serving. Compose
+    passes the edge only the variables its ``environment`` block names and
+    gives it no ``env_file``, so an operator's env file cannot set them either.
+    """
+    for compose_name in ("docker-compose.yml", "docker-compose.production.yml"):
+        text = (REPO_ROOT / compose_name).read_text()
+        edge = yaml.safe_load(text)["services"]["edge"]
+        assert edge["command"] == ["/bin/sh", "/edge-entrypoint.sh"], compose_name
+        assert "env_file" not in edge, compose_name
+        for knob in ("GOATFARM_EDGE_CONFIG_TEST", "GOATFARM_EDGE_VALIDATE_ONLY"):
+            assert knob not in edge["environment"], (compose_name, knob)
+            assert knob not in text, (compose_name, knob)
+
+
+def test_deployment_guide_tells_operators_to_recreate_the_edge_for_the_quoted_map() -> None:
+    """ops-03: the template ships with the checkout, so the image digest does not change.
+
+    A container keeps the template it was created with, so updating the
+    checkout alone leaves a crash-looping edge reading the old file.
+    """
+    runbook = (REPO_ROOT / "docs" / "deployment.md").read_text()
+    upgrade_notes = runbook.split("\n## Upgrade notes\n", 1)[1].split("\n## ", 1)[0]
+    heading = "\n### The production edge starts again (ops-03)\n"
+    assert heading in upgrade_notes
+    note = upgrade_notes.split(heading, 1)[1].split("\n### ", 1)[0]
+    assert "invalid number of the map parameters" in note
+    assert "docker/edge-proxy.production.conf.template" in note
+    assert (
+        "docker compose --env-file /secure/goatfarm.production.env \\\n"
+        "  -f docker-compose.production.yml up -d --no-deps --force-recreate edge"
+    ) in note
+    assert "nginx -t" in note
 
 
 def test_migrations_and_restores_share_the_same_release_writer_lock() -> None:

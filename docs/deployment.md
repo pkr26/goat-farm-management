@@ -716,6 +716,31 @@ repository`). Once the backend runs this release or a later one, put the two lin
 in the env file and `unset GOATFARM_EDGE_IMAGE_REPOSITORY GOATFARM_EDGE_IMAGE_DIGEST`:
 a value left in the shell would keep overriding the file's digest at the next rollout.
 
+### The production edge starts again (ops-03)
+
+Until this release nginx refused the production edge configuration. The auth-flood
+`map` entry in `docker/edge-proxy.production.conf.template` was a regular expression with
+spaces in it and no quotes, so nginx stopped with `invalid number of the map parameters
+in /etc/nginx/conf.d/default.conf:7`. The edge restarted in a loop, and the TLS
+terminator answered 502 to every phone, tablet and browser. The expression is now quoted
+and matches exactly as before: `/api/auth` requests are still limited per client, keyed
+on the rightmost `X-Forwarded-For` address.
+
+The template reaches the edge from this checkout through Compose `configs`, so the edge
+image and its digest do not change. The edge reads the template only when its container
+starts, and `up -d` can keep the existing container when only the template's contents
+change, so after updating the checkout and running the rollout above, recreate the edge
+once:
+
+```bash
+docker compose --env-file /secure/goatfarm.production.env \
+  -f docker-compose.production.yml up -d --no-deps --force-recreate edge
+```
+
+CI now renders both edge templates with the entrypoint and runs `nginx -t` on them in the
+built edge image, then starts the production edge to check its health check and the
+`/api/auth` flood limit.
+
 ## Proxy trust
 
 Run exactly one API process (see [Configuration](configuration.md)) behind a

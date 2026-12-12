@@ -252,6 +252,17 @@ validate_edge_body_size "$edge_max_body_size"
 validate_edge_auth_rate "$edge_auth_rate"
 validate_edge_auth_burst "$edge_auth_burst"
 
+# CI-only (ops-03): GOATFARM_EDGE_CONFIG_TEST=true renders the template as a
+# real start does, then runs `nginx -t` on the result instead of starting
+# nginx, so CI can check each template with the built image's own parser.
+# Compose never sets it; a container started this way exits after the test.
+# Anything but true or false is refused before rendering.
+config_test=${GOATFARM_EDGE_CONFIG_TEST:-false}
+case "$config_test" in
+  true|false) ;;
+  *) fail "GOATFARM_EDGE_CONFIG_TEST must be true or false" ;;
+esac
+
 if [ "$environment" = "production" ] && [ "$public_scheme" != "https" ]; then
   fail "Refusing production edge without an asserted HTTPS terminator (set GOATFARM_EDGE_PUBLIC_SCHEME=https)."
 fi
@@ -287,5 +298,12 @@ sed \
   -e "s|__GOATFARM_EDGE_AUTH_RATE__|$edge_auth_rate|g" \
   -e "s|__GOATFARM_EDGE_AUTH_BURST__|$edge_auth_burst|g" \
   "$template_path" > "$rendered_config_path"
+
+if [ "$config_test" = "true" ]; then
+  echo "edge configuration test: running nginx -t on the rendered configuration; nginx will not start" >&2
+  # The same global directives as a real start, so nginx tests exactly what
+  # it would load; its verdict is the container's exit status.
+  exec nginx -t -g 'daemon off;'
+fi
 
 exec nginx -g 'daemon off;'
