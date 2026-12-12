@@ -25,7 +25,7 @@ from sqlalchemy.orm import selectinload
 
 from .. import metrics
 from ..audit import note_transient_security_signal, security_event
-from ..core.config import get_settings
+from ..core.config import Settings, get_settings
 from ..deps import (
     INVALID_ACCESS_TOKEN_SCOPE,
     INVALID_LOGOUT_REFRESH_TOKEN_SCOPE,
@@ -56,10 +56,12 @@ from ..models import (
 from ..models.idempotency import CREATE_FARM_IDEMPOTENCY_OPERATION
 from ..ratelimit import SlidingWindowRateLimiter, auth_limiter
 from ..schemas.auth import (
+    WORKER_PIN_MAX_LENGTH,
     AccountDeleteIn,
     AccountExportOut,
     AccountIdentityExport,
     ChangePasswordIn,
+    DeploymentCapabilitiesOut,
     FarmCreateIn,
     FarmOut,
     FarmOwnershipTransferIn,
@@ -88,6 +90,7 @@ from ..schemas.common import (
     MAX_INT32_ID,
     OWNER_DELETE_BLOCKED_REASON,
     SECOND_FACTOR_REQUIRED_REASON,
+    FeatureDisabledHTTPException,
     ReasonedHTTPException,
     lifecycle_conflict,
     stale_state_conflict,
@@ -128,6 +131,7 @@ from ..security import (
 )
 from ..seed import seed_new_farm
 from ..services.idempotency import RequiredIdempotencyKey, execute_idempotent
+from ..services.notifications.providers import sms_alerts_configured
 from ..utils import utcnow
 
 router = APIRouter(prefix="/api/auth", tags=["auth"], responses=COMMON_ERROR_RESPONSES)
@@ -1107,8 +1111,11 @@ async def worker_roster(
         # GOATFARM_WORKER_ROSTER_ENABLED=false: deployments with no shared
         # tablets close the enumeration oracle (README, worker tablet app).
         # Kept out of the docstring so the OpenAPI snapshot — and the orval
-        # client regeneration-locked to it — stays byte-identical.
-        raise HTTPException(status_code=404, detail="Worker roster is disabled.")
+        # client regeneration-locked to it — stays byte-identical. The 404
+        # carries code FEATURE_DISABLED (ui-bug-09), the same for every farm
+        # id, so a pinned tablet says sign-in is off on this server instead of
+        # "check your connection"; it is still no oracle.
+        raise FeatureDisabledHTTPException(detail="Worker roster is disabled.")
     if s.auth_rate_limit_enabled and auth_limiter.is_blocked(
         WORKER_ROSTER_SCOPE,
         _client_key(request),
@@ -2297,6 +2304,22 @@ async def delete_account(
         reservation.release_when_idle()
 
 
+def deployment_capabilities(settings: Settings) -> DeploymentCapabilitiesOut:
+    """This server's switched-off features and tablet PIN length (ui-bug-09).
+
+    Deployment-wide, so every farm and caller reads the same answer; the app
+    hides Photo screening, the Team page's SMS controls and tablet setup when
+    the server has them off, and checks PINs at the server's length.
+    """
+    return DeploymentCapabilitiesOut(
+        screening=settings.screening_enabled,
+        sms=sms_alerts_configured(settings),
+        worker_roster=settings.worker_roster_enabled,
+        worker_pin_min_length=settings.worker_pin_min_length,
+        worker_pin_max_length=WORKER_PIN_MAX_LENGTH,
+    )
+
+
 @router.get("/permissions")
 async def permissions(
     request: Request,
@@ -2309,6 +2332,7 @@ async def permissions(
         is_owner=farm.owner_id == user.id
         and getattr(request.state, "authenticated_scope", SessionScope()).origin != "PIN",
         permissions=sorted(perms),
+        capabilities=deployment_capabilities(get_settings()),
     )
 
 

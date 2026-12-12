@@ -8,7 +8,8 @@
  *    specific cause — a medicine withdrawal and its last day, a movement
  *    restriction, a batch quarantine and its release date, a pregnancy-pen
  *    move without a pregnancy, an illegal pen move and the pens allowed, a
- *    ready-mix shortage and its kg, an owner's blocked account deletion. The
+ *    ready-mix shortage and its kg, an owner's blocked account deletion, a
+ *    tablet PIN shorter than the server's minimum and the lengths it takes. The
  *    sentence is the catalog's, with dates through the farm date formatter,
  *    pens through enumLabel and recipes through the caller's recipe label.
  * 2. The historically pinned byte-exact English phrases and the pinned
@@ -30,7 +31,9 @@
 import { enumLabel } from "@/lib/enum-labels";
 import { formatDate } from "@/lib/format";
 import type { TFn } from "@/lib/i18n";
+import { WORKER_PIN_MAX_LENGTH } from "@/lib/capabilities";
 import { formatPersistedKg } from "@/lib/persisted-numbers";
+import { pinLengthMessage } from "@/lib/worker-pin";
 
 /** A refusal's parameters, as api-client's ApiError keeps them. */
 export type ServerErrorParams = Readonly<Record<string, string | number | readonly string[]>>;
@@ -64,6 +67,18 @@ function textParam(params: ServerErrorParams | null | undefined, name: string): 
 function kgParam(params: ServerErrorParams | null | undefined, name: string): number | null {
   const value = params?.[name];
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+/** A PIN length parameter (a whole number of digits up to the longest PIN
+ *  any server takes), or null. */
+function pinLengthParam(params: ServerErrorParams | null | undefined, name: string): number | null {
+  const value = params?.[name];
+  return typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 1 &&
+    value <= WORKER_PIN_MAX_LENGTH
+    ? value
+    : null;
 }
 
 function listParam(
@@ -132,6 +147,13 @@ function reasonSentence(t: TFn, context: ServerErrorContext): string | null {
     // transfer sent without its authenticator (or recovery) code.
     case "SECOND_FACTOR_REQUIRED":
       return t("serverErrors.stepUpCodeRequired");
+    // ui-bug-09: a tablet PIN shorter than the server's minimum (a new
+    // worker or a PIN reset), answered with the length the server takes.
+    case "PIN_LENGTH": {
+      const min = pinLengthParam(params, "min");
+      const max = pinLengthParam(params, "max");
+      return min === null || max === null || min > max ? null : pinLengthMessage(t, { min, max });
+    }
     default:
       return null;
   }

@@ -13,7 +13,7 @@ import { HttpResponse, http } from "msw";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getTeamPageApiTeamGetQueryKey } from "@/api/generated/endpoints";
-import { permissionsHandler, server, TEST_USER } from "@/test/msw-server";
+import { capabilitiesHandler, permissionsHandler, server, TEST_USER } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
 
 import TeamPage from "./page";
@@ -590,6 +590,8 @@ describe("TeamPage add-worker dialog", () => {
   });
 
   it("generates a twelve-digit PIN draft and clears it when switching credential method", async () => {
+    // ui-bug-09: Generate makes the server's minimum; twelve is production's.
+    server.use(capabilitiesHandler({ worker_pin_min_length: 12, worker_pin_max_length: 12 }));
     const { user, dialog } = await openDialog();
     await user.click(within(dialog).getByRole("radio", { name: "Tablet PIN" }));
     await user.click(within(dialog).getByRole("button", { name: "Generate a 12-digit PIN" }));

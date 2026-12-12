@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .auth import MAX_EMAIL_LENGTH, EmailMixin, PasswordString
+from .auth import MAX_EMAIL_LENGTH, WORKER_PIN_MAX_LENGTH, EmailMixin, PasswordString
 from .common import BoundedId, PostgresText, StrictBool, StrictInputModel, StrictInt
 
 
@@ -19,13 +19,15 @@ class WorkerCreateIn(EmailMixin):
     # Optional worker-tablet quick sign-in PIN. Digits only — the tablet renders a numeric pad. The
     # deployment's min length (4 dev / 12 production) is enforced by the handler so the wire schema
     # stays environment-independent.
-    pin: str | None = Field(default=None, min_length=4, max_length=12, pattern=r"^[0-9]+$")
+    pin: str | None = Field(
+        default=None, min_length=4, max_length=WORKER_PIN_MAX_LENGTH, pattern=r"^[0-9]+$"
+    )
 
 
 class WorkerPinResetIn(StrictInputModel):
     """Owner-managed rotation of one membership's tablet PIN."""
 
-    pin: str = Field(min_length=4, max_length=12, pattern=r"^[0-9]+$")
+    pin: str = Field(min_length=4, max_length=WORKER_PIN_MAX_LENGTH, pattern=r"^[0-9]+$")
 
 
 class RoleChangeIn(StrictInputModel):

@@ -104,6 +104,7 @@ export * from './dayRecordFeedPreparedKgByRecipe';
 export * from './dayRecordFeedUnusedKgByRecipe';
 export * from './deletePlanApiPlannerPlansPlanIdDeleteParams';
 export * from './deleteScenarioApiSimulationScenariosScenarioIdDeleteParams';
+export * from './deploymentCapabilitiesOut';
 export * from './dispenseIn';
 export * from './dispenseInBucket';
 export * from './dispenseInShift';

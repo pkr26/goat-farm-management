@@ -46,9 +46,12 @@ from ..permissions import (
     normalise_manager_description,
 )
 from ..ratelimit import auth_limiter
+from ..schemas.auth import WORKER_PIN_MAX_LENGTH
 from ..schemas.common import (
     COMMON_ERROR_RESPONSES,
     MAX_INT32_ID,
+    PIN_LENGTH_REASON,
+    ReasonedHTTPException,
     lifecycle_conflict,
     stale_state_conflict,
     standing_quota,
@@ -253,12 +256,18 @@ def _team_password_rate_error(actor_id: int) -> HTTPException:
 
 
 def _validate_worker_pin(pin: str) -> None:
-    """Deployment-configured minimum length; digits/shape are schema-level."""
+    """Deployment-configured minimum length; digits/shape are schema-level.
+
+    The English detail is unchanged; reason PIN_LENGTH and {min, max} let the
+    Team page say the accepted length in the owner's language (ui-bug-09).
+    """
     minimum = get_settings().worker_pin_min_length
     if len(pin) < minimum:
-        raise HTTPException(
-            status_code=400,
+        raise ReasonedHTTPException(
+            400,
             detail=f"A worker PIN must be at least {minimum} digits on this deployment",
+            reason=PIN_LENGTH_REASON,
+            params={"min": minimum, "max": WORKER_PIN_MAX_LENGTH},
         )
 
 

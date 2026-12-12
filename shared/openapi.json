@@ -28546,6 +28546,44 @@
         ],
         "title": "DayRecord"
       },
+      "DeploymentCapabilitiesOut": {
+        "properties": {
+          "screening": {
+            "type": "boolean",
+            "title": "Screening"
+          },
+          "sms": {
+            "type": "boolean",
+            "title": "Sms"
+          },
+          "worker_roster": {
+            "type": "boolean",
+            "title": "Worker Roster"
+          },
+          "worker_pin_min_length": {
+            "type": "integer",
+            "maximum": 12.0,
+            "minimum": 4.0,
+            "title": "Worker Pin Min Length"
+          },
+          "worker_pin_max_length": {
+            "type": "integer",
+            "maximum": 12.0,
+            "minimum": 4.0,
+            "title": "Worker Pin Max Length"
+          }
+        },
+        "type": "object",
+        "required": [
+          "screening",
+          "sms",
+          "worker_roster",
+          "worker_pin_min_length",
+          "worker_pin_max_length"
+        ],
+        "title": "DeploymentCapabilitiesOut",
+        "description": "What this server has switched on, the same for every farm and caller (ui-bug-09).\n\nThe app hides a feature this server has off instead of offering it and failing:\n``screening`` is Photo screening, ``sms`` is SMS alerts (notifications are on and\ntheir provider can send), ``worker_roster`` is the shared tablet's tap-your-name\nsign-in. A tablet PIN takes ``worker_pin_min_length`` to ``worker_pin_max_length``\ndigits; production's minimum is 12."
+      },
       "DispenseIn": {
         "properties": {
           "bucket": {
@@ -28715,7 +28753,7 @@
           "detail"
         ],
         "title": "ErrorOut",
-        "description": "Documented shape of every raised-error response ({\"detail\": ...}).\n\n``code`` is present on the four status-derived classes above and on the\ncoded 409 families (LIFECYCLE_CONFLICT / STANDING_QUOTA_CONFLICT /\nSTALE_STATE_CONFLICT \u2014 absent otherwise) so localized clients never have\nto parse ``detail`` prose. ``reason`` and ``params`` (frontend-02) are\npresent only on the refusals that name a specific, known cause; clients\nthat do not know a reason fall back to ``code`` and ``detail``."
+        "description": "Documented shape of every raised-error response ({\"detail\": ...}).\n\n``code`` is present on the four status-derived classes above, on the\ncoded 409 families (LIFECYCLE_CONFLICT / STANDING_QUOTA_CONFLICT /\nSTALE_STATE_CONFLICT) and on the 404 of a feature this server has switched\noff (FEATURE_DISABLED) \u2014 absent otherwise \u2014 so localized clients never have\nto parse ``detail`` prose. ``reason`` and ``params`` (frontend-02) are\npresent only on the refusals that name a specific, known cause; clients\nthat do not know a reason fall back to ``code`` and ``detail``."
       },
       "EtDoseOut": {
         "properties": {
@@ -35485,15 +35523,19 @@
             },
             "type": "array",
             "title": "Permissions"
+          },
+          "capabilities": {
+            "$ref": "#/components/schemas/DeploymentCapabilitiesOut"
           }
         },
         "type": "object",
         "required": [
           "is_owner",
-          "permissions"
+          "permissions",
+          "capabilities"
         ],
         "title": "PermissionsOut",
-        "description": "Effective permission set for the current user on the X-Farm-Id farm."
+        "description": "Effective permission set for the current user on the X-Farm-Id farm,\nwith this server's switched-off features and tablet PIN length."
       },
       "PlanEvaluation": {
         "properties": {

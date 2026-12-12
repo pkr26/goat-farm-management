@@ -45,7 +45,11 @@ to specialist and cross-check calls. Results are review flags for the veterinary
   flags for a vet check, not diagnoses.
 - **Off by default** (`GOATFARM_SCREENING_ENABLED=false` boots everything as
   configured); enabling with incomplete S3/provider credentials fails startup. All
-  settings: [backend/.env.example](../backend/.env.example).
+  settings: [backend/.env.example](../backend/.env.example). With it off the app hides
+  the Photo screening menu item, the owner console's screening-flags column and the
+  screening SMS alert class, and a direct visit to `/screening` says the feature is not
+  set up on this server (`capabilities.screening` in `GET /api/auth/permissions`,
+  ui-bug-09).
 
 The three audit tables (`screening_images`, `screening_runs`, `screening_findings`)
 record provider, model, prompt version and confidence per call — the corpus later

@@ -558,6 +558,18 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   // three times within the hour. Before te-fu-03's block, whose place at the
   // end of this list its own test pins.
   "serverErrors.totpActivationLimited",
+  // ui-bug-09: what a server with Photo screening, SMS or tablet sign-in off
+  // says instead, the tablet's empty name list, and the Team page's PIN
+  // lines at the server's length. Before te-fu-03's block, whose place at
+  // the end of this list its own test pins.
+  "screening.notAvailable",
+  "team.sms.notAvailable",
+  "worker.roster.disabled",
+  "worker.roster.empty",
+  "team.pin.validation",
+  "team.pin.validationExact",
+  "team.pin.help",
+  "team.pin.generate",
   // te-fu-03: the SMS alert class for the kidding watch (a fourth name for
   // it), the range line under every paged list, the purchase review's finance
   // line, and the duty board's verify tab and button, whose word the cleaning
@@ -810,6 +822,13 @@ const NEW_SECURITY_01 =
 const NEW_SECURITY_05 =
   "New in security-05 (turning two-factor on and making new recovery codes are limited to three " +
   "times an hour); no native speaker has read it.";
+
+const NEW_UI_BUG_09 =
+  "New in ui-bug-09 (what this server has switched off is hidden, and tablet PINs are checked " +
+  "at the server's length); no native speaker has read it.";
+const CHANGED_UI_BUG_09 =
+  "Changed in ui-bug-09 (tablet PINs at the server's length: 12 digits in production); no " +
+  "native speaker has read it.";
 
 const NEW_UI_BUG_01 =
   "New in ui-bug-01 (the owner's one-time Team-page notice after the Farm Manager lost Plan " +
@@ -3009,6 +3028,77 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       "follow totp.enable ('రెండు-దశల ధృవీకరణ ప్రారంభించండి') and totp.recoveryRegenerate " +
       "('రికవరీ కోడ్‌లను తిరిగి సృష్టించండి'). It must read as 'wait an hour, then it works', " +
       "never as 'your code was wrong' or 'two-factor is broken'.",
+  },
+  {
+    key: "screening.notAvailable",
+    watch: "ఏర్పాటు చేయలేదు",
+    note:
+      `${NEW_UI_BUG_09} Shown in place of the Photo screening page (nav.screening, 'ఫోటో ` +
+      "స్క్రీనింగ్') on a server where the feature is off. The owner must take from it 'this " +
+      "server does not have it', never 'something failed, try again' or 'you must set it up " +
+      "now'. 'సర్వర్' follows worker.loadFailed.server.",
+  },
+  {
+    key: "team.sms.notAvailable",
+    watch: "SMS హెచ్చరికలు ఆన్ చేయలేదు",
+    note:
+      `${NEW_UI_BUG_09} One line on the Team page in place of every worker's SMS settings ` +
+      "(team.notifications.action, 'నోటిఫికేషన్లు') on a server that sends no SMS. " +
+      "'హెచ్చరికలు' follows team.notifications.classesTitle and 'ఆన్' follows " +
+      "team.notifications.classesHint. It must read as 'this server sends no SMS', never as " +
+      "'the phone number is wrong'.",
+  },
+  {
+    key: "worker.roster.disabled",
+    watch: "టాబ్లెట్ సైన్-ఇన్ ఆఫ్‌లో ఉంది",
+    note:
+      `${NEW_UI_BUG_09} The shared tablet's first screen, and the tablet-setup screen ` +
+      "(worker.setup.title), on a server with tablet sign-in off. The crew must take from it " +
+      "'nothing to fix here, tell the manager', never 'check the net' or 'try again'. " +
+      "'సైన్-ఇన్' is hyphenated as a noun, as in account.password.toastRevoked; the setup " +
+      "screens use 'సైన్ ఇన్' as a verb (worker.setup.description): the reviewer picks one " +
+      "spelling. 'మేనేజర్‌ను అడగండి' follows worker.moreDutiesAtLeast_one.",
+  },
+  {
+    key: "worker.roster.empty",
+    watch: "బృందం పేజీలో",
+    note:
+      `${NEW_UI_BUG_09} The tablet's name list when nobody on this farm has a tablet PIN yet; ` +
+      "it used to say 'ఈ టాబ్లెట్‌లో ఫారం లేదు' (worker.needFarm.title). The page is named " +
+      "with the menu's own word (nav.team, 'బృందం'), not the draft's 'టీమ్'. 'పిన్‌లు " +
+      "పెట్టవచ్చు' follows team.pin.set ('టాబ్లెట్ పిన్ పెట్టు').",
+  },
+  {
+    key: "team.pin.validation",
+    watch: "{min}–{max} అంకెలు వాడండి",
+    note:
+      `${CHANGED_UI_BUG_09} Under the PIN field, and as its error, when this server takes a ` +
+      "range of lengths ({min} and {max} are numbers, for example 4–12). 'వాడండి', the verb " +
+      "the earlier team.pin.help used, replaces 'ఉపయోగించండి'.",
+  },
+  {
+    key: "team.pin.validationExact",
+    watch: "సరిగ్గా {n} అంకెలు ఉండాలి",
+    note:
+      `${NEW_UI_BUG_09} The same line when this server takes one length only (12 in ` +
+      "production). It must read as 'exactly 12: not fewer, not more'.",
+  },
+  {
+    key: "team.pin.help",
+    watch: "సేవ్ చేసిన తర్వాత మళ్లీ చూపించబడదు",
+    note:
+      `${CHANGED_UI_BUG_09} Its two length sentences ('4–12 అంకెలను వాడండి…' and '…12 ` +
+      "అంకెలుంటాయి') are gone: the field's own line (team.pin.validation, " +
+      "team.pin.validationExact) now says the server's length. 'పిన్‌ను' now names what the " +
+      "second sentence shares, since the removed sentence no longer comes before it; the rest " +
+      "is unchanged.",
+  },
+  {
+    key: "team.pin.generate",
+    watch: "{n} అంకెల పిన్ సృష్టించు",
+    note:
+      `${CHANGED_UI_BUG_09} The button now says the server's length ({n}: 12 in production, ` +
+      "fewer on a test server) instead of a fixed 12.",
   },
 ];
 

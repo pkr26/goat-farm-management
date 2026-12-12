@@ -3,6 +3,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { UNKNOWN_CAPABILITIES } from "@/lib/capabilities";
 import type { PermissionsState } from "@/lib/use-permissions";
 
 import { PermissionGate } from "./permission-gate";
@@ -16,6 +17,7 @@ const deniedPerms = (loading: boolean): PermissionsState => ({
   refetch: vi.fn(),
   isOwner: false,
   can: () => false,
+  capabilities: UNKNOWN_CAPABILITIES,
 });
 
 describe("PermissionGate — contracts", () => {

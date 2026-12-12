@@ -4,11 +4,14 @@
  * Goat Farm Management API
  * OpenAPI spec version: 2.0.0
  */
+import type { DeploymentCapabilitiesOut } from './deploymentCapabilitiesOut';
 
 /**
- * Effective permission set for the current user on the X-Farm-Id farm.
+ * Effective permission set for the current user on the X-Farm-Id farm,
+ * with this server's switched-off features and tablet PIN length.
  */
 export interface PermissionsOut {
   is_owner: boolean;
   permissions: string[];
+  capabilities: DeploymentCapabilitiesOut;
 }

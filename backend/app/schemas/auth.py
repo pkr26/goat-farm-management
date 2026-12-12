@@ -11,6 +11,10 @@ from .common import MAX_INT32_ID, PostgresText, StrictInputModel
 
 MAX_EMAIL_LENGTH = 254
 MAX_PASSWORD_BYTES = 128
+# The longest tablet PIN any deployment accepts (the wire schemas below and in
+# schemas.team). The shortest is the deployment's GOATFARM_WORKER_PIN_MIN_LENGTH
+# (4 in development, 12 in production), enforced by the team handlers.
+WORKER_PIN_MAX_LENGTH = 12
 
 
 def _password_bounded_bytes(value: str) -> str:
@@ -135,7 +139,7 @@ class WorkerLoginIn(StrictInputModel):
 
     farm_id: int = Field(ge=1, le=MAX_INT32_ID)
     membership_id: int = Field(ge=1, le=MAX_INT32_ID)
-    pin: str = Field(min_length=4, max_length=12, pattern=r"^[0-9]+$")
+    pin: str = Field(min_length=4, max_length=WORKER_PIN_MAX_LENGTH, pattern=r"^[0-9]+$")
 
 
 class WorkerRosterEntryOut(BaseModel):
@@ -285,8 +289,27 @@ class FarmCreateIn(StrictInputModel):
         return value
 
 
+class DeploymentCapabilitiesOut(BaseModel):
+    """What this server has switched on, the same for every farm and caller (ui-bug-09).
+
+    The app hides a feature this server has off instead of offering it and failing:
+    ``screening`` is Photo screening, ``sms`` is SMS alerts (notifications are on and
+    their provider can send), ``worker_roster`` is the shared tablet's tap-your-name
+    sign-in. A tablet PIN takes ``worker_pin_min_length`` to ``worker_pin_max_length``
+    digits; production's minimum is 12.
+    """
+
+    screening: bool
+    sms: bool
+    worker_roster: bool
+    worker_pin_min_length: int = Field(ge=4, le=WORKER_PIN_MAX_LENGTH)
+    worker_pin_max_length: int = Field(ge=4, le=WORKER_PIN_MAX_LENGTH)
+
+
 class PermissionsOut(BaseModel):
-    """Effective permission set for the current user on the X-Farm-Id farm."""
+    """Effective permission set for the current user on the X-Farm-Id farm,
+    with this server's switched-off features and tablet PIN length."""
 
     is_owner: bool
     permissions: list[str]  # sorted permission codes; ALL of them when is_owner
+    capabilities: DeploymentCapabilitiesOut

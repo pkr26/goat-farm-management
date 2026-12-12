@@ -127,6 +127,24 @@ class Msg91Provider:
             ) from exc
 
 
+def sms_alerts_configured(settings: Settings) -> bool:
+    """Whether this deployment sends the owner's SMS alert classes (ui-bug-09).
+
+    Notifications must be on and their provider buildable: msg91 needs its auth
+    key (build_notification_provider below refuses it otherwise, so nothing
+    would ever send), while the console provider is development's stand-in and
+    always builds. Production's settings validator already refuses
+    notifications without msg91 and its key, so there this is the flag itself.
+    The app shows the Team page's phone, alert-class and verified controls
+    only when this is true.
+    """
+    if not settings.notifications_enabled:
+        return False
+    if settings.notifications_provider == "msg91":
+        return _has_nonblank_secret(settings.msg91_auth_key)
+    return True
+
+
 def build_notification_provider(settings: Settings) -> NotificationProvider:
     if settings.notifications_provider == "msg91":
         auth_key = settings.msg91_auth_key

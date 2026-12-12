@@ -1696,6 +1696,8 @@ const en = {
   "screening.empty.title": "No screened photos yet",
   "screening.empty.description":
     "Upload daily photos to the farm bucket (raw/<farm>/<date>/); screened photos appear here.",
+  // ui-bug-09: a direct visit when this server has Photo screening off.
+  "screening.notAvailable": "Photo screening is not set up on this server.",
   "screening.table.photo": "Photo",
   "screening.table.status": "Status",
   "screening.table.date": "Captured",
@@ -1906,6 +1908,10 @@ const en = {
     "No connection — the PIN never reached the server. Check the network and try again.",
   "worker.login.loadFailed": "Could not load the worker list. Check your connection.",
   "worker.login.retry": "Retry",
+  // ui-bug-09: the tablet's roster switched off on the server, and a roster
+  // with nobody on it yet.
+  "worker.roster.disabled": "Tablet sign-in is off on this server. Ask the manager.",
+  "worker.roster.empty": "No workers have a tablet PIN yet — a manager can set PINs on the Team page.",
   "worker.needFarm.title": "No farm on this tablet",
   "worker.needFarm.description": "A manager must set this tablet's farm once from the farm picker.",
   "worker.setup.title": "Set up this tablet",
@@ -2101,6 +2107,9 @@ const en = {
   "team.notifications.saving": "Saving…",
   "team.notifications.retrySave": "Retry save",
   "team.notifications.savedToast": "Notification settings saved.",
+  // ui-bug-09: the Team page's one line in place of every SMS control when
+  // this server sends no SMS.
+  "team.sms.notAvailable": "SMS alerts are not switched on for this server.",
 
   // ---------- dashboard page (playbook ITEM 5.1) ----------
   // Every string the dashboard renders besides the advisory above; the
@@ -4250,9 +4259,12 @@ const en = {
   "team.pin.passwordMode": "Web password",
   "team.pin.pinMode": "Tablet PIN",
   "team.pin.label": "Worker PIN",
-  "team.pin.validation": "Use 4–12 digits for the PIN",
-  "team.pin.help": "PIN workers sign in on the shared tablet with their farm and name. Use 4–12 digits; this deployment may require a longer PIN. A generated PIN has 12 digits. Share it privately with the worker; it is never shown again after saving.",
-  "team.pin.generate": "Generate a 12-digit PIN",
+  // ui-bug-09: the PIN lengths this server accepts, under the PIN field and
+  // in its error; one sentence for a range, another for a single length.
+  "team.pin.validation": "Use {min}–{max} digits for the PIN",
+  "team.pin.validationExact": "The PIN must be exactly {n} digits",
+  "team.pin.help": "PIN workers sign in on the shared tablet with their farm and name. Share the PIN privately with the worker; it is never shown again after saving.",
+  "team.pin.generate": "Generate a {n}-digit PIN",
   "team.pin.set": "Set tablet PIN",
   "team.pin.reset": "Reset tablet PIN",
   "team.pin.title": "Tablet PIN for {name}",

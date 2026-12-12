@@ -532,7 +532,12 @@ than 72 hours require review and are never silently expired. PIN model:
   (force-rotated via the must-change fence) or a tablet PIN — never both; a PIN-only
   worker's web password is an unguessable random hash, so the web login door stays shut.
   Production requires the full 12-digit PIN length; shorter legacy PINs are rejected at
-  sign-in until an owner rotates them.
+  sign-in until an owner rotates them. The Team page's Add-worker and PIN dialogs read the
+  server's length from `GET /api/auth/permissions` (`capabilities`, ui-bug-09): they state
+  it under the field, refuse a PIN outside it before sending, and generate exactly the
+  minimum (12 digits in production). A PIN the server still refuses as too short answers
+  400 with its English detail unchanged plus `reason: PIN_LENGTH` and
+  `params: {min, max}`, which the page shows in the owner's language.
 - A PIN never bypasses the second factor (TOTP-active accounts get 403) and never admits
   an owner (owners hold no membership). Login-grade throttling: per (IP, farm,
   membership) plus a farm-wide spray scope at 10×.
@@ -542,9 +547,13 @@ than 72 hours require review and are never silently expired. PIN model:
   worker provisioned without a name is listed as "Worker \<membership_id\>"),
   hard-throttled per IP (30/5 min). The roster is off by default:
   `GOATFARM_WORKER_ROSTER_ENABLED=false` makes the endpoint answer 404 before any roster
-  row is read. A provisioned shared tablet deployment must explicitly opt in with
-  `true`. The tablet sign-in flow depends on the roster (its tap-to-sign-in screen has
-  no manual id entry).
+  row is read, with `code: FEATURE_DISABLED` for every farm id (ui-bug-09). A provisioned
+  shared tablet deployment must explicitly opt in with `true`. The tablet sign-in flow
+  depends on the roster (its tap-to-sign-in screen has no manual id entry), so with it off
+  "Set up this tablet" stops before pinning a farm and a pinned tablet says "Tablet sign-in
+  is off on this server. Ask the manager." instead of a connection error. A roster with
+  nobody on it yet says "No workers have a tablet PIN yet — a manager can set PINs on the
+  Team page."
 - Shared-device discipline: "End shift" removes credentials, views and the active cached
   shift while preserving unresolved actor/farm-scoped actions. They are visible and
   replayable only after the original worker signs in to the same farm. A fresh live

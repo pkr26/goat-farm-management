@@ -86,7 +86,11 @@ owners hold every permission; workers get a role's permission bundle (presets: F
 Manager, Animal Mover, Veterinarian, Procurement Officer, Feeder, Cleaner, Cleaner
 Manager, Accountant, Auditor — all editable, plus custom roles). `GET
 /api/auth/permissions` returns the caller's effective set for the active farm; the nav
-and buttons mirror it.
+and buttons mirror it. The same answer carries `capabilities`, which is the same for
+every farm and caller: what this server has switched off (`screening`, `sms`,
+`worker_roster`) and its tablet PIN length (`worker_pin_min_length`,
+`worker_pin_max_length`). The app hides a feature the server has off instead of
+offering it and failing (ui-bug-09); see [Configuration](configuration.md#features-the-app-reads-from-the-server).
 
 Generated duties route to a preset role by category (`TASK_CATEGORY_ROLE_MAP` in
 `backend/app/permissions.py`). Two maps beside it are the function-level authorization

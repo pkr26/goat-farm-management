@@ -9,7 +9,7 @@
  * machinery is shared.
  */
 
-import { ClipboardList, Delete, Fingerprint } from "lucide-react";
+import { ClipboardList, Delete, Fingerprint, Lock } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "@/lib/toast";
@@ -36,7 +36,9 @@ import {
   settlePendingRevocation,
 } from "@/lib/api-client";
 import { failedSessionEstablishmentEpoch, useAuth, type FarmEntry } from "@/lib/auth-context";
+import { isFeatureDisabledError } from "@/lib/capabilities";
 import { useT } from "@/lib/i18n";
+import { useCapabilities } from "@/lib/use-capabilities";
 import { safeStorage } from "@/lib/safe-storage";
 import { readOfflineShift } from "@/lib/worker-offline-shift";
 import { mapServerError } from "@/lib/server-error-phrases";
@@ -74,6 +76,15 @@ export default function WorkerLoginPage() {
   const setupSession = useRef<{ epoch: number; accessToken: string } | null>(null);
   const establishingPinSession = useRef<{ epoch: number; accessToken: string } | null>(null);
   const [unpinOpen, setUnpinOpen] = useState(false);
+  // ui-bug-09: the server's switched-off roster, read while the setup
+  // manager is signed in. With it off a pinned tablet could never offer a
+  // name to tap, so the setup stops before pinning (pinFarm).
+  const capabilities = useCapabilities({ enabled: setupStep === "choose-farm" });
+  const setupRosterOff = capabilities.known && !capabilities.workerRoster;
+  // The session epoch of the setup the farm choice belongs to. A tap pins
+  // only while it is still the current session (pinFarm), so only then does
+  // the choice wait for the server's answer before it offers a farm.
+  const [setupEpoch, setSetupEpoch] = useState<number | null>(null);
 
   // Back, unpin and unmount all abandon the same authority-establishing
   // attempt. Cancellation must also cover signIn's pending farm discovery:
@@ -271,7 +282,10 @@ export default function WorkerLoginPage() {
       expectedEpoch = authSessionEpochValue();
       setupSession.current = { epoch: expectedEpoch, accessToken: body.access_token };
       await establishing;
-      if (isCurrent()) setSetupStep("choose-farm");
+      if (isCurrent()) {
+        setSetupEpoch(expectedEpoch);
+        setSetupStep("choose-farm");
+      }
     } catch (error) {
       const failedEpoch = failedSessionEstablishmentEpoch(error);
       if (attemptGeneration.current === attempt && !controller.signal.aborted && failedEpoch === authSessionEpochValue()) {
@@ -318,7 +332,7 @@ export default function WorkerLoginPage() {
       expectedEpoch = authSessionEpochValue();
       setupSession.current = { epoch: expectedEpoch, accessToken: body.access_token };
       await establishing;
-      if (isCurrent()) { setMfaToken(null); setSetupStep("choose-farm"); }
+      if (isCurrent()) { setMfaToken(null); setSetupEpoch(expectedEpoch); setSetupStep("choose-farm"); }
     } catch (error) {
       const failedEpoch = failedSessionEstablishmentEpoch(error);
       if (attemptGeneration.current === attempt && !controller.signal.aborted && failedEpoch === authSessionEpochValue()) {
@@ -346,6 +360,9 @@ export default function WorkerLoginPage() {
       setBusy(false);
       return;
     }
+    // The choose-farm step offers no farm while the roster is off; this keeps
+    // a stray tap from pinning a tablet nobody could sign in on.
+    if (setupRosterOff) return;
     if (!writeTabletFarmId(farm.id)) { setError(t("worker.setup.failed")); return; }
     setTabletFarmId(farm.id);
     setSetupStep(null);
@@ -406,10 +423,29 @@ export default function WorkerLoginPage() {
 
   if (tabletFarmId === null) {
     if (setupStep === "choose-farm") {
+      // The read starts once the setup sign-in has selected a farm; without
+      // one it cannot run, and the farms are offered as before (a pinned
+      // tablet still says when the roster is off). Once another sign-in has
+      // replaced the setup's session no tap here can pin (pinFarm abandons
+      // the setup), so its farms stay while that session's read is on its
+      // way, as they did before ui-bug-09. Same epoch test as pinFarm.
+      const setupSessionCurrent = setupEpoch === authSessionEpochValue();
+      const checkingRoster =
+        setupSessionCurrent && !capabilities.known && capabilities.loading && farmId !== null;
       return (
         <div className="mx-auto max-w-xl space-y-4 p-6" data-testid="worker-setup-farms">
-          <h1 className="text-2xl font-semibold">{t("worker.setup.chooseFarm")}</h1>
-          {farms.length === 0 ? (
+          <h1 className="text-2xl font-semibold">
+            {t(setupRosterOff ? "worker.setup.title" : "worker.setup.chooseFarm")}
+          </h1>
+          {setupRosterOff ? (
+            <div role="alert" data-testid="worker-setup-roster-disabled">
+              <EmptyState icon={Lock} title={t("worker.roster.disabled")} />
+            </div>
+          ) : checkingRoster ? (
+            <p role="status" aria-live="polite" className="text-muted-foreground">
+              {t("common.loading")}
+            </p>
+          ) : farms.length === 0 ? (
             <EmptyState
               icon={ClipboardList}
               title={t("worker.setup.noFarms")}
@@ -574,6 +610,12 @@ export default function WorkerLoginPage() {
           <p role="status" aria-live="polite" className="text-muted-foreground">
             {t("common.loading")}
           </p>
+        ) : !roster && isFeatureDisabledError(rosterQuery.error) ? (
+          // ui-bug-09: the server has tablet sign-in off. No retry can fix
+          // that, so no "check your connection" and no Retry button.
+          <div role="alert" data-testid="worker-roster-disabled">
+            <EmptyState icon={Lock} title={t("worker.roster.disabled")} />
+          </div>
         ) : !roster ? (
           <ErrorState
             title={t("common.somethingWentWrong")}
@@ -583,11 +625,11 @@ export default function WorkerLoginPage() {
             retrySize="large"
           />
         ) : roster.items.length === 0 ? (
-          <EmptyState
-            icon={Fingerprint}
-            title={t("worker.needFarm.title")}
-            description={t("worker.login.loadFailed")}
-          />
+          // Nobody here has a tablet PIN yet: not "no farm on this tablet"
+          // and not a connection failure (ui-bug-09).
+          <div data-testid="worker-roster-empty">
+            <EmptyState icon={Fingerprint} title={t("worker.roster.empty")} />
+          </div>
         ) : (
           <ul className="grid gap-3 sm:grid-cols-2" data-testid="worker-roster">
             {roster.items.map((entry) => (

@@ -100,6 +100,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "screening.empty.title": "ఇంకా పరీక్షించిన ఫోటోలు లేవు",
   "screening.empty.description":
     "రోజువారీ ఫోటోలను ఫారం స్టోరేజ్ ఫోల్డర్‌లో అప్‌లోడ్ చేయండి (raw/<farm>/<date>/); పరీక్షించిన ఫోటోలు ఇక్కడ కనిపిస్తాయి.",
+  "screening.notAvailable": "ఈ సర్వర్‌లో ఫోటో స్క్రీనింగ్ ఏర్పాటు చేయలేదు.",
   "screening.table.photo": "ఫోటో",
   "screening.table.status": "స్థితి",
   "screening.table.date": "తీసిన తేదీ",
@@ -1771,6 +1772,8 @@ const te: Partial<Record<MessageKey, string>> = {
     "కనెక్షన్ లేదు — పిన్ సర్వర్‌కు చేరలేదు. నెట్‌వర్క్ సరిచూసి మళ్లీ ప్రయత్నించండి.",
   "worker.login.loadFailed": "కార్మికుల జాబితా లోడ్ కాలేదు. కనెక్షన్ చెక్ చేయండి.",
   "worker.login.retry": "మళ్లీ ప్రయత్నించు",
+  "worker.roster.disabled": "ఈ సర్వర్‌లో టాబ్లెట్ సైన్-ఇన్ ఆఫ్‌లో ఉంది. మేనేజర్‌ను అడగండి.",
+  "worker.roster.empty": "ఇంకా ఏ కార్మికుడికీ టాబ్లెట్ పిన్ లేదు — మేనేజర్ బృందం పేజీలో పిన్‌లు పెట్టవచ్చు.",
   "worker.needFarm.title": "ఈ టాబ్లెట్‌లో ఫారం లేదు",
   "worker.needFarm.description": "ఈ టాబ్లెట్ ఫారంను మేనేజర్ ఒకసారి సెట్ చేయాలి.",
   "worker.setup.title": "ఈ టాబ్లెట్‌ను సెటప్ చేయండి",
@@ -1934,6 +1937,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "team.notifications.saving": "సేవ్ చేస్తోంది…",
   "team.notifications.retrySave": "మళ్లీ సేవ్ చేయండి",
   "team.notifications.savedToast": "నోటిఫికేషన్ అమరికలు సేవ్ అయ్యాయి.",
+  "team.sms.notAvailable": "ఈ సర్వర్‌లో SMS హెచ్చరికలు ఆన్ చేయలేదు.",
 
   // ---------- డాష్‌బోర్డు (playbook ITEM 5.1) ----------
   "dashboard.title": "డాష్‌బోర్డు",
@@ -4023,9 +4027,10 @@ const te: Partial<Record<MessageKey, string>> = {
   "team.pin.passwordMode": "వెబ్ పాస్‌వర్డ్",
   "team.pin.pinMode": "టాబ్లెట్ పిన్",
   "team.pin.label": "కార్మికుని పిన్",
-  "team.pin.validation": "పిన్ కోసం 4–12 అంకెలను ఉపయోగించండి",
-  "team.pin.help": "కార్మికులు తమ ఫారం, పేరు, పిన్‌తో ఉమ్మడి టాబ్లెట్‌లో ప్రవేశిస్తారు. 4–12 అంకెలను వాడండి; ఈ వ్యవస్థకు మరింత పొడవైన పిన్ అవసరం కావచ్చు. సృష్టించిన పిన్‌లో 12 అంకెలుంటాయి. కార్మికునికి వ్యక్తిగతంగా తెలియజేయండి; సేవ్ చేసిన తర్వాత మళ్లీ చూపించబడదు.",
-  "team.pin.generate": "12 అంకెల పిన్ సృష్టించు",
+  "team.pin.validation": "పిన్ కోసం {min}–{max} అంకెలు వాడండి",
+  "team.pin.validationExact": "పిన్ సరిగ్గా {n} అంకెలు ఉండాలి",
+  "team.pin.help": "కార్మికులు తమ ఫారం, పేరు, పిన్‌తో ఉమ్మడి టాబ్లెట్‌లో ప్రవేశిస్తారు. పిన్‌ను కార్మికునికి వ్యక్తిగతంగా తెలియజేయండి; సేవ్ చేసిన తర్వాత మళ్లీ చూపించబడదు.",
+  "team.pin.generate": "{n} అంకెల పిన్ సృష్టించు",
   "team.pin.set": "టాబ్లెట్ పిన్ పెట్టు",
   "team.pin.reset": "టాబ్లెట్ పిన్ మార్చు",
   "team.pin.title": "{name} కోసం టాబ్లెట్ పిన్",

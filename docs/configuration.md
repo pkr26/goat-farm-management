@@ -28,6 +28,21 @@ API virtual-host allowlist), `GOATFARM_MAX_FARMS_PER_USER`,
 `GOATFARM_DB_STATEMENT_TIMEOUT_MS` pool guards (a request-path backstop only; migrations
 use the separate timeout described in [Database migrations](migrations.md)).
 
+## Features the app reads from the server
+
+`GET /api/auth/permissions` returns `capabilities` beside the caller's permissions
+(ui-bug-09), so the app hides what this server has switched off instead of offering it
+and failing with "try again":
+
+| Capability | From | What the app does with it |
+| --- | --- | --- |
+| `screening` | `GOATFARM_SCREENING_ENABLED` | Off: no Photo screening menu item, owner-console screening-flags column or screening SMS alert class; a direct visit to `/screening` says it is not set up on this server and sends no screening request |
+| `sms` | `GOATFARM_NOTIFICATIONS_ENABLED` with a provider that can send: `console` (development) or `msg91` with `GOATFARM_MSG91_AUTH_KEY` | Off: the Team page hides each worker's SMS settings and shows one line instead |
+| `worker_roster` | `GOATFARM_WORKER_ROSTER_ENABLED` | Off: "Set up this tablet" stops before it pins a farm, and a pinned tablet says tablet sign-in is off (the roster answers 404 with `code: FEATURE_DISABLED`) |
+| `worker_pin_min_length`, `worker_pin_max_length` | `GOATFARM_WORKER_PIN_MIN_LENGTH` (12 in production) and 12 | The Team page checks a tablet PIN at this length, generates exactly the minimum and states the length under the field |
+
+Until the answer arrives every feature reads as off and the PIN length as 12.
+
 ## Database URLs and TLS
 
 Database URLs must use the exact `postgresql+asyncpg://` scheme. Keep TLS configuration

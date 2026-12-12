@@ -1090,8 +1090,15 @@ async def http_exception_handler(_request: Request, exc: Exception) -> JSONRespo
     status_code = getattr(exc, "status_code", 500)
     content: dict[str, Any] = {"detail": getattr(exc, "detail", None)}
     conflict_code = getattr(exc, "conflict_code", None)
+    # ui-bug-09: a switched-off feature's 404 names itself (FEATURE_DISABLED,
+    # schemas.common.FeatureDisabledHTTPException); every other 404 stays code-less.
+    error_code = getattr(exc, "error_code", None)
     code = (
-        conflict_code if isinstance(conflict_code, str) else ERROR_CODES_BY_STATUS.get(status_code)
+        conflict_code
+        if isinstance(conflict_code, str)
+        else error_code
+        if isinstance(error_code, str)
+        else ERROR_CODES_BY_STATUS.get(status_code)
     )
     if code is not None:
         content["code"] = code

@@ -7,11 +7,13 @@
  * `isError`/`error` distinguish "the permissions call failed" from a genuine
  * empty set — pages must render an error state instead of "no access"
  *. `isOwner` mirrors the backend's owner exemption (e.g. owners
- * may verify their own completions,).
+ * may verify their own completions,). `capabilities` is the same answer's
+ * account of what this server has switched off (ui-bug-09).
  */
 
 import { usePermissionsApiAuthPermissionsGet } from "@/api/generated/endpoints";
 import { useAuth } from "@/lib/auth-context";
+import { capabilitiesFrom, type Capabilities } from "@/lib/capabilities";
 
 /** What usePermissions() resolves to — named so PermissionGate (and page
  * content components receiving the same single observer's result) can share
@@ -31,12 +33,23 @@ export type PermissionsState = {
   refetch: ReturnType<typeof usePermissionsApiAuthPermissionsGet>["refetch"];
   isOwner: boolean;
   can: (code: string) => boolean;
+  /** This server's switched-off features and tablet PIN length (ui-bug-09):
+   * everything off and a 12-digit PIN until the same read answers, so a
+   * feature is never offered before the server says it is on. */
+  capabilities: Readonly<Capabilities>;
 };
 
-export function usePermissions(): PermissionsState {
+export type PermissionsOptions = {
+  /** False keeps the read from starting (it still needs a selected farm).
+   * The tablet's PIN door reads the server's capabilities only while a
+   * manager is setting the tablet up. */
+  enabled?: boolean;
+};
+
+export function usePermissions(options: PermissionsOptions = {}): PermissionsState {
   const { farmId } = useAuth();
   const query = usePermissionsApiAuthPermissionsGet({
-    query: { enabled: farmId !== null },
+    query: { enabled: farmId !== null && (options.enabled ?? true) },
   });
   // TanStack Query retains the last successful data when a background
   // refetch fails. Permissions must fail closed once that error is known;
@@ -58,5 +71,6 @@ export function usePermissions(): PermissionsState {
     refetch: query.refetch,
     isOwner: payload?.is_owner ?? false,
     can: (code: string) => perms.has(code),
+    capabilities: capabilitiesFrom(payload),
   };
 }
