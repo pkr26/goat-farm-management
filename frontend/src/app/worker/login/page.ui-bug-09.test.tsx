@@ -35,7 +35,10 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("@/lib/toast", () => ({
-  toast: { success: vi.fn(), info: vi.fn(), error: vi.fn() },
+  // warning: setup's "not enrolled" notice (security-02). The mocked useAuth
+  // here says farm 3 while the real provider selects farm 1, so the
+  // enrolment answer names another farm and the page warns.
+  toast: { success: vi.fn(), info: vi.fn(), warning: vi.fn(), error: vi.fn() },
 }));
 
 const signIn = vi.fn();

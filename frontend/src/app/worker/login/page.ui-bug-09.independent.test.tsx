@@ -271,11 +271,25 @@ describe("A pinned tablet on a server with tablet sign-in off (ui-bug-09)", () =
       // No session on the PIN door, so no permissions read either.
       expect(permissionReads).toEqual([]);
 
+      // Re-baselined for security-02 (UI-046): unpinning is a manager's act.
+      // The manager link stays on a server with tablet sign-in off; a manager
+      // of the farm signs in, the farm is released, and Cancel at the farm
+      // choice leaves the tablet unpinned.
       const user = userEvent.setup();
-      await user.click(screen.getByRole("button", { name: translate(language, "worker.login.backToFarms") }));
-      await user.click(await screen.findByTestId("worker-unpin-confirm"));
+      await user.click(screen.getByRole("button", { name: translate(language, "worker.manageTablet") }));
+      expect(localStorage.getItem(TABLET_FARM_KEY)).toBe("3");
+      await user.type(screen.getByLabelText(translate(language, "worker.setup.email")), "manager@farm.in");
+      await user.type(
+        screen.getByLabelText(translate(language, "worker.setup.password")),
+        "manager-password-1234",
+      );
+      await user.click(screen.getByRole("button", { name: translate(language, "worker.setup.continue") }));
+      await screen.findByTestId("worker-setup-farms");
+      expect(localStorage.getItem(TABLET_FARM_KEY)).toBeNull();
+      await user.click(screen.getByRole("button", { name: translate(language, "common.cancel") }));
       expect(await screen.findByTestId("worker-setup-start")).toBeInTheDocument();
       expect(localStorage.getItem(TABLET_FARM_KEY)).toBeNull();
+      await waitFor(() => expect(revocations).toEqual(["Bearer manager-grant"]));
     },
   );
 

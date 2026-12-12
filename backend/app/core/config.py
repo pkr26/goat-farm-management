@@ -60,6 +60,9 @@ DEVELOPMENT_IDEMPOTENCY_HMAC_SECRET = "development-only-idempotency-hmac-secret-
 HOST_LABEL_PATTERN = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 COOKIE_NAME_PATTERN = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
 DEVELOPMENT_REFRESH_COOKIE_NAME = "goatfarm_refresh"
+# security-02: the enrolled shared tablet's device cookie (a roster pass only).
+DEVELOPMENT_TABLET_COOKIE_NAME = "herdly_tablet"
+PRODUCTION_TABLET_COOKIE_NAME = "__Host-herdly_tablet"
 
 # GOATFARM_* process-env names that are deliberately NOT application
 # settings: the backup/restore scripts and the compose edge read them from a
@@ -1024,6 +1027,19 @@ class Settings(BaseSettings):
     # Deployments with no shared tablets can close it entirely; the endpoint
     # then answers 404 before any roster row is read.
     worker_roster_enabled: bool = False
+    # security-02: a shared tablet a manager enrolled at "Set up this tablet"
+    # holds a random device token in this httpOnly, SameSite=Strict cookie
+    # (production upgrades the default to the host-bound __Host- name, like
+    # the refresh cookie). A live device of the farm skips the roster's
+    # anonymous per-IP and per-farm budgets and is charged its own budget of
+    # worker_roster_device_max_attempts per auth_rate_limit_window_seconds.
+    # A device unused for tablet_device_ttl_seconds stops being live; every
+    # hourly use renews it and the cookie's Max-Age.
+    tablet_cookie_name: str = DEVELOPMENT_TABLET_COOKIE_NAME
+    tablet_device_ttl_seconds: int = Field(
+        default=365 * 24 * 60 * 60, ge=24 * 60 * 60, le=2 * 365 * 24 * 60 * 60
+    )
+    worker_roster_device_max_attempts: int = Field(default=120, ge=1, le=10_000)
     # VLM cost scales with pixels: normalize every image to this longest-edge
     # before it is ever sent to a provider.
     screening_image_max_edge_px: int = Field(default=1_568, ge=256, le=4_096)
@@ -1270,6 +1286,14 @@ class Settings(BaseSettings):
         """Reject names that a browser or Cookie header parser can reinterpret."""
         if not COOKIE_NAME_PATTERN.fullmatch(value):
             raise ValueError("GOATFARM_REFRESH_COOKIE_NAME must be a valid cookie token")
+        return value
+
+    @field_validator("tablet_cookie_name")
+    @classmethod
+    def _valid_tablet_cookie_name(cls, value: str) -> str:
+        """Same token rule as the refresh cookie's name."""
+        if not COOKIE_NAME_PATTERN.fullmatch(value):
+            raise ValueError("GOATFARM_TABLET_COOKIE_NAME must be a valid cookie token")
         return value
 
     @field_validator("cors_origins")
@@ -1546,6 +1570,23 @@ class Settings(BaseSettings):
                 "GOATFARM_COOKIE_SECURE must be true when GOATFARM_REFRESH_COOKIE_NAME "
                 "uses the '__Host-' prefix"
             )
+        # security-02: the tablet's device cookie follows the refresh cookie's
+        # rules, and the two must never share a name (one would overwrite the
+        # other in the browser's jar).
+        if (
+            self.environment == "production"
+            and self.tablet_cookie_name == DEVELOPMENT_TABLET_COOKIE_NAME
+        ):
+            self.tablet_cookie_name = PRODUCTION_TABLET_COOKIE_NAME
+        if self.tablet_cookie_name.startswith("__Host-") and not self.cookie_secure:
+            raise ValueError(
+                "GOATFARM_COOKIE_SECURE must be true when GOATFARM_TABLET_COOKIE_NAME "
+                "uses the '__Host-' prefix"
+            )
+        if self.tablet_cookie_name == self.refresh_cookie_name:
+            raise ValueError(
+                "GOATFARM_TABLET_COOKIE_NAME must differ from GOATFARM_REFRESH_COOKIE_NAME"
+            )
         # RT-M2-1: refuse unknown GOATFARM_* process-env variables in every
         # environment. A misspelled knob here silently reverts to its default
         # — the exact failure extra=forbid exists to prevent for .env keys.
@@ -1640,6 +1681,8 @@ class Settings(BaseSettings):
             )
         if not self.refresh_cookie_name.startswith("__Host-"):
             problems.append("GOATFARM_REFRESH_COOKIE_NAME must start with '__Host-' in production")
+        if not self.tablet_cookie_name.startswith("__Host-"):
+            problems.append("GOATFARM_TABLET_COOKIE_NAME must start with '__Host-' in production")
         if not self.cors_origins:
             problems.append(
                 "GOATFARM_CORS_ORIGINS must not be empty in production "

@@ -1897,11 +1897,6 @@ const en = {
   "worker.login.description": "Tap your name, then enter your PIN.",
   "worker.login.pinLabel": "PIN",
   "worker.login.signIn": "Sign in",
-  "worker.login.backToFarms": "Change farm",
-  "worker.login.unpinTitle": "Change this tablet's farm?",
-  "worker.login.unpinBody":
-    "Workers can't sign in until a manager sets this tablet up again.",
-  "worker.login.unpinConfirm": "Yes, change farm",
   "worker.login.deleteDigit": "Delete digit",
   "worker.login.wrongPin": "Wrong PIN — try again.",
   "worker.login.networkError":
@@ -1912,6 +1907,22 @@ const en = {
   // with nobody on it yet.
   "worker.roster.disabled": "Tablet sign-in is off on this server. Ask the manager.",
   "worker.roster.empty": "No workers have a tablet PIN yet — a manager can set PINs on the Team page.",
+  // security-02 (UI-047): each roster failure says what happened. On a 429 or
+  // with no signal the tablet shows the names it saved the last time they
+  // loaded, so the PIN pad stays one tap away.
+  "worker.roster.rateLimited": "Too many tries — wait {minutes} minutes.",
+  "worker.roster.rateLimited_one": "Too many tries — wait 1 minute.",
+  "worker.roster.offlineSaved": "No signal — showing saved names.",
+  "worker.roster.offlineNone": "No signal — names will load when the tablet is back online.",
+  // security-02 (UI-046): only the owner or a team manager of the tablet's
+  // farm can move it to another farm; the roster's one-tap "Change farm" is gone.
+  "worker.manageTablet": "Manager: set this tablet up for another farm",
+  "worker.manageTablet.description":
+    "Only the owner or a team manager of this tablet's farm can do this. After you sign in, the tablet leaves this farm and you choose its new farm.",
+  "worker.manageTablet.refused":
+    "Only the owner or a team manager of this tablet's farm can move it. The tablet stays on its farm.",
+  "worker.manageTablet.failed":
+    "The tablet could not be taken off this farm — check the signal and try again. It stays on its farm.",
   "worker.needFarm.title": "No farm on this tablet",
   "worker.needFarm.description": "A manager must set this tablet's farm once from the farm picker.",
   "worker.setup.title": "Set up this tablet",
@@ -1925,6 +1936,8 @@ const en = {
   "worker.setup.failed": "Sign-in failed. Check your details and try again.",
   "worker.setup.noFarms": "This account has no farms to pin.",
   "worker.setup.pinnedToast": "Tablet farm pinned.",
+  "worker.setup.enrollFailed":
+    "Tablet farm pinned, but the tablet did not get its own sign-in allowance, so busy traffic can still block its name list. Ask the owner or a team manager to set it up again.",
 
   "farmSelect.signOut": "Sign out",
   "farmSelect.title": "Your farms",
@@ -3193,6 +3206,24 @@ const en = {
     "Manage the workers on this farm, their roles and what each role can do.",
   "team.loading": "Loading the team…",
   "team.loadFailed": "Could not load the team.",
+  // security-02: the farm's enrolled worker tablets (Team page card).
+  "team.tablets.title": "Worker tablets",
+  "team.tablets.description":
+    "Tablets set up for this farm's tap-your-name sign-in. Each has its own sign-in allowance, so heavy traffic from elsewhere cannot stop its name list loading.",
+  "team.tablets.empty":
+    "No tablet is set up yet. On the tablet, open the worker sign-in and tap “Set up this tablet”.",
+  "team.tablets.loadFailed": "Could not load the tablets.",
+  "team.tablets.name": "Tablet {id}",
+  "team.tablets.thisDevice": "This device",
+  "team.tablets.setUpBy": "Set up by {name} on {date}",
+  "team.tablets.lastUsed": "Last used {date}",
+  "team.tablets.notUsedYet": "Not used yet",
+  "team.tablets.revoke": "Revoke",
+  "team.tablets.revokeTitle": "Revoke this tablet?",
+  "team.tablets.revokeBody":
+    "It loses its own sign-in allowance and shares the public one, which busy traffic can use up. Workers can still sign in on it with their PINs: for a lost tablet, also change their PINs.",
+  "team.tablets.revokeConfirm": "Revoke tablet",
+  "team.tablets.revoked": "Tablet revoked.",
   "team.retryTeam": "Retry team",
   "team.staleBanner":
     "Team data could not be refreshed. Actions are disabled until the latest team snapshot loads.",

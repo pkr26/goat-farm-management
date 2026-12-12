@@ -87,6 +87,7 @@ import {
   type PinLengthRule,
 } from "@/lib/worker-pin";
 import { OwnershipTransferDialog } from "./components/ownership-transfer-dialog";
+import { TabletsCard } from "./components/tablets-card";
 
 /** Sentinel for "no role" (empty string is not a valid item value). */
 const NONE = "none";
@@ -2258,6 +2259,9 @@ function TeamPageContent({ perms }: { perms: PermissionsState }) {
           </div>
         )}
       </DataTableCard>
+
+      {/* security-02: the shared tablets set up for this farm, with revoke. */}
+      <TabletsCard />
 
       {isOwner && (
         <AddWorkerDialog

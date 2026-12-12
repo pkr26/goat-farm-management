@@ -1761,11 +1761,6 @@ const te: Partial<Record<MessageKey, string>> = {
   "worker.login.description": "మీ పేరు నొక్కండి, తర్వాత పిన్ నమోదు చేయండి.",
   "worker.login.pinLabel": "పిన్",
   "worker.login.signIn": "సైన్ ఇన్",
-  "worker.login.backToFarms": "ఫారం మార్చు",
-  "worker.login.unpinTitle": "ఈ టాబ్లెట్ ఫారం మార్చాలా?",
-  "worker.login.unpinBody":
-    "మేనేజర్ ఈ టాబ్లెట్‌ను మళ్లీ సెటప్ చేసే వరకు వర్కర్లు సైన్ ఇన్ చేయలేరు.",
-  "worker.login.unpinConfirm": "అవును, ఫారం మార్చండి",
   "worker.login.deleteDigit": "అంకె తొలగించండి",
   "worker.login.wrongPin": "పిన్ తప్పు — మళ్లీ ప్రయత్నించండి.",
   "worker.login.networkError":
@@ -1774,6 +1769,17 @@ const te: Partial<Record<MessageKey, string>> = {
   "worker.login.retry": "మళ్లీ ప్రయత్నించు",
   "worker.roster.disabled": "ఈ సర్వర్‌లో టాబ్లెట్ సైన్-ఇన్ ఆఫ్‌లో ఉంది. మేనేజర్‌ను అడగండి.",
   "worker.roster.empty": "ఇంకా ఏ కార్మికుడికీ టాబ్లెట్ పిన్ లేదు — మేనేజర్ బృందం పేజీలో పిన్‌లు పెట్టవచ్చు.",
+  "worker.roster.rateLimited": "చాలా ప్రయత్నాలు — {minutes} నిమిషాలు ఆగండి.",
+  "worker.roster.rateLimited_one": "చాలా ప్రయత్నాలు — 1 నిమిషం ఆగండి.",
+  "worker.roster.offlineSaved": "సిగ్నల్ లేదు — సేవ్ చేసిన పేర్లు చూపిస్తున్నాం.",
+  "worker.roster.offlineNone": "సిగ్నల్ లేదు — టాబ్లెట్‌కు సిగ్నల్ వచ్చాక పేర్లు వస్తాయి.",
+  "worker.manageTablet": "మేనేజర్: ఈ టాబ్లెట్‌ను మరో ఫారానికి సెటప్ చేయండి",
+  "worker.manageTablet.description":
+    "ఈ టాబ్లెట్ ఫారం యజమాని లేదా బృందాన్ని చూసుకునే మేనేజర్ మాత్రమే ఇది చేయగలరు. మీరు సైన్ ఇన్ అయ్యాక టాబ్లెట్ ఈ ఫారం నుంచి తీసేయబడుతుంది, తర్వాత మీరు కొత్త ఫారం ఎంచుకుంటారు.",
+  "worker.manageTablet.refused":
+    "ఈ టాబ్లెట్ ఫారం యజమాని లేదా బృందాన్ని చూసుకునే మేనేజర్ మాత్రమే దీన్ని మార్చగలరు. టాబ్లెట్ అదే ఫారంలో ఉంటుంది.",
+  "worker.manageTablet.failed":
+    "టాబ్లెట్‌ను ఈ ఫారం నుంచి తీయలేకపోయాం — సిగ్నల్ చూసి మళ్లీ ప్రయత్నించండి. టాబ్లెట్ అదే ఫారంలో ఉంటుంది.",
   "worker.needFarm.title": "ఈ టాబ్లెట్‌లో ఫారం లేదు",
   "worker.needFarm.description": "ఈ టాబ్లెట్ ఫారంను మేనేజర్ ఒకసారి సెట్ చేయాలి.",
   "worker.setup.title": "ఈ టాబ్లెట్‌ను సెటప్ చేయండి",
@@ -1787,6 +1793,8 @@ const te: Partial<Record<MessageKey, string>> = {
   "worker.setup.failed": "సైన్ ఇన్ విఫలమైంది. వివరాలు సరిచూసి మళ్లీ ప్రయత్నించండి.",
   "worker.setup.noFarms": "ఈ ఖాతాలో పిన్ చేయడానికి ఫారంలు లేవు.",
   "worker.setup.pinnedToast": "టాబ్లెట్ ఫారం పిన్ చేయబడింది.",
+  "worker.setup.enrollFailed":
+    "టాబ్లెట్ ఫారం పిన్ అయింది, కానీ టాబ్లెట్‌కు సొంత సైన్-ఇన్ అనుమతి రాలేదు — రద్దీ ఎక్కువైతే పేర్ల జాబితా రాకపోవచ్చు. యజమాని లేదా బృందాన్ని చూసుకునే మేనేజర్‌ను మళ్లీ సెటప్ చేయమని అడగండి.",
 
   "farmSelect.signOut": "సైన్ అవుట్",
   "farmSelect.title": "మీ ఫారమ్‌లు",
@@ -3005,6 +3013,23 @@ const te: Partial<Record<MessageKey, string>> = {
     "ఈ ఫారంలోని కార్మికులు, వారి పాత్రలు మరియు ప్రతి పాత్ర ఏమి చేయగలదో నిర్వహించండి.",
   "team.loading": "బృందాన్ని లోడ్ చేస్తోంది…",
   "team.loadFailed": "బృందాన్ని లోడ్ చేయలేకపోయాం.",
+  "team.tablets.title": "కార్మికుల టాబ్లెట్‌లు",
+  "team.tablets.description":
+    "ఈ ఫారంలో పేరు నొక్కి సైన్ ఇన్ అయ్యే టాబ్లెట్‌లు. ప్రతి టాబ్లెట్‌కు సొంత సైన్-ఇన్ అనుమతి ఉంటుంది, కాబట్టి బయటి రద్దీ వల్ల దాని పేర్ల జాబితా ఆగదు.",
+  "team.tablets.empty":
+    "ఇంకా ఏ టాబ్లెట్ సెటప్ కాలేదు. టాబ్లెట్‌లో కార్మికుల సైన్-ఇన్ తెరిచి “ఈ టాబ్లెట్‌ను సెటప్ చేయండి” నొక్కండి.",
+  "team.tablets.loadFailed": "టాబ్లెట్‌ల జాబితా లోడ్ కాలేదు.",
+  "team.tablets.name": "టాబ్లెట్ {id}",
+  "team.tablets.thisDevice": "ఈ పరికరం",
+  "team.tablets.setUpBy": "{date}న {name} సెటప్ చేశారు",
+  "team.tablets.lastUsed": "చివరిగా వాడింది {date}",
+  "team.tablets.notUsedYet": "ఇంకా వాడలేదు",
+  "team.tablets.revoke": "అనుమతి తీసేయండి",
+  "team.tablets.revokeTitle": "ఈ టాబ్లెట్ అనుమతి తీసేయాలా?",
+  "team.tablets.revokeBody":
+    "దాని సొంత సైన్-ఇన్ అనుమతి పోతుంది; అది అందరికీ ఉండే అనుమతినే వాడుకుంటుంది, దాన్ని రద్దీ వాడేయవచ్చు. కార్మికులు తమ పిన్‌తో దానిపై ఇంకా సైన్ ఇన్ కావచ్చు: టాబ్లెట్ పోతే, వారి పిన్‌లు కూడా మార్చండి.",
+  "team.tablets.revokeConfirm": "టాబ్లెట్ అనుమతి తీసేయండి",
+  "team.tablets.revoked": "టాబ్లెట్ అనుమతి తీసేయబడింది.",
   "team.retryTeam": "బృందం మళ్లీ ప్రయత్నించండి",
   "team.staleBanner":
     "బృంద సమాచారాన్ని తాజాగా మార్చలేకపోయాం. తాజా బృంద స్నాప్‌షాట్ లోడ్ అయ్యేవరకు చర్యలు నిలిపివేయబడతాయి.",

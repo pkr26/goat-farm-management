@@ -293,18 +293,23 @@ describe("worker PIN intent cancellation", () => {
     expect(replace).not.toHaveBeenCalled();
   });
 
-  it("confirmed unpin cancels the abandoned PIN and keeps the tablet unpinned after its late success", async () => {
+  it("the manager link cancels the abandoned PIN; its late success signs nobody in and the farm stays", async () => {
+    // Re-baselined for security-02 (UI-046): the one-tap "Change farm"
+    // confirm that cleared the farm is gone. The manager link opens the
+    // manager sign-in instead, and the farm stays until a manager of it has
+    // signed in and the server revoked this tablet's device. The race this
+    // test guards is unchanged: Alice's late PIN success is revoked, never
+    // installed.
     const alice = deferred<TokenOut>(); pinRequest.mockImplementationOnce(() => alice.promise);
     const user = userEvent.setup();
     await renderLogin(); await enterPin(user, "Alice"); await back(user);
-    await user.click(screen.getByRole("button", { name: "Change farm" }));
-    await user.click(await screen.findByTestId("worker-unpin-confirm"));
-    expect(localStorage.getItem("herdly.tabletFarm")).toBeNull();
-    expect(await screen.findByTestId("worker-setup-start")).toBeInTheDocument();
+    await user.click(screen.getByTestId("worker-manage-tablet"));
+    expect(await screen.findByTestId("worker-setup-credentials")).toBeInTheDocument();
+    expect(localStorage.getItem("herdly.tabletFarm")).toBe("3");
     await act(async () => { alice.resolve(ALICE); await alice.promise; });
     await waitFor(() => expect(revocations).toContainEqual({ bearer: "Bearer alice-grant", credentials: "omit" }));
     expect(screen.getByTestId("current-worker")).toHaveTextContent("signed out");
-    expect(localStorage.getItem("herdly.tabletFarm")).toBeNull();
+    expect(localStorage.getItem("herdly.tabletFarm")).toBe("3");
     expect(toastSuccess).not.toHaveBeenCalled();
     expect(replace).not.toHaveBeenCalled();
   });

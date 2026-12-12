@@ -177,6 +177,10 @@ import type {
   SimulationResult,
   StatusChangeIn,
   StockAddIn,
+  TabletDeviceCreateIn,
+  TabletDeviceListOut,
+  TabletDeviceOut,
+  TabletRevokeAllOut,
   TaskAssigneesOut,
   TaskCreateIn,
   TaskOut,
@@ -16684,6 +16688,617 @@ export const useDismissRoleChangeApiTeamRoleChangesNoticeIdDismissPost = <TError
         TContext
       > => {
       return useMutation(getDismissRoleChangeApiTeamRoleChangesNoticeIdDismissPostMutationOptions(options), queryClient);
+    }
+
+export type enrolTabletApiTeamTabletsPostResponse201 = {
+  data: TabletDeviceOut
+  status: 201
+}
+
+export type enrolTabletApiTeamTabletsPostResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type enrolTabletApiTeamTabletsPostResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type enrolTabletApiTeamTabletsPostResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type enrolTabletApiTeamTabletsPostResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type enrolTabletApiTeamTabletsPostResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type enrolTabletApiTeamTabletsPostResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type enrolTabletApiTeamTabletsPostResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type enrolTabletApiTeamTabletsPostResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type enrolTabletApiTeamTabletsPostResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type enrolTabletApiTeamTabletsPostResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type enrolTabletApiTeamTabletsPostResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type enrolTabletApiTeamTabletsPostResponseSuccess = (enrolTabletApiTeamTabletsPostResponse201) & {
+  headers: Headers;
+};
+export type enrolTabletApiTeamTabletsPostResponseError = (enrolTabletApiTeamTabletsPostResponse400 | enrolTabletApiTeamTabletsPostResponse401 | enrolTabletApiTeamTabletsPostResponse403 | enrolTabletApiTeamTabletsPostResponse404 | enrolTabletApiTeamTabletsPostResponse409 | enrolTabletApiTeamTabletsPostResponse413 | enrolTabletApiTeamTabletsPostResponse414 | enrolTabletApiTeamTabletsPostResponse422 | enrolTabletApiTeamTabletsPostResponse429 | enrolTabletApiTeamTabletsPostResponse500 | enrolTabletApiTeamTabletsPostResponse503) & {
+  headers: Headers;
+};
+
+export type enrolTabletApiTeamTabletsPostResponse = (enrolTabletApiTeamTabletsPostResponseSuccess | enrolTabletApiTeamTabletsPostResponseError)
+
+export const getEnrolTabletApiTeamTabletsPostUrl = () => {
+
+
+
+
+  return `/api/team/tablets`
+}
+
+/**
+ * Enrol this browser as one of the farm's shared tablets (security-02).
+ *
+ * The answer sets the tablet's device cookie: httpOnly, SameSite=Strict,
+ * host-bound in production, renewed by use. The worker roster then serves
+ * this tablet from a budget of its own, which nobody elsewhere can spend.
+ * A tablet that already holds a live device of this farm gets a new one and
+ * the old one is revoked. Owner or team.manage, password sessions only.
+ * @summary Enrol Tablet
+ */
+export const enrolTabletApiTeamTabletsPost = async (tabletDeviceCreateIn: TabletDeviceCreateIn, options?: Parameters<typeof customInstance>[1]): Promise<enrolTabletApiTeamTabletsPostResponse> => {
+
+  return customInstance<enrolTabletApiTeamTabletsPostResponse>(getEnrolTabletApiTeamTabletsPostUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(tabletDeviceCreateIn)
+  }
+);}
+
+
+
+
+
+export const getEnrolTabletApiTeamTabletsPostMutationOptions = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof enrolTabletApiTeamTabletsPost>>, TError,{data: TabletDeviceCreateIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof enrolTabletApiTeamTabletsPost>>, TError,{data: TabletDeviceCreateIn}, TContext> => {
+
+const mutationKey = ['enrolTabletApiTeamTabletsPost'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof enrolTabletApiTeamTabletsPost>>, {data: TabletDeviceCreateIn}> = (props) => {
+          const {data} = props ?? {};
+
+          return  enrolTabletApiTeamTabletsPost(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type EnrolTabletApiTeamTabletsPostMutationResult = NonNullable<Awaited<ReturnType<typeof enrolTabletApiTeamTabletsPost>>>
+    export type EnrolTabletApiTeamTabletsPostMutationBody = TabletDeviceCreateIn
+    export type EnrolTabletApiTeamTabletsPostMutationError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+    /**
+ * @summary Enrol Tablet
+ */
+export const useEnrolTabletApiTeamTabletsPost = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof enrolTabletApiTeamTabletsPost>>, TError,{data: TabletDeviceCreateIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof enrolTabletApiTeamTabletsPost>>,
+        TError,
+        {data: TabletDeviceCreateIn},
+        TContext
+      > => {
+      return useMutation(getEnrolTabletApiTeamTabletsPostMutationOptions(options), queryClient);
+    }
+
+export type listTabletsApiTeamTabletsGetResponse200 = {
+  data: TabletDeviceListOut
+  status: 200
+}
+
+export type listTabletsApiTeamTabletsGetResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type listTabletsApiTeamTabletsGetResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type listTabletsApiTeamTabletsGetResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type listTabletsApiTeamTabletsGetResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type listTabletsApiTeamTabletsGetResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type listTabletsApiTeamTabletsGetResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type listTabletsApiTeamTabletsGetResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type listTabletsApiTeamTabletsGetResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type listTabletsApiTeamTabletsGetResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type listTabletsApiTeamTabletsGetResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type listTabletsApiTeamTabletsGetResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type listTabletsApiTeamTabletsGetResponseSuccess = (listTabletsApiTeamTabletsGetResponse200) & {
+  headers: Headers;
+};
+export type listTabletsApiTeamTabletsGetResponseError = (listTabletsApiTeamTabletsGetResponse400 | listTabletsApiTeamTabletsGetResponse401 | listTabletsApiTeamTabletsGetResponse403 | listTabletsApiTeamTabletsGetResponse404 | listTabletsApiTeamTabletsGetResponse409 | listTabletsApiTeamTabletsGetResponse413 | listTabletsApiTeamTabletsGetResponse414 | listTabletsApiTeamTabletsGetResponse422 | listTabletsApiTeamTabletsGetResponse429 | listTabletsApiTeamTabletsGetResponse500 | listTabletsApiTeamTabletsGetResponse503) & {
+  headers: Headers;
+};
+
+export type listTabletsApiTeamTabletsGetResponse = (listTabletsApiTeamTabletsGetResponseSuccess | listTabletsApiTeamTabletsGetResponseError)
+
+export const getListTabletsApiTeamTabletsGetUrl = () => {
+
+
+
+
+  return `/api/team/tablets`
+}
+
+/**
+ * The farm's live enrolled tablets, newest first (security-02).
+ *
+ * ``this_device`` marks the tablet whose own device cookie this request
+ * carries: the tablet's manager link revokes exactly that one. Owner or
+ * team.manage, password sessions only.
+ * @summary List Tablets
+ */
+export const listTabletsApiTeamTabletsGet = async ( options?: Parameters<typeof customInstance>[1]): Promise<listTabletsApiTeamTabletsGetResponse> => {
+
+  return customInstance<listTabletsApiTeamTabletsGetResponse>(getListTabletsApiTeamTabletsGetUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListTabletsApiTeamTabletsGetQueryKey = () => {
+    return [
+    `/api/team/tablets`
+    ] as const;
+    }
+
+
+export const getListTabletsApiTeamTabletsGetQueryOptions = <TData = Awaited<ReturnType<typeof listTabletsApiTeamTabletsGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTabletsApiTeamTabletsGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListTabletsApiTeamTabletsGetQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listTabletsApiTeamTabletsGet>>> = ({ signal }) => listTabletsApiTeamTabletsGet({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listTabletsApiTeamTabletsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListTabletsApiTeamTabletsGetQueryResult = NonNullable<Awaited<ReturnType<typeof listTabletsApiTeamTabletsGet>>>
+export type ListTabletsApiTeamTabletsGetQueryError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+
+export function useListTabletsApiTeamTabletsGet<TData = Awaited<ReturnType<typeof listTabletsApiTeamTabletsGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTabletsApiTeamTabletsGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listTabletsApiTeamTabletsGet>>,
+          TError,
+          Awaited<ReturnType<typeof listTabletsApiTeamTabletsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListTabletsApiTeamTabletsGet<TData = Awaited<ReturnType<typeof listTabletsApiTeamTabletsGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTabletsApiTeamTabletsGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listTabletsApiTeamTabletsGet>>,
+          TError,
+          Awaited<ReturnType<typeof listTabletsApiTeamTabletsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListTabletsApiTeamTabletsGet<TData = Awaited<ReturnType<typeof listTabletsApiTeamTabletsGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTabletsApiTeamTabletsGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List Tablets
+ */
+
+export function useListTabletsApiTeamTabletsGet<TData = Awaited<ReturnType<typeof listTabletsApiTeamTabletsGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTabletsApiTeamTabletsGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListTabletsApiTeamTabletsGetQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export type revokeAllTabletsApiTeamTabletsDeleteResponse200 = {
+  data: TabletRevokeAllOut
+  status: 200
+}
+
+export type revokeAllTabletsApiTeamTabletsDeleteResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type revokeAllTabletsApiTeamTabletsDeleteResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type revokeAllTabletsApiTeamTabletsDeleteResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type revokeAllTabletsApiTeamTabletsDeleteResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type revokeAllTabletsApiTeamTabletsDeleteResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type revokeAllTabletsApiTeamTabletsDeleteResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type revokeAllTabletsApiTeamTabletsDeleteResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type revokeAllTabletsApiTeamTabletsDeleteResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type revokeAllTabletsApiTeamTabletsDeleteResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type revokeAllTabletsApiTeamTabletsDeleteResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type revokeAllTabletsApiTeamTabletsDeleteResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type revokeAllTabletsApiTeamTabletsDeleteResponseSuccess = (revokeAllTabletsApiTeamTabletsDeleteResponse200) & {
+  headers: Headers;
+};
+export type revokeAllTabletsApiTeamTabletsDeleteResponseError = (revokeAllTabletsApiTeamTabletsDeleteResponse400 | revokeAllTabletsApiTeamTabletsDeleteResponse401 | revokeAllTabletsApiTeamTabletsDeleteResponse403 | revokeAllTabletsApiTeamTabletsDeleteResponse404 | revokeAllTabletsApiTeamTabletsDeleteResponse409 | revokeAllTabletsApiTeamTabletsDeleteResponse413 | revokeAllTabletsApiTeamTabletsDeleteResponse414 | revokeAllTabletsApiTeamTabletsDeleteResponse422 | revokeAllTabletsApiTeamTabletsDeleteResponse429 | revokeAllTabletsApiTeamTabletsDeleteResponse500 | revokeAllTabletsApiTeamTabletsDeleteResponse503) & {
+  headers: Headers;
+};
+
+export type revokeAllTabletsApiTeamTabletsDeleteResponse = (revokeAllTabletsApiTeamTabletsDeleteResponseSuccess | revokeAllTabletsApiTeamTabletsDeleteResponseError)
+
+export const getRevokeAllTabletsApiTeamTabletsDeleteUrl = () => {
+
+
+
+
+  return `/api/team/tablets`
+}
+
+/**
+ * Revoke every live enrolled tablet of the farm, for a lost or stolen one
+ * nobody can tell apart (security-02). Owner or team.manage, password
+ * sessions only.
+ * @summary Revoke All Tablets
+ */
+export const revokeAllTabletsApiTeamTabletsDelete = async ( options?: Parameters<typeof customInstance>[1]): Promise<revokeAllTabletsApiTeamTabletsDeleteResponse> => {
+
+  return customInstance<revokeAllTabletsApiTeamTabletsDeleteResponse>(getRevokeAllTabletsApiTeamTabletsDeleteUrl(),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getRevokeAllTabletsApiTeamTabletsDeleteMutationOptions = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof revokeAllTabletsApiTeamTabletsDelete>>, TError,void, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof revokeAllTabletsApiTeamTabletsDelete>>, TError,void, TContext> => {
+
+const mutationKey = ['revokeAllTabletsApiTeamTabletsDelete'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof revokeAllTabletsApiTeamTabletsDelete>>, void> = () => {
+
+
+          return  revokeAllTabletsApiTeamTabletsDelete(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RevokeAllTabletsApiTeamTabletsDeleteMutationResult = NonNullable<Awaited<ReturnType<typeof revokeAllTabletsApiTeamTabletsDelete>>>
+
+    export type RevokeAllTabletsApiTeamTabletsDeleteMutationError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+    /**
+ * @summary Revoke All Tablets
+ */
+export const useRevokeAllTabletsApiTeamTabletsDelete = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof revokeAllTabletsApiTeamTabletsDelete>>, TError,void, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof revokeAllTabletsApiTeamTabletsDelete>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getRevokeAllTabletsApiTeamTabletsDeleteMutationOptions(options), queryClient);
+    }
+
+export type revokeTabletApiTeamTabletsTabletIdDeleteResponse204 = {
+  data: void
+  status: 204
+}
+
+export type revokeTabletApiTeamTabletsTabletIdDeleteResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type revokeTabletApiTeamTabletsTabletIdDeleteResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type revokeTabletApiTeamTabletsTabletIdDeleteResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type revokeTabletApiTeamTabletsTabletIdDeleteResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type revokeTabletApiTeamTabletsTabletIdDeleteResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type revokeTabletApiTeamTabletsTabletIdDeleteResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type revokeTabletApiTeamTabletsTabletIdDeleteResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type revokeTabletApiTeamTabletsTabletIdDeleteResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type revokeTabletApiTeamTabletsTabletIdDeleteResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type revokeTabletApiTeamTabletsTabletIdDeleteResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type revokeTabletApiTeamTabletsTabletIdDeleteResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type revokeTabletApiTeamTabletsTabletIdDeleteResponseSuccess = (revokeTabletApiTeamTabletsTabletIdDeleteResponse204) & {
+  headers: Headers;
+};
+export type revokeTabletApiTeamTabletsTabletIdDeleteResponseError = (revokeTabletApiTeamTabletsTabletIdDeleteResponse400 | revokeTabletApiTeamTabletsTabletIdDeleteResponse401 | revokeTabletApiTeamTabletsTabletIdDeleteResponse403 | revokeTabletApiTeamTabletsTabletIdDeleteResponse404 | revokeTabletApiTeamTabletsTabletIdDeleteResponse409 | revokeTabletApiTeamTabletsTabletIdDeleteResponse413 | revokeTabletApiTeamTabletsTabletIdDeleteResponse414 | revokeTabletApiTeamTabletsTabletIdDeleteResponse422 | revokeTabletApiTeamTabletsTabletIdDeleteResponse429 | revokeTabletApiTeamTabletsTabletIdDeleteResponse500 | revokeTabletApiTeamTabletsTabletIdDeleteResponse503) & {
+  headers: Headers;
+};
+
+export type revokeTabletApiTeamTabletsTabletIdDeleteResponse = (revokeTabletApiTeamTabletsTabletIdDeleteResponseSuccess | revokeTabletApiTeamTabletsTabletIdDeleteResponseError)
+
+export const getRevokeTabletApiTeamTabletsTabletIdDeleteUrl = (tabletId: number,) => {
+
+
+
+
+  return `/api/team/tablets/${tabletId}`
+}
+
+/**
+ * Revoke one of the farm's enrolled tablets (security-02, UI-046).
+ *
+ * The tablet then shares the anonymous roster budget again; workers still
+ * sign in on it with their PINs. Revoking a tablet already revoked changes
+ * nothing and answers 204; another farm's tablet answers 404. Owner or
+ * team.manage, password sessions only.
+ * @summary Revoke Tablet
+ */
+export const revokeTabletApiTeamTabletsTabletIdDelete = async (tabletId: number, options?: Parameters<typeof customInstance>[1]): Promise<revokeTabletApiTeamTabletsTabletIdDeleteResponse> => {
+
+  return customInstance<revokeTabletApiTeamTabletsTabletIdDeleteResponse>(getRevokeTabletApiTeamTabletsTabletIdDeleteUrl(tabletId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getRevokeTabletApiTeamTabletsTabletIdDeleteMutationOptions = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof revokeTabletApiTeamTabletsTabletIdDelete>>, TError,{tabletId: number}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof revokeTabletApiTeamTabletsTabletIdDelete>>, TError,{tabletId: number}, TContext> => {
+
+const mutationKey = ['revokeTabletApiTeamTabletsTabletIdDelete'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof revokeTabletApiTeamTabletsTabletIdDelete>>, {tabletId: number}> = (props) => {
+          const {tabletId} = props ?? {};
+
+          return  revokeTabletApiTeamTabletsTabletIdDelete(tabletId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RevokeTabletApiTeamTabletsTabletIdDeleteMutationResult = NonNullable<Awaited<ReturnType<typeof revokeTabletApiTeamTabletsTabletIdDelete>>>
+
+    export type RevokeTabletApiTeamTabletsTabletIdDeleteMutationError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+    /**
+ * @summary Revoke Tablet
+ */
+export const useRevokeTabletApiTeamTabletsTabletIdDelete = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof revokeTabletApiTeamTabletsTabletIdDelete>>, TError,{tabletId: number}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof revokeTabletApiTeamTabletsTabletIdDelete>>,
+        TError,
+        {tabletId: number},
+        TContext
+      > => {
+      return useMutation(getRevokeTabletApiTeamTabletsTabletIdDeleteMutationOptions(options), queryClient);
     }
 
 export type listBreedsApiSimulationDefaultsBreedsGetResponse200 = {

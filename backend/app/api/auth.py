@@ -132,6 +132,12 @@ from ..security import (
 from ..seed import seed_new_farm
 from ..services.idempotency import RequiredIdempotencyKey, execute_idempotent
 from ..services.notifications.providers import sms_alerts_configured
+from ..services.tablets import (
+    live_tablet_device,
+    presented_tablet_token,
+    set_tablet_cookie,
+    touch_tablet_device,
+)
 from ..utils import utcnow
 
 router = APIRouter(prefix="/api/auth", tags=["auth"], responses=COMMON_ERROR_RESPONSES)
@@ -149,6 +155,9 @@ register_email_limiter = SlidingWindowRateLimiter()
 # is charged by arbitrary callers and must not consume the shared auth limiter's bounded bookkeeping
 # either.
 worker_roster_farm_limiter = SlidingWindowRateLimiter()
+# security-02: an enrolled tablet's own roster budget, keyed by its stored token hash. Only a live
+# device of the requested farm ever reaches it, so its keys are bounded by the enrolled tablets.
+worker_roster_device_limiter = SlidingWindowRateLimiter()
 
 
 def _register_email_probe_key(email: str) -> str:
@@ -1090,6 +1099,7 @@ async def login(payload: LoginIn, request: Request, response: Response, db: DbSe
 @router.get("/worker-roster")
 async def worker_roster(
     request: Request,
+    response: Response,
     db: DbSession,
     farm_id: Annotated[int, Query(ge=1, le=MAX_INT32_ID)],
     after_membership_id: Annotated[int, Query(ge=0, le=MAX_INT32_ID)] = 0,
@@ -1116,39 +1126,64 @@ async def worker_roster(
         # id, so a pinned tablet says sign-in is off on this server instead of
         # "check your connection"; it is still no oracle.
         raise FeatureDisabledHTTPException(detail="Worker roster is disabled.")
-    if s.auth_rate_limit_enabled and auth_limiter.is_blocked(
-        WORKER_ROSTER_SCOPE,
-        _client_key(request),
-        _WORKER_ROSTER_MAX_ATTEMPTS,
-        s.auth_rate_limit_window_seconds,
-    ):
-        metrics.record_auth_rate_limit_rejection(WORKER_ROSTER_SCOPE)
-        raise _too_many_attempts()
-    if s.auth_rate_limit_enabled and worker_roster_farm_limiter.is_blocked(
-        WORKER_ROSTER_FARM_SCOPE,
-        str(farm_id),
-        _WORKER_ROSTER_FARM_MAX_ATTEMPTS,
-        s.auth_rate_limit_window_seconds,
-    ):
-        # The per-farm ceiling is charged by the farm id alone, never the source address, so this
-        # 429 fires however many addresses the probing rotated through.
-        metrics.record_auth_rate_limit_rejection(WORKER_ROSTER_FARM_SCOPE)
-        raise _too_many_attempts()
-    if s.auth_rate_limit_enabled:
-        # The only record among the auth call sites that must be gated explicitly: with limiting
-        # disabled, an unauthenticated roster probe must leave no limiter bookkeeping at all.
-        auth_limiter.record(
+    # security-02: a tablet a manager enrolled for THIS farm presents its device cookie (read
+    # from request.cookies, so the OpenAPI operation is unchanged). Its calls skip both anonymous
+    # budgets below and are charged a budget of their own, so callers elsewhere cannot empty the
+    # farm tablet's name list. A missing, malformed, unknown, revoked or idle-expired cookie, and
+    # another farm's, take the anonymous path exactly as before.
+    device_token = presented_tablet_token(request)
+    device = await live_tablet_device(db, farm_id, device_token)
+    if device is not None:
+        if s.auth_rate_limit_enabled:
+            if worker_roster_device_limiter.is_blocked(
+                WORKER_ROSTER_DEVICE_SCOPE,
+                device.token_sha256,
+                s.worker_roster_device_max_attempts,
+                s.auth_rate_limit_window_seconds,
+            ):
+                metrics.record_auth_rate_limit_rejection(WORKER_ROSTER_DEVICE_SCOPE)
+                raise _too_many_attempts()
+            worker_roster_device_limiter.record(
+                WORKER_ROSTER_DEVICE_SCOPE,
+                device.token_sha256,
+                s.auth_rate_limit_window_seconds,
+                max_attempts=s.worker_roster_device_max_attempts,
+            )
+    else:
+        if s.auth_rate_limit_enabled and auth_limiter.is_blocked(
             WORKER_ROSTER_SCOPE,
             _client_key(request),
+            _WORKER_ROSTER_MAX_ATTEMPTS,
             s.auth_rate_limit_window_seconds,
-            max_attempts=_WORKER_ROSTER_MAX_ATTEMPTS,
-        )
-        worker_roster_farm_limiter.record(
+        ):
+            metrics.record_auth_rate_limit_rejection(WORKER_ROSTER_SCOPE)
+            raise _too_many_attempts()
+        if s.auth_rate_limit_enabled and worker_roster_farm_limiter.is_blocked(
             WORKER_ROSTER_FARM_SCOPE,
             str(farm_id),
+            _WORKER_ROSTER_FARM_MAX_ATTEMPTS,
             s.auth_rate_limit_window_seconds,
-            max_attempts=_WORKER_ROSTER_FARM_MAX_ATTEMPTS,
-        )
+        ):
+            # The per-farm ceiling is charged by the farm id alone, never the source address, so
+            # this 429 fires however many addresses the probing rotated through.
+            metrics.record_auth_rate_limit_rejection(WORKER_ROSTER_FARM_SCOPE)
+            raise _too_many_attempts()
+        if s.auth_rate_limit_enabled:
+            # The only record among the auth call sites that must be gated explicitly: with
+            # limiting disabled, an unauthenticated roster probe must leave no limiter
+            # bookkeeping at all.
+            auth_limiter.record(
+                WORKER_ROSTER_SCOPE,
+                _client_key(request),
+                s.auth_rate_limit_window_seconds,
+                max_attempts=_WORKER_ROSTER_MAX_ATTEMPTS,
+            )
+            worker_roster_farm_limiter.record(
+                WORKER_ROSTER_FARM_SCOPE,
+                str(farm_id),
+                s.auth_rate_limit_window_seconds,
+                max_attempts=_WORKER_ROSTER_FARM_MAX_ATTEMPTS,
+            )
     rows = (
         await db.execute(
             select(FarmMembership.id, User)
@@ -1173,6 +1208,11 @@ async def worker_roster(
             .limit(limit + 1)
         )
     ).all()
+    # At most hourly: record the use (the Team page's "last used") and renew the cookie's Max-Age,
+    # so a tablet in daily use stays enrolled and only an idle one lapses.
+    if device is not None and device_token is not None and await touch_tablet_device(db, device.id):
+        await db.commit()
+        set_tablet_cookie(response, device_token)
     return WorkerRosterOut(
         next_after_membership_id=int(rows[limit - 1].id) if len(rows) > limit else None,
         items=[
@@ -2641,10 +2681,13 @@ WORKER_PIN_SPRAY_SCOPE = "worker-pin-spray"
 WORKER_PIN_RESERVATION_SCOPE = "worker-pin-work"
 WORKER_ROSTER_SCOPE = "worker-roster"
 _WORKER_ROSTER_MAX_ATTEMPTS = 30
-# A farm-wide budget caps roster probing even when the source IP rotates. Keep it equal to the
-# per-IP allowance so one tablet's budget is unchanged.
+# A farm-wide budget caps anonymous roster probing even when the source IP rotates; it equals the
+# per-IP allowance. Anyone can spend it, so on its own it would blank the farm's own tablet too
+# (be-auth-api-5): an enrolled tablet skips both anonymous budgets for its own (security-02).
 WORKER_ROSTER_FARM_SCOPE = "worker-roster-farm"
 _WORKER_ROSTER_FARM_MAX_ATTEMPTS = 30
+# One budget per enrolled tablet (GOATFARM_WORKER_ROSTER_DEVICE_MAX_ATTEMPTS per auth window).
+WORKER_ROSTER_DEVICE_SCOPE = "worker-roster-device"
 # Challenge codes are 6 digits: 5 attempts / 5 minutes per account makes
 # exhaustive guessing ~700 years; per-IP composite mirrors login.
 TOTP_CHALLENGE_MAX_ATTEMPTS = 5

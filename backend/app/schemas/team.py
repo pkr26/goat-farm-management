@@ -1,8 +1,9 @@
 """Pydantic schemas for the team module (workers, roles, permissions)."""
 
-from typing import Literal
+from datetime import datetime
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from .auth import MAX_EMAIL_LENGTH, WORKER_PIN_MAX_LENGTH, EmailMixin, PasswordString
 from .common import BoundedId, PostgresText, StrictBool, StrictInputModel, StrictInt
@@ -157,3 +158,47 @@ class TeamOut(BaseModel):
     permission_labels: dict[str, str]
     # Owner only; always [] for anyone else.
     role_changes: list[RoleChangeNoticeOut] = Field(default_factory=list)
+
+
+def _tablet_label(value: str) -> str:
+    """A label is shown on the Team page: trimmed, never blank."""
+    trimmed = value.strip()
+    if not trimmed:
+        raise ValueError("label must not be blank")
+    return trimmed
+
+
+TabletLabel = Annotated[PostgresText, AfterValidator(_tablet_label)]
+
+
+class TabletDeviceCreateIn(StrictInputModel):
+    """Enrol this browser as one of the farm's shared tablets (security-02)."""
+
+    # Optional name the Team page shows ("Shed tablet"); 1-60 characters.
+    label: TabletLabel | None = Field(default=None, max_length=60)
+
+
+class TabletDeviceOut(BaseModel):
+    """One enrolled shared tablet. The device token itself is never returned:
+    the tablet holds it in an httpOnly cookie and the server keeps its hash."""
+
+    id: int
+    farm_id: int
+    label: str | None
+    created_at: datetime
+    # The enrolling owner or manager's name (their email when they have none).
+    created_by_name: str | None
+    # The last roster use, recorded at most hourly; None until first used.
+    last_seen_at: datetime | None
+    # True when this request carries this tablet's own device cookie.
+    this_device: bool
+
+
+class TabletDeviceListOut(BaseModel):
+    """The farm's live tablets, newest first."""
+
+    items: list[TabletDeviceOut]
+
+
+class TabletRevokeAllOut(BaseModel):
+    revoked: int

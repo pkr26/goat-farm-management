@@ -71,9 +71,20 @@ With `GOATFARM_ENVIRONMENT=production` the app **refuses to boot** if
 `GOATFARM_COOKIE_SECURE` is false, the password minimum is below 12, database TLS does
 not verify both the certificate chain and hostname, or CORS contains anything other than
 exact non-loopback HTTPS origins, or the HTTP host allowlist is empty/wildcard/loopback,
-or a custom refresh-cookie name lacks the case-sensitive `__Host-` prefix. The
-development cookie default is upgraded to `__Host-goatfarm_refresh` automatically in
-production; `/docs`, `/redoc` and `/openapi.json` are not served.
+or a custom refresh-cookie or tablet-cookie name lacks the case-sensitive `__Host-`
+prefix. The development cookie defaults are upgraded to `__Host-goatfarm_refresh` and
+`__Host-herdly_tablet` automatically in production, and the two names must differ in every
+environment; `/docs`, `/redoc` and `/openapi.json` are not served.
+
+## Shared tablets
+
+An enrolled shared tablet (security-02) holds a device cookie named by
+`GOATFARM_TABLET_COOKIE_NAME`. Its own worker-roster budget is
+`GOATFARM_WORKER_ROSTER_DEVICE_MAX_ATTEMPTS` calls (120 by default) per
+`GOATFARM_AUTH_RATE_LIMIT_WINDOW_SECONDS`, instead of the anonymous 30 per address and 30
+per farm. A tablet not used for `GOATFARM_TABLET_DEVICE_TTL_SECONDS` (one year by default,
+one day to two years) is no longer enrolled; each use renews it. Both compose files
+forward the budget and the lifetime.
 
 ## API process and proxy limits
 

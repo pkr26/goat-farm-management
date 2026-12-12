@@ -664,6 +664,21 @@ before the upgrade; nothing else changes. When such a worker is reactivated they
 their PIN again on the tablet. The downgrade changes nothing: un-revoking those sessions
 would reopen the hole, and the previous API simply finds them revoked.
 
+### Set each shared tablet up once more (security-02)
+
+Revision `e7b9d1f3a5c8` adds `tablet_devices`. A tablet set up from now on is enrolled: it
+keeps its own worker-roster budget, so nobody elsewhere can empty its name list by using
+up the farm's anonymous budget. Tablets pinned before the upgrade are not enrolled (nothing
+is backfilled) and keep today's anonymous path, now with the saved name list as a
+fallback. Enrol each one once: on the tablet, tap "Manager: set this tablet up for another
+farm" below the names, sign in as the owner or a team manager, and choose the same farm
+again. The Team page's "Worker tablets" card then lists it. The new knobs
+`GOATFARM_WORKER_ROSTER_DEVICE_MAX_ATTEMPTS` (default `120`) and
+`GOATFARM_TABLET_DEVICE_TTL_SECONDS` (default one year) are forwarded by both compose
+files; the cookie name upgrades to `__Host-herdly_tablet` in production on its own. The
+downgrade drops the table (the number of rows is logged): every tablet takes the anonymous
+path again and must be set up again after a re-upgrade.
+
 ## Proxy trust
 
 Run exactly one API process (see [Configuration](configuration.md)) behind a

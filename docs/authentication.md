@@ -69,6 +69,21 @@ fired by `online` before the form finishes never presents the new session's cook
 cookie-free tablet setup (its password step and its TOTP exchange) and a login answered
 with a TOTP challenge set no cookie and leave the marker in place.
 
+Shared farm tablets carry a device credential of their own (security-02), separate from
+any session. "Set up this tablet" enrols the tablet with `POST /api/team/tablets` (the
+farm owner or a `team.manage` holder; a tablet PIN session gets 403), which sets a random
+256-bit token in an httpOnly `SameSite=Strict` cookie (`GOATFARM_TABLET_COOKIE_NAME`,
+`__Host-herdly_tablet` in production; it must differ from the refresh cookie's name).
+Only its SHA-256 is stored, in `tablet_devices` (revision `e7b9d1f3a5c8`). The token
+authorizes nothing but the tablet's own budget on the unauthenticated worker roster: a
+request carrying it without a bearer is anonymous everywhere else. `GET /api/team/tablets`
+lists the farm's live tablets (`this_device` marks the caller's own) and
+`DELETE /api/team/tablets/{id}` or `DELETE /api/team/tablets` revokes one or all, with the
+same permission and password-session rule; moving a tablet to another farm goes through
+that revocation (UI-046, OWASP ASVS 5.0 8.2.1 / 8.3.1). The security events are
+`team.tablet.enrolled`, `team.tablet.revoked` and `team.tablet.revoked_all`. See
+[Field workflows](field-workflows.md#worker-tablet-app).
+
 ## Farm context
 
 Farm context travels in the **`X-Farm-Id` header**, validated per request (owner or

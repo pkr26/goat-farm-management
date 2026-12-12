@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from sqlalchemy import func, literal, select
+from sqlalchemy import func, literal, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, selectinload
@@ -34,6 +34,7 @@ from ..models import (
     FarmMembership,
     NotificationRecipient,
     Role,
+    TabletDevice,
     Task,
     User,
 )
@@ -67,6 +68,10 @@ from ..schemas.team import (
     RoleIn,
     RoleOut,
     RoleUpdateIn,
+    TabletDeviceCreateIn,
+    TabletDeviceListOut,
+    TabletDeviceOut,
+    TabletRevokeAllOut,
     TeamOut,
     WorkerCreateIn,
     WorkerPinResetIn,
@@ -75,6 +80,7 @@ from ..schemas.team import (
 from ..security import (
     PASSWORD_SESSION_SCOPE,
     PasswordWorkCapacityError,
+    SessionScope,
     hash_password_async,
     password_policy_error,
 )
@@ -85,6 +91,13 @@ from ..services.role_change_notices import (
     keep,
     open_notices,
     settle_after_owner_role_update,
+)
+from ..services.tablets import (
+    live_tablet_clause,
+    mint_tablet_token,
+    presented_tablet_token,
+    set_tablet_cookie,
+    tablet_token_digest,
 )
 from ..utils import utcnow
 
@@ -1862,3 +1875,243 @@ async def dismiss_role_change(
     if outcome is KeepOutcome.KEPT:
         await db.commit()
     return Response(status_code=204)
+
+
+# --- security-02: enrolled shared tablets ------------------------------------------
+#
+# "Set up this tablet" enrols the farm's shared tablet (POST), the Team page lists
+# and revokes the farm's live tablets (GET, DELETE one, DELETE all), and the
+# tablet's own "Manager: set this tablet up for another farm" (UI-046) finds its
+# device in the list (this_device) and revokes it before it forgets its farm.
+# Unpinning the shared device is a privileged function (OWASP ASVS 5.0 8.2.1,
+# 8.3.1): every route needs team.manage (the owner holds it) and a password
+# session, both checked here on the server.
+
+# A farm's live enrolled tablets at most; re-enrolling a tablet replaces its device.
+MAX_LIVE_TABLETS_PER_FARM = 50
+TABLET_CAPACITY_REASON = (
+    "This farm already has the most tablets it can set up; revoke an unused one on the Team page."
+)
+TABLET_PASSWORD_SESSION_REASON = (
+    "Shared tablets are set up and revoked from a password sign-in, not a tablet PIN session."
+)
+TABLET_NOT_FOUND = "Tablet not found."
+
+
+def _require_tablet_password_session(request: Request) -> None:
+    """A tablet PIN session never enrols, lists or revokes devices, whatever its role."""
+    scope = getattr(request.state, "authenticated_scope", None)
+    if not isinstance(scope, SessionScope) or scope.origin != "PASSWORD":
+        raise HTTPException(status_code=403, detail=TABLET_PASSWORD_SESSION_REASON)
+
+
+def _tablet_out(
+    device: TabletDevice, *, created_by: User | None, this_device: bool
+) -> TabletDeviceOut:
+    return TabletDeviceOut(
+        id=device.id,
+        farm_id=device.farm_id,
+        label=device.label,
+        created_at=device.created_at,
+        created_by_name=created_by.display_name if created_by is not None else None,
+        last_seen_at=device.last_seen_at,
+        this_device=this_device,
+    )
+
+
+@router.post("/tablets", status_code=201)
+async def enrol_tablet(
+    payload: TabletDeviceCreateIn,
+    request: Request,
+    response: Response,
+    db: DbSession,
+    user: CurrentUser,
+    farm: CurrentFarm,
+    perms: TEAM_PERM,
+) -> TabletDeviceOut:
+    """Enrol this browser as one of the farm's shared tablets (security-02).
+
+    The answer sets the tablet's device cookie: httpOnly, SameSite=Strict,
+    host-bound in production, renewed by use. The worker roster then serves
+    this tablet from a budget of its own, which nobody elsewhere can spend.
+    A tablet that already holds a live device of this farm gets a new one and
+    the old one is revoked. Owner or team.manage, password sessions only.
+    """
+    _require_tablet_password_session(request)
+    # The same per-farm advisory lock as team provisioning makes the cap a real bound.
+    await _lock_farm_provisioning(db, farm)
+    now = utcnow()
+    replaced_id: int | None = None
+    presented = presented_tablet_token(request)
+    if presented is not None:
+        previous = (
+            await db.execute(
+                select(TabletDevice)
+                .where(
+                    TabletDevice.token_sha256 == tablet_token_digest(presented),
+                    TabletDevice.farm_id == farm.id,
+                    TabletDevice.revoked_at.is_(None),
+                )
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+        if previous is not None:
+            previous.revoked_at = now
+            replaced_id = previous.id
+            await db.flush()
+            _audit_event(
+                db,
+                "team.tablet.revoked",
+                farm_id=farm.id,
+                actor_id=user.id,
+                summary="revoked a shared tablet's device credential (set up again)",
+                targets={"tablet_id": previous.id, "replaced": True},
+            )
+    live = (
+        await db.execute(
+            select(func.count())
+            .select_from(TabletDevice)
+            .where(TabletDevice.farm_id == farm.id, live_tablet_clause(now))
+        )
+    ).scalar_one()
+    if live >= MAX_LIVE_TABLETS_PER_FARM:
+        raise standing_quota(detail=TABLET_CAPACITY_REASON)
+    token = mint_tablet_token()
+    device = TabletDevice(
+        farm_id=farm.id,
+        token_sha256=tablet_token_digest(token),
+        label=payload.label,
+        created_by_user_id=user.id,
+        created_at=now,
+    )
+    db.add(device)
+    await db.flush()
+    _audit_event(
+        db,
+        "team.tablet.enrolled",
+        farm_id=farm.id,
+        actor_id=user.id,
+        summary="enrolled a shared tablet for the worker roster",
+        targets={"tablet_id": device.id, "replaced_tablet_id": replaced_id},
+    )
+    await db.commit()
+    set_tablet_cookie(response, token)
+    return _tablet_out(device, created_by=user, this_device=True)
+
+
+@router.get("/tablets")
+async def list_tablets(
+    request: Request,
+    db: DbSession,
+    user: CurrentUser,
+    farm: CurrentFarm,
+    perms: TEAM_PERM,
+) -> TabletDeviceListOut:
+    """The farm's live enrolled tablets, newest first (security-02).
+
+    ``this_device`` marks the tablet whose own device cookie this request
+    carries: the tablet's manager link revokes exactly that one. Owner or
+    team.manage, password sessions only.
+    """
+    _require_tablet_password_session(request)
+    presented = presented_tablet_token(request)
+    presented_digest = tablet_token_digest(presented) if presented is not None else None
+    rows = (
+        await db.execute(
+            select(TabletDevice, User)
+            .outerjoin(User, User.id == TabletDevice.created_by_user_id)
+            .where(TabletDevice.farm_id == farm.id, live_tablet_clause(utcnow()))
+            .order_by(TabletDevice.created_at.desc(), TabletDevice.id.desc())
+            .limit(MAX_LIVE_TABLETS_PER_FARM)
+        )
+    ).all()
+    return TabletDeviceListOut(
+        items=[
+            _tablet_out(
+                device,
+                created_by=creator,
+                this_device=presented_digest is not None
+                and device.token_sha256 == presented_digest,
+            )
+            for device, creator in rows
+        ]
+    )
+
+
+@router.delete("/tablets/{tablet_id}", status_code=204)
+async def revoke_tablet(
+    tablet_id: int,
+    request: Request,
+    db: DbSession,
+    user: CurrentUser,
+    farm: CurrentFarm,
+    perms: TEAM_PERM,
+) -> Response:
+    """Revoke one of the farm's enrolled tablets (security-02, UI-046).
+
+    The tablet then shares the anonymous roster budget again; workers still
+    sign in on it with their PINs. Revoking a tablet already revoked changes
+    nothing and answers 204; another farm's tablet answers 404. Owner or
+    team.manage, password sessions only.
+    """
+    _require_tablet_password_session(request)
+    # Ids above the int4 PK ceiling cannot exist: 404, never an asyncpg DataError.
+    if not 1 <= tablet_id <= MAX_INT32_ID:
+        raise HTTPException(status_code=404, detail=TABLET_NOT_FOUND)
+    device = (
+        await db.execute(
+            select(TabletDevice)
+            .where(TabletDevice.id == tablet_id, TabletDevice.farm_id == farm.id)
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+    if device is None:
+        raise HTTPException(status_code=404, detail=TABLET_NOT_FOUND)
+    if device.revoked_at is None:
+        device.revoked_at = utcnow()
+        _audit_event(
+            db,
+            "team.tablet.revoked",
+            farm_id=farm.id,
+            actor_id=user.id,
+            summary="revoked a shared tablet's device credential",
+            targets={"tablet_id": device.id, "replaced": False},
+        )
+        await db.commit()
+    return Response(status_code=204)
+
+
+@router.delete("/tablets")
+async def revoke_all_tablets(
+    request: Request,
+    db: DbSession,
+    user: CurrentUser,
+    farm: CurrentFarm,
+    perms: TEAM_PERM,
+) -> TabletRevokeAllOut:
+    """Revoke every live enrolled tablet of the farm, for a lost or stolen one
+    nobody can tell apart (security-02). Owner or team.manage, password
+    sessions only."""
+    _require_tablet_password_session(request)
+    now = utcnow()
+    revoked = list(
+        (
+            await db.execute(
+                update(TabletDevice)
+                .where(TabletDevice.farm_id == farm.id, live_tablet_clause(now))
+                .values(revoked_at=now)
+                .returning(TabletDevice.id)
+            )
+        ).scalars()
+    )
+    if revoked:
+        _audit_event(
+            db,
+            "team.tablet.revoked_all",
+            farm_id=farm.id,
+            actor_id=user.id,
+            summary="revoked every shared tablet's device credential",
+            targets={"revoked": len(revoked)},
+        )
+        await db.commit()
+    return TabletRevokeAllOut(revoked=len(revoked))

@@ -166,6 +166,10 @@ SETTINGS_DEFAULTS: dict[str, object] = {
     "screening_stale_processing_after_seconds": 1800,
     "screening_worker_health_max_age_seconds": 900,
     "screening_worker_max_consecutive_cycle_failures": 3,
+    # security-02: the enrolled shared tablet's device cookie (production
+    # upgrades the name to __Host-herdly_tablet) and its idle lifetime.
+    "tablet_cookie_name": "herdly_tablet",
+    "tablet_device_ttl_seconds": 31536000,
     "totp_encryption_key": None,
     "totp_encryption_key_file": None,
     "totp_encryption_previous_keys": [],
@@ -175,6 +179,7 @@ SETTINGS_DEFAULTS: dict[str, object] = {
     "worker_pin_rate_limit_window_seconds": 300,
     # security-07: a PIN refresh session lasts one shift (12 h), not 14 days.
     "worker_pin_refresh_ttl_seconds": 43200,
+    "worker_roster_device_max_attempts": 120,
     "worker_roster_enabled": False,
 }
 

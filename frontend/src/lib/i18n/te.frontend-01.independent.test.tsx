@@ -120,8 +120,8 @@ describe("Telugu duty templates keep every argument the English carries", () => 
       "feeding.shiftsLine",
       "feeding.plan.weaningOverdue",
       "worker.login.description",
-      "worker.login.unpinTitle",
-      "worker.login.unpinBody",
+      // worker.login.unpinTitle / unpinBody left with the roster's one-tap
+      // "Change farm" (security-02, UI-046).
       "worker.setup.title",
       "worker.setup.description",
       "kidding.history.placentaYes",

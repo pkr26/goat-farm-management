@@ -260,6 +260,9 @@ services:
       # worker roster is an enumeration oracle by documented design, and sites
       # that never show the tap-your-name screen can close it entirely.
       GOATFARM_WORKER_ROSTER_ENABLED: ${GOATFARM_WORKER_ROSTER_ENABLED:-false}
+      # security-02: an enrolled shared tablet's own roster budget and idle lifetime.
+      GOATFARM_WORKER_ROSTER_DEVICE_MAX_ATTEMPTS: ${GOATFARM_WORKER_ROSTER_DEVICE_MAX_ATTEMPTS:-120}
+      GOATFARM_TABLET_DEVICE_TTL_SECONDS: ${GOATFARM_TABLET_DEVICE_TTL_SECONDS:-31536000}
       # Bound each maintenance pass; the cursor resumes on the next tick.
       GOATFARM_RETENTION_SWEEP_ENABLED: ${GOATFARM_RETENTION_SWEEP_ENABLED:-true}
       GOATFARM_RETENTION_SWEEP_INTERVAL_SECONDS: ${GOATFARM_RETENTION_SWEEP_INTERVAL_SECONDS:-86400}

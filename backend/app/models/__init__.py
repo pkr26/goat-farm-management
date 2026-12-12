@@ -57,6 +57,7 @@ from .core import (
     RefreshSession,
     Role,
     RolePresetChange,
+    TabletDevice,
     TotpRecoveryCode,
     User,
 )
@@ -272,6 +273,7 @@ __all__ = [
     "Sex",
     "SimulationScenario",
     "SpeciesProfile",
+    "TabletDevice",
     "Task",
     "TaskCategory",
     "TaskStatus",

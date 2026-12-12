@@ -187,4 +187,22 @@ export const server = setupServer(
   ),
   // The New-duty dialog's directory (GET /api/tasks/assignees, duties-03).
   http.get("/api/tasks/assignees", () => HttpResponse.json(TASK_ASSIGNEES)),
+  // security-02: the Team page's tablets card finds no enrolled tablet, and
+  // "Set up this tablet" enrols the farm its request names (X-Farm-Id).
+  // Tests of the card or of a refused enrolment override these.
+  http.get("/api/team/tablets", () => HttpResponse.json({ items: [] })),
+  http.post("/api/team/tablets", ({ request }) =>
+    HttpResponse.json(
+      {
+        id: 1,
+        farm_id: Number(request.headers.get("X-Farm-Id")),
+        label: null,
+        created_at: "2026-12-01T05:00:00",
+        created_by_name: TEST_USER.name,
+        last_seen_at: null,
+        this_device: true,
+      },
+      { status: 201 },
+    ),
+  ),
 );

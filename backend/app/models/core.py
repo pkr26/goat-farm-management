@@ -490,3 +490,50 @@ class RefreshSession(Base):
     created_at: Mapped[datetime] = mapped_column(
         default=utcnow, server_default=text("timezone('UTC', now())")
     )
+
+
+class TabletDevice(Base):
+    """A farm's shared tablet, enrolled by a manager at "Set up this tablet".
+
+    security-02 (be-auth-api-5, x-tenancy-platform-2). The tablet holds a
+    random 256-bit device token in an httpOnly, SameSite=Strict cookie
+    (``tablet_cookie_name``); only its SHA-256 is stored, a fast hash being
+    enough for a high-entropy random secret. A live device of the farm skips
+    the unauthenticated worker roster's anonymous per-IP and per-farm budgets
+    and is charged a budget of its own, so traffic from elsewhere cannot empty
+    the name list on the farm's own tablet. The token is a roster pass and
+    nothing else: no session, no permission, no PIN bypass.
+
+    A device is live while ``revoked_at`` is NULL and it was used (or
+    enrolled) within ``tablet_device_ttl_seconds``. Revocation: the Team
+    page (one tablet or all), the tablet's own "Manager: set this tablet up
+    for another farm" (UI-046), or a re-enrolment of the same tablet for the
+    same farm. Who enrolled and who revoked are in the security events
+    (team.tablet.enrolled / team.tablet.revoked / team.tablet.revoked_all).
+    """
+
+    __tablename__ = "tablet_devices"
+    __table_args__ = (
+        UniqueConstraint("token_sha256", name="uq_tablet_devices_token_sha256"),
+        Index("ix_tablet_devices_farm_revoked", "farm_id", "revoked_at"),
+        CheckConstraint("token_sha256 ~ '^[0-9a-f]{64}$'", name="ck_tablet_devices_token_sha256"),
+        CheckConstraint(
+            "label IS NULL OR (btrim(label) <> '' AND char_length(label) <= 60)",
+            name="ck_tablet_devices_label",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farms.id", ondelete="CASCADE"))
+    token_sha256: Mapped[str] = mapped_column(String(64))
+    label: Mapped[str | None] = mapped_column(String(60))
+    # The enrolling owner or team manager; trg_tablet_devices_farm_actor_*
+    # (enforce_farm_actor_attribution) keeps it an affiliate of the farm.
+    created_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    # UTC defaults also apply to direct SQL inserts.
+    created_at: Mapped[datetime] = mapped_column(
+        default=utcnow, server_default=text("timezone('UTC', now())")
+    )
+    # Written by the roster at most once an hour per device.
+    last_seen_at: Mapped[datetime | None] = mapped_column()
+    revoked_at: Mapped[datetime | None] = mapped_column()

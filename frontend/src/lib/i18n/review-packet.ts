@@ -570,6 +570,33 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "team.pin.validationExact",
   "team.pin.help",
   "team.pin.generate",
+  // security-02: the tablet's roster failures, each in its own words (UI-047),
+  // the manager link that alone moves the tablet to another farm (UI-046),
+  // the setup's enrolment notice and the Team page's tablets card. Before
+  // te-fu-03's block, whose place at the end of this list its own test pins.
+  "worker.roster.rateLimited",
+  "worker.roster.rateLimited_one",
+  "worker.roster.offlineSaved",
+  "worker.roster.offlineNone",
+  "worker.manageTablet",
+  "worker.manageTablet.description",
+  "worker.manageTablet.refused",
+  "worker.manageTablet.failed",
+  "worker.setup.enrollFailed",
+  "team.tablets.title",
+  "team.tablets.description",
+  "team.tablets.empty",
+  "team.tablets.loadFailed",
+  "team.tablets.name",
+  "team.tablets.thisDevice",
+  "team.tablets.setUpBy",
+  "team.tablets.lastUsed",
+  "team.tablets.notUsedYet",
+  "team.tablets.revoke",
+  "team.tablets.revokeTitle",
+  "team.tablets.revokeBody",
+  "team.tablets.revokeConfirm",
+  "team.tablets.revoked",
   // te-fu-03: the SMS alert class for the kidding watch (a fourth name for
   // it), the range line under every paged list, the purchase review's finance
   // line, and the duty board's verify tab and button, whose word the cleaning
@@ -840,6 +867,20 @@ const UI_BUG_01_NAV =
   "The page names must match the menu's own words (nav.planner, nav.simulation, " +
   "nav.opsSimulation, nav.finance). 'మెనూ' is used here for the first time in the app: is it " +
   "the word the owner uses for the side menu?";
+
+const NEW_SECURITY_02 =
+  "New in security-02 (a tablet set up by a manager keeps its own sign-in allowance; the tablet " +
+  "shows the names it saved when the list cannot load; only the owner or a team manager moves " +
+  "it to another farm); no native speaker has read it.";
+const SECURITY_02_TEAM_MANAGER =
+  "'బృందాన్ని చూసుకునే మేనేజర్' (the manager who looks after the team) names a holder of the " +
+  "team permission; team.notifications.description says 'బాధ్యతలు అప్పగించిన మేనేజర్'. Pick one " +
+  "phrase for both.";
+const SECURITY_02_ALLOWANCE =
+  "'సొంత సైన్-ఇన్ అనుమతి' (its own sign-in permission) stands for the tablet's own request " +
+  "allowance on the server: busy traffic from elsewhere cannot use it up. The owner must take " +
+  "from it 'this tablet keeps working when the server is busy', never 'this tablet may sign " +
+  "workers in without a PIN'. If the owner knows the word 'కోటా', it may read better.";
 
 const FEED_REORDER_FU_01 =
   "Shown under a Buy feed duty the app closed by itself, on the Farm Manager's Completed " +
@@ -3099,6 +3140,162 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
     note:
       `${CHANGED_UI_BUG_09} The button now says the server's length ({n}: 12 in production, ` +
       "fewer on a test server) instead of a fixed 12.",
+  },
+  {
+    key: "worker.roster.rateLimited",
+    watch: "నిమిషాలు ఆగండి",
+    note:
+      `${NEW_SECURITY_02} The tablet's first screen when the server has refused too many name ` +
+      "list reads ({minutes} is a number, 5 by default). The saved names may show under it, and " +
+      "they still open the PIN pad. 'చాలా ప్రయత్నాలు' follows serverErrors.tooManyAttempts. The " +
+      "crew must take from it 'the list is busy for a few minutes', never 'your PIN is blocked'.",
+  },
+  {
+    key: "worker.roster.rateLimited_one",
+    watch: "1 నిమిషం ఆగండి",
+    note:
+      `${NEW_SECURITY_02} The same line when the wait is one minute (singular 'నిమిషం').`,
+  },
+  {
+    key: "worker.roster.offlineSaved",
+    watch: "సేవ్ చేసిన పేర్లు",
+    note:
+      `${NEW_SECURITY_02} Shown above the names when the list could not load (no signal, or ` +
+      "the server failed) and the tablet shows the names it saved last time. Tapping a name " +
+      "still works. 'సిగ్నల్ లేదు' is the spec's wording; the reviewer checks the crew says " +
+      "'సిగ్నల్' for the mobile data signal. 'చూపిస్తున్నాం' (we are showing) speaks as the app.",
+  },
+  {
+    key: "worker.roster.offlineNone",
+    watch: "సిగ్నల్ వచ్చాక",
+    note:
+      `${NEW_SECURITY_02} The same failure when the tablet has no saved names yet, above a ` +
+      "Retry button (worker.login.retry). It must read as 'wait for signal, or tap Retry', " +
+      "never as 'nobody is on this farm' (worker.roster.empty says that).",
+  },
+  {
+    key: "worker.manageTablet",
+    watch: "మరో ఫారానికి",
+    note:
+      `${NEW_SECURITY_02} A small link at the bottom of the name list (UI-046), in place of the ` +
+      "old one-tap 'ఫారం మార్చు', which read like 'change the form'. It opens the manager " +
+      "sign-in. The spec gives this wording; check 'ఫారానికి' reads as 'to the farm'.",
+  },
+  {
+    key: "worker.manageTablet.description",
+    watch: "బృందాన్ని చూసుకునే మేనేజర్",
+    note:
+      `${NEW_SECURITY_02} Under 'ఈ టాబ్లెట్‌ను సెటప్ చేయండి' (worker.setup.title) when the ` +
+      "manager link opened the sign-in. A worker must take from it 'this is for the manager', " +
+      `and the manager 'signing in takes the tablet off this farm'. ${SECURITY_02_TEAM_MANAGER}`,
+  },
+  {
+    key: "worker.manageTablet.refused",
+    watch: "అదే ఫారంలో ఉంటుంది",
+    note:
+      `${NEW_SECURITY_02} Shown when the person who signed in may not move this tablet. It ` +
+      "must read as 'nothing changed: the tablet is still on its farm'. " +
+      SECURITY_02_TEAM_MANAGER,
+  },
+  {
+    key: "worker.manageTablet.failed",
+    watch: "తీయలేకపోయాం",
+    note:
+      `${NEW_SECURITY_02} Shown when the server could not be reached while moving the tablet. ` +
+      "Like worker.manageTablet.refused, it must say the tablet is still on its farm.",
+  },
+  {
+    key: "worker.setup.enrollFailed",
+    watch: "సొంత సైన్-ఇన్ అనుమతి",
+    note:
+      `${NEW_SECURITY_02} A notice after 'Set up this tablet' when the farm was pinned but the ` +
+      "tablet got no allowance of its own (the account was not the owner or a team manager, or " +
+      `the server did not answer). ${SECURITY_02_ALLOWANCE} ${SECURITY_02_TEAM_MANAGER}`,
+  },
+  {
+    key: "team.tablets.title",
+    watch: "కార్మికుల టాబ్లెట్‌లు",
+    note: `${NEW_SECURITY_02} The Team page card's title, beside 'బృందం' (nav.team).`,
+  },
+  {
+    key: "team.tablets.description",
+    watch: "సొంత సైన్-ఇన్ అనుమతి",
+    note:
+      `${NEW_SECURITY_02} Under the card's title. 'పేరు నొక్కి సైన్ ఇన్' follows ` +
+      `worker.login.description ('మీ పేరు నొక్కండి'). ${SECURITY_02_ALLOWANCE}`,
+  },
+  {
+    key: "team.tablets.empty",
+    watch: "ఈ టాబ్లెట్‌ను సెటప్ చేయండి",
+    note:
+      `${NEW_SECURITY_02} The card with no tablet set up. It quotes the tablet's button ` +
+      "(worker.setup.title); change both together.",
+  },
+  {
+    key: "team.tablets.loadFailed",
+    watch: "లోడ్ కాలేదు",
+    note: `${NEW_SECURITY_02} The card's load error, above Retry; follows worker.login.loadFailed.`,
+  },
+  {
+    key: "team.tablets.name",
+    watch: "టాబ్లెట్ {id}",
+    note: `${NEW_SECURITY_02} A tablet with no name, by its number ({id}).`,
+  },
+  {
+    key: "team.tablets.thisDevice",
+    watch: "ఈ పరికరం",
+    note:
+      `${NEW_SECURITY_02} A badge on the row of the tablet this page is open on; 'పరికరం' ` +
+      "follows account.password's 'ఈ పరికరం మాత్రమే'.",
+  },
+  {
+    key: "team.tablets.setUpBy",
+    watch: "సెటప్ చేశారు",
+    note:
+      `${NEW_SECURITY_02} {name} is a person's name (or email), {date} a date and time. The ` +
+      "word order puts the date first ('{date}న').",
+  },
+  {
+    key: "team.tablets.lastUsed",
+    watch: "చివరిగా వాడింది",
+    note: `${NEW_SECURITY_02} {date} is when the tablet last loaded its name list (hourly).`,
+  },
+  {
+    key: "team.tablets.notUsedYet",
+    watch: "ఇంకా వాడలేదు",
+    note: `${NEW_SECURITY_02} A tablet set up that has not loaded its name list since.`,
+  },
+  {
+    key: "team.tablets.revoke",
+    watch: "అనుమతి తీసేయండి",
+    note:
+      `${NEW_SECURITY_02} The row's button. 'రద్దు చేయి' is avoided on purpose: it is the ` +
+      `Cancel button (common.cancel) of the confirm that follows. ${SECURITY_02_ALLOWANCE}`,
+  },
+  {
+    key: "team.tablets.revokeTitle",
+    watch: "అనుమతి తీసేయాలా",
+    note: `${NEW_SECURITY_02} The confirm's title.`,
+  },
+  {
+    key: "team.tablets.revokeBody",
+    watch: "పిన్‌లు కూడా మార్చండి",
+    note:
+      `${NEW_SECURITY_02} The confirm's body. The owner must take from it both halves: the ` +
+      "tablet loses its own allowance, and workers can still sign in on it with their PINs, so " +
+      "a lost tablet also needs new PINs (team.pin.set).",
+  },
+  {
+    key: "team.tablets.revokeConfirm",
+    watch: "టాబ్లెట్ అనుమతి తీసేయండి",
+    note:
+      `${NEW_SECURITY_02} The confirm's destructive button: the row's words with 'టాబ్లెట్', ` +
+      "as the glossary puts the tablet word wherever the English says 'tablet'.",
+  },
+  {
+    key: "team.tablets.revoked",
+    watch: "తీసేయబడింది",
+    note: `${NEW_SECURITY_02} The toast after a revoke.`,
   },
 ];
 

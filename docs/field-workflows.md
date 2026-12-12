@@ -512,6 +512,38 @@ than 72 hours require review and are never silently expired. PIN model:
   immediately; exact-family revocation leaves the manager's sessions on other devices
   intact. Cancelled and late setup requests cannot install a manager identity on the
   tablet.
+- Setup also enrols the tablet (security-02): before the manager session ends, the
+  tablet calls `POST /api/team/tablets` for the chosen farm (the owner or a `team.manage`
+  holder, signed in with a password; a tablet PIN session is refused). The answer sets a
+  device cookie: a random 256-bit token, httpOnly, `SameSite=Strict`, `Path=/`, no
+  Domain, `__Host-herdly_tablet` in production; the server stores only its SHA-256 in
+  `tablet_devices`. The token is a roster pass and nothing else: no session, no
+  permission, no PIN bypass. An account that may not enrol (no `team.manage`), or a
+  failed request, still pins the farm, and the tablet says it has no sign-in allowance of
+  its own and asks for the owner or a team manager to set it up again. Re-running setup
+  on a tablet that holds a live device of the same farm replaces that device.
+- **After upgrading to this release**, set each shared tablet up once more so it is
+  enrolled: on the tablet, tap "Manager: set this tablet up for another farm" below the
+  names, sign in as the owner or a team manager, and choose the same farm again. Until
+  then the tablet keeps working on the anonymous path described below.
+- Moving a tablet to another farm is a manager's act (UI-046). The names screen has no
+  one-tap "Change farm" any more: a small link at the bottom, "Manager: set this tablet
+  up for another farm", opens the same manager sign-in. Only the owner or a team manager
+  of the tablet's farm can finish: the tablet asks `GET /api/team/tablets` for its own
+  device (`this_device`), revokes it (`DELETE /api/team/tablets/{id}`), and only then
+  forgets its farm and its saved names; the same manager then chooses the new farm.
+  Cancel returns to the names unchanged. Anyone else is refused ("Only the owner or a
+  team manager of this tablet's farm can move it. The tablet stays on its farm."), a
+  failed request keeps the farm too, and the temporary session ends either way. If the
+  tablet's farm no longer exists, nobody can release it this way: clear the site's data
+  in the tablet browser's settings.
+- The Team page lists the farm's enrolled tablets ("Worker tablets": who set each up and
+  when, when it last loaded its names, which one is this device) with Revoke.
+  `DELETE /api/team/tablets` revokes all of them (an API call for a lost tablet nobody
+  can tell apart). A revoked tablet loses only its own allowance: workers still sign in
+  on it with their PINs, so for a lost or stolen tablet also reset the PINs used on it
+  (or deactivate those workers). A tablet not used for a year
+  (`GOATFARM_TABLET_DEVICE_TTL_SECONDS`) stops being enrolled; every use renews it.
 - PINs are per-membership Argon2 credentials, provisioned/reset by the farm owner only
   (`POST /api/team/workers` with `pin`, `POST /api/team/workers/{id}/reset-pin`).
   A reset is refused (400) for an inactive membership ("Reactivate this membership
@@ -545,7 +577,17 @@ than 72 hours require review and are never silently expired. PIN model:
   tablet's first screen works without a session. Tradeoff: the display names of
   PIN-enabled workers are enumerable per farm id — names only, never emails or roles (a
   worker provisioned without a name is listed as "Worker \<membership_id\>"),
-  hard-throttled per IP (30/5 min). The roster is off by default:
+  hard-throttled: 30 calls per 5 minutes per IP, and 30 per 5 minutes per farm id
+  whatever the address, so rotating addresses cannot crawl one farm's names. Anyone can
+  spend that per-farm budget, so on its own it would also blank the farm's own tablet
+  (be-auth-api-5). An enrolled tablet presenting its device cookie for its own farm skips
+  both anonymous budgets and is charged its own instead
+  (`GOATFARM_WORKER_ROSTER_DEVICE_MAX_ATTEMPTS`, 120 per window); the roster records its
+  use at most hourly (the Team page's "last used") and renews the cookie then. A missing,
+  malformed, revoked or expired cookie, or another farm's, takes the anonymous path. The
+  remaining tradeoff: a tablet that is not enrolled can still be starved by someone
+  spending the farm's anonymous budget; an enrolled one cannot, and either way the tablet
+  falls back to its saved names. The roster is off by default:
   `GOATFARM_WORKER_ROSTER_ENABLED=false` makes the endpoint answer 404 before any roster
   row is read, with `code: FEATURE_DISABLED` for every farm id (ui-bug-09). A provisioned
   shared tablet deployment must explicitly opt in with `true`. The tablet sign-in flow
@@ -554,6 +596,22 @@ than 72 hours require review and are never silently expired. PIN model:
   is off on this server. Ask the manager." instead of a connection error. A roster with
   nobody on it yet says "No workers have a tablet PIN yet — a manager can set PINs on the
   Team page."
+- The tablet keeps the last good name list (UI-047): each page that loads is saved on
+  the tablet (`herdly.tabletRoster.v1`, the pinned farm's names only, which the screen
+  already shows). Each failure has its own words. A 429 says "Too many tries — wait 5
+  minutes" (the minutes come from `Retry-After`) above the saved names; with no signal,
+  or a server error, the saved names show under "No signal — showing saved names". That
+  includes a tablet whose browser already knows it is offline, for example after End
+  shift in a shed with no signal: the list's read then waits for the signal instead of
+  failing, so the saved names show at once and the read goes out by itself when the
+  signal returns. Saved names stay on screen under their notice while the list is read
+  again, and give way only to the live names or to that read's own failure. Tapping
+  a saved name opens the PIN pad as usual (PIN sign-in is not limited by the roster's
+  budgets). With nothing saved yet the screen says "No signal — names will load when the
+  tablet is back online" (or the wait, on a 429) with Retry. Tablet sign-in switched off
+  and an empty roster keep their own messages and never show saved names; an empty
+  answer also replaces the saved list, so a name the server stopped listing is not shown
+  again. Moving the tablet to another farm clears the saved names.
 - Shared-device discipline: "End shift" removes credentials, views and the active cached
   shift while preserving unresolved actor/farm-scoped actions. They are visible and
   replayable only after the original worker signs in to the same farm. A fresh live
