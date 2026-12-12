@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -64,6 +65,59 @@ def test_online_only_historical_ranges_fail_before_partial_sql(
 
 def test_migration_settings_do_not_require_metrics_or_api_secrets() -> None:
     assert MigrationSettings(_env_file=None).environment == "development"  # type: ignore[call-arg]
+
+
+# --- ops-04: every backup run captures its own recovery inventory -------------
+
+
+def _unit_directives(path: Path) -> list[tuple[str, str]]:
+    """``Key=Value`` lines of a systemd unit, in order (keys may repeat)."""
+    directives: list[tuple[str, str]] = []
+    for raw in path.read_text().splitlines():
+        line = raw.strip()
+        if not line or line.startswith(("#", ";", "[")):
+            continue
+        key, separator, value = line.partition("=")
+        assert separator, f"not a directive: {raw!r}"
+        directives.append((key.strip(), value.strip()))
+    return directives
+
+
+def test_every_backup_run_captures_its_own_recovery_inventory_first() -> None:
+    """ops-backup-recovery-4: nothing refreshed the 26-hour inventory, so the
+    shipped timer stopped producing backups from the second night. The unit
+    now rebuilds it right before every dump; the '-' prefix means a failed
+    capture can never block the dump itself."""
+    directives = _unit_directives(REPO / "ops" / "systemd" / "goatfarm-backup.service")
+    values = dict(directives)
+    [pre] = [value for key, value in directives if key == "ExecStartPre"]
+    assert pre.startswith("-")
+    argv = shlex.split(pre[1:])
+    # Bounded: a hung object listing must not hold the dump back forever.
+    assert argv[0] == "/usr/bin/timeout"
+    assert argv.index("/opt/goatfarm/backend/.venv/bin/python") < argv.index(
+        "/opt/goatfarm/backend/scripts/recovery_inventory.py"
+    )
+    assert argv[argv.index("/opt/goatfarm/backend/scripts/recovery_inventory.py") + 1] == (
+        "capture-auto"
+    )
+    assert argv[argv.index("--config") + 1] == "/etc/goatfarm/recovery-inventory.toml"
+    assert "--replace" in argv
+    output = argv[argv.index("--output") + 1]
+
+    environment = [value for key, value in directives if key == "Environment"]
+    [inventory] = [
+        value.split("=", 1)[1]
+        for value in environment
+        if value.startswith("GOATFARM_RECOVERY_INVENTORY_FILE=")
+    ]
+    assert inventory == output
+    state_directory = Path("/var/lib") / values["StateDirectory"]
+    assert Path(inventory).parent == state_directory
+    assert str(state_directory) in values["ReadWritePaths"].split()
+    assert values["ReadOnlyPaths"] == "/etc/goatfarm"
+    keys = [key for key, _ in directives]
+    assert keys.index("ExecStartPre") < keys.index("ExecStart")
 
 
 # --- ops-01: the runtime role names the migration grants ----------------------

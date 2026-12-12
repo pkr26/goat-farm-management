@@ -25,7 +25,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Iterator, Mapping
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
@@ -208,6 +208,18 @@ elif "user_namespaces" in command:
     print(os.environ.get("MOCK_USER_OBJECT_COUNT", "0"))
 elif "FROM alembic_version" in command:
     print(os.environ.get("MOCK_ALEMBIC_REVISION", "d0f1a2b3c4d6"))
+elif "screening_images" in command:
+    # ops-04: backup.sh's check that a not-configured inventory describes a
+    # database without screening photos ("t" = rows exist).
+    if os.environ.get("MOCK_SCREENING_CHECK_FAIL") == "1":
+        print("permission denied for table screening_images", file=sys.stderr)
+        raise SystemExit(2)
+    # A comma-separated MOCK_SCREENING_IMAGES answers successive checks.
+    answers = os.environ.get("MOCK_SCREENING_IMAGES", "f").split(",")
+    counter = Path(os.environ["MOCK_LOG"] + ".screening-checks")
+    index = int(counter.read_text()) if counter.exists() else 0
+    counter.write_text(str(index + 1))
+    print(answers[min(index, len(answers) - 1)])
 else:
     print("unexpected psql command", file=sys.stderr)
     raise SystemExit(6)
@@ -222,6 +234,9 @@ arguments = sys.argv[1:]
 if "--detach-sign" in arguments:
     import hashlib
     payload = sys.stdin.buffer.read()
+    if os.environ.get("MOCK_GPG_DETACH_SIGN_FAIL") == "1":
+        print("gpg: signing failed: No secret key", file=sys.stderr)
+        raise SystemExit(2)
     sys.stdout.buffer.write(hashlib.sha256(payload).digest())
     raise SystemExit(5 if os.environ.get("MOCK_GPG_FAIL") == "1" else 0)
 if "--verify" in arguments:
@@ -306,10 +321,13 @@ def _base_env(tmp_path: Path, mock_bin: Path) -> dict[str, str]:
     return env
 
 
-def _run_backup(destination: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+def _run_backup(
+    destination: Path, env: dict[str, str], *, auto_inventory: bool = True
+) -> subprocess.CompletedProcess[str]:
     run_env = env.copy()
     if (
-        run_env.get("GOATFARM_ENVIRONMENT") == "production"
+        auto_inventory
+        and run_env.get("GOATFARM_ENVIRONMENT") == "production"
         and "GOATFARM_RECOVERY_INVENTORY_FILE" not in run_env
     ):
         inventory = destination.parent / "recovery-unbound.json"
@@ -338,21 +356,38 @@ def _write_checksum(
     archive.with_name(f"{archive.name}.sha256").write_text(content)
 
 
-def _write_recovery_inventory(path: Path, archive: Path | None = None) -> None:
+def _write_recovery_inventory(
+    path: Path,
+    archive: Path | None = None,
+    *,
+    age_hours: float = 0.0,
+    screening: bool = True,
+) -> None:
+    """An unbound (or, with ``archive``, a bound and signed) inventory.
+
+    ``age_hours`` backdates its capture and object recovery point;
+    ``screening=False`` is ops-04's explicit not-configured shape for a farm
+    without photo screening."""
     path.parent.mkdir(parents=True, exist_ok=True)
     entry = {"sha256": "a" * 64, "escrow_receipt": "vault-receipt-1"}
-    payload: dict[str, object] = {
-        "schema_version": 2,
-        "generated_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
-        "screening_objects": {
+    captured_at = datetime.now(UTC) - timedelta(hours=age_hours)
+    screening_objects: dict[str, object] = (
+        {
             "bucket": "goatfarm-screening",
             "prefix": "raw",
             "versioning": "Enabled",
             "recovery_point": "replica-snapshot-1",
-            "recovered_at": datetime.now(UTC).isoformat(),
+            "recovered_at": captured_at.isoformat(),
             "restore_receipt": "quarterly-drill-1",
             "manifest": {"name": "inventory.csv", "bytes": 10, "sha256": "b" * 64},
-        },
+        }
+        if screening
+        else {"status": "not_configured"}
+    )
+    payload: dict[str, object] = {
+        "schema_version": 2,
+        "generated_at": captured_at.isoformat().replace("+00:00", "Z"),
+        "screening_objects": screening_objects,
         "key_material": {
             name: entry.copy()
             for name in (
@@ -395,6 +430,8 @@ def _run_restore(
     if (
         restore_env.get("GOATFARM_ENVIRONMENT") == "production"
         and not archive.with_name(f"{archive.name}.recovery.json").exists()
+        # ops-04: a database-only archive never has a whole-system sidecar.
+        and not archive.name.endswith(("-dbonly.dump", "-dbonly.dump.gpg"))
     ):
         _write_recovery_inventory(
             archive.with_name(f"{archive.name}.recovery.json"), archive=archive
@@ -1391,6 +1428,304 @@ fi
     assert all("goatfarm-2026-08-17T12-00-00Z-" in archive for archive in remote_archives)
 
 
+# ---------------------------------------------------------------------------
+# ops-04: a recovery-inventory problem never skips the database dump
+# ---------------------------------------------------------------------------
+def _production_backup_env(tmp_path: Path, mock_bin: Path) -> dict[str, str]:
+    env = _base_env(tmp_path, mock_bin)
+    env.update(
+        {
+            "GOATFARM_ENVIRONMENT": "production",
+            "GOATFARM_DB_SSLMODE": "verify-full",
+            "GOATFARM_BACKUP_GPG_RECIPIENT": SIGNER_B,
+            "GOATFARM_BACKUP_GPG_SIGNER_FINGERPRINT": SIGNER_A,
+            "GOATFARM_BACKUP_S3_URI": "s3://example/goatfarm",
+        }
+    )
+    return env
+
+
+def _tool_calls(env: dict[str, str], tool: str) -> list[list[str]]:
+    calls = [json_object(json.loads(line)) for line in _log_text(env).splitlines()]
+    return [
+        [json_string(argument) for argument in call["argv"]]
+        for call in calls
+        if call["tool"] == tool
+    ]
+
+
+def _assert_database_only_set(
+    destination: Path,
+    env: dict[str, str],
+    result: subprocess.CompletedProcess[str],
+    reason: str,
+) -> Path:
+    """The run dumped, validated, signed and encrypted the database, published
+    it locally and off-site as a -dbonly set, and exited 4 naming ``reason``."""
+    assert result.returncode == 4, result.stderr
+    assert reason in result.stderr
+    assert "DATABASE-ONLY BACKUP" in result.stderr
+    archives = list(destination.glob("goatfarm-*.dump.gpg"))
+    assert len(archives) == 1, archives
+    archive = archives[0]
+    assert archive.name.endswith("-dbonly.dump.gpg")
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    checksum = archive.with_name(f"{archive.name}.sha256")
+    assert checksum.read_text() == f"{digest}  {archive.name}\n"
+    # No whole-system claim: no inventory sidecar, locally or off-site.
+    assert not list(destination.glob("*.recovery.json"))
+    log = _log_text(env)
+    assert log.index('"tool": "pg_dump"') < log.index('"tool": "pg_restore"')
+    assert log.index('"tool": "pg_restore"') < log.index('"--encrypt"')
+    uploads = [argv[-1] for argv in _tool_calls(env, "aws") if "cp" in argv]
+    remote = f"s3://example/goatfarm/{archive.name}"
+    # The checksum first, the archive last: the remote commit marker.
+    assert uploads == [f"{remote}.sha256", remote]
+    assert not _ephemeral_backup_state(destination)
+    return archive
+
+
+@pytest.mark.parametrize(
+    ("inventory", "reason"),
+    [
+        ("stale", "older than the 26-hour limit"),
+        ("missing", "no recovery inventory at"),
+        ("symlink", "does not name a regular, non-symlink file"),
+        ("unset", "GOATFARM_RECOVERY_INVENTORY_FILE is not set"),
+        ("invalid", "invalid recovery inventory JSON"),
+    ],
+)
+def test_production_backup_never_skips_the_dump_for_an_inventory_problem(
+    tmp_path: Path, inventory: str, reason: str
+) -> None:
+    """ops-backup-recovery-4: the inventory nothing refreshed used to stop the
+    run before pg_dump (exit 2), so from the second night no database copy was
+    made at all. The database is now always dumped; a run without a valid
+    inventory publishes a database-only set and exits 4 so the unit alert fires
+    while a fresh database copy exists."""
+    mock_bin = _install_mock_tools(tmp_path)
+    env = _production_backup_env(tmp_path, mock_bin)
+    source = tmp_path / "state" / "recovery-unbound.json"
+    if inventory == "stale":
+        _write_recovery_inventory(source, age_hours=27)
+    elif inventory == "invalid":
+        source.parent.mkdir()
+        source.write_text("{not json")
+    elif inventory == "symlink":
+        # A link to a perfectly fresh inventory is still refused.
+        target = tmp_path / "elsewhere" / "recovery-unbound.json"
+        _write_recovery_inventory(target)
+        source.parent.mkdir()
+        source.symlink_to(target)
+    if inventory != "unset":
+        env["GOATFARM_RECOVERY_INVENTORY_FILE"] = str(source)
+    destination = tmp_path / "backups"
+
+    result = _run_backup(destination, env, auto_inventory=False)
+
+    _assert_database_only_set(destination, env, result, reason)
+
+
+def test_a_supplied_inventory_problem_outside_production_also_keeps_the_dump(
+    tmp_path: Path,
+) -> None:
+    mock_bin = _install_mock_tools(tmp_path)
+    env = _production_backup_env(tmp_path, mock_bin)
+    env.update({"GOATFARM_ENVIRONMENT": "development", "GOATFARM_DB_SSLMODE": "disable"})
+    source = tmp_path / "state" / "recovery-unbound.json"
+    _write_recovery_inventory(source, age_hours=30)
+    env["GOATFARM_RECOVERY_INVENTORY_FILE"] = str(source)
+    destination = tmp_path / "backups"
+
+    result = _run_backup(destination, env)
+
+    _assert_database_only_set(destination, env, result, "older than the 26-hour limit")
+
+
+@pytest.mark.parametrize(
+    ("mock", "reason"),
+    [
+        ({"MOCK_SCREENING_IMAGES": "t"}, "screening_images has rows"),
+        ({"MOCK_SCREENING_CHECK_FAIL": "1"}, "screening_images check failed"),
+    ],
+    ids=["screening-photos-present", "check-failed"],
+)
+def test_a_not_configured_inventory_never_describes_a_database_with_screening_photos(
+    tmp_path: Path, mock: dict[str, str], reason: str
+) -> None:
+    """A farm without photo screening gets an honest inventory, but it may
+    never be bound to a database that holds screening photos: the objects
+    those rows point at would be missing from the recovery point."""
+    mock_bin = _install_mock_tools(tmp_path)
+    env = _production_backup_env(tmp_path, mock_bin)
+    source = tmp_path / "state" / "recovery-unbound.json"
+    _write_recovery_inventory(source, screening=False)
+    env.update({"GOATFARM_RECOVERY_INVENTORY_FILE": str(source), **mock})
+    destination = tmp_path / "backups"
+
+    result = _run_backup(destination, env)
+
+    _assert_database_only_set(destination, env, result, reason)
+    log = _log_text(env)
+    # Checked against the database before the dump, never with the password.
+    assert log.index('"tool": "psql"') < log.index('"tool": "pg_dump"')
+    [check, *_] = _tool_calls(env, "psql")
+    assert any("public.screening_images" in argument for argument in check)
+    assert "super:secret" not in log
+    assert "super%3Asecret" not in log
+
+
+def test_screening_photos_that_appear_during_the_dump_are_caught_by_the_second_check(
+    tmp_path: Path,
+) -> None:
+    """The check runs again after pg_dump, so a screening photo registered
+    while the dump ran still keeps the not-configured inventory off the set."""
+    mock_bin = _install_mock_tools(tmp_path)
+    env = _production_backup_env(tmp_path, mock_bin)
+    source = tmp_path / "state" / "recovery-unbound.json"
+    _write_recovery_inventory(source, screening=False)
+    env.update({"GOATFARM_RECOVERY_INVENTORY_FILE": str(source), "MOCK_SCREENING_IMAGES": "f,t"})
+    destination = tmp_path / "backups"
+
+    result = _run_backup(destination, env)
+
+    _assert_database_only_set(destination, env, result, "screening_images has rows")
+    log = _log_text(env)
+    first_check = log.index('"tool": "psql"')
+    second_check = log.index('"tool": "psql"', first_check + 1)
+    assert first_check < log.index('"tool": "pg_dump"') < second_check
+
+
+def test_a_not_configured_inventory_binds_when_the_database_has_no_screening_photos(
+    tmp_path: Path,
+) -> None:
+    mock_bin = _install_mock_tools(tmp_path)
+    env = _production_backup_env(tmp_path, mock_bin)
+    source = tmp_path / "state" / "recovery-unbound.json"
+    _write_recovery_inventory(source, screening=False)
+    env["GOATFARM_RECOVERY_INVENTORY_FILE"] = str(source)
+    destination = tmp_path / "backups"
+
+    result = _run_backup(destination, env)
+
+    assert result.returncode == 0, result.stderr
+    [archive] = destination.glob("goatfarm-*.dump.gpg")
+    assert "-dbonly" not in archive.name
+    bound = json_object(json.loads(archive.with_name(f"{archive.name}.recovery.json").read_text()))
+    assert bound["screening_objects"] == {"status": "not_configured"}
+    assert json_object(bound["database_artifact"])["name"] == archive.name
+    # The screening check ran before and again after the dump.
+    log = _log_text(env)
+    assert log.count('"tool": "psql"') == 2
+    first_check = log.index('"tool": "psql"')
+    second_check = log.index('"tool": "psql"', first_check + 1)
+    assert first_check < log.index('"tool": "pg_dump"') < second_check
+    uploads = [argv[-1] for argv in _tool_calls(env, "aws") if "cp" in argv]
+    remote = f"s3://example/goatfarm/{archive.name}"
+    assert uploads == [f"{remote}.sha256", f"{remote}.recovery.json", remote]
+
+
+def test_a_failed_inventory_binding_after_the_dump_still_publishes_the_database(
+    tmp_path: Path,
+) -> None:
+    """Binding signs the inventory after the dump; if that fails, the dump that
+    already exists is still published (as database-only), never thrown away."""
+    mock_bin = _install_mock_tools(tmp_path)
+    env = _production_backup_env(tmp_path, mock_bin)
+    env["MOCK_GPG_DETACH_SIGN_FAIL"] = "1"
+    destination = tmp_path / "backups"
+
+    result = _run_backup(destination, env)
+
+    _assert_database_only_set(destination, env, result, "binding the recovery inventory failed")
+
+
+def test_exit_status_4_is_reserved_for_a_published_database_only_set(
+    tmp_path: Path,
+) -> None:
+    """A child that happens to fail with status 4 (here the off-site upload)
+    must never read as 'database-only set published'."""
+    mock_bin = _install_mock_tools(tmp_path)
+    env = _production_backup_env(tmp_path, mock_bin)
+    env["MOCK_AWS_FAIL_CHECKSUM"] = "1"  # the mock aws exits 4
+    destination = tmp_path / "backups"
+
+    result = _run_backup(destination, env)
+
+    assert result.returncode == 1, result.stderr
+    assert "DATABASE-ONLY BACKUP" not in result.stderr
+
+
+def _write_backup_set(destination: Path, name: str, *, complete: bool) -> Path:
+    archive = destination / name
+    archive.write_bytes(f"retained {name}".encode())
+    _write_checksum(archive)
+    if complete:
+        _write_recovery_inventory(
+            archive.with_name(f"{archive.name}.recovery.json"), archive=archive
+        )
+    return archive
+
+
+def test_database_only_runs_never_prune_the_newest_complete_set(tmp_path: Path) -> None:
+    """Database-only sets count towards GOATFARM_BACKUP_KEEP, but a run of
+    them must not prune away the last complete whole-system set; the next
+    complete set replaces it as usual."""
+    mock_bin = _install_mock_tools(tmp_path)
+    # Pin only the archive-name timestamp so the two runs sort in run order;
+    # the recovery timestamps stay real (the inventory checks their age).
+    _write_executable(
+        mock_bin / "date",
+        """#!/usr/bin/env bash
+if [[ "$1" == "-u" && "$2" == "+%Y-%m-%dT%H-%M-%SZ" && -n "${MOCK_BACKUP_TIMESTAMP:-}" ]]; then
+    echo "${MOCK_BACKUP_TIMESTAMP}"
+else
+    exec /bin/date "$@"
+fi
+""",
+    )
+    env = _production_backup_env(tmp_path, mock_bin)
+    env.update({"GOATFARM_BACKUP_KEEP": "1", "MOCK_BACKUP_TIMESTAMP": "2026-12-11T02-17-00Z"})
+    destination = tmp_path / "backups"
+    destination.mkdir(mode=0o700)
+    old_complete = _write_backup_set(
+        destination, "goatfarm-2026-01-01T02-17-00Z-aaaaaaaaaaaa.dump.gpg", complete=True
+    )
+    older_database_only = _write_backup_set(
+        destination,
+        "goatfarm-2026-01-02T02-17-00Z-bbbbbbbbbbbb-dbonly.dump.gpg",
+        complete=False,
+    )
+    source = tmp_path / "state" / "recovery-unbound.json"
+    _write_recovery_inventory(source, age_hours=27)
+    env["GOATFARM_RECOVERY_INVENTORY_FILE"] = str(source)
+
+    result = _run_backup(destination, env)
+
+    assert result.returncode == 4, result.stderr
+    archives = sorted(path.name for path in destination.glob("goatfarm-*.dump.gpg"))
+    assert len(archives) == 2
+    assert archives[0] == old_complete.name
+    assert archives[1].endswith("-dbonly.dump.gpg")
+    assert archives[1] != older_database_only.name
+    assert old_complete.with_name(f"{old_complete.name}.recovery.json").is_file()
+    assert not older_database_only.with_name(f"{older_database_only.name}.sha256").exists()
+
+    # The next complete set takes over and the old one is pruned normally.
+    _write_recovery_inventory(source)
+    env["MOCK_BACKUP_TIMESTAMP"] = "2026-12-12T02-17-00Z"
+    result = _run_backup(destination, env)
+
+    assert result.returncode == 0, result.stderr
+    [newest] = destination.glob("goatfarm-*.dump.gpg")
+    assert "-dbonly" not in newest.name
+    assert newest.name != old_complete.name
+    assert newest.with_name(f"{newest.name}.recovery.json").is_file()
+    assert sorted(path.name for path in destination.glob("goatfarm-*")) == sorted(
+        [newest.name, f"{newest.name}.sha256", f"{newest.name}.recovery.json"]
+    )
+
+
 @pytest.mark.parametrize(
     ("recorded_name", "extra_record"),
     [
@@ -1682,6 +2017,160 @@ def test_restore_owner_role_is_a_known_script_only_setting() -> None:
     assert "GOATFARM_RESTORE_OWNER_ROLE" in NON_APP_ENV_VARS
     example = (REPO_ROOT / "backend" / ".env.example").read_text()
     assert "# GOATFARM_RESTORE_OWNER_ROLE=goatfarm_migrate" in example
+
+
+# ---------------------------------------------------------------------------
+# ops-04: restoring a database-only archive is an explicit operator decision
+# ---------------------------------------------------------------------------
+DATABASE_ONLY_ARCHIVE = "goatfarm-2026-12-12T02-17-00Z-abcdefabcdef-dbonly.dump.gpg"
+
+
+def _production_restore_env(tmp_path: Path) -> dict[str, str]:
+    mock_bin = _install_mock_tools(tmp_path)
+    env = _base_env(tmp_path, mock_bin)
+    env.update(
+        {
+            "GOATFARM_ENVIRONMENT": "production",
+            "GOATFARM_DB_SSLMODE": "verify-full",
+            "GOATFARM_RESTORE_GPG_SIGNER_FINGERPRINT": SIGNER_A,
+        }
+    )
+    return env
+
+
+def _database_only_archive(tmp_path: Path) -> Path:
+    archive = tmp_path / DATABASE_ONLY_ARCHIVE
+    archive.write_bytes(b"signed and encrypted database-only archive")
+    _write_checksum(archive)
+    return archive
+
+
+def test_production_restore_refuses_a_database_only_archive_without_the_override(
+    tmp_path: Path,
+) -> None:
+    env = _production_restore_env(tmp_path)
+    archive = _database_only_archive(tmp_path)
+
+    result = _run_restore(archive, env)
+
+    assert result.returncode == 2
+    assert "database-only backup" in result.stderr
+    assert "GOATFARM_RESTORE_ALLOW_DATABASE_ONLY=true" in result.stderr
+    assert _log_text(env) == ""  # nothing decrypted, nothing connected
+
+
+def test_production_restore_of_a_database_only_archive_with_the_override(
+    tmp_path: Path,
+) -> None:
+    env = _production_restore_env(tmp_path)
+    env["GOATFARM_RESTORE_ALLOW_DATABASE_ONLY"] = "true"
+    archive = _database_only_archive(tmp_path)
+
+    result = _run_restore(archive, env)
+
+    assert result.returncode == 0, result.stderr
+    assert "Restore complete: goatfarm_restore_test" in result.stdout
+    # The operator is told what this archive does not bring back.
+    assert "screening photo objects" in result.stderr
+    assert "key custody" in result.stderr
+    log = _log_text(env)
+    assert '"--decrypt"' in log  # the GPG signature was still checked
+    assert log.index('"--decrypt"') < log.index('"tool": "psql"')
+    assert not list((tmp_path / "restore-tmp").iterdir())
+
+
+@pytest.mark.parametrize(
+    "tamper",
+    ["checksum", "unexpected-signer"],
+)
+def test_the_database_only_override_never_skips_authentication(tmp_path: Path, tamper: str) -> None:
+    env = _production_restore_env(tmp_path)
+    env["GOATFARM_RESTORE_ALLOW_DATABASE_ONLY"] = "true"
+    archive = _database_only_archive(tmp_path)
+    if tamper == "checksum":
+        archive.write_bytes(b"substituted database bytes")
+        message = "checksum mismatch"
+    else:
+        env["MOCK_GPG_STATUS_FINGERPRINT"] = SIGNER_B
+        message = "unexpected signer"
+
+    result = _run_restore(archive, env)
+
+    assert result.returncode == 2
+    assert message in result.stderr
+    assert '"tool": "psql"' not in _log_text(env)
+
+
+def test_a_database_only_archive_with_an_inventory_sidecar_is_refused(tmp_path: Path) -> None:
+    """backup.sh never writes a .recovery.json beside a -dbonly archive; one
+    found there means the set was altered after publication."""
+    env = _production_restore_env(tmp_path)
+    env["GOATFARM_RESTORE_ALLOW_DATABASE_ONLY"] = "true"
+    archive = _database_only_archive(tmp_path)
+    _write_recovery_inventory(archive.with_name(f"{archive.name}.recovery.json"), archive=archive)
+
+    result = _run_restore(archive, env)
+
+    assert result.returncode == 2
+    assert "must not carry a .recovery.json" in result.stderr
+    assert _log_text(env) == ""
+
+
+@pytest.mark.parametrize("value", ["yes", "1", "TRUE", "true "])
+def test_the_database_only_override_takes_only_true_or_false(tmp_path: Path, value: str) -> None:
+    env = _production_restore_env(tmp_path)
+    env["GOATFARM_RESTORE_ALLOW_DATABASE_ONLY"] = value
+    archive = _database_only_archive(tmp_path)
+
+    result = _run_restore(archive, env)
+
+    assert result.returncode == 2
+    assert "GOATFARM_RESTORE_ALLOW_DATABASE_ONLY must be true or false" in result.stderr
+    assert _log_text(env) == ""
+
+
+def test_a_complete_production_set_still_needs_its_inventory_with_the_override(
+    tmp_path: Path,
+) -> None:
+    """The override only admits -dbonly archives: it never lets a complete
+    archive's missing sidecar through."""
+    env = _production_restore_env(tmp_path)
+    env["GOATFARM_RESTORE_ALLOW_DATABASE_ONLY"] = "true"
+    archive = tmp_path / "goatfarm-2026-12-12T02-17-00Z-abcdefabcdef.dump.gpg"
+    archive.write_bytes(b"complete archive")
+    _write_checksum(archive)
+    env_without_sidecar = env.copy()
+    tmp_root = tmp_path / "restore-tmp"
+    tmp_root.mkdir()
+    env_without_sidecar.update(
+        {
+            "GOATFARM_RESTORE_CONFIRM": "goatfarm_restore_test",
+            "GOATFARM_RESTORE_DATABASE_URL": (
+                "postgresql://restore_user:x@db.invalid:5432/goatfarm_restore_test"
+            ),
+            "TMPDIR": str(tmp_root),
+        }
+    )
+
+    result = subprocess.run(
+        ["bash", str(RESTORE), str(archive)],
+        env=env_without_sidecar,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=15,
+    )
+
+    assert result.returncode == 2
+    assert "require a bound .recovery.json inventory sidecar" in result.stderr
+
+
+def test_database_only_restore_override_is_a_known_script_only_setting() -> None:
+    from app.core.config import NON_APP_ENV_VARS
+
+    assert "GOATFARM_RESTORE_ALLOW_DATABASE_ONLY" in NON_APP_ENV_VARS
+    example = (REPO_ROOT / "backend" / ".env.example").read_text()
+    assert "# GOATFARM_RESTORE_ALLOW_DATABASE_ONLY=false" in example
 
 
 def test_production_migrate_job_receives_the_runtime_role_names() -> None:

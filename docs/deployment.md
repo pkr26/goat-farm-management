@@ -867,6 +867,33 @@ table and privilege; re-run the migration job with the named role variable set.
 Restores now drop the GRANTs saved in a dump; the post-restore migration grants the
 runtime logins again ([Backup and recovery](backup-recovery.md#migrate-and-verify-the-restored-database)).
 
+### Nightly backups keep running (ops-04)
+
+Until this release a production backup needed a recovery inventory at most 26 hours old,
+and nothing refreshed it. From the second or third night every run stopped before
+`pg_dump` with `recovery inventory is older than the 26-hour limit`, so no new database
+copy was made at all. The backup unit now rebuilds the inventory before every run, and
+an inventory problem never skips the dump: the run publishes a database-only set and
+fails with status 4 instead. This is a backup-host change only; the containers, the
+database and the API contract are untouched. On the backup host:
+
+1. Write `/etc/goatfarm/recovery-inventory.toml` from
+   [`ops/recovery-inventory.example.toml`](../ops/recovery-inventory.example.toml)
+   (owner root, group `goatfarm-backup`, mode `0640`). A farm without photo screening
+   sets `configured = false`; otherwise name the versioned screening bucket and add its
+   read-only credential to `/etc/goatfarm/backup.env` ([Operations
+   baseline](../ops/README.md#the-recovery-inventory-rebuilt-before-every-backup)).
+2. Delete `GOATFARM_RECOVERY_INVENTORY_FILE` from `/etc/goatfarm/backup.env`: the unit
+   sets it now, and a value left in the file would override the unit's.
+3. Install the updated `ops/systemd/goatfarm-backup.service`, run
+   `sudo systemctl daemon-reload`, then `sudo systemctl start goatfarm-backup.service`
+   and check it succeeds (`systemctl status goatfarm-backup.service`). Status 4 means a
+   database-only set was published; its `DATABASE-ONLY BACKUP` line in the journal names
+   what to fix ([Database-only backups](backup-recovery.md#database-only-backups)).
+
+A production restore of a database-only (`-dbonly`) archive needs
+`GOATFARM_RESTORE_ALLOW_DATABASE_ONLY=true` on that restore command.
+
 ## Proxy trust
 
 Run exactly one API process (see [Configuration](configuration.md)) behind a

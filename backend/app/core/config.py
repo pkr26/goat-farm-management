@@ -88,6 +88,9 @@ NON_APP_ENV_VARS = frozenset(
         "GOATFARM_RESTORE_CONFIRM",
         # ops-01: the migration login that owns everything a restore creates.
         "GOATFARM_RESTORE_OWNER_ROLE",
+        # ops-04: the operator's explicit yes to restoring a database-only
+        # (-dbonly) archive in production.
+        "GOATFARM_RESTORE_ALLOW_DATABASE_ONLY",
         # The recovery-inventory knobs of backup.sh / restore.sh. Listed so a
         # settings-based tool (scripts/db_privileges.py verify --kind backup)
         # runs in the backup job's own environment (/etc/goatfarm/backup.env).
