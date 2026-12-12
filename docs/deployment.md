@@ -15,8 +15,10 @@ directory.
 1. Provision a host with a stable public address and monitoring. A 2–4 vCPU, 8 GB RAM
    host is the documented starting point; measure resource use for the deployment's
    actual workload.
-2. Configure public TLS, an external `verify-full` PostgreSQL endpoint, and separate
-   API, migration and screening-worker database credentials.
+2. Configure public TLS, an external `verify-full` PostgreSQL endpoint, and the four
+   separate database logins (migration, API, screening worker and backup) with
+   `ops/db/provision_roles.sql`; see [Database roles and
+   privileges](#database-roles-and-privileges).
 3. Mount the stable JWT keypair, independent TOTP encryption key, idempotency HMAC
    secret, and any enabled provider credentials. Production settings validation rejects
    an incomplete configuration.
@@ -93,9 +95,11 @@ has no server certificate or CA topology and its migration job refuses
 the separate `docker-compose.production.yml` **by itself** (never merge it with the
 local file). It has no `db` service, requires immutable backend/frontend/edge image
 digests, mounts the database CA into migration/API/worker only, and mounts JWT PEMs into
-the API only. Point its complete separately privileged `GOATFARM_DATABASE_URL` and
-`GOATFARM_MIGRATION_DATABASE_URL` values at the external DB: the API role has no DDL
-privileges and the migration role is distinct and DDL-capable. Percent-encode reserved
+the API only. Point its complete separately privileged `GOATFARM_DATABASE_URL`,
+`GOATFARM_WORKER_DATABASE_URL` and `GOATFARM_MIGRATION_DATABASE_URL` values at the
+external DB: the API and worker logins only read and write rows, and the migration login
+is distinct, owns the schema and grants the runtime logins what each release needs (see
+[Database roles and privileges](#database-roles-and-privileges)). Percent-encode reserved
 characters in URL usernames/passwords. The edge is the only host-published service, and
 it binds loopback; a production TLS terminator proxies to it rather than exposing its
 HTTP listener.
@@ -115,9 +119,14 @@ GOATFARM_EDGE_IMAGE_DIGEST=sha256:<published-edge-manifest-digest>
 GOATFARM_DB_CA_FILE=/secure/goatfarm-postgres-ca.pem
 GOATFARM_JWT_SECRET_DIR=/secure/goatfarm-jwt
 GOATFARM_COMPOSE_ENV_FILE=/secure/goatfarm.production.env
-GOATFARM_DATABASE_URL=postgresql+asyncpg://api:...@db.example.com:5432/goatfarm
-GOATFARM_WORKER_DATABASE_URL=postgresql+asyncpg://goatfarm_worker:CHANGE_ME@your-postgres-host:5432/goatfarm
-GOATFARM_MIGRATION_DATABASE_URL=postgresql+asyncpg://migrator:...@db.example.com:5432/goatfarm
+GOATFARM_DATABASE_URL=postgresql+asyncpg://goatfarm_api:...@db.example.com:5432/goatfarm
+GOATFARM_WORKER_DATABASE_URL=postgresql+asyncpg://goatfarm_worker:...@db.example.com:5432/goatfarm
+GOATFARM_MIGRATION_DATABASE_URL=postgresql+asyncpg://goatfarm_migrate:...@db.example.com:5432/goatfarm
+# The runtime logins every migration grants (ops/db/provision_roles.sql
+# creates them). Role names, not credentials; the migrate job alone gets them.
+GOATFARM_DB_API_ROLE=goatfarm_api
+GOATFARM_DB_WORKER_ROLE=goatfarm_worker
+GOATFARM_DB_BACKUP_ROLE=goatfarm_backup
 GOATFARM_CORS_ORIGINS=["https://app.example.com"]
 GOATFARM_ALLOWED_HOSTS=["app.example.com","backend"]
 GOATFARM_IDEMPOTENCY_REQUEST_HMAC_SECRET=<independent-32-plus-character-secret>
@@ -160,22 +169,25 @@ File delivery uses three separate host directories mounted read-only at
 10001 outside the checkout. The migration directory contains only the DDL-role URL; the
 API directory contains its runtime DB URL and HMAC/TOTP/metrics/provider credentials;
 the worker directory contains its separate `GOATFARM_WORKER_DATABASE_URL` credential and
-storage/provider keys. The worker's database role needs only its image-processing DML
-grants and no DDL, account/authentication or API signing access. Required provider files
+storage/provider keys. The worker's database login gets only its image-processing
+allowlist (granted by every migration) and no DDL, account/authentication or API signing
+access. Required provider files
 may be duplicated in the two appropriate directories. `*_FILE` paths stay relative to
 the same in-container mount; remove each plain secret line after adopting its file
 route. Missing, unreadable or blank files fail closed.
 
 Upgrading an older shared-secret deployment requires this preflight: create the three
 directories, copy only the role-appropriate files into each, create a separate worker DB
-role/URL with the required DML grants, set the three directory variables and worker DB
+login and URL (the next migration grants it its allowlist, see [Database roles and
+privileges](#database-roles-and-privileges)), set the three directory variables and worker DB
 delivery route, and remove `GOATFARM_APP_SECRET_DIR`. Run the documented `config-guard`
 command on every rollout before migration. It rejects the retired shared-directory knob,
 overlapping directory paths, ambiguous delivery, and missing worker DB delivery.
 Plain-env deployments remain supported but must explicitly supply the separate worker
 URL. Never point service directories at a shared parent. Host-side jobs that read the
-URL from their own environment are unaffected: keep exporting `GOATFARM_DATABASE_URL`
-(from your secret store/file) in the shell that runs `backend/scripts/backup.sh`.
+URL from their own environment are unaffected: `backend/scripts/backup.sh` reads
+`GOATFARM_DATABASE_URL` from its own environment (`/etc/goatfarm/backup.env`), where it
+should be the read-only backup login's URL.
 
 Then render and execute the name preflight before every rollout. Rendering proves
 required interpolation is present, while the explicit one-shot run catches misspelt
@@ -214,6 +226,85 @@ identity commands in [SECURITY.md](../SECURITY.md) before updating the manifest.
 production manifest constructs `repository@sha256:...`, while local/staging examples
 below may use a release tag for convenience. Review [Database migrations](migrations.md)
 before any upgrade or downgrade.
+
+## Database roles and privileges
+
+Production uses four database logins. `ops/db/provision_roles.sql` creates them, with
+the database owned by the migration login:
+
+| Login | Used by | Gets |
+| --- | --- | --- |
+| `goatfarm_migrate` | the one-shot `migrate` job and the operator scripts | owns the database, its `public` schema and every table; the only login that changes the schema; never a superuser |
+| `goatfarm_api` | the API | SELECT, INSERT, UPDATE and DELETE on every application table, USAGE and SELECT on their sequences, SELECT on `alembic_version` |
+| `goatfarm_worker` | the screening worker | SELECT on `farms`; SELECT, INSERT and UPDATE on the seven screening tables a screening cycle uses (`screening_images`, `screening_runs`, `screening_crops`, `screening_findings`, `screening_content_claims`, `screening_daily_budgets`, `screening_call_reservations`) and their sequences; nothing else |
+| `goatfarm_backup` | `backend/scripts/backup.sh` | SELECT on every table and sequence |
+
+Nobody grants table privileges by hand. A one-shot `GRANT ... ON ALL TABLES` covers only
+the tables that exist when it runs, so the first release that added a table used to
+break tablet PIN sign-in, farm creation and password changes, and stop the nightly
+backup. Instead every `alembic upgrade` or `downgrade`, given the role names in
+`GOATFARM_DB_API_ROLE`, `GOATFARM_DB_WORKER_ROLE` and (optional)
+`GOATFARM_DB_BACKUP_ROLE`, checks that the roles exist and are not the migration login,
+runs the revisions, and then grants each role exactly the privileges it lacks, in the
+same transaction: a release's new tables and their grants commit, or roll back,
+together. A second run grants nothing. `docker-compose.production.yml` passes the names
+to the `migrate` job only and refuses to start without the API and worker names; a
+production migration run any other way refuses too. The backend image's
+`config-guard` knows the three names.
+
+The API and the screening worker check their own login before they serve. A login that
+lacks a privilege, or a database that lacks a table this release needs, stops the API
+before it writes anything, and the worker exits nonzero (Docker restarts it); each
+names every missing table and privilege, and the fix, so neither ever reports healthy
+while a request would fail with "permission denied". The usual fix is to re-run the
+migration job with the role name set.
+
+### First install
+
+1. On the database server, as a superuser (or a managed service's admin role), run the
+   provisioning script against the maintenance database, then set each login's password
+   with psql's `\password` (it hashes the password on the client):
+
+   ```bash
+   psql "postgresql://admin@db.example.com:5432/postgres?sslmode=verify-full" \
+     -v ON_ERROR_STOP=1 -f ops/db/provision_roles.sql
+   ```
+
+   The script revokes `CONNECT` on the database from `PUBLIC`, grants it to the four
+   logins, makes the migration login own the `public` schema, takes `CREATE` on it from
+   everyone else, and (by default) makes everything the migration login creates readable
+   by the backup login. Re-running it is safe. Grant `CONNECT` yourself to any other
+   login that must reach the database, such as a monitoring agent.
+2. Put the three runtime URLs, the migration URL and the three role names in the
+   production env file (the template above), then run the `config-guard` preflight and
+   `up` as shown above. The first `migrate` run creates the schema and grants it; the API
+   and the worker start after it.
+3. Give the backup job the backup login: in `/etc/goatfarm/backup.env`, set
+   `GOATFARM_DATABASE_URL` to `goatfarm_backup`'s URL (not the API's). A dump needs only
+   `SELECT`, which every migration grants that login.
+4. Check the logins: every configured role by name from the `migrate` service, then
+   each runtime login as itself from the service that uses it:
+
+   ```bash
+   docker compose --env-file /secure/goatfarm.production.env \
+     -f docker-compose.production.yml run --rm --no-deps migrate \
+     python scripts/db_privileges.py verify
+   docker compose --env-file /secure/goatfarm.production.env \
+     -f docker-compose.production.yml run --rm --no-deps backend \
+     python scripts/db_privileges.py verify --kind api
+   docker compose --env-file /secure/goatfarm.production.env \
+     -f docker-compose.production.yml run --rm --no-deps screening-worker \
+     python scripts/db_privileges.py verify --kind worker
+   ```
+
+   On the backup host, with `/etc/goatfarm/backup.env` loaded, run
+   `backend/.venv/bin/python backend/scripts/db_privileges.py verify --kind backup`.
+   `verify` exits 0 when nothing is missing and 1 with the gaps named.
+   `scripts/db_privileges.py apply` (in the `migrate` service; `--dry-run` prints the
+   GRANTs) repairs grants out of band, for example after someone revoked one by hand.
+
+Restoring onto a new server follows [Disaster recovery onto a new database
+server](backup-recovery.md#disaster-recovery-onto-a-new-database-server).
 
 ## Upgrade notes
 
@@ -740,6 +831,41 @@ docker compose --env-file /secure/goatfarm.production.env \
 CI now renders both edge templates with the entrypoint and runs `nginx -t` on them in the
 built edge image, then starts the production edge to check its health check and the
 `/api/auth` flood limit.
+
+### Database logins get their grants from every migration (ops-01)
+
+From this release the `migrate` job grants the runtime database logins what every
+migration's tables need, and the API and the screening worker check their own login
+before they start (see [Database roles and privileges](#database-roles-and-privileges)).
+Before the rollout:
+
+1. Add `GOATFARM_DB_API_ROLE` and `GOATFARM_DB_WORKER_ROLE` to the production env file:
+   the role names of the existing API and worker logins (normally the user names in
+   `GOATFARM_DATABASE_URL` and `GOATFARM_WORKER_DATABASE_URL`). Add
+   `GOATFARM_DB_BACKUP_ROLE` too once a backup login exists. Compose refuses to start
+   without the first two (`set the API database role name (ops/db/provision_roles.sql)`),
+   and the migration refuses a name that is the migration login itself or does not exist.
+   The three names must differ: a deployment whose worker still signs in as the API login
+   creates a separate worker login first (`ops/db/provision_roles.sql` creates only the
+   logins that are missing) and points `GOATFARM_WORKER_DATABASE_URL` at it.
+2. The migration login must own every table, because only an owner can grant on it. A
+   database restored with the earlier runbook by another login belongs to that login,
+   and the migrate job then stops with `Runtime role grants failed, so the whole
+   migration was rolled back` and the `REASSIGN OWNED` remedy. Fix it once, as a
+   superuser connected to the application database (`REASSIGN OWNED BY <restore login>
+   TO <migration login>;`), then run the rollout again.
+3. Run the rollout. Its `migrate` job grants whatever the old one-shot GRANTs missed (the
+   tables later releases added, the worker's screening tables) and logs one line, for
+   example `Runtime role grants: api goatfarm_api +6, worker goatfarm_worker +12`.
+   Nothing is revoked: privileges granted by hand beyond these stay.
+4. Optionally create the backup login (re-run `ops/db/provision_roles.sql`; it keeps
+   logins and a database that already exist) and switch `/etc/goatfarm/backup.env` to
+   it.
+
+If the API or the worker refuses to start after the rollout, its log names each missing
+table and privilege; re-run the migration job with the named role variable set.
+Restores now drop the GRANTs saved in a dump; the post-restore migration grants the
+runtime logins again ([Backup and recovery](backup-recovery.md#migrate-and-verify-the-restored-database)).
 
 ## Proxy trust
 

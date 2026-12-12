@@ -58,6 +58,7 @@ COPY backend/scripts/totp_breakglass.py ./scripts/totp_breakglass.py
 COPY backend/scripts/_breakglass_common.py ./scripts/_breakglass_common.py
 COPY backend/scripts/repair_round_quarantine_targets.py ./scripts/repair_round_quarantine_targets.py
 COPY backend/scripts/report_vaccination_gaps.py ./scripts/report_vaccination_gaps.py
+COPY backend/scripts/db_privileges.py ./scripts/db_privileges.py
 
 # pip and uv are build-time tools: the runtime executes only /app/.venv.
 # pip vendors its own dependency copies (msgpack, setuptools, requests, …)

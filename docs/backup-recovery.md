@@ -121,6 +121,14 @@ The database password is supplied to libpq through a mode-`0600` temporary passf
 `backend/scripts/libpq_url.py`, which reads the URL from stdin so it never appears in
 any process's arguments.
 
+`backup.sh` dumps with `GOATFARM_DATABASE_URL`. In production make it the read-only
+backup login's URL (`goatfarm_backup`, created by `ops/db/provision_roles.sql`) in
+`/etc/goatfarm/backup.env`, not the API's: every migration run with
+`GOATFARM_DB_BACKUP_ROLE` set grants that login `SELECT` on every table and sequence,
+including the ones a release adds, so the nightly dump never stops at a new table.
+Check it on the backup host with that environment loaded:
+`backend/.venv/bin/python backend/scripts/db_privileges.py verify --kind backup`.
+
 ## Backup concurrency and freshness
 
 The destination keeps one mode-`0600` `.goatfarm-backup.flock` regular file. Never
@@ -183,6 +191,16 @@ Do not put the credential-bearing URL on the restore command line (or type its v
 directly into shell history); the script accepts only the archive path as a positional
 argument.
 
+The restored objects must belong to the migration login (`goatfarm_migrate`), or the
+next migration cannot alter or grant on them. Restore as the migration login itself, or
+connect as a separate restore login that is a member of it and set
+`GOATFARM_RESTORE_OWNER_ROLE=goatfarm_migrate`: the restore transaction then switches to
+that role before it creates anything, and the success line names the owner. The restore
+never replays the dump's owners or GRANTs (`pg_restore --no-owner --no-privileges`):
+they name the source server's logins, a missing one used to abort the whole restore on a
+new server, and an old grant could hand access back. The post-restore migration below
+grants the runtime logins again.
+
 ```bash
 # Omit GOATFARM_DB_SSLROOTCERT_PATH only when the database certificate chains
 # to the host's normal public trust store.
@@ -191,6 +209,7 @@ GOATFARM_DB_SSLMODE=verify-full \
 GOATFARM_DB_SSLROOTCERT_PATH=/run/secrets/goatfarm-postgres-ca.pem \
 GOATFARM_ENVIRONMENT=production \
 GOATFARM_RESTORE_GPG_SIGNER_FINGERPRINT='SIGNING_KEY_FINGERPRINT' \
+GOATFARM_RESTORE_OWNER_ROLE=goatfarm_migrate \
 ./backend/scripts/restore.sh /secure/goatfarm-ARCHIVE.dump.gpg
 ```
 
@@ -213,7 +232,25 @@ one:
 cd backend
 GOATFARM_MIGRATION_DATABASE_URL="${GOATFARM_RESTORE_DATABASE_URL/#postgresql:/postgresql+asyncpg:}" \
 GOATFARM_DB_SSLMODE=verify-full \
+GOATFARM_DB_API_ROLE=goatfarm_api \
+GOATFARM_DB_WORKER_ROLE=goatfarm_worker \
+GOATFARM_DB_BACKUP_ROLE=goatfarm_backup \
 .venv/bin/alembic upgrade head
+```
+
+Run it as the migration login: when a separate restore login restored the archive, use
+the migration login's URL here instead of the restore URL. The three role names make
+the migration grant the runtime logins what the restored schema needs, even when the
+archive is already at the current head; without them the API and the worker would
+refuse to start. Then check every login by name, in the same environment:
+
+```bash
+GOATFARM_MIGRATION_DATABASE_URL="${GOATFARM_RESTORE_DATABASE_URL/#postgresql:/postgresql+asyncpg:}" \
+GOATFARM_DB_SSLMODE=verify-full \
+GOATFARM_DB_API_ROLE=goatfarm_api \
+GOATFARM_DB_WORKER_ROLE=goatfarm_worker \
+GOATFARM_DB_BACKUP_ROLE=goatfarm_backup \
+.venv/bin/python scripts/db_privileges.py verify
 ```
 
 Run and document a restore drill at least quarterly. After that migration, verify
@@ -226,6 +263,44 @@ exact object versions from the inventory before recording the elapsed time again
 four-hour recovery target. Treat a failed Alembic sanity check as an unusable restore
 requiring operator investigation. The helper removes its passfile, source snapshot, GPG
 status, and private decrypted archive on every exit path.
+
+## Disaster recovery onto a new database server
+
+When the database server itself is lost, recover onto a new one in this order. The
+logins keep their production names, so nothing in the application's configuration
+changes except the host in the three URLs.
+
+1. On the new server, run `ops/db/provision_roles.sql` as a superuser (or the managed
+   service's admin role) and set each login's password (see [Database roles and
+   privileges](deployment.md#database-roles-and-privileges)). It creates the four logins
+   and an empty database owned by `goatfarm_migrate`. Do not create the database any
+   other way: `restore.sh` refuses a target with any object in it, and the migration
+   login must own what the restore creates.
+2. Restore the chosen archive into that database as the migration login, or as a restore
+   login with `GOATFARM_RESTORE_OWNER_ROLE=goatfarm_migrate` ([Restore an
+   archive](#restore-an-archive)). Check that every object belongs to the migration
+   login; this prints nothing when they all do:
+
+   ```sql
+   SELECT c.relname, pg_get_userbyid(c.relowner) FROM pg_class c
+   JOIN pg_namespace n ON n.oid = c.relnamespace
+   WHERE n.nspname = 'public' AND pg_get_userbyid(c.relowner) <> 'goatfarm_migrate';
+   ```
+
+3. Migrate as the migration login with the three role names set, and run
+   `scripts/db_privileges.py verify` ([Migrate and verify the restored
+   database](#migrate-and-verify-the-restored-database)). Both must succeed before any
+   service starts.
+4. Repoint `GOATFARM_DATABASE_URL`, `GOATFARM_WORKER_DATABASE_URL` and
+   `GOATFARM_MIGRATION_DATABASE_URL` in the production env file (and the backup login's
+   URL in `/etc/goatfarm/backup.env`) at the new server, keep the three
+   `GOATFARM_DB_*_ROLE` names, and roll out as usual: the `migrate` job finds nothing to
+   change, and the API and the worker check their own logins as they start.
+5. Do the deletion reconciliation below before the restored service accepts traffic.
+
+A database restored before this release by a separate login is owned by that login; the
+next migration then stops with the `REASSIGN OWNED` remedy
+([Database migrations](migrations.md#runtime-role-grants)).
 
 ## Deletion reconciliation
 

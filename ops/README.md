@@ -24,6 +24,9 @@ configuration in the unit itself. `/etc/goatfarm/backup.env` must contain the pr
 database/TLS/GPG/S3 settings in the [Backup and recovery
 runbook](../docs/backup-recovery.md) and `GOATFARM_RECOVERY_INVENTORY_FILE`, pointing at
 a fresh unbound inventory created with `backend/scripts/recovery_inventory.py capture`.
+Its `GOATFARM_DATABASE_URL` is the read-only backup login's URL (`goatfarm_backup`, from
+[`ops/db/provision_roles.sql`](db/provision_roles.sql)), never the API's or the migration
+login's; every migration grants that login `SELECT` on the tables it creates.
 The capture used for production should include `--check-s3-versioning` and a
 manifest/receipt from the independent object replica or backup.
 

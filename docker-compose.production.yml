@@ -132,6 +132,14 @@ services:
       GOATFARM_DB_SSLROOTCERT_PATH: /run/secrets/goatfarm-postgres-ca.pem
       GOATFARM_MIGRATION_STATEMENT_TIMEOUT_MS: ${GOATFARM_MIGRATION_STATEMENT_TIMEOUT_MS:-900000}
       GOATFARM_MIGRATION_WRITES_QUIESCED: ${GOATFARM_MIGRATION_WRITES_QUIESCED:-false}
+      # ops-01: every migration grants these runtime logins exactly what its
+      # tables need, in the migration's own transaction, and the API and the
+      # worker refuse to start without their grants. Role names, not
+      # credentials (ops/db/provision_roles.sql creates the logins). Only this
+      # job receives them; the backup login is optional.
+      GOATFARM_DB_API_ROLE: '${GOATFARM_DB_API_ROLE:?set the API database role name (ops/db/provision_roles.sql)}'
+      GOATFARM_DB_WORKER_ROLE: '${GOATFARM_DB_WORKER_ROLE:?set the screening worker database role name (ops/db/provision_roles.sql)}'
+      GOATFARM_DB_BACKUP_ROLE: '${GOATFARM_DB_BACKUP_ROLE:-}'
     volumes:
       - *db-ca
       - *migration-secrets

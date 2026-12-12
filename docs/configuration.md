@@ -140,5 +140,10 @@ production. Keep this secret distinct from JWT, database, and user-password secr
 same known fallback is also rejected from the verification-only previous-key list.
 
 For the separate migration credential, timeout and write-quiescence requirements, see
-[Database migrations](migrations.md). See [Deployment](deployment.md) for
-service-specific secret directories and proxy configuration.
+[Database migrations](migrations.md). The migration job also takes the runtime database
+role names it grants on every run (`GOATFARM_DB_API_ROLE`, `GOATFARM_DB_WORKER_ROLE` and
+optional `GOATFARM_DB_BACKUP_ROLE`; required for a production migration), and the API
+and the screening worker check their own login's privileges at start-up; see [Database
+roles and privileges](deployment.md#database-roles-and-privileges). See
+[Deployment](deployment.md) for service-specific secret directories and proxy
+configuration.

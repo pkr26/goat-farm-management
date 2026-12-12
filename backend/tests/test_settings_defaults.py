@@ -93,6 +93,11 @@ SETTINGS_DEFAULTS: dict[str, object] = {
     "migration_database_url": None,
     "migration_database_url_file": None,
     "migration_statement_timeout_ms": 900000,
+    # ops-01: the runtime role names Alembic grants; accepted (and ignored) by
+    # the API so one shared backend/.env can carry them.
+    "db_api_role": None,
+    "db_worker_role": None,
+    "db_backup_role": None,
     "min_password_length": 8,
     "msg91_auth_key": None,
     "msg91_auth_key_file": None,
@@ -193,6 +198,11 @@ MIGRATION_DEFAULTS: dict[str, object] = {
     "migration_database_url_file": None,
     "migration_statement_timeout_ms": 900000,
     "migration_writes_quiesced": False,
+    # ops-01: unset means the migration grants nothing (development); a
+    # production migration refuses to run without the API and worker roles.
+    "db_api_role": None,
+    "db_worker_role": None,
+    "db_backup_role": None,
 }
 
 WORKER_DEFAULTS: dict[str, object] = {

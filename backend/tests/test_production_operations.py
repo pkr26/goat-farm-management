@@ -23,6 +23,7 @@ from app.services.retention import run_retention_sweep
 from app.utils import utcnow
 
 from .conftest import owner_with_farm
+from .settings_helpers import settings_from_input
 from .test_redteam_spine_fixes import _production_env
 from .test_retention import _seed_chain, _seed_task, _settings, _table_counts
 
@@ -63,6 +64,155 @@ def test_online_only_historical_ranges_fail_before_partial_sql(
 
 def test_migration_settings_do_not_require_metrics_or_api_secrets() -> None:
     assert MigrationSettings(_env_file=None).environment == "development"  # type: ignore[call-arg]
+
+
+# --- ops-01: the runtime role names the migration grants ----------------------
+
+
+def _production_migration(**roles: str) -> MigrationSettings:
+    return settings_from_input(
+        MigrationSettings,
+        roles,
+        env_file=None,
+        environment="production",
+        migration_database_url="postgresql+asyncpg://goatfarm_migrate@db.example.test/goatfarm",
+        db_sslmode="verify-full",
+    )
+
+
+def test_migration_settings_carry_the_runtime_role_names() -> None:
+    settings = _production_migration(
+        db_api_role="goatfarm_api",
+        db_worker_role="goatfarm_worker",
+        db_backup_role="goatfarm_backup",
+    )
+    assert settings.runtime_roles() == {
+        "api": "goatfarm_api",
+        "worker": "goatfarm_worker",
+        "backup": "goatfarm_backup",
+    }
+    assert settings.missing_production_runtime_roles() == []
+    # Compose forwards an unset optional name as an empty string.
+    blank_backup = _production_migration(
+        db_api_role="goatfarm_api", db_worker_role="goatfarm_worker", db_backup_role=""
+    )
+    assert blank_backup.db_backup_role is None
+    assert blank_backup.runtime_roles() == {"api": "goatfarm_api", "worker": "goatfarm_worker"}
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["GoatFarm_api", 'goat"farm', "goatfarm_api; DROP TABLE users", "1api", "a" * 64, " api"],
+)
+def test_migration_settings_refuse_an_unsafe_role_name(value: str) -> None:
+    with pytest.raises(ValueError, match="GOATFARM_DB_API_ROLE must be a plain lower-case"):
+        _production_migration(db_api_role=value, db_worker_role="goatfarm_worker")
+
+
+@pytest.mark.parametrize(
+    ("roles", "message"),
+    [
+        (
+            {"db_api_role": "goatfarm_app", "db_worker_role": "goatfarm_app"},
+            "GOATFARM_DB_API_ROLE and GOATFARM_DB_WORKER_ROLE name the same role",
+        ),
+        (
+            {
+                "db_api_role": "goatfarm_api",
+                "db_worker_role": "goatfarm_worker",
+                "db_backup_role": "goatfarm_api",
+            },
+            "GOATFARM_DB_API_ROLE and GOATFARM_DB_BACKUP_ROLE name the same role",
+        ),
+    ],
+)
+def test_migration_settings_refuse_one_role_for_two_jobs(
+    roles: dict[str, str], message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        _production_migration(**roles)
+
+
+def test_a_production_migration_needs_the_api_and_worker_roles() -> None:
+    """Required for a migration run, not for building the settings: the
+    break-glass, repair and report scripts reuse MigrationSettings."""
+    bare = _production_migration()
+    assert bare.missing_production_runtime_roles() == [
+        "GOATFARM_DB_API_ROLE",
+        "GOATFARM_DB_WORKER_ROLE",
+    ]
+    api_only = _production_migration(db_api_role="goatfarm_api")
+    assert api_only.missing_production_runtime_roles() == ["GOATFARM_DB_WORKER_ROLE"]
+    development = MigrationSettings(_env_file=None)  # type: ignore[call-arg]
+    assert development.missing_production_runtime_roles() == []
+
+
+def test_alembic_refuses_a_production_upgrade_without_the_role_names() -> None:
+    """The refusal comes before any connection (the host does not resolve)."""
+    env = _scrubbed_env()
+    env.update(
+        {
+            "GOATFARM_ENVIRONMENT": "production",
+            "GOATFARM_DB_SSLMODE": "verify-full",
+            "GOATFARM_MIGRATION_DATABASE_URL": (
+                "postgresql+asyncpg://goatfarm_migrate@db.invalid:5432/goatfarm"
+            ),
+        }
+    )
+    result = subprocess.run(
+        [sys.executable, "-m", "alembic", "upgrade", "head"],
+        cwd=REPO / "backend",
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    # Had Alembic connected first, the unresolvable host would have failed it
+    # with a DNS error and this message would never appear.
+    assert result.returncode != 0
+    assert (
+        "Refusing production migration: set GOATFARM_DB_API_ROLE, GOATFARM_DB_WORKER_ROLE"
+        in result.stderr
+    ), result.stderr
+
+
+def test_config_guard_knows_the_runtime_role_names(tmp_path: Path) -> None:
+    envfile = tmp_path / "deployment.env"
+    envfile.write_text(
+        "GOATFARM_DATABASE_URL=postgresql+asyncpg://goatfarm_api:x@db/farm\n"
+        "GOATFARM_MIGRATION_DATABASE_URL=postgresql+asyncpg://goatfarm_migrate:x@db/farm\n"
+        "GOATFARM_WORKER_DATABASE_URL=postgresql+asyncpg://goatfarm_worker:x@db/farm\n"
+        f"GOATFARM_IDEMPOTENCY_REQUEST_HMAC_SECRET={'fixture' * 8}\n"
+        "GOATFARM_DB_API_ROLE=goatfarm_api\n"
+        "GOATFARM_DB_WORKER_ROLE=goatfarm_worker\n"
+        "GOATFARM_DB_BACKUP_ROLE=goatfarm_backup\n"
+    )
+    command = [sys.executable, str(REPO / "backend/scripts/compose_env_guard.py"), str(envfile)]
+    result = subprocess.run(command, env=_scrubbed_env(), capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    envfile.write_text(envfile.read_text() + "GOATFARM_DB_API_ROLES=goatfarm_api\n")
+    result = subprocess.run(command, env=_scrubbed_env(), capture_output=True, text=True)
+    assert result.returncode == 2
+    assert "GOATFARM_DB_API_ROLES" in result.stderr
+
+
+def test_the_api_and_worker_accept_a_shared_dotenv_with_the_role_names(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A host that keeps one backend/.env for Alembic, the API and the worker
+    can carry the role names there: neither runtime process refuses them."""
+    from app.core.config import ScreeningWorkerSettings
+
+    for name, value in (
+        ("GOATFARM_DB_API_ROLE", "goatfarm_api"),
+        ("GOATFARM_DB_WORKER_ROLE", "goatfarm_worker"),
+        ("GOATFARM_DB_BACKUP_ROLE", "goatfarm_backup"),
+    ):
+        monkeypatch.setenv(name, value)
+    assert Settings(_env_file=None).db_api_role == "goatfarm_api"  # type: ignore[call-arg]
+    worker = ScreeningWorkerSettings(_env_file=None)  # type: ignore[call-arg]
+    assert worker.environment == "development"
 
 
 @pytest.mark.parametrize("value", ["", "   "])

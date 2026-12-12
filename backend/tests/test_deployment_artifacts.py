@@ -79,6 +79,11 @@ def _clean_tables() -> None:
     """Override the global per-test truncation fixture for this artifact-only module."""
 
 
+async def _no_worker_privilege_gaps(_sessionmaker: object) -> tuple[str, list[object]]:
+    """Stand-in for the worker's boot privilege check (ops-01): nothing missing."""
+    return "goatfarm_worker", []
+
+
 def _write_executable(path: Path, source: str) -> None:
     path.write_text(source)
     path.chmod(0o755)
@@ -1508,6 +1513,9 @@ def test_restore_rechecks_emptiness_under_release_lock_in_restore_transaction(
     mock_bin = _install_mock_tools(tmp_path)
     env = _base_env(tmp_path, mock_bin)
     env["MOCK_ATOMIC_USER_OBJECT_COUNT"] = "1"
+    # ops-01: the owner switch happens inside the same transaction, before the
+    # guard, so a raced object still aborts the restore with nothing applied.
+    env["GOATFARM_RESTORE_OWNER_ROLE"] = "goatfarm_migrate"
     archive = tmp_path / "goatfarm.dump"
     archive.write_bytes(b"archive")
     _write_checksum(archive)
@@ -1525,6 +1533,9 @@ def test_restore_rechecks_emptiness_under_release_lock_in_restore_transaction(
     assert "pg_try_advisory_xact_lock(718204614)" in transaction_args
     assert "atomic_restore_guard" in transaction_args
     assert "--file=" in transaction_args
+    assert transaction_args.index('SET LOCAL ROLE "goatfarm_migrate"') < transaction_args.index(
+        "atomic_restore_guard"
+    )
     assert "FROM alembic_version" not in _log_text(env)
     assert not list((tmp_path / "restore-tmp").iterdir())
 
@@ -1553,6 +1564,12 @@ def test_restore_is_single_transaction_sanitizes_credentials_and_checks_alembic(
     assert '"--single-transaction"' in log
     assert '"--exit-on-error"' in log
     assert '"--no-password"' in log
+    # ops-01: a dump's GRANTs name the source cluster's roles; they are never
+    # replayed (the post-restore migration grants the runtime roles afresh).
+    assert '"--no-privileges"' in log
+    # Without GOATFARM_RESTORE_OWNER_ROLE the connecting login owns the objects.
+    assert "SET LOCAL ROLE" not in log
+    assert "objects owned by the restoring login" in result.stdout
     assert "restore:secret" not in log
     assert "restore%3Asecret" not in log
     assert all("restore:secret" not in argument for argument in result.args)
@@ -1564,6 +1581,209 @@ def test_restore_is_single_transaction_sanitizes_credentials_and_checks_alembic(
     assert "FROM alembic_version" in log
     assert '"tool": "gpg"' in log
     assert not list((tmp_path / "restore-tmp").iterdir())
+
+
+def _restore_render_call(env: dict[str, str]) -> list[str]:
+    """The pg_restore call that renders the archive to the private SQL file."""
+    calls = [json.loads(line) for line in _log_text(env).splitlines()]
+    [render] = [
+        call["argv"]
+        for call in calls
+        if call["tool"] == "pg_restore"
+        and "--list" not in call["argv"]
+        and "--table=alembic_version" not in call["argv"]
+    ]
+    return [str(argument) for argument in render]
+
+
+def test_restore_renders_the_archive_without_owners_or_grants(tmp_path: Path) -> None:
+    """ops-backup-recovery-11: dumped GRANTs name roles that need not exist on a
+    new cluster and aborted the single-transaction restore there."""
+    mock_bin = _install_mock_tools(tmp_path)
+    env = _base_env(tmp_path, mock_bin)
+    archive = tmp_path / "goatfarm.dump"
+    archive.write_bytes(b"archive")
+    _write_checksum(archive)
+
+    result = _run_restore(archive, env)
+
+    assert result.returncode == 0, result.stderr
+    render = _restore_render_call(env)
+    assert {"--exit-on-error", "--no-owner", "--no-privileges", "--no-password"} <= set(render)
+
+
+def test_restore_owner_role_owns_every_restored_object(tmp_path: Path) -> None:
+    """GOATFARM_RESTORE_OWNER_ROLE switches the restore transaction to the
+    migration login before anything is created, so a separate restore login
+    leaves objects the next migration can alter."""
+    mock_bin = _install_mock_tools(tmp_path)
+    env = _base_env(tmp_path, mock_bin)
+    env["GOATFARM_RESTORE_OWNER_ROLE"] = "goatfarm_migrate"
+    archive = tmp_path / "goatfarm.dump"
+    archive.write_bytes(b"archive")
+    _write_checksum(archive)
+
+    result = _run_restore(archive, env)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip().endswith(
+        "Alembic revision d0f1a2b3c4d6; objects owned by goatfarm_migrate"
+    )
+    calls = [json.loads(line) for line in _log_text(env).splitlines()]
+    [transaction] = [
+        [str(argument) for argument in call["argv"]]
+        for call in calls
+        if call["tool"] == "psql" and "--single-transaction" in call["argv"]
+    ]
+    commands = [argument for argument in transaction if argument.startswith("--command=")]
+    assert commands[0] == "--command=SET LOCAL lock_timeout = '10s'"
+    assert commands[1] == '--command=SET LOCAL ROLE "goatfarm_migrate"'
+    assert "atomic_restore_guard" in commands[2]
+    assert transaction.index(commands[2]) < next(
+        index for index, argument in enumerate(transaction) if argument.startswith("--file=")
+    )
+    # Only the restore transaction switches role; the empty-target preflight
+    # and the marker check run as the connecting login.
+    switched = [
+        call
+        for call in calls
+        if call["tool"] == "psql" and any("SET LOCAL ROLE" in str(a) for a in call["argv"])
+    ]
+    assert len(switched) == 1
+
+
+@pytest.mark.parametrize(
+    "owner",
+    ["Goatfarm_migrate", 'goatfarm"migrate', "goatfarm_migrate; DROP TABLE users", "1migrate"],
+)
+def test_restore_refuses_an_unsafe_owner_role_before_touching_anything(
+    tmp_path: Path, owner: str
+) -> None:
+    mock_bin = _install_mock_tools(tmp_path)
+    env = _base_env(tmp_path, mock_bin)
+    env["GOATFARM_RESTORE_OWNER_ROLE"] = owner
+    archive = tmp_path / "goatfarm.dump"
+    archive.write_bytes(b"archive")
+    _write_checksum(archive)
+
+    result = _run_restore(archive, env)
+
+    assert result.returncode == 2
+    assert "GOATFARM_RESTORE_OWNER_ROLE must be a plain lower-case role name" in result.stderr
+    assert '"tool": "psql"' not in _log_text(env)
+    assert '"tool": "pg_restore"' not in _log_text(env)
+
+
+def test_restore_owner_role_is_a_known_script_only_setting() -> None:
+    """The variable lives in the restore job's environment; the API and
+    migration typo guards must not refuse a shell that exports it."""
+    from app.core.config import NON_APP_ENV_VARS
+
+    assert "GOATFARM_RESTORE_OWNER_ROLE" in NON_APP_ENV_VARS
+    example = (REPO_ROOT / "backend" / ".env.example").read_text()
+    assert "# GOATFARM_RESTORE_OWNER_ROLE=goatfarm_migrate" in example
+
+
+def test_production_migrate_job_receives_the_runtime_role_names() -> None:
+    """ops-01: the migration grants these roles; the API and worker never see them."""
+    production = yaml.safe_load((REPO_ROOT / "docker-compose.production.yml").read_text())
+    services = production["services"]
+    migrate_env = services["migrate"]["environment"]
+    assert migrate_env["GOATFARM_DB_API_ROLE"] == (
+        "${GOATFARM_DB_API_ROLE:?set the API database role name (ops/db/provision_roles.sql)}"
+    )
+    assert migrate_env["GOATFARM_DB_WORKER_ROLE"] == (
+        "${GOATFARM_DB_WORKER_ROLE:?set the screening worker database role name "
+        "(ops/db/provision_roles.sql)}"
+    )
+    assert migrate_env["GOATFARM_DB_BACKUP_ROLE"] == "${GOATFARM_DB_BACKUP_ROLE:-}"
+    for name in ("backend", "screening-worker", "config-guard", "frontend", "edge"):
+        environment = json.dumps(services[name].get("environment") or {})
+        assert "_ROLE" not in environment, name
+
+    root_example = (REPO_ROOT / ".env.example").read_text()
+    for line in (
+        "# GOATFARM_DB_API_ROLE=goatfarm_api",
+        "# GOATFARM_DB_WORKER_ROLE=goatfarm_worker",
+        "# GOATFARM_DB_BACKUP_ROLE=goatfarm_backup",
+    ):
+        assert line in root_example
+    assert "ops/db/provision_roles.sql" in root_example
+    # The one-shot recipe that covered only the tables of its moment is gone.
+    assert "ON ALL TABLES IN SCHEMA public TO goatfarm_api" not in root_example
+
+
+def test_the_operator_privilege_cli_ships_in_the_backend_image() -> None:
+    dockerfile = (REPO_ROOT / "Dockerfile").read_text()
+    dockerignore = (REPO_ROOT / ".dockerignore").read_text().splitlines()
+    assert "COPY backend/scripts/db_privileges.py ./scripts/db_privileges.py" in dockerfile
+    assert "!backend/scripts/db_privileges.py" in dockerignore
+
+
+def _ci_job(name: str) -> dict[str, Any]:
+    workflow = json_object(
+        yaml.load(
+            (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(),
+            Loader=yaml.BaseLoader,
+        )
+    )
+    return dict(json_object(json_object(workflow["jobs"])[name]))
+
+
+def test_ci_runs_the_app_under_the_split_database_roles() -> None:
+    """ops-01: CI used to connect only as a superuser, so the documented
+    production topology was never exercised. The split-role job provisions
+    the four logins, migrates as the NOSUPERUSER owner across a release that
+    adds tables, verifies each runtime login as itself, serves the API as the
+    API login, backs up as the backup login, restores into a fresh database
+    owned by the migration login, migrates and verifies again."""
+    job = _ci_job("split-role-topology")
+    backend_job = _ci_job("backend")
+    postgres = json_object(json_object(job["services"])["postgres"])
+    backend_postgres = json_object(json_object(backend_job["services"])["postgres"])
+    assert postgres["image"] == backend_postgres["image"]
+
+    steps = json_objects(job["steps"])
+    script = "\n".join(json_string(step["run"]) for step in steps if "run" in step)
+    environment = json_object(job["env"])
+    assert environment["MIGRATE_ROLE"] == "goatfarm_migrate"
+    assert environment["API_ROLE"] == "goatfarm_api"
+    assert environment["WORKER_ROLE"] == "goatfarm_worker"
+    assert environment["BACKUP_ROLE"] == "goatfarm_backup"
+
+    ordered = [
+        "-f ops/db/provision_roles.sql",
+        "alembic upgrade f5b9d3e7a2c0",
+        "alembic upgrade head",
+        "scripts/db_privileges.py verify --kind api",
+        "scripts/db_privileges.py verify --kind worker",
+        "scripts/db_privileges.py verify --kind backup",
+        "uvicorn app.main:app",
+        ".github/scripts/split_role_smoke.py",
+        "backend/scripts/backup.sh",
+        "GOATFARM_RESTORE_OWNER_ROLE",
+        "backend/scripts/restore.sh",
+    ]
+    positions = [script.index(marker) for marker in ordered]
+    assert positions == sorted(positions), list(zip(ordered, positions, strict=True))
+    # The intermediate stop is the revision just before f6c0e4f8b3d1, which
+    # adds seven screening tables: the second upgrade must grant them.
+    versions = REPO_ROOT / "backend" / "alembic" / "versions"
+    [clinical] = list(versions.glob("f6c0e4f8b3d1_*.py"))
+    assert 'down_revision: str | Sequence[str] | None = "f5b9d3e7a2c0"' in clinical.read_text()
+    # Never a superuser for the migration, the API, the backup or the restore.
+    assert "SUPERUSER" not in script.replace("NOSUPERUSER", "")
+    assert "GOATFARM_DATABASE_URL=postgresql+asyncpg://${API_ROLE}@" in script
+    assert "GOATFARM_DATABASE_URL=postgresql+asyncpg://${BACKUP_ROLE}@" in script
+    assert "GOATFARM_MIGRATION_DATABASE_URL=postgresql+asyncpg://${MIGRATE_ROLE}@" in script
+    assert "GOATFARM_RESTORE_DATABASE_URL=postgresql+asyncpg://${RESTORE_LOGIN}@" in script
+    # Restored objects belong to the migration login, and the post-restore
+    # migration grants the runtime logins again before they are verified.
+    after_restore = script[script.index("backend/scripts/restore.sh") :]
+    assert "relowner" in after_restore
+    assert after_restore.index("alembic upgrade head") < after_restore.index(
+        "scripts/db_privileges.py verify --kind api"
+    )
 
 
 def test_restore_failure_uses_atomic_pg_restore_and_skips_success_sanity(
@@ -1993,6 +2213,10 @@ async def test_screening_worker_restarts_after_only_consecutive_cycle_failures(
         return None
 
     monkeypatch.setattr(worker, "create_sessionmaker", lambda _settings: FakeSession)
+    # The fake session models no database. The boot privilege check this loop
+    # now runs first (ops-01) is exercised against PostgreSQL in
+    # test_db_privileges.py; here it reports nothing missing.
+    monkeypatch.setattr(worker, "_worker_privilege_gaps", _no_worker_privilege_gaps)
     monkeypatch.setattr(worker, "build_provider_rotation", lambda _settings: [object()])
     monkeypatch.setattr(worker, "ProviderRotation", lambda _providers: FakeRotation())
     monkeypatch.setattr(worker, "run_screening_cycle", cycle)
@@ -2049,6 +2273,7 @@ async def test_screening_worker_shutdown_closes_owned_provider_clients(
         return 0
 
     monkeypatch.setattr(worker, "create_sessionmaker", lambda _settings: object())
+    monkeypatch.setattr(worker, "_worker_privilege_gaps", _no_worker_privilege_gaps)
     monkeypatch.setattr(worker, "build_provider_rotation", lambda _settings: providers)
     monkeypatch.setattr(worker, "_run_cycles", idle_cycles)
     monkeypatch.setattr(worker, "_publish_heartbeat", lambda *_args, **_kwargs: None)
@@ -3203,10 +3428,12 @@ def test_bootstrap_tools_are_hash_pinned() -> None:
     assert "pip install uv==" not in dockerfile
     assert "uv==" in uv_pin
     assert uv_pin.count("--hash=sha256:") >= 2  # linux x86_64 + aarch64 wheels
-    # Both CI jobs (backend + e2e) bootstrap the same way, and the scheduled
-    # security workflow matches them.
+    # Every CI job that installs the backend (backend, e2e and, since ops-01,
+    # split-role-topology) bootstraps the same way, and the scheduled security
+    # workflow matches them. No job installs uv any other way.
     security = (REPO_ROOT / ".github" / "workflows" / "security.yml").read_text()
-    assert ci.count("--require-hashes -r pins/uv.txt") == 2
+    assert ci.count("--require-hashes -r pins/uv.txt") == 3
+    assert ci.count("pins/uv.txt") == 3
     assert "--require-hashes -r pins/uv.txt" in security
     assert "uv==0.12.1" not in ci and "uv==0.12.1" not in security
 

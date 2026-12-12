@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from .. import metrics
 from ..core.config import ScreeningWorkerSettings, get_screening_worker_settings
 from ..db import create_sessionmaker
+from ..db_privileges import PrivilegeGap, refusal_message, runtime_privilege_report
 from ..services.screening import (
     CycleSummary,
     ProviderRotation,
@@ -119,6 +120,18 @@ async def _await_cycle_with_heartbeats(
                 await stop_waiter
 
 
+async def _worker_privilege_gaps(
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> tuple[str, list[PrivilegeGap]]:
+    """This login and what it lacks of the worker's allowlist (ops-01)."""
+    async with sessionmaker() as db:
+        connection = await db.connection()
+        report = await connection.run_sync(
+            lambda sync_connection: runtime_privilege_report(sync_connection, "worker")
+        )
+    return report.login, list(report.gaps)
+
+
 async def _wait_for_stop(stop: asyncio.Event, wait_seconds: int) -> None:
     """Wait for a stop request without letting a normal timeout escape."""
     with suppress(TimeoutError):
@@ -131,7 +144,9 @@ async def _run_loop(stop: asyncio.Event, settings: ScreeningWorkerSettings | Non
     Returns a process exit status so both module entrypoints can signal a
     restart-worthy failure to Docker. ``0`` means the worker was deliberately
     stopped or was idling with screening disabled; ``1`` means unhandled
-    whole-cycle failures reached the configured safety limit.
+    whole-cycle failures reached the configured safety limit, or (ops-01) the
+    worker's database login lacks part of its allowlist, or the check itself
+    could not run, so it refused to start.
     """
     settings = settings or get_screening_worker_settings()
     metrics.configure(enabled=settings.metrics_enabled)
@@ -153,6 +168,24 @@ async def _run_loop(stop: asyncio.Event, settings: ScreeningWorkerSettings | Non
                 ),
             )
         return 0
+
+    # ops-01: refuse to start, visibly (Docker restarts a nonzero exit), when
+    # this login lacks a table or sequence privilege of the worker allowlist,
+    # instead of failing every cycle with "permission denied".
+    failure_limit = settings.screening_worker_max_consecutive_cycle_failures
+    try:
+        login, gaps = await _worker_privilege_gaps(sessionmaker)
+    except Exception:
+        logger.exception(
+            "could not check the screening worker's database privileges; "
+            "exiting nonzero for orchestrator restart"
+        )
+        _publish_heartbeat(settings, "error", consecutive_failures=failure_limit)
+        return 1
+    if gaps:
+        logger.critical("%s", refusal_message("worker", login, gaps))
+        _publish_heartbeat(settings, "error", consecutive_failures=failure_limit)
+        return 1
 
     storage = ScreeningStorage(settings)
     rotation = ProviderRotation(build_provider_rotation(settings))
@@ -267,7 +300,10 @@ async def main() -> int:
         # Keep the final ``error`` heartbeat written by the failed cycle. It
         # gives a last useful diagnosis if Docker observes the container just
         # before restarting it.
-        logger.error("screening worker exiting nonzero after persistent cycle failures")
+        logger.error(
+            "screening worker exiting nonzero after persistent cycle failures "
+            "or a failed start-up check"
+        )
         return exit_code
     # The process is exiting, so a surviving old heartbeat must not make a
     # stopped worker look fresh to an external probe during shutdown races.

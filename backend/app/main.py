@@ -54,6 +54,7 @@ from .api import (
 from .audit import emit_transient_security_signal_summary
 from .core.config import Settings, get_settings
 from .db import get_engine, get_sessionmaker
+from .db_privileges import MissingRuntimePrivilegesError, runtime_privilege_report
 from .deps import deactivate_deleted_user_memberships, purge_expired_refresh_sessions
 from .models import Farm
 from .schemas.common import ERROR_CODES_BY_STATUS, RequestValidationErrorOut
@@ -266,6 +267,15 @@ async def _release_production_singleton_lease(
             logger.error("production API singleton lease was not owned at shutdown")
     finally:
         await connection.close()
+
+
+async def _verify_api_database_privileges() -> None:
+    """Refuse to serve when the API's own login lacks its manifest (ops-01)."""
+    async with get_engine().connect() as connection:
+        report = await connection.run_sync(
+            lambda sync_connection: runtime_privilege_report(sync_connection, "api")
+        )
+    report.raise_if_incomplete()
 
 
 def _terminate_after_singleton_lease_loss() -> None:
@@ -927,6 +937,11 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     prime_dummy_recovery_code_hash()
     singleton_connection = await _acquire_production_singleton_lease(settings)
     try:
+        # ops-01: fail closed before writing anything when this login lacks a
+        # table or sequence privilege the release needs (or the database is
+        # not migrated to it), naming each one and the fix, instead of
+        # answering 500 to the first request that touches it.
+        await _verify_api_database_privileges()
         async with get_sessionmaker()() as db:
             await seed_startup(db)
             # One finite boot batch bounds readiness latency; the periodic
@@ -938,6 +953,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
             if removed:
                 logger.info("purged %d expired refresh_sessions rows", removed)
             await db.commit()
+    except MissingRuntimePrivilegesError as exc:
+        logger.critical("%s", exc)
+        await _release_production_singleton_lease(singleton_connection)
+        raise
     except Exception:
         logger.critical("startup seeding failed; refusing to serve", exc_info=True)
         await _release_production_singleton_lease(singleton_connection)

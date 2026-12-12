@@ -17,20 +17,37 @@ Zero-downtime posture:
   CREATE INDEX CONCURRENTLY cannot run inside a transaction. Existing
   revisions keep plain create_index: they already run on every provisioned
   database and their tables are small enough that builds take milliseconds.
+
+Runtime role grants (ops-01): with ``GOATFARM_DB_API_ROLE``,
+``GOATFARM_DB_WORKER_ROLE`` and optionally ``GOATFARM_DB_BACKUP_ROLE`` set,
+every online upgrade or downgrade first checks that those roles exist and are
+not this (owner) login, then, after the revisions and in the same transaction,
+grants each role exactly the privileges of app/db_privileges.py that it lacks
+on the tables the revision left in place. A schema change and the grants its
+new tables need therefore commit, or roll back, together. A production
+migration refuses to run without the API and worker names. Inspection commands
+(``current``, ``check``) and offline ``--sql`` rendering grant nothing.
 """
 
 import asyncio
+from collections.abc import Mapping
 from contextlib import suppress
 from logging.config import fileConfig
 
 from alembic.script.revision import RangeNotAncestorError, RevisionError
 from sqlalchemy import text
 from sqlalchemy.engine import Connection, make_url
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from alembic import context, util
-from app.core.config import get_migration_settings
+from app.core.config import DbRoleKind, get_migration_settings
 from app.db import Base, database_ssl_connect_arg
+from app.db_privileges import (
+    RuntimeRoleError,
+    apply_runtime_role_grants,
+    check_runtime_roles,
+)
 from app.models import *  # noqa: F403 — register all tables on Base.metadata
 
 config = context.config
@@ -113,12 +130,64 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
-def do_run_migrations(connection: Connection) -> None:
+def _check_runtime_roles(connection: Connection, roles: Mapping[DbRoleKind, str]) -> None:
+    """Refuse missing or owner-login roles before any revision runs."""
+    try:
+        warnings = check_runtime_roles(connection, roles)
+    except (RuntimeRoleError, ValueError) as exc:
+        raise util.CommandError(
+            f"Refusing migration: {exc}. Nothing was changed. See docs/deployment.md "
+            "(Database roles and privileges)."
+        ) from exc
+    for warning in warnings:
+        util.msg(f"WARNING: {warning}")
+
+
+def _grant_runtime_roles(connection: Connection, roles: Mapping[DbRoleKind, str]) -> None:
+    """Grant each runtime role what it lacks, in the migration's transaction."""
+    try:
+        results = apply_runtime_role_grants(connection, roles)
+    except (RuntimeRoleError, DBAPIError) as exc:
+        detail = str(getattr(exc, "orig", None) or exc).splitlines()[0]
+        raise util.CommandError(
+            f"Runtime role grants failed, so the whole migration was rolled back: {detail}. "
+            "The migration login must own every table and sequence in schema public. If a "
+            "restore ran as another login, run REASSIGN OWNED BY <restore login> TO "
+            "<migration login> as a superuser and migrate again (docs/migrations.md)."
+        ) from exc
+    summary = ", ".join(
+        f"{result.kind} {result.role} +{len(result.statements)}" for result in results
+    )
+    util.msg(f"Runtime role grants: {summary} (statements issued for missing privileges)")
+
+
+def do_run_migrations(
+    connection: Connection, runtime_roles: Mapping[DbRoleKind, str] | None = None
+) -> None:
     context.configure(
         connection=connection, target_metadata=target_metadata, compare_server_default=True
     )
     with context.begin_transaction():
+        if runtime_roles:
+            _check_runtime_roles(connection, runtime_roles)
         context.run_migrations()
+        if runtime_roles:
+            _grant_runtime_roles(connection, runtime_roles)
+
+
+def _requested_target() -> str | tuple[str, ...] | None:
+    """The command's destination revision; None for inspection and for base.
+
+    Inspection/autogenerate commands (notably ``current`` and ``check``) do
+    not install ``destination_rev`` in Alembic's EnvironmentContext at all, and
+    ``get_revision_argument()`` raises KeyError for them; None is also
+    Alembic's resolved spelling of ``base``.
+    """
+    try:
+        target: str | tuple[str, ...] | None = context.get_revision_argument()
+    except KeyError:
+        return None
+    return target
 
 
 async def run_migrations_online() -> None:
@@ -129,6 +198,19 @@ async def run_migrations_online() -> None:
             "(or GOATFARM_MIGRATION_DATABASE_URL_FILE); refusing the implicit "
             "development database target"
         )
+    # A run that changes the schema reconciles the runtime roles' grants; a
+    # production run must name the API and worker roles (refused before any
+    # connection is made). Inspection commands never need or use them.
+    requested_target = _requested_target()
+    runtime_roles: dict[DbRoleKind, str] = {}
+    if requested_target is not None:
+        if missing_roles := settings.missing_production_runtime_roles():
+            raise util.CommandError(
+                f"Refusing production migration: set {', '.join(missing_roles)} so every "
+                "migration grants the runtime logins the tables it creates "
+                "(docs/deployment.md, Database roles and privileges)"
+            )
+        runtime_roles = settings.runtime_roles()
     configuration = config.get_section(config.config_ini_section, {})
     configuration["sqlalchemy.url"] = settings.migration_database_url
     # Alembic is a separate engine from app.db. Carry the same wire-TLS
@@ -164,17 +246,7 @@ async def run_migrations_online() -> None:
             # preflight for a *later* migration must not inspect columns that
             # do not exist at that requested stop point.  Commands such as
             # ``current``/``check`` have no destination and therefore have no
-            # migration range to preflight.
-            # Inspection/autogenerate commands (notably ``current`` and
-            # ``check``) do not install ``destination_rev`` in Alembic's
-            # EnvironmentContext at all.  ``get_revision_argument()`` raises
-            # KeyError in that case; it does not return None.  Treat the
-            # missing option as an inspection with no migration range, while
-            # preserving None as Alembic's resolved spelling of ``base``.
-            try:
-                requested_target = context.get_revision_argument()
-            except KeyError:
-                requested_target = None
+            # migration range to preflight (see _requested_target).
             if requested_target is None:
                 target_revisions: tuple[str, ...] = ()
             elif isinstance(requested_target, tuple):
@@ -268,7 +340,7 @@ async def run_migrations_online() -> None:
             # migration would roll back when the connection closes.
             await connection.execute(text(f"SET lock_timeout = '{LOCK_TIMEOUT}'"))
             await connection.commit()
-            await connection.run_sync(do_run_migrations)
+            await connection.run_sync(do_run_migrations, runtime_roles)
     finally:
         # Physically close the pooled connection on every failure path too, so
         # the session advisory lock never survives in an embedded invocation.

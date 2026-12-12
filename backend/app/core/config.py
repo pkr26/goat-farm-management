@@ -15,7 +15,14 @@ from typing import Literal, Protocol
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from dotenv import dotenv_values
-from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    SecretStr,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent.parent
@@ -79,6 +86,14 @@ NON_APP_ENV_VARS = frozenset(
         "GOATFARM_RESTORE_DATABASE_URL",
         "GOATFARM_RESTORE_GPG_SIGNER_FINGERPRINT",
         "GOATFARM_RESTORE_CONFIRM",
+        # ops-01: the migration login that owns everything a restore creates.
+        "GOATFARM_RESTORE_OWNER_ROLE",
+        # The recovery-inventory knobs of backup.sh / restore.sh. Listed so a
+        # settings-based tool (scripts/db_privileges.py verify --kind backup)
+        # runs in the backup job's own environment (/etc/goatfarm/backup.env).
+        "GOATFARM_RECOVERY_INVENTORY_FILE",
+        "GOATFARM_RECOVERY_INVENTORY_MAX_AGE_HOURS",
+        "GOATFARM_RECOVERY_INVENTORY_RESTORE_MAX_AGE_HOURS",
         # docker-compose edge service
         "GOATFARM_EDGE_BIND_HOST",
         "GOATFARM_EDGE_PUBLIC_SCHEME",
@@ -118,6 +133,37 @@ NON_APP_ENV_VARS = frozenset(
         "GOATFARM_WORKER_DATABASE_URL_FILE",
     }
 )
+
+
+# ops-01: the runtime database roles every migration grants (app/db_privileges.py).
+DbRoleKind = Literal["api", "worker", "backup"]
+DB_ROLE_SETTINGS: dict[DbRoleKind, str] = {
+    "api": "GOATFARM_DB_API_ROLE",
+    "worker": "GOATFARM_DB_WORKER_ROLE",
+    "backup": "GOATFARM_DB_BACKUP_ROLE",
+}
+# A plain, unquoted PostgreSQL identifier of at most NAMEDATALEN - 1 bytes.
+# Lower case only: PostgreSQL folds an unquoted name to lower case, so a
+# mixed-case setting would name a different role than the one created.
+DB_ROLE_NAME_PATTERN = re.compile(r"[a-z_][a-z0-9_]{0,62}")
+
+
+def validate_db_role_name(value: str, *, setting: str = "role name") -> str:
+    """Return ``value`` if it is a plain lower-case role name, else raise ValueError."""
+    if DB_ROLE_NAME_PATTERN.fullmatch(value) is None:
+        raise ValueError(
+            f"{setting} must be a plain lower-case PostgreSQL role name "
+            "(a-z, 0-9 and _, not starting with a digit, at most 63 characters); "
+            f"got {value!r}"
+        )
+    return value
+
+
+def _optional_db_role(value: str | None, field_name: str | None) -> str | None:
+    # Compose forwards an unset optional name as an empty string.
+    if value is None or value == "":
+        return None
+    return validate_db_role_name(value, setting=f"GOATFARM_{(field_name or '').upper()}")
 
 
 def _known_goatfarm_env_names(known_fields: frozenset[str] | set[str] | None) -> set[str]:
@@ -410,6 +456,14 @@ class MigrationSettings(BaseSettings):
     # the plain URL variable's value. See the Settings block for the delivery contract.
     database_url_file: Path | None = None
     migration_database_url_file: Path | None = None
+    # ops-01: the runtime logins every upgrade or downgrade grants what the
+    # schema needs, in the migration's own transaction (app/db_privileges.py).
+    # Unset grants nothing (development's single login). A production
+    # migration refuses to run without the API and worker names; the backup
+    # name is optional. These are role names, not credentials.
+    db_api_role: str | None = None
+    db_worker_role: str | None = None
+    db_backup_role: str | None = None
 
     @field_validator("database_url_file", "migration_database_url_file", mode="before")
     @classmethod
@@ -418,10 +472,49 @@ class MigrationSettings(BaseSettings):
         # that exact value as absent (same idiom as the Settings projection).
         return None if value == "" else value
 
+    @field_validator("db_api_role", "db_worker_role", "db_backup_role")
+    @classmethod
+    def _plain_db_role_name(cls, value: str | None, info: ValidationInfo) -> str | None:
+        return _optional_db_role(value, info.field_name)
+
     @field_validator("db_sslrootcert_path")
     @classmethod
     def _valid_db_root_certificate(cls, value: Path | None) -> Path | None:
         return _readable_db_root_certificate(value)
+
+    def runtime_roles(self) -> dict[DbRoleKind, str]:
+        """The configured runtime roles, by kind (api, worker, backup)."""
+        configured: dict[DbRoleKind, str | None] = {
+            "api": self.db_api_role,
+            "worker": self.db_worker_role,
+            "backup": self.db_backup_role,
+        }
+        return {kind: role for kind, role in configured.items() if role is not None}
+
+    def missing_production_runtime_roles(self) -> list[str]:
+        """The role settings a production migration cannot run without.
+
+        Checked when Alembic is about to change the schema, not when the
+        settings are built: the break-glass, repair and report scripts reuse
+        this projection and need no role names.
+        """
+        if self.environment != "production":
+            return []
+        return [
+            DB_ROLE_SETTINGS[kind] for kind in ("api", "worker") if kind not in self.runtime_roles()
+        ]
+
+    @model_validator(mode="after")
+    def _distinct_db_roles(self) -> MigrationSettings:
+        seen: dict[str, DbRoleKind] = {}
+        for kind, role in self.runtime_roles().items():
+            if role in seen:
+                raise ValueError(
+                    f"{DB_ROLE_SETTINGS[seen[role]]} and {DB_ROLE_SETTINGS[kind]} name the "
+                    f"same role {role!r}; each runtime login needs its own role"
+                )
+            seen[role] = kind
+        return self
 
     @model_validator(mode="after")
     def _production_tls(self) -> MigrationSettings:
@@ -707,6 +800,13 @@ class Settings(BaseSettings):
     # to drain) legitimately runs far longer than any request ever may. Give
     # release DDL a separate 15-minute default, but never an unbounded one.
     migration_statement_timeout_ms: int = Field(default=900_000, ge=1)
+
+    # Runtime role names Alembic grants on every migration (ops-01; see
+    # MigrationSettings). The API never uses them: they are accepted here only
+    # so one backend/.env can serve the migration job, the API and the worker.
+    db_api_role: str | None = None
+    db_worker_role: str | None = None
+    db_backup_role: str | None = None
 
     # Successful Idempotency-Key results are replayable for this window.
     # Expired records are removed by a bounded background cleanup job.
@@ -1165,6 +1265,11 @@ class Settings(BaseSettings):
         # *_FILE knobs; treat only that exact value as absent (the same idiom
         # as the TOTP key fields below). Whitespace remains a real path.
         return None if value == "" else value
+
+    @field_validator("db_api_role", "db_worker_role", "db_backup_role")
+    @classmethod
+    def _plain_db_role_name(cls, value: str | None, info: ValidationInfo) -> str | None:
+        return _optional_db_role(value, info.field_name)
 
     @field_validator("totp_encryption_key", mode="before")
     @classmethod

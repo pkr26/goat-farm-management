@@ -247,6 +247,192 @@ jobs:
             --require-hashes -r pins/pip-audit.txt
           /tmp/pip-audit-venv/bin/pip-audit --requirement /tmp/goatfarm-requirements.txt
 
+  # ops-01: production runs four database logins (docs/deployment.md, "Database
+  # roles and privileges"), but every other job connects as a superuser, which
+  # passes every privilege check. This job runs the documented topology for real:
+  # it provisions the logins with ops/db/provision_roles.sql, migrates as the
+  # NOSUPERUSER owner across a release that adds tables, checks each runtime
+  # login as itself, serves the API as its own login through the flows the old
+  # one-shot grants broke, backs up as the read-only backup login, restores into
+  # a fresh database owned by the migration login through a separate restore
+  # login, and migrates and checks every login again. No Docker: the runner's
+  # PostgreSQL 16 client and the backend virtual environment are enough.
+  split-role-topology:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16@sha256:63e83b5a3dc36a917dccb76fe1bd2ac51f1ec9c1deb47ff20d4f04233bf6eae9
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      # psql and the provisioning script run as the service's bootstrap
+      # superuser; every application step names its own login instead.
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGUSER: postgres
+      SPLIT_DB: goatfarm_split
+      RESTORE_DB: goatfarm_split_restore
+      MIGRATE_ROLE: goatfarm_migrate
+      API_ROLE: goatfarm_api
+      WORKER_ROLE: goatfarm_worker
+      BACKUP_ROLE: goatfarm_backup
+      RESTORE_LOGIN: goatfarm_restore
+      GOATFARM_ENVIRONMENT: development
+      GOATFARM_DB_SSLMODE: disable
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.13"
+
+      - name: Cache uv downloads
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/uv
+          key: uv-${{ runner.os }}-${{ hashFiles('backend/uv.lock') }}
+          restore-keys: uv-${{ runner.os }}-
+
+      - name: Install backend
+        working-directory: backend
+        run: |
+          # Same hash-pinned uv bootstrap as the backend job (see its comment).
+          python -m pip install --no-cache-dir --require-hashes -r pins/uv.txt
+          uv lock --check
+          uv sync --locked
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+
+      - name: Use a PostgreSQL 16 client
+        # pg_dump refuses to dump a server newer than itself.
+        run: |
+          if [ ! -x /usr/lib/postgresql/16/bin/pg_dump ]; then
+            sudo apt-get update
+            sudo apt-get install --yes --no-install-recommends postgresql-client-16
+          fi
+          echo /usr/lib/postgresql/16/bin >> "$GITHUB_PATH"
+
+      - name: Provision the four logins as production does
+        run: |
+          pg_dump --version | grep -q ' 16\.'
+          provision() {
+            psql -d postgres -v ON_ERROR_STOP=1 -v database="$1" \
+              -v migrate_role="${MIGRATE_ROLE}" -v api_role="${API_ROLE}" \
+              -v worker_role="${WORKER_ROLE}" -v backup_role="${BACKUP_ROLE}" \
+              -f ops/db/provision_roles.sql
+          }
+          provision "${SPLIT_DB}"
+          # The empty database a disaster recovery restores into, on the same
+          # server: re-running the script keeps the logins and adds it.
+          provision "${RESTORE_DB}"
+          # A separate restore login that may act as the migration login.
+          psql -d postgres -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE ${RESTORE_LOGIN} LOGIN NOSUPERUSER IN ROLE ${MIGRATE_ROLE}"
+          superusers="$(psql -d postgres -Atc "SELECT count(*) FROM pg_roles WHERE rolsuper AND rolname IN ('${MIGRATE_ROLE}', '${API_ROLE}', '${WORKER_ROLE}', '${BACKUP_ROLE}', '${RESTORE_LOGIN}')")"
+          test "${superusers}" = "0"
+
+      - name: Migrate as the NOSUPERUSER owner across a release that adds tables
+        # f5b9d3e7a2c0 is the release just before f6c0e4f8b3d1, which adds
+        # seven screening tables: the second run must grant them.
+        working-directory: backend
+        run: |
+          export GOATFARM_MIGRATION_DATABASE_URL=postgresql+asyncpg://${MIGRATE_ROLE}@${PGHOST}:${PGPORT}/${SPLIT_DB}
+          export GOATFARM_DB_API_ROLE="${API_ROLE}"
+          export GOATFARM_DB_WORKER_ROLE="${WORKER_ROLE}"
+          export GOATFARM_DB_BACKUP_ROLE="${BACKUP_ROLE}"
+          alembic upgrade f5b9d3e7a2c0
+          GOATFARM_MIGRATION_WRITES_QUIESCED=true alembic upgrade head
+          alembic check
+
+      - name: Each runtime login checks itself
+        working-directory: backend
+        run: |
+          base="${PGHOST}:${PGPORT}/${SPLIT_DB}"
+          GOATFARM_DATABASE_URL=postgresql+asyncpg://${API_ROLE}@${base} \
+            python scripts/db_privileges.py verify --kind api
+          GOATFARM_DATABASE_URL=postgresql+asyncpg://${WORKER_ROLE}@${base} \
+            python scripts/db_privileges.py verify --kind worker
+          GOATFARM_DATABASE_URL=postgresql+asyncpg://${BACKUP_ROLE}@${base} \
+            python scripts/db_privileges.py verify --kind backup
+          # The worker's allowlist is not the API's manifest.
+          if GOATFARM_DATABASE_URL=postgresql+asyncpg://${WORKER_ROLE}@${base} \
+            python scripts/db_privileges.py verify --kind api; then
+            echo "::error::the worker login passed the API's privilege check" >&2
+            exit 1
+          fi
+
+      - name: Serve the API as its own login through the flows the old grants broke
+        working-directory: backend
+        run: |
+          GOATFARM_DATABASE_URL=postgresql+asyncpg://${API_ROLE}@${PGHOST}:${PGPORT}/${SPLIT_DB} \
+          GOATFARM_AUTH_RATE_LIMIT_ENABLED=false \
+          GOATFARM_WORKER_ROSTER_ENABLED=true \
+            uvicorn app.main:app --host 127.0.0.1 --port 8000 > "${RUNNER_TEMP}/api.log" 2>&1 &
+          api_pid=$!
+          stop_api() {
+            kill "${api_pid}" 2>/dev/null || true
+            cat "${RUNNER_TEMP}/api.log"
+          }
+          trap stop_api EXIT
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:8000/readyz >/dev/null; then
+              break
+            fi
+            if ! kill -0 "${api_pid}" 2>/dev/null || [ "$attempt" -eq 60 ]; then
+              echo "::error::the API did not become ready as ${API_ROLE}" >&2
+              exit 1
+            fi
+            sleep 1
+          done
+          python ../.github/scripts/split_role_smoke.py http://127.0.0.1:8000
+
+      - name: Back up as the read-only backup login
+        run: |
+          GOATFARM_DATABASE_URL=postgresql+asyncpg://${BACKUP_ROLE}@${PGHOST}:${PGPORT}/${SPLIT_DB} \
+            backend/scripts/backup.sh "${RUNNER_TEMP}/backups"
+
+      - name: Restore into the fresh database as the migration login's member
+        run: |
+          shopt -s nullglob
+          archives=("${RUNNER_TEMP}"/backups/goatfarm-*.dump)
+          test "${#archives[@]}" -eq 1
+          GOATFARM_RESTORE_DATABASE_URL=postgresql+asyncpg://${RESTORE_LOGIN}@${PGHOST}:${PGPORT}/${RESTORE_DB} \
+          GOATFARM_RESTORE_CONFIRM="${RESTORE_DB}" \
+          GOATFARM_RESTORE_OWNER_ROLE="${MIGRATE_ROLE}" \
+            backend/scripts/restore.sh "${archives[0]}"
+          # Every restored object belongs to the migration login, not the
+          # restore login, so the next migration can alter and grant on it.
+          strays="$(psql -d "${RESTORE_DB}" -Atc "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND pg_get_userbyid(c.relowner) <> '${MIGRATE_ROLE}'")"
+          test "${strays}" = "0"
+          # The dump's GRANTs were not replayed: the API login has nothing yet.
+          granted="$(psql -d "${RESTORE_DB}" -Atc "SELECT has_table_privilege('${API_ROLE}', 'public.users', 'INSERT')")"
+          test "${granted}" = "f"
+
+      - name: Migrate the restored database and check every login again
+        working-directory: backend
+        run: |
+          export GOATFARM_MIGRATION_DATABASE_URL=postgresql+asyncpg://${MIGRATE_ROLE}@${PGHOST}:${PGPORT}/${RESTORE_DB}
+          export GOATFARM_DB_API_ROLE="${API_ROLE}"
+          export GOATFARM_DB_WORKER_ROLE="${WORKER_ROLE}"
+          export GOATFARM_DB_BACKUP_ROLE="${BACKUP_ROLE}"
+          alembic upgrade head
+          python scripts/db_privileges.py verify
+          base="${PGHOST}:${PGPORT}/${RESTORE_DB}"
+          GOATFARM_DATABASE_URL=postgresql+asyncpg://${API_ROLE}@${base} \
+            python scripts/db_privileges.py verify --kind api
+          GOATFARM_DATABASE_URL=postgresql+asyncpg://${WORKER_ROLE}@${base} \
+            python scripts/db_privileges.py verify --kind worker
+          GOATFARM_DATABASE_URL=postgresql+asyncpg://${BACKUP_ROLE}@${base} \
+            python scripts/db_privileges.py verify --kind backup
+
   frontend:
     runs-on: ubuntu-latest
     # Headroom for the coverage-instrumented Vitest run plus the production

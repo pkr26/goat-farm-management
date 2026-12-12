@@ -50,6 +50,33 @@ to run unless `GOATFARM_MIGRATION_WRITES_QUIESCED=true`; the preflight reports t
 eligible legacy-review row count so the rehearsal and production facts can be recorded.
 Resume the API and screening worker only after the migration succeeds.
 
+## Runtime role grants
+
+Every online upgrade or downgrade run with `GOATFARM_DB_API_ROLE`,
+`GOATFARM_DB_WORKER_ROLE` and optionally `GOATFARM_DB_BACKUP_ROLE` also reconciles the
+runtime logins' privileges (`backend/app/db_privileges.py`). Before the revisions it
+refuses a role that does not exist or that is the migration login itself; after them, in
+the same transaction, it grants each role exactly what it lacks on the tables the run
+left in place, so a schema change and its grants commit or roll back together. A
+production migration refuses to run without the API and worker names. `current`,
+`check` and offline `--sql` output grant nothing: after applying offline SQL, run
+`python scripts/db_privileges.py apply` as the migration login.
+
+Granting needs ownership, so the migration must run as the login that owns every table
+and sequence in `public`. If another login owns them (a restore made by a separate
+login under the earlier runbook), the run stops with `Runtime role grants failed` and
+rolls back. Hand the objects to the migration login once, as a superuser connected to
+the application database, and migrate again:
+
+```sql
+REASSIGN OWNED BY restore_login TO goatfarm_migrate;
+```
+
+`REASSIGN OWNED` moves the objects of the database it runs in (and any database the
+login owns); run it in each database the restore login restored into. See
+[Deployment](deployment.md#database-roles-and-privileges) for the logins and what each
+one gets.
+
 ## Rollout ownership and legacy preflights
 
 Supported Alembic and restore jobs share a database advisory lock. Quiesce manual schema
