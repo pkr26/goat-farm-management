@@ -34,7 +34,7 @@ from ..simulation.assumptions import (
 from ..simulation.defaults import System, get_preset
 from ..simulation.engine import labour_units_for
 from ..simulation.feed import DAYS_PER_MONTH
-from ..simulation.market import BAKRID_DATES_BY_YEAR, bakrid_festival_months
+from ..simulation.market import BAKRID_DATES_BY_YEAR
 from ..utils import add_months, today
 
 
@@ -214,16 +214,15 @@ async def calibrate_farm_assumptions(
     """Return a complete preset overlaid with evidence-backed farm estimates."""
     reference_date = today(farm.timezone)
     period_start = add_months(reference_date, -lookback_months)
-    assumptions = get_preset(breed, system).model_copy(deep=True)
-    assumptions.meta.start_year_month = reference_date.strftime("%Y-%m")
-    if assumptions.sales.festival_sale_months:
-        # The preset fills the Bakrid calendar for its own default start; the
-        # calibrated run starts today, so re-anchor the lunar months or the
-        # uplift keeps firing on the preset's Gregorian months (observed as
-        # festival indices landing months away from any actual Bakrid).
-        assumptions.sales.festival_sale_months = bakrid_festival_months(
-            assumptions.meta.start_year_month, assumptions.meta.horizon_months
-        )
+    preset = get_preset(breed, system).model_copy(deep=True)
+    preset.meta.start_year_month = reference_date.strftime("%Y-%m")
+    # The preset fills the Bakrid calendar for its own default start and
+    # records that start in festival_months_anchor; the calibrated run starts
+    # today. Validating again derives the lunar months for today's start (the
+    # one rule every start-month move shares, planning-01), or the uplift
+    # keeps firing on the preset's months (observed as festival indices
+    # landing months away from any actual Bakrid).
+    assumptions = SimulationAssumptions.model_validate(preset.model_dump())
     evidence: list[CalibrationEvidence] = []
     warnings: list[str] = []
 

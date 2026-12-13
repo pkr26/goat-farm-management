@@ -102,6 +102,83 @@ cross-farm guards until the walk completes — quiesce app writers for the whole
 runbook protocol) and prefer stopping production rollbacks at the last tenant-guard
 revision rather than downgrading to base.
 
+## Festival-month provenance (`b8d0f2a4c6e1`)
+
+A simulation document's `sales.festival_sale_months` counts months from its own
+`meta.start_year_month`. The application now keeps `sales.festival_months_anchor`: the start
+month an embedded-calendar (Bakrid) list was derived for, or null for a list the owner set.
+Validation derives an anchored list again whenever the start month or the horizon moves, so a
+plan started in November 2026 prices Bakrid in May 2027, May 2028 and April 2029, not in
+August 2027, August 2028 and July 2029 (the preset's months, kept for its 2026-08 start).
+
+Data revision `b8d0f2a4c6e1` tags the documents stored before the key existed, in
+`simulation_scenarios.assumptions` and `planner_plans.assumptions`. A keyless list with no
+confirmed festival dates gets an anchor only when it is exactly the whole embedded Bakrid chain
+of one candidate start month, cut to the document's own horizon, that cut holds at least four
+months, and the document's own start month is a real `YYYY-MM` no earlier than 2026-08; it gets
+that candidate month as its anchor. Every list a preset, "Use farm records" or the auto-fill
+stored was such a whole chain. The candidates are only the months a release before this one can
+have worked a list out for: 2026-08 (the preset) to 2026-12 (calibration uses the farm's current
+month). Each of their chains opens with May 2027, May 2028, April 2029 and April 2030 (12, 11
+and 12 months apart), so a four-month match falls about 11 days earlier three years running. No
+festival on the Hindu lunisolar calendar does that (an intercalary month comes within every three
+years: Dasara falls in October 2026, October 2027, September 2028 and October 2029), and one typed
+for the same month every year (Sankranti) never does. Three months were not enough: the owner's
+own Dasara 2026-2028 in a three-year plan started in February to May 2026 is a whole 2026-09 to
+2026-12 chain. A festival on the Hijri calendar steps exactly like Bakrid, so a document that
+starts before 2026-08 (set back by hand; no release made a list for such a start) is left alone:
+the owner's own Ramzan 2026-2030 in a five-year plan started in September 2025 is the 2026-11
+chain. Later candidates are left out on purpose: the owner's own Dasara from a plan started in
+August-October 2026 is the first three months of a 2027-03 to 2027-05 chain. The chains come from
+a frozen copy of the India Bakrid months 2026-2046 inside the revision. The upgrade writes no key
+into any other list: the owner's own lists, including annual ones such as Dasara or Sankranti,
+empty lists, lists of up to three months (a horizon under about 45 months; the editor's shortest
+preset is 60 and the Planner keeps the preset's 120), lists pruned by a horizon that was later
+extended, and confirmed dates. If this release ships after December 2026, a list from a
+calibration made in a later month and then moved is not tagged either.
+
+The application reads every list that has no key (a row the upgrade left alone, or a document
+from an older client) by its own rule, on every load, run and save. A non-empty list with no
+confirmed dates is the embedded Bakrid calendar when its month numbers are exactly the first
+months, one or more, of the Bakrid chain of the document's own start month or of 2026-08 (10, 22,
+33, 45, ...: May 2027, May 2028, April 2029 and April 2030 counted from August 2026); it is then
+worked out again for the document's own start month and horizon, so it holds every Bakrid inside
+the horizon. Any other list without the key is the owner's own and is kept as written. So an
+owner's own list whose numbers happen to be those is read as the Bakrid calendar, whatever it was
+typed for: May 2027 alone, or May 2027 and May 2028, in a plan started in August 2026; Dasara
+2026-2028 (months 10, 22 and 33) in a plan started in January 2026; Sankranti 2027-2028 (months
+10 and 22) in a plan started in April 2026. The editor then shows such a list as the Bakrid
+calendar, and Customize gives the owner an editable list again to set their own months; the first
+save with this release stores the key, so the reading never changes after that. Where the rule
+takes a list for the owner's own, the editor and the run warnings name the calendar months it
+falls on, and Reset hands it back to the calendar.
+Known limit: a list typed for another Hijri festival in place of the Bakrid calendar, in a plan
+started 2026-08 or later, can have the months of a calibration list whose start month was moved
+(for example by one month for Ashura, three for Milad-un-Nabi or eight for Shab-e-Barat, or into
+2028 for Ramzan and Muharram), and is then tagged; the application's own reading of keyless lists
+has the same limit for the preset's 2026-08 chain.
+
+A row's `revision` goes up once only when its anchor is neither the document's own start month
+nor 2026-08 (a "Use farm records" list whose start month was moved later): only then does the
+tag change what the document means, and an editor tab opened before the upgrade gets a 409
+instead of saving the stale list back. The upgrade logs how many lists it tagged per table and
+names each row whose meaning changed, so the owner can check those plans.
+
+Rolling back below this revision: run `alembic downgrade f6b8d0a2c4e9` **before** starting
+the previous image. The previous release's models forbid unknown keys and would refuse every
+document that carries `festival_months_anchor`; the downgrade removes it from every row and
+leaves each list as this release saved it (already worked out for its own start month).
+
+Release note for the owner: saved plans and scenarios whose start month is not August 2026
+now price the Bakrid premium (and hold males for it) in the real Bakrid months, so their NPV,
+DSCR, cash-flow months and gap-closing purchases change (simulation model 3.5.0). Download
+again any DPR already shared with a bank. A festival list you typed yourself before this release
+is read as the Bakrid calendar when its month numbers are those of the first Bakrids counted from
+August 2026 (10, 22, 33, ...) or from the scenario's own start month (for example Dasara
+2026-2028, months 10, 22 and 33, in a scenario started in January 2026): open the scenarios where
+you typed your own festival months, and if the Simulation editor shows the Bakrid calendar
+instead, press Customize and set your months again.
+
 ## Historical finance preflight
 
 The first shipped form of revision `c8f1d3a5e709` (same id, since corrected in-repo)

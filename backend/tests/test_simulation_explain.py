@@ -33,6 +33,7 @@ from app.simulation.explain import (
     build_metric_explanations,
     build_narrative_report,
 )
+from app.simulation.market import festival_month_labels
 from app.simulation.results import MetricExplanation, ReportSection
 
 METRIC_KEYS = {
@@ -245,13 +246,13 @@ def test_metric_narratives_are_stable_across_core_financial_branches() -> None:
         "31629b0970f59c0f6170852ab4d35e605d0cf207678cc83917a7e74ef2f24e1c"
     )
     assert _report_digest(default) == (
-        "aa162bfebac906f870148b13b8141558e866c9515889bddef7c15a058b0b8c1c"
+        "e5d57a738a22352f81d863eb523eb00b535c16a5198301ad69a97e2fb5b75a08"
     )
     assert _report_digest(viable) == (
-        "797390ec42df990383032229b4a1bd1b6ff7d46e8294d5cfc711f16de6da43a7"
+        "c1d1861849b9db395fbf24dfc6c809794ac54f1334c0a57f5d409ea7d5753dfb"
     )
     assert _report_digest(no_debt) == (
-        "e0a0227f1ce21f5513a4aff753e8d30f21f217751b3729857bac6357164dedab"
+        "9ca0f832ba264c83fe15236e67df48ae15a3b185825c3240ecba1227a1010ecc"
     )
     # Digests regenerated in the audit-remediation contract update: the
     # labour-rule, DSCR-window and growth-curve corrections changed the
@@ -271,8 +272,15 @@ def test_metric_narratives_are_stable_across_core_financial_branches() -> None:
     # (12-month first service, flat surplus-milk line), the NLM subsidy
     # explanation, parity-keyed litter expectations and the water-demand
     # paragraph changed the quoted figures and texts.
+    # Re-hashed in planning-01 (model 3.5.0): the Bakrid paragraph names its
+    # months by calendar month ("May 2027 (month 10), May 2028 (month 22)"
+    # instead of "months 10, 22") and the revenue-mix figures gain
+    # festival_calendar_months. Nothing else moved: rewriting that one
+    # paragraph back to "applies in months 10, 22, ..." and dropping the new
+    # figure reproduces all four previous report digests exactly, and the
+    # three explanation digests above are unchanged.
     assert _report_digest(risk) == (
-        "a718d77671cd5a3e8eb0410d6d4054f4a9bbf800ba456ee4a2f2cba3eb1efed8"
+        "d7b36925580b3ce3523ff9ea245b4687d42b890ee1bc8362970622f187bcf779"
     )
 
 
@@ -769,6 +777,110 @@ def test_cost_and_revenue_mix_rank_by_actual_magnitude() -> None:
     ]
     positions = [revenue.paragraphs[0].index(name) for name in order]
     assert positions == sorted(positions), revenue.paragraphs[0]
+
+
+def _moved_preset(start: str) -> SimulationAssumptions:
+    """The preset as the Planner sends it: start month moved, list unchanged."""
+    document = SimulationAssumptions().model_dump(mode="json")
+    document["meta"]["start_year_month"] = start
+    return SimulationAssumptions.model_validate(document)
+
+
+def test_festival_narrative_names_the_calendar_months_it_prices() -> None:
+    """x-time-money-units-1: "applies in months 10, 22, 33" told the farmer
+    nothing about the calendar. From 2026-11 Bakrid 17 May 2027 is month 7,
+    5 May 2028 month 19, 24 Apr 2029 month 30."""
+    result = run_simulation(_moved_preset("2026-11"), with_break_even=False)
+    revenue = {section.key: section for section in result.narrative_report}["revenue_mix"]
+    paragraph = next(text for text in revenue.paragraphs if text.startswith("Bakrid pricing"))
+    assert "applies in May 2027 (month 7), May 2028 (month 19), Apr 2029 (month 30)," in paragraph
+    assert "Aug 2027" not in paragraph
+    assert "in months " not in paragraph
+    assert revenue.figures["festival_months"] == "7, 19, 30, 42, 54, 65, 77, 88, 100, 112"
+    assert str(revenue.figures["festival_calendar_months"]).startswith("2027-05, 2028-05, 2029-04")
+
+
+def test_festival_warning_tells_the_embedded_calendar_from_a_users_list() -> None:
+    embedded = run_simulation(_moved_preset("2026-11"), with_break_even=False)
+    assert any(w.startswith("Embedded future festival dates") for w in embedded.warnings)
+    assert not any(w.startswith("Custom festival months") for w in embedded.warnings)
+
+    document = _moved_preset("2026-11").model_dump(mode="json")
+    document["sales"]["festival_sale_months"] = [7, 19]
+    document["sales"]["festival_months_anchor"] = None
+    own = run_simulation(SimulationAssumptions.model_validate(document), with_break_even=False)
+    assert (
+        "Custom festival months are tied to May 2027 (month 7), May 2028 (month 19); "
+        "re-check them after moving the start month."
+    ) in own.warnings
+    assert not any(w.startswith("Embedded future festival dates") for w in own.warnings)
+    # The user's own months are not the embedded calendar: no coverage caveat.
+    assert not any(w.startswith("Festival calendar covers through") for w in own.warnings)
+
+
+def test_festival_month_labels_name_every_month_a_valid_run_reaches() -> None:
+    """Only the START month is held to the schema's 1900-2200 range. A run
+    may start in 2200-12 and last 240 months, so its months run to Nov 2220:
+    re-reading each computed month against the start month's range refused
+    them (a 422 on /run and a 500 on the DPR, planning-01 round 3)."""
+    assert festival_month_labels("2200-12", [1, 2, 13, 240]) == [
+        "Dec 2200 (month 1)",
+        "Jan 2201 (month 2)",
+        "Dec 2201 (month 13)",
+        "Nov 2220 (month 240)",
+    ]
+    assert festival_month_labels("1900-01", [1, 12, 13]) == [
+        "Jan 1900 (month 1)",
+        "Dec 1900 (month 12)",
+        "Jan 1901 (month 13)",
+    ]
+    # The start month is still an input, checked like the schema checks it.
+    with pytest.raises(ValueError, match="not a real YYYY-MM"):
+        festival_month_labels("2201-01", [1])
+
+
+# From a 2200-12 start, Jan 2201 is month 2, Nov 2201 month 12 and Nov 2220
+# month 240, the last month of the longest horizon.
+LATEST_RUN_FESTIVALS: dict[str, tuple[dict[str, object], list[str]]] = {
+    "own_list": (
+        {"festival_sale_months": [1, 2, 240], "festival_months_anchor": None},
+        ["Dec 2200 (month 1)", "Jan 2201 (month 2)", "Nov 2220 (month 240)"],
+    ),
+    # The legacy recurring Gregorian month: the Bakrid table ends in 2050, so
+    # the list stays None and every November carries the premium.
+    "eid_month": (
+        {"festival_sale_months": None, "eid_month": 11},
+        ["Nov 2201 (month 12)", "Nov 2220 (month 240)"],
+    ),
+    "confirmed_dates": (
+        {"festival_date_overrides": ["2201-01-15", "2220-11-02"]},
+        ["Jan 2201 (month 2)", "Nov 2220 (month 240)"],
+    ),
+}
+
+
+@pytest.mark.parametrize("source", sorted(LATEST_RUN_FESTIVALS))
+def test_the_latest_valid_run_names_its_festival_months_through_2220(source: str) -> None:
+    """The latest run the schema allows (start 2200-12, 240 months) runs and
+    names the festival months it prices, whatever set them: the owner's list,
+    the legacy eid_month or confirmed dates."""
+    sales, labels = LATEST_RUN_FESTIVALS[source]
+    document = SimulationAssumptions().model_dump(mode="json")
+    document["meta"].update(start_year_month="2200-12", horizon_months=240)
+    document["sales"].update(sales)
+    result = run_simulation(SimulationAssumptions.model_validate(document), with_break_even=False)
+    revenue = {section.key: section for section in result.narrative_report}["revenue_mix"]
+    paragraph = next(text for text in revenue.paragraphs if text.startswith("Bakrid pricing"))
+    for label in labels:
+        assert label in paragraph, (label, paragraph)
+    custom = [w for w in result.warnings if w.startswith("Custom festival months")]
+    if source == "own_list":
+        assert custom == [
+            "Custom festival months are tied to Dec 2200 (month 1), Jan 2201 (month 2), "
+            "Nov 2220 (month 240); re-check them after moving the start month."
+        ]
+    else:
+        assert custom == []
 
 
 def test_mix_totals_include_nonzero_milk_and_selling_cost() -> None:

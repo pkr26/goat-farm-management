@@ -50,6 +50,7 @@ from app.models import (
 )
 from app.schemas.common import MAX_PAGE_OFFSET
 from app.simulation import SimulationAssumptions
+from app.simulation.market import bakrid_festival_months, meat_price_for_month
 from app.simulation.results import SimulationResult
 
 from .conftest import owner_with_farm, provisioned_worker_login
@@ -199,6 +200,54 @@ async def test_defaults_unknown_breed_400(client: httpx.AsyncClient) -> None:
     headers = await owner_with_farm(client)
     resp = await client.get("/api/simulation/defaults", params={"breed": "merino"}, headers=headers)
     assert resp.status_code == 400
+
+
+async def test_defaults_say_which_start_month_their_bakrid_list_was_derived_for(
+    client: httpx.AsyncClient,
+) -> None:
+    """planning-01: the defaults' festival list counts from the preset's own
+    2026-08 start (Bakrid 17 May 2027 = month 10); the anchor says so, which
+    lets the server derive the list again wherever the start month moves."""
+    headers = await owner_with_farm(client)
+    assumptions = await default_assumptions(client, headers)
+    assert assumptions["meta"]["start_year_month"] == "2026-08"
+    assert assumptions["sales"]["festival_sale_months"] == bakrid_festival_months("2026-08", 120)
+    assert assumptions["sales"]["festival_months_anchor"] == "2026-08"
+
+
+async def test_run_echo_carries_the_bakrid_calendar_of_the_runs_own_start(
+    client: httpx.AsyncClient,
+) -> None:
+    """be-simulation-economics-1: the editor (or the Planner) moves the start
+    month and sends the defaults' list unchanged. The run must price the
+    Bakrid months of its own start: from 2026-11, May 2027 is month 7, and its
+    price carries the +35% uplift while Aug 2027 (month 10, the preset's
+    month) does not."""
+    headers = await owner_with_farm(client)
+    assumptions = await default_assumptions(client, headers)
+    assumptions["meta"]["start_year_month"] = "2026-11"
+    assumptions["meta"]["horizon_months"] = 24
+    resp = await client.post(
+        "/api/simulation/run", json={"assumptions": assumptions}, headers=headers
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    echo = body["executed_assumptions"]["sales"]
+    assert echo["festival_sale_months"] == bakrid_festival_months("2026-11", 24) == [7, 19]
+    assert echo["festival_months_anchor"] == "2026-11"
+
+    sales = SimulationAssumptions.model_validate(body["executed_assumptions"]).sales
+    months = {row["month"]: row for row in body["months"]}
+    uplift = 1.0 + sales.eid_price_uplift
+    for month, calendar_month, festival in ((7, 5, True), (10, 8, False)):
+        assert months[month]["calendar_month"] == calendar_month
+        base = meat_price_for_month(
+            sales.model_copy(update={"festival_sale_months": []}),
+            simulation_month=month,
+            calendar_month=calendar_month,
+        )
+        expected = base * uplift if festival else base
+        assert months[month]["meat_price_per_kg"] == pytest.approx(expected)
 
 
 async def test_run_tolerates_retired_dairy_fields(client: httpx.AsyncClient) -> None:
@@ -1339,7 +1388,8 @@ async def test_run_can_return_bounded_optimization(client: httpx.AsyncClient) ->
     )
     assert resp.status_code == 200, resp.text
     body = resp.json()
-    assert body["model_version"] == "3.4.1"
+    # 3.5.0: planning-01 (the Bakrid list follows the start month).
+    assert body["model_version"] == "3.5.0"
     assert len(body["assumptions_fingerprint"]) == 64
     assert body["optimization"]["evaluated_candidates"] <= 3
     assert body["optimization"]["feasible_candidates"] >= 0

@@ -1,11 +1,81 @@
 """Calendar-aware price and production helpers for the simulation engine."""
 
 import math
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 
-from .assumptions import FeedAssumptions, SalesAssumptions
+from .assumptions import FeedAssumptions, SalesAssumptions, SimulationAssumptions
+
+_YEAR_MONTH_PATTERN = re.compile(r"(\d{4})-(\d{2})")
+
+# English month abbreviations for the run's own narrative and warnings (the
+# frontend translates the whole sentence; see simulation-evidence-text.ts).
+_MONTH_NAMES = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def parse_year_month(year_month: str) -> tuple[int, int]:
+    """``"2027-01"`` → ``(2027, 1)``; raises on anything malformed."""
+    match = _YEAR_MONTH_PATTERN.fullmatch(year_month)
+    if match is None or not 1 <= int(match.group(2)) <= 12:
+        raise ValueError(f"{year_month!r} is not a real YYYY-MM (e.g. '2027-01')")
+    year = int(match.group(1))
+    if not 1900 <= year <= 2200:
+        raise ValueError(f"{year_month!r} is not a real YYYY-MM (e.g. '2027-01')")
+    return year, int(match.group(2))
+
+
+def month_label(start_year_month: str, month: int) -> str:
+    """Engine month → calendar ``"YYYY-MM"`` (month 1 = the start month)."""
+    y, m = parse_year_month(start_year_month)
+    total = y * 12 + (m - 1) + (month - 1)
+    return f"{total // 12:04d}-{total % 12 + 1:02d}"
+
+
+def months_between(from_year_month: str, to_year_month: str) -> int:
+    """Signed whole months from one calendar month to another (2026-11 →
+    2027-03 is 4): the shift that keeps a simulation-month number on the same
+    calendar month when the start month moves."""
+    from_year, from_month = parse_year_month(from_year_month)
+    to_year, to_month = parse_year_month(to_year_month)
+    return (to_year - from_year) * 12 + (to_month - from_month)
+
+
+def calendar_month_name(start_year_month: str, month: int) -> str:
+    """Engine month → ``"May 2027"`` (month 1 = the start month).
+
+    Built on ``month_label``, so only the START month is parsed and held to
+    the schema's 1900-2200 range. The months a run reaches from it are plain
+    arithmetic and are never checked against that range: a run may start as
+    late as 2200-12 and last 240 months, so its months run to Nov 2220, and
+    re-reading one with ``parse_year_month`` refused a valid run."""
+    year, calendar_month = month_label(start_year_month, month).split("-")
+    return f"{_MONTH_NAMES[int(calendar_month) - 1]} {int(year)}"
+
+
+def festival_month_labels(start_year_month: str, months: Sequence[int]) -> list[str]:
+    """Simulation months as the calendar months they fall in, keeping the
+    number the tables use: ``"May 2027 (month 7)"``. Never refuses a month a
+    valid run reaches (see ``calendar_month_name``)."""
+    return [f"{calendar_month_name(start_year_month, month)} (month {month})" for month in months]
+
+
+def active_festival_months(assumptions: SimulationAssumptions) -> list[int]:
+    """Simulation months that carry the festival price, exactly as
+    ``meat_price_for_month`` decides: the explicit (lunar) month list, or the
+    legacy recurring Gregorian ``eid_month`` while the list is None."""
+    sales = assumptions.sales
+    if sales.festival_sale_months is not None:
+        return sorted(sales.festival_sale_months)
+    if sales.eid_month > 0:
+        start = int(assumptions.meta.start_year_month.split("-")[1])
+        return [
+            month
+            for month in range(1, assumptions.meta.horizon_months + 1)
+            if (start - 1 + (month - 1)) % 12 + 1 == sales.eid_month
+        ]
+    return []
 
 
 def annual_growth_multiplier(annual_rate: float, simulation_month: int) -> float:

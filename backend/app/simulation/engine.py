@@ -112,6 +112,7 @@ from .market import (
     cultivated_green_supply_kg_dm_for_month,
     feed_prices_for_month,
     festival_coverage_last_year,
+    festival_month_labels,
     meat_price_for_month,
     other_revenue_growth,
 )
@@ -152,7 +153,15 @@ from .vocabulary import GOAT_NOUNS, SpeciesNouns
 # puberty ~11.5 months), growth_regime (stall_fed/semi_intensive CIRG field
 # curve), weaning_days policy (60/90), per-class water demand in the resource
 # plan, and the NLM 50% capital-subsidy toggle.
-MODEL_VERSION = "3.4.1"
+# 3.5.0: festival-month provenance (planning-01). sales.festival_months_anchor
+# records the start month an auto Bakrid list was derived for, and validation
+# derives it again for the run's own start month and horizon. A stored or
+# re-anchored document whose list was worked out for another start month
+# (the 2026-08 preset under the Planner's current month) now prices Bakrid in
+# the real Bakrid months instead of 3+ months late, so its figures change.
+# The narrative names festival months by calendar month and a user's own list
+# gets its own warning.
+MODEL_VERSION = "3.5.0"
 
 
 def monthly_mortality_rate(annual_fraction: float) -> float:
@@ -2307,25 +2316,36 @@ def run_simulation(
         warnings.append(
             "Ordinary IRR uniqueness is unproven in this solver domain; use NPV and MIRR."
         )
-    months = assumptions.sales.festival_sale_months
+    sales = assumptions.sales
+    months = sales.festival_sale_months
     festival_pricing_active = bool(months) or months is None
-    uses_embedded_calendar = assumptions.sales.festival_date_overrides is None and (
-        bool(months) or (months is None and assumptions.sales.eid_month == 0)
+    # The embedded Bakrid calendar priced this run: an auto list derived for
+    # this start month (festival_months_anchor), or an auto-fill that found no
+    # Bakrid inside the calendar's coverage (None, legacy eid_month off). A
+    # list the user set is NOT the embedded calendar, so it gets its own
+    # caveat instead of the projection one (planning-01).
+    uses_embedded_calendar = sales.festival_date_overrides is None and (
+        sales.festival_months_anchor is not None or (months is None and sales.eid_month == 0)
     )
     if festival_pricing_active:
-        if assumptions.sales.festival_date_overrides is not None:
+        if sales.festival_date_overrides is not None:
             warnings.append(
                 "Festival dates are explicit user overrides; source: "
-                + (
-                    assumptions.sales.festival_date_source
-                    or "not supplied / not independently verified"
-                )
+                + (sales.festival_date_source or "not supplied / not independently verified")
             )
         elif uses_embedded_calendar:
             warnings.append(
                 "Embedded future festival dates are projections requiring local confirmation; "
                 "moon sighting can change the sale month near a month boundary. "
                 "2039 has both January and December occurrences."
+            )
+        elif months:
+            # The user's own months count from the start month: name the
+            # calendar months they land on, so a moved start month is noticed.
+            warnings.append(
+                "Custom festival months are tied to "
+                + ", ".join(festival_month_labels(assumptions.meta.start_year_month, months))
+                + "; re-check them after moving the start month."
             )
     if uses_embedded_calendar:
         start_year = int(assumptions.meta.start_year_month[:4])

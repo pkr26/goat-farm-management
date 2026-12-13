@@ -1,4 +1,5 @@
 import type { CalibrationEvidence, MetricExplanation, ReportSection } from "@/api/generated/models";
+import { formatYearMonth } from "@/lib/format";
 import type { Language, MessageKey, TFn } from "@/lib/i18n";
 
 function ownValue<Value extends string>(values: Readonly<Record<string, Value>>, key: string): Value | undefined {
@@ -171,6 +172,25 @@ function narrativeValue(value: string, t: TFn): string {
   return value.replace(/lakh/g, t("simulation.evidence.unit.lakh"))
     .replace(/crore/g, t("simulation.evidence.unit.crore"));
 }
+/** The backend names festival months as "May 2027 (month 10)" (planning-01).
+ * Each label becomes the reader's month name with the simulation-month
+ * number beside it; null when any label is not in that shape. */
+const FESTIVAL_LABEL = String.raw`[A-Z][a-z]{2} \d{4} \(month \d+\)`;
+const FESTIVAL_LABELS = String.raw`(${FESTIVAL_LABEL}(?:, ${FESTIVAL_LABEL})*)`;
+const ENGLISH_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function narrativeFestivalMonths(value: string, t: TFn, language: Language): string | null {
+  const labels = value.split(", ").map((label) => {
+    const match = /^([A-Z][a-z]{2}) (\d{4}) \(month (\d+)\)$/.exec(label);
+    const month = match ? ENGLISH_MONTHS.indexOf(match[1]) + 1 : 0;
+    if (!match || month === 0) return null;
+    const yearMonth = `${match[2]}-${String(month).padStart(2, "0")}`;
+    return narrative(t, "festivalMonth", {
+      month: formatYearMonth(yearMonth, language === "te" ? "te" : "en"),
+      index: match[3],
+    });
+  });
+  return labels.some((label) => label === null) ? null : labels.join(", ");
+}
 function narrativeTime(value: string, t: TFn): string | null {
   if (value === "project start (month 0)") return narrative(t, "timeZero");
   const match = /^month (\d+) \(year (\d+)\)$/.exec(value);
@@ -236,7 +256,7 @@ function narrativeProblems(value: string, t: TFn): string | null {
 
 /** Current backend warning templates from simulation/engine.py. User-supplied
  * source provenance is retained as a literal identifier, not rewritten. */
-function narrativeWarning(value: string, t: TFn): string | null {
+function narrativeWarning(value: string, t: TFn, language: Language): string | null {
   const fixed: Readonly<Record<string, NarrativeKey>> = {
     "NLM estimates are conditional policy calculations, not applicant approval. Only explicitly supplied approved installments are booked, on their scheduled months; arrange up-front/bridge funding until those receipts arrive. Eligible costs exclude working capital, personal vehicles and land purchase/rent/lease.": "nlm",
     "NLM unit is outside the exact published bands; no subsidy is estimated.": "nlmUnsupported",
@@ -249,10 +269,13 @@ function narrativeWarning(value: string, t: TFn): string | null {
   if (coverage) return narrative(t, "festivalCoverage", { year: coverage[1] });
   const source = /^Festival dates are explicit user overrides; source: (.+)$/.exec(value);
   if (source) return narrative(t, "festivalOverrides", { source: source[1] === "not supplied / not independently verified" ? narrative(t, "unverifiedSource") : source[1] });
+  const custom = new RegExp(String.raw`^Custom festival months are tied to ${FESTIVAL_LABELS}; re-check them after moving the start month\.$`).exec(value);
+  const customMonths = custom ? narrativeFestivalMonths(custom[1], t, language) : null;
+  if (customMonths !== null) return narrative(t, "festivalCustom", { months: customMonths });
   return null;
 }
 
-function narrativeParagraph(value: string, t: TFn): string | null {
+function narrativeParagraph(value: string, t: TFn, language: Language): string | null {
   let match: RegExpExecArray | null;
   match = /^This projection runs (\d+) months \(([\d.]+) years\) from (\d{4}-\d{2})\. You start with ([\d.]+) does? and ([\d.]+) bucks?(?: plus ([\d.]+) kids, ([\d.]+) weaners and ([\d.]+) growers)? — ([\d.]+) head on the ground in month 1\.(?: You have scheduled (\d+) herd event\(s\) along the way — (.+)\.)?$/.exec(value);
   if (match) {
@@ -289,10 +312,16 @@ function narrativeParagraph(value: string, t: TFn): string | null {
     const items = narrativeRanked(match[3], t);
     return items === null ? null : narrative(t, "revenue", { years: match[1], amount: narrativeValue(match[2], t), items });
   }
-  match = /^Bakrid pricing \(\+([\d.]+)% on the base rate\) applies in months ([\d, ]+), but the plan sells no animals in those months — timing sales into the festival is the single largest pricing lever available\.$/.exec(value);
-  if (match) return narrative(t, "festivalNoSales", { uplift: match[1], months: match[2] });
-  match = /^Bakrid pricing \(\+([\d.]+)% on the base rate\) applies in months ([\d, ]+); (\d+) head sell inside them\.$/.exec(value);
-  if (match) return narrative(t, "festivalSales", { uplift: match[1], months: match[2], head: match[3] });
+  match = new RegExp(String.raw`^Bakrid pricing \(\+([\d.]+)% on the base rate\) applies in ${FESTIVAL_LABELS}, but the plan sells no animals in those months — timing sales into the festival is the single largest pricing lever available\.$`).exec(value);
+  if (match) {
+    const months = narrativeFestivalMonths(match[2], t, language);
+    return months === null ? null : narrative(t, "festivalNoSales", { uplift: match[1], months });
+  }
+  match = new RegExp(String.raw`^Bakrid pricing \(\+([\d.]+)% on the base rate\) applies in ${FESTIVAL_LABELS}; (\d+) head sell inside them\.$`).exec(value);
+  if (match) {
+    const months = narrativeFestivalMonths(match[2], t, language);
+    return months === null ? null : narrative(t, "festivalSales", { uplift: match[1], months, head: match[3] });
+  }
   match = /^Operating costs total (.+?) over ([\d.]+) years, largest first: (.+)\.$/.exec(value);
   if (match) {
     const items = narrativeRanked(match[3], t);
@@ -360,7 +389,7 @@ function narrativeParagraph(value: string, t: TFn): string | null {
   if (match) return narrative(t, "noFeasiblePlan", { count: match[1] });
   match = /^Under the (balanced|npv|liquidity) objective, the highest-ranked feasible plan starts with (\d+) does? and (\d+) bucks?, targets (\d+) breeding does, sells at (\d+) months, retains ([\d.]+%) of eligible females and uses ([\d.]+%) debt\. Its NPV is (.+?) with a minimum DSCR of (-?[\d.]+|N\/A)\.$/.exec(value);
   if (match) return narrative(t, "recommended", { objective: narrative(t, narrativeObjectives[match[1]]), does: match[2], bucks: match[3], target: match[4], age: match[5], retention: match[6], debt: match[7], npv: narrativeValue(match[8], t), dscr: match[9] === "N/A" ? narrative(t, "unavailable") : match[9] });
-  return narrativeWarning(value, t);
+  return narrativeWarning(value, t, language);
 }
 
 /** Translate the complete current backend report templates, including facts
@@ -374,7 +403,7 @@ export function narrativeSectionText(section: ReportSection, t: TFn, language: L
   const titleKey = ownValue(narrativeTitles, section.key);
   let complete = Boolean(titleKey);
   const paragraphs = section.paragraphs.map((paragraph) => {
-    const translated = narrativeParagraph(paragraph, t);
+    const translated = narrativeParagraph(paragraph, t, language);
     if (translated !== null) return translated;
     complete = false;
     return [narrative(t, "unknown"), quantitativeContext(paragraph, t)].filter(Boolean).join(" ");

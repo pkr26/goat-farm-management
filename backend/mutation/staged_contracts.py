@@ -3998,7 +3998,7 @@ FUNCTION_ORACLES = {
             "_native_empty_target_list_has_its_controlled_disposition"
         ),
     ),
-    ("app/simulation/backward_planner.py", "month_label"): (
+    ("app/simulation/market.py", "month_label"): (
         (
             "tests/test_mutation38_simulation_backward_calendar_completio"
             "n.py::test_actual_target_month_offset_matches_one_based_cale"
@@ -4012,7 +4012,7 @@ FUNCTION_ORACLES = {
             "ndar"
         ),
     ),
-    ("app/simulation/backward_planner.py", "parse_year_month"): (
+    ("app/simulation/market.py", "parse_year_month"): (
         (
             "tests/test_mutation38_simulation_backward_calendar_completio"
             "n.py::test_real_planner_calendar_endpoint_parses"
@@ -4708,7 +4708,7 @@ FUNCTION_ORACLES = {
             "nchor"
         ),
     ),
-    ("app/simulation/explain.py", "_active_festival_months"): (
+    ("app/simulation/market.py", "active_festival_months"): (
         (
             "tests/test_mutation38_simulation_forecast_calendar_native_v2"
             ".py::test_actual_explicit_legacy_calendar_reports_only_month"
@@ -8133,9 +8133,12 @@ FUNCTION_ORACLES[("app/simulation/engine.py", "run_simulation")] = tuple(
 )
 
 
-FUNCTION_ORACLES[("app/simulation/explain.py", "_active_festival_months")] = tuple(
+# planning-01 moved the festival-month rule (and the calendar helpers) from
+# explain.py and backward_planner.py into market.py, where the planner's
+# festival_year_months and the narrative share it.
+FUNCTION_ORACLES[("app/simulation/market.py", "active_festival_months")] = tuple(
     sorted(
-        set(FUNCTION_ORACLES.get(("app/simulation/explain.py", "_active_festival_months"), ()))
+        set(FUNCTION_ORACLES.get(("app/simulation/market.py", "active_festival_months"), ()))
         | {"tests/test_mutation38_simulation_disabled_festival_narrative_v1.py"}
     )
 )

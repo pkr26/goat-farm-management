@@ -53,6 +53,7 @@ EVENT_CLASSES = (
 # (simulation-result-basis.planning-15.independent.test.tsx lists the same).
 KNOWN_NULLABLE = {
     ("sales", "festival_sale_months"),
+    ("sales", "festival_months_anchor"),
     ("sales", "festival_date_overrides"),
     ("sales", "festival_date_source"),
     ("finance", "nlm_unit_females"),
@@ -70,7 +71,12 @@ KNOWN_NULLABLE = {
 # canonical() in frontend/src/lib/simulation-result-basis.ts drops null keys,
 # so it would give both spellings one identity and hide that change from the
 # stale-result check: it must keep the null of every key listed here.
-PRESENCE_SENSITIVE: frozenset[tuple[str, ...]] = frozenset()
+# planning-01: an absent sales.festival_months_anchor (a document stored
+# before the key existed, or an older client) lets the server infer whether
+# the festival list was derived from the Bakrid calendar; an explicit null
+# says the list is the user's own. canonical() keeps that null
+# (PRESENCE_SENSITIVE_KEYS in simulation-result-basis.ts).
+PRESENCE_SENSITIVE: frozenset[tuple[str, ...]] = frozenset({("sales", "festival_months_anchor")})
 
 
 @pytest.fixture(autouse=True)

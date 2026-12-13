@@ -4,6 +4,8 @@ The backward-plan payloads anchor ``meta.start_year_month`` explicitly so the
 calendar math is deterministic regardless of when the suite runs.
 """
 
+import copy
+import json
 from typing import Any
 
 import httpx
@@ -12,6 +14,8 @@ from sqlalchemy import text
 
 import app.api.planner as planner_api
 from app.core.config import get_settings
+from app.simulation.assumptions import MetaAssumptions
+from app.simulation.market import bakrid_festival_months
 
 from .conftest import owner_with_farm, provisioned_worker_login
 from .type_helpers import JsonObject, json_object
@@ -363,6 +367,40 @@ async def test_plan_dpr_export_guards(client: httpx.AsyncClient) -> None:
     ).status_code == 200
 
 
+@pytest.mark.parametrize("refusal", ["value_error", "validation_error"])
+async def test_plan_dpr_answers_a_plan_the_engine_refuses_with_422_not_500(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, refusal: str
+) -> None:
+    """A saved plan the engine refuses is an input problem: its DPR answers
+    422, as /run answers the same document, never a 500 (planning-01 round 3:
+    a festival month named past 2200 turned the download into a 500). The
+    reason leaves out the refused values, and the run slot is free again."""
+    owner = await owner_with_farm(client)
+    assumptions = await default_assumptions(client, owner)
+    created = await _create_plan(client, owner, f"Refused {refusal}", assumptions)
+    dpr = f"/api/planner/plans/{created['id']}/dpr"
+
+    def refuse(*_args: object, **_kwargs: object) -> None:
+        if refusal == "value_error":
+            raise ValueError("'2201-08' is not a real YYYY-MM (e.g. '2027-01')")
+        MetaAssumptions.model_validate({"horizon_months": 7})
+
+    with monkeypatch.context() as patched:
+        patched.setattr(planner_api, "run_simulation", refuse)
+        resp = await client.get(dpr, headers=owner)
+    assert resp.status_code == 422, resp.text
+    detail = str(json_object(resp.json())["detail"])
+    assert detail.startswith("This plan is not simulable as saved: "), detail
+    if refusal == "value_error":
+        assert detail.endswith("'2201-08' is not a real YYYY-MM (e.g. '2027-01')"), detail
+    else:
+        assert "horizon_months" in detail and "greater_than_equal" in detail, detail
+        assert "'input'" not in detail and "input_value" not in detail, detail
+
+    resp = await client.get(dpr, headers=owner)
+    assert resp.status_code == 200, resp.text
+
+
 async def test_planner_plan_lock_namespace_is_unique(client: httpx.AsyncClient) -> None:
     """The plan-quota advisory lock must not share a namespace with any other
     feature's farm lock — a collision serializes unrelated writes across
@@ -605,3 +643,187 @@ async def test_planner_plan_quota(
     )
     assert resp.status_code == 409
     assert "saved-plan limit" in resp.text
+
+
+# ---------------------------------------------------------------------------
+# planning-01: the Bakrid calendar follows the plan's start month
+# ---------------------------------------------------------------------------
+# GET /api/simulation/defaults works the Bakrid list out for the preset's own
+# 2026-08 start: [10, 22, 33, ...] = May 2027, May 2028, Apr 2029. The Planner
+# page (and every _plan_document above) moves the start to the farm's month
+# and sends that list unchanged. From START = 2026-01 the real Bakrid months
+# are May 2026 (month 5), May 2027 (17), May 2028 (29), Apr 2029 (40); the
+# preset's months 10, 22, 33 are Oct 2026, Oct 2027, Sep 2028 under a January
+# start, where the old rule put the +35% festival price.
+START_BAKRID_MONTHS = ["2026-05", "2027-05", "2028-05", "2029-04", "2030-04"]
+STALE_PRESET_MONTHS = ["2026-10", "2027-10", "2028-09", "2029-09", "2030-09"]
+
+
+async def _stored_assumptions(plan_id: int) -> JsonObject:
+    from app.db import get_sessionmaker
+
+    async with get_sessionmaker()() as session:
+        stored = (
+            await session.execute(
+                text("SELECT assumptions::text FROM planner_plans WHERE id = :id"), {"id": plan_id}
+            )
+        ).scalar_one()
+    return json_object(json.loads(stored))
+
+
+async def test_backward_plan_prices_the_real_bakrid_month_after_the_start_moves(
+    client: httpx.AsyncClient,
+) -> None:
+    """be-simulation-api-1 / fe-simulation-planner-1: a May-2027 (Bakrid)
+    male-grower target is priced at the festival price, and the report names
+    the Bakrid months it priced. Festival holds are off so both runs sell the
+    same animals: the only difference is the month's price, exactly 1 +
+    eid_price_uplift (1.35)."""
+    headers = await owner_with_farm(client)
+    assumptions = await default_assumptions(client, headers)
+    assert assumptions["sales"]["festival_months_anchor"] == "2026-08"
+    assumptions["sales"]["festival_hold_months"] = 0
+    targets = [{"year_month": "2027-05", "animal_class": "male_grower", "count": 5.0}]
+
+    resp = await client.post(
+        "/api/planner/plan",
+        json=_plan_document(assumptions, targets, close_gaps=False),
+        headers=headers,
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["festival_year_months"][:5] == START_BAKRID_MONTHS
+    assert not set(STALE_PRESET_MONTHS) & set(body["festival_year_months"])
+
+    # The same months pinned as the user's own list: the pre-fix calendar.
+    stale = copy.deepcopy(assumptions)
+    stale["sales"]["festival_months_anchor"] = None
+    stale_resp = await client.post(
+        "/api/planner/plan",
+        json=_plan_document(stale, targets, close_gaps=False),
+        headers=headers,
+    )
+    assert stale_resp.status_code == 200, stale_resp.text
+    stale_body = stale_resp.json()
+    assert stale_body["festival_year_months"][:5] == STALE_PRESET_MONTHS
+
+    fill = body["plan"]["before"]["targets"][0]
+    stale_fill = stale_body["plan"]["before"]["targets"][0]
+    assert fill["filled"] == pytest.approx(stale_fill["filled"])
+    assert fill["filled"] > 0.0
+    uplift = 1.0 + assumptions["sales"]["eid_price_uplift"]
+    assert fill["price_per_head"] == pytest.approx(stale_fill["price_per_head"] * uplift)
+
+
+async def test_saved_plan_stores_the_bakrid_calendar_of_its_own_start(
+    client: httpx.AsyncClient,
+) -> None:
+    """POST /plans bakes the plan's start month into the stored document; the
+    Bakrid list must be worked out for that month, not kept from the preset."""
+    headers = await owner_with_farm(client)
+    assumptions = await default_assumptions(client, headers)
+    created = await _create_plan(client, headers, "Bakrid calendar", assumptions)
+    expected = bakrid_festival_months(START, 120)
+    assert created["assumptions"]["sales"]["festival_sale_months"] == expected
+    assert created["assumptions"]["sales"]["festival_months_anchor"] == START
+    stored = await _stored_assumptions(created["id"])
+    assert stored["sales"]["festival_sale_months"] == expected
+    assert stored["sales"]["festival_months_anchor"] == START
+
+
+async def test_anchor_only_patch_moves_an_auto_list_and_shifts_a_users_list(
+    client: httpx.AsyncClient,
+) -> None:
+    headers = await owner_with_farm(client)
+    assumptions = await default_assumptions(client, headers)
+
+    auto = await _create_plan(client, headers, "Auto calendar", assumptions)
+    moved = await client.patch(
+        f"/api/planner/plans/{auto['id']}",
+        json={"expected_revision": auto["revision"], "start_year_month": "2026-03"},
+        headers=headers,
+    )
+    assert moved.status_code == 200, moved.text
+    sales = moved.json()["assumptions"]["sales"]
+    # May 2026 is month 3 from 2026-03, May 2027 month 15.
+    assert sales["festival_sale_months"] == bakrid_festival_months("2026-03", 120)
+    assert sales["festival_sale_months"][:2] == [3, 15]
+    assert sales["festival_months_anchor"] == "2026-03"
+    assert (await _stored_assumptions(auto["id"]))["sales"] == sales
+
+    # The user's own months stay on the same calendar months: May 2026 and
+    # May 2027 are months 5 and 17 from 2026-01, months 3 and 15 from 2026-03.
+    own = copy.deepcopy(assumptions)
+    own["meta"]["start_year_month"] = START
+    own["sales"]["festival_sale_months"] = [5, 17]
+    own["sales"]["festival_months_anchor"] = None
+    custom = await _create_plan(client, headers, "Own calendar", own)
+    assert custom["assumptions"]["sales"]["festival_sale_months"] == [5, 17]
+    shifted = await client.patch(
+        f"/api/planner/plans/{custom['id']}",
+        json={"expected_revision": custom["revision"], "start_year_month": "2026-03"},
+        headers=headers,
+    )
+    assert shifted.status_code == 200, shifted.text
+    sales = shifted.json()["assumptions"]["sales"]
+    assert sales["festival_sale_months"] == [3, 15]
+    assert sales["festival_months_anchor"] is None
+    # A month that falls before the new start leaves the plan: from 2026-07,
+    # May 2026 is gone and May 2027 is month 11.
+    later = await client.patch(
+        f"/api/planner/plans/{custom['id']}",
+        json={"expected_revision": shifted.json()["revision"], "start_year_month": "2026-07"},
+        headers=headers,
+    )
+    assert later.status_code == 200, later.text
+    assert later.json()["assumptions"]["sales"]["festival_sale_months"] == [11]
+    assert later.json()["assumptions"]["sales"]["festival_months_anchor"] is None
+
+
+async def test_dpr_of_a_stored_pre_fix_plan_runs_on_the_real_bakrid_months(
+    client: httpx.AsyncClient,
+) -> None:
+    """A plan saved before this change stores the preset's 2026-08 list under
+    its own start month and no anchor key. Its DPR (the bank document) must
+    price the real Bakrid months: NPV of the corrected document, not the
+    stale one (-8.73 lakh vs -8.52 lakh for a 2026-11 start)."""
+    from app.db import get_sessionmaker
+    from app.simulation.assumptions import SimulationAssumptions
+    from app.simulation.engine import run_simulation
+
+    headers = await owner_with_farm(client)
+    assumptions = await default_assumptions(client, headers)
+    created = await _create_plan(client, headers, "Old DPR", assumptions)
+
+    old_row = await _stored_assumptions(created["id"])
+    old_row["meta"]["start_year_month"] = "2026-11"
+    old_row["sales"]["festival_sale_months"] = bakrid_festival_months("2026-08", 120)
+    del old_row["sales"]["festival_months_anchor"]
+    async with get_sessionmaker()() as session:
+        await session.execute(
+            text(
+                "UPDATE planner_plans SET assumptions = CAST(:doc AS jsonb), "
+                "start_year_month = '2026-11' WHERE id = :id"
+            ),
+            {"doc": json.dumps(old_row), "id": created["id"]},
+        )
+        await session.commit()
+
+    corrected = copy.deepcopy(old_row)
+    corrected["sales"]["festival_sale_months"] = bakrid_festival_months("2026-11", 120)
+    corrected["sales"]["festival_months_anchor"] = None
+    expected = run_simulation(SimulationAssumptions.model_validate(corrected))
+    stale = copy.deepcopy(old_row)
+    stale["sales"]["festival_months_anchor"] = None
+    stale_npv = run_simulation(SimulationAssumptions.model_validate(stale)).metrics.npv
+    assert f"₹{expected.metrics.npv:,.0f}" != f"₹{stale_npv:,.0f}"
+
+    resp = await client.get(f"/api/planner/plans/{created['id']}/dpr", headers=headers)
+    assert resp.status_code == 200, resp.text
+    assert f"| NPV @ 12% | ₹{expected.metrics.npv:,.0f} |" in resp.text
+    assert f"₹{stale_npv:,.0f}" not in resp.text
+    reopened = await client.get(f"/api/planner/plans/{created['id']}", headers=headers)
+    assert reopened.status_code == 200, reopened.text
+    assert reopened.json()["assumptions"]["sales"]["festival_sale_months"] == (
+        bakrid_festival_months("2026-11", 120)
+    )

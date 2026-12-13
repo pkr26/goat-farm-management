@@ -515,13 +515,16 @@ describe("SimulationPage fresh results when the server tidies the inputs (planni
     expect(runs[0].sales?.festival_date_overrides).toEqual(["2027-05-27"]);
     expect(serverEcho(runs[0]).sales?.festival_sale_months).toEqual([10]);
     expect(screen.queryByText(STALE_EDITOR)).not.toBeInTheDocument();
-    // The echo is not copied back: the editor shows what the farmer typed.
-    expect(screen.getByLabelText(/Festival Sale Months/)).toHaveValue(
-      "10, 22, 33, 45, 57, 68, 80, 91, 103, 115",
-    );
+    // planning-01: while confirmed dates are set the server works the months
+    // out from them, so the editor says so instead of offering the list.
+    expect(screen.getByTestId("festival-months-dates")).toBeInTheDocument();
 
     fireEvent.change(dates, { target: { value: "2028-05-16" } });
     expect(screen.getByText(STALE_EDITOR)).toBeInTheDocument();
+    // The echo is not copied back: the next run still carries the list the
+    // farmer had, not the echo's [10].
+    await run();
+    expect(runs[1].sales?.festival_sale_months).toEqual([10, 22, 33, 45, 57, 68, 80, 91, 103, 115]);
   });
 
   it("keeps a run with an edited seasonal curve fresh without rewriting the editor", async () => {

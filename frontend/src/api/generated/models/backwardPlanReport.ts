@@ -25,4 +25,5 @@ export interface BackwardPlanReport {
   actions: PlannerAction[];
   chains: RequirementChain[];
   notes?: string[];
+  festival_year_months?: string[];
 }

@@ -223,17 +223,11 @@ test.describe("simulation", () => {
     await page.locator("#sim-herd-bucks").fill("1");
     await page.locator("#sim-herd-bucks").blur();
 
-    // The breed/calibration festival-sale months span the default 120-month
-    // horizon; the 24-month horizon leaves months > 24 invalid and gates Run.
-    // Clear the list AFTER calibration (an empty list is legal — no festival
-    // timing), because calibrating replaces the assumptions wholesale.
-    const salesSection = page.locator("details", {
-      has: page.locator("#sim-sales-festival_sale_months"),
-    });
-    await salesSection.locator("summary").click();
-    const festivalMonths = salesSection.locator("#sim-sales-festival_sale_months");
-    await festivalMonths.fill("");
-    await festivalMonths.blur();
+    // planning-01 / fe-simulation-planner-5: the calibrated Bakrid months
+    // follow the embedded calendar (read-only in the editor) and the server
+    // works them out for the 24-month horizon, so they no longer gate Run and
+    // need no clearing.
+    await expect(page.getByTestId("festival-months-auto")).toHaveCount(1);
 
     // Section summaries now embed an "Explain … ?" help button, so anchor
     // each collapsible to one of its own field ids instead of summary text.

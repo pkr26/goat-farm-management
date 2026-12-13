@@ -44,7 +44,7 @@
         "title": "Where the money comes from",
         "paragraphs": [
           "Total revenue over 2 years is ₹10.17 lakh, largest source first: meat sales ₹8.07 lakh (79.3%), cull sales ₹1.15 lakh (11.3%), manure ₹95,502 (9.4%) and surplus milk ₹0 (0.0%).",
-          "Bakrid pricing (+35% on the base rate) applies in months 10, 22, 33, 45, 57, 68, 80, 91, 103, 115; 15 head sell inside them."
+          "Bakrid pricing (+35% on the base rate) applies in May 2027 (month 10), May 2028 (month 22), Apr 2029 (month 33), Apr 2030 (month 45), Apr 2031 (month 57), Mar 2032 (month 68), Mar 2033 (month 80), Feb 2034 (month 91), Feb 2035 (month 103), Feb 2036 (month 115); 15 head sell inside them."
         ],
         "figures": {
           "total_revenue": 1017272.0331470761,
@@ -53,6 +53,7 @@
           "milk_revenue": 0.0,
           "manure_revenue": 95501.50543371144,
           "festival_months": "10, 22, 33, 45, 57, 68, 80, 91, 103, 115",
+          "festival_calendar_months": "2027-05, 2028-05, 2029-04, 2030-04, 2031-04, 2032-03, 2033-03, 2034-02, 2035-02, 2036-02",
           "festival_uplift": 0.35
         }
       },
@@ -154,7 +155,7 @@
         "title": "Where the money comes from",
         "paragraphs": [
           "Total revenue over 2 years is ₹11.61 lakh, largest source first: meat sales ₹9.39 lakh (80.9%), cull sales ₹1.24 lakh (10.7%), manure ₹97,895 (8.4%) and surplus milk ₹0 (0.0%).",
-          "Bakrid pricing (+35% on the base rate) applies in months 10, 22, 33, 45, 57, 68, 80, 91, 103, 115; 15 head sell inside them."
+          "Bakrid pricing (+35% on the base rate) applies in May 2027 (month 10), May 2028 (month 22), Apr 2029 (month 33), Apr 2030 (month 45), Apr 2031 (month 57), Mar 2032 (month 68), Mar 2033 (month 80), Feb 2034 (month 91), Feb 2035 (month 103), Feb 2036 (month 115); 15 head sell inside them."
         ],
         "figures": {
           "total_revenue": 1160872.682122209,
@@ -163,6 +164,7 @@
           "milk_revenue": 0.0,
           "manure_revenue": 97895.09453034596,
           "festival_months": "10, 22, 33, 45, 57, 68, 80, 91, 103, 115",
+          "festival_calendar_months": "2027-05, 2028-05, 2029-04, 2030-04, 2031-04, 2032-03, 2033-03, 2034-02, 2035-02, 2036-02",
           "festival_uplift": 0.35
         }
       },
@@ -265,7 +267,7 @@
         "title": "Where the money comes from",
         "paragraphs": [
           "Total revenue over 2 years is ₹10.17 lakh, largest source first: meat sales ₹8.07 lakh (79.3%), cull sales ₹1.15 lakh (11.3%), manure ₹95,502 (9.4%) and surplus milk ₹0 (0.0%).",
-          "Bakrid pricing (+35% on the base rate) applies in months 10, 22, 33, 45, 57, 68, 80, 91, 103, 115; 15 head sell inside them."
+          "Bakrid pricing (+35% on the base rate) applies in May 2027 (month 10), May 2028 (month 22), Apr 2029 (month 33), Apr 2030 (month 45), Apr 2031 (month 57), Mar 2032 (month 68), Mar 2033 (month 80), Feb 2034 (month 91), Feb 2035 (month 103), Feb 2036 (month 115); 15 head sell inside them."
         ],
         "figures": {
           "total_revenue": 1017272.0331470761,
@@ -274,6 +276,7 @@
           "milk_revenue": 0.0,
           "manure_revenue": 95501.50543371144,
           "festival_months": "10, 22, 33, 45, 57, 68, 80, 91, 103, 115",
+          "festival_calendar_months": "2027-05, 2028-05, 2029-04, 2030-04, 2031-04, 2032-03, 2033-03, 2034-02, 2035-02, 2036-02",
           "festival_uplift": 0.35
         }
       },
@@ -393,7 +396,7 @@
         "title": "Where the money comes from",
         "paragraphs": [
           "Total revenue over 2 years is ₹10.17 lakh, largest source first: meat sales ₹8.07 lakh (79.3%), cull sales ₹1.15 lakh (11.3%), manure ₹95,502 (9.4%) and surplus milk ₹0 (0.0%).",
-          "Bakrid pricing (+35% on the base rate) applies in months 10, 22, 33, 45, 57, 68, 80, 91, 103, 115; 15 head sell inside them."
+          "Bakrid pricing (+35% on the base rate) applies in May 2027 (month 10), May 2028 (month 22), Apr 2029 (month 33), Apr 2030 (month 45), Apr 2031 (month 57), Mar 2032 (month 68), Mar 2033 (month 80), Feb 2034 (month 91), Feb 2035 (month 103), Feb 2036 (month 115); 15 head sell inside them."
         ],
         "figures": {
           "total_revenue": 1017272.0331470761,
@@ -402,6 +405,7 @@
           "milk_revenue": 0.0,
           "manure_revenue": 95501.50543371144,
           "festival_months": "10, 22, 33, 45, 57, 68, 80, 91, 103, 115",
+          "festival_calendar_months": "2027-05, 2028-05, 2029-04, 2030-04, 2031-04, 2032-03, 2033-03, 2034-02, 2035-02, 2036-02",
           "festival_uplift": 0.35
         }
       },

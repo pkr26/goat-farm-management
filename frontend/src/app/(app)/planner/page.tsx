@@ -91,10 +91,10 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ApiError, apiFetchText } from "@/lib/api-client";
-import { getActiveLanguage } from "@/lib/active-language";
 import { captureFarmScope } from "@/lib/farm-scope-guard";
 import { farmVocabulary, type FarmVocabulary } from "@/lib/farm-vocabulary";
-import { farmToday, formatFarmDateTime, formatMoney } from "@/lib/format";
+import { isOwnFestivalList, isYearMonth, shiftFestivalMonths } from "@/lib/festival-months";
+import { farmToday, formatFarmDateTime, formatMoney, formatYearMonth } from "@/lib/format";
 import { useLanguage, useT, type TFn } from "@/lib/i18n";
 import { mapServerError } from "@/lib/server-error-phrases";
 import { usePermissions, type PermissionsState } from "@/lib/use-permissions";
@@ -111,40 +111,8 @@ type TargetRow = {
   count: number;
 };
 
-/** English month abbreviations for formatYearMonth (te-IN goes through Intl). */
-const MONTH_NAMES = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-] as const;
-
 function isValidYearMonth(value: string): boolean {
   return /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
-}
-
-/** "2027-01" → "Jan 2027" (the label farmers plan in). Telugu renders through
- * Intl te-IN like formatDate; English keeps the hand-built table so existing
- * output stays byte-identical. Invalid values pass through verbatim. */
-function formatYearMonth(value: string): string {
-  if (!isValidYearMonth(value)) return value;
-  const [year, month] = value.split("-").map(Number);
-  if (getActiveLanguage() === "te") {
-    return new Intl.DateTimeFormat("te-IN", {
-      month: "short",
-      year: "numeric",
-      timeZone: "UTC",
-    }).format(new Date(Date.UTC(year, month - 1, 1)));
-  }
-  return `${MONTH_NAMES[month - 1]} ${year}`;
 }
 
 function currentYearMonth(): string {
@@ -491,13 +459,32 @@ function PlannerPageContent({ perms }: { perms: PermissionsState }) {
   const planInputsKey = `${startMonth}|${JSON.stringify(targets)}|${JSON.stringify(assumptions)}|${nlmSubsidy}`;
   const reportIsStale = report !== null && planInputsSnapshot !== planInputsKey;
 
-  /** The anchored assumption document a run/save actually uses. */
+  /** The anchored assumption document a run/save actually uses. The
+   * server works the embedded Bakrid calendar out again for the plan's start
+   * month (planning-01). A festival list of the user's own (a saved plan's)
+   * counts from the document's start month, so it is re-counted from the
+   * plan's start to stay on the same calendar months. */
   function anchoredAssumptions(): SimulationAssumptions | null {
     if (!assumptions) return null;
+    const sales = assumptions.sales;
+    const from = assumptions.meta?.start_year_month;
+    const ownMonths =
+      isOwnFestivalList(sales) && isYearMonth(from) && isYearMonth(startMonth)
+        ? sales?.festival_sale_months
+        : null;
     return {
       ...assumptions,
       meta: { ...assumptions.meta, start_year_month: startMonth },
       finance: { ...assumptions.finance, nlm_subsidy: nlmSubsidy },
+      ...(ownMonths && ownMonths.length > 0 && from !== startMonth
+        ? {
+            sales: {
+              ...sales,
+              festival_sale_months: shiftFestivalMonths(ownMonths, from as string, startMonth),
+              festival_months_anchor: null,
+            },
+          }
+        : {}),
     } as SimulationAssumptions;
   }
 
@@ -1236,6 +1223,24 @@ function PlannerPageContent({ perms }: { perms: PermissionsState }) {
                   </dd>
                 </div>
               </dl>
+              {/* The Bakrid months this plan priced at the festival price,
+               * as calendar months (planning-01): the farmer can see that the
+               * premium sits on the real Bakrid months of the plan's start. */}
+              {report.festival_year_months !== undefined && (
+                <p
+                  data-testid="planner-festival-months"
+                  role="note"
+                  className="mb-4 text-sm text-muted-foreground"
+                >
+                  {report.festival_year_months.length > 0
+                    ? t("planner.festivalMonths", {
+                        months: report.festival_year_months
+                          .map((yearMonth) => formatYearMonth(yearMonth))
+                          .join(", "),
+                      })
+                    : t("planner.festivalMonthsNone")}
+                </p>
+              )}
               {/* Below md the 7-column evaluation becomes a card per target. */}
               <div className="space-y-2 md:hidden">
                 {report.plan.before.targets.map((fill, index) => {

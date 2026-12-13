@@ -98,25 +98,43 @@ class _Group(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
 
+# The longest horizon a run may take (MetaAssumptions.horizon_months); a
+# festival list derived for any horizon is a prefix of the chain for this one.
+_MAX_HORIZON_MONTHS = 240
+# The start month every preset has been built with since the first commit
+# (MetaAssumptions.start_year_month, unchanged in git history). A stored list
+# with no anchor key that is a prefix of this month's Bakrid chain came from a
+# preset; frozen here so a later change of the default cannot re-read old
+# documents.
+_LEGACY_PRESET_FESTIVAL_ANCHOR = "2026-08"
+
+
+def _real_year_month(value: str, field: str) -> str:
+    """A calendar month the engine can place: YYYY-MM, years 1900-2200."""
+    match = re.fullmatch(r"(\d{4})-(\d{2})", value)
+    if (
+        match is None
+        or not 1 <= int(match.group(2)) <= 12
+        or not 1900 <= int(match.group(1)) <= 2200
+    ):
+        raise ValueError(f"{field} must be a real YYYY-MM (e.g. '2026-08')")
+    return value
+
+
 class MetaAssumptions(_Group):
     """Run horizon and calendar anchoring."""
 
-    horizon_months: int = Field(default=120, ge=12, le=240)
-    # "YYYY-MM"; simulation month 1 falls in this calendar month. Used only for
-    # the seasonal (Eid) price uplift.
+    horizon_months: int = Field(default=120, ge=12, le=_MAX_HORIZON_MONTHS)
+    # "YYYY-MM"; simulation month 1 falls in this calendar month. It places
+    # both the January-indexed seasonal price curves and the Bakrid festival
+    # months (sales.festival_sale_months counts from it) on real calendar
+    # months, so moving it moves every month-indexed price.
     start_year_month: str = "2026-08"
 
     @field_validator("start_year_month")
     @classmethod
     def _valid_year_month(cls, value: str) -> str:
-        match = re.fullmatch(r"(\d{4})-(\d{2})", value)
-        if (
-            match is None
-            or not 1 <= int(match.group(2)) <= 12
-            or not 1900 <= int(match.group(1)) <= 2200
-        ):
-            raise ValueError("start_year_month must be a real YYYY-MM (e.g. '2026-08')")
-        return value
+        return _real_year_month(value, "start_year_month")
 
 
 class HerdAssumptions(_Group):
@@ -529,11 +547,28 @@ class SalesAssumptions(_Group):
     # list disables the uplift; the same uplift is never applied twice in one
     # month.
     festival_sale_months: list[int] | None = Field(default=None, max_length=40)
+    # Where festival_sale_months came from (planning-01). The list counts
+    # months from meta.start_year_month, so a list worked out for one start
+    # month names the wrong calendar months under another: the preset's
+    # 2026-08 list [10, 22, ...] is May 2027, May 2028, ... but Aug 2027, Aug
+    # 2028, ... (the monsoon trough) once the Planner moves the start to
+    # 2026-11. A "YYYY-MM" here is the start month the embedded Bakrid
+    # calendar was derived for, and the validator derives the list again
+    # whenever the start month or the horizon has moved since. None means the
+    # list is the user's own (kept as written), or is empty, absent or worked
+    # out from festival_date_overrides. Callers never maintain it by hand: the
+    # validator sets it on every validation.
+    festival_months_anchor: str | None = Field(default=None, max_length=7)
     # Exact local dates override the embedded projections and legacy month
     # list. Retain supplied provenance; these dates are not independently
     # certified by the application. [] explicitly disables festival sales.
     festival_date_overrides: list[str] | None = Field(default=None, max_length=40)
     festival_date_source: str | None = Field(default=None, max_length=500)
+
+    @field_validator("festival_months_anchor")
+    @classmethod
+    def _valid_festival_anchor(cls, value: str | None) -> str | None:
+        return None if value is None else _real_year_month(value, "festival_months_anchor")
 
     @field_validator("festival_date_overrides")
     @classmethod
@@ -1169,48 +1204,79 @@ class SimulationAssumptions(_Group):
                 )
         return self
 
+    def _festival_list_origin(self) -> str | None:
+        """The start month a non-empty festival list was derived for, or None
+        when it is the user's own.
+
+        A list is the embedded Bakrid calendar of start month P when its
+        months are the first k of P's chain (any horizon prunes a chain to a
+        prefix). P is the anchor the document names; a document that names
+        none (stored before planning-01, or sent by an older client) is read
+        narrowly: its own start month, else 2026-08, the only start month a
+        preset has ever shipped with (git history of MetaAssumptions). A
+        list that matches no such P is the user's own. So is any list sent
+        with an explicit null anchor, even a shortened prefix of the chain.
+        """
+        from .market import bakrid_festival_months
+
+        sales = self.sales
+        months = sales.festival_sale_months or []
+        if "festival_months_anchor" in sales.model_fields_set:
+            origins = [] if sales.festival_months_anchor is None else [sales.festival_months_anchor]
+        else:
+            origins = [self.meta.start_year_month, _LEGACY_PRESET_FESTIVAL_ANCHOR]
+        for origin in origins:
+            chain = bakrid_festival_months(origin, _MAX_HORIZON_MONTHS)
+            if (
+                len(set(months)) == len(months)
+                and len(months) <= len(chain)
+                and set(months) == set(chain[: len(months)])
+            ):
+                return origin
+        return None
+
     @model_validator(mode="after")
     def _festival_months_within_horizon(self) -> "SimulationAssumptions":
         # Lazy import: market imports this module, so a top-level import
         # would be circular.
         from .market import bakrid_festival_months
 
-        if self.sales.festival_date_overrides is not None:
-            start_year, start_month = map(int, self.meta.start_year_month.split("-"))
-            self.sales.festival_sale_months = sorted(
+        sales = self.sales
+        start = self.meta.start_year_month
+        horizon = self.meta.horizon_months
+        if sales.festival_date_overrides is not None:
+            start_year, start_month = map(int, start.split("-"))
+            sales.festival_sale_months = sorted(
                 {
                     (override.year - start_year) * 12 + override.month - start_month + 1
-                    for override in map(date.fromisoformat, self.sales.festival_date_overrides)
+                    for override in map(date.fromisoformat, sales.festival_date_overrides)
                     if 1
                     <= (override.year - start_year) * 12 + override.month - start_month + 1
-                    <= self.meta.horizon_months
+                    <= horizon
                 }
             )
-        elif self.sales.festival_sale_months is None:
-            # Every scenario is a meat scenario now, so the Bakrid calendar auto-fills for the run's
-            # own horizon — but only when that horizon actually contains a Bakrid month. An empty
-            # calendar stays None instead of materializing []: a frozen [] would be
-            # indistinguishable from the user's explicit "no festival months", and the re-anchor
-            # rule below deliberately respects that choice. Staying None keeps the auto-fill live,
-            # so extending the horizon past the lunar gap re-derives the festivals instead of
-            # carrying a silent nothing into the decade.
-            derived = bakrid_festival_months(self.meta.start_year_month, self.meta.horizon_months)
-            if derived:
-                self.sales.festival_sale_months = derived
+            sales.festival_months_anchor = None
+        elif sales.festival_sale_months is None or (
+            sales.festival_sale_months and self._festival_list_origin() is not None
+        ):
+            # The embedded Bakrid calendar, worked out for THIS start month and horizon: a None
+            # list (auto-fill), or a list derived for any start month (see _festival_list_origin).
+            # Every path that moves the start month (the Planner, the editor, a plan's anchor
+            # PATCH, calibration) re-validates, so none of them has to remember to re-anchor, and
+            # extending a shortened horizon restores the pruned months.
+            # An empty calendar stays None instead of materializing []: a frozen [] would be
+            # indistinguishable from the user's explicit "no festival months". Staying None keeps
+            # the auto-fill live, so extending the horizon past the lunar gap re-derives the
+            # festivals instead of carrying a silent nothing into the decade.
+            derived = bakrid_festival_months(start, horizon)
+            sales.festival_sale_months = derived or None
+            sales.festival_months_anchor = start if derived else None
         else:
-            # Re-anchor a truncated auto-derived calendar. Shrinking the horizon prunes the list in
-            # place; auto-fill only ran when the value was None, so extending the horizon back never
-            # restored the pruned months — a decade plan permanently kept 2 of its 10 Bakrid months.
-            # A list that is exactly the Bakrid calendar truncated to some shorter horizon (its
-            # months are the first k of the current chain) was auto-derived; re-derive it for the
-            # current horizon. An explicitly EMPTY list is the user's "no festival months" and is
-            # left untouched. A genuinely customized list (not a prefix of the chain) is likewise
-            # left untouched.
-            months = self.sales.festival_sale_months
-            full = bakrid_festival_months(self.meta.start_year_month, self.meta.horizon_months)
-            if months and set(months) == set(full[: len(months)]) and len(months) != len(full):
-                self.sales.festival_sale_months = full
-        months = self.sales.festival_sale_months or []
+            # The user's own list, kept exactly as written, or the explicit [] ("no festival
+            # months"). Its numbers count from this start month; moving the start month shifts
+            # them (api.planner._assumptions_json_at_anchor, the simulation editor).
+            sales.festival_months_anchor = None
+        months = sales.festival_sale_months or []
         if len(set(months)) != len(months):
             raise ValueError("sales.festival_sale_months must not contain duplicates")
         for month in months:

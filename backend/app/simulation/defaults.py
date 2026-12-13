@@ -19,7 +19,6 @@ from .assumptions import (
     SalesAssumptions,
     SimulationAssumptions,
 )
-from .market import bakrid_festival_months
 
 System = Literal["stall_fed", "semi_intensive"]
 
@@ -110,10 +109,11 @@ def osmanabadi(system: System = "stall_fed") -> SimulationAssumptions:
     narrative carries those diagnostics. Full rationale in
     assumptions.py's decision record.
     """
+    # The constructor's validator fills the Bakrid list for the preset's own
+    # start month and records that month in sales.festival_months_anchor, so
+    # every later start-month move derives the list again (planning-01).
+    # Assigning the list here bypassed the validator and left no anchor.
     a = SimulationAssumptions()
-    a.sales.festival_sale_months = bakrid_festival_months(
-        a.meta.start_year_month, a.meta.horizon_months
-    )
     return apply_system(a, system)
 
 

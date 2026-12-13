@@ -603,6 +603,28 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   // pins.
   "serverErrors.tooManySaves",
   "serverErrors.tooManySaves_one",
+  // planning-01: the Simulation editor's Bakrid festival months (the
+  // embedded calendar shown read-only, the owner's own list, Customize and
+  // Reset), the Planner's line naming the Bakrid months it priced, and the
+  // narrative's festival sentences, which now name calendar months. Before
+  // te-fu-03's block, whose place at the end of this list its own test pins.
+  "simulation.festivalMonths.auto",
+  "simulation.festivalMonths.autoMonths",
+  "simulation.festivalMonths.autoHelp",
+  "simulation.festivalMonths.customize",
+  "simulation.festivalMonths.reset",
+  "simulation.festivalMonths.calendar",
+  "simulation.festivalMonths.pastHorizon",
+  "simulation.festivalMonths.fromDates",
+  "simulation.validation.festivalMonths",
+  "simulation.help.field.meta.start_year_month",
+  "simulation.help.field.sales.festival_sale_months",
+  "simulation.narrative.festivalNoSales",
+  "simulation.narrative.festivalSales",
+  "simulation.narrative.festivalMonth",
+  "simulation.narrative.festivalCustom",
+  "planner.festivalMonths",
+  "planner.festivalMonthsNone",
   // te-fu-03: the SMS alert class for the kidding watch (a fourth name for
   // it), the range line under every paged list, the purchase review's finance
   // line, and the duty board's verify tab and button, whose word the cleaning
@@ -873,6 +895,15 @@ const UI_BUG_01_NAV =
   "The page names must match the menu's own words (nav.planner, nav.simulation, " +
   "nav.opsSimulation, nav.finance). 'మెనూ' is used here for the first time in the app: is it " +
   "the word the owner uses for the side menu?";
+
+const NEW_PLANNING_01 =
+  "New in planning-01 (the Bakrid price follows the plan's start month: the editor shows the " +
+  "embedded Bakrid calendar as calendar months, the owner can copy it as their own list or hand " +
+  "it back, and the Planner names the Bakrid months it priced); no native speaker has read it.";
+const CHANGED_PLANNING_01 = "Changed in planning-01; no native speaker has read it.";
+const PLANNING_01_HORIZON =
+  "'కాల పరిమితి' (horizon) follows simulation.assumptions.horizonPresets, the buttons beside " +
+  "this field; the older help strings say 'అంచనా గడువు' for the same thing. Pick one word.";
 
 const NEW_PLATFORM_01 =
   "New in platform-01 (a save is refused only when one account saves more than 2,000 times on " +
@@ -3307,6 +3338,122 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
     key: "team.tablets.revoked",
     watch: "తీసేయబడింది",
     note: `${NEW_SECURITY_02} The toast after a revoke.`,
+  },
+  {
+    key: "simulation.festivalMonths.auto",
+    watch: "ఆటోమేటిక్ – బక్రీద్ క్యాలెండర్",
+    note:
+      `${NEW_PLANNING_01} The chip on the Simulation editor's festival months when they follow ` +
+      "the embedded Bakrid calendar. 'ఆటోమేటిక్' follows feeding.ration.automaticTitle. The owner " +
+      "must take from it 'the app works these months out; I do not type them'.",
+  },
+  {
+    key: "simulation.festivalMonths.autoMonths",
+    watch: "బక్రీద్ నెలలు",
+    note: `${NEW_PLANNING_01} {months} is a list of calendar months ('మే 2027, మే 2028').`,
+  },
+  {
+    key: "simulation.festivalMonths.autoHelp",
+    watch: "తప్పు నెలల్లో పడదు",
+    note:
+      `${NEW_PLANNING_01} Under the chip. The owner must take from it 'changing the start month ` +
+      "or the horizon is safe: the Bakrid price stays on the real Bakrid months'. " +
+      PLANNING_01_HORIZON,
+  },
+  {
+    key: "simulation.festivalMonths.customize",
+    watch: "సొంత నెలలు పెట్టండి",
+    note:
+      `${NEW_PLANNING_01} The button that copies the calendar's months as the owner's own list ` +
+      "(English 'Customize'). Check that 'పెట్టండి' (set/put) reads as 'enter my own months'.",
+  },
+  {
+    key: "simulation.festivalMonths.reset",
+    watch: "బక్రీద్ క్యాలెండర్‌కు మార్చండి",
+    note:
+      `${NEW_PLANNING_01} Hands the owner's list back to the calendar; it follows ` +
+      "feeding.ration.reset ('ఆటోమేటిక్‌కు మార్చండి').",
+  },
+  {
+    key: "simulation.festivalMonths.calendar",
+    watch: "క్యాలెండర్ నెలలు",
+    note: `${NEW_PLANNING_01} Under the owner's own list: the calendar months its numbers fall on.`,
+  },
+  {
+    key: "simulation.festivalMonths.pastHorizon",
+    watch: "లెక్కలోకి రావు",
+    note:
+      `${NEW_PLANNING_01} {months} are simulation-month numbers past the horizon. The owner ` +
+      "must take from it 'these are kept but not used in this run', never 'these are wrong'. " +
+      PLANNING_01_HORIZON,
+  },
+  {
+    key: "simulation.festivalMonths.fromDates",
+    watch: "తేదీల నుంచి లెక్కిస్తాం",
+    note:
+      `${NEW_PLANNING_01} In place of the month list while confirmed festival dates are typed ` +
+      "(simulation.festival.title, the box below it).",
+  },
+  {
+    key: "simulation.validation.festivalMonths",
+    watch: "1 లేదా అంతకంటే ఎక్కువ",
+    note:
+      `${CHANGED_PLANNING_01} It no longer names the horizon: a month past the horizon is now ` +
+      "left out of the run instead of refused (the 5-year preset no longer blocks Run).",
+  },
+  {
+    key: "simulation.help.field.meta.start_year_month",
+    watch: "అవే క్యాలెండర్ నెలలపై",
+    note:
+      `${CHANGED_PLANNING_01} Now says that moving the start month works the Bakrid calendar out ` +
+      "again and moves the owner's own festival months with it.",
+  },
+  {
+    key: "simulation.help.field.sales.festival_sale_months",
+    watch: "సొంత నెలలు పెట్టండి",
+    note:
+      `${CHANGED_PLANNING_01} It quotes the Customize button ` +
+      "(simulation.festivalMonths.customize): change them together. " +
+      PLANNING_01_HORIZON,
+  },
+  {
+    key: "simulation.narrative.festivalNoSales",
+    watch: "ఈ నెలల్లో బక్రీద్ సందర్భంగా",
+    note:
+      `${CHANGED_PLANNING_01} {months} is now a list of calendar months, each with its ` +
+      "simulation-month number (simulation.narrative.festivalMonth), so the list moved after a " +
+      "colon.",
+  },
+  {
+    key: "simulation.narrative.festivalSales",
+    watch: "ఈ నెలల్లో బక్రీద్ సందర్భంగా",
+    note: `${CHANGED_PLANNING_01} The same calendar-month list as festivalNoSales.`,
+  },
+  {
+    key: "simulation.narrative.festivalMonth",
+    watch: "వ నెల",
+    note:
+      `${NEW_PLANNING_01} One festival month in the report: {month} is the month name and year ` +
+      "('మే 2027', from the phone's Telugu calendar), {index} the simulation-month number.",
+  },
+  {
+    key: "simulation.narrative.festivalCustom",
+    watch: "మళ్లీ సరిచూడండి",
+    note:
+      `${NEW_PLANNING_01} A report caveat for a festival list the owner typed: the months it ` +
+      "falls on, and a reminder to check them after moving the start month.",
+  },
+  {
+    key: "planner.festivalMonths",
+    watch: "లెక్కించిన బక్రీద్ నెలలు",
+    note:
+      `${NEW_PLANNING_01} On the Planner's evaluation: the calendar months the plan priced at ` +
+      "the Bakrid price, so the owner can check they are the real Bakrid months.",
+  },
+  {
+    key: "planner.festivalMonthsNone",
+    watch: "బక్రీద్ ధర వేయలేదు",
+    note: `${NEW_PLANNING_01} The same line when no month carries the Bakrid price.`,
   },
   {
     key: "serverErrors.tooManySaves",

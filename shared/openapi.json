@@ -27005,6 +27005,13 @@
             },
             "type": "array",
             "title": "Notes"
+          },
+          "festival_year_months": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Festival Year Months"
           }
         },
         "additionalProperties": false,
@@ -38811,6 +38818,18 @@
               }
             ],
             "title": "Festival Sale Months"
+          },
+          "festival_months_anchor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 7
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Festival Months Anchor"
           },
           "festival_date_overrides": {
             "anyOf": [
