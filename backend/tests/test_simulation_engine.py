@@ -1207,17 +1207,63 @@ def test_males_finishing_near_a_festival_are_held_and_sold_in_it() -> None:
     assert held.months[10].sales_head == pytest.approx(0.0)
     assert held.months[11].sales_head == pytest.approx(3.0 * s_grower**3)
     assert held.months[11].meat_price_per_kg > immediate.months[9].meat_price_per_kg
-    # Held males keep growing while they wait: they sell one month heavier
-    # than the sale-age weight of 10, at exactly the festival-inclusive
-    # monthly price the run reports.
+    # Held males keep growing while they wait, and every month they wait
+    # counts (planning-04). Derivation: bought at the chain's mid-class age 8
+    # in month 9, they age to 9 in month 9 and graduate at the sale age of 10
+    # in month 10. They are held and fed the grower ration in months 10 (age
+    # 10) and 11 (age 11), then age with the festival month and sell in month
+    # 12 at age 12: two months heavier than the sale-age weight, the same
+    # "age with the month, then sell" rule graduation uses. The pre-fix engine
+    # sold them before ageing, at age 11, so the second month of feed earned
+    # no weight at all. Priced at exactly the festival-inclusive monthly
+    # price the run reports.
     g = event_toy([event], horizon=24).growth
     assert held.months[11].sales_revenue == pytest.approx(
         3.0
         * s_grower**3
-        * male_weight_at_age(11, g, g.adult_weight_buck_kg)
+        * male_weight_at_age(12, g, g.adult_weight_buck_kg)
         * held.months[11].meat_price_per_kg,
         rel=1e-9,
     )
+
+
+def test_one_month_festival_hold_sells_one_month_heavier_than_an_immediate_sale() -> None:
+    """planning-04 (be-simulation-economics-2): a male held one month for the
+    festival eats a month of grower ration, so he must sell a month heavier
+    than the same male sold the month he finishes. The pre-fix engine sold
+    the holding pen before ageing it and booked the hold at exactly the
+    finishing weight: a month of feed for no growth."""
+    event = HerdEventAssumptions(month=9, kind="purchase", animal_class="male_grower", count=3)
+
+    def run(festival_months: list[int], hold: int) -> SimulationResult:
+        a = event_toy([event], horizon=24)
+        a.sales.festival_sale_months = festival_months
+        a.sales.festival_hold_months = hold
+        return run_simulation(a, with_break_even=False)
+
+    # Same cohort as above: bought at age 8 in month 9, finishes at the sale
+    # age of 10 in month 10. No festival: sold in month 10 at age 10. A
+    # month-11 festival with a one-month hold: held (and fed at age 10) in
+    # month 10, then aged to 11 and sold in the festival month.
+    immediate = run([], 1)
+    held = run([11], 1)
+    g = event_toy([event], horizon=24).growth
+    buck_w = g.adult_weight_buck_kg
+    sold_now = immediate.months[9]
+    sold_held = held.months[10]
+    assert held.months[9].sales_head == pytest.approx(0.0)
+    assert sold_now.sales_head > 0.0 and sold_held.sales_head > 0.0
+    kg_now = sold_now.sales_revenue / sold_now.sales_head / sold_now.meat_price_per_kg
+    kg_held = sold_held.sales_revenue / sold_held.sales_head / sold_held.meat_price_per_kg
+    assert kg_now == pytest.approx(male_weight_at_age(10, g, buck_w), rel=1e-12)
+    assert kg_held == pytest.approx(male_weight_at_age(11, g, buck_w), rel=1e-12)
+    # On this pinned curve that is 20.0 -> 20.3 kg on the female table, plus
+    # the 10% young-male premium: 22.00 kg sold now, 22.33 kg after the hold.
+    assert kg_now == pytest.approx(22.0, rel=1e-12)
+    assert kg_held == pytest.approx(22.33, rel=1e-12)
+    # The month of grower ration the hold costs is still booked: month 10's
+    # concentrate is higher in the held run, which still has the cohort.
+    assert held.months[9].feed_concentrate_kg > immediate.months[9].feed_concentrate_kg
 
 
 def test_scheduled_male_grower_sale_prices_held_males_at_their_own_ages() -> None:

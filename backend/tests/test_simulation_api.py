@@ -1393,7 +1393,8 @@ async def test_run_can_return_bounded_optimization(client: httpx.AsyncClient) ->
     assert resp.status_code == 200, resp.text
     body = resp.json()
     # 3.5.0: planning-01 (the Bakrid list follows the start month).
-    assert body["model_version"] == "3.5.0"
+    # 3.6.0: planning-04 (held males age with the festival month before sale).
+    assert body["model_version"] == "3.6.0"
     assert len(body["assumptions_fingerprint"]) == 64
     assert body["optimization"]["evaluated_candidates"] <= 3
     assert body["optimization"]["feasible_candidates"] >= 0

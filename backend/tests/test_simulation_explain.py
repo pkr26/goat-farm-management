@@ -237,22 +237,22 @@ def test_metric_narratives_are_stable_across_core_financial_branches() -> None:
     # surviving terminal book components. The reviewed full narratives are
     # retained in the remediation evidence/explanation-contract.json.
     assert _explanation_digest(default) == (
-        "801771cabdf1b9d7c23d755b8fdcc3f9eaea5afa8d3cc44f64645eb2216cd99a"
+        "8a5cad824a6d9996a2371fcebcbdb29fa4f01cf1cc93b9c0ca583c7d12b7e3a3"
     )
     assert _explanation_digest(viable) == (
-        "92a0624641937a42cabbfea61b90ff171b318497f34a286cf6b9dcc6bea3f080"
+        "61c1910bdf210d6c09bf2a2a7c827524d2950f6247b3b6995973b35793b068f2"
     )
     assert _explanation_digest(no_debt) == (
-        "31629b0970f59c0f6170852ab4d35e605d0cf207678cc83917a7e74ef2f24e1c"
+        "52e855af003f641833570dd2d3cbd95ef239446cacd55a6e82c278b4f96f0ab2"
     )
     assert _report_digest(default) == (
-        "e5d57a738a22352f81d863eb523eb00b535c16a5198301ad69a97e2fb5b75a08"
+        "7c9488ffb7b9f772b45006c17a00bdd160340af782c1ed8a863cdcfce58922bd"
     )
     assert _report_digest(viable) == (
-        "c1d1861849b9db395fbf24dfc6c809794ac54f1334c0a57f5d409ea7d5753dfb"
+        "7ba1d21152798f7bb0624a0f3e83ff1ceb18ef9167a55c0f2bad96cde384bc8e"
     )
     assert _report_digest(no_debt) == (
-        "9ca0f832ba264c83fe15236e67df48ae15a3b185825c3240ecba1227a1010ecc"
+        "e38c9b94411ccc516b9b5434cb13e6674a58c99ebd68b4df588f2d9caecdbda6"
     )
     # Digests regenerated in the audit-remediation contract update: the
     # labour-rule, DSCR-window and growth-curve corrections changed the
@@ -279,8 +279,20 @@ def test_metric_narratives_are_stable_across_core_financial_branches() -> None:
     # paragraph back to "applies in months 10, 22, ..." and dropping the new
     # figure reproduces all four previous report digests exactly, and the
     # three explanation digests above are unchanged.
+    # Re-hashed in planning-04 (model 3.6.0): males held for Bakrid now sell
+    # at the age they reach in the festival month, so each run's held pens
+    # sell a month heavier (the default run's meat revenue +₹50,775 over ten
+    # years, NPV −₹8.56 → −₹8.30 lakh) and every figure that quotes revenue,
+    # selling cost, profit, NPV, MIRR, BCR, DSCR, cash or the risk band
+    # moved. No wording changed: the cost-mix, revenue-mix, verdict and risk
+    # paragraphs and the metric explanations differ only in their numbers
+    # (the default run's accrual profit now prints as −₹57,730 instead of
+    # −₹1.07 lakh because it crossed the lakh format threshold). Running
+    # these four scenarios with the planning-04 reorder reverted (ageing the
+    # holding pen after the festival sale) reproduces all seven previous
+    # digests exactly.
     assert _report_digest(risk) == (
-        "d7b36925580b3ce3523ff9ea245b4687d42b890ee1bc8362970622f187bcf779"
+        "8833c0f12c8a24566bc7ef707a07de11c69ac5b49d4f09d4b73435eff916b4a0"
     )
 
 

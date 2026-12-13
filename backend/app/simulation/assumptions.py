@@ -8,13 +8,13 @@ Default-preset DECISION RECORD: the defaults remain the sourced stress-conservat
 case; numeric re-baselining toward a "bankable" unit was evaluated and
 REJECTED on modeling-integrity grounds. Every price/cost input is pinned to
 a cited 2025-26 Telangana source, and the engine's own break-even search
-shows what flipping the sign would take: the unit needs ≈₹457/kg live
-weight against the sourced ₹370/kg farm-gate default (+24%), while its
-10-year accounting profit is ≈ −₹89k on a ₹2.0M project — the enterprise
-operates near break-even and cannot pay a 12% capital charge. Removing the
-financing layer does not rescue it (unlevered NPV ≈ −₹8.8 lakh) and neither
-does the semi-intensive system (≈ −₹12.3 lakh unlevered: slower field
-growth outweighs the 30% grazing discount), so only unsourced price hikes
+shows what flipping the sign would take (model 3.6.0 figures): the unit
+needs ≈₹454/kg live weight against the sourced ₹370/kg farm-gate default
+(+23%), while its 10-year accounting profit is ≈ −₹58k on a ₹2.0M project —
+the enterprise operates near break-even and cannot pay a 12% capital charge.
+Removing the financing layer does not rescue it (unlevered NPV ≈ −₹8.5 lakh)
+and neither does the semi-intensive system (≈ −₹12.1 lakh unlevered: slower
+field growth outweighs the 30% grazing discount), so only unsourced price hikes
 or cost cuts would manufacture positivity — exactly the input-tuning-to-
 output that model-risk standards prohibit. The reference case therefore
 stays honest and the run's narrative surfaces the decision-relevant

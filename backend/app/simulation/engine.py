@@ -161,7 +161,13 @@ from .vocabulary import GOAT_NOUNS, SpeciesNouns
 # the real Bakrid months instead of 3+ months late, so its figures change.
 # The narrative names festival months by calendar month and a user's own list
 # gets its own warning.
-MODEL_VERSION = "3.5.0"
+# 3.6.0: festival-hold ageing (planning-04). Males held for a festival age
+# with the festival month before they are sold, so a d-month hold is priced
+# at sale_age + d (it was sale_age + d - 1: a one-month hold ate a month of
+# grower ration for no weight). Every run whose festival hold fires sells its
+# held males heavier, so meat revenue, selling cost, NPV and the optimizer's
+# festival-hold axis move. Step-0 ordered sales keep the start-of-month age.
+MODEL_VERSION = "3.6.0"
 
 
 def monthly_mortality_rate(annual_fraction: float) -> float:
@@ -943,7 +949,9 @@ def _run_core(
                             # the heads that leave carry the pen's
                             # head-weighted average weight — the same per-age
                             # pricing the festival-month liquidation applies
-                            # in step 1 below.
+                            # in step 1 below, at the ages the pen started the
+                            # month with (step-0 events run before the
+                            # month's ageing, like the chain draws above).
                             held_avg_kg = (
                                 sum(
                                     count * male_weight_at_age(age, g, buck_w)
@@ -999,16 +1007,24 @@ def _run_core(
             physical_peak_head = max(physical_peak_head, _physical_head())
 
         # --- 1. young-stock aging and graduations ---------------------------
-        # Festival month: everything held for the festival is sold now, at
-        # each cohort's current age, at the festival-inclusive price.
+        # Held cohorts age with the month first; outside the festival month
+        # they eat and risk death like any grower (mortality is applied in
+        # step 5 alongside the grower pools, the ration in step 7).
+        held_males = {age + 1: count for age, count in held_males.items()}
+        # Festival month: everything held for the festival is sold now, at the
+        # age each cohort has reached THIS month and the festival-inclusive
+        # price: the same "age with the month, then sell" rule the grower
+        # chain's graduation below uses. Selling before ageing (pre-3.6.0)
+        # credited a d-month hold only d-1 months of growth for d months of
+        # grower ration, so a one-month hold looked like feed for nothing
+        # (planning-04). Step-0 ordered sales above keep the start-of-month
+        # convention: they run before this ageing, at the age the pen started
+        # the month with.
         if held_males and _is_festival_month(month):
             for age, count in held_males.items():
                 sales_head += count
                 sales_revenue += count * male_weight_at_age(age, g, buck_w) * meat_price
             held_males = {}
-        # Held cohorts age with the month; they eat and risk death like any
-        # grower (mortality is applied in step 5 alongside the grower pools).
-        held_males = {age + 1: count for age, count in held_males.items()}
 
         f_kid_out = f_kid[2]
         f_kid = [0.0, f_kid[0], f_kid[1]]

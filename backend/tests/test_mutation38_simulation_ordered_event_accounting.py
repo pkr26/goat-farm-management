@@ -239,5 +239,10 @@ def test_ordered_sale_prices_festival_held_males_at_their_actual_older_age(
     assert sale.shortfall == (0.0 if include_chain else 1.0)
     assert sale.revenue == pytest.approx(7200.0 if include_chain else 6000.0)
     assert result.months[1].total_herd == (1.0 if include_chain else 0.0)
-    assert result.months[2].sales_revenue == pytest.approx(3960.0 if include_chain else 0.0)
+    # The one held male the month-2 sale left behind was age 10 at the end of
+    # month 2. planning-04: he ages with the month-3 festival before the pen
+    # is liquidated, so he sells at age 11: (30.0 kg x 1.2 male premium) =
+    # 36 kg at the festival price 100 x 1.2 = ₹120/kg, ₹4,320. (The pre-fix
+    # engine sold him before ageing, at age 10: 33 kg x ₹120 = ₹3,960.)
+    assert result.months[2].sales_revenue == pytest.approx(4320.0 if include_chain else 0.0)
     assert result.months[-1].total_herd == 0.0
