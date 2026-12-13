@@ -9,7 +9,8 @@
  *    restriction, a batch quarantine and its release date, a pregnancy-pen
  *    move without a pregnancy, an illegal pen move and the pens allowed, a
  *    ready-mix shortage and its kg, an owner's blocked account deletion, a
- *    tablet PIN shorter than the server's minimum and the lengths it takes. The
+ *    tablet PIN shorter than the server's minimum and the lengths it takes, a
+ *    save refused by the account's write limit and the minutes to wait. The
  *    sentence is the catalog's, with dates through the farm date formatter,
  *    pens through enumLabel and recipes through the caller's recipe label.
  * 2. The historically pinned byte-exact English phrases and the pinned
@@ -67,6 +68,15 @@ function textParam(params: ServerErrorParams | null | undefined, name: string): 
 function kgParam(params: ServerErrorParams | null | undefined, name: string): number | null {
   const value = params?.[name];
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+/** A wait in whole minutes from 1 to 60 (the server's Retry-After, at most
+ *  an hour, rounded up), or null. */
+function minutesParam(params: ServerErrorParams | null | undefined, name: string): number | null {
+  const value = params?.[name];
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 60
+    ? value
+    : null;
 }
 
 /** A PIN length parameter (a whole number of digits up to the longest PIN
@@ -153,6 +163,16 @@ function reasonSentence(t: TFn, context: ServerErrorContext): string | null {
       const min = pinLengthParam(params, "min");
       const max = pinLengthParam(params, "max");
       return min === null || max === null || min > max ? null : pinLengthMessage(t, { min, max });
+    }
+    // platform-01: a fresh save refused by the account's write limit (2,000
+    // saves on a farm in an hour, or 50,000 kept for replay): a 429 with
+    // Retry-After whose request never ran. params.minutes is the wait.
+    case "TOO_MANY_SAVES": {
+      const minutes = minutesParam(params, "minutes");
+      if (minutes === null) return null;
+      return minutes === 1
+        ? t("serverErrors.tooManySaves_one")
+        : t("serverErrors.tooManySaves", { minutes });
     }
     default:
       return null;

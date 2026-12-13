@@ -237,6 +237,12 @@ SECOND_FACTOR_REQUIRED_REASON = "SECOND_FACTOR_REQUIRED"
 # (GOATFARM_WORKER_PIN_MIN_LENGTH, 12 in production) on a new worker or a PIN
 # reset. {min, max: the PIN lengths this deployment accepts}.
 PIN_LENGTH_REASON = "PIN_LENGTH"
+# platform-01 (429 RATE_LIMITED, with Retry-After): a fresh keyed save refused
+# because the account made too many protected saves on this farm in the last
+# hour, or holds too many still kept for replay (services/idempotency.py).
+# The save did not run. {minutes: whole minutes until it may be sent again,
+# the Retry-After rounded up}.
+TOO_MANY_SAVES_REASON = "TOO_MANY_SAVES"
 
 ErrorParamValue = str | int | float | list[str]
 ErrorParams = dict[str, ErrorParamValue]
@@ -335,7 +341,9 @@ def standing_quota(
     *, detail: str, reason: str | None = None, params: ErrorParams | None = None
 ) -> CodedHTTPException:
     """409: a standing per-farm capacity is full (open duties, plans,
-    walkthroughs, scenarios, team seats, idempotency records)."""
+    walkthroughs, scenarios, team seats). Idempotency claims are a write
+    rate, not a standing capacity: their limits answer 429 with Retry-After
+    (TOO_MANY_SAVES_REASON, platform-01)."""
     return CodedHTTPException(STANDING_QUOTA_CONFLICT, detail=detail, reason=reason, params=params)
 
 

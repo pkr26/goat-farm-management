@@ -42,7 +42,9 @@ orchestrators at the appropriate probe.
 `GET /metrics` serves Prometheus text exposition (`goatfarm_http_requests_total` and
 `goatfarm_http_request_duration_seconds` labeled by route template/method/status;
 `goatfarm_auth_rate_limit_rejections_total` by limiter scope;
-`goatfarm_idempotency_replays_total`; `goatfarm_simulation_admission_rejections_total`;
+`goatfarm_idempotency_replays_total`; `goatfarm_idempotency_throttle_rejections_total` by
+claim limit (`rate`, `backstop`); `goatfarm_idempotency_purge_backlog`, the expired replay
+records left after the latest purge tick; `goatfarm_simulation_admission_rejections_total`;
 refresh-session purge and maintenance progress/failure counters). Collection defaults to
 enabled in production, independently of endpoint exposure. Production `/metrics`
 requires an independent random bearer token of at least 32 characters, delivered as
@@ -893,6 +895,37 @@ database and the API contract are untouched. On the backup host:
 
 A production restore of a database-only (`-dbonly`) archive needs
 `GOATFARM_RESTORE_ALLOW_DATABASE_ONLY=true` on that restore command.
+
+### A week of saves no longer blocks an account (platform-01)
+
+Until this release the replay records behind every protected save (weights, sales and
+deaths, kiddings, health and vaccination records, feed and money entries, duty
+completions) doubled as a quota: past 1,000 of them in seven days, every further save by
+that account on that farm was refused for up to a week. One weighing round of a
+1,000-goat herd reached it. Saves are now refused only past 2,000 in an hour by one
+account on one farm, or 50,000 still kept for replay, and those refusals are `429` with
+`Retry-After`: the web app keeps the entry and says how many minutes to wait, and the
+tablet keeps the duty pending and sends it after the wait. An account blocked before the
+upgrade can save again as soon as it is deployed. See [Idempotency retention and write
+limits](configuration.md#idempotency-retention-and-write-limits).
+
+1. Delete any `GOATFARM_IDEMPOTENCY_MAX_OPEN_RECORDS_PER_ACTOR=1000` line copied from an
+   older `backend/.env.example`: the API now **refuses to boot** when that value is below
+   `GOATFARM_IDEMPOTENCY_MAX_CLAIMS_PER_ACTOR_PER_WINDOW` (2,000), naming both. The
+   production compose file now forwards every `GOATFARM_IDEMPOTENCY_*` setting, so a line
+   in the env file reaches the API where it was ignored before.
+2. Do not shorten `GOATFARM_IDEMPOTENCY_RETENTION_HOURS` below the tablet's 72-hour
+   re-send horizon (the default is 168).
+3. Revision `f6b8d0a2c4e9` builds the index `ix_idempotency_records_actor_created`; there
+   is no data change. It builds inside the migration's transaction, so it commits or rolls
+   back with the release and its runtime-role grants (ops-01). While it builds, saves to
+   the API that is still running wait instead of failing: about 12 ms for 30,000 replay
+   records (a week of a large farm's saves), half a second for a million. The downgrade
+   drops the index and the previous API goes back to its weekly quota.
+
+The purge of expired records now runs every 10 minutes with up to 20 batches (60,000 rows
+an hour, was 5,000). Watch `goatfarm_idempotency_purge_backlog` (expired records left
+after the latest purge tick) and `goatfarm_idempotency_throttle_rejections_total`.
 
 ## Proxy trust
 

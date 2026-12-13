@@ -60,9 +60,14 @@ SETTINGS_DEFAULTS: dict[str, object] = {
     "deleted_membership_cleanup_max_batches": 10,
     "environment": "development",
     "idempotency_cleanup_batch_size": 500,
-    "idempotency_cleanup_interval_seconds": 3600,
-    "idempotency_cleanup_max_batches": 10,
-    "idempotency_max_open_records_per_actor": 1000,
+    # platform-01: the purge outruns deployment-wide keyed writes (500 x 20
+    # rows every 10 minutes = 60,000 an hour, was 5,000), and the old weekly
+    # 1,000-record quota is an hourly claim cap plus a 50,000-record backstop.
+    "idempotency_cleanup_interval_seconds": 600,
+    "idempotency_cleanup_max_batches": 20,
+    "idempotency_claim_rate_window_seconds": 3600,
+    "idempotency_max_claims_per_actor_per_window": 2000,
+    "idempotency_max_open_records_per_actor": 50000,
     "idempotency_request_hmac_previous_secrets": [],
     "idempotency_request_hmac_secret_file": None,
     "idempotency_retention_hours": 168,

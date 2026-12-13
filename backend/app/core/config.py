@@ -811,16 +811,31 @@ class Settings(BaseSettings):
     db_worker_role: str | None = None
     db_backup_role: str | None = None
 
-    # Successful Idempotency-Key results are replayable for this window.
-    # Expired records are removed by a bounded background cleanup job.
+    # Successful Idempotency-Key results are replayable for this window. The
+    # worker tablet re-sends a saved duty for up to 72 hours (and a review
+    # receipt the manager retries keeps its original key), so keep this well
+    # above that horizon. The records are a replay cache, never a quota.
     idempotency_retention_hours: int = Field(default=24 * 7, ge=1, le=24 * 90)
-    idempotency_cleanup_interval_seconds: int = Field(default=3600, ge=60)
+    # Expired records are removed by a bounded background purge: at most
+    # batch_size x max_batches rows per tick, one tick per interval, i.e.
+    # batch_size x max_batches x 3600 / interval rows an hour (500 x 20 x 6 =
+    # 60,000 by default). Keep that above the deployment's keyed-write rate;
+    # goatfarm_idempotency_purge_backlog shows a purge that falls behind.
+    idempotency_cleanup_interval_seconds: int = Field(default=600, ge=60)
     idempotency_cleanup_batch_size: int = Field(default=500, ge=1, le=10_000)
-    idempotency_cleanup_max_batches: int = Field(default=10, ge=1, le=100)
-    # Per-actor ceiling on live (unexpired) idempotency records. The purge
-    # loop is throughput-capped, so without this a client minting a fresh key
-    # per request could grow the shared table faster than cleanup drains it.
-    idempotency_max_open_records_per_actor: int = Field(default=1_000, ge=1, le=100_000)
+    idempotency_cleanup_max_batches: int = Field(default=20, ge=1, le=100)
+    # platform-01: a fresh claim (never a replay) is refused with 429 +
+    # Retry-After when the account has made more than this many claims on the
+    # farm within the window. 2,000 an hour is about three times the fastest
+    # hand entry (600-700 weights an hour), so a crew weighing 1,000 goats in
+    # a morning never reaches it; only a script minting keys does.
+    idempotency_claim_rate_window_seconds: int = Field(default=3600, ge=60, le=86_400)
+    idempotency_max_claims_per_actor_per_window: int = Field(default=2_000, ge=1, le=1_000_000)
+    # Table-size backstop: live (unexpired) records one account may hold on a
+    # farm. 50,000 covers about 300 keyed saves an hour sustained for the
+    # seven-day retention; past it a fresh claim also gets 429 + Retry-After.
+    # It must be at least the per-window cap (checked at boot).
+    idempotency_max_open_records_per_actor: int = Field(default=50_000, ge=1, le=1_000_000)
     # Sensitive request fingerprints must not be usable as an offline password
     # verifier by a database/backup reader. This key is deliberately distinct
     # from JWT signing keys and must remain stable across replicas/restarts.
@@ -1735,6 +1750,30 @@ class Settings(BaseSettings):
                 "GOATFARM_RETENTION_CADENCE_ROUND_DAYS must be at least "
                 "GOATFARM_RETENTION_TERMINAL_TASK_DAYS: herd vaccination/deworming "
                 "rounds must outlive the general terminal-task purge"
+            )
+        # platform-01: the hourly claim cap is the working limit and the
+        # live-record backstop only bounds the table, so a backstop below the
+        # cap (an old GOATFARM_IDEMPOTENCY_MAX_OPEN_RECORDS_PER_ACTOR=1000
+        # line) would bring back the weekly quota this replaced.
+        if (
+            self.idempotency_max_claims_per_actor_per_window
+            > self.idempotency_max_open_records_per_actor
+        ):
+            raise ValueError(
+                "GOATFARM_IDEMPOTENCY_MAX_CLAIMS_PER_ACTOR_PER_WINDOW "
+                f"({self.idempotency_max_claims_per_actor_per_window}) must not exceed "
+                "GOATFARM_IDEMPOTENCY_MAX_OPEN_RECORDS_PER_ACTOR "
+                f"({self.idempotency_max_open_records_per_actor}); remove a "
+                "GOATFARM_IDEMPOTENCY_MAX_OPEN_RECORDS_PER_ACTOR=1000 line copied from an "
+                "older .env.example (the default is 50000)"
+            )
+        # A claim leaves the table once its retention ends, so a longer window
+        # would count only the claims still kept and silently allow more.
+        if self.idempotency_claim_rate_window_seconds > self.idempotency_retention_hours * 3600:
+            raise ValueError(
+                "GOATFARM_IDEMPOTENCY_CLAIM_RATE_WINDOW_SECONDS must not exceed "
+                "GOATFARM_IDEMPOTENCY_RETENTION_HOURS x 3600: claims older than the "
+                "retention are purged and cannot be counted"
             )
         if self.environment != "production":
             return self

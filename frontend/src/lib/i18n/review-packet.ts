@@ -597,6 +597,12 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "team.tablets.revokeBody",
   "team.tablets.revokeConfirm",
   "team.tablets.revoked",
+  // platform-01: a save refused because one account saved too much on a farm
+  // in a short time (the request did not run; wait the minutes it names).
+  // Before te-fu-03's block, whose place at the end of this list its own test
+  // pins.
+  "serverErrors.tooManySaves",
+  "serverErrors.tooManySaves_one",
   // te-fu-03: the SMS alert class for the kidding watch (a fourth name for
   // it), the range line under every paged list, the purchase review's finance
   // line, and the duty board's verify tab and button, whose word the cleaning
@@ -867,6 +873,11 @@ const UI_BUG_01_NAV =
   "The page names must match the menu's own words (nav.planner, nav.simulation, " +
   "nav.opsSimulation, nav.finance). 'మెనూ' is used here for the first time in the app: is it " +
   "the word the owner uses for the side menu?";
+
+const NEW_PLATFORM_01 =
+  "New in platform-01 (a save is refused only when one account saves more than 2,000 times on " +
+  "a farm within an hour, or holds 50,000 recent saves there, which only a script does, and " +
+  "the refusal names the wait); no native speaker has read it.";
 
 const NEW_SECURITY_02 =
   "New in security-02 (a tablet set up by a manager keeps its own sign-in allowance; the tablet " +
@@ -3296,6 +3307,22 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
     key: "team.tablets.revoked",
     watch: "తీసేయబడింది",
     note: `${NEW_SECURITY_02} The toast after a revoke.`,
+  },
+  {
+    key: "serverErrors.tooManySaves",
+    watch: "అందుకే ఇది సేవ్ కాలేదు",
+    note:
+      `${NEW_PLATFORM_01} Shown on the web pages (a weight, a sale, a feed or money entry) ` +
+      "when the server refused a save because this account saved too often on this farm in a " +
+      "short time. The reader must take from it 'this one was not saved; wait {minutes} " +
+      "minutes, then save it again', never 'my earlier records were lost' or 'the farm is " +
+      "full'. 'సేవ్' follows worker.queuedToast; 'ఖాతా' follows auth.signInSubtitle. It must " +
+      "never say 'నమోదు చేయండి' (record it), which a feeding correction may not show.",
+  },
+  {
+    key: "serverErrors.tooManySaves_one",
+    watch: "1 నిమిషం ఆగి",
+    note: `${NEW_PLATFORM_01} The same sentence when the wait is one minute (singular 'నిమిషం').`,
   },
 ];
 

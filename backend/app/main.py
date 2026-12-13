@@ -71,6 +71,8 @@ from .services.cadence import ensure_cadence_farm_batch
 from .services.idempotency import (
     IDEMPOTENCY_KEY_PATTERN,
     MAX_IDEMPOTENCY_KEY_LENGTH,
+    PURGE_BACKLOG_COUNT_LIMIT,
+    count_expired_idempotency_records,
     purge_expired_idempotency_records,
 )
 from .services.maintenance_progress import MaintenancePage, run_maintenance_page
@@ -394,7 +396,12 @@ async def _idempotency_cleanup_loop(
     batch_size: int,
     max_batches: int,
 ) -> None:
-    """Purge finite expiry batches outside all user request transactions."""
+    """Purge finite expiry batches outside all user request transactions.
+
+    After each tick the expired rows still waiting are counted (bounded) into
+    goatfarm_idempotency_purge_backlog, so a purge that falls behind the
+    deployment's keyed-write rate is visible (platform-01).
+    """
     while True:
         await asyncio.sleep(interval_seconds)
         try:
@@ -409,6 +416,19 @@ async def _idempotency_cleanup_loop(
                     break
             if removed_total:
                 logger.info("purged %d expired idempotency records", removed_total)
+            async with get_sessionmaker()() as db:
+                backlog = await count_expired_idempotency_records(
+                    db, limit=PURGE_BACKLOG_COUNT_LIMIT
+                )
+            metrics.set_idempotency_purge_backlog(backlog)
+            if backlog >= batch_size * max_batches:
+                logger.warning(
+                    "idempotency purge is behind: %d%s expired records remain after a "
+                    "full tick; raise GOATFARM_IDEMPOTENCY_CLEANUP_MAX_BATCHES or "
+                    "BATCH_SIZE, or shorten the INTERVAL",
+                    backlog,
+                    "+" if backlog >= PURGE_BACKLOG_COUNT_LIMIT else "",
+                )
         except asyncio.CancelledError:
             raise
         except Exception:

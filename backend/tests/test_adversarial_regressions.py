@@ -652,10 +652,17 @@ async def test_open_record_quota_blocks_new_claims(
         json={"type": "EXPENSE", "category": "OTHER", "date": iso(today()), "amount": 20.0},
         headers={**headers, "Idempotency-Key": "red-l4-b"},
     )
-    assert second.status_code == 409, second.text
-    assert "retention window" in second.json()["detail"]
-    # Standing quotas carry their conflict-family code (2026-09-29).
-    assert second.json()["code"] == "STANDING_QUOTA_CONFLICT"
+    # platform-01: the open-record cap is a table-size backstop on a write
+    # rate, answered like every throttle (429 + Retry-After), no longer a
+    # standing 409 quota that told the user to clear items that do not exist.
+    # The only live record expires in seven days, so the wait is capped at
+    # an hour and asked again then.
+    assert second.status_code == 429, second.text
+    assert second.json()["code"] == "RATE_LIMITED"
+    assert second.json()["reason"] == "TOO_MANY_SAVES"
+    assert second.json()["params"] == {"minutes": 60}
+    assert second.headers["Retry-After"] == "3600"
+    assert "still kept for replay" in second.json()["detail"]
 
     # Independent-verifier regression: at the cap, a same-key REPLAY must
     # still answer — it is read-only and is the client's only way to retrieve

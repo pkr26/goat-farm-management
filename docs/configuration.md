@@ -130,6 +130,50 @@ in-process per-token limiter cannot safely stop a distributed unique-token flood
 also denying valid users behind a shared NAT. Keep this control at the shared edge; the
 supported API topology has one process.
 
+## Idempotency retention and write limits
+
+Every protected save (a weight, a sale or death, a kidding, a health or vaccination
+record, a feed or money entry, a duty completion) carries an `Idempotency-Key`, and its
+result is kept so a retry with the same key replays it instead of saving twice. These
+records are a replay cache, never a quota:
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `GOATFARM_IDEMPOTENCY_RETENTION_HOURS` | `168` (1 hour to 90 days) | How long a saved result can be replayed. Keep it above the worker tablet's 72-hour re-send horizon |
+| `GOATFARM_IDEMPOTENCY_CLAIM_RATE_WINDOW_SECONDS` | `3600` (60 s to 1 day, at most the retention) | The window the claim cap counts over |
+| `GOATFARM_IDEMPOTENCY_MAX_CLAIMS_PER_ACTOR_PER_WINDOW` | `2000` (1 to 1,000,000) | Fresh saves one account may make on one farm within the window |
+| `GOATFARM_IDEMPOTENCY_MAX_OPEN_RECORDS_PER_ACTOR` | `50000` (1 to 1,000,000, at least the claim cap) | Table-size backstop: replay records one account may hold on one farm |
+| `GOATFARM_IDEMPOTENCY_CLEANUP_INTERVAL_SECONDS` | `600` | How often the purge of expired records runs |
+| `GOATFARM_IDEMPOTENCY_CLEANUP_BATCH_SIZE` | `500` | Rows per purge batch |
+| `GOATFARM_IDEMPOTENCY_CLEANUP_MAX_BATCHES` | `20` | Batches per purge tick |
+
+A fresh save past either limit is refused before anything is written, with `429`, code
+`RATE_LIMITED`, reason `TOO_MANY_SAVES` (with `params.minutes`) and `Retry-After`: the
+seconds until the window's oldest counted claim leaves it, or the account's soonest replay
+record expires, between 30 and 3,600. A replay of a save that already committed is never
+limited. The web app keeps the entry and says how long to wait; the worker tablet keeps
+the duty pending and sends it again with the same key after `Retry-After`, so nothing is
+dropped or saved twice. Limits are per account and farm: other accounts, and the same
+account on another farm, are unaffected.
+
+**Throughput bound.** 2,000 saves an hour is about three times the fastest hand entry
+(600 to 700 weights an hour), so a crew weighing 1,000 goats in a morning never meets it;
+a script that mints keys does, and then waits. The backstop allows about 300 saves an hour
+sustained for the whole seven-day retention. Concurrent saves by one account can pass
+either limit by the number in flight; both are soft.
+
+**Purge capacity.** The purge removes at most `BATCH_SIZE × MAX_BATCHES × 3600 / INTERVAL`
+expired rows an hour (500 × 20 × 3600 / 600 = 60,000 by default). Keep that above the
+deployment-wide keyed-save rate. `goatfarm_idempotency_purge_backlog` reports the expired
+records left after each tick (counted up to 100,000), and the API logs a warning when a
+full tick leaves at least one tick's worth; refusals are counted in
+`goatfarm_idempotency_throttle_rejections_total{limit="rate"|"backstop"}`.
+
+The API refuses to boot when the backstop is below the claim cap (an old
+`GOATFARM_IDEMPOTENCY_MAX_OPEN_RECORDS_PER_ACTOR=1000` line: delete it) or when the window
+is longer than the retention. The production compose file forwards every setting above
+with these defaults.
+
 ## Idempotency fingerprints
 
 Production also requires a stable, independently generated (at least 32 characters)

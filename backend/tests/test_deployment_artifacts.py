@@ -4613,6 +4613,43 @@ def test_production_compose_forwards_every_new_playbook_knob() -> None:
             f".env.example documents {knob} but the API service never receives it"
         )
 
+    # platform-01: every idempotency tunable reaches the API with its Settings
+    # default as the fallback. Production could not even raise the old weekly
+    # record quota: the knob was never forwarded. (The HMAC secrets have their
+    # own secret delivery, pinned elsewhere.)
+    # The declared defaults, not a Settings instance: a developer's own
+    # backend/.env may pin older values, and the fallbacks must be the shipped
+    # defaults wherever this runs.
+    idempotency_defaults = {
+        f"GOATFARM_{name.upper()}": field.default
+        for name, field in Settings.model_fields.items()
+        if name.startswith("idempotency_") and "hmac" not in name
+    }
+    assert set(idempotency_defaults) == {
+        "GOATFARM_IDEMPOTENCY_RETENTION_HOURS",
+        "GOATFARM_IDEMPOTENCY_CLEANUP_INTERVAL_SECONDS",
+        "GOATFARM_IDEMPOTENCY_CLEANUP_BATCH_SIZE",
+        "GOATFARM_IDEMPOTENCY_CLEANUP_MAX_BATCHES",
+        "GOATFARM_IDEMPOTENCY_CLAIM_RATE_WINDOW_SECONDS",
+        "GOATFARM_IDEMPOTENCY_MAX_CLAIMS_PER_ACTOR_PER_WINDOW",
+        "GOATFARM_IDEMPOTENCY_MAX_OPEN_RECORDS_PER_ACTOR",
+    }
+    for knob, default in idempotency_defaults.items():
+        assert api_env[knob] == "${" + knob + ":-" + str(default) + "}", knob
+        assert knob not in worker_env, knob
+    # Both example files document each one at that same default, and neither
+    # pins the old 1,000-record weekly quota any more.
+    root_example = (REPO_ROOT / ".env.example").read_text().splitlines()
+    for example, prefix in ((env_example, ""), (root_example, "# ")):
+        documented_idempotency = {
+            line.removeprefix(prefix).split("=")[0]: line.removeprefix(prefix).split("=", 1)[1]
+            for line in example
+            if line.startswith(f"{prefix}GOATFARM_IDEMPOTENCY_") and "HMAC" not in line
+        }
+        assert documented_idempotency == {
+            knob: str(default) for knob, default in idempotency_defaults.items()
+        }
+
     # The MSG91 sender default is the product name, not the HURDLY typo.
     assert api_env["GOATFARM_MSG91_SENDER_ID"] == "${GOATFARM_MSG91_SENDER_ID:-HERDLY}"
     assert settings.msg91_sender_id == "HERDLY"

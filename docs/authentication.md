@@ -414,6 +414,13 @@ LOCKED` to delete small fixed batches (interval, batch size and maximum batches 
 configurable). User requests never scan or delete a global expiry cohort; reusing one
 expired key removes only that exact scoped row.
 
+Retained records are a replay cache, not a quota (platform-01). A fresh keyed request
+(never a replay) is refused with `429`, code `RATE_LIMITED`, reason `TOO_MANY_SAVES` and
+`Retry-After` only when the account has made more than 2,000 keyed requests on that farm
+in the last hour, or holds more than 50,000 unexpired records there; nothing runs and the
+claim is discarded, so the same key saves normally after the wait. See [Idempotency
+retention and write limits](configuration.md#idempotency-retention-and-write-limits).
+
 See [Security operations](security-operations.md) for recovery and rotation, [Field
 workflows](field-workflows.md) for shared-tablet sessions, and
 [Configuration](configuration.md) for production safeguards.

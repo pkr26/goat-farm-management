@@ -503,7 +503,9 @@ the new action while preserving existing work. Successful replies become receipt
 conflicts and other definitive rejections remain visible for review, and a duty with one
 refuses a fresh action until it is retried or dismissed; the one exception is a weighing
 round refused for missing weights, where Done on the card retries the refused Done itself
-(duties-fu-03). Operations older
+(duties-fu-03). A `429` (the server's write limit, or a busy edge) is not a rejection: the
+duty stays pending with its key, and the tablet's queue waits the server's `Retry-After`
+before sending it again (platform-01). Operations older
 than 72 hours require review and are never silently expired. PIN model:
 
 - One-time setup runs on the tablet: `/worker/login` offers "Set up this tablet", where

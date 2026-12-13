@@ -1972,6 +1972,11 @@ const en = {
 
   "serverErrors.invalidPin": "That PIN is wrong.",
   "serverErrors.tooManyAttempts": "Too many attempts — wait a few minutes and try again.",
+  // platform-01: the account's write limit refused a fresh save (it did not run).
+  "serverErrors.tooManySaves":
+    "Too many saves from this account on this farm in a short time, so this was not saved. Wait {minutes} minutes, then try again.",
+  "serverErrors.tooManySaves_one":
+    "Too many saves from this account on this farm in a short time, so this was not saved. Wait 1 minute, then try again.",
   "serverErrors.kiddingNeedsPregnancy": "Kidding needs a confirmed pregnancy record.",
   "serverErrors.acidifierForDoes":
     "Not recorded: this feed contains ammonium chloride, and this bucket can hold pregnant or nursing does. If it was really fed, tick the confirmation and record it again.",

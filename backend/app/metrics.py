@@ -16,10 +16,11 @@ Label cardinality is deliberately bounded:
   requests (404s, CORS preflights, middleware short-circuits) share the
   literal ``unmatched``.
 - ``scope`` values are the fixed scope constants used by ``app.ratelimit``
-  call sites; ``reason`` the two simulation admission outcomes.
+  call sites; ``reason`` the two simulation admission outcomes; ``limit`` the
+  two idempotency claim limits (``rate``, ``backstop``).
 """
 
-from prometheus_client import CollectorRegistry, Counter, Histogram, generate_latest
+from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram, generate_latest
 from prometheus_client.exposition import CONTENT_TYPE_LATEST
 
 REGISTRY = CollectorRegistry()
@@ -51,6 +52,22 @@ AUTH_RATE_LIMIT_REJECTIONS = Counter(
 IDEMPOTENCY_REPLAYS = Counter(
     "goatfarm_idempotency_replays",
     "Committed mutation results served again via Idempotency-Key replay.",
+    registry=REGISTRY,
+)
+# platform-01: fresh keyed saves refused with 429 by the hourly claim-rate
+# guard (limit="rate") or the live-record backstop (limit="backstop").
+IDEMPOTENCY_THROTTLE_REJECTIONS = Counter(
+    "goatfarm_idempotency_throttle_rejections",
+    "Fresh Idempotency-Key claims refused with 429, by claim limit.",
+    labelnames=("limit",),
+    registry=REGISTRY,
+)
+# Expired idempotency records still waiting for the purge after its latest
+# tick (saturates at the bounded count). Near zero while the purge keeps up;
+# a value that stays above one tick's capacity means it is falling behind.
+IDEMPOTENCY_PURGE_BACKLOG = Gauge(
+    "goatfarm_idempotency_purge_backlog",
+    "Expired idempotency records left after the latest purge tick (bounded count).",
     registry=REGISTRY,
 )
 SIMULATION_ADMISSION_REJECTIONS = Counter(
@@ -157,6 +174,17 @@ def record_idempotency_replay() -> None:
         IDEMPOTENCY_REPLAYS.inc()
 
 
+def record_idempotency_throttle_rejection(limit: str) -> None:
+    """``limit`` is "rate" (the hourly claim cap) or "backstop" (live records)."""
+    if enabled():
+        IDEMPOTENCY_THROTTLE_REJECTIONS.labels(limit=limit).inc()
+
+
+def set_idempotency_purge_backlog(rows: int) -> None:
+    if enabled():
+        IDEMPOTENCY_PURGE_BACKLOG.set(rows)
+
+
 def record_simulation_admission_rejection(reason: str) -> None:
     """``reason`` is one of "cpu_budget" (window exhausted) or
     "capacity_busy" (per-farm/user/process slot occupied)."""
@@ -194,7 +222,9 @@ __all__ = [
     "CONTENT_TYPE_LATEST",
     "HTTP_REQUESTS",
     "HTTP_REQUEST_DURATION",
+    "IDEMPOTENCY_PURGE_BACKLOG",
     "IDEMPOTENCY_REPLAYS",
+    "IDEMPOTENCY_THROTTLE_REJECTIONS",
     "MAINTENANCE_BATCHES",
     "MAINTENANCE_ROWS",
     "REFRESH_SESSIONS_PURGED",
@@ -205,8 +235,10 @@ __all__ = [
     "observe_http_request",
     "record_auth_rate_limit_rejection",
     "record_idempotency_replay",
+    "record_idempotency_throttle_rejection",
     "record_maintenance_batch",
     "record_refresh_session_purge_batch",
     "record_simulation_admission_rejection",
     "render",
+    "set_idempotency_purge_backlog",
 ]

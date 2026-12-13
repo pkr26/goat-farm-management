@@ -598,10 +598,15 @@ def test_the_revision_chains_onto_the_previous_head_and_is_restorable() -> None:
     assert migration.revision == REVISION
     assert migration.down_revision == PARENT
     script = ScriptDirectory(str(BACKEND_DIR / "alembic"))
-    assert script.get_heads() == [REVISION]
+    # A later revision may follow it (platform-01's f6b8d0a2c4e9 does): it
+    # stays on the single chain, right after its parent in the restore list.
+    heads = script.get_heads()
+    assert len(heads) == 1, heads
+    assert REVISION in {rev.revision for rev in script.iterate_revisions(heads[0], "base")}
     restore_floor = BACKEND_DIR / "scripts" / "restore_floor.sh"
     listed = re.findall(r'^\s+"([0-9a-f]{12})"$', restore_floor.read_text(), flags=re.MULTILINE)
-    assert listed[-2:] == [PARENT, REVISION]
+    start = listed.index(PARENT)
+    assert listed[start : start + 2] == [PARENT, REVISION]
     allowed = subprocess.run(
         ["bash", str(restore_floor), REVISION], capture_output=True, text=True, check=False
     )

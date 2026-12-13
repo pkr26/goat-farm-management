@@ -17,6 +17,12 @@ Zero-downtime posture:
   CREATE INDEX CONCURRENTLY cannot run inside a transaction. Existing
   revisions keep plain create_index: they already run on every provisioned
   database and their tables are small enough that builds take milliseconds.
+  Since ops-01, such an autocommit block also commits every earlier revision
+  of the same run before the runtime-role grants below are applied, so a
+  grant that then fails can no longer roll those back. Prefer a plain index
+  inside the transaction while its build is short (platform-01's
+  f6b8d0a2c4e9 measured about 0.5 s for a million idempotency records), and
+  give a concurrent build a release of its own.
 
 Runtime role grants (ops-01): with ``GOATFARM_DB_API_ROLE``,
 ``GOATFARM_DB_WORKER_ROLE`` and optionally ``GOATFARM_DB_BACKUP_ROLE`` set,
