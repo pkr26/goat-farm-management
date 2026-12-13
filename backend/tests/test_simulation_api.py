@@ -300,6 +300,64 @@ async def test_run_roundtrip(client: httpx.AsyncClient) -> None:
     assert len(body["sensitivity"]) == 9
 
 
+async def test_run_echo_is_the_tidied_payload_and_runs_to_the_same_figures(
+    client: httpx.AsyncClient,
+) -> None:
+    """planning-15: the Simulation page keeps an ad-hoc result current while the
+    editor holds either the payload it sent or this echo of it. That is sound
+    only because the tidy-up is deterministic and idempotent: posting the echo
+    back executes the identical basis and returns the identical figures. These
+    are the four tidy-ups the page's test mimic (serverEcho in
+    page.result-behaviour.test.tsx) mirrors."""
+    headers = await owner_with_farm(client)
+    sent = await default_assumptions(client, headers)
+    sent["meta"]["horizon_months"] = 24
+    sent["meta"]["start_year_month"] = "2026-08"
+    # An editor-added event leaves age_months out.
+    sent["events"] = [
+        {
+            "month": 12,
+            "kind": "purchase",
+            "animal_class": "doe",
+            "count": 10,
+            "price_per_head": None,
+        }
+    ]
+    sent["sales"]["festival_date_overrides"] = ["2027-05-27"]
+    sent["sales"]["monthly_meat_price_multipliers"] = [1.0] * 11 + [1.3]
+    sent["sales"]["meat_price_per_kg"] = 370.0
+    sent["sales"]["breed_price_premium_pct"] = 0.2
+
+    first = await client.post("/api/simulation/run", json={"assumptions": sent}, headers=headers)
+    assert first.status_code == 200, first.text
+    echo = json_object(first.json()["executed_assumptions"])
+    assert echo["events"] == [
+        {
+            "month": 12,
+            "kind": "purchase",
+            "animal_class": "doe",
+            "count": 10.0,
+            "price_per_head": None,
+            "age_months": None,
+        }
+    ]
+    # 2027-05 is simulation month (2027 - 2026) * 12 + 5 - 8 + 1 = 10 for a 2026-08 start.
+    assert echo["sales"]["festival_sale_months"] == [10]
+    # Eleven 1.0s and a December 1.3 average 12.3 / 12 = 1.025.
+    assert echo["sales"]["monthly_meat_price_multipliers"][11] == pytest.approx(1.3 / 1.025)
+    assert echo["sales"]["monthly_meat_price_multipliers"][0] == pytest.approx(1.0 / 1.025)
+    # 370 * (1 + 0.2) = 444, and the premium is reset so it is never applied twice.
+    assert echo["sales"]["meat_price_per_kg"] == pytest.approx(444.0)
+    assert echo["sales"]["breed_price_premium_pct"] == 0.0
+
+    second = await client.post("/api/simulation/run", json={"assumptions": echo}, headers=headers)
+    assert second.status_code == 200, second.text
+    assert second.json()["executed_assumptions"] == echo
+    assert second.json()["assumptions_fingerprint"] == first.json()["assumptions_fingerprint"]
+    assert second.json()["metrics"] == first.json()["metrics"]
+    assert second.json()["months"] == first.json()["months"]
+
+
 async def test_run_rejects_extra_assumption_field(client: httpx.AsyncClient) -> None:
     headers = await owner_with_farm(client)
     assumptions = await default_assumptions(client, headers)

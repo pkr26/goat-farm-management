@@ -4,16 +4,18 @@
  * assumptions fingerprint, a verdict section that carries no figures, the
  * save dialog's dismissal and blank-name gate, the uncertainty
  * checkpoints across mismatched percentile bands, a repeated
- * optimizer alternative, a comparison payload with unnamed columns, and the
+ * optimizer alternative, a comparison payload with unnamed columns, the
  * ordering guard that decides whether a late herd snapshot may still land in
- * the editor.
+ * the editor, and a fresh result that stays fresh when the server tidies the
+ * inputs it ran (planning-15).
  */
 
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it, vi } from "vitest";
 
+import type { SimulationAssumptions } from "@/api/generated/models";
 import { LanguageProvider, useLanguage } from "@/lib/i18n";
 import { permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
@@ -369,6 +371,308 @@ describe("executed decision evidence", () => {
     expect(screen.getByText(/IRR assessment: Multiple roots/i)).toBeInTheDocument();
     expect(screen.queryByText("87.7%")).not.toBeInTheDocument();
     expect(screen.getByText("IRR").closest("[data-slot='card']")).toHaveTextContent("—");
+  });
+});
+
+/** POST /run's executed_assumptions as the backend really sends it: the
+ * validated model, serialized without exclude_none (engine.py
+ * run_simulation → api/simulation.py run_adhoc). It differs from what the
+ * editor sent in these ways (backend/app/simulation/assumptions.py), each
+ * pinned against the real API by test_simulation_api.py::
+ * test_run_echo_is_the_tidied_payload_and_runs_to_the_same_figures:
+ * - HerdEventAssumptions.age_months defaults to None, so an event the editor
+ *   added without the key comes back with age_months: null;
+ * - festival_date_overrides are sorted and festival_sale_months is recomputed
+ *   from them (_festival_months_within_horizon): with a 2026-08 start,
+ *   2027-05-27 is simulation month (2027 − 2026) × 12 + 5 − 8 + 1 = 10, so
+ *   [10, 22, …, 115] comes back as [10];
+ * - a hand-edited seasonal curve is rescaled to mean 1.0
+ *   (_user_seasonality_normalizes_to_mean_one): eleven 1.0s and a December
+ *   1.3 average 12.3 / 12 = 1.025, so December comes back as 1.3 / 1.025;
+ * - breed_price_premium_pct is folded into meat_price_per_kg and reset to 0
+ *   (_fold_breed_price_premium): ₹370/kg at 20% comes back as ₹444/kg.
+ * The tidy-up is deterministic and idempotent: echoing an echo changes
+ * nothing. */
+function serverEcho(sent: SimulationAssumptions): SimulationAssumptions {
+  const echo = structuredClone(sent);
+  echo.events = (echo.events ?? []).map((event) => ({ ...event, age_months: event.age_months ?? null }));
+  const sales = echo.sales;
+  if (!sales) return echo;
+  if (sales.festival_date_overrides) {
+    const [startYear, startMonth] = echo.meta!.start_year_month!.split("-").map(Number);
+    const horizon = echo.meta!.horizon_months!;
+    sales.festival_date_overrides = [...sales.festival_date_overrides].sort();
+    sales.festival_sale_months = [...new Set(sales.festival_date_overrides.map((iso) => {
+      const [year, month] = iso.split("-").map(Number);
+      return (year - startYear) * 12 + month - startMonth + 1;
+    }))].filter((month) => month >= 1 && month <= horizon).sort((a, b) => a - b);
+  }
+  const curve = sales.monthly_meat_price_multipliers;
+  if (curve) {
+    const mean = curve.reduce((sum, value) => sum + value, 0) / curve.length;
+    if (Math.abs(mean - 1) > 1e-12)
+      sales.monthly_meat_price_multipliers = curve.map((value) => value / mean);
+  }
+  if (sales.breed_price_premium_pct) {
+    sales.meat_price_per_kg = sales.meat_price_per_kg! * (1 + sales.breed_price_premium_pct);
+    sales.breed_price_premium_pct = 0;
+  }
+  return echo;
+}
+
+/** Defaults with the sales inputs the server tidies: the real 2026-08 Bakrid
+ * chain for a 120-month horizon and a flat seasonal curve. */
+const ECHO_DEFAULTS = {
+  ...DEFAULTS,
+  meta: { horizon_months: 120, start_year_month: "2026-08" },
+  sales: {
+    meat_price_per_kg: 370,
+    breed_price_premium_pct: 0,
+    monthly_meat_price_multipliers: Array(12).fill(1),
+    festival_sale_months: [10, 22, 33, 45, 57, 68, 80, 91, 103, 115],
+    festival_date_overrides: null,
+    festival_date_source: null,
+  },
+} as SimulationAssumptions;
+
+describe("SimulationPage fresh results when the server tidies the inputs (planning-15)", () => {
+  const STALE_EDITOR = /These results do not match the current editor assumptions/;
+  const STALE_SCENARIO = /These results do not match the current saved scenario/;
+
+  /** Render with ECHO_DEFAULTS and a /run handler that echoes like the
+   * backend. Each run gets its own fingerprint so a test can wait for it. */
+  async function renderWithEcho(options: Parameters<typeof registerApiHandlers>[0] = {}) {
+    const runs: SimulationAssumptions[] = [];
+    const user = await renderLoaded({ defaults: () => ECHO_DEFAULTS, ...options });
+    server.use(
+      http.post("/api/simulation/run", async ({ request }) => {
+        const body = (await request.json()) as { assumptions: SimulationAssumptions };
+        runs.push(body.assumptions);
+        return HttpResponse.json({
+          ...RESULT,
+          assumptions_fingerprint: `editor-run-${runs.length}`,
+          executed_assumptions: serverEcho(body.assumptions),
+        });
+      }),
+    );
+    async function run() {
+      const before = runs.length;
+      await user.click(screen.getByRole("button", { name: "Run simulation" }));
+      expect(await screen.findByTitle(`editor-run-${before + 1}`)).toBeInTheDocument();
+    }
+    return { user, runs, run };
+  }
+
+  async function openSales(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByText("Sales"));
+  }
+
+  it("keeps a run with an added herd event fresh, flags a real edit after it, and a rerun clears it", async () => {
+    const { user, runs, run } = await renderWithEcho();
+    await user.click(screen.getByRole("button", { name: "Add event" }));
+
+    await run();
+    expect(screen.queryByText(STALE_EDITOR)).not.toBeInTheDocument();
+    // A new event carries the server's own shape: no arrival age.
+    expect(runs[0].events).toEqual([
+      { month: 12, kind: "purchase", animal_class: "doe", count: 10, price_per_head: null, age_months: null },
+    ]);
+
+    const does = screen.getByLabelText("Does");
+    await user.clear(does);
+    await user.type(does, "51");
+    expect(screen.getByText(STALE_EDITOR)).toBeInTheDocument();
+
+    await run();
+    expect(screen.queryByText(STALE_EDITOR)).not.toBeInTheDocument();
+  });
+
+  it("keeps a run with repeat-plan rows fresh", async () => {
+    const { user, runs, run } = await renderWithEcho();
+    await user.click(screen.getByRole("button", { name: "Repeat plan" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Generate rows" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    await run();
+    expect(screen.queryByText(STALE_EDITOR)).not.toBeInTheDocument();
+    expect(runs[0].events).toHaveLength(6);
+    for (const event of runs[0].events ?? []) expect(event).toHaveProperty("age_months", null);
+
+    const count = screen.getAllByLabelText("Count")[5];
+    await user.clear(count);
+    await user.type(count, "11");
+    expect(screen.getByText(STALE_EDITOR)).toBeInTheDocument();
+  });
+
+  it("keeps a run with a confirmed festival date fresh without rewriting the editor", async () => {
+    const { user, runs, run } = await renderWithEcho();
+    await openSales(user);
+    const dates = screen.getByLabelText("Confirmed festival dates (optional)");
+    fireEvent.change(dates, { target: { value: "2027-05-27" } });
+
+    await run();
+    expect(runs[0].sales?.festival_date_overrides).toEqual(["2027-05-27"]);
+    expect(serverEcho(runs[0]).sales?.festival_sale_months).toEqual([10]);
+    expect(screen.queryByText(STALE_EDITOR)).not.toBeInTheDocument();
+    // The echo is not copied back: the editor shows what the farmer typed.
+    expect(screen.getByLabelText(/Festival Sale Months/)).toHaveValue(
+      "10, 22, 33, 45, 57, 68, 80, 91, 103, 115",
+    );
+
+    fireEvent.change(dates, { target: { value: "2028-05-16" } });
+    expect(screen.getByText(STALE_EDITOR)).toBeInTheDocument();
+  });
+
+  it("keeps a run with an edited seasonal curve fresh without rewriting the editor", async () => {
+    const { user, runs, run } = await renderWithEcho();
+    await openSales(user);
+    const curve = screen.getByLabelText(/Monthly Meat Price Multipliers/);
+    fireEvent.change(curve, { target: { value: "1,1,1,1,1,1,1,1,1,1,1,1.3" } });
+
+    await run();
+    expect(runs[0].sales?.monthly_meat_price_multipliers?.[11]).toBe(1.3);
+    expect(serverEcho(runs[0]).sales?.monthly_meat_price_multipliers?.[11]).toBeCloseTo(1.3 / 1.025, 12);
+    expect(screen.queryByText(STALE_EDITOR)).not.toBeInTheDocument();
+    expect(curve).toHaveValue("1,1,1,1,1,1,1,1,1,1,1,1.3");
+
+    fireEvent.change(curve, { target: { value: "1,1,1,1,1,1,1,1,1,1,1,1.4" } });
+    expect(screen.getByText(STALE_EDITOR)).toBeInTheDocument();
+  });
+
+  it("keeps a run with a breed premium fresh without rewriting the editor", async () => {
+    const { user, runs, run } = await renderWithEcho();
+    await openSales(user);
+    const premium = screen.getByLabelText("Breed Price Premium Pct");
+    fireEvent.change(premium, { target: { value: "0.2" } });
+
+    await run();
+    expect(runs[0].sales).toMatchObject({ meat_price_per_kg: 370, breed_price_premium_pct: 0.2 });
+    expect(serverEcho(runs[0]).sales).toMatchObject({ meat_price_per_kg: 444, breed_price_premium_pct: 0 });
+    expect(screen.queryByText(STALE_EDITOR)).not.toBeInTheDocument();
+    expect(premium).toHaveValue(0.2);
+    expect(screen.getByLabelText("Meat Price Per Kg")).toHaveValue(370);
+
+    fireEvent.change(premium, { target: { value: "0.25" } });
+    expect(screen.getByText(STALE_EDITOR)).toBeInTheDocument();
+  });
+
+  // The pre-fix page bound an ad-hoc result to the server's echo, so loading
+  // the saved, tidied copy of the same assumptions read as current. Binding
+  // only to the editor payload would have turned that into a false banner.
+  it("still reads as current after the tidied copy of the same assumptions is loaded", async () => {
+    const tidied = serverEcho({
+      ...ECHO_DEFAULTS,
+      sales: { ...ECHO_DEFAULTS.sales, breed_price_premium_pct: 0.2 },
+    });
+    const { user, run } = await renderWithEcho({
+      scenarios: [
+        scenario({ id: 1, name: "Premium plan", assumptions: tidied }),
+        scenario({
+          id: 2,
+          name: "Other plan",
+          assumptions: { ...tidied, herd: { ...tidied.herd, does: 60 } },
+        }),
+      ],
+    });
+    await openSales(user);
+    fireEvent.change(screen.getByLabelText("Breed Price Premium Pct"), { target: { value: "0.2" } });
+    await run();
+    expect(screen.queryByText(STALE_EDITOR)).not.toBeInTheDocument();
+
+    const premiumRow = screen.getByText("Premium plan").closest("tr") as HTMLElement;
+    await user.click(within(premiumRow).getByRole("button", { name: "Load" }));
+    expect(screen.getByText("Editing scenario: Premium plan")).toBeInTheDocument();
+    expect(screen.queryByText(STALE_EDITOR)).not.toBeInTheDocument();
+
+    const otherRow = screen.getByText("Other plan").closest("tr") as HTMLElement;
+    await user.click(within(otherRow).getByRole("button", { name: "Load" }));
+    expect(screen.getByText(STALE_EDITOR)).toBeInTheDocument();
+  });
+
+  /** One saved scenario whose PATCH stores the tidied form, as the backend
+   * does (model_dump_json of the validated model), and whose saved run
+   * executes whatever revision is stored. */
+  async function renderSavedPlan() {
+    const scenarios = [scenario({ id: 1, name: "Plan A", assumptions: ECHO_DEFAULTS, revision: 3 })];
+    const savedRuns: number[] = [];
+    const rendered = await renderWithEcho({ scenarios });
+    server.use(
+      http.patch("/api/simulation/scenarios/1", async ({ request }) => {
+        const body = (await request.json()) as {
+          assumptions: SimulationAssumptions;
+          expected_revision: number;
+        };
+        scenarios[0] = scenario({
+          id: 1,
+          name: "Plan A",
+          assumptions: serverEcho(body.assumptions),
+          revision: body.expected_revision + 1,
+        });
+        return HttpResponse.json(scenarios[0]);
+      }),
+      http.post("/api/simulation/scenarios/1/run", () => {
+        savedRuns.push(scenarios[0].revision);
+        return HttpResponse.json({
+          ...RESULT,
+          assumptions_fingerprint: `saved-run-${savedRuns.length}`,
+          executed_assumptions: scenarios[0].assumptions,
+          executed_scenario_revision: scenarios[0].revision,
+        });
+      }),
+    );
+    async function runSaved() {
+      const before = savedRuns.length;
+      const row = screen.getByText("Plan A").closest("tr") as HTMLElement;
+      await rendered.user.click(within(row).getByRole("button", { name: "Run" }));
+      expect(await screen.findByTitle(`saved-run-${before + 1}`)).toBeInTheDocument();
+    }
+    return { ...rendered, scenarios, savedRuns, runSaved };
+  }
+
+  it("keeps a saved run fresh after this editor updated the scenario with inputs the server tidies", async () => {
+    const { user, scenarios, savedRuns, runSaved } = await renderSavedPlan();
+    await user.click(screen.getByRole("button", { name: "Load" }));
+    await openSales(user);
+    fireEvent.change(screen.getByLabelText("Breed Price Premium Pct"), { target: { value: "0.2" } });
+    await user.click(screen.getByRole("button", { name: "Update Plan A" }));
+    await waitFor(() => expect(scenarios[0].revision).toBe(4));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Update Plan A" })).toBeEnabled(),
+    );
+
+    await runSaved();
+    expect(savedRuns).toEqual([4]);
+    expect(screen.getByText("Executed saved revision: 4")).toBeInTheDocument();
+    expect(screen.queryByText(STALE_SCENARIO)).not.toBeInTheDocument();
+
+    const does = screen.getByLabelText("Does");
+    await user.clear(does);
+    await user.type(does, "51");
+    expect(screen.getByText(STALE_SCENARIO)).toBeInTheDocument();
+  });
+
+  it("flags a saved run of a newer revision than the one this editor saved", async () => {
+    const { user, scenarios, runSaved } = await renderSavedPlan();
+    await user.click(screen.getByRole("button", { name: "Load" }));
+    await openSales(user);
+    fireEvent.change(screen.getByLabelText("Breed Price Premium Pct"), { target: { value: "0.2" } });
+    await user.click(screen.getByRole("button", { name: "Update Plan A" }));
+    await waitFor(() => expect(scenarios[0].revision).toBe(4));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Update Plan A" })).toBeEnabled(),
+    );
+
+    // Another operator saves revision 5 before this run reaches the server.
+    scenarios[0] = scenario({
+      id: 1,
+      name: "Plan A",
+      revision: 5,
+      assumptions: { ...scenarios[0].assumptions, herd: { ...DEFAULTS.herd, does: 80 } },
+    });
+    await runSaved();
+    expect(screen.getByText("Executed saved revision: 5")).toBeInTheDocument();
+    expect(screen.getByText(STALE_SCENARIO)).toBeInTheDocument();
   });
 });
 

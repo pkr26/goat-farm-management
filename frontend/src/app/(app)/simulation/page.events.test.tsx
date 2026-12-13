@@ -341,6 +341,8 @@ describe("SimulationPage herd events", () => {
     await user.click(screen.getByRole("button", { name: "Run simulation" }));
 
     expect((await screen.findAllByText("₹2,34,567"))[0]).toBeInTheDocument();
+    // A new row carries age_months: null, the server's own shape for "no
+    // arrival age" (planning-15), so its echo matches what was sent.
     expect(captured.body?.assumptions.events).toEqual([
       {
         month: 60,
@@ -348,6 +350,7 @@ describe("SimulationPage herd events", () => {
         animal_class: "doe",
         count: 100000,
         price_per_head: 0,
+        age_months: null,
       },
     ]);
   });

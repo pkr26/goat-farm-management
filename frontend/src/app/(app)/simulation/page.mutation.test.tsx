@@ -941,6 +941,7 @@ describe("SimulationPage mutation hardening: events and recurrence", () => {
     animal_class: string;
     count: number;
     price_per_head: number | null;
+    age_months?: number | null;
   }
 
   // Mutants 4950 (recurrence state), 3364/6621 (dialog opens), 6667/6670/
@@ -1007,12 +1008,15 @@ describe("SimulationPage mutation hardening: events and recurrence", () => {
 
     await user.click(screen.getByRole("button", { name: "Run simulation" }));
     await waitFor(() => expect(captured.events).toBeDefined());
+    // Generated rows carry age_months: null, the server's own shape for "no
+    // arrival age" (planning-15), so its echo matches what was sent.
     expect(captured.events?.[0]).toEqual({
       month: 3,
       kind: "sale",
       animal_class: "female_kid",
       count: 7,
       price_per_head: null,
+      age_months: null,
     });
   });
 

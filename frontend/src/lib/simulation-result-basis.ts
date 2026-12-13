@@ -1,16 +1,26 @@
 import type { SimulationAssumptions, ViabilityMetrics } from "@/api/generated/models";
 import type { MessageKey, TFn } from "@/lib/i18n";
 
+/** Keys sorted, and keys whose value is null or undefined dropped at every
+ * depth. Every nullable assumption defaults to None on the server, so an
+ * absent key and an explicit null are the same input: the server's echo
+ * spells them as null while the editor often leaves them out. A change from
+ * a real value to null still changes the identity, because the value itself
+ * leaves it. Array elements keep their positions, and an empty list stays a
+ * value (an explicit "none"), not an absence. */
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
   if (value !== null && typeof value === "object") {
-    return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b))
+    return Object.fromEntries(Object.entries(value)
+      .filter(([, item]) => item !== null && item !== undefined)
+      .sort(([a], [b]) => a.localeCompare(b))
       .map(([key, item]) => [key, canonical(item)]));
   }
   return value;
 }
 
-/** Compare complete execution snapshots independent of object property order. */
+/** Compare complete execution snapshots independent of object property order
+ * and of how an absent optional value is spelled. */
 export function assumptionsIdentity(assumptions: SimulationAssumptions): string {
   return JSON.stringify(canonical({ ...assumptions, events: assumptions.events ?? [] }));
 }

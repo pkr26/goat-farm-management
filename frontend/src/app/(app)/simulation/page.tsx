@@ -156,8 +156,16 @@ type ScenarioRow = ScenarioOut;
 
 type BoundResult = {
   data: SimulationResult;
-  /** Assumptions the run actually used. */
-  fingerprint: string;
+  /** Identities of the assumption sets this result describes; it is current
+   * while the live basis matches any of them. The server tidies what it
+   * receives (an absent age_months comes back null, festival months are
+   * recomputed from confirmed dates, a seasonal curve is rescaled to mean 1,
+   * a breed premium is folded into the meat price) deterministically and
+   * idempotently, so the sent form and the tidied form run to the same
+   * figures. An editor run lists the payload it sent and the server's echo;
+   * a saved run lists the executed snapshot and, when this editor saved that
+   * very revision, the payload it saved it with. */
+  fingerprints: readonly string[];
   /** Run options the run actually used. */
   options: string;
   /** Saved scenario the run came from; null for an ad-hoc editor run. */
@@ -1149,6 +1157,13 @@ function SimulationPageContent({ perms }: { perms: PermissionsState }) {
   const [sensitivity, setSensitivity] = useState(false);
   const [optimization, setOptimization] = useState(false);
   const [result, setResult] = useState<BoundResult | null>(null);
+  /** Per saved scenario: the revision this editor's last successful Update
+   * produced and the identity of the payload it sent. The server stores the
+   * tidied form, so a later run of that revision echoes it while the editor
+   * still holds what it sent; both describe the same figures. */
+  const savedRevisionPayloads = useRef(
+    new Map<number, { revision: number; fingerprint: string }>(),
+  );
   const [runError, setRunError] = useState<string | null>(null);
   const [runningScenarioId, setRunningScenarioId] = useState<number | null>(null);
   // Runs, comparisons, and scenario writes can read or mutate the same saved
@@ -1629,10 +1644,13 @@ function SimulationPageContent({ perms }: { perms: PermissionsState }) {
       : null;
   }
 
+  function basisMatches(bound: BoundResult): boolean {
+    const live = liveFingerprint(bound);
+    return live === null || bound.fingerprints.includes(live);
+  }
+
   const resultIsStale =
-    result !== null &&
-    (result.options !== currentOptions ||
-      (liveFingerprint(result) ?? result.fingerprint) !== result.fingerprint);
+    result !== null && (result.options !== currentOptions || !basisMatches(result));
 
   function addEvent() {
     acceptDefaultsRef.current = false;
@@ -1646,6 +1664,8 @@ function SimulationPageContent({ perms }: { perms: PermissionsState }) {
         animal_class: "doe",
         count: 10,
         price_per_head: null,
+        // The server's own shape: no arrival age (mid-class placement).
+        age_months: null,
       },
     ]);
   }
@@ -1691,7 +1711,7 @@ function SimulationPageContent({ perms }: { perms: PermissionsState }) {
     for (let i = 0; i < safeRepeat; i++) {
       const m = month + i * safeEvery;
       if (m > horizonMonths) break;
-      rows.push({ month: m, kind, animal_class, count, price_per_head: null });
+      rows.push({ month: m, kind, animal_class, count, price_per_head: null, age_months: null });
     }
     if (rows.length === 0) {
       toast.error(t("simulation.error.recurrenceBeyondHorizon"));
@@ -1842,7 +1862,18 @@ function SimulationPageContent({ perms }: { perms: PermissionsState }) {
         if (res.status === 200 && farmScope())
           setResult({
             data: res.data,
-            fingerprint: assumptionsFingerprint(res.data.executed_assumptions ?? payload),
+            // The payload this editor sent is the basis of an ad-hoc result.
+            // Binding to the server's tidied echo alone flagged every run
+            // with an added event, a festival date, an edited curve or a
+            // breed premium as stale the moment it landed, and no rerun could
+            // clear it. The echo stays a basis too, so loading the saved,
+            // tidied copy of these same assumptions still reads as current.
+            fingerprints: [
+              assumptionsFingerprint(payload),
+              ...(res.data.executed_assumptions
+                ? [assumptionsFingerprint(res.data.executed_assumptions)]
+                : []),
+            ],
             options: runOptionsFingerprint(monteCarlo, sensitivity, optimization),
             scenarioId: null,
             source: { kind: "editor" },
@@ -1867,14 +1898,25 @@ function SimulationPageContent({ perms }: { perms: PermissionsState }) {
           scenarioId: scenario.id,
           params: { monte_carlo: monteCarlo, sensitivity, optimization },
         });
-        if (res.status === 200 && farmScope())
+        if (res.status === 200 && farmScope()) {
+          // The saved copy is the tidied form of whatever was sent, so after
+          // an Update this editor still holds the payload while the run
+          // echoes the tidied copy. That payload describes the executed
+          // revision only when it is the very revision this editor saved.
+          const saved = savedRevisionPayloads.current.get(scenario.id);
           setResult({
             data: res.data,
-            fingerprint: assumptionsFingerprint(res.data.executed_assumptions ?? scenario.assumptions),
+            fingerprints: [
+              assumptionsFingerprint(res.data.executed_assumptions ?? scenario.assumptions),
+              ...(saved && saved.revision === res.data.executed_scenario_revision
+                ? [saved.fingerprint]
+                : []),
+            ],
             options: runOptionsFingerprint(monteCarlo, sensitivity, optimization),
             scenarioId: scenario.id,
             source: { kind: "scenario", name: scenario.name },
           });
+        }
       } catch (err) {
         if (!farmScope()) return;
         const message = runErrorMessage(err, t("simulation.error.scenarioRun"), t);
@@ -2007,6 +2049,13 @@ function SimulationPageContent({ perms }: { perms: PermissionsState }) {
           scenarioId: loadedScenario.id,
           data: { assumptions: payload, expected_revision: loadedScenario.revision },
         });
+        // A fact about the payload and the revision it produced, whatever the
+        // editor does next; a saved run uses it only for that revision.
+        if (updated.status === 200)
+          savedRevisionPayloads.current.set(updated.data.id, {
+            revision: updated.data.revision,
+            fingerprint: assumptionsFingerprint(payload),
+          });
         // Loading defaults, calibration, a herd snapshot, or another saved
         // scenario while this PATCH is in flight makes its binding stale. The
         // write still succeeded; only its late UI continuation is discarded.
