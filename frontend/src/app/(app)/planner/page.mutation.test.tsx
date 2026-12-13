@@ -9,6 +9,7 @@ import { HttpResponse, http } from "msw";
 import { describe, expect, it, vi } from "vitest";
 
 import { farmToday } from "@/lib/format";
+import { farmCalibration } from "@/test/fixtures/farm-calibration";
 import { permissionsHandler, server, TEST_FARMS } from "@/test/msw-server";
 import { createTestQueryClient, renderWithProviders } from "@/test/render";
 
@@ -129,7 +130,7 @@ async function renderLoaded(options: Options = {}) {
     http.get("/api/simulation/calibration", () =>
       options.calibrationNetworkError
         ? HttpResponse.error()
-        : HttpResponse.json(options.calibrationBody ?? { assumptions: GOAT_DEFAULTS, evidence: [1, 2, 3] }, { status: options.calibrationStatus ?? 200 }),
+        : HttpResponse.json(options.calibrationBody ?? farmCalibration(GOAT_DEFAULTS), { status: options.calibrationStatus ?? 200 }),
     ),
     http.get("/api/planner/plans", () =>
       HttpResponse.json({ items: [], total: 0, limit: 50, offset: 0 }),

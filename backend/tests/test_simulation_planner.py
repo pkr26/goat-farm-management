@@ -173,9 +173,10 @@ PRESET_FESTIVAL_MONTHS = [10, 22, 33, 45, 57, 68, 80, 91, 103, 115]
 
 
 def _preset_at(start: str) -> dict[str, Any]:
-    """The preset exactly as GET /api/simulation/defaults serves it, with only
-    the start month moved, as the Planner page and the editor's start-month
-    field move it."""
+    """The preset as built (as GET /api/simulation/defaults serves it in
+    August 2026: the endpoint starts it in the farm's current month,
+    ui-bug-11), with only the start month moved, as the Planner page and the
+    editor's start-month field move it."""
     document = get_preset("osmanabadi").model_dump(mode="json")
     document["meta"]["start_year_month"] = start
     return document

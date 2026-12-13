@@ -2755,6 +2755,14 @@ const te: Partial<Record<MessageKey, string>> = {
     "ప్రతి అంచనాపై (మేత, ధరలు, ఫైనాన్స్) పూర్తి నియంత్రణ కోసం, వాటిని",
   "planner.basis.note.simulationLink": "సిమ్యులేషన్",
   "planner.basis.note.moreControlSuffix": "లో తయారు చేసి, అక్కడ ముందుగా సరిచూసుకోండి.",
+  "planner.basis.replaceConfirm.title": "మీ విలువలను మార్చాలా?",
+  "planner.basis.replaceConfirm.body":
+    "ఇది మీ మంద సంఖ్యలు మరియు రికార్డుల నుండి లెక్కించిన విలువలను {breed} {system} ప్రామాణిక విలువలతో మారుస్తుంది.",
+  "planner.basis.replaceConfirm.replace": "మార్చు",
+  "planner.basis.replaceConfirm.keep": "నా విలువలు ఉంచు",
+  "planner.calibration.summary":
+    "రికార్డుల నుండి లెక్కించినవి: {areas} విభాగాలు · {low} తక్కువ నమ్మకం ఉన్న విలువలు",
+  "planner.calibration.warningsTitle": "రుణ నిర్ణయాలకు ముందు తనిఖీ చేయండి",
   "planner.eval.feasible": "ఈ ప్లాన్ సాధ్యమే",
   "planner.eval.cannotClose": "ఈ ప్లాన్ పూర్తిగా సరిపోదు",
   "planner.eval.staleSuffix": " · పాతది — మార్పుల తర్వాత మళ్లీ నడపండి",

@@ -6,6 +6,7 @@ import { HttpResponse, http } from "msw";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { setCurrentFarmId } from "@/lib/api-client";
+import { calibrationEvidence, farmCalibration } from "@/test/fixtures/farm-calibration";
 import { permissionsHandler, server, TEST_FARMS } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
 
@@ -93,7 +94,7 @@ function installHandlers(options: Options = {}) {
     http.get("/api/simulation/calibration", () =>
       options.calibrationNetworkError
         ? HttpResponse.error()
-        : HttpResponse.json({ assumptions: GOAT_DEFAULTS, evidence: [1, 2, 3] }),
+        : HttpResponse.json(farmCalibration(GOAT_DEFAULTS)),
     ),
     http.get("/api/planner/plans", () =>
       HttpResponse.json({
@@ -207,7 +208,7 @@ describe("PlannerPage — contracts", () => {
         }),
       ),
       http.get("/api/simulation/calibration", () =>
-        HttpResponse.json({ assumptions: GOAT_DEFAULTS, evidence: [1] }),
+        HttpResponse.json(farmCalibration(GOAT_DEFAULTS, { evidence: calibrationEvidence(1) })),
       ),
       http.get("/api/simulation/defaults/breeds", () =>
         HttpResponse.json({ breeds: ["osmanabadi"], systems: ["stall_fed"] }),
@@ -240,7 +241,7 @@ describe("PlannerPage — contracts", () => {
       http.get("/api/simulation/calibration", () =>
         new Promise((resolve) => {
           releaseCalibration = () =>
-            resolve(HttpResponse.json({ assumptions: GOAT_DEFAULTS, evidence: [1] }));
+            resolve(HttpResponse.json(farmCalibration(GOAT_DEFAULTS, { evidence: calibrationEvidence(1) })));
         }),
       ),
       http.get("/api/simulation/defaults/breeds", () =>
@@ -300,7 +301,7 @@ describe("PlannerPage — contracts", () => {
         }),
       ),
       http.get("/api/simulation/calibration", () =>
-        HttpResponse.json({ assumptions: GOAT_DEFAULTS, evidence: [1] }),
+        HttpResponse.json(farmCalibration(GOAT_DEFAULTS, { evidence: calibrationEvidence(1) })),
       ),
       http.get("/api/simulation/defaults/breeds", () =>
         HttpResponse.json({ breeds: ["osmanabadi"], systems: ["stall_fed"] }),
@@ -654,9 +655,12 @@ describe("PlannerPage — contracts", () => {
       await screen.findByText(/Starting from a saved plan's assumptions/),
     ).toBeInTheDocument();
 
-    // Switching the breed preset is a new intent: its defaults must be adopted.
+    // Switching the breed preset is a new intent: once the owner confirms
+    // that it replaces the plan's own assumptions (ui-bug-11), its defaults
+    // must be adopted.
     await userEvent.click(screen.getByRole("combobox", { name: "Breed preset" }));
     await userEvent.click(await screen.findByRole("option", { name: "beetal goat" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Replace" }));
     expect(await screen.findByText(/Starting from breed-preset defaults./)).toBeInTheDocument();
   });
 

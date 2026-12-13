@@ -17558,9 +17558,15 @@ export const getBreedDefaultsApiSimulationDefaultsGetUrl = (params?: BreedDefaul
 }
 
 /**
- * Default assumptions for a breed + production system.
+ * Default assumptions for a breed + production system, starting this month.
  *
  * Global reference data: any authenticated user, no farm context needed.
+ * ``meta.start_year_month`` is the current calendar month (ui-bug-11), so a
+ * new plan or simulation never opens in the past: in the timezone of the farm
+ * the request names (X-Farm-Id) when the caller may open it, else in the
+ * India default. The Bakrid list is worked out for that month. The model's
+ * own default month stays for the engine; a saved plan or scenario keeps the
+ * month it was saved with.
  * @summary Breed Defaults
  */
 export const breedDefaultsApiSimulationDefaultsGet = async (params?: BreedDefaultsApiSimulationDefaultsGetParams, options?: Parameters<typeof customInstance>[1]): Promise<breedDefaultsApiSimulationDefaultsGetResponse> => {

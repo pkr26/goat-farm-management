@@ -9,10 +9,12 @@ import os
 import re
 import subprocess
 import sys
-from collections.abc import AsyncGenerator, Iterator
+from collections.abc import AsyncGenerator, Callable, Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import asyncpg
 import httpx
@@ -302,6 +304,39 @@ async def auto_rotate_worker_logins(
     """
     client.event_hooks["response"].append(_rotate_provisioned_password)
     yield client
+
+
+# 15 Aug 2026, 12:00 IST: in the month every breed preset is built for
+# (MetaAssumptions.start_year_month, 2026-08).
+PRESET_BUILD_INSTANT = datetime(2026, 8, 15, 6, 30, tzinfo=UTC)
+
+
+@pytest.fixture()
+def defaults_clock(monkeypatch: pytest.MonkeyPatch) -> Callable[[datetime], None]:
+    """Freeze the clock GET /api/simulation/defaults starts its preset by.
+
+    The breed defaults start in the farm's current month (ui-bug-11), so a test
+    that reads them and pins a month or a Bakrid list freezes this clock. The
+    instant is fixed; each farm's timezone still reads its own month from it.
+    Only the defaults move: the herd snapshot keeps the real date.
+    """
+    import app.api.simulation as simulation_api
+
+    def freeze(instant: datetime) -> None:
+        def start_month(timezone_name: str) -> str:
+            return instant.astimezone(ZoneInfo(timezone_name)).strftime("%Y-%m")
+
+        monkeypatch.setattr(simulation_api, "_defaults_start_month", start_month)
+
+    return freeze
+
+
+@pytest.fixture()
+def defaults_in_august_2026(defaults_clock: Callable[[datetime], None]) -> None:
+    """For tests built on the presets as built (the 2026-08 start, its Bakrid
+    list and anchor), written before the defaults followed the calendar: the
+    defaults' clock frozen in August 2026."""
+    defaults_clock(PRESET_BUILD_INSTANT)
 
 
 async def register(

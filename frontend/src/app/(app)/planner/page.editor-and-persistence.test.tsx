@@ -6,6 +6,7 @@ import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { farmToday } from "@/lib/format";
+import { farmCalibration } from "@/test/fixtures/farm-calibration";
 import { permissionsHandler, server, TEST_FARMS } from "@/test/msw-server";
 import { createTestQueryClient, renderWithProviders } from "@/test/render";
 
@@ -269,10 +270,8 @@ async function renderLoaded2(options: Options = {}): Promise<HarnessState> {
       state.calibrationUrls.push(new URL(request.url));
       const respond = () =>
         HttpResponse.json(
-          options.calibrationBody ?? {
-            assumptions: { ...GOAT_DEFAULTS, herd: { ...GOAT_DEFAULTS.herd, does: 99 } },
-            evidence: [1, 2, 3],
-          },
+          options.calibrationBody ??
+            farmCalibration({ ...GOAT_DEFAULTS, herd: { ...GOAT_DEFAULTS.herd, does: 99 } }),
           { status: options.calibrationStatus ?? 200 },
         );
       if (options.deferCalibration) {

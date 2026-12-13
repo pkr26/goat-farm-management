@@ -648,10 +648,12 @@ async def test_planner_plan_quota(
 # ---------------------------------------------------------------------------
 # planning-01: the Bakrid calendar follows the plan's start month
 # ---------------------------------------------------------------------------
-# GET /api/simulation/defaults works the Bakrid list out for the preset's own
-# 2026-08 start: [10, 22, 33, ...] = May 2027, May 2028, Apr 2029. The Planner
-# page (and every _plan_document above) moves the start to the farm's month
-# and sends that list unchanged. From START = 2026-01 the real Bakrid months
+# GET /api/simulation/defaults works the Bakrid list out for its own start
+# month, the farm's current one (ui-bug-11). With its clock frozen in August
+# 2026 (defaults_in_august_2026), the presets' own start, that is [10, 22, 33,
+# ...] = May 2027, May 2028, Apr 2029. The Planner page (and every
+# _plan_document above) moves the start to the plan's month and sends that
+# list unchanged. From START = 2026-01 the real Bakrid months
 # are May 2026 (month 5), May 2027 (17), May 2028 (29), Apr 2029 (40); the
 # preset's months 10, 22, 33 are Oct 2026, Oct 2027, Sep 2028 under a January
 # start, where the old rule put the +35% festival price.
@@ -671,6 +673,7 @@ async def _stored_assumptions(plan_id: int) -> JsonObject:
     return json_object(json.loads(stored))
 
 
+@pytest.mark.usefixtures("defaults_in_august_2026")
 async def test_backward_plan_prices_the_real_bakrid_month_after_the_start_moves(
     client: httpx.AsyncClient,
 ) -> None:

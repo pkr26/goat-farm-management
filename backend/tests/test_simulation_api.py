@@ -202,12 +202,16 @@ async def test_defaults_unknown_breed_400(client: httpx.AsyncClient) -> None:
     assert resp.status_code == 400
 
 
+@pytest.mark.usefixtures("defaults_in_august_2026")
 async def test_defaults_say_which_start_month_their_bakrid_list_was_derived_for(
     client: httpx.AsyncClient,
 ) -> None:
-    """planning-01: the defaults' festival list counts from the preset's own
-    2026-08 start (Bakrid 17 May 2027 = month 10); the anchor says so, which
-    lets the server derive the list again wherever the start month moves."""
+    """planning-01: the defaults' festival list counts from their own start
+    month, the anchor says so, which lets the server derive the list again
+    wherever the start month moves. The defaults start in the farm's current
+    month (ui-bug-11; test_ui_bug_11_defaults_start_month.py), so the clock is
+    frozen in August 2026, the presets' own start: Bakrid 17 May 2027 is
+    month 10."""
     headers = await owner_with_farm(client)
     assumptions = await default_assumptions(client, headers)
     assert assumptions["meta"]["start_year_month"] == "2026-08"

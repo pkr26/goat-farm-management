@@ -30,6 +30,7 @@ import {
 import Link from "next/link";
 import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { toast } from "@/lib/toast";
+import { CalibrationWarnings } from "../simulation/components/calibration-warnings";
 import { NlmFundingEditor, validNlmFunding } from "../simulation/components/nlm-funding-editor";
 import { validateNumberInput } from "../simulation/components/number-inputs";
 import { PaginationControls } from "@/components/pagination-controls";
@@ -51,6 +52,7 @@ import {
 } from "@/api/generated/endpoints";
 import type {
   BackwardPlanReport,
+  FarmCalibrationOut,
   PlannerActionKind,
   PlannerPlanOut,
   PlannerTarget,
@@ -97,6 +99,7 @@ import { isOwnFestivalList, isYearMonth, shiftFestivalMonths } from "@/lib/festi
 import { farmToday, formatFarmDateTime, formatMoney, formatYearMonth } from "@/lib/format";
 import { useLanguage, useT, type TFn } from "@/lib/i18n";
 import { mapServerError } from "@/lib/server-error-phrases";
+import { assumptionsIdentity } from "@/lib/simulation-result-basis";
 import { usePermissions, type PermissionsState } from "@/lib/use-permissions";
 import { useSingleFlight } from "@/lib/use-single-flight";
 
@@ -190,6 +193,17 @@ function errorMessage(t: TFn, err: unknown, fallback: string): string {
   return err instanceof ApiError ? mapServerError(t, err.detail, err.status, err.code, err) : fallback;
 }
 
+/** What "Use farm records" calibrated (ui-bug-11): the assumption areas the
+ * records covered (herd, growth, reproduction, mortality, sales, feed, costs:
+ * the first part of each evidence path, as the server's coverage score counts
+ * them) and how many calibrated values rest on too few records. */
+function calibrationSummary(calibration: FarmCalibrationOut): { areas: number; low: number } {
+  return {
+    areas: new Set(calibration.evidence.map((item) => item.path.split(".", 1)[0])).size,
+    low: calibration.evidence.filter((item) => item.confidence === "low").length,
+  };
+}
+
 const ACTION_ICONS: Record<PlannerActionKind, LucideIcon> = {
   purchase: ShoppingCart,
   breed: HeartPulse,
@@ -273,6 +287,19 @@ function PlannerPageContent({ perms }: { perms: PermissionsState }) {
   const [nlmBasisVersion, setNlmBasisVersion] = useState(0);
   // A defaults response may only land while it is still the latest intent.
   const acceptDefaultsRef = useRef(true);
+  // The breed defaults the page last put in place. A breed or system pick
+  // replaces the assumptions without asking only while they still equal these
+  // (ui-bug-11).
+  const loadedDefaultsRef = useRef<SimulationAssumptions | null>(null);
+  // A breed or system pick waiting for the owner's Replace / Keep my values.
+  const [pendingBasis, setPendingBasis] = useState<{
+    breed: string;
+    system: BreedDefaultsApiSimulationDefaultsGetSystem;
+  } | null>(null);
+  // The "Use farm records" answer whose values the assumptions hold: its
+  // evidence summary and warnings stay on the basis card until the whole
+  // document is replaced (breed defaults, an opened plan).
+  const [calibration, setCalibration] = useState<FarmCalibrationOut | null>(null);
 
   const breedsQuery = useListBreedsApiSimulationDefaultsBreedsGet(
     { query: { enabled: allowed } },
@@ -284,16 +311,47 @@ function PlannerPageContent({ perms }: { perms: PermissionsState }) {
   useEffect(() => {
     if (defaultsQuery.data?.status === 200 && acceptDefaultsRef.current) {
       acceptDefaultsRef.current = false;
+      loadedDefaultsRef.current = defaultsQuery.data.data;
       setAssumptions(defaultsQuery.data.data);
       setInvalidNlmFields(new Set());
       setNlmBasisVersion((version) => version + 1);
       setBasisSource("preset");
+      setCalibration(null);
     }
   }, [defaultsQuery.data]);
 
   function loadBreedDefaults(next: { breed: string; system: typeof system }) {
     acceptDefaultsRef.current = true;
     setSubmittedParams(next);
+  }
+
+  /** Whether the assumptions hold anything a preset load would throw away:
+   * the herd ("Use my herd"), a calibration, a saved plan's assumptions, or
+   * edits to the breed defaults (the NLM funding fields). */
+  function assumptionsAreOwn(): boolean {
+    if (basisSource !== "preset") return true;
+    const loaded = loadedDefaultsRef.current;
+    if (!assumptions || !loaded) return false;
+    return assumptionsIdentity(assumptions) !== assumptionsIdentity(loaded);
+  }
+
+  /** A Breed preset or Production system pick (ui-bug-11). It loads that
+   * preset's defaults straight away only over untouched defaults; over the
+   * owner's own values it waits for Replace, and Keep my values puts the
+   * select back. */
+  function requestBasisChange(next: { breed: string; system: typeof system }) {
+    if (next.breed === submittedParams.breed && next.system === system) return;
+    if (assumptionsAreOwn()) {
+      setPendingBasis(next);
+      return;
+    }
+    applyBasisChange(next);
+  }
+
+  function applyBasisChange(next: { breed: string; system: typeof system }) {
+    setPendingBasis(null);
+    setSystem(next.system);
+    loadBreedDefaults(next);
   }
 
   const snapshotQuery = useHerdSnapshotApiSimulationHerdSnapshotGet(
@@ -344,7 +402,10 @@ function PlannerPageContent({ perms }: { perms: PermissionsState }) {
             }
           : prev,
       );
-      setBasisSource("herd");
+      // Over a calibration only the head counts change: the calibrated
+      // values (and their warnings) are still the plan's basis, so the basis
+      // line keeps saying so instead of claiming the breed preset.
+      setBasisSource((previous) => (previous === "calibration" ? "calibration" : "herd"));
       if (!farmScope()) return;
       toast.success(t("planner.toast.herdApplied", { count: snap.total_head }));
     } catch (err) {
@@ -371,6 +432,9 @@ function PlannerPageContent({ perms }: { perms: PermissionsState }) {
       setInvalidNlmFields(new Set());
       setNlmBasisVersion((version) => version + 1);
       setBasisSource("calibration");
+      // The coverage and low-confidence warnings are meant for lending
+      // decisions: they stay on the basis card, not only in a toast.
+      setCalibration(calibrated);
       if (!farmScope()) return;
       toast.success(
         t("planner.toast.calibrated", { count: calibrated.evidence.length }),
@@ -756,7 +820,9 @@ function PlannerPageContent({ perms }: { perms: PermissionsState }) {
     // and calibrate by the right species' thresholds, visibly.
     setSubmittedParams({ breed: defaultBreed, system: DEFAULT_SYSTEM });
     setSystem(DEFAULT_SYSTEM);
+    setPendingBasis(null);
     setBasisSource("saved");
+    setCalibration(null);
     setOpenPlan(plan);
     setPlanName(plan.name);
     setReport(null);
@@ -769,6 +835,10 @@ function PlannerPageContent({ perms }: { perms: PermissionsState }) {
   const breedSelectItems = Object.fromEntries(
     breeds.map((b) => [b, b.replace(/_/g, " ")]),
   ) as Record<string, string>;
+  const systemSelectItems: Record<BreedDefaultsApiSimulationDefaultsGetSystem, string> = {
+    stall_fed: t("planner.system.stallFed"),
+    semi_intensive: t("planner.system.semiIntensive"),
+  };
 
   const showEvaluationReport = report && evaluation;
 
@@ -1043,8 +1113,8 @@ function PlannerPageContent({ perms }: { perms: PermissionsState }) {
           <div className="space-y-1">
             <Label htmlFor="planner-breed">{t("planner.basis.breedPreset")}</Label>
             <Select
-              value={submittedParams.breed}
-              onValueChange={(v) => loadBreedDefaults({ breed: v, system })}
+              value={pendingBasis?.breed ?? submittedParams.breed}
+              onValueChange={(v) => requestBasisChange({ breed: v, system })}
               items={breedSelectItems}
             >
               <SelectTrigger id="planner-breed" size="sm">
@@ -1062,23 +1132,18 @@ function PlannerPageContent({ perms }: { perms: PermissionsState }) {
           <div className="space-y-1">
             <Label htmlFor="planner-system">{t("planner.basis.system")}</Label>
             <Select
-              value={system}
-              onValueChange={(v) => {
-                const next = v as typeof system;
-                setSystem(next);
-                loadBreedDefaults({ breed: submittedParams.breed, system: next });
-              }}
-              items={{
-                stall_fed: t("planner.system.stallFed"),
-                semi_intensive: t("planner.system.semiIntensive"),
-              }}
+              value={pendingBasis?.system ?? system}
+              onValueChange={(v) =>
+                requestBasisChange({ breed: submittedParams.breed, system: v as typeof system })
+              }
+              items={systemSelectItems}
             >
               <SelectTrigger id="planner-system" size="sm">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="stall_fed">{t("planner.system.stallFed")}</SelectItem>
-                <SelectItem value="semi_intensive">{t("planner.system.semiIntensive")}</SelectItem>
+                <SelectItem value="stall_fed">{systemSelectItems.stall_fed}</SelectItem>
+                <SelectItem value="semi_intensive">{systemSelectItems.semi_intensive}</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -1161,6 +1226,22 @@ function PlannerPageContent({ perms }: { perms: PermissionsState }) {
             </Link>{" "}
             {t("planner.basis.note.moreControlSuffix")}
           </p>
+          {/* What the farm records covered, and the calibration's own warnings
+           * (areas that kept preset values, values from too few records),
+           * meant for lending decisions (ui-bug-11; the Simulation editor's
+           * calibration card shows the same warnings). */}
+          {calibration && (
+            <div className="space-y-2 sm:col-span-2 lg:col-span-4">
+              <p className="text-sm font-medium" data-testid="planner-calibration-summary">
+                {t("planner.calibration.summary", calibrationSummary(calibration))}
+              </p>
+              <CalibrationWarnings
+                testId="planner-calibration-warnings"
+                title={t("planner.calibration.warningsTitle")}
+                warnings={calibration.warnings}
+              />
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -1751,6 +1832,43 @@ function PlannerPageContent({ perms }: { perms: PermissionsState }) {
               }}
             >
               {deletePlanMutation.isPending ? t("planner.delete.busy") : t("planner.delete.confirm")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* A breed or system pick over the owner's own values (ui-bug-11):
+       * nothing is replaced until Replace. Keep my values, Escape and the
+       * close button all put the select back. */}
+      <Dialog
+        open={pendingBasis !== null}
+        onOpenChange={(next) => {
+          if (!next) setPendingBasis(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md" data-testid="planner-replace-confirm">
+          <DialogHeader>
+            <DialogTitle>{t("planner.basis.replaceConfirm.title")}</DialogTitle>
+            <DialogDescription>
+              {pendingBasis !== null &&
+                t("planner.basis.replaceConfirm.body", {
+                  breed: breedSelectItems[pendingBasis.breed] ?? pendingBasis.breed.replace(/_/g, " "),
+                  system: systemSelectItems[pendingBasis.system],
+                })}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setPendingBasis(null)}>
+              {t("planner.basis.replaceConfirm.keep")}
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={() => {
+                if (pendingBasis) applyBasisChange(pendingBasis);
+              }}
+            >
+              {t("planner.basis.replaceConfirm.replace")}
             </Button>
           </DialogFooter>
         </DialogContent>

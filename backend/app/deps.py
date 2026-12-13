@@ -837,6 +837,40 @@ async def current_farm(
 CurrentFarm = Annotated[Farm, Depends(current_farm)]
 
 
+async def requested_farm_timezone(request: Request, db: AsyncSession, user: User) -> str | None:
+    """The timezone of the farm the request names in ``X-Farm-Id``, when the
+    caller may open that farm; None otherwise.
+
+    For a route that needs no farm context (global reference data) but reads
+    better in the caller's farm calendar, such as the breed defaults' start
+    month (ui-bug-11). It never authorizes anything and never refuses: a
+    missing, duplicated, malformed or out-of-range header, an unknown farm and
+    another tenant's farm all give None, so the answer cannot tell a caller
+    whether someone else's farm exists or where it is. Only the farm's owner
+    and its active members (the read path of ``current_farm``) count. Tablet
+    (PIN) sessions never reach a farmless route (``current_user`` refuses
+    them), and are ignored here all the same.
+    """
+    values = request.headers.getlist("x-farm-id")
+    if len(values) != 1 or not re.fullmatch(r"[0-9]+", values[0]):
+        return None
+    significant_digits = values[0].lstrip("0") or "0"
+    # No farm id above the int4 primary-key ceiling has more than 10 digits.
+    if len(significant_digits) > 10:
+        return None
+    farm_id = int(significant_digits)
+    if not 0 < farm_id <= MAX_INT32_ID:
+        return None
+    if getattr(request.state, "authenticated_scope", SessionScope()).origin == "PIN":
+        return None
+    farm = await db.get(Farm, farm_id)
+    if farm is None:
+        return None
+    if farm.owner_id != user.id and await active_membership(db, user.id, farm.id) is None:
+        return None
+    return farm.timezone
+
+
 async def current_membership(
     request: Request,
     db: DbSession,

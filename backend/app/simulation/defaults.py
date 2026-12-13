@@ -275,6 +275,20 @@ def get_preset(breed: str, system: System = "stall_fed") -> SimulationAssumption
     return PRESET_FACTORIES[key](system)
 
 
+def preset_starting(preset: SimulationAssumptions, start_year_month: str) -> SimulationAssumptions:
+    """``preset`` with its run starting in ``start_year_month`` ("YYYY-MM").
+
+    Every preset is built with the model's own start month (2026-08), which the
+    engine's golden tests rely on; the breed defaults served to a farm start in
+    its current month instead (ui-bug-11). The document is validated again, so
+    the Bakrid calendar is worked out for the new start month (planning-01's
+    one rule for every start-month move) and nothing else changes.
+    """
+    document = preset.model_dump()
+    document["meta"]["start_year_month"] = start_year_month
+    return SimulationAssumptions.model_validate(document)
+
+
 __all__ = [
     "BREED_PRESETS",
     "PRESET_FACTORIES",
@@ -282,4 +296,5 @@ __all__ = [
     "System",
     "apply_system",
     "get_preset",
+    "preset_starting",
 ]

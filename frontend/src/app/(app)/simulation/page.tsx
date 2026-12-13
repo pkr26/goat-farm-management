@@ -139,7 +139,6 @@ import { usePermissions, type PermissionsState } from "@/lib/use-permissions";
 import { useSingleFlight } from "@/lib/use-single-flight";
 import {
   calibrationEvidenceText,
-  calibrationWarningText,
   metricExplanationText,
   narrativeSectionText,
 } from "@/lib/simulation-evidence-text";
@@ -147,6 +146,7 @@ import { assessedIrr, assumptionsIdentity, irrStatusLabel, nlmStatusLabel } from
 import { NlmFundingEditor, NLM_EVIDENCE_FIELDS, validNlmFunding } from "./components/nlm-funding-editor";
 import { FestivalDateEditor } from "./components/festival-date-editor";
 import { FestivalMonthsField } from "./components/festival-months-field";
+import { CalibrationWarnings } from "./components/calibration-warnings";
 import { bakridFestivalMonths } from "@/lib/bakrid-calendar";
 import {
   festivalFrameFor,
@@ -3699,19 +3699,7 @@ function SimulationPageContent({ perms }: { perms: PermissionsState }) {
           }
           contentClassName="space-y-4"
         >
-          {calibration.warnings.length > 0 && (
-            <div
-              role="status"
-              className="flex gap-2 rounded-lg border border-warning/40 bg-warning-tint/60 px-3 py-2 text-sm text-warning-tint-foreground"
-            >
-              <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
-              <div className="space-y-1">
-                {calibration.warnings.map((warning) => (
-                  <p key={warning}>{calibrationWarningText(warning, t, language)}</p>
-                ))}
-              </div>
-            </div>
-          )}
+          <CalibrationWarnings warnings={calibration.warnings} />
           {calibration.evidence.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               {t("simulation.calibration.empty")}

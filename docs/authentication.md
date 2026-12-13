@@ -90,7 +90,11 @@ Farm context travels in the **`X-Farm-Id` header**, validated per request (owner
 active membership). Every farm-scoped domain endpoint requires it; the only exceptions
 are `GET /api/simulation/defaults` and `GET /api/simulation/defaults/breeds`, which
 serve global breed/production assumptions and need authentication alone (no farm
-context, no permission), and the owner console (`GET /api/owner/overview`, `GET
+context, no permission). The defaults start in the current month (ui-bug-11): in the
+timezone of the farm `X-Farm-Id` names when the caller owns it or is an active member,
+otherwise in `Asia/Kolkata`. A header it cannot use (missing, malformed, another tenant's
+or an unknown farm) is ignored, never refused, so the answer says nothing about other
+farms. The other exception is the owner console (`GET /api/owner/overview`, `GET
 /api/owner/benchmarks`), which spans every farm the CALLER owns — ownership is its
 permission and its tenant scoping (a worker with full grants gets 403, and one owner's
 response never includes another owner's farm).

@@ -2941,6 +2941,16 @@ const en = {
     "For full control of every assumption (feed, prices, finance), build them in",
   "planner.basis.note.simulationLink": "Simulation",
   "planner.basis.note.moreControlSuffix": "and calibrate there first.",
+  // ui-bug-11: a breed or system change never replaces the owner's values
+  // without asking, and "Use farm records" shows what the records covered.
+  "planner.basis.replaceConfirm.title": "Replace your values?",
+  "planner.basis.replaceConfirm.body":
+    "This replaces your herd numbers and calibrated values with {breed} {system} defaults.",
+  "planner.basis.replaceConfirm.replace": "Replace",
+  "planner.basis.replaceConfirm.keep": "Keep my values",
+  "planner.calibration.summary":
+    "Calibrated from records: {areas} areas · {low} low-confidence values",
+  "planner.calibration.warningsTitle": "Check before lending decisions",
   "planner.eval.feasible": "The plan is feasible",
   "planner.eval.cannotClose": "The plan cannot fully close",
   "planner.eval.staleSuffix": " · stale — re-run after edits",

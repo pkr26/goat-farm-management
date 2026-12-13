@@ -267,6 +267,7 @@ async def test_omitted_and_null_optional_keys_run_as_one_basis(client: httpx.Asy
     assert echo["events"][0]["age_months"] is None
 
 
+@pytest.mark.usefixtures("defaults_in_august_2026")
 async def test_other_tidy_ups_echo_idempotently_to_the_same_figures(
     client: httpx.AsyncClient,
 ) -> None:

@@ -625,6 +625,16 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "simulation.narrative.festivalCustom",
   "planner.festivalMonths",
   "planner.festivalMonthsNone",
+  // ui-bug-11: the Planner's confirm before a breed or system change replaces
+  // the owner's herd numbers and calibrated values, and the "Use farm records"
+  // summary with the heading over the calibration's warnings. Before te-fu-03's
+  // block, whose place at the end of this list its own test pins.
+  "planner.basis.replaceConfirm.title",
+  "planner.basis.replaceConfirm.body",
+  "planner.basis.replaceConfirm.replace",
+  "planner.basis.replaceConfirm.keep",
+  "planner.calibration.summary",
+  "planner.calibration.warningsTitle",
   // te-fu-03: the SMS alert class for the kidding watch (a fourth name for
   // it), the range line under every paged list, the purchase review's finance
   // line, and the duty board's verify tab and button, whose word the cleaning
@@ -909,6 +919,18 @@ const NEW_PLATFORM_01 =
   "New in platform-01 (a save is refused only when one account saves more than 2,000 times on " +
   "a farm within an hour, or holds 50,000 recent saves there, which only a script does, and " +
   "the refusal names the wait); no native speaker has read it.";
+
+const NEW_UI_BUG_11 =
+  "New in ui-bug-11 (on the Planner, picking another breed or production system asks before it " +
+  "replaces the owner's herd numbers and calibrated values, and 'Use farm records' shows what the " +
+  "farm's records covered, with the calibration's warnings); no native speaker has read it.";
+const UI_BUG_11_DEFAULTS =
+  "'ప్రామాణిక విలువలు' (standard values) stands for the breed defaults here; " +
+  "planner.basis.note.preset says 'ప్రీసెట్ డిఫాల్టులు' for the same thing. Pick one.";
+const UI_BUG_11_IMPERATIVE =
+  "The informal imperative, as the ui-bug-11 spec wrote it; most buttons in the app use the " +
+  "polite '-ండి' form ('తొలగించండి', 'ప్లాన్ సేవ్ చేయండి'). Check it reads as a button, not a " +
+  "curt order, and pick one form for both buttons of this confirm.";
 
 const NEW_SECURITY_02 =
   "New in security-02 (a tablet set up by a manager keeps its own sign-in allowance; the tablet " +
@@ -3454,6 +3476,54 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
     key: "planner.festivalMonthsNone",
     watch: "బక్రీద్ ధర వేయలేదు",
     note: `${NEW_PLANNING_01} The same line when no month carries the Bakrid price.`,
+  },
+  {
+    key: "planner.basis.replaceConfirm.title",
+    watch: "మార్చాలా",
+    note:
+      `${NEW_UI_BUG_11} The confirm's title when the owner picks another breed or system after ` +
+      "'Use my herd', 'Use farm records', an opened plan or NLM edits. The owner must take from " +
+      "it 'my numbers will be replaced if I go on', never 'my numbers will be saved'.",
+  },
+  {
+    key: "planner.basis.replaceConfirm.body",
+    watch: "ప్రామాణిక విలువలతో మారుస్తుంది",
+    note:
+      `${NEW_UI_BUG_11} {breed} is the breed as the select shows it, in English ('sirohi', ` +
+      "'boer cross'); {system} the production system's label (planner.system.*: " +
+      "'స్టాల్-ఫెడ్'). 'మంద సంఖ్యలు' (herd numbers) follows the glossary's మంద. " +
+      UI_BUG_11_DEFAULTS,
+  },
+  {
+    key: "planner.basis.replaceConfirm.replace",
+    watch: "మార్చు",
+    note:
+      `${NEW_UI_BUG_11} The destructive button: the owner's values are replaced by the breed ` +
+      `defaults. ${UI_BUG_11_IMPERATIVE}`,
+  },
+  {
+    key: "planner.basis.replaceConfirm.keep",
+    watch: "నా విలువలు ఉంచు",
+    note:
+      `${NEW_UI_BUG_11} The safe button (Escape does the same): nothing changes and the select ` +
+      `goes back. ${UI_BUG_11_IMPERATIVE}`,
+  },
+  {
+    key: "planner.calibration.summary",
+    watch: "తక్కువ నమ్మకం ఉన్న విలువలు",
+    note:
+      `${NEW_UI_BUG_11} Under the Planner's basis after 'Use farm records': {areas} is how many ` +
+      "areas of the plan (herd, growth, reproduction, mortality, sales, feed, costs) the farm's " +
+      "records calibrated, {low} how many calibrated values rest on too few records. " +
+      "'రికార్డుల నుండి లెక్కించినవి' must read as 'worked out from the farm's records'.",
+  },
+  {
+    key: "planner.calibration.warningsTitle",
+    watch: "రుణ నిర్ణయాలకు",
+    note:
+      `${NEW_UI_BUG_11} The heading over the calibration's warnings ` +
+      "(simulation.evidence.warning.*). The owner must take from it 'check these before a loan " +
+      "decision on this plan'; check that 'రుణ' is the word the owner uses for a bank loan.",
   },
   {
     key: "serverErrors.tooManySaves",

@@ -88,9 +88,11 @@ def _starts(first: str, count: int) -> list[str]:
 def _preset_document(
     start: str, horizon: int = 120, breed: str = "osmanabadi", system: System = "stall_fed"
 ) -> dict[str, Any]:
-    """The preset exactly as GET /api/simulation/defaults serves it, with the
-    start month (and horizon) moved the way the Planner and the editor move
-    them: the festival list and its anchor sent back unchanged."""
+    """The preset as built (as GET /api/simulation/defaults serves it in
+    August 2026: the endpoint starts it in the farm's current month,
+    ui-bug-11), with the start month (and horizon) moved the way the Planner
+    and the editor move them: the festival list and its anchor sent back
+    unchanged."""
     document = get_preset(breed, system).model_dump(mode="json")
     document["meta"]["start_year_month"] = start
     document["meta"]["horizon_months"] = horizon
@@ -347,6 +349,7 @@ def _decisions(report: JsonObject) -> JsonObject:
     }
 
 
+@pytest.mark.usefixtures("defaults_in_august_2026")
 async def test_the_planners_default_flow_plans_like_the_real_bakrid_calendar(
     client: httpx.AsyncClient,
 ) -> None:
@@ -551,6 +554,7 @@ async def test_anchor_only_patches_move_dates_keep_empty_lists_and_round_trip_ow
         assert sales["festival_months_anchor"] == start, start
 
 
+@pytest.mark.usefixtures("defaults_in_august_2026")
 async def test_an_anchor_only_patch_of_a_pre_fix_saved_plan_lands_on_the_real_calendar(
     client: httpx.AsyncClient,
 ) -> None:
@@ -612,6 +616,7 @@ async def test_another_farm_cannot_read_or_move_a_plans_calendar(
     assert stored["sales"]["festival_sale_months"] == _table_bakrid_months("2026-11", 120)
 
 
+@pytest.mark.usefixtures("defaults_in_august_2026")
 async def test_scenarios_store_run_and_compare_on_their_own_start_months_calendar(
     client: httpx.AsyncClient,
 ) -> None:
@@ -1051,6 +1056,7 @@ async def test_a_saved_scenario_moved_away_and_back_through_update_is_stored_as_
     assert sales["festival_months_anchor"] is None
 
 
+@pytest.mark.usefixtures("defaults_in_august_2026")
 async def test_reading_a_pre_fix_row_never_writes_it(client: httpx.AsyncClient) -> None:
     """Stored documents are corrected when read (list, detail, run, compare,
     DPR), never rewritten by a read: a row stored before planning-01 keeps

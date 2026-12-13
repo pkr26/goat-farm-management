@@ -19693,7 +19693,7 @@
           "simulation"
         ],
         "summary": "Breed Defaults",
-        "description": "Default assumptions for a breed + production system.\n\nGlobal reference data: any authenticated user, no farm context needed.",
+        "description": "Default assumptions for a breed + production system, starting this month.\n\nGlobal reference data: any authenticated user, no farm context needed.\n``meta.start_year_month`` is the current calendar month (ui-bug-11), so a\nnew plan or simulation never opens in the past: in the timezone of the farm\nthe request names (X-Farm-Id) when the caller may open it, else in the\nIndia default. The Bakrid list is worked out for that month. The model's\nown default month stays for the engine; a saved plan or scenario keeps the\nmonth it was saved with.",
         "operationId": "breed_defaults_api_simulation_defaults_get",
         "security": [
           {
