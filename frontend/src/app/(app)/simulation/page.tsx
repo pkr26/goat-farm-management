@@ -111,6 +111,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ApiError } from "@/lib/api-client";
+import { MAX_SIMULATION_WEIGHT_KG } from "@/lib/backend-caps";
 import { captureFarmScope } from "@/lib/farm-scope-guard";
 import { FieldHelpButton, MetricCard, type FieldHelpState } from "./components/editor-widgets";
 import { formatHead, formatPercent, formatRatio, humanize } from "./components/format-helpers";
@@ -160,6 +161,10 @@ import {
 const DEFAULT_SYSTEM = BreedDefaultsApiSimulationDefaultsGetSystem.stall_fed;
 const MAX_COMPARE_SCENARIOS = 5;
 const SCENARIO_PAGE_SIZE = 20;
+/** The server's float slack on the adult buck's floor (planning-17,
+ * MALE_YEARLING_FLOOR_SLACK_KG in backend simulation/assumptions.py): 25.6 x 1.1
+ * is 28.160000000000004, and a typed 28.16 kg must pass. */
+const MALE_YEARLING_FLOOR_SLACK_KG = 1e-6;
 
 /** Invalid legacy scenarios remain visible so the user can remove them. */
 type ScenarioRow = ScenarioOut;
@@ -258,9 +263,9 @@ const FIELD_BOUNDS: Record<
   "culling.max_doe_age_months": { min: 36, max: 180 },
   "culling.buck_rotation_years": { min: 1, max: 10 },
   "culling.buck_doe_ratio": { min: 1, max: 100 },
-  "growth.birth_weight_kg": { exclusiveMin: 0, max: 1000 },
-  "growth.adult_weight_doe_kg": { exclusiveMin: 0, max: 1000 },
-  "growth.adult_weight_buck_kg": { exclusiveMin: 0, max: 1000 },
+  "growth.birth_weight_kg": { exclusiveMin: 0, max: MAX_SIMULATION_WEIGHT_KG },
+  "growth.adult_weight_doe_kg": { exclusiveMin: 0, max: MAX_SIMULATION_WEIGHT_KG },
+  "growth.adult_weight_buck_kg": { exclusiveMin: 0, max: MAX_SIMULATION_WEIGHT_KG },
   "growth.adult_weight_age_months": { min: 13, max: 120 },
   "growth.young_male_weight_premium": { min: 0, max: 0.5 },
   "growth.sale_age_months": { min: 6, max: 24 },
@@ -462,7 +467,7 @@ function numberArrayRule(
     return {
       exactLength: 13,
       exclusiveMin: 0,
-      max: 1000,
+      max: MAX_SIMULATION_WEIGHT_KG,
       nondecreasing: true,
       itemLabel: t("simulation.array.weightByAge"),
     };
@@ -1706,6 +1711,31 @@ function SimulationPageContent({ perms }: { perms: PermissionsState }) {
             language === "en" ? simVocabulary.maleAdult : t("simulation.token.buck"),
         }),
       );
+    // planning-17: a male grows from the MALE yearling weight (the yearling
+    // weight plus the young-male premium) to the adult buck, so the server
+    // refuses a lighter buck. Same rule and float slack as
+    // SimulationAssumptions._adult_weight_above_yearling; the floor it names is
+    // rounded up, so typing that figure is always accepted.
+    const malePremium = growth?.young_male_weight_premium;
+    if (
+      growth &&
+      yearling !== null &&
+      typeof growth.adult_weight_buck_kg === "number" &&
+      typeof malePremium === "number"
+    ) {
+      // Capped at the buck field's own ceiling, as the server's
+      // male_yearling_weight_kg caps it: a 950 kg curve (one mis-keyed record)
+      // x 1.1 is 1045 kg, a floor no buck could meet, so the farm
+      // calibration's own document was refused.
+      const maleYearling = Math.min(yearling * (1 + malePremium), MAX_SIMULATION_WEIGHT_KG);
+      if (growth.adult_weight_buck_kg < maleYearling - MALE_YEARLING_FLOOR_SLACK_KG)
+        assumptionErrors.push(
+          t("simulation.validation.adultMaleWeight", {
+            male: language === "en" ? simVocabulary.maleAdult : t("simulation.token.buck"),
+            min: Math.ceil(maleYearling * 100 - MALE_YEARLING_FLOOR_SLACK_KG) / 100,
+          }),
+        );
+    }
 
     const risk = assumptions.risk;
     if (risk) {

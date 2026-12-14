@@ -91,6 +91,9 @@ const methodKeys: Readonly<Record<string, MessageKey>> = {
   "Median cull sale amount divided by latest pre-sale live weight": "simulation.evidence.method.cullPrice",
   "Quantity-weighted structured feed purchase unit price": "simulation.evidence.method.feedPrice",
   "Raised to the heaviest calibrated yearling weight; the breed preset's adult weight was below the growth this farm actually records": "simulation.evidence.method.adultWeightFloor",
+  // planning-17: the adult buck lifted to the male yearling weight
+  // (backend services/simulation_calibration.py _MALE_ADULT_WEIGHT_FLOOR_METHOD).
+  "Raised to the heaviest calibrated yearling weight plus the young-male weight premium, so an adult male never weighs less than a young male": "simulation.evidence.method.adultMaleWeightFloor",
   "Age zero set from median recorded live-born birth weight, later ages raised only where the curve would otherwise decrease": "simulation.evidence.method.birthCurve",
 };
 

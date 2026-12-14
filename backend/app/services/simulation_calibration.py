@@ -28,8 +28,10 @@ from ..schemas.simulation import CalibrationEvidence, FarmCalibrationOut
 from ..simulation.assumptions import (
     MAX_MONEY,
     MAX_WEIGHT_KG,
+    GrowthAssumptions,
     SimulationAssumptions,
     _normalized_seasonality,
+    male_yearling_weight_kg,
 )
 from ..simulation.defaults import System, get_preset
 from ..simulation.engine import labour_units_for
@@ -50,6 +52,32 @@ def _is_bakrid_month(observed: date) -> bool:
 type CalibrationValue = int | float | list[float]
 _MAX_HISTORY_ROWS = 20_000
 _SALE_WEIGHT_FALLBACK_MAX_DAYS = 30
+
+# The evidence method when the adult buck is lifted to the male yearling
+# weight (planning-17). The frontend maps this exact sentence to its Telugu
+# (lib/simulation-evidence-text.ts), so change both together.
+_MALE_ADULT_WEIGHT_FLOOR_METHOD = (
+    "Raised to the heaviest calibrated yearling weight plus the young-male weight premium, "
+    "so an adult male never weighs less than a young male"
+)
+
+
+def _adult_weight_floor(growth: GrowthAssumptions, field_name: str) -> float:
+    """The lightest adult weight the schema admits for ``field_name``
+    (SimulationAssumptions._adult_weight_above_yearling): the doe clears the
+    heaviest 0-12 month weight, the buck the male yearling weight, which adds
+    the young-male premium because the male curve runs from it to the buck.
+
+    Neither floor ever exceeds MAX_WEIGHT_KG: every curve point is a WeightKg,
+    and male_yearling_weight_kg caps the buck's floor there. Lifting an adult
+    weight to its floor therefore always gives a weight the schema accepts,
+    whatever rows the weight_records and kid_entries CHECKs (up to 1000 kg)
+    admit. That guarantee, not a tighter clamp on the curve, is what keeps
+    one mis-keyed record from turning 'Use farm records' into a 500 on every
+    later call, so do not clamp the curve or the buck a second time here."""
+    if field_name == "adult_weight_buck_kg":
+        return male_yearling_weight_kg(growth)
+    return max(growth.weight_by_age_months)
 
 
 def _age_months(dob: date | None, reference: date) -> int | None:
@@ -449,14 +477,21 @@ async def calibrate_farm_assumptions(
         values = latest_adult_weights[sex]
         if len(values) >= 3:
             adult_previous = float(getattr(assumptions.growth, field_name))
-            adult_calibrated = max(max(assumptions.growth.weight_by_age_months), median(values))
+            adult_median = median(values)
+            adult_floor = _adult_weight_floor(assumptions.growth, field_name)
+            adult_calibrated = max(adult_floor, adult_median)
             setattr(assumptions.growth, field_name, adult_calibrated)
+            # Weighed bucks lighter than the farm's own male yearling cannot
+            # stand as the adult weight (the male curve would fall back to
+            # them); the line names the floor instead of a 'median' it is not.
             record(
                 f"growth.{field_name}",
                 adult_previous,
                 adult_calibrated,
                 len(values),
-                "Median latest adult weight per animal",
+                _MALE_ADULT_WEIGHT_FLOOR_METHOD
+                if field_name == "adult_weight_buck_kg" and adult_median < adult_floor
+                else "Median latest adult weight per animal",
                 "weight_records",
             )
 
@@ -1197,26 +1232,52 @@ async def calibrate_farm_assumptions(
             "transactions",
         )
 
-    # SimulationAssumptions._adult_weight_above_yearling_curve requires both
-    # adult weights to be at least the heaviest point of the 0-12 month curve.
-    # Several branches above can raise that curve, and the adult weights are
-    # only recalibrated when three animals aged 24 months or more carry a
-    # weight record — a young herd trips the validator and the whole endpoint
-    # answered 400. Reconcile once, here, after every curve mutation.
-    calibrated_yearling_max = max(assumptions.growth.weight_by_age_months)
+    # SimulationAssumptions._adult_weight_above_yearling requires the adult doe
+    # to be at least the heaviest point of the 0-12 month curve, and the adult
+    # buck at least the male yearling weight: that point plus the young-male
+    # premium, capped at MAX_WEIGHT_KG (planning-17). Several branches above
+    # can raise that curve, and the adult weights are only recalibrated when
+    # three animals aged 24 months or more carry a weight record — a young
+    # herd tripped the validator and the whole endpoint failed (it answers 500
+    # for a calibrated set its own schema refuses). Reconcile once, here,
+    # after every curve mutation. Each floor is itself an admissible weight
+    # (_adult_weight_floor), so the lift below always validates, also when a
+    # mis-keyed record has put the curve near the 1000 kg ceiling.
     for field_name in ("adult_weight_doe_kg", "adult_weight_buck_kg"):
-        if float(getattr(assumptions.growth, field_name)) < calibrated_yearling_max:
-            raised_from = float(getattr(assumptions.growth, field_name))
-            setattr(assumptions.growth, field_name, calibrated_yearling_max)
+        floor = _adult_weight_floor(assumptions.growth, field_name)
+        raised_from = float(getattr(assumptions.growth, field_name))
+        if raised_from >= floor:
+            continue
+        setattr(assumptions.growth, field_name, floor)
+        path = f"growth.{field_name}"
+        if field_name == "adult_weight_doe_kg":
             record(
-                f"growth.{field_name}",
+                path,
                 raised_from,
-                calibrated_yearling_max,
+                floor,
                 observed_curve_points,
                 "Raised to the heaviest calibrated yearling weight; the breed preset's "
                 "adult weight was below the growth this farm actually records",
                 "weight_records",
             )
+            continue
+        earlier = next((item for item in evidence if item.path == path), None)
+        if earlier is not None:
+            # The weighed bucks' median above already reported the buck, and a
+            # later curve change (the birth-weight step) lifted its floor:
+            # amend that line rather than list the field twice (the evidence
+            # table keys its rows by path).
+            earlier.calibrated_value = floor
+            earlier.method = _MALE_ADULT_WEIGHT_FLOOR_METHOD
+            continue
+        record(
+            path,
+            raised_from,
+            floor,
+            observed_curve_points,
+            _MALE_ADULT_WEIGHT_FLOOR_METHOD,
+            "weight_records",
+        )
 
     covered_groups = {item.path.split(".", maxsplit=1)[0] for item in evidence}
     target_groups = {"herd", "growth", "reproduction", "mortality", "sales", "feed", "costs"}

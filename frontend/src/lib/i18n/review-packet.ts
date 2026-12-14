@@ -635,6 +635,14 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "planner.basis.replaceConfirm.keep",
   "planner.calibration.summary",
   "planner.calibration.warningsTitle",
+  // planning-17: the Simulation editor's floor for the adult buck (the
+  // highest yearling weight plus the young-male weight premium), the
+  // calibration's evidence line when it lifts the buck to that floor, and the
+  // premium's help, which now says the premium stops at 12 months. Before
+  // te-fu-03's block, whose place at the end of this list its own test pins.
+  "simulation.validation.adultMaleWeight",
+  "simulation.evidence.method.adultMaleWeightFloor",
+  "simulation.help.field.growth.young_male_weight_premium",
   // te-fu-03: the SMS alert class for the kidding watch (a fourth name for
   // it), the range line under every paged list, the purchase review's finance
   // line, and the duty board's verify tab and button, whose word the cleaning
@@ -931,6 +939,15 @@ const UI_BUG_11_IMPERATIVE =
   "The informal imperative, as the ui-bug-11 spec wrote it; most buttons in the app use the " +
   "polite '-ండి' form ('తొలగించండి', 'ప్లాన్ సేవ్ చేయండి'). Check it reads as a button, not a " +
   "curt order, and pick one form for both buttons of this confirm.";
+
+const NEW_PLANNING_17 =
+  "New in planning-17 (past 12 months a young male grows evenly from the yearling weight plus " +
+  "the young-male weight premium to the adult buck weight and never passes it, so the adult " +
+  "buck may not be lighter than that); no native speaker has read it.";
+const CHANGED_PLANNING_17 = "Changed in planning-17; no native speaker has read it.";
+const PLANNING_17_PREMIUM =
+  "'మగ పిల్లల అదనపు బరువు వాటా' (the young-male weight premium) follows the premium's own help " +
+  "(simulation.help.field.growth.young_male_weight_premium): change them together.";
 
 const NEW_SECURITY_02 =
   "New in security-02 (a tablet set up by a manager keeps its own sign-in allowance; the tablet " +
@@ -3524,6 +3541,35 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       `${NEW_UI_BUG_11} The heading over the calibration's warnings ` +
       "(simulation.evidence.warning.*). The owner must take from it 'check these before a loan " +
       "decision on this plan'; check that 'రుణ' is the word the owner uses for a bank loan.",
+  },
+  {
+    key: "simulation.validation.adultMaleWeight",
+    watch: "మగ పిల్ల బరువు కంటే తక్కువ ఉండకూడదు",
+    note:
+      `${NEW_PLANNING_17} On the Simulation editor, beside Run, when the adult buck weight is ` +
+      "under that floor: {male} is the buck word (simulation.token.buck), {min} the lightest " +
+      "buck weight the plan accepts, in kg ('29.15'). The owner must take from it 'raise the " +
+      "buck's weight to at least this figure, or lower the premium', never 'the buck is " +
+      `underweight on the farm'. ${PLANNING_17_PREMIUM}`,
+  },
+  {
+    key: "simulation.evidence.method.adultMaleWeightFloor",
+    watch: "కలిపినంతకు పెంచారు",
+    note:
+      `${NEW_PLANNING_17} An evidence line after 'Use farm records' when the farm's young stock ` +
+      "outgrew the adult buck weight and the calibration raised it. 'పెద్ద మగ జంతువు' follows " +
+      "simulation.evidence.method.adultWeightFloor's 'పెద్ద జంతు బరువు'. " +
+      PLANNING_17_PREMIUM,
+  },
+  {
+    key: "simulation.help.field.growth.young_male_weight_premium",
+    watch: "ప్రతి నెలా సమానంగా పెరుగుతుంది",
+    note:
+      `${CHANGED_PLANNING_17} It now says the premium applies only up to 12 months, that a male ` +
+      "then gains the same each month up to the adult {maleAdult} weight and never passes it, " +
+      "and that the adult weight may not be lighter than the yearling weight plus the premium. " +
+      "Check that 'ప్రతి నెలా సమానంగా పెరుగుతుంది' reads as 'puts on the same weight every " +
+      "month'.",
   },
   {
     key: "serverErrors.tooManySaves",

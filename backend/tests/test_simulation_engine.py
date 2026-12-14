@@ -919,13 +919,20 @@ def test_weight_curve() -> None:
 
 def test_male_weight_curve_carries_the_young_male_premium() -> None:
     """Young males run heavier than female contemporaries (~10% goats): the
-    premium applies to every young-male age and stops at the adult weight,
-    where the buck's own explicit weight takes over."""
+    premium applies to the table weights to 12 months. From there a male grows
+    in a straight line from that male yearling weight to the adult weight with
+    no second premium, and at the adult age the buck's own explicit weight
+    takes over (planning-17)."""
     g = SimulationAssumptions().growth
     assert g.young_male_weight_premium == pytest.approx(0.10)
     assert male_weight_at_age(1, g, 42.0) == pytest.approx(6.0 * 1.10)
     assert male_weight_at_age(10, g, 42.0) == pytest.approx(23.5 * 1.10)
-    assert male_weight_at_age(23, g, 42.0) == pytest.approx(weight_at_age(23, g, 42.0) * 1.10)
+    # Re-baselined in planning-17. Age 23 is 11/12 of the way from the male
+    # yearling (25.6 x 1.10 = 28.16 kg) to the 42 kg adult: 28.16 + 11/12 x
+    # 13.84 = 40.8467 kg. The pre-fix figure, weight_at_age(23) x 1.10 =
+    # 40.6333 x 1.10 = 44.70 kg, outweighed the 42 kg adult it then fell to.
+    assert male_weight_at_age(23, g, 42.0) == pytest.approx(28.16 + 11.0 / 12.0 * 13.84)
+    assert male_weight_at_age(23, g, 42.0) < 42.0
     # At the adult weight age the premium no longer applies.
     assert male_weight_at_age(24, g, 42.0) == pytest.approx(42.0)
 

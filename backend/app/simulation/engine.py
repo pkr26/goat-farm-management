@@ -62,7 +62,9 @@ Documented model approximations:
   Kid and weaner mortality are whole-phase rates spread over their three
   monthly slots; grower and adult mortality are annual rates compounded
   monthly. Young males carry ``growth.young_male_weight_premium`` over the
-  female curve; with ``sales.festival_hold_months`` > 0, males finishing
+  female curve to 12 months, then grow in a straight line from that male
+  yearling weight to the adult buck weight, which they never pass (see
+  ``male_weight_at_age``); with ``sales.festival_hold_months`` > 0, males finishing
   within that window before a festival month are held and sold in the
   festival month at the festival price.
 - The optional surplus-milk side-line (``sales.milk_sale_litres_per_doe_day``)
@@ -95,6 +97,7 @@ from .assumptions import (
     GrowthAssumptions,
     HerdEventAssumptions,
     SimulationAssumptions,
+    male_yearling_weight_kg,
 )
 from .feed import DAYS_PER_MONTH, class_feed, combine_feed
 from .finance import (
@@ -167,7 +170,20 @@ from .vocabulary import GOAT_NOUNS, SpeciesNouns
 # grower ration for no weight). Every run whose festival hold fires sells its
 # held males heavier, so meat revenue, selling cost, NPV and the optimizer's
 # festival-hold axis move. Step-0 ordered sales keep the start-of-month age.
-MODEL_VERSION = "3.6.0"
+# 3.7.0: male weights past 12 months (planning-17). A male carries the
+# young-male premium over the table to 12 months, then grows in a straight line
+# from that male yearling weight to the adult buck weight and never passes it.
+# The premium used to multiply a line that already ran to the buck's weight,
+# so males of 13-23 months were priced 1-9% heavy (on the defaults a 23-month
+# male weighed 37.6 kg against the 35 kg mature buck, and the curve fell back
+# to 35 kg at 24 months; it now reads 34.4 kg). Every run that sells, feeds,
+# insures or values a male of 13-23 months moves: sale ages of 13 or more,
+# festival holds that carry males past 12 months, and the optimizer candidates
+# that reach them. A run whose males all go by 12 months is unchanged: the
+# default run (sale age 9, hold 2) and every breed preset's run are
+# bit-identical, while the default optimizer's candidates that hold 11-month
+# finishers for 3 months (to 12-14 months) sell them lighter.
+MODEL_VERSION = "3.7.0"
 
 
 def monthly_mortality_rate(annual_fraction: float) -> float:
@@ -206,13 +222,35 @@ def weight_at_age(age_months: int, growth: GrowthAssumptions, adult_weight_kg: f
 
 
 def male_weight_at_age(age_months: int, growth: GrowthAssumptions, adult_weight_kg: float) -> float:
-    """Live weight of a young male: the female curve plus the documented
-    young-male weight premium (males run ~10-20% heavier in goats); adult
-    bucks are priced by their explicit adult weight."""
-    weight = weight_at_age(age_months, growth, adult_weight_kg)
-    if age_months < growth.adult_weight_age_months:
-        return weight * (1.0 + growth.young_male_weight_premium)
-    return weight
+    """Live weight (kg) of a male at a given age.
+
+    To 12 months a male carries the documented young-male weight premium over
+    the table (males run ~10-20% heavier in goats). From 12 months he grows in
+    a straight line from that male yearling weight to the adult weight,
+    reached at ``growth.adult_weight_age_months``, with no second premium, and
+    adult bucks weigh their explicit adult weight. No male weighs more than the
+    adult he grows into. (planning-17: the premium used to multiply the
+    female line, which already ran to the BUCK's adult weight, so a 23-month
+    male outweighed a mature buck by 7.5% and the curve fell back at 24.)
+    """
+    adult_age = growth.adult_weight_age_months
+    if age_months >= adult_age:
+        return adult_weight_kg
+    if age_months < len(growth.weight_by_age_months):
+        weight = weight_at_age(age_months, growth, adult_weight_kg) * (
+            1.0 + growth.young_male_weight_premium
+        )
+    else:
+        yearling = male_yearling_weight_kg(growth)
+        frac = (age_months - 12) / (adult_age - 12)
+        weight = yearling + frac * (adult_weight_kg - yearling)
+    # The schema keeps the adult buck at least as heavy as the male yearling
+    # (SimulationAssumptions._adult_weight_above_yearling, to within its
+    # float slack), so for a valid document this absorbs that slack. Where a
+    # mis-keyed record has pushed the male yearling to the MAX_WEIGHT_KG cap
+    # (male_yearling_weight_kg), the table x premium to 12 months can pass the
+    # buck, and this also holds every male at the buck.
+    return min(weight, adult_weight_kg)
 
 
 @dataclass
@@ -405,8 +443,9 @@ def _pool_avg_weight(
     organically by promotions has whatever distribution the run produced, and a
     grower chain spans up to 24 monthly slots. ``pool`` is indexed from
     ``base_age``; an empty pool has no composition to average, so it keeps the
-    placement age (nothing is drawn from it anyway). ``male`` applies the
-    young-male weight premium to the per-slot weights.
+    placement age (nothing is drawn from it anyway). ``male`` prices each
+    slot on the male curve (male_weight_at_age): the young-male premium to 12
+    months, then the line to the buck.
     """
     weight_fn = male_weight_at_age if male else weight_at_age
     total = sum(pool)

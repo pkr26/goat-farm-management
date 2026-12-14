@@ -23,3 +23,7 @@ export const MAX_TRANSPORT_HOURS = 240;
 export const MAX_WITHDRAWAL_DAYS = 730;
 // schemas.common.MAX_FREE_TEXT_LENGTH (notes fields).
 export const MAX_FREE_TEXT_LENGTH = 4000;
+// simulation.assumptions.MAX_WEIGHT_KG: the WeightKg ceiling on every live
+// weight in a simulation document, and the cap on the adult buck's floor
+// (male_yearling_weight_kg, planning-17).
+export const MAX_SIMULATION_WEIGHT_KG = 1000;

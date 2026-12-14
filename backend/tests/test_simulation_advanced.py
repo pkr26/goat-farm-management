@@ -1510,7 +1510,8 @@ def test_mirr_and_model_fingerprint_are_reproducible() -> None:
     second = run_simulation(a, with_break_even=False)
     # 3.5.0: planning-01 (the Bakrid list follows the start month).
     # 3.6.0: planning-04 (held males age with the festival month before sale).
-    assert first.model_version == "3.6.0"
+    # 3.7.0: planning-17 (males past 12 months grow to the buck, never past it).
+    assert first.model_version == "3.7.0"
     assert first.assumptions_fingerprint == second.assumptions_fingerprint
     changed = a.model_copy(deep=True)
     changed.sales.meat_price_per_kg += 1.0

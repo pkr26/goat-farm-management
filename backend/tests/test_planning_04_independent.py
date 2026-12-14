@@ -162,13 +162,14 @@ def _grower_concentrate(a: SimulationAssumptions, heads: float, age: int) -> flo
     ).concentrate_kg
 
 
-# (growth regime, sale age, hold months). Every case keeps sale_age + hold at
-# 19 months or less, where the young-male curve rises month on month. (From
-# about 20 months the 10% young-male premium, applied on top of the straight
-# line toward the adult BUCK weight, overshoots that weight, and at 24 months
-# the curve drops back to it: a pre-existing shape of male_weight_at_age that
-# graduation, feeding and the closing stock value share, tracked separately as
-# be-simulation-economics-6 / planning-17.)
+# (growth regime, sale age, hold months). The cases first kept sale_age + hold
+# at 19 months or less, because the young-male curve then overshot the adult
+# buck from about 20 months and fell back to it at 24 (be-simulation-economics-6).
+# planning-17 fixed that shape: past 12 months a male grows in a straight line
+# to the buck and never passes it, so the curve rises month on month to 24
+# months and the last two cases hold males to 22 and 24 months. (Before
+# planning-17 the 20-month finisher held to 24 months sold lighter than at
+# once: 35.0 kg against 35.05 kg.)
 _GROWTH_CASES = [
     ("stall_fed", 6, 1),
     ("stall_fed", 6, 3),
@@ -183,6 +184,8 @@ _GROWTH_CASES = [
     ("semi_intensive", 9, 3),
     ("semi_intensive", 12, 2),
     ("semi_intensive", 16, 3),
+    ("stall_fed", 18, 4),
+    ("stall_fed", 20, 4),
 ]
 
 
@@ -527,7 +530,8 @@ async def test_the_run_endpoint_sells_a_one_month_bakrid_hold_a_month_heavier(
     held = await _post_json(client, "/api/simulation/run", {"assumptions": held_doc}, headers)
     again = await _post_json(client, "/api/simulation/run", {"assumptions": held_doc}, headers)
     now = await _post_json(client, "/api/simulation/run", {"assumptions": now_doc}, headers)
-    assert held["model_version"] == "3.6.0"
+    # 3.7.0 since planning-17 (males past 12 months); this run is unchanged.
+    assert held["model_version"] == "3.7.0"
     assert held["months"] == again["months"]
     assert held["metrics"] == again["metrics"]
     assert held["executed_assumptions"]["sales"]["festival_sale_months"] == [2]

@@ -24,6 +24,7 @@ capital charge) instead of a bare "NOT VIABLE". Do not call this shape
 cost base documented per-field below.
 """
 
+import math
 import re
 from datetime import date
 from itertools import pairwise
@@ -430,8 +431,12 @@ class GrowthAssumptions(_Group):
     # adult weight. 24 months for Osmanabadi goats.
     adult_weight_age_months: int = Field(default=24, ge=13, le=120)
     # Young males run heavier than female contemporaries (~10-20% in goats —
-    # ICAR growth studies). Applied to male kid/weaner/grower weights only;
-    # adult buck weight is set explicitly.
+    # ICAR growth studies). Applied to male weights up to 12 months; from
+    # there a male grows in a straight line from that heavier yearling weight
+    # (male_yearling_weight_kg, capped like every live weight at
+    # MAX_WEIGHT_KG) to the adult buck weight, which is set explicitly and may
+    # not be lighter than the male yearling
+    # (SimulationAssumptions._adult_weight_above_yearling).
     young_male_weight_premium: FiniteFloat = Field(default=0.10, ge=0.0, le=0.5)
     # Age at which surplus males are sold for meat. Must be >= 6 so males pass
     # through the grower chain (weaning at 3, grower from 6). Single-sourced
@@ -467,6 +472,51 @@ class GrowthAssumptions(_Group):
                 "(both describe age-zero live weight)"
             )
         return self
+
+
+# Float slack on the adult-buck floor below. The male yearling weight is a
+# product, and 25.6 x 1.1 is 28.160000000000004 in binary floating point: an
+# owner who types the 28.16 kg the editor names must not be refused over the
+# last digit. A milligram is far below anything a scale reads. The Simulation
+# editor's own check (simulation/page.tsx) uses the same slack.
+MALE_YEARLING_FLOOR_SLACK_KG = 1e-6
+
+
+def male_yearling_weight_kg(growth: GrowthAssumptions) -> float:
+    """A male's live weight at 12 months: the yearling weight (the heaviest
+    point of the 0-12 month curve) times (1 + young_male_weight_premium),
+    and, like every live weight, at most MAX_WEIGHT_KG.
+
+    This is also the adult buck's floor. The male curve runs from here to the
+    adult buck weight (engine.male_weight_at_age), so the adult buck may not
+    weigh less (SimulationAssumptions._adult_weight_above_yearling), and the
+    farm calibration lifts its buck to this weight when the farm's own young
+    stock outgrows it (planning-17).
+
+    The cap keeps the floor inside the buck's own WeightKg range. Every curve
+    point is at most MAX_WEIGHT_KG, but the product is not (950 kg x 1.1 =
+    1045 kg), and a floor above the buck's ceiling could never be met: the
+    farm calibration, which lifts the buck to it, answered 500 for a single
+    mis-keyed record (the weight_records CHECK admits up to 1000 kg). The cap
+    binds only above MAX_WEIGHT_KG / (1 + premium), a 909.09 kg yearling at
+    10% or 666.67 kg at 50%, never for a breed preset or a plausible farm.
+    Where it binds, engine.male_weight_at_age holds every male at the buck.
+    A caller that needs the raw product must compute it itself.
+    """
+    return min(
+        max(growth.weight_by_age_months) * (1.0 + growth.young_male_weight_premium),
+        # float(): min() with the int ceiling would hand back an int.
+        float(MAX_WEIGHT_KG),
+    )
+
+
+def male_yearling_floor_figure_kg(floor_kg: float) -> float:
+    """The adult buck's floor as a figure to type: ``floor_kg`` rounded UP to
+    the hundredth, after the float slack, so a figure a refusal names is
+    always accepted when typed (a figure rounded down, 28.1234 for a 28.12344
+    kg floor, was then refused). The Simulation editor names the same figure
+    (simulation/page.tsx)."""
+    return math.ceil(floor_kg * 100 - MALE_YEARLING_FLOOR_SLACK_KG) / 100
 
 
 class SalesAssumptions(_Group):
@@ -1338,6 +1388,15 @@ class SimulationAssumptions(_Group):
         # DECREASING curve past age 12 (a 20.5 kg yearling shrinking toward a
         # lighter adult) — no crash, but every feed/sale/insurance figure for
         # that class becomes nonsensical.
+        # A male's line starts from the MALE yearling weight (the yearling
+        # weight plus the young-male premium; engine.male_weight_at_age), so
+        # the adult buck must clear that heavier floor (planning-17): a buck
+        # lighter than his own yearling made 13-23 month males heavier than a
+        # mature buck. The floor carries a milligram of float slack, and it is
+        # capped at MAX_WEIGHT_KG (male_yearling_weight_kg) so that a buck
+        # within his own ceiling can always meet it. The refusal names the
+        # floor rounded up to the hundredth, a figure that is accepted when
+        # typed.
         table = self.growth.weight_by_age_months
         if len(table) > 12:
             yearling = max(table[:13])
@@ -1346,9 +1405,13 @@ class SimulationAssumptions(_Group):
                     f"growth.adult_weight_doe_kg ({self.growth.adult_weight_doe_kg}) "
                     f"must be >= the max weight in weight_by_age_months[0..12] ({yearling})"
                 )
-            if self.growth.adult_weight_buck_kg < yearling:
+            male_yearling = male_yearling_weight_kg(self.growth)
+            if self.growth.adult_weight_buck_kg < male_yearling - MALE_YEARLING_FLOOR_SLACK_KG:
                 raise ValueError(
                     f"growth.adult_weight_buck_kg ({self.growth.adult_weight_buck_kg}) "
-                    f"must be >= the max weight in weight_by_age_months[0..12] ({yearling})"
+                    "must be >= the young-male yearling weight "
+                    f"({male_yearling_floor_figure_kg(male_yearling):g}): the max weight in "
+                    "weight_by_age_months[0..12] x (1 + growth.young_male_weight_premium), "
+                    f"at most {MAX_WEIGHT_KG} kg"
                 )
         return self

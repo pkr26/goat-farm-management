@@ -224,8 +224,8 @@ const FIELD_HELP: Partial<Record<string, (v: FarmVocabulary) => FieldHelp>> = {
   "growth.growth_regime": () => ({
     body: "Which calibrated growth curve the weight-by-age table defaults to: stall_fed (managed-herd curve that finishes males into the 8–9 month sale window) or semi_intensive (grazing field curve — roughly half the early gains, so field males sell later and lighter).",
   }),
-  "growth.young_male_weight_premium": () => ({
-    body: "How much heavier young males run than female contemporaries, as a fraction (0.10 = 10% heavier in goats). Adult male weight is set explicitly, not via this premium.",
+  "growth.young_male_weight_premium": (v) => ({
+    body: `How much heavier young males run than female contemporaries, as a fraction (0.10 = 10% heavier in goats), up to 12 months. After that a male grows in a straight line to the adult ${v.maleAdult} weight and never passes it. The adult ${v.maleAdult} weight is set on its own and must be at least the highest yearling weight plus this premium.`,
   }),
   "growth.sale_age_months": () => ({
     body: `Age at which surplus young stock is sold for meat at its live-weight price. 8–9 months for stall-fed goats (24–28 kg). Must be ≥ 6 so animals pass through the grower stage.`,
