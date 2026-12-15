@@ -90,6 +90,24 @@ export async function signIn(page: Page): Promise<void> {
 }
 
 /**
+ * Release check (duties-12): the served worker page registers the tablet's
+ * service worker as /sw.js?build=<the build id its own HTML names>, so each
+ * deployment is a new script URL, which the browser always installs. It fails if
+ * the client bundle and the server-rendered page disagree about the build, or if
+ * the registration ever goes back to a fixed URL. Returns that build id.
+ */
+export async function expectServiceWorkerForServedBuild(page: Page): Promise<string> {
+  const build = await page.locator('meta[name="herdly-build"]').getAttribute("content");
+  expect(build).toBeTruthy();
+  const scriptURL = new URL(`/sw.js?build=${encodeURIComponent(build!)}`, page.url()).href;
+  await expect.poll(() => page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.getRegistration();
+    return (registration?.active ?? registration?.waiting ?? registration?.installing)?.scriptURL ?? null;
+  }), { timeout: 20_000 }).toBe(scriptURL);
+  return build!;
+}
+
+/**
  * Human labels for the enum codes the UI renders (worker-first UX): raw
  * codes never appear on screen anymore, so specs that still speak in codes
  * are translated here. Mirrors `src/lib/enum-labels.ts` — the product map is

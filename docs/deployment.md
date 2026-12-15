@@ -966,6 +966,42 @@ again; before, every later upload of it was refused as "already screened". The w
 cycle log line now carries `budget_deferred=`, and each photo that ends unscreened logs
 `code=UPLOAD_NEVER_ARRIVED` or `code=PHOTO_REMOVED_BEFORE_SCREENING` with its image id.
 
+### Tablets pick up every release (duties-12)
+
+Until this release a tablet kept its offline sign-in page (`/worker/login`) and its
+saved-shift page (`/worker/offline`) from the day it was set up, unless that very page
+was reloaded with signal. A browser reinstalls a service worker only when its script URL
+or bytes change, and `sw.js` is the same file in every release, so a release refreshed
+only the page being opened, which on a tablet is the board. Offline and Telugu fixes never
+reached those two pages, and after two releases that changed the Telugu text they could
+open offline on the "Language could not load" screen. The worker pages now register the
+service worker as `/sw.js?build=<build id>`, the id each page also carries in its
+`herdly-build` meta tag, so every release installs a fresh worker that saves that
+release's copy of every worker page ([Worker tablet app](field-workflows.md#worker-tablet-app)).
+
+- Nothing to run: there is no migration and no API change. A tablet updates the first
+  time a worker page loads with signal after the rollout (opening the app from the home
+  screen, or reloading it). Until then, and while it has no signal, it keeps working
+  offline on its previous pages.
+- Every release from now on has each tablet download the three worker pages again, with
+  their scripts and that release's Telugu text.
+- Only the service worker's page cache is replaced. Unsent duties and receipts, a pending
+  End shift, the pinned farm and the saved name list stay on the tablet.
+- Keep the `no-store` header for `/sw.js` in `next.config.ts`: it covers the versioned
+  URL too. Anything in front of the edge must pass `/sw.js?build=...` through with its
+  query string and must not cache it.
+- To see which build a server is handing out, compare this before and after the rollout:
+
+  ```bash
+  curl -fsS http://127.0.0.1:3000/worker/login | grep -o '<meta[^>]*herdly-build[^>]*>'
+  ```
+
+CI checks every build: its end-to-end run loads `/worker/login` from the production build
+in Chromium and WebKit and requires the registered service worker to be `/sw.js?build=`
+with that page's own `herdly-build` id, served with `Cache-Control: no-store`, and every
+offline worker page cached from the same build. The phone and tablet device runs check
+the registered worker as well.
+
 ## Proxy trust
 
 Run exactly one API process (see [Configuration](configuration.md)) behind a

@@ -658,6 +658,22 @@ than 72 hours require review and are never silently expired. PIN model:
   must sign in to the same farm, inspect each draft, and explicitly confirm it before
   delivery. Linked forms need connectivity. End shift or loss of the per-tab marker
   closes the cached view without deleting already-saved work.
+- Each deployment reinstalls the tablet's offline engine, its service worker (duties-12).
+  The worker pages register it as `/sw.js?build=<build id>`, the id each page also
+  carries in its `herdly-build` meta tag. The first time a worker page loads with
+  signal after a deployment (opening the app from the home screen, or reloading it), the
+  tablet installs the new worker, which saves the new release's copy of every worker
+  page: the board (`/worker`), the PIN pad (`/worker/login`) and the saved-shift page
+  (`/worker/offline`). Before duties-12 only the page being opened was refreshed, so the
+  PIN pad and the saved-shift page usually kept the version from the day the tablet was
+  set up, and after two releases that changed the Telugu text they could open offline on
+  "Language could not load". As a second safeguard, a worker page that opens from a new release
+  brings the other two up to that release at once. Until the tablet gets signal it keeps
+  working offline on its previous pages. Every worker page the service worker serves
+  also fetches that release's Telugu text, whatever language the tablet shows, so a
+  worker can still switch to Telugu without signal. Only the service worker's page cache
+  changes: unsent duties and receipts, a pending End shift, the pinned farm and the
+  saved name list stay on the tablet.
 - Not implemented: worker-native simplified forms, Background Sync/push, QR badges. PIN
   sessions are restricted to their issuing membership and farm.
 

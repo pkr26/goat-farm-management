@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { expect, test, type APIRequestContext } from "@playwright/test";
 
-import { daysAgo, e2eCredentials, monthsAgo } from "./helpers";
+import { daysAgo, e2eCredentials, expectServiceWorkerForServedBuild, monthsAgo } from "./helpers";
 
 /**
  * Worker tablet journey on a Pixel 7 (ITEM 2 Phase 2, 2026-09-21 playbook):
@@ -170,6 +170,8 @@ test.describe("worker tablet", () => {
     // current-shift snapshot have committed. The next page was never visited.
     await page.evaluate(() => navigator.serviceWorker.ready);
     await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+    // duties-12 release check on the tablet devices: the worker is this build's URL.
+    await expectServiceWorkerForServedBuild(page);
     await expect.poll(() => page.evaluate(() => sessionStorage.getItem("herdly:offline-shift:v1") !== null)).toBe(true);
 
     // --- Complete OFFLINE: save an untrusted, non-replayable draft. -------

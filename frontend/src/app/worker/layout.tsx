@@ -29,7 +29,7 @@ import {
 } from "@/components/ui/dialog";
 import { useAuth } from "@/lib/auth-context";
 import { currentRequestScope, type RequestScope } from "@/lib/api-client";
-import { LANGUAGE_STORAGE_KEY, useLanguage, useT } from "@/lib/i18n";
+import { LANGUAGE_STORAGE_KEY, loadLanguageCatalog, useLanguage, useT } from "@/lib/i18n";
 import { safeStorage } from "@/lib/safe-storage";
 import { formatFarmDateTime } from "@/lib/format";
 import {
@@ -139,6 +139,17 @@ export function WorkerShell({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // duties-12: each deployment moves every offline worker page to this build,
+  // and this build's Telugu catalog is a lazily loaded chunk that no page's
+  // HTML lists. Fetch it through the tablet's service worker whatever language
+  // the tablet shows now, so a worker can still switch to Telugu with no signal.
+  useEffect(() => {
+    if (!("serviceWorker" in navigator) || !navigator.serviceWorker.controller) return;
+    void loadLanguageCatalog("te").catch(() => {
+      /* no signal: switching to Telugu keeps its own retry */
+    });
+  }, []);
+
   // Mark the document as the touch surface while this shell is mounted. The
   // root Toaster renders outside this tree, so globals.css keys the tablet's
   // 44px toast close button off this attribute (UI-068).
@@ -152,10 +163,15 @@ export function WorkerShell({ children }: { children: ReactNode }) {
 
   // Register the service worker (PWA shell + static cache; /api is always
   // network-first in sw.js, so no operational data is ever served stale).
+  // duties-12: sw.js is a static file whose bytes never change between
+  // builds, and the browser installs a new worker only for a new script URL
+  // or new bytes. Naming this build in the URL makes every deployment's first
+  // page install a fresh worker, which re-caches every /worker page
+  // (/worker/login and /worker/offline included) for the new build.
   useEffect(() => {
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker
-        .register("/sw.js")
+        .register(`/sw.js?build=${encodeURIComponent(process.env.NEXT_PUBLIC_HERDLY_BUILD_ID ?? "development")}`)
         .then((registration) => {
           // Force an update check on every shell mount: the browser otherwise throttles
           // sw.js revalidation to ~once per 24h, which is what kept tablets pinned to

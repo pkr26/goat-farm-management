@@ -1,6 +1,26 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
+import { expectServiceWorkerForServedBuild } from "./helpers";
+
+test("the served worker page registers the tablet's service worker for its own build (duties-12 release check)", async ({ page, browserName }) => {
+  test.skip(browserName === "firefox", "Tablets run Chromium (Android) or WebKit (iPad); worker-tablet-journey repeats the registration check on the device projects.");
+  await page.goto("/worker/login");
+  const build = await expectServiceWorkerForServedBuild(page);
+  // The versioned URL keeps the no-store rule next.config.ts sets for /sw.js.
+  const script = await page.request.get(`/sw.js?build=${encodeURIComponent(build)}`);
+  expect(script.ok()).toBe(true);
+  expect(script.headers()["cache-control"]).toContain("no-store");
+  // That install cached every offline worker page from this same build.
+  for (const path of ["/worker", "/worker/login", "/worker/offline"]) {
+    await expect.poll(() => page.evaluate(async (shellPath) => {
+      const cached = await caches.match(shellPath);
+      if (!cached) return null;
+      return (await cached.text()).match(/<meta[^>]*name="herdly-build"[^>]*content="([^"]+)"/)?.[1] ?? null;
+    }, path), { timeout: 20_000 }).toBe(build);
+  }
+});
+
 test("fresh worker is Telugu-first and the offline route owns one primary landmark", async ({ page }, testInfo) => {
   await page.goto("/worker/login");
   await expect(page.locator("html")).toHaveAttribute("lang", "te");

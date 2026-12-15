@@ -2,133 +2,42 @@
  * ADVERSARIAL AUDIT — service-worker update safety. public/sw.js is a static file
  * with zero build-time checking: a regression here wedges every field tablet at
  * once. Source-substring pins once guarded these invariants and a one-parenthesis
- * rewrite of the activate handler slipped past them — so this suite now EXECUTES the
- * worker against stubbed browser APIs and asserts the observable behavior: H1 the
- * shell is network-first with a bounded wait — a constant cache name can never pin a
- * tablet to its install-time build, and a wedged connection falls back to the cached
- * shell instead of blanking it; H1 a failed precache fails the install, never
- * activates a worker with no cached shell; W7 activate deletes obsolete caches
- * while retaining legacy immutable assets for open pre-locking documents;
- * name and claims open clients (the exact step the paren regression broke); W7
- * client-navigation RSC requests (?_rsc=…) are never intercepted; — /api stays
- * network-only: no cache read, no cache write.
+ * rewrite of the activate handler slipped past them — so this suite EXECUTES the
+ * worker against stubbed browser APIs (src/test/service-worker-host.ts) and asserts
+ * the observable behavior.
+ *
+ * How a deployment reaches a tablet (duties-12): sw.js's bytes do not change between
+ * builds, and the browser installs a new worker only for a new script URL or new
+ * bytes. With one constant script URL every cached page outside the one being
+ * navigated stayed at its install-time build, whatever the cache name. The worker
+ * shell therefore registers /sw.js?build=<build id>: each deployment's first page
+ * installs a new worker, and install re-caches every shell. As a second safeguard,
+ * a navigation answered live by another deployment's /worker page refreshes the
+ * other /worker pages. These suites model a deployment in exactly those two ways,
+ * never as a free `install` event on the running worker.
+ *
+ * Invariants: H1 the shell is network-first with a bounded wait, and a wedged
+ * connection falls back to the cached shell instead of blanking it; H1 a failed
+ * precache fails the install, never activating a worker with no cached shell; W7
+ * activate deletes obsolete caches while retaining legacy immutable assets for open
+ * pre-locking documents, and claims open clients (the exact step the paren
+ * regression broke); W7 client-navigation RSC requests (?_rsc=…) are never
+ * intercepted; /api stays network-only: no cache read, no cache write.
  */
-
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-const SW_SOURCE = readFileSync(join(import.meta.dirname, "..", "..", "..", "public", "sw.js"), "utf8");
-const ORIGIN = "https://tablet.local";
-
-type Listener = (event: Record<string, unknown>) => void;
-
-function makeResponse(body = "<html></html>", ok = true): Response {
-  return new Response(body, { status: ok ? 200 : 500 });
-}
-
-function cacheKey(input: string | URL | { url?: string }): string {
-  const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url ?? String(input);
-  return new URL(url, ORIGIN).toString();
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((accept) => { resolve = accept; });
-  return { promise, resolve };
-}
-
-/** One loaded service-worker instance with instrumented browser APIs. */
-function loadWorker(overrides: {
-  fetchImpl?: typeof fetch;
-  setTimeoutFn?: typeof setTimeout;
-  afterCacheAddAll?: (urls: string[]) => Promise<void>;
-  cacheStore?: Map<string, Map<string, Response>>;
-  locks?: { request: (name: string, work: () => Promise<unknown>) => Promise<unknown> } | null;
-} = {}) {
-  const listeners = new Map<string, Listener>();
-  const state = {
-    skipWaiting: 0,
-    claims: 0,
-    deletedCaches: [] as string[],
-    fetchCalls: [] as string[],
-  };
-  // cache name → url → Response
-  const cacheStore = overrides.cacheStore ?? new Map<string, Map<string, Response>>();
-
-  const cachesStub = {
-    open: async (name: string) => {
-      if (!cacheStore.has(name)) cacheStore.set(name, new Map());
-      const bucket = cacheStore.get(name)!;
-      return {
-        addAll: async (urls: string[]) => {
-          for (const url of urls) {
-            const response = await fetchStub(url);
-            if (!response.ok) throw new TypeError(` precache failed: ${url}`);
-            bucket.set(cacheKey(url), response.clone());
-          }
-          await overrides.afterCacheAddAll?.(urls);
-        },
-        match: async (url: string | URL | { url?: string }) => bucket.get(cacheKey(url))?.clone(),
-        put: async (request: string | URL | { url?: string }, response: Response) => {
-          bucket.set(cacheKey(request), response.clone());
-        },
-        keys: async () => [...bucket.keys()].map((url) => ({ url })),
-        delete: async (request: string | URL | { url?: string }) => bucket.delete(cacheKey(request)),
-      };
-    },
-    keys: async () => [...cacheStore.keys()],
-    delete: async (name: string) => {
-      state.deletedCaches.push(name);
-      return cacheStore.delete(name);
-    },
-    match: async (request: string | URL | { url?: string }) => {
-      const url = cacheKey(request);
-      for (const bucket of cacheStore.values()) {
-        const hit = bucket.get(url);
-        if (hit) return hit.clone();
-      }
-      return undefined;
-    },
-  };
-
-  const selfStub = {
-    addEventListener: (type: string, listener: Listener) => listeners.set(type, listener),
-    skipWaiting: () => {
-      state.skipWaiting += 1;
-    },
-    clients: { claim: () => {
-      state.claims += 1;
-      return Promise.resolve();
-    } },
-    location: { origin: ORIGIN },
-    navigator: { locks: overrides.locks === null ? undefined : overrides.locks ?? {
-      request: async (_name: string, work: () => Promise<unknown>) => work(),
-    } },
-  };
-
-  const fetchStub: typeof fetch = ((input: RequestInfo | URL) => {
-    const url = typeof input === "string" ? input : (input as { url?: string }).url ?? String(input);
-    state.fetchCalls.push(url);
-    return overrides.fetchImpl ? overrides.fetchImpl(input) : Promise.resolve(makeResponse());
-  }) as typeof fetch;
-
-  // Shadow self/caches/fetch/setTimeout; everything else (Promise, URL,
-  // Response…) resolves to the real globals, exactly like a real worker.
-  const run = new Function("self", "caches", "fetch", "setTimeout", SW_SOURCE);
-  run(selfStub, cachesStub, fetchStub, overrides.setTimeoutFn ?? setTimeout);
-
-  const fire = (type: string, event: Record<string, unknown> = {}) => {
-    const listener = listeners.get(type);
-    if (listener === undefined) throw new Error(`no ${type} listener registered`);
-    let waitUntilPromise: Promise<unknown> | undefined;
-    listener({ ...event, waitUntil: (p: Promise<unknown>) => (waitUntilPromise = p) });
-    return waitUntilPromise as Promise<unknown>;
-  };
-
-  return { fire, state, cacheStore };
-}
+import {
+  cacheKey,
+  createServiceWorkerHost,
+  deferred,
+  deploymentServer,
+  loadWorker,
+  makeResponse,
+  ORIGIN,
+  pageBuild,
+  SW_SOURCE,
+} from "@/test/service-worker-host";
 
 describe("service worker update safety (executed)", () => {
   it("versions its cache name so an update can retire stale entries", () => {
@@ -232,7 +141,7 @@ describe("service worker update safety (executed)", () => {
 
   it("retains only the current and previous shell asset generations", async () => {
     let generation = 1;
-    const worker = loadWorker({
+    const host = createServiceWorkerHost({
       fetchImpl: (async (input) => {
         const path = String(input);
         return makeResponse(path.startsWith("/worker")
@@ -241,13 +150,15 @@ describe("service worker update safety (executed)", () => {
       }) as typeof fetch,
     });
 
-    await worker.fire("install");
+    // Each deployment reaches the tablet as its own script URL (duties-12).
+    await host.register("/sw.js?build=1");
     generation = 2;
-    await worker.fire("install");
+    await host.register("/sw.js?build=2");
     generation = 3;
-    await worker.fire("install");
+    await host.register("/sw.js?build=3");
+    expect(host.installs).toHaveLength(3);
 
-    const cached = worker.cacheStore.get("herdly-worker-v4")!;
+    const cached = host.cacheStore.get("herdly-worker-v4")!;
     expect(cached.has(`${ORIGIN}/_next/static/build-1.js`)).toBe(false);
     expect(cached.has(`${ORIGIN}/_next/static/build-2.js`)).toBe(true);
     expect(cached.has(`${ORIGIN}/_next/static/build-3.js`)).toBe(true);
@@ -369,8 +280,15 @@ describe("service worker update safety (executed)", () => {
       return result;
     }} : null;
     const shell = (build: string) => makeResponse(`<meta name="herdly-build" content="${build}"><script src="/_next/static/${build}.js"></script>`);
-    const active = loadWorker({cacheStore, locks, fetchImpl: (async () => shell("old")) as typeof fetch});
+    // One server, redeployed while the old worker still answers a navigation:
+    // that answer left the server before the deployment (old), but anything
+    // the old worker fetches afterwards (duties-12 refreshes the other pages
+    // of a live answer) reaches the new build.
+    let serverBuild = "old";
+    const active = loadWorker({cacheStore, locks, fetchImpl: (async (input) => shell(
+      cacheKey(input as string | { url?: string }) === `${ORIGIN}/worker/login` ? "old" : serverBuild)) as typeof fetch});
     await active.fire("install");
+    serverBuild = "new";
     const candidate = loadWorker({
       cacheStore, locks, fetchImpl: (async () => shell("new")) as typeof fetch,
       afterCacheAddAll: async () => { staged.resolve(); await release.promise; },
@@ -584,7 +502,7 @@ describe("lazy assets survive same-build navigation", () => {
   it("retains locale/fonts across repeated document reloads and rotates only real builds", async () => {
     let build = "one";
     let offline = false;
-    const worker = loadWorker({ fetchImpl: (async (input) => {
+    const host = createServiceWorkerHost({ fetchImpl: (async (input) => {
       if (offline) throw new TypeError("network unavailable");
       const path = new URL(typeof input === "string" ? input : (input as Request).url, ORIGIN).pathname;
       return makeResponse(path.startsWith("/worker")
@@ -592,14 +510,11 @@ describe("lazy assets survive same-build navigation", () => {
         : "asset bytes");
     }) as typeof fetch });
     const read = async (path: string) => {
-      let response!: Promise<Response>;
-      const retained = worker.fire("fetch", { request: { method: "GET", url: `${ORIGIN}${path}` },
-        respondWith: (value: Promise<Response>) => { response = value; } });
-      const result = await response;
-      await retained;
+      const result = await (path.startsWith("/worker") ? host.navigate(path) : host.request(path));
+      await host.idle();
       return result;
     };
-    await worker.fire("install");
+    await host.register("/sw.js?build=one");
     await Promise.all([read("/_next/static/telugu-one.js"), read("/_next/static/telugu-font-one.woff2")]);
     // A route can expose a different HTML asset list within the same build;
     // neither a route visit nor repeated reload is a deployment boundary.
@@ -609,13 +524,15 @@ describe("lazy assets survive same-build navigation", () => {
     expect(await (await read("/_next/static/telugu-font-one.woff2")).text()).toBe("asset bytes");
     expect((await read("/worker/login")).ok).toBe(true);
     offline = false;
+    // Each deployment's first page registers its own script URL (duties-12).
     build = "two";
-    await worker.fire("install");
-    expect(worker.cacheStore.get("herdly-worker-v4")!.has(`${ORIGIN}/_next/static/telugu-one.js`)).toBe(true);
+    await host.register("/sw.js?build=two");
+    expect(host.cacheStore.get("herdly-worker-v4")!.has(`${ORIGIN}/_next/static/telugu-one.js`)).toBe(true);
     build = "three";
-    await worker.fire("install");
-    expect(worker.cacheStore.get("herdly-worker-v4")!.has(`${ORIGIN}/_next/static/telugu-one.js`)).toBe(false);
-    expect(worker.cacheStore.get("herdly-worker-v4")!.has(`${ORIGIN}/_next/static/two-login.js`)).toBe(true);
+    await host.register("/sw.js?build=three");
+    expect(host.installs).toHaveLength(3);
+    expect(host.cacheStore.get("herdly-worker-v4")!.has(`${ORIGIN}/_next/static/telugu-one.js`)).toBe(false);
+    expect(host.cacheStore.get("herdly-worker-v4")!.has(`${ORIGIN}/_next/static/two-login.js`)).toBe(true);
   });
 });
 
@@ -632,4 +549,248 @@ it("warms initial pre-control lazy assets and rejects non-static message URLs", 
   expect(worker.state.fetchCalls).not.toContain("https://foreign.test/_next/static/foreign.js");
   const state = await cached.get(`${ORIGIN}/__herdly_worker_asset_state_v1__`)!.clone().json();
   expect(state.current).toEqual(expect.arrayContaining([`${ORIGIN}/_next/static/te.js`, `${ORIGIN}/_next/static/font.woff2`]));
+});
+
+describe("deployments reach every offline worker page (duties-12)", () => {
+  const WORKER_PAGES = ["/worker", "/worker/login", "/worker/offline"];
+  const pathOf = (input: RequestInfo | URL) => new URL(cacheKey(input as string | URL | { url?: string })).pathname;
+  const pageText = (build: string, path: string) =>
+    `<meta name="herdly-build" content="${build}"><script src="/_next/static/${build}-${path.split("/").at(-1)}.js"></script>`;
+  /** What a cold offline open of a worker page gets: the build it names, and
+   * whether its own route chunk and the Telugu catalog of that build load. */
+  async function openOffline(host: ReturnType<typeof createServiceWorkerHost>, path: string) {
+    const build = pageBuild(await (await host.navigate(path)).text());
+    const loads = (chunk: string) => host.request(`/_next/static/${chunk}.js`).then((response) => response.ok, () => false);
+    return { build, routeChunk: await loads(`${build}-${path.split("/").at(-1)}`), telugu: await loads(`te-${build}`) };
+  }
+
+  it("installs a new worker only for a new script URL, and that install re-caches every worker page", async () => {
+    const server = deploymentServer("one");
+    const host = createServiceWorkerHost({ fetchImpl: server.fetch });
+    await host.register("/sw.js?build=one");
+    server.deploy("two");
+    // A page still running build one registers its URL again. The browser
+    // finds the same URL with the same bytes and installs nothing: before
+    // duties-12 every deployment looked like this.
+    await host.register("/sw.js?build=one");
+    expect(host.installs).toEqual([`${ORIGIN}/sw.js?build=one`]);
+    expect(pageBuild(await host.cachedText("/worker/login"))).toBe("one");
+    // The new deployment's first page registers its own URL.
+    await host.register("/sw.js?build=two");
+    expect(host.installs).toEqual([`${ORIGIN}/sw.js?build=one`, `${ORIGIN}/sw.js?build=two`]);
+    for (const path of WORKER_PAGES) expect(pageBuild(await host.cachedText(path))).toBe("two");
+    server.setOnline(false);
+    for (const path of WORKER_PAGES) {
+      expect(await openOffline(host, path)).toMatchObject({ build: "two", routeChunk: true });
+    }
+    // At the bare /sw.js URL of before duties-12, only an edit to sw.js itself
+    // (new bytes) ever reinstalled the worker.
+    let edited = false;
+    const bareUrl = createServiceWorkerHost({
+      fetchImpl: deploymentServer("one").fetch,
+      scriptSource: () => (edited ? `${SW_SOURCE}\n// edited` : SW_SOURCE),
+    });
+    await bareUrl.register("/sw.js");
+    await bareUrl.register("/sw.js");
+    edited = true;
+    await bareUrl.register("/sw.js");
+    expect(bareUrl.installs).toEqual([`${ORIGIN}/sw.js`, `${ORIGIN}/sw.js`]);
+  });
+
+  it("a page answered live by a new build brings the other worker pages to that build (safeguard)", async () => {
+    const server = deploymentServer("one");
+    const host = createServiceWorkerHost({ fetchImpl: server.fetch });
+    await host.register("/sw.js?build=one");
+    server.deploy("two");
+    // The board opens with signal. Its page runs build two but has not
+    // registered build two's worker (or that registration failed).
+    expect(pageBuild(await (await host.navigate("/worker")).text())).toBe("two");
+    await host.idle();
+    expect(host.installs).toHaveLength(1);
+    for (const path of WORKER_PAGES) expect(pageBuild(await host.cachedText(path))).toBe("two");
+    server.setOnline(false);
+    for (const path of ["/worker/login", "/worker/offline"]) {
+      expect(await openOffline(host, path)).toMatchObject({ build: "two", routeChunk: true });
+    }
+  });
+
+  it("keeps each offline page's Telugu catalog through deployments that change it (safeguard alone)", async () => {
+    const server = deploymentServer("one");
+    const host = createServiceWorkerHost({ fetchImpl: server.fetch });
+    await host.register("/sw.js?build=one");
+    // The Telugu-first worker surface loads its catalog lazily.
+    await host.request("/_next/static/te-one.js");
+    await host.idle();
+    for (const build of ["two", "three"]) {
+      server.deploy(build);
+      await host.navigate("/worker");
+      await host.idle();
+      await host.request(`/_next/static/te-${build}.js`);
+      await host.idle();
+    }
+    server.setOnline(false);
+    // Before duties-12, /worker/login and /worker/offline stayed at build one
+    // while te-one was pruned after two deployments: 'Language could not load'.
+    for (const path of WORKER_PAGES) {
+      expect(await openOffline(host, path)).toEqual({ build: "three", routeChunk: true, telugu: true });
+    }
+  });
+
+  it("a late answer no page saw refreshes only its own page; the others keep their build and Telugu catalog", async () => {
+    const server = deploymentServer("one");
+    let hold: Promise<void> | null = null;
+    let release = () => {};
+    const host = createServiceWorkerHost({
+      fetchImpl: (async (input) => {
+        if (hold !== null && pathOf(input) === "/worker") await hold;
+        return server.fetch(input);
+      }) as typeof fetch,
+      // The tablet's bounded wait for the network runs out at once.
+      setTimeoutFn: ((callback: () => void) => { callback(); return 0; }) as unknown as typeof setTimeout,
+    });
+    await host.register("/sw.js?build=one");
+    await host.request("/_next/static/te-one.js");
+    await host.idle();
+    server.deploy("two");
+    hold = new Promise<void>((resolve) => { release = resolve; });
+    // A slow link loses the race: the tablet opens its cached build-one board,
+    // so no page fetches build two's Telugu catalog.
+    expect(pageBuild(await (await host.navigate("/worker")).text())).toBe("one");
+    release();
+    await host.idle();
+    // The late answer still refreshes /worker itself, as before duties-12 ...
+    expect(pageBuild(await host.cachedText("/worker"))).toBe("two");
+    // ... but the other pages stay complete at build one, Telugu included.
+    server.setOnline(false);
+    for (const path of ["/worker/login", "/worker/offline"]) {
+      expect(await openOffline(host, path)).toEqual({ build: "one", routeChunk: true, telugu: true });
+    }
+  });
+
+  it("fetches no other page for a same-build navigation, or for pages already at the answered build", async () => {
+    const server = deploymentServer("one");
+    const host = createServiceWorkerHost({ fetchImpl: server.fetch });
+    await host.register("/sw.js?build=one");
+    const pageRequests = () => server.requests.filter((path) => path.startsWith("/worker"));
+    server.requests.length = 0;
+    await host.navigate("/worker/login");
+    await host.idle();
+    expect(pageRequests()).toEqual(["/worker/login"]);
+    server.deploy("two");
+    // The manifest is cached like a page, but it never refreshes the pages.
+    await host.request("/manifest.webmanifest");
+    await host.idle();
+    expect(pageRequests()).toEqual(["/worker/login"]);
+    await host.navigate("/worker");
+    await host.idle();
+    expect(pageRequests()).toEqual(["/worker/login", "/worker", "/worker/login", "/worker/offline"]);
+    server.requests.length = 0;
+    await host.navigate("/worker/offline");
+    await host.idle();
+    expect(pageRequests()).toEqual(["/worker/offline"]);
+  });
+
+  it("keeps a worker page's previous complete copy when the network cannot refresh it completely", async () => {
+    const server = deploymentServer("one");
+    let failing = false;
+    const host = createServiceWorkerHost({
+      fetchImpl: (async (input) => failing && pathOf(input) === "/_next/static/two-offline.js"
+        ? new Response("upstream unavailable", { status: 503 }) : server.fetch(input)) as typeof fetch,
+    });
+    await host.register("/sw.js?build=one");
+    server.deploy("two");
+    failing = true;
+    await host.navigate("/worker");
+    await host.idle();
+    expect(pageBuild(await host.cachedText("/worker"))).toBe("two");
+    expect(pageBuild(await host.cachedText("/worker/login"))).toBe("two");
+    expect(pageBuild(await host.cachedText("/worker/offline"))).toBe("one");
+    server.setOnline(false);
+    expect(await openOffline(host, "/worker/offline")).toMatchObject({ build: "one", routeChunk: true });
+  });
+
+  it("leaves a worker page another build answered for the next refresh", async () => {
+    // During a switch, the board is answered by build two while the other
+    // pages already come from build three.
+    let builds: Record<string, string> = { "/worker": "one", "/worker/login": "one", "/worker/offline": "one" };
+    const host = createServiceWorkerHost({ fetchImpl: (async (input) => {
+      const path = pathOf(input);
+      return makeResponse(path in builds ? pageText(builds[path], path) : `chunk ${path}`);
+    }) as typeof fetch });
+    await host.register("/sw.js?build=one");
+    builds = { "/worker": "two", "/worker/login": "three", "/worker/offline": "three" };
+    await host.navigate("/worker");
+    await host.idle();
+    expect(pageBuild(await host.cachedText("/worker"))).toBe("two");
+    expect(pageBuild(await host.cachedText("/worker/login"))).toBe("one");
+    expect(pageBuild(await host.cachedText("/worker/offline"))).toBe("one");
+    builds = { "/worker": "three", "/worker/login": "three", "/worker/offline": "three" };
+    await host.navigate("/worker");
+    await host.idle();
+    for (const path of WORKER_PAGES) expect(pageBuild(await host.cachedText(path))).toBe("three");
+  });
+
+  it("a reinstall replaces only Cache Storage: never the outbox (IndexedDB) or the tablet's web storage", async () => {
+    // IndexedDB holds the outbox; web storage holds the pending sign-out, the
+    // pinned farm, the saved names and the offline shift. They belong to the
+    // pages: record any touch, by bare name or through self.
+    const touched: string[] = [];
+    const trap = (name: string) => new Proxy({}, {
+      get: (_target, property) => { touched.push(`${name}.${String(property)}`); return undefined; },
+    });
+    const globals = { indexedDB: trap("indexedDB"), localStorage: trap("localStorage"), sessionStorage: trap("sessionStorage") };
+    const server = deploymentServer("one");
+    const host = createServiceWorkerHost({ fetchImpl: server.fetch, globals });
+    await host.register("/sw.js?build=one");
+    await host.request("/_next/static/te-one.js");
+    server.deploy("two");
+    await host.navigate("/worker");
+    await host.idle();
+    await host.register("/sw.js?build=two");
+    (await host.container.ready).active?.postMessage({
+      type: "CACHE_RUNTIME_ASSETS", assets: ["/_next/static/te-two.js"],
+    });
+    await host.idle();
+    server.setOnline(false);
+    await host.navigate("/worker/offline");
+    await host.request("/_next/static/te-two.js");
+    await host.idle();
+    expect(host.installs).toHaveLength(2);
+    expect(touched).toEqual([]);
+    expect([...host.cacheStore.keys()]).toEqual(["herdly-worker-v4"]);
+  });
+
+  it("an older answer still in flight never pulls newer pages back, and the next new page mends the one it replaced", async () => {
+    const server = deploymentServer("one");
+    let holdLogin = false;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const host = createServiceWorkerHost({ fetchImpl: (async (input) => {
+      const path = pathOf(input);
+      if (holdLogin && path === "/worker/login") {
+        holdLogin = false;
+        const answer = await server.fetch(input); // build one answers ...
+        await held; // ... but its bytes arrive after the deployment
+        return answer;
+      }
+      // The browser's HTTP cache still holds build one's immutable chunks.
+      if (path.startsWith("/_next/static/one-")) return makeResponse(`chunk ${path}`);
+      return server.fetch(input);
+    }) as typeof fetch });
+    await host.register("/sw.js?build=one");
+    holdLogin = true;
+    const inFlight = host.navigate("/worker/login");
+    server.deploy("two");
+    await host.register("/sw.js?build=two");
+    release();
+    expect(pageBuild(await (await inFlight).text())).toBe("one");
+    await host.idle();
+    // The old answer replaces only its own page (as before duties-12).
+    expect(pageBuild(await host.cachedText("/worker/login"))).toBe("one");
+    expect(pageBuild(await host.cachedText("/worker"))).toBe("two");
+    expect(pageBuild(await host.cachedText("/worker/offline"))).toBe("two");
+    await host.navigate("/worker");
+    await host.idle();
+    for (const path of WORKER_PAGES) expect(pageBuild(await host.cachedText(path))).toBe("two");
+  });
 });
