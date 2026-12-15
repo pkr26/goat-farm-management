@@ -105,7 +105,26 @@ function confidenceLabel(
   return `${t("screening.detail.confidence")} ${Math.round(numeric * 100)}%`;
 }
 
+/** Photo screening needs the server's screening pipeline (ui-bug-09): with
+ *  GOATFARM_SCREENING_ENABLED off every screening call answers 503, so a
+ *  direct visit says the feature is not set up here instead of mounting a
+ *  queue, a scoreboard, Disease check and Export dataset that can only fail.
+ *  The capability comes from the same permissions answer the gate waited
+ *  for, so no screening request is sent before it is known. */
 function ScreeningPageContent({ perms }: { perms: PermissionsState }) {
+  const t = useT();
+  if (!perms.capabilities.screening) {
+    return (
+      <div className="space-y-6" data-testid="screening-not-available">
+        <PageHeader title={t("screening.title")} />
+        <EmptyState icon={Camera} title={t("screening.notAvailable")} />
+      </div>
+    );
+  }
+  return <ScreeningQueue perms={perms} />;
+}
+
+function ScreeningQueue({ perms }: { perms: PermissionsState }) {
   const t = useT();
   const queryClient = useQueryClient();
   const [reviewNotes, setReviewNotes] = useState<Record<number, string>>({});

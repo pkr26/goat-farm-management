@@ -17,7 +17,7 @@ import yaml
 from app.db import get_sessionmaker
 from app.models import FarmMembership
 
-from .conftest import OWNER_PW, login, owner_with_farm, provisioned_worker_login
+from .conftest import owner_with_farm, provisioned_worker_login, register
 from .type_helpers import Headers, JsonObject, json_int, json_object, json_objects, json_string
 
 REPO = Path(__file__).resolve().parents[2]
@@ -55,39 +55,55 @@ async def _pin_worker(client: httpx.AsyncClient, owner: Headers, email: str) -> 
     return json_object(created.json())
 
 
-@pytest.mark.parametrize("target", ["eligible-worker", "owning-identity"])
+async def _seed_membership(
+    client: httpx.AsyncClient, owner: Headers, account: Headers, role_name: str
+) -> int:
+    """Seed an operational membership for an identity this farm did not create
+    (the HTTP layer has no route that attaches an existing account)."""
+    me = await client.get("/api/auth/me", headers=account)
+    assert me.status_code == 200, me.text
+    operational_role = await client.post(
+        "/api/team/roles",
+        json={"name": role_name, "permissions": ["tasks.view"]},
+        headers=owner,
+    )
+    assert operational_role.status_code == 201, operational_role.text
+    async with get_sessionmaker()() as db:
+        membership = FarmMembership(
+            farm_id=int(owner["X-Farm-Id"]),
+            user_id=json_int(json_object(me.json())["id"]),
+            role_id=json_int(json_object(operational_role.json())["id"]),
+            is_active=True,
+            account_provisioned_by_farm=False,
+        )
+        db.add(membership)
+        await db.commit()
+        return membership.id
+
+
+@pytest.mark.parametrize("target", ["eligible-worker", "imported-member"])
 async def test_pin_reset_response_matches_live_roster_credential_eligibility(
     client: httpx.AsyncClient, target: str
 ) -> None:
     email = f"pin-evidence-{target}@farm.in"
     owner = await owner_with_farm(client, email=email)
+    member: Headers | None = None
     if target == "eligible-worker":
         selected = await _pin_worker(client, owner, "eligible-evidence-worker@farm.in")
         expected_capability = True
     else:
-        # Imported/global owners may also have an operational membership.
-        # Seed that valid relationship; its credentials remain self-service.
-        me = await client.get("/api/auth/me", headers=owner)
-        assert me.status_code == 200, me.text
-        operational_role = await client.post(
-            "/api/team/roles",
-            json={"name": "Synthetic owner operations", "permissions": ["tasks.view"]},
-            headers=owner,
+        # security-01: an identity this farm did not create keeps its own
+        # credentials (self-service password recovery), yet this farm may
+        # still give its membership a tablet PIN. The rotation then ends only
+        # that membership's tablet sessions: the member's own sign-in and the
+        # owner's session both survive.
+        member_email = "imported-evidence-member@farm.in"
+        member = await register(client, member_email)
+        membership_id = await _seed_membership(
+            client, owner, member, "Synthetic imported operations"
         )
-        assert operational_role.status_code == 201, operational_role.text
-        async with get_sessionmaker()() as db:
-            db.add(
-                FarmMembership(
-                    farm_id=int(owner["X-Farm-Id"]),
-                    user_id=json_int(json_object(me.json())["id"]),
-                    role_id=json_int(json_object(operational_role.json())["id"]),
-                    is_active=True,
-                    account_provisioned_by_farm=False,
-                )
-            )
-            await db.commit()
         selected = next(
-            item for item in await _memberships(client, owner) if item["email"] == email
+            item for item in await _memberships(client, owner) if item["id"] == membership_id
         )
         expected_capability = False
     membership_id = json_int(selected["id"])
@@ -104,13 +120,9 @@ async def test_pin_reset_response_matches_live_roster_credential_eligibility(
     assert immediate["pin_set"] is True
     assert immediate["can_reset_password"] is expected_capability
     assert immediate["reset_password_block_reason"] == before["reset_password_block_reason"]
-    if target == "owning-identity":
-        # Setting this owner's PIN revokes its captured access generation.
-        # Fetch with a fresh password login instead of weakening that fence.
-        revoked = await client.get("/api/auth/me", headers=owner)
-        assert revoked.status_code == 401, revoked.text
-        fresh = await login(client, email, OWNER_PW)
-        owner = {**fresh, "X-Farm-Id": owner["X-Farm-Id"]}
+    if member is not None:
+        assert (await client.get("/api/auth/me", headers=member)).status_code == 200
+    # The acting owner is never the target, so its session is never revoked.
     after = next(item for item in await _memberships(client, owner) if item["id"] == membership_id)
     for field in ("can_reset_password", "reset_password_block_reason", "pin_set"):
         assert immediate[field] == after[field], field
@@ -119,6 +131,34 @@ async def test_pin_reset_response_matches_live_roster_credential_eligibility(
     else:
         assert isinstance(immediate["reset_password_block_reason"], str)
         assert immediate["reset_password_block_reason"]
+
+
+async def test_pin_reset_refuses_the_owning_identity_and_keeps_its_session(
+    client: httpx.AsyncClient,
+) -> None:
+    """security-01 re-baseline of the former 'owning-identity' case: setting
+    the owner's own PIN once revoked the owner's every session for a PIN that
+    sign-in always refused. It is now a 400 that changes nothing."""
+    email = "pin-evidence-owning-identity@farm.in"
+    owner = await owner_with_farm(client, email=email)
+    membership_id = await _seed_membership(client, owner, owner, "Synthetic owner operations")
+    before = next(item for item in await _memberships(client, owner) if item["id"] == membership_id)
+    assert before["can_reset_password"] is False
+    assert before["pin_set"] is False
+    response = await client.post(
+        f"/api/team/workers/{membership_id}/reset-pin",
+        json={"pin": "998877"},
+        headers={**owner, "Idempotency-Key": "pin-evidence-owning-identity"},
+    )
+    assert response.status_code == 400, response.text
+    assert json_object(response.json())["detail"] == "Farm owners cannot sign in with a tablet PIN."
+    after = next(item for item in await _memberships(client, owner) if item["id"] == membership_id)
+    assert after == before
+    assert (await client.get("/api/auth/me", headers=owner)).status_code == 200
+    assert (
+        json_string(json_object((await client.get("/api/auth/me", headers=owner)).json())["email"])
+        == email
+    )
 
 
 async def test_delegated_team_manager_cannot_reset_pin_or_change_owner_capability(

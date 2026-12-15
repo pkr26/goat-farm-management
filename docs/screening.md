@@ -20,22 +20,57 @@ to specialist and cross-check calls. Results are review flags for the veterinary
   `GOATFARM_SCREENING_IMAGE_MAX_EDGE_PX`). Before any provider call, it durably stores
   that derivative and permanently deletes every version/delete marker of the raw upload.
   A failed raw deletion stops provider disclosure and retries from the sanitized
-  derivative. That eager delete does not mark the raw key clean: the original presigned
-  form can recreate it until expiry. Every upload therefore retains an indexed cleanup
-  obligation due at the exact form expiry plus one hour of clock/final-write slack. The
-  API's minute-scale maintenance saga claims finite `FOR UPDATE SKIP LOCKED` pages,
-  permanently re-purges and verifies the key, then acknowledges it in a separate
-  transaction. A crash after object success safely repeats the idempotent purge; capped
-  backoff continues independently of the model retry ceiling. This also covers uploads
-  that stop as abandoned, invalid, oversized, duplicate, or attempt-exhausted. Provider
-  APIs receive only the sanitized derivative. All retained derivatives/crops are covered
-  by the [runtime retention sweep](data-retention.md). The worker skips byte-identical
-  duplicates and runs the gate model. Everything is farm-scoped and per-image committed,
-  so one bad photo never blocks the batch. Claims commit durably under `FOR UPDATE SKIP
-  LOCKED` (two workers can never double-screen a photo), and PENDING rows whose forms
-  expire are swept in bounded batches so an abandoned walkthrough cannot occupy the
-  queue forever. Its heartbeat health check turns a live-but-failing worker unhealthy
-  after `GOATFARM_SCREENING_WORKER_HEALTH_MAX_AGE_SECONDS`.
+  derivative. Provider APIs receive only the sanitized derivative. The worker then runs
+  the gate model. An identical copy of a photo (uploaded again, or sent twice by the
+  walkthrough's retry after a lost response) is never screened twice. It ends Skipped
+  with a reason saying what the farm's first copy is doing: "already screened",
+  "currently being screened", or "waiting to be screened" (held by the farm's budget, or
+  part-way through and retrying). The first copy keeps its place, its results and any
+  flag. A new copy takes over, and is screened itself, only when the first was skipped,
+  ran out of attempts, or failed before any provider call. Everything is farm-scoped and
+  per-image committed, so one bad photo never blocks the batch. Claims commit durably
+  under `FOR UPDATE SKIP LOCKED` (two workers can never double-screen a photo). A cycle
+  that claimed its full `GOATFARM_SCREENING_MAX_IMAGES_PER_CYCLE` runs the next cycle
+  after a one-second pause instead of the poll interval, so a busy walkthrough drains
+  without waiting five minutes between batches. Its heartbeat health check turns a
+  live-but-failing worker unhealthy after
+  `GOATFARM_SCREENING_WORKER_HEALTH_MAX_AGE_SECONDS`.
+- **Every upload is stored first.** Storing and sanitizing a photo (the steps above)
+  calls no AI provider, so the worker does it for every uploaded photo whatever the
+  farm's [daily call budget](#capture-policy-and-call-budget) and however far behind it
+  is; the budget applies only from the first provider call. Nothing ends an upload by
+  age. Once a direct upload's form has expired (presign expiry plus one hour of
+  clock/final-write slack, 75 minutes by default), the worker still claims the row,
+  after the farm's fresh photos, and asks storage. An upload that is there is screened
+  as usual. Only when storage, asked after that horizon, has no object does the row end
+  SKIPPED "presigned upload never arrived (URL expired)". A photo that did arrive but
+  whose bytes were deleted before the worker stored it (a lifecycle rule or manual
+  delete on the raw prefix) ends SKIPPED "photo was removed from storage before it could
+  be screened; upload it again". After its form expires, an abandoned walkthrough slot
+  therefore costs one more HEAD request and leaves the queue within a few cycles. Before
+  this release (screening-01) a separate sweep marked every upload not yet stored 75
+  minutes after its form was issued as "never arrived", and the raw cleanup deleted its
+  bytes. To list those rows per farm, photo date and pen, so the owner knows which pens
+  to photograph again, run the read-only
+  `backend/scripts/report_screening_never_arrived.sql` (its header says how).
+- **Raw cleanup**: the worker's eager delete does not mark the raw key clean: the
+  original presigned form can recreate it until expiry. Every upload therefore retains
+  an indexed cleanup obligation due at the exact form expiry plus one hour of
+  clock/final-write slack. The API's minute-scale maintenance saga claims finite `FOR
+  UPDATE SKIP LOCKED` pages, permanently re-purges and verifies the key, then
+  acknowledges it in a separate transaction. A crash after object success safely
+  repeats the idempotent purge; capped backoff continues independently of the model
+  retry ceiling. This also covers uploads that stop as abandoned, invalid, oversized,
+  duplicate, or attempt-exhausted. While screening is enabled the saga waits for the
+  worker: an upload not yet stored and sanitized (PENDING, PROCESSING, or ERROR with
+  attempts left) keeps its obligation due but untouched until the worker has stored it,
+  skipped it or run out of attempts. Raw photos, which carry EXIF and GPS data, therefore
+  stay in the bucket until the worker ingests them, longer while it is down; the
+  [evidence retention sweep](data-retention.md) is the ceiling, and it also covers every
+  retained derivative and crop. Any bucket lifecycle rule on the raw prefix must outlast
+  the longest worker outage you expect, or it deletes photos before they are screened.
+  With screening disabled nothing will ingest them, and the saga purges as soon as the
+  obligation is due, as before.
 - **Providers**: `GOATFARM_SCREENING_PROVIDER=anthropic` (Messages API) or
   `openai_compatible` (GLM / GPT / any OpenAI-shaped endpoint). Both answer the
   identical prompt + JSON contract (`app/services/screening/gate.py`).
@@ -45,7 +80,11 @@ to specialist and cross-check calls. Results are review flags for the veterinary
   flags for a vet check, not diagnoses.
 - **Off by default** (`GOATFARM_SCREENING_ENABLED=false` boots everything as
   configured); enabling with incomplete S3/provider credentials fails startup. All
-  settings: [backend/.env.example](../backend/.env.example).
+  settings: [backend/.env.example](../backend/.env.example). With it off the app hides
+  the Photo screening menu item, the owner console's screening-flags column and the
+  screening SMS alert class, and a direct visit to `/screening` says the feature is not
+  set up on this server (`capabilities.screening` in `GET /api/auth/permissions`,
+  ui-bug-09).
 
 The three audit tables (`screening_images`, `screening_runs`, `screening_findings`)
 record provider, model, prompt version and confidence per call — the corpus later
@@ -137,9 +176,35 @@ pregnancy and delivery pens as well as periodic broader reviews. Use the provide
 scoreboard to compare flag rate, cross-check agreement and veterinary outcomes on the
 farm's own data before changing the provider rotation.
 
-`GOATFARM_SCREENING_DAILY_CALL_BUDGET_PER_FARM` caps the day's provider calls. When a
-farm reaches that budget, remaining PENDING photos wait until the next day. Crop
-detection, gate, specialist and cross-check calls all contribute to that workload.
+`GOATFARM_SCREENING_DAILY_CALL_BUDGET_PER_FARM` (default 400) caps each farm's provider
+calls per farm-local day. It is a durable reservation made before every outbound
+provider attempt, including the one transport retry of a failed request, and it resets
+at the farm's local midnight (00:00 IST for a farm in India), not at UTC midnight.
+Photos are always stored and sanitized first (see [Every upload is stored
+first](#registration-and-processing)); the budget only stops provider calls. When a
+farm has reserved its whole budget:
+
+- A photo with no screening result yet shows **Pending** and waits until the farm's
+  next local midnight, then is screened from its stored derivative. The wait uses none
+  of its five attempts.
+- A photo already part-way through (for example the whole-photo check done but a goat's
+  crop not yet) keeps what was recorded, shows **Error** "Daily screening call budget
+  reached; unfinished screening waits for the next local day", and resumes through the
+  hourly retry once the farm has budget again, also without losing an attempt.
+- Uploading the same photo again while it waits neither loses it nor gets it screened
+  sooner. The new copy shows **Skipped** "duplicate: identical bytes are waiting to be
+  screened for this farm", and the first copy is screened as above, with any finding it
+  already holds.
+
+Crop detection, gate, specialist and cross-check calls all count. With crop detection
+on, a healthy photo of a pen of five goats costs about seven calls (one detection, one
+whole-photo safety gate, one gate per goat), so the default 400 covers roughly 57 such
+photos a day. Each goat that is flagged adds one specialist call per kind of body region
+flagged (skin, eye, hoof, udder or general), plus a cross-check when a second provider
+is configured. Size the budget to the farm's walkthroughs: ten pens at ten photos each
+needs about 700 calls on a healthy day. A raised budget (the worker reads it when it
+starts) applies to new photos at once; photos already waiting are screened at the next
+local midnight. Waiting photos count toward the farm's 250 in-flight photos (below).
 
 ## Photo upload walkthrough
 
@@ -159,8 +224,11 @@ loop with **no AWS credentials on any device**:
    enforces the declared JPEG/PNG type, row token, and 25-MiB maximum.
 3. **Finish & process**: `POST /api/screening/batches/{id}/submit` locks the batch; the
    worker's next cycle claims the PENDING rows (an object that has not landed yet is
-   quietly re-checked next cycle, never an error) and every photo runs the full cascade
-   with its bucket recorded.
+   quietly re-checked five minutes later, never an error) and stores and sanitizes every
+   uploaded photo, whatever the farm's remaining budget; every photo then runs the full
+   cascade with its bucket recorded, the same day while the budget lasts. An upload
+   that has still not landed once its form has expired (75 minutes by default) is
+   skipped as "never arrived", after a final storage check.
 4. **Review**: results appear in the review list (filterable by bucket), per-goat crops
    included.
 

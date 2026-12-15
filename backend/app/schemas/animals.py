@@ -183,7 +183,10 @@ class AnimalOut(BaseModel):
     status: AnimalStatusStr
     status_date: date | None
     # The exit narrative + server advisories written with the status change; exposed so the stored
-    # note is retrievable, not write-only.
+    # note is retrievable, not write-only. Null unless the caller holds the exit's permission:
+    # health.view for a death, finance.view for a sale, both for a cull (api._shared.animal_out,
+    # security-06). A new field here fails tests/test_animal_field_classification.py until it is
+    # classified as operational or masked.
     status_notes: str | None
     sale_price: float | None
     # Operational sale fact (like latest_weight_kg); paired with sale_price in

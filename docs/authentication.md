@@ -7,14 +7,36 @@
 Login/register issue an RS256 **access JWT** (30 min, `Authorization: Bearer`, held in
 memory only by the SPA) plus a rotating **refresh JWT** (14 d, httpOnly `SameSite=Lax`
 cookie scoped to `/`; production uses the host-bound `__Host-goatfarm_refresh` name).
+A worker's tablet PIN sign-in gets a refresh session of one shift instead: 12 h
+(`GOATFARM_WORKER_PIN_REFRESH_TTL_SECONDS`, at least 900 s, never above the refresh TTL)
+for the session row, the signed token and the cookie's Max-Age alike, renewed for another
+12 h by each refresh, so an abandoned PIN session dies 12 h after its last use
+(security-07). Data revision `c6e8a0b2d4f7` capped the live PIN sessions issued before
+that at 12 h from the upgrade (the server checks the row's expiry, so older cookies that
+still say 14 days stop working); its downgrade changes nothing.
 Every refresh token is backed by a server-side **session row**: refresh consumes the
 presented token and rotates it, presenting an already-consumed or revoked token is
 treated as theft and revokes the whole token family (with a three-second idempotent
 grace for simultaneous tabs), and logout / password change / owner-initiated worker
 password reset revoke the user's sessions server-side. Farm-membership deactivation is
 tenant-local: it immediately removes that farm's access without logging the same account
-out of unrelated farms. Access JWTs carry a server-checked revocation version, so those
-security events invalidate already-issued bearer tokens as well as refresh sessions. API
+out of unrelated farms. It also ends that farm's tablet sessions for good: it revokes the
+membership's PIN refresh families, so reactivating the worker (say the day after a shed
+tablet was stolen, PIN unchanged) does not sign that tablet back in; the worker enters the
+PIN again on the tablet they use. The account's password sessions, its tablet sessions on
+other farms and its access version are untouched (security-13; the
+`team.worker.status_change` audit event records `revoked_pin_sessions`). Data revision
+`d0e2f4a6b8c1` revoked the PIN sessions of memberships deactivated before that; its
+downgrade changes nothing. A tablet-PIN rotation (`POST /api/team/workers/{id}/reset-pin`,
+owner-only, refused for an inactive membership and for the farm owner) is tenant-local
+the same way unless the farm controls the account: it always revokes that membership's
+PIN refresh families (their bearer tokens fail at once, because every request rechecks
+its family), and it revokes every session and bumps the access version only when this
+farm provisioned the account and it has no other farm, the password-reset rule
+(security-01; the audit event records `revocation_scope` `account` or
+`membership_pin` and `revoked_sessions`). Access JWTs carry a server-checked revocation
+version, so those security events invalidate already-issued bearer tokens as well as
+refresh sessions. API
 responses are marked `Cache-Control: no-store`. Refresh families and retained rotations
 are hard-capped per user/family; old consumed rows can be compacted without weakening
 replay detection because every newly issued token carries its signed family identifier.
@@ -28,7 +50,39 @@ immediately, before their retained rows converge in the background. Tokens requi
 issuer, audience, subject, kind, id, issued-at and expiry claims; configure stable
 `GOATFARM_JWT_ISSUER` and `GOATFARM_JWT_AUDIENCE` values for every environment. `POST
 /api/auth/change-password` gives users self-service password change (requires the
-current password; revokes all other sessions).
+current password and, when two-factor is on, the authenticator code or a recovery code;
+revokes all other sessions).
+
+Sign-out in the SPA is durable (security-07). The refresh cookie is httpOnly, so only the
+server's answer to `POST /api/auth/logout` revokes and deletes it. Before sending it, the
+SPA stores a pending-revocation marker (`herdly.pendingRevocation.v1`: the account id and
+a time, never a token) and clears it only on a definitive answer (2xx, or a 4xx such as
+401/403 that a retry would repeat). A network error, a timeout, a 5xx, 408, 429 or a
+captive portal's page keeps it. While it exists the SPA never calls `/api/auth/refresh`;
+it sends a bearer-less, cookie-only logout under the auth-cookie lock instead, at launch,
+on `online`, when the page becomes visible, and before any sign-in form posts
+credentials. A cookie-only logout revokes the cookie's whole family, PIN families
+included. A normal sign-in clears the marker (its Set-Cookie replaced the old cookie):
+the API client clears it while it still holds the auth-cookie lock, as soon as that
+sign-in's token answer arrives, so a revocation queued behind the sign-in (in any tab) or
+fired by `online` before the form finishes never presents the new session's cookie. The
+cookie-free tablet setup (its password step and its TOTP exchange) and a login answered
+with a TOTP challenge set no cookie and leave the marker in place.
+
+Shared farm tablets carry a device credential of their own (security-02), separate from
+any session. "Set up this tablet" enrols the tablet with `POST /api/team/tablets` (the
+farm owner or a `team.manage` holder; a tablet PIN session gets 403), which sets a random
+256-bit token in an httpOnly `SameSite=Strict` cookie (`GOATFARM_TABLET_COOKIE_NAME`,
+`__Host-herdly_tablet` in production; it must differ from the refresh cookie's name).
+Only its SHA-256 is stored, in `tablet_devices` (revision `e7b9d1f3a5c8`). The token
+authorizes nothing but the tablet's own budget on the unauthenticated worker roster: a
+request carrying it without a bearer is anonymous everywhere else. `GET /api/team/tablets`
+lists the farm's live tablets (`this_device` marks the caller's own) and
+`DELETE /api/team/tablets/{id}` or `DELETE /api/team/tablets` revokes one or all, with the
+same permission and password-session rule; moving a tablet to another farm goes through
+that revocation (UI-046, OWASP ASVS 5.0 8.2.1 / 8.3.1). The security events are
+`team.tablet.enrolled`, `team.tablet.revoked` and `team.tablet.revoked_all`. See
+[Field workflows](field-workflows.md#worker-tablet-app).
 
 ## Farm context
 
@@ -36,7 +90,11 @@ Farm context travels in the **`X-Farm-Id` header**, validated per request (owner
 active membership). Every farm-scoped domain endpoint requires it; the only exceptions
 are `GET /api/simulation/defaults` and `GET /api/simulation/defaults/breeds`, which
 serve global breed/production assumptions and need authentication alone (no farm
-context, no permission), and the owner console (`GET /api/owner/overview`, `GET
+context, no permission). The defaults start in the current month (ui-bug-11): in the
+timezone of the farm `X-Farm-Id` names when the caller owns it or is an active member,
+otherwise in `Asia/Kolkata`. A header it cannot use (missing, malformed, another tenant's
+or an unknown farm) is ignored, never refused, so the answer says nothing about other
+farms. The other exception is the owner console (`GET /api/owner/overview`, `GET
 /api/owner/benchmarks`), which spans every farm the CALLER owns — ownership is its
 permission and its tenant scoping (a worker with full grants gets 403, and one owner's
 response never includes another owner's farm).
@@ -47,7 +105,11 @@ owners hold every permission; workers get a role's permission bundle (presets: F
 Manager, Animal Mover, Veterinarian, Procurement Officer, Feeder, Cleaner, Cleaner
 Manager, Accountant, Auditor — all editable, plus custom roles). `GET
 /api/auth/permissions` returns the caller's effective set for the active farm; the nav
-and buttons mirror it.
+and buttons mirror it. The same answer carries `capabilities`, which is the same for
+every farm and caller: what this server has switched off (`screening`, `sms`,
+`worker_roster`) and its tablet PIN length (`worker_pin_min_length`,
+`worker_pin_max_length`). The app hides a feature the server has off instead of
+offering it and failing (ui-bug-09); see [Configuration](configuration.md#features-the-app-reads-from-the-server).
 
 Generated duties route to a preset role by category (`TASK_CATEGORY_ROLE_MAP` in
 `backend/app/permissions.py`). Two maps beside it are the function-level authorization
@@ -186,6 +248,22 @@ Manager whose latest answer was Give back is not trimmed again; any other Manage
 the old bundle is trimmed again and the owner is asked again. The descriptions are pinned
 by `tests/test_role_preset_descriptions.py`.
 
+An animal record (`AnimalOut`: the register, the animal profile and a purchase batch's
+detail) is filtered field by field for its reader in `app.api._shared.animal_out`. The
+purchase price needs `finance.view` or `purchases.view`; the sale price and buyer need
+`finance.view`; the supplier and purchase date need `purchases.view`; the breeding
+verdicts need `breeding.view`; why an animal is held (every reader sees that it is), the
+death record and the animal's notes need `health.view`. The note typed with a sale, death
+or cull (`status_notes`, with the server's advisories such as "Neonatal mortality
+recorded") follows the exit it describes (security-06): `health.view` for a death,
+`finance.view` for a sale, both for a cull. So the Animal Mover reads none of these notes,
+the Accountant reads sale notes but not death or cull notes, and the Veterinarian, the
+Procurement Officer and a Farm Manager without Money read death notes but not sale or cull
+notes.
+`tests/test_animal_field_classification.py` lists every `AnimalOut` field as one every
+`animals.view` holder sees or as a masked one, so a field added later fails CI until
+someone decides who may read it.
+
 ## Legacy password imports
 
 Legacy `pbkdf2_sha256$iterations$salt_hex$digest_hex` password hashes (pre-migration
@@ -267,13 +345,55 @@ authenticator means an owner-provisioned reset is impossible for the owner accou
 itself — keep the one-use recovery codes generated during enrollment securely; an unused
 code can complete the login challenge.
 
+Turning two-factor on (`POST /api/auth/totp/confirm`) and making new recovery codes
+(`POST /api/auth/totp/recovery/regenerate`) each mint ten recovery codes, ten Argon2
+hashes (security-05). Both hold the account's password-work reservation (the one a
+password change and an account deletion take) from before the code check (confirm) or
+the password check (regenerate) until the new codes are stored: a double-clicked Confirm,
+or a password change, account deletion or new enrollment for the same account during
+that time, gets the retryable 429 "Password service is busy". An account may mint three
+times an hour; the fourth confirm or regenerate is a 429 "Two-factor was switched on or
+given new recovery codes too often. Try again in an hour." (`Retry-After: 3600`) before
+any hashing. Every mint that reached the hashing pool counts, a successful one included,
+and nothing but the passing hour clears the count, so switching two-factor on and off in
+a loop cannot keep the password service busy for other users. Recovery codes are hashed
+with a cheaper Argon2id profile (OWASP's minimum) than passwords; see
+[Configuration](configuration.md#password-and-token-work-limits).
+
+Once two-factor is on, the identity operations need it too (security-04): changing the
+password (`POST /api/auth/change-password`), deleting the account (`DELETE
+/api/auth/account`) and transferring a farm (`POST
+/api/auth/farms/{farm_id}/transfer-ownership`) take `code`, a current authenticator code
+or an unused recovery code, beside the current password. A signed-in session plus a
+phished password is therefore not enough to lock the owner out, delete the account or
+move the farm. Without `code` the answer is 400 "Enter the code from your authenticator
+app." (reason `SECOND_FACTOR_REQUIRED`), and nothing changes. A wrong code is a 400 "That
+code is not valid right now." charged to one guess budget the three routes share (5
+wrong codes per window, counted per account and per address and account, as for
+disable), and an exhausted budget answers 429 even to a correct code. An authenticator code is single-use: a step already
+used to sign in or for another of these operations is refused, and a successful operation
+spends its step. A recovery code is spent and recorded as `auth.totp.recovery_code_used`
+with a `purpose` (`password_change`, `account_delete` or `ownership_transfer`); the
+operation's own event (`auth.password.changed`, `auth.account.deleted`,
+`auth.farm.ownership_transferred`) says which factor was used in `second_factor` (`totp`,
+`recovery_code`, or null without two-factor). The account and ownership-transfer dialogs
+show the code field when two-factor is on. An owner who lost both the authenticator and
+every recovery code can do none of the three until the operator reset below.
+
 ## Account recovery
 
 There is no self-service email/SMS or support recovery channel. Farm owners can reset
 only accounts provisioned by that farm. An operator can recover a lost second factor
 through the [TOTP reset
-runbook](security-operations.md#totp-recovery-and-operator-reset). Any future recovery
-channel must preserve the account identity and second-factor guarantees.
+runbook](security-operations.md#totp-recovery-and-operator-reset), after verifying the
+owner's identity out of band and opening a ticket. The reset signs out every session of
+the account: it bumps `token_version` (bearer tokens and in-flight login challenges) and
+revokes every refresh session (the refresh cookie on every device, a stolen phone's
+included). In the same transaction it records an append-only `auth.totp.breakglass_reset`
+security event carrying the ticket reference, and `--apply` is refused without one
+(security-03). The owner then changes the password if the lost device had it saved, and
+re-enrolls two-factor at once. Any future recovery channel must preserve the account
+identity and second-factor guarantees.
 
 ## Retrying side-effecting requests
 
@@ -297,6 +417,13 @@ only its SHA-256 digest. A background job uses the expiry index plus `FOR UPDATE
 LOCKED` to delete small fixed batches (interval, batch size and maximum batches are
 configurable). User requests never scan or delete a global expiry cohort; reusing one
 expired key removes only that exact scoped row.
+
+Retained records are a replay cache, not a quota (platform-01). A fresh keyed request
+(never a replay) is refused with `429`, code `RATE_LIMITED`, reason `TOO_MANY_SAVES` and
+`Retry-After` only when the account has made more than 2,000 keyed requests on that farm
+in the last hour, or holds more than 50,000 unexpired records there; nothing runs and the
+claim is discarded, so the same key saves normally after the wait. See [Idempotency
+retention and write limits](configuration.md#idempotency-retention-and-write-limits).
 
 See [Security operations](security-operations.md) for recovery and rotation, [Field
 workflows](field-workflows.md) for shared-tablet sessions, and

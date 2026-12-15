@@ -13,9 +13,9 @@
  *    server's own sentence reaches a correction only through reasonSlot,
  *    which drops one written for a new entry.
  * 2. An unknown outcome is never called unchanged. Only a definite refusal
- *    (400, 403, 422, 409 STANDING_QUOTA) or nothing sent reads "still
- *    recorded as it was"; no answer, 401, 404, 408, 425, 429, 5xx and 409
- *    STALE_STATE read "may not have been saved".
+ *    (400, 403, 422, 409 STANDING_QUOTA, 429 TOO_MANY_SAVES) or nothing sent
+ *    reads "still recorded as it was"; no answer, 401, 404, 408, 425, any
+ *    other 429, 5xx and 409 STALE_STATE read "may not have been saved".
  * 3. "Already cancelled" never claims the correction failed: the reader's
  *    own earlier correction, whose answer was lost, may be what cancelled it.
  *
@@ -80,11 +80,19 @@ export type MessageContext = {
   fallback: string;
 };
 
-/** 409 code of an idempotency claim refused for a full standing quota: the
- *  request never ran (backend app/schemas/common.py:192
- *  STANDING_QUOTA_CONFLICT; services/idempotency.py checks it only on a
- *  fresh claim). */
+/** 409 code of a request refused because a standing capacity is full: it is
+ *  checked before the change runs (backend app/schemas/common.py
+ *  standing_quota). The idempotency store answered with it before
+ *  platform-01; it now answers TOO_MANY_SAVES below. */
 const STANDING_QUOTA_CONFLICT = "STANDING_QUOTA_CONFLICT";
+
+/** 429 reason of a fresh keyed save refused by the account's write limit
+ *  (backend app/schemas/common.py TOO_MANY_SAVES_REASON, platform-01). The
+ *  refusal comes before the change runs and discards its claim, and a
+ *  replay of a save that committed is never limited, so this request did
+ *  not save. Any other 429 (an edge throttle may answer the replay of a
+ *  committed send) stays unknown. */
+const TOO_MANY_SAVES = "TOO_MANY_SAVES";
 
 /** The ammonium-chloride refusal (422 ACIDIFIER_FOR_DOES_DETAIL): a doe pen
  *  given an acidifier ration without the acknowledgement. */
@@ -99,11 +107,11 @@ export function isAcidifierRefusal(err: unknown): boolean {
  * once after a network error and keeps a retry key for 2 minutes):
  * - a definite refusal of this request: 400 (FEED_SHORTAGE has its own
  *   type), 403, 422 (the acidifier 422 has its own type), 409
- *   STANDING_QUOTA_CONFLICT;
+ *   STANDING_QUOTA_CONFLICT, 429 with the TOO_MANY_SAVES reason;
  * - 409 with the already-cancelled detail: the entry was cancelled before
  *   this request, maybe by the reader's own earlier correction;
  * - everything else is unknown: no answer, 401 (it may answer the replay of
- *   a committed send), 404, 408, 425, 429, 5xx, and any other 409
+ *   a committed send), 404, 408, 425, any other 429, 5xx, and any other 409
  *   (STALE_STATE: a reused key, an incomplete or older stored result).
  */
 export function classifySaveError(
@@ -122,6 +130,7 @@ export function classifySaveError(
   if (err.status === 400 || err.status === 403 || err.status === 422) {
     return { type: "refused", server };
   }
+  if (err.status === 429 && err.reason === TOO_MANY_SAVES) return { type: "refused", server };
   return { type: "unknown", server };
 }
 

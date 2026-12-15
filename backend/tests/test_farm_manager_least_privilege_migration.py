@@ -169,7 +169,14 @@ def test_m1_the_revisions_chain_on_the_head_and_freeze_what_the_app_writes() -> 
     data = load()
     assert (schema.revision, schema.down_revision) == (SCHEMA_REVISION, PARENT)
     assert (data.revision, data.down_revision) == (REVISION, SCHEMA_REVISION)
-    assert ScriptDirectory(str(BACKEND_DIR / "alembic")).get_heads() == [REVISION]
+    # A later revision may follow it (security-07's c6e8a0b2d4f7 does): it
+    # stays in the single head's history.
+    script_directory = ScriptDirectory(str(BACKEND_DIR / "alembic"))
+    heads = script_directory.get_heads()
+    assert len(heads) == 1, heads
+    assert REVISION in {
+        rev.revision for rev in script_directory.iterate_revisions(heads[0], "base")
+    }
 
     script = BACKEND_DIR / "scripts" / "restore_floor.sh"
     for revision in (SCHEMA_REVISION, REVISION):
@@ -178,7 +185,8 @@ def test_m1_the_revisions_chain_on_the_head_and_freeze_what_the_app_writes() -> 
         )
         assert allowed.returncode == 0, allowed.stderr
     listed = re.findall(r'^\s+"([0-9a-f]{12})"$', script.read_text(), flags=re.MULTILINE)
-    assert listed[-3:] == [PARENT, SCHEMA_REVISION, REVISION]
+    start = listed.index(PARENT)
+    assert listed[start : start + 3] == [PARENT, SCHEMA_REVISION, REVISION]
 
     presets = {preset["code"]: preset for preset in ROLE_PRESETS}
     assert list(data.OLD_MANAGER) == OLD_MANAGER

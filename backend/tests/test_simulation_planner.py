@@ -1,15 +1,19 @@
 """Planner tests: feasibility, gap closing, risk scoring, and the API surface."""
 
 import random
+from typing import Any
 
 import httpx
 import pytest
+from pydantic import ValidationError
 
 from app.simulation.assumptions import (
     HerdEventAssumptions,
     ParityMultipliers,
     SimulationAssumptions,
 )
+from app.simulation.backward_planner import month_label
+from app.simulation.defaults import PRESET_FACTORIES, get_preset
 from app.simulation.engine import _run_core
 from app.simulation.market import bakrid_festival_months
 from app.simulation.montecarlo import _apply_annual_price_variation
@@ -149,6 +153,181 @@ def test_customized_non_prefix_festival_list_is_untouched() -> None:
     document["sales"]["festival_sale_months"] = [3]
     validated = SimulationAssumptions.model_validate(document)
     assert validated.sales.festival_sale_months == [3]
+
+
+# ---------------------------------------------------------------------------
+# Festival-month provenance (planning-01). festival_sale_months counts months
+# from meta.start_year_month, so a list worked out for one start month names
+# the wrong calendar months under another. The preset fills it for its fixed
+# 2026-08 start: [10, 22, 33, 45, ...] = May 2027, May 2028, Apr 2029, Apr
+# 2030. The Planner moves the preset to the farm's month (2026-11 today), and
+# the old prefix-of-the-current-chain rule kept that list as a "custom" one,
+# so the +35% landed on Aug 2027, Aug 2028, Jul 2029, Jul 2030 (the monsoon
+# trough). festival_months_anchor now records the start month an auto list
+# was derived for; null marks a list the user set.
+# ---------------------------------------------------------------------------
+
+# The preset's own list: Bakrid 17 May 2027 is (2027 - 2026) * 12 + 5 - 8 + 1
+# = month 10 from 2026-08, 5 May 2028 month 22, 24 Apr 2029 month 33, ...
+PRESET_FESTIVAL_MONTHS = [10, 22, 33, 45, 57, 68, 80, 91, 103, 115]
+
+
+def _preset_at(start: str) -> dict[str, Any]:
+    """The preset as built (as GET /api/simulation/defaults serves it in
+    August 2026: the endpoint starts it in the farm's current month,
+    ui-bug-11), with only the start month moved, as the Planner page and the
+    editor's start-month field move it."""
+    document = get_preset("osmanabadi").model_dump(mode="json")
+    document["meta"]["start_year_month"] = start
+    return document
+
+
+def test_every_preset_carries_the_start_month_its_bakrid_list_was_derived_for() -> None:
+    assert bakrid_festival_months("2026-08", 120) == PRESET_FESTIVAL_MONTHS
+    for breed in PRESET_FACTORIES:
+        preset = get_preset(breed)
+        assert preset.meta.start_year_month == "2026-08", breed
+        assert preset.sales.festival_sale_months == PRESET_FESTIVAL_MONTHS, breed
+        assert preset.sales.festival_months_anchor == "2026-08", breed
+
+
+def test_the_preset_moved_to_november_prices_the_real_bakrid_months() -> None:
+    """be-simulation-economics-1 / x-time-money-units-1: from a 2026-11 start,
+    Bakrid 17 May 2027 is (2027 - 2026) * 12 + 5 - 11 + 1 = month 7, not the
+    preset's month 10 (Aug 2027 under a November start)."""
+    validated = SimulationAssumptions.model_validate(_preset_at("2026-11"))
+    months = validated.sales.festival_sale_months
+    assert months == bakrid_festival_months("2026-11", 120)
+    assert months is not None and months[:4] == [7, 19, 30, 42]
+    assert [month_label("2026-11", month) for month in months[:4]] == [
+        "2027-05",
+        "2028-05",
+        "2029-04",
+        "2030-04",
+    ]
+    assert validated.sales.festival_months_anchor == "2026-11"
+
+
+def test_a_list_derived_for_one_start_month_follows_the_next_move() -> None:
+    """Moving a correctly anchored 2026-11 document on to 2027-03 derives the
+    list again: May 2027 is (2027 - 2027) * 12 + 5 - 3 + 1 = month 3."""
+    november = SimulationAssumptions.model_validate(_preset_at("2026-11")).model_dump(mode="json")
+    assert november["sales"]["festival_months_anchor"] == "2026-11"
+    november["meta"]["start_year_month"] = "2027-03"
+    march = SimulationAssumptions.model_validate(november)
+    assert march.sales.festival_sale_months == bakrid_festival_months("2027-03", 120)
+    assert march.sales.festival_sale_months is not None
+    assert march.sales.festival_sale_months[:3] == [3, 15, 26]
+    assert march.sales.festival_months_anchor == "2027-03"
+
+
+def test_an_old_document_without_the_anchor_key_is_derived_again() -> None:
+    """Stored scenarios, saved plans and pre-change clients carry no anchor.
+    The 2026-08 chain under another start month came from the preset (2026-08
+    is the only start month a preset ever shipped with): derive it again."""
+    document = _preset_at("2026-11")
+    document["sales"].pop("festival_months_anchor", None)
+    assert document["sales"]["festival_sale_months"] == PRESET_FESTIVAL_MONTHS
+    validated = SimulationAssumptions.model_validate(document)
+    assert validated.sales.festival_sale_months == bakrid_festival_months("2026-11", 120)
+    assert validated.sales.festival_months_anchor == "2026-11"
+    # A keyless list that is its own start month's chain is the auto list too.
+    own = _preset_at("2026-11")
+    own["sales"].pop("festival_months_anchor", None)
+    own["sales"]["festival_sale_months"] = bakrid_festival_months("2026-11", 24)
+    assert SimulationAssumptions.model_validate(own).sales.festival_months_anchor == "2026-11"
+    # A keyless list that is neither is the user's own and stays as it is.
+    custom = _preset_at("2026-11")
+    custom["sales"].pop("festival_months_anchor", None)
+    custom["sales"]["festival_sale_months"] = [3]
+    kept = SimulationAssumptions.model_validate(custom)
+    assert kept.sales.festival_sale_months == [3]
+    assert kept.sales.festival_months_anchor is None
+
+
+def test_an_explicit_null_anchor_keeps_the_users_list() -> None:
+    """null is the user's own list: kept as written under any start month,
+    even a list that is a prefix of the Bakrid chain (a calendar shortened on
+    purpose, which the old prefix rule re-expanded)."""
+    document = _preset_at("2026-08")
+    document["sales"]["festival_sale_months"] = [3]
+    document["sales"]["festival_months_anchor"] = None
+    validated = SimulationAssumptions.model_validate(document)
+    assert validated.sales.festival_sale_months == [3]
+    assert validated.sales.festival_months_anchor is None
+
+    document["sales"]["festival_sale_months"] = [10, 22]
+    shortened = SimulationAssumptions.model_validate(document)
+    assert shortened.sales.festival_sale_months == [10, 22]
+    assert shortened.sales.festival_months_anchor is None
+
+
+def test_an_edit_under_a_stale_anchor_is_kept_as_the_users_list() -> None:
+    """A browser still running the previous bundle passes the anchor through
+    untouched while the user edits the list. A list that is no longer a prefix
+    of its anchor's chain is the user's own: never thrown away."""
+    document = _preset_at("2026-11")
+    assert document["sales"]["festival_months_anchor"] == "2026-08"
+    document["sales"]["festival_sale_months"] = [7, 20]
+    validated = SimulationAssumptions.model_validate(document)
+    assert validated.sales.festival_sale_months == [7, 20]
+    assert validated.sales.festival_months_anchor is None
+
+
+def test_dates_empty_lists_and_festival_free_horizons_carry_no_anchor() -> None:
+    dated = _preset_at("2026-08")
+    dated["sales"]["festival_date_overrides"] = ["2027-05-17"]
+    from_dates = SimulationAssumptions.model_validate(dated)
+    assert from_dates.sales.festival_sale_months == [10]
+    assert from_dates.sales.festival_months_anchor is None
+
+    disabled = _preset_at("2026-11")
+    disabled["sales"]["festival_sale_months"] = []
+    off = SimulationAssumptions.model_validate(disabled)
+    assert off.sales.festival_sale_months == []
+    assert off.sales.festival_months_anchor is None
+
+    # No Bakrid inside the embedded calendar for 2051-02 + 12 months: the list
+    # stays None (auto-fill live) and so does the anchor, even when the
+    # incoming anchor said the list was the preset's.
+    beyond = _preset_at("2051-02")
+    beyond["meta"]["horizon_months"] = 12
+    free = SimulationAssumptions.model_validate(beyond)
+    assert free.sales.festival_sale_months is None
+    assert free.sales.festival_months_anchor is None
+
+
+@pytest.mark.parametrize(
+    "variant",
+    ["preset_november", "user_list", "empty", "dates", "festival_free", "keyless_preset"],
+)
+def test_every_festival_form_validates_to_itself(variant: str) -> None:
+    """The run echo, the saved copy and the planner's re-validation must never
+    drift: a validated document validates to the identical document."""
+    document = _preset_at("2026-11")
+    if variant == "user_list":
+        document["sales"]["festival_sale_months"] = [7, 19]
+        document["sales"]["festival_months_anchor"] = None
+    elif variant == "empty":
+        document["sales"]["festival_sale_months"] = []
+    elif variant == "dates":
+        document["sales"]["festival_date_overrides"] = ["2027-05-17", "2028-05-05"]
+    elif variant == "festival_free":
+        document["meta"]["start_year_month"] = "2051-02"
+        document["meta"]["horizon_months"] = 12
+    elif variant == "keyless_preset":
+        document["sales"].pop("festival_months_anchor", None)
+    once = SimulationAssumptions.model_validate(document).model_dump(mode="json")
+    twice = SimulationAssumptions.model_validate(once).model_dump(mode="json")
+    assert twice == once
+
+
+def test_the_anchor_must_be_a_real_year_month() -> None:
+    document = _preset_at("2026-08")
+    for bad in ("2026-13", "26-08", "2026-8", "2300-01", ""):
+        document["sales"]["festival_months_anchor"] = bad
+        with pytest.raises(ValidationError, match="festival_months_anchor must be a real YYYY-MM"):
+            SimulationAssumptions.model_validate(document)
 
 
 def test_evaluate_plan_reports_honest_shortfalls() -> None:

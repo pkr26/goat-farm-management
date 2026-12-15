@@ -63,6 +63,18 @@ class IdempotencyRecord(Base):
             postgresql_where=text("farm_id IS NULL"),
         ),
         Index("ix_idempotency_records_expires_at", "expires_at"),
+        # platform-01: the claim limits read an account's newest claims on a
+        # farm (the last hour's, and its live records up to the backstop)
+        # walking this index backwards, so a heavy account costs a bounded
+        # index range, never a scan of everything it holds. expires_at is
+        # carried in the leaf so the live-record count needs no heap visit.
+        Index(
+            "ix_idempotency_records_actor_created",
+            "farm_id",
+            "actor_id",
+            "created_at",
+            postgresql_include=["expires_at"],
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)

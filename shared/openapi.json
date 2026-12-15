@@ -1125,7 +1125,7 @@
           "auth"
         ],
         "summary": "Change Password",
-        "description": "Self-service password change. Requires the current password,\nrevokes EVERY outstanding refresh session, then\nissues a fresh pair so the current device stays signed in.",
+        "description": "Self-service password change. Requires the current password (and, on\na two-factor account, ``code``: an authenticator or recovery code),\nrevokes EVERY outstanding refresh session, then\nissues a fresh pair so the current device stays signed in.",
         "operationId": "change_password_api_auth_change_password_post",
         "requestBody": {
           "content": {
@@ -1593,7 +1593,7 @@
           "auth"
         ],
         "summary": "Delete Account",
-        "description": "Remove account access and profile data after password confirmation.\n\nFarm operational and audit rows retain a pseudonymous actor reference so\nattributed history is not silently rewritten when a worker leaves.",
+        "description": "Remove account access and profile data after password confirmation\n(and, on a two-factor account, ``code``: an authenticator or recovery code).\n\nFarm operational and audit rows retain a pseudonymous actor reference so\nattributed history is not silently rewritten when a worker leaves.",
         "operationId": "delete_account_api_auth_account_delete",
         "requestBody": {
           "content": {
@@ -2241,7 +2241,7 @@
           "auth"
         ],
         "summary": "Transfer Farm Ownership",
-        "description": "Transfer the farm to an active member before deleting the former owner's account.\n\nThe successor must already have taken sole possession of a password.\nOperational records retain their farm and actor IDs throughout transfer.",
+        "description": "Transfer the farm to an active member before deleting the former owner's account.\n\nThe successor must already have taken sole possession of a password. The\nowner confirms the current password and, when their two-factor is on,\n``code`` (an authenticator or recovery code).\nOperational records retain their farm and actor IDs throughout transfer.",
         "operationId": "transfer_farm_ownership_api_auth_farms__farm_id__transfer_ownership_post",
         "security": [
           {
@@ -17628,7 +17628,7 @@
           "team"
         ],
         "summary": "Reset Pin",
-        "description": "Owner-only set/rotation of one membership's tablet PIN.\n\nRotating the PIN is an account-security change: every existing session is\nrevoked (a borrowed tablet signed in under the old PIN stops working\nimmediately), mirroring the password-reset endpoint's semantics.",
+        "description": "Owner-only set/rotation of one membership's tablet PIN.\n\nThe PIN is this farm's credential for one active, non-owner membership\n(security-01). Rotating it always ends that membership's tablet sessions,\nso a borrowed tablet signed in under the old PIN stops working at once.\nHow far beyond that it reaches depends on who controls the account: when\nthis farm provisioned it and it has no other farm (the password-reset\nrule), the whole account is signed out, as a password reset does.\nOtherwise the account belongs to its holder (they own or work on another\nfarm, or this farm did not create it), and only this membership's PIN\nsessions end; its password sessions, other farms and access generation\nare left alone.",
         "operationId": "reset_pin_api_team_workers__membership_id__reset_pin_post",
         "security": [
           {
@@ -18870,6 +18870,670 @@
         }
       }
     },
+    "/api/team/tablets": {
+      "post": {
+        "tags": [
+          "team"
+        ],
+        "summary": "Enrol Tablet",
+        "description": "Enrol this browser as one of the farm's shared tablets (security-02).\n\nThe answer sets the tablet's device cookie: httpOnly, SameSite=Strict,\nhost-bound in production, renewed by use. The worker roster then serves\nthis tablet from a budget of its own, which nobody elsewhere can spend.\nA tablet that already holds a live device of this farm gets a new one and\nthe old one is revoked. Owner or team.manage, password sessions only.",
+        "operationId": "enrol_tablet_api_team_tablets_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TabletDeviceCreateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TabletDeviceOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "team"
+        ],
+        "summary": "List Tablets",
+        "description": "The farm's live enrolled tablets, newest first (security-02).\n\n``this_device`` marks the tablet whose own device cookie this request\ncarries: the tablet's manager link revokes exactly that one. Owner or\nteam.manage, password sessions only.",
+        "operationId": "list_tablets_api_team_tablets_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TabletDeviceListOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "team"
+        ],
+        "summary": "Revoke All Tablets",
+        "description": "Revoke every live enrolled tablet of the farm, for a lost or stolen one\nnobody can tell apart (security-02). Owner or team.manage, password\nsessions only.",
+        "operationId": "revoke_all_tablets_api_team_tablets_delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TabletRevokeAllOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/team/tablets/{tablet_id}": {
+      "delete": {
+        "tags": [
+          "team"
+        ],
+        "summary": "Revoke Tablet",
+        "description": "Revoke one of the farm's enrolled tablets (security-02, UI-046).\n\nThe tablet then shares the anonymous roster budget again; workers still\nsign in on it with their PINs. Revoking a tablet already revoked changes\nnothing and answers 204; another farm's tablet answers 404. Owner or\nteam.manage, password sessions only.",
+        "operationId": "revoke_tablet_api_team_tablets__tablet_id__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tablet_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Tablet Id"
+            }
+          },
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/simulation/defaults/breeds": {
       "get": {
         "tags": [
@@ -19029,7 +19693,7 @@
           "simulation"
         ],
         "summary": "Breed Defaults",
-        "description": "Default assumptions for a breed + production system.\n\nGlobal reference data: any authenticated user, no farm context needed.",
+        "description": "Default assumptions for a breed + production system, starting this month.\n\nGlobal reference data: any authenticated user, no farm context needed.\n``meta.start_year_month`` is the current calendar month (ui-bug-11), so a\nnew plan or simulation never opens in the past: in the timezone of the farm\nthe request names (X-Farm-Id) when the caller may open it, else in the\nIndia default. The Bakrid list is worked out for that month. The model's\nown default month stays for the engine; a saved plan or scenario keeps the\nmonth it was saved with.",
         "operationId": "breed_defaults_api_simulation_defaults_get",
         "security": [
           {
@@ -24679,6 +25343,20 @@
             "maxLength": 128,
             "minLength": 1,
             "title": "Current Password"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 11,
+                "minLength": 6,
+                "pattern": "^([0-9]{6}|[A-Za-z0-9]{5}-[A-Za-z0-9]{5})$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
           }
         },
         "additionalProperties": false,
@@ -26327,6 +27005,13 @@
             },
             "type": "array",
             "title": "Notes"
+          },
+          "festival_year_months": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Festival Year Months"
           }
         },
         "additionalProperties": false,
@@ -27553,6 +28238,20 @@
             "maxLength": 128,
             "minLength": 1,
             "title": "New Password"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 11,
+                "minLength": 6,
+                "pattern": "^([0-9]{6}|[A-Za-z0-9]{5}-[A-Za-z0-9]{5})$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
           }
         },
         "additionalProperties": false,
@@ -28518,6 +29217,44 @@
         ],
         "title": "DayRecord"
       },
+      "DeploymentCapabilitiesOut": {
+        "properties": {
+          "screening": {
+            "type": "boolean",
+            "title": "Screening"
+          },
+          "sms": {
+            "type": "boolean",
+            "title": "Sms"
+          },
+          "worker_roster": {
+            "type": "boolean",
+            "title": "Worker Roster"
+          },
+          "worker_pin_min_length": {
+            "type": "integer",
+            "maximum": 12.0,
+            "minimum": 4.0,
+            "title": "Worker Pin Min Length"
+          },
+          "worker_pin_max_length": {
+            "type": "integer",
+            "maximum": 12.0,
+            "minimum": 4.0,
+            "title": "Worker Pin Max Length"
+          }
+        },
+        "type": "object",
+        "required": [
+          "screening",
+          "sms",
+          "worker_roster",
+          "worker_pin_min_length",
+          "worker_pin_max_length"
+        ],
+        "title": "DeploymentCapabilitiesOut",
+        "description": "What this server has switched on, the same for every farm and caller (ui-bug-09).\n\nThe app hides a feature this server has off instead of offering it and failing:\n``screening`` is Photo screening, ``sms`` is SMS alerts (notifications are on and\ntheir provider can send), ``worker_roster`` is the shared tablet's tap-your-name\nsign-in. A tablet PIN takes ``worker_pin_min_length`` to ``worker_pin_max_length``\ndigits; production's minimum is 12."
+      },
       "DispenseIn": {
         "properties": {
           "bucket": {
@@ -28687,7 +29424,7 @@
           "detail"
         ],
         "title": "ErrorOut",
-        "description": "Documented shape of every raised-error response ({\"detail\": ...}).\n\n``code`` is present on the four status-derived classes above and on the\ncoded 409 families (LIFECYCLE_CONFLICT / STANDING_QUOTA_CONFLICT /\nSTALE_STATE_CONFLICT \u2014 absent otherwise) so localized clients never have\nto parse ``detail`` prose. ``reason`` and ``params`` (frontend-02) are\npresent only on the refusals that name a specific, known cause; clients\nthat do not know a reason fall back to ``code`` and ``detail``."
+        "description": "Documented shape of every raised-error response ({\"detail\": ...}).\n\n``code`` is present on the four status-derived classes above, on the\ncoded 409 families (LIFECYCLE_CONFLICT / STANDING_QUOTA_CONFLICT /\nSTALE_STATE_CONFLICT) and on the 404 of a feature this server has switched\noff (FEATURE_DISABLED) \u2014 absent otherwise \u2014 so localized clients never have\nto parse ``detail`` prose. ``reason`` and ``params`` (frontend-02) are\npresent only on the refusals that name a specific, known cause; clients\nthat do not know a reason fall back to ``code`` and ``detail``."
       },
       "EtDoseOut": {
         "properties": {
@@ -28927,6 +29664,20 @@
             "maxLength": 128,
             "minLength": 1,
             "title": "Current Password"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 11,
+                "minLength": 6,
+                "pattern": "^([0-9]{6}|[A-Za-z0-9]{5}-[A-Za-z0-9]{5})$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
           }
         },
         "additionalProperties": false,
@@ -34122,6 +34873,22 @@
             "type": "number",
             "title": "Meat Price Per Kg"
           },
+          "base_meat_price_per_kg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Meat Price Per Kg"
+          },
+          "festival_sales_head": {
+            "type": "number",
+            "title": "Festival Sales Head",
+            "default": 0.0
+          },
           "culls_head": {
             "type": "number",
             "title": "Culls Head"
@@ -34893,7 +35660,7 @@
             "maximum": 6.0,
             "minimum": 0.0,
             "title": "Festival Hold Radius Months",
-            "default": 1
+            "default": 2
           },
           "service_cull_radius_months": {
             "type": "integer",
@@ -35443,15 +36210,19 @@
             },
             "type": "array",
             "title": "Permissions"
+          },
+          "capabilities": {
+            "$ref": "#/components/schemas/DeploymentCapabilitiesOut"
           }
         },
         "type": "object",
         "required": [
           "is_owner",
-          "permissions"
+          "permissions",
+          "capabilities"
         ],
         "title": "PermissionsOut",
-        "description": "Effective permission set for the current user on the X-Farm-Id farm."
+        "description": "Effective permission set for the current user on the X-Farm-Id farm,\nwith this server's switched-off features and tablet PIN length."
       },
       "PlanEvaluation": {
         "properties": {
@@ -38049,6 +38820,22 @@
             "title": "Eid Price Uplift",
             "default": 0.35
           },
+          "festival_min_age_months": {
+            "type": "integer",
+            "maximum": 24.0,
+            "minimum": 0.0,
+            "title": "Festival Min Age Months",
+            "default": 12
+          },
+          "festival_uplift_scope": {
+            "type": "string",
+            "enum": [
+              "males",
+              "all"
+            ],
+            "title": "Festival Uplift Scope",
+            "default": "males"
+          },
           "festival_sale_months": {
             "anyOf": [
               {
@@ -38063,6 +38850,18 @@
               }
             ],
             "title": "Festival Sale Months"
+          },
+          "festival_months_anchor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 7
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Festival Months Anchor"
           },
           "festival_date_overrides": {
             "anyOf": [
@@ -38096,7 +38895,7 @@
             "maximum": 12.0,
             "minimum": 0.0,
             "title": "Festival Hold Months",
-            "default": 2
+            "default": 5
           },
           "selling_cost_fraction": {
             "type": "number",
@@ -40867,6 +41666,123 @@
         ],
         "title": "SubsidyReceipt",
         "description": "An explicitly supplied approved installment's expected receipt date.\n\nMonth zero is intentionally unavailable: prior financing/expenditure and\nverification milestones must be met. Timing is supplied, never guessed."
+      },
+      "TabletDeviceCreateIn": {
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 60
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "TabletDeviceCreateIn",
+        "description": "Enrol this browser as one of the farm's shared tablets (security-02)."
+      },
+      "TabletDeviceListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TabletDeviceOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "TabletDeviceListOut",
+        "description": "The farm's live tablets, newest first."
+      },
+      "TabletDeviceOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "farm_id": {
+            "type": "integer",
+            "title": "Farm Id"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "created_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Name"
+          },
+          "last_seen_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen At"
+          },
+          "this_device": {
+            "type": "boolean",
+            "title": "This Device"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "farm_id",
+          "label",
+          "created_at",
+          "created_by_name",
+          "last_seen_at",
+          "this_device"
+        ],
+        "title": "TabletDeviceOut",
+        "description": "One enrolled shared tablet. The device token itself is never returned:\nthe tablet holds it in an httpOnly cookie and the server keeps its hash."
+      },
+      "TabletRevokeAllOut": {
+        "properties": {
+          "revoked": {
+            "type": "integer",
+            "title": "Revoked"
+          }
+        },
+        "type": "object",
+        "required": [
+          "revoked"
+        ],
+        "title": "TabletRevokeAllOut"
       },
       "TargetFill": {
         "properties": {

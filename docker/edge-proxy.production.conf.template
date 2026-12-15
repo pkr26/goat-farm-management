@@ -4,7 +4,10 @@
 # come from the client. Missing headers fall back to the socket address.
 map $http_x_forwarded_for $auth_flood_key {
     default $binary_remote_addr;
-    ~^(?:.*,)?[ \t]*(?<client_addr>[^, \t]+)[ \t]*$ $client_addr;
+    # Keep the key quoted: its character classes contain spaces, and nginx
+    # ends an unquoted argument at a space (a map entry must be exactly two
+    # arguments). nginx removes the quotes and still reads \t as a tab.
+    "~^(?:.*,)?[ \t]*(?<client_addr>[^, \t]+)[ \t]*$" $client_addr;
 }
 limit_req_zone $auth_flood_key zone=auth_flood:10m rate=__GOATFARM_EDGE_AUTH_RATE__;
 

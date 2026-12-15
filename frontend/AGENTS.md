@@ -34,7 +34,12 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   tablet"): a manager signs in (password + TOTP/recovery code) and picks the
   farm, which writes `herdly.tabletFarm` (via `writeTabletFarmId` in the
   worker layout) and immediately signs the manager out. Do not reintroduce
-  any other writer for that key.
+  any other writer for that key. Setup also enrols the tablet
+  (`POST /api/team/tablets`, security-02). Moving a pinned tablet to another
+  farm goes only through the roster's "Manager: set this tablet up for
+  another farm" link: a manager signs in, the server revokes this tablet's
+  device, and only then is the key removed (UI-046). Never add a local-only
+  unpin.
 - Session gates: the worker shell (`src/app/worker/layout.tsx`) redirects
   signed-out sessions to the `/worker/login` PIN pad — never the manager's
   `/login` form, since PIN-only workers hold no password. The signed-in-without-a-farm gate lives in `src/app/worker/page.tsx`,

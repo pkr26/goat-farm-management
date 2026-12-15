@@ -71,7 +71,11 @@ def test_recurring_july_sale_month_repeats_after_the_gregorian_year_wrap() -> No
 def test_recurring_january_sale_month_is_enabled_by_its_first_calendar_position() -> None:
     payload = _payload()
     payload["meta"]["start_year_month"] = "2051-12"
-    payload["sales"].update({"eid_month": 1, "festival_hold_months": 12})
+    # planning-02's Qurbani age gate off (0): the 8-month finisher is only 9
+    # in January; this test pins the legacy calendar month, not the age.
+    payload["sales"].update(
+        {"eid_month": 1, "festival_hold_months": 12, "festival_min_age_months": 0}
+    )
     result = _forecast(payload)
     assert [(row.month, row.sales_head) for row in result.months if row.sales_head] == [(2, 1.0)]
 
@@ -85,12 +89,17 @@ def test_explicit_sale_calendar_admits_a_full_twelve_month_holding_window() -> N
 
 @pytest.mark.parametrize(
     "festival,expected_sale",
-    [(3, 3), (4, 1)],
-    ids=["inside-default-window", "beyond-default-window"],
+    [(4, 1), (5, 5), (6, 6), (7, 1)],
+    ids=["too-young-at-the-festival", "twelve-at-the-festival", "window-edge", "beyond-window"],
 )
-def test_omitted_hold_setting_keeps_the_reference_two_month_finishing_policy(
+def test_omitted_hold_setting_keeps_the_reference_qurbani_finishing_policy(
     festival: int, expected_sale: int
 ) -> None:
+    """The reference policy since planning-02: a 5-month hold that keeps a
+    male only if he is at least 12 months old by the festival. The male
+    finishes at 8 in month 1: a festival 3 months on finds him 11 (sold at
+    once), 4 or 5 months on 12 or 13 (held to it), 6 months on is past the
+    window (sold at once). (It was a 2-month window with no age test.)"""
     payload = _payload()
     payload["sales"]["festival_sale_months"] = [festival]
     result = _forecast(payload)

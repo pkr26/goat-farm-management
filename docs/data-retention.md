@@ -11,7 +11,9 @@ evidence for 1,200 days. Adjust these only against the deployment's retry, audit
 clinical, and privacy obligations; the two task horizons also have husbandry floors
 (see [Terminal duties and the husbandry cadence](#terminal-duties-and-the-husbandry-cadence)).
 The append-only security-event ledger and long-term weight/feeding facts are
-deliberately outside this purge policy.
+deliberately outside this purge policy. Stored replay results of protected saves are
+kept for seven days by their own purge (see [Idempotency replay
+records](#idempotency-replay-records)).
 
 ## Terminal duties and the husbandry cadence
 
@@ -142,8 +144,13 @@ pass.
 
 The API process uses the verified permanent-delete primitive for retention and
 post-presign-expiry raw cleanup; the screening worker uses it for immediate raw cleanup
-after a derivative is durable. If those processes have separate roles, both roles need
-these permissions:
+after a derivative is durable. While screening is enabled, the post-presign-expiry
+cleanup waits for any upload the worker has not yet stored and sanitized (screening-01),
+so a raw photo can outlive its form's expiry for as long as the worker is behind or
+down; this evidence retention sweep is the ceiling. A bucket lifecycle rule on the raw
+prefix must outlast the longest worker outage you expect, or it deletes photos before
+they are screened (see [Photo screening](screening.md#registration-and-processing)). If
+those processes have separate roles, both roles need these permissions:
 
 - On the bucket ARN: `s3:GetBucketVersioning`; plus `s3:ListBucketVersions` and
   `s3:ListBucket` constrained with `s3:prefix` to both the configured raw namespace
@@ -178,6 +185,26 @@ Restore bucket access/configuration or repair a demonstrably invalid manifest un
 audited maintenance procedure, then let the normal sweep retry it. Never manually
 promote a row to `OBJECTS_DELETED` or remove it: that would bypass verified absence and
 destroy the recovery boundary.
+
+## Idempotency replay records
+
+Every save sent with an `Idempotency-Key` stores one row in `idempotency_records`: the
+account, the farm, the operation, a SHA-256 digest of the key (never the key itself), a
+fingerprint of the request (keyed with the idempotency HMAC secret for bodies that carry a
+password or PIN) and the full JSON response body that was returned. The body is a copy of
+what the save returned, so it can hold the same farm data as the screen that sent it: an
+animal's weights and status, a sale's price and buyer, a health record, a money entry or
+a new worker's account details (never their password or PIN).
+
+| Retained class | Kept for | Removed by |
+| --- | --- | --- |
+| Stored replay results (`idempotency_records.response_body` and its row) | `GOATFARM_IDEMPOTENCY_RETENTION_HOURS` after the save completed (168 hours, seven days, by default) | The idempotency purge of expired rows, every 10 minutes in batches (`GOATFARM_IDEMPOTENCY_CLEANUP_*`). An account tombstone does not remove them early: they expire on the same schedule |
+
+The window exists so a response lost on the way to a phone or the worker tablet can be
+replayed instead of saved twice; the tablet re-sends a saved duty for up to 72 hours. The
+rows are not a quota: an account is refused fresh saves only by the hourly write limits
+described in [Configuration](configuration.md#idempotency-retention-and-write-limits).
+Backups copy these rows like any other table.
 
 ## Account identity and retained attribution
 

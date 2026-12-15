@@ -67,6 +67,37 @@ describe("decision evidence boundary", () => {
     expect(assumptionsIdentity(a)).not.toBe(assumptionsIdentity({ ...b, herd: { ...b.herd, does: 101 } }));
   });
 
+  // planning-15. Every nullable assumption defaults to None on the server, so
+  // an absent key and an explicit null are the same input. The editor leaves
+  // such keys out (or sets them to undefined) while the server's echo spells
+  // them as null, so the identity drops null and undefined keys at any depth.
+  // A change from a real value to null still changes the identity, because
+  // the value itself leaves it.
+  it("treats a null or missing optional value as one identity, but never hides a real value", () => {
+    const sent = {
+      meta: { horizon_months: 120, start_year_month: "2026-08" },
+      finance: { interest_rate_annual: 0.12, nlm_unit_females: undefined },
+      events: [{ month: 12, kind: "purchase", animal_class: "doe", count: 10, price_per_head: null }],
+    } as SimulationAssumptions;
+    const echoed = {
+      meta: { horizon_months: 120, start_year_month: "2026-08" },
+      finance: { interest_rate_annual: 0.12, nlm_unit_females: null, nlm_eligible_capital_cost: null },
+      events: [{ month: 12, kind: "purchase", animal_class: "doe", count: 10, price_per_head: null, age_months: null }],
+    } as SimulationAssumptions;
+    expect(assumptionsIdentity(sent)).toBe(assumptionsIdentity(echoed));
+
+    const priced = { ...sent, events: [{ ...sent.events![0], price_per_head: 8000 }] };
+    expect(assumptionsIdentity(priced)).not.toBe(assumptionsIdentity(sent));
+    const aged = { ...echoed, events: [{ ...echoed.events![0], age_months: 4 }] };
+    expect(assumptionsIdentity(aged)).not.toBe(assumptionsIdentity(echoed));
+    const funded = { ...sent, finance: { ...sent.finance, nlm_unit_females: 100 } };
+    expect(assumptionsIdentity(funded)).not.toBe(assumptionsIdentity(echoed));
+    // Empty lists are values, not absences: [] is an explicit "none".
+    const noFestivals = { ...sent, sales: { festival_sale_months: [] } } as SimulationAssumptions;
+    const autoFestivals = { ...sent, sales: { festival_sale_months: null } } as SimulationAssumptions;
+    expect(assumptionsIdentity(noFestivals)).not.toBe(assumptionsIdentity(autoFestivals));
+  });
+
   it("retains both 2039 occurrences and rejects impossible or duplicated dates", () => {
     expect(parseFestivalDates("2039-12-26, 2039-01-05")).toEqual(["2039-01-05", "2039-12-26"]);
     expect(parseFestivalDates("2044-02-30")).toBe(false);

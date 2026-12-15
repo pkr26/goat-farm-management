@@ -2142,8 +2142,45 @@ FUNCTION_ORACLES = {
         ),
         (
             "tests/test_mutation38_dashboard_single_calendar_native_contr"
-            "act_v1.py::test_native_single_male_finishes_on_the_ninth_mon"
-            "th_hold_window_edge"
+            "act_v1.py::test_native_single_male_born_a_year_before_bakrid"
+            "_is_of_qurbani_age"
+        ),
+        (
+            "tests/test_planning_02_bakrid_advisory.py::test_males_of_qurba"
+            "ni_age_on_bakrid_day_are_counted_and_the_young_apart"
+        ),
+        # planning-02 repair: the advice is given only in the 5 months
+        # before Bakrid.
+        (
+            "tests/test_planning_02_advice_window.py::test_no_bakrid_advice"
+            "_the_day_before_the_window_opens"
+        ),
+        (
+            "tests/test_planning_02_advice_window.py::test_on_and_after_bak"
+            "rid_the_next_one_is_too_far_for_any_advice"
+        ),
+        (
+            "tests/test_planning_02_independent.py::test_a_male_ready_now_i"
+            "s_not_told_to_wait_eleven_months_for_bakrid"
+        ),
+    ),
+    # planning-02 repair: the window the Bakrid advice is given in.
+    ("app/services/dashboard.py", "bakrid_advice_festival"): (
+        (
+            "tests/test_planning_02_advice_window.py::test_every_day_of_the"
+            "_calendar_keeps_the_advice_inside_the_default_hold"
+        ),
+        (
+            "tests/test_planning_02_advice_window.py::test_the_advice_opens"
+            "_exactly_the_default_hold_before_bakrid"
+        ),
+        (
+            "tests/test_planning_02_advice_window.py::test_no_bakrid_advice"
+            "_the_day_before_the_window_opens"
+        ),
+        (
+            "tests/test_planning_02_advice_window.py::test_the_advice_windo"
+            "w_is_the_projections_default_hold"
         ),
     ),
     ("app/services/dashboard.py", "ready_to_move_suggestions"): (
@@ -3032,17 +3069,6 @@ FUNCTION_ORACLES = {
             "tests/test_mutation38_screening_scoreboard_export_contracts."
             "py::test_actual_hash_sample_preserves_confidence_and_one_nat"
             "ive_neutral_review"
-        ),
-    ),
-    ("app/services/screening/pipeline.py", "_expire_abandoned_uploads"): (
-        (
-            "tests/test_mutation38_screening_queue_native_contracts.py::t"
-            "est_maintenance_keeps_rows_exactly_at_their_deadline"
-        ),
-        (
-            "tests/test_mutation38_screening_queue_native_contracts.py::t"
-            "est_maintenance_skips_an_owned_row_lease_and_retires_the_fre"
-            "e_peer"
         ),
     ),
     ("app/services/screening/pipeline.py", "_note_object_absent"): (
@@ -3998,7 +4024,7 @@ FUNCTION_ORACLES = {
             "_native_empty_target_list_has_its_controlled_disposition"
         ),
     ),
-    ("app/simulation/backward_planner.py", "month_label"): (
+    ("app/simulation/market.py", "month_label"): (
         (
             "tests/test_mutation38_simulation_backward_calendar_completio"
             "n.py::test_actual_target_month_offset_matches_one_based_cale"
@@ -4012,7 +4038,7 @@ FUNCTION_ORACLES = {
             "ndar"
         ),
     ),
-    ("app/simulation/backward_planner.py", "parse_year_month"): (
+    ("app/simulation/market.py", "parse_year_month"): (
         (
             "tests/test_mutation38_simulation_backward_calendar_completio"
             "n.py::test_real_planner_calendar_endpoint_parses"
@@ -4708,7 +4734,7 @@ FUNCTION_ORACLES = {
             "nchor"
         ),
     ),
-    ("app/simulation/explain.py", "_active_festival_months"): (
+    ("app/simulation/market.py", "active_festival_months"): (
         (
             "tests/test_mutation38_simulation_forecast_calendar_native_v2"
             ".py::test_actual_explicit_legacy_calendar_reports_only_month"
@@ -6653,6 +6679,11 @@ FIELD_ORACLES = {
         ),
     ),
     ("app/simulation/assumptions.py", "SalesAssumptions", "festival_hold_months"): (
+        # planning-02 repair: its default is the dashboard's advice window.
+        (
+            "tests/test_planning_02_advice_window.py::test_the_advice_windo"
+            "w_is_the_projections_default_hold"
+        ),
         (
             "tests/test_mutation38_simulation_market_calendar_admission.p"
             "y::test_calendar_and_hold_controls_admit_both_published_boun"
@@ -6665,8 +6696,8 @@ FIELD_ORACLES = {
         ),
         (
             "tests/test_mutation38_simulation_market_hold_calendar_v2.py:"
-            ":test_omitted_hold_setting_keeps_the_reference_two_month_fin"
-            "ishing_policy"
+            ":test_omitted_hold_setting_keeps_the_reference_qurbani_finis"
+            "hing_policy"
         ),
     ),
     ("app/simulation/assumptions.py", "SalesAssumptions", "festival_sale_months"): (
@@ -7274,11 +7305,12 @@ ASSIGNMENT_ORACLES = {
             "undred_actual_bucks"
         ),
     ),
-    ("app/services/dashboard.py", "BAKRID_HOLD_WINDOW_MONTHS"): (
+    # planning-02: the 24-month cap of the Bakrid advice replaced the old
+    # 2-month hold window (BAKRID_HOLD_WINDOW_MONTHS).
+    ("app/services/dashboard.py", "BAKRID_ADVICE_MAX_AGE_MONTHS"): (
         (
-            "tests/test_mutation38_dashboard_native_contract_v4.py::test_"
-            "native_month_end_births_do_not_break_the_actual_calendar_adv"
-            "isory"
+            "tests/test_planning_02_bakrid_advisory.py::test_males_of_qurba"
+            "ni_age_on_bakrid_day_are_counted_and_the_young_apart"
         ),
     ),
     ("app/services/feed_reorder.py", "_MAX_REORDER_INGREDIENTS"): (
@@ -7457,6 +7489,27 @@ ASSIGNMENT_ORACLES = {
             "tests/test_mutation38_task_provisioning_queue_independence.p"
             "y::test_public_manual_duty_creation_does_not_join_the_team_p"
             "rovisioning_mutex"
+        ),
+    ),
+    # planning-02 repair: the default festival hold, also the dashboard's
+    # Bakrid advice window.
+    ("app/simulation/assumptions.py", "DEFAULT_FESTIVAL_HOLD_MONTHS"): (
+        (
+            "tests/test_planning_02_qurbani_age.py::test_the_new_fields_def"
+            "ault_to_the_hanafi_rule_and_a_five_month_hold"
+        ),
+        (
+            "tests/test_mutation38_simulation_market_hold_calendar_v2.py::t"
+            "est_omitted_hold_setting_keeps_the_reference_qurbani_finishin"
+            "g_policy"
+        ),
+        (
+            "tests/test_planning_02_advice_window.py::test_the_advice_opens"
+            "_exactly_the_default_hold_before_bakrid"
+        ),
+        (
+            "tests/test_planning_02_advice_window.py::test_the_advice_windo"
+            "w_is_the_projections_default_hold"
         ),
     ),
     ("app/simulation/assumptions.py", "FiniteFloat"): (
@@ -8093,6 +8146,221 @@ FUNCTION_ORACLES[("app/services/screening/pipeline.py", "run_screening_cycle")] 
 )
 
 
+# screening-01 (be-screening-pipeline-1): ingest before any budget or age
+# cut-off, 'never arrived' only on storage evidence, raw cleanup waits for
+# ingest, and a full worker cycle continues without the poll sleep. The age-only
+# _expire_abandoned_uploads sweep these contracts used to cover is gone. The
+# duplicate-duty repair: the farm's content claim plus its owner's own evidence
+# (_duplicate_reason, _has_screening_runs) decides which copy of identical
+# bytes is screened, and SKIPPED never counts as a screening result.
+_S01_TEST = "tests/test_screening.py::"
+_S01_CLAIMS = "tests/test_mutation38_screening_content_claim_contracts.py::"
+_S01_INDEPENDENT = "tests/test_screening_01_independent.py::"
+_S01_WAITING_REUPLOAD = (
+    _S01_TEST
+    + "test_reupload_of_a_photo_waiting_for_budget_is_skipped_and_the_original_is_screened"
+)
+_S01_PART_SCREENED = (
+    _S01_TEST + "test_reupload_of_a_part_screened_photo_keeps_its_findings_crops_and_claim"
+)
+_S01_TAKEOVER_RESUMES = (
+    _S01_TEST + "test_takeover_winner_interrupted_by_a_provider_error_is_screened_when_it_resumes"
+)
+_S01_SKIPPED_OWNER = _S01_TEST + "test_a_skipped_claim_owner_is_taken_over_and_keeps_its_own_reason"
+_S01_ERROR_WITH_RUNS = (
+    _S01_TEST + "test_an_error_owner_holding_screening_runs_keeps_its_claim_while_attempts_remain"
+)
+_S01_ERROR_WITHOUT_RUNS = (
+    _S01_TEST + "test_an_error_owner_with_a_stored_derivative_but_no_runs_is_taken_over"
+)
+_S01_SKIPPED_TWIN = (
+    _S01_TEST + "test_a_skipped_twin_without_a_result_does_not_make_a_new_upload_a_duplicate"
+)
+_S01_CONFLICT_BYTES_CHANGED = (
+    _S01_TEST + "test_a_conflict_skip_for_changed_bytes_leaves_the_digest_marker_alone"
+)
+_S01_VERDICT_CENSUS = _S01_TEST + "test_duplicate_verdict_texts_are_defined_once"
+_S01_FLAGGED_RETRY = (
+    _S01_TEST + "test_a_flagged_photo_retrying_an_errored_crop_stays_flagged_despite_a_skipped_twin"
+)
+_S01_DEFERRED_OWNER = (
+    _S01_TEST + "test_an_owner_a_duplicate_deferred_to_is_screened_when_it_retries"
+)
+_S01_RESUMING_OWNER = _S01_TEST + "test_a_resuming_claim_owner_counts_only_twins_holding_a_result"
+_S01_DUPLICATE_REASON = _S01_CLAIMS + "test_duplicate_reason_follows_the_canonical_copys_evidence"
+_S01_RACE_WINNER = (
+    _S01_CLAIMS + "test_stale_owner_argument_reloads_the_actual_retention_takeover_winner"
+)
+_S01_RACE_BYTES_CHANGED = (
+    _S01_CLAIMS + "test_race_branch_reports_changed_bytes_when_the_image_owns_other_bytes"
+)
+_S01_REPORT_TEXTS = (
+    "tests/test_screening_never_arrived_report.py::"
+    "test_the_report_matches_the_pipelines_verdict_texts"
+)
+_SCREENING_01_ORACLES: dict[tuple[str, str], tuple[str, ...]] = {
+    ("app/services/screening/pipeline.py", "_duplicate_reason"): (
+        _S01_DUPLICATE_REASON,
+        _S01_WAITING_REUPLOAD,
+        _S01_PART_SCREENED,
+        _S01_SKIPPED_OWNER,
+        _S01_ERROR_WITH_RUNS,
+        _S01_ERROR_WITHOUT_RUNS,
+    ),
+    ("app/services/screening/pipeline.py", "_has_screening_runs"): (
+        _S01_DUPLICATE_REASON,
+        _S01_ERROR_WITH_RUNS,
+        _S01_PART_SCREENED,
+        _S01_TEST + "test_over_budget_upload_is_ingested_then_waits_pending_for_next_local_day",
+        _S01_TEST + "test_budget_deferred_processing_crop_is_retried_not_treated_as_healthy",
+    ),
+    ("app/services/screening/pipeline.py", "_resolve_content_claim_conflict"): (
+        _S01_DUPLICATE_REASON,
+        _S01_RACE_WINNER,
+        _S01_RACE_BYTES_CHANGED,
+        _S01_SKIPPED_OWNER,
+        _S01_ERROR_WITHOUT_RUNS,
+        _S01_WAITING_REUPLOAD,
+    ),
+    ("app/services/screening/pipeline.py", "_note_object_absent"): (
+        "tests/test_mutation38_screening_queue_native_contracts.py::"
+        "test_an_object_miss_is_terminal_only_after_the_form_horizon",
+        "tests/test_mutation38_screening_queue_native_contracts.py::"
+        "test_a_missing_live_upload_refunds_the_claim_and_reprobes_in_five_minutes",
+        "tests/test_screening.py::test_expired_form_without_object_is_skipped_only_after_storage_miss",
+        "tests/test_screening.py::"
+        "test_never_arrived_needs_a_storage_miss_strictly_after_the_form_horizon",
+    ),
+    ("app/services/screening/pipeline.py", "_process_image"): (
+        "tests/test_screening.py::test_expired_form_without_object_is_skipped_only_after_storage_miss",
+        "tests/test_screening.py::"
+        "test_never_arrived_needs_a_storage_miss_strictly_after_the_form_horizon",
+        "tests/test_screening.py::"
+        "test_over_budget_upload_is_ingested_then_waits_pending_for_next_local_day",
+        _S01_INDEPENDENT
+        + "test_a_reupload_of_a_photo_waiting_for_budget_is_still_screened_next_day",
+        _S01_INDEPENDENT
+        + "test_a_weak_signal_retry_of_an_over_budget_photo_still_gets_it_screened",
+        _S01_INDEPENDENT
+        + "test_a_flagged_goat_held_by_the_budget_stays_flagged_after_an_identical_reupload",
+        _S01_WAITING_REUPLOAD,
+        _S01_TAKEOVER_RESUMES,
+        _S01_SKIPPED_TWIN,
+        _S01_RESUMING_OWNER,
+        _S01_FLAGGED_RETRY,
+        _S01_DEFERRED_OWNER,
+        _S01_CONFLICT_BYTES_CHANGED,
+    ),
+    ("app/services/screening/pipeline.py", "pending_upload_abandoned_after"): (
+        "tests/test_screening.py::"
+        "test_never_arrived_needs_a_storage_miss_strictly_after_the_form_horizon",
+    ),
+    ("app/services/screening/pipeline.py", "_claim_retry_rows"): (
+        "tests/test_mutation38_screening_queue_budget_cohorts.py::"
+        "test_native_claims_conserve_local_legacy_and_durable_admission",
+        "tests/test_screening.py::test_expired_form_uploads_rank_after_fresh_intake_but_are_screened",
+        "tests/test_screening.py::test_abandoned_uploads_are_probed_after_fresh_intake_then_skipped",
+        "tests/test_screening.py::test_abandoned_upload_probes_are_bounded_per_cycle",
+        "tests/test_screening.py::"
+        "test_over_budget_upload_is_ingested_then_waits_pending_for_next_local_day",
+    ),
+    ("app/services/screening/pipeline.py", "run_screening_cycle"): (
+        "tests/test_screening.py::"
+        "test_over_budget_upload_is_ingested_then_waits_pending_for_next_local_day",
+        "tests/test_screening.py::"
+        "test_a_failed_budget_deferral_keeps_the_photo_and_the_rest_of_the_cycle",
+        "tests/test_screening.py::test_daily_call_budget_per_farm_parks_over_budget_photos",
+        "tests/test_screening.py::"
+        "test_backlogged_upload_older_than_form_horizon_is_screened_not_skipped",
+        "tests/test_screening_clinical_integrity.py::"
+        "test_multi_crop_cascade_never_exceeds_actual_call_cap",
+    ),
+    ("app/services/screening/pipeline.py", "_screening_evidence_written"): (
+        "tests/test_screening.py::"
+        "test_over_budget_upload_is_ingested_then_waits_pending_for_next_local_day",
+        "tests/test_screening.py::test_budget_deferred_processing_crop_is_retried_not_treated_as_healthy",
+        "tests/test_screening_clinical_integrity.py::"
+        "test_multi_crop_cascade_never_exceeds_actual_call_cap",
+    ),
+    ("app/services/screening/ingest.py", "awaiting_ingest"): (
+        "tests/test_screening_raw_cleanup.py::test_cleanup_postpones_uningested_claimable_rows",
+        "tests/test_mutation38_screening_queue_budget_cohorts.py::"
+        "test_native_claims_conserve_local_legacy_and_durable_admission",
+        "tests/test_screening.py::"
+        "test_over_budget_upload_is_ingested_then_waits_pending_for_next_local_day",
+    ),
+    ("app/services/screening/raw_cleanup.py", "claim_raw_cleanup_batch"): (
+        "tests/test_screening_raw_cleanup.py::test_cleanup_postpones_uningested_claimable_rows",
+        "tests/test_screening.py::"
+        "test_backlogged_upload_older_than_form_horizon_is_screened_not_skipped",
+    ),
+    ("app/services/screening/raw_cleanup.py", "run_raw_cleanup_batch"): (
+        "tests/test_screening_raw_cleanup.py::test_cleanup_postpones_uningested_claimable_rows",
+    ),
+    ("app/main.py", "_screening_raw_cleanup_loop"): (
+        "tests/test_screening_raw_cleanup.py::"
+        "test_main_lifecycle_cleanup_loop_runs_immediately_and_is_bounded",
+    ),
+    ("app/services/screening/budget.py", "reserve_provider_attempt"): (
+        "tests/test_screening.py::test_budget_refusal_says_when_the_farms_budget_reopens",
+    ),
+    ("app/services/screening/budget.py", "__init__"): (
+        "tests/test_screening.py::test_budget_refusal_says_when_the_farms_budget_reopens",
+    ),
+    ("app/worker/__init__.py", "_run_cycles"): (
+        "tests/test_screening_worker_loop.py::"
+        "test_a_full_cycle_runs_the_next_cycle_without_the_poll_sleep",
+        "tests/test_screening_worker_loop.py::"
+        "test_a_partial_empty_or_failed_cycle_sleeps_the_poll_interval",
+    ),
+}
+for _key, _oracles in _SCREENING_01_ORACLES.items():
+    FUNCTION_ORACLES[_key] = tuple(sorted(set(FUNCTION_ORACLES.get(_key, ())) | set(_oracles)))
+ASSIGNMENT_ORACLES[("app/worker/__init__.py", "BACKLOG_CONTINUE_SECONDS")] = (
+    "tests/test_screening_worker_loop.py::test_a_full_cycle_runs_the_next_cycle_without_the_poll_sleep",
+)
+ASSIGNMENT_ORACLES[("app/services/screening/ingest.py", "MAX_SCREENING_ATTEMPTS")] = (
+    "tests/test_screening.py::test_deterministic_failure_exhausts_its_retry_budget",
+    "tests/test_screening_raw_cleanup.py::test_cleanup_postpones_uningested_claimable_rows",
+)
+# The verdict texts are asserted as literals by their oracles, so a mutated
+# constant is killed; the result statuses by every twin shape a resuming claim
+# owner can meet.
+_SCREENING_01_ASSIGNMENT_ORACLES: dict[str, tuple[str, ...]] = {
+    "SCREENING_RESULT_STATUSES": (
+        _S01_RESUMING_OWNER,
+        _S01_SKIPPED_TWIN,
+        _S01_VERDICT_CENSUS,
+        "tests/test_mutation38_screening_retained_raw_and_duplicate_contracts.py::"
+        "test_constraint_valid_legacy_terminal_results_keep_tenant_deduplication",
+    ),
+    "DUPLICATE_ALREADY_SCREENED": (
+        _S01_DUPLICATE_REASON,
+        "tests/test_mutation38_screening_retained_raw_and_duplicate_contracts.py::"
+        "test_constraint_valid_legacy_terminal_results_keep_tenant_deduplication",
+    ),
+    "DUPLICATE_BEING_SCREENED": (_S01_DUPLICATE_REASON, _S01_RACE_WINNER),
+    "DUPLICATE_WAITING": (_S01_DUPLICATE_REASON,),
+    "SUPERSEDED_BY_REUPLOAD": (
+        _S01_DUPLICATE_REASON,
+        "tests/test_mutation38_screening_authoritative_claim_takeover_v2.py::"
+        "test_failed_stalled_owner_takeover_retains_claim_on_due_changed_raw_retry",
+    ),
+    "BYTES_CHANGED_AFTER_CLAIM": (
+        _S01_DUPLICATE_REASON,
+        _S01_RACE_BYTES_CHANGED,
+        _S01_CONFLICT_BYTES_CHANGED,
+        "tests/test_mutation38_screening_retained_raw_and_duplicate_contracts.py::"
+        "test_retained_raw_content_identity_rejects_a_changed_upload",
+    ),
+    "UPLOAD_NEVER_ARRIVED": (_S01_REPORT_TEXTS,),
+    "PHOTO_REMOVED_BEFORE_SCREENING": (_S01_REPORT_TEXTS,),
+}
+for _name, _oracles in _SCREENING_01_ASSIGNMENT_ORACLES.items():
+    _key = ("app/services/screening/pipeline.py", _name)
+    ASSIGNMENT_ORACLES[_key] = tuple(sorted(set(ASSIGNMENT_ORACLES.get(_key, ())) | set(_oracles)))
+
+
 FUNCTION_ORACLES[("app/simulation/engine.py", "_run_core")] = tuple(
     sorted(
         set(FUNCTION_ORACLES.get(("app/simulation/engine.py", "_run_core"), ()))
@@ -8133,9 +8401,12 @@ FUNCTION_ORACLES[("app/simulation/engine.py", "run_simulation")] = tuple(
 )
 
 
-FUNCTION_ORACLES[("app/simulation/explain.py", "_active_festival_months")] = tuple(
+# planning-01 moved the festival-month rule (and the calendar helpers) from
+# explain.py and backward_planner.py into market.py, where the planner's
+# festival_year_months and the narrative share it.
+FUNCTION_ORACLES[("app/simulation/market.py", "active_festival_months")] = tuple(
     sorted(
-        set(FUNCTION_ORACLES.get(("app/simulation/explain.py", "_active_festival_months"), ()))
+        set(FUNCTION_ORACLES.get(("app/simulation/market.py", "active_festival_months"), ()))
         | {"tests/test_mutation38_simulation_disabled_festival_narrative_v1.py"}
     )
 )

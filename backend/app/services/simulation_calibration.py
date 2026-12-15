@@ -28,13 +28,15 @@ from ..schemas.simulation import CalibrationEvidence, FarmCalibrationOut
 from ..simulation.assumptions import (
     MAX_MONEY,
     MAX_WEIGHT_KG,
+    GrowthAssumptions,
     SimulationAssumptions,
     _normalized_seasonality,
+    male_yearling_weight_kg,
 )
 from ..simulation.defaults import System, get_preset
 from ..simulation.engine import labour_units_for
 from ..simulation.feed import DAYS_PER_MONTH
-from ..simulation.market import BAKRID_DATES_BY_YEAR, bakrid_festival_months
+from ..simulation.market import BAKRID_DATES_BY_YEAR, festival_price_applies
 from ..utils import add_months, today
 
 
@@ -50,6 +52,49 @@ def _is_bakrid_month(observed: date) -> bool:
 type CalibrationValue = int | float | list[float]
 _MAX_HISTORY_ROWS = 20_000
 _SALE_WEIGHT_FALLBACK_MAX_DAYS = 30
+
+# The evidence method when the adult buck is lifted to the male yearling
+# weight (planning-17). The frontend maps this exact sentence to its Telugu
+# (lib/simulation-evidence-text.ts), so change both together.
+_MALE_ADULT_WEIGHT_FLOOR_METHOD = (
+    "Raised to the heaviest calibrated yearling weight plus the young-male weight premium, "
+    "so an adult male never weighs less than a young male"
+)
+
+
+# The evidence methods for the meat and cull prices. The frontend maps these
+# exact sentences to its Telugu (lib/simulation-evidence-text.ts), so change
+# both together. planning-02: the premium is stripped only from the sales the
+# projection re-applies it to.
+_SALE_PRICE_METHOD = (
+    "Median sale amount divided by latest pre-sale recorded live weight, scaled by the mean "
+    "of the fitted seasonal curve when available (Bakrid-month sales of the animals the "
+    "Bakrid price applies to deflated to the plain market level when festival pricing will "
+    "re-apply the premium)"
+)
+_CULL_PRICE_METHOD = (
+    "Median cull sale amount divided by latest pre-sale live weight (Bakrid-month culls the "
+    "Bakrid price applies to deflated to the plain market level when festival pricing will "
+    "re-apply the premium)"
+)
+
+
+def _adult_weight_floor(growth: GrowthAssumptions, field_name: str) -> float:
+    """The lightest adult weight the schema admits for ``field_name``
+    (SimulationAssumptions._adult_weight_above_yearling): the doe clears the
+    heaviest 0-12 month weight, the buck the male yearling weight, which adds
+    the young-male premium because the male curve runs from it to the buck.
+
+    Neither floor ever exceeds MAX_WEIGHT_KG: every curve point is a WeightKg,
+    and male_yearling_weight_kg caps the buck's floor there. Lifting an adult
+    weight to its floor therefore always gives a weight the schema accepts,
+    whatever rows the weight_records and kid_entries CHECKs (up to 1000 kg)
+    admit. That guarantee, not a tighter clamp on the curve, is what keeps
+    one mis-keyed record from turning 'Use farm records' into a 500 on every
+    later call, so do not clamp the curve or the buck a second time here."""
+    if field_name == "adult_weight_buck_kg":
+        return male_yearling_weight_kg(growth)
+    return max(growth.weight_by_age_months)
 
 
 def _age_months(dob: date | None, reference: date) -> int | None:
@@ -214,16 +259,15 @@ async def calibrate_farm_assumptions(
     """Return a complete preset overlaid with evidence-backed farm estimates."""
     reference_date = today(farm.timezone)
     period_start = add_months(reference_date, -lookback_months)
-    assumptions = get_preset(breed, system).model_copy(deep=True)
-    assumptions.meta.start_year_month = reference_date.strftime("%Y-%m")
-    if assumptions.sales.festival_sale_months:
-        # The preset fills the Bakrid calendar for its own default start; the
-        # calibrated run starts today, so re-anchor the lunar months or the
-        # uplift keeps firing on the preset's Gregorian months (observed as
-        # festival indices landing months away from any actual Bakrid).
-        assumptions.sales.festival_sale_months = bakrid_festival_months(
-            assumptions.meta.start_year_month, assumptions.meta.horizon_months
-        )
+    preset = get_preset(breed, system).model_copy(deep=True)
+    preset.meta.start_year_month = reference_date.strftime("%Y-%m")
+    # The preset fills the Bakrid calendar for its own default start and
+    # records that start in festival_months_anchor; the calibrated run starts
+    # today. Validating again derives the lunar months for today's start (the
+    # one rule every start-month move shares, planning-01), or the uplift
+    # keeps firing on the preset's months (observed as festival indices
+    # landing months away from any actual Bakrid).
+    assumptions = SimulationAssumptions.model_validate(preset.model_dump())
     evidence: list[CalibrationEvidence] = []
     warnings: list[str] = []
 
@@ -450,14 +494,21 @@ async def calibrate_farm_assumptions(
         values = latest_adult_weights[sex]
         if len(values) >= 3:
             adult_previous = float(getattr(assumptions.growth, field_name))
-            adult_calibrated = max(max(assumptions.growth.weight_by_age_months), median(values))
+            adult_median = median(values)
+            adult_floor = _adult_weight_floor(assumptions.growth, field_name)
+            adult_calibrated = max(adult_floor, adult_median)
             setattr(assumptions.growth, field_name, adult_calibrated)
+            # Weighed bucks lighter than the farm's own male yearling cannot
+            # stand as the adult weight (the male curve would fall back to
+            # them); the line names the floor instead of a 'median' it is not.
             record(
                 f"growth.{field_name}",
                 adult_previous,
                 adult_calibrated,
                 len(values),
-                "Median latest adult weight per animal",
+                _MALE_ADULT_WEIGHT_FLOOR_METHOD
+                if field_name == "adult_weight_buck_kg" and adult_median < adult_floor
+                else "Median latest adult weight per animal",
                 "weight_records",
             )
 
@@ -860,6 +911,33 @@ async def calibrate_farm_assumptions(
     cull_buck_prices_per_kg: list[float] = []
     fallback_sale_weights = 0
     excluded_sale_weights = 0
+    # Observed Bakrid-month prices already embed the festival premium the
+    # engine will re-apply through festival_sale_months — deflate those
+    # observations back to the plain market level before deriving the base
+    # prices and the seasonal curve, or the premium counts twice. Only when
+    # the run will actually apply festival pricing (a preset carrying an
+    # explicit empty festival list would never re-add the premium — deflating
+    # it there just biased the base price down ~26% on Bakrid-month
+    # observations for nothing), and only for the sales the engine re-applies
+    # it to (planning-02, market.festival_price_applies): a 9-month male or a
+    # doeling sold in the Bakrid month never earned the premium and the
+    # projection will not add it back, while a cull buck sold then did and
+    # will. A sale with no recorded age keeps the deflation it always had
+    # (the lower, safer base for a lender's projection).
+    festival_active = bool(assumptions.sales.festival_sale_months) or (
+        assumptions.sales.eid_month > 0
+    )
+    festival_deflator = 1.0 / (1.0 + assumptions.sales.eid_price_uplift)
+
+    def _deflated(sold_on: date, price: float, *, male: bool, age_months: int | None) -> float:
+        if (
+            festival_active
+            and _is_bakrid_month(sold_on)
+            and festival_price_applies(assumptions.sales, male=male, age_months=age_months)
+        ):
+            return price * festival_deflator
+        return price
+
     for pricing_row in animal_rows:
         if (
             pricing_row.purchase_price is not None
@@ -909,14 +987,27 @@ async def calibrate_farm_assumptions(
             excluded_sale_weights += 1
             continue
         unit_price = _as_float(pricing_row.sale_price) / measured
+        sold_on = pricing_row.status_date
+        male = pricing_row.sex == "M"
         # cull_candidate is a live worklist flag and is cleared at every
-        # terminal transition. CULLED is the durable disposition fact.
-        if pricing_row.status == AnimalStatus.CULLED.value and pricing_row.sex == "F":
-            cull_doe_prices_per_kg.append(unit_price)
-        elif pricing_row.status == AnimalStatus.CULLED.value and pricing_row.sex == "M":
-            cull_buck_prices_per_kg.append(unit_price)
+        # terminal transition. CULLED is the durable disposition fact. A cull
+        # is an adult (no age: past the minimum), a sale is priced at the
+        # animal's age that day.
+        if pricing_row.status == AnimalStatus.CULLED.value and not male:
+            cull_doe_prices_per_kg.append(
+                _deflated(sold_on, unit_price, male=False, age_months=None)
+            )
+        elif pricing_row.status == AnimalStatus.CULLED.value:
+            cull_buck_prices_per_kg.append(
+                _deflated(sold_on, unit_price, male=True, age_months=None)
+            )
         else:
-            sale_prices_per_kg.append((pricing_row.status_date, unit_price))
+            age_at_sale = _age_months(
+                pricing_row.date_of_birth or pricing_row.estimated_dob, sold_on
+            )
+            sale_prices_per_kg.append(
+                (sold_on, _deflated(sold_on, unit_price, male=male, age_months=age_at_sale))
+            )
 
     if fallback_sale_weights:
         warnings.append(
@@ -947,27 +1038,8 @@ async def calibrate_farm_assumptions(
             )
     if len(sale_prices_per_kg) >= 5:
         sale_previous = assumptions.sales.meat_price_per_kg
-        # Observed Bakrid-month prices already embed the festival premium the
-        # engine will re-apply through festival_sale_months — deflate those
-        # observations back to the plain market level before deriving the
-        # base price and the seasonal curve, or the premium counts twice.
-        # Only when the run will actually apply festival pricing (a preset
-        # carrying an explicit empty festival list would never re-add the
-        # premium — deflating it there just biased the base price down ~26%
-        # on Bakrid-month observations for nothing).
-        festival_active = bool(assumptions.sales.festival_sale_months) or (
-            assumptions.sales.eid_month > 0
-        )
-        festival_deflator = 1.0 / (1.0 + assumptions.sales.eid_price_uplift)
-
-        def _deflated(sold_on: date, price: float) -> float:
-            if festival_active and _is_bakrid_month(sold_on):
-                return price * festival_deflator
-            return price
-
-        deflated_prices = [
-            (sold_on, _deflated(sold_on, price)) for sold_on, price in sale_prices_per_kg
-        ]
+        # Already deflated where the premium will be re-applied (above).
+        deflated_prices = sale_prices_per_kg
         sale_calibrated = min(MAX_MONEY, median([price for _sold_on, price in deflated_prices]))
         by_month: dict[int, list[float]] = defaultdict(list)
         for sold_on, price in deflated_prices:
@@ -1004,10 +1076,7 @@ async def calibrate_farm_assumptions(
             sale_previous,
             sale_calibrated,
             len(sale_prices_per_kg),
-            "Median sale amount divided by latest pre-sale recorded live weight, "
-            "scaled by the mean of the fitted seasonal curve when available "
-            "(Bakrid-month observations deflated to the plain market level when "
-            "festival pricing will re-apply the premium)",
+            _SALE_PRICE_METHOD,
             "animals/weight_records",
         )
     for values, field_name in (
@@ -1023,7 +1092,7 @@ async def calibrate_farm_assumptions(
                 cull_previous,
                 cull_calibrated,
                 len(values),
-                "Median cull sale amount divided by latest pre-sale live weight",
+                _CULL_PRICE_METHOD,
                 "animals/weight_records",
             )
 
@@ -1198,26 +1267,52 @@ async def calibrate_farm_assumptions(
             "transactions",
         )
 
-    # SimulationAssumptions._adult_weight_above_yearling_curve requires both
-    # adult weights to be at least the heaviest point of the 0-12 month curve.
-    # Several branches above can raise that curve, and the adult weights are
-    # only recalibrated when three animals aged 24 months or more carry a
-    # weight record — a young herd trips the validator and the whole endpoint
-    # answered 400. Reconcile once, here, after every curve mutation.
-    calibrated_yearling_max = max(assumptions.growth.weight_by_age_months)
+    # SimulationAssumptions._adult_weight_above_yearling requires the adult doe
+    # to be at least the heaviest point of the 0-12 month curve, and the adult
+    # buck at least the male yearling weight: that point plus the young-male
+    # premium, capped at MAX_WEIGHT_KG (planning-17). Several branches above
+    # can raise that curve, and the adult weights are only recalibrated when
+    # three animals aged 24 months or more carry a weight record — a young
+    # herd tripped the validator and the whole endpoint failed (it answers 500
+    # for a calibrated set its own schema refuses). Reconcile once, here,
+    # after every curve mutation. Each floor is itself an admissible weight
+    # (_adult_weight_floor), so the lift below always validates, also when a
+    # mis-keyed record has put the curve near the 1000 kg ceiling.
     for field_name in ("adult_weight_doe_kg", "adult_weight_buck_kg"):
-        if float(getattr(assumptions.growth, field_name)) < calibrated_yearling_max:
-            raised_from = float(getattr(assumptions.growth, field_name))
-            setattr(assumptions.growth, field_name, calibrated_yearling_max)
+        floor = _adult_weight_floor(assumptions.growth, field_name)
+        raised_from = float(getattr(assumptions.growth, field_name))
+        if raised_from >= floor:
+            continue
+        setattr(assumptions.growth, field_name, floor)
+        path = f"growth.{field_name}"
+        if field_name == "adult_weight_doe_kg":
             record(
-                f"growth.{field_name}",
+                path,
                 raised_from,
-                calibrated_yearling_max,
+                floor,
                 observed_curve_points,
                 "Raised to the heaviest calibrated yearling weight; the breed preset's "
                 "adult weight was below the growth this farm actually records",
                 "weight_records",
             )
+            continue
+        earlier = next((item for item in evidence if item.path == path), None)
+        if earlier is not None:
+            # The weighed bucks' median above already reported the buck, and a
+            # later curve change (the birth-weight step) lifted its floor:
+            # amend that line rather than list the field twice (the evidence
+            # table keys its rows by path).
+            earlier.calibrated_value = floor
+            earlier.method = _MALE_ADULT_WEIGHT_FLOOR_METHOD
+            continue
+        record(
+            path,
+            raised_from,
+            floor,
+            observed_curve_points,
+            _MALE_ADULT_WEIGHT_FLOOR_METHOD,
+            "weight_records",
+        )
 
     covered_groups = {item.path.split(".", maxsplit=1)[0] for item in evidence}
     target_groups = {"herd", "growth", "reproduction", "mortality", "sales", "feed", "costs"}

@@ -12,7 +12,7 @@ import { LanguageToggle } from "@/components/language-toggle";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { apiFetch, ApiError } from "@/lib/api-client";
+import { apiFetch, ApiError, settlePendingRevocation } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useT, type TFn } from "@/lib/i18n";
 import { mapServerError } from "@/lib/server-error-phrases";
@@ -61,6 +61,10 @@ export default function RegisterPage() {
     await submission.run(async () => {
       setServerError(null);
       try {
+        // security-07: finish a sign-out the server never heard before this
+        // registration's cookie replaces the old one (bounded, best-effort).
+        await settlePendingRevocation();
+        if (!mounted.current) return;
         const payload = {
           ...values,
           name: values.name?.trim() || null,

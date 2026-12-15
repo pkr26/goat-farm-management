@@ -6,7 +6,7 @@ from typing import Any
 
 import httpx
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api import team as team_api
@@ -52,6 +52,25 @@ async def _credential_state(
             )
         ).one()
         return row[0], row[1], row[2], row[3], row[4]
+
+
+def _family_of(headers: dict[str, str]) -> str:
+    claims = decode_access_claims(headers["Authorization"].removeprefix("Bearer "))
+    assert claims is not None and claims.family_id is not None
+    return claims.family_id
+
+
+async def _own_farm(
+    device: httpx.AsyncClient, headers: dict[str, str], name: str
+) -> dict[str, str]:
+    """The worker starts a farm of their own (farm creation takes a key)."""
+    created = await device.post(
+        "/api/auth/farms",
+        json={"name": name},
+        headers=headers | {"Idempotency-Key": "own-farm-" + name.replace(" ", "-")},
+    )
+    assert created.status_code == 201, created.text
+    return headers | {"X-Farm-Id": str(created.json()["id"])}
 
 
 async def _at_boundary(entered: asyncio.Event, attempt: asyncio.Task[httpx.Response]) -> None:
@@ -174,6 +193,121 @@ async def test_password_reset_rechecks_membership_eligibility_after_hashing(
     assert response.status_code == 400, response.text
     assert response.json()["detail"] == "Reactivate this membership before resetting the password."
     assert await _credential_state(membership_id) == before
+
+
+async def test_pin_reset_rechecks_membership_activity_after_hashing(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """security-01: a deactivation that commits while the PIN is hashing is
+    seen under the membership lock; nothing is rotated or revoked."""
+    owner = await owner_with_farm(client, email="pin-eligibility-owner@farm.in")
+    membership_id, worker_id = await _create_worker(client, owner, "pin-eligibility-worker@farm.in")
+    async with _client() as own_device:
+        worker = await login_and_rotate(own_device, "pin-eligibility-worker@farm.in", WORKER_PW)
+        before = await _credential_state(membership_id)
+        entered, resume = asyncio.Event(), asyncio.Event()
+        real_hash = team_api._hash_team_password
+
+        async def completed_hash(password: str, *, actor_id: int) -> str:
+            result = await real_hash(password, actor_id=actor_id)
+            entered.set()
+            await resume.wait()
+            return result
+
+        monkeypatch.setattr(team_api, "_hash_team_password", completed_hash)
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=create_app(), raise_app_exceptions=False),
+            base_url="http://test",
+        ) as contender:
+            attempt = asyncio.create_task(
+                contender.post(
+                    f"/api/team/workers/{membership_id}/reset-pin",
+                    headers=owner,
+                    json={"pin": "9876"},
+                )
+            )
+            try:
+                await _at_boundary(entered, attempt)
+                inactive = await client.put(
+                    f"/api/team/workers/{membership_id}/status",
+                    headers=owner,
+                    json={"is_active": False},
+                )
+                assert inactive.status_code == 200, inactive.text
+                resume.set()
+                response = await asyncio.wait_for(attempt, timeout=10)
+            finally:
+                resume.set()
+                if not attempt.done():
+                    attempt.cancel()
+                await asyncio.gather(attempt, return_exceptions=True)
+        assert response.status_code == 400, response.text
+        assert (
+            response.json()["detail"] == "Reactivate this membership before setting a tablet PIN."
+        )
+        assert await _credential_state(membership_id) == before
+        async with get_sessionmaker()() as db:
+            revoked = await db.scalar(
+                select(func.count())
+                .select_from(RefreshSession)
+                .where(
+                    RefreshSession.user_id == worker_id,
+                    RefreshSession.family_id == _family_of(worker),
+                    RefreshSession.revoked_at.is_not(None),
+                )
+            )
+        assert revoked == 0
+        assert (await own_device.get("/api/auth/me", headers=worker)).status_code == 200
+
+
+async def test_pin_reset_scope_follows_an_affiliation_gained_while_hashing(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """security-01: whether this farm still controls the whole account is
+    decided under the target's User lock, which serializes farm creation. A
+    worker who starts a farm while the owner's PIN is hashing keeps their
+    own sessions; only the tablet credential on this farm changes."""
+    owner = await owner_with_farm(client, email="pin-affiliation-owner@farm.in")
+    email = "pin-affiliation-worker@farm.in"
+    membership_id, _ = await _create_worker(client, owner, email)
+    async with _client() as own_device:
+        worker = await login_and_rotate(own_device, email, WORKER_PW)
+        before = await _credential_state(membership_id)
+        entered, resume = asyncio.Event(), asyncio.Event()
+        real_hash = team_api._hash_team_password
+
+        async def completed_hash(password: str, *, actor_id: int) -> str:
+            result = await real_hash(password, actor_id=actor_id)
+            entered.set()
+            await resume.wait()
+            return result
+
+        monkeypatch.setattr(team_api, "_hash_team_password", completed_hash)
+        async with _client() as contender:
+            attempt = asyncio.create_task(
+                contender.post(
+                    f"/api/team/workers/{membership_id}/reset-pin",
+                    headers=owner,
+                    json={"pin": "9876"},
+                )
+            )
+            try:
+                await _at_boundary(entered, attempt)
+                home = await _own_farm(own_device, worker, "Worker's own farm")
+                resume.set()
+                response = await asyncio.wait_for(attempt, timeout=10)
+            finally:
+                resume.set()
+                if not attempt.done():
+                    attempt.cancel()
+                await asyncio.gather(attempt, return_exceptions=True)
+        assert response.status_code == 200, response.text
+        assert response.json()["can_reset_password"] is False
+        after = await _credential_state(membership_id)
+        assert after[3] is not None and after[3] != before[3]
+        assert after[1] == before[1], "an affiliated account keeps its access generation"
+        assert (await own_device.get("/api/team", headers=home)).status_code == 200
+        assert (await own_device.post("/api/auth/refresh")).status_code == 200
 
 
 async def test_password_reset_cannot_rewrite_an_account_deleted_after_the_membership_lock(
@@ -457,9 +591,15 @@ async def test_transferred_owner_cannot_reassign_or_deactivate_their_retained_me
         assert membership.role_id != mover
 
 
-async def test_concurrent_pin_resets_for_a_transferred_owner_serialize_before_mutation(
+async def test_concurrent_pin_resets_for_a_transferred_owner_are_refused_before_any_lock(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """security-01 re-baseline. This pinned how two concurrent self-rotations
+    of a transferred owner's retained PIN serialized on an exclusive actor
+    lock. The farm owner's membership now takes no tablet PIN (PIN sign-in
+    always refused the owner), so both are refused while preparing: no Argon
+    work, no owner reauthorization lock, and nothing about the owner changes.
+    """
     predecessor = await owner_with_farm(client, email="self-pin-predecessor@farm.in")
     membership_id, actor_id = await _create_worker(client, predecessor, "self-pin-owner@farm.in")
     async with _client() as successor:
@@ -473,78 +613,43 @@ async def test_concurrent_pin_resets_for_a_transferred_owner_serialize_before_mu
         owner = await login(successor, "self-pin-owner@farm.in", WORKER_PW + "!r1")
     owner["X-Farm-Id"] = predecessor["X-Farm-Id"]
     before = await _credential_state(membership_id)
-    first_prepared, second_prepared = asyncio.Event(), asyncio.Event()
-    release_first, release_second = asyncio.Event(), asyncio.Event()
-    pids: list[int] = []
+    hashed: list[int] = []
+    reauthorized: list[int] = []
+    real_hash = team_api._hash_team_password
     real_reauthorize = team_api._reauthorize_prepared_owner
 
-    async def prepared_owner(db: AsyncSession, **kwargs: Any) -> tuple[User, Farm]:
-        # Both requests perform actual Argon work and authorization. The seam
-        # only parks them at the dangerous transaction boundary.
-        pid = await db.scalar(text("SELECT pg_backend_pid()"))
-        assert isinstance(pid, int)
-        position = len(pids)
-        pids.append(pid)
-        user, farm = await real_reauthorize(db, **kwargs)
-        if position == 0:
-            first_prepared.set()
-            await release_first.wait()
-        else:
-            second_prepared.set()
-            await release_second.wait()
-        return user, farm
+    async def counted_hash(password: str, *, actor_id: int) -> str:
+        hashed.append(actor_id)
+        return await real_hash(password, actor_id=actor_id)
 
-    monkeypatch.setattr(team_api, "_reauthorize_prepared_owner", prepared_owner)
-    async with (
-        httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=create_app(), raise_app_exceptions=False),
-            base_url="http://test",
-        ) as first_client,
-        httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=create_app(), raise_app_exceptions=False),
-            base_url="http://test",
-        ) as second_client,
-    ):
-        first = asyncio.create_task(
-            first_client.post(
-                f"/api/team/workers/{membership_id}/reset-pin", headers=owner, json={"pin": "4321"}
-            )
-        )
-        second: asyncio.Task[httpx.Response] | None = None
-        try:
-            await _at_boundary(first_prepared, first)
-            second = asyncio.create_task(
+    async def counted_reauthorize(db: AsyncSession, **kwargs: Any) -> tuple[User, Farm]:
+        reauthorized.append(int(kwargs["actor_id"]))
+        return await real_reauthorize(db, **kwargs)
+
+    monkeypatch.setattr(team_api, "_hash_team_password", counted_hash)
+    monkeypatch.setattr(team_api, "_reauthorize_prepared_owner", counted_reauthorize)
+    async with _client() as first_client, _client() as second_client:
+        first, second = await asyncio.wait_for(
+            asyncio.gather(
+                first_client.post(
+                    f"/api/team/workers/{membership_id}/reset-pin",
+                    headers=owner,
+                    json={"pin": "4321"},
+                ),
                 second_client.post(
                     f"/api/team/workers/{membership_id}/reset-pin",
                     headers=owner,
                     json={"pin": "9876"},
-                )
-            )
-            waits_before_preparation = await _blocked_or_finished(second, pids[0], second_prepared)
-            release_first.set()
-            if not waits_before_preparation:
-                # A shared actor pin lets both requests prepare. Prove the
-                # first is now waiting on the second's real User lock before
-                # allowing the inverse membership wait to proceed.
-                assert second_prepared.is_set()
-                assert await _blocked_or_finished(first, pids[1])
-            release_second.set()
-            first_response, second_response = await asyncio.wait_for(
-                asyncio.gather(first, second), timeout=10
-            )
-        finally:
-            release_first.set()
-            release_second.set()
-            pending = [task for task in (first, second) if task is not None]
-            for task in pending:
-                if not task.done():
-                    task.cancel()
-            await asyncio.gather(*pending, return_exceptions=True)
-    assert first_response.status_code == 200, first_response.text
-    assert second_response.status_code == 401, second_response.text
-    assert second_response.json()["detail"] == "Session has been revoked"
-    after = await _credential_state(membership_id)
-    assert after[1] > before[1]
+                ),
+            ),
+            timeout=10,
+        )
+    for response in (first, second):
+        assert response.status_code == 400, response.text
+        assert response.json()["detail"] == "Farm owners cannot sign in with a tablet PIN."
+    assert hashed == [] and reauthorized == []
+    assert await _credential_state(membership_id) == before
+    assert (await client.get("/api/team", headers=owner)).status_code == 200
     async with get_sessionmaker()() as db:
         user = await db.get(User, actor_id)
         assert user is not None and user.deleted_at is None

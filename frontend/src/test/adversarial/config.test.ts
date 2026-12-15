@@ -173,6 +173,15 @@ describe("ADV G3: secret & persistence surface scan", () => {
     const shift = readFileSync(join(SRC_ROOT, "lib", "worker-offline-shift.ts"), "utf8");
     expect(shift).toContain('ACTIVE_SHIFT_KEY = "herdly:offline-shift:v1"');
     expect(shift).toContain('safeStorage("session")');
+    // security-07: the pending sign-out marker holds only the signed-out
+    // account's id, a time and a nonce, never a token (pending-revocation.test.ts).
+    const pendingRevocation = readFileSync(join(SRC_ROOT, "lib", "pending-revocation.ts"), "utf8");
+    expect(pendingRevocation).toContain('PENDING_REVOCATION_STORAGE_KEY = "herdly.pendingRevocation.v1"');
+    // security-02: the shared tablet's saved name list holds its pinned
+    // farm's roster pages (membership ids and display names the public
+    // roster already shows), never a credential (tablet-roster-cache.test.ts).
+    const rosterCache = readFileSync(join(SRC_ROOT, "lib", "tablet-roster-cache.ts"), "utf8");
+    expect(rosterCache).toContain('TABLET_ROSTER_STORAGE_KEY = "herdly.tabletRoster.v1"');
     // This per-tab marker contains only actor/farm IDs and a fixed expiry.
     // The separately tested IndexedDB snapshot supplies no credential or API authority.
     for (const file of files) {
@@ -182,7 +191,7 @@ describe("ADV G3: secret & persistence surface scan", () => {
           match[1].trim(),
           `${file} writes storage key ${match[1]}`,
         ).toMatch(
-          /^(FARM_STORAGE_KEY|AUTH_EVENT_STORAGE_KEY|probeKey|TABLET_FARM_STORAGE_KEY|OFFLINE_QUEUE_STORAGE_KEY|IDEMPOTENCY_SESSION_STORAGE_KEY|LANGUAGE_STORAGE_KEY|ACTIVE_SHIFT_KEY)$/,
+          /^(FARM_STORAGE_KEY|AUTH_EVENT_STORAGE_KEY|probeKey|TABLET_FARM_STORAGE_KEY|OFFLINE_QUEUE_STORAGE_KEY|IDEMPOTENCY_SESSION_STORAGE_KEY|LANGUAGE_STORAGE_KEY|ACTIVE_SHIFT_KEY|PENDING_REVOCATION_STORAGE_KEY|TABLET_ROSTER_STORAGE_KEY)$/,
         );
       }
     }

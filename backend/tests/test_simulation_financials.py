@@ -1141,6 +1141,9 @@ def test_eid_uplift_follows_calendar_not_simulation_month() -> None:
         a.sales.festival_sale_months = months
         a.sales.eid_month = 1
         a.sales.eid_price_uplift = 0.30
+        # planning-02's Qurbani age gate off (0): weaners never reach the
+        # 12-month default; this test pins which month carries the uplift.
+        a.sales.festival_min_age_months = 0
         a.events = [HerdEventAssumptions(month=2, kind="sale", animal_class="male_weaner", count=5)]
         return run_simulation(a, with_break_even=False).months[1].sales_revenue
 

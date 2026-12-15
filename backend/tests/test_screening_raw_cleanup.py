@@ -12,6 +12,7 @@ import threading
 from collections.abc import Sequence
 from contextlib import suppress
 from pathlib import Path
+from types import SimpleNamespace
 from typing import cast
 
 import asyncpg
@@ -249,6 +250,96 @@ async def test_cleanup_covers_every_terminal_shape_and_ignores_model_attempt_cap
     assert images[-1].screening_attempts == MAX_SCREENING_ATTEMPTS
 
 
+@pytest.mark.parametrize("screening_enabled", [True, False], ids=["screening-on", "screening-off"])
+async def test_cleanup_postpones_uningested_claimable_rows(
+    client: httpx.AsyncClient, screening_enabled: bool
+) -> None:
+    """screening-01 (be-screening-pipeline-1): the post-expiry purge never
+    destroys an upload the worker will still ingest — PENDING, PROCESSING,
+    or ERROR with attempts left, all without a derivative. Their obligations
+    stay due and are purged once the row is ingested, ends SKIPPED or runs
+    out of attempts, so replay protection is unchanged. With screening
+    switched off no worker will ingest anything and the purge runs exactly
+    as before."""
+    headers = await owner_with_farm(client, email=f"raw-postpone-{screening_enabled}@farm.in")
+    farm_id = int(headers["X-Farm-Id"])
+    due_at = utcnow() - dt.timedelta(minutes=1)
+    storage = ReplayableCleanupStorage()
+    shapes = {
+        # (status, error, attempts, awaits ingest)
+        "pending": ("PENDING", None, 0, True),
+        "processing": ("PROCESSING", None, 1, True),
+        "processing-last-attempt": ("PROCESSING", None, MAX_SCREENING_ATTEMPTS, True),
+        "retryable-error": (
+            "ERROR",
+            "photo storage could not be reached (DOWNLOAD_FAILED)",
+            1,
+            True,
+        ),
+        "error-out-of-attempts": (
+            "ERROR",
+            "photo storage could not be reached (DOWNLOAD_FAILED); terminal after 5 attempts",
+            MAX_SCREENING_ATTEMPTS,
+            False,
+        ),
+        "pending-never-claimable": ("PENDING", None, MAX_SCREENING_ATTEMPTS, False),
+    }
+    ids: dict[str, int] = {}
+    keys: dict[str, str] = {}
+    for name, (status, error, attempts, _awaits) in shapes.items():
+        keys[name] = f"raw/{farm_id}/2026-10-04/BREEDING/{name}.jpg"
+        ids[name] = await _insert_due_image(
+            farm_id=farm_id,
+            key=keys[name],
+            due_at=due_at,
+            status=status,
+            error=error,
+            attempts=attempts,
+        )
+        storage.objects[keys[name]] = b"uploaded photo bytes"
+
+    first = await run_raw_cleanup_batch(
+        get_sessionmaker(),
+        cast(ScreeningStorage, storage),
+        batch_size=10,
+        now=utcnow(),
+        postpone_awaiting_ingest=screening_enabled,
+    )
+    if not screening_enabled:
+        assert (first.claimed, first.completed) == (len(shapes), len(shapes))
+        assert storage.objects == {}
+        return
+    awaiting = {name for name, shape in shapes.items() if shape[3]}
+    assert (first.claimed, first.completed, first.failed) == (2, 2, 0)
+    assert set(storage.objects) == {keys[name] for name in awaiting}
+
+    # The worker moves on: one photo ingested (now waiting for budget with
+    # its derivative), one skipped, two out of attempts.
+    async with get_sessionmaker()() as db:
+        ingested = await db.get(ScreeningImage, ids["pending"])
+        skipped = await db.get(ScreeningImage, ids["processing"])
+        exhausted = await db.get(ScreeningImage, ids["processing-last-attempt"])
+        abandoned = await db.get(ScreeningImage, ids["retryable-error"])
+        assert ingested and skipped and exhausted and abandoned
+        ingested.normalized_key = f"screening/{farm_id}/2026-10-04/v2/images/{ingested.id}/x.jpg"
+        ingested.sha256 = "a" * 64
+        skipped.status = "SKIPPED"
+        skipped.error = "photo bytes could not be processed (INVALID_IMAGE)"
+        exhausted.status = "ERROR"
+        exhausted.error = "processing interrupted after the final attempt"
+        abandoned.screening_attempts = MAX_SCREENING_ATTEMPTS
+        await db.commit()
+
+    second = await run_raw_cleanup_batch(
+        get_sessionmaker(),
+        cast(ScreeningStorage, storage),
+        batch_size=10,
+        now=utcnow(),
+    )
+    assert (second.claimed, second.completed, second.failed) == (4, 4, 0)
+    assert storage.objects == {}
+
+
 async def test_pipeline_terminal_paths_keep_cleanup_obligation_until_final_purge(
     client: httpx.AsyncClient,
 ) -> None:
@@ -304,7 +395,9 @@ async def test_pipeline_terminal_paths_keep_cleanup_obligation_until_final_purge
             ProviderRotation([provider]),
         )
 
-    assert (screened.expired_uploads, screened.claimed) == (1, 4)
+    # screening-01: the abandoned form is claimed like the others and ends as
+    # 'never arrived' only after its storage probe misses.
+    assert (screened.expired_uploads, screened.claimed) == (1, 5)
     assert (screened.healthy, screened.skipped) == (1, 3)
     assert provider.calls == 1
     async with get_sessionmaker()() as db:
@@ -775,25 +868,30 @@ async def test_retention_tombstone_transfers_cleanup_ownership(
     assert key in storage.objects
 
 
+@pytest.mark.parametrize("screening_enabled", [True, False], ids=["screening-on", "screening-off"])
 async def test_main_lifecycle_cleanup_loop_runs_immediately_and_is_bounded(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, screening_enabled: bool
 ) -> None:
     called = asyncio.Event()
     sentinel_factory = object()
     sentinel_storage = cast(ScreeningStorage, ReplayableCleanupStorage())
-    calls: list[tuple[object, ScreeningStorage, int]] = []
+    calls: list[tuple[object, ScreeningStorage, int, bool]] = []
 
     async def fake_run(
         session_factory: object,
         storage: ScreeningStorage,
         *,
         batch_size: int,
+        postpone_awaiting_ingest: bool,
     ) -> RawCleanupSummary:
-        calls.append((session_factory, storage, batch_size))
+        calls.append((session_factory, storage, batch_size, postpone_awaiting_ingest))
         called.set()
         return RawCleanupSummary()
 
-    monkeypatch.setattr(main_module, "get_settings", object)
+    # screening-01: uploads still awaiting ingest are postponed only while a
+    # screening worker can ingest them; with screening off the purge is as before.
+    settings = SimpleNamespace(screening_enabled=screening_enabled)
+    monkeypatch.setattr(main_module, "get_settings", lambda: settings)
     monkeypatch.setattr(main_module, "get_sessionmaker", lambda: sentinel_factory)
     monkeypatch.setattr(main_module, "storage_for_settings", lambda _settings: sentinel_storage)
     monkeypatch.setattr(main_module, "run_raw_cleanup_batch", fake_run)
@@ -806,7 +904,7 @@ async def test_main_lifecycle_cleanup_loop_runs_immediately_and_is_bounded(
     )
     try:
         await asyncio.wait_for(called.wait(), timeout=2)
-        assert calls == [(sentinel_factory, sentinel_storage, 7)]
+        assert calls == [(sentinel_factory, sentinel_storage, 7, screening_enabled)]
     finally:
         worker.cancel()
         with suppress(asyncio.CancelledError):

@@ -508,10 +508,11 @@ def test_optimizer_explores_festival_hold_and_service_cull_axes(
     monkeypatch.setattr(optimization_module, "_run_core", record)
     result = optimization_module.run_optimization(a)
 
-    assert {item.sales.festival_hold_months for item in observed} == {1, 2, 3}
+    # Radius 1 around the default hold, 5 months since planning-02 (it was 2).
+    assert {item.sales.festival_hold_months for item in observed} == {4, 5, 6}
     assert {item.reproduction.max_services_before_cull for item in observed} == {1, 2, 3}
     # The candidate rows carry the decisions for auditability.
-    assert {c.festival_hold_months for c in [result.baseline, *result.alternatives]} <= {1, 2, 3}
+    assert {c.festival_hold_months for c in [result.baseline, *result.alternatives]} <= {4, 5, 6}
     assert {c.max_services_before_cull for c in [result.baseline, *result.alternatives]} <= {
         1,
         2,

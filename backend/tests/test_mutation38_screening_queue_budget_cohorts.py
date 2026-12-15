@@ -39,6 +39,7 @@ async def _retained_call(db: AsyncSession, image: ScreeningImage, when: dt.datet
     await db.flush()
 
 
+@pytest.mark.parametrize("ingested", [True, False], ids=["stored-photo", "raw-upload"])
 @pytest.mark.parametrize(
     "mode, expected",
     [
@@ -59,8 +60,14 @@ async def _retained_call(db: AsyncSession, image: ScreeningImage, when: dt.datet
     ],
 )
 async def test_native_claims_conserve_local_legacy_and_durable_admission(
-    client: httpx.AsyncClient, mode: str, expected: bool
+    client: httpx.AsyncClient, mode: str, expected: bool, ingested: bool
 ) -> None:
+    """The farm-local budget window holds back only photos already stored
+    and sanitised. screening-01: a raw upload (no derivative yet) is claimed
+    for ingest whatever the spend — ingest calls no provider, and the first
+    provider call still needs its own durable admission."""
+    if not ingested:
+        expected = True
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     peer_farm: int | None = None
@@ -74,7 +81,7 @@ async def test_native_claims_conserve_local_legacy_and_durable_admission(
         local_date = NOW.replace(tzinfo=dt.UTC).astimezone(ZoneInfo(timezone)).date()
         midnight = dt.datetime.combine(local_date, dt.time.min, tzinfo=ZoneInfo(timezone))
         midnight = midnight.astimezone(dt.UTC).replace(tzinfo=None)
-        image = await _image(db, farm_id, mode)
+        image = await _image(db, farm_id, mode, ingested=ingested)
         image_id = image.id
         await db.commit()
         if mode in ("one-charge", "current-counter", "foreign-counter"):

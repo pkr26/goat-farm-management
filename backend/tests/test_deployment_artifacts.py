@@ -14,6 +14,7 @@ import configparser
 import errno
 import hashlib
 import http.client
+import importlib.util
 import ipaddress
 import json
 import os
@@ -23,15 +24,16 @@ import signal
 import subprocess
 import sys
 import time
-from collections.abc import Mapping
-from datetime import UTC, datetime
+from collections.abc import Iterator, Mapping
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
 import pytest
 import yaml
+from dotenv import dotenv_values
 from pydantic import SecretStr
 from sqlalchemy.engine import make_url
 
@@ -47,6 +49,7 @@ from scripts import (
 )
 
 from .conftest import _admin_sql, database_direct_url
+from .nginx_grammar import nginx_map_blocks, nginx_statements
 from .type_helpers import json_object, json_objects, json_string
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -60,6 +63,8 @@ PINNED_COPY_HELPER = REPO_ROOT / "backend" / "scripts" / "pinned_copy.py"
 RECOVERY_HELPER = REPO_ROOT / "backend" / "scripts" / "recovery_inventory.py"
 BACKUP_FRESHNESS_HELPER = REPO_ROOT / "backend" / "scripts" / "check_backup_freshness.py"
 ENV_LIB = REPO_ROOT / "backend" / "scripts" / "backup_env.sh"
+COMPOSE_ENV_GUARD = REPO_ROOT / "backend" / "scripts" / "compose_env_guard.py"
+DEPLOYMENT_ENV_RENDERER = REPO_ROOT / ".github" / "scripts" / "render_deployment_env.py"
 SIGNER_A = "A" * 40
 SIGNER_B = "B" * 40
 
@@ -72,6 +77,11 @@ def _database() -> None:
 @pytest.fixture(autouse=True)
 def _clean_tables() -> None:
     """Override the global per-test truncation fixture for this artifact-only module."""
+
+
+async def _no_worker_privilege_gaps(_sessionmaker: object) -> tuple[str, list[object]]:
+    """Stand-in for the worker's boot privilege check (ops-01): nothing missing."""
+    return "goatfarm_worker", []
 
 
 def _write_executable(path: Path, source: str) -> None:
@@ -198,6 +208,18 @@ elif "user_namespaces" in command:
     print(os.environ.get("MOCK_USER_OBJECT_COUNT", "0"))
 elif "FROM alembic_version" in command:
     print(os.environ.get("MOCK_ALEMBIC_REVISION", "d0f1a2b3c4d6"))
+elif "screening_images" in command:
+    # ops-04: backup.sh's check that a not-configured inventory describes a
+    # database without screening photos ("t" = rows exist).
+    if os.environ.get("MOCK_SCREENING_CHECK_FAIL") == "1":
+        print("permission denied for table screening_images", file=sys.stderr)
+        raise SystemExit(2)
+    # A comma-separated MOCK_SCREENING_IMAGES answers successive checks.
+    answers = os.environ.get("MOCK_SCREENING_IMAGES", "f").split(",")
+    counter = Path(os.environ["MOCK_LOG"] + ".screening-checks")
+    index = int(counter.read_text()) if counter.exists() else 0
+    counter.write_text(str(index + 1))
+    print(answers[min(index, len(answers) - 1)])
 else:
     print("unexpected psql command", file=sys.stderr)
     raise SystemExit(6)
@@ -212,6 +234,9 @@ arguments = sys.argv[1:]
 if "--detach-sign" in arguments:
     import hashlib
     payload = sys.stdin.buffer.read()
+    if os.environ.get("MOCK_GPG_DETACH_SIGN_FAIL") == "1":
+        print("gpg: signing failed: No secret key", file=sys.stderr)
+        raise SystemExit(2)
     sys.stdout.buffer.write(hashlib.sha256(payload).digest())
     raise SystemExit(5 if os.environ.get("MOCK_GPG_FAIL") == "1" else 0)
 if "--verify" in arguments:
@@ -296,10 +321,13 @@ def _base_env(tmp_path: Path, mock_bin: Path) -> dict[str, str]:
     return env
 
 
-def _run_backup(destination: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+def _run_backup(
+    destination: Path, env: dict[str, str], *, auto_inventory: bool = True
+) -> subprocess.CompletedProcess[str]:
     run_env = env.copy()
     if (
-        run_env.get("GOATFARM_ENVIRONMENT") == "production"
+        auto_inventory
+        and run_env.get("GOATFARM_ENVIRONMENT") == "production"
         and "GOATFARM_RECOVERY_INVENTORY_FILE" not in run_env
     ):
         inventory = destination.parent / "recovery-unbound.json"
@@ -328,21 +356,38 @@ def _write_checksum(
     archive.with_name(f"{archive.name}.sha256").write_text(content)
 
 
-def _write_recovery_inventory(path: Path, archive: Path | None = None) -> None:
+def _write_recovery_inventory(
+    path: Path,
+    archive: Path | None = None,
+    *,
+    age_hours: float = 0.0,
+    screening: bool = True,
+) -> None:
+    """An unbound (or, with ``archive``, a bound and signed) inventory.
+
+    ``age_hours`` backdates its capture and object recovery point;
+    ``screening=False`` is ops-04's explicit not-configured shape for a farm
+    without photo screening."""
     path.parent.mkdir(parents=True, exist_ok=True)
     entry = {"sha256": "a" * 64, "escrow_receipt": "vault-receipt-1"}
-    payload: dict[str, object] = {
-        "schema_version": 2,
-        "generated_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
-        "screening_objects": {
+    captured_at = datetime.now(UTC) - timedelta(hours=age_hours)
+    screening_objects: dict[str, object] = (
+        {
             "bucket": "goatfarm-screening",
             "prefix": "raw",
             "versioning": "Enabled",
             "recovery_point": "replica-snapshot-1",
-            "recovered_at": datetime.now(UTC).isoformat(),
+            "recovered_at": captured_at.isoformat(),
             "restore_receipt": "quarterly-drill-1",
             "manifest": {"name": "inventory.csv", "bytes": 10, "sha256": "b" * 64},
-        },
+        }
+        if screening
+        else {"status": "not_configured"}
+    )
+    payload: dict[str, object] = {
+        "schema_version": 2,
+        "generated_at": captured_at.isoformat().replace("+00:00", "Z"),
+        "screening_objects": screening_objects,
         "key_material": {
             name: entry.copy()
             for name in (
@@ -385,6 +430,8 @@ def _run_restore(
     if (
         restore_env.get("GOATFARM_ENVIRONMENT") == "production"
         and not archive.with_name(f"{archive.name}.recovery.json").exists()
+        # ops-04: a database-only archive never has a whole-system sidecar.
+        and not archive.name.endswith(("-dbonly.dump", "-dbonly.dump.gpg"))
     ):
         _write_recovery_inventory(
             archive.with_name(f"{archive.name}.recovery.json"), archive=archive
@@ -1381,6 +1428,304 @@ fi
     assert all("goatfarm-2026-08-17T12-00-00Z-" in archive for archive in remote_archives)
 
 
+# ---------------------------------------------------------------------------
+# ops-04: a recovery-inventory problem never skips the database dump
+# ---------------------------------------------------------------------------
+def _production_backup_env(tmp_path: Path, mock_bin: Path) -> dict[str, str]:
+    env = _base_env(tmp_path, mock_bin)
+    env.update(
+        {
+            "GOATFARM_ENVIRONMENT": "production",
+            "GOATFARM_DB_SSLMODE": "verify-full",
+            "GOATFARM_BACKUP_GPG_RECIPIENT": SIGNER_B,
+            "GOATFARM_BACKUP_GPG_SIGNER_FINGERPRINT": SIGNER_A,
+            "GOATFARM_BACKUP_S3_URI": "s3://example/goatfarm",
+        }
+    )
+    return env
+
+
+def _tool_calls(env: dict[str, str], tool: str) -> list[list[str]]:
+    calls = [json_object(json.loads(line)) for line in _log_text(env).splitlines()]
+    return [
+        [json_string(argument) for argument in call["argv"]]
+        for call in calls
+        if call["tool"] == tool
+    ]
+
+
+def _assert_database_only_set(
+    destination: Path,
+    env: dict[str, str],
+    result: subprocess.CompletedProcess[str],
+    reason: str,
+) -> Path:
+    """The run dumped, validated, signed and encrypted the database, published
+    it locally and off-site as a -dbonly set, and exited 4 naming ``reason``."""
+    assert result.returncode == 4, result.stderr
+    assert reason in result.stderr
+    assert "DATABASE-ONLY BACKUP" in result.stderr
+    archives = list(destination.glob("goatfarm-*.dump.gpg"))
+    assert len(archives) == 1, archives
+    archive = archives[0]
+    assert archive.name.endswith("-dbonly.dump.gpg")
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    checksum = archive.with_name(f"{archive.name}.sha256")
+    assert checksum.read_text() == f"{digest}  {archive.name}\n"
+    # No whole-system claim: no inventory sidecar, locally or off-site.
+    assert not list(destination.glob("*.recovery.json"))
+    log = _log_text(env)
+    assert log.index('"tool": "pg_dump"') < log.index('"tool": "pg_restore"')
+    assert log.index('"tool": "pg_restore"') < log.index('"--encrypt"')
+    uploads = [argv[-1] for argv in _tool_calls(env, "aws") if "cp" in argv]
+    remote = f"s3://example/goatfarm/{archive.name}"
+    # The checksum first, the archive last: the remote commit marker.
+    assert uploads == [f"{remote}.sha256", remote]
+    assert not _ephemeral_backup_state(destination)
+    return archive
+
+
+@pytest.mark.parametrize(
+    ("inventory", "reason"),
+    [
+        ("stale", "older than the 26-hour limit"),
+        ("missing", "no recovery inventory at"),
+        ("symlink", "does not name a regular, non-symlink file"),
+        ("unset", "GOATFARM_RECOVERY_INVENTORY_FILE is not set"),
+        ("invalid", "invalid recovery inventory JSON"),
+    ],
+)
+def test_production_backup_never_skips_the_dump_for_an_inventory_problem(
+    tmp_path: Path, inventory: str, reason: str
+) -> None:
+    """ops-backup-recovery-4: the inventory nothing refreshed used to stop the
+    run before pg_dump (exit 2), so from the second night no database copy was
+    made at all. The database is now always dumped; a run without a valid
+    inventory publishes a database-only set and exits 4 so the unit alert fires
+    while a fresh database copy exists."""
+    mock_bin = _install_mock_tools(tmp_path)
+    env = _production_backup_env(tmp_path, mock_bin)
+    source = tmp_path / "state" / "recovery-unbound.json"
+    if inventory == "stale":
+        _write_recovery_inventory(source, age_hours=27)
+    elif inventory == "invalid":
+        source.parent.mkdir()
+        source.write_text("{not json")
+    elif inventory == "symlink":
+        # A link to a perfectly fresh inventory is still refused.
+        target = tmp_path / "elsewhere" / "recovery-unbound.json"
+        _write_recovery_inventory(target)
+        source.parent.mkdir()
+        source.symlink_to(target)
+    if inventory != "unset":
+        env["GOATFARM_RECOVERY_INVENTORY_FILE"] = str(source)
+    destination = tmp_path / "backups"
+
+    result = _run_backup(destination, env, auto_inventory=False)
+
+    _assert_database_only_set(destination, env, result, reason)
+
+
+def test_a_supplied_inventory_problem_outside_production_also_keeps_the_dump(
+    tmp_path: Path,
+) -> None:
+    mock_bin = _install_mock_tools(tmp_path)
+    env = _production_backup_env(tmp_path, mock_bin)
+    env.update({"GOATFARM_ENVIRONMENT": "development", "GOATFARM_DB_SSLMODE": "disable"})
+    source = tmp_path / "state" / "recovery-unbound.json"
+    _write_recovery_inventory(source, age_hours=30)
+    env["GOATFARM_RECOVERY_INVENTORY_FILE"] = str(source)
+    destination = tmp_path / "backups"
+
+    result = _run_backup(destination, env)
+
+    _assert_database_only_set(destination, env, result, "older than the 26-hour limit")
+
+
+@pytest.mark.parametrize(
+    ("mock", "reason"),
+    [
+        ({"MOCK_SCREENING_IMAGES": "t"}, "screening_images has rows"),
+        ({"MOCK_SCREENING_CHECK_FAIL": "1"}, "screening_images check failed"),
+    ],
+    ids=["screening-photos-present", "check-failed"],
+)
+def test_a_not_configured_inventory_never_describes_a_database_with_screening_photos(
+    tmp_path: Path, mock: dict[str, str], reason: str
+) -> None:
+    """A farm without photo screening gets an honest inventory, but it may
+    never be bound to a database that holds screening photos: the objects
+    those rows point at would be missing from the recovery point."""
+    mock_bin = _install_mock_tools(tmp_path)
+    env = _production_backup_env(tmp_path, mock_bin)
+    source = tmp_path / "state" / "recovery-unbound.json"
+    _write_recovery_inventory(source, screening=False)
+    env.update({"GOATFARM_RECOVERY_INVENTORY_FILE": str(source), **mock})
+    destination = tmp_path / "backups"
+
+    result = _run_backup(destination, env)
+
+    _assert_database_only_set(destination, env, result, reason)
+    log = _log_text(env)
+    # Checked against the database before the dump, never with the password.
+    assert log.index('"tool": "psql"') < log.index('"tool": "pg_dump"')
+    [check, *_] = _tool_calls(env, "psql")
+    assert any("public.screening_images" in argument for argument in check)
+    assert "super:secret" not in log
+    assert "super%3Asecret" not in log
+
+
+def test_screening_photos_that_appear_during_the_dump_are_caught_by_the_second_check(
+    tmp_path: Path,
+) -> None:
+    """The check runs again after pg_dump, so a screening photo registered
+    while the dump ran still keeps the not-configured inventory off the set."""
+    mock_bin = _install_mock_tools(tmp_path)
+    env = _production_backup_env(tmp_path, mock_bin)
+    source = tmp_path / "state" / "recovery-unbound.json"
+    _write_recovery_inventory(source, screening=False)
+    env.update({"GOATFARM_RECOVERY_INVENTORY_FILE": str(source), "MOCK_SCREENING_IMAGES": "f,t"})
+    destination = tmp_path / "backups"
+
+    result = _run_backup(destination, env)
+
+    _assert_database_only_set(destination, env, result, "screening_images has rows")
+    log = _log_text(env)
+    first_check = log.index('"tool": "psql"')
+    second_check = log.index('"tool": "psql"', first_check + 1)
+    assert first_check < log.index('"tool": "pg_dump"') < second_check
+
+
+def test_a_not_configured_inventory_binds_when_the_database_has_no_screening_photos(
+    tmp_path: Path,
+) -> None:
+    mock_bin = _install_mock_tools(tmp_path)
+    env = _production_backup_env(tmp_path, mock_bin)
+    source = tmp_path / "state" / "recovery-unbound.json"
+    _write_recovery_inventory(source, screening=False)
+    env["GOATFARM_RECOVERY_INVENTORY_FILE"] = str(source)
+    destination = tmp_path / "backups"
+
+    result = _run_backup(destination, env)
+
+    assert result.returncode == 0, result.stderr
+    [archive] = destination.glob("goatfarm-*.dump.gpg")
+    assert "-dbonly" not in archive.name
+    bound = json_object(json.loads(archive.with_name(f"{archive.name}.recovery.json").read_text()))
+    assert bound["screening_objects"] == {"status": "not_configured"}
+    assert json_object(bound["database_artifact"])["name"] == archive.name
+    # The screening check ran before and again after the dump.
+    log = _log_text(env)
+    assert log.count('"tool": "psql"') == 2
+    first_check = log.index('"tool": "psql"')
+    second_check = log.index('"tool": "psql"', first_check + 1)
+    assert first_check < log.index('"tool": "pg_dump"') < second_check
+    uploads = [argv[-1] for argv in _tool_calls(env, "aws") if "cp" in argv]
+    remote = f"s3://example/goatfarm/{archive.name}"
+    assert uploads == [f"{remote}.sha256", f"{remote}.recovery.json", remote]
+
+
+def test_a_failed_inventory_binding_after_the_dump_still_publishes_the_database(
+    tmp_path: Path,
+) -> None:
+    """Binding signs the inventory after the dump; if that fails, the dump that
+    already exists is still published (as database-only), never thrown away."""
+    mock_bin = _install_mock_tools(tmp_path)
+    env = _production_backup_env(tmp_path, mock_bin)
+    env["MOCK_GPG_DETACH_SIGN_FAIL"] = "1"
+    destination = tmp_path / "backups"
+
+    result = _run_backup(destination, env)
+
+    _assert_database_only_set(destination, env, result, "binding the recovery inventory failed")
+
+
+def test_exit_status_4_is_reserved_for_a_published_database_only_set(
+    tmp_path: Path,
+) -> None:
+    """A child that happens to fail with status 4 (here the off-site upload)
+    must never read as 'database-only set published'."""
+    mock_bin = _install_mock_tools(tmp_path)
+    env = _production_backup_env(tmp_path, mock_bin)
+    env["MOCK_AWS_FAIL_CHECKSUM"] = "1"  # the mock aws exits 4
+    destination = tmp_path / "backups"
+
+    result = _run_backup(destination, env)
+
+    assert result.returncode == 1, result.stderr
+    assert "DATABASE-ONLY BACKUP" not in result.stderr
+
+
+def _write_backup_set(destination: Path, name: str, *, complete: bool) -> Path:
+    archive = destination / name
+    archive.write_bytes(f"retained {name}".encode())
+    _write_checksum(archive)
+    if complete:
+        _write_recovery_inventory(
+            archive.with_name(f"{archive.name}.recovery.json"), archive=archive
+        )
+    return archive
+
+
+def test_database_only_runs_never_prune_the_newest_complete_set(tmp_path: Path) -> None:
+    """Database-only sets count towards GOATFARM_BACKUP_KEEP, but a run of
+    them must not prune away the last complete whole-system set; the next
+    complete set replaces it as usual."""
+    mock_bin = _install_mock_tools(tmp_path)
+    # Pin only the archive-name timestamp so the two runs sort in run order;
+    # the recovery timestamps stay real (the inventory checks their age).
+    _write_executable(
+        mock_bin / "date",
+        """#!/usr/bin/env bash
+if [[ "$1" == "-u" && "$2" == "+%Y-%m-%dT%H-%M-%SZ" && -n "${MOCK_BACKUP_TIMESTAMP:-}" ]]; then
+    echo "${MOCK_BACKUP_TIMESTAMP}"
+else
+    exec /bin/date "$@"
+fi
+""",
+    )
+    env = _production_backup_env(tmp_path, mock_bin)
+    env.update({"GOATFARM_BACKUP_KEEP": "1", "MOCK_BACKUP_TIMESTAMP": "2026-12-11T02-17-00Z"})
+    destination = tmp_path / "backups"
+    destination.mkdir(mode=0o700)
+    old_complete = _write_backup_set(
+        destination, "goatfarm-2026-01-01T02-17-00Z-aaaaaaaaaaaa.dump.gpg", complete=True
+    )
+    older_database_only = _write_backup_set(
+        destination,
+        "goatfarm-2026-01-02T02-17-00Z-bbbbbbbbbbbb-dbonly.dump.gpg",
+        complete=False,
+    )
+    source = tmp_path / "state" / "recovery-unbound.json"
+    _write_recovery_inventory(source, age_hours=27)
+    env["GOATFARM_RECOVERY_INVENTORY_FILE"] = str(source)
+
+    result = _run_backup(destination, env)
+
+    assert result.returncode == 4, result.stderr
+    archives = sorted(path.name for path in destination.glob("goatfarm-*.dump.gpg"))
+    assert len(archives) == 2
+    assert archives[0] == old_complete.name
+    assert archives[1].endswith("-dbonly.dump.gpg")
+    assert archives[1] != older_database_only.name
+    assert old_complete.with_name(f"{old_complete.name}.recovery.json").is_file()
+    assert not older_database_only.with_name(f"{older_database_only.name}.sha256").exists()
+
+    # The next complete set takes over and the old one is pruned normally.
+    _write_recovery_inventory(source)
+    env["MOCK_BACKUP_TIMESTAMP"] = "2026-12-12T02-17-00Z"
+    result = _run_backup(destination, env)
+
+    assert result.returncode == 0, result.stderr
+    [newest] = destination.glob("goatfarm-*.dump.gpg")
+    assert "-dbonly" not in newest.name
+    assert newest.name != old_complete.name
+    assert newest.with_name(f"{newest.name}.recovery.json").is_file()
+    assert sorted(path.name for path in destination.glob("goatfarm-*")) == sorted(
+        [newest.name, f"{newest.name}.sha256", f"{newest.name}.recovery.json"]
+    )
+
+
 @pytest.mark.parametrize(
     ("recorded_name", "extra_record"),
     [
@@ -1503,6 +1848,9 @@ def test_restore_rechecks_emptiness_under_release_lock_in_restore_transaction(
     mock_bin = _install_mock_tools(tmp_path)
     env = _base_env(tmp_path, mock_bin)
     env["MOCK_ATOMIC_USER_OBJECT_COUNT"] = "1"
+    # ops-01: the owner switch happens inside the same transaction, before the
+    # guard, so a raced object still aborts the restore with nothing applied.
+    env["GOATFARM_RESTORE_OWNER_ROLE"] = "goatfarm_migrate"
     archive = tmp_path / "goatfarm.dump"
     archive.write_bytes(b"archive")
     _write_checksum(archive)
@@ -1520,6 +1868,9 @@ def test_restore_rechecks_emptiness_under_release_lock_in_restore_transaction(
     assert "pg_try_advisory_xact_lock(718204614)" in transaction_args
     assert "atomic_restore_guard" in transaction_args
     assert "--file=" in transaction_args
+    assert transaction_args.index('SET LOCAL ROLE "goatfarm_migrate"') < transaction_args.index(
+        "atomic_restore_guard"
+    )
     assert "FROM alembic_version" not in _log_text(env)
     assert not list((tmp_path / "restore-tmp").iterdir())
 
@@ -1548,6 +1899,12 @@ def test_restore_is_single_transaction_sanitizes_credentials_and_checks_alembic(
     assert '"--single-transaction"' in log
     assert '"--exit-on-error"' in log
     assert '"--no-password"' in log
+    # ops-01: a dump's GRANTs name the source cluster's roles; they are never
+    # replayed (the post-restore migration grants the runtime roles afresh).
+    assert '"--no-privileges"' in log
+    # Without GOATFARM_RESTORE_OWNER_ROLE the connecting login owns the objects.
+    assert "SET LOCAL ROLE" not in log
+    assert "objects owned by the restoring login" in result.stdout
     assert "restore:secret" not in log
     assert "restore%3Asecret" not in log
     assert all("restore:secret" not in argument for argument in result.args)
@@ -1559,6 +1916,363 @@ def test_restore_is_single_transaction_sanitizes_credentials_and_checks_alembic(
     assert "FROM alembic_version" in log
     assert '"tool": "gpg"' in log
     assert not list((tmp_path / "restore-tmp").iterdir())
+
+
+def _restore_render_call(env: dict[str, str]) -> list[str]:
+    """The pg_restore call that renders the archive to the private SQL file."""
+    calls = [json.loads(line) for line in _log_text(env).splitlines()]
+    [render] = [
+        call["argv"]
+        for call in calls
+        if call["tool"] == "pg_restore"
+        and "--list" not in call["argv"]
+        and "--table=alembic_version" not in call["argv"]
+    ]
+    return [str(argument) for argument in render]
+
+
+def test_restore_renders_the_archive_without_owners_or_grants(tmp_path: Path) -> None:
+    """ops-backup-recovery-11: dumped GRANTs name roles that need not exist on a
+    new cluster and aborted the single-transaction restore there."""
+    mock_bin = _install_mock_tools(tmp_path)
+    env = _base_env(tmp_path, mock_bin)
+    archive = tmp_path / "goatfarm.dump"
+    archive.write_bytes(b"archive")
+    _write_checksum(archive)
+
+    result = _run_restore(archive, env)
+
+    assert result.returncode == 0, result.stderr
+    render = _restore_render_call(env)
+    assert {"--exit-on-error", "--no-owner", "--no-privileges", "--no-password"} <= set(render)
+
+
+def test_restore_owner_role_owns_every_restored_object(tmp_path: Path) -> None:
+    """GOATFARM_RESTORE_OWNER_ROLE switches the restore transaction to the
+    migration login before anything is created, so a separate restore login
+    leaves objects the next migration can alter."""
+    mock_bin = _install_mock_tools(tmp_path)
+    env = _base_env(tmp_path, mock_bin)
+    env["GOATFARM_RESTORE_OWNER_ROLE"] = "goatfarm_migrate"
+    archive = tmp_path / "goatfarm.dump"
+    archive.write_bytes(b"archive")
+    _write_checksum(archive)
+
+    result = _run_restore(archive, env)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip().endswith(
+        "Alembic revision d0f1a2b3c4d6; objects owned by goatfarm_migrate"
+    )
+    calls = [json.loads(line) for line in _log_text(env).splitlines()]
+    [transaction] = [
+        [str(argument) for argument in call["argv"]]
+        for call in calls
+        if call["tool"] == "psql" and "--single-transaction" in call["argv"]
+    ]
+    commands = [argument for argument in transaction if argument.startswith("--command=")]
+    assert commands[0] == "--command=SET LOCAL lock_timeout = '10s'"
+    assert commands[1] == '--command=SET LOCAL ROLE "goatfarm_migrate"'
+    assert "atomic_restore_guard" in commands[2]
+    assert transaction.index(commands[2]) < next(
+        index for index, argument in enumerate(transaction) if argument.startswith("--file=")
+    )
+    # Only the restore transaction switches role; the empty-target preflight
+    # and the marker check run as the connecting login.
+    switched = [
+        call
+        for call in calls
+        if call["tool"] == "psql" and any("SET LOCAL ROLE" in str(a) for a in call["argv"])
+    ]
+    assert len(switched) == 1
+
+
+@pytest.mark.parametrize(
+    "owner",
+    ["Goatfarm_migrate", 'goatfarm"migrate', "goatfarm_migrate; DROP TABLE users", "1migrate"],
+)
+def test_restore_refuses_an_unsafe_owner_role_before_touching_anything(
+    tmp_path: Path, owner: str
+) -> None:
+    mock_bin = _install_mock_tools(tmp_path)
+    env = _base_env(tmp_path, mock_bin)
+    env["GOATFARM_RESTORE_OWNER_ROLE"] = owner
+    archive = tmp_path / "goatfarm.dump"
+    archive.write_bytes(b"archive")
+    _write_checksum(archive)
+
+    result = _run_restore(archive, env)
+
+    assert result.returncode == 2
+    assert "GOATFARM_RESTORE_OWNER_ROLE must be a plain lower-case role name" in result.stderr
+    assert '"tool": "psql"' not in _log_text(env)
+    assert '"tool": "pg_restore"' not in _log_text(env)
+
+
+def test_restore_owner_role_is_a_known_script_only_setting() -> None:
+    """The variable lives in the restore job's environment; the API and
+    migration typo guards must not refuse a shell that exports it."""
+    from app.core.config import NON_APP_ENV_VARS
+
+    assert "GOATFARM_RESTORE_OWNER_ROLE" in NON_APP_ENV_VARS
+    example = (REPO_ROOT / "backend" / ".env.example").read_text()
+    assert "# GOATFARM_RESTORE_OWNER_ROLE=goatfarm_migrate" in example
+
+
+# ---------------------------------------------------------------------------
+# ops-04: restoring a database-only archive is an explicit operator decision
+# ---------------------------------------------------------------------------
+DATABASE_ONLY_ARCHIVE = "goatfarm-2026-12-12T02-17-00Z-abcdefabcdef-dbonly.dump.gpg"
+
+
+def _production_restore_env(tmp_path: Path) -> dict[str, str]:
+    mock_bin = _install_mock_tools(tmp_path)
+    env = _base_env(tmp_path, mock_bin)
+    env.update(
+        {
+            "GOATFARM_ENVIRONMENT": "production",
+            "GOATFARM_DB_SSLMODE": "verify-full",
+            "GOATFARM_RESTORE_GPG_SIGNER_FINGERPRINT": SIGNER_A,
+        }
+    )
+    return env
+
+
+def _database_only_archive(tmp_path: Path) -> Path:
+    archive = tmp_path / DATABASE_ONLY_ARCHIVE
+    archive.write_bytes(b"signed and encrypted database-only archive")
+    _write_checksum(archive)
+    return archive
+
+
+def test_production_restore_refuses_a_database_only_archive_without_the_override(
+    tmp_path: Path,
+) -> None:
+    env = _production_restore_env(tmp_path)
+    archive = _database_only_archive(tmp_path)
+
+    result = _run_restore(archive, env)
+
+    assert result.returncode == 2
+    assert "database-only backup" in result.stderr
+    assert "GOATFARM_RESTORE_ALLOW_DATABASE_ONLY=true" in result.stderr
+    assert _log_text(env) == ""  # nothing decrypted, nothing connected
+
+
+def test_production_restore_of_a_database_only_archive_with_the_override(
+    tmp_path: Path,
+) -> None:
+    env = _production_restore_env(tmp_path)
+    env["GOATFARM_RESTORE_ALLOW_DATABASE_ONLY"] = "true"
+    archive = _database_only_archive(tmp_path)
+
+    result = _run_restore(archive, env)
+
+    assert result.returncode == 0, result.stderr
+    assert "Restore complete: goatfarm_restore_test" in result.stdout
+    # The operator is told what this archive does not bring back.
+    assert "screening photo objects" in result.stderr
+    assert "key custody" in result.stderr
+    log = _log_text(env)
+    assert '"--decrypt"' in log  # the GPG signature was still checked
+    assert log.index('"--decrypt"') < log.index('"tool": "psql"')
+    assert not list((tmp_path / "restore-tmp").iterdir())
+
+
+@pytest.mark.parametrize(
+    "tamper",
+    ["checksum", "unexpected-signer"],
+)
+def test_the_database_only_override_never_skips_authentication(tmp_path: Path, tamper: str) -> None:
+    env = _production_restore_env(tmp_path)
+    env["GOATFARM_RESTORE_ALLOW_DATABASE_ONLY"] = "true"
+    archive = _database_only_archive(tmp_path)
+    if tamper == "checksum":
+        archive.write_bytes(b"substituted database bytes")
+        message = "checksum mismatch"
+    else:
+        env["MOCK_GPG_STATUS_FINGERPRINT"] = SIGNER_B
+        message = "unexpected signer"
+
+    result = _run_restore(archive, env)
+
+    assert result.returncode == 2
+    assert message in result.stderr
+    assert '"tool": "psql"' not in _log_text(env)
+
+
+def test_a_database_only_archive_with_an_inventory_sidecar_is_refused(tmp_path: Path) -> None:
+    """backup.sh never writes a .recovery.json beside a -dbonly archive; one
+    found there means the set was altered after publication."""
+    env = _production_restore_env(tmp_path)
+    env["GOATFARM_RESTORE_ALLOW_DATABASE_ONLY"] = "true"
+    archive = _database_only_archive(tmp_path)
+    _write_recovery_inventory(archive.with_name(f"{archive.name}.recovery.json"), archive=archive)
+
+    result = _run_restore(archive, env)
+
+    assert result.returncode == 2
+    assert "must not carry a .recovery.json" in result.stderr
+    assert _log_text(env) == ""
+
+
+@pytest.mark.parametrize("value", ["yes", "1", "TRUE", "true "])
+def test_the_database_only_override_takes_only_true_or_false(tmp_path: Path, value: str) -> None:
+    env = _production_restore_env(tmp_path)
+    env["GOATFARM_RESTORE_ALLOW_DATABASE_ONLY"] = value
+    archive = _database_only_archive(tmp_path)
+
+    result = _run_restore(archive, env)
+
+    assert result.returncode == 2
+    assert "GOATFARM_RESTORE_ALLOW_DATABASE_ONLY must be true or false" in result.stderr
+    assert _log_text(env) == ""
+
+
+def test_a_complete_production_set_still_needs_its_inventory_with_the_override(
+    tmp_path: Path,
+) -> None:
+    """The override only admits -dbonly archives: it never lets a complete
+    archive's missing sidecar through."""
+    env = _production_restore_env(tmp_path)
+    env["GOATFARM_RESTORE_ALLOW_DATABASE_ONLY"] = "true"
+    archive = tmp_path / "goatfarm-2026-12-12T02-17-00Z-abcdefabcdef.dump.gpg"
+    archive.write_bytes(b"complete archive")
+    _write_checksum(archive)
+    env_without_sidecar = env.copy()
+    tmp_root = tmp_path / "restore-tmp"
+    tmp_root.mkdir()
+    env_without_sidecar.update(
+        {
+            "GOATFARM_RESTORE_CONFIRM": "goatfarm_restore_test",
+            "GOATFARM_RESTORE_DATABASE_URL": (
+                "postgresql://restore_user:x@db.invalid:5432/goatfarm_restore_test"
+            ),
+            "TMPDIR": str(tmp_root),
+        }
+    )
+
+    result = subprocess.run(
+        ["bash", str(RESTORE), str(archive)],
+        env=env_without_sidecar,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=15,
+    )
+
+    assert result.returncode == 2
+    assert "require a bound .recovery.json inventory sidecar" in result.stderr
+
+
+def test_database_only_restore_override_is_a_known_script_only_setting() -> None:
+    from app.core.config import NON_APP_ENV_VARS
+
+    assert "GOATFARM_RESTORE_ALLOW_DATABASE_ONLY" in NON_APP_ENV_VARS
+    example = (REPO_ROOT / "backend" / ".env.example").read_text()
+    assert "# GOATFARM_RESTORE_ALLOW_DATABASE_ONLY=false" in example
+
+
+def test_production_migrate_job_receives_the_runtime_role_names() -> None:
+    """ops-01: the migration grants these roles; the API and worker never see them."""
+    production = yaml.safe_load((REPO_ROOT / "docker-compose.production.yml").read_text())
+    services = production["services"]
+    migrate_env = services["migrate"]["environment"]
+    assert migrate_env["GOATFARM_DB_API_ROLE"] == (
+        "${GOATFARM_DB_API_ROLE:?set the API database role name (ops/db/provision_roles.sql)}"
+    )
+    assert migrate_env["GOATFARM_DB_WORKER_ROLE"] == (
+        "${GOATFARM_DB_WORKER_ROLE:?set the screening worker database role name "
+        "(ops/db/provision_roles.sql)}"
+    )
+    assert migrate_env["GOATFARM_DB_BACKUP_ROLE"] == "${GOATFARM_DB_BACKUP_ROLE:-}"
+    for name in ("backend", "screening-worker", "config-guard", "frontend", "edge"):
+        environment = json.dumps(services[name].get("environment") or {})
+        assert "_ROLE" not in environment, name
+
+    root_example = (REPO_ROOT / ".env.example").read_text()
+    for line in (
+        "# GOATFARM_DB_API_ROLE=goatfarm_api",
+        "# GOATFARM_DB_WORKER_ROLE=goatfarm_worker",
+        "# GOATFARM_DB_BACKUP_ROLE=goatfarm_backup",
+    ):
+        assert line in root_example
+    assert "ops/db/provision_roles.sql" in root_example
+    # The one-shot recipe that covered only the tables of its moment is gone.
+    assert "ON ALL TABLES IN SCHEMA public TO goatfarm_api" not in root_example
+
+
+def test_the_operator_privilege_cli_ships_in_the_backend_image() -> None:
+    dockerfile = (REPO_ROOT / "Dockerfile").read_text()
+    dockerignore = (REPO_ROOT / ".dockerignore").read_text().splitlines()
+    assert "COPY backend/scripts/db_privileges.py ./scripts/db_privileges.py" in dockerfile
+    assert "!backend/scripts/db_privileges.py" in dockerignore
+
+
+def _ci_job(name: str) -> dict[str, Any]:
+    workflow = json_object(
+        yaml.load(
+            (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(),
+            Loader=yaml.BaseLoader,
+        )
+    )
+    return dict(json_object(json_object(workflow["jobs"])[name]))
+
+
+def test_ci_runs_the_app_under_the_split_database_roles() -> None:
+    """ops-01: CI used to connect only as a superuser, so the documented
+    production topology was never exercised. The split-role job provisions
+    the four logins, migrates as the NOSUPERUSER owner across a release that
+    adds tables, verifies each runtime login as itself, serves the API as the
+    API login, backs up as the backup login, restores into a fresh database
+    owned by the migration login, migrates and verifies again."""
+    job = _ci_job("split-role-topology")
+    backend_job = _ci_job("backend")
+    postgres = json_object(json_object(job["services"])["postgres"])
+    backend_postgres = json_object(json_object(backend_job["services"])["postgres"])
+    assert postgres["image"] == backend_postgres["image"]
+
+    steps = json_objects(job["steps"])
+    script = "\n".join(json_string(step["run"]) for step in steps if "run" in step)
+    environment = json_object(job["env"])
+    assert environment["MIGRATE_ROLE"] == "goatfarm_migrate"
+    assert environment["API_ROLE"] == "goatfarm_api"
+    assert environment["WORKER_ROLE"] == "goatfarm_worker"
+    assert environment["BACKUP_ROLE"] == "goatfarm_backup"
+
+    ordered = [
+        "-f ops/db/provision_roles.sql",
+        "alembic upgrade f5b9d3e7a2c0",
+        "alembic upgrade head",
+        "scripts/db_privileges.py verify --kind api",
+        "scripts/db_privileges.py verify --kind worker",
+        "scripts/db_privileges.py verify --kind backup",
+        "uvicorn app.main:app",
+        ".github/scripts/split_role_smoke.py",
+        "backend/scripts/backup.sh",
+        "GOATFARM_RESTORE_OWNER_ROLE",
+        "backend/scripts/restore.sh",
+    ]
+    positions = [script.index(marker) for marker in ordered]
+    assert positions == sorted(positions), list(zip(ordered, positions, strict=True))
+    # The intermediate stop is the revision just before f6c0e4f8b3d1, which
+    # adds seven screening tables: the second upgrade must grant them.
+    versions = REPO_ROOT / "backend" / "alembic" / "versions"
+    [clinical] = list(versions.glob("f6c0e4f8b3d1_*.py"))
+    assert 'down_revision: str | Sequence[str] | None = "f5b9d3e7a2c0"' in clinical.read_text()
+    # Never a superuser for the migration, the API, the backup or the restore.
+    assert "SUPERUSER" not in script.replace("NOSUPERUSER", "")
+    assert "GOATFARM_DATABASE_URL=postgresql+asyncpg://${API_ROLE}@" in script
+    assert "GOATFARM_DATABASE_URL=postgresql+asyncpg://${BACKUP_ROLE}@" in script
+    assert "GOATFARM_MIGRATION_DATABASE_URL=postgresql+asyncpg://${MIGRATE_ROLE}@" in script
+    assert "GOATFARM_RESTORE_DATABASE_URL=postgresql+asyncpg://${RESTORE_LOGIN}@" in script
+    # Restored objects belong to the migration login, and the post-restore
+    # migration grants the runtime logins again before they are verified.
+    after_restore = script[script.index("backend/scripts/restore.sh") :]
+    assert "relowner" in after_restore
+    assert after_restore.index("alembic upgrade head") < after_restore.index(
+        "scripts/db_privileges.py verify --kind api"
+    )
 
 
 def test_restore_failure_uses_atomic_pg_restore_and_skips_success_sanity(
@@ -1988,6 +2702,10 @@ async def test_screening_worker_restarts_after_only_consecutive_cycle_failures(
         return None
 
     monkeypatch.setattr(worker, "create_sessionmaker", lambda _settings: FakeSession)
+    # The fake session models no database. The boot privilege check this loop
+    # now runs first (ops-01) is exercised against PostgreSQL in
+    # test_db_privileges.py; here it reports nothing missing.
+    monkeypatch.setattr(worker, "_worker_privilege_gaps", _no_worker_privilege_gaps)
     monkeypatch.setattr(worker, "build_provider_rotation", lambda _settings: [object()])
     monkeypatch.setattr(worker, "ProviderRotation", lambda _providers: FakeRotation())
     monkeypatch.setattr(worker, "run_screening_cycle", cycle)
@@ -2044,6 +2762,7 @@ async def test_screening_worker_shutdown_closes_owned_provider_clients(
         return 0
 
     monkeypatch.setattr(worker, "create_sessionmaker", lambda _settings: object())
+    monkeypatch.setattr(worker, "_worker_privilege_gaps", _no_worker_privilege_gaps)
     monkeypatch.setattr(worker, "build_provider_rotation", lambda _settings: providers)
     monkeypatch.setattr(worker, "_run_cycles", idle_cycles)
     monkeypatch.setattr(worker, "_publish_heartbeat", lambda *_args, **_kwargs: None)
@@ -3198,10 +3917,12 @@ def test_bootstrap_tools_are_hash_pinned() -> None:
     assert "pip install uv==" not in dockerfile
     assert "uv==" in uv_pin
     assert uv_pin.count("--hash=sha256:") >= 2  # linux x86_64 + aarch64 wheels
-    # Both CI jobs (backend + e2e) bootstrap the same way, and the scheduled
-    # security workflow matches them.
+    # Every CI job that installs the backend (backend, e2e and, since ops-01,
+    # split-role-topology) bootstraps the same way, and the scheduled security
+    # workflow matches them. No job installs uv any other way.
     security = (REPO_ROOT / ".github" / "workflows" / "security.yml").read_text()
-    assert ci.count("--require-hashes -r pins/uv.txt") == 2
+    assert ci.count("--require-hashes -r pins/uv.txt") == 3
+    assert ci.count("pins/uv.txt") == 3
     assert "--require-hashes -r pins/uv.txt" in security
     assert "uv==0.12.1" not in ci and "uv==0.12.1" not in security
 
@@ -3264,6 +3985,52 @@ def test_breakglass_runbook_targets_the_migration_service_not_a_missing_db() -> 
     # The script ships in the image the migrate service runs.
     assert "COPY backend/scripts/totp_breakglass.py ./scripts/totp_breakglass.py" in dockerfile
     assert "!backend/scripts/totp_breakglass.py" in (REPO_ROOT / ".dockerignore").read_text()
+    # …with the shared break-glass helpers it imports (security-03), or the
+    # reset dies with ModuleNotFoundError in the middle of the incident.
+    assert (
+        "COPY backend/scripts/_breakglass_common.py ./scripts/_breakglass_common.py" in dockerfile
+    )
+    assert "!backend/scripts/_breakglass_common.py" in (REPO_ROOT / ".dockerignore").read_text()
+    # security-03: the runbook documents the whole reset — every refresh
+    # session revoked, the durable event, the ticket and the owner's
+    # post-recovery steps — not just the token_version bump.
+    assert "--apply --ticket" in runbook
+    assert "UPDATE refresh_sessions SET revoked_at" in runbook
+    assert "auth.totp.breakglass_reset" in runbook
+    assert "out of band" in runbook
+    assert "change their password" in runbook
+
+
+def test_shipped_operator_scripts_ship_every_sibling_module_they_import() -> None:
+    """A script copied into the image runs as ``python scripts/<name>.py``, so a
+    sibling helper it imports (security-03's _breakglass_common.py) resolves
+    from /app/scripts only if the Dockerfile copies it there and .dockerignore
+    lets it into the build context. Missing either is invisible until an
+    operator runs the script in production."""
+    dockerfile = (REPO_ROOT / "Dockerfile").read_text()
+    dockerignore = (REPO_ROOT / ".dockerignore").read_text().splitlines()
+    scripts_dir = REPO_ROOT / "backend" / "scripts"
+    siblings = {path.stem for path in scripts_dir.glob("*.py")}
+    shipped = re.findall(r"^COPY backend/scripts/(\S+)\.py \./scripts/\1\.py$", dockerfile, re.M)
+    assert "totp_breakglass" in shipped
+
+    checked: list[tuple[str, str]] = []
+    for name in shipped:
+        tree = ast.parse((scripts_dir / f"{name}.py").read_text())
+        imported: set[str] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                imported.update(alias.name.split(".")[0] for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                imported.add(node.module.split(".")[0])
+        for module in sorted(imported & siblings):
+            assert f"COPY backend/scripts/{module}.py ./scripts/{module}.py" in dockerfile, (
+                name,
+                module,
+            )
+            assert f"!backend/scripts/{module}.py" in dockerignore, (name, module)
+            checked.append((name, module))
+    assert ("totp_breakglass", "_breakglass_common") in checked
 
 
 def test_release_requires_green_ci_and_security_for_a_tagged_main_commit() -> None:
@@ -3565,7 +4332,13 @@ def test_production_compose_is_a_standalone_external_tls_topology() -> None:
     assert "default $binary_remote_addr;" in map_block.group(1)
     # Rightmost entry: an optional "everything up to the last comma," prefix
     # before the captured token — never the bare first-capture form.
-    assert "~^(?:.*,)?[ \\t]*(?<client_addr>[^, \\t]+)[ \\t]*$ $client_addr;" in map_block.group(1)
+    # ops-03: the key is quoted. Its character classes hold spaces, and nginx
+    # ends an unquoted argument at a space, so the unquoted entry became five
+    # arguments and nginx refused the whole file (test_every_edge_map_entry_*
+    # below parses it with nginx's own grammar).
+    map_entries = map_block.group(1)
+    assert '"~^(?:.*,)?[ \\t]*(?<client_addr>[^, \\t]+)[ \\t]*$" $client_addr;' in map_entries
+    assert "~^(?:.*,)?[ \\t]*(?<client_addr>[^, \\t]+)[ \\t]*$ $client_addr;" not in template
     assert "map $http_x_forwarded_for $auth_flood_key" in template
     assert "__GOATFARM_EDGE_PUBLIC_SCHEME__" in template
     assert "__GOATFARM_EDGE_MAX_BODY_SIZE__" in template
@@ -3840,6 +4613,43 @@ def test_production_compose_forwards_every_new_playbook_knob() -> None:
             f".env.example documents {knob} but the API service never receives it"
         )
 
+    # platform-01: every idempotency tunable reaches the API with its Settings
+    # default as the fallback. Production could not even raise the old weekly
+    # record quota: the knob was never forwarded. (The HMAC secrets have their
+    # own secret delivery, pinned elsewhere.)
+    # The declared defaults, not a Settings instance: a developer's own
+    # backend/.env may pin older values, and the fallbacks must be the shipped
+    # defaults wherever this runs.
+    idempotency_defaults = {
+        f"GOATFARM_{name.upper()}": field.default
+        for name, field in Settings.model_fields.items()
+        if name.startswith("idempotency_") and "hmac" not in name
+    }
+    assert set(idempotency_defaults) == {
+        "GOATFARM_IDEMPOTENCY_RETENTION_HOURS",
+        "GOATFARM_IDEMPOTENCY_CLEANUP_INTERVAL_SECONDS",
+        "GOATFARM_IDEMPOTENCY_CLEANUP_BATCH_SIZE",
+        "GOATFARM_IDEMPOTENCY_CLEANUP_MAX_BATCHES",
+        "GOATFARM_IDEMPOTENCY_CLAIM_RATE_WINDOW_SECONDS",
+        "GOATFARM_IDEMPOTENCY_MAX_CLAIMS_PER_ACTOR_PER_WINDOW",
+        "GOATFARM_IDEMPOTENCY_MAX_OPEN_RECORDS_PER_ACTOR",
+    }
+    for knob, default in idempotency_defaults.items():
+        assert api_env[knob] == "${" + knob + ":-" + str(default) + "}", knob
+        assert knob not in worker_env, knob
+    # Both example files document each one at that same default, and neither
+    # pins the old 1,000-record weekly quota any more.
+    root_example = (REPO_ROOT / ".env.example").read_text().splitlines()
+    for example, prefix in ((env_example, ""), (root_example, "# ")):
+        documented_idempotency = {
+            line.removeprefix(prefix).split("=")[0]: line.removeprefix(prefix).split("=", 1)[1]
+            for line in example
+            if line.startswith(f"{prefix}GOATFARM_IDEMPOTENCY_") and "HMAC" not in line
+        }
+        assert documented_idempotency == {
+            knob: str(default) for knob, default in idempotency_defaults.items()
+        }
+
     # The MSG91 sender default is the product name, not the HURDLY typo.
     assert api_env["GOATFARM_MSG91_SENDER_ID"] == "${GOATFARM_MSG91_SENDER_ID:-HERDLY}"
     assert settings.msg91_sender_id == "HERDLY"
@@ -3858,6 +4668,10 @@ def test_compose_env_guard_rejects_names_compose_would_otherwise_drop(tmp_path: 
         "GOATFARM_BACKEND_IMAGE_DIGEST=sha256:abc\n"
         "GOATFARM_FRONTEND_IMAGE_REPOSITORY=ghcr.io/example/frontend\n"
         "GOATFARM_FRONTEND_IMAGE_DIGEST=sha256:def\n"
+        # ops-02: docker-compose.production.yml requires the edge image pair
+        # too, so a real production env file always carries it.
+        "GOATFARM_EDGE_IMAGE_REPOSITORY=ghcr.io/example/edge\n"
+        "GOATFARM_EDGE_IMAGE_DIGEST=sha256:fed\n"
         "GOATFARM_DB_CA_FILE=/secure/ca.pem\n"
         "GOATFARM_JWT_SECRET_DIR=/secure/jwt\n"
         "GOATFARM_COMPOSE_ENV_FILE=/secure/production.env\n"
@@ -4108,6 +4922,310 @@ def test_compose_env_guard_imports_app_without_an_installed_project(
     assert "No module named 'app'" in result.stderr
 
 
+# ops-02 (ops-containers-edge-1): the config-guard allowlist, the Compose
+# interpolations and the deployment guide's env-file template are three lists
+# kept by hand. The tests below tie them together: a Compose change that adds
+# a GOATFARM_* name, or a guide change that sets one, fails here until the
+# guard knows the name, instead of stopping an operator's documented deploy.
+
+
+def _guard_known_names() -> set[str]:
+    """Every GOATFARM_* name the config-guard preflight accepts."""
+    from scripts import compose_env_guard
+
+    return compose_env_guard.known_names()
+
+
+def _run_compose_env_guard(env_file: Path) -> subprocess.CompletedProcess[str]:
+    """Run the config-guard preflight from source on ``env_file``.
+
+    GOATFARM_* names are scrubbed from the environment: the guard also reads
+    shell overrides (Compose's precedence), and conftest exports a database
+    URL into this process.
+    """
+    scrubbed = {key: value for key, value in os.environ.items() if not key.startswith("GOATFARM_")}
+    return subprocess.run(
+        [sys.executable, str(COMPOSE_ENV_GUARD), str(env_file)],
+        cwd=REPO_ROOT / "backend",
+        capture_output=True,
+        text=True,
+        check=False,
+        env=scrubbed,
+        timeout=60,
+    )
+
+
+def _deployment_env_renderer() -> ModuleType:
+    """The renderer CI's docker job and these tests share."""
+    spec = importlib.util.spec_from_file_location("render_deployment_env", DEPLOYMENT_ENV_RENDERER)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# A Compose variable reference: ``$$`` is a literal dollar sign; otherwise
+# ``${NAME...}`` or a bare ``$NAME``.
+_COMPOSE_REFERENCE = re.compile(
+    r"\$(?:\$|\{(?P<braced>[A-Za-z_][A-Za-z0-9_]*)|(?P<bare>[A-Za-z_][A-Za-z0-9_]*))"
+)
+
+
+def _interpolations_in(text: str) -> Iterator[tuple[str, bool]]:
+    """(name, required) for each variable Compose interpolates in ``text``.
+
+    Required means ``${NAME:?...}`` or ``${NAME?...}``. A required reference
+    nested in another variable's default counts as required, which is stricter
+    than Compose; every such name in the production file is also required on
+    its own elsewhere.
+    """
+    for match in _COMPOSE_REFERENCE.finditer(text):
+        if braced := match.group("braced"):
+            yield braced, text.startswith((":?", "?"), match.end())
+        elif bare := match.group("bare"):
+            yield bare, False
+
+
+def _compose_values(node: object) -> Iterator[str]:
+    """Every string value in a parsed compose file; Compose never interpolates keys."""
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, Mapping):
+        for value in node.values():
+            yield from _compose_values(value)
+    elif isinstance(node, list):
+        for item in node:
+            yield from _compose_values(item)
+
+
+def _compose_interpolations(compose_file: Path) -> tuple[set[str], set[str]]:
+    """(every interpolated name, the names Compose refuses to render without)."""
+    names: set[str] = set()
+    required: set[str] = set()
+    for text in _compose_values(yaml.safe_load(compose_file.read_text())):
+        for name, is_required in _interpolations_in(text):
+            names.add(name)
+            if is_required:
+                required.add(name)
+    return names, required
+
+
+def test_compose_interpolations_are_known_to_the_guard() -> None:
+    """ops-02: every GOATFARM_* name a compose file interpolates passes config-guard.
+
+    docker-compose.production.yml requires GOATFARM_EDGE_IMAGE_REPOSITORY and
+    GOATFARM_EDGE_IMAGE_DIGEST, but the guard's allowlist never learned them,
+    so the env file the deployment guide prescribes was refused and nothing
+    started. Operators set these names in the same --env-file the guard
+    validates, so each one must be a settings field or in NON_APP_ENV_VARS.
+    """
+    known = _guard_known_names()
+    for compose_name in ("docker-compose.production.yml", "docker-compose.yml"):
+        names, _ = _compose_interpolations(REPO_ROOT / compose_name)
+        goatfarm = {name for name in names if name.startswith("GOATFARM_")}
+        assert len(goatfarm) > 50, compose_name
+        assert sorted(goatfarm - known) == [], compose_name
+
+    names, required = _compose_interpolations(REPO_ROOT / "docker-compose.production.yml")
+    assert {"GOATFARM_EDGE_IMAGE_REPOSITORY", "GOATFARM_EDGE_IMAGE_DIGEST"} <= required
+    assert "GOATFARM_TRUSTED_PROXY_HOSTS" in names - required
+    # The extractor follows nested defaults and bare references, and skips the
+    # escaped $$ that Compose passes to a container's shell unchanged.
+    sample = 'if [ "$$GOATFARM_ESCAPED" ]; then ${GOATFARM_A:-${GOATFARM_B:?set B}} $GOATFARM_C'
+    assert list(_interpolations_in(sample)) == [
+        ("GOATFARM_A", False),
+        ("GOATFARM_B", True),
+        ("GOATFARM_C", False),
+    ]
+
+
+def test_deployment_doc_dotenv_block_passes_config_guard(tmp_path: Path) -> None:
+    """ops-02 (ops-containers-edge-1): the guide's env file passes the guide's first check.
+
+    Following docs/deployment.md, config-guard exited 2 on the guide's own
+    template (unknown GOATFARM_EDGE_IMAGE_*), so migrate and backend never ran;
+    deleting the two lines only made Compose refuse instead. CI's docker job
+    repeats this with the built image's guard and `docker compose config`;
+    here the guard runs from source, and the required-variable check stands in
+    for Compose.
+    """
+    renderer = _deployment_env_renderer()
+    rendered: str = renderer.render((REPO_ROOT / "docs" / "deployment.md").read_text())
+    env_file = tmp_path / "goatfarm.production.env"
+    env_file.write_text(rendered)
+
+    result = _run_compose_env_guard(env_file)
+    assert result.returncode == 0, result.stderr
+
+    # Compose renders the production file only when every ${NAME:?...} it
+    # requires is set and not empty; the guide sets every one of them.
+    _, required = _compose_interpolations(REPO_ROOT / "docker-compose.production.yml")
+    values = dotenv_values(env_file)
+    assert {"GOATFARM_EDGE_IMAGE_REPOSITORY", "GOATFARM_EDGE_IMAGE_DIGEST"} <= set(values)
+    assert sorted(name for name in required if not values.get(name)) == []
+
+    # The optional file-delivery lines the guide leaves commented out for an
+    # operator to uncomment are spelled as the guard expects too.
+    commented = set(re.findall(r"^# (GOATFARM_[A-Z0-9_]+)=\S*$", rendered, re.MULTILINE))
+    assert "GOATFARM_DATABASE_URL_FILE" in commented
+    assert sorted(commented - _guard_known_names()) == []
+
+    # A misspelt name added to the guide's file is still refused.
+    misspelt = tmp_path / "misspelt.env"
+    misspelt.write_text(rendered + "GOATFARM_EDGE_IMAGE_DIGST=sha256:" + "0" * 64 + "\n")
+    result = _run_compose_env_guard(misspelt)
+    assert result.returncode == 2
+    assert "GOATFARM_EDGE_IMAGE_DIGST" in result.stderr
+
+
+def test_root_env_example_production_lines_pass_config_guard(tmp_path: Path) -> None:
+    """ops-02: the root .env.example's production lines pass config-guard.
+
+    Its commented production lines name the three release images and the
+    env-file path. Uncommented (plus the two production-only host paths the
+    compose file requires), the guard refused the edge pair, exactly like the
+    guide's template.
+    """
+    example = (REPO_ROOT / ".env.example").read_text()
+    production_line = re.compile(
+        r"^# (GOATFARM_(?:(?:BACKEND|FRONTEND|EDGE)_IMAGE_(?:REPOSITORY|DIGEST)"
+        r"|COMPOSE_ENV_FILE)=\S+)$",
+        re.MULTILINE,
+    )
+    uncommented, count = production_line.subn(r"\1", example)
+    assert count == 7, "the production image and env-file lines moved"
+    env_file = tmp_path / "production.env"
+    env_file.write_text(
+        uncommented
+        + "GOATFARM_DB_CA_FILE=/secure/goatfarm-postgres-ca.pem\n"
+        + "GOATFARM_JWT_SECRET_DIR=/secure/goatfarm-jwt\n"
+    )
+    result = _run_compose_env_guard(env_file)
+    assert result.returncode == 0, result.stderr
+
+    # Every other commented setting an operator may uncomment is spelled as
+    # the guard expects.
+    commented = set(re.findall(r"^# (GOATFARM_[A-Z0-9_]+)=\S*$", example, re.MULTILINE))
+    assert {"GOATFARM_EDGE_IMAGE_REPOSITORY", "GOATFARM_EDGE_IMAGE_DIGEST"} <= commented
+    assert sorted(commented - _guard_known_names()) == []
+
+
+def test_deployment_env_renderer_fills_every_placeholder(tmp_path: Path) -> None:
+    """The renderer gives each placeholder a dummy of the right shape and
+    refuses one it does not know, so CI never feeds the guard or Compose a
+    literal ``<...>``."""
+    renderer = _deployment_env_renderer()
+    document = (REPO_ROOT / "docs" / "deployment.md").read_text()
+    secure = (tmp_path / "secure").resolve()
+    rendered: str = renderer.render(document, secure)
+    settings = {
+        name: value
+        for name, _, value in (
+            line.partition("=")
+            for line in rendered.splitlines()
+            if line.strip() and not line.startswith("#")
+        )
+    }
+    assert [value for value in settings.values() if "<" in value or ">" in value] == []
+    for image in ("backend", "frontend", "edge"):
+        prefix = f"GOATFARM_{image.upper()}_IMAGE"
+        assert settings[f"{prefix}_REPOSITORY"] == f"ghcr.io/example/goatfarm-{image}"
+        assert re.fullmatch(r"sha256:[0-9a-f]{64}", settings[f"{prefix}_DIGEST"])
+    assert settings["GOATFARM_COMPOSE_ENV_FILE"] == str(secure / "goatfarm.production.env")
+    assert settings["GOATFARM_DB_CA_FILE"] == str(secure / "goatfarm-postgres-ca.pem")
+    assert settings["GOATFARM_JWT_SECRET_DIR"] == str(secure / "goatfarm-jwt")
+    assert len(settings["GOATFARM_IDEMPOTENCY_REQUEST_HMAC_SECRET"]) >= 32
+    totp_key = settings["GOATFARM_TOTP_ENCRYPTION_KEY"]
+    assert len(base64.urlsafe_b64decode(totp_key + "=" * (-len(totp_key) % 4))) == 32
+    # Comment lines, such as the optional *_FILE routes, are copied unchanged.
+    assert "\n# GOATFARM_API_SECRET_DIR=/secure/goatfarm/api\n" in rendered
+
+    with pytest.raises(ValueError, match="<release-tag>"):
+        renderer.render("```dotenv\nGOATFARM_X=<release-tag>\n```\n")
+    with pytest.raises(ValueError, match="exactly one"):
+        renderer.render("```bash\nexport GOATFARM_X=1\n```\n")
+
+    output = tmp_path / "cli.env"
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(DEPLOYMENT_ENV_RENDERER),
+            str(REPO_ROOT / "docs" / "deployment.md"),
+            "--secure-dir",
+            str(secure),
+            "--output",
+            str(output),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    assert output.read_text() == rendered
+
+
+def test_ci_docker_job_runs_the_built_guard_on_the_documented_env_file() -> None:
+    """ops-02: CI checks the guide's env file against the guard that ships.
+
+    The guard runs inside the signed backend image, so the source-level test
+    is not enough on its own. The docker job renders the guide's template,
+    runs the freshly built image's guard on it with the production service's
+    exact command, mount and hardening, and lets Compose resolve the
+    production file with it.
+    """
+    workflow = json_object(
+        yaml.load(
+            (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(),
+            Loader=yaml.BaseLoader,
+        )
+    )
+    steps = json_objects(json_object(json_object(workflow["jobs"])["docker"])["steps"])
+    names = [step.get("name") for step in steps]
+    check = "Check the guide's production env file with the built config-guard"
+    assert names.index("Build backend image") < names.index(check)
+    command = json_string(steps[names.index(check)]["run"])
+    assert "python3 .github/scripts/render_deployment_env.py docs/deployment.md" in command
+
+    production = yaml.safe_load((REPO_ROOT / "docker-compose.production.yml").read_text())
+    guard = production["services"]["config-guard"]
+    service_command = " ".join(guard["command"])
+    assert service_command == "python scripts/compose_env_guard.py /run/config/compose.env"
+    assert f"goatfarm-backend:ci {service_command}" in command
+    assert ':/run/config/compose.env:ro"' in command
+    assert guard["network_mode"] == "none" and guard["read_only"] is True
+    assert (guard["mem_limit"], guard["cpus"]) == ("128m", 0.25)
+    for flag in (
+        "--network none",
+        "--read-only",
+        "--cap-drop ALL",
+        "--security-opt no-new-privileges:true",
+        "--memory 128m",
+        "--cpus 0.25",
+    ):
+        assert flag in command, flag
+    assert "docker compose -f docker-compose.production.yml --env-file" in command
+    assert "config --quiet" in command
+
+
+def test_deployment_guide_treats_a_guard_refusal_of_its_template_as_a_release_defect() -> None:
+    """ops-02: an operator told to delete a refused template line only trades the
+    guard's refusal for Compose's. The guide says to report it and links the
+    workaround for a backend image whose guard predates the edge image pair."""
+    runbook = (REPO_ROOT / "docs" / "deployment.md").read_text()
+    preflight = runbook.split("Then render and execute the name preflight", 1)[1]
+    preflight = preflight.split("\n## ", 1)[0]
+    assert "release defect" in preflight
+    assert "do not delete the line" in preflight
+    assert "(#edge-image-settings-and-older-backend-images-ops-02)" in preflight
+    notes = runbook.split("\n### Edge image settings and older backend images (ops-02)\n", 1)[1]
+    notes = notes.split("\n## ", 1)[0].split("\n### ", 1)[0]
+    assert "export GOATFARM_EDGE_IMAGE_REPOSITORY=" in notes
+    assert "export GOATFARM_EDGE_IMAGE_DIGEST=" in notes
+    # A shell value outlives the rollout and would override a later digest.
+    assert "unset GOATFARM_EDGE_IMAGE_REPOSITORY GOATFARM_EDGE_IMAGE_DIGEST" in notes
+
+
 def _run_edge_config_validation(**overrides: str) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
     env.update(
@@ -4290,6 +5408,14 @@ def test_edge_runtime_csp_is_validated_before_the_template_is_rendered(tmp_path:
     # the operator sets no rate knobs.
     assert "limit_req_zone $auth_flood_key zone=auth_flood:10m rate=5r/s;" in rendered_text
     assert "map $http_x_forwarded_for $auth_flood_key" in rendered_text
+    # ops-03: rendering leaves the quoted flood-key entry byte-for-byte, and
+    # nginx's grammar still reads every map entry as exactly two arguments.
+    assert (
+        '    "~^(?:.*,)?[ \\t]*(?<client_addr>[^, \\t]+)[ \\t]*$" $client_addr;\n' in rendered_text
+    )
+    assert [
+        len(entry) for block in nginx_map_blocks(nginx_statements(rendered_text)) for entry in block
+    ] == [2, 2]
     assert "burst=20 nodelay;" in rendered_text
     assert "proxy_set_header X-Forwarded-Proto http;" in rendered_text
     assert "client_max_body_size 2m;" in rendered_text
@@ -4371,6 +5497,235 @@ def test_edge_runtime_csp_is_validated_before_the_template_is_rendered(tmp_path:
     assert "limit_req_zone $binary_remote_addr zone=auth_flood:10m rate=5r/s;" in local_text
     assert "burst=20 nodelay;" in local_text
     assert "error_page 429 = @auth_flood_rejected;" in local_text
+
+
+# ---------------------------------------------------------------------------
+# ops-03: nginx's own configuration grammar for the edge templates
+# ---------------------------------------------------------------------------
+EDGE_TEMPLATES = ("edge-proxy.dev.conf.template", "edge-proxy.production.conf.template")
+# The production flood key, as nginx hands it to PCRE: quotes removed and
+# backslash-t turned into a real tab (so each class is "space or tab").
+PRODUCTION_FLOOD_KEY_REGEX = "~^(?:.*,)?[ \t]*(?<client_addr>[^, \t]+)[ \t]*$"
+# The entry as it shipped before ops-03: unquoted, so nginx split it.
+UNQUOTED_FLOOD_KEY_ENTRY = "~^(?:.*,)?[ \\t]*(?<client_addr>[^, \\t]+)[ \\t]*$ $client_addr;"
+
+
+def test_nginx_grammar_port_splits_arguments_like_nginx() -> None:
+    """The port behaves like ngx_conf_read_token on the shapes the templates use."""
+    assert nginx_statements("a \"b c\" 'd\te' f\\ g $h ${i}j;\n") == [
+        (["a", "b c", "d\te", "f\\ g", "$h", "${i}j"], ";")
+    ]
+    assert nginx_statements("x {\n  # a ; comment { }\n  y z; }\n") == [
+        (["x"], "{"),
+        (["y", "z"], ";"),
+        ([], "}"),
+    ]
+    # Quoted arguments are unescaped: \t, \r, \n become control characters
+    # and \", \' and \\ lose their backslash; other escapes keep it.
+    assert nginx_statements('return 200 "ok\\n" "a\\"b" "\\d";') == [
+        (["return", "200", "ok\n", 'a"b', "\\d"], ";")
+    ]
+    assert nginx_statements('if ($a = "b") { }') == [
+        (["if", "($a", "=", "b", ")"], "{"),
+        ([], "}"),
+    ]
+    for broken in ('a "b"c;', "a;}}", "a b", "; a;", 'a "b;'):
+        with pytest.raises(ValueError):
+            nginx_map_blocks(nginx_statements(broken))
+    # The entry that shipped before ops-03: nginx reads five arguments, which
+    # ngx_http_map refuses ("invalid number of the map parameters").
+    (entries,) = nginx_map_blocks(nginx_statements(f"map $a $b {{\n{UNQUOTED_FLOOD_KEY_ENTRY}\n}}"))
+    assert entries == [
+        [
+            "~^(?:.*,)?[",
+            "\t]*(?<client_addr>[^,",
+            "\t]+)[",
+            "\t]*$",
+            "$client_addr",
+        ]
+    ]
+
+
+@pytest.mark.parametrize("template_name", EDGE_TEMPLATES)
+def test_every_edge_map_entry_has_exactly_two_nginx_arguments(template_name: str) -> None:
+    """ops-03: ngx_http_map refuses any entry that is not exactly two arguments.
+
+    The production template's flood-key entry was an unquoted regex with
+    spaces in its character classes. nginx split it into five arguments and
+    stopped with "invalid number of the map parameters", so the production
+    edge (the only published listener) restarted in a loop. Parse both
+    templates with nginx's own argument rules.
+    """
+    template = (REPO_ROOT / "docker" / template_name).read_text()
+    statements = nginx_statements(template)
+    blocks = nginx_map_blocks(statements)
+    for block in blocks:
+        for entry in block:
+            assert len(entry) == 2, (template_name, entry)
+    if template_name == "edge-proxy.production.conf.template":
+        assert blocks == [
+            [["default", "$binary_remote_addr"], [PRODUCTION_FLOOD_KEY_REGEX, "$client_addr"]]
+        ]
+        assert ["map", "$http_x_forwarded_for", "$auth_flood_key"] in [
+            args for args, terminator in statements if terminator == "{"
+        ]
+    else:
+        assert blocks == []
+
+
+def test_production_flood_key_regex_selects_the_rightmost_forwarded_address() -> None:
+    """Quoting changes nothing nginx matches: the key is still the rightmost entry.
+
+    The trusted TLS terminator appends the address it saw, so only the
+    rightmost X-Forwarded-For entry is the client's; anything to its left came
+    from the client. A header with no usable entry falls back to the map's
+    default, the socket address.
+    """
+    template = (REPO_ROOT / "docker" / "edge-proxy.production.conf.template").read_text()
+    ((_, (key, value)),) = nginx_map_blocks(nginx_statements(template))
+    assert value == "$client_addr"
+    assert key.startswith("~")
+    # Python spells PCRE's named group (?<name>...) as (?P<name>...).
+    pattern = re.compile(key.removeprefix("~").replace("(?<", "(?P<"))
+    for forwarded_for, client in (
+        ("203.0.113.7", "203.0.113.7"),
+        ("198.51.100.9, 203.0.113.7", "203.0.113.7"),
+        ("198.51.100.9,203.0.113.7", "203.0.113.7"),
+        ("spoofed, 198.51.100.9,\t 203.0.113.7 \t", "203.0.113.7"),
+        ("203.0.113.7, 192.0.2.44", "192.0.2.44"),
+        ("2001:db8::7", "2001:db8::7"),
+    ):
+        match = pattern.match(forwarded_for)
+        assert match is not None, forwarded_for
+        assert match.group("client_addr") == client, forwarded_for
+    assert pattern.match("") is None
+
+
+def _run_edge_entrypoint(
+    tmp_path: Path, template_name: str, **overrides: str
+) -> tuple[subprocess.CompletedProcess[str], Path, list[str] | None]:
+    """Run the real entrypoint against a stand-in nginx that records its arguments."""
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir(exist_ok=True)
+    nginx_argv = tmp_path / "nginx-argv"
+    nginx_argv.unlink(missing_ok=True)
+    _write_executable(
+        fake_bin / "nginx",
+        '#!/bin/sh\nprintf \'%s\\n\' "$@" > "$FAKE_NGINX_ARGV"\nexit "${FAKE_NGINX_STATUS:-0}"\n',
+    )
+    rendered = tmp_path / "default.conf"
+    rendered.unlink(missing_ok=True)
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith(("GOATFARM_", "EDGE_"))
+    }
+    env.update(
+        {
+            "PATH": f"{fake_bin}:{env.get('PATH', '/usr/bin:/bin')}",
+            "FAKE_NGINX_ARGV": str(nginx_argv),
+            "GOATFARM_ENVIRONMENT": "production",
+            "GOATFARM_EDGE_PUBLIC_SCHEME": "https",
+            "GOATFARM_EDGE_BIND_HOST": "127.0.0.1",
+            "EDGE_TEMPLATE_PATH": str(REPO_ROOT / "docker" / template_name),
+            "EDGE_RENDERED_CONFIG_PATH": str(rendered),
+        }
+    )
+    env.update(overrides)
+    result = subprocess.run(
+        ["/bin/sh", str(REPO_ROOT / "docker" / "edge-entrypoint.sh")],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=10,
+    )
+    argv = nginx_argv.read_text().splitlines() if nginx_argv.exists() else None
+    return result, rendered, argv
+
+
+@pytest.mark.parametrize("template_name", EDGE_TEMPLATES)
+def test_edge_config_test_mode_renders_the_template_then_runs_nginx_t(
+    tmp_path: Path, template_name: str
+) -> None:
+    """ops-03: GOATFARM_EDGE_CONFIG_TEST=true hands the rendered file to ``nginx -t``.
+
+    CI uses it to parse each template with the built image's own nginx, under
+    the same entrypoint, rendering and global directives as a real start.
+    """
+    result, rendered, argv = _run_edge_entrypoint(
+        tmp_path, template_name, GOATFARM_EDGE_CONFIG_TEST="true"
+    )
+    assert result.returncode == 0, result.stderr
+    assert argv == ["-t", "-g", "daemon off;"]
+    assert "nginx -t" in result.stderr
+    rendered_text = rendered.read_text()
+    assert "__GOATFARM_EDGE_" not in rendered_text
+    assert "proxy_set_header X-Forwarded-Proto https;" in rendered_text
+
+    # nginx's verdict is the container's exit status.
+    failed, _, failed_argv = _run_edge_entrypoint(
+        tmp_path, template_name, GOATFARM_EDGE_CONFIG_TEST="true", FAKE_NGINX_STATUS="1"
+    )
+    assert failed.returncode == 1
+    assert failed_argv == ["-t", "-g", "daemon off;"]
+
+    # Unset or false: the normal start, unchanged.
+    for overrides in ({}, {"GOATFARM_EDGE_CONFIG_TEST": "false"}):
+        started, started_rendered, started_argv = _run_edge_entrypoint(
+            tmp_path, template_name, **overrides
+        )
+        assert started.returncode == 0, started.stderr
+        assert started_argv == ["-g", "daemon off;"]
+        assert started_rendered.read_text() == rendered_text
+
+    # Anything else is refused before rendering, so a mistyped knob can never
+    # start a serving edge that CI believes is only being tested.
+    for value in ("yes", "1", "TRUE", "true "):
+        refused, refused_rendered, refused_argv = _run_edge_entrypoint(
+            tmp_path, template_name, GOATFARM_EDGE_CONFIG_TEST=value
+        )
+        assert refused.returncode == 2, value
+        assert "GOATFARM_EDGE_CONFIG_TEST must be true or false" in refused.stderr
+        assert refused_argv is None
+        assert not refused_rendered.exists()
+
+
+def test_compose_never_starts_the_edge_in_a_test_only_mode() -> None:
+    """ops-03: the config-test (and validate-only) knobs are CI-only.
+
+    A container started with either one exits instead of serving. Compose
+    passes the edge only the variables its ``environment`` block names and
+    gives it no ``env_file``, so an operator's env file cannot set them either.
+    """
+    for compose_name in ("docker-compose.yml", "docker-compose.production.yml"):
+        text = (REPO_ROOT / compose_name).read_text()
+        edge = yaml.safe_load(text)["services"]["edge"]
+        assert edge["command"] == ["/bin/sh", "/edge-entrypoint.sh"], compose_name
+        assert "env_file" not in edge, compose_name
+        for knob in ("GOATFARM_EDGE_CONFIG_TEST", "GOATFARM_EDGE_VALIDATE_ONLY"):
+            assert knob not in edge["environment"], (compose_name, knob)
+            assert knob not in text, (compose_name, knob)
+
+
+def test_deployment_guide_tells_operators_to_recreate_the_edge_for_the_quoted_map() -> None:
+    """ops-03: the template ships with the checkout, so the image digest does not change.
+
+    A container keeps the template it was created with, so updating the
+    checkout alone leaves a crash-looping edge reading the old file.
+    """
+    runbook = (REPO_ROOT / "docs" / "deployment.md").read_text()
+    upgrade_notes = runbook.split("\n## Upgrade notes\n", 1)[1].split("\n## ", 1)[0]
+    heading = "\n### The production edge starts again (ops-03)\n"
+    assert heading in upgrade_notes
+    note = upgrade_notes.split(heading, 1)[1].split("\n### ", 1)[0]
+    assert "invalid number of the map parameters" in note
+    assert "docker/edge-proxy.production.conf.template" in note
+    assert (
+        "docker compose --env-file /secure/goatfarm.production.env \\\n"
+        "  -f docker-compose.production.yml up -d --no-deps --force-recreate edge"
+    ) in note
+    assert "nginx -t" in note
 
 
 def test_migrations_and_restores_share_the_same_release_writer_lock() -> None:

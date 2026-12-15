@@ -13,6 +13,8 @@ Expected preset bundles below are HARDCODED (not imported from
 """
 
 import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import timedelta
 from typing import Any
 
@@ -24,7 +26,8 @@ from sqlalchemy.exc import DBAPIError
 import app.api.team as team_api
 from app.core.config import get_settings
 from app.db import get_engine, get_sessionmaker
-from app.models import Farm, FarmMembership, Role, Task, User
+from app.main import create_app
+from app.models import Farm, FarmMembership, RefreshSession, Role, SecurityEvent, Task, User
 from app.utils import today, utcnow
 
 from .conftest import (
@@ -2125,6 +2128,129 @@ async def test_toggle_deactivation_preserves_global_refresh_session(
     resp = await set_worker_active(client, owner, mid, True)
     assert resp.status_code == 200, resp.text
     assert (await client.post("/api/auth/refresh")).status_code == 200
+
+
+@asynccontextmanager
+async def _device() -> AsyncIterator[httpx.AsyncClient]:
+    """One device: its own cookie jar, so its own refresh session."""
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(), raise_app_exceptions=False),
+        base_url="http://test",
+    ) as device:
+        yield device
+
+
+async def _status_change_targets(membership_id: int) -> list[dict[str, Any]]:
+    async with get_sessionmaker()() as db:
+        events = await db.scalars(
+            select(SecurityEvent)
+            .where(SecurityEvent.event == "team.worker.status_change")
+            .order_by(SecurityEvent.id)
+        )
+        return [
+            dict(event.targets)
+            for event in events
+            if event.targets.get("membership_id") == membership_id
+        ]
+
+
+async def _live_pin_rows(membership_id: int) -> int:
+    async with get_sessionmaker()() as db:
+        return int(
+            await db.scalar(
+                select(func.count())
+                .select_from(RefreshSession)
+                .where(
+                    RefreshSession.membership_id == membership_id,
+                    RefreshSession.session_origin == "PIN",
+                    RefreshSession.revoked_at.is_(None),
+                )
+            )
+            or 0
+        )
+
+
+async def test_deactivation_revokes_membership_pin_families_only(
+    client: httpx.AsyncClient,
+) -> None:
+    """security-13 (be-team-owner-7): the shed tablet is stolen mid-shift.
+
+    The owner deactivates the worker signed in on it and reactivates them the
+    next day without changing the PIN. The stolen tablet must stay signed out
+    (its refresh cookie and its bearer alike). Deactivation stays
+    tenant-local: the worker's own password session is account-level and
+    survives, as test_reactivation_restores_access requires, and the worker
+    signs in again with the same PIN on the replacement tablet.
+    """
+    owner = await owner_with_farm(client)
+    farm_id = int(owner["X-Farm-Id"])
+    created = await add_worker(client, owner, await role_id(client, owner, "CLEANER"), "w@farm.in")
+    assert created.status_code == 201, created.text
+    mid = json_int(created.json()["id"])
+    pin_set = await client.post(
+        f"/api/team/workers/{mid}/reset-pin", json={"pin": "4321"}, headers=owner
+    )
+    assert pin_set.status_code == 200, pin_set.text
+    pin_login = {"farm_id": farm_id, "membership_id": mid, "pin": "4321"}
+
+    async with _device() as phone, _device() as tablet:
+        password = await login_and_rotate(phone, "w@farm.in", WORKER_PW)
+        password_farm = password | {"X-Farm-Id": owner["X-Farm-Id"]}
+        signed_in = await tablet.post("/api/auth/worker-login", json=pin_login)
+        assert signed_in.status_code == 200, signed_in.text
+        # One rotation first: the live row is then the successor, and the
+        # consumed predecessor must not be counted as a second session.
+        refreshed = await tablet.post("/api/auth/refresh")
+        assert refreshed.status_code == 200, refreshed.text
+        pin = {
+            "Authorization": f"Bearer {refreshed.json()['access_token']}",
+            "X-Farm-Id": owner["X-Farm-Id"],
+        }
+        stolen_cookie = tablet.cookies.get(COOKIE)
+        assert stolen_cookie
+        assert (await tablet.get("/api/tasks", headers=pin)).status_code == 200
+        assert (await phone.get("/api/tasks", headers=password_farm)).status_code == 200
+
+        deactivated = await set_worker_active(client, owner, mid, False)
+        assert deactivated.status_code == 200, deactivated.text
+        assert deactivated.json()["is_active"] is False
+        assert await _live_pin_rows(mid) == 0
+        assert (await tablet.post("/api/auth/refresh")).status_code == 401
+
+        for _retry in range(2):
+            reactivated = await set_worker_active(client, owner, mid, True)
+            assert reactivated.status_code == 200, reactivated.text
+            assert reactivated.json()["is_active"] is True
+            assert reactivated.json()["pin_set"] is True
+
+        # The stolen tablet stays signed out after the reactivation.
+        tablet.cookies.clear()
+        tablet.cookies.set(COOKIE, stolen_cookie, domain="test.local", path="/")
+        assert (await tablet.post("/api/auth/refresh")).status_code == 401
+        denied = await tablet.get("/api/tasks", headers=pin)
+        assert denied.status_code == 401, denied.text
+        assert denied.json()["detail"] == "Session has been revoked"
+        assert await _live_pin_rows(mid) == 0
+
+        # The worker's password session is the account's, not this farm's.
+        assert (await phone.get("/api/tasks", headers=password_farm)).status_code == 200
+        assert (await phone.post("/api/auth/refresh")).status_code == 200
+
+        # The worker signs in again with the same PIN on the replacement tablet.
+        async with _device() as replacement:
+            again = await replacement.post("/api/auth/worker-login", json=pin_login)
+            assert again.status_code == 200, again.text
+            fresh = {
+                "Authorization": f"Bearer {again.json()['access_token']}",
+                "X-Farm-Id": owner["X-Farm-Id"],
+            }
+            assert (await replacement.get("/api/tasks", headers=fresh)).status_code == 200
+
+    audited = [
+        (target["to_is_active"], target.get("revoked_pin_sessions"))
+        for target in await _status_change_targets(mid)
+    ]
+    assert audited == [(False, 1), (True, 0), (True, 0)]
 
 
 # ---------------------------------------------------------------------------

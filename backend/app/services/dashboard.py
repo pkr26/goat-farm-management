@@ -32,13 +32,22 @@ from ..models import (
     live_health_event,
 )
 from ..models.species import GOAT_PROFILE
+from ..simulation.assumptions import DEFAULT_FESTIVAL_HOLD_MONTHS, QURBANI_MIN_AGE_MONTHS
 from ..simulation.market import bakrid_occurrences  # read-only calendar import
 from ..utils import add_months, business_date, today
 from ._common import REBREED_AFTER_RESTING_DAYS
 
-# The Bakrid hold window: males whose projected market finish lands inside
-# the two months before the festival are worth holding for the premium.
-BAKRID_HOLD_WINDOW_MONTHS = 2
+# The Bakrid advice (planning-02). Qurbani buyers take a goat only once it has
+# completed a year (the Hanafi rule most Telangana buyers follow), so the
+# advice counts the meat-pen males who will be at least that old on Bakrid day
+# and, apart, those who reach the 9-month finish by then but will still be
+# too young. A male of 24 months or more is an adult, not a finisher. The
+# advice is given only in the DEFAULT_FESTIVAL_HOLD_MONTHS (5) calendar months
+# before Bakrid (bakrid_advice_festival), so it never asks the owner to wait
+# more than that from today: two weeks after a Bakrid the next one is about
+# 11.5 months away, and a male of Qurbani age on that day would otherwise be
+# kept for up to a year.
+BAKRID_ADVICE_MAX_AGE_MONTHS = 24
 
 
 def next_bakrid_date(reference: date) -> date | None:
@@ -54,52 +63,101 @@ def next_bakrid_date(reference: date) -> date | None:
     return None
 
 
-async def bakrid_hold_advisory(db: AsyncSession, farm: Farm) -> dict[str, Any] | None:
-    """Males approaching the sale window whose finish lands before Bakrid.
+def bakrid_advice_festival(reference: date) -> date | None:
+    """The Bakrid the dashboard's advice is for on ``reference``, or None.
 
-    A male's projected finish date is his effective DOB plus the meat-sale
-    window's upper age (9 months). When that date falls inside the two months
-    before the next Bakrid, holding him for the festival market beats selling
-    into the regular one. A male kept for breeding (``retain_as_sire``,
-    decision-7-extras) is not for sale and is never counted. Returns the
-    structured advisory
-    ``{"key": "bakrid_hold", "args": {"count": n, "festival_date": iso}}``,
-    or None when no male qualifies (or the calendar has no next date).
+    The advice opens ``DEFAULT_FESTIVAL_HOLD_MONTHS`` calendar months before
+    the next Bakrid (the projection's default festival hold, read at call
+    time) and runs to the day before it, so no counted male is asked to wait
+    more than that from today. Earlier in the year, or past the calendar's
+    last date, there is no advice.
+    """
+    festival = next_bakrid_date(reference)
+    if festival is None or reference < add_months(festival, -DEFAULT_FESTIVAL_HOLD_MONTHS):
+        return None
+    return festival
+
+
+async def bakrid_hold_advisory(db: AsyncSession, farm: Farm) -> dict[str, Any] | None:
+    """The next Bakrid's sale advice for the farm's finishing males.
+
+    A male counts when he is ACTIVE, has a known (or estimated) date of birth,
+    is not in the BREEDING pen and is not kept as a sire (``retain_as_sire``,
+    decision-7-extras); no castration is recorded, so every male is taken to
+    be intact. On Bakrid day he is either
+
+    - of Qurbani age: at least ``QURBANI_MIN_AGE_MONTHS`` (12) and under
+      ``BAKRID_ADVICE_MAX_AGE_MONTHS`` (24) months old. A Qurbani buyer takes
+      him, so he is worth selling in the 1-3 weeks before the festival; or
+    - too young: past the meat-sale window's upper age (9 months) but under
+      12. Holding him for the festival earns no premium, so he is sold when
+      ready.
+
+    The age edges are calendar dates (``utils.add_months``, which clamps to
+    the month's end), compared with the date of birth in SQL: a male born
+    exactly 12 months before Bakrid is 12 on the day.
+
+    The advice, either key, is given only from ``add_months(festival,
+    -DEFAULT_FESTIVAL_HOLD_MONTHS)`` to the day before the festival
+    (``bakrid_advice_festival``), so no counted male waits more than the
+    projection's default festival hold from today. Earlier in the year it is
+    None and the market-ready sale suggestions stand alone. A male the
+    projection would hold (finishing within the hold before Bakrid, 12 or
+    more on the day) is counted by the time the window opens.
+
+    Returns ``{"key": "bakrid_hold", "args": {"count", "festival_date",
+    "min_age_months", "too_young_count"}}`` when a male is of Qurbani age,
+    ``{"key": "bakrid_too_young", "args": {"count", "festival_date",
+    "min_age_months"}}`` when only too-young males finish by Bakrid (a key an
+    older client ignores, never reading it as the old 'hold' advice), and
+    None when neither, before the window opens, or when the calendar has no
+    next date.
     """
     reference_date = today(farm.timezone)
-    festival = next_bakrid_date(reference_date)
+    festival = bakrid_advice_festival(reference_date)
     if festival is None:
         return None
-    window_start = add_months(festival, -BAKRID_HOLD_WINDOW_MONTHS)
+    qurbani_born_by = add_months(festival, -QURBANI_MIN_AGE_MONTHS)
+    adult_born_by = add_months(festival, -BAKRID_ADVICE_MAX_AGE_MONTHS)
+    finished_born_by = add_months(festival, -MEAT_SALE_AGE_MONTHS[1])
     effective_dob = func.coalesce(Animal.date_of_birth, Animal.estimated_dob)
-    # PostgreSQL month intervals clamp to the target month's last day, including
-    # leap February. Keep this finish edge consistent with Python's add_months
-    # window-start edge without reconstructing the calendar day in SQL.
-    finish_date = cast(
-        effective_dob + func.make_interval(0, MEAT_SALE_AGE_MONTHS[1]),
-        Date,
-    )
-    count = (
+    of_qurbani_age = and_(effective_dob <= qurbani_born_by, effective_dob > adult_born_by)
+    too_young = and_(effective_dob > qurbani_born_by, effective_dob <= finished_born_by)
+    eligible_count, too_young_count = (
         await db.execute(
-            select(func.count(Animal.id)).where(
+            select(
+                func.count(Animal.id).filter(of_qurbani_age),
+                func.count(Animal.id).filter(too_young),
+            ).where(
                 Animal.farm_id == farm.id,
                 Animal.status == AnimalStatus.ACTIVE.value,
                 Animal.sex == "M",
                 Animal.retain_as_sire.is_(False),
+                Animal.current_bucket != Bucket.BREEDING.value,
                 effective_dob.is_not(None),
-                # Still approaching: not yet past the sale window today.
-                effective_dob > add_months(reference_date, -MEAT_SALE_AGE_MONTHS[1]),
-                finish_date >= window_start,
-                finish_date <= festival,
             )
         )
-    ).scalar_one()
-    if not count:
-        return None
-    return {
-        "key": "bakrid_hold",
-        "args": {"count": int(count), "festival_date": festival.isoformat()},
-    }
+    ).one()
+    if eligible_count:
+        return {
+            "key": "bakrid_hold",
+            "args": {
+                "count": int(eligible_count),
+                "festival_date": festival.isoformat(),
+                "min_age_months": QURBANI_MIN_AGE_MONTHS,
+                "too_young_count": int(too_young_count),
+            },
+        }
+    if too_young_count:
+        return {
+            "key": "bakrid_too_young",
+            "args": {
+                "count": int(too_young_count),
+                "festival_date": festival.isoformat(),
+                "min_age_months": QURBANI_MIN_AGE_MONTHS,
+            },
+        }
+    return None
 
 
 def _age_months(dob: date | None, reference_date: date) -> int | None:

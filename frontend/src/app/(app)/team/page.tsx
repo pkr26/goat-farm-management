@@ -79,24 +79,19 @@ import { useT, type TFn } from "@/lib/i18n";
 import { mapServerError } from "@/lib/server-error-phrases";
 import { usePermissions, type PermissionsState } from "@/lib/use-permissions";
 import { useSingleFlight } from "@/lib/use-single-flight";
+import {
+  generateWorkerPin,
+  pinLengthMessage,
+  pinLengthRule,
+  workerPinPattern,
+  type PinLengthRule,
+} from "@/lib/worker-pin";
 import { OwnershipTransferDialog } from "./components/ownership-transfer-dialog";
+import { TabletsCard } from "./components/tablets-card";
 
 /** Sentinel for "no role" (empty string is not a valid item value). */
 const NONE = "none";
 type CredentialMode = "password" | "pin";
-
-/** A twelve-digit draft meets every deployment's supported minimum. */
-function generateWorkerPin(): string {
-  let pin = "";
-  while (pin.length < 12) {
-    const random = crypto.getRandomValues(new Uint8Array(16));
-    for (const byte of random) {
-      // Reject the biased tail rather than reducing every byte modulo ten.
-      if (byte < 250 && pin.length < 12) pin += String(byte % 10);
-    }
-  }
-  return pin;
-}
 
 function useTeamMutationError() {
   const fallback = useMutationError();
@@ -126,8 +121,10 @@ function useInvalidateTeam() {
 
 /** Validation messages resolve through the i18n catalog, so each schema is
  * built by a factory taking the caller's `t`; the mounted dialogs rebuild
- * their resolver whenever the active language changes. */
-function buildWorkerSchema(t: TFn, mode: CredentialMode = "password") {
+ * their resolver whenever the active language changes. A tablet PIN is
+ * checked at this server's length (`pinRule`, ui-bug-09), so a PIN the server
+ * would refuse never leaves the form, and the message names the length. */
+function buildWorkerSchema(t: TFn, mode: CredentialMode, pinRule: PinLengthRule) {
   return z.object({
     name: z.string().trim().max(120).optional(),
     email: z
@@ -137,16 +134,16 @@ function buildWorkerSchema(t: TFn, mode: CredentialMode = "password") {
       .max(254, t("team.validation.emailMax")),
     role_id: z.string().min(1, t("team.validation.pickRole")),
     password: mode === "pin"
-      ? z.string().regex(/^\d{4,12}$/, t("team.pin.validation"))
+      ? z.string().regex(workerPinPattern(pinRule), pinLengthMessage(t, pinRule))
       : z.string().min(12, t("team.validation.passwordMin")).max(128, t("team.validation.passwordMax")),
   });
 }
 type WorkerValues = z.infer<ReturnType<typeof buildWorkerSchema>>;
 
-function buildResetSchema(t: TFn, mode: CredentialMode = "password") {
+function buildResetSchema(t: TFn, mode: CredentialMode, pinRule: PinLengthRule) {
   return z.object({
     password: mode === "pin"
-      ? z.string().regex(/^\d{4,12}$/, t("team.pin.validation"))
+      ? z.string().regex(workerPinPattern(pinRule), pinLengthMessage(t, pinRule))
       : z.string().min(12, t("team.validation.passwordMin")).max(128),
   });
 }
@@ -235,8 +232,9 @@ interface WorkerControlsProps {
   protectedTarget: boolean;
   isOwner: boolean;
   onReset: (m: MembershipOut, release: () => void, mode: CredentialMode) => void;
-  /** Opens the per-worker notification preferences dialog. */
-  onNotifications: (m: MembershipOut) => void;
+  /** Opens the per-worker notification preferences dialog; null when this
+   * server sends no SMS (ui-bug-09), which hides the button. */
+  onNotifications: ((m: MembershipOut) => void) | null;
   authority: TeamAuthority;
   /** Row and card render side by side — ids must not collide across them. */
   idPrefix: string;
@@ -456,7 +454,7 @@ function WorkerActions({
   protectedTarget: boolean;
   isOwner: boolean;
   controls: WorkerControls;
-  onNotifications: (m: MembershipOut) => void;
+  onNotifications: ((m: MembershipOut) => void) | null;
   touch?: boolean;
   idPrefix: string;
 }) {
@@ -525,8 +523,9 @@ function WorkerActions({
           </Button>
         )}
         {/* Notification prefs are readable by every team.manage holder —
-         * only the SAVE is owner-only (the dialog marks that itself). */}
-        {!isSelf && !protectedTarget && (
+         * only the SAVE is owner-only (the dialog marks that itself). A
+         * server that sends no SMS gets no button at all (ui-bug-09). */}
+        {onNotifications !== null && !isSelf && !protectedTarget && (
           <Button
             size="sm"
             variant="outline"
@@ -668,11 +667,14 @@ function AddWorkerDialog({
   onOpenChange,
   roles,
   authority,
+  pinRule,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   roles: RoleOut[];
   authority: TeamAuthority;
+  /** The tablet PIN lengths this server accepts (ui-bug-09). */
+  pinRule: PinLengthRule;
 }) {
   const mutationErrorMessage = useTeamMutationError();
   const t = useT();
@@ -685,7 +687,11 @@ function AddWorkerDialog({
   // Rebuilt when the language changes so client-side validation messages
   // render in the active language; react-hook-form re-reads the resolver
   // option every render (health page pattern).
-  const localizedSchema = useMemo(() => buildWorkerSchema(t, credentialMode), [t, credentialMode]);
+  const { min: pinMin, max: pinMax } = pinRule;
+  const localizedSchema = useMemo(
+    () => buildWorkerSchema(t, credentialMode, { min: pinMin, max: pinMax }),
+    [t, credentialMode, pinMin, pinMax],
+  );
   const {
     register,
     handleSubmit,
@@ -831,22 +837,34 @@ function AddWorkerDialog({
             <Input
               id="worker-password"
               type={credentialMode === "pin" && showPin ? "text" : "password"}
-              maxLength={credentialMode === "pin" ? 12 : 128}
+              maxLength={credentialMode === "pin" ? pinMax : 128}
               inputMode={credentialMode === "pin" ? "numeric" : undefined}
               autoComplete="new-password"
               aria-invalid={Boolean(errors.password) || undefined}
-              aria-describedby={errors.password ? "worker-password-error" : undefined}
+              aria-describedby={
+                errors.password
+                  ? "worker-password-error"
+                  : credentialMode === "pin"
+                    ? "worker-password-length"
+                    : undefined
+              }
               {...register("password")}
             />
-            {errors.password && (
+            {/* The PIN's length is stated before any failure and again by the
+                error that replaces it (WCAG 2.2 SC 3.3.2, 3.3.3). */}
+            {errors.password ? (
               <p id="worker-password-error" role="alert" className="text-sm text-destructive">
                 {errors.password.message}
               </p>
-            )}
+            ) : credentialMode === "pin" ? (
+              <p id="worker-password-length" className="text-sm text-muted-foreground">
+                {pinLengthMessage(t, pinRule)}
+              </p>
+            ) : null}
           </div>
           {credentialMode === "pin" && <div className="space-y-2">
             <p className="text-sm text-muted-foreground">{t("team.pin.help")}</p>
-            <Button type="button" variant="outline" onClick={() => { setValue("password", generateWorkerPin(), { shouldValidate: true }); setShowPin(true); }}>{t("team.pin.generate")}</Button>
+            <Button type="button" variant="outline" onClick={() => { setValue("password", generateWorkerPin(pinMin), { shouldValidate: true }); setShowPin(true); }}>{t("team.pin.generate", { n: pinMin })}</Button>
             <Button type="button" variant="outline" onClick={() => setShowPin((shown) => !shown)}>{t(showPin ? "team.pin.hide" : "team.pin.show")}</Button>
           </div>}
           <div className="space-y-1.5">
@@ -914,11 +932,14 @@ function ResetPasswordDialog({
   onClose,
   authority,
   credentialMode,
+  pinRule,
 }: {
   credentialMode: CredentialMode;
   membership: MembershipOut;
   onClose: () => void;
   authority: TeamAuthority;
+  /** The tablet PIN lengths this server accepts (ui-bug-09). */
+  pinRule: PinLengthRule;
 }) {
   const mutationErrorMessage = useTeamMutationError();
   const t = useT();
@@ -929,7 +950,11 @@ function ResetPasswordDialog({
   const [showPin, setShowPin] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   // Rebuilt when the language changes so the validation message localises.
-  const localizedSchema = useMemo(() => buildResetSchema(t, credentialMode), [t, credentialMode]);
+  const { min: pinMin, max: pinMax } = pinRule;
+  const localizedSchema = useMemo(
+    () => buildResetSchema(t, credentialMode, { min: pinMin, max: pinMax }),
+    [t, credentialMode, pinMin, pinMax],
+  );
   const {
     register,
     handleSubmit,
@@ -989,22 +1014,34 @@ function ResetPasswordDialog({
             <Input
               id="reset-password"
               type={credentialMode === "pin" && showPin ? "text" : "password"}
-              maxLength={credentialMode === "pin" ? 12 : 128}
+              maxLength={credentialMode === "pin" ? pinMax : 128}
               inputMode={credentialMode === "pin" ? "numeric" : undefined}
               autoComplete="new-password"
               autoFocus
               aria-invalid={Boolean(errors.password) || undefined}
-              aria-describedby={errors.password ? "reset-password-error" : undefined}
+              aria-describedby={
+                errors.password
+                  ? "reset-password-error"
+                  : credentialMode === "pin"
+                    ? "reset-password-length"
+                    : undefined
+              }
               {...register("password")}
             />
-            {errors.password && (
+            {/* The PIN's length is stated before any failure and again by the
+                error that replaces it (WCAG 2.2 SC 3.3.2, 3.3.3). */}
+            {errors.password ? (
               <p id="reset-password-error" role="alert" className="text-sm text-destructive">
                 {errors.password.message}
               </p>
-            )}
+            ) : credentialMode === "pin" ? (
+              <p id="reset-password-length" className="text-sm text-muted-foreground">
+                {pinLengthMessage(t, pinRule)}
+              </p>
+            ) : null}
           </div>
           {credentialMode === "pin" && <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" onClick={() => { setValue("password", generateWorkerPin(), { shouldValidate: true }); setShowPin(true); }}>{t("team.pin.generate")}</Button>
+            <Button type="button" variant="outline" onClick={() => { setValue("password", generateWorkerPin(pinMin), { shouldValidate: true }); setShowPin(true); }}>{t("team.pin.generate", { n: pinMin })}</Button>
             <Button type="button" variant="outline" onClick={() => setShowPin((shown) => !shown)}>{t(showPin ? "team.pin.hide" : "team.pin.show")}</Button>
           </div>}
           <DialogFooter>
@@ -1042,11 +1079,14 @@ function NotificationPrefsDialog({
   membership,
   isOwner,
   authority,
+  screeningAlerts,
   onClose,
 }: {
   membership: MembershipOut;
   isOwner: boolean;
   authority: TeamAuthority;
+  /** This server screens photos, so its screening-flag alert can fire. */
+  screeningAlerts: boolean;
   onClose: () => void;
 }) {
   const mutationErrorMessage = useTeamMutationError();
@@ -1097,6 +1137,7 @@ function NotificationPrefsDialog({
       prefs={prefsQuery.data?.status === 200 ? prefsQuery.data.data : null}
       isOwner={isOwner}
       authority={authority}
+      screeningAlerts={screeningAlerts}
       onClose={onClose}
     />
   );
@@ -1107,6 +1148,7 @@ function NotificationPrefsForm({
   prefs,
   isOwner,
   authority,
+  screeningAlerts,
   onClose,
 }: {
   membership: MembershipOut;
@@ -1114,6 +1156,7 @@ function NotificationPrefsForm({
   prefs: NotificationPrefsOut | null;
   isOwner: boolean;
   authority: TeamAuthority;
+  screeningAlerts: boolean;
   onClose: () => void;
 }) {
   const mutationErrorMessage = useTeamMutationError();
@@ -1258,7 +1301,12 @@ function NotificationPrefsForm({
               {t("team.notifications.classesHint")}
             </p>
             <div className="space-y-2">
-              {ALERT_CLASSES.map((alertClass) => {
+              {/* Without Photo screening there is no screening flag to send
+                  (ui-bug-09). The hidden class keeps its saved value: the
+                  save below still sends every class as it was. */}
+              {ALERT_CLASSES.filter(
+                (alertClass) => screeningAlerts || alertClass.field !== "screening_flags",
+              ).map((alertClass) => {
                 const controlId = `notification-${alertClass.field}`;
                 const labelId = `${controlId}-label`;
                 return (
@@ -1911,7 +1959,7 @@ function RoleCard({
 
 function TeamPageContent({ perms }: { perms: PermissionsState }) {
   const { user } = useAuth();
-  const { can, isOwner } = perms;
+  const { can, isOwner, capabilities } = perms;
   const t = useT();
   const allowed = can("team.manage");
   const queryClient = useQueryClient();
@@ -1926,6 +1974,12 @@ function TeamPageContent({ perms }: { perms: PermissionsState }) {
   const resetTargetRef = useRef<ResetTarget | null>(null);
   const [notificationsTarget, setNotificationsTarget] = useState<MembershipOut | null>(null);
   const [roleDialog, setRoleDialog] = useState<{ role: RoleOut | null } | null>(null);
+  // ui-bug-09: this server's SMS switch and tablet PIN length, from the same
+  // permissions answer the gate waited for.
+  const pinRule = pinLengthRule(capabilities);
+  const openNotifications = capabilities.sms
+    ? (membership: MembershipOut) => setNotificationsTarget(membership)
+    : null;
 
   const query = useTeamPageApiTeamGet({ query: { enabled: allowed } });
   const payload = query.data?.status === 200 ? query.data.data : undefined;
@@ -2068,6 +2122,11 @@ function TeamPageContent({ perms }: { perms: PermissionsState }) {
           ) : undefined
         }
       >
+        {!capabilities.sms && (
+          <p className="mb-3 text-sm text-muted-foreground" data-testid="team-sms-not-available">
+            {t("team.sms.notAvailable")}
+          </p>
+        )}
         {payload.memberships.length === 0 ? (
           <EmptyState
             icon={Users}
@@ -2110,7 +2169,7 @@ function TeamPageContent({ perms }: { perms: PermissionsState }) {
                   resetTargetRef.current = target;
                   setResetTarget(target);
                 }}
-                onNotifications={(membership) => setNotificationsTarget(membership)}
+                onNotifications={openNotifications}
               />
             ))}
           </div>
@@ -2143,7 +2202,7 @@ function TeamPageContent({ perms }: { perms: PermissionsState }) {
                     resetTargetRef.current = target;
                     setResetTarget(target);
                   }}
-                  onNotifications={(membership) => setNotificationsTarget(membership)}
+                  onNotifications={openNotifications}
                 />
               ))}
             </TableBody>
@@ -2201,12 +2260,16 @@ function TeamPageContent({ perms }: { perms: PermissionsState }) {
         )}
       </DataTableCard>
 
+      {/* security-02: the shared tablets set up for this farm, with revoke. */}
+      <TabletsCard />
+
       {isOwner && (
         <AddWorkerDialog
           open={workerOpen}
           onOpenChange={setWorkerOpen}
           roles={assignableRoles}
           authority={authority}
+          pinRule={pinRule}
         />
       )}
       {resetTarget && (
@@ -2215,6 +2278,7 @@ function TeamPageContent({ perms }: { perms: PermissionsState }) {
           credentialMode={resetTarget.mode}
           membership={resetTarget.membership}
           authority={authority}
+          pinRule={pinRule}
           onClose={() => {
             const closingTarget = resetTarget;
             if (resetTargetRef.current === closingTarget) {
@@ -2227,12 +2291,13 @@ function TeamPageContent({ perms }: { perms: PermissionsState }) {
           }}
         />
       )}
-      {notificationsTarget && (
+      {notificationsTarget && capabilities.sms && (
         <NotificationPrefsDialog
           key={notificationsTarget.id}
           membership={notificationsTarget}
           isOwner={isOwner}
           authority={authority}
+          screeningAlerts={capabilities.screening}
           onClose={() => setNotificationsTarget(null)}
         />
       )}

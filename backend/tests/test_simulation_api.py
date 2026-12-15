@@ -50,6 +50,7 @@ from app.models import (
 )
 from app.schemas.common import MAX_PAGE_OFFSET
 from app.simulation import SimulationAssumptions
+from app.simulation.market import bakrid_festival_months, meat_price_for_month
 from app.simulation.results import SimulationResult
 
 from .conftest import owner_with_farm, provisioned_worker_login
@@ -201,6 +202,58 @@ async def test_defaults_unknown_breed_400(client: httpx.AsyncClient) -> None:
     assert resp.status_code == 400
 
 
+@pytest.mark.usefixtures("defaults_in_august_2026")
+async def test_defaults_say_which_start_month_their_bakrid_list_was_derived_for(
+    client: httpx.AsyncClient,
+) -> None:
+    """planning-01: the defaults' festival list counts from their own start
+    month, the anchor says so, which lets the server derive the list again
+    wherever the start month moves. The defaults start in the farm's current
+    month (ui-bug-11; test_ui_bug_11_defaults_start_month.py), so the clock is
+    frozen in August 2026, the presets' own start: Bakrid 17 May 2027 is
+    month 10."""
+    headers = await owner_with_farm(client)
+    assumptions = await default_assumptions(client, headers)
+    assert assumptions["meta"]["start_year_month"] == "2026-08"
+    assert assumptions["sales"]["festival_sale_months"] == bakrid_festival_months("2026-08", 120)
+    assert assumptions["sales"]["festival_months_anchor"] == "2026-08"
+
+
+async def test_run_echo_carries_the_bakrid_calendar_of_the_runs_own_start(
+    client: httpx.AsyncClient,
+) -> None:
+    """be-simulation-economics-1: the editor (or the Planner) moves the start
+    month and sends the defaults' list unchanged. The run must price the
+    Bakrid months of its own start: from 2026-11, May 2027 is month 7, and its
+    price carries the +35% uplift while Aug 2027 (month 10, the preset's
+    month) does not."""
+    headers = await owner_with_farm(client)
+    assumptions = await default_assumptions(client, headers)
+    assumptions["meta"]["start_year_month"] = "2026-11"
+    assumptions["meta"]["horizon_months"] = 24
+    resp = await client.post(
+        "/api/simulation/run", json={"assumptions": assumptions}, headers=headers
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    echo = body["executed_assumptions"]["sales"]
+    assert echo["festival_sale_months"] == bakrid_festival_months("2026-11", 24) == [7, 19]
+    assert echo["festival_months_anchor"] == "2026-11"
+
+    sales = SimulationAssumptions.model_validate(body["executed_assumptions"]).sales
+    months = {row["month"]: row for row in body["months"]}
+    uplift = 1.0 + sales.eid_price_uplift
+    for month, calendar_month, festival in ((7, 5, True), (10, 8, False)):
+        assert months[month]["calendar_month"] == calendar_month
+        base = meat_price_for_month(
+            sales.model_copy(update={"festival_sale_months": []}),
+            simulation_month=month,
+            calendar_month=calendar_month,
+        )
+        expected = base * uplift if festival else base
+        assert months[month]["meat_price_per_kg"] == pytest.approx(expected)
+
+
 async def test_run_tolerates_retired_dairy_fields(client: httpx.AsyncClient) -> None:
     """Payloads from older frontends / stored scenarios may still carry the
     retired dairy keys; they are stripped, not rejected. A genuinely unknown
@@ -298,6 +351,64 @@ async def test_run_roundtrip(client: httpx.AsyncClient) -> None:
     assert body["metrics"]["project_cost"] > 0.0
     assert body["monte_carlo"]["runs"] == 10
     assert len(body["sensitivity"]) == 9
+
+
+async def test_run_echo_is_the_tidied_payload_and_runs_to_the_same_figures(
+    client: httpx.AsyncClient,
+) -> None:
+    """planning-15: the Simulation page keeps an ad-hoc result current while the
+    editor holds either the payload it sent or this echo of it. That is sound
+    only because the tidy-up is deterministic and idempotent: posting the echo
+    back executes the identical basis and returns the identical figures. These
+    are the four tidy-ups the page's test mimic (serverEcho in
+    page.result-behaviour.test.tsx) mirrors."""
+    headers = await owner_with_farm(client)
+    sent = await default_assumptions(client, headers)
+    sent["meta"]["horizon_months"] = 24
+    sent["meta"]["start_year_month"] = "2026-08"
+    # An editor-added event leaves age_months out.
+    sent["events"] = [
+        {
+            "month": 12,
+            "kind": "purchase",
+            "animal_class": "doe",
+            "count": 10,
+            "price_per_head": None,
+        }
+    ]
+    sent["sales"]["festival_date_overrides"] = ["2027-05-27"]
+    sent["sales"]["monthly_meat_price_multipliers"] = [1.0] * 11 + [1.3]
+    sent["sales"]["meat_price_per_kg"] = 370.0
+    sent["sales"]["breed_price_premium_pct"] = 0.2
+
+    first = await client.post("/api/simulation/run", json={"assumptions": sent}, headers=headers)
+    assert first.status_code == 200, first.text
+    echo = json_object(first.json()["executed_assumptions"])
+    assert echo["events"] == [
+        {
+            "month": 12,
+            "kind": "purchase",
+            "animal_class": "doe",
+            "count": 10.0,
+            "price_per_head": None,
+            "age_months": None,
+        }
+    ]
+    # 2027-05 is simulation month (2027 - 2026) * 12 + 5 - 8 + 1 = 10 for a 2026-08 start.
+    assert echo["sales"]["festival_sale_months"] == [10]
+    # Eleven 1.0s and a December 1.3 average 12.3 / 12 = 1.025.
+    assert echo["sales"]["monthly_meat_price_multipliers"][11] == pytest.approx(1.3 / 1.025)
+    assert echo["sales"]["monthly_meat_price_multipliers"][0] == pytest.approx(1.0 / 1.025)
+    # 370 * (1 + 0.2) = 444, and the premium is reset so it is never applied twice.
+    assert echo["sales"]["meat_price_per_kg"] == pytest.approx(444.0)
+    assert echo["sales"]["breed_price_premium_pct"] == 0.0
+
+    second = await client.post("/api/simulation/run", json={"assumptions": echo}, headers=headers)
+    assert second.status_code == 200, second.text
+    assert second.json()["executed_assumptions"] == echo
+    assert second.json()["assumptions_fingerprint"] == first.json()["assumptions_fingerprint"]
+    assert second.json()["metrics"] == first.json()["metrics"]
+    assert second.json()["months"] == first.json()["months"]
 
 
 async def test_run_rejects_extra_assumption_field(client: httpx.AsyncClient) -> None:
@@ -1281,7 +1392,11 @@ async def test_run_can_return_bounded_optimization(client: httpx.AsyncClient) ->
     )
     assert resp.status_code == 200, resp.text
     body = resp.json()
-    assert body["model_version"] == "3.4.1"
+    # 3.5.0: planning-01 (the Bakrid list follows the start month).
+    # 3.6.0: planning-04 (held males age with the festival month before sale).
+    # 3.7.0: planning-17 (males past 12 months grow to the buck, never past it).
+    # 3.8.0: planning-02 (the Bakrid premium only for animals of Qurbani age).
+    assert body["model_version"] == "3.8.0"
     assert len(body["assumptions_fingerprint"]) == 64
     assert body["optimization"]["evaluated_candidates"] <= 3
     assert body["optimization"]["feasible_candidates"] >= 0

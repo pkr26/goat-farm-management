@@ -8,6 +8,12 @@ No AI and no external calls — the same run always yields the same text.
 
 from .assumptions import SimulationAssumptions
 from .engine import labour_units_for
+from .market import (
+    active_festival_months,
+    festival_eligibility_phrase,
+    festival_month_labels,
+    month_label,
+)
 from .results import (
     AnnualPLRow,
     MetricExplanation,
@@ -618,23 +624,6 @@ def build_metric_explanations(
     return out
 
 
-def _active_festival_months(assumptions: SimulationAssumptions) -> list[int]:
-    """Months where the Bakrid uplift applies (explicit lunar months, or the
-    legacy recurring Gregorian month)."""
-    sales = assumptions.sales
-    if sales.festival_sale_months is not None:
-        return list(sales.festival_sale_months)
-    if sales.eid_month > 0:
-        start = int(assumptions.meta.start_year_month.split("-")[1])
-        horizon = assumptions.meta.horizon_months
-        return [
-            month
-            for month in range(1, horizon + 1)
-            if (start - 1 + (month - 1)) % 12 + 1 == sales.eid_month
-        ]
-    return []
-
-
 def _litter_expectation_paragraphs(a: SimulationAssumptions, nouns: SpeciesNouns) -> list[str]:
     """Litter-size expectation keyed to parity, for first-time operators.
 
@@ -683,34 +672,52 @@ def _litter_expectation_paragraphs(a: SimulationAssumptions, nouns: SpeciesNouns
 
 
 def _festival_paragraph(assumptions: SimulationAssumptions, result: SimulationResult) -> list[str]:
-    months = _active_festival_months(assumptions)
+    months = active_festival_months(assumptions)
     if not months:
         return []
     uplift_pct = assumptions.sales.eid_price_uplift * 100.0
-    # Only meat sales carry the festival uplift; cull disposals are priced on
-    # the growth trend alone, so they are not counted as Bakrid-priced head.
-    priced = [row for row in result.months if row.month in months and row.sales_head > 0.0]
-    head = sum(row.sales_head for row in priced)
+    # Calendar months, not bare simulation-month numbers: "months 10, 22"
+    # told the farmer nothing, and hid a list worked out for another start
+    # month (planning-01). The number stays beside each label for the tables.
+    labels = ", ".join(festival_month_labels(assumptions.meta.start_year_month, months))
+    # The premium is paid per animal (planning-02): only head old enough for a
+    # Qurbani buyer and within the uplift's scope count as Bakrid-priced, cull
+    # bucks among them; a 9-month finisher sold in a festival month does not.
+    eligible = festival_eligibility_phrase(assumptions.sales)
+    head = _festival_head(result, months)
     if head <= 0.0:
         return [
-            f"Bakrid pricing (+{uplift_pct:.0f}% on the base rate) applies in months "
-            f"{', '.join(str(m) for m in months)}, but the plan sells no animals in "
-            "those months — timing sales into the festival is the single largest "
-            "pricing lever available."
+            f"Bakrid pricing (+{uplift_pct:.0f}% on the base rate) applies in {labels} "
+            f"to {eligible}, but no such animal sells in those months — timing sales into "
+            "the festival is the single largest pricing lever available."
         ]
     return [
-        f"Bakrid pricing (+{uplift_pct:.0f}% on the base rate) applies in months "
-        f"{', '.join(str(m) for m in months)}; {head:.0f} head sell inside them."
+        f"Bakrid pricing (+{uplift_pct:.0f}% on the base rate) applies in {labels} "
+        f"to {eligible}; {head:.0f} such head sell inside them."
     ]
 
 
-def _festival_figures(assumptions: SimulationAssumptions) -> dict[str, float | str | None]:
-    months = _active_festival_months(assumptions)
+def _festival_head(result: SimulationResult, months: list[int]) -> float:
+    """Head sold at the festival price across the festival months."""
+    festival = set(months)
+    return sum(row.festival_sales_head for row in result.months if row.month in festival)
+
+
+def _festival_figures(
+    assumptions: SimulationAssumptions, result: SimulationResult
+) -> dict[str, float | str | None]:
+    months = active_festival_months(assumptions)
     if not months:
         return {}
+    start = assumptions.meta.start_year_month
+    sales = assumptions.sales
     return {
         "festival_months": ", ".join(str(m) for m in months),
-        "festival_uplift": assumptions.sales.eid_price_uplift,
+        "festival_calendar_months": ", ".join(month_label(start, m) for m in months),
+        "festival_uplift": sales.eid_price_uplift,
+        "festival_min_age_months": float(sales.festival_min_age_months),
+        "festival_uplift_scope": sales.festival_uplift_scope,
+        "festival_sales_head": _festival_head(result, months),
     }
 
 
@@ -860,7 +867,7 @@ def build_narrative_report(
                 "cull_revenue": cull_rev,
                 "milk_revenue": milk,
                 "manure_revenue": manure,
-                **_festival_figures(a),
+                **_festival_figures(a, result),
             },
         )
     )

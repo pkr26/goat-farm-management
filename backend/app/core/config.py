@@ -15,7 +15,14 @@ from typing import Literal, Protocol
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from dotenv import dotenv_values
-from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    SecretStr,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent.parent
@@ -60,6 +67,9 @@ DEVELOPMENT_IDEMPOTENCY_HMAC_SECRET = "development-only-idempotency-hmac-secret-
 HOST_LABEL_PATTERN = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 COOKIE_NAME_PATTERN = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
 DEVELOPMENT_REFRESH_COOKIE_NAME = "goatfarm_refresh"
+# security-02: the enrolled shared tablet's device cookie (a roster pass only).
+DEVELOPMENT_TABLET_COOKIE_NAME = "herdly_tablet"
+PRODUCTION_TABLET_COOKIE_NAME = "__Host-herdly_tablet"
 
 # GOATFARM_* process-env names that are deliberately NOT application
 # settings: the backup/restore scripts and the compose edge read them from a
@@ -76,6 +86,17 @@ NON_APP_ENV_VARS = frozenset(
         "GOATFARM_RESTORE_DATABASE_URL",
         "GOATFARM_RESTORE_GPG_SIGNER_FINGERPRINT",
         "GOATFARM_RESTORE_CONFIRM",
+        # ops-01: the migration login that owns everything a restore creates.
+        "GOATFARM_RESTORE_OWNER_ROLE",
+        # ops-04: the operator's explicit yes to restoring a database-only
+        # (-dbonly) archive in production.
+        "GOATFARM_RESTORE_ALLOW_DATABASE_ONLY",
+        # The recovery-inventory knobs of backup.sh / restore.sh. Listed so a
+        # settings-based tool (scripts/db_privileges.py verify --kind backup)
+        # runs in the backup job's own environment (/etc/goatfarm/backup.env).
+        "GOATFARM_RECOVERY_INVENTORY_FILE",
+        "GOATFARM_RECOVERY_INVENTORY_MAX_AGE_HOURS",
+        "GOATFARM_RECOVERY_INVENTORY_RESTORE_MAX_AGE_HOURS",
         # docker-compose edge service
         "GOATFARM_EDGE_BIND_HOST",
         "GOATFARM_EDGE_PUBLIC_SCHEME",
@@ -92,10 +113,16 @@ NON_APP_ENV_VARS = frozenset(
         # docker-compose.production.yml interpolation/secret-mount inputs.
         # The preflight guard validates their spelling before Compose starts;
         # they are deliberately never forwarded into the API/worker process.
+        # Every GOATFARM_* name either compose file interpolates must be known
+        # here or as a settings field (test_deployment_artifacts.py enforces
+        # it): the guard refusing a name the compose file requires stops every
+        # service from starting.
         "GOATFARM_BACKEND_IMAGE_REPOSITORY",
         "GOATFARM_BACKEND_IMAGE_DIGEST",
         "GOATFARM_FRONTEND_IMAGE_REPOSITORY",
         "GOATFARM_FRONTEND_IMAGE_DIGEST",
+        "GOATFARM_EDGE_IMAGE_REPOSITORY",
+        "GOATFARM_EDGE_IMAGE_DIGEST",
         "GOATFARM_DB_CA_FILE",
         "GOATFARM_JWT_SECRET_DIR",
         "GOATFARM_COMPOSE_ENV_FILE",
@@ -109,6 +136,37 @@ NON_APP_ENV_VARS = frozenset(
         "GOATFARM_WORKER_DATABASE_URL_FILE",
     }
 )
+
+
+# ops-01: the runtime database roles every migration grants (app/db_privileges.py).
+DbRoleKind = Literal["api", "worker", "backup"]
+DB_ROLE_SETTINGS: dict[DbRoleKind, str] = {
+    "api": "GOATFARM_DB_API_ROLE",
+    "worker": "GOATFARM_DB_WORKER_ROLE",
+    "backup": "GOATFARM_DB_BACKUP_ROLE",
+}
+# A plain, unquoted PostgreSQL identifier of at most NAMEDATALEN - 1 bytes.
+# Lower case only: PostgreSQL folds an unquoted name to lower case, so a
+# mixed-case setting would name a different role than the one created.
+DB_ROLE_NAME_PATTERN = re.compile(r"[a-z_][a-z0-9_]{0,62}")
+
+
+def validate_db_role_name(value: str, *, setting: str = "role name") -> str:
+    """Return ``value`` if it is a plain lower-case role name, else raise ValueError."""
+    if DB_ROLE_NAME_PATTERN.fullmatch(value) is None:
+        raise ValueError(
+            f"{setting} must be a plain lower-case PostgreSQL role name "
+            "(a-z, 0-9 and _, not starting with a digit, at most 63 characters); "
+            f"got {value!r}"
+        )
+    return value
+
+
+def _optional_db_role(value: str | None, field_name: str | None) -> str | None:
+    # Compose forwards an unset optional name as an empty string.
+    if value is None or value == "":
+        return None
+    return validate_db_role_name(value, setting=f"GOATFARM_{(field_name or '').upper()}")
 
 
 def _known_goatfarm_env_names(known_fields: frozenset[str] | set[str] | None) -> set[str]:
@@ -401,6 +459,14 @@ class MigrationSettings(BaseSettings):
     # the plain URL variable's value. See the Settings block for the delivery contract.
     database_url_file: Path | None = None
     migration_database_url_file: Path | None = None
+    # ops-01: the runtime logins every upgrade or downgrade grants what the
+    # schema needs, in the migration's own transaction (app/db_privileges.py).
+    # Unset grants nothing (development's single login). A production
+    # migration refuses to run without the API and worker names; the backup
+    # name is optional. These are role names, not credentials.
+    db_api_role: str | None = None
+    db_worker_role: str | None = None
+    db_backup_role: str | None = None
 
     @field_validator("database_url_file", "migration_database_url_file", mode="before")
     @classmethod
@@ -409,10 +475,49 @@ class MigrationSettings(BaseSettings):
         # that exact value as absent (same idiom as the Settings projection).
         return None if value == "" else value
 
+    @field_validator("db_api_role", "db_worker_role", "db_backup_role")
+    @classmethod
+    def _plain_db_role_name(cls, value: str | None, info: ValidationInfo) -> str | None:
+        return _optional_db_role(value, info.field_name)
+
     @field_validator("db_sslrootcert_path")
     @classmethod
     def _valid_db_root_certificate(cls, value: Path | None) -> Path | None:
         return _readable_db_root_certificate(value)
+
+    def runtime_roles(self) -> dict[DbRoleKind, str]:
+        """The configured runtime roles, by kind (api, worker, backup)."""
+        configured: dict[DbRoleKind, str | None] = {
+            "api": self.db_api_role,
+            "worker": self.db_worker_role,
+            "backup": self.db_backup_role,
+        }
+        return {kind: role for kind, role in configured.items() if role is not None}
+
+    def missing_production_runtime_roles(self) -> list[str]:
+        """The role settings a production migration cannot run without.
+
+        Checked when Alembic is about to change the schema, not when the
+        settings are built: the break-glass, repair and report scripts reuse
+        this projection and need no role names.
+        """
+        if self.environment != "production":
+            return []
+        return [
+            DB_ROLE_SETTINGS[kind] for kind in ("api", "worker") if kind not in self.runtime_roles()
+        ]
+
+    @model_validator(mode="after")
+    def _distinct_db_roles(self) -> MigrationSettings:
+        seen: dict[str, DbRoleKind] = {}
+        for kind, role in self.runtime_roles().items():
+            if role in seen:
+                raise ValueError(
+                    f"{DB_ROLE_SETTINGS[seen[role]]} and {DB_ROLE_SETTINGS[kind]} name the "
+                    f"same role {role!r}; each runtime login needs its own role"
+                )
+            seen[role] = kind
+        return self
 
     @model_validator(mode="after")
     def _production_tls(self) -> MigrationSettings:
@@ -699,16 +804,38 @@ class Settings(BaseSettings):
     # release DDL a separate 15-minute default, but never an unbounded one.
     migration_statement_timeout_ms: int = Field(default=900_000, ge=1)
 
-    # Successful Idempotency-Key results are replayable for this window.
-    # Expired records are removed by a bounded background cleanup job.
+    # Runtime role names Alembic grants on every migration (ops-01; see
+    # MigrationSettings). The API never uses them: they are accepted here only
+    # so one backend/.env can serve the migration job, the API and the worker.
+    db_api_role: str | None = None
+    db_worker_role: str | None = None
+    db_backup_role: str | None = None
+
+    # Successful Idempotency-Key results are replayable for this window. The
+    # worker tablet re-sends a saved duty for up to 72 hours (and a review
+    # receipt the manager retries keeps its original key), so keep this well
+    # above that horizon. The records are a replay cache, never a quota.
     idempotency_retention_hours: int = Field(default=24 * 7, ge=1, le=24 * 90)
-    idempotency_cleanup_interval_seconds: int = Field(default=3600, ge=60)
+    # Expired records are removed by a bounded background purge: at most
+    # batch_size x max_batches rows per tick, one tick per interval, i.e.
+    # batch_size x max_batches x 3600 / interval rows an hour (500 x 20 x 6 =
+    # 60,000 by default). Keep that above the deployment's keyed-write rate;
+    # goatfarm_idempotency_purge_backlog shows a purge that falls behind.
+    idempotency_cleanup_interval_seconds: int = Field(default=600, ge=60)
     idempotency_cleanup_batch_size: int = Field(default=500, ge=1, le=10_000)
-    idempotency_cleanup_max_batches: int = Field(default=10, ge=1, le=100)
-    # Per-actor ceiling on live (unexpired) idempotency records. The purge
-    # loop is throughput-capped, so without this a client minting a fresh key
-    # per request could grow the shared table faster than cleanup drains it.
-    idempotency_max_open_records_per_actor: int = Field(default=1_000, ge=1, le=100_000)
+    idempotency_cleanup_max_batches: int = Field(default=20, ge=1, le=100)
+    # platform-01: a fresh claim (never a replay) is refused with 429 +
+    # Retry-After when the account has made more than this many claims on the
+    # farm within the window. 2,000 an hour is about three times the fastest
+    # hand entry (600-700 weights an hour), so a crew weighing 1,000 goats in
+    # a morning never reaches it; only a script minting keys does.
+    idempotency_claim_rate_window_seconds: int = Field(default=3600, ge=60, le=86_400)
+    idempotency_max_claims_per_actor_per_window: int = Field(default=2_000, ge=1, le=1_000_000)
+    # Table-size backstop: live (unexpired) records one account may hold on a
+    # farm. 50,000 covers about 300 keyed saves an hour sustained for the
+    # seven-day retention; past it a fresh claim also gets 429 + Retry-After.
+    # It must be at least the per-window cap (checked at boot).
+    idempotency_max_open_records_per_actor: int = Field(default=50_000, ge=1, le=1_000_000)
     # Sensitive request fingerprints must not be usable as an offline password
     # verifier by a database/backup reader. This key is deliberately distinct
     # from JWT signing keys and must remain stable across replicas/restarts.
@@ -853,6 +980,15 @@ class Settings(BaseSettings):
     argon2_memory_cost: int = Field(default=65536, ge=8, le=131_072)  # KiB (64 MiB)
     argon2_parallelism: int = Field(default=4, ge=1, le=8)
     argon2_hash_len: int = Field(default=32, ge=16, le=64)
+    # security-05: two-factor recovery codes are random ~49.5-bit secrets
+    # (31^10 candidates), not human passwords, so they are hashed with their
+    # own cheaper Argon2id profile: OWASP's minimum (19 MiB, 2 passes, 1 lane).
+    # Every hash records its own parameters, so codes minted under an earlier
+    # profile keep verifying after a change. The hash length is the password
+    # profile's.
+    argon2_recovery_time_cost: int = Field(default=2, ge=1, le=6)
+    argon2_recovery_memory_cost: int = Field(default=19 * 1024, ge=8, le=131_072)  # KiB
+    argon2_recovery_parallelism: int = Field(default=1, ge=1, le=8)
     # Password work is CPU/memory hard and must never execute on the asyncio
     # event loop.  A small dedicated pool bounds both memory (workers ×
     # memory_cost) and queued work; excess requests fail fast with HTTP 429.
@@ -946,9 +1082,10 @@ class Settings(BaseSettings):
     s3_secret_access_key: SecretStr | None = None
     # Only keys under this prefix are ever listed or downloaded.
     screening_s3_prefix: str = Field(default="raw", min_length=1, max_length=100)
-    # The poll loop's cadence and per-cycle intake bound. One cycle lists the
-    # prefix and screens at most this many new keys; a large backlog drains
-    # over successive cycles instead of one unbounded batch.
+    # The poll loop's cadence and per-cycle intake bound. One cycle claims at
+    # most this many registered photos; a large backlog drains over successive
+    # cycles instead of one unbounded batch, and a cycle that claimed the full
+    # limit starts the next one after a one-second pause, not the interval.
     screening_poll_interval_seconds: int = Field(default=300, ge=30)
     screening_max_images_per_cycle: int = Field(default=50, ge=1, le=1_000)
     # Raw browser uploads get an eager delete after normalization and a
@@ -959,11 +1096,14 @@ class Settings(BaseSettings):
     screening_raw_cleanup_interval_seconds: int = Field(default=60, ge=10)
     screening_raw_cleanup_batch_size: int = Field(default=25, ge=1, le=500)
     screening_raw_cleanup_max_batches: int = Field(default=4, ge=1, le=100)
-    # Per-farm daily provider-call budget. The claim path measures spend as the farm's ScreeningRun
-    # rows for the current UTC day (every provider call records exactly one run) and leaves
-    # over-budget farms' photos PENDING until the next day — a stuck provider loop or a runaway
-    # backlog can never produce an unbounded bill. Counted per call, not per photo: a multi-crop
-    # cascade costs its real size.
+    # Per-farm daily provider-call budget: a durable reservation committed before every outbound
+    # provider attempt (transport retries included), counted per farm-local day and reset at the
+    # farm's local midnight, so a stuck provider loop or a runaway backlog can never produce an
+    # unbounded bill. Counted per attempt, not per photo: a multi-crop cascade costs its real size
+    # (about 7 calls for a healthy 5-goat photo with crop detection, so ~57 such photos at 400).
+    # Photos are always stored and sanitized first (screening-01); one with no screening result
+    # yet waits PENDING until the farm's next local midnight, one interrupted mid-cascade keeps
+    # its evidence and resumes through the hourly ERROR retry, neither losing an attempt.
     screening_daily_call_budget_per_farm: int = Field(default=400, ge=1, le=100_000)
     # --- Notifications --------------------------
     # Off by default: without provider credentials the feature stays inert
@@ -1005,11 +1145,29 @@ class Settings(BaseSettings):
     worker_pin_min_length: int = Field(default=4, ge=4, le=12)
     worker_pin_rate_limit_max_attempts: int = Field(default=10, ge=1, le=100)
     worker_pin_rate_limit_window_seconds: int = Field(default=300, ge=30, le=3600)
+    # A tablet PIN refresh session lasts one shift (security-07): an End shift
+    # that never reached the server cannot leave a 14-day family behind on a
+    # shared tablet. Every rotation slides it, so a worker idle for longer must
+    # enter the PIN again. Issuance never exceeds refresh_token_ttl_seconds.
+    worker_pin_refresh_ttl_seconds: int = Field(default=12 * 60 * 60, ge=900, le=60 * 60 * 24 * 365)
     # The unauthenticated roster behind the tablet's tap-your-name screen is
     # an enumeration oracle by documented design (names only, hard-throttled).
     # Deployments with no shared tablets can close it entirely; the endpoint
     # then answers 404 before any roster row is read.
     worker_roster_enabled: bool = False
+    # security-02: a shared tablet a manager enrolled at "Set up this tablet"
+    # holds a random device token in this httpOnly, SameSite=Strict cookie
+    # (production upgrades the default to the host-bound __Host- name, like
+    # the refresh cookie). A live device of the farm skips the roster's
+    # anonymous per-IP and per-farm budgets and is charged its own budget of
+    # worker_roster_device_max_attempts per auth_rate_limit_window_seconds.
+    # A device unused for tablet_device_ttl_seconds stops being live; every
+    # hourly use renews it and the cookie's Max-Age.
+    tablet_cookie_name: str = DEVELOPMENT_TABLET_COOKIE_NAME
+    tablet_device_ttl_seconds: int = Field(
+        default=365 * 24 * 60 * 60, ge=24 * 60 * 60, le=2 * 365 * 24 * 60 * 60
+    )
+    worker_roster_device_max_attempts: int = Field(default=120, ge=1, le=10_000)
     # VLM cost scales with pixels: normalize every image to this longest-edge
     # before it is ever sent to a provider.
     screening_image_max_edge_px: int = Field(default=1_568, ge=256, le=4_096)
@@ -1129,6 +1287,11 @@ class Settings(BaseSettings):
         # *_FILE knobs; treat only that exact value as absent (the same idiom
         # as the TOTP key fields below). Whitespace remains a real path.
         return None if value == "" else value
+
+    @field_validator("db_api_role", "db_worker_role", "db_backup_role")
+    @classmethod
+    def _plain_db_role_name(cls, value: str | None, info: ValidationInfo) -> str | None:
+        return _optional_db_role(value, info.field_name)
 
     @field_validator("totp_encryption_key", mode="before")
     @classmethod
@@ -1256,6 +1419,14 @@ class Settings(BaseSettings):
         """Reject names that a browser or Cookie header parser can reinterpret."""
         if not COOKIE_NAME_PATTERN.fullmatch(value):
             raise ValueError("GOATFARM_REFRESH_COOKIE_NAME must be a valid cookie token")
+        return value
+
+    @field_validator("tablet_cookie_name")
+    @classmethod
+    def _valid_tablet_cookie_name(cls, value: str) -> str:
+        """Same token rule as the refresh cookie's name."""
+        if not COOKIE_NAME_PATTERN.fullmatch(value):
+            raise ValueError("GOATFARM_TABLET_COOKIE_NAME must be a valid cookie token")
         return value
 
     @field_validator("cors_origins")
@@ -1480,6 +1651,11 @@ class Settings(BaseSettings):
             raise ValueError(
                 "GOATFARM_ARGON2_MEMORY_COST must be at least 8 * GOATFARM_ARGON2_PARALLELISM"
             )
+        if self.argon2_recovery_memory_cost < 8 * self.argon2_recovery_parallelism:
+            raise ValueError(
+                "GOATFARM_ARGON2_RECOVERY_MEMORY_COST must be at least "
+                "8 * GOATFARM_ARGON2_RECOVERY_PARALLELISM"
+            )
         if (
             self.notifications_per_farm_delivery_concurrency
             > self.notifications_delivery_concurrency
@@ -1527,6 +1703,23 @@ class Settings(BaseSettings):
                 "GOATFARM_COOKIE_SECURE must be true when GOATFARM_REFRESH_COOKIE_NAME "
                 "uses the '__Host-' prefix"
             )
+        # security-02: the tablet's device cookie follows the refresh cookie's
+        # rules, and the two must never share a name (one would overwrite the
+        # other in the browser's jar).
+        if (
+            self.environment == "production"
+            and self.tablet_cookie_name == DEVELOPMENT_TABLET_COOKIE_NAME
+        ):
+            self.tablet_cookie_name = PRODUCTION_TABLET_COOKIE_NAME
+        if self.tablet_cookie_name.startswith("__Host-") and not self.cookie_secure:
+            raise ValueError(
+                "GOATFARM_COOKIE_SECURE must be true when GOATFARM_TABLET_COOKIE_NAME "
+                "uses the '__Host-' prefix"
+            )
+        if self.tablet_cookie_name == self.refresh_cookie_name:
+            raise ValueError(
+                "GOATFARM_TABLET_COOKIE_NAME must differ from GOATFARM_REFRESH_COOKIE_NAME"
+            )
         # RT-M2-1: refuse unknown GOATFARM_* process-env variables in every
         # environment. A misspelled knob here silently reverts to its default
         # — the exact failure extra=forbid exists to prevent for .env keys.
@@ -1561,6 +1754,30 @@ class Settings(BaseSettings):
                 "GOATFARM_RETENTION_CADENCE_ROUND_DAYS must be at least "
                 "GOATFARM_RETENTION_TERMINAL_TASK_DAYS: herd vaccination/deworming "
                 "rounds must outlive the general terminal-task purge"
+            )
+        # platform-01: the hourly claim cap is the working limit and the
+        # live-record backstop only bounds the table, so a backstop below the
+        # cap (an old GOATFARM_IDEMPOTENCY_MAX_OPEN_RECORDS_PER_ACTOR=1000
+        # line) would bring back the weekly quota this replaced.
+        if (
+            self.idempotency_max_claims_per_actor_per_window
+            > self.idempotency_max_open_records_per_actor
+        ):
+            raise ValueError(
+                "GOATFARM_IDEMPOTENCY_MAX_CLAIMS_PER_ACTOR_PER_WINDOW "
+                f"({self.idempotency_max_claims_per_actor_per_window}) must not exceed "
+                "GOATFARM_IDEMPOTENCY_MAX_OPEN_RECORDS_PER_ACTOR "
+                f"({self.idempotency_max_open_records_per_actor}); remove a "
+                "GOATFARM_IDEMPOTENCY_MAX_OPEN_RECORDS_PER_ACTOR=1000 line copied from an "
+                "older .env.example (the default is 50000)"
+            )
+        # A claim leaves the table once its retention ends, so a longer window
+        # would count only the claims still kept and silently allow more.
+        if self.idempotency_claim_rate_window_seconds > self.idempotency_retention_hours * 3600:
+            raise ValueError(
+                "GOATFARM_IDEMPOTENCY_CLAIM_RATE_WINDOW_SECONDS must not exceed "
+                "GOATFARM_IDEMPOTENCY_RETENTION_HOURS x 3600: claims older than the "
+                "retention are purged and cannot be counted"
             )
         if self.environment != "production":
             return self
@@ -1621,6 +1838,8 @@ class Settings(BaseSettings):
             )
         if not self.refresh_cookie_name.startswith("__Host-"):
             problems.append("GOATFARM_REFRESH_COOKIE_NAME must start with '__Host-' in production")
+        if not self.tablet_cookie_name.startswith("__Host-"):
+            problems.append("GOATFARM_TABLET_COOKIE_NAME must start with '__Host-' in production")
         if not self.cors_origins:
             problems.append(
                 "GOATFARM_CORS_ORIGINS must not be empty in production "
@@ -1696,6 +1915,14 @@ class Settings(BaseSettings):
             problems.append("GOATFARM_ARGON2_MEMORY_COST must be at least 19456 KiB in production")
         if self.argon2_hash_len < 32:
             problems.append("GOATFARM_ARGON2_HASH_LEN must be at least 32 in production")
+        # The recovery-code profile may be cheaper than the password profile,
+        # never below OWASP's Argon2id minimum.
+        if self.argon2_recovery_time_cost < 2:
+            problems.append("GOATFARM_ARGON2_RECOVERY_TIME_COST must be at least 2 in production")
+        if self.argon2_recovery_memory_cost < 19 * 1024:
+            problems.append(
+                "GOATFARM_ARGON2_RECOVERY_MEMORY_COST must be at least 19456 KiB in production"
+            )
         if self.db_sslmode != "verify-full":
             problems.append(
                 f"GOATFARM_DB_SSLMODE={self.db_sslmode!r} is unsafe in production — "
@@ -1770,11 +1997,11 @@ class ScreeningWorkerSettings(BaseSettings):
     screening_s3_prefix: str = Field(default="raw", min_length=1, max_length=100)
     screening_poll_interval_seconds: int = Field(default=300, ge=30)
     screening_max_images_per_cycle: int = Field(default=50, ge=1, le=1_000)
-    # Per-farm daily provider-call budget. The claim path measures spend as the farm's ScreeningRun
-    # rows for the current UTC day (every provider call records exactly one run) and leaves
-    # over-budget farms' photos PENDING until the next day — a stuck provider loop or a runaway
-    # backlog can never produce an unbounded bill. Counted per call, not per photo: a multi-crop
-    # cascade costs its real size.
+    # Per-farm daily provider-call budget: a durable reservation committed before every outbound
+    # provider attempt (transport retries included), counted per farm-local day and reset at the
+    # farm's local midnight. Photos are always stored and sanitized first (screening-01); one with
+    # no screening result yet waits PENDING until the farm's next local midnight. See the API
+    # Settings field above for the sizing note.
     screening_daily_call_budget_per_farm: int = Field(default=400, ge=1, le=100_000)
     screening_image_max_edge_px: int = Field(default=1_568, ge=256, le=4_096)
     screening_crop_detection_enabled: bool = True

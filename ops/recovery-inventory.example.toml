@@ -1,0 +1,72 @@
+# /etc/goatfarm/recovery-inventory.toml: the stable inputs from which
+# `recovery_inventory.py capture-auto` rebuilds the whole-system recovery
+# inventory before every backup (goatfarm-backup.service, ExecStartPre).
+#
+# Nothing here is secret: version identities and escrow receipt ids only, never
+# key bytes or credentials. Install it owned by root, group goatfarm-backup,
+# mode 0640. Every REPLACE below is a placeholder: capture refuses any value
+# that still contains one, as it refuses an unknown or missing key, and that
+# night's backup is then published as a database-only set (exit 4) until the
+# file is fixed.
+
+# Days to keep the screening-object manifests capture writes next to the
+# inventory (/var/lib/goatfarm-backup/screening-manifests/). Keep at least the
+# restore age limit (GOATFARM_RECOVERY_INVENTORY_RESTORE_MAX_AGE_HOURS, 31 days).
+manifest_keep_days = 35
+
+[screening_objects]
+# On a farm that does not use photo screening (GOATFARM_SCREENING_ENABLED=false,
+# the production default) write only:
+#
+#     [screening_objects]
+#     configured = false
+#
+# The backup then checks every night that the database holds no screening
+# photos; if it does, that night's set is database-only until the bucket is
+# configured here.
+configured = true
+# The versioned bucket the screening photos are recovered from: the app's
+# GOATFARM_S3_BUCKET, or its replica. Capture lists the current version of
+# every object under each prefix and refuses a bucket without versioning.
+bucket = "REPLACE-with-the-screening-bucket"
+# The raw uploads (GOATFARM_SCREENING_S3_PREFIX, "raw" by default) and the
+# derived photos the database keeps ("screening/"). Prefixes must not overlap.
+prefixes = ["raw/", "screening/"]
+# Your record of the last tested restore of this bucket's object versions.
+restore_receipt = "REPLACE-with-the-object-restore-drill-receipt"
+# Optional: otherwise GOATFARM_S3_ENDPOINT_URL and GOATFARM_S3_REGION from
+# /etc/goatfarm/backup.env. Credentials never go here: capture reads
+# GOATFARM_S3_ACCESS_KEY_ID / GOATFARM_S3_SECRET_ACCESS_KEY from backup.env
+# (else the AWS default chain). They need only s3:GetBucketVersioning and
+# s3:ListBucketVersions on this bucket.
+# endpoint_url = "https://s3.ap-south-1.amazonaws.com"
+# region = "ap-south-1"
+
+# One table per key ring a restored database depends on. Give each either
+# `identity` (preferred: the versioned secret-manager bundle id of the whole
+# ring) or `file` (the absolute path of a canonical recovery-bundle manifest,
+# which the backup account must be able to read), plus the escrow receipt for
+# that ring.
+[key_material.jwt_private]
+identity = "secret-manager://goatfarm/jwt-private?version=REPLACE"
+escrow_receipt = "escrow-receipt-jwt-private-REPLACE"
+
+[key_material.jwt_public]
+identity = "secret-manager://goatfarm/jwt-public-ring?version=REPLACE"
+escrow_receipt = "escrow-receipt-jwt-public-REPLACE"
+
+[key_material.totp_encryption]
+identity = "secret-manager://goatfarm/totp-encryption-ring?version=REPLACE"
+escrow_receipt = "escrow-receipt-totp-encryption-REPLACE"
+
+[key_material.idempotency_hmac]
+identity = "secret-manager://goatfarm/idempotency-hmac-ring?version=REPLACE"
+escrow_receipt = "escrow-receipt-idempotency-hmac-REPLACE"
+
+[key_material.database_ca]
+identity = "secret-manager://goatfarm/database-ca?version=REPLACE"
+escrow_receipt = "escrow-receipt-database-ca-REPLACE"
+
+[key_material.backup_gpg]
+identity = "secret-manager://goatfarm/backup-gpg?version=REPLACE"
+escrow_receipt = "escrow-receipt-backup-gpg-REPLACE"

@@ -48,6 +48,9 @@ export type NavItem = {
   // Owner-console entries ignore `perm` and show only for farm owners —
   // ownership, not a permission code, is what the cross-farm API accepts.
   ownerOnly?: boolean;
+  // A feature this server may have switched off (ui-bug-09): the entry shows
+  // only once the permissions answer says the server has it on.
+  capability?: "screening";
 };
 
 /** Sidebar labels resolve through the i18n catalog so low-literacy Telangana
@@ -96,6 +99,7 @@ export const NAV_GROUPS: { labelKey: MessageKey; items: NavItem[] }[] = [
         labelKey: "nav.screening",
         perm: "health.view",
         icon: Camera,
+        capability: "screening",
       },
       { href: "/feeding", labelKey: "nav.feeding", perm: "feeding.view", icon: Wheat },
     ],
@@ -288,6 +292,7 @@ function AppLayoutContent({
     loading: permsLoading,
     isError: permsError,
     refetch: permsRefetch,
+    capabilities,
   } = usePermissions();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -349,8 +354,10 @@ function AppLayoutContent({
     ? []
     : NAV_GROUPS.map((group) => ({
         ...group,
-        items: group.items.filter((item) =>
-          item.ownerOnly ? ownsAnyFarm && can(item.perm) : can(item.perm),
+        items: group.items.filter(
+          (item) =>
+            (item.capability === undefined || capabilities[item.capability]) &&
+            (item.ownerOnly ? ownsAnyFarm && can(item.perm) : can(item.perm)),
         ),
       })).filter((group) => group.items.length > 0);
   const landingItem = visibleGroups[0]?.items[0];

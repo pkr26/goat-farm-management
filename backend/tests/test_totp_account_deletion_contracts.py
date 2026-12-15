@@ -1,4 +1,13 @@
-"""In-flight public TOTP requests recheck a genuinely removed own account."""
+"""In-flight public TOTP requests recheck a genuinely removed own account.
+
+security-05: /totp/confirm and /totp/recovery/regenerate now hold the
+account's one password-work reservation from before their code check (confirm)
+or password check (regenerate) through the recovery-code mint and the commit.
+A public own-account deletion, which needs the same reservation, can therefore
+only win before that point, where the first snapshot catches it; one that
+arrives while the codes are minted is the retryable busy 429 and goes through
+once the request has finished.
+"""
 
 import asyncio
 import base64
@@ -12,7 +21,6 @@ import httpx
 import pytest
 from fastapi import Depends, FastAPI, Request
 from fastapi.security import HTTPAuthorizationCredentials
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import deps
 from app.api import auth as auth_api
@@ -26,10 +34,12 @@ PASSWORD = "ownerpass123"
 TOTP_STEP_SECONDS = 30
 type Seam = Literal[
     "confirm_first_snapshot",
-    "confirm_final_reload",
     "regenerate_first_snapshot",
-    "regenerate_final_reload",
+    "confirm_mint",
+    "regenerate_mint",
 ]
+type RemovalWinsSeam = Literal["confirm_first_snapshot", "regenerate_first_snapshot"]
+type MintSeam = Literal["confirm_mint", "regenerate_mint"]
 
 
 @pytest.fixture(autouse=True)
@@ -213,20 +223,18 @@ async def _drain_owned_requests(
     return [outcome for outcome in outcomes if isinstance(outcome, httpx.Response)]
 
 
-@pytest.mark.parametrize(
-    "seam",
-    [
-        "confirm_first_snapshot",
-        "confirm_final_reload",
-        "regenerate_first_snapshot",
-        "regenerate_final_reload",
-    ],
-)
+@pytest.mark.parametrize("seam", ["confirm_first_snapshot", "regenerate_first_snapshot"])
 async def test_public_account_removal_wins_before_totp_revalidation(
     client: httpx.AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
-    seam: Seam,
+    seam: RemovalWinsSeam,
 ) -> None:
+    """The removal lands after authentication and before the request takes the
+    account reservation (the only place it still can, security-05): the first
+    snapshot finds the account gone and answers 401. Before security-05 the
+    regenerate seam paused after the password check and two more seams paused
+    inside the mint; those windows are now held by the reservation (see the
+    next test)."""
     reached_seam = asyncio.Event()
     resume_endpoint = asyncio.Event()
     gate_claimed = False
@@ -235,8 +243,6 @@ async def test_public_account_removal_wins_before_totp_revalidation(
     server_task: object | None = None
     server_request: Request | None = None
     real_current_user = deps.current_user
-    real_prepare = auth_api._prepare_totp_recovery_codes
-    real_password = auth_api._confirm_current_password
     responses: list[httpx.Response] = []
     fixture_error: BaseException | None = None
 
@@ -304,47 +310,15 @@ async def test_public_account_removal_wins_before_totp_revalidation(
                     # the outer HTTPX task. Bind only the actual request task.
                     server_task = actual_task
                     server_request = request
-                    if seam == "confirm_first_snapshot":
-                        await pause_owned_seam()
+                    # Authenticated, and not yet holding the account's
+                    # password-work reservation.
+                    await pause_owned_seam()
                 return actual_user
-
-            async def prepare_then_pause() -> tuple[list[str], list[str]]:
-                prepared = await real_prepare()
-                if asyncio.current_task() is server_task:
-                    await pause_owned_seam()
-                return prepared
-
-            async def confirm_password_then_pause(
-                db: AsyncSession,
-                request: Request,
-                payload_password: str,
-                user: User,
-                *,
-                scope: str,
-            ) -> None:
-                actual_user_id = user.id
-                await real_password(db, request, payload_password, user, scope=scope)
-                # The real helper's finally has released identity admission.
-                # Its rollback expired user: use only the earlier scalar now.
-                if (
-                    asyncio.current_task() is server_task
-                    and request is server_request
-                    and actual_user_id == user_id
-                ):
-                    await pause_owned_seam()
 
             with monkeypatch.context() as schedule_patch:
                 schedule_patch.setitem(
                     app.dependency_overrides, real_current_user, identify_after_real_authentication
                 )
-                if seam in {"confirm_final_reload", "regenerate_final_reload"}:
-                    schedule_patch.setattr(
-                        auth_api, "_prepare_totp_recovery_codes", prepare_then_pause
-                    )
-                elif seam == "regenerate_first_snapshot":
-                    schedule_patch.setattr(
-                        auth_api, "_confirm_current_password", confirm_password_then_pause
-                    )
                 pending_request = asyncio.create_task(
                     _request(
                         requester,
@@ -363,13 +337,19 @@ async def test_public_account_removal_wins_before_totp_revalidation(
                     )
                     if not completed or not reached_seam.is_set() or pending_request.done():
                         raise RuntimeError("The owned TOTP request did not reach its genuine seam")
+                    removal_payload = {"current_password": PASSWORD}
+                    if seam.startswith("regenerate_"):
+                        # security-04: the regenerate seams' factor is ACTIVE, so
+                        # deletion proves it. The paused regenerate has not spent
+                        # its step, so the current code is still unspent.
+                        removal_payload["code"] = _current_code(secret)[0]
                     removal = asyncio.create_task(
                         _request(
                             remover,
                             "DELETE",
                             "/api/auth/account",
                             headers=headers,
-                            payload={"current_password": PASSWORD},
+                            payload=removal_payload,
                         )
                     )
                     owned_requests.append(removal)
@@ -408,3 +388,89 @@ async def test_public_account_removal_wins_before_totp_revalidation(
     if not gate_claimed or not gate_returned or gate_sites != [seam] or server_request is None:
         raise RuntimeError("The scheduler did not complete exactly one owned genuine seam")
     assert responses[0].status_code == 401
+
+
+@pytest.mark.parametrize("seam", ["confirm_mint", "regenerate_mint"])
+async def test_public_account_removal_is_refused_while_totp_mints(
+    client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    seam: MintSeam,
+) -> None:
+    """security-05 re-baseline of the former confirm_final_reload,
+    regenerate_first_snapshot and regenerate_final_reload seams. While a
+    confirm or regenerate mints its recovery codes it holds the account's one
+    password-work reservation, so a public own-account deletion in that window
+    is the retryable busy 429 and changes nothing; the TOTP request completes,
+    and the same deletion retried afterwards removes the account. (Before
+    security-05 the deletion committed mid-mint and the final reload answered
+    401: the account could hold two native Argon2 slots at once.)"""
+    reached_mint = asyncio.Event()
+    resume_mint = asyncio.Event()
+    held_at_mint: list[int] = []
+    real_prepare = auth_api._prepare_totp_recovery_codes
+    fixture_error: BaseException | None = None
+    responses: list[httpx.Response] = []
+    refused_removal: httpx.Response | None = None
+
+    async with _browser(client) as requester, _browser(client) as remover:
+        headers, user_id, secret = await _public_factor(
+            requester, seam, f"totp-removal-mint-{seam}@farm.in"
+        )
+        path, payload = _operation(seam, secret)
+        reservation_key = (auth_api.ACCOUNT_PASSWORD_RESERVATION_SCOPE, str(user_id))
+
+        async def prepare_then_pause() -> tuple[list[str], list[str]]:
+            # Only the owned request mints while this wrapper is installed.
+            held_at_mint.append(auth_limiter._reservations.get(reservation_key, 0))
+            prepared = await real_prepare()
+            reached_mint.set()
+            await resume_mint.wait()
+            return prepared
+
+        removal_payload: dict[str, str] = {"current_password": PASSWORD}
+        if seam == "regenerate_mint":
+            # security-04: the factor is ACTIVE, so deletion proves it. The
+            # paused regenerate has not spent its step yet.
+            removal_payload["code"] = _current_code(secret)[0]
+        with monkeypatch.context() as schedule_patch:
+            schedule_patch.setattr(auth_api, "_prepare_totp_recovery_codes", prepare_then_pause)
+            pending = asyncio.create_task(
+                _request(requester, "POST", path, headers=headers, payload=payload)
+            )
+            ready = asyncio.create_task(reached_mint.wait())
+            try:
+                done, _ = await asyncio.wait(
+                    [pending, ready], timeout=20, return_when=asyncio.FIRST_COMPLETED
+                )
+                if ready not in done or pending.done():
+                    raise RuntimeError("The owned TOTP request did not reach its mint")
+                refused_removal = await _request(
+                    remover, "DELETE", "/api/auth/account", headers=headers, payload=removal_payload
+                )
+            except BaseException as exc:
+                fixture_error = exc
+            finally:
+                resume_mint.set()
+                await _finish_ready(ready)
+                responses = await _drain_owned_requests([pending])
+    if fixture_error is not None:
+        raise RuntimeError("The in-mint removal schedule was not established") from fixture_error
+    assert held_at_mint == [1]
+    assert refused_removal is not None
+    assert refused_removal.status_code == 429, refused_removal.text
+    assert refused_removal.json()["detail"].startswith("Password service is busy")
+    assert len(responses) == 1
+    minted = responses[0]
+    _require_recovery_response(minted)
+
+    # The refused deletion goes through once the request has finished. The
+    # factor is now ACTIVE either way and the request spent the current step,
+    # so one of the just-minted recovery codes proves it.
+    codes = _json_object(minted.json()).get("codes")
+    assert isinstance(codes, list) and isinstance(codes[0], str)
+    removal_payload["code"] = codes[0]
+    async with _browser(client) as remover:
+        removed = await _request(
+            remover, "DELETE", "/api/auth/account", headers=headers, payload=removal_payload
+        )
+    assert removed.status_code == 204, removed.text

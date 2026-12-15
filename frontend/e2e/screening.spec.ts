@@ -124,6 +124,21 @@ const DETAIL = {
   ],
 };
 
+/** The e2e backend runs with GOATFARM_SCREENING_ENABLED off (screening needs
+ *  S3 and a vision provider), and the app hides Photo screening on such a
+ *  server (ui-bug-09). The stubbed journey therefore reports the feature as
+ *  on in the REAL permissions answer; every other field passes through. */
+function reportScreeningOn(page: Page) {
+  return page.route("**/api/auth/permissions", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as { capabilities?: Record<string, unknown> };
+    await route.fulfill({
+      response,
+      json: { ...body, capabilities: { ...body.capabilities, screening: true } },
+    });
+  });
+}
+
 /** Fulfill every /api/screening/* call from fixtures. The one mutable knob is
  *  the review POST's answer, so the journey can first confirm (200) and then
  *  replay a verdict race (409). */
@@ -163,6 +178,7 @@ test.describe("screening review", () => {
   }) => {
     test.setTimeout(90_000);
     const reviewStatus = { code: 200 };
+    await reportScreeningOn(page);
     await stubScreening(page, reviewStatus);
     await signIn(page);
 
@@ -205,5 +221,32 @@ test.describe("screening review", () => {
     await page.getByRole("button", { name: "Back to list" }).click();
     await expect(page).not.toHaveURL(new RegExp("image_id"));
     await expect(page.getByRole("button", { name: "Open screening photo #2 details" })).toBeVisible();
+  });
+});
+
+test.describe("screening on a server that has it off (ui-bug-09)", () => {
+  test("the e2e server's real answer hides Photo screening and a direct visit says so", async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    const screeningCalls: string[] = [];
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname.startsWith("/api/screening/")) {
+        screeningCalls.push(request.url());
+      }
+    });
+    await signIn(page);
+    await expect(page.locator("nav").getByRole("link", { name: "Health", exact: true })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(page.locator("nav").getByRole("link", { name: "Photo screening" })).toHaveCount(0);
+
+    await page.goto("/screening");
+    await expect(page.getByText("Photo screening is not set up on this server.")).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(page.getByRole("button", { name: "Disease check" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Export dataset" })).toHaveCount(0);
+    expect(screeningCalls).toEqual([]);
   });
 });

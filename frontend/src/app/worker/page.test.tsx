@@ -347,29 +347,62 @@ describe("WorkerLoginPage", () => {
     expect(signIn).not.toHaveBeenCalled();
   });
 
-  it("unpinning the tablet needs a deliberate confirm (W2)", async () => {
+  it("unpinning the tablet needs a manager's sign-in, not a confirm tap (W2, UI-046)", async () => {
+    // Re-baselined for security-02 (UI-046): a confirm dialog any worker
+    // could accept used to clear the farm. Now the roster's small manager
+    // link opens the manager sign-in, and the farm is cleared only after the
+    // server revoked this tablet's device for a manager of its farm.
     window.localStorage.setItem("herdly.tabletFarm", "3");
-    server.use(http.get("/api/auth/worker-roster", () => HttpResponse.json(ROSTER)));
+    const deleted: string[] = [];
+    server.use(
+      http.get("/api/auth/worker-roster", () => HttpResponse.json(ROSTER)),
+      http.post("/api/auth/login", () =>
+        HttpResponse.json({
+          access_token: "manager-token",
+          token_type: "bearer",
+          user: { id: 1, email: "owner@farm.in", name: "Owner", must_change_password: false },
+        }),
+      ),
+      http.get("/api/team/tablets", () =>
+        HttpResponse.json({
+          items: [{
+            id: 5, farm_id: 3, label: null, created_at: "2026-12-01T05:00:00",
+            created_by_name: "Owner", last_seen_at: null, this_device: true,
+          }],
+        }),
+      ),
+      http.delete("/api/team/tablets/:id", ({ params }) => {
+        deleted.push(String(params.id));
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    getFarmsMock.mockReturnValue([
+      { id: 3, name: "Tablet Farm", location: null, timezone: "Asia/Kolkata", role: null },
+    ]);
     const user = userEvent.setup();
     renderWithProviders(<WorkerLoginPage />, createTestQueryClient());
 
     await screen.findByTestId("worker-roster");
-    await user.click(screen.getByRole("button", { name: "Change farm" }));
+    expect(screen.queryByRole("button", { name: "Change farm" })).not.toBeInTheDocument();
+    await user.click(screen.getByTestId("worker-manage-tablet"));
 
-    // One stray tap only opens the confirm dialog — the farm stays pinned.
-    expect(await screen.findByText("Change this tablet's farm?")).toBeInTheDocument();
+    // The link only opens the manager sign-in — the farm stays pinned, and
+    // Cancel goes back to the names.
+    expect(await screen.findByTestId("worker-setup-credentials")).toBeInTheDocument();
     expect(window.localStorage.getItem("herdly.tabletFarm")).toBe("3");
     await user.click(screen.getByRole("button", { name: "Cancel" }));
-    await waitFor(() =>
-      expect(screen.queryByText("Change this tablet's farm?")).not.toBeInTheDocument(),
-    );
+    expect(await screen.findByTestId("worker-roster")).toBeInTheDocument();
     expect(window.localStorage.getItem("herdly.tabletFarm")).toBe("3");
 
-    // The deliberate confirm unpins and offers the manager setup again.
-    await user.click(screen.getByRole("button", { name: "Change farm" }));
-    await user.click(await screen.findByTestId("worker-unpin-confirm"));
+    // A manager's sign-in revokes this tablet's device, then the farm clears
+    // and the farm choice follows.
+    await user.click(screen.getByTestId("worker-manage-tablet"));
+    await user.type(screen.getByLabelText("Email"), "owner@farm.in");
+    await user.type(screen.getByLabelText("Password"), "owner-pass-123");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByTestId("worker-setup-farms")).toBeInTheDocument();
+    expect(deleted).toEqual(["5"]);
     expect(window.localStorage.getItem("herdly.tabletFarm")).toBeNull();
-    expect(await screen.findByText("No farm on this tablet")).toBeInTheDocument();
   });
 
   it("cancelling setup at the farm choice signs the manager back out (W3)", async () => {

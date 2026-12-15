@@ -16,4 +16,5 @@ export interface FarmOwnershipTransferIn {
      * @maxLength 128
      */
   current_password: string;
+  code?: string | null;
 }

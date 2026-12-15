@@ -28,6 +28,8 @@ export interface MonthlyRow {
   sales_head: number;
   sales_revenue: number;
   meat_price_per_kg: number;
+  base_meat_price_per_kg?: number | null;
+  festival_sales_head?: number;
   culls_head: number;
   cull_revenue: number;
   milk_revenue: number;

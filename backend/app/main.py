@@ -54,17 +54,25 @@ from .api import (
 from .audit import emit_transient_security_signal_summary
 from .core.config import Settings, get_settings
 from .db import get_engine, get_sessionmaker
+from .db_privileges import MissingRuntimePrivilegesError, runtime_privilege_report
 from .deps import deactivate_deleted_user_memberships, purge_expired_refresh_sessions
 from .models import Farm
 from .schemas.common import ERROR_CODES_BY_STATUS, RequestValidationErrorOut
 from .schemas.ops import HealthStatusOut, ReadinessStatusOut, ReadinessUnavailableOut
-from .security import PasswordWorkCapacityError, prime_dummy_password_hash, validate_jwt_keypair
+from .security import (
+    PasswordWorkCapacityError,
+    prime_dummy_password_hash,
+    prime_dummy_recovery_code_hash,
+    validate_jwt_keypair,
+)
 from .seed import repair_legacy_data_batch, seed_startup
 from .services.animals import skip_inactive_animal_tasks_batch
 from .services.cadence import ensure_cadence_farm_batch
 from .services.idempotency import (
     IDEMPOTENCY_KEY_PATTERN,
     MAX_IDEMPOTENCY_KEY_LENGTH,
+    PURGE_BACKLOG_COUNT_LIMIT,
+    count_expired_idempotency_records,
     purge_expired_idempotency_records,
 )
 from .services.maintenance_progress import MaintenancePage, run_maintenance_page
@@ -263,6 +271,15 @@ async def _release_production_singleton_lease(
         await connection.close()
 
 
+async def _verify_api_database_privileges() -> None:
+    """Refuse to serve when the API's own login lacks its manifest (ops-01)."""
+    async with get_engine().connect() as connection:
+        report = await connection.run_sync(
+            lambda sync_connection: runtime_privilege_report(sync_connection, "api")
+        )
+    report.raise_if_incomplete()
+
+
 def _terminate_after_singleton_lease_loss() -> None:
     """Ask the ASGI server to stop after the fail-closed flag is visible."""
     os.kill(os.getpid(), signal.SIGTERM)
@@ -379,7 +396,12 @@ async def _idempotency_cleanup_loop(
     batch_size: int,
     max_batches: int,
 ) -> None:
-    """Purge finite expiry batches outside all user request transactions."""
+    """Purge finite expiry batches outside all user request transactions.
+
+    After each tick the expired rows still waiting are counted (bounded) into
+    goatfarm_idempotency_purge_backlog, so a purge that falls behind the
+    deployment's keyed-write rate is visible (platform-01).
+    """
     while True:
         await asyncio.sleep(interval_seconds)
         try:
@@ -394,6 +416,19 @@ async def _idempotency_cleanup_loop(
                     break
             if removed_total:
                 logger.info("purged %d expired idempotency records", removed_total)
+            async with get_sessionmaker()() as db:
+                backlog = await count_expired_idempotency_records(
+                    db, limit=PURGE_BACKLOG_COUNT_LIMIT
+                )
+            metrics.set_idempotency_purge_backlog(backlog)
+            if backlog >= batch_size * max_batches:
+                logger.warning(
+                    "idempotency purge is behind: %d%s expired records remain after a "
+                    "full tick; raise GOATFARM_IDEMPOTENCY_CLEANUP_MAX_BATCHES or "
+                    "BATCH_SIZE, or shorten the INTERVAL",
+                    backlog,
+                    "+" if backlog >= PURGE_BACKLOG_COUNT_LIMIT else "",
+                )
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -431,6 +466,9 @@ async def _screening_raw_cleanup_loop(
                     get_sessionmaker(),
                     storage,
                     batch_size=batch_size,
+                    # screening-01: while a worker can still ingest an upload,
+                    # its purge waits; with screening off it runs as before.
+                    postpone_awaiting_ingest=settings.screening_enabled,
                 )
                 claimed_total += summary.claimed
                 completed_total += summary.completed
@@ -915,11 +953,18 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
             "its IP to GOATFARM_TRUSTED_PROXY_HOSTS or the per-IP auth ledgers "
             "become deployment-wide (one attacker locks out all signups)."
         )
-    # Warm the timing-equalization dummy hash so the first unknown-email
-    # login pays no cold-start cost.
+    # Warm the timing-equalization dummy hashes so the first unknown-email
+    # login, and the first recovery-code check with no unused code left, pay
+    # no cold-start cost (the recovery one is at the recovery-code profile).
     prime_dummy_password_hash()
+    prime_dummy_recovery_code_hash()
     singleton_connection = await _acquire_production_singleton_lease(settings)
     try:
+        # ops-01: fail closed before writing anything when this login lacks a
+        # table or sequence privilege the release needs (or the database is
+        # not migrated to it), naming each one and the fix, instead of
+        # answering 500 to the first request that touches it.
+        await _verify_api_database_privileges()
         async with get_sessionmaker()() as db:
             await seed_startup(db)
             # One finite boot batch bounds readiness latency; the periodic
@@ -931,6 +976,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
             if removed:
                 logger.info("purged %d expired refresh_sessions rows", removed)
             await db.commit()
+    except MissingRuntimePrivilegesError as exc:
+        logger.critical("%s", exc)
+        await _release_production_singleton_lease(singleton_connection)
+        raise
     except Exception:
         logger.critical("startup seeding failed; refusing to serve", exc_info=True)
         await _release_production_singleton_lease(singleton_connection)
@@ -1083,8 +1132,15 @@ async def http_exception_handler(_request: Request, exc: Exception) -> JSONRespo
     status_code = getattr(exc, "status_code", 500)
     content: dict[str, Any] = {"detail": getattr(exc, "detail", None)}
     conflict_code = getattr(exc, "conflict_code", None)
+    # ui-bug-09: a switched-off feature's 404 names itself (FEATURE_DISABLED,
+    # schemas.common.FeatureDisabledHTTPException); every other 404 stays code-less.
+    error_code = getattr(exc, "error_code", None)
     code = (
-        conflict_code if isinstance(conflict_code, str) else ERROR_CODES_BY_STATUS.get(status_code)
+        conflict_code
+        if isinstance(conflict_code, str)
+        else error_code
+        if isinstance(error_code, str)
+        else ERROR_CODES_BY_STATUS.get(status_code)
     )
     if code is not None:
         content["code"] = code

@@ -31,6 +31,7 @@ from app.schemas.summaries import (
     PurchaseQuarantineAnimalOut,
     QuarantineScheduleTaskOut,
 )
+from app.services.dashboard import bakrid_hold_advisory
 from app.simulation.market import bakrid_occurrences
 
 from .conftest import owner_with_farm
@@ -360,7 +361,7 @@ async def test_native_readiness_uses_dated_weight_rest_history_and_current_safet
 
 
 async def test_native_month_end_births_do_not_break_the_actual_calendar_advisory(
-    client: httpx.AsyncClient,
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     owner = await owner_with_farm(client, email="mutation-dashboard-calendar@farm.in")
     farm_id = int(owner["X-Farm-Id"])
@@ -388,9 +389,17 @@ async def test_native_month_end_births_do_not_break_the_actual_calendar_advisory
             if month_end <= day:
                 births.add(month_end)
         admitted = sorted(birth for birth in births if birth <= day)
+        # planning-02: the advice counts the males of Qurbani age on Bakrid day
+        # (born on or before the festival less 12 months, after it less 24)
+        # and, apart, those finished (9 months) by then but under 12. The
+        # edges are calendar dates back from the festival, so month-end
+        # births land by completed months.
+        qurbani_by = shifted_month(festival, -12)
         expected_count = sum(
-            birth > shifted_month(day, -9) and start <= shifted_month(birth, 9) <= festival
-            for birth in admitted
+            shifted_month(festival, -24) < birth <= qurbani_by for birth in admitted
+        )
+        expected_young = sum(
+            qurbani_by < birth <= shifted_month(festival, -9) for birth in admitted
         )
         for index, birth in enumerate(admitted):
             db.add(
@@ -406,19 +415,46 @@ async def test_native_month_end_births_do_not_break_the_actual_calendar_advisory
                 )
             )
         await db.commit()
-    response = await client.get("/api/dashboard", headers=owner)
-    assert response.status_code == 200, response.text
-    advisory = response.json()["advisory"]
+    expected: dict[str, object] | None = None
     if expected_count:
-        assert advisory == {
+        expected = {
             "key": "bakrid_hold",
             "args": {
                 "count": expected_count,
                 "festival_date": festival.isoformat(),
+                "min_age_months": 12,
+                "too_young_count": expected_young,
             },
         }
-    else:
-        assert advisory is None
+    elif expected_young:
+        expected = {
+            "key": "bakrid_too_young",
+            "args": {
+                "count": expected_young,
+                "festival_date": festival.isoformat(),
+                "min_age_months": 12,
+            },
+        }
+    # The advice is given only in the 5 months before Bakrid (the
+    # projection's default festival hold). `day` comes from PostgreSQL's
+    # clock and the service reads Python's: a run that crosses farm-local
+    # midnight on the window's opening day (or on Bakrid day) could see two
+    # different days. The chance is negligible.
+    from app.simulation.assumptions import DEFAULT_FESTIVAL_HOLD_MONTHS
+
+    opens = shifted_month(festival, -DEFAULT_FESTIVAL_HOLD_MONTHS)
+    response = await client.get("/api/dashboard", headers=owner)
+    assert response.status_code == 200, response.text
+    assert response.json()["advisory"] == (expected if day >= opens else None)
+    if day < opens:
+        # Same festival on the opening day (the previous Bakrid < day < opens
+        # < festival) and every admitted birth is on or before day, so the
+        # births are checked there.
+        monkeypatch.setattr("app.services.dashboard.today", lambda _tz: opens)
+        async with get_sessionmaker()() as db:
+            farm = await db.get(Farm, farm_id)
+            assert farm is not None
+            assert await bakrid_hold_advisory(db, farm) == expected
 
 
 @pytest.mark.parametrize("component", ["weight", "quarantine_animal", "quarantine_task"])

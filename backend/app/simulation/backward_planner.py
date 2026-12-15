@@ -27,7 +27,6 @@ user-facing simulation text.
 """
 
 import math
-import re
 from collections.abc import Sequence
 from typing import Literal
 
@@ -35,6 +34,12 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .assumptions import MAX_HEAD, HerdEventAssumptions, SimulationAssumptions
 from .engine import _CoreResult, _run_core
+from .market import active_festival_months
+
+# The calendar helpers moved to market.py (planning-01: explain.py shares
+# them); re-exported so existing ``backward_planner`` imports keep working.
+from .market import month_label as month_label
+from .market import parse_year_month as parse_year_month
 from .planner import (
     _CLASS_ENTRY_AGE,
     PlanAnimalClass,
@@ -47,8 +52,6 @@ from .planner import (
 )
 from .vocabulary import GOAT_NOUNS, SpeciesNouns
 
-_YEAR_MONTH_PATTERN = re.compile(r"(\d{4})-(\d{2})")
-
 _YOUNG_STOCK_CLASSES = {
     "female_kid",
     "male_kid",
@@ -57,17 +60,6 @@ _YOUNG_STOCK_CLASSES = {
     "female_grower",
     "male_grower",
 }
-
-
-def parse_year_month(year_month: str) -> tuple[int, int]:
-    """``"2027-01"`` → ``(2027, 1)``; raises on anything malformed."""
-    match = _YEAR_MONTH_PATTERN.fullmatch(year_month)
-    if match is None or not 1 <= int(match.group(2)) <= 12:
-        raise ValueError(f"{year_month!r} is not a real YYYY-MM (e.g. '2027-01')")
-    year = int(match.group(1))
-    if not 1900 <= year <= 2200:
-        raise ValueError(f"{year_month!r} is not a real YYYY-MM (e.g. '2027-01')")
-    return year, int(match.group(2))
 
 
 def month_offset(start_year_month: str, year_month: str) -> int:
@@ -87,13 +79,6 @@ def month_offset(start_year_month: str, year_month: str) -> int:
             f"the month after the plan starts."
         )
     return offset
-
-
-def month_label(start_year_month: str, month: int) -> str:
-    """Engine month → calendar ``"YYYY-MM"`` (inverse of ``month_offset``)."""
-    y, m = parse_year_month(start_year_month)
-    total = y * 12 + (m - 1) + (month - 1)
-    return f"{total // 12:04d}-{total % 12 + 1:02d}"
 
 
 class PlannerTarget(BaseModel):
@@ -202,6 +187,10 @@ class BackwardPlanReport(BaseModel):
     actions: list[PlannerAction]
     chains: list[RequirementChain]
     notes: list[str] = Field(default_factory=list)
+    # The calendar months ("YYYY-MM") this plan priced at the Bakrid festival
+    # price, from the validated run document: the Planner shows them so the
+    # farmer can check that the premium sits on the real Bakrid months.
+    festival_year_months: list[str] = Field(default_factory=list)
 
 
 class _ClassWindow:
@@ -482,7 +471,8 @@ def build_backward_plan(
     variant.meta.horizon_months = max(variant.meta.horizon_months, last_month)
     # Re-validate after extending: the festival calendar was materialized for the shorter horizon
     # and auto-fill only ran at construction, so without this the longer plan silently kept a
-    # truncated Bakrid list.
+    # truncated Bakrid list. The same validation derives an auto list (festival_months_anchor)
+    # for this plan's own start month, wherever it was worked out before.
     variant = SimulationAssumptions.model_validate(variant.model_dump())
 
     sale_targets = [
@@ -620,4 +610,7 @@ def build_backward_plan(
         actions=actions,
         chains=chains,
         notes=notes,
+        festival_year_months=[
+            month_label(start, month) for month in active_festival_months(variant)
+        ],
     )

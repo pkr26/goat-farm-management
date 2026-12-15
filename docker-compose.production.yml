@@ -132,6 +132,14 @@ services:
       GOATFARM_DB_SSLROOTCERT_PATH: /run/secrets/goatfarm-postgres-ca.pem
       GOATFARM_MIGRATION_STATEMENT_TIMEOUT_MS: ${GOATFARM_MIGRATION_STATEMENT_TIMEOUT_MS:-900000}
       GOATFARM_MIGRATION_WRITES_QUIESCED: ${GOATFARM_MIGRATION_WRITES_QUIESCED:-false}
+      # ops-01: every migration grants these runtime logins exactly what its
+      # tables need, in the migration's own transaction, and the API and the
+      # worker refuse to start without their grants. Role names, not
+      # credentials (ops/db/provision_roles.sql creates the logins). Only this
+      # job receives them; the backup login is optional.
+      GOATFARM_DB_API_ROLE: '${GOATFARM_DB_API_ROLE:?set the API database role name (ops/db/provision_roles.sql)}'
+      GOATFARM_DB_WORKER_ROLE: '${GOATFARM_DB_WORKER_ROLE:?set the screening worker database role name (ops/db/provision_roles.sql)}'
+      GOATFARM_DB_BACKUP_ROLE: '${GOATFARM_DB_BACKUP_ROLE:-}'
     volumes:
       - *db-ca
       - *migration-secrets
@@ -185,6 +193,19 @@ services:
       GOATFARM_IDEMPOTENCY_REQUEST_HMAC_SECRET: '${GOATFARM_IDEMPOTENCY_REQUEST_HMAC_SECRET:-}'
       GOATFARM_IDEMPOTENCY_REQUEST_HMAC_SECRET_FILE: '${GOATFARM_IDEMPOTENCY_REQUEST_HMAC_SECRET_FILE:-}'
       GOATFARM_IDEMPOTENCY_REQUEST_HMAC_PREVIOUS_SECRETS: '${GOATFARM_IDEMPOTENCY_REQUEST_HMAC_PREVIOUS_SECRETS:-[]}'
+      # platform-01: saved results stay replayable for seven days (keep this
+      # above the tablet's 72-hour re-send horizon); the purge clears
+      # BATCH_SIZE x MAX_BATCHES x 3600 / INTERVAL expired rows an hour. A
+      # fresh save gets 429 + Retry-After only past MAX_CLAIMS_PER_ACTOR_PER_WINDOW
+      # in the window or MAX_OPEN_RECORDS_PER_ACTOR live records (which boot
+      # refuses below the per-window cap). See docs/configuration.md.
+      GOATFARM_IDEMPOTENCY_RETENTION_HOURS: ${GOATFARM_IDEMPOTENCY_RETENTION_HOURS:-168}
+      GOATFARM_IDEMPOTENCY_CLEANUP_INTERVAL_SECONDS: ${GOATFARM_IDEMPOTENCY_CLEANUP_INTERVAL_SECONDS:-600}
+      GOATFARM_IDEMPOTENCY_CLEANUP_BATCH_SIZE: ${GOATFARM_IDEMPOTENCY_CLEANUP_BATCH_SIZE:-500}
+      GOATFARM_IDEMPOTENCY_CLEANUP_MAX_BATCHES: ${GOATFARM_IDEMPOTENCY_CLEANUP_MAX_BATCHES:-20}
+      GOATFARM_IDEMPOTENCY_CLAIM_RATE_WINDOW_SECONDS: ${GOATFARM_IDEMPOTENCY_CLAIM_RATE_WINDOW_SECONDS:-3600}
+      GOATFARM_IDEMPOTENCY_MAX_CLAIMS_PER_ACTOR_PER_WINDOW: ${GOATFARM_IDEMPOTENCY_MAX_CLAIMS_PER_ACTOR_PER_WINDOW:-2000}
+      GOATFARM_IDEMPOTENCY_MAX_OPEN_RECORDS_PER_ACTOR: ${GOATFARM_IDEMPOTENCY_MAX_OPEN_RECORDS_PER_ACTOR:-50000}
       # Independent from JWT signing material so active MFA survives JWT-key
       # cutover. The previous-key ring supports a deliberate TOTP-key rotation.
       GOATFARM_TOTP_ENCRYPTION_KEY: '${GOATFARM_TOTP_ENCRYPTION_KEY:-}'
@@ -254,10 +275,15 @@ services:
       GOATFARM_WORKER_PIN_MIN_LENGTH: ${GOATFARM_WORKER_PIN_MIN_LENGTH:-12}
       GOATFARM_WORKER_PIN_RATE_LIMIT_MAX_ATTEMPTS: ${GOATFARM_WORKER_PIN_RATE_LIMIT_MAX_ATTEMPTS:-10}
       GOATFARM_WORKER_PIN_RATE_LIMIT_WINDOW_SECONDS: ${GOATFARM_WORKER_PIN_RATE_LIMIT_WINDOW_SECONDS:-300}
+      # A tablet PIN session lasts one shift (security-07); never above the refresh TTL.
+      GOATFARM_WORKER_PIN_REFRESH_TTL_SECONDS: ${GOATFARM_WORKER_PIN_REFRESH_TTL_SECONDS:-43200}
       # Set false on deployments without shared tablets: the unauthenticated
       # worker roster is an enumeration oracle by documented design, and sites
       # that never show the tap-your-name screen can close it entirely.
       GOATFARM_WORKER_ROSTER_ENABLED: ${GOATFARM_WORKER_ROSTER_ENABLED:-false}
+      # security-02: an enrolled shared tablet's own roster budget and idle lifetime.
+      GOATFARM_WORKER_ROSTER_DEVICE_MAX_ATTEMPTS: ${GOATFARM_WORKER_ROSTER_DEVICE_MAX_ATTEMPTS:-120}
+      GOATFARM_TABLET_DEVICE_TTL_SECONDS: ${GOATFARM_TABLET_DEVICE_TTL_SECONDS:-31536000}
       # Bound each maintenance pass; the cursor resumes on the next tick.
       GOATFARM_RETENTION_SWEEP_ENABLED: ${GOATFARM_RETENTION_SWEEP_ENABLED:-true}
       GOATFARM_RETENTION_SWEEP_INTERVAL_SECONDS: ${GOATFARM_RETENTION_SWEEP_INTERVAL_SECONDS:-86400}

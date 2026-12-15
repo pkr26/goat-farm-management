@@ -74,8 +74,11 @@ describe("worker roster load failure (ui-bug-02 independent)", () => {
     await waitFor(() => expect(document.querySelector('[data-tone="error"]')).not.toBeNull());
     const alert = screen.getByRole("alert");
     expect(alert).toHaveAttribute("data-tone", "error");
-    expect(alert).toHaveTextContent("Something went wrong");
-    expect(alert).toHaveTextContent("Could not load the worker list. Check your connection.");
+    // Re-baselined for security-02 (UI-047): a 5xx with no saved names says
+    // what happened instead of the generic "Something went wrong / Check your
+    // connection"; it is still an error with the tablet's large Retry.
+    expect(alert).toHaveTextContent("No signal — names will load when the tablet is back online.");
+    expect(alert).not.toHaveTextContent("Something went wrong");
     // Not the empty-roster state, and not its fingerprint icon.
     expect(alert.querySelector("svg.lucide-fingerprint")).toBeNull();
     expect(screen.queryByTestId("worker-roster")).not.toBeInTheDocument();
@@ -94,8 +97,9 @@ describe("worker roster load failure (ui-bug-02 independent)", () => {
 
     await waitFor(() => expect(document.querySelector('[data-tone="error"]')).not.toBeNull());
     const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent("ఏదో తప్పు జరిగింది.");
-    expect(alert).toHaveTextContent("కార్మికుల జాబితా లోడ్ కాలేదు. కనెక్షన్ చెక్ చేయండి.");
+    // Re-baselined for security-02 (UI-047): the 5xx's own Telugu words.
+    expect(alert).toHaveTextContent("సిగ్నల్ లేదు — టాబ్లెట్‌కు సిగ్నల్ వచ్చాక పేర్లు వస్తాయి.");
+    expect(alert).not.toHaveTextContent("ఏదో తప్పు జరిగింది.");
     expect(within(alert).getByRole("button", { name: "మళ్లీ ప్రయత్నించు" })).toBeInTheDocument();
   });
 });

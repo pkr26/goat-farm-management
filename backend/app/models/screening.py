@@ -228,9 +228,11 @@ class ScreeningImage(Base):
     captured_date: Mapped[dt.date | None] = mapped_column(Date)
     status: Mapped[str] = mapped_column(String(20), default=ScreeningImageStatus.PENDING.value)
     error: Mapped[str | None] = mapped_column(Text)
-    # A minted URL may not have landed in object storage yet.  Backing off
-    # those probes prevents a collection of slow/abandoned phones from
-    # monopolizing every screening cycle before the presign expiry sweep.
+    # When a PENDING row may be claimed again. A minted URL may not have
+    # landed in object storage yet: backing off those probes keeps slow or
+    # abandoned phones from monopolizing every screening cycle. A photo
+    # stored while its farm's daily call budget was spent waits here for the
+    # farm's next local midnight (screening-01).
     next_attempt_at: Mapped[dt.datetime | None] = mapped_column()
     # Bounded retry budget, incremented by every claim.  Once it reaches the
     # pipeline's attempt cap the row is terminal and never re-claimed, so a

@@ -19,7 +19,6 @@ from .assumptions import (
     SalesAssumptions,
     SimulationAssumptions,
 )
-from .market import bakrid_festival_months
 
 System = Literal["stall_fed", "semi_intensive"]
 
@@ -104,16 +103,18 @@ def osmanabadi(system: System = "stall_fed") -> SimulationAssumptions:
     the sourced, stress-conservative REFERENCE unit, and it stays that way.
     Re-baselining toward a bankable-plausible unit was evaluated and rejected
     on modeling-integrity grounds — every input is cited, the unit needs
-    ≈₹457/kg vs the sourced ₹370/kg market to break even, and neither
-    unlevering (≈ −₹8.8 lakh NPV) nor the semi-intensive system (≈ −₹12.3
-    lakh) closes the gap, so only unsourced input tuning would. The run's
-    narrative carries those diagnostics. Full rationale in
-    assumptions.py's decision record.
+    ≈₹462/kg vs the sourced ₹370/kg market to break even (model 3.8.0, with
+    the Bakrid premium paid only at Qurbani age), and neither unlevering
+    (≈ −₹9.4 lakh NPV) nor the semi-intensive system (≈ −₹12.1 lakh) closes
+    the gap, so only unsourced input tuning would. The run's narrative
+    carries those diagnostics. Full rationale in assumptions.py's decision
+    record.
     """
+    # The constructor's validator fills the Bakrid list for the preset's own
+    # start month and records that month in sales.festival_months_anchor, so
+    # every later start-month move derives the list again (planning-01).
+    # Assigning the list here bypassed the validator and left no anchor.
     a = SimulationAssumptions()
-    a.sales.festival_sale_months = bakrid_festival_months(
-        a.meta.start_year_month, a.meta.horizon_months
-    )
     return apply_system(a, system)
 
 
@@ -275,6 +276,20 @@ def get_preset(breed: str, system: System = "stall_fed") -> SimulationAssumption
     return PRESET_FACTORIES[key](system)
 
 
+def preset_starting(preset: SimulationAssumptions, start_year_month: str) -> SimulationAssumptions:
+    """``preset`` with its run starting in ``start_year_month`` ("YYYY-MM").
+
+    Every preset is built with the model's own start month (2026-08), which the
+    engine's golden tests rely on; the breed defaults served to a farm start in
+    its current month instead (ui-bug-11). The document is validated again, so
+    the Bakrid calendar is worked out for the new start month (planning-01's
+    one rule for every start-month move) and nothing else changes.
+    """
+    document = preset.model_dump()
+    document["meta"]["start_year_month"] = start_year_month
+    return SimulationAssumptions.model_validate(document)
+
+
 __all__ = [
     "BREED_PRESETS",
     "PRESET_FACTORIES",
@@ -282,4 +297,5 @@ __all__ = [
     "System",
     "apply_system",
     "get_preset",
+    "preset_starting",
 ]

@@ -11,4 +11,5 @@ export interface AccountDeleteIn {
      * @maxLength 128
      */
   current_password: string;
+  code?: string | null;
 }

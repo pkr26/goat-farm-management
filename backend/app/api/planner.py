@@ -51,6 +51,7 @@ from ..simulation.backward_planner import (
     month_offset,
 )
 from ..simulation.engine import run_simulation
+from ..simulation.market import months_between
 from ..simulation.planner import CLOSE_GAPS_MAX_ITERATIONS, build_dpr_markdown
 from ..simulation.vocabulary import GOAT_NOUNS
 from ._run_limits import (
@@ -200,12 +201,58 @@ def _assumptions_json_at_anchor(assumptions: SimulationAssumptions, anchor: str)
 
     A saved plan has two representations of its start month: the relational
     column used in list/detail output and the simulation document consumed by
-    DPR generation. Treat the column as authoritative and normalize a deep
-    copy before every write so a caller cannot persist split-brain state.
+    DPR generation. Treat the column as authoritative and normalize a copy
+    before every write so a caller cannot persist split-brain state.
+
+    The festival list counts months from the start month, so moving the start
+    month must keep it on the same calendar months (planning-01). The user's
+    own list (no anchor, no confirmed dates) is shifted by the move, and a
+    month that falls before the new start leaves the plan. Then the document
+    is validated again, which derives an auto list (festival_months_anchor)
+    for the new start month. Assigning the start month alone kept the old
+    numbers, so a saved plan and its DPR priced Bakrid in the wrong months.
+    Raises ValidationError when the moved document no longer validates.
     """
-    normalized = assumptions.model_copy(deep=True)
-    normalized.meta.start_year_month = anchor
-    return normalized.model_dump_json()
+    document = assumptions.model_dump(mode="json")
+    sales = document["sales"]
+    months = sales.get("festival_sale_months")
+    if (
+        months
+        and sales.get("festival_months_anchor") is None
+        and sales.get("festival_date_overrides") is None
+    ):
+        shift = months_between(document["meta"]["start_year_month"], anchor)
+        sales["festival_sale_months"] = [month - shift for month in months if month - shift >= 1]
+    document["meta"]["start_year_month"] = anchor
+    return SimulationAssumptions.model_validate(document).model_dump_json()
+
+
+def _refusal_reason(exc: ValueError) -> str:
+    """Why a document was refused, without echoing the document: a
+    ValidationError keeps only its first three errors' type, loc and msg
+    (their input and ctx carry the rejected values)."""
+    if isinstance(exc, ValidationError):
+        errors = [
+            {key: value for key, value in error.items() if key in ("type", "loc", "msg")}
+            for error in exc.errors(include_url=False)
+        ]
+        return str(errors[:3])
+    return str(exc)
+
+
+def _anchored_assumptions_or_422(assumptions: SimulationAssumptions, anchor: str) -> str:
+    """``_assumptions_json_at_anchor`` with a document that no longer validates
+    at the plan's start month answered as a clean 422, never a 500."""
+    try:
+        return _assumptions_json_at_anchor(assumptions, anchor)
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "These assumptions do not validate at the plan's start month: "
+                f"{_refusal_reason(exc)}"
+            ),
+        ) from exc
 
 
 @router.post("/plan")
@@ -315,6 +362,10 @@ async def create_plan(
     name = payload.name.strip()
     if not name:
         raise HTTPException(status_code=400, detail="Name is required.")
+    # The plan's anchor column is the anchor of record: bake it into the
+    # stored assumptions so the two can never disagree. Worked out before the
+    # quota lock: it is pure computation and can refuse the request.
+    stored_assumptions = _anchored_assumptions_or_422(payload.assumptions, payload.start_year_month)
     # Serialize the count-and-create decision per tenant with the same
     # advisory-lock reasoning as scenario creation (see the simulation router).
     await db.execute(
@@ -330,15 +381,13 @@ async def create_plan(
         if plan_count >= get_settings().max_planner_plans_per_farm:
             raise standing_quota(detail=PLAN_CAPACITY_REASON)
         await _check_name_free(db, farm.id, name)
-        # The plan's anchor column is the anchor of record: bake it into the
-        # stored assumptions so the two can never disagree.
         plan = PlannerPlan(
             farm_id=farm.id,
             name=name,
             notes=payload.notes,
             start_year_month=payload.start_year_month,
             targets=_targets_json(payload.targets),
-            assumptions=_assumptions_json_at_anchor(payload.assumptions, payload.start_year_month),
+            assumptions=stored_assumptions,
             created_by_id=user.id,
         )
         db.add(plan)
@@ -416,7 +465,11 @@ async def update_plan(
     next_anchor = payload.start_year_month or plan.start_year_month
     normalized_assumptions: str | None = None
     if payload.assumptions is not None:
-        normalized_assumptions = _assumptions_json_at_anchor(payload.assumptions, next_anchor)
+        try:
+            normalized_assumptions = _anchored_assumptions_or_422(payload.assumptions, next_anchor)
+        except HTTPException:
+            await db.rollback()
+            raise
     elif payload.start_year_month is not None:
         plan_name = plan.name  # snapshot before the rollback expires the row
         try:
@@ -430,7 +483,11 @@ async def update_plan(
                     "the current schema; update or delete it."
                 ),
             ) from exc
-        normalized_assumptions = _assumptions_json_at_anchor(stored, next_anchor)
+        try:
+            normalized_assumptions = _anchored_assumptions_or_422(stored, next_anchor)
+        except HTTPException:
+            await db.rollback()
+            raise
     changed = False
     if payload.name is not None:
         name = payload.name.strip()
@@ -495,12 +552,21 @@ async def plan_dpr(
         _charge_run_budget(farm_id, user_id, cost)
 
         def build() -> str:
-            result = run_simulation(assumptions, nouns=GOAT_NOUNS)
-            if not _finite_payload(result.model_dump()):
+            try:
+                result = run_simulation(assumptions, nouns=GOAT_NOUNS)
+                if not _finite_payload(result.model_dump()):
+                    raise HTTPException(
+                        status_code=422, detail="These inputs produce non-finite results."
+                    )
+                return build_dpr_markdown(assumptions, result, plan_name=plan_name)
+            except ValueError as exc:
+                # The answer /run gives the same document (simulation's
+                # _run_validated): a plan the engine refuses is an input
+                # problem, never a 500 on the bank document's download.
                 raise HTTPException(
-                    status_code=422, detail="These inputs produce non-finite results."
-                )
-            return build_dpr_markdown(assumptions, result, plan_name=plan_name)
+                    status_code=422,
+                    detail=f"This plan is not simulable as saved: {_refusal_reason(exc)}",
+                ) from exc
 
         return await _offload(build)
 

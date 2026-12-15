@@ -6,8 +6,9 @@
  * Default handlers establish an authenticated session through the real
  * AuthProvider bootstrap path: POST /api/auth/refresh succeeds, the farm
  * list yields one farm (selected automatically), and the permissions
- * endpoint grants the full catalog (mirrors the farm owner). Test files
- * override the permissions handler when they need a reduced set.
+ * endpoint grants the full catalog (mirrors the farm owner) on a server with
+ * every optional feature on (TEST_CAPABILITIES). Test files override the
+ * permissions handler when they need a reduced set or a feature off.
  */
 
 import { http, HttpResponse } from "msw";
@@ -64,10 +65,38 @@ export const ALL_PERMISSIONS = [
   "team.manage",
 ];
 
+/** The server's switched-off features and tablet PIN length (ui-bug-09) as
+ *  a development server with every optional feature on answers them: Photo
+ *  screening, SMS alerts and the tablet roster on, PINs of 4–12 digits.
+ *  Tests of a server with a feature off pass their own (capabilitiesHandler). */
+export const TEST_CAPABILITIES = {
+  screening: true,
+  sms: true,
+  worker_roster: true,
+  worker_pin_min_length: 4,
+  worker_pin_max_length: 12,
+} as const;
+
 /** Permissions endpoint override for tests that need a reduced/granular set. */
 export function permissionsHandler(permissions: string[]) {
   return http.get("/api/auth/permissions", () =>
-    HttpResponse.json({ is_owner: false, permissions }),
+    HttpResponse.json({ is_owner: false, permissions, capabilities: TEST_CAPABILITIES }),
+  );
+}
+
+/** The owner's full grant on a server whose capabilities differ from
+ *  TEST_CAPABILITIES (a feature switched off, production's 12-digit PIN). */
+export function capabilitiesHandler(
+  capabilities: Partial<Record<keyof typeof TEST_CAPABILITIES, boolean | number>>,
+  permissions: string[] = ALL_PERMISSIONS,
+  isOwner = true,
+) {
+  return http.get("/api/auth/permissions", () =>
+    HttpResponse.json({
+      is_owner: isOwner,
+      permissions,
+      capabilities: { ...TEST_CAPABILITIES, ...capabilities },
+    }),
   );
 }
 
@@ -150,8 +179,30 @@ export const server = setupServer(
     }),
   ),
   http.get("/api/auth/permissions", () =>
-    HttpResponse.json({ is_owner: true, permissions: ALL_PERMISSIONS }),
+    HttpResponse.json({
+      is_owner: true,
+      permissions: ALL_PERMISSIONS,
+      capabilities: TEST_CAPABILITIES,
+    }),
   ),
   // The New-duty dialog's directory (GET /api/tasks/assignees, duties-03).
   http.get("/api/tasks/assignees", () => HttpResponse.json(TASK_ASSIGNEES)),
+  // security-02: the Team page's tablets card finds no enrolled tablet, and
+  // "Set up this tablet" enrols the farm its request names (X-Farm-Id).
+  // Tests of the card or of a refused enrolment override these.
+  http.get("/api/team/tablets", () => HttpResponse.json({ items: [] })),
+  http.post("/api/team/tablets", ({ request }) =>
+    HttpResponse.json(
+      {
+        id: 1,
+        farm_id: Number(request.headers.get("X-Farm-Id")),
+        label: null,
+        created_at: "2026-12-01T05:00:00",
+        created_by_name: TEST_USER.name,
+        last_seen_at: null,
+        this_device: true,
+      },
+      { status: 201 },
+    ),
+  ),
 );

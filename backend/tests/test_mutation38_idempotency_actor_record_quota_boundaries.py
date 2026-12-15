@@ -1,4 +1,10 @@
-"""Complete Settings enforces the supported per-actor idempotency record quota."""
+"""Complete Settings enforces the supported per-actor idempotency record backstop.
+
+platform-01 made the live-record count a table-size backstop (1 to 1,000,000,
+default 50,000) and added the hourly per-window claim cap, which boot refuses
+above the backstop. Each case therefore pins the cap at 1, valid beside any
+backstop, so the backstop's own bounds are what the case decides.
+"""
 
 import os
 from pathlib import Path
@@ -43,9 +49,12 @@ def _actor_quota_outcome(
     values: dict[str, object] = {}
     if delivery == "environment":
         monkeypatch.setenv("GOATFARM_IDEMPOTENCY_MAX_OPEN_RECORDS_PER_ACTOR", str(quota))
+        monkeypatch.setenv("GOATFARM_IDEMPOTENCY_MAX_CLAIMS_PER_ACTOR_PER_WINDOW", "1")
     else:
         monkeypatch.delenv("GOATFARM_IDEMPOTENCY_MAX_OPEN_RECORDS_PER_ACTOR", raising=False)
+        monkeypatch.delenv("GOATFARM_IDEMPOTENCY_MAX_CLAIMS_PER_ACTOR_PER_WINDOW", raising=False)
         values["idempotency_max_open_records_per_actor"] = quota
+        values["idempotency_max_claims_per_actor_per_window"] = 1
     try:
         return settings_from_input(
             Settings,
@@ -94,6 +103,7 @@ def _assert_actor_quota_roundtrips(
         "The complete Settings model must roundtrip its typed per-actor record quota"
     )
     monkeypatch.setenv("GOATFARM_IDEMPOTENCY_MAX_OPEN_RECORDS_PER_ACTOR", str(quota))
+    monkeypatch.setenv("GOATFARM_IDEMPOTENCY_MAX_CLAIMS_PER_ACTOR_PER_WINDOW", "1")
     from_environment = settings_from_input(
         Settings,
         env_file=None,
@@ -135,31 +145,35 @@ def test_settings_rejects_zero_actor_records(
     )
 
 
-def test_settings_accepts_one_hundred_thousand_actor_records_and_roundtrips(
+def test_settings_accepts_one_million_actor_records_and_roundtrips(
     delivery: Literal["constructor", "environment"], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    actual = _actor_quota_outcome(delivery, 100_000, "less_than_equal", "le", 99_999, monkeypatch)
+    actual = _actor_quota_outcome(
+        delivery, 1_000_000, "less_than_equal", "le", 999_999, monkeypatch
+    )
     error_details = (
         actual.errors(include_url=False) if isinstance(actual, ValidationError) else None
     )
     assert not isinstance(actual, ValidationError), (
-        "Settings must accept a quota of one hundred thousand open idempotency records per actor; "
+        "Settings must accept a backstop of one million open idempotency records per actor; "
         f"actual constructor errors: {error_details!r}"
     )
-    _assert_actor_quota_roundtrips(actual, 100_000, monkeypatch)
+    _assert_actor_quota_roundtrips(actual, 1_000_000, monkeypatch)
 
 
-def test_settings_rejects_more_than_one_hundred_thousand_actor_records(
+def test_settings_rejects_more_than_one_million_actor_records(
     delivery: Literal["constructor", "environment"], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    actual = _actor_quota_outcome(delivery, 100_001, "less_than_equal", "le", 100_000, monkeypatch)
+    actual = _actor_quota_outcome(
+        delivery, 1_000_001, "less_than_equal", "le", 1_000_000, monkeypatch
+    )
     returned = (
         None
         if isinstance(actual, ValidationError)
         else actual.idempotency_max_open_records_per_actor
     )
     assert isinstance(actual, ValidationError), (
-        "Settings must reject an open-idempotency-record quota "
-        "above one hundred thousand per actor; "
+        "Settings must reject an open-idempotency-record backstop "
+        "above one million per actor; "
         f"actual returned idempotency_max_open_records_per_actor: {returned!r}"
     )

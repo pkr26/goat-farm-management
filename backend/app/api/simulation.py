@@ -33,14 +33,20 @@ deployment path for multi-replica scale.
 import json
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import ValidationError
 from sqlalchemy import case, func, literal, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.sql.elements import ColumnElement
 
 from ..core.config import get_settings
-from ..deps import CurrentFarm, CurrentUser, DbSession, require_perm
+from ..deps import (
+    CurrentFarm,
+    CurrentUser,
+    DbSession,
+    requested_farm_timezone,
+    require_perm,
+)
 from ..models import Animal, AnimalStatus, SimulationScenario
 from ..schemas.common import (
     COMMON_ERROR_RESPONSES,
@@ -64,12 +70,18 @@ from ..schemas.simulation import (
 from ..services import IdempotencyKey, execute_idempotent
 from ..services.simulation_calibration import calibrate_farm_assumptions
 from ..simulation.assumptions import SimulationAssumptions
-from ..simulation.defaults import PRESET_FACTORIES, SYSTEMS, System, get_preset
+from ..simulation.defaults import (
+    PRESET_FACTORIES,
+    SYSTEMS,
+    System,
+    get_preset,
+    preset_starting,
+)
 from ..simulation.engine import BREAK_EVEN_PASSES, run_simulation
 from ..simulation.montecarlo import SENSITIVITY_PASSES
 from ..simulation.results import SimulationResult
 from ..simulation.vocabulary import GOAT_NOUNS, SpeciesNouns
-from ..utils import today
+from ..utils import DEFAULT_BUSINESS_TIMEZONE, today
 from ._run_limits import (
     _charge_run_budget,
     _check_run_budget,
@@ -307,17 +319,39 @@ async def list_breeds(user: CurrentUser) -> BreedsOut:
     return BreedsOut(breeds=sorted(PRESET_FACTORIES), systems=SYSTEMS)
 
 
+def _defaults_start_month(timezone_name: str) -> str:
+    """The month new breed defaults start in: today's, in ``timezone_name``.
+
+    Its own function so a test can pin the defaults' month without moving the
+    herd snapshot's reference date (both read ``today``)."""
+    return today(timezone_name).strftime("%Y-%m")
+
+
 @router.get("/defaults")
 async def breed_defaults(
-    user: CurrentUser, breed: str = "osmanabadi", system: System = "stall_fed"
+    request: Request,
+    db: DbSession,
+    user: CurrentUser,
+    breed: str = "osmanabadi",
+    system: System = "stall_fed",
 ) -> SimulationAssumptions:
-    """Default assumptions for a breed + production system.
+    """Default assumptions for a breed + production system, starting this month.
 
-    Global reference data: any authenticated user, no farm context needed."""
+    Global reference data: any authenticated user, no farm context needed.
+    ``meta.start_year_month`` is the current calendar month (ui-bug-11), so a
+    new plan or simulation never opens in the past: in the timezone of the farm
+    the request names (X-Farm-Id) when the caller may open it, else in the
+    India default. The Bakrid list is worked out for that month. The model's
+    own default month stays for the engine; a saved plan or scenario keeps the
+    month it was saved with."""
     try:
-        return get_preset(breed, system)
+        preset = get_preset(breed, system)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
+    timezone_name = await requested_farm_timezone(request, db, user)
+    return preset_starting(
+        preset, _defaults_start_month(timezone_name or DEFAULT_BUSINESS_TIMEZONE)
+    )
 
 
 @router.get("/herd-snapshot")

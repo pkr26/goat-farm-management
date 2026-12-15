@@ -17,9 +17,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.db import get_sessionmaker
-from app.models import ScreeningContentClaim, ScreeningImage, ScreeningRetentionDeletion
+from app.models import (
+    ScreeningContentClaim,
+    ScreeningImage,
+    ScreeningRetentionDeletion,
+    ScreeningRun,
+)
 from app.services.retention import run_retention_sweep
 from app.services.screening import pipeline
+from app.services.screening.ingest import MAX_SCREENING_ATTEMPTS
 from app.services.screening.s3 import ScreeningStorage
 from app.utils import utcnow
 
@@ -27,7 +33,20 @@ from .conftest import owner_with_farm
 
 DIGEST = "a" * 64
 OTHER_DIGEST = "b" * 64
+# What a newer copy of claimed bytes is told, literal so a mutated pipeline
+# constant fails here: each names what the canonical copy is doing.
 DUPLICATE_REASON = "duplicate: identical bytes already screened for this farm"
+BEING_SCREENED_REASON = "duplicate: identical bytes are currently being screened for this farm"
+WAITING_REASON = "duplicate: identical bytes are waiting to be screened for this farm"
+SUPERSEDED_REASON = "superseded by a newer upload of identical bytes"
+BYTES_CHANGED_REASON = "object bytes changed after normalized content was claimed"
+_PROVIDER_FAILED = "screening provider call failed (PROVIDER_ERROR)"
+_STORAGE_FAILED = "photo storage could not be reached (DOWNLOAD_FAILED)"
+_BUDGET_REACHED = (
+    "Daily screening call budget reached; unfinished screening waits for the next local day"
+)
+_QUALITY_PROBLEM = "photo cannot be assessed; take and upload a clearer photo (QUALITY_PROBLEM)"
+_LAST_ATTEMPT = MAX_SCREENING_ATTEMPTS - 1
 
 
 def _image(
@@ -303,7 +322,11 @@ async def test_stale_owner_argument_reloads_the_actual_retention_takeover_winner
         candidate = await _stored(db, candidate_id)
         assert candidate is not None
         decision = await _resolve(db, candidate, prior_id)
-        assert decision == (None if winner_is_candidate else DUPLICATE_REASON)
+        # Only the pipeline creates or moves a claim, inside the new owner's
+        # own screening attempt: the other winner (PROCESSING) is screening
+        # these bytes now, which is not 'already screened' (screening-01
+        # repair).
+        assert decision == (None if winner_is_candidate else BEING_SCREENED_REASON)
         await db.commit()
     async with get_sessionmaker()() as db:
         claim = await db.scalar(
@@ -351,3 +374,256 @@ async def test_cascade_deleted_owner_is_replaced_by_a_new_durable_claim_after_ac
         candidate = await _stored(db, candidate_id)
         assert claim is not None and claim.image_id == candidate_id
         assert candidate is not None and candidate.sha256 == DIGEST
+
+
+@pytest.mark.parametrize(
+    ("status", "attempts", "derivative", "run", "error", "fenced", "expected"),
+    [
+        pytest.param("HEALTHY", 1, True, "OK", None, False, DUPLICATE_REASON, id="healthy"),
+        pytest.param(
+            "UNASSESSABLE",
+            1,
+            True,
+            "OK",
+            _QUALITY_PROBLEM,
+            False,
+            DUPLICATE_REASON,
+            id="unassessable",
+        ),
+        pytest.param("FLAGGED", 1, True, "OK", None, False, DUPLICATE_REASON, id="flagged"),
+        pytest.param(
+            "PROCESSING", 1, True, None, None, False, BEING_SCREENED_REASON, id="processing"
+        ),
+        pytest.param(
+            "PENDING", 0, True, None, None, False, WAITING_REASON, id="pending-stored-for-budget"
+        ),
+        pytest.param(
+            "PENDING",
+            _LAST_ATTEMPT,
+            True,
+            None,
+            None,
+            False,
+            WAITING_REASON,
+            id="pending-stored-last-attempt-left",
+        ),
+        pytest.param(
+            "ERROR",
+            _LAST_ATTEMPT,
+            True,
+            "OK",
+            _BUDGET_REACHED,
+            False,
+            WAITING_REASON,
+            id="error-part-screened",
+        ),
+        pytest.param(
+            "ERROR",
+            0,
+            True,
+            "ERROR",
+            _PROVIDER_FAILED,
+            False,
+            WAITING_REASON,
+            id="error-failed-provider-run-only",
+        ),
+        pytest.param(
+            "ERROR",
+            0,
+            False,
+            "OK",
+            _STORAGE_FAILED,
+            False,
+            WAITING_REASON,
+            id="error-run-without-derivative",
+        ),
+        pytest.param(
+            "ERROR",
+            _LAST_ATTEMPT,
+            True,
+            None,
+            _STORAGE_FAILED,
+            False,
+            None,
+            id="error-before-any-provider-call",
+        ),
+        pytest.param(
+            "ERROR",
+            MAX_SCREENING_ATTEMPTS,
+            True,
+            "OK",
+            _PROVIDER_FAILED,
+            False,
+            None,
+            id="error-out-of-attempts",
+        ),
+        pytest.param(
+            "PENDING",
+            MAX_SCREENING_ATTEMPTS,
+            True,
+            None,
+            None,
+            False,
+            None,
+            id="pending-out-of-attempts",
+        ),
+        pytest.param(
+            "ERROR", 1, False, None, _STORAGE_FAILED, False, None, id="error-stalled-unstored"
+        ),
+        pytest.param("PENDING", 0, False, None, None, False, None, id="pending-not-yet-stored"),
+        pytest.param(
+            "SKIPPED",
+            1,
+            False,
+            None,
+            BYTES_CHANGED_REASON,
+            False,
+            None,
+            id="skipped-bytes-changed",
+        ),
+        pytest.param("PENDING", 0, True, None, None, True, None, id="pending-stored-but-fenced"),
+    ],
+)
+async def test_duplicate_reason_follows_the_canonical_copys_evidence(
+    client: httpx.AsyncClient,
+    status: str,
+    attempts: int,
+    derivative: bool,
+    run: str | None,
+    error: str | None,
+    fenced: bool,
+    expected: str | None,
+) -> None:
+    """The claim owner's own evidence decides what an identical newcomer is
+    told, never its status alone (screening-01 repair).
+
+    A result means 'already screened' and a PROCESSING owner 'being screened'.
+    An owner with attempts left that is stored and waiting for its farm's
+    budget, or that holds any screening run (paid provider work, maybe crops
+    and a finding awaiting the vet), keeps its claim and its place: the
+    newcomer is told 'waiting'. Every other owner takes no part in screening
+    these bytes again (out of attempts, failed before any provider call,
+    Skipped, or fenced by retention), so the newcomer takes the claim over. A
+    live owner that was not already Skipped is superseded; a Skipped one keeps
+    its own reason and a fenced one is never rewritten.
+    """
+    owner = await owner_with_farm(client)
+    farm_id = int(owner["X-Farm-Id"])
+    async with get_sessionmaker()() as db:
+        canonical = _image(
+            farm_id,
+            "canonical-copy",
+            status=status,
+            sha=None if status == "SKIPPED" else DIGEST,
+            tombstoned=fenced,
+        )
+        canonical.error = error
+        canonical.screening_attempts = attempts
+        if derivative:
+            canonical.normalized_key = f"screening/{farm_id}/canonical-copy.jpg"
+            canonical.width, canonical.height = 500, 1000
+        if status == "PENDING":
+            # Stored and sanitised: waits for its farm's next local midnight.
+            # Not yet stored: its upload is re-probed in five minutes.
+            canonical.next_attempt_at = utcnow() + (
+                timedelta(hours=9) if derivative else timedelta(minutes=5)
+            )
+        newcomer = _image(farm_id, "identical-newcomer")
+        newcomer.screening_attempts = 1
+        db.add_all([canonical, newcomer])
+        await db.flush()
+        db.add(ScreeningContentClaim(farm_id=farm_id, image_id=canonical.id, sha256=DIGEST))
+        if fenced:
+            db.add(_manifest(canonical))
+        if run is not None:
+            db.add(
+                ScreeningRun(
+                    farm_id=farm_id,
+                    image_id=canonical.id,
+                    stage="GATE",
+                    provider="fake",
+                    model="fake-gate-1",
+                    prompt_version="v1",
+                    run_status=run,
+                    verdict="healthy" if run == "OK" else None,
+                    latency_ms=1 if run == "OK" else None,
+                    error=None if run == "OK" else _PROVIDER_FAILED,
+                )
+            )
+        await db.commit()
+        canonical_id, newcomer_id = canonical.id, newcomer.id
+        before = (
+            canonical.status,
+            canonical.error,
+            canonical.next_attempt_at,
+            canonical.screening_attempts,
+        )
+    async with get_sessionmaker()() as db:
+        newcomer = await _stored(db, newcomer_id)
+        decision = await _resolve(db, newcomer, canonical_id)
+        await db.commit()
+    assert decision == expected
+    async with get_sessionmaker()() as db:
+        stored = await _stored(db, canonical_id)
+        claim = await db.scalar(
+            select(ScreeningContentClaim).where(ScreeningContentClaim.sha256 == DIGEST)
+        )
+    after = (stored.status, stored.error, stored.next_attempt_at, stored.screening_attempts)
+    assert claim is not None
+    if expected is not None:
+        # The canonical copy keeps its claim and its whole place in the queue.
+        assert claim.image_id == canonical_id
+        assert after == before
+    elif fenced or status == "SKIPPED":
+        assert claim.image_id == newcomer_id
+        assert after == before
+    else:
+        assert claim.image_id == newcomer_id
+        assert after == ("SKIPPED", SUPERSEDED_REASON, None, attempts)
+
+
+async def test_race_branch_reports_changed_bytes_when_the_image_owns_other_bytes(
+    client: httpx.AsyncClient,
+) -> None:
+    """The conflict's owner lost the claim before this resolution ran, and the
+    copy itself already owns another digest's claim (an L-4 takeover winner
+    whose raw upload changed). One image never rebinds its claim, so it can
+    never screen these bytes: it is told its bytes changed after it claimed
+    others, never that these bytes were already screened, and it keeps no
+    digest marker for them."""
+    owner = await owner_with_farm(client)
+    farm_id = int(owner["X-Farm-Id"])
+    async with get_sessionmaker()() as db:
+        candidate = _image(farm_id, "race-bytes-changed")
+        prior = _image(farm_id, "race-fenced", status="HEALTHY", sha=DIGEST, tombstoned=True)
+        db.add_all([candidate, prior])
+        await db.flush()
+        db.add_all(
+            [
+                ScreeningContentClaim(farm_id=farm_id, image_id=candidate.id, sha256=OTHER_DIGEST),
+                ScreeningContentClaim(farm_id=farm_id, image_id=prior.id, sha256=DIGEST),
+                _manifest(prior),
+            ]
+        )
+        await db.commit()
+        candidate_id, prior_id = candidate.id, prior.id
+    async with get_sessionmaker()() as db:
+        candidate = await _stored(db, candidate_id)
+        # The owner the caller saw no longer owns DIGEST: the race branch.
+        decision = await _resolve(db, candidate, prior_id + 1_000)
+        await db.commit()
+    assert decision == BYTES_CHANGED_REASON
+    async with get_sessionmaker()() as db:
+        claims = {
+            claim.sha256: claim.image_id
+            for claim in (
+                await db.execute(
+                    select(ScreeningContentClaim).where(ScreeningContentClaim.farm_id == farm_id)
+                )
+            ).scalars()
+        }
+        candidate = await _stored(db, candidate_id)
+        prior = await _stored(db, prior_id)
+    assert claims == {OTHER_DIGEST: candidate_id, DIGEST: prior_id}
+    assert candidate.sha256 is None
+    assert (prior.status, prior.error) == ("HEALTHY", None)

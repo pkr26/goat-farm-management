@@ -491,6 +491,43 @@ describe("AccountDialog enroll/confirm hardening", () => {
     expect(within(totp).getByRole("button", { name: /^activate$/i })).toBeEnabled();
   });
 
+  it("says the wait is an hour when activation hits the hourly mint limit (security-05)", async () => {
+    mocks.apiFetch.mockImplementation(async (path: string) => {
+      if (path === "/api/auth/totp/enroll") {
+        return {
+          secret: "JBSWY3DPEHPK3PXP",
+          otpauth_uri: "otpauth://totp/Herdly:x?secret=JBSWY3DPEHPK3PXP",
+        };
+      }
+      if (path === "/api/auth/totp/confirm") {
+        throw new ApiError(
+          429,
+          "Two-factor was switched on or given new recovery codes too often. Try again in an hour.",
+        );
+      }
+      throw new Error(`unexpected ${path}`);
+    });
+    const user = userEvent.setup();
+    render(<AccountDialog name="Owner" email="owner@goatfarm.test" />);
+    await openAccount(user);
+    const totp = screen.getByRole("region", { name: /two-factor authentication/i });
+
+    await user.click(screen.getByRole("button", { name: /enable two-factor/i }));
+    await user.type(within(totp).getByLabelText(/current password/i), "owner-password-1");
+    await user.click(within(totp).getByRole("button", { name: /start enrollment/i }));
+    await user.type(await within(totp).findByLabelText(/authenticator code/i), "123456");
+    await user.click(within(totp).getByRole("button", { name: /^activate$/i }));
+
+    expect(
+      await within(totp).findByText(
+        "You have turned on two-factor or made new recovery codes too many times. Try again in an hour.",
+      ),
+    ).toBeTruthy();
+    // Nothing was activated, and the owner can try again later from here.
+    expect(mocks.updateUser).not.toHaveBeenCalled();
+    expect(within(totp).getByRole("button", { name: /^activate$/i })).toBeEnabled();
+  });
+
   it("resets the copied label on a second activation and stays operable after it", async () => {
     const clipboard = vi.fn().mockResolvedValue(undefined);
     let activations = 0;
@@ -726,5 +763,203 @@ describe("AccountDialog stale-busy recovery and empty-name fallback", () => {
   it("falls back to the email when the display name is an empty string", () => {
     render(<AccountDialog name="" email="owner@goatfarm.test" />);
     expect(screen.getByRole("button", { name: "Account — owner@goatfarm.test" })).toBeTruthy();
+  });
+});
+
+/**
+ * security-04 (be-auth-api-2): on a two-factor account, changing the password
+ * and deleting the account also need the authenticator (or a recovery) code.
+ * The field shows only when two-factor is on (or the server asked for it) and
+ * the code is sent only then.
+ */
+describe("AccountDialog second factor for password change and deletion (security-04)", () => {
+  const STEP_UP_REQUIRED = "Enter the code from your authenticator app.";
+
+  function setUser(totp_state: string | null) {
+    mocks.user = { id: 1, email: "owner@goatfarm.test", name: "Owner", totp_state };
+  }
+
+  async function fillPasswordChange(
+    user: ReturnType<typeof userEvent.setup>,
+    dialog: HTMLElement,
+  ) {
+    await user.type(
+      within(dialog).getByLabelText("Current password for password change"),
+      "old-password",
+    );
+    await user.type(within(dialog).getByLabelText("New password"), "new-password-123");
+    await user.type(within(dialog).getByLabelText("Confirm new password"), "new-password-123");
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.authSessionEpochValue.mockReturnValue(1);
+    mocks.mutateAsync.mockResolvedValue({ status: 200 });
+    mocks.refreshSessionDetailed.mockResolvedValue({
+      kind: "session",
+      body: { access_token: "rotated", user: { id: 1, email: "owner@goatfarm.test", name: "Owner" } },
+    });
+    mocks.signOut.mockResolvedValue(undefined);
+    setUser("ACTIVE");
+  });
+
+  it("asks for the code with the password change and sends it", async () => {
+    const user = userEvent.setup();
+    render(<AccountDialog name="Owner" email="owner@goatfarm.test" />);
+    const dialog = await openAccount(user);
+    await fillPasswordChange(user, dialog);
+    const code = within(dialog).getByLabelText("Authenticator code for password change");
+    expect(code).toHaveAttribute("autocomplete", "one-time-code");
+    expect(code).toHaveAttribute("maxlength", "11");
+    await user.type(code, "123456");
+    await user.click(within(dialog).getByRole("button", { name: "Change password" }));
+    await waitFor(() =>
+      expect(mocks.mutateAsync).toHaveBeenCalledWith({
+        data: { current_password: "old-password", new_password: "new-password-123", code: "123456" },
+      }),
+    );
+  });
+
+  it("accepts a recovery code in place of the authenticator code", async () => {
+    const user = userEvent.setup();
+    render(<AccountDialog name="Owner" email="owner@goatfarm.test" />);
+    const dialog = await openAccount(user);
+    await fillPasswordChange(user, dialog);
+    await user.type(
+      within(dialog).getByLabelText("Authenticator code for password change"),
+      "abcde-fghjk",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Change password" }));
+    await waitFor(() =>
+      expect(mocks.mutateAsync).toHaveBeenCalledWith({
+        data: {
+          current_password: "old-password",
+          new_password: "new-password-123",
+          code: "abcde-fghjk",
+        },
+      }),
+    );
+  });
+
+  it("refuses to send a password change without the code, or with a malformed one", async () => {
+    const user = userEvent.setup();
+    render(<AccountDialog name="Owner" email="owner@goatfarm.test" />);
+    const dialog = await openAccount(user);
+    await fillPasswordChange(user, dialog);
+    await user.click(within(dialog).getByRole("button", { name: "Change password" }));
+    expect(await within(dialog).findByText(STEP_UP_REQUIRED)).toBeInTheDocument();
+    const code = within(dialog).getByLabelText("Authenticator code for password change");
+    expect(code).toHaveAttribute("aria-invalid", "true");
+    await user.type(code, "12345");
+    await user.click(within(dialog).getByRole("button", { name: "Change password" }));
+    expect(await within(dialog).findByText("That code is not valid right now.")).toBeInTheDocument();
+    expect(mocks.mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it("shows no code field and sends no code when two-factor is off", async () => {
+    setUser(null);
+    const user = userEvent.setup();
+    render(<AccountDialog name="Owner" email="owner@goatfarm.test" />);
+    const dialog = await openAccount(user);
+    expect(within(dialog).queryByLabelText("Authenticator code for password change")).toBeNull();
+    await fillPasswordChange(user, dialog);
+    await user.click(within(dialog).getByRole("button", { name: "Change password" }));
+    await waitFor(() =>
+      expect(mocks.mutateAsync).toHaveBeenCalledWith({
+        data: { current_password: "old-password", new_password: "new-password-123" },
+      }),
+    );
+  });
+
+  it("shows the code field when the server asks for it although two-factor looked off", async () => {
+    setUser(null);
+    mocks.mutateAsync.mockRejectedValueOnce(new ApiError(400, STEP_UP_REQUIRED));
+    const user = userEvent.setup();
+    render(<AccountDialog name="Owner" email="owner@goatfarm.test" />);
+    const dialog = await openAccount(user);
+    await fillPasswordChange(user, dialog);
+    await user.click(within(dialog).getByRole("button", { name: "Change password" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(STEP_UP_REQUIRED);
+    const code = await within(dialog).findByLabelText("Authenticator code for password change");
+    await user.type(code, "654321");
+    await user.click(within(dialog).getByRole("button", { name: "Change password" }));
+    await waitFor(() =>
+      expect(mocks.mutateAsync).toHaveBeenLastCalledWith({
+        data: { current_password: "old-password", new_password: "new-password-123", code: "654321" },
+      }),
+    );
+  });
+
+  it("asks for the code before deleting the account and sends it", async () => {
+    mocks.apiFetch.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    render(<AccountDialog name="Owner" email="owner@goatfarm.test" />);
+    const dialog = await openAccount(user);
+    await user.click(within(dialog).getByRole("button", { name: "Delete my account…" }));
+    await user.type(
+      within(dialog).getByLabelText("Current password to delete account"),
+      "owner-password",
+    );
+    const confirm = within(dialog).getByRole("button", { name: "Delete account and access" });
+    expect(confirm).toBeDisabled();
+    await user.type(within(dialog).getByLabelText("Authenticator code to delete account"), "12345");
+    await user.click(confirm);
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("That code is not valid right now.");
+    expect(mocks.apiFetch).not.toHaveBeenCalled();
+    await user.type(within(dialog).getByLabelText("Authenticator code to delete account"), "6");
+    await user.click(confirm);
+    await waitFor(() => expect(mocks.signOut).toHaveBeenCalledOnce());
+    expect(mocks.apiFetch).toHaveBeenCalledWith("/api/auth/account", {
+      method: "DELETE",
+      body: JSON.stringify({ current_password: "owner-password", code: "123456" }),
+    });
+  });
+
+  it("deletes with the password alone when two-factor is off", async () => {
+    setUser(null);
+    mocks.apiFetch.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    render(<AccountDialog name="Owner" email="owner@goatfarm.test" />);
+    const dialog = await openAccount(user);
+    await user.click(within(dialog).getByRole("button", { name: "Delete my account…" }));
+    expect(within(dialog).queryByLabelText("Authenticator code to delete account")).toBeNull();
+    await user.type(
+      within(dialog).getByLabelText("Current password to delete account"),
+      "owner-password",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Delete account and access" }));
+    await waitFor(() => expect(mocks.signOut).toHaveBeenCalledOnce());
+    expect(mocks.apiFetch).toHaveBeenCalledWith("/api/auth/account", {
+      method: "DELETE",
+      body: JSON.stringify({ current_password: "owner-password" }),
+    });
+  });
+
+  it("shows the deletion code field when the server asks for it", async () => {
+    setUser(null);
+    mocks.apiFetch.mockRejectedValueOnce(new ApiError(400, STEP_UP_REQUIRED));
+    const user = userEvent.setup();
+    render(<AccountDialog name="Owner" email="owner@goatfarm.test" />);
+    const dialog = await openAccount(user);
+    await user.click(within(dialog).getByRole("button", { name: "Delete my account…" }));
+    await user.type(
+      within(dialog).getByLabelText("Current password to delete account"),
+      "owner-password",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Delete account and access" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(STEP_UP_REQUIRED);
+    expect(within(dialog).getByLabelText("Authenticator code to delete account")).toBeInTheDocument();
+    expect(mocks.signOut).not.toHaveBeenCalled();
+  });
+
+  it("clears the typed deletion code when the deletion is cancelled", async () => {
+    const user = userEvent.setup();
+    render(<AccountDialog name="Owner" email="owner@goatfarm.test" />);
+    const dialog = await openAccount(user);
+    await user.click(within(dialog).getByRole("button", { name: "Delete my account…" }));
+    await user.type(within(dialog).getByLabelText("Authenticator code to delete account"), "123456");
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await user.click(within(dialog).getByRole("button", { name: "Delete my account…" }));
+    expect(within(dialog).getByLabelText("Authenticator code to delete account")).toHaveValue("");
   });
 });

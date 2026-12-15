@@ -535,6 +535,144 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "feeding.correct.maybeNotSaved",
   "feeding.correct.maybeNotSavedInDialog",
   "feeding.correct.alreadyCancelled",
+  // security-07: the PIN pad's line after an End shift the server has not
+  // heard yet (no signal in the shed). Listed before te-fu-03's block, whose
+  // place at the end of this list its own test pins.
+  "worker.endShift.pendingRevocation",
+  // security-04: with two-factor on, the owner's password change, account
+  // deletion and farm transfer ask for the authenticator (or a recovery) code:
+  // the three code fields' labels and the refusal when the code is missing.
+  // Before te-fu-03's block, whose place at the end of this list its own test
+  // pins.
+  "account.password.codeLabel",
+  "account.delete.codeLabel",
+  "team.transfer.codeLabel",
+  "serverErrors.stepUpCodeRequired",
+  // security-01: the PIN dialog's help (a rotation reaches every device only
+  // for an account this farm controls) and its two refusals. Before te-fu-03's
+  // block, whose place at the end of this list its own test pins.
+  "team.pin.resetHelp",
+  "serverErrors.pinMembershipInactive",
+  "serverErrors.pinFarmOwner",
+  // security-05: the owner turned two-factor on or made new recovery codes
+  // three times within the hour. Before te-fu-03's block, whose place at the
+  // end of this list its own test pins.
+  "serverErrors.totpActivationLimited",
+  // ui-bug-09: what a server with Photo screening, SMS or tablet sign-in off
+  // says instead, the tablet's empty name list, and the Team page's PIN
+  // lines at the server's length. Before te-fu-03's block, whose place at
+  // the end of this list its own test pins.
+  "screening.notAvailable",
+  "team.sms.notAvailable",
+  "worker.roster.disabled",
+  "worker.roster.empty",
+  "team.pin.validation",
+  "team.pin.validationExact",
+  "team.pin.help",
+  "team.pin.generate",
+  // security-02: the tablet's roster failures, each in its own words (UI-047),
+  // the manager link that alone moves the tablet to another farm (UI-046),
+  // the setup's enrolment notice and the Team page's tablets card. Before
+  // te-fu-03's block, whose place at the end of this list its own test pins.
+  "worker.roster.rateLimited",
+  "worker.roster.rateLimited_one",
+  "worker.roster.offlineSaved",
+  "worker.roster.offlineNone",
+  "worker.manageTablet",
+  "worker.manageTablet.description",
+  "worker.manageTablet.refused",
+  "worker.manageTablet.failed",
+  "worker.setup.enrollFailed",
+  "team.tablets.title",
+  "team.tablets.description",
+  "team.tablets.empty",
+  "team.tablets.loadFailed",
+  "team.tablets.name",
+  "team.tablets.thisDevice",
+  "team.tablets.setUpBy",
+  "team.tablets.lastUsed",
+  "team.tablets.notUsedYet",
+  "team.tablets.revoke",
+  "team.tablets.revokeTitle",
+  "team.tablets.revokeBody",
+  "team.tablets.revokeConfirm",
+  "team.tablets.revoked",
+  // platform-01: a save refused because one account saved too much on a farm
+  // in a short time (the request did not run; wait the minutes it names).
+  // Before te-fu-03's block, whose place at the end of this list its own test
+  // pins.
+  "serverErrors.tooManySaves",
+  "serverErrors.tooManySaves_one",
+  // planning-01: the Simulation editor's Bakrid festival months (the
+  // embedded calendar shown read-only, the owner's own list, Customize and
+  // Reset), the Planner's line naming the Bakrid months it priced, and the
+  // narrative's festival sentences, which now name calendar months. Before
+  // te-fu-03's block, whose place at the end of this list its own test pins.
+  "simulation.festivalMonths.auto",
+  "simulation.festivalMonths.autoMonths",
+  "simulation.festivalMonths.autoHelp",
+  "simulation.festivalMonths.customize",
+  "simulation.festivalMonths.reset",
+  "simulation.festivalMonths.calendar",
+  "simulation.festivalMonths.pastHorizon",
+  "simulation.festivalMonths.fromDates",
+  "simulation.validation.festivalMonths",
+  "simulation.help.field.meta.start_year_month",
+  "simulation.help.field.sales.festival_sale_months",
+  "simulation.narrative.festivalNoSales",
+  "simulation.narrative.festivalSales",
+  "simulation.narrative.festivalMonth",
+  "simulation.narrative.festivalCustom",
+  "planner.festivalMonths",
+  "planner.festivalMonthsNone",
+  // ui-bug-11: the Planner's confirm before a breed or system change replaces
+  // the owner's herd numbers and calibrated values, and the "Use farm records"
+  // summary with the heading over the calibration's warnings. Before te-fu-03's
+  // block, whose place at the end of this list its own test pins.
+  "planner.basis.replaceConfirm.title",
+  "planner.basis.replaceConfirm.body",
+  "planner.basis.replaceConfirm.replace",
+  "planner.basis.replaceConfirm.keep",
+  "planner.calibration.summary",
+  "planner.calibration.warningsTitle",
+  // planning-17: the Simulation editor's floor for the adult buck (the
+  // highest yearling weight plus the young-male weight premium), the
+  // calibration's evidence line when it lifts the buck to that floor, and the
+  // premium's help, which now says the premium stops at 12 months. Before
+  // te-fu-03's block, whose place at the end of this list its own test pins.
+  "simulation.validation.adultMaleWeight",
+  "simulation.evidence.method.adultMaleWeightFloor",
+  "simulation.help.field.growth.young_male_weight_premium",
+  // planning-02: the Bakrid premium only for animals of Qurbani age. The
+  // dashboard's Bakrid advice (males of Qurbani age on the day, and the ones
+  // finishing too young), the Simulation editor's two new festival fields with
+  // their options, unit and label word, the rewritten help for the uplift and
+  // the hold, the calibration's evidence lines, and the report's phrases for
+  // who the premium is paid for and its two warnings. The report's festival
+  // sentences themselves (festivalSales, festivalNoSales) stay in
+  // planning-01's rows, flagged again below. Before te-fu-03's block, whose
+  // place at the end of this list its own test pins.
+  "dashboard.advisory.bakridHold",
+  "dashboard.advisory.bakridHold_one",
+  "dashboard.advisory.bakridTooYoung",
+  "dashboard.advisory.bakridTooYoung_one",
+  "simulation.help.field.sales.eid_price_uplift",
+  "simulation.help.field.sales.festival_min_age_months",
+  "simulation.help.field.sales.festival_uplift_scope",
+  // simulation.help.field.sales.festival_hold_months, changed here too, is in
+  // te-fu-02's rows above (flagged again below).
+  "simulation.option.festivalScopeMales",
+  "simulation.option.festivalScopeAll",
+  "simulation.unit.monthsZeroAnyAge",
+  "simulation.token.scope",
+  "simulation.evidence.method.salePrice",
+  "simulation.evidence.method.cullPrice",
+  "simulation.narrative.eligibleMales",
+  "simulation.narrative.eligibleAnimals",
+  "simulation.narrative.eligibleMalesAnyAge",
+  "simulation.narrative.eligibleAnimalsAnyAge",
+  "simulation.narrative.festivalNoEligible",
+  "simulation.narrative.festivalShortHold",
   // te-fu-03: the SMS alert class for the kidding watch (a fourth name for
   // it), the range line under every paged list, the purchase review's finance
   // line, and the duty board's verify tab and button, whose word the cleaning
@@ -770,6 +908,31 @@ const NEVER_RECORD_AGAIN =
   "Rule: never 'record it again' (a new entry beside the old one would count the feed twice); " +
   "the entry being corrected stays recorded until the correction saves.";
 
+const NEW_SECURITY_07 =
+  "New in security-07 (End shift with no signal is finished once the tablet is back online); " +
+  "no native speaker has read it.";
+
+const NEW_SECURITY_04 =
+  "New in security-04 (with two-factor on, changing the password, deleting the account and " +
+  "transferring the farm also ask for the authenticator code or a recovery code); no native " +
+  "speaker has read it.";
+
+const NEW_SECURITY_01 =
+  "New in security-01 (a farm's tablet-PIN reset signs the worker out of this farm's tablets, " +
+  "and out of every device only when this farm created the account and it has no other farm; " +
+  "no PIN for an inactive member or the owner); no native speaker has read it.";
+
+const NEW_SECURITY_05 =
+  "New in security-05 (turning two-factor on and making new recovery codes are limited to three " +
+  "times an hour); no native speaker has read it.";
+
+const NEW_UI_BUG_09 =
+  "New in ui-bug-09 (what this server has switched off is hidden, and tablet PINs are checked " +
+  "at the server's length); no native speaker has read it.";
+const CHANGED_UI_BUG_09 =
+  "Changed in ui-bug-09 (tablet PINs at the server's length: 12 digits in production); no " +
+  "native speaker has read it.";
+
 const NEW_UI_BUG_01 =
   "New in ui-bug-01 (the owner's one-time Team-page notice after the Farm Manager lost Plan " +
   "(Planner, Simulation, Ops Simulation) and Money (Finance)); no native speaker has read it.";
@@ -780,6 +943,72 @@ const UI_BUG_01_NAV =
   "The page names must match the menu's own words (nav.planner, nav.simulation, " +
   "nav.opsSimulation, nav.finance). 'మెనూ' is used here for the first time in the app: is it " +
   "the word the owner uses for the side menu?";
+
+const NEW_PLANNING_01 =
+  "New in planning-01 (the Bakrid price follows the plan's start month: the editor shows the " +
+  "embedded Bakrid calendar as calendar months, the owner can copy it as their own list or hand " +
+  "it back, and the Planner names the Bakrid months it priced); no native speaker has read it.";
+const CHANGED_PLANNING_01 = "Changed in planning-01; no native speaker has read it.";
+const PLANNING_01_HORIZON =
+  "'కాల పరిమితి' (horizon) follows simulation.assumptions.horizonPresets, the buttons beside " +
+  "this field; the older help strings say 'అంచనా గడువు' for the same thing. Pick one word.";
+
+const NEW_PLATFORM_01 =
+  "New in platform-01 (a save is refused only when one account saves more than 2,000 times on " +
+  "a farm within an hour, or holds 50,000 recent saves there, which only a script does, and " +
+  "the refusal names the wait); no native speaker has read it.";
+
+const NEW_UI_BUG_11 =
+  "New in ui-bug-11 (on the Planner, picking another breed or production system asks before it " +
+  "replaces the owner's herd numbers and calibrated values, and 'Use farm records' shows what the " +
+  "farm's records covered, with the calibration's warnings); no native speaker has read it.";
+const UI_BUG_11_DEFAULTS =
+  "'ప్రామాణిక విలువలు' (standard values) stands for the breed defaults here; " +
+  "planner.basis.note.preset says 'ప్రీసెట్ డిఫాల్టులు' for the same thing. Pick one.";
+const UI_BUG_11_IMPERATIVE =
+  "The informal imperative, as the ui-bug-11 spec wrote it; most buttons in the app use the " +
+  "polite '-ండి' form ('తొలగించండి', 'ప్లాన్ సేవ్ చేయండి'). Check it reads as a button, not a " +
+  "curt order, and pick one form for both buttons of this confirm.";
+
+const NEW_PLANNING_17 =
+  "New in planning-17 (past 12 months a young male grows evenly from the yearling weight plus " +
+  "the young-male weight premium to the adult buck weight and never passes it, so the adult " +
+  "buck may not be lighter than that); no native speaker has read it.";
+const CHANGED_PLANNING_17 = "Changed in planning-17; no native speaker has read it.";
+const PLANNING_17_PREMIUM =
+  "'మగ పిల్లల అదనపు బరువు వాటా' (the young-male weight premium) follows the premium's own help " +
+  "(simulation.help.field.growth.young_male_weight_premium): change them together.";
+
+const NEW_PLANNING_02 =
+  "New in planning-02 (the Bakrid premium is paid only for animals a Qurbani buyer takes: at " +
+  "least 12 months old, and males by default; the dashboard's Bakrid advice counts the males of " +
+  "that age on the day and, apart, the ones that finish too young); no native speaker has read it.";
+const CHANGED_PLANNING_02 = "Changed in planning-02; no native speaker has read it.";
+const PLANNING_02_QURBANI =
+  "'ఖుర్బానీ' (Qurbani) is used here for the first time in the app: check it is the word the " +
+  "owner and the buyers at the Nizamabad market use, and that 'ఖుర్బానీకి కొనేవాళ్లు' reads as " +
+  "'buyers for Qurbani'.";
+const PLANNING_02_HOLD =
+  "'ఆపి ఉంచడం' (hold) follows simulation.token.hold and the old Bakrid advice; keep one word " +
+  "for holding males back for the festival.";
+const PLANNING_02_ELIGIBLE =
+  "One of the four phrases for who the Bakrid price applies to, filled into the report's " +
+  "festival sentences and its warning after 'ఈ పెరుగుదల వచ్చేవి:' or in brackets: it must read " +
+  "as a plain noun phrase there. {age} is a number of months ('12').";
+
+const NEW_SECURITY_02 =
+  "New in security-02 (a tablet set up by a manager keeps its own sign-in allowance; the tablet " +
+  "shows the names it saved when the list cannot load; only the owner or a team manager moves " +
+  "it to another farm); no native speaker has read it.";
+const SECURITY_02_TEAM_MANAGER =
+  "'బృందాన్ని చూసుకునే మేనేజర్' (the manager who looks after the team) names a holder of the " +
+  "team permission; team.notifications.description says 'బాధ్యతలు అప్పగించిన మేనేజర్'. Pick one " +
+  "phrase for both.";
+const SECURITY_02_ALLOWANCE =
+  "'సొంత సైన్-ఇన్ అనుమతి' (its own sign-in permission) stands for the tablet's own request " +
+  "allowance on the server: busy traffic from elsewhere cannot use it up. The owner must take " +
+  "from it 'this tablet keeps working when the server is busy', never 'this tablet may sign " +
+  "workers in without a PIN'. If the owner knows the word 'కోటా', it may read better.";
 
 const FEED_REORDER_FU_01 =
   "Shown under a Buy feed duty the app closed by itself, on the Farm Manager's Completed " +
@@ -2885,6 +3114,678 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       "from it 'nothing changed now; maybe your own earlier correction did it; check the " +
       `feeding entries'. ${NEVER_RECORD_AGAIN} 'సేవ్ అయి ఉండొచ్చు' must read as 'may have been ` +
       "saved'.",
+  },
+  {
+    key: "worker.endShift.pendingRevocation",
+    watch: "సైన్ అవుట్ పూర్తవుతుంది",
+    note:
+      `${NEW_SECURITY_07} Shown on the PIN pad after a worker taps End shift (షిఫ్ట్ ముగించు, ` +
+      "worker.endShift) where the tablet has no signal. The worker is already signed out on " +
+      "the tablet; the server is told once the tablet is online again, with nothing for anyone " +
+      "to do. The crew must take from it 'you are signed out; the rest happens by itself when " +
+      "the net comes back', never 'you are still signed in' or 'wait before handing the tablet " +
+      "over'. 'సైన్ అవుట్' follows farmSelect.signOut and 'ఆన్‌లైన్ అయినప్పుడు' follows " +
+      "worker.queued; if the crew calls it ending the shift, 'షిఫ్ట్ ముగింపు' is an option.",
+  },
+  {
+    key: "account.password.codeLabel",
+    watch: "ఆథెంటికేటర్ కోడ్",
+    note:
+      `${NEW_SECURITY_04} The label of the code box under 'current password' when the owner ` +
+      "changes the password; built like account.password.currentLabel ('for the password " +
+      "change'). 'ఆథెంటికేటర్ కోడ్' is login.totpCodeLabel's word; the catalog also spells it " +
+      "'ఆథంటికేటర్' (login.totpRecoveryHint, shown under this box): the reviewer picks one " +
+      "spelling for both.",
+  },
+  {
+    key: "account.delete.codeLabel",
+    watch: "ఆథెంటికేటర్ కోడ్",
+    note:
+      `${NEW_SECURITY_04} The code box beside account.delete.passwordLabel, built the same way ` +
+      "('for the account deletion'). Same spelling question as account.password.codeLabel.",
+  },
+  {
+    key: "team.transfer.codeLabel",
+    watch: "ఆథెంటికేటర్ కోడ్",
+    note:
+      `${NEW_SECURITY_04} The code box under team.transfer.password ('your current password') ` +
+      "in the farm-transfer dialog; 'మీ' matches that label.",
+  },
+  {
+    key: "serverErrors.stepUpCodeRequired",
+    watch: "కనిపించే కోడ్‌ను నమోదు చేయండి",
+    note:
+      `${NEW_SECURITY_04} The refusal when the code box was left empty; worded after ` +
+      "login.totpPrompt ('the code shown in your authenticator app'), without its '6 digits', " +
+      "since a recovery code (XXXXX-XXXXX, login.totpRecoveryHint) is also accepted. It must " +
+      "read as 'type the code', never as 'your password is wrong'.",
+  },
+  {
+    key: "team.pin.resetHelp",
+    watch: "అన్ని పరికరాల్లోనూ సైన్ అవుట్ అవుతారు",
+    note:
+      `${NEW_SECURITY_01} The owner reads it in the tablet-PIN dialog (team.pin.title). Its ` +
+      "first sentence: the new PIN always signs the worker out of this farm's tablets. Its " +
+      "second: only when this farm made the account and the worker has no other farm (owns none, " +
+      "works on none) are they signed out everywhere. It must never read as 'always everywhere' " +
+      "or 'never on other devices'. 'సైన్ అవుట్' follows account.password's 'అన్ని పరికరాలు " +
+      "సైన్ అవుట్ అవుతాయి'; 'ఫారమే' stresses 'this farm itself'. The rest is unchanged.",
+  },
+  {
+    key: "serverErrors.pinMembershipInactive",
+    watch: "యాక్టివేట్ చేసి",
+    note:
+      `${NEW_SECURITY_01} Shown in the PIN dialog when the worker was deactivated meanwhile ` +
+      "(another tab, or a manager). It sends the owner to the row's Activate button " +
+      "(team.actions.activate, 'యాక్టివేట్ చేయండి'), then back to 'టాబ్లెట్ పిన్ పెట్టు' " +
+      "(team.pin.set). It must not suggest the PIN was saved.",
+  },
+  {
+    key: "serverErrors.pinFarmOwner",
+    watch: "పాస్‌వర్డ్‌తోనే ప్రవేశిస్తారు",
+    note:
+      `${NEW_SECURITY_01} The owner tried to give their own membership a tablet PIN; the owner ` +
+      "always signs in with the password. 'ప్రవేశిస్తారు' follows team.pin.credentialLabel's " +
+      "'ప్రవేశ పద్ధతి' (sign-in method).",
+  },
+  {
+    key: "serverErrors.totpActivationLimited",
+    watch: "ఒక గంట తర్వాత",
+    note:
+      `${NEW_SECURITY_05} Shown in the Account dialog's two-factor box when the owner turns ` +
+      "two-factor on, or makes new recovery codes, for the fourth time within an hour. The words " +
+      "follow totp.enable ('రెండు-దశల ధృవీకరణ ప్రారంభించండి') and totp.recoveryRegenerate " +
+      "('రికవరీ కోడ్‌లను తిరిగి సృష్టించండి'). It must read as 'wait an hour, then it works', " +
+      "never as 'your code was wrong' or 'two-factor is broken'.",
+  },
+  {
+    key: "screening.notAvailable",
+    watch: "ఏర్పాటు చేయలేదు",
+    note:
+      `${NEW_UI_BUG_09} Shown in place of the Photo screening page (nav.screening, 'ఫోటో ` +
+      "స్క్రీనింగ్') on a server where the feature is off. The owner must take from it 'this " +
+      "server does not have it', never 'something failed, try again' or 'you must set it up " +
+      "now'. 'సర్వర్' follows worker.loadFailed.server.",
+  },
+  {
+    key: "team.sms.notAvailable",
+    watch: "SMS హెచ్చరికలు ఆన్ చేయలేదు",
+    note:
+      `${NEW_UI_BUG_09} One line on the Team page in place of every worker's SMS settings ` +
+      "(team.notifications.action, 'నోటిఫికేషన్లు') on a server that sends no SMS. " +
+      "'హెచ్చరికలు' follows team.notifications.classesTitle and 'ఆన్' follows " +
+      "team.notifications.classesHint. It must read as 'this server sends no SMS', never as " +
+      "'the phone number is wrong'.",
+  },
+  {
+    key: "worker.roster.disabled",
+    watch: "టాబ్లెట్ సైన్-ఇన్ ఆఫ్‌లో ఉంది",
+    note:
+      `${NEW_UI_BUG_09} The shared tablet's first screen, and the tablet-setup screen ` +
+      "(worker.setup.title), on a server with tablet sign-in off. The crew must take from it " +
+      "'nothing to fix here, tell the manager', never 'check the net' or 'try again'. " +
+      "'సైన్-ఇన్' is hyphenated as a noun, as in account.password.toastRevoked; the setup " +
+      "screens use 'సైన్ ఇన్' as a verb (worker.setup.description): the reviewer picks one " +
+      "spelling. 'మేనేజర్‌ను అడగండి' follows worker.moreDutiesAtLeast_one.",
+  },
+  {
+    key: "worker.roster.empty",
+    watch: "బృందం పేజీలో",
+    note:
+      `${NEW_UI_BUG_09} The tablet's name list when nobody on this farm has a tablet PIN yet; ` +
+      "it used to say 'ఈ టాబ్లెట్‌లో ఫారం లేదు' (worker.needFarm.title). The page is named " +
+      "with the menu's own word (nav.team, 'బృందం'), not the draft's 'టీమ్'. 'పిన్‌లు " +
+      "పెట్టవచ్చు' follows team.pin.set ('టాబ్లెట్ పిన్ పెట్టు').",
+  },
+  {
+    key: "team.pin.validation",
+    watch: "{min}–{max} అంకెలు వాడండి",
+    note:
+      `${CHANGED_UI_BUG_09} Under the PIN field, and as its error, when this server takes a ` +
+      "range of lengths ({min} and {max} are numbers, for example 4–12). 'వాడండి', the verb " +
+      "the earlier team.pin.help used, replaces 'ఉపయోగించండి'.",
+  },
+  {
+    key: "team.pin.validationExact",
+    watch: "సరిగ్గా {n} అంకెలు ఉండాలి",
+    note:
+      `${NEW_UI_BUG_09} The same line when this server takes one length only (12 in ` +
+      "production). It must read as 'exactly 12: not fewer, not more'.",
+  },
+  {
+    key: "team.pin.help",
+    watch: "సేవ్ చేసిన తర్వాత మళ్లీ చూపించబడదు",
+    note:
+      `${CHANGED_UI_BUG_09} Its two length sentences ('4–12 అంకెలను వాడండి…' and '…12 ` +
+      "అంకెలుంటాయి') are gone: the field's own line (team.pin.validation, " +
+      "team.pin.validationExact) now says the server's length. 'పిన్‌ను' now names what the " +
+      "second sentence shares, since the removed sentence no longer comes before it; the rest " +
+      "is unchanged.",
+  },
+  {
+    key: "team.pin.generate",
+    watch: "{n} అంకెల పిన్ సృష్టించు",
+    note:
+      `${CHANGED_UI_BUG_09} The button now says the server's length ({n}: 12 in production, ` +
+      "fewer on a test server) instead of a fixed 12.",
+  },
+  {
+    key: "worker.roster.rateLimited",
+    watch: "నిమిషాలు ఆగండి",
+    note:
+      `${NEW_SECURITY_02} The tablet's first screen when the server has refused too many name ` +
+      "list reads ({minutes} is a number, 5 by default). The saved names may show under it, and " +
+      "they still open the PIN pad. 'చాలా ప్రయత్నాలు' follows serverErrors.tooManyAttempts. The " +
+      "crew must take from it 'the list is busy for a few minutes', never 'your PIN is blocked'.",
+  },
+  {
+    key: "worker.roster.rateLimited_one",
+    watch: "1 నిమిషం ఆగండి",
+    note:
+      `${NEW_SECURITY_02} The same line when the wait is one minute (singular 'నిమిషం').`,
+  },
+  {
+    key: "worker.roster.offlineSaved",
+    watch: "సేవ్ చేసిన పేర్లు",
+    note:
+      `${NEW_SECURITY_02} Shown above the names when the list could not load (no signal, or ` +
+      "the server failed) and the tablet shows the names it saved last time. Tapping a name " +
+      "still works. 'సిగ్నల్ లేదు' is the spec's wording; the reviewer checks the crew says " +
+      "'సిగ్నల్' for the mobile data signal. 'చూపిస్తున్నాం' (we are showing) speaks as the app.",
+  },
+  {
+    key: "worker.roster.offlineNone",
+    watch: "సిగ్నల్ వచ్చాక",
+    note:
+      `${NEW_SECURITY_02} The same failure when the tablet has no saved names yet, above a ` +
+      "Retry button (worker.login.retry). It must read as 'wait for signal, or tap Retry', " +
+      "never as 'nobody is on this farm' (worker.roster.empty says that).",
+  },
+  {
+    key: "worker.manageTablet",
+    watch: "మరో ఫారానికి",
+    note:
+      `${NEW_SECURITY_02} A small link at the bottom of the name list (UI-046), in place of the ` +
+      "old one-tap 'ఫారం మార్చు', which read like 'change the form'. It opens the manager " +
+      "sign-in. The spec gives this wording; check 'ఫారానికి' reads as 'to the farm'.",
+  },
+  {
+    key: "worker.manageTablet.description",
+    watch: "బృందాన్ని చూసుకునే మేనేజర్",
+    note:
+      `${NEW_SECURITY_02} Under 'ఈ టాబ్లెట్‌ను సెటప్ చేయండి' (worker.setup.title) when the ` +
+      "manager link opened the sign-in. A worker must take from it 'this is for the manager', " +
+      `and the manager 'signing in takes the tablet off this farm'. ${SECURITY_02_TEAM_MANAGER}`,
+  },
+  {
+    key: "worker.manageTablet.refused",
+    watch: "అదే ఫారంలో ఉంటుంది",
+    note:
+      `${NEW_SECURITY_02} Shown when the person who signed in may not move this tablet. It ` +
+      "must read as 'nothing changed: the tablet is still on its farm'. " +
+      SECURITY_02_TEAM_MANAGER,
+  },
+  {
+    key: "worker.manageTablet.failed",
+    watch: "తీయలేకపోయాం",
+    note:
+      `${NEW_SECURITY_02} Shown when the server could not be reached while moving the tablet. ` +
+      "Like worker.manageTablet.refused, it must say the tablet is still on its farm.",
+  },
+  {
+    key: "worker.setup.enrollFailed",
+    watch: "సొంత సైన్-ఇన్ అనుమతి",
+    note:
+      `${NEW_SECURITY_02} A notice after 'Set up this tablet' when the farm was pinned but the ` +
+      "tablet got no allowance of its own (the account was not the owner or a team manager, or " +
+      `the server did not answer). ${SECURITY_02_ALLOWANCE} ${SECURITY_02_TEAM_MANAGER}`,
+  },
+  {
+    key: "team.tablets.title",
+    watch: "కార్మికుల టాబ్లెట్‌లు",
+    note: `${NEW_SECURITY_02} The Team page card's title, beside 'బృందం' (nav.team).`,
+  },
+  {
+    key: "team.tablets.description",
+    watch: "సొంత సైన్-ఇన్ అనుమతి",
+    note:
+      `${NEW_SECURITY_02} Under the card's title. 'పేరు నొక్కి సైన్ ఇన్' follows ` +
+      `worker.login.description ('మీ పేరు నొక్కండి'). ${SECURITY_02_ALLOWANCE}`,
+  },
+  {
+    key: "team.tablets.empty",
+    watch: "ఈ టాబ్లెట్‌ను సెటప్ చేయండి",
+    note:
+      `${NEW_SECURITY_02} The card with no tablet set up. It quotes the tablet's button ` +
+      "(worker.setup.title); change both together.",
+  },
+  {
+    key: "team.tablets.loadFailed",
+    watch: "లోడ్ కాలేదు",
+    note: `${NEW_SECURITY_02} The card's load error, above Retry; follows worker.login.loadFailed.`,
+  },
+  {
+    key: "team.tablets.name",
+    watch: "టాబ్లెట్ {id}",
+    note: `${NEW_SECURITY_02} A tablet with no name, by its number ({id}).`,
+  },
+  {
+    key: "team.tablets.thisDevice",
+    watch: "ఈ పరికరం",
+    note:
+      `${NEW_SECURITY_02} A badge on the row of the tablet this page is open on; 'పరికరం' ` +
+      "follows account.password's 'ఈ పరికరం మాత్రమే'.",
+  },
+  {
+    key: "team.tablets.setUpBy",
+    watch: "సెటప్ చేశారు",
+    note:
+      `${NEW_SECURITY_02} {name} is a person's name (or email), {date} a date and time. The ` +
+      "word order puts the date first ('{date}న').",
+  },
+  {
+    key: "team.tablets.lastUsed",
+    watch: "చివరిగా వాడింది",
+    note: `${NEW_SECURITY_02} {date} is when the tablet last loaded its name list (hourly).`,
+  },
+  {
+    key: "team.tablets.notUsedYet",
+    watch: "ఇంకా వాడలేదు",
+    note: `${NEW_SECURITY_02} A tablet set up that has not loaded its name list since.`,
+  },
+  {
+    key: "team.tablets.revoke",
+    watch: "అనుమతి తీసేయండి",
+    note:
+      `${NEW_SECURITY_02} The row's button. 'రద్దు చేయి' is avoided on purpose: it is the ` +
+      `Cancel button (common.cancel) of the confirm that follows. ${SECURITY_02_ALLOWANCE}`,
+  },
+  {
+    key: "team.tablets.revokeTitle",
+    watch: "అనుమతి తీసేయాలా",
+    note: `${NEW_SECURITY_02} The confirm's title.`,
+  },
+  {
+    key: "team.tablets.revokeBody",
+    watch: "పిన్‌లు కూడా మార్చండి",
+    note:
+      `${NEW_SECURITY_02} The confirm's body. The owner must take from it both halves: the ` +
+      "tablet loses its own allowance, and workers can still sign in on it with their PINs, so " +
+      "a lost tablet also needs new PINs (team.pin.set).",
+  },
+  {
+    key: "team.tablets.revokeConfirm",
+    watch: "టాబ్లెట్ అనుమతి తీసేయండి",
+    note:
+      `${NEW_SECURITY_02} The confirm's destructive button: the row's words with 'టాబ్లెట్', ` +
+      "as the glossary puts the tablet word wherever the English says 'tablet'.",
+  },
+  {
+    key: "team.tablets.revoked",
+    watch: "తీసేయబడింది",
+    note: `${NEW_SECURITY_02} The toast after a revoke.`,
+  },
+  {
+    key: "simulation.festivalMonths.auto",
+    watch: "ఆటోమేటిక్ – బక్రీద్ క్యాలెండర్",
+    note:
+      `${NEW_PLANNING_01} The chip on the Simulation editor's festival months when they follow ` +
+      "the embedded Bakrid calendar. 'ఆటోమేటిక్' follows feeding.ration.automaticTitle. The owner " +
+      "must take from it 'the app works these months out; I do not type them'.",
+  },
+  {
+    key: "simulation.festivalMonths.autoMonths",
+    watch: "బక్రీద్ నెలలు",
+    note: `${NEW_PLANNING_01} {months} is a list of calendar months ('మే 2027, మే 2028').`,
+  },
+  {
+    key: "simulation.festivalMonths.autoHelp",
+    watch: "తప్పు నెలల్లో పడదు",
+    note:
+      `${NEW_PLANNING_01} Under the chip. The owner must take from it 'changing the start month ` +
+      "or the horizon is safe: the Bakrid price stays on the real Bakrid months'. " +
+      PLANNING_01_HORIZON,
+  },
+  {
+    key: "simulation.festivalMonths.customize",
+    watch: "సొంత నెలలు పెట్టండి",
+    note:
+      `${NEW_PLANNING_01} The button that copies the calendar's months as the owner's own list ` +
+      "(English 'Customize'). Check that 'పెట్టండి' (set/put) reads as 'enter my own months'.",
+  },
+  {
+    key: "simulation.festivalMonths.reset",
+    watch: "బక్రీద్ క్యాలెండర్‌కు మార్చండి",
+    note:
+      `${NEW_PLANNING_01} Hands the owner's list back to the calendar; it follows ` +
+      "feeding.ration.reset ('ఆటోమేటిక్‌కు మార్చండి').",
+  },
+  {
+    key: "simulation.festivalMonths.calendar",
+    watch: "క్యాలెండర్ నెలలు",
+    note: `${NEW_PLANNING_01} Under the owner's own list: the calendar months its numbers fall on.`,
+  },
+  {
+    key: "simulation.festivalMonths.pastHorizon",
+    watch: "లెక్కలోకి రావు",
+    note:
+      `${NEW_PLANNING_01} {months} are simulation-month numbers past the horizon. The owner ` +
+      "must take from it 'these are kept but not used in this run', never 'these are wrong'. " +
+      PLANNING_01_HORIZON,
+  },
+  {
+    key: "simulation.festivalMonths.fromDates",
+    watch: "తేదీల నుంచి లెక్కిస్తాం",
+    note:
+      `${NEW_PLANNING_01} In place of the month list while confirmed festival dates are typed ` +
+      "(simulation.festival.title, the box below it).",
+  },
+  {
+    key: "simulation.validation.festivalMonths",
+    watch: "1 లేదా అంతకంటే ఎక్కువ",
+    note:
+      `${CHANGED_PLANNING_01} It no longer names the horizon: a month past the horizon is now ` +
+      "left out of the run instead of refused (the 5-year preset no longer blocks Run).",
+  },
+  {
+    key: "simulation.help.field.meta.start_year_month",
+    watch: "అవే క్యాలెండర్ నెలలపై",
+    note:
+      `${CHANGED_PLANNING_01} Now says that moving the start month works the Bakrid calendar out ` +
+      "again and moves the owner's own festival months with it.",
+  },
+  {
+    key: "simulation.help.field.sales.festival_sale_months",
+    watch: "సొంత నెలలు పెట్టండి",
+    note:
+      `${CHANGED_PLANNING_01} It quotes the Customize button ` +
+      "(simulation.festivalMonths.customize): change them together. " +
+      PLANNING_01_HORIZON,
+  },
+  {
+    key: "simulation.narrative.festivalNoSales",
+    watch: "ఈ నెలల్లో బక్రీద్ సందర్భంగా",
+    note:
+      `${CHANGED_PLANNING_01} {months} is now a list of calendar months, each with its ` +
+      "simulation-month number (simulation.narrative.festivalMonth), so the list moved after a " +
+      "colon.",
+  },
+  {
+    key: "simulation.narrative.festivalSales",
+    watch: "ఈ నెలల్లో బక్రీద్ సందర్భంగా",
+    note: `${CHANGED_PLANNING_01} The same calendar-month list as festivalNoSales.`,
+  },
+  {
+    key: "simulation.narrative.festivalMonth",
+    watch: "వ నెల",
+    note:
+      `${NEW_PLANNING_01} One festival month in the report: {month} is the month name and year ` +
+      "('మే 2027', from the phone's Telugu calendar), {index} the simulation-month number.",
+  },
+  {
+    key: "simulation.narrative.festivalCustom",
+    watch: "మళ్లీ సరిచూడండి",
+    note:
+      `${NEW_PLANNING_01} A report caveat for a festival list the owner typed: the months it ` +
+      "falls on, and a reminder to check them after moving the start month.",
+  },
+  {
+    key: "planner.festivalMonths",
+    watch: "లెక్కించిన బక్రీద్ నెలలు",
+    note:
+      `${NEW_PLANNING_01} On the Planner's evaluation: the calendar months the plan priced at ` +
+      "the Bakrid price, so the owner can check they are the real Bakrid months.",
+  },
+  {
+    key: "planner.festivalMonthsNone",
+    watch: "బక్రీద్ ధర వేయలేదు",
+    note: `${NEW_PLANNING_01} The same line when no month carries the Bakrid price.`,
+  },
+  {
+    key: "planner.basis.replaceConfirm.title",
+    watch: "మార్చాలా",
+    note:
+      `${NEW_UI_BUG_11} The confirm's title when the owner picks another breed or system after ` +
+      "'Use my herd', 'Use farm records', an opened plan or NLM edits. The owner must take from " +
+      "it 'my numbers will be replaced if I go on', never 'my numbers will be saved'.",
+  },
+  {
+    key: "planner.basis.replaceConfirm.body",
+    watch: "ప్రామాణిక విలువలతో మారుస్తుంది",
+    note:
+      `${NEW_UI_BUG_11} {breed} is the breed as the select shows it, in English ('sirohi', ` +
+      "'boer cross'); {system} the production system's label (planner.system.*: " +
+      "'స్టాల్-ఫెడ్'). 'మంద సంఖ్యలు' (herd numbers) follows the glossary's మంద. " +
+      UI_BUG_11_DEFAULTS,
+  },
+  {
+    key: "planner.basis.replaceConfirm.replace",
+    watch: "మార్చు",
+    note:
+      `${NEW_UI_BUG_11} The destructive button: the owner's values are replaced by the breed ` +
+      `defaults. ${UI_BUG_11_IMPERATIVE}`,
+  },
+  {
+    key: "planner.basis.replaceConfirm.keep",
+    watch: "నా విలువలు ఉంచు",
+    note:
+      `${NEW_UI_BUG_11} The safe button (Escape does the same): nothing changes and the select ` +
+      `goes back. ${UI_BUG_11_IMPERATIVE}`,
+  },
+  {
+    key: "planner.calibration.summary",
+    watch: "తక్కువ నమ్మకం ఉన్న విలువలు",
+    note:
+      `${NEW_UI_BUG_11} Under the Planner's basis after 'Use farm records': {areas} is how many ` +
+      "areas of the plan (herd, growth, reproduction, mortality, sales, feed, costs) the farm's " +
+      "records calibrated, {low} how many calibrated values rest on too few records. " +
+      "'రికార్డుల నుండి లెక్కించినవి' must read as 'worked out from the farm's records'.",
+  },
+  {
+    key: "planner.calibration.warningsTitle",
+    watch: "రుణ నిర్ణయాలకు",
+    note:
+      `${NEW_UI_BUG_11} The heading over the calibration's warnings ` +
+      "(simulation.evidence.warning.*). The owner must take from it 'check these before a loan " +
+      "decision on this plan'; check that 'రుణ' is the word the owner uses for a bank loan.",
+  },
+  {
+    key: "simulation.validation.adultMaleWeight",
+    watch: "మగ పిల్ల బరువు కంటే తక్కువ ఉండకూడదు",
+    note:
+      `${NEW_PLANNING_17} On the Simulation editor, beside Run, when the adult buck weight is ` +
+      "under that floor: {male} is the buck word (simulation.token.buck), {min} the lightest " +
+      "buck weight the plan accepts, in kg ('29.15'). The owner must take from it 'raise the " +
+      "buck's weight to at least this figure, or lower the premium', never 'the buck is " +
+      `underweight on the farm'. ${PLANNING_17_PREMIUM}`,
+  },
+  {
+    key: "simulation.evidence.method.adultMaleWeightFloor",
+    watch: "కలిపినంతకు పెంచారు",
+    note:
+      `${NEW_PLANNING_17} An evidence line after 'Use farm records' when the farm's young stock ` +
+      "outgrew the adult buck weight and the calibration raised it. 'పెద్ద మగ జంతువు' follows " +
+      "simulation.evidence.method.adultWeightFloor's 'పెద్ద జంతు బరువు'. " +
+      PLANNING_17_PREMIUM,
+  },
+  {
+    key: "simulation.help.field.growth.young_male_weight_premium",
+    watch: "ప్రతి నెలా సమానంగా పెరుగుతుంది",
+    note:
+      `${CHANGED_PLANNING_17} It now says the premium applies only up to 12 months, that a male ` +
+      "then gains the same each month up to the adult {maleAdult} weight and never passes it, " +
+      "and that the adult weight may not be lighter than the yearling weight plus the premium. " +
+      "Check that 'ప్రతి నెలా సమానంగా పెరుగుతుంది' reads as 'puts on the same weight every " +
+      "month'.",
+  },
+  {
+    key: "dashboard.advisory.bakridHold",
+    watch: "పండుగకు 1–3 వారాల ముందు అమ్మండి",
+    note:
+      `${CHANGED_PLANNING_02} The dashboard's Bakrid advice: {count} males will be at least ` +
+      "{minAge} (12) months old on Bakrid ({date}, a date the phone formats). It used to say " +
+      "'hold for the festival price' for males finishing in the two months before Bakrid, who " +
+      "were only 9-11 months old on the day. The owner must take from it 'these are old enough " +
+      "for Qurbani buyers: sell them in the 1-3 weeks before Bakrid'. " +
+      PLANNING_02_QURBANI,
+  },
+  {
+    key: "dashboard.advisory.bakridHold_one",
+    watch: "1 మగ మేక బక్రీద్",
+    note: `${NEW_PLANNING_02} The same advice for one male (singular verbs).`,
+  },
+  {
+    key: "dashboard.advisory.bakridTooYoung",
+    watch: "పండుగ కోసం ఆపి ఉంచకుండా",
+    note:
+      `${NEW_PLANNING_02} Shown with the advice above, or alone: {count} males reach the ` +
+      "selling age before Bakrid but will be under {minAge} months old on the day. The owner " +
+      "must take from it 'sell these when they are ready; do NOT hold them for Bakrid, the " +
+      `Qurbani buyers will not take them', never 'hold them'. ${PLANNING_02_HOLD}`,
+  },
+  {
+    key: "dashboard.advisory.bakridTooYoung_one",
+    watch: "1 మగ మేక బక్రీద్",
+    note: `${NEW_PLANNING_02} The same notice for one male (singular verbs, 'దాన్ని').`,
+  },
+  {
+    key: "simulation.help.field.sales.eid_price_uplift",
+    watch: "ఖుర్బానీకి కొనేవాళ్లు తీసుకునే జంతువులకే",
+    note:
+      `${CHANGED_PLANNING_02} It used to say the premium applies to young-stock sales and not ` +
+      "culls; it now goes only to the animals Qurbani buyers take (at least the minimum age, " +
+      "males by default, cull bucks included). 'తొలగించే మగ మేకలు' (cull bucks) follows " +
+      "simulation.help.field.sales.cull_buck_price_per_kg's 'తొలగించే'.",
+  },
+  {
+    key: "simulation.help.field.sales.festival_min_age_months",
+    watch: "రెండు శాశ్వత పళ్లు",
+    note:
+      `${NEW_PLANNING_02} The youngest animal the Bakrid premium is paid for (12 months by ` +
+      "default: a Qurbani goat must have completed a year; buyers check for two permanent " +
+      "teeth). Check that 'రెండు శాశ్వత పళ్లు' is how the buyers say 'two permanent teeth'. " +
+      PLANNING_02_QURBANI,
+  },
+  {
+    key: "simulation.help.field.sales.festival_uplift_scope",
+    watch: "ఖుర్బానీ వ్యాపారం ఇదే",
+    note:
+      `${NEW_PLANNING_02} Who the premium is paid for: males (young males of the minimum age, ` +
+      "and cull bucks) or all animals (surplus does and cull does too). The two choices must " +
+      "match simulation.option.festivalScopeMales and festivalScopeAll.",
+  },
+  {
+    key: "simulation.help.field.sales.festival_hold_months",
+    watch: "పండుగ నాటికి పండుగ కనీస వయస్సు నిండేవాటినే",
+    note:
+      `${CHANGED_PLANNING_02} The hold now keeps only males who reach the minimum age by the ` +
+      "festival, and the default is 5 months (a 9-month finisher sells at 12-14 months). " +
+      PLANNING_02_HOLD,
+  },
+  {
+    key: "simulation.option.festivalScopeMales",
+    watch: "తొలగించే మగ మేకలు కూడా",
+    note: `${NEW_PLANNING_02} The select's first choice: males, cull bucks included.`,
+  },
+  {
+    key: "simulation.option.festivalScopeAll",
+    watch: "అన్ని మేకలు",
+    note: `${NEW_PLANNING_02} The select's second choice: every animal of the minimum age.`,
+  },
+  {
+    key: "simulation.unit.monthsZeroAnyAge",
+    watch: "ఏ వయస్సైనా",
+    note:
+      `${NEW_PLANNING_02} The unit line under the minimum-age field: months, and 0 means the ` +
+      "premium at any age. It follows simulation.unit.monthsZeroSellAtFinish's shape.",
+  },
+  {
+    key: "simulation.token.scope",
+    watch: "వర్తించే జంతువులు",
+    note:
+      `${NEW_PLANNING_02} A word in the Telugu field labels: 'festival uplift scope' reads ` +
+      "'పండుగ పెరుగుదల వర్తించే జంతువులు'. Check the whole label reads naturally.",
+  },
+  {
+    key: "simulation.evidence.method.salePrice",
+    watch: "బక్రీద్ ధర వచ్చే జంతువుల",
+    note:
+      `${CHANGED_PLANNING_02} An evidence line after 'Use farm records': the Bakrid premium is ` +
+      "taken off only the Bakrid-month sales of animals it applies to (a 9-month male sold " +
+      "then keeps his price), and the line now mentions the seasonal curve the backend applies.",
+  },
+  {
+    key: "simulation.evidence.method.cullPrice",
+    watch: "బక్రీద్ ధర వచ్చే తొలగింపుల",
+    note:
+      `${CHANGED_PLANNING_02} The cull price's evidence line: a cull buck sold in a Bakrid ` +
+      "month loses the premium the projection now adds back for cull bucks.",
+  },
+  {
+    key: "simulation.narrative.eligibleMales",
+    watch: "కనీసం {age} నెలల వయస్సు ఉన్న మగ మేకలు",
+    note: `${NEW_PLANNING_02} ${PLANNING_02_ELIGIBLE}`,
+  },
+  {
+    key: "simulation.narrative.eligibleAnimals",
+    watch: "కనీసం {age} నెలల వయస్సు ఉన్న మేకలు",
+    note: `${NEW_PLANNING_02} ${PLANNING_02_ELIGIBLE} 'మేకలు' here means all goats, does too.`,
+  },
+  {
+    key: "simulation.narrative.eligibleMalesAnyAge",
+    watch: "ఏ వయస్సు మగ మేకలైనా",
+    note: `${NEW_PLANNING_02} ${PLANNING_02_ELIGIBLE}`,
+  },
+  {
+    key: "simulation.narrative.eligibleAnimalsAnyAge",
+    watch: "ఏ వయస్సు మేకలైనా",
+    note: `${NEW_PLANNING_02} ${PLANNING_02_ELIGIBLE}`,
+  },
+  {
+    key: "simulation.narrative.festivalNoEligible",
+    watch: "పండుగ అదనపు ధర ఏమీ కలవదు",
+    note:
+      `${NEW_PLANNING_02} A report warning: Bakrid pricing is on, but no animal it applies to ` +
+      "({eligible}, one of the four phrases above) sells in a festival month, so the plan " +
+      "books no Bakrid premium.",
+  },
+  {
+    key: "simulation.narrative.festivalShortHold",
+    watch: "కనీసం {needed} నెలలు ఆపి ఉంచాలి",
+    note:
+      `${NEW_PLANNING_02} A report warning when the festival hold is too short to carry a ` +
+      "finisher to the minimum age (every plan saved before this change stored a 2-month " +
+      "hold): {hold}, {saleAge}, {needed} and {minAge} are numbers of months. " +
+      PLANNING_02_HOLD,
+  },
+  {
+    key: "simulation.narrative.festivalSales",
+    watch: "ఈ పెరుగుదల వచ్చేవి",
+    note:
+      `${CHANGED_PLANNING_02} The festival sentence now names who the premium is paid for ` +
+      "({eligible}) and counts only those head ({head}, 'అలాంటివి').",
+  },
+  {
+    key: "simulation.narrative.festivalNoSales",
+    watch: "అలాంటివి ఏవీ అమ్మడం లేదు",
+    note:
+      `${CHANGED_PLANNING_02} The same sentence when no such animal sells in the festival months.`,
+  },
+  {
+    key: "serverErrors.tooManySaves",
+    watch: "అందుకే ఇది సేవ్ కాలేదు",
+    note:
+      `${NEW_PLATFORM_01} Shown on the web pages (a weight, a sale, a feed or money entry) ` +
+      "when the server refused a save because this account saved too often on this farm in a " +
+      "short time. The reader must take from it 'this one was not saved; wait {minutes} " +
+      "minutes, then save it again', never 'my earlier records were lost' or 'the farm is " +
+      "full'. 'సేవ్' follows worker.queuedToast; 'ఖాతా' follows auth.signInSubtitle. It must " +
+      "never say 'నమోదు చేయండి' (record it), which a feeding correction may not show.",
+  },
+  {
+    key: "serverErrors.tooManySaves_one",
+    watch: "1 నిమిషం ఆగి",
+    note: `${NEW_PLATFORM_01} The same sentence when the wait is one minute (singular 'నిమిషం').`,
   },
 ];
 

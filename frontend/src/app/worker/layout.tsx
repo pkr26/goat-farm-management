@@ -12,7 +12,7 @@
 
 import { LogOut, WifiOff } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { toast } from "@/lib/toast";
 
 import { AccountDialog } from "@/components/account-dialog";
@@ -32,6 +32,10 @@ import { currentRequestScope, type RequestScope } from "@/lib/api-client";
 import { LANGUAGE_STORAGE_KEY, useLanguage, useT } from "@/lib/i18n";
 import { safeStorage } from "@/lib/safe-storage";
 import { formatFarmDateTime } from "@/lib/format";
+import {
+  pendingRevocationNoticeVisible,
+  subscribePendingRevocation,
+} from "@/lib/pending-revocation";
 import {
   clearAcceptedWorkerReceipts,
   confirmOfflineWorkerDraft,
@@ -72,8 +76,15 @@ export function writeTabletFarmId(farmId: number): boolean {
   }
 }
 
+/** An End shift whose sign-out the server has not answered yet
+ * (security-07). The server render never shows it. */
+function usePendingSignOutNotice(): boolean {
+  return useSyncExternalStore(subscribePendingRevocation, pendingRevocationNoticeVisible, () => false);
+}
+
 export function WorkerShell({ children }: { children: ReactNode }) {
   const { user, farmId, farms, signOut, loading } = useAuth();
+  const pendingSignOut = usePendingSignOutNotice();
   const perms = usePermissions();
   const router = useRouter();
   const pathname = usePathname();
@@ -233,6 +244,18 @@ export function WorkerShell({ children }: { children: ReactNode }) {
         <header className="flex justify-end border-b bg-card px-3 py-2">
           <LanguageToggle />
         </header>
+        {/* security-07: the worker is signed out on this tablet already; the
+         * server learns of it once the tablet is back online. */}
+        {user === null && pendingSignOut && (
+          <p
+            role="status"
+            data-testid="worker-pending-revocation"
+            className="flex items-center gap-2 border-b border-warning/40 bg-warning-tint px-4 py-3 text-base text-warning-tint-foreground"
+          >
+            <WifiOff aria-hidden className="size-5 shrink-0" />
+            {t("worker.endShift.pendingRevocation")}
+          </p>
+        )}
         <main>{children}</main>
       </div>
     );

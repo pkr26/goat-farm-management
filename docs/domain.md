@@ -17,7 +17,23 @@ with a timestamp and reason. Buckets mirror the production cycle:
 RECOVERY → RESTING → BREEDING …`
 
 Kids branch off at weaning (day 60) into `MALE_KIDS` (sold at 8–9 months, 24–28 kg) and
-`FEMALE_KIDS` (grown to breeding-ready). New purchases sit in `QUARANTINE` for a 45-day
+`FEMALE_KIDS` (grown to breeding-ready). Bakrid buyers are the exception to the 8–9-month
+sale: a Qurbani goat must have completed a year (the Hanafi rule most Telangana buyers
+follow; they check for two permanent teeth), so only a male at least 12 months old on Bakrid
+day earns the festival price. The dashboard's Bakrid advice appears only in the 5 months before
+Bakrid (the projection's default festival hold), so it never asks you to wait more than 5 months
+from today; earlier in the year it says nothing and the ordinary sale suggestions stand alone. In
+those 5 months it counts the meat-pen males (not in `BREEDING`, not kept as sires) who will be
+12–24 months old on that Bakrid, to sell in the 1–3 weeks before it, and apart the ones that
+reach 9 months before Bakrid but will still be under 12, to sell when ready rather than hold.
+The count includes males that have been market ready for a long time, up to 23 months old on
+the day (the projection at its default settings never keeps a male that long), so a male in
+`MALE_KIDS` of 8 months or more and 24 kg or more can be listed both as market ready and in the
+Bakrid count for the whole 5 months. Before the advice opens, a market-ready male who will be of
+Qurbani age on Bakrid shows only on the sale suggestions (one who will be 13–14 months old, whom
+the projection would keep for Bakrid, for up to about two months): if he is meant for a Qurbani
+buyer, keep him. The projection pays the Bakrid premium on the same age rule (planning-02). New
+purchases sit in `QUARANTINE` for a 45-day
 protocol (arrival inspection & rest/electrolytes → deworm → PPR → ET+TT → Goat Pox →
 fecal exams → FMD → footbath) before the day-45 release moves them **by sex**: a bought
 female joins `FOUNDATION` (the purchased-doeling pen) and a bought male `MALE_KIDS` (the
@@ -69,8 +85,8 @@ weaning parasite checks, the kids' first vaccinations and boosters (see
 `MALE_KIDS` into `BREEDING` (12+ months, 25+ kg) and lives there for his whole working
 life. "Retained" is a recorded fact (`animals.retain_as_sire`, decision-7-extras): set on
 every animal of a male purchase batch bought as `BREEDING_SIRE`, or by hand from a male's
-page ("Keep for breeding"). A kept male is never suggested for sale nor counted for the
-Bakrid hold, and at 12 months and 25 kg the dashboard suggests the `MALE_KIDS → BREEDING`
+page ("Keep for breeding"). A kept male is never suggested for sale nor counted in the
+Bakrid advice, and at 12 months and 25 kg the dashboard suggests the `MALE_KIDS → BREEDING`
 move (breeding.view holders only); the flag stays with him after he moves. In
 `BREEDING` the graph deliberately offers no bucket exit, because does cycle through the
 pens while the buck stays with them. "Buck rotation" is a *herd* decision, not a move: rotate

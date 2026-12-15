@@ -1,9 +1,19 @@
 """PostgreSQL-backed, transaction-bound HTTP idempotency.
 
 Successful records are retained for ``GOATFARM_IDEMPOTENCY_RETENTION_HOURS``
-(seven days by default). A scheduled, fixed-batch ``SKIP LOCKED`` purge bounds
-retention without making a tenant request delete a global expiry cohort.
-Failed/4xx/5xx mutations roll back their claim and are never replayed.
+(seven days by default) so a lost response can be replayed. A scheduled,
+fixed-batch ``SKIP LOCKED`` purge bounds retention without making a tenant
+request delete a global expiry cohort. Failed/4xx/5xx mutations roll back
+their claim and are never replayed.
+
+The records are a replay cache, never a quota (platform-01). A fresh claim
+(never a replay) is refused with 429 + Retry-After only when the account has
+made more than ``GOATFARM_IDEMPOTENCY_MAX_CLAIMS_PER_ACTOR_PER_WINDOW`` claims
+on the farm in the last ``GOATFARM_IDEMPOTENCY_CLAIM_RATE_WINDOW_SECONDS``
+(2,000 an hour), or holds more than
+``GOATFARM_IDEMPOTENCY_MAX_OPEN_RECORDS_PER_ACTOR`` live records there (a
+50,000-row table-size backstop): the write-rate guard that keeps a client
+minting fresh keys from outgrowing the purge.
 """
 
 from __future__ import annotations
@@ -11,20 +21,26 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import math
 from collections.abc import Awaitable, Callable, Mapping
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Annotated
 
 from fastapi import Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel, ValidationError
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import ColumnElement, Select, delete, func, select, true, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..core.config import get_settings
+from .. import metrics
+from ..core.config import Settings, get_settings
 from ..models import IdempotencyRecord
 from ..models.idempotency import CREATE_FARM_IDEMPOTENCY_OPERATION
-from ..schemas.common import stale_state_conflict, standing_quota
+from ..schemas.common import (
+    TOO_MANY_SAVES_REASON,
+    ReasonedHTTPException,
+    stale_state_conflict,
+)
 from ..utils import utcnow
 
 MAX_IDEMPOTENCY_KEY_LENGTH = 128
@@ -102,6 +118,15 @@ def required_idempotency_key(request: Request, value: _IdempotencyHeader = None)
 
 RequiredIdempotencyKey = Annotated[str, Depends(required_idempotency_key)]
 
+# A throttled claim's Retry-After (platform-01): never sooner than 30 s, so a
+# client that honours it cannot hammer the limit, and never later than an
+# hour; a longer wait is simply answered again on the next attempt.
+MIN_THROTTLE_RETRY_AFTER_SECONDS = 30
+MAX_THROTTLE_RETRY_AFTER_SECONDS = 3600
+# The purge-backlog gauge counts expired rows at most this far (an
+# index-only range on ix_idempotency_records_expires_at, once per tick).
+PURGE_BACKLOG_COUNT_LIMIT = 100_000
+
 
 async def purge_expired_idempotency_records(
     db: AsyncSession,
@@ -131,6 +156,175 @@ async def purge_expired_idempotency_records(
         .returning(IdempotencyRecord.id)
     )
     return len(removed.scalars().all())
+
+
+async def count_expired_idempotency_records(db: AsyncSession, *, limit: int) -> int:
+    """Expired rows still awaiting the purge, counted up to ``limit``.
+
+    The bounded count feeds goatfarm_idempotency_purge_backlog after each
+    purge tick, so a purge that falls behind the deployment's keyed-write
+    rate becomes visible instead of silently growing the table.
+    """
+    if not 1 <= limit <= 1_000_000:
+        raise ValueError("limit must be between 1 and 1000000")
+    expired = (
+        select(IdempotencyRecord.expires_at)
+        .where(IdempotencyRecord.expires_at <= utcnow())
+        .limit(limit)
+        .subquery("expired")
+    )
+    return int((await db.execute(select(func.count()).select_from(expired))).scalar_one())
+
+
+def _claim_scope(farm_id: int | None, actor_id: int) -> tuple[ColumnElement[bool], ...]:
+    """One account's claims on one farm (or its farm-less farm creations)."""
+    return (
+        (
+            IdempotencyRecord.farm_id == farm_id
+            if farm_id is not None
+            else IdempotencyRecord.farm_id.is_(None)
+        ),
+        IdempotencyRecord.actor_id == actor_id,
+    )
+
+
+def claim_limit_statement(
+    *,
+    farm_id: int | None,
+    actor_id: int,
+    checked_at: datetime,
+    settings: Settings,
+) -> Select[tuple[int, datetime | None, int, datetime | None]]:
+    """Both claim limits in one bounded, index-backed query.
+
+    Returns (claims in the window, the oldest of them, live records, the
+    soonest of their expiries). Each half reads only this account's newest
+    rows on this farm through ix_idempotency_records_actor_created, walking
+    it backwards and stopping one row past its limit: a heavy account costs
+    at most cap + backstop index entries, never a scan of everything it holds
+    or of other tenants' rows. Counted at cap + 1 rows, the window's oldest
+    claim is the one whose exit lets the next claim through.
+
+    The live half takes the newest backstop + 1 records and only then keeps
+    the unexpired ones (expires_at rides in the index leaf). A record expires
+    a fixed retention after it completes, so live records are the newest
+    ones; filtering inside the scan would instead invite the planner onto the
+    farm-wide ix_idempotency_records_expires_at. Only after the retention is
+    shortened can an older record outlive newer ones and fall outside the
+    newest backstop + 1; the backstop is a soft table-size bound, and such a
+    record still expires on its own schedule.
+    """
+    scope = _claim_scope(farm_id, actor_id)
+    window_start = checked_at - timedelta(seconds=settings.idempotency_claim_rate_window_seconds)
+    window_claims = (
+        select(IdempotencyRecord.created_at.label("created_at"))
+        .where(*scope, IdempotencyRecord.created_at > window_start)
+        .order_by(IdempotencyRecord.created_at.desc())
+        .limit(settings.idempotency_max_claims_per_actor_per_window + 1)
+        .subquery("window_claims")
+    )
+    newest_records = (
+        select(IdempotencyRecord.expires_at.label("expires_at"))
+        .where(*scope)
+        .order_by(IdempotencyRecord.created_at.desc())
+        .limit(settings.idempotency_max_open_records_per_actor + 1)
+        .subquery("newest_records")
+    )
+    claims = (
+        select(
+            func.count().label("claims"),
+            func.min(window_claims.c.created_at).label("oldest_claim_at"),
+        )
+        .select_from(window_claims)
+        .subquery("claims")
+    )
+    still_live = newest_records.c.expires_at > checked_at
+    live = (
+        select(
+            func.count().filter(still_live).label("live"),
+            func.min(newest_records.c.expires_at).filter(still_live).label("soonest_expiry"),
+        )
+        .select_from(newest_records)
+        .subquery("live")
+    )
+    return select(
+        claims.c.claims,
+        claims.c.oldest_claim_at,
+        live.c.live,
+        live.c.soonest_expiry,
+    ).select_from(claims.join(live, true()))
+
+
+def _window_text(seconds: int) -> str:
+    if seconds == 3600:
+        return "hour"
+    if seconds % 3600 == 0:
+        return f"{seconds // 3600} hours"
+    return f"{math.ceil(seconds / 60)} minutes"
+
+
+async def _enforce_claim_limits(
+    db: AsyncSession,
+    settings: Settings,
+    *,
+    farm_id: int | None,
+    actor_id: int,
+) -> None:
+    """Refuse a fresh claim past either limit with 429 + Retry-After.
+
+    The counts include this (uncommitted, own-transaction) claim, hence the
+    strict ``>``. Concurrent claims by the same account can overshoot by the
+    concurrency level; both limits are soft. Retry-After is the time until
+    the window's oldest counted claim leaves it, or the soonest live record
+    expires, clamped to 30-3600 s.
+    """
+    checked_at = utcnow()
+    row = (
+        await db.execute(
+            claim_limit_statement(
+                farm_id=farm_id, actor_id=actor_id, checked_at=checked_at, settings=settings
+            )
+        )
+    ).one()
+    claims, oldest_claim_at, live, soonest_expiry = row
+    rate_cap = settings.idempotency_max_claims_per_actor_per_window
+    backstop = settings.idempotency_max_open_records_per_actor
+    waits: list[float] = []
+    limit: str | None = None
+    if claims > rate_cap and oldest_claim_at is not None:
+        window = timedelta(seconds=settings.idempotency_claim_rate_window_seconds)
+        waits.append((oldest_claim_at + window - checked_at).total_seconds())
+        limit = "rate"
+    if live > backstop and soonest_expiry is not None:
+        waits.append((soonest_expiry - checked_at).total_seconds())
+        limit = "backstop"
+    if limit is None:
+        return
+    retry_after = min(
+        max(math.ceil(max(waits)), MIN_THROTTLE_RETRY_AFTER_SECONDS),
+        MAX_THROTTLE_RETRY_AFTER_SECONDS,
+    )
+    minutes = math.ceil(retry_after / 60)
+    retry = f"retry in {minutes} minute{'' if minutes == 1 else 's'}"
+    if limit == "rate":
+        window_text = _window_text(settings.idempotency_claim_rate_window_seconds)
+        detail = (
+            f"This account made more than {rate_cap} protected saves on this farm in the "
+            f"last {window_text}; nothing was saved — {retry}"
+        )
+    else:
+        detail = (
+            f"This account holds more than {backstop} protected saves on this farm still "
+            f"kept for replay; nothing was saved — {retry}"
+        )
+    metrics.record_idempotency_throttle_rejection(limit)
+    raise ReasonedHTTPException(
+        429,
+        detail=detail,
+        reason=TOO_MANY_SAVES_REASON,
+        params={"minutes": minutes},
+        headers={"Retry-After": str(retry_after)},
+    )
 
 
 def _sha256(value: bytes) -> str:
@@ -427,36 +621,13 @@ async def execute_idempotent[ResponseT: BaseModel](
             http_response.headers["Idempotency-Replayed"] = "true"
             return _revalidate_cached_response(response_type, body)
 
-        # Per-actor capacity guard, checked only on the FRESH-claim path: a
-        # replay of an already-committed result is read-only and cannot grow
-        # the table, so it must stay answerable even at the cap (the client's
-        # only way to retrieve a committed response it never saw). The count
-        # includes this claim, hence the strict >: at cap it rejects before
-        # any domain mutation runs, and the rollback discards the claim.
-        open_records = (
-            await db.execute(
-                select(func.count())
-                .select_from(IdempotencyRecord)
-                .where(
-                    IdempotencyRecord.actor_id == actor_id,
-                    (
-                        IdempotencyRecord.farm_id == farm_id
-                        if farm_id is not None
-                        else IdempotencyRecord.farm_id.is_(None)
-                    ),
-                    IdempotencyRecord.expires_at > now,
-                )
-            )
-        ).scalar_one()
-        if open_records > settings.idempotency_max_open_records_per_actor:
-            # An outstanding-record quota uses 409. Rate throttles use 429
-            # with Retry-After; this quota has no fixed retry interval.
-            raise standing_quota(
-                detail=(
-                    "Too many idempotent mutations are still inside their retention "
-                    "window for this account — retry later as earlier records expire"
-                ),
-            )
+        # Claim limits, checked only on the FRESH-claim path: a replay of an
+        # already-committed result is read-only and cannot grow the table, so
+        # it stays answerable at any limit (the client's only way to retrieve
+        # a committed response it never saw). A refusal comes before any
+        # domain mutation runs, and the rollback discards this claim, so the
+        # same key saves normally once Retry-After has passed.
+        await _enforce_claim_limits(db, settings, farm_id=farm_id, actor_id=actor_id)
 
         response = await mutate()
         body = response.model_dump(mode="json")

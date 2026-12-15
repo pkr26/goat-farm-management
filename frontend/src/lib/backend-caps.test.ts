@@ -67,6 +67,31 @@ describe("frontend caps mirror the generated API contract", () => {
     );
   });
 
+  it("simulation live-weight ceiling matches every GrowthAssumptions weight (planning-17)", () => {
+    // The Simulation editor caps the adult buck's floor (the male yearling
+    // weight) at this ceiling, as the server's male_yearling_weight_kg does,
+    // so a floor it names can always be typed into the buck field.
+    for (const property of ["adult_weight_buck_kg", "adult_weight_doe_kg", "birth_weight_kg"]) {
+      expect(schemaBound(spec, "GrowthAssumptions", property, "maximum"), property).toBe(
+        caps.MAX_SIMULATION_WEIGHT_KG,
+      );
+    }
+    const growth = (
+      spec as {
+        components?: {
+          schemas?: Record<
+            string,
+            { properties?: Record<string, { items?: Record<string, unknown> }> }
+          >;
+        };
+      }
+    ).components?.schemas?.GrowthAssumptions;
+    expect(growth?.properties?.weight_by_age_months?.items?.maximum).toBe(
+      caps.MAX_SIMULATION_WEIGHT_KG,
+    );
+    expect(caps.MAX_SIMULATION_WEIGHT_KG).toBe(1000);
+  });
+
   it("purchase batch count and age caps match PurchaseBatchIn", () => {
     expect(schemaBound(spec, "PurchaseBatchIn", "count", "maximum")).toBe(caps.MAX_BATCH_COUNT);
     expect(schemaBound(spec, "PurchaseBatchIn", "transport_hours", "maximum")).toBe(

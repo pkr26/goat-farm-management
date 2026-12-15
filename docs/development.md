@@ -134,6 +134,12 @@ explicitly sets the API and migration URLs to its own test target, and disables 
 throttling except in tests that exercise it. Configuration is in
 [backend/tests/conftest.py](../backend/tests/conftest.py).
 
+`tests/test_edge_proxy_nginx.py` renders both edge templates through
+`docker/edge-entrypoint.sh`, runs a real `nginx -t` on them and starts the production edge
+on loopback to check its `/api/auth` flood limit. It needs an installed nginx 1.19.5 or
+later (Homebrew's or the distribution's package) and skips those tests without it. CI's
+docker job runs the same checks in the built edge image.
+
 ### Frontend
 
 From `frontend/`:

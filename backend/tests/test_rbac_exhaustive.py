@@ -99,12 +99,16 @@ UNGUARDED_BY_DESIGN: dict[tuple[str, str], str] = {
         "cross-farm view over OWNED farms; ownership (Farm.owner_id) is the "
         "permission, evaluated per farm inside the endpoint — not farm RBAC"
     ),
-    ("GET", "/api/simulation/defaults"): "global breed/system reference data, no farm scope",
+    ("GET", "/api/simulation/defaults"): (
+        "global breed/system reference data, no farm scope (an X-Farm-Id the caller may "
+        "open only sets the timezone of the start month, ui-bug-11)"
+    ),
     ("GET", "/api/simulation/defaults/breeds"): "global breed list, no farm scope",
 }
 
-# Domain routes that deliberately resolve no `X-Farm-Id`. README's tenancy
-# section names exactly these two; keep the two in step.
+# Domain routes that deliberately resolve no `X-Farm-Id` (the breed defaults
+# read it only as a timezone hint, never requiring or authorizing a farm).
+# README's tenancy section names exactly these two; keep the two in step.
 FARMLESS_BY_DESIGN: frozenset[tuple[str, str]] = frozenset(
     {
         ("GET", "/api/simulation/defaults"),

@@ -247,6 +247,192 @@ jobs:
             --require-hashes -r pins/pip-audit.txt
           /tmp/pip-audit-venv/bin/pip-audit --requirement /tmp/goatfarm-requirements.txt
 
+  # ops-01: production runs four database logins (docs/deployment.md, "Database
+  # roles and privileges"), but every other job connects as a superuser, which
+  # passes every privilege check. This job runs the documented topology for real:
+  # it provisions the logins with ops/db/provision_roles.sql, migrates as the
+  # NOSUPERUSER owner across a release that adds tables, checks each runtime
+  # login as itself, serves the API as its own login through the flows the old
+  # one-shot grants broke, backs up as the read-only backup login, restores into
+  # a fresh database owned by the migration login through a separate restore
+  # login, and migrates and checks every login again. No Docker: the runner's
+  # PostgreSQL 16 client and the backend virtual environment are enough.
+  split-role-topology:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16@sha256:63e83b5a3dc36a917dccb76fe1bd2ac51f1ec9c1deb47ff20d4f04233bf6eae9
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      # psql and the provisioning script run as the service's bootstrap
+      # superuser; every application step names its own login instead.
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGUSER: postgres
+      SPLIT_DB: goatfarm_split
+      RESTORE_DB: goatfarm_split_restore
+      MIGRATE_ROLE: goatfarm_migrate
+      API_ROLE: goatfarm_api
+      WORKER_ROLE: goatfarm_worker
+      BACKUP_ROLE: goatfarm_backup
+      RESTORE_LOGIN: goatfarm_restore
+      GOATFARM_ENVIRONMENT: development
+      GOATFARM_DB_SSLMODE: disable
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.13"
+
+      - name: Cache uv downloads
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/uv
+          key: uv-${{ runner.os }}-${{ hashFiles('backend/uv.lock') }}
+          restore-keys: uv-${{ runner.os }}-
+
+      - name: Install backend
+        working-directory: backend
+        run: |
+          # Same hash-pinned uv bootstrap as the backend job (see its comment).
+          python -m pip install --no-cache-dir --require-hashes -r pins/uv.txt
+          uv lock --check
+          uv sync --locked
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+
+      - name: Use a PostgreSQL 16 client
+        # pg_dump refuses to dump a server newer than itself.
+        run: |
+          if [ ! -x /usr/lib/postgresql/16/bin/pg_dump ]; then
+            sudo apt-get update
+            sudo apt-get install --yes --no-install-recommends postgresql-client-16
+          fi
+          echo /usr/lib/postgresql/16/bin >> "$GITHUB_PATH"
+
+      - name: Provision the four logins as production does
+        run: |
+          pg_dump --version | grep -q ' 16\.'
+          provision() {
+            psql -d postgres -v ON_ERROR_STOP=1 -v database="$1" \
+              -v migrate_role="${MIGRATE_ROLE}" -v api_role="${API_ROLE}" \
+              -v worker_role="${WORKER_ROLE}" -v backup_role="${BACKUP_ROLE}" \
+              -f ops/db/provision_roles.sql
+          }
+          provision "${SPLIT_DB}"
+          # The empty database a disaster recovery restores into, on the same
+          # server: re-running the script keeps the logins and adds it.
+          provision "${RESTORE_DB}"
+          # A separate restore login that may act as the migration login.
+          psql -d postgres -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE ${RESTORE_LOGIN} LOGIN NOSUPERUSER IN ROLE ${MIGRATE_ROLE}"
+          superusers="$(psql -d postgres -Atc "SELECT count(*) FROM pg_roles WHERE rolsuper AND rolname IN ('${MIGRATE_ROLE}', '${API_ROLE}', '${WORKER_ROLE}', '${BACKUP_ROLE}', '${RESTORE_LOGIN}')")"
+          test "${superusers}" = "0"
+
+      - name: Migrate as the NOSUPERUSER owner across a release that adds tables
+        # f5b9d3e7a2c0 is the release just before f6c0e4f8b3d1, which adds
+        # seven screening tables: the second run must grant them.
+        working-directory: backend
+        run: |
+          export GOATFARM_MIGRATION_DATABASE_URL=postgresql+asyncpg://${MIGRATE_ROLE}@${PGHOST}:${PGPORT}/${SPLIT_DB}
+          export GOATFARM_DB_API_ROLE="${API_ROLE}"
+          export GOATFARM_DB_WORKER_ROLE="${WORKER_ROLE}"
+          export GOATFARM_DB_BACKUP_ROLE="${BACKUP_ROLE}"
+          alembic upgrade f5b9d3e7a2c0
+          GOATFARM_MIGRATION_WRITES_QUIESCED=true alembic upgrade head
+          alembic check
+
+      - name: Each runtime login checks itself
+        working-directory: backend
+        run: |
+          base="${PGHOST}:${PGPORT}/${SPLIT_DB}"
+          GOATFARM_DATABASE_URL=postgresql+asyncpg://${API_ROLE}@${base} \
+            python scripts/db_privileges.py verify --kind api
+          GOATFARM_DATABASE_URL=postgresql+asyncpg://${WORKER_ROLE}@${base} \
+            python scripts/db_privileges.py verify --kind worker
+          GOATFARM_DATABASE_URL=postgresql+asyncpg://${BACKUP_ROLE}@${base} \
+            python scripts/db_privileges.py verify --kind backup
+          # The worker's allowlist is not the API's manifest.
+          if GOATFARM_DATABASE_URL=postgresql+asyncpg://${WORKER_ROLE}@${base} \
+            python scripts/db_privileges.py verify --kind api; then
+            echo "::error::the worker login passed the API's privilege check" >&2
+            exit 1
+          fi
+
+      - name: Serve the API as its own login through the flows the old grants broke
+        working-directory: backend
+        run: |
+          GOATFARM_DATABASE_URL=postgresql+asyncpg://${API_ROLE}@${PGHOST}:${PGPORT}/${SPLIT_DB} \
+          GOATFARM_AUTH_RATE_LIMIT_ENABLED=false \
+          GOATFARM_WORKER_ROSTER_ENABLED=true \
+            uvicorn app.main:app --host 127.0.0.1 --port 8000 > "${RUNNER_TEMP}/api.log" 2>&1 &
+          api_pid=$!
+          stop_api() {
+            kill "${api_pid}" 2>/dev/null || true
+            cat "${RUNNER_TEMP}/api.log"
+          }
+          trap stop_api EXIT
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:8000/readyz >/dev/null; then
+              break
+            fi
+            if ! kill -0 "${api_pid}" 2>/dev/null || [ "$attempt" -eq 60 ]; then
+              echo "::error::the API did not become ready as ${API_ROLE}" >&2
+              exit 1
+            fi
+            sleep 1
+          done
+          python ../.github/scripts/split_role_smoke.py http://127.0.0.1:8000
+
+      - name: Back up as the read-only backup login
+        run: |
+          GOATFARM_DATABASE_URL=postgresql+asyncpg://${BACKUP_ROLE}@${PGHOST}:${PGPORT}/${SPLIT_DB} \
+            backend/scripts/backup.sh "${RUNNER_TEMP}/backups"
+
+      - name: Restore into the fresh database as the migration login's member
+        run: |
+          shopt -s nullglob
+          archives=("${RUNNER_TEMP}"/backups/goatfarm-*.dump)
+          test "${#archives[@]}" -eq 1
+          GOATFARM_RESTORE_DATABASE_URL=postgresql+asyncpg://${RESTORE_LOGIN}@${PGHOST}:${PGPORT}/${RESTORE_DB} \
+          GOATFARM_RESTORE_CONFIRM="${RESTORE_DB}" \
+          GOATFARM_RESTORE_OWNER_ROLE="${MIGRATE_ROLE}" \
+            backend/scripts/restore.sh "${archives[0]}"
+          # Every restored object belongs to the migration login, not the
+          # restore login, so the next migration can alter and grant on it.
+          strays="$(psql -d "${RESTORE_DB}" -Atc "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND pg_get_userbyid(c.relowner) <> '${MIGRATE_ROLE}'")"
+          test "${strays}" = "0"
+          # The dump's GRANTs were not replayed: the API login has nothing yet.
+          granted="$(psql -d "${RESTORE_DB}" -Atc "SELECT has_table_privilege('${API_ROLE}', 'public.users', 'INSERT')")"
+          test "${granted}" = "f"
+
+      - name: Migrate the restored database and check every login again
+        working-directory: backend
+        run: |
+          export GOATFARM_MIGRATION_DATABASE_URL=postgresql+asyncpg://${MIGRATE_ROLE}@${PGHOST}:${PGPORT}/${RESTORE_DB}
+          export GOATFARM_DB_API_ROLE="${API_ROLE}"
+          export GOATFARM_DB_WORKER_ROLE="${WORKER_ROLE}"
+          export GOATFARM_DB_BACKUP_ROLE="${BACKUP_ROLE}"
+          alembic upgrade head
+          python scripts/db_privileges.py verify
+          base="${PGHOST}:${PGPORT}/${RESTORE_DB}"
+          GOATFARM_DATABASE_URL=postgresql+asyncpg://${API_ROLE}@${base} \
+            python scripts/db_privileges.py verify --kind api
+          GOATFARM_DATABASE_URL=postgresql+asyncpg://${WORKER_ROLE}@${base} \
+            python scripts/db_privileges.py verify --kind worker
+          GOATFARM_DATABASE_URL=postgresql+asyncpg://${BACKUP_ROLE}@${base} \
+            python scripts/db_privileges.py verify --kind backup
+
   frontend:
     runs-on: ubuntu-latest
     # Headroom for the coverage-instrumented Vitest run plus the production
@@ -512,7 +698,8 @@ jobs:
   # land on main unnoticed.
   docker:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # The edge image build and its nginx checks (ops-03) add a few minutes.
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:16@sha256:63e83b5a3dc36a917dccb76fe1bd2ac51f1ec9c1deb47ff20d4f04233bf6eae9
@@ -532,6 +719,115 @@ jobs:
         with:
           version: v0.37.2
           driver-opts: image=moby/buildkit:v0.33.1@sha256:cec9f139f45e93c5c69c60f8b07cfad9f43f4ef6b6a6cd917527fea5ff2e3dea
+      - name: Build edge image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: docker/edge/Dockerfile
+          push: false
+          load: true
+          tags: goatfarm-edge:ci
+      - name: Check both edge templates with nginx -t in the built edge image
+        # ops-03: nginx refused the production template's auth-flood map entry
+        # (an unquoted regex with spaces) while every text check passed, so
+        # the edge, the only published listener, restarted in a loop. Render
+        # each template through the real entrypoint in its config-test mode
+        # and let the built image's nginx parse it, under the Compose edge
+        # service's runtime flags: read-only root, its three tmpfs mounts, ALL
+        # capabilities dropped but CHOWN/SETGID/SETUID, no-new-privileges,
+        # 256m and 0.5 cpu. The dev template runs locally and on staging hosts
+        # (production settings); nginx -t needs no network.
+        run: |
+          edge_runtime=(
+            --read-only
+            --tmpfs /var/cache/nginx:size=64m
+            --tmpfs /var/run:size=1m
+            --tmpfs /etc/nginx/conf.d:size=1m
+            --cap-drop ALL
+            --cap-add CHOWN --cap-add SETGID --cap-add SETUID
+            --security-opt no-new-privileges:true
+            --memory 256m --cpus 0.5
+          )
+          check_edge_template() {
+            docker run --rm --network none "${edge_runtime[@]}" \
+              -v "${PWD}/docker/$1:/edge-proxy.template:ro" \
+              -v "${PWD}/docker/edge-entrypoint.sh:/edge-entrypoint.sh:ro" \
+              -e "GOATFARM_ENVIRONMENT=$2" \
+              -e "GOATFARM_EDGE_PUBLIC_SCHEME=$3" \
+              -e GOATFARM_EDGE_BIND_HOST=127.0.0.1 \
+              -e GOATFARM_EDGE_CONFIG_TEST=true \
+              goatfarm-edge:ci /bin/sh /edge-entrypoint.sh
+          }
+          check_edge_template edge-proxy.dev.conf.template development http
+          check_edge_template edge-proxy.dev.conf.template production https
+          check_edge_template edge-proxy.production.conf.template production https
+      - name: Smoke-test the production edge from the built edge image
+        # ops-03: start the production edge as Compose runs it (the same
+        # flags, template, entrypoint and production settings) on a
+        # user-defined network, so Docker's resolver at 127.0.0.11 answers for
+        # a stub backend and frontend. Ready means the Compose health check
+        # passes inside the edge. Then .github/scripts/edge_smoke.py checks,
+        # through the published port, both upstream routes and the login flood
+        # limit: a burst sharing one rightmost X-Forwarded-For address gets
+        # 429 with Retry-After, and a different rightmost address does not.
+        run: |
+          edge_runtime=(
+            --read-only
+            --tmpfs /var/cache/nginx:size=64m
+            --tmpfs /var/run:size=1m
+            --tmpfs /etc/nginx/conf.d:size=1m
+            --cap-drop ALL
+            --cap-add CHOWN --cap-add SETGID --cap-add SETUID
+            --security-opt no-new-privileges:true
+            --memory 256m --cpus 0.5
+          )
+          network=goatfarm-edge-smoke
+          upstream_conf="${RUNNER_TEMP}/edge-smoke-upstream.conf"
+          cat >"${upstream_conf}" <<'EOF'
+          # Stub upstreams on the ports the edge proxies to: backend 8000, frontend 3000.
+          server {
+              listen 8000;
+              listen 3000;
+              location / {
+                  return 200 "stub upstream\n";
+              }
+          }
+          EOF
+          cleanup_edge_smoke() {
+            docker logs goatfarm-edge-smoke || true
+            docker rm --force goatfarm-edge-smoke goatfarm-edge-smoke-upstream || true
+            docker network rm "${network}" || true
+          }
+          trap cleanup_edge_smoke EXIT
+          docker network create "${network}"
+          docker run --detach --name goatfarm-edge-smoke-upstream \
+            --network "${network}" --network-alias backend --network-alias frontend \
+            -v "${upstream_conf}:/etc/nginx/conf.d/default.conf:ro" \
+            --entrypoint nginx goatfarm-edge:ci -g 'daemon off;'
+          docker run --detach --name goatfarm-edge-smoke \
+            --network "${network}" --publish 127.0.0.1:3080:3000 "${edge_runtime[@]}" \
+            -v "${PWD}/docker/edge-proxy.production.conf.template:/edge-proxy.template:ro" \
+            -v "${PWD}/docker/edge-entrypoint.sh:/edge-entrypoint.sh:ro" \
+            -e GOATFARM_ENVIRONMENT=production \
+            -e GOATFARM_EDGE_PUBLIC_SCHEME=https \
+            -e GOATFARM_EDGE_BIND_HOST=127.0.0.1 \
+            goatfarm-edge:ci /bin/sh /edge-entrypoint.sh
+          edge_smoke_ready() {
+            docker exec goatfarm-edge-smoke-upstream wget -q -O /dev/null http://127.0.0.1:8000/ &&
+              docker exec goatfarm-edge-smoke-upstream wget -q -O /dev/null http://127.0.0.1:3000/ &&
+              docker exec goatfarm-edge-smoke wget -q --spider http://127.0.0.1:3000/edge-healthz
+          }
+          for attempt in $(seq 1 30); do
+            if edge_smoke_ready; then
+              break
+            fi
+            if [ "$attempt" -eq 30 ]; then
+              echo "The production edge or its stub upstream never passed the readiness checks" >&2
+              exit 1
+            fi
+            sleep 1
+          done
+          python3 .github/scripts/edge_smoke.py http://127.0.0.1:3080 --burst 20
       - name: Build backend image
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
@@ -540,6 +836,30 @@ jobs:
           push: false
           load: true
           tags: goatfarm-backend:ci
+      - name: Check the guide's production env file with the built config-guard
+        # ops-02: docs/deployment.md's dotenv block is the production
+        # --env-file operators copy, and config-guard is the first thing they
+        # run on it. Render the block with dummy digests, secrets and host
+        # paths, run the guard that ships in this image exactly as the
+        # production config-guard service does (command, read-only bind,
+        # network none, read-only root, dropped capabilities, 128m/0.25 cpu),
+        # then let Compose resolve every required production interpolation.
+        # A guard that refuses a name the guide sets, or a guide that misses
+        # a name Compose requires, fails here instead of on a farm's server.
+        run: |
+          deploy_dir="${RUNNER_TEMP}/production-env"
+          env_file="${deploy_dir}/goatfarm.production.env"
+          mkdir -p "${deploy_dir}/goatfarm-jwt"
+          touch "${deploy_dir}/goatfarm-postgres-ca.pem"
+          python3 .github/scripts/render_deployment_env.py docs/deployment.md \
+            --secure-dir "${deploy_dir}" --output "${env_file}"
+          docker run --rm --network none --read-only \
+            --cap-drop ALL --security-opt no-new-privileges:true \
+            --memory 128m --cpus 0.25 \
+            -v "${env_file}:/run/config/compose.env:ro" \
+            goatfarm-backend:ci python scripts/compose_env_guard.py /run/config/compose.env
+          docker compose -f docker-compose.production.yml --env-file "${env_file}" \
+            config --quiet
       - name: Build frontend image
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:

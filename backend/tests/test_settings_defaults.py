@@ -33,6 +33,10 @@ SETTINGS_DEFAULTS: dict[str, object] = {
     "argon2_hash_len": 32,
     "argon2_memory_cost": 65536,
     "argon2_parallelism": 4,
+    # security-05: the recovery-code profile, OWASP's Argon2id minimum.
+    "argon2_recovery_memory_cost": 19456,
+    "argon2_recovery_parallelism": 1,
+    "argon2_recovery_time_cost": 2,
     "argon2_time_cost": 3,
     "argon2_worker_threads": 2,
     "auth_rate_limit_enabled": True,
@@ -56,9 +60,14 @@ SETTINGS_DEFAULTS: dict[str, object] = {
     "deleted_membership_cleanup_max_batches": 10,
     "environment": "development",
     "idempotency_cleanup_batch_size": 500,
-    "idempotency_cleanup_interval_seconds": 3600,
-    "idempotency_cleanup_max_batches": 10,
-    "idempotency_max_open_records_per_actor": 1000,
+    # platform-01: the purge outruns deployment-wide keyed writes (500 x 20
+    # rows every 10 minutes = 60,000 an hour, was 5,000), and the old weekly
+    # 1,000-record quota is an hourly claim cap plus a 50,000-record backstop.
+    "idempotency_cleanup_interval_seconds": 600,
+    "idempotency_cleanup_max_batches": 20,
+    "idempotency_claim_rate_window_seconds": 3600,
+    "idempotency_max_claims_per_actor_per_window": 2000,
+    "idempotency_max_open_records_per_actor": 50000,
     "idempotency_request_hmac_previous_secrets": [],
     "idempotency_request_hmac_secret_file": None,
     "idempotency_retention_hours": 168,
@@ -89,6 +98,11 @@ SETTINGS_DEFAULTS: dict[str, object] = {
     "migration_database_url": None,
     "migration_database_url_file": None,
     "migration_statement_timeout_ms": 900000,
+    # ops-01: the runtime role names Alembic grants; accepted (and ignored) by
+    # the API so one shared backend/.env can carry them.
+    "db_api_role": None,
+    "db_worker_role": None,
+    "db_backup_role": None,
     "min_password_length": 8,
     "msg91_auth_key": None,
     "msg91_auth_key_file": None,
@@ -162,6 +176,10 @@ SETTINGS_DEFAULTS: dict[str, object] = {
     "screening_stale_processing_after_seconds": 1800,
     "screening_worker_health_max_age_seconds": 900,
     "screening_worker_max_consecutive_cycle_failures": 3,
+    # security-02: the enrolled shared tablet's device cookie (production
+    # upgrades the name to __Host-herdly_tablet) and its idle lifetime.
+    "tablet_cookie_name": "herdly_tablet",
+    "tablet_device_ttl_seconds": 31536000,
     "totp_encryption_key": None,
     "totp_encryption_key_file": None,
     "totp_encryption_previous_keys": [],
@@ -169,6 +187,9 @@ SETTINGS_DEFAULTS: dict[str, object] = {
     "worker_pin_min_length": 4,
     "worker_pin_rate_limit_max_attempts": 10,
     "worker_pin_rate_limit_window_seconds": 300,
+    # security-07: a PIN refresh session lasts one shift (12 h), not 14 days.
+    "worker_pin_refresh_ttl_seconds": 43200,
+    "worker_roster_device_max_attempts": 120,
     "worker_roster_enabled": False,
 }
 
@@ -182,6 +203,11 @@ MIGRATION_DEFAULTS: dict[str, object] = {
     "migration_database_url_file": None,
     "migration_statement_timeout_ms": 900000,
     "migration_writes_quiesced": False,
+    # ops-01: unset means the migration grants nothing (development); a
+    # production migration refuses to run without the API and worker roles.
+    "db_api_role": None,
+    "db_worker_role": None,
+    "db_backup_role": None,
 }
 
 WORKER_DEFAULTS: dict[str, object] = {

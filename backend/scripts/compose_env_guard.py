@@ -64,18 +64,28 @@ OPTIONAL_EITHER_DELIVERY_VARS = (
 )
 
 
-def unknown_names(path: Path) -> set[str]:
-    """Return case-insensitive unknown ``GOATFARM_*`` dotenv names."""
-    values = dotenv_values(path)
+def known_names() -> set[str]:
+    """Every ``GOATFARM_*`` name the deployment env file may set.
+
+    These are the settings fields of the API, migration and worker processes,
+    plus NON_APP_ENV_VARS: the Compose-only inputs (image references, host
+    paths, edge knobs) that no application process reads. Tests hold the
+    compose files and the deployment guide's env-file template to this set.
+    """
     fields = (
         frozenset(Settings.model_fields)
         | frozenset(MigrationSettings.model_fields)
         | frozenset(ScreeningWorkerSettings.model_fields)
     )
-    known = _known_goatfarm_env_names(fields)
+    return _known_goatfarm_env_names(fields)
+
+
+def unknown_names(path: Path) -> set[str]:
+    """Return case-insensitive unknown ``GOATFARM_*`` dotenv names."""
+    values = dotenv_values(path)
     return {
         name.upper() for name in values if name is not None and name.upper().startswith("GOATFARM_")
-    } - known
+    } - known_names()
 
 
 def _present(value: str | None) -> bool:

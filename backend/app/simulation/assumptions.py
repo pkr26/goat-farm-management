@@ -8,22 +8,54 @@ Default-preset DECISION RECORD: the defaults remain the sourced stress-conservat
 case; numeric re-baselining toward a "bankable" unit was evaluated and
 REJECTED on modeling-integrity grounds. Every price/cost input is pinned to
 a cited 2025-26 Telangana source, and the engine's own break-even search
-shows what flipping the sign would take: the unit needs ≈₹457/kg live
-weight against the sourced ₹370/kg farm-gate default (+24%), while its
-10-year accounting profit is ≈ −₹89k on a ₹2.0M project — the enterprise
-operates near break-even and cannot pay a 12% capital charge. Removing the
-financing layer does not rescue it (unlevered NPV ≈ −₹8.8 lakh) and neither
-does the semi-intensive system (≈ −₹12.3 lakh unlevered: slower field
-growth outweighs the 30% grazing discount), so only unsourced price hikes
-or cost cuts would manufacture positivity — exactly the input-tuning-to-
-output that model-risk standards prohibit. The reference case therefore
-stays honest and the run's narrative surfaces the decision-relevant
+shows what flipping the sign would take (model 3.8.0 figures): the unit
+needs ≈₹462/kg live weight against the sourced ₹370/kg farm-gate default
+(+25%), while its 10-year accounting profit is ≈ −₹1.5 lakh on a ₹2.0M
+project — the enterprise operates near break-even and cannot pay a 12%
+capital charge. Removing the financing layer does not rescue it (unlevered
+NPV ≈ −₹9.4 lakh) and neither does the semi-intensive system (≈ −₹12.1 lakh
+unlevered: slower field growth outweighs the 30% grazing discount), so only
+unsourced price hikes or cost cuts would manufacture positivity — exactly the
+input-tuning-to-output that model-risk standards prohibit. The reference case
+therefore stays honest and the run's narrative surfaces the decision-relevant
 diagnostics (break-even price vs assumed market, accounting result vs
 capital charge) instead of a bare "NOT VIABLE". Do not call this shape
 "the bankable/NABARD unit"; NABARD's model projects predate the 2025-26
-cost base documented per-field below.
+cost base documented per-field below. (Model 3.6.0/3.7.0 read ≈₹454/kg,
+≈ −₹58k, ≈ −₹8.5 lakh and ≈ −₹12.1 lakh: they booked the Bakrid premium on
+9-11-month males no Qurbani buyer takes; see below.)
+
+Qurbani-age DECISION RECORD (planning-02, model 3.8.0): the Bakrid premium is
+paid only for animals a Qurbani buyer takes (sales.festival_min_age_months =
+12, the Hanafi rule; sales.festival_uplift_scope = 'males': young males of
+that age plus cull bucks), and the festival hold keeps only males who reach
+that age by the festival. Reference-unit probe (these defaults, 120 months
+from 2026-08; planning-04's hold ageing and planning-17's weights past 12
+months are in, planning-11's single ration definition is not yet):
+
+- model 3.7.0 at its 2-month hold put the premium on 9-11-month males: NPV
+  −₹8.30 lakh, 10-year meat revenue ₹68.3 lakh, extra working capital
+  ₹15.5 lakh. Under the age gate that hold carries no male to 12 and is
+  inert: NPV −₹10.42 lakh, meat revenue ₹63.4 lakh, extra working capital
+  ₹17.6 lakh. So 3.7.0 overstated meat revenue by ≈₹4.9 lakh and NPV by
+  ≈₹2.1 lakh and understated the working-capital need by ≈₹2.0 lakh;
+- under the gate, holds of 3, 4, 5, 6, 7 and 8 months give NPVs of −₹9.84,
+  −₹9.49, −₹9.16, −₹8.79, −₹8.41 and −₹8.08 lakh: at this feed costing NPV
+  keeps rising with the hold, with no interior optimum through 8 months.
+
+The 5-month default hold is therefore a husbandry choice, not the NPV
+optimum: a 9-month finisher is held 3-5 months and sold at 12-14 months, the
+researched 12-15-month Qurbani group; longer holds carry yearlings past it on
+a ration this model may under-cost. The optimizer's ±2-month radius searches
+holds of 3-7 months around it. Re-run the probe and re-confirm both values
+once planning-11 re-costs the ration (a dearer grower ration shortens the
+profitable hold); the probe re-run after planning-17 is the one above.
+The dashboard's Bakrid advice opens DEFAULT_FESTIVAL_HOLD_MONTHS before
+Bakrid, so re-confirming the hold also re-confirms how early that advice
+appears.
 """
 
+import math
 import re
 from datetime import date
 from itertools import pairwise
@@ -80,6 +112,19 @@ MAX_SEASONAL_MULTIPLIER = 10.0
 # A live weight in kg, bounded so head × kg × ₹ products stay finite.
 WeightKg = Annotated[FiniteFloat, Field(gt=0.0, le=MAX_WEIGHT_KG)]
 
+# The age (months) a goat must have completed to be valid for Qurbani under
+# the Hanafi rule most Telangana buyers follow (planning-02). The default of
+# sales.festival_min_age_months, and the age the dashboard's Bakrid advice
+# counts from (services/dashboard.py), so the two cannot drift.
+QURBANI_MIN_AGE_MONTHS = 12
+
+# The default festival hold (planning-02): the most months the projection
+# keeps a male past his finish for a festival (sales.festival_hold_months).
+# The dashboard's Bakrid advice opens this many calendar months before Bakrid
+# (services/dashboard.py), so it never asks the owner to wait more than this
+# many months from today for the festival.
+DEFAULT_FESTIVAL_HOLD_MONTHS = 5
+
 
 def _normalized_seasonality(multipliers: list[float]) -> list[float]:
     """Rescale twelve monthly multipliers so their mean is exactly 1.0.
@@ -98,25 +143,43 @@ class _Group(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
 
+# The longest horizon a run may take (MetaAssumptions.horizon_months); a
+# festival list derived for any horizon is a prefix of the chain for this one.
+_MAX_HORIZON_MONTHS = 240
+# The start month every preset has been built with since the first commit
+# (MetaAssumptions.start_year_month, unchanged in git history). A stored list
+# with no anchor key that is a prefix of this month's Bakrid chain came from a
+# preset; frozen here so a later change of the default cannot re-read old
+# documents.
+_LEGACY_PRESET_FESTIVAL_ANCHOR = "2026-08"
+
+
+def _real_year_month(value: str, field: str) -> str:
+    """A calendar month the engine can place: YYYY-MM, years 1900-2200."""
+    match = re.fullmatch(r"(\d{4})-(\d{2})", value)
+    if (
+        match is None
+        or not 1 <= int(match.group(2)) <= 12
+        or not 1900 <= int(match.group(1)) <= 2200
+    ):
+        raise ValueError(f"{field} must be a real YYYY-MM (e.g. '2026-08')")
+    return value
+
+
 class MetaAssumptions(_Group):
     """Run horizon and calendar anchoring."""
 
-    horizon_months: int = Field(default=120, ge=12, le=240)
-    # "YYYY-MM"; simulation month 1 falls in this calendar month. Used only for
-    # the seasonal (Eid) price uplift.
+    horizon_months: int = Field(default=120, ge=12, le=_MAX_HORIZON_MONTHS)
+    # "YYYY-MM"; simulation month 1 falls in this calendar month. It places
+    # both the January-indexed seasonal price curves and the Bakrid festival
+    # months (sales.festival_sale_months counts from it) on real calendar
+    # months, so moving it moves every month-indexed price.
     start_year_month: str = "2026-08"
 
     @field_validator("start_year_month")
     @classmethod
     def _valid_year_month(cls, value: str) -> str:
-        match = re.fullmatch(r"(\d{4})-(\d{2})", value)
-        if (
-            match is None
-            or not 1 <= int(match.group(2)) <= 12
-            or not 1900 <= int(match.group(1)) <= 2200
-        ):
-            raise ValueError("start_year_month must be a real YYYY-MM (e.g. '2026-08')")
-        return value
+        return _real_year_month(value, "start_year_month")
 
 
 class HerdAssumptions(_Group):
@@ -412,8 +475,12 @@ class GrowthAssumptions(_Group):
     # adult weight. 24 months for Osmanabadi goats.
     adult_weight_age_months: int = Field(default=24, ge=13, le=120)
     # Young males run heavier than female contemporaries (~10-20% in goats —
-    # ICAR growth studies). Applied to male kid/weaner/grower weights only;
-    # adult buck weight is set explicitly.
+    # ICAR growth studies). Applied to male weights up to 12 months; from
+    # there a male grows in a straight line from that heavier yearling weight
+    # (male_yearling_weight_kg, capped like every live weight at
+    # MAX_WEIGHT_KG) to the adult buck weight, which is set explicitly and may
+    # not be lighter than the male yearling
+    # (SimulationAssumptions._adult_weight_above_yearling).
     young_male_weight_premium: FiniteFloat = Field(default=0.10, ge=0.0, le=0.5)
     # Age at which surplus males are sold for meat. Must be >= 6 so males pass
     # through the grower chain (weaning at 3, grower from 6). Single-sourced
@@ -449,6 +516,51 @@ class GrowthAssumptions(_Group):
                 "(both describe age-zero live weight)"
             )
         return self
+
+
+# Float slack on the adult-buck floor below. The male yearling weight is a
+# product, and 25.6 x 1.1 is 28.160000000000004 in binary floating point: an
+# owner who types the 28.16 kg the editor names must not be refused over the
+# last digit. A milligram is far below anything a scale reads. The Simulation
+# editor's own check (simulation/page.tsx) uses the same slack.
+MALE_YEARLING_FLOOR_SLACK_KG = 1e-6
+
+
+def male_yearling_weight_kg(growth: GrowthAssumptions) -> float:
+    """A male's live weight at 12 months: the yearling weight (the heaviest
+    point of the 0-12 month curve) times (1 + young_male_weight_premium),
+    and, like every live weight, at most MAX_WEIGHT_KG.
+
+    This is also the adult buck's floor. The male curve runs from here to the
+    adult buck weight (engine.male_weight_at_age), so the adult buck may not
+    weigh less (SimulationAssumptions._adult_weight_above_yearling), and the
+    farm calibration lifts its buck to this weight when the farm's own young
+    stock outgrows it (planning-17).
+
+    The cap keeps the floor inside the buck's own WeightKg range. Every curve
+    point is at most MAX_WEIGHT_KG, but the product is not (950 kg x 1.1 =
+    1045 kg), and a floor above the buck's ceiling could never be met: the
+    farm calibration, which lifts the buck to it, answered 500 for a single
+    mis-keyed record (the weight_records CHECK admits up to 1000 kg). The cap
+    binds only above MAX_WEIGHT_KG / (1 + premium), a 909.09 kg yearling at
+    10% or 666.67 kg at 50%, never for a breed preset or a plausible farm.
+    Where it binds, engine.male_weight_at_age holds every male at the buck.
+    A caller that needs the raw product must compute it itself.
+    """
+    return min(
+        max(growth.weight_by_age_months) * (1.0 + growth.young_male_weight_premium),
+        # float(): min() with the int ceiling would hand back an int.
+        float(MAX_WEIGHT_KG),
+    )
+
+
+def male_yearling_floor_figure_kg(floor_kg: float) -> float:
+    """The adult buck's floor as a figure to type: ``floor_kg`` rounded UP to
+    the hundredth, after the float slack, so a figure a refusal names is
+    always accepted when typed (a figure rounded down, 28.1234 for a 28.12344
+    kg floor, was then refused). The Simulation editor names the same figure
+    (simulation/page.tsx)."""
+    return math.ceil(floor_kg * 100 - MALE_YEARLING_FLOOR_SLACK_KG) / 100
 
 
 class SalesAssumptions(_Group):
@@ -519,8 +631,26 @@ class SalesAssumptions(_Group):
     # Bakrid (Eid al-Adha) sacrificial demand: documented 30-60% live-price
     # premium in the weeks before the festival (Deonar/Jiyaguda mandi reports;
     # up to 75-100% on premium animals in some years). 0.35 is the
-    # conservative mid for ordinary commercial males.
+    # conservative mid for ordinary commercial males. It is paid for animals
+    # a Qurbani buyer accepts (planning-02): an animal sold in a festival month
+    # takes it only when it is at least festival_min_age_months old and within
+    # festival_uplift_scope, so younger stock sells at the month's base price.
+    # A cull buck sold in a festival month takes it on the cull price (he is
+    # an adult male); a cull doe only under the 'all' scope.
     eid_price_uplift: FiniteFloat = Field(default=0.35, ge=0.0, le=2.0)
+    # The youngest animal the Bakrid premium is paid for (planning-02). Under
+    # the Hanafi rule most Telangana buyers follow, a goat must have completed
+    # one year to be valid for Qurbani, and buyers check for two permanent
+    # incisors (a Darul Uloom Deoband fatwa: a younger goat is not lawful even
+    # if it looks healthy). Teeth are not recorded, so age stands in for them.
+    # 0 pays the premium at every age (the pre-planning-02 young-stock prices
+    # under the 'all' scope); a farm whose non-Qurbani buyers really pay a
+    # festival premium for 10-11-month males can lower it.
+    festival_min_age_months: int = Field(default=QURBANI_MIN_AGE_MONTHS, ge=0, le=24)
+    # Who the premium is paid for (planning-02): 'males' (the default) is young
+    # males at or above festival_min_age_months plus cull bucks, the Qurbani
+    # trade; 'all' adds surplus females and cull does of that age.
+    festival_uplift_scope: Literal["males", "all"] = "males"
     # Explicit 1-based simulation months are the accurate way to model a lunar
     # festival over a multi-year Gregorian forecast. ``None`` (the default) is
     # auto-filled from the embedded Bakrid calendar for meat scenarios —
@@ -529,11 +659,28 @@ class SalesAssumptions(_Group):
     # list disables the uplift; the same uplift is never applied twice in one
     # month.
     festival_sale_months: list[int] | None = Field(default=None, max_length=40)
+    # Where festival_sale_months came from (planning-01). The list counts
+    # months from meta.start_year_month, so a list worked out for one start
+    # month names the wrong calendar months under another: the preset's
+    # 2026-08 list [10, 22, ...] is May 2027, May 2028, ... but Aug 2027, Aug
+    # 2028, ... (the monsoon trough) once the Planner moves the start to
+    # 2026-11. A "YYYY-MM" here is the start month the embedded Bakrid
+    # calendar was derived for, and the validator derives the list again
+    # whenever the start month or the horizon has moved since. None means the
+    # list is the user's own (kept as written), or is empty, absent or worked
+    # out from festival_date_overrides. Callers never maintain it by hand: the
+    # validator sets it on every validation.
+    festival_months_anchor: str | None = Field(default=None, max_length=7)
     # Exact local dates override the embedded projections and legacy month
     # list. Retain supplied provenance; these dates are not independently
     # certified by the application. [] explicitly disables festival sales.
     festival_date_overrides: list[str] | None = Field(default=None, max_length=40)
     festival_date_source: str | None = Field(default=None, max_length=500)
+
+    @field_validator("festival_months_anchor")
+    @classmethod
+    def _valid_festival_anchor(cls, value: str | None) -> str | None:
+        return None if value is None else _real_year_month(value, "festival_months_anchor")
 
     @field_validator("festival_date_overrides")
     @classmethod
@@ -548,13 +695,22 @@ class SalesAssumptions(_Group):
             date.fromisoformat(raw)
         return sorted(value)
 
-    # Males whose sale age falls this many months BEFORE a festival month are
-    # held and sold in the festival month at the festival price (Telangana
-    # practice: the herd is managed so bucks finish into Bakrid). 0 sells
-    # every male the month he finishes. Only fires when festival pricing is
-    # active; held males keep growing, eating the grower ration and facing
-    # grower mortality.
-    festival_hold_months: int = Field(default=2, ge=0, le=12)
+    # Males whose sale age falls up to this many months BEFORE a festival month
+    # are held and sold in the festival month (Telangana practice: the herd is
+    # managed so bucks finish into Bakrid), but only those who will be at least
+    # festival_min_age_months old in the festival month (sale age + months to
+    # the festival >= that age, planning-02): a male too young for Qurbani
+    # sells the month he finishes instead of eating 1-2 extra months of feed
+    # for no premium. 0 sells every male the month he finishes. Fires in
+    # every festival month the list or eid_month names, even at a zero
+    # eid_price_uplift (the hold does not read the uplift); held males keep
+    # growing, eating the grower ration and facing grower mortality. 5
+    # (planning-02; it was 2, which can no longer carry a 9-month finisher to
+    # 12): a 9-month finisher is then held 3-5 months and sold at 12-14
+    # months, the researched 12-15-month Qurbani group (see the decision
+    # record above). Its default (DEFAULT_FESTIVAL_HOLD_MONTHS) is also how far
+    # ahead of Bakrid the dashboard's Bakrid advice opens.
+    festival_hold_months: int = Field(default=DEFAULT_FESTIVAL_HOLD_MONTHS, ge=0, le=12)
     # Direct selling/mandi commission on livestock revenue and per-head
     # transport/handling. Both are reported as selling cost, not netted out of
     # the observed market price, so the revenue bridge remains auditable.
@@ -985,8 +1141,12 @@ class OptimizationAssumptions(_Group):
     # +/- this many festival-hold months and +/- this many services on the
     # repeat-breeder cull cap (clamped to the schema bounds; 0 pins the axis).
     # Both are decisions a Navipet farmer actually makes — holding bucks into
-    # Bakrid and how long to persist with a repeat-breeder doe.
-    festival_hold_radius_months: int = Field(default=1, ge=0, le=6)
+    # Bakrid and how long to persist with a repeat-breeder doe. The hold
+    # radius is 2 (planning-02; it was 1), so around the default 5-month hold
+    # the search tries holds of 3-7 months: the Qurbani age gate makes a hold
+    # shorter than 12 - sale age worthless, and the shape of the gain past it
+    # depends on feed cost and weights past 12 months.
+    festival_hold_radius_months: int = Field(default=2, ge=0, le=6)
     service_cull_radius_months: int = Field(default=1, ge=0, le=6)
 
     @model_validator(mode="after")
@@ -1169,48 +1329,79 @@ class SimulationAssumptions(_Group):
                 )
         return self
 
+    def _festival_list_origin(self) -> str | None:
+        """The start month a non-empty festival list was derived for, or None
+        when it is the user's own.
+
+        A list is the embedded Bakrid calendar of start month P when its
+        months are the first k of P's chain (any horizon prunes a chain to a
+        prefix). P is the anchor the document names; a document that names
+        none (stored before planning-01, or sent by an older client) is read
+        narrowly: its own start month, else 2026-08, the only start month a
+        preset has ever shipped with (git history of MetaAssumptions). A
+        list that matches no such P is the user's own. So is any list sent
+        with an explicit null anchor, even a shortened prefix of the chain.
+        """
+        from .market import bakrid_festival_months
+
+        sales = self.sales
+        months = sales.festival_sale_months or []
+        if "festival_months_anchor" in sales.model_fields_set:
+            origins = [] if sales.festival_months_anchor is None else [sales.festival_months_anchor]
+        else:
+            origins = [self.meta.start_year_month, _LEGACY_PRESET_FESTIVAL_ANCHOR]
+        for origin in origins:
+            chain = bakrid_festival_months(origin, _MAX_HORIZON_MONTHS)
+            if (
+                len(set(months)) == len(months)
+                and len(months) <= len(chain)
+                and set(months) == set(chain[: len(months)])
+            ):
+                return origin
+        return None
+
     @model_validator(mode="after")
     def _festival_months_within_horizon(self) -> "SimulationAssumptions":
         # Lazy import: market imports this module, so a top-level import
         # would be circular.
         from .market import bakrid_festival_months
 
-        if self.sales.festival_date_overrides is not None:
-            start_year, start_month = map(int, self.meta.start_year_month.split("-"))
-            self.sales.festival_sale_months = sorted(
+        sales = self.sales
+        start = self.meta.start_year_month
+        horizon = self.meta.horizon_months
+        if sales.festival_date_overrides is not None:
+            start_year, start_month = map(int, start.split("-"))
+            sales.festival_sale_months = sorted(
                 {
                     (override.year - start_year) * 12 + override.month - start_month + 1
-                    for override in map(date.fromisoformat, self.sales.festival_date_overrides)
+                    for override in map(date.fromisoformat, sales.festival_date_overrides)
                     if 1
                     <= (override.year - start_year) * 12 + override.month - start_month + 1
-                    <= self.meta.horizon_months
+                    <= horizon
                 }
             )
-        elif self.sales.festival_sale_months is None:
-            # Every scenario is a meat scenario now, so the Bakrid calendar auto-fills for the run's
-            # own horizon — but only when that horizon actually contains a Bakrid month. An empty
-            # calendar stays None instead of materializing []: a frozen [] would be
-            # indistinguishable from the user's explicit "no festival months", and the re-anchor
-            # rule below deliberately respects that choice. Staying None keeps the auto-fill live,
-            # so extending the horizon past the lunar gap re-derives the festivals instead of
-            # carrying a silent nothing into the decade.
-            derived = bakrid_festival_months(self.meta.start_year_month, self.meta.horizon_months)
-            if derived:
-                self.sales.festival_sale_months = derived
+            sales.festival_months_anchor = None
+        elif sales.festival_sale_months is None or (
+            sales.festival_sale_months and self._festival_list_origin() is not None
+        ):
+            # The embedded Bakrid calendar, worked out for THIS start month and horizon: a None
+            # list (auto-fill), or a list derived for any start month (see _festival_list_origin).
+            # Every path that moves the start month (the Planner, the editor, a plan's anchor
+            # PATCH, calibration) re-validates, so none of them has to remember to re-anchor, and
+            # extending a shortened horizon restores the pruned months.
+            # An empty calendar stays None instead of materializing []: a frozen [] would be
+            # indistinguishable from the user's explicit "no festival months". Staying None keeps
+            # the auto-fill live, so extending the horizon past the lunar gap re-derives the
+            # festivals instead of carrying a silent nothing into the decade.
+            derived = bakrid_festival_months(start, horizon)
+            sales.festival_sale_months = derived or None
+            sales.festival_months_anchor = start if derived else None
         else:
-            # Re-anchor a truncated auto-derived calendar. Shrinking the horizon prunes the list in
-            # place; auto-fill only ran when the value was None, so extending the horizon back never
-            # restored the pruned months — a decade plan permanently kept 2 of its 10 Bakrid months.
-            # A list that is exactly the Bakrid calendar truncated to some shorter horizon (its
-            # months are the first k of the current chain) was auto-derived; re-derive it for the
-            # current horizon. An explicitly EMPTY list is the user's "no festival months" and is
-            # left untouched. A genuinely customized list (not a prefix of the chain) is likewise
-            # left untouched.
-            months = self.sales.festival_sale_months
-            full = bakrid_festival_months(self.meta.start_year_month, self.meta.horizon_months)
-            if months and set(months) == set(full[: len(months)]) and len(months) != len(full):
-                self.sales.festival_sale_months = full
-        months = self.sales.festival_sale_months or []
+            # The user's own list, kept exactly as written, or the explicit [] ("no festival
+            # months"). Its numbers count from this start month; moving the start month shifts
+            # them (api.planner._assumptions_json_at_anchor, the simulation editor).
+            sales.festival_months_anchor = None
+        months = sales.festival_sale_months or []
         if len(set(months)) != len(months):
             raise ValueError("sales.festival_sale_months must not contain duplicates")
         for month in months:
@@ -1272,6 +1463,15 @@ class SimulationAssumptions(_Group):
         # DECREASING curve past age 12 (a 20.5 kg yearling shrinking toward a
         # lighter adult) — no crash, but every feed/sale/insurance figure for
         # that class becomes nonsensical.
+        # A male's line starts from the MALE yearling weight (the yearling
+        # weight plus the young-male premium; engine.male_weight_at_age), so
+        # the adult buck must clear that heavier floor (planning-17): a buck
+        # lighter than his own yearling made 13-23 month males heavier than a
+        # mature buck. The floor carries a milligram of float slack, and it is
+        # capped at MAX_WEIGHT_KG (male_yearling_weight_kg) so that a buck
+        # within his own ceiling can always meet it. The refusal names the
+        # floor rounded up to the hundredth, a figure that is accepted when
+        # typed.
         table = self.growth.weight_by_age_months
         if len(table) > 12:
             yearling = max(table[:13])
@@ -1280,9 +1480,13 @@ class SimulationAssumptions(_Group):
                     f"growth.adult_weight_doe_kg ({self.growth.adult_weight_doe_kg}) "
                     f"must be >= the max weight in weight_by_age_months[0..12] ({yearling})"
                 )
-            if self.growth.adult_weight_buck_kg < yearling:
+            male_yearling = male_yearling_weight_kg(self.growth)
+            if self.growth.adult_weight_buck_kg < male_yearling - MALE_YEARLING_FLOOR_SLACK_KG:
                 raise ValueError(
                     f"growth.adult_weight_buck_kg ({self.growth.adult_weight_buck_kg}) "
-                    f"must be >= the max weight in weight_by_age_months[0..12] ({yearling})"
+                    "must be >= the young-male yearling weight "
+                    f"({male_yearling_floor_figure_kg(male_yearling):g}): the max weight in "
+                    "weight_by_age_months[0..12] x (1 + growth.young_male_weight_premium), "
+                    f"at most {MAX_WEIGHT_KG} kg"
                 )
         return self

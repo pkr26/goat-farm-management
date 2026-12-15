@@ -343,7 +343,9 @@ describe("SimulationPage stored payload validation", () => {
     });
   }
 
-  const RANGE_ERROR = "Festival sale months must be whole numbers between 1 and 60.";
+  // planning-01: the user's own months are checked for whole months from 1
+  // only; the horizon is no ceiling (fe-simulation-planner-5).
+  const RANGE_ERROR = "Festival sale months must be whole numbers of 1 or more.";
   const DUPLICATE_ERROR = "Festival sale months must not contain duplicates.";
 
   it("accepts stored festival months that sit inside the horizon", async () => {
@@ -354,11 +356,16 @@ describe("SimulationPage stored payload validation", () => {
     expect(screen.getByRole("button", { name: "Run simulation" })).toBeEnabled();
   });
 
-  it("blocks a run on a stored festival month past the horizon", async () => {
+  it("keeps a stored festival month past the horizon, noting it is left out of the run", async () => {
+    // planning-01 / fe-simulation-planner-5: the server prunes a month past
+    // the horizon instead of refusing it, so the editor no longer blocks Run.
     await renderFestivalMonths([90]);
 
-    expect(screen.getByText(RANGE_ERROR)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Run simulation" })).toBeDisabled();
+    expect(screen.queryByText(RANGE_ERROR)).not.toBeInTheDocument();
+    expect(screen.getByTestId("festival-months-past-horizon")).toHaveTextContent(
+      "Months past the horizon are left out of this run: 90.",
+    );
+    expect(screen.getByRole("button", { name: "Run simulation" })).toBeEnabled();
   });
 
   it("blocks a run on a stored festival month before month one", async () => {
@@ -667,7 +674,11 @@ describe("SimulationPage horizon-bounded array drafts", () => {
     expect(captured.body?.assumptions.sales?.festival_sale_months).toEqual([12, 24]);
   });
 
-  it("keeps a recovered festival draft through a second horizon change", async () => {
+  it("keeps a festival month past the horizon through horizon changes", async () => {
+    // planning-01 / fe-simulation-planner-5: the festival list has no
+    // horizon ceiling any more, so month 90 commits at once at 60 months
+    // (noted as left out of that run) and is never re-committed or dropped
+    // when the horizon grows past it.
     const captured: { body: RunBody | null } = { body: null };
     const user = userEvent.setup();
     await renderLoaded({
@@ -680,15 +691,16 @@ describe("SimulationPage horizon-bounded array drafts", () => {
     await user.click(screen.getByText("Sales"));
     const festivals = screen.getByLabelText(/Festival Sale Months/);
     await user.type(festivals, "90");
-    expect(screen.getByText("Every entry must be at most 60.")).toBeInTheDocument();
+    expect(screen.queryByText("Every entry must be at most 60.")).not.toBeInTheDocument();
+    expect(screen.getByTestId("festival-months-past-horizon")).toHaveTextContent(
+      "Months past the horizon are left out of this run: 90.",
+    );
 
     await user.click(screen.getByRole("button", { name: "10 yr" }));
     await waitFor(() =>
-      expect(screen.queryByText("Every entry must be at most 60.")).not.toBeInTheDocument(),
+      expect(screen.queryByTestId("festival-months-past-horizon")).not.toBeInTheDocument(),
     );
 
-    // The recovery commit fires once. A later bound change re-derives an
-    // already-valid draft and must leave the committed months alone.
     await user.click(screen.getByRole("button", { name: "15 yr" }));
     expect(screen.getByLabelText(/Festival Sale Months/)).toHaveValue("90");
     expect(screen.getByRole("button", { name: "Run simulation" })).toBeEnabled();
@@ -722,9 +734,11 @@ describe("SimulationPage herd event identity", () => {
 
     await user.click(screen.getByRole("button", { name: "Run simulation" }));
     expect((await screen.findAllByText("₹2,34,567"))[0]).toBeInTheDocument();
+    // New rows carry age_months: null, the server's own shape for "no
+    // arrival age" (planning-15), so its echo matches what was sent.
     expect(captured.body?.assumptions.events).toEqual([
-      { month: 12, kind: "purchase", animal_class: "doe", count: 10, price_per_head: null },
-      { month: 30, kind: "sale", animal_class: "doe", count: 10, price_per_head: null },
+      { month: 12, kind: "purchase", animal_class: "doe", count: 10, price_per_head: null, age_months: null },
+      { month: 30, kind: "sale", animal_class: "doe", count: 10, price_per_head: null, age_months: null },
     ]);
   });
 

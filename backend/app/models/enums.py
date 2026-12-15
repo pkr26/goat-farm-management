@@ -277,13 +277,20 @@ class TaskCategory(str, enum.Enum):
 
 
 class ScreeningImageStatus(str, enum.Enum):
-    """Lifecycle of one ingested photo.
+    """Lifecycle of one uploaded photo.
 
-    PENDING rows are claimed by the next worker cycle; terminal states are
-    HEALTHY (gate found nothing — the cascade stops there), FLAGGED (gate saw
-    something worth a human look), SKIPPED (never screened: duplicate bytes or
-    an unknown farm in the key) and ERROR (download/model failure — retried
-    on the next cycle while the row stays PENDING-free, see pipeline).
+    PENDING waits for the worker: a direct upload until its bytes land
+    (re-probed every five minutes while its form is live), or a photo already
+    stored and sanitised while its farm's daily call budget is spent, until
+    the farm's next local midnight. PROCESSING: a worker has claimed it.
+
+    The results are HEALTHY (the gate found nothing; the cascade stops
+    there), UNASSESSABLE (the photo cannot be assessed) and FLAGGED (something
+    worth a human look). SKIPPED is never a result: the photo was not
+    screened. It is a duplicate of a copy that was, is being or will be
+    screened, a superseded copy, an upload that never arrived or was removed,
+    or rejected bytes. ERROR is retried hourly while attempts remain; a budget
+    stop part-way keeps its evidence. See the screening pipeline.
     """
 
     PENDING = "PENDING"

@@ -22,6 +22,7 @@ from app.schemas.common import MAX_INT32_ID
 from app.security import (
     RefreshClaims,
     decode_refresh_claims,
+    generate_totp_secret_b32,
     verify_password_async,
     verify_totp_code,
 )
@@ -383,6 +384,13 @@ async def test_confirmation_revalidates_a_reenrolled_secret_after_real_hash_work
     client: httpx.AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """security-05 re-baseline. A public re-enrollment can no longer land while
+    a confirm mints: the confirm holds the account's password-work reservation
+    through its hashing, so the enrollment is the retryable busy 429 and changes
+    nothing (it used to replace the secret mid-mint). The final lock's
+    revalidation stays the last line against any secret that does change in
+    that window, so the replacement is then written directly, as no public
+    route can, and the confirm must still refuse it."""
     email = "reenroll-confirm-contract@farm.in"
     headers = await register(client, email)
     first = await client.post(
@@ -406,12 +414,22 @@ async def test_confirmation_revalidates_a_reenrolled_secret_after_real_hash_work
     )
     try:
         await asyncio.wait_for(prepared.wait(), 20)
+        enrolled = await _factor(email)
         replacement = await client.post(
             "/api/auth/totp/enroll", headers=headers, json={"current_password": OWNER_PW}
         )
-        assert replacement.status_code == 200, replacement.text
-        assert replacement.json()["secret"] != first.json()["secret"]
+        assert replacement.status_code == 429, replacement.text
+        assert replacement.json()["detail"].startswith("Password service is busy")
+        assert await _factor(email) == enrolled
+        async with get_sessionmaker()() as db:
+            await db.execute(
+                update(User)
+                .where(User.email == email)
+                .values(totp_secret_enc=security.encrypt_totp_secret(generate_totp_secret_b32()))
+            )
+            await db.commit()
         before = await _factor(email)
+        assert before[1] != enrolled[1]
     finally:
         release.set()
         response = await asyncio.wait_for(confirmation, 20)
@@ -471,21 +489,31 @@ async def test_old_mfa_challenge_cannot_follow_a_changed_account_or_factor(
 ) -> None:
     email = "changed-challenge-contract@farm.in"
     headers = await register(client, email)
-    secret, _ = await _enroll_and_activate(client, headers)
+    secret, recovery_codes = await _enroll_and_activate(client, headers)
     login = await client.post("/api/auth/login", json={"email": email, "password": OWNER_PW})
     assert login.status_code == 200, login.text
     challenge = login.json()["mfa_token"]
     code, _ = _current_code(secret, drift=1)
+    # security-04: password change and deletion on a two-factor account prove
+    # the factor. A recovery code does, leaving the authenticator step the
+    # challenge below presents unspent.
     if change == "password":
         changed = await client.post(
             "/api/auth/change-password",
             headers=headers,
-            json={"current_password": OWNER_PW, "new_password": "changed-password123"},
+            json={
+                "current_password": OWNER_PW,
+                "new_password": "changed-password123",
+                "code": recovery_codes[0],
+            },
         )
         assert changed.status_code == 200, changed.text
     elif change == "delete":
         changed = await client.request(
-            "DELETE", "/api/auth/account", headers=headers, json={"current_password": OWNER_PW}
+            "DELETE",
+            "/api/auth/account",
+            headers=headers,
+            json={"current_password": OWNER_PW, "code": recovery_codes[0]},
         )
         assert changed.status_code == 204, changed.text
     else:
@@ -953,9 +981,12 @@ async def test_backward_clock_rotation_cannot_replay_a_successor_at_its_exact_ex
     assert await _family_revoked(successor)
 
 
-async def test_transferred_owner_can_rotate_a_retained_pin_but_cannot_sign_in_with_it(
+async def test_transferred_owner_cannot_set_a_pin_on_the_retained_membership(
     client: httpx.AsyncClient,
 ) -> None:
+    """security-01 re-baseline: the successor's retained membership once took a
+    self-set PIN (signing the new owner out everywhere) that PIN sign-in then
+    refused. The PIN is now refused at the reset, and nothing is revoked."""
     owner = await owner_with_farm(client, "owner-pin-transfer@farm.in")
     worker = await _password_worker(client, owner, "owner-pin-successor@farm.in")
     await login_and_rotate(client, "owner-pin-successor@farm.in", "workerpass123")
@@ -974,20 +1005,18 @@ async def test_transferred_owner_can_rotate_a_retained_pin_but_cannot_sign_in_wi
         "Authorization": f"Bearer {password_login.json()['access_token']}",
         "X-Farm-Id": owner["X-Farm-Id"],
     }
-    reset = await client.post(
+    password_cookie = _cookie(client)
+    refused = await client.post(
         f"/api/team/workers/{worker['id']}/reset-pin", headers=successor, json={"pin": "4321"}
     )
-    assert reset.status_code == 200, reset.text
-    # PIN reset revokes the old password family, so reauthenticate through
-    # the supported owner/password path before demonstrating the refusal.
-    password_login = await client.post(
-        "/api/auth/login",
-        json={"email": "owner-pin-successor@farm.in", "password": "workerpass123!r1"},
-    )
-    assert password_login.status_code == 200, password_login.text
-    successor["Authorization"] = f"Bearer {password_login.json()['access_token']}"
-    password_cookie = _cookie(client)
+    assert refused.status_code == 400, refused.text
+    assert refused.json()["detail"] == "Farm owners cannot sign in with a tablet PIN."
+    async with get_sessionmaker()() as db:
+        retained = await db.get(FarmMembership, worker["id"])
+        assert retained is not None and retained.pin_hash is None
     denied = await _worker_login(client, int(owner["X-Farm-Id"]), worker["id"], "4321")
     assert denied.status_code == 401, denied.text
     assert _cookie(client) == password_cookie
+    # The refused reset revoked nothing: the new owner's session still works.
     assert (await client.get("/api/team", headers=successor)).status_code == 200
+    assert (await client.post("/api/auth/refresh")).status_code == 200

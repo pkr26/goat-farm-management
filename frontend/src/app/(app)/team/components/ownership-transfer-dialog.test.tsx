@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { setCurrentFarmId } from "@/lib/api-client";
 import { LANGUAGE_STORAGE_KEY, LanguageProvider, translate } from "@/lib/i18n";
-import { ALL_PERMISSIONS, permissionsHandler, server, TEST_FARMS } from "@/test/msw-server";
+import { ALL_PERMISSIONS, permissionsHandler, server, TEST_ACCESS_TOKEN, TEST_FARMS, TEST_USER } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
 import TeamPage from "../page";
 
@@ -138,5 +138,73 @@ describe("Owner transfer journey", () => {
     await act(async () => { release(); });
     await waitFor(() => expect(within(dialog).getByLabelText("Your current password")).toBeEnabled());
     expect(replace).not.toHaveBeenCalled(); expect(success).not.toHaveBeenCalled();
+  });
+});
+
+/** security-04 (be-auth-api-2): with two-factor on, the owner also gives the
+ * authenticator (or a recovery) code; a phished password alone cannot move the
+ * farm. */
+describe("Owner transfer second factor", () => {
+  const STEP_UP_REQUIRED = "Enter the code from your authenticator app.";
+
+  function signedInWithTwoFactor() {
+    server.use(http.post("/api/auth/refresh", () => HttpResponse.json({ access_token: TEST_ACCESS_TOKEN, user: { ...TEST_USER, totp_state: "ACTIVE" } })));
+  }
+
+  it("asks for the authenticator code and sends it with the transfer", async () => {
+    signedInWithTwoFactor();
+    let body: unknown;
+    server.use(http.post("/api/auth/farms/:farmId/transfer-ownership", async ({ request }) => { body = await request.json(); return HttpResponse.json(TEST_FARMS[0]); }));
+    const { user, dialog } = await prepare();
+    await confirm(user, dialog);
+    const submit = within(dialog).getByRole("button", { name: "Transfer ownership" });
+    expect(submit).toBeDisabled();
+    const code = within(dialog).getByLabelText("Your authenticator code");
+    expect(code).toHaveAttribute("autocomplete", "one-time-code");
+    await user.type(code, "12345");
+    await user.click(submit);
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("That code is not valid right now.");
+    expect(body).toBeUndefined();
+    await user.type(code, "6");
+    await user.click(submit);
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/farm-select"));
+    expect(body).toEqual({ membership_id: 5, current_password: "owner-current-secret", code: "123456" });
+  });
+
+  it("shows no code field and sends no code when two-factor is off", async () => {
+    const { dialog } = await prepare();
+    expect(within(dialog).queryByLabelText("Your authenticator code")).toBeNull();
+  });
+
+  it("shows the code field when the server asks for it, then sends the code", async () => {
+    const bodies: unknown[] = [];
+    server.use(http.post("/api/auth/farms/:farmId/transfer-ownership", async ({ request }) => {
+      const sent = await request.json();
+      bodies.push(sent);
+      if (bodies.length === 1) return HttpResponse.json({ detail: STEP_UP_REQUIRED, reason: "SECOND_FACTOR_REQUIRED" }, { status: 400 });
+      return HttpResponse.json(TEST_FARMS[0]);
+    }));
+    const { user, dialog } = await prepare();
+    await confirm(user, dialog);
+    await user.click(within(dialog).getByRole("button", { name: "Transfer ownership" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(STEP_UP_REQUIRED);
+    await user.type(within(dialog).getByLabelText("Your authenticator code"), "ABCDE-FGHJK");
+    await user.click(within(dialog).getByRole("button", { name: "Transfer ownership" }));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/farm-select"));
+    expect(bodies).toEqual([
+      { membership_id: 5, current_password: "owner-current-secret" },
+      { membership_id: 5, current_password: "owner-current-secret", code: "ABCDE-FGHJK" },
+    ]);
+  });
+
+  it("shows the Telugu code label", async () => {
+    signedInWithTwoFactor();
+    localStorage.setItem(LANGUAGE_STORAGE_KEY, "te");
+    renderWithProviders(<LanguageProvider><TeamPage /></LanguageProvider>);
+    await screen.findAllByText(successor.email);
+    await userEvent.setup().click(screen.getByRole("button", { name: translate("te", "team.transfer.action") }));
+    const dialog = screen.getByRole("dialog", { name: translate("te", "team.transfer.title") });
+    expect(within(dialog).getByLabelText(translate("te", "team.transfer.codeLabel"))).toBeInTheDocument();
+    expect(within(dialog).getByText(translate("te", "login.totpRecoveryHint"))).toBeInTheDocument();
   });
 });

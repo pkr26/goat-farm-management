@@ -1,9 +1,18 @@
-"""Bakrid hold advisory on the dashboard (services/dashboard.bakrid_hold_advisory).
+"""Bakrid advisory on the dashboard (services/dashboard.bakrid_hold_advisory).
 
-A male whose projected market finish (DOB + 9 months, the meat-sale window's
-upper age) lands inside the two months before the next Bakrid is worth
-holding for the festival premium; the dashboard surfaces the structured
-``{"key": "bakrid_hold", "args": {"count", "festival_date"}}`` advisory.
+Since planning-02 the advice follows the Qurbani age: a male who will be at
+least 12 months (and under 24) on the next Bakrid is worth selling to a
+Qurbani buyer in the 1-3 weeks before it (``bakrid_hold``), and one who
+finishes (9 months) by then but will still be under 12 is too young for the
+premium and is sold when ready (``too_young_count``, or ``bakrid_too_young``
+when only such males finish). It used to count the males whose 9-month
+finish fell in the two months before Bakrid and say 'hold for the festival
+price', though on the day they were only 9-11 months old.
+test_planning_02_bakrid_advisory.py holds the edge cases.
+
+The advice is given only in the 5 months before Bakrid
+(test_planning_02_advice_window.py); this file's frozen dates (2026-03-01,
+and 2034-01-15 for the month-end edges) are inside that window.
 """
 
 from datetime import date, timedelta
@@ -85,17 +94,21 @@ def test_next_bakrid_date_walks_the_calendar() -> None:
     assert next_bakrid_date(date(2050, 8, 28)) is None  # beyond the calendar: no next date
 
 
-async def test_bakrid_hold_advisory_counts_finishing_males(
+async def test_bakrid_hold_advisory_counts_qurbani_age_and_too_young_males(
     client: httpx.AsyncClient, frozen_business_date: date
 ) -> None:
     headers = await owner_with_farm(client)
-    # Window: finish (DOB + 9 mo) inside [2026-03-28, 2026-05-28].
-    await make_animal(client, headers, "BK-A", sex="M", date_of_birth="2025-07-15")  # → 04-15 ✓
-    await make_animal(client, headers, "BK-B", sex="M", date_of_birth="2024-01-01")  # already past
-    await make_animal(client, headers, "BK-C", sex="M", date_of_birth="2025-08-01")  # → 05-01 ✓
-    await make_animal(client, headers, "BK-D", sex="M", date_of_birth="2025-09-01")  # → 06-01 ✗
-    await make_animal(client, headers, "BK-DOE", sex="F", date_of_birth="2025-07-15")  # not male
-    sold = await make_animal(client, headers, "BK-SOLD", sex="M", date_of_birth="2025-07-15")
+    # On Bakrid (2026-05-28): of Qurbani age when born 2024-05-29..2025-05-28,
+    # finished but too young when born 2025-05-29..2025-08-28.
+    await make_animal(client, headers, "BK-Q", sex="M", date_of_birth="2025-04-01")  # 13.9 mo ✓
+    await make_animal(client, headers, "BK-A", sex="M", date_of_birth="2025-07-15")  # 10.4: young
+    await make_animal(client, headers, "BK-B", sex="M", date_of_birth="2024-01-01")  # 28: adult ✗
+    await make_animal(client, headers, "BK-C", sex="M", date_of_birth="2025-08-01")  # 9.9: young
+    await make_animal(
+        client, headers, "BK-D", sex="M", date_of_birth="2025-09-01"
+    )  # 8.9: no finish
+    await make_animal(client, headers, "BK-DOE", sex="F", date_of_birth="2025-04-01")  # not male
+    sold = await make_animal(client, headers, "BK-SOLD", sex="M", date_of_birth="2025-04-01")
     await change_status(client, headers, sold["id"], "SOLD", sale_price=8000.0)
 
     dashboard = await client.get("/api/dashboard", headers=headers)
@@ -103,7 +116,12 @@ async def test_bakrid_hold_advisory_counts_finishing_males(
     advisory = dashboard.json()["advisory"]
     assert advisory is not None
     assert advisory["key"] == "bakrid_hold"
-    assert advisory["args"] == {"count": 2, "festival_date": NEXT_BAKRID}
+    assert advisory["args"] == {
+        "count": 1,
+        "festival_date": NEXT_BAKRID,
+        "min_age_months": 12,
+        "too_young_count": 2,
+    }
 
 
 async def test_bakrid_hold_advisory_absent_without_qualifying_males(
@@ -150,21 +168,18 @@ async def test_bakrid_hold_advisory_follows_the_animals_view_gate(
     assert dashboard.json()["advisory"] is None
 
 
-async def test_bakrid_window_clamps_month_arithmetic_on_the_finish_edge(
+async def test_bakrid_age_edges_are_calendar_dates_at_a_month_end_festival(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """2026-10-01 audit, 03-5: the window-start edge clamps month arithmetic
-    to month end (utils.add_months), but the finish edge used PostgreSQL
-    interval month-addition, which overflows the day FORWARD (2033-05-31 +
-    9 months → 2034-03-03 instead of the clamped 2034-02-28). A month-end
-    born male whose clamped finish lands exactly on the festival day was
-    dropped from the advisory by the unclamped twin.
-
-    Verification note (2026-10-02): PostgreSQL 16's timestamp + interval
-    already clamps month overflow natively, so this pin CANNOT fail there —
-    it guards the behavior on older/other engines where interval addition
-    still overflows, and locks the explicit clamp as the contract
-    independent of engine behavior."""
+    """2026-10-01 audit, 03-5: PostgreSQL interval month-addition overflows
+    the day FORWARD (2033-05-31 + 9 months → 2034-03-03) where utils.add_months
+    clamps to the month's end. Since planning-02 every edge is worked out in
+    Python, back from the festival day with add_months, and compared with the
+    date of birth: no interval arithmetic remains to drift. The edges are
+    completed months, as ``_age_months`` counts them, so at a month-end
+    festival (2034-02-28) a male born 2033-02-28 is 12 (of Qurbani age), one
+    born 2033-05-28 is 9 (finished, too young), and one born 2033-05-31 has
+    not completed 9 months (no advice)."""
     from app.db import get_sessionmaker
     from app.models import Animal, Farm
     from app.services.dashboard import bakrid_hold_advisory
@@ -183,27 +198,35 @@ async def test_bakrid_window_clamps_month_arithmetic_on_the_finish_edge(
     async with get_sessionmaker()() as db:
         farm = await db.get(Farm, farm_id)
         assert farm is not None
-        # Direct row: the animals API's real-clock future-date guard would
-        # refuse a 2033 birth date; the advisory math is what is under test.
-        db.add(
-            Animal(
-                farm_id=farm_id,
-                tag_number="BK-CLAMP",
-                sex="M",
-                status="ACTIVE",
-                source="PURCHASED",
-                current_bucket="MALE_KIDS",
-                date_of_birth=date(2033, 5, 31),
+        # Direct rows: the animals API's real-clock future-date guard would
+        # refuse 2033 birth dates; the advisory math is what is under test.
+        for tag, born in (
+            ("BK-YEAR", date(2033, 2, 28)),
+            ("BK-NINE", date(2033, 5, 28)),
+            ("BK-MONTH-END", date(2033, 5, 31)),
+        ):
+            db.add(
+                Animal(
+                    farm_id=farm_id,
+                    tag_number=tag,
+                    sex="M",
+                    status="ACTIVE",
+                    source="PURCHASED",
+                    current_bucket="MALE_KIDS",
+                    date_of_birth=born,
+                )
             )
-        )
         await db.commit()
         advisory = await bakrid_hold_advisory(db, farm)
 
-    # Window [2033-12-28, 2034-02-28]: clamped finish 2034-02-28 is inside;
-    # the unclamped make_interval twin computed 2034-03-03 and dropped him.
     assert advisory == {
         "key": "bakrid_hold",
-        "args": {"count": 1, "festival_date": "2034-02-28"},
+        "args": {
+            "count": 1,
+            "festival_date": "2034-02-28",
+            "min_age_months": 12,
+            "too_young_count": 1,
+        },
     }
 
 

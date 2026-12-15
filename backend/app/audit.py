@@ -35,6 +35,7 @@ type TransientSecuritySignal = Literal[
     "auth.worker_pin.login_failed",
     "auth.totp.challenge_failed",
     "auth.totp.disable_failed",
+    "auth.totp.step_up_failed",
     "auth.totp.secret_unavailable",
     "rbac.denied",
 ]
@@ -46,6 +47,9 @@ _TRANSIENT_SIGNAL_SUMMARIES: dict[TransientSecuritySignal, str] = {
     "auth.worker_pin.login_failed": "wrong or unknown worker PIN attempts",
     "auth.totp.challenge_failed": "TOTP challenge authentication failures",
     "auth.totp.disable_failed": "wrong TOTP codes on disable attempts",
+    "auth.totp.step_up_failed": (
+        "wrong TOTP or recovery codes on password change, account deletion or ownership transfer"
+    ),
     "auth.totp.secret_unavailable": "stored TOTP secrets could not be authenticated",
     "rbac.denied": "authenticated requests missing a required permission",
 }

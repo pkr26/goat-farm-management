@@ -13,7 +13,17 @@ import { ApiError } from "@/lib/api-client";
 
 import { fetchSharedPermissions } from "./permission-envelope";
 
-const PAYLOAD: PermissionsOut = { is_owner: true, permissions: ["animals.view"] };
+const PAYLOAD: PermissionsOut = {
+  is_owner: true,
+  permissions: ["animals.view"],
+  capabilities: {
+    screening: false,
+    sms: false,
+    worker_roster: false,
+    worker_pin_min_length: 12,
+    worker_pin_max_length: 12,
+  },
+};
 
 /** Captures the options handed to fetchQuery and settles `envelope`. */
 function stubClient(envelope: { data: unknown; status: number }): {

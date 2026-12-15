@@ -46,7 +46,22 @@ class MonthlyRow(BaseModel):
     deaths: float  # head
     sales_head: float  # meat sales (surplus males + surplus females)
     sales_revenue: float  # ₹
-    meat_price_per_kg: float  # realized gross market price before selling costs
+    # Realized gross market price before selling costs; in a festival month it
+    # carries the Bakrid uplift, which only the animals it applies to are paid
+    # (see festival_sales_head and base_meat_price_per_kg).
+    meat_price_per_kg: float
+    # planning-02: the month's price without the Bakrid uplift, what an
+    # animal sold in a festival month gets when the uplift does not apply to
+    # it (under sales.festival_min_age_months, or outside
+    # sales.festival_uplift_scope). Equal to meat_price_per_kg outside
+    # festival months. None only on a row built without it (never by the
+    # engine).
+    base_meat_price_per_kg: float | None = None
+    # planning-02: head sold this month that qualify for the festival price
+    # (old enough and within the scope: held and finishing males, surplus
+    # females under 'all', ordered sales, and culls within the scope); 0
+    # outside festival months.
+    festival_sales_head: float = 0.0
     culls_head: float
     cull_revenue: float  # ₹
     milk_revenue: float  # ₹

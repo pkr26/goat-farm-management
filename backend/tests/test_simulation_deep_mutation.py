@@ -37,7 +37,6 @@ from app.simulation.engine import (
     weight_at_age,
 )
 from app.simulation.explain import (
-    _active_festival_months,
     _female_counted,
     _festival_paragraph,
     _inr,
@@ -55,6 +54,9 @@ from app.simulation.finance import (
     _sign_variations,
     irr,
     irr_roots,
+)
+from app.simulation.market import (
+    active_festival_months as _active_festival_months,
 )
 from app.simulation.market import bakrid_festival_months, meat_price_for_month
 from app.simulation.montecarlo import (
@@ -556,6 +558,8 @@ def test_outstanding_at_horizon_boundary() -> None:
 
 
 def test_active_festival_months_three_sources() -> None:
+    # planning-01 moved the helper from explain.py to market.py (the planner's
+    # festival_year_months reads the same rule); the behaviour is unchanged.
     a = SimulationAssumptions()
     # Explicit lunar-calendar months win outright.
     a.sales.festival_sale_months = [3, 7]
@@ -584,18 +588,29 @@ def test_festival_paragraph_both_branches() -> None:
     text = _festival_paragraph(a, empty)  # type: ignore[arg-type]
     assert len(text) == 1
     assert "+35% on the base rate" in text[0]
-    assert "applies in months 4" in text[0]
-    assert "sells no animals in those months" in text[0]
+    # planning-01: the month is named by its calendar month (month 4 of a
+    # 2026-08 start is Nov 2026), with the simulation-month number beside it.
+    assert "applies in Nov 2026 (month 4)" in text[0]
+    # planning-02: the paragraph names who the price applies to.
+    assert "to males at least 12 months old, but no such animal sells" in text[0]
     sold = SimpleNamespace(
         months=[
-            SimpleNamespace(month=4, sales_head=2.5),
-            SimpleNamespace(month=5, sales_head=9.0),
+            SimpleNamespace(month=4, sales_head=4.0, festival_sales_head=2.5),
+            SimpleNamespace(month=5, sales_head=9.0, festival_sales_head=9.0),
         ]
     )
     text = _festival_paragraph(a, sold)  # type: ignore[arg-type]
-    assert "2 head sell inside them" in text[0]
-    # Only festival-month sales count toward the head.
+    assert "2 such head sell inside them" in text[0]
+    # Only festival-month head sold at the festival price count: not month
+    # 5's, and not month 4's 1.5 too-young head.
     assert "9" not in text[0].split("head")[0]
+    assert "4 such head" not in text[0]
+    # Head sold in the festival month but none of them at the festival price.
+    young = SimpleNamespace(
+        months=[SimpleNamespace(month=4, sales_head=6.0, festival_sales_head=0.0)]
+    )
+    text = _festival_paragraph(a, young)  # type: ignore[arg-type]
+    assert "but no such animal sells in those months" in text[0]
 
 
 def test_metric_explanations_irr_and_mirr_undefined() -> None:

@@ -98,13 +98,15 @@ def test_default_optimizer_work_reservation_matches_the_published_starting_budge
     [
         ("doe_scale_steps", {9, 12, 15}),
         ("sale_age_radius_months", {10, 11, 12, 13, 14}),
-        ("festival_hold_radius_months", {5, 6, 7}),
+        # The default hold radius is 2 since planning-02 (holds of 3-7 months
+        # around the default 5): hold 6 explores 4-8.
+        ("festival_hold_radius_months", {4, 5, 6, 7, 8}),
         ("service_cull_radius_months", {5, 6, 7}),
     ],
     ids=[
         "small-middle-large-herd",
         "two-sale-months-either-side",
-        "adjacent-festival-decisions",
+        "two-festival-months-either-side",
         "adjacent-service-decisions",
     ],
 )

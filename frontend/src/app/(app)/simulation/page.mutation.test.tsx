@@ -250,11 +250,14 @@ describe("SimulationPage mutation hardening: field-help facts", () => {
     expect(dialogFacts()["Current value"]).toBe("13 values");
     await user.keyboard("{Escape}");
 
+    // planning-01 / fe-simulation-planner-5: the festival months carry no
+    // horizon ceiling any more (a month past the horizon is left out of the
+    // run, not refused), so the rule lists no "at most 60".
     await user.click(
       screen.getByRole("button", { name: /Explain Festival Sale Months\?/ }),
     );
     expect(dialogFacts()["Allowed values"]).toBe(
-      "at least 1, at most 60, at most 40 values, whole numbers only",
+      "at least 1, at most 40 values, whole numbers only",
     );
     await user.keyboard("{Escape}");
 
@@ -941,6 +944,7 @@ describe("SimulationPage mutation hardening: events and recurrence", () => {
     animal_class: string;
     count: number;
     price_per_head: number | null;
+    age_months?: number | null;
   }
 
   // Mutants 4950 (recurrence state), 3364/6621 (dialog opens), 6667/6670/
@@ -1007,12 +1011,15 @@ describe("SimulationPage mutation hardening: events and recurrence", () => {
 
     await user.click(screen.getByRole("button", { name: "Run simulation" }));
     await waitFor(() => expect(captured.events).toBeDefined());
+    // Generated rows carry age_months: null, the server's own shape for "no
+    // arrival age" (planning-15), so its echo matches what was sent.
     expect(captured.events?.[0]).toEqual({
       month: 3,
       kind: "sale",
       animal_class: "female_kid",
       count: 7,
       price_per_head: null,
+      age_months: null,
     });
   });
 
@@ -1102,18 +1109,22 @@ describe("SimulationPage mutation hardening: bounds recovery", () => {
     await user.clear(month);
     await user.type(month, "45");
     expect(screen.getByText("Must be at most 40.")).toBeInTheDocument();
+    // planning-01 / fe-simulation-planner-5: the festival list has no horizon
+    // ceiling, so "3, 50" commits at 40 months (month 50 noted as left out of
+    // that run) instead of waiting for a recovery.
     const festival = screen.getByLabelText(/Festival Sale Months/);
     await user.clear(festival);
     await user.type(festival, "3, 50");
-    expect(screen.getByText("Every entry must be at most 40.")).toBeInTheDocument();
+    expect(screen.queryByText("Every entry must be at most 40.")).not.toBeInTheDocument();
+    expect(screen.getByTestId("festival-months-past-horizon")).toHaveTextContent(
+      "Months past the horizon are left out of this run: 50.",
+    );
 
-    // Raising the horizon again clears both errors and commits the drafts.
+    // Raising the horizon again clears the event error and commits its draft.
     await user.clear(horizon);
     await user.type(horizon, "60");
     expect(screen.queryByText("Must be at most 40.")).not.toBeInTheDocument();
-    expect(
-      screen.queryByText("Every entry must be at most 40."),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByTestId("festival-months-past-horizon")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Run simulation" }));
     await waitFor(() => expect(captured.horizon).toBeDefined());

@@ -10,17 +10,21 @@ replay, and the production PIN-length validator.
 """
 
 import json
+import re
 from collections.abc import Iterator
+from datetime import timedelta
 
 import httpx
 import pytest
+from pydantic import ValidationError
 from sqlalchemy import func, select
 
 from app.audit import drain_transient_security_signals, emit_transient_security_signal_summary
-from app.core.config import Settings
+from app.core.config import Settings, get_settings
 from app.db import get_sessionmaker
-from app.models import FarmMembership, SecurityEvent
+from app.models import FarmMembership, RefreshSession, SecurityEvent
 from app.ratelimit import auth_limiter
+from app.security import decode_refresh_claims
 from app.utils import today, utcnow
 
 from .conftest import OWNER_PW, owner_with_farm
@@ -917,3 +921,373 @@ async def test_duty_completion_and_skip_are_idempotently_replayable(
     )
     assert conflict.status_code == 409, conflict.text
     assert "different request" in conflict.json()["detail"]
+
+
+# --- security-07: a PIN session lasts one shift, not the 14-day refresh TTL ---
+
+SHIFT_SECONDS = 12 * 60 * 60
+PASSWORD_SECONDS = 14 * 24 * 60 * 60
+
+
+def _refresh_max_age(response: httpx.Response) -> int:
+    """The Max-Age of the refresh cookie this response set."""
+    name = get_settings().refresh_cookie_name
+    for header in response.headers.get_list("set-cookie"):
+        if header.startswith(f"{name}="):
+            match = re.search(r"Max-Age=(\d+)", header)
+            assert match is not None, header
+            return int(match.group(1))
+    raise AssertionError(f"no refresh cookie was set: {response.headers}")
+
+
+def _jar_cookie(client: httpx.AsyncClient) -> str:
+    value = client.cookies.get(get_settings().refresh_cookie_name)
+    assert value, "the client holds no refresh cookie"
+    return value
+
+
+async def _row_for(cookie: str) -> RefreshSession:
+    claims = decode_refresh_claims(cookie)
+    assert claims is not None
+    async with get_sessionmaker()() as db:
+        row = (
+            await db.execute(select(RefreshSession).where(RefreshSession.jti == claims.jti))
+        ).scalar_one()
+    # The signed expiry and the server-side row agree to the second.
+    assert abs((claims.expires_at - row.expires_at).total_seconds()) < 1
+    return row
+
+
+async def test_pin_refresh_session_lasts_one_shift_and_slides_on_rotation(
+    client: httpx.AsyncClient,
+) -> None:
+    """fe-worker-offline-1: an End shift that never reached the server left a
+    14-day PIN refresh family behind. A PIN session is now one shift (12 h):
+    the row, the signed token and the cookie's Max-Age all say so, and every
+    rotation gives another 12 h from that refresh, not 14 days."""
+    owner = await owner_with_farm(client, email="pin-owner-shift@farm.in")
+    membership_id, farm_id = await _make_pin_worker(client, owner, email="pin-worker-shift@farm.in")
+
+    login = await _worker_login(client, farm_id, membership_id, "4321")
+    assert login.status_code == 200, login.text
+    assert _refresh_max_age(login) == SHIFT_SECONDS
+    first = await _row_for(_jar_cookie(client))
+    assert first.session_origin == "PIN"
+    assert first.expires_at - first.created_at == timedelta(seconds=SHIFT_SECONDS)
+
+    rotated = await client.post("/api/auth/refresh")
+    assert rotated.status_code == 200, rotated.text
+    assert _refresh_max_age(rotated) == SHIFT_SECONDS
+    second = await _row_for(_jar_cookie(client))
+    assert second.jti != first.jti
+    assert second.family_id == first.family_id
+    assert second.session_origin == "PIN"
+    assert second.expires_at - second.created_at == timedelta(seconds=SHIFT_SECONDS)
+    assert second.expires_at >= first.expires_at
+
+    # Password sign-in keeps the 14-day family.
+    password = await client.post(
+        "/api/auth/login", json={"email": "pin-owner-shift@farm.in", "password": OWNER_PW}
+    )
+    assert password.status_code == 200, password.text
+    assert _refresh_max_age(password) == PASSWORD_SECONDS
+    owner_row = await _row_for(_jar_cookie(client))
+    assert owner_row.session_origin == "PASSWORD"
+    assert owner_row.expires_at - owner_row.created_at == timedelta(seconds=PASSWORD_SECONDS)
+    owner_rotated = await client.post("/api/auth/refresh")
+    assert owner_rotated.status_code == 200, owner_rotated.text
+    assert _refresh_max_age(owner_rotated) == PASSWORD_SECONDS
+
+
+async def test_pin_refresh_session_never_outlives_the_refresh_ttl(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = await owner_with_farm(client, email="pin-owner-short@farm.in")
+    membership_id, farm_id = await _make_pin_worker(client, owner, email="pin-worker-short@farm.in")
+    monkeypatch.setattr(get_settings(), "refresh_token_ttl_seconds", 3600)
+    login = await _worker_login(client, farm_id, membership_id, "4321")
+    assert login.status_code == 200, login.text
+    assert _refresh_max_age(login) == 3600
+    row = await _row_for(_jar_cookie(client))
+    assert row.expires_at - row.created_at == timedelta(seconds=3600)
+
+
+async def test_pin_refresh_session_follows_the_configured_shift(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = await owner_with_farm(client, email="pin-owner-eight@farm.in")
+    membership_id, farm_id = await _make_pin_worker(client, owner, email="pin-worker-eight@farm.in")
+    monkeypatch.setattr(get_settings(), "worker_pin_refresh_ttl_seconds", 8 * 3600)
+    login = await _worker_login(client, farm_id, membership_id, "4321")
+    assert login.status_code == 200, login.text
+    assert _refresh_max_age(login) == 8 * 3600
+    row = await _row_for(_jar_cookie(client))
+    assert row.expires_at - row.created_at == timedelta(seconds=8 * 3600)
+
+
+def test_worker_pin_refresh_ttl_setting_bounds() -> None:
+    assert settings_from_input(Settings, env_file=None).worker_pin_refresh_ttl_seconds == (
+        SHIFT_SECONDS
+    )
+    with pytest.raises(ValidationError):
+        settings_from_input(Settings, env_file=None, worker_pin_refresh_ttl_seconds=899)
+    assert (
+        settings_from_input(
+            Settings, env_file=None, worker_pin_refresh_ttl_seconds=900
+        ).worker_pin_refresh_ttl_seconds
+        == 900
+    )
+
+
+async def test_cookie_only_logout_ends_the_pin_family(client: httpx.AsyncClient) -> None:
+    """The tablet finishes an offline End shift with a bearer-less, cookie-only
+    POST /api/auth/logout (lib/api-client revokeRefreshCookieOnly). That alone
+    must end the PIN family: the old cookie can never refresh again and the
+    shift's bearer dies with it."""
+    owner = await owner_with_farm(client, email="pin-owner-cookie@farm.in")
+    membership_id, farm_id = await _make_pin_worker(
+        client, owner, email="pin-worker-cookie@farm.in"
+    )
+    login = await _worker_login(client, farm_id, membership_id, "4321")
+    assert login.status_code == 200, login.text
+    bearer = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    cookie = _jar_cookie(client)
+
+    revoked = await client.post("/api/auth/logout")
+    assert revoked.status_code == 204, revoked.text
+    assert client.cookies.get(get_settings().refresh_cookie_name) is None
+    row = await _row_for(cookie)
+    assert row.revoked_at is not None
+
+    client.cookies.set(get_settings().refresh_cookie_name, cookie, domain="test.local", path="/")
+    again = await client.post("/api/auth/refresh")
+    assert again.status_code == 401, again.text
+    me = await client.get("/api/auth/me", headers=bearer)
+    assert me.status_code == 401, me.text
+
+
+# --- security-02: enrolled shared tablets (be-auth-api-5, x-tenancy-platform-2) ---
+#
+# The roster is unauthenticated, and an IP-agnostic per-farm bucket caps it at
+# 30 admitted calls per window: anyone who spends that budget blanks the farm's
+# own tablet, which looks exactly like an anonymous prober. A tablet a manager
+# enrolled at "Set up this tablet" carries an httpOnly device cookie; a live
+# device of the farm skips both anonymous buckets and is charged its own.
+
+
+@pytest.fixture
+def device_limiter_clean() -> Iterator[None]:
+    from app.api.auth import worker_roster_device_limiter
+
+    worker_roster_device_limiter.clear()
+    yield
+    worker_roster_device_limiter.clear()
+
+
+def _cookie_free_client() -> httpx.AsyncClient:
+    """A second browser on the same address: its own cookie jar, same app state."""
+    from app.main import create_app
+
+    return httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(), raise_app_exceptions=False),
+        base_url="http://test",
+    )
+
+
+async def _enrol(tablet: httpx.AsyncClient, manager: dict[str, str]) -> dict[str, object]:
+    enrolled = await tablet.post("/api/team/tablets", json={}, headers=manager)
+    assert enrolled.status_code == 201, enrolled.text
+    assert tablet.cookies.get(get_settings().tablet_cookie_name), tablet.cookies
+    body: dict[str, object] = enrolled.json()
+    return body
+
+
+def _saturate_farm_bucket(farm_id: int) -> None:
+    """30 admitted probes 'from other addresses': only the farm bucket is charged."""
+    import app.api.auth as auth_api
+
+    for _ in range(auth_api._WORKER_ROSTER_FARM_MAX_ATTEMPTS):
+        auth_api.worker_roster_farm_limiter.record(
+            auth_api.WORKER_ROSTER_FARM_SCOPE,
+            str(farm_id),
+            window_seconds=get_settings().auth_rate_limit_window_seconds,
+            max_attempts=auth_api._WORKER_ROSTER_FARM_MAX_ATTEMPTS,
+        )
+
+
+async def test_enrolled_tablet_bypasses_saturated_farm_roster_budget(
+    client: httpx.AsyncClient, rate_limits_on: None, device_limiter_clean: None
+) -> None:
+    owner = await owner_with_farm(client, email="pin-owner-enrolled@farm.in")
+    membership_id, farm_id = await _make_pin_worker(
+        client, owner, email="pin-worker-enrolled@farm.in"
+    )
+    async with _cookie_free_client() as tablet:
+        await _enrol(tablet, owner)
+
+        # One anonymous caller spends the farm's whole budget (its own per-IP
+        # budget too: the test transport has one address).
+        for _ in range(30):
+            probe = await client.get("/api/auth/worker-roster", params={"farm_id": farm_id})
+            assert probe.status_code == 200, probe.text
+        blanked = await client.get("/api/auth/worker-roster", params={"farm_id": farm_id})
+        assert blanked.status_code == 429, blanked.text
+
+        # The farm's own tablet still gets its names.
+        names = await tablet.get("/api/auth/worker-roster", params={"farm_id": farm_id})
+        assert names.status_code == 200, names.text
+        assert [item["membership_id"] for item in names.json()["items"]] == [membership_id]
+
+        # The anonymous caller stays refused.
+        still = await client.get("/api/auth/worker-roster", params={"farm_id": farm_id})
+        assert still.status_code == 429, still.text
+
+
+async def test_revoked_or_foreign_farm_tablet_cookie_falls_back_to_anonymous_budget(
+    client: httpx.AsyncClient, rate_limits_on: None, device_limiter_clean: None
+) -> None:
+    from .conftest import create_farm
+
+    owner = await owner_with_farm(client, email="pin-owner-foreign@farm.in")
+    farm_a = int(owner["X-Farm-Id"])
+    other = await create_farm(client, {"Authorization": owner["Authorization"]}, "Hill Farm")
+    farm_b = int(other["X-Farm-Id"])
+    async with _cookie_free_client() as tablet:
+        device = await _enrol(tablet, owner)
+        assert device["farm_id"] == farm_a
+
+        # Farm A's cookie is no pass for farm B: B's saturated anonymous budget refuses it.
+        _saturate_farm_bucket(farm_b)
+        foreign = await tablet.get("/api/auth/worker-roster", params={"farm_id": farm_b})
+        assert foreign.status_code == 429, foreign.text
+
+        # On its own farm the live device is admitted while A's anonymous budget is full ...
+        _saturate_farm_bucket(farm_a)
+        own = await tablet.get("/api/auth/worker-roster", params={"farm_id": farm_a})
+        assert own.status_code == 200, own.text
+
+        # ... and once revoked, the same cookie is anonymous again.
+        revoked = await client.delete(f"/api/team/tablets/{device['id']}", headers=owner)
+        assert revoked.status_code == 204, revoked.text
+        refused = await tablet.get("/api/auth/worker-roster", params={"farm_id": farm_a})
+        assert refused.status_code == 429, refused.text
+
+
+async def test_tablet_enrollment_requires_owner_or_team_manage_and_password_session(
+    client: httpx.AsyncClient,
+) -> None:
+    from .conftest import login_and_rotate
+
+    owner = await owner_with_farm(client, email="pin-owner-enrol-perms@farm.in")
+    farm_id = int(owner["X-Farm-Id"])
+
+    # A tablet PIN session never enrols, lists or revokes devices, even with team.manage.
+    manager_role = await client.post(
+        "/api/team/roles",
+        json={"name": "Tablet manager", "permissions": ["team.manage", "tasks.view"]},
+        headers=owner,
+    )
+    assert manager_role.status_code == 201, manager_role.text
+    pin_manager = await client.post(
+        "/api/team/workers",
+        json={
+            "name": "Pin Manager",
+            "email": "pin-manager-enrol@farm.in",
+            "role_id": manager_role.json()["id"],
+            "pin": "8642",
+        },
+        headers={**owner, "Idempotency-Key": "create-pin-manager-enrol"},
+    )
+    assert pin_manager.status_code == 201, pin_manager.text
+    login = await _worker_login(client, farm_id, pin_manager.json()["id"], "8642")
+    assert login.status_code == 200, login.text
+    pin_bearer = {
+        "Authorization": f"Bearer {login.json()['access_token']}",
+        "X-Farm-Id": str(farm_id),
+    }
+    async with _cookie_free_client() as tablet:
+        refused = await tablet.post("/api/team/tablets", json={}, headers=pin_bearer)
+        assert refused.status_code == 403, refused.text
+        assert get_settings().tablet_cookie_name not in tablet.cookies
+        assert (await tablet.get("/api/team/tablets", headers=pin_bearer)).status_code == 403
+        assert (await tablet.delete("/api/team/tablets/1", headers=pin_bearer)).status_code == 403
+
+        # A password worker without team.manage is refused by the permission check.
+        plain_role = await client.post(
+            "/api/team/roles",
+            json={"name": "Feeder only", "permissions": ["tasks.view", "tasks.complete"]},
+            headers=owner,
+        )
+        assert plain_role.status_code == 201, plain_role.text
+        created = await client.post(
+            "/api/team/workers",
+            json={
+                "name": "Plain Worker",
+                "email": "plain-worker-enrol@farm.in",
+                "role_id": plain_role.json()["id"],
+                "password": "worker-pass-123",
+            },
+            headers=owner,
+        )
+        assert created.status_code == 201, created.text
+        worker = await login_and_rotate(client, "plain-worker-enrol@farm.in", "worker-pass-123")
+        worker_farm = {**worker, "X-Farm-Id": str(farm_id)}
+        denied = await tablet.post("/api/team/tablets", json={}, headers=worker_farm)
+        assert denied.status_code == 403, denied.text
+        assert denied.json()["detail"] == "Missing permission: team.manage"
+        assert get_settings().tablet_cookie_name not in tablet.cookies
+
+        # A team.manage holder signed in with a password, and the owner, may enrol.
+        password_manager = await client.post(
+            "/api/team/workers",
+            json={
+                "name": "Password Manager",
+                "email": "password-manager-enrol@farm.in",
+                "role_id": manager_role.json()["id"],
+                "password": "manager-pass-123",
+            },
+            headers=owner,
+        )
+        assert password_manager.status_code == 201, password_manager.text
+        manager = await login_and_rotate(
+            client, "password-manager-enrol@farm.in", "manager-pass-123"
+        )
+        allowed = await tablet.post(
+            "/api/team/tablets", json={}, headers={**manager, "X-Farm-Id": str(farm_id)}
+        )
+        assert allowed.status_code == 201, allowed.text
+    async with _cookie_free_client() as second:
+        assert (await second.post("/api/team/tablets", json={}, headers=owner)).status_code == 201
+
+
+async def test_enrolled_tablet_is_charged_its_own_device_budget(
+    client: httpx.AsyncClient,
+    rate_limits_on: None,
+    device_limiter_clean: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import app.api.auth as auth_api
+
+    monkeypatch.setattr(get_settings(), "worker_roster_device_max_attempts", 3)
+    owner = await owner_with_farm(client, email="pin-owner-device-budget@farm.in")
+    farm_id = int(owner["X-Farm-Id"])
+    async with _cookie_free_client() as tablet, _cookie_free_client() as other_tablet:
+        await _enrol(tablet, owner)
+        await _enrol(other_tablet, owner)
+        for _ in range(3):
+            ok = await tablet.get("/api/auth/worker-roster", params={"farm_id": farm_id})
+            assert ok.status_code == 200, ok.text
+        spent = await tablet.get("/api/auth/worker-roster", params={"farm_id": farm_id})
+        assert spent.status_code == 429, spent.text
+        assert spent.headers["Retry-After"] == str(get_settings().auth_rate_limit_window_seconds)
+
+        # The device calls charged neither anonymous bucket ...
+        assert not auth_api.worker_roster_farm_limiter.has_attempts(
+            auth_api.WORKER_ROSTER_FARM_SCOPE, str(farm_id)
+        )
+        assert not auth_limiter.has_attempts(auth_api.WORKER_ROSTER_SCOPE, "127.0.0.1")
+        # ... nor another tablet's budget, and the anonymous door is unchanged.
+        other = await other_tablet.get("/api/auth/worker-roster", params={"farm_id": farm_id})
+        assert other.status_code == 200, other.text
+        anonymous = await client.get("/api/auth/worker-roster", params={"farm_id": farm_id})
+        assert anonymous.status_code == 200, anonymous.text

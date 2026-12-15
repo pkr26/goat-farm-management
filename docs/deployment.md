@@ -15,8 +15,10 @@ directory.
 1. Provision a host with a stable public address and monitoring. A 2–4 vCPU, 8 GB RAM
    host is the documented starting point; measure resource use for the deployment's
    actual workload.
-2. Configure public TLS, an external `verify-full` PostgreSQL endpoint, and separate
-   API, migration and screening-worker database credentials.
+2. Configure public TLS, an external `verify-full` PostgreSQL endpoint, and the four
+   separate database logins (migration, API, screening worker and backup) with
+   `ops/db/provision_roles.sql`; see [Database roles and
+   privileges](#database-roles-and-privileges).
 3. Mount the stable JWT keypair, independent TOTP encryption key, idempotency HMAC
    secret, and any enabled provider credentials. Production settings validation rejects
    an incomplete configuration.
@@ -40,7 +42,9 @@ orchestrators at the appropriate probe.
 `GET /metrics` serves Prometheus text exposition (`goatfarm_http_requests_total` and
 `goatfarm_http_request_duration_seconds` labeled by route template/method/status;
 `goatfarm_auth_rate_limit_rejections_total` by limiter scope;
-`goatfarm_idempotency_replays_total`; `goatfarm_simulation_admission_rejections_total`;
+`goatfarm_idempotency_replays_total`; `goatfarm_idempotency_throttle_rejections_total` by
+claim limit (`rate`, `backstop`); `goatfarm_idempotency_purge_backlog`, the expired replay
+records left after the latest purge tick; `goatfarm_simulation_admission_rejections_total`;
 refresh-session purge and maintenance progress/failure counters). Collection defaults to
 enabled in production, independently of endpoint exposure. Production `/metrics`
 requires an independent random bearer token of at least 32 characters, delivered as
@@ -93,9 +97,11 @@ has no server certificate or CA topology and its migration job refuses
 the separate `docker-compose.production.yml` **by itself** (never merge it with the
 local file). It has no `db` service, requires immutable backend/frontend/edge image
 digests, mounts the database CA into migration/API/worker only, and mounts JWT PEMs into
-the API only. Point its complete separately privileged `GOATFARM_DATABASE_URL` and
-`GOATFARM_MIGRATION_DATABASE_URL` values at the external DB: the API role has no DDL
-privileges and the migration role is distinct and DDL-capable. Percent-encode reserved
+the API only. Point its complete separately privileged `GOATFARM_DATABASE_URL`,
+`GOATFARM_WORKER_DATABASE_URL` and `GOATFARM_MIGRATION_DATABASE_URL` values at the
+external DB: the API and worker logins only read and write rows, and the migration login
+is distinct, owns the schema and grants the runtime logins what each release needs (see
+[Database roles and privileges](#database-roles-and-privileges)). Percent-encode reserved
 characters in URL usernames/passwords. The edge is the only host-published service, and
 it binds loopback; a production TLS terminator proxies to it rather than exposing its
 HTTP listener.
@@ -115,9 +121,14 @@ GOATFARM_EDGE_IMAGE_DIGEST=sha256:<published-edge-manifest-digest>
 GOATFARM_DB_CA_FILE=/secure/goatfarm-postgres-ca.pem
 GOATFARM_JWT_SECRET_DIR=/secure/goatfarm-jwt
 GOATFARM_COMPOSE_ENV_FILE=/secure/goatfarm.production.env
-GOATFARM_DATABASE_URL=postgresql+asyncpg://api:...@db.example.com:5432/goatfarm
-GOATFARM_WORKER_DATABASE_URL=postgresql+asyncpg://goatfarm_worker:CHANGE_ME@your-postgres-host:5432/goatfarm
-GOATFARM_MIGRATION_DATABASE_URL=postgresql+asyncpg://migrator:...@db.example.com:5432/goatfarm
+GOATFARM_DATABASE_URL=postgresql+asyncpg://goatfarm_api:...@db.example.com:5432/goatfarm
+GOATFARM_WORKER_DATABASE_URL=postgresql+asyncpg://goatfarm_worker:...@db.example.com:5432/goatfarm
+GOATFARM_MIGRATION_DATABASE_URL=postgresql+asyncpg://goatfarm_migrate:...@db.example.com:5432/goatfarm
+# The runtime logins every migration grants (ops/db/provision_roles.sql
+# creates them). Role names, not credentials; the migrate job alone gets them.
+GOATFARM_DB_API_ROLE=goatfarm_api
+GOATFARM_DB_WORKER_ROLE=goatfarm_worker
+GOATFARM_DB_BACKUP_ROLE=goatfarm_backup
 GOATFARM_CORS_ORIGINS=["https://app.example.com"]
 GOATFARM_ALLOWED_HOSTS=["app.example.com","backend"]
 GOATFARM_IDEMPOTENCY_REQUEST_HMAC_SECRET=<independent-32-plus-character-secret>
@@ -160,22 +171,25 @@ File delivery uses three separate host directories mounted read-only at
 10001 outside the checkout. The migration directory contains only the DDL-role URL; the
 API directory contains its runtime DB URL and HMAC/TOTP/metrics/provider credentials;
 the worker directory contains its separate `GOATFARM_WORKER_DATABASE_URL` credential and
-storage/provider keys. The worker's database role needs only its image-processing DML
-grants and no DDL, account/authentication or API signing access. Required provider files
+storage/provider keys. The worker's database login gets only its image-processing
+allowlist (granted by every migration) and no DDL, account/authentication or API signing
+access. Required provider files
 may be duplicated in the two appropriate directories. `*_FILE` paths stay relative to
 the same in-container mount; remove each plain secret line after adopting its file
 route. Missing, unreadable or blank files fail closed.
 
 Upgrading an older shared-secret deployment requires this preflight: create the three
 directories, copy only the role-appropriate files into each, create a separate worker DB
-role/URL with the required DML grants, set the three directory variables and worker DB
+login and URL (the next migration grants it its allowlist, see [Database roles and
+privileges](#database-roles-and-privileges)), set the three directory variables and worker DB
 delivery route, and remove `GOATFARM_APP_SECRET_DIR`. Run the documented `config-guard`
 command on every rollout before migration. It rejects the retired shared-directory knob,
 overlapping directory paths, ambiguous delivery, and missing worker DB delivery.
 Plain-env deployments remain supported but must explicitly supply the separate worker
 URL. Never point service directories at a shared parent. Host-side jobs that read the
-URL from their own environment are unaffected: keep exporting `GOATFARM_DATABASE_URL`
-(from your secret store/file) in the shell that runs `backend/scripts/backup.sh`.
+URL from their own environment are unaffected: `backend/scripts/backup.sh` reads
+`GOATFARM_DATABASE_URL` from its own environment (`/etc/goatfarm/backup.env`), where it
+should be the read-only backup login's URL.
 
 Then render and execute the name preflight before every rollout. Rendering proves
 required interpolation is present, while the explicit one-shot run catches misspelt
@@ -196,6 +210,15 @@ docker compose --env-file /secure/goatfarm.production.env \
   -f docker-compose.production.yml up -d
 ```
 
+When `config-guard` names an unknown `GOATFARM_*` variable, correct its spelling if the
+line is one you added. If the name is one the template above sets, the release is at
+fault: report it as a release defect and do not delete the line. Compose needs every
+image and path setting in the template and refuses to start without it, so deleting the
+line only swaps the guard's refusal for Compose's. Backend images released before the
+edge image settings were recognised refuse `GOATFARM_EDGE_IMAGE_REPOSITORY` and
+`GOATFARM_EDGE_IMAGE_DIGEST`; the workaround is in [Edge image settings and older backend
+images](#edge-image-settings-and-older-backend-images-ops-02).
+
 Do not replace the digest variables with mutable tags. Read the three multi-architecture
 manifest digests from the GitHub release published by the gated release workflow; the
 release notes pin the exact digests the workflow scanned. The images carry
@@ -205,6 +228,85 @@ identity commands in [SECURITY.md](../SECURITY.md) before updating the manifest.
 production manifest constructs `repository@sha256:...`, while local/staging examples
 below may use a release tag for convenience. Review [Database migrations](migrations.md)
 before any upgrade or downgrade.
+
+## Database roles and privileges
+
+Production uses four database logins. `ops/db/provision_roles.sql` creates them, with
+the database owned by the migration login:
+
+| Login | Used by | Gets |
+| --- | --- | --- |
+| `goatfarm_migrate` | the one-shot `migrate` job and the operator scripts | owns the database, its `public` schema and every table; the only login that changes the schema; never a superuser |
+| `goatfarm_api` | the API | SELECT, INSERT, UPDATE and DELETE on every application table, USAGE and SELECT on their sequences, SELECT on `alembic_version` |
+| `goatfarm_worker` | the screening worker | SELECT on `farms`; SELECT, INSERT and UPDATE on the seven screening tables a screening cycle uses (`screening_images`, `screening_runs`, `screening_crops`, `screening_findings`, `screening_content_claims`, `screening_daily_budgets`, `screening_call_reservations`) and their sequences; nothing else |
+| `goatfarm_backup` | `backend/scripts/backup.sh` | SELECT on every table and sequence |
+
+Nobody grants table privileges by hand. A one-shot `GRANT ... ON ALL TABLES` covers only
+the tables that exist when it runs, so the first release that added a table used to
+break tablet PIN sign-in, farm creation and password changes, and stop the nightly
+backup. Instead every `alembic upgrade` or `downgrade`, given the role names in
+`GOATFARM_DB_API_ROLE`, `GOATFARM_DB_WORKER_ROLE` and (optional)
+`GOATFARM_DB_BACKUP_ROLE`, checks that the roles exist and are not the migration login,
+runs the revisions, and then grants each role exactly the privileges it lacks, in the
+same transaction: a release's new tables and their grants commit, or roll back,
+together. A second run grants nothing. `docker-compose.production.yml` passes the names
+to the `migrate` job only and refuses to start without the API and worker names; a
+production migration run any other way refuses too. The backend image's
+`config-guard` knows the three names.
+
+The API and the screening worker check their own login before they serve. A login that
+lacks a privilege, or a database that lacks a table this release needs, stops the API
+before it writes anything, and the worker exits nonzero (Docker restarts it); each
+names every missing table and privilege, and the fix, so neither ever reports healthy
+while a request would fail with "permission denied". The usual fix is to re-run the
+migration job with the role name set.
+
+### First install
+
+1. On the database server, as a superuser (or a managed service's admin role), run the
+   provisioning script against the maintenance database, then set each login's password
+   with psql's `\password` (it hashes the password on the client):
+
+   ```bash
+   psql "postgresql://admin@db.example.com:5432/postgres?sslmode=verify-full" \
+     -v ON_ERROR_STOP=1 -f ops/db/provision_roles.sql
+   ```
+
+   The script revokes `CONNECT` on the database from `PUBLIC`, grants it to the four
+   logins, makes the migration login own the `public` schema, takes `CREATE` on it from
+   everyone else, and (by default) makes everything the migration login creates readable
+   by the backup login. Re-running it is safe. Grant `CONNECT` yourself to any other
+   login that must reach the database, such as a monitoring agent.
+2. Put the three runtime URLs, the migration URL and the three role names in the
+   production env file (the template above), then run the `config-guard` preflight and
+   `up` as shown above. The first `migrate` run creates the schema and grants it; the API
+   and the worker start after it.
+3. Give the backup job the backup login: in `/etc/goatfarm/backup.env`, set
+   `GOATFARM_DATABASE_URL` to `goatfarm_backup`'s URL (not the API's). A dump needs only
+   `SELECT`, which every migration grants that login.
+4. Check the logins: every configured role by name from the `migrate` service, then
+   each runtime login as itself from the service that uses it:
+
+   ```bash
+   docker compose --env-file /secure/goatfarm.production.env \
+     -f docker-compose.production.yml run --rm --no-deps migrate \
+     python scripts/db_privileges.py verify
+   docker compose --env-file /secure/goatfarm.production.env \
+     -f docker-compose.production.yml run --rm --no-deps backend \
+     python scripts/db_privileges.py verify --kind api
+   docker compose --env-file /secure/goatfarm.production.env \
+     -f docker-compose.production.yml run --rm --no-deps screening-worker \
+     python scripts/db_privileges.py verify --kind worker
+   ```
+
+   On the backup host, with `/etc/goatfarm/backup.env` loaded, run
+   `backend/.venv/bin/python backend/scripts/db_privileges.py verify --kind backup`.
+   `verify` exits 0 when nothing is missing and 1 with the gaps named.
+   `scripts/db_privileges.py apply` (in the `migrate` service; `--dry-run` prints the
+   GRANTs) repairs grants out of band, for example after someone revoked one by hand.
+
+Restoring onto a new server follows [Disaster recovery onto a new database
+server](backup-recovery.md#disaster-recovery-onto-a-new-database-server).
 
 ## Upgrade notes
 
@@ -642,6 +744,225 @@ only to Farm Managers whose notice was never answered; it logs one line per role
 reason, and a warning for each Farm Manager at the new bundle with no `b5d7f9a1c3e6`
 record (seeded by this release, or trimmed by hand before it), which keeps the new
 bundle.
+
+### Tablet PIN sessions last one shift (security-07)
+
+The API now issues a tablet PIN refresh session for one shift, 12 hours after its last
+refresh (`GOATFARM_WORKER_PIN_REFRESH_TTL_SECONDS`, default `43200`, at least `900`, never
+longer than the refresh TTL; the production compose forwards it). Password sessions keep
+14 days. Data revision `c6e8a0b2d4f7` caps every live PIN session issued before the
+upgrade at 12 hours from the upgrade, so a tablet whose End shift never reached the server
+cannot keep that worker's session for the rest of the old 14 days. A worker whose tablet
+sits unused for 12 hours enters the PIN again; tablets in use are not affected, because
+each refresh renews the shift. The downgrade changes nothing; the previous API issues
+14-day PIN sessions again from each session's next refresh.
+
+### Deactivating a worker ends their tablet sessions (security-13)
+
+Deactivating a farm membership now also revokes that membership's tablet PIN sessions, so
+a later reactivation does not sign an old (perhaps stolen) tablet back in. Data revision
+`d0e2f4a6b8c1` revokes the PIN sessions still held by memberships that were deactivated
+before the upgrade; nothing else changes. When such a worker is reactivated they enter
+their PIN again on the tablet. The downgrade changes nothing: un-revoking those sessions
+would reopen the hole, and the previous API simply finds them revoked.
+
+### Set each shared tablet up once more (security-02)
+
+Revision `e7b9d1f3a5c8` adds `tablet_devices`. A tablet set up from now on is enrolled: it
+keeps its own worker-roster budget, so nobody elsewhere can empty its name list by using
+up the farm's anonymous budget. Tablets pinned before the upgrade are not enrolled (nothing
+is backfilled) and keep today's anonymous path, now with the saved name list as a
+fallback. Enrol each one once: on the tablet, tap "Manager: set this tablet up for another
+farm" below the names, sign in as the owner or a team manager, and choose the same farm
+again. The Team page's "Worker tablets" card then lists it. The new knobs
+`GOATFARM_WORKER_ROSTER_DEVICE_MAX_ATTEMPTS` (default `120`) and
+`GOATFARM_TABLET_DEVICE_TTL_SECONDS` (default one year) are forwarded by both compose
+files; the cookie name upgrades to `__Host-herdly_tablet` in production on its own. The
+downgrade drops the table (the number of rows is logged): every tablet takes the anonymous
+path again and must be set up again after a re-upgrade.
+
+### Edge image settings and older backend images (ops-02)
+
+`docker-compose.production.yml` requires `GOATFARM_EDGE_IMAGE_REPOSITORY` and
+`GOATFARM_EDGE_IMAGE_DIGEST`, and the env-file template above sets both, but until this
+release the backend image's `config-guard` did not recognise the two names. It stopped
+with `unknown GOATFARM_* environment variable(s): GOATFARM_EDGE_IMAGE_DIGEST,
+GOATFARM_EDGE_IMAGE_REPOSITORY`, so the migration never ran and no service started. This
+release's backend image accepts them. Nothing else changes: there is no migration or data
+change, and the env file stays exactly as the template shows.
+
+The guard runs inside the backend image, so a rollout or rollback that still uses an older
+backend digest is refused the same way. For that rollout only, move the two lines out of
+the env file and export them, with the edge digest of the release you are deploying, in
+the shell that runs every `docker compose` command of the rollout (`config`,
+`run ... config-guard`, `pull` and `up`):
+
+```bash
+export GOATFARM_EDGE_IMAGE_REPOSITORY=ghcr.io/<owner>/goatfarm-edge
+export GOATFARM_EDGE_IMAGE_DIGEST=sha256:<published-edge-manifest-digest>
+```
+
+Compose takes shell values before the env file, so the edge still runs its pinned image,
+and the older guard checks only the names written in the file. Deleting the two lines
+without exporting them makes Compose refuse to start instead (`set the edge registry
+repository`). Once the backend runs this release or a later one, put the two lines back
+in the env file and `unset GOATFARM_EDGE_IMAGE_REPOSITORY GOATFARM_EDGE_IMAGE_DIGEST`:
+a value left in the shell would keep overriding the file's digest at the next rollout.
+
+### The production edge starts again (ops-03)
+
+Until this release nginx refused the production edge configuration. The auth-flood
+`map` entry in `docker/edge-proxy.production.conf.template` was a regular expression with
+spaces in it and no quotes, so nginx stopped with `invalid number of the map parameters
+in /etc/nginx/conf.d/default.conf:7`. The edge restarted in a loop, and the TLS
+terminator answered 502 to every phone, tablet and browser. The expression is now quoted
+and matches exactly as before: `/api/auth` requests are still limited per client, keyed
+on the rightmost `X-Forwarded-For` address.
+
+The template reaches the edge from this checkout through Compose `configs`, so the edge
+image and its digest do not change. The edge reads the template only when its container
+starts, and `up -d` can keep the existing container when only the template's contents
+change, so after updating the checkout and running the rollout above, recreate the edge
+once:
+
+```bash
+docker compose --env-file /secure/goatfarm.production.env \
+  -f docker-compose.production.yml up -d --no-deps --force-recreate edge
+```
+
+CI now renders both edge templates with the entrypoint and runs `nginx -t` on them in the
+built edge image, then starts the production edge to check its health check and the
+`/api/auth` flood limit.
+
+### Database logins get their grants from every migration (ops-01)
+
+From this release the `migrate` job grants the runtime database logins what every
+migration's tables need, and the API and the screening worker check their own login
+before they start (see [Database roles and privileges](#database-roles-and-privileges)).
+Before the rollout:
+
+1. Add `GOATFARM_DB_API_ROLE` and `GOATFARM_DB_WORKER_ROLE` to the production env file:
+   the role names of the existing API and worker logins (normally the user names in
+   `GOATFARM_DATABASE_URL` and `GOATFARM_WORKER_DATABASE_URL`). Add
+   `GOATFARM_DB_BACKUP_ROLE` too once a backup login exists. Compose refuses to start
+   without the first two (`set the API database role name (ops/db/provision_roles.sql)`),
+   and the migration refuses a name that is the migration login itself or does not exist.
+   The three names must differ: a deployment whose worker still signs in as the API login
+   creates a separate worker login first (`ops/db/provision_roles.sql` creates only the
+   logins that are missing) and points `GOATFARM_WORKER_DATABASE_URL` at it.
+2. The migration login must own every table, because only an owner can grant on it. A
+   database restored with the earlier runbook by another login belongs to that login,
+   and the migrate job then stops with `Runtime role grants failed, so the whole
+   migration was rolled back` and the `REASSIGN OWNED` remedy. Fix it once, as a
+   superuser connected to the application database (`REASSIGN OWNED BY <restore login>
+   TO <migration login>;`), then run the rollout again.
+3. Run the rollout. Its `migrate` job grants whatever the old one-shot GRANTs missed (the
+   tables later releases added, the worker's screening tables) and logs one line, for
+   example `Runtime role grants: api goatfarm_api +6, worker goatfarm_worker +12`.
+   Nothing is revoked: privileges granted by hand beyond these stay.
+4. Optionally create the backup login (re-run `ops/db/provision_roles.sql`; it keeps
+   logins and a database that already exist) and switch `/etc/goatfarm/backup.env` to
+   it.
+
+If the API or the worker refuses to start after the rollout, its log names each missing
+table and privilege; re-run the migration job with the named role variable set.
+Restores now drop the GRANTs saved in a dump; the post-restore migration grants the
+runtime logins again ([Backup and recovery](backup-recovery.md#migrate-and-verify-the-restored-database)).
+
+### Nightly backups keep running (ops-04)
+
+Until this release a production backup needed a recovery inventory at most 26 hours old,
+and nothing refreshed it. From the second or third night every run stopped before
+`pg_dump` with `recovery inventory is older than the 26-hour limit`, so no new database
+copy was made at all. The backup unit now rebuilds the inventory before every run, and
+an inventory problem never skips the dump: the run publishes a database-only set and
+fails with status 4 instead. This is a backup-host change only; the containers, the
+database and the API contract are untouched. On the backup host:
+
+1. Write `/etc/goatfarm/recovery-inventory.toml` from
+   [`ops/recovery-inventory.example.toml`](../ops/recovery-inventory.example.toml)
+   (owner root, group `goatfarm-backup`, mode `0640`). A farm without photo screening
+   sets `configured = false`; otherwise name the versioned screening bucket and add its
+   read-only credential to `/etc/goatfarm/backup.env` ([Operations
+   baseline](../ops/README.md#the-recovery-inventory-rebuilt-before-every-backup)).
+2. Delete `GOATFARM_RECOVERY_INVENTORY_FILE` from `/etc/goatfarm/backup.env`: the unit
+   sets it now, and a value left in the file would override the unit's.
+3. Install the updated `ops/systemd/goatfarm-backup.service`, run
+   `sudo systemctl daemon-reload`, then `sudo systemctl start goatfarm-backup.service`
+   and check it succeeds (`systemctl status goatfarm-backup.service`). Status 4 means a
+   database-only set was published; its `DATABASE-ONLY BACKUP` line in the journal names
+   what to fix ([Database-only backups](backup-recovery.md#database-only-backups)).
+
+A production restore of a database-only (`-dbonly`) archive needs
+`GOATFARM_RESTORE_ALLOW_DATABASE_ONLY=true` on that restore command.
+
+### A week of saves no longer blocks an account (platform-01)
+
+Until this release the replay records behind every protected save (weights, sales and
+deaths, kiddings, health and vaccination records, feed and money entries, duty
+completions) doubled as a quota: past 1,000 of them in seven days, every further save by
+that account on that farm was refused for up to a week. One weighing round of a
+1,000-goat herd reached it. Saves are now refused only past 2,000 in an hour by one
+account on one farm, or 50,000 still kept for replay, and those refusals are `429` with
+`Retry-After`: the web app keeps the entry and says how many minutes to wait, and the
+tablet keeps the duty pending and sends it after the wait. An account blocked before the
+upgrade can save again as soon as it is deployed. See [Idempotency retention and write
+limits](configuration.md#idempotency-retention-and-write-limits).
+
+1. Delete any `GOATFARM_IDEMPOTENCY_MAX_OPEN_RECORDS_PER_ACTOR=1000` line copied from an
+   older `backend/.env.example`: the API now **refuses to boot** when that value is below
+   `GOATFARM_IDEMPOTENCY_MAX_CLAIMS_PER_ACTOR_PER_WINDOW` (2,000), naming both. The
+   production compose file now forwards every `GOATFARM_IDEMPOTENCY_*` setting, so a line
+   in the env file reaches the API where it was ignored before.
+2. Do not shorten `GOATFARM_IDEMPOTENCY_RETENTION_HOURS` below the tablet's 72-hour
+   re-send horizon (the default is 168).
+3. Revision `f6b8d0a2c4e9` builds the index `ix_idempotency_records_actor_created`; there
+   is no data change. It builds inside the migration's transaction, so it commits or rolls
+   back with the release and its runtime-role grants (ops-01). While it builds, saves to
+   the API that is still running wait instead of failing: about 12 ms for 30,000 replay
+   records (a week of a large farm's saves), half a second for a million. The downgrade
+   drops the index and the previous API goes back to its weekly quota.
+
+The purge of expired records now runs every 10 minutes with up to 20 batches (60,000 rows
+an hour, was 5,000). Watch `goatfarm_idempotency_purge_backlog` (expired records left
+after the latest purge tick) and `goatfarm_idempotency_throttle_rejections_total`.
+
+### Photo screening keeps every uploaded photo (screening-01)
+
+This matters only where photo screening is switched on (`GOATFARM_SCREENING_ENABLED=true`).
+Until this release, a photo the worker had not stored within 75 minutes of its upload
+form being issued (because the farm's daily AI call budget was spent, or the worker was
+behind) was marked Skipped "presigned upload never arrived (URL expired)", and its bytes
+were deleted from storage, so those goats were never screened. The worker now stores and
+sanitizes every uploaded photo first, whatever the budget, and a photo with no screening
+result yet when the budget runs out waits as Pending until the farm's next local
+midnight ([Capture policy and call budget](screening.md#capture-policy-and-call-budget)).
+There is no database migration and the API contract is unchanged.
+
+1. Run the read-only `backend/scripts/report_screening_never_arrived.sql` (its header
+   says how) and go through it with the owner. Every pen it lists for a recent date may
+   hold goats that were never screened: photograph those pens again. The lost photos
+   cannot be recovered from the database; if the bucket keeps a replica, their raw keys
+   may be restorable by hand.
+2. If the bucket has a lifecycle rule on the raw prefix (`GOATFARM_SCREENING_S3_PREFIX`,
+   `raw/` by default), make it longer than the longest worker outage you expect. The
+   post-expiry cleanup now waits for the worker to store each photo, so a lifecycle rule
+   that runs first deletes photos before they are screened.
+3. A farm that reaches its budget most days should raise
+   `GOATFARM_SCREENING_DAILY_CALL_BUDGET_PER_FARM` (sizing in the section linked above)
+   and restart the worker, or its waiting photos build up to the 250 in-flight limit.
+
+After the upgrade a photo held back by the budget shows Pending (it showed Error
+before); one interrupted part-way still shows Error "Daily screening call budget
+reached; unfinished screening waits for the next local day" and resumes as before.
+Uploading the same photo again while it waits does not lose it: the new copy shows
+Skipped "duplicate: identical bytes are waiting to be screened for this farm", and the
+first copy is screened once the farm's budget reopens at its next local midnight. A
+photo whose earlier copy ended Skipped without any result (for example "object bytes
+changed after normalized content was claimed") is now screened when it is uploaded
+again; before, every later upload of it was refused as "already screened". The worker's
+cycle log line now carries `budget_deferred=`, and each photo that ends unscreened logs
+`code=UPLOAD_NEVER_ARRIVED` or `code=PHOTO_REMOVED_BEFORE_SCREENING` with its image id.
 
 ## Proxy trust
 

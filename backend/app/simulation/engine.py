@@ -62,9 +62,19 @@ Documented model approximations:
   Kid and weaner mortality are whole-phase rates spread over their three
   monthly slots; grower and adult mortality are annual rates compounded
   monthly. Young males carry ``growth.young_male_weight_premium`` over the
-  female curve; with ``sales.festival_hold_months`` > 0, males finishing
-  within that window before a festival month are held and sold in the
-  festival month at the festival price.
+  female curve to 12 months, then grow in a straight line from that male
+  yearling weight to the adult buck weight, which they never pass (see
+  ``male_weight_at_age``); with ``sales.festival_hold_months`` > 0, males finishing
+  within that window before a festival month, who will be at least
+  ``sales.festival_min_age_months`` old by it, are held and sold in the
+  festival month.
+- Festival (Bakrid) pricing follows the animal, not the month: in a festival
+  month an animal takes the festival-inclusive price only when
+  ``market.festival_price_applies`` holds (old enough for Qurbani, and within
+  ``sales.festival_uplift_scope``); every other sale that month is priced at
+  the month's base price. A cull buck takes the uplift on the cull price; a
+  cull doe only under the 'all' scope. Adult culls count as past the minimum
+  age.
 - The optional surplus-milk side-line (``sales.milk_sale_litres_per_doe_day``)
   credits the lactating-doe pool at a flat daily rate for its lactation
   window; Osmanabadi does yield 0.5-1.5 kg/day, so a farm can sell the
@@ -95,6 +105,7 @@ from .assumptions import (
     GrowthAssumptions,
     HerdEventAssumptions,
     SimulationAssumptions,
+    male_yearling_weight_kg,
 )
 from .feed import DAYS_PER_MONTH, class_feed, combine_feed
 from .finance import (
@@ -108,10 +119,15 @@ from .finance import (
     payback_month,
 )
 from .market import (
+    active_festival_months,
     annual_growth_multiplier,
     cultivated_green_supply_kg_dm_for_month,
     feed_prices_for_month,
     festival_coverage_last_year,
+    festival_eligibility_phrase,
+    festival_month_labels,
+    festival_price_applies,
+    is_festival_month,
     meat_price_for_month,
     other_revenue_growth,
 )
@@ -152,7 +168,51 @@ from .vocabulary import GOAT_NOUNS, SpeciesNouns
 # puberty ~11.5 months), growth_regime (stall_fed/semi_intensive CIRG field
 # curve), weaning_days policy (60/90), per-class water demand in the resource
 # plan, and the NLM 50% capital-subsidy toggle.
-MODEL_VERSION = "3.4.1"
+# 3.5.0: festival-month provenance (planning-01). sales.festival_months_anchor
+# records the start month an auto Bakrid list was derived for, and validation
+# derives it again for the run's own start month and horizon. A stored or
+# re-anchored document whose list was worked out for another start month
+# (the 2026-08 preset under the Planner's current month) now prices Bakrid in
+# the real Bakrid months instead of 3+ months late, so its figures change.
+# The narrative names festival months by calendar month and a user's own list
+# gets its own warning.
+# 3.6.0: festival-hold ageing (planning-04). Males held for a festival age
+# with the festival month before they are sold, so a d-month hold is priced
+# at sale_age + d (it was sale_age + d - 1: a one-month hold ate a month of
+# grower ration for no weight). Every run whose festival hold fires sells its
+# held males heavier, so meat revenue, selling cost, NPV and the optimizer's
+# festival-hold axis move. Step-0 ordered sales keep the start-of-month age.
+# 3.7.0: male weights past 12 months (planning-17). A male carries the
+# young-male premium over the table to 12 months, then grows in a straight line
+# from that male yearling weight to the adult buck weight and never passes it.
+# The premium used to multiply a line that already ran to the buck's weight,
+# so males of 13-23 months were priced 1-9% heavy (on the defaults a 23-month
+# male weighed 37.6 kg against the 35 kg mature buck, and the curve fell back
+# to 35 kg at 24 months; it now reads 34.4 kg). Every run that sells, feeds,
+# insures or values a male of 13-23 months moves: sale ages of 13 or more,
+# festival holds that carry males past 12 months, and the optimizer candidates
+# that reach them. A run whose males all go by 12 months is unchanged: the
+# default run (sale age 9, hold 2) and every breed preset's run are
+# bit-identical, while the default optimizer's candidates that hold 11-month
+# finishers for 3 months (to 12-14 months) sell them lighter.
+# 3.8.0: Qurbani age (planning-02). The Bakrid uplift is paid per animal, not
+# per month: in a festival month only animals at least
+# sales.festival_min_age_months old (12, the Hanafi rule) and within
+# sales.festival_uplift_scope ('males': young males plus cull bucks; 'all'
+# adds surplus females and cull does) take the festival price, every other
+# sale that month the base price, and young-stock purchases are valued by the
+# same rule. The festival hold keeps a male only if he reaches that age by the
+# festival, its default rises from 2 to 5 months (a 9-month finisher sells at
+# 12-14 months) and the optimizer's hold radius from 1 to 2. In a festival
+# month an ordered male-grower sale (a Planner Bakrid target) takes the held
+# pen first, priced like the festival sale of the pen. Each month records
+# festival_sales_head and base_meat_price_per_kg, and a run warns when the
+# premium reaches no animal. Every run with a festival month moves: 9-11-month
+# males and doelings lose the uplift, cull bucks gain it, and saved scenarios
+# (which stored the old 2-month hold, now inert) lose their young-stock Bakrid
+# revenue until the hold is raised (see the decision record in
+# assumptions.py).
+MODEL_VERSION = "3.8.0"
 
 
 def monthly_mortality_rate(annual_fraction: float) -> float:
@@ -191,13 +251,35 @@ def weight_at_age(age_months: int, growth: GrowthAssumptions, adult_weight_kg: f
 
 
 def male_weight_at_age(age_months: int, growth: GrowthAssumptions, adult_weight_kg: float) -> float:
-    """Live weight of a young male: the female curve plus the documented
-    young-male weight premium (males run ~10-20% heavier in goats); adult
-    bucks are priced by their explicit adult weight."""
-    weight = weight_at_age(age_months, growth, adult_weight_kg)
-    if age_months < growth.adult_weight_age_months:
-        return weight * (1.0 + growth.young_male_weight_premium)
-    return weight
+    """Live weight (kg) of a male at a given age.
+
+    To 12 months a male carries the documented young-male weight premium over
+    the table (males run ~10-20% heavier in goats). From 12 months he grows in
+    a straight line from that male yearling weight to the adult weight,
+    reached at ``growth.adult_weight_age_months``, with no second premium, and
+    adult bucks weigh their explicit adult weight. No male weighs more than the
+    adult he grows into. (planning-17: the premium used to multiply the
+    female line, which already ran to the BUCK's adult weight, so a 23-month
+    male outweighed a mature buck by 7.5% and the curve fell back at 24.)
+    """
+    adult_age = growth.adult_weight_age_months
+    if age_months >= adult_age:
+        return adult_weight_kg
+    if age_months < len(growth.weight_by_age_months):
+        weight = weight_at_age(age_months, growth, adult_weight_kg) * (
+            1.0 + growth.young_male_weight_premium
+        )
+    else:
+        yearling = male_yearling_weight_kg(growth)
+        frac = (age_months - 12) / (adult_age - 12)
+        weight = yearling + frac * (adult_weight_kg - yearling)
+    # The schema keeps the adult buck at least as heavy as the male yearling
+    # (SimulationAssumptions._adult_weight_above_yearling, to within its
+    # float slack), so for a valid document this absorbs that slack. Where a
+    # mis-keyed record has pushed the male yearling to the MAX_WEIGHT_KG cap
+    # (male_yearling_weight_kg), the table x premium to 12 months can pass the
+    # buck, and this also holds every male at the buck.
+    return min(weight, adult_weight_kg)
 
 
 @dataclass
@@ -244,6 +326,11 @@ class _MonthRecord:
     sales_head: float
     sales_revenue: float
     meat_price_per_kg: float
+    # The month's price without the Bakrid uplift (equal to meat_price_per_kg
+    # outside festival months), and the head sold this month that qualified
+    # for the festival price (planning-02).
+    base_meat_price_per_kg: float
+    festival_sales_head: float
     culls_head: float
     cull_revenue: float
     milk_revenue: float
@@ -390,8 +477,9 @@ def _pool_avg_weight(
     organically by promotions has whatever distribution the run produced, and a
     grower chain spans up to 24 monthly slots. ``pool`` is indexed from
     ``base_age``; an empty pool has no composition to average, so it keeps the
-    placement age (nothing is drawn from it anyway). ``male`` applies the
-    young-male weight premium to the per-slot weights.
+    placement age (nothing is drawn from it anyway). ``male`` prices each
+    slot on the male curve (male_weight_at_age): the young-male premium to 12
+    months, then the line to the buck.
     """
     weight_fn = male_weight_at_age if male else weight_at_age
     total = sum(pool)
@@ -643,17 +731,24 @@ def _run_core(
     f_grower_mid_age = 6 + (afb - 6) // 2
     m_grower_mid_age = 6 + (sale_age - 6) // 2
 
-    festival_months = set(sales.festival_sale_months or ())
-
     def _calendar_month_of(simulation_month: int) -> int:
         return (start_month - 1 + (simulation_month - 1)) % 12 + 1
 
+    # Whether the Bakrid uplift is active in each simulation month, by the
+    # same rule meat_price_for_month applies (market.is_festival_month), read
+    # once for the horizon plus the hold rule's 12-month look-ahead (Monte
+    # Carlo and the break-even search run this loop thousands of times).
+    festival_flags = [
+        is_festival_month(
+            sales,
+            simulation_month=simulation_month,
+            calendar_month=_calendar_month_of(simulation_month),
+        )
+        for simulation_month in range(a.meta.horizon_months + 13)
+    ]
+
     def _is_festival_month(simulation_month: int) -> bool:
-        """Whether the Bakrid uplift is active in this simulation month
-        (mirrors meat_price_for_month's festival determination)."""
-        if sales.festival_sale_months is not None:
-            return simulation_month in festival_months
-        return sales.eid_month > 0 and _calendar_month_of(simulation_month) == sales.eid_month
+        return festival_flags[simulation_month]
 
     def _months_until_next_festival(from_month: int) -> int:
         """1-based months from ``from_month`` to the next festival month, or a
@@ -675,9 +770,11 @@ def _run_core(
     # Unconditional binding for _cull_does's nonlocal accumulators (the loop
     # resets them monthly; the declaration needs a definite enclosing-scope
     # binding at definition time).
-    culls_head = cull_revenue = 0.0
+    culls_head = cull_revenue = festival_head = 0.0
 
-    def _cull_does(count: float, cull_price: float, *, age_exit: bool = False) -> None:
+    def _cull_does(
+        count: float, cull_price: float, *, age_exit: bool = False, festival: bool = False
+    ) -> None:
         """Remove ``count`` breeding does, proportionally across the doe state
         pools. The parallel ``doe_ages`` ledger is NOT touched: every caller
         owns its own age accounting (the max-age caller has already shifted
@@ -686,9 +783,12 @@ def _run_core(
         ledger by (P-X)*X/P on every max-age cull and under-culled later waves.
 
         The animals leave now and cull head/revenue book this month.
+        ``cull_price`` is the month's cull-doe sale price (the Bakrid uplift
+        included when it applies to cull does); ``festival`` counts the culled
+        head as sold at the festival price.
         """
         nonlocal svc, open_waiting, settling, preg, lact
-        nonlocal culls_head, cull_revenue
+        nonlocal culls_head, cull_revenue, festival_head
         if count <= 0.0:
             return
         pool_total = sum(svc) + sum(open_waiting) + sum(settling) + sum(preg) + sum(lact)
@@ -708,6 +808,63 @@ def _run_core(
         lact = _scale(lact, factor)
         culls_head += count
         cull_revenue += count * cull_price * doe_w
+        if festival:
+            festival_head += count
+
+    # Bound before the month loop sets them at the start of every month: the
+    # pricing helpers below read the current month's festival flag and prices.
+    festival_month = False
+    meat_price = base_price = 0.0
+
+    def _young_qualifies(age: int, *, male: bool) -> bool:
+        """Whether a young animal aged ``age`` in this month takes the festival
+        price: a festival month, and old enough and within the scope for a
+        Qurbani buyer (market.festival_price_applies, planning-02)."""
+        return festival_month and festival_price_applies(sales, male=male, age_months=age)
+
+    def _young_price(age: int, *, male: bool) -> float:
+        """₹/kg live weight for a young animal aged ``age`` sold or bought this
+        month: the festival-inclusive price when the uplift applies to it, the
+        month's base price otherwise (the same number outside festivals)."""
+        return meat_price if _young_qualifies(age, male=male) else base_price
+
+    def _pool_draw_terms(
+        pool: list[float], base_age: int, fallback_age: int, *, male: bool
+    ) -> tuple[float, float]:
+        """₹ per head, and the share of head that qualify for the festival
+        price, of a proportional draw from an age pool (``pool[i]`` holds the
+        head aged ``base_age + i``; ``_draw`` takes every slot pro rata).
+
+        Outside a festival month this is the pool's average weight at the one
+        base price, exactly the pre-planning-02 arithmetic. In a festival month
+        each slot is priced by ``_young_price``, so a pool that spans the
+        Qurbani age is paid the uplift only on its qualifying slots. An empty
+        pool has no composition and is quoted at ``fallback_age``."""
+        adult_w = buck_w if male else doe_w
+        if not festival_month:
+            return (
+                _pool_avg_weight(pool, base_age, g, adult_w, fallback_age, male=male) * base_price,
+                0.0,
+            )
+        weight_fn = male_weight_at_age if male else weight_at_age
+        total = sum(pool)
+        if total <= 0.0:
+            return (
+                weight_fn(fallback_age, g, adult_w) * _young_price(fallback_age, male=male),
+                1.0 if _young_qualifies(fallback_age, male=male) else 0.0,
+            )
+        festival_kg = base_kg = festival_heads = 0.0
+        for offset, count in enumerate(pool):
+            kg = count * weight_fn(base_age + offset, g, adult_w)
+            if _young_qualifies(base_age + offset, male=male):
+                festival_kg += kg
+                festival_heads += count
+            else:
+                base_kg += kg
+        return (
+            festival_kg / total * meat_price + base_kg / total * base_price,
+            festival_heads / total,
+        )
 
     for month in range(1, a.meta.horizon_months + 1):
         shock_index = month - 1
@@ -715,6 +872,8 @@ def _run_core(
         births = deaths = 0.0
         sales_head = sales_revenue = 0.0
         culls_head = cull_revenue = 0.0
+        # Head sold this month that qualify for the festival price (planning-02).
+        festival_head = 0.0
         purchases_head = purchase_cost = 0.0
         breeding_capex_month = 0.0
         event_log: list[str] = []
@@ -731,11 +890,27 @@ def _run_core(
         bucks_purchased_this_month = 0.0
         # Calendar seasonality, nominal escalation, explicit lunar-festival
         # months and Monte Carlo market shocks all meet in one auditable price.
+        # In a festival month it carries the Bakrid uplift, which is paid only
+        # for the animals it applies to (_young_price); every other sale that
+        # month takes the base price. Outside festival months the two are the
+        # same number (planning-02).
+        festival_month = _is_festival_month(month)
         meat_price = meat_price_for_month(
             sales,
             simulation_month=month,
             calendar_month=calendar_month,
             shock_multiplier=shocks.meat_price[shock_index],
+        )
+        base_price = (
+            meat_price_for_month(
+                sales,
+                simulation_month=month,
+                calendar_month=calendar_month,
+                shock_multiplier=shocks.meat_price[shock_index],
+                apply_festival=False,
+            )
+            if festival_month
+            else meat_price
         )
         livestock_growth = other_revenue_growth(sales, month)
         # Cull prices ride the same market risk as meat prices: a crash that
@@ -744,6 +919,19 @@ def _run_core(
         meat_market_shock = shocks.meat_price[shock_index]
         cull_doe_price = sales.cull_doe_price_per_kg * livestock_growth * meat_market_shock
         cull_buck_price = sales.cull_buck_price_per_kg * livestock_growth * meat_market_shock
+        # A spent buck is an adult male a Qurbani buyer takes: sold in a
+        # festival month he gets the cull price plus the Bakrid uplift. A cull
+        # doe does only under the 'all' scope (planning-02).
+        cull_buck_festival = festival_month and festival_price_applies(
+            sales, male=True, age_months=None
+        )
+        cull_doe_festival = festival_month and festival_price_applies(
+            sales, male=False, age_months=None
+        )
+        if cull_buck_festival:
+            cull_buck_price *= 1.0 + sales.eid_price_uplift
+        if cull_doe_festival:
+            cull_doe_price *= 1.0 + sales.eid_price_uplift
         doe_purchase_price = a.herd.doe_purchase_price * livestock_growth
         buck_purchase_price = a.herd.buck_purchase_price * livestock_growth
 
@@ -786,38 +974,48 @@ def _run_core(
                     bucks += n
                     bucks_purchased_this_month += n
                     default_price = buck_purchase_price
+                # Young stock is valued at its live weight and the price an
+                # animal of its age and sex sells at this month: in a festival
+                # month the festival price only when the Bakrid uplift applies
+                # to it (planning-02), the base price otherwise.
                 elif event.animal_class == "female_kid":
                     age = event.age_months if event.age_months is not None else 1
                     f_kid[age] += n  # mid-class (age 1) unless an arrival age is given
-                    default_price = weight_at_age(age, g, doe_w) * meat_price
+                    default_price = weight_at_age(age, g, doe_w) * _young_price(age, male=False)
                 elif event.animal_class == "male_kid":
                     age = event.age_months if event.age_months is not None else 1
                     m_kid[age] += n
-                    default_price = male_weight_at_age(age, g, buck_w) * meat_price
+                    default_price = male_weight_at_age(age, g, buck_w) * _young_price(
+                        age, male=True
+                    )
                 elif event.animal_class == "female_weaner":
                     age = event.age_months if event.age_months is not None else 4
                     f_weaner[age - 3] += n  # mid-class (age 4) unless an arrival age is given
-                    default_price = weight_at_age(age, g, doe_w) * meat_price
+                    default_price = weight_at_age(age, g, doe_w) * _young_price(age, male=False)
                 elif event.animal_class == "male_weaner":
                     age = event.age_months if event.age_months is not None else 4
                     m_weaner[age - 3] += n
-                    default_price = male_weight_at_age(age, g, buck_w) * meat_price
+                    default_price = male_weight_at_age(age, g, buck_w) * _young_price(
+                        age, male=True
+                    )
                 elif event.animal_class == "female_grower":
                     if f_grower:
                         age = event.age_months if event.age_months is not None else f_grower_mid_age
-                        default_price = weight_at_age(age, g, doe_w) * meat_price
+                        default_price = weight_at_age(age, g, doe_w) * _young_price(age, male=False)
                         f_grower[age - 6] += n  # mid-class unless an arrival age is given
                     else:
                         # afb == 6: keep the animal at the graduation boundary.
                         # She must still pass through the configured retention
                         # fraction and breeding-doe cap, exactly like the
                         # one-slot afb == 7 chain.
-                        default_price = weight_at_age(afb, g, doe_w) * meat_price
+                        default_price = weight_at_age(afb, g, doe_w) * _young_price(afb, male=False)
                         f_boundary_grower += n
                 else:  # male_grower
                     if m_grower:
                         age = event.age_months if event.age_months is not None else m_grower_mid_age
-                        default_price = male_weight_at_age(age, g, buck_w) * meat_price
+                        default_price = male_weight_at_age(age, g, buck_w) * _young_price(
+                            age, male=True
+                        )
                         m_grower[age - 6] += n  # mid-class unless an arrival age is given
                     else:
                         # sale_age == 6: this is market-ready stock. Keep it at
@@ -825,7 +1023,9 @@ def _run_core(
                         # grower sale can address it; otherwise normal
                         # graduation sells it this month. Value both sides at
                         # the same sale-age weight.
-                        default_price = male_weight_at_age(sale_age, g, buck_w) * meat_price
+                        default_price = male_weight_at_age(sale_age, g, buck_w) * _young_price(
+                            sale_age, male=True
+                        )
                         m_boundary_grower += n
                 price = event.price_per_head if event.price_per_head is not None else default_price
                 purchases_head += n
@@ -854,6 +1054,9 @@ def _run_core(
                 )
             else:  # sale
                 requested = event.count
+                # Head of this sale that qualify for the festival price (old
+                # enough, within the scope), whatever price the event states.
+                qualifying = 0.0
                 if event.animal_class == "doe":
                     available = sum(svc) + sum(open_waiting) + sum(settling) + sum(preg) + sum(lact)
                     take = min(requested, available)
@@ -867,6 +1070,7 @@ def _run_core(
                         lact = _scale(lact, factor)
                         doe_ages = _scale(doe_ages, factor)
                     default_price = cull_doe_price * doe_w
+                    qualifying = take if cull_doe_festival else 0.0
                 elif event.animal_class == "buck":
                     take = min(requested, bucks)
                     if bucks > 0.0:
@@ -874,36 +1078,83 @@ def _run_core(
                         bucks_purchased_this_month *= 1.0 - take / bucks
                     bucks -= take
                     default_price = cull_buck_price * buck_w
+                    qualifying = take if cull_buck_festival else 0.0
                 elif event.animal_class == "female_kid":
-                    avg_kg = _pool_avg_weight(f_kid, 0, g, doe_w, 1)
+                    default_price, share = _pool_draw_terms(f_kid, 0, 1, male=False)
                     take = _draw(f_kid, requested)
-                    default_price = avg_kg * meat_price
+                    qualifying = take * share
                 elif event.animal_class == "male_kid":
-                    avg_kg = _pool_avg_weight(m_kid, 0, g, buck_w, 1, male=True)
+                    default_price, share = _pool_draw_terms(m_kid, 0, 1, male=True)
                     take = _draw(m_kid, requested)
-                    default_price = avg_kg * meat_price
+                    qualifying = take * share
                 elif event.animal_class == "female_weaner":
-                    avg_kg = _pool_avg_weight(f_weaner, 3, g, doe_w, 4)
+                    default_price, share = _pool_draw_terms(f_weaner, 3, 4, male=False)
                     take = _draw(f_weaner, requested)
-                    default_price = avg_kg * meat_price
+                    qualifying = take * share
                 elif event.animal_class == "male_weaner":
-                    avg_kg = _pool_avg_weight(m_weaner, 3, g, buck_w, 4, male=True)
+                    default_price, share = _pool_draw_terms(m_weaner, 3, 4, male=True)
                     take = _draw(m_weaner, requested)
-                    default_price = avg_kg * meat_price
+                    qualifying = take * share
                 elif event.animal_class == "female_grower":
                     # Empty-chain boundary stock (afb == 6) stands at the graduation boundary, so
                     # the no-composition fallback must price it at the graduation weight — the same
                     # weight the purchase path above and month-1 graduation apply — never at a
                     # mid-class placement age.
-                    avg_kg = _pool_avg_weight(
-                        f_grower, 6, g, doe_w, f_grower_mid_age if f_grower else afb
+                    default_price, share = _pool_draw_terms(
+                        f_grower, 6, f_grower_mid_age if f_grower else afb, male=False
                     )
                     if f_grower:
                         take = _draw(f_grower, requested)
                     else:
                         take = min(requested, f_boundary_grower)
                         f_boundary_grower -= take
-                    default_price = avg_kg * meat_price
+                    qualifying = take * share
+                elif festival_month:  # male_grower, in a festival month
+                    # The festival holding pen exists to be sold at the
+                    # festival: an ordered grower sale this month (a Planner
+                    # Bakrid target) takes it FIRST, then the chain (and the
+                    # boundary stock when the chain is empty). The pen is
+                    # priced at the ages it reaches this month, exactly as the
+                    # step-1 festival sale below prices the rest of it, so an
+                    # order for the pen books what the festival sale would
+                    # have (planning-02); the younger chain is priced per age.
+                    take = value = 0.0
+                    if held_males:
+                        held_total = sum(held_males.values())
+                        held_take = min(requested, held_total)
+                        if held_take > 0.0:
+                            festival_kg = base_kg = festival_heads = 0.0
+                            for age, count in held_males.items():
+                                kg = count * male_weight_at_age(age + 1, g, buck_w)
+                                if _young_qualifies(age + 1, male=True):
+                                    festival_kg += kg
+                                    festival_heads += count
+                                else:
+                                    base_kg += kg
+                            value += held_take * (
+                                festival_kg / held_total * meat_price
+                                + base_kg / held_total * base_price
+                            )
+                            qualifying += held_take * festival_heads / held_total
+                            held_factor = 1.0 - held_take / held_total
+                            held_males = {
+                                age: count * held_factor for age, count in held_males.items()
+                            }
+                            take += held_take
+                    # Same graduation-boundary fallback for the sale_age == 6 empty chain.
+                    chain_price, share = _pool_draw_terms(
+                        m_grower, 6, m_grower_mid_age if m_grower else sale_age, male=True
+                    )
+                    if take < requested:
+                        if m_grower:
+                            chain_take = _draw(m_grower, requested - take)
+                        else:
+                            chain_take = min(requested - take, m_boundary_grower)
+                            m_boundary_grower -= chain_take
+                        value += chain_take * chain_price
+                        qualifying += chain_take * share
+                        take += chain_take
+                    default_price = value / take if take > 0.0 else chain_price
                 else:  # male_grower
                     # Same graduation-boundary fallback for the sale_age == 6 empty chain.
                     avg_kg = _pool_avg_weight(
@@ -920,9 +1171,11 @@ def _run_core(
                         take = min(requested, m_boundary_grower)
                         m_boundary_grower -= take
                     # Held-for-festival males are the same class of animal: an
-                    # ordered grower sale draws them after the chain (and after
-                    # the boundary stock when the chain is empty — a sale_age
-                    # of 6 leaves the chain empty but the holding pen full).
+                    # ordered grower sale outside the festival month draws
+                    # them after the chain (and after the boundary stock when
+                    # the chain is empty — a sale_age of 6 leaves the chain
+                    # empty but the holding pen full), keeping them for the
+                    # festival while younger stock can fill the order.
                     extra = 0.0
                     held_avg_kg = 0.0
                     if take < requested and held_males:
@@ -934,7 +1187,9 @@ def _run_core(
                             # the heads that leave carry the pen's
                             # head-weighted average weight — the same per-age
                             # pricing the festival-month liquidation applies
-                            # in step 1 below.
+                            # in step 1 below, at the ages the pen started the
+                            # month with (step-0 events run before the
+                            # month's ageing, like the chain draws above).
                             held_avg_kg = (
                                 sum(
                                     count * male_weight_at_age(age, g, buck_w)
@@ -953,15 +1208,17 @@ def _run_core(
                     # whole fill at the chain average under-booked an all-held
                     # draw by the full age gap — ~21% in the audit repro,
                     # where a mid-chain 21 kg figure priced age-9 heads that
-                    # truly weighed ~26 kg.
+                    # truly weighed ~26 kg. Outside a festival month the base
+                    # price is the month's only price.
                     if extra > 0.0:
                         default_price = (
-                            ((take - extra) * avg_kg + extra * held_avg_kg) / take * meat_price
+                            ((take - extra) * avg_kg + extra * held_avg_kg) / take * base_price
                         )
                     else:
-                        default_price = avg_kg * meat_price
+                        default_price = avg_kg * base_price
                 price = event.price_per_head if event.price_per_head is not None else default_price
                 revenue = take * price
+                festival_head += qualifying
                 if event.animal_class in _EVENT_ADULT_CLASSES:
                     culls_head += take
                     cull_revenue += revenue
@@ -990,16 +1247,31 @@ def _run_core(
             physical_peak_head = max(physical_peak_head, _physical_head())
 
         # --- 1. young-stock aging and graduations ---------------------------
-        # Festival month: everything held for the festival is sold now, at
-        # each cohort's current age, at the festival-inclusive price.
-        if held_males and _is_festival_month(month):
+        # Held cohorts age with the month first; outside the festival month
+        # they eat and risk death like any grower (mortality is applied in
+        # step 5 alongside the grower pools, the ration in step 7).
+        held_males = {age + 1: count for age, count in held_males.items()}
+        # Festival month: everything held for the festival is sold now, at the
+        # age each cohort has reached THIS month and the festival-inclusive
+        # price: the same "age with the month, then sell" rule the grower
+        # chain's graduation below uses. Selling before ageing (pre-3.6.0)
+        # credited a d-month hold only d-1 months of growth for d months of
+        # grower ration, so a one-month hold looked like feed for nothing
+        # (planning-04). The hold rule below keeps only males who reach the
+        # Qurbani age by the festival, so the pen takes the festival price;
+        # a cohort that does not qualify is priced at the base price
+        # (_young_price, planning-02). Step-0 ordered sales keep the
+        # start-of-month convention outside the festival month; in it they
+        # take the pen first at these same ages and prices.
+        if held_males and festival_month:
             for age, count in held_males.items():
                 sales_head += count
-                sales_revenue += count * male_weight_at_age(age, g, buck_w) * meat_price
+                sales_revenue += (
+                    count * male_weight_at_age(age, g, buck_w) * _young_price(age, male=True)
+                )
+                if _young_qualifies(age, male=True):
+                    festival_head += count
             held_males = {}
-        # Held cohorts age with the month; they eat and risk death like any
-        # grower (mortality is applied in step 5 alongside the grower pools).
-        held_males = {age + 1: count for age, count in held_males.items()}
 
         f_kid_out = f_kid[2]
         f_kid = [0.0, f_kid[0], f_kid[1]]
@@ -1037,22 +1309,41 @@ def _run_core(
         doe_ages[afb] += retained
         if f_surplus_sold > 0.0:
             sales_head += f_surplus_sold
-            sales_revenue += f_surplus_sold * weight_at_age(afb, g, doe_w) * meat_price
+            sales_revenue += (
+                f_surplus_sold * weight_at_age(afb, g, doe_w) * _young_price(afb, male=False)
+            )
+            if _young_qualifies(afb, male=False):
+                festival_head += f_surplus_sold
 
         # Males exit the grower chain at sale age. With festival holding on,
         # a male finishing within the hold window of a festival month is held
         # (growing, eating, mortal) and sold in the festival month instead —
-        # Telangana herds are managed to finish into Bakrid.
+        # Telangana herds are managed to finish into Bakrid — but only if he
+        # will be old enough for a Qurbani buyer by then: his age in the
+        # festival month is sale_age + the months to it (planning-02). A male
+        # who cannot reach festival_min_age_months by the festival sells now,
+        # at the base price, instead of eating 1-2 extra months of feed for a
+        # premium no buyer pays for him.
         if m_gro_out > 0.0:
+            months_to_festival = _months_until_next_festival(month)
             if (
                 sales.festival_hold_months > 0
-                and not _is_festival_month(month)
-                and 1 <= _months_until_next_festival(month) <= sales.festival_hold_months
+                and not festival_month
+                and 1 <= months_to_festival <= sales.festival_hold_months
+                and festival_price_applies(
+                    sales, male=True, age_months=sale_age + months_to_festival
+                )
             ):
                 held_males[sale_age] = held_males.get(sale_age, 0.0) + m_gro_out
             else:
                 sales_head += m_gro_out
-                sales_revenue += m_gro_out * male_weight_at_age(sale_age, g, buck_w) * meat_price
+                sales_revenue += (
+                    m_gro_out
+                    * male_weight_at_age(sale_age, g, buck_w)
+                    * _young_price(sale_age, male=True)
+                )
+                if _young_qualifies(sale_age, male=True):
+                    festival_head += m_gro_out
 
         # --- 2. lactation progression; open does become ready again ---------
         lact_out = lact[-1]
@@ -1181,6 +1472,8 @@ def _run_core(
                 doe_ages = _scale(doe_ages, max(0.0, 1.0 - repeat_culls / breeding_total_before))
             culls_head += repeat_culls
             cull_revenue += repeat_culls * cull_doe_price * doe_w
+            if cull_doe_festival:
+                festival_head += repeat_culls
 
         # Births and pre-service sire purchases both happen before mortality.
         # The end-of-month row cannot reconstruct this physical high-water mark.
@@ -1233,7 +1526,7 @@ def _run_core(
                 )
                 vintage.cost_by_age = [0.0, *vintage.cost_by_age[:-1]]
         if overflow > 0.0:
-            _cull_does(overflow, cull_doe_price, age_exit=True)
+            _cull_does(overflow, cull_doe_price, age_exit=True, festival=cull_doe_festival)
 
         # Rate-based doe cull, applied from month 13 (foundation-year grace).
         # The annual fraction compounds monthly like every other annual rate in
@@ -1243,7 +1536,7 @@ def _run_core(
         # ledger describe the same animals).
         if month >= 13:
             does_now = sum(svc) + sum(open_waiting) + sum(settling) + sum(preg) + sum(lact)
-            _cull_does(does_now * monthly_cull_rate, cull_doe_price)
+            _cull_does(does_now * monthly_cull_rate, cull_doe_price, festival=cull_doe_festival)
             doe_ages = _scale(doe_ages, 1.0 - monthly_cull_rate)
 
         # Buck rotation: cull the standing sire battery, then re-staff per
@@ -1267,6 +1560,8 @@ def _run_core(
             _dispose_fraction("buck", 1.0, before_month=month)
             culls_head += cull_pool
             cull_revenue += cull_pool * cull_buck_price * buck_w
+            if cull_buck_festival:
+                festival_head += cull_pool
             bucks -= cull_pool
         # Restaff headcount: unlike the step-4 pre-service count above, this
         # one includes settling does even though they cannot be served until
@@ -1601,6 +1896,8 @@ def _run_core(
                 sales_head=sales_head,
                 sales_revenue=sales_revenue,
                 meat_price_per_kg=meat_price,
+                base_meat_price_per_kg=base_price,
+                festival_sales_head=festival_head,
                 culls_head=culls_head,
                 cull_revenue=cull_revenue,
                 milk_revenue=milk_revenue,
@@ -1881,6 +2178,8 @@ def _run_core(
                 sales_head=rec.sales_head,
                 sales_revenue=rec.sales_revenue,
                 meat_price_per_kg=rec.meat_price_per_kg,
+                base_meat_price_per_kg=rec.base_meat_price_per_kg,
+                festival_sales_head=rec.festival_sales_head,
                 culls_head=rec.culls_head,
                 cull_revenue=rec.cull_revenue,
                 milk_revenue=rec.milk_revenue,
@@ -2307,25 +2606,36 @@ def run_simulation(
         warnings.append(
             "Ordinary IRR uniqueness is unproven in this solver domain; use NPV and MIRR."
         )
-    months = assumptions.sales.festival_sale_months
+    sales = assumptions.sales
+    months = sales.festival_sale_months
     festival_pricing_active = bool(months) or months is None
-    uses_embedded_calendar = assumptions.sales.festival_date_overrides is None and (
-        bool(months) or (months is None and assumptions.sales.eid_month == 0)
+    # The embedded Bakrid calendar priced this run: an auto list derived for
+    # this start month (festival_months_anchor), or an auto-fill that found no
+    # Bakrid inside the calendar's coverage (None, legacy eid_month off). A
+    # list the user set is NOT the embedded calendar, so it gets its own
+    # caveat instead of the projection one (planning-01).
+    uses_embedded_calendar = sales.festival_date_overrides is None and (
+        sales.festival_months_anchor is not None or (months is None and sales.eid_month == 0)
     )
     if festival_pricing_active:
-        if assumptions.sales.festival_date_overrides is not None:
+        if sales.festival_date_overrides is not None:
             warnings.append(
                 "Festival dates are explicit user overrides; source: "
-                + (
-                    assumptions.sales.festival_date_source
-                    or "not supplied / not independently verified"
-                )
+                + (sales.festival_date_source or "not supplied / not independently verified")
             )
         elif uses_embedded_calendar:
             warnings.append(
                 "Embedded future festival dates are projections requiring local confirmation; "
                 "moon sighting can change the sale month near a month boundary. "
                 "2039 has both January and December occurrences."
+            )
+        elif months:
+            # The user's own months count from the start month: name the
+            # calendar months they land on, so a moved start month is noticed.
+            warnings.append(
+                "Custom festival months are tied to "
+                + ", ".join(festival_month_labels(assumptions.meta.start_year_month, months))
+                + "; re-check them after moving the start month."
             )
     if uses_embedded_calendar:
         start_year = int(assumptions.meta.start_year_month[:4])
@@ -2338,6 +2648,26 @@ def run_simulation(
             warnings.append(
                 f"Festival calendar covers through {last_covered_year}; months beyond "
                 f"that carry no Bakrid uplift."
+            )
+    # planning-02: the premium is paid only for animals old enough for a
+    # Qurbani buyer. A plan whose festival months sell none of them books no
+    # Bakrid premium at all, which the bare month list hides; and a hold too
+    # short to carry a finisher to that age (every scenario saved before this
+    # release stored the old 2-month default) holds nobody.
+    if active_festival_months(assumptions) and sales.eid_price_uplift > 0.0:
+        if sum(row.festival_sales_head for row in core.months) <= 0.0:
+            warnings.append(
+                "Bakrid pricing is on, but none of the animals it applies to ("
+                + festival_eligibility_phrase(sales)
+                + ") sells in a festival month, so the premium adds nothing to this plan."
+            )
+        sale_age = assumptions.growth.sale_age_months
+        needed = sales.festival_min_age_months - sale_age
+        if 0 < sales.festival_hold_months < needed <= 12:
+            warnings.append(
+                f"A festival hold of {sales.festival_hold_months} month(s) holds no male: "
+                f"males finishing at {sale_age} months need a hold of at least {needed} months "
+                f"to be {sales.festival_min_age_months} months old at the festival."
             )
     result = SimulationResult(
         months=core.months,

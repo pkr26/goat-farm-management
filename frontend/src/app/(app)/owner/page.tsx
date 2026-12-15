@@ -26,6 +26,7 @@ import { Button } from "@/components/ui/button";
 import { formatMoney, formatMoneyDecimal } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth-context";
+import { useCapabilities } from "@/lib/use-capabilities";
 
 const BENCHMARK_WINDOWS = [30, 90, 365] as const;
 
@@ -34,6 +35,9 @@ export default function OwnerPage() {
   const router = useRouter();
   const { selectFarm, farms } = useAuth();
   const [windowDays, setWindowDays] = useState<number>(90);
+  // ui-bug-09: a server without Photo screening has no flags to count, so the
+  // column (and its weight in the ranking) goes with the feature.
+  const { screening } = useCapabilities();
 
   // The backend serves owners of >= 1 farm — not just the current farm's
   // owner — so both the queries and the no-access gate key on the farms
@@ -66,10 +70,13 @@ export default function OwnerPage() {
     benchmarksQuery.data?.status === 200 ? benchmarksQuery.data.data : undefined;
 
   // Attention ranking: the farm with the most overdue duties first, then
-  // open screening flags, then pending-today pressure. Idle farms sink.
+  // open screening flags (when this server screens photos), then
+  // pending-today pressure. Idle farms sink.
   const farmsRanked = [...(overview?.farms ?? [])].sort((a, b) => {
     const score = (f: (typeof farmsRanked)[number]) =>
-      f.overdue_duties * 1000 + f.open_screening_flags * 100 + f.todays_duties_pending;
+      f.overdue_duties * 1000 +
+      (screening ? f.open_screening_flags * 100 : 0) +
+      f.todays_duties_pending;
     return score(b) - score(a);
   });
 
@@ -118,7 +125,7 @@ export default function OwnerPage() {
                   <th className="text-right">{t("owner.overview.today")}</th>
                   <th className="text-right">{t("owner.overview.watch")}</th>
                   <th className="text-right">{t("owner.overview.holds")}</th>
-                  <th className="text-right">{t("owner.overview.flags")}</th>
+                  {screening && <th className="text-right">{t("owner.overview.flags")}</th>}
                   <th className="text-right">{t("owner.overview.monthNet")}</th>
                   <th className="sr-only">{t("owner.overview.open")}</th>
                 </tr>
@@ -140,15 +147,17 @@ export default function OwnerPage() {
                     </td>
                     <td className="table-numeric text-right">{farm.kidding_watch > 0 ? farm.kidding_watch : "—"}</td>
                     <td className="table-numeric text-right">{farm.movement_restricted > 0 ? farm.movement_restricted : "—"}</td>
-                    <td className="table-numeric text-right">
-                      {farm.open_screening_flags > 0 ? (
-                        <StatusBadge status="PENDING_REVIEW">
-                          {farm.open_screening_flags}
-                        </StatusBadge>
-                      ) : (
-                        "—"
-                      )}
-                    </td>
+                    {screening && (
+                      <td className="table-numeric text-right">
+                        {farm.open_screening_flags > 0 ? (
+                          <StatusBadge status="PENDING_REVIEW">
+                            {farm.open_screening_flags}
+                          </StatusBadge>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                    )}
                     {/* month_net is a Decimal-pattern string on the wire —
                      * route it through formatMoneyDecimal, never Number(). */}
                     <td className="table-numeric text-right">

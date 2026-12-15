@@ -13,6 +13,16 @@ if [[ -z "${GOATFARM_RESTORE_DATABASE_URL:-}" ]]; then
     echo "GOATFARM_RESTORE_DATABASE_URL is required" >&2
     exit 2
 fi
+# ops-01: the role that owns every restored object. Set it to the migration
+# login when a separate restore login connects (that login must be a member of
+# it): the restore transaction switches to it before creating anything, so the
+# next migration can alter what was restored. Unset, the connecting login owns
+# everything, which is right only when it is the migration login itself.
+RESTORE_OWNER_ROLE="${GOATFARM_RESTORE_OWNER_ROLE:-}"
+if [[ -n "${RESTORE_OWNER_ROLE}" && ! "${RESTORE_OWNER_ROLE}" =~ ^[a-z_][a-z0-9_]{0,62}$ ]]; then
+    echo "GOATFARM_RESTORE_OWNER_ROLE must be a plain lower-case role name (a-z, 0-9 and _, not starting with a digit, at most 63 characters)" >&2
+    exit 2
+fi
 
 BACKUP_SOURCE="$1"
 RAW_TARGET_URL="${GOATFARM_RESTORE_DATABASE_URL}"
@@ -145,7 +155,32 @@ if [[ "${BACKUP_SOURCE}" == *.gpg ]]; then
     fi
 fi
 RECOVERY_INVENTORY_SOURCE="${BACKUP_SOURCE}.recovery.json"
-if [[ "${ENVIRONMENT}" == "production" \
+# ops-04: backup.sh publishes a database-only set (-dbonly in the name, no
+# .recovery.json) when a run had no valid whole-system inventory. It holds an
+# authentic database and nothing else, so production restores it only on the
+# operator's explicit say-so; its checksum and GPG signature are still checked.
+ALLOW_DATABASE_ONLY="${GOATFARM_RESTORE_ALLOW_DATABASE_ONLY:-false}"
+if [[ "${ALLOW_DATABASE_ONLY}" != "true" && "${ALLOW_DATABASE_ONLY}" != "false" ]]; then
+    echo "GOATFARM_RESTORE_ALLOW_DATABASE_ONLY must be true or false" >&2
+    exit 2
+fi
+DATABASE_ONLY_RESTORE=0
+case "${BACKUP_SOURCE##*/}" in
+    *-dbonly.dump | *-dbonly.dump.gpg) DATABASE_ONLY_RESTORE=1 ;;
+esac
+DATABASE_ONLY_WARNING="database-only restore: this archive restores the database alone; screening photo objects and key custody (JWT, TOTP encryption, idempotency HMAC, database CA, backup GPG keys) are not covered by it, so recover them separately"
+if (( DATABASE_ONLY_RESTORE == 1 )); then
+    if [[ -e "${RECOVERY_INVENTORY_SOURCE}" || -L "${RECOVERY_INVENTORY_SOURCE}" ]]; then
+        echo "Refusing restore: a database-only archive must not carry a .recovery.json sidecar (the set was altered): ${RECOVERY_INVENTORY_SOURCE}" >&2
+        exit 2
+    fi
+    if [[ "${ENVIRONMENT}" == "production" && "${ALLOW_DATABASE_ONLY}" != "true" ]]; then
+        echo "Refusing restore: ${BACKUP_SOURCE##*/} is a database-only backup with no whole-system recovery inventory" >&2
+        echo "Prefer a complete set. To restore the database alone, set GOATFARM_RESTORE_ALLOW_DATABASE_ONLY=true" >&2
+        exit 2
+    fi
+    echo "WARNING: ${DATABASE_ONLY_WARNING}" >&2
+elif [[ "${ENVIRONMENT}" == "production" \
     && ( ! -f "${RECOVERY_INVENTORY_SOURCE}" \
         || -L "${RECOVERY_INVENTORY_SOURCE}" ) ]]; then
     echo "Production restores require a bound .recovery.json inventory sidecar" >&2
@@ -178,8 +213,9 @@ RECOVERY_INVENTORY_PRESENT=0
 # Production always attempts the descriptor-pinned copy, even after the
 # friendly existence check above. If the sidecar is removed or replaced in
 # between, pinned_copy fails closed instead of silently downgrading the
-# production restore to a database-only recovery.
-if [[ "${ENVIRONMENT}" == "production" \
+# production restore to a database-only recovery. A database-only archive
+# (admitted above) has no sidecar to copy.
+if (( DATABASE_ONLY_RESTORE == 0 )) && [[ "${ENVIRONMENT}" == "production" \
     || -e "${RECOVERY_INVENTORY_SOURCE}" \
     || -L "${RECOVERY_INVENTORY_SOURCE}" ]]; then
     "${PYTHON_BIN}" "${SCRIPT_DIR}/pinned_copy.py" \
@@ -346,10 +382,23 @@ fi
 # restore statement. Advisory locks need no system-catalog privileges, so a
 # least-privilege database owner can restore; manual operator DDL remains
 # outside this protocol and must stay quiesced by the restore runbook.
+# --no-owner and --no-privileges (ops-01): the dump's owners and GRANTs name
+# the source server's roles, which need not exist here (a missing one aborted
+# the whole single-transaction restore) and would bring back stale access. The
+# post-restore `alembic upgrade head`, run with the GOATFARM_DB_*_ROLE names,
+# grants the runtime logins afresh before any service starts.
 RESTORE_SQL="${TMP_DIR}/restore.sql"
-pg_restore --exit-on-error --no-owner --no-password \
+pg_restore --exit-on-error --no-owner --no-privileges --no-password \
     --file="${RESTORE_SQL}" "${RESTORE_ARCHIVE}"
 chmod 0600 "${RESTORE_SQL}"
+RESTORE_COMMANDS=(--command="SET LOCAL lock_timeout = '10s'")
+OWNER_DESCRIPTION="the restoring login"
+if [[ -n "${RESTORE_OWNER_ROLE}" ]]; then
+    # Before the guard and every restore statement, inside the same
+    # transaction; the identifier was validated above and is quoted anyway.
+    RESTORE_COMMANDS+=(--command="SET LOCAL ROLE \"${RESTORE_OWNER_ROLE}\"")
+    OWNER_DESCRIPTION="${RESTORE_OWNER_ROLE}"
+fi
 
 read -r -d '' ATOMIC_EMPTY_DATABASE_SQL <<'SQL' || true
 DO $atomic_restore_guard$
@@ -401,10 +450,10 @@ BEGIN
 END
 $atomic_restore_guard$;
 SQL
+RESTORE_COMMANDS+=(--command="${ATOMIC_EMPTY_DATABASE_SQL}")
 psql --no-psqlrc --no-password --set=ON_ERROR_STOP=1 --single-transaction \
     --dbname="${TARGET_URL}" \
-    --command="SET LOCAL lock_timeout = '10s'" \
-    --command="${ATOMIC_EMPTY_DATABASE_SQL}" \
+    "${RESTORE_COMMANDS[@]}" \
     --file="${RESTORE_SQL}"
 
 # A completed archive is not considered usable unless it restored exactly one
@@ -438,4 +487,7 @@ fi
 
 rm -f -- "${PGPASSFILE}"
 unset PGPASSFILE
-echo "Restore complete: ${TARGET_DB}, Alembic revision ${restored_revision}"
+echo "Restore complete: ${TARGET_DB}, Alembic revision ${restored_revision}; objects owned by ${OWNER_DESCRIPTION}"
+if (( DATABASE_ONLY_RESTORE == 1 )); then
+    echo "WARNING: ${DATABASE_ONLY_WARNING}" >&2
+fi

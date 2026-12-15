@@ -98,7 +98,10 @@ preserve the lease connection's affinity.
 Domain instants use naive UTC datetimes; scheduler checkpoints use timezone-aware
 PostgreSQL timestamps. Date-only rules use the farm's IANA timezone, defaulting to
 `Asia/Kolkata`. Dashboards, duties and feeding plans change day at farm-local midnight.
-See [Domain model](domain.md).
+New plans and simulations start in the farm's current month: the breed defaults and "Use
+farm records" both start there, while saved plans and scenarios keep the month they were
+saved with. The assumption model's own default start (2026-08) is what the engine's
+golden tests are built on. See [Domain model](domain.md).
 
 Backend integration tests run against real PostgreSQL. Frontend unit/component tests use
 Vitest and MSW, and Playwright exercises the real API/frontend stack. Mutation harnesses

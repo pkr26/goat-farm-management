@@ -192,6 +192,13 @@ LIFECYCLE_CONFLICT = "LIFECYCLE_CONFLICT"
 STANDING_QUOTA_CONFLICT = "STANDING_QUOTA_CONFLICT"
 STALE_STATE_CONFLICT = "STALE_STATE_CONFLICT"
 
+# ui-bug-09: a 404 from a route whose feature this deployment has switched off
+# (today the worker roster, GOATFARM_WORKER_ROSTER_ENABLED=false). The tablet
+# then says "tablet sign-in is off on this server" instead of "something went
+# wrong — check your connection", which no retry can fix. The status and the
+# English detail stay as they were, so old clients read the same answer.
+FEATURE_DISABLED = "FEATURE_DISABLED"
+
 
 # Refusal reasons (frontend-02, UI-025 / UI-017): RFC 9457 extension members
 # that say WHY a request was refused, next to the family ``code``. A family
@@ -222,6 +229,20 @@ ET_REPEAT_REASON = "ET_REPEAT"
 # be completed or skipped before it, and a new pregnancy is recorded after it.
 # No params.
 AWAITS_QUARANTINE_RELEASE_REASON = "AWAITS_QUARANTINE_RELEASE"
+# security-04 (400): password change, account deletion or farm-ownership
+# transfer on an account whose two-factor is on, sent without ``code`` (an
+# authenticator code or a recovery code). No params.
+SECOND_FACTOR_REQUIRED_REASON = "SECOND_FACTOR_REQUIRED"
+# ui-bug-09 (400): a tablet PIN shorter than this deployment's minimum
+# (GOATFARM_WORKER_PIN_MIN_LENGTH, 12 in production) on a new worker or a PIN
+# reset. {min, max: the PIN lengths this deployment accepts}.
+PIN_LENGTH_REASON = "PIN_LENGTH"
+# platform-01 (429 RATE_LIMITED, with Retry-After): a fresh keyed save refused
+# because the account made too many protected saves on this farm in the last
+# hour, or holds too many still kept for replay (services/idempotency.py).
+# The save did not run. {minutes: whole minutes until it may be sent again,
+# the Retry-After rounded up}.
+TOO_MANY_SAVES_REASON = "TOO_MANY_SAVES"
 
 ErrorParamValue = str | int | float | list[str]
 ErrorParams = dict[str, ErrorParamValue]
@@ -230,9 +251,10 @@ ErrorParams = dict[str, ErrorParamValue]
 class ErrorOut(BaseModel):
     """Documented shape of every raised-error response ({"detail": ...}).
 
-    ``code`` is present on the four status-derived classes above and on the
+    ``code`` is present on the four status-derived classes above, on the
     coded 409 families (LIFECYCLE_CONFLICT / STANDING_QUOTA_CONFLICT /
-    STALE_STATE_CONFLICT — absent otherwise) so localized clients never have
+    STALE_STATE_CONFLICT) and on the 404 of a feature this server has switched
+    off (FEATURE_DISABLED) — absent otherwise — so localized clients never have
     to parse ``detail`` prose. ``reason`` and ``params`` (frontend-02) are
     present only on the refusals that name a specific, known cause; clients
     that do not know a reason fall back to ``code`` and ``detail``.
@@ -292,6 +314,21 @@ class CodedHTTPException(ReasonedHTTPException):
         self.conflict_code = conflict_code
 
 
+class FeatureDisabledHTTPException(HTTPException):
+    """404 from a route whose feature this deployment has switched off (ui-bug-09).
+
+    The code rides ``error_code``, which http_exception_handler writes as the
+    ErrorOut ``code`` (FEATURE_DISABLED); status, detail and headers behave
+    exactly like the plain 404 the route answered before.
+    """
+
+    error_code: str
+
+    def __init__(self, *, detail: str) -> None:
+        super().__init__(status_code=404, detail=detail)
+        self.error_code = FEATURE_DISABLED
+
+
 def lifecycle_conflict(
     *, detail: str, reason: str | None = None, params: ErrorParams | None = None
 ) -> CodedHTTPException:
@@ -304,7 +341,9 @@ def standing_quota(
     *, detail: str, reason: str | None = None, params: ErrorParams | None = None
 ) -> CodedHTTPException:
     """409: a standing per-farm capacity is full (open duties, plans,
-    walkthroughs, scenarios, team seats, idempotency records)."""
+    walkthroughs, scenarios, team seats). Idempotency claims are a write
+    rate, not a standing capacity: their limits answer 429 with Retry-After
+    (TOO_MANY_SAVES_REASON, platform-01)."""
     return CodedHTTPException(STANDING_QUOTA_CONFLICT, detail=detail, reason=reason, params=params)
 
 

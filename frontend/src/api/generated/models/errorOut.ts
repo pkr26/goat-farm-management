@@ -9,9 +9,10 @@ import type { ErrorOutParams } from './errorOutParams';
 /**
  * Documented shape of every raised-error response ({"detail": ...}).
  *
- * ``code`` is present on the four status-derived classes above and on the
+ * ``code`` is present on the four status-derived classes above, on the
  * coded 409 families (LIFECYCLE_CONFLICT / STANDING_QUOTA_CONFLICT /
- * STALE_STATE_CONFLICT — absent otherwise) so localized clients never have
+ * STALE_STATE_CONFLICT) and on the 404 of a feature this server has switched
+ * off (FEATURE_DISABLED) — absent otherwise — so localized clients never have
  * to parse ``detail`` prose. ``reason`` and ``params`` (frontend-02) are
  * present only on the refusals that name a specific, known cause; clients
  * that do not know a reason fall back to ``code`` and ``detail``.

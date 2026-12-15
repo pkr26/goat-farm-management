@@ -10,7 +10,14 @@ User=goatfarm-backup
 Group=goatfarm-backup
 EnvironmentFile=/etc/goatfarm/backup.env
 Environment=GNUPGHOME=/var/lib/goatfarm-backup/gnupg
+# This run's own recovery inventory, rebuilt by the capture below. Keep
+# GOATFARM_RECOVERY_INVENTORY_FILE out of backup.env: a value there wins.
+Environment=GOATFARM_RECOVERY_INVENTORY_FILE=/var/lib/goatfarm-backup/recovery-unbound.json
 WorkingDirectory=/opt/goatfarm
+# Rebuild the inventory before every dump (ops-04). The leading "-" means a
+# failed, killed or timed-out capture never blocks the dump: it leaves no
+# inventory, so backup.sh publishes a database-only set and exits 4.
+ExecStartPre=-/usr/bin/timeout --kill-after=1m 20m /opt/goatfarm/backend/.venv/bin/python /opt/goatfarm/backend/scripts/recovery_inventory.py capture-auto --config /etc/goatfarm/recovery-inventory.toml --output /var/lib/goatfarm-backup/recovery-unbound.json --replace
 ExecStart=/opt/goatfarm/backend/scripts/backup.sh /var/backups/goatfarm
 UMask=0077
 StateDirectory=goatfarm-backup

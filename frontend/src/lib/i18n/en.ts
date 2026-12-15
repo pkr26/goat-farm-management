@@ -1104,7 +1104,10 @@ const en = {
 
   // ---------- dashboard advisories ----------
   "dashboard.advisory.bakridHold":
-    "{count} males finish within 2 months of Bakrid ({date}) — hold for the festival price.",
+    "{count} males will be at least {minAge} months old on Bakrid ({date}): old enough for Qurbani buyers. Sell them in the 1–3 weeks before the festival.",
+  "dashboard.advisory.bakridHold_one": "1 male will be at least {minAge} months old on Bakrid ({date}): old enough for Qurbani buyers. Sell him in the 1–3 weeks before the festival.",
+  "dashboard.advisory.bakridTooYoung": "{count} males reach selling age before Bakrid ({date}) but will be under {minAge} months old on the day: Qurbani buyers will not take them. Sell them when they are ready; do not hold them for the festival.",
+  "dashboard.advisory.bakridTooYoung_one": "1 male reaches selling age before Bakrid ({date}) but will be under {minAge} months old on the day: Qurbani buyers will not take him. Sell him when he is ready; do not hold him for the festival.",
 
   // ---------- simulation ----------
   "simulation.page.title": "Simulation",
@@ -1208,6 +1211,7 @@ const en = {
   "simulation.unit.litresDoeDay": "litres/doe/day",
   "simulation.unit.months": "months",
   "simulation.unit.monthsZeroSellAtFinish": "months; 0 = sell at finish",
+  "simulation.unit.monthsZeroAnyAge": "months; 0 = any age",
   "simulation.unit.multiplier": "multiplier",
   "simulation.unit.services": "services",
   "simulation.unit.servicesZeroOff": "services; 0 = off",
@@ -1226,6 +1230,8 @@ const en = {
   "simulation.option.balanced": "Balanced",
   "simulation.option.highestNpv": "Highest NPV",
   "simulation.option.strongestLiquidity": "Strongest liquidity",
+  "simulation.option.festivalScopeMales": "Males (and cull bucks)",
+  "simulation.option.festivalScopeAll": "All animals",
 
   "simulation.event.number": "Event {number}",
   "simulation.event.kind.purchase": "Purchase",
@@ -1259,10 +1265,11 @@ const en = {
   "simulation.validation.plannedCapacity": "Planned capacity must be greater than 0 when the capacity basis is planned.",
   "simulation.validation.foundationAgeWindow": "Minimum foundation age must not exceed maximum foundation age.",
   "simulation.validation.festivalDuplicates": "Festival sale months must not contain duplicates.",
-  "simulation.validation.festivalMonths": "Festival sale months must be whole numbers between 1 and {horizon}.",
+  "simulation.validation.festivalMonths": "Festival sale months must be whole numbers of 1 or more.",
   "simulation.validation.herdScale": "Herd scale low must be less than or equal to herd scale high (measured in {herd}).",
   "simulation.validation.weightCurve": "Weight by age months must not decrease from birth to month 12 — lower the birth weight or raise the curve.",
   "simulation.validation.adultWeight": "Adult {female} and {male} weights must be at least the highest yearling weight.",
+  "simulation.validation.adultMaleWeight": "Adult {male} weight must be at least {min} kg (the highest yearling weight plus the young-male weight premium): an adult {male} cannot weigh less than a young male.",
   "simulation.validation.riskBracket": "{label} low and high must bracket 1.",
   "simulation.validation.maxEvents": "A simulation can contain at most 500 herd events.",
   "simulation.validation.fixHighlightedOne": "Fix {count} highlighted numeric field before running or saving.",
@@ -1607,6 +1614,7 @@ const en = {
   "simulation.token.runs": "Runs",
   "simulation.token.sale": "Sale",
   "simulation.token.scale": "Scale",
+  "simulation.token.scope": "Scope",
   "simulation.token.seed": "Seed",
   "simulation.token.sell": "Sell",
   "simulation.token.service": "Service",
@@ -1696,6 +1704,8 @@ const en = {
   "screening.empty.title": "No screened photos yet",
   "screening.empty.description":
     "Upload daily photos to the farm bucket (raw/<farm>/<date>/); screened photos appear here.",
+  // ui-bug-09: a direct visit when this server has Photo screening off.
+  "screening.notAvailable": "Photo screening is not set up on this server.",
   "screening.table.photo": "Photo",
   "screening.table.status": "Status",
   "screening.table.date": "Captured",
@@ -1830,6 +1840,8 @@ const en = {
   "worker.endShiftConfirm.description_one": "{count} saved duty has not been sent yet. It will stay on this tablet for you to send or review after signing in again.",
   "worker.endShiftConfirm.description_many": "{count} saved duties have not been sent yet. They will stay on this tablet for you to send or review after signing in again.",
   "worker.endShiftConfirm.confirm": "Keep duties and end shift",
+  // security-07: the PIN pad after an End shift the server never heard.
+  "worker.endShift.pendingRevocation": "Sign-out will finish when the tablet is back online.",
   "worker.receipts.title": "Saved duties and delivery receipts",
   "worker.receipts.description": "Only your duties for this farm appear here. Offline drafts require your confirmation after sign-in. Other duties needing review stay saved: check what happened with your manager before recording another action. Download receipts to keep a copy.",
   "worker.receipts.task": "Duty {id}",
@@ -1893,17 +1905,32 @@ const en = {
   "worker.login.description": "Tap your name, then enter your PIN.",
   "worker.login.pinLabel": "PIN",
   "worker.login.signIn": "Sign in",
-  "worker.login.backToFarms": "Change farm",
-  "worker.login.unpinTitle": "Change this tablet's farm?",
-  "worker.login.unpinBody":
-    "Workers can't sign in until a manager sets this tablet up again.",
-  "worker.login.unpinConfirm": "Yes, change farm",
   "worker.login.deleteDigit": "Delete digit",
   "worker.login.wrongPin": "Wrong PIN — try again.",
   "worker.login.networkError":
     "No connection — the PIN never reached the server. Check the network and try again.",
   "worker.login.loadFailed": "Could not load the worker list. Check your connection.",
   "worker.login.retry": "Retry",
+  // ui-bug-09: the tablet's roster switched off on the server, and a roster
+  // with nobody on it yet.
+  "worker.roster.disabled": "Tablet sign-in is off on this server. Ask the manager.",
+  "worker.roster.empty": "No workers have a tablet PIN yet — a manager can set PINs on the Team page.",
+  // security-02 (UI-047): each roster failure says what happened. On a 429 or
+  // with no signal the tablet shows the names it saved the last time they
+  // loaded, so the PIN pad stays one tap away.
+  "worker.roster.rateLimited": "Too many tries — wait {minutes} minutes.",
+  "worker.roster.rateLimited_one": "Too many tries — wait 1 minute.",
+  "worker.roster.offlineSaved": "No signal — showing saved names.",
+  "worker.roster.offlineNone": "No signal — names will load when the tablet is back online.",
+  // security-02 (UI-046): only the owner or a team manager of the tablet's
+  // farm can move it to another farm; the roster's one-tap "Change farm" is gone.
+  "worker.manageTablet": "Manager: set this tablet up for another farm",
+  "worker.manageTablet.description":
+    "Only the owner or a team manager of this tablet's farm can do this. After you sign in, the tablet leaves this farm and you choose its new farm.",
+  "worker.manageTablet.refused":
+    "Only the owner or a team manager of this tablet's farm can move it. The tablet stays on its farm.",
+  "worker.manageTablet.failed":
+    "The tablet could not be taken off this farm — check the signal and try again. It stays on its farm.",
   "worker.needFarm.title": "No farm on this tablet",
   "worker.needFarm.description": "A manager must set this tablet's farm once from the farm picker.",
   "worker.setup.title": "Set up this tablet",
@@ -1917,6 +1944,8 @@ const en = {
   "worker.setup.failed": "Sign-in failed. Check your details and try again.",
   "worker.setup.noFarms": "This account has no farms to pin.",
   "worker.setup.pinnedToast": "Tablet farm pinned.",
+  "worker.setup.enrollFailed":
+    "Tablet farm pinned, but the tablet did not get its own sign-in allowance, so busy traffic can still block its name list. Ask the owner or a team manager to set it up again.",
 
   "farmSelect.signOut": "Sign out",
   "farmSelect.title": "Your farms",
@@ -1951,6 +1980,11 @@ const en = {
 
   "serverErrors.invalidPin": "That PIN is wrong.",
   "serverErrors.tooManyAttempts": "Too many attempts — wait a few minutes and try again.",
+  // platform-01: the account's write limit refused a fresh save (it did not run).
+  "serverErrors.tooManySaves":
+    "Too many saves from this account on this farm in a short time, so this was not saved. Wait {minutes} minutes, then try again.",
+  "serverErrors.tooManySaves_one":
+    "Too many saves from this account on this farm in a short time, so this was not saved. Wait 1 minute, then try again.",
   "serverErrors.kiddingNeedsPregnancy": "Kidding needs a confirmed pregnancy record.",
   "serverErrors.acidifierForDoes":
     "Not recorded: this feed contains ammonium chloride, and this bucket can hold pregnant or nursing does. If it was really fed, tick the confirmation and record it again.",
@@ -1969,6 +2003,10 @@ const en = {
   "serverErrors.roleChangeNoticeClosed":
     "This notice was already answered or no longer applies. The page now shows the role as it is.",
   "serverErrors.roleChangeOwnerOnly": "Only the farm owner can answer this notice.",
+  // security-01: a tablet PIN is set only on an active member who is not the owner.
+  "serverErrors.pinMembershipInactive":
+    "This worker is deactivated. Activate them first, then set the tablet PIN.",
+  "serverErrors.pinFarmOwner": "The farm owner signs in with a password, not a tablet PIN.",
   "serverErrors.weighingNeedsWeights":
     "Record the weights first: open each animal and use Record weight. If the round cannot be done, skip it with a reason.",
   "serverErrors.lifecycleConflict": "This action no longer matches the current state — refresh and try again.",
@@ -2054,6 +2092,13 @@ const en = {
   "serverErrors.useLinkedForm": "Close this duty through its linked form.",
   "serverErrors.notDueYet": "This duty is not due yet.",
   "serverErrors.currentPasswordIncorrect": "Your current password is incorrect.",
+  // security-04: a two-factor account's password change, deletion or farm
+  // transfer sent without the authenticator (or recovery) code.
+  "serverErrors.stepUpCodeRequired": "Enter the code from your authenticator app.",
+  // security-05: two-factor switched on, or new recovery codes made, three
+  // times within the hour.
+  "serverErrors.totpActivationLimited":
+    "You have turned on two-factor or made new recovery codes too many times. Try again in an hour.",
   "serverErrors.mustChangePassword": "This password was set by the farm owner — change it before using the farm.",
   "serverErrors.idempotencyConflict": "This action was already completed with different details. Refresh and check.",
   "serverErrors.batchTooManyPhotos": "Too many photos in this walkthrough.",
@@ -2088,6 +2133,9 @@ const en = {
   "team.notifications.saving": "Saving…",
   "team.notifications.retrySave": "Retry save",
   "team.notifications.savedToast": "Notification settings saved.",
+  // ui-bug-09: the Team page's one line in place of every SMS control when
+  // this server sends no SMS.
+  "team.sms.notAvailable": "SMS alerts are not switched on for this server.",
 
   // ---------- dashboard page (playbook ITEM 5.1) ----------
   // Every string the dashboard renders besides the advisory above; the
@@ -2901,6 +2949,16 @@ const en = {
     "For full control of every assumption (feed, prices, finance), build them in",
   "planner.basis.note.simulationLink": "Simulation",
   "planner.basis.note.moreControlSuffix": "and calibrate there first.",
+  // ui-bug-11: a breed or system change never replaces the owner's values
+  // without asking, and "Use farm records" shows what the records covered.
+  "planner.basis.replaceConfirm.title": "Replace your values?",
+  "planner.basis.replaceConfirm.body":
+    "This replaces your herd numbers and calibrated values with {breed} {system} defaults.",
+  "planner.basis.replaceConfirm.replace": "Replace",
+  "planner.basis.replaceConfirm.keep": "Keep my values",
+  "planner.calibration.summary":
+    "Calibrated from records: {areas} areas · {low} low-confidence values",
+  "planner.calibration.warningsTitle": "Check before lending decisions",
   "planner.eval.feasible": "The plan is feasible",
   "planner.eval.cannotClose": "The plan cannot fully close",
   "planner.eval.staleSuffix": " · stale — re-run after edits",
@@ -2915,6 +2973,8 @@ const en = {
   "planner.eval.pFull": "P(full)",
   "planner.eval.minimumCash": "Minimum cash (month {month})",
   "planner.eval.workingCapital": "Additional working capital",
+  "planner.festivalMonths": "Bakrid months used in this plan: {months}",
+  "planner.festivalMonthsNone": "This plan prices no month at the Bakrid price.",
   "planner.actions.title": "What to do and when",
   "planner.actions.description":
     "The dated to-do list that delivers the targets. Actions dated before the plan start are missed deadlines — the reason a target cannot fill.",
@@ -3171,6 +3231,24 @@ const en = {
     "Manage the workers on this farm, their roles and what each role can do.",
   "team.loading": "Loading the team…",
   "team.loadFailed": "Could not load the team.",
+  // security-02: the farm's enrolled worker tablets (Team page card).
+  "team.tablets.title": "Worker tablets",
+  "team.tablets.description":
+    "Tablets set up for this farm's tap-your-name sign-in. Each has its own sign-in allowance, so heavy traffic from elsewhere cannot stop its name list loading.",
+  "team.tablets.empty":
+    "No tablet is set up yet. On the tablet, open the worker sign-in and tap “Set up this tablet”.",
+  "team.tablets.loadFailed": "Could not load the tablets.",
+  "team.tablets.name": "Tablet {id}",
+  "team.tablets.thisDevice": "This device",
+  "team.tablets.setUpBy": "Set up by {name} on {date}",
+  "team.tablets.lastUsed": "Last used {date}",
+  "team.tablets.notUsedYet": "Not used yet",
+  "team.tablets.revoke": "Revoke",
+  "team.tablets.revokeTitle": "Revoke this tablet?",
+  "team.tablets.revokeBody":
+    "It loses its own sign-in allowance and shares the public one, which busy traffic can use up. Workers can still sign in on it with their PINs: for a lost tablet, also change their PINs.",
+  "team.tablets.revokeConfirm": "Revoke tablet",
+  "team.tablets.revoked": "Tablet revoked.",
   "team.retryTeam": "Retry team",
   "team.staleBanner":
     "Team data could not be refreshed. Actions are disabled until the latest team snapshot loads.",
@@ -4058,6 +4136,8 @@ const en = {
   "account.password.currentLabel": "Current password for password change",
   "account.password.newLabel": "New password",
   "account.password.confirmLabel": "Confirm new password",
+  // security-04: shown when two-factor is on.
+  "account.password.codeLabel": "Authenticator code for password change",
   "account.password.hint":
     "Changing your password signs out every other device and keeps this one active.",
   "account.password.submitting": "Changing…",
@@ -4076,6 +4156,7 @@ const en = {
   "account.delete.confirmPrompt":
     "Enter your current password to confirm deletion of your sign-in identity and farm access.",
   "account.delete.passwordLabel": "Current password to delete account",
+  "account.delete.codeLabel": "Authenticator code to delete account",
   "account.delete.confirm": "Delete account and access",
   "account.delete.deleting": "Deleting…",
   "account.delete.toast":
@@ -4137,6 +4218,14 @@ const en = {
   "simulation.festival.help": "Embedded future dates are projections; moon sighting can change the month. 2039 has January and December occurrences. Supply local confirmed dates as YYYY-MM-DD separated by commas, or leave blank to use the embedded calendar.",
   "simulation.festival.source": "Festival date source",
   "simulation.festival.invalid": "Use valid, distinct YYYY-MM-DD dates (at most 40).",
+  "simulation.festivalMonths.auto": "Auto – Bakrid calendar",
+  "simulation.festivalMonths.autoMonths": "Bakrid months: {months}",
+  "simulation.festivalMonths.autoHelp": "Worked out from the embedded Bakrid calendar for this start month and horizon every time you run or save, so changing either never leaves the festival price on the wrong months.",
+  "simulation.festivalMonths.customize": "Customize",
+  "simulation.festivalMonths.reset": "Reset to Bakrid calendar",
+  "simulation.festivalMonths.calendar": "Calendar months: {months}",
+  "simulation.festivalMonths.pastHorizon": "Months past the horizon are left out of this run: {months}.",
+  "simulation.festivalMonths.fromDates": "Worked out from the confirmed festival dates below.",
   "owner.benchmarks.loadFailed": "Could not load farm benchmarks. Retry to retrieve performance data.",
   "owner.refreshFailed": "Refresh failed. The table shows the last successfully loaded figures.",
   "opsSim.feeding.shiftHeads": "Heads per shift: AM / noon / PM",
@@ -4234,13 +4323,16 @@ const en = {
   "team.pin.passwordMode": "Web password",
   "team.pin.pinMode": "Tablet PIN",
   "team.pin.label": "Worker PIN",
-  "team.pin.validation": "Use 4–12 digits for the PIN",
-  "team.pin.help": "PIN workers sign in on the shared tablet with their farm and name. Use 4–12 digits; this deployment may require a longer PIN. A generated PIN has 12 digits. Share it privately with the worker; it is never shown again after saving.",
-  "team.pin.generate": "Generate a 12-digit PIN",
+  // ui-bug-09: the PIN lengths this server accepts, under the PIN field and
+  // in its error; one sentence for a range, another for a single length.
+  "team.pin.validation": "Use {min}–{max} digits for the PIN",
+  "team.pin.validationExact": "The PIN must be exactly {n} digits",
+  "team.pin.help": "PIN workers sign in on the shared tablet with their farm and name. Share the PIN privately with the worker; it is never shown again after saving.",
+  "team.pin.generate": "Generate a {n}-digit PIN",
   "team.pin.set": "Set tablet PIN",
   "team.pin.reset": "Reset tablet PIN",
   "team.pin.title": "Tablet PIN for {name}",
-  "team.pin.resetHelp": "This replaces this farm's worker PIN and revokes the worker's current sessions. An active role is required for tablet sign-in. Workers still awaiting their first password change must complete it before using a PIN. Share the new PIN privately.",
+  "team.pin.resetHelp": "This replaces the worker's tablet PIN for this farm and signs them out of this farm's tablets. If this farm created their account and they have no other farm, it also signs them out on every device. An active role is required for tablet sign-in. Workers still awaiting their first password change must complete it before using a PIN. Share the new PIN privately.",
   "team.pin.passwordResetHelp": "This changes the worker's account password and revokes their current sessions. They must change the temporary password at their next sign-in.",
   "team.pin.save": "Save PIN",
   "team.pin.saved": "Worker PIN saved",
@@ -4320,11 +4412,12 @@ const en = {
   "simulation.evidence.method.postWeaningDeaths": "Deaths per animal-month at risk, converted to a whole three-month post-weaning death probability.",
   "simulation.evidence.method.annualDeaths": "Deaths per animal-month at risk in this class, converted to an annual rate.",
   "simulation.evidence.method.purchasePrice": "Median recorded purchase price per animal.",
-  "simulation.evidence.method.salePrice": "Median sale amount per latest recorded pre-sale live weight. Remove the Bakrid premium first when festival pricing will add it again.",
+  "simulation.evidence.method.salePrice": "Median sale amount per latest recorded pre-sale live weight, scaled by the fitted seasonal curve when there is one. Bakrid-month sales of the animals the Bakrid price applies to lose that premium first when festival pricing will add it again.",
   "simulation.evidence.method.seasonalPrice": "Each calendar month's median live-weight price divided by the overall median, with festival premiums removed and multipliers normalized to mean 1.0.",
-  "simulation.evidence.method.cullPrice": "Median cull sale amount divided by latest pre-sale live weight.",
+  "simulation.evidence.method.cullPrice": "Median cull sale amount divided by latest pre-sale live weight. Bakrid-month culls the Bakrid price applies to lose that premium first when festival pricing will add it again.",
   "simulation.evidence.method.feedPrice": "Recorded feed purchase unit price weighted by purchased quantity.",
   "simulation.evidence.method.adultWeightFloor": "Raised adult weight to the heaviest calibrated yearling weight because the breed preset was below observed farm growth.",
+  "simulation.evidence.method.adultMaleWeightFloor": "Raised the adult male weight to the heaviest calibrated yearling weight plus the young-male weight premium, so an adult male never weighs less than a young male.",
   "simulation.evidence.method.birthCurve": "Set age zero to median recorded live-born birth weight; raise later ages only where the curve would otherwise decrease.",
   "simulation.evidence.method.birthCurveAdjustment": "Age-zero weight also uses the median recorded birth weight.",
   "simulation.evidence.method.labour": "Divide total labour expense by {months} recorded ledger months, then by {units} attendant units for {females} adult females. Staffing uses about one attendant per {threshold} adult females with offspring.",
@@ -4351,7 +4444,7 @@ const en = {
   "simulation.evidence.warning.missingEvidence": "Insufficient farm evidence for {groups}; preset values remain.",
   "simulation.evidence.warning.unknown": "An additional evidence warning needs translated review. Check the recorded values and provenance before making a decision.",
   "simulation.help.field.meta.horizon_months": "How many months the projection runs. 120 months = 10 years, the standard appraisal window. All cost, revenue and loan figures cover exactly this span.",
-  "simulation.help.field.meta.start_year_month": "The calendar month simulation month 1 falls in (format YYYY-MM). Festival months and the January-indexed seasonal price curves are placed on real calendar months from this anchor.",
+  "simulation.help.field.meta.start_year_month": "The calendar month simulation month 1 falls in (format YYYY-MM). The January-indexed seasonal price curves and the Bakrid festival months are placed on real calendar months from this anchor. Moving it works the Bakrid calendar out again for the new start, and moves your own festival months so they stay on the same calendar months.",
   "simulation.help.field.herd.does": "Adult breeding {femaleAdultPlural} in the starting herd. These are the foundation animals: they are spread across ages and reproductive states per the foundation settings below, and the whole projection grows from them.",
   "simulation.help.field.herd.bucks": "Adult {maleAdultPlural} in the starting herd. Natural-service capacity comes only from sires the model carries or auto-purchases: with 0 {maleAdultPlural} and auto-purchase off, no females can be served. Keep roughly one {maleAdult} per buck-doe-ratio females.",
   "simulation.help.field.herd.female_growers": "Female young stock aged 6 months up to first-breeding age already on the ground at month 1. They graduate into the breeding pool per the retention fraction.",
@@ -4393,7 +4486,7 @@ const en = {
   "simulation.help.field.growth.weight_by_age_months": "Exactly 13 comma-separated live weights (kg) at ages 0–12 months — the growth curve every young-animal weight is read from. Must not decrease with age, and age 0 must equal the birth weight. After month 12 the curve approaches the adult weight linearly.",
   "simulation.help.field.growth.adult_weight_age_months": "Age at which the animal reaches its adult weight (curve matures). Goats ~24 months — maturing them too early overstates weights, feed and sale value.",
   "simulation.help.field.growth.growth_regime": "Which calibrated growth curve the weight-by-age table defaults to: stall_fed (managed-herd curve that finishes males into the 8–9 month sale window) or semi_intensive (grazing field curve — roughly half the early gains, so field males sell later and lighter).",
-  "simulation.help.field.growth.young_male_weight_premium": "How much heavier young males run than female contemporaries, as a fraction (0.10 = 10% heavier in goats). Adult male weight is set explicitly, not via this premium.",
+  "simulation.help.field.growth.young_male_weight_premium": "How much heavier young males run than female contemporaries, as a fraction (0.10 = 10% heavier in goats), up to 12 months. After that a male grows in a straight line to the adult {maleAdult} weight and never passes it. The adult {maleAdult} weight is set on its own and must be at least the highest yearling weight plus this premium.",
   "simulation.help.field.growth.sale_age_months": "Age at which surplus young stock is sold for meat at its live-weight price. 8–9 months for stall-fed goats (24–28 kg). Must be ≥ 6 so animals pass through the grower stage.",
   "simulation.help.field.sales.meat_price_per_kg": "Annual-mean farm-gate price per kg LIVE weight for young stock sold for meat (₹/kg). Seasonal multipliers and festival uplift move months around this mean; cull animals have their own prices below. This is the single price the break-even metric searches.",
   "simulation.help.field.sales.cull_doe_price_per_kg": "Price per kg live weight for culled {femaleAdultPlural} (₹/kg) — spent animals price below young stock. Cull revenue is a material income line.",
@@ -4401,9 +4494,11 @@ const en = {
   "simulation.help.field.sales.monthly_meat_price_multipliers": "Twelve January-indexed multipliers (Jan first) scaling the mean meat price by calendar month. Auto-normalized to average exactly 1.0 so the base price stays the annual mean.",
   "simulation.help.field.sales.annual_livestock_price_growth_rate": "Nominal annual growth of meat and cull prices (0.04 = 4%/yr). Enter as a fraction; negative values model a declining market.",
   "simulation.help.field.sales.eid_month": "Legacy way to schedule the Bakrid price uplift: the calendar MONTH (1–12) it applies in every year. Prefer the explicit festival months list below; 0 disables this field.",
-  "simulation.help.field.sales.eid_price_uplift": "Bakrid (Eid al-Adha) sacrificial-demand premium on the live price in festival months (0.35 = +35%, the documented 30–60% range's conservative mid). Applies only to young-stock meat sales, not culls.",
-  "simulation.help.field.sales.festival_sale_months": "Explicit 1-based SIMULATION months in which the festival premium applies — the accurate way to model a lunar festival over a multi-year plan (auto-filled from the Bakrid calendar for meat breeds). An empty list disables festival pricing; months beyond the horizon are pruned, not rejected.",
-  "simulation.help.field.sales.festival_hold_months": "Males whose sale age falls this many months BEFORE a festival month are held (still growing, eating and mortal) and sold in the festival month at the festival price — Telangana herds finish into Bakrid. 0 = sell every male the month he finishes.",
+  "simulation.help.field.sales.eid_price_uplift": "Bakrid (Eid al-Adha) sacrificial-demand premium on the live price in festival months (0.35 = +35%, the documented 30–60% range's conservative mid). Only the animals Qurbani buyers take get it: at least the festival minimum age below and, by default, males (cull bucks included). Everything else sold in a festival month gets the ordinary price.",
+  "simulation.help.field.sales.festival_min_age_months": "The youngest animal the Bakrid premium is paid for. Most Telangana buyers follow the rule that a Qurbani goat must have completed one year (they check for two permanent teeth), so the default is 12 months: younger animals sold in a festival month get the ordinary price, and the festival hold keeps only males who reach this age by the festival. 0 pays the premium at every age (the old behaviour); lower it only if your buyers really pay a festival premium for younger males.",
+  "simulation.help.field.sales.festival_uplift_scope": "Who the Bakrid premium is paid for. Males (the default): young males of at least the festival minimum age, and cull bucks, the Qurbani trade. All animals: surplus females and cull does of that age as well.",
+  "simulation.help.field.sales.festival_sale_months": "1-based SIMULATION months in which the festival premium applies — the accurate way to model a lunar festival over a multi-year plan. By default they follow the embedded Bakrid calendar, worked out again for the start month and horizon every time you run or save, so changing either never leaves the premium on the wrong months. Customize to type your own months; they move with the start month to stay on the same calendar months. An empty list disables festival pricing; months beyond the horizon are left out of the run, not rejected.",
+  "simulation.help.field.sales.festival_hold_months": "Males who finish up to this many months BEFORE a festival month are held (still growing, eating and at risk) and sold in the festival month at the festival price — Telangana herds finish males into Bakrid — but only if they will be at least the festival minimum age by then: a male too young for Qurbani sells the month he finishes. 5 (the default) carries a 9-month finisher to 12–14 months. 0 = sell every male the month he finishes.",
   "simulation.help.field.sales.selling_cost_fraction": "Direct selling cost as a fraction of livestock revenue (mandi commission etc., 0.05 = 5%). Reported as a cost line, never netted out of the price you enter.",
   "simulation.help.field.sales.transport_cost_per_head": "Transport/handling per head sold (₹). Added to selling cost per animal sold.",
   "simulation.help.field.sales.milk_sale_litres_per_doe_day": "Saleable surplus milk per lactating {femaleAdult} per day (litres). 0 = nothing sold (the default — this is a meat projection with a small milk side-line, not a dairy model). Osmanabadi does genuinely yield 0.5–1.5 kg/day over the ~60–90 day nursing window.",
@@ -4536,6 +4631,7 @@ const en = {
   "team.transfer.recipient": "New farm owner",
   "team.transfer.recipientPlaceholder": "Choose a new farm owner",
   "team.transfer.password": "Your current password",
+  "team.transfer.codeLabel": "Your authenticator code",
   "team.transfer.confirm": "I understand that the selected member will become the owner and that I will lose owner authority.",
   "team.transfer.transferring": "Transferring ownership…",
   "team.transfer.success": "Farm ownership transferred. Choose an accessible farm.",
@@ -4567,8 +4663,13 @@ const en = {
   "simulation.narrative.litterLow": "Most kiddings produce a single kid; the mature average is only ~{mature}.",
   "simulation.narrative.maiden": " First-time does (parity 1) average {maiden}, mostly singles; a maiden crop of singles is normal.",
   "simulation.narrative.revenue": "Revenue over {years} years totals {amount}, largest source first: {items}.",
-  "simulation.narrative.festivalNoSales": "Bakrid adds +{uplift}% to base prices in months {months}, but no animals are sold then; festival sale timing is the largest available pricing lever.",
-  "simulation.narrative.festivalSales": "Bakrid adds +{uplift}% in months {months}; {head} head are sold then.",
+  "simulation.narrative.festivalNoSales": "Bakrid adds +{uplift}% to base prices in {months} for {eligible}, but none of them is sold then; festival sale timing is the largest available pricing lever.",
+  "simulation.narrative.festivalSales": "Bakrid adds +{uplift}% in {months} for {eligible}; {head} such head are sold then.",
+  "simulation.narrative.festivalMonth": "{month} (month {index})",
+  "simulation.narrative.eligibleMales": "males at least {age} months old",
+  "simulation.narrative.eligibleAnimals": "animals at least {age} months old",
+  "simulation.narrative.eligibleMalesAnyAge": "males of any age",
+  "simulation.narrative.eligibleAnimalsAnyAge": "animals of any age",
   "simulation.narrative.costs": "Operating costs total {amount} over {years} years, largest first: {items}.",
   "simulation.narrative.breedingCapex": "Breeding stock cost {amount} in cash, capitalized and depreciated over {months} months; it is excluded from EBITDA.",
   "simulation.narrative.familyLabour": "No hired labour is charged. At {wage}/month, equivalent labour would cost {amount}; the profit relies on unpaid family work.",
@@ -4616,6 +4717,9 @@ const en = {
   "simulation.narrative.unverifiedSource": "not supplied / not independently verified",
   "simulation.narrative.festivalProjected": "Embedded future festival dates are projections requiring local confirmation; moon sighting can change a boundary month. 2039 has January and December occurrences.",
   "simulation.narrative.festivalCoverage": "Calendar covers through {year}; later months have no Bakrid uplift.",
+  "simulation.narrative.festivalCustom": "Custom festival months are tied to {months}; re-check them after moving the start month.",
+  "simulation.narrative.festivalNoEligible": "Bakrid pricing is on, but none of the animals it applies to ({eligible}) sells in a festival month, so the premium adds nothing to this plan.",
+  "simulation.narrative.festivalShortHold": "A festival hold of {hold} month(s) holds no male: males finishing at {saleAge} months need a hold of at least {needed} months to be {minAge} months old at the festival.",
   "simulation.narrative.noFeasiblePlan": "None of {count} tested plans meets all finance, liquidity, capacity and DSCR constraints. No recommendation; revise before acting.",
   "simulation.narrative.recommended": "For {objective}, the best feasible plan starts with {does} does and {bucks} bucks, targets {target} breeding does, sells at {age} months, retains {retention} of eligible females and uses {debt} debt. NPV {npv}; minimum DSCR {dscr}.",
   "simulation.narrative.unavailable": "unavailable",

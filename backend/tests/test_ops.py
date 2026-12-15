@@ -911,6 +911,10 @@ def test_production_requires_twelve_character_password_minimum() -> None:
         ("argon2_time_cost", 1, "GOATFARM_ARGON2_TIME_COST"),
         ("argon2_memory_cost", 19 * 1024 - 1, "GOATFARM_ARGON2_MEMORY_COST"),
         ("argon2_hash_len", 31, "GOATFARM_ARGON2_HASH_LEN"),
+        # security-05: the recovery-code profile may be cheaper, never below
+        # OWASP's Argon2id minimum.
+        ("argon2_recovery_time_cost", 1, "GOATFARM_ARGON2_RECOVERY_TIME_COST"),
+        ("argon2_recovery_memory_cost", 19 * 1024 - 1, "GOATFARM_ARGON2_RECOVERY_MEMORY_COST"),
     ],
 )
 def test_production_refuses_weak_argon2_profile(
@@ -1286,6 +1290,9 @@ def test_settings_reject_unknown_keys() -> None:
         ("argon2_memory_cost", 131_073),
         ("argon2_parallelism", 9),
         ("argon2_hash_len", 65),
+        ("argon2_recovery_time_cost", 7),
+        ("argon2_recovery_memory_cost", 131_073),
+        ("argon2_recovery_parallelism", 9),
         ("min_password_length", 129),
         ("max_pending_manual_tasks_per_farm", 100_001),
     ],
@@ -1301,6 +1308,38 @@ def test_security_settings_reject_dangerous_or_impossible_upper_bounds(
 def test_argon2_memory_must_cover_every_parallel_lane() -> None:
     with pytest.raises(ValidationError, match="8 \\* GOATFARM_ARGON2_PARALLELISM"):
         Settings(argon2_memory_cost=8, argon2_parallelism=2)
+
+
+def test_argon2_recovery_memory_must_cover_every_parallel_lane() -> None:
+    with pytest.raises(ValidationError, match="8 \\* GOATFARM_ARGON2_RECOVERY_PARALLELISM"):
+        Settings(argon2_recovery_memory_cost=8, argon2_recovery_parallelism=2)
+    # The shipped recovery profile, and a cheaper development one, are valid.
+    assert Settings().argon2_recovery_memory_cost == 19 * 1024
+    assert Settings(argon2_recovery_memory_cost=16, argon2_recovery_parallelism=2)
+
+
+def test_production_accepts_the_owasp_minimum_recovery_profile() -> None:
+    settings = settings_from_input(
+        Settings,
+        {
+            "argon2_recovery_time_cost": 2,
+            "argon2_recovery_memory_cost": 19 * 1024,
+            "argon2_recovery_parallelism": 1,
+        },
+        environment="production",
+        auth_rate_limit_enabled=True,
+        cookie_secure=True,
+        cors_origins=["https://app.example.com"],
+        allowed_hosts=["api.example.com"],
+        db_sslmode="verify-full",
+        min_password_length=12,
+        idempotency_request_hmac_secret=SecretStr(VALID_IDEMPOTENCY_HMAC_SECRET),
+        idempotency_request_hmac_previous_secrets=[
+            SecretStr(VALID_PREVIOUS_IDEMPOTENCY_HMAC_SECRET)
+        ],
+        totp_encryption_key=SecretStr(VALID_TOTP_ENCRYPTION_KEY),
+    )
+    assert settings.argon2_recovery_time_cost == 2
 
 
 def test_pending_manual_task_limit_must_be_positive() -> None:

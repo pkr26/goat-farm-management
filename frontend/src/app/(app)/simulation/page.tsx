@@ -111,6 +111,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ApiError } from "@/lib/api-client";
+import { MAX_SIMULATION_WEIGHT_KG } from "@/lib/backend-caps";
 import { captureFarmScope } from "@/lib/farm-scope-guard";
 import { FieldHelpButton, MetricCard, type FieldHelpState } from "./components/editor-widgets";
 import { formatHead, formatPercent, formatRatio, humanize } from "./components/format-helpers";
@@ -139,25 +140,47 @@ import { usePermissions, type PermissionsState } from "@/lib/use-permissions";
 import { useSingleFlight } from "@/lib/use-single-flight";
 import {
   calibrationEvidenceText,
-  calibrationWarningText,
   metricExplanationText,
   narrativeSectionText,
 } from "@/lib/simulation-evidence-text";
 import { assessedIrr, assumptionsIdentity, irrStatusLabel, nlmStatusLabel } from "@/lib/simulation-result-basis";
 import { NlmFundingEditor, NLM_EVIDENCE_FIELDS, validNlmFunding } from "./components/nlm-funding-editor";
 import { FestivalDateEditor } from "./components/festival-date-editor";
+import { FestivalMonthsField } from "./components/festival-months-field";
+import { CalibrationWarnings } from "./components/calibration-warnings";
+import { bakridFestivalMonths } from "@/lib/bakrid-calendar";
+import {
+  festivalFrameFor,
+  festivalListFromDates,
+  festivalSource,
+  isYearMonth,
+  shiftFestivalMonths,
+  type FestivalFrame,
+} from "@/lib/festival-months";
 
 const DEFAULT_SYSTEM = BreedDefaultsApiSimulationDefaultsGetSystem.stall_fed;
 const MAX_COMPARE_SCENARIOS = 5;
 const SCENARIO_PAGE_SIZE = 20;
+/** The server's float slack on the adult buck's floor (planning-17,
+ * MALE_YEARLING_FLOOR_SLACK_KG in backend simulation/assumptions.py): 25.6 x 1.1
+ * is 28.160000000000004, and a typed 28.16 kg must pass. */
+const MALE_YEARLING_FLOOR_SLACK_KG = 1e-6;
 
 /** Invalid legacy scenarios remain visible so the user can remove them. */
 type ScenarioRow = ScenarioOut;
 
 type BoundResult = {
   data: SimulationResult;
-  /** Assumptions the run actually used. */
-  fingerprint: string;
+  /** Identities of the assumption sets this result describes; it is current
+   * while the live basis matches any of them. The server tidies what it
+   * receives (an absent age_months comes back null, festival months are
+   * recomputed from confirmed dates, a seasonal curve is rescaled to mean 1,
+   * a breed premium is folded into the meat price) deterministically and
+   * idempotently, so the sent form and the tidied form run to the same
+   * figures. An editor run lists the payload it sent and the server's echo;
+   * a saved run lists the executed snapshot and, when this editor saved that
+   * very revision, the payload it saved it with. */
+  fingerprints: readonly string[];
   /** Run options the run actually used. */
   options: string;
   /** Saved scenario the run came from; null for an ad-hoc editor run. */
@@ -193,6 +216,7 @@ const INTEGER_FIELDS = new Set([
   "growth.adult_weight_age_months",
   "sales.eid_month",
   "sales.festival_hold_months",
+  "sales.festival_min_age_months",
   "costs.labour_per_head_threshold",
   "costs.planned_capacity_head",
   "costs.shed_useful_life_years",
@@ -240,15 +264,17 @@ const FIELD_BOUNDS: Record<
   "culling.max_doe_age_months": { min: 36, max: 180 },
   "culling.buck_rotation_years": { min: 1, max: 10 },
   "culling.buck_doe_ratio": { min: 1, max: 100 },
-  "growth.birth_weight_kg": { exclusiveMin: 0, max: 1000 },
-  "growth.adult_weight_doe_kg": { exclusiveMin: 0, max: 1000 },
-  "growth.adult_weight_buck_kg": { exclusiveMin: 0, max: 1000 },
+  "growth.birth_weight_kg": { exclusiveMin: 0, max: MAX_SIMULATION_WEIGHT_KG },
+  "growth.adult_weight_doe_kg": { exclusiveMin: 0, max: MAX_SIMULATION_WEIGHT_KG },
+  "growth.adult_weight_buck_kg": { exclusiveMin: 0, max: MAX_SIMULATION_WEIGHT_KG },
   "growth.adult_weight_age_months": { min: 13, max: 120 },
   "growth.young_male_weight_premium": { min: 0, max: 0.5 },
   "growth.sale_age_months": { min: 6, max: 24 },
   "sales.eid_month": { min: 0, max: 12 },
   "sales.breed_price_premium_pct": { min: 0, max: 0.5 },
   "sales.festival_hold_months": { min: 0, max: 12 },
+  // planning-02: the youngest animal the Bakrid premium is paid for.
+  "sales.festival_min_age_months": { min: 0, max: 24 },
   "sales.eid_price_uplift": { min: 0, max: 2 },
   "sales.annual_livestock_price_growth_rate": { exclusiveMin: -1, max: 1 },
   "sales.selling_cost_fraction": { min: 0, max: 0.5 },
@@ -353,6 +379,7 @@ function fieldUnits(t: TFn): Record<string, string> {
     "reproduction.max_services_before_cull": t("simulation.unit.servicesZeroOff"),
     "growth.young_male_weight_premium": "%",
     "sales.festival_hold_months": t("simulation.unit.monthsZeroSellAtFinish"),
+    "sales.festival_min_age_months": t("simulation.unit.monthsZeroAnyAge"),
     "optimization.maximum_project_cost": "₹",
     "optimization.maximum_funding_gap": "₹",
     // Fractions and multipliers whose names also contain a money or duration
@@ -431,13 +458,17 @@ function stringFieldOptions(t: TFn): Record<string, Record<string, string>> {
       npv: t("simulation.option.highestNpv"),
       liquidity: t("simulation.option.strongestLiquidity"),
     },
+    // planning-02: who the Bakrid premium is paid for.
+    "sales.festival_uplift_scope": {
+      males: t("simulation.option.festivalScopeMales"),
+      all: t("simulation.option.festivalScopeAll"),
+    },
   };
 }
 
 function numberArrayRule(
   section: string,
   key: string,
-  horizonMonths: number,
   t: TFn,
 ): NumberArrayRule {
   const path = `${section}.${key}`;
@@ -445,17 +476,19 @@ function numberArrayRule(
     return {
       exactLength: 13,
       exclusiveMin: 0,
-      max: 1000,
+      max: MAX_SIMULATION_WEIGHT_KG,
       nondecreasing: true,
       itemLabel: t("simulation.array.weightByAge"),
     };
   }
   if (path === "sales.festival_sale_months") {
+    // No horizon ceiling (fe-simulation-planner-5): the server leaves a
+    // month past the horizon out of the run instead of refusing the plan, so
+    // shrinking the horizon (the "5 yr" preset) never blocks Run and Save.
     return {
       maxLength: 40,
       integer: true,
       min: 1,
-      max: horizonMonths,
       allowEmpty: true,
       unique: true,
       itemLabel: t("simulation.array.simulationMonths"),
@@ -936,6 +969,7 @@ const FIELD_TOKEN_KEYS: Record<string, MessageKey> = {
   runs: "simulation.token.runs",
   sale: "simulation.token.sale",
   scale: "simulation.token.scale",
+  scope: "simulation.token.scope",
   seed: "simulation.token.seed",
   sell: "simulation.token.sell",
   service: "simulation.token.service",
@@ -1060,6 +1094,16 @@ const DAIRY_HIDDEN_FIELDS = new Set([
   "risk.milk_price",
 ]);
 
+/** Sales keys the generic field list leaves out: the confirmed dates have
+ * their own editor (FestivalDateEditor), and festival_months_anchor is the
+ * server's record of where the festival list came from (planning-01), shown
+ * through the festival months field, never typed. */
+const FESTIVAL_SIDE_FIELDS: ReadonlySet<string> = new Set([
+  "festival_date_overrides",
+  "festival_date_source",
+  "festival_months_anchor",
+]);
+
 /** Top-level sections of the assumptions object that hold editable fields. */
 function sectionEntries(assumptions: SimulationAssumptions): [string, SectionValues][] {
   return Object.entries(assumptions).filter(
@@ -1113,6 +1157,24 @@ function SimulationPageContent({ perms }: { perms: PermissionsState }) {
    * replace the editor only if the operator has not continued editing since
    * the rejected PATCH was submitted. */
   const editorContentEpochRef = useRef(0);
+  /** The user's own festival list as it stood before the current run of
+   * start-month moves (planning-01, lib/festival-months.ts festivalFrameFor).
+   * Every whole-editor load (defaults, a saved scenario, calibration) and
+   * every list edit (typing, Customize, Reset) forgets it. "Use current herd"
+   * keeps it: it replaces only the herd counts. */
+  const festivalFrameRef = useRef<FestivalFrame | null>(null);
+  /** Whether the festival list in the editor is the one the server worked
+   * out from confirmed dates: the document was loaded (defaults, a saved
+   * scenario, calibration) with festival_date_overrides set, and the server
+   * stores the dates' months as the list. That list stands only for the dates
+   * it was saved with, so clearing the dates hands the months back to the
+   * Bakrid calendar, whatever date, horizon or start edits came in between
+   * (comparing the list with the dates at the moment of the clear could not
+   * tell, planning-01). Dates typed in this session leave it false: clearing
+   * them brings back the list they stood in for. Set on every whole-editor
+   * load ("Use current herd" keeps it), and false once the dates are cleared
+   * or the list is typed, customized or reset. */
+  const festivalListFromDatesRef = useRef(false);
   const [invalidFields, setInvalidFields] = useState<Set<string>>(() => new Set());
   const [editorVersion, setEditorVersion] = useState(0);
   const [horizonInputVersion, setHorizonInputVersion] = useState(0);
@@ -1149,6 +1211,13 @@ function SimulationPageContent({ perms }: { perms: PermissionsState }) {
   const [sensitivity, setSensitivity] = useState(false);
   const [optimization, setOptimization] = useState(false);
   const [result, setResult] = useState<BoundResult | null>(null);
+  /** Per saved scenario: the revision this editor's last successful Update
+   * produced and the identity of the payload it sent. The server stores the
+   * tidied form, so a later run of that revision echoes it while the editor
+   * still holds what it sent; both describe the same figures. */
+  const savedRevisionPayloads = useRef(
+    new Map<number, { revision: number; fingerprint: string }>(),
+  );
   const [runError, setRunError] = useState<string | null>(null);
   const [runningScenarioId, setRunningScenarioId] = useState<number | null>(null);
   // Runs, comparisons, and scenario writes can read or mutate the same saved
@@ -1215,6 +1284,8 @@ function SimulationPageContent({ perms }: { perms: PermissionsState }) {
   >["data"];
 
   const applyDefaultsToEditor = useCallback((payload: DefaultsPayload) => {
+    festivalFrameRef.current = null;
+    festivalListFromDatesRef.current = festivalListFromDates(payload);
     setAssumptions(payload);
     const nextEvents = payload.events ?? [];
     setEvents(nextEvents);
@@ -1331,6 +1402,8 @@ function SimulationPageContent({ perms }: { perms: PermissionsState }) {
     if (!scenarioUsable(scenario)) return;
     acceptDefaultsRef.current = false;
     editorEpochRef.current += 1;
+    festivalFrameRef.current = null;
+    festivalListFromDatesRef.current = festivalListFromDates(scenario.assumptions);
     setAssumptions(scenario.assumptions);
     const scenarioEvents = scenario.assumptions.events ?? [];
     setEvents(scenarioEvents);
@@ -1377,6 +1450,13 @@ function SimulationPageContent({ perms }: { perms: PermissionsState }) {
   function updateField(section: string, key: string, value: unknown) {
     acceptDefaultsRef.current = false;
     editorContentEpochRef.current += 1;
+    // Decided here, outside the updater: React may call an updater twice with
+    // the same `prev`, and both calls must take the same branch.
+    const datesCleared =
+      section === "sales" && key === "festival_date_overrides" && value === null;
+    const listFromDates = datesCleared && festivalListFromDatesRef.current;
+    if (datesCleared) festivalListFromDatesRef.current = false;
+    if (listFromDates) festivalFrameRef.current = null;
     if (section === "finance" && key === "nlm_subsidy" && value === false)
       setInvalidFields((previous) => new Set([...previous].filter((field) =>
         !field.startsWith("field:sim-finance-nlm_") && !field.startsWith("field:sim-nlm-receipt-"))));
@@ -1402,8 +1482,114 @@ function SimulationPageContent({ perms }: { perms: PermissionsState }) {
           growth: { ...current, weight_by_age_months: value, birth_weight_kg: value[0] },
         };
       }
+      if (section === "meta" && key === "start_year_month" && typeof value === "string")
+        return withFestivalMonthsAt({ ...prev, meta: { ...current, start_year_month: value } }, prev);
+      if (listFromDates && Array.isArray(current.festival_date_overrides))
+        // The list was the one the server worked out from the dates the
+        // document was loaded with. Clearing the dates asks for the embedded
+        // calendar (the date editor's own help says so), not for those few
+        // months as the user's list.
+        return {
+          ...prev,
+          sales: {
+            ...current,
+            festival_date_overrides: null,
+            festival_sale_months: null,
+            festival_months_anchor: null,
+          },
+        };
       return { ...prev, [section]: { ...current, [key]: value } };
     });
+  }
+
+  /** The user's own festival list, re-counted when the start month moves so
+   * it stays on the same calendar months (planning-01). It is always counted
+   * from the list as it stood before this run of moves (festivalFrameRef), so
+   * a month a later start drops (it falls before the plan) comes back when
+   * the start moves back, even when a move dropped every month and left [],
+   * and a half-typed month value changes nothing. The embedded calendar's
+   * list is never re-counted here: the server works it out for the start. */
+  function withFestivalMonthsAt(
+    next: SimulationAssumptions,
+    prev: SimulationAssumptions,
+  ): SimulationAssumptions {
+    const sales = prev.sales;
+    if (!sales) return next;
+    const frame = festivalFrameFor(festivalFrameRef.current, sales, prev.meta?.start_year_month);
+    if (frame === null) return next;
+    // React may call an updater twice with the same `prev`; for that `prev`
+    // festivalFrameFor returns the frame stored here again, so both calls
+    // agree.
+    festivalFrameRef.current = frame;
+    const to = next.meta?.start_year_month;
+    if (!isYearMonth(to)) return next;
+    return {
+      ...next,
+      sales: {
+        ...sales,
+        festival_sale_months: shiftFestivalMonths(frame.months, frame.start, to),
+        festival_months_anchor: null,
+      },
+    };
+  }
+
+  /** The user typed the festival months: their own list from now on. */
+  function updateFestivalMonths(months: number[]) {
+    acceptDefaultsRef.current = false;
+    editorContentEpochRef.current += 1;
+    festivalFrameRef.current = null;
+    festivalListFromDatesRef.current = false;
+    setAssumptions((prev) =>
+      prev
+        ? {
+            ...prev,
+            sales: { ...prev.sales, festival_sale_months: months, festival_months_anchor: null },
+          }
+        : prev,
+    );
+  }
+
+  /** Copy the Bakrid months the run prices as the user's own list: the
+   * embedded calendar worked out for the current start month and horizon, as
+   * the server works it out for the run (lib/bakrid-calendar.ts). The list the
+   * document holds was worked out for its anchor and the horizon at load, so
+   * copying it would drop every Bakrid a longer horizon or a later start
+   * reaches. Offered only with a real start month to count from. */
+  function customizeFestivalMonths() {
+    acceptDefaultsRef.current = false;
+    editorContentEpochRef.current += 1;
+    festivalFrameRef.current = null;
+    festivalListFromDatesRef.current = false;
+    setAssumptions((prev) => {
+      const start = prev?.meta?.start_year_month;
+      if (!prev || !isYearMonth(start)) return prev;
+      return {
+        ...prev,
+        sales: {
+          ...prev.sales,
+          festival_sale_months: bakridFestivalMonths(start, prev.meta?.horizon_months ?? 240),
+          festival_months_anchor: null,
+        },
+      };
+    });
+  }
+
+  /** Hand the festival months back to the embedded Bakrid calendar: the
+   * server works them out for the start month and horizon. */
+  function resetFestivalMonths() {
+    acceptDefaultsRef.current = false;
+    editorContentEpochRef.current += 1;
+    festivalFrameRef.current = null;
+    festivalListFromDatesRef.current = false;
+    setFieldValidity("field:sim-sales-festival_sale_months", true);
+    setAssumptions((prev) =>
+      prev
+        ? {
+            ...prev,
+            sales: { ...prev.sales, festival_sale_months: null, festival_months_anchor: null },
+          }
+        : prev,
+    );
   }
 
   function updateNestedField(section: string, key: string, subKey: string, value: unknown) {
@@ -1479,15 +1665,19 @@ function SimulationPageContent({ perms }: { perms: PermissionsState }) {
     )
       assumptionErrors.push(t("simulation.validation.plannedCapacity"));
 
-    const festivalMonths = assumptions.sales?.festival_sale_months ?? [];
+    // Only the user's own list is checked, and only for what the server
+    // refuses: duplicates and anything but whole months from 1. A month past
+    // the horizon is left out of the run (the server prunes it), so the "5 yr"
+    // preset never blocks Run and Save (fe-simulation-planner-5). The
+    // calendar's list and confirmed dates are worked out by the server.
+    const festivalMonths =
+      festivalSource(assumptions.sales) === "custom"
+        ? (assumptions.sales?.festival_sale_months ?? [])
+        : [];
     if (new Set(festivalMonths).size !== festivalMonths.length)
       assumptionErrors.push(t("simulation.validation.festivalDuplicates"));
-    if (
-      festivalMonths.some(
-        (month) => !Number.isInteger(month) || month < 1 || month > horizonMonths,
-      )
-    )
-      assumptionErrors.push(t("simulation.validation.festivalMonths", { horizon: horizonMonths }));
+    if (festivalMonths.some((month) => !Number.isInteger(month) || month < 1))
+      assumptionErrors.push(t("simulation.validation.festivalMonths"));
 
     const optimizationAssumptions = assumptions.optimization;
     if (
@@ -1531,6 +1721,31 @@ function SimulationPageContent({ perms }: { perms: PermissionsState }) {
             language === "en" ? simVocabulary.maleAdult : t("simulation.token.buck"),
         }),
       );
+    // planning-17: a male grows from the MALE yearling weight (the yearling
+    // weight plus the young-male premium) to the adult buck, so the server
+    // refuses a lighter buck. Same rule and float slack as
+    // SimulationAssumptions._adult_weight_above_yearling; the floor it names is
+    // rounded up, so typing that figure is always accepted.
+    const malePremium = growth?.young_male_weight_premium;
+    if (
+      growth &&
+      yearling !== null &&
+      typeof growth.adult_weight_buck_kg === "number" &&
+      typeof malePremium === "number"
+    ) {
+      // Capped at the buck field's own ceiling, as the server's
+      // male_yearling_weight_kg caps it: a 950 kg curve (one mis-keyed record)
+      // x 1.1 is 1045 kg, a floor no buck could meet, so the farm
+      // calibration's own document was refused.
+      const maleYearling = Math.min(yearling * (1 + malePremium), MAX_SIMULATION_WEIGHT_KG);
+      if (growth.adult_weight_buck_kg < maleYearling - MALE_YEARLING_FLOOR_SLACK_KG)
+        assumptionErrors.push(
+          t("simulation.validation.adultMaleWeight", {
+            male: language === "en" ? simVocabulary.maleAdult : t("simulation.token.buck"),
+            min: Math.ceil(maleYearling * 100 - MALE_YEARLING_FLOOR_SLACK_KG) / 100,
+          }),
+        );
+    }
 
     const risk = assumptions.risk;
     if (risk) {
@@ -1568,13 +1783,18 @@ function SimulationPageContent({ perms }: { perms: PermissionsState }) {
       for (const [key, value] of Object.entries(values)) {
         if (DAIRY_HIDDEN_FIELDS.has(`${section}.${key}`)) continue;
         if (section === "finance" && NLM_EVIDENCE_FIELDS.has(key)) continue;
-        if (section === "sales" && ["festival_date_overrides", "festival_date_source"].includes(key)) continue;
+        if (section === "sales" && FESTIVAL_SIDE_FIELDS.has(key)) continue;
+        // The festival months are typed only as the user's own list; the
+        // calendar's list and the one worked out from confirmed dates are the
+        // server's, never checked here (planning-01).
+        if (section === "sales" && key === "festival_sale_months" &&
+            festivalSource(assumptions.sales) !== "custom") continue;
         const field = `field:sim-${section}-${key}`;
         if (typeof value === "number") {
           if (validateNumberInput(String(value), numericRule(section, key, t), t).error !== undefined)
             highlightedInvalidFields.add(field);
         } else if (Array.isArray(value)) {
-          if (validateNumberArrayInput(value.join(", "), numberArrayRule(section, key, horizonMonths, t), t).message !== null)
+          if (validateNumberArrayInput(value.join(", "), numberArrayRule(section, key, t), t).message !== null)
             highlightedInvalidFields.add(field);
         } else if (value && typeof value === "object") {
           for (const [subKey, subValue] of Object.entries(value)) {
@@ -1629,10 +1849,13 @@ function SimulationPageContent({ perms }: { perms: PermissionsState }) {
       : null;
   }
 
+  function basisMatches(bound: BoundResult): boolean {
+    const live = liveFingerprint(bound);
+    return live === null || bound.fingerprints.includes(live);
+  }
+
   const resultIsStale =
-    result !== null &&
-    (result.options !== currentOptions ||
-      (liveFingerprint(result) ?? result.fingerprint) !== result.fingerprint);
+    result !== null && (result.options !== currentOptions || !basisMatches(result));
 
   function addEvent() {
     acceptDefaultsRef.current = false;
@@ -1646,6 +1869,8 @@ function SimulationPageContent({ perms }: { perms: PermissionsState }) {
         animal_class: "doe",
         count: 10,
         price_per_head: null,
+        // The server's own shape: no arrival age (mid-class placement).
+        age_months: null,
       },
     ]);
   }
@@ -1691,7 +1916,7 @@ function SimulationPageContent({ perms }: { perms: PermissionsState }) {
     for (let i = 0; i < safeRepeat; i++) {
       const m = month + i * safeEvery;
       if (m > horizonMonths) break;
-      rows.push({ month: m, kind, animal_class, count, price_per_head: null });
+      rows.push({ month: m, kind, animal_class, count, price_per_head: null, age_months: null });
     }
     if (rows.length === 0) {
       toast.error(t("simulation.error.recurrenceBeyondHorizon"));
@@ -1807,6 +2032,8 @@ function SimulationPageContent({ perms }: { perms: PermissionsState }) {
       }
       acceptDefaultsRef.current = false;
       const calibrated = res.data.data;
+      festivalFrameRef.current = null;
+      festivalListFromDatesRef.current = festivalListFromDates(calibrated.assumptions);
       setAssumptions(calibrated.assumptions);
       const nextEvents = calibrated.assumptions.events ?? [];
       setEvents(nextEvents);
@@ -1842,7 +2069,18 @@ function SimulationPageContent({ perms }: { perms: PermissionsState }) {
         if (res.status === 200 && farmScope())
           setResult({
             data: res.data,
-            fingerprint: assumptionsFingerprint(res.data.executed_assumptions ?? payload),
+            // The payload this editor sent is the basis of an ad-hoc result.
+            // Binding to the server's tidied echo alone flagged every run
+            // with an added event, a festival date, an edited curve or a
+            // breed premium as stale the moment it landed, and no rerun could
+            // clear it. The echo stays a basis too, so loading the saved,
+            // tidied copy of these same assumptions still reads as current.
+            fingerprints: [
+              assumptionsFingerprint(payload),
+              ...(res.data.executed_assumptions
+                ? [assumptionsFingerprint(res.data.executed_assumptions)]
+                : []),
+            ],
             options: runOptionsFingerprint(monteCarlo, sensitivity, optimization),
             scenarioId: null,
             source: { kind: "editor" },
@@ -1867,14 +2105,25 @@ function SimulationPageContent({ perms }: { perms: PermissionsState }) {
           scenarioId: scenario.id,
           params: { monte_carlo: monteCarlo, sensitivity, optimization },
         });
-        if (res.status === 200 && farmScope())
+        if (res.status === 200 && farmScope()) {
+          // The saved copy is the tidied form of whatever was sent, so after
+          // an Update this editor still holds the payload while the run
+          // echoes the tidied copy. That payload describes the executed
+          // revision only when it is the very revision this editor saved.
+          const saved = savedRevisionPayloads.current.get(scenario.id);
           setResult({
             data: res.data,
-            fingerprint: assumptionsFingerprint(res.data.executed_assumptions ?? scenario.assumptions),
+            fingerprints: [
+              assumptionsFingerprint(res.data.executed_assumptions ?? scenario.assumptions),
+              ...(saved && saved.revision === res.data.executed_scenario_revision
+                ? [saved.fingerprint]
+                : []),
+            ],
             options: runOptionsFingerprint(monteCarlo, sensitivity, optimization),
             scenarioId: scenario.id,
             source: { kind: "scenario", name: scenario.name },
           });
+        }
       } catch (err) {
         if (!farmScope()) return;
         const message = runErrorMessage(err, t("simulation.error.scenarioRun"), t);
@@ -2007,6 +2256,13 @@ function SimulationPageContent({ perms }: { perms: PermissionsState }) {
           scenarioId: loadedScenario.id,
           data: { assumptions: payload, expected_revision: loadedScenario.revision },
         });
+        // A fact about the payload and the revision it produced, whatever the
+        // editor does next; a saved run uses it only for that revision.
+        if (updated.status === 200)
+          savedRevisionPayloads.current.set(updated.data.id, {
+            revision: updated.data.revision,
+            fingerprint: assumptionsFingerprint(payload),
+          });
         // Loading defaults, calibration, a herd snapshot, or another saved
         // scenario while this PATCH is in flight makes its binding stale. The
         // write still succeeded; only its late UI continuation is discarded.
@@ -2097,6 +2353,34 @@ function SimulationPageContent({ perms }: { perms: PermissionsState }) {
   /** One editor row; the input type follows the value type. */
   function renderField(section: string, key: string, value: unknown) {
     const id = `sim-${section}-${key}`;
+    if (section === "sales" && key === "festival_sale_months" && assumptions?.sales) {
+      const rule = numberArrayRule(section, key, t);
+      return (
+        <FestivalMonthsField
+          key={id}
+          id={id}
+          label={t("simulation.field.arrayLabel", {
+            label: fieldLabelFor(key),
+            items: rule.itemLabel,
+          })}
+          heading={fieldLabelFor(key)}
+          helpButton={
+            <FieldHelpButton
+              label={fieldLabelFor(key)}
+              onClick={() => openFieldHelp(section, key, value, rule)}
+            />
+          }
+          sales={assumptions.sales}
+          start={assumptions.meta?.start_year_month}
+          horizon={horizonMonths}
+          rule={rule}
+          onCommit={updateFestivalMonths}
+          onCustomize={customizeFestivalMonths}
+          onReset={resetFestivalMonths}
+          onValidityChange={(valid) => setFieldValidity(`field:${id}`, valid)}
+        />
+      );
+    }
     const numericOptions = numericFieldOptions(t)[`${section}.${key}`];
     if (numericOptions && typeof value === "number") {
       return (
@@ -2270,7 +2554,7 @@ function SimulationPageContent({ perms }: { perms: PermissionsState }) {
       );
     }
     if (Array.isArray(value)) {
-      const rule = numberArrayRule(section, key, horizonMonths, t);
+      const rule = numberArrayRule(section, key, t);
       return (
         <div key={id} className="space-y-1.5 sm:col-span-2 lg:col-span-3">
           <div className="flex items-center gap-1.5">
@@ -3455,19 +3739,7 @@ function SimulationPageContent({ perms }: { perms: PermissionsState }) {
           }
           contentClassName="space-y-4"
         >
-          {calibration.warnings.length > 0 && (
-            <div
-              role="status"
-              className="flex gap-2 rounded-lg border border-warning/40 bg-warning-tint/60 px-3 py-2 text-sm text-warning-tint-foreground"
-            >
-              <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
-              <div className="space-y-1">
-                {calibration.warnings.map((warning) => (
-                  <p key={warning}>{calibrationWarningText(warning, t, language)}</p>
-                ))}
-              </div>
-            </div>
-          )}
+          <CalibrationWarnings warnings={calibration.warnings} />
           {calibration.evidence.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               {t("simulation.calibration.empty")}
@@ -3571,7 +3843,7 @@ function SimulationPageContent({ perms }: { perms: PermissionsState }) {
                     {Object.entries(values)
                       .filter(([key]) => !DAIRY_HIDDEN_FIELDS.has(`${section}.${key}`))
                       .filter(([key]) => !(section === "finance" && NLM_EVIDENCE_FIELDS.has(key)))
-                      .filter(([key]) => !(section === "sales" && ["festival_date_overrides", "festival_date_source"].includes(key)))
+                      .filter(([key]) => !(section === "sales" && FESTIVAL_SIDE_FIELDS.has(key)))
                       .map(([key, value]) => renderField(section, key, value))}
                     {section === "finance" && assumptions.finance?.nlm_subsidy && <NlmFundingEditor
                       value={assumptions.finance}

@@ -8,7 +8,9 @@
  *    specific cause — a medicine withdrawal and its last day, a movement
  *    restriction, a batch quarantine and its release date, a pregnancy-pen
  *    move without a pregnancy, an illegal pen move and the pens allowed, a
- *    ready-mix shortage and its kg, an owner's blocked account deletion. The
+ *    ready-mix shortage and its kg, an owner's blocked account deletion, a
+ *    tablet PIN shorter than the server's minimum and the lengths it takes, a
+ *    save refused by the account's write limit and the minutes to wait. The
  *    sentence is the catalog's, with dates through the farm date formatter,
  *    pens through enumLabel and recipes through the caller's recipe label.
  * 2. The historically pinned byte-exact English phrases and the pinned
@@ -30,7 +32,9 @@
 import { enumLabel } from "@/lib/enum-labels";
 import { formatDate } from "@/lib/format";
 import type { TFn } from "@/lib/i18n";
+import { WORKER_PIN_MAX_LENGTH } from "@/lib/capabilities";
 import { formatPersistedKg } from "@/lib/persisted-numbers";
+import { pinLengthMessage } from "@/lib/worker-pin";
 
 /** A refusal's parameters, as api-client's ApiError keeps them. */
 export type ServerErrorParams = Readonly<Record<string, string | number | readonly string[]>>;
@@ -64,6 +68,27 @@ function textParam(params: ServerErrorParams | null | undefined, name: string): 
 function kgParam(params: ServerErrorParams | null | undefined, name: string): number | null {
   const value = params?.[name];
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+/** A wait in whole minutes from 1 to 60 (the server's Retry-After, at most
+ *  an hour, rounded up), or null. */
+function minutesParam(params: ServerErrorParams | null | undefined, name: string): number | null {
+  const value = params?.[name];
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 60
+    ? value
+    : null;
+}
+
+/** A PIN length parameter (a whole number of digits up to the longest PIN
+ *  any server takes), or null. */
+function pinLengthParam(params: ServerErrorParams | null | undefined, name: string): number | null {
+  const value = params?.[name];
+  return typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 1 &&
+    value <= WORKER_PIN_MAX_LENGTH
+    ? value
+    : null;
 }
 
 function listParam(
@@ -128,6 +153,27 @@ function reasonSentence(t: TFn, context: ServerErrorContext): string | null {
     // her batch's release (her weaning, its skip, a new pregnancy).
     case "AWAITS_QUARANTINE_RELEASE":
       return t("serverErrors.awaitsQuarantineRelease");
+    // security-04: a two-factor account's password change, deletion or farm
+    // transfer sent without its authenticator (or recovery) code.
+    case "SECOND_FACTOR_REQUIRED":
+      return t("serverErrors.stepUpCodeRequired");
+    // ui-bug-09: a tablet PIN shorter than the server's minimum (a new
+    // worker or a PIN reset), answered with the length the server takes.
+    case "PIN_LENGTH": {
+      const min = pinLengthParam(params, "min");
+      const max = pinLengthParam(params, "max");
+      return min === null || max === null || min > max ? null : pinLengthMessage(t, { min, max });
+    }
+    // platform-01: a fresh save refused by the account's write limit (2,000
+    // saves on a farm in an hour, or 50,000 kept for replay): a 429 with
+    // Retry-After whose request never ran. params.minutes is the wait.
+    case "TOO_MANY_SAVES": {
+      const minutes = minutesParam(params, "minutes");
+      if (minutes === null) return null;
+      return minutes === 1
+        ? t("serverErrors.tooManySaves_one")
+        : t("serverErrors.tooManySaves", { minutes });
+    }
     default:
       return null;
   }
@@ -394,6 +440,48 @@ export const ROLE_CHANGE_NOTICE_SETTLED_DETAIL =
   "This role-change notice was already answered or no longer applies.";
 export const ROLE_CHANGE_OWNER_ONLY_DETAIL = "Only the farm owner can answer role-change notices.";
 
+/** 400s from POST /api/team/workers/{membership_id}/reset-pin (backend
+ *  api/team.py PIN_RESET_INACTIVE_REASON and PIN_RESET_OWNER_REASON,
+ *  security-01): a tablet PIN is set only on an active member who is not the
+ *  farm owner. The Team page offers the PIN button only to such rows, so the
+ *  owner meets these after a deactivation in another tab or by a manager. */
+export const PIN_RESET_INACTIVE_DETAIL = "Reactivate this membership before setting a tablet PIN.";
+export const PIN_RESET_OWNER_DETAIL = "Farm owners cannot sign in with a tablet PIN.";
+
+/** 400 from POST /api/auth/change-password, DELETE /api/auth/account and
+ *  POST /api/auth/farms/{id}/transfer-ownership (backend api/auth.py
+ *  SECOND_FACTOR_REQUIRED_DETAIL, security-04): the account's two-factor is on
+ *  and no code came. It carries the reason SECOND_FACTOR_REQUIRED, which comes
+ *  first; the detail is pinned for a path that drops it. */
+export const SECOND_FACTOR_REQUIRED_DETAIL = "Enter the code from your authenticator app.";
+
+/** 400 from the TOTP routes and the three step-up routes above (backend
+ *  api/auth.py TOTP_CODE_INVALID_DETAIL): a wrong, already used or malformed
+ *  authenticator or recovery code. */
+const TOTP_CODE_INVALID_DETAIL = "That code is not valid right now.";
+
+/** 429 from POST /api/auth/totp/confirm and /totp/recovery/regenerate (backend
+ *  api/auth.py TOTP_ACTIVATION_LIMITED_DETAIL, security-05): the account turned
+ *  two-factor on or made new recovery codes three times within the hour. The
+ *  wait is up to an hour (Retry-After 3600), so the generic "wait a few
+ *  minutes" 429 sentence would send the owner back too soon. */
+export const TOTP_ACTIVATION_LIMITED_DETAIL =
+  "Two-factor was switched on or given new recovery codes too often. Try again in an hour.";
+
+/** Whether a refusal asks for the second factor (security-04): the account and
+ *  ownership-transfer dialogs then show their code field, even when the
+ *  signed-in user's two-factor state was stale. */
+export function isSecondFactorRequiredRefusal(
+  detail: string,
+  status: number | undefined,
+  context?: ServerErrorContext,
+): boolean {
+  return (
+    status === 400 &&
+    (context?.reason === "SECOND_FACTOR_REQUIRED" || detail === SECOND_FACTOR_REQUIRED_DETAIL)
+  );
+}
+
 /** 422 from POST /api/health/rounds/{id}/start (backend services/health_rounds.py
  *  ROUND_HAS_NO_MEMBERS_DETAIL): nobody the round's rule admits is on the farm. */
 const ROUND_HAS_NO_MEMBERS_DETAIL =
@@ -424,6 +512,14 @@ const PHRASES: Record<string, Parameters<TFn>[0]> = {
   // 409 from a herd round's start, exclusion or linked record before its due date.
   "This linked health duty is not due yet": "serverErrors.notDueYet",
   "Current password is incorrect.": "serverErrors.currentPasswordIncorrect",
+  // security-04: the second factor of a password change, an account deletion
+  // or a farm transfer; also the TOTP dialogs' wrong-code answer, which the
+  // login form already words the same way.
+  [SECOND_FACTOR_REQUIRED_DETAIL]: "serverErrors.stepUpCodeRequired",
+  [TOTP_CODE_INVALID_DETAIL]: "login.totpCodeInvalid",
+  // security-05: the hourly limit on recovery-code mints (two-factor switched
+  // on, or new recovery codes made).
+  [TOTP_ACTIVATION_LIMITED_DETAIL]: "serverErrors.totpActivationLimited",
   "Idempotency-Key was already used with a different request":
     "serverErrors.idempotencyConflict",
   // Wrong-lifecycle answer the kidding router has answered with 409 since the A3
@@ -482,6 +578,9 @@ const PHRASES: Record<string, Parameters<TFn>[0]> = {
   [ROLE_CHANGE_NOTICE_NOT_FOUND_DETAIL]: "serverErrors.roleChangeNoticeClosed",
   [ROLE_CHANGE_NOTICE_SETTLED_DETAIL]: "serverErrors.roleChangeNoticeClosed",
   [ROLE_CHANGE_OWNER_ONLY_DETAIL]: "serverErrors.roleChangeOwnerOnly",
+  // security-01: the PIN dialog's refusals, in the owner's language.
+  [PIN_RESET_INACTIVE_DETAIL]: "serverErrors.pinMembershipInactive",
+  [PIN_RESET_OWNER_DETAIL]: "serverErrors.pinFarmOwner",
   // breeding-fu-02: the dam's weaning, or its skip, before her batch's release.
   [WEANING_AWAITS_QUARANTINE_RELEASE_DETAIL]: "serverErrors.awaitsQuarantineRelease",
   [SKIP_AWAITS_QUARANTINE_RELEASE_DETAIL]: "serverErrors.awaitsQuarantineRelease",

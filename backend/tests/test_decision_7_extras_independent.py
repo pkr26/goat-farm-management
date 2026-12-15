@@ -561,10 +561,12 @@ def frozen_dashboard(monkeypatch: pytest.MonkeyPatch) -> date:
 async def test_a_sire_batch_in_quarantine_is_not_counted_for_the_bakrid_hold(
     client: httpx.AsyncClient, frozen_dashboard: date
 ) -> None:
-    """The Bakrid advisory counts males in any pen, quarantine included. A
-    batch bought as breeding bucks is kept from the day it arrives, so its
-    males never swell the festival count; the fattening batch bought the same
-    day is counted (control)."""
+    """The Bakrid advisory counts males in any pen but BREEDING, quarantine
+    included. A batch bought as breeding bucks is kept from the day it
+    arrives, so its males never swell the festival count; the fattening batch
+    bought the same day is counted (control). Since planning-02 these
+    finishers, about 11 months old on Bakrid day, count as too young for
+    Qurbani (bakrid_too_young), not as males to hold for the festival."""
     owner = await owner_with_farm(client)
     bought_on = date(2026, 2, 1)
     meat = await _male_batch(
@@ -576,14 +578,15 @@ async def test_a_sire_batch_in_quarantine_is_not_counted_for_the_bakrid_hold(
     for batch_id in (meat, sires):
         for animal in await batch_animals(batch_id):
             assert animal.current_bucket == "QUARANTINE"
-            # 7 months on 2026-02-01: born about 2025-07-01, so the 9-month
-            # finish (about 2026-04-01) is inside the hold window.
+            # 7 months on 2026-02-01: born about 2025-07-01, so they finish
+            # (9 months, about 2026-04-01) before Bakrid but are under 12 on
+            # the day.
             assert animal.estimated_dob is not None
             assert date(2025, 6, 2) <= animal.estimated_dob <= date(2025, 7, 28)
     resp = await client.get("/api/dashboard", headers=owner)
     assert resp.status_code == 200, resp.text
     advisory = json_object(resp.json()["advisory"])
-    assert advisory["key"] == "bakrid_hold"
+    assert advisory["key"] == "bakrid_too_young"
     assert advisory["args"]["count"] == 3
 
 

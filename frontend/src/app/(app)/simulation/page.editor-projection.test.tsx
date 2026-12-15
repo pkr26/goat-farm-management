@@ -460,7 +460,10 @@ describe("SimulationPage stored assumption validation", () => {
     expect(runButton()).toBeDisabled();
   });
 
-  it("reports stored festival months that duplicate or exceed the horizon", async () => {
+  it("reports stored festival months that duplicate, and notes those past the horizon", async () => {
+    // planning-01 / fe-simulation-planner-5: duplicates are still refused,
+    // but a stored month past the 60-month horizon (999) is no longer an
+    // error: the server leaves it out of the run, and the editor says so.
     const user = userEvent.setup();
     await renderLoaded({
       defaults: { ...DEFAULTS, sales: { festival_sale_months: [3, 3, 999] } },
@@ -470,10 +473,8 @@ describe("SimulationPage stored assumption validation", () => {
       screen.getByText("Festival sale months must not contain duplicates."),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(
-        "Festival sale months must be whole numbers between 1 and 60.",
-      ),
-    ).toBeInTheDocument();
+      screen.queryByText(/Festival sale months must be whole numbers/),
+    ).not.toBeInTheDocument();
     expect(runButton()).toBeDisabled();
 
     await user.click(screen.getByText("Sales"));

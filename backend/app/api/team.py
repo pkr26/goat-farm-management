@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from sqlalchemy import func, literal, select
+from sqlalchemy import func, literal, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, selectinload
@@ -26,6 +26,7 @@ from ..deps import (
     DbSession,
     require_live_session_family,
     require_perm,
+    revoke_membership_pin_sessions,
     revoke_user_sessions,
 )
 from ..models import (
@@ -33,6 +34,7 @@ from ..models import (
     FarmMembership,
     NotificationRecipient,
     Role,
+    TabletDevice,
     Task,
     User,
 )
@@ -45,9 +47,12 @@ from ..permissions import (
     normalise_manager_description,
 )
 from ..ratelimit import auth_limiter
+from ..schemas.auth import WORKER_PIN_MAX_LENGTH
 from ..schemas.common import (
     COMMON_ERROR_RESPONSES,
     MAX_INT32_ID,
+    PIN_LENGTH_REASON,
+    ReasonedHTTPException,
     lifecycle_conflict,
     stale_state_conflict,
     standing_quota,
@@ -63,6 +68,10 @@ from ..schemas.team import (
     RoleIn,
     RoleOut,
     RoleUpdateIn,
+    TabletDeviceCreateIn,
+    TabletDeviceListOut,
+    TabletDeviceOut,
+    TabletRevokeAllOut,
     TeamOut,
     WorkerCreateIn,
     WorkerPinResetIn,
@@ -71,6 +80,7 @@ from ..schemas.team import (
 from ..security import (
     PASSWORD_SESSION_SCOPE,
     PasswordWorkCapacityError,
+    SessionScope,
     hash_password_async,
     password_policy_error,
 )
@@ -81,6 +91,13 @@ from ..services.role_change_notices import (
     keep,
     open_notices,
     settle_after_owner_role_update,
+)
+from ..services.tablets import (
+    live_tablet_clause,
+    mint_tablet_token,
+    presented_tablet_token,
+    set_tablet_cookie,
+    tablet_token_digest,
 )
 from ..utils import utcnow
 
@@ -117,6 +134,12 @@ CANT_ADD_TO_TEAM = "That email can't be added to this farm's team."
 RESET_PASSWORD_INACTIVE_REASON = "Reactivate this membership before resetting the password."
 RESET_PASSWORD_SELF_SERVICE_REASON = "This account must use self-service password recovery."
 RESET_PASSWORD_OWNER_ONLY_REASON = "Only the farm owner can reset worker passwords."
+# security-01: the memberships no tablet PIN may be set on. A PIN rotation used
+# to reach every session of the global account, including a former worker's own
+# farm; worker_login always refuses the farm owner, so an owner PIN was useless.
+PIN_RESET_INACTIVE_REASON = "Reactivate this membership before setting a tablet PIN."
+PIN_RESET_OWNER_REASON = "Farm owners cannot sign in with a tablet PIN."
+PIN_RESET_OPERATION = "team.workers.reset-pin"
 ROLE_SCOPE_REASON = "You can only manage workers and roles within your own permissions."
 TEAM_CAPACITY_REASON = "This farm has reached its team-member limit."
 ROLE_CAPACITY_REASON = "This farm has reached its role limit."
@@ -215,7 +238,6 @@ class PreparedPinReset:
     reset preparation: everything expensive happens before any lock)."""
 
     membership_id: int
-    target_user_id: int
     pin_hash: str
     # Raw PIN only so execute_idempotent's SENSITIVE-operation HMAC can
     # fingerprint the request; nothing raw is persisted (services.idempotency).
@@ -247,12 +269,18 @@ def _team_password_rate_error(actor_id: int) -> HTTPException:
 
 
 def _validate_worker_pin(pin: str) -> None:
-    """Deployment-configured minimum length; digits/shape are schema-level."""
+    """Deployment-configured minimum length; digits/shape are schema-level.
+
+    The English detail is unchanged; reason PIN_LENGTH and {min, max} let the
+    Team page say the accepted length in the owner's language (ui-bug-09).
+    """
     minimum = get_settings().worker_pin_min_length
     if len(pin) < minimum:
-        raise HTTPException(
-            status_code=400,
+        raise ReasonedHTTPException(
+            400,
             detail=f"A worker PIN must be at least {minimum} digits on this deployment",
+            reason=PIN_LENGTH_REASON,
+            params={"min": minimum, "max": WORKER_PIN_MAX_LENGTH},
         )
 
 
@@ -418,15 +446,37 @@ async def _prepare_pin_reset(
     user: CurrentUser,
     farm: CurrentFarm,
     perms: TEAM_PERM,
+    idempotency_key: IdempotencyKey = None,
 ) -> PreparedPinReset:
     """Authorize the owner and hash the PIN without holding a connection."""
     if user.id != farm.owner_id:
         raise HTTPException(status_code=403, detail=RESET_PASSWORD_OWNER_ONLY_REASON)
     _validate_worker_pin(payload.pin)
-    # Tenant ownership and existence only — a PIN may be set on any live
-    # membership (unlike a password reset, which additionally requires this
-    # farm to have provisioned the account).
-    target_user_id = (await _get_membership(db, farm, membership_id)).user_id
+    # Tenant ownership, an active membership and a non-owner target, before
+    # Argon (security-01). Unlike a password reset, the account need not be
+    # one this farm provisioned: the PIN is this membership's own credential,
+    # and the mutation decides under its locks how far the rotation reaches.
+    membership = await _get_membership(db, farm, membership_id)
+    refusal = _pin_reset_refusal(membership, farm)
+    if refusal is not None and (
+        idempotency_key is None
+        or await replay_idempotent_if_committed(
+            db,
+            # Probe only: execute_idempotent replays the result below.
+            http_response=Response(),
+            key=idempotency_key,
+            farm_id=farm.id,
+            actor_id=user.id,
+            operation=PIN_RESET_OPERATION,
+            payload=WorkerPinResetIn(pin=payload.pin),
+            path_identity={"membership_id": membership_id},
+            response_type=MembershipOut,
+        )
+        is None
+    ):
+        # A retry of a reset that committed before the membership changed
+        # still replays its result instead of reporting a false failure.
+        raise HTTPException(status_code=400, detail=refusal)
     actor_id = user.id
     actor_token_version = user.token_version
     actor_family_id = request.state.authenticated_family_id
@@ -434,7 +484,6 @@ async def _prepare_pin_reset(
     await db.rollback()
     return PreparedPinReset(
         membership_id=membership_id,
-        target_user_id=target_user_id,
         pin_hash=await _hash_team_password(payload.pin, actor_id=actor_id),
         raw_pin=payload.pin,
         actor_id=actor_id,
@@ -456,7 +505,6 @@ async def _reauthorize_prepared_owner(
     actor_token_version: int,
     actor_family_id: str,
     farm_id: int,
-    exclusive_actor: bool = False,
 ) -> tuple[User, Farm]:
     """Revalidate the exact owner snapshot after off-transaction preparation."""
     user = (
@@ -468,7 +516,7 @@ async def _reauthorize_prepared_owner(
                 User.deleted_at.is_(None),
             )
             .execution_options(populate_existing=True)
-            .with_for_update(read=not exclusive_actor)
+            .with_for_update(read=True)
         )
     ).scalar_one_or_none()
     if user is None:
@@ -495,6 +543,21 @@ def _reset_password_policy(
         # different team, or predates secure provisioning.
         return False, RESET_PASSWORD_SELF_SERVICE_REASON
     return True, None
+
+
+def _pin_reset_refusal(membership: FarmMembership, farm: Farm) -> str | None:
+    """Why no tablet PIN may be set on this membership, or None (security-01).
+
+    The farm owner never signs in by PIN (worker_login refuses the owner), so
+    an owner PIN only adds the owner to the tablet roster. An inactive
+    membership is someone who left: reactivating it is the deliberate step
+    before they get a tablet credential again, as for a password reset.
+    """
+    if membership.user_id == farm.owner_id:
+        return PIN_RESET_OWNER_REASON
+    if not membership.is_active:
+        return PIN_RESET_INACTIVE_REASON
+    return None
 
 
 async def _reset_password_policy_for_membership(
@@ -704,7 +767,8 @@ async def _locked_membership(
 
     FOR NO KEY UPDATE membership lock → self-service guard → Membership→User
     pin → Membership→Role pin → peer-manager re-guard. change_role
-    and set_worker_status repeat this sequence verbatim; reset_password runs
+    and set_worker_status repeat this sequence verbatim (reset_pin too, with the
+    farm-owner refusal as its self-service guard); reset_password runs
     the owner-only variant (password-reset eligibility excludes farm owners, and
     ``pin_user=False`` because it takes the stronger FOR UPDATE User row lock
     itself and must keep its own distinct 400 on a vanished account).
@@ -1265,6 +1329,29 @@ async def set_worker_status(
     # history rewrite is needed; role peers gain operational fallback only
     # while this membership is inactive. Assigning the requested value makes
     # transport/application retries a no-op instead of a second inversion.
+    revoked_pin_sessions = 0
+    if not membership.is_active:
+        # security-13: a deactivated membership's tablet sessions end for
+        # good. Refresh and every request refuse them only while the
+        # membership stays inactive, so without this a reactivation (often
+        # the next day, PIN unchanged) would sign a stolen shed tablet back
+        # in under this worker. PIN families belong to this one membership
+        # on this one farm, so the revocation stays tenant-local: the
+        # account's password sessions, its other farms and its access
+        # generation are untouched, and the worker signs in again with the
+        # same PIN after reactivation. A retry finds nothing left (no PIN
+        # sign-in or refresh succeeds while inactive). Lock order is the
+        # helper's Membership -> User -> RefreshSession: the membership is
+        # held FOR NO KEY UPDATE and its User FOR SHARE by _locked_membership,
+        # so a racing tablet refresh or PIN sign-in (Membership FOR SHARE
+        # first) either commits its row before this UPDATE reads, or waits
+        # and then finds the membership inactive.
+        revoked_pin_sessions = await revoke_membership_pin_sessions(
+            db,
+            user_id=membership.user_id,
+            farm_id=farm.id,
+            membership_id=membership.id,
+        )
     _audit_event(
         db,
         "team.worker.status_change",
@@ -1276,6 +1363,7 @@ async def set_worker_status(
             "user_id": membership.user_id,
             "from_is_active": was_active,
             "to_is_active": membership.is_active,
+            "revoked_pin_sessions": revoked_pin_sessions,
         },
     )
     await db.commit()
@@ -1380,28 +1468,42 @@ async def reset_pin(
 ) -> MembershipOut:
     """Owner-only set/rotation of one membership's tablet PIN.
 
-    Rotating the PIN is an account-security change: every existing session is
-    revoked (a borrowed tablet signed in under the old PIN stops working
-    immediately), mirroring the password-reset endpoint's semantics.
+    The PIN is this farm's credential for one active, non-owner membership
+    (security-01). Rotating it always ends that membership's tablet sessions,
+    so a borrowed tablet signed in under the old PIN stops working at once.
+    How far beyond that it reaches depends on who controls the account: when
+    this farm provisioned it and it has no other farm (the password-reset
+    rule), the whole account is signed out, as a password reset does.
+    Otherwise the account belongs to its holder (they own or work on another
+    farm, or this farm did not create it), and only this membership's PIN
+    sessions end; its password sessions, other farms and access generation
+    are left alone.
     """
     if membership_id != prepared.membership_id:
         raise HTTPException(status_code=400, detail="Path and body disagree about the worker.")
 
     async def mutate() -> MembershipOut:
-        # Ownership transfer retains the successor's membership. When that
-        # owner rotates their own PIN, actor and target are the same User.
-        # Lock it exclusively before Membership so concurrent owner requests
-        # cannot hold SHARE while waiting for our Membership lock and block
-        # the later credential-update upgrade in the inverse direction.
         user, farm = await _reauthorize_prepared_owner(
             db,
             actor_id=prepared.actor_id,
             actor_token_version=prepared.actor_token_version,
             actor_family_id=prepared.actor_family_id,
             farm_id=prepared.farm_id,
-            exclusive_actor=prepared.target_user_id == prepared.actor_id,
         )
-        membership = await _locked_membership(db, farm, user, prepared.membership_id)
+        # The reauthorized actor is the farm owner, so the self-service guard
+        # is the owner refusal. It runs before any User lock: an owner target
+        # never reaches the FOR UPDATE below on the actor's own row, which the
+        # actor holds FOR SHARE (no lock upgrade, so no upgrade deadlock).
+        membership = await _locked_membership(
+            db,
+            farm,
+            user,
+            prepared.membership_id,
+            self_service_detail=PIN_RESET_OWNER_REASON,
+        )
+        # Serialize with farm creation and new affiliations before the
+        # eligibility query, exactly as reset-password does; otherwise the
+        # account could gain a farm between the check and the revocation.
         locked_user = (
             await db.execute(
                 select(User)
@@ -1412,28 +1514,46 @@ async def reset_pin(
         ).scalar_one_or_none()
         if locked_user is None:
             raise HTTPException(status_code=400, detail="Worker account no longer exists")
+        # Both refusals again under the locks: a deactivation that committed
+        # while the PIN was hashing is seen here.
+        refusal = _pin_reset_refusal(membership, farm)
+        if refusal is not None:
+            raise HTTPException(status_code=400, detail=refusal)
+        reset_policy = await _reset_password_policy_for_membership(db, membership)
+        account_wide = reset_policy[0]
         membership.pin_hash = prepared.pin_hash
         membership.pin_updated_at = utcnow()
-        locked_user.token_version += 1
-        await revoke_user_sessions(db, membership.user_id)
+        if account_wide:
+            locked_user.token_version += 1
+            revoked = await revoke_user_sessions(db, membership.user_id)
+        else:
+            # PIN bearers die on their next request (their family is revoked),
+            # and an in-flight PIN sign-in fails its locked pin_hash recheck.
+            revoked = await revoke_membership_pin_sessions(
+                db,
+                user_id=membership.user_id,
+                farm_id=farm.id,
+                membership_id=membership.id,
+            )
         await db.flush()
         _audit_event(
             db,
             "team.worker.pin_reset",
             farm_id=farm.id,
             actor_id=user.id,
-            summary="rotated worker tablet PIN and revoked sessions",
+            summary=(
+                "rotated worker tablet PIN and revoked the account's sessions"
+                if account_wide
+                else "rotated worker tablet PIN and revoked this membership's tablet sessions"
+            ),
             targets={
                 "membership_id": membership.id,
                 "user_id": membership.user_id,
+                "revocation_scope": "account" if account_wide else "membership_pin",
+                "revoked_sessions": revoked,
             },
         )
-        return _membership_out(
-            membership,
-            await _reset_password_policy_for_membership(db, membership),
-            user,
-            farm,
-        )
+        return _membership_out(membership, reset_policy, user, farm)
 
     # Same keyed-HMAC fingerprint contract as the password-bearing create
     # (the raw PIN never enters the idempotency record or its response).
@@ -1443,7 +1563,7 @@ async def reset_pin(
         key=idempotency_key,
         farm_id=prepared.farm_id,
         actor_id=prepared.actor_id,
-        operation="team.workers.reset-pin",
+        operation=PIN_RESET_OPERATION,
         payload=WorkerPinResetIn(pin=prepared.raw_pin),
         path_identity={"membership_id": prepared.membership_id},
         success_status=200,
@@ -1755,3 +1875,243 @@ async def dismiss_role_change(
     if outcome is KeepOutcome.KEPT:
         await db.commit()
     return Response(status_code=204)
+
+
+# --- security-02: enrolled shared tablets ------------------------------------------
+#
+# "Set up this tablet" enrols the farm's shared tablet (POST), the Team page lists
+# and revokes the farm's live tablets (GET, DELETE one, DELETE all), and the
+# tablet's own "Manager: set this tablet up for another farm" (UI-046) finds its
+# device in the list (this_device) and revokes it before it forgets its farm.
+# Unpinning the shared device is a privileged function (OWASP ASVS 5.0 8.2.1,
+# 8.3.1): every route needs team.manage (the owner holds it) and a password
+# session, both checked here on the server.
+
+# A farm's live enrolled tablets at most; re-enrolling a tablet replaces its device.
+MAX_LIVE_TABLETS_PER_FARM = 50
+TABLET_CAPACITY_REASON = (
+    "This farm already has the most tablets it can set up; revoke an unused one on the Team page."
+)
+TABLET_PASSWORD_SESSION_REASON = (
+    "Shared tablets are set up and revoked from a password sign-in, not a tablet PIN session."
+)
+TABLET_NOT_FOUND = "Tablet not found."
+
+
+def _require_tablet_password_session(request: Request) -> None:
+    """A tablet PIN session never enrols, lists or revokes devices, whatever its role."""
+    scope = getattr(request.state, "authenticated_scope", None)
+    if not isinstance(scope, SessionScope) or scope.origin != "PASSWORD":
+        raise HTTPException(status_code=403, detail=TABLET_PASSWORD_SESSION_REASON)
+
+
+def _tablet_out(
+    device: TabletDevice, *, created_by: User | None, this_device: bool
+) -> TabletDeviceOut:
+    return TabletDeviceOut(
+        id=device.id,
+        farm_id=device.farm_id,
+        label=device.label,
+        created_at=device.created_at,
+        created_by_name=created_by.display_name if created_by is not None else None,
+        last_seen_at=device.last_seen_at,
+        this_device=this_device,
+    )
+
+
+@router.post("/tablets", status_code=201)
+async def enrol_tablet(
+    payload: TabletDeviceCreateIn,
+    request: Request,
+    response: Response,
+    db: DbSession,
+    user: CurrentUser,
+    farm: CurrentFarm,
+    perms: TEAM_PERM,
+) -> TabletDeviceOut:
+    """Enrol this browser as one of the farm's shared tablets (security-02).
+
+    The answer sets the tablet's device cookie: httpOnly, SameSite=Strict,
+    host-bound in production, renewed by use. The worker roster then serves
+    this tablet from a budget of its own, which nobody elsewhere can spend.
+    A tablet that already holds a live device of this farm gets a new one and
+    the old one is revoked. Owner or team.manage, password sessions only.
+    """
+    _require_tablet_password_session(request)
+    # The same per-farm advisory lock as team provisioning makes the cap a real bound.
+    await _lock_farm_provisioning(db, farm)
+    now = utcnow()
+    replaced_id: int | None = None
+    presented = presented_tablet_token(request)
+    if presented is not None:
+        previous = (
+            await db.execute(
+                select(TabletDevice)
+                .where(
+                    TabletDevice.token_sha256 == tablet_token_digest(presented),
+                    TabletDevice.farm_id == farm.id,
+                    TabletDevice.revoked_at.is_(None),
+                )
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+        if previous is not None:
+            previous.revoked_at = now
+            replaced_id = previous.id
+            await db.flush()
+            _audit_event(
+                db,
+                "team.tablet.revoked",
+                farm_id=farm.id,
+                actor_id=user.id,
+                summary="revoked a shared tablet's device credential (set up again)",
+                targets={"tablet_id": previous.id, "replaced": True},
+            )
+    live = (
+        await db.execute(
+            select(func.count())
+            .select_from(TabletDevice)
+            .where(TabletDevice.farm_id == farm.id, live_tablet_clause(now))
+        )
+    ).scalar_one()
+    if live >= MAX_LIVE_TABLETS_PER_FARM:
+        raise standing_quota(detail=TABLET_CAPACITY_REASON)
+    token = mint_tablet_token()
+    device = TabletDevice(
+        farm_id=farm.id,
+        token_sha256=tablet_token_digest(token),
+        label=payload.label,
+        created_by_user_id=user.id,
+        created_at=now,
+    )
+    db.add(device)
+    await db.flush()
+    _audit_event(
+        db,
+        "team.tablet.enrolled",
+        farm_id=farm.id,
+        actor_id=user.id,
+        summary="enrolled a shared tablet for the worker roster",
+        targets={"tablet_id": device.id, "replaced_tablet_id": replaced_id},
+    )
+    await db.commit()
+    set_tablet_cookie(response, token)
+    return _tablet_out(device, created_by=user, this_device=True)
+
+
+@router.get("/tablets")
+async def list_tablets(
+    request: Request,
+    db: DbSession,
+    user: CurrentUser,
+    farm: CurrentFarm,
+    perms: TEAM_PERM,
+) -> TabletDeviceListOut:
+    """The farm's live enrolled tablets, newest first (security-02).
+
+    ``this_device`` marks the tablet whose own device cookie this request
+    carries: the tablet's manager link revokes exactly that one. Owner or
+    team.manage, password sessions only.
+    """
+    _require_tablet_password_session(request)
+    presented = presented_tablet_token(request)
+    presented_digest = tablet_token_digest(presented) if presented is not None else None
+    rows = (
+        await db.execute(
+            select(TabletDevice, User)
+            .outerjoin(User, User.id == TabletDevice.created_by_user_id)
+            .where(TabletDevice.farm_id == farm.id, live_tablet_clause(utcnow()))
+            .order_by(TabletDevice.created_at.desc(), TabletDevice.id.desc())
+            .limit(MAX_LIVE_TABLETS_PER_FARM)
+        )
+    ).all()
+    return TabletDeviceListOut(
+        items=[
+            _tablet_out(
+                device,
+                created_by=creator,
+                this_device=presented_digest is not None
+                and device.token_sha256 == presented_digest,
+            )
+            for device, creator in rows
+        ]
+    )
+
+
+@router.delete("/tablets/{tablet_id}", status_code=204)
+async def revoke_tablet(
+    tablet_id: int,
+    request: Request,
+    db: DbSession,
+    user: CurrentUser,
+    farm: CurrentFarm,
+    perms: TEAM_PERM,
+) -> Response:
+    """Revoke one of the farm's enrolled tablets (security-02, UI-046).
+
+    The tablet then shares the anonymous roster budget again; workers still
+    sign in on it with their PINs. Revoking a tablet already revoked changes
+    nothing and answers 204; another farm's tablet answers 404. Owner or
+    team.manage, password sessions only.
+    """
+    _require_tablet_password_session(request)
+    # Ids above the int4 PK ceiling cannot exist: 404, never an asyncpg DataError.
+    if not 1 <= tablet_id <= MAX_INT32_ID:
+        raise HTTPException(status_code=404, detail=TABLET_NOT_FOUND)
+    device = (
+        await db.execute(
+            select(TabletDevice)
+            .where(TabletDevice.id == tablet_id, TabletDevice.farm_id == farm.id)
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+    if device is None:
+        raise HTTPException(status_code=404, detail=TABLET_NOT_FOUND)
+    if device.revoked_at is None:
+        device.revoked_at = utcnow()
+        _audit_event(
+            db,
+            "team.tablet.revoked",
+            farm_id=farm.id,
+            actor_id=user.id,
+            summary="revoked a shared tablet's device credential",
+            targets={"tablet_id": device.id, "replaced": False},
+        )
+        await db.commit()
+    return Response(status_code=204)
+
+
+@router.delete("/tablets")
+async def revoke_all_tablets(
+    request: Request,
+    db: DbSession,
+    user: CurrentUser,
+    farm: CurrentFarm,
+    perms: TEAM_PERM,
+) -> TabletRevokeAllOut:
+    """Revoke every live enrolled tablet of the farm, for a lost or stolen one
+    nobody can tell apart (security-02). Owner or team.manage, password
+    sessions only."""
+    _require_tablet_password_session(request)
+    now = utcnow()
+    revoked = list(
+        (
+            await db.execute(
+                update(TabletDevice)
+                .where(TabletDevice.farm_id == farm.id, live_tablet_clause(now))
+                .values(revoked_at=now)
+                .returning(TabletDevice.id)
+            )
+        ).scalars()
+    )
+    if revoked:
+        _audit_event(
+            db,
+            "team.tablet.revoked_all",
+            farm_id=farm.id,
+            actor_id=user.id,
+            summary="revoked every shared tablet's device credential",
+            targets={"revoked": len(revoked)},
+        )
+        await db.commit()
+    return TabletRevokeAllOut(revoked=len(revoked))

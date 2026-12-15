@@ -224,6 +224,24 @@ const MONTHS = [
   "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 
+/** "2027-01" → "Jan 2027" (the label farmers plan in). Telugu renders through
+ * Intl te-IN like formatDate; English keeps the hand-built table so existing
+ * output stays byte-identical. Anything that is not a YYYY-MM month passes
+ * through verbatim. Shared by the Planner and the Simulation editor's festival
+ * months. */
+export function formatYearMonth(value: string, lang?: "en" | "te"): string {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) return value;
+  const [year, month] = value.split("-").map(Number);
+  if ((lang ?? getActiveLanguage()) === "te") {
+    return new Intl.DateTimeFormat("te-IN", {
+      month: "short",
+      year: "numeric",
+      timeZone: "UTC",
+    }).format(new Date(Date.UTC(year, month - 1, 1)));
+  }
+  return `${MONTHS[month - 1]} ${year}`;
+}
+
 /** ISO date string (YYYY-MM-DD) → "5 Aug 2026"; empty/invalid → "—".
  * Telugu sessions render through Intl te-IN ("5 ఆగ 2026"); English keeps the
  * hand-built abbreviation table so existing output stays byte-identical.

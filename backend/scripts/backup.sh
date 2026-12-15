@@ -7,6 +7,12 @@
 # archive, optional authenticated encryption succeeds, and its exact checksum
 # sidecar has been written. A kernel advisory lock on a persistent destination
 # inode serializes every producer using the same destination.
+#
+# Exit status: 0 a complete set; 2 a configuration error (nothing dumped);
+# 3 another backup holds the lock; 4 (ops-04) the database WAS dumped and
+# published, but as a database-only set (-dbonly, no .recovery.json) because
+# the whole-system recovery inventory was missing, stale or invalid; any other
+# non-zero status is a failed run that published nothing new.
 
 set -euo pipefail
 umask 077
@@ -49,11 +55,20 @@ REMOTE_ARCHIVE_UPLOADED=0
 REMOTE_CHECKSUM_UPLOADED=0
 REMOTE_RECOVERY_INVENTORY_UPLOADED=0
 REMOTE_COMPLETE=0
+# ops-04: the first reason this run cannot publish a complete whole-system set.
+INVENTORY_PROBLEM=""
+DATABASE_ONLY_PUBLISHED=0
 
 cleanup() {
     local status=$?
     trap - EXIT
 
+    # Exit status 4 means exactly one thing: a database-only set was published
+    # (locally and, when configured, off-site). A child that happened to fail
+    # with status 4 (aws, gpg, ...) must not read as that, so remap it.
+    if (( status == 4 && DATABASE_ONLY_PUBLISHED == 0 )); then
+        status=1
+    fi
     if (( status != 0 && REMOTE_COMPLETE == 0 )); then
         # Best-effort removal must not be silent: a failed cleanup leaves an
         # orphaned remote object with no sidecar forever, so name the keys the
@@ -170,23 +185,30 @@ if [[ ! "${RECOVERY_INVENTORY_MAX_AGE_HOURS}" =~ ^[1-9][0-9]*$ ]]; then
     echo "GOATFARM_RECOVERY_INVENTORY_MAX_AGE_HOURS must be a positive integer" >&2
     exit 2
 fi
-if [[ "${ENVIRONMENT}" == "production" && -z "${RECOVERY_INVENTORY_SOURCE}" ]]; then
-    echo "Production backups require GOATFARM_RECOVERY_INVENTORY_FILE" >&2
+if [[ -n "${RECOVERY_INVENTORY_SOURCE}" && -z "${GPG_SIGNER}" ]]; then
+    # Reachable only outside production: production requires the signer above.
+    echo "Whole-system recovery inventories require a pinned GPG signing fingerprint" >&2
     exit 2
 fi
-if [[ -n "${RECOVERY_INVENTORY_SOURCE}" ]]; then
-    if [[ -z "${GPG_SIGNER}" ]]; then
-        echo "Whole-system recovery inventories require a pinned GPG signing fingerprint" >&2
-        exit 2
+
+# ops-04: a missing, stale or invalid recovery inventory never stops the
+# database dump. Nothing used to refresh the inventory, so from the second
+# night production exited here and made no database copy at all. A problem is
+# now recorded (the first one wins) and the run still dumps, encrypts and
+# signs the database, publishes it as a database-only set (-dbonly in the
+# name, no .recovery.json) locally and off-site, and exits 4 naming the
+# problem, so the unit alert fires while a fresh database copy exists.
+record_inventory_problem() {
+    local problem="$1"
+    problem="${problem//$'\r'/}"
+    problem="${problem//$'\n'/; }"
+    if [[ -z "${INVENTORY_PROBLEM}" ]]; then
+        INVENTORY_PROBLEM="${problem}"
     fi
-    if [[ ! -f "${RECOVERY_INVENTORY_SOURCE}" || -L "${RECOVERY_INVENTORY_SOURCE}" ]]; then
-        echo "GOATFARM_RECOVERY_INVENTORY_FILE must name a regular, non-symlink file" >&2
-        exit 2
-    fi
-    "${PYTHON_BIN}" "${SCRIPT_DIR}/recovery_inventory.py" validate \
-        --inventory "${RECOVERY_INVENTORY_SOURCE}" \
-        --max-age-hours "${RECOVERY_INVENTORY_MAX_AGE_HOURS}" \
-        --binding unbound
+    echo "Recovery inventory problem (the database is still backed up, as a database-only set): ${problem}" >&2
+}
+if [[ "${ENVIRONMENT}" == "production" && -z "${RECOVERY_INVENTORY_SOURCE}" ]]; then
+    record_inventory_problem "GOATFARM_RECOVERY_INVENTORY_FILE is not set"
 fi
 
 # Keep the application URL out of every child process environment.  The helper
@@ -400,24 +422,87 @@ fi
 # key, so a list-then-upload race could overwrite either archive or checksum.
 # ``mktemp`` already gave this run a private, unpredictable suffix; retain it
 # in the published name so every producer has a distinct archive/sidecar pair.
-BASE_NAME="goatfarm-${TIMESTAMP}-${RUN_SUFFIX}.dump"
+ARCHIVE_EXTENSION=".dump"
 if [[ -n "${GPG_RECIPIENT}" ]]; then
-    BASE_NAME="${BASE_NAME}.gpg"
+    ARCHIVE_EXTENSION=".dump.gpg"
 fi
-FINAL_ARCHIVE="${DEST_DIR}/${BASE_NAME}"
-FINAL_CHECKSUM="${FINAL_ARCHIVE}.sha256"
-FINAL_RECOVERY_INVENTORY="${FINAL_ARCHIVE}.recovery.json"
-if [[ -e "${FINAL_ARCHIVE}" || -e "${FINAL_CHECKSUM}" \
-    || -e "${FINAL_RECOVERY_INVENTORY}" ]]; then
-    echo "Refusing to overwrite existing backup artifact: ${BASE_NAME}" >&2
-    exit 2
+# The final name is chosen after binding: a complete set, or (ops-04) a
+# database-only set when this run has no valid whole-system inventory.
+COMPLETE_NAME="goatfarm-${TIMESTAMP}-${RUN_SUFFIX}${ARCHIVE_EXTENSION}"
+DATABASE_ONLY_NAME="goatfarm-${TIMESTAMP}-${RUN_SUFFIX}-dbonly${ARCHIVE_EXTENSION}"
+for candidate_name in "${COMPLETE_NAME}" "${DATABASE_ONLY_NAME}"; do
+    if [[ -e "${DEST_DIR}/${candidate_name}" || -e "${DEST_DIR}/${candidate_name}.sha256" \
+        || -e "${DEST_DIR}/${candidate_name}.recovery.json" ]]; then
+        echo "Refusing to overwrite existing backup artifact: ${candidate_name}" >&2
+        exit 2
+    fi
+done
+
+# Validate a private, descriptor-pinned snapshot of the inventory and bind
+# exactly that snapshot after the dump: a file replaced mid-run can never
+# swap in an inventory this run did not check.
+RECOVERY_INVENTORY_WORK=""
+SCREENING_OBJECTS_MODE=""
+if [[ -z "${INVENTORY_PROBLEM}" && -n "${RECOVERY_INVENTORY_SOURCE}" ]]; then
+    INVENTORY_ERRORS="${WORK_DIR}/inventory.err"
+    if [[ ! -e "${RECOVERY_INVENTORY_SOURCE}" && ! -L "${RECOVERY_INVENTORY_SOURCE}" ]]; then
+        record_inventory_problem "no recovery inventory at ${RECOVERY_INVENTORY_SOURCE}: the capture before this run failed or did not run (its error is in this unit's journal)"
+    elif [[ ! -f "${RECOVERY_INVENTORY_SOURCE}" || -L "${RECOVERY_INVENTORY_SOURCE}" ]]; then
+        record_inventory_problem "GOATFARM_RECOVERY_INVENTORY_FILE does not name a regular, non-symlink file: ${RECOVERY_INVENTORY_SOURCE}"
+    elif ! "${PYTHON_BIN}" "${SCRIPT_DIR}/pinned_copy.py" \
+        "${RECOVERY_INVENTORY_SOURCE}" "${WORK_DIR}/recovery-unbound.json" \
+        2> "${INVENTORY_ERRORS}"; then
+        record_inventory_problem "cannot read ${RECOVERY_INVENTORY_SOURCE}: $(< "${INVENTORY_ERRORS}")"
+    elif ! SCREENING_OBJECTS_MODE="$(
+        "${PYTHON_BIN}" "${SCRIPT_DIR}/recovery_inventory.py" validate \
+            --inventory "${WORK_DIR}/recovery-unbound.json" \
+            --max-age-hours "${RECOVERY_INVENTORY_MAX_AGE_HOURS}" \
+            --binding unbound --print-screening-mode 2> "${INVENTORY_ERRORS}"
+    )"; then
+        record_inventory_problem "${RECOVERY_INVENTORY_SOURCE}: $(< "${INVENTORY_ERRORS}")"
+    elif [[ "${SCREENING_OBJECTS_MODE}" != "configured" \
+        && "${SCREENING_OBJECTS_MODE}" != "not_configured" ]]; then
+        record_inventory_problem "the inventory validator reported an unknown screening mode"
+    else
+        RECOVERY_INVENTORY_WORK="${WORK_DIR}/recovery-unbound.json"
+    fi
+fi
+
+# A not-configured inventory says the farm keeps no screening photos. It may
+# never describe a database that holds some (their objects would be missing
+# from the recovery point), so check the database before the dump and again
+# after it, while the passfile still exists.
+check_no_screening_images() {
+    local answer="" status=0
+    answer="$(
+        psql --no-psqlrc --no-password --set=ON_ERROR_STOP=1 \
+            --tuples-only --no-align --dbname="${PG_URL}" \
+            --command "SELECT EXISTS (SELECT 1 FROM public.screening_images)" \
+            2> "${WORK_DIR}/screening-check.err"
+    )" || status=$?
+    if (( status != 0 )); then
+        record_inventory_problem "the inventory says photo screening is not configured, and the screening_images check failed: $(< "${WORK_DIR}/screening-check.err")"
+        return 0
+    fi
+    answer="${answer//[[:space:]]/}"
+    if [[ "${answer}" == "t" ]]; then
+        record_inventory_problem "the inventory says photo screening is not configured, but the database holds screening photos (screening_images has rows): configure the screening bucket in the capture config"
+    elif [[ "${answer}" != "f" ]]; then
+        record_inventory_problem "the screening_images check returned an unexpected answer"
+    fi
+}
+if [[ -z "${INVENTORY_PROBLEM}" && "${SCREENING_OBJECTS_MODE}" == "not_configured" ]]; then
+    check_no_screening_images
 fi
 
 DATABASE_RECOVERED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 PLAIN_TMP="${WORK_DIR}/backup.dump"
-echo "[$(date -Iseconds)] creating validated backup ${BASE_NAME}"
+echo "[$(date -Iseconds)] creating validated backup goatfarm-${TIMESTAMP}-${RUN_SUFFIX}"
 pg_dump --format=custom --no-owner --no-password \
     --dbname="${PG_URL}" --file="${PLAIN_TMP}"
+if [[ -z "${INVENTORY_PROBLEM}" && "${SCREENING_OBJECTS_MODE}" == "not_configured" ]]; then
+    check_no_screening_images
+fi
 rm -f -- "${PGPASSFILE}"
 unset PGPASSFILE
 if [[ ! -s "${PLAIN_TMP}" ]]; then
@@ -456,22 +541,45 @@ if [[ ! "${checksum}" =~ ^[0-9A-Fa-f]{64}$ ]]; then
     exit 1
 fi
 checksum="$(printf '%s' "${checksum}" | tr 'A-F' 'a-f')"
+
+RECOVERY_INVENTORY_TMP=""
+if [[ -z "${INVENTORY_PROBLEM}" && -n "${RECOVERY_INVENTORY_WORK}" ]]; then
+    bind_arguments=(
+        --inventory "${RECOVERY_INVENTORY_WORK}"
+        --output "${WORK_DIR}/backup.recovery.json"
+        --archive-name "${COMPLETE_NAME}"
+        --archive-sha256 "${checksum}"
+        --database-recovered-at "${DATABASE_RECOVERED_AT}"
+        --signer "${GPG_SIGNER}"
+        --max-age-hours "${RECOVERY_INVENTORY_MAX_AGE_HOURS}"
+    )
+    if [[ "${SCREENING_OBJECTS_MODE}" == "not_configured" ]]; then
+        # Both checks above found no screening photos in this database.
+        bind_arguments+=(--confirm-no-screening-images)
+    fi
+    if "${PYTHON_BIN}" "${SCRIPT_DIR}/recovery_inventory.py" bind "${bind_arguments[@]}" \
+        2> "${WORK_DIR}/inventory.err"; then
+        RECOVERY_INVENTORY_TMP="${WORK_DIR}/backup.recovery.json"
+    else
+        # The dump already exists: publish it as database-only, never drop it.
+        rm -f -- "${WORK_DIR}/backup.recovery.json"
+        record_inventory_problem "binding the recovery inventory failed: $(< "${WORK_DIR}/inventory.err")"
+    fi
+fi
+
+BASE_NAME="${COMPLETE_NAME}"
+if [[ -n "${INVENTORY_PROBLEM}" ]]; then
+    BASE_NAME="${DATABASE_ONLY_NAME}"
+fi
+FINAL_ARCHIVE="${DEST_DIR}/${BASE_NAME}"
+FINAL_CHECKSUM="${FINAL_ARCHIVE}.sha256"
+FINAL_RECOVERY_INVENTORY=""
+if [[ -n "${RECOVERY_INVENTORY_TMP}" ]]; then
+    FINAL_RECOVERY_INVENTORY="${FINAL_ARCHIVE}.recovery.json"
+fi
 CHECKSUM_TMP="${WORK_DIR}/backup.sha256"
 printf '%s  %s\n' "${checksum}" "${BASE_NAME}" > "${CHECKSUM_TMP}"
 chmod 0600 "${CHECKSUM_TMP}"
-
-RECOVERY_INVENTORY_TMP=""
-if [[ -n "${RECOVERY_INVENTORY_SOURCE}" ]]; then
-    RECOVERY_INVENTORY_TMP="${WORK_DIR}/backup.recovery.json"
-    "${PYTHON_BIN}" "${SCRIPT_DIR}/recovery_inventory.py" bind \
-        --inventory "${RECOVERY_INVENTORY_SOURCE}" \
-        --output "${RECOVERY_INVENTORY_TMP}" \
-        --archive-name "${BASE_NAME}" \
-        --archive-sha256 "${checksum}" \
-        --database-recovered-at "${DATABASE_RECOVERED_AT}" \
-        --signer "${GPG_SIGNER}" \
-        --max-age-hours "${RECOVERY_INVENTORY_MAX_AGE_HOURS}"
-fi
 
 # Publish the sidecar first.  Until the archive rename, restore sees no
 # candidate; if the second rename fails the EXIT trap removes the sidecar.
@@ -516,7 +624,7 @@ if [[ -n "${S3_URI}" ]]; then
     # to authenticate and recover it is durable.
     aws s3 cp --sse AES256 "${FINAL_CHECKSUM}" "${REMOTE_CHECKSUM}"
     REMOTE_CHECKSUM_UPLOADED=1
-    if [[ -f "${FINAL_RECOVERY_INVENTORY}" ]]; then
+    if [[ -n "${FINAL_RECOVERY_INVENTORY}" ]]; then
         aws s3 cp --sse AES256 \
             "${FINAL_RECOVERY_INVENTORY}" "${REMOTE_RECOVERY_INVENTORY}"
         REMOTE_RECOVERY_INVENTORY_UPLOADED=1
@@ -542,10 +650,33 @@ if (( ${#backup_files[@]} > KEEP )); then
             fi
         done
     done
+    # ops-04: database-only sets count towards KEEP, but a run of them must
+    # never prune away the newest complete whole-system set (an archive with
+    # its .recovery.json); the next complete set replaces it as usual.
+    newest_complete=""
+    for ((i = 0; i < ${#backup_files[@]}; i++)); do
+        case "${backup_files[i]}" in
+            *-dbonly.dump | *-dbonly.dump.gpg) continue ;;
+        esac
+        if [[ -f "${backup_files[i]}.recovery.json" && ! -L "${backup_files[i]}.recovery.json" ]]; then
+            newest_complete="${backup_files[i]}"
+            break
+        fi
+    done
     for ((i = KEEP; i < ${#backup_files[@]}; i++)); do
+        if [[ "${backup_files[i]}" == "${newest_complete}" ]]; then
+            continue
+        fi
         rm -f -- "${backup_files[i]}" "${backup_files[i]}.sha256" \
             "${backup_files[i]}.recovery.json"
     done
 fi
 
+if [[ -n "${INVENTORY_PROBLEM}" ]]; then
+    echo "[$(date -Iseconds)] database-only backup published: ${FINAL_ARCHIVE}"
+    echo "DATABASE-ONLY BACKUP: ${BASE_NAME} holds the database alone, with no whole-system recovery inventory: ${INVENTORY_PROBLEM}" >&2
+    echo "Fix the recovery inventory (docs/backup-recovery.md, 'Database-only backups'); the next run then publishes a complete set" >&2
+    DATABASE_ONLY_PUBLISHED=1
+    exit 4
+fi
 echo "[$(date -Iseconds)] backup complete: ${FINAL_ARCHIVE}"

@@ -341,6 +341,8 @@ describe("SimulationPage herd events", () => {
     await user.click(screen.getByRole("button", { name: "Run simulation" }));
 
     expect((await screen.findAllByText("₹2,34,567"))[0]).toBeInTheDocument();
+    // A new row carries age_months: null, the server's own shape for "no
+    // arrival age" (planning-15), so its echo matches what was sent.
     expect(captured.body?.assumptions.events).toEqual([
       {
         month: 60,
@@ -348,6 +350,7 @@ describe("SimulationPage herd events", () => {
         animal_class: "doe",
         count: 100000,
         price_per_head: 0,
+        age_months: null,
       },
     ]);
   });
@@ -2031,9 +2034,16 @@ describe("SimulationPage advanced financial controls", () => {
     await user.type(festivals, "1, 0");
     expect(screen.getByText("Every entry must be at least 1.")).toBeInTheDocument();
 
+    // planning-01 / fe-simulation-planner-5: a month past the 60-month
+    // horizon is no longer refused. The server leaves it out of the run, as
+    // the field's help always said; the editor says so beside the list.
     await user.clear(festivals);
     await user.type(festivals, "61");
-    expect(screen.getByText("Every entry must be at most 60.")).toBeInTheDocument();
+    expect(screen.queryByText("Every entry must be at most 60.")).not.toBeInTheDocument();
+    expect(festivals).not.toHaveAttribute("aria-invalid");
+    expect(screen.getByTestId("festival-months-past-horizon")).toHaveTextContent(
+      "Months past the horizon are left out of this run: 61.",
+    );
 
     await user.clear(festivals);
     await user.type(festivals, "12, 12");
@@ -2334,9 +2344,15 @@ describe("SimulationPage advanced financial controls", () => {
     expect(await screen.findByText("Must be at most 60.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Run simulation" })).toBeDisabled();
 
+    // planning-01 / fe-simulation-planner-5: the festival list has no
+    // horizon ceiling any more; month 90 is left out of a 60-month run (and
+    // noted), never refused, so only the event's month blocks Run here.
     await user.click(screen.getByText("Sales"));
     await user.type(screen.getByLabelText(/Festival Sale Months/), "90");
-    expect(screen.getByText("Every entry must be at most 60.")).toBeInTheDocument();
+    expect(screen.queryByText("Every entry must be at most 60.")).not.toBeInTheDocument();
+    expect(screen.getByTestId("festival-months-past-horizon")).toHaveTextContent(
+      "Months past the horizon are left out of this run: 90.",
+    );
 
     // Raising the horizon to 10 yr (120 months) makes month 90 legal again.
     await user.click(screen.getByRole("button", { name: "10 yr" }));

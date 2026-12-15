@@ -1,11 +1,81 @@
 """Calendar-aware price and production helpers for the simulation engine."""
 
 import math
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 
-from .assumptions import FeedAssumptions, SalesAssumptions
+from .assumptions import FeedAssumptions, SalesAssumptions, SimulationAssumptions
+
+_YEAR_MONTH_PATTERN = re.compile(r"(\d{4})-(\d{2})")
+
+# English month abbreviations for the run's own narrative and warnings (the
+# frontend translates the whole sentence; see simulation-evidence-text.ts).
+_MONTH_NAMES = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def parse_year_month(year_month: str) -> tuple[int, int]:
+    """``"2027-01"`` → ``(2027, 1)``; raises on anything malformed."""
+    match = _YEAR_MONTH_PATTERN.fullmatch(year_month)
+    if match is None or not 1 <= int(match.group(2)) <= 12:
+        raise ValueError(f"{year_month!r} is not a real YYYY-MM (e.g. '2027-01')")
+    year = int(match.group(1))
+    if not 1900 <= year <= 2200:
+        raise ValueError(f"{year_month!r} is not a real YYYY-MM (e.g. '2027-01')")
+    return year, int(match.group(2))
+
+
+def month_label(start_year_month: str, month: int) -> str:
+    """Engine month → calendar ``"YYYY-MM"`` (month 1 = the start month)."""
+    y, m = parse_year_month(start_year_month)
+    total = y * 12 + (m - 1) + (month - 1)
+    return f"{total // 12:04d}-{total % 12 + 1:02d}"
+
+
+def months_between(from_year_month: str, to_year_month: str) -> int:
+    """Signed whole months from one calendar month to another (2026-11 →
+    2027-03 is 4): the shift that keeps a simulation-month number on the same
+    calendar month when the start month moves."""
+    from_year, from_month = parse_year_month(from_year_month)
+    to_year, to_month = parse_year_month(to_year_month)
+    return (to_year - from_year) * 12 + (to_month - from_month)
+
+
+def calendar_month_name(start_year_month: str, month: int) -> str:
+    """Engine month → ``"May 2027"`` (month 1 = the start month).
+
+    Built on ``month_label``, so only the START month is parsed and held to
+    the schema's 1900-2200 range. The months a run reaches from it are plain
+    arithmetic and are never checked against that range: a run may start as
+    late as 2200-12 and last 240 months, so its months run to Nov 2220, and
+    re-reading one with ``parse_year_month`` refused a valid run."""
+    year, calendar_month = month_label(start_year_month, month).split("-")
+    return f"{_MONTH_NAMES[int(calendar_month) - 1]} {int(year)}"
+
+
+def festival_month_labels(start_year_month: str, months: Sequence[int]) -> list[str]:
+    """Simulation months as the calendar months they fall in, keeping the
+    number the tables use: ``"May 2027 (month 7)"``. Never refuses a month a
+    valid run reaches (see ``calendar_month_name``)."""
+    return [f"{calendar_month_name(start_year_month, month)} (month {month})" for month in months]
+
+
+def active_festival_months(assumptions: SimulationAssumptions) -> list[int]:
+    """Simulation months that carry the festival price, exactly as
+    ``is_festival_month`` decides: the explicit (lunar) month list, or the
+    legacy recurring Gregorian ``eid_month`` while the list is None."""
+    sales = assumptions.sales
+    if sales.festival_sale_months is not None:
+        return sorted(sales.festival_sale_months)
+    if sales.eid_month > 0:
+        start = int(assumptions.meta.start_year_month.split("-")[1])
+        return [
+            month
+            for month in range(1, assumptions.meta.horizon_months + 1)
+            if (start - 1 + (month - 1)) % 12 + 1 == sales.eid_month
+        ]
+    return []
 
 
 def annual_growth_multiplier(annual_rate: float, simulation_month: int) -> float:
@@ -18,14 +88,11 @@ def calendar_multiplier(values: Sequence[float], calendar_month: int) -> float:
     return values[calendar_month - 1]
 
 
-def meat_price_for_month(
-    sales: SalesAssumptions,
-    *,
-    simulation_month: int,
-    calendar_month: int,
-    shock_multiplier: float = 1.0,
-) -> float:
-    """Gross live-weight market price for one projection month.
+def is_festival_month(
+    sales: SalesAssumptions, *, simulation_month: int, calendar_month: int
+) -> bool:
+    """Whether the Bakrid uplift is active in this projection month: the one
+    festival rule the price, the engine's hold and its records share.
 
     Explicit festival simulation months replace the legacy recurring Gregorian
     ``eid_month``. This prevents an old saved calendar month from creating extra
@@ -33,10 +100,57 @@ def meat_price_for_month(
     """
     # An explicitly EMPTY list means "no festival sales at all" — testing the list's truthiness fell
     # through to the legacy eid_month branch and fired the Gregorian uplift the user just disabled.
-    festival = (
-        simulation_month in sales.festival_sale_months
-        if sales.festival_sale_months is not None
-        else sales.eid_month > 0 and calendar_month == sales.eid_month
+    if sales.festival_sale_months is not None:
+        return simulation_month in sales.festival_sale_months
+    return sales.eid_month > 0 and calendar_month == sales.eid_month
+
+
+def festival_price_applies(sales: SalesAssumptions, *, male: bool, age_months: int | None) -> bool:
+    """Whether an animal sold in a festival month takes the festival price
+    (planning-02): Qurbani buyers pay the Bakrid premium only for an animal of
+    at least ``sales.festival_min_age_months`` (a goat must have completed one
+    year under the Hanafi rule), and by default only for males
+    (``festival_uplift_scope`` 'males'; 'all' adds females).
+
+    ``age_months`` is the animal's age in the month it is sold; ``None`` is an
+    adult cull, taken to be past the minimum age (a spent buck or doe is years
+    old). The engine prices with this rule and 'Use farm records' strips the
+    premium from the same observations, so the two cannot disagree.
+    """
+    if not male and sales.festival_uplift_scope != "all":
+        return False
+    return age_months is None or age_months >= sales.festival_min_age_months
+
+
+def festival_eligibility_phrase(sales: SalesAssumptions) -> str:
+    """Who the Bakrid premium is paid for, in the words the run's narrative
+    and warnings use: "males at least 12 months old", "animals of any age".
+    The frontend translates the sentences around it by these exact phrases
+    (lib/simulation-evidence-text.ts), so change both together."""
+    who = "males" if sales.festival_uplift_scope == "males" else "animals"
+    age = sales.festival_min_age_months
+    if age == 0:
+        return f"{who} of any age"
+    return f"{who} at least {age} month{'' if age == 1 else 's'} old"
+
+
+def meat_price_for_month(
+    sales: SalesAssumptions,
+    *,
+    simulation_month: int,
+    calendar_month: int,
+    shock_multiplier: float = 1.0,
+    apply_festival: bool = True,
+) -> float:
+    """Gross live-weight market price for one projection month.
+
+    In a festival month (``is_festival_month``) the price carries the Bakrid
+    uplift unless ``apply_festival`` is False: the engine asks for both and
+    pays the festival price only for the animals it applies to
+    (``festival_price_applies``), the base price for the rest.
+    """
+    festival = apply_festival and is_festival_month(
+        sales, simulation_month=simulation_month, calendar_month=calendar_month
     )
     uplift = 1.0 + sales.eid_price_uplift if festival else 1.0
     return (

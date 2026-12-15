@@ -12,6 +12,19 @@ Deleting S3 bytes and acknowledging PostgreSQL cannot be one atomic
 transaction.  The operation is consequently an idempotent saga: a crash after
 S3 success leaves the row due again after its lease, and the next pass repeats
 the verified purge before acknowledging it.
+
+The purge never destroys an upload the worker has not ingested yet
+(screening-01, be-screening-pipeline-1).  While screening is enabled, an
+obligation whose image still awaits ingest (``ingest.awaiting_ingest``: no
+derivative, and PENDING, PROCESSING or retryable ERROR) is skipped and stays
+due; it is purged once the photo is ingested, ends SKIPPED or runs out of
+attempts.  The form-replay protection is unchanged for every such row.  Before
+screening-01 the purge ran at the form's expiry + slack whatever the row's
+state, so an upload still waiting for the farm's AI budget or a backlogged
+worker lost its only copy.  If the worker is down, the evidence retention
+sweep (``GOATFARM_RETENTION_SCREENING_DAYS``) remains the ceiling on how long
+raw bytes are kept.  With screening disabled no worker will ingest anything,
+and the purge runs as before.
 """
 
 from __future__ import annotations
@@ -28,6 +41,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ...models import ScreeningImage
 from ...utils import utcnow
+from .ingest import awaiting_ingest
 from .s3 import (
     ScreeningStorage,
     ScreeningStorageDeleteInProgress,
@@ -38,8 +52,8 @@ logger = logging.getLogger(__name__)
 
 # The upload/cleanup clocks can live on different hosts, and an S3-compatible
 # service may still be committing the final request as its policy expires.
-# This is deliberately the same one-hour safety margin used by the abandoned
-# PENDING-row sweep.
+# This is deliberately the same one-hour safety margin the worker allows
+# before a missing upload can be judged 'never arrived'.
 RAW_UPLOAD_CLEANUP_SLACK = dt.timedelta(hours=1)
 MAX_PRESIGN_EXPIRY_SECONDS = 86_400
 
@@ -96,19 +110,28 @@ async def claim_raw_cleanup_batch(
     *,
     batch_size: int,
     now: dt.datetime | None = None,
+    postpone_awaiting_ingest: bool = True,
 ) -> list[RawCleanupClaim]:
-    """Lease one finite due-time page; caller commits before object I/O."""
+    """Lease one finite due-time page; caller commits before object I/O.
+
+    ``postpone_awaiting_ingest`` (screening enabled) leaves out obligations
+    whose upload the worker will still ingest; they stay due, untouched, and
+    are claimed once the row is ingested, SKIPPED or out of attempts.
+    """
     if not 1 <= batch_size <= MAX_RAW_CLEANUP_BATCH_SIZE:
         raise ValueError(f"batch_size must be between 1 and {MAX_RAW_CLEANUP_BATCH_SIZE}")
     claim_time = now or utcnow()
+    due = [
+        ScreeningImage.raw_cleanup_completed_at.is_(None),
+        ScreeningImage.raw_cleanup_next_attempt_at.is_not(None),
+        ScreeningImage.raw_cleanup_next_attempt_at <= claim_time,
+        ScreeningImage.retention_tombstoned_at.is_(None),
+    ]
+    if postpone_awaiting_ingest:
+        due.append(~awaiting_ingest())
     candidates = (
         select(ScreeningImage.id)
-        .where(
-            ScreeningImage.raw_cleanup_completed_at.is_(None),
-            ScreeningImage.raw_cleanup_next_attempt_at.is_not(None),
-            ScreeningImage.raw_cleanup_next_attempt_at <= claim_time,
-            ScreeningImage.retention_tombstoned_at.is_(None),
-        )
+        .where(*due)
         .order_by(ScreeningImage.raw_cleanup_next_attempt_at, ScreeningImage.id)
         .limit(batch_size)
         .with_for_update(skip_locked=True)
@@ -261,12 +284,14 @@ async def run_raw_cleanup_batch(
     *,
     batch_size: int,
     now: dt.datetime | None = None,
+    postpone_awaiting_ingest: bool = True,
 ) -> RawCleanupSummary:
     """Claim, permanently purge, and acknowledge one bounded cleanup page.
 
     Each database phase uses a fresh transaction.  In particular no row lock
     or pooled connection is held while the synchronous S3 client runs in its
-    worker thread.
+    worker thread.  The API passes ``postpone_awaiting_ingest`` as whether
+    screening is enabled (see ``claim_raw_cleanup_batch``).
     """
     claim_time = now or utcnow()
     async with session_factory() as claim_db:
@@ -274,6 +299,7 @@ async def run_raw_cleanup_batch(
             claim_db,
             batch_size=batch_size,
             now=claim_time,
+            postpone_awaiting_ingest=postpone_awaiting_ingest,
         )
         await claim_db.commit()
 

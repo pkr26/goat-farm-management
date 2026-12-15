@@ -7,13 +7,17 @@ import base64
 import hashlib
 import json
 import logging
+import os
 import runpy
+import sys
+import threading
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import argon2
 import httpx
 import pytest
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -25,7 +29,7 @@ from app.api import auth as auth_api
 from app.audit import drain_transient_security_signals, emit_transient_security_signal_summary
 from app.core.config import get_settings
 from app.db import get_engine, get_sessionmaker
-from app.models import SecurityEvent, TotpRecoveryCode, User
+from app.models import RefreshSession, SecurityEvent, TotpRecoveryCode, User
 from app.ratelimit import auth_limiter
 from app.security import (
     TOTP_ENVELOPE_PREFIX,
@@ -104,8 +108,17 @@ def test_rekey_totals_keep_unavailable_diagnostics_bounded() -> None:
 # the README runbook points at, exercised against the real database — the
 # production path runs it through the one-shot `migrate` Compose service
 # because the production stack has no `db` service and no psql binary.
+#
+# security-03 (be-auth-api-1, ops-backup-recovery-5): the reset exists for a
+# lost or STOLEN phone, so it must sign out every refresh family (the thief's
+# signed-in PWA included), leave a durable auth.totp.breakglass_reset event and
+# carry the operator's ticket reference. The token_version bump alone never
+# reached refresh cookies: /api/auth/refresh mints at the bumped version.
 # ---------------------------------------------------------------------------
 _BREAKGLASS_SCRIPT = str(Path(__file__).resolve().parents[1] / "scripts" / "totp_breakglass.py")
+_BREAKGLASS_EVENT = "auth.totp.breakglass_reset"
+_BREAKGLASS_TICKET = "INC-2026-0042"
+_REFRESH_COOKIE = get_settings().refresh_cookie_name
 
 
 def _load_breakglass() -> dict[str, Any]:
@@ -117,12 +130,84 @@ async def _breakglass_user(email: str) -> User:
         return (await db.execute(select(User).where(User.email == email))).scalar_one()
 
 
+async def _breakglass_events() -> list[SecurityEvent]:
+    async with get_sessionmaker()() as db:
+        return list(
+            (
+                await db.execute(
+                    select(SecurityEvent)
+                    .where(SecurityEvent.event == _BREAKGLASS_EVENT)
+                    .order_by(SecurityEvent.id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+
+
+async def _refresh_rows(user_id: int) -> list[RefreshSession]:
+    async with get_sessionmaker()() as db:
+        return list(
+            (
+                await db.execute(
+                    select(RefreshSession)
+                    .where(RefreshSession.user_id == user_id)
+                    .order_by(RefreshSession.id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+
+
+async def _unused_recovery_codes(user_id: int) -> int:
+    async with get_sessionmaker()() as db:
+        return (
+            await db.execute(
+                select(func.count())
+                .select_from(TotpRecoveryCode)
+                .where(TotpRecoveryCode.user_id == user_id, TotpRecoveryCode.used_at.is_(None))
+            )
+        ).scalar_one()
+
+
+def _present_refresh_cookie(client: httpx.AsyncClient, token: str) -> None:
+    # Scope to the httpx test host (as tests/test_auth_extended.py does) so the
+    # presented token replaces, rather than duplicates, the jar's cookie.
+    client.cookies.clear()
+    client.cookies.set(_REFRESH_COOKIE, token, domain="test.local", path="/")
+
+
+async def _owner_with_two_signed_in_devices(
+    client: httpx.AsyncClient, email: str
+) -> tuple[dict[str, str], list[str]]:
+    """A TOTP-active owner holding two live refresh families: the owner's own
+    browser (rotated once, so a consumed predecessor still sits inside the
+    reuse grace) and a second device signed in through the login challenge —
+    the stolen phone. Returns that phone's bearer and every refresh cookie
+    issued, oldest first."""
+    headers = await register(client, email)
+    _secret, codes = await _enroll_and_activate(client, headers)
+    browser_first = client.cookies.get(_REFRESH_COOKIE)
+    rotated = await client.post("/api/auth/refresh")
+    assert rotated.status_code == 200, rotated.text
+    browser_current = client.cookies.get(_REFRESH_COOKIE)
+    assert browser_first and browser_current and browser_current != browser_first
+    mfa_token = await _mfa_login(client, email)
+    phone = await _redeem(client, email, mfa_token, codes[0])
+    assert phone.status_code == 200, phone.text
+    phone_cookie = client.cookies.get(_REFRESH_COOKIE)
+    assert phone_cookie and phone_cookie not in {browser_first, browser_current}
+    phone_bearer = {"Authorization": f"Bearer {json_string(phone.json()['access_token'])}"}
+    return phone_bearer, [browser_first, browser_current, phone_cookie]
+
+
 async def test_breakglass_dry_run_reports_work_and_changes_nothing(
     client: httpx.AsyncClient, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A dry run that finds a second factor must exit nonzero (automation
     must never mistake a counted reset for a completed one) and leave every
-    credential untouched."""
+    credential untouched: no session revoked, no security event written."""
     script = _load_breakglass()
     headers = await register(client, "breakglass-dry@farm.in")
     await _enroll_and_activate(client, headers)
@@ -138,7 +223,14 @@ async def test_breakglass_dry_run_reports_work_and_changes_nothing(
     out = capsys.readouterr()
     assert "user_id=" in out.out
     assert "unused_recovery_codes=10" in out.out
+    # The operator sees how many signed-in sessions the reset would end.
+    assert "live_sessions=1" in out.out
     assert "--apply" in out.err
+    assert "--ticket" in out.err
+    assert await _breakglass_events() == []
+    rows = await _refresh_rows(after.id)
+    assert rows
+    assert all(row.revoked_at is None for row in rows)
     login = await client.post(
         "/api/auth/login",
         json={"email": "breakglass-dry@farm.in", "password": OWNER_PW},
@@ -148,26 +240,34 @@ async def test_breakglass_dry_run_reports_work_and_changes_nothing(
 
 
 async def test_breakglass_apply_drops_the_factor_and_signs_out_every_session(
-    client: httpx.AsyncClient, capsys: pytest.CaptureFixture[str]
+    client: httpx.AsyncClient,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """--apply performs exactly the documented reset: factor gone, recovery
-    codes wiped, token_version bumped — and a challenge token minted BEFORE
-    the reset dies with it."""
+    codes wiped, token_version bumped, EVERY refresh family revoked (a cookie
+    captured before the reset — the stolen phone's included — gets 401 from
+    /api/auth/refresh instead of a fresh token at the bumped version), and
+    one durable auth.totp.breakglass_reset event carrying the ticket."""
     script = _load_breakglass()
-    headers = await register(client, "breakglass-apply@farm.in")
-    await _enroll_and_activate(client, headers)
-    before = await _breakglass_user("breakglass-apply@farm.in")
-    login = await client.post(
-        "/api/auth/login",
-        json={"email": "breakglass-apply@farm.in", "password": OWNER_PW},
-    )
+    email = "breakglass-apply@farm.in"
+    phone_bearer, cookies = await _owner_with_two_signed_in_devices(client, email)
+    before = await _breakglass_user(email)
+    rows_before = await _refresh_rows(before.id)
+    # browser: consumed predecessor + live successor; phone: one live row.
+    assert len(rows_before) == 3
+    assert all(row.revoked_at is None for row in rows_before)
+    login = await client.post("/api/auth/login", json={"email": email, "password": OWNER_PW})
     stale_mfa_token = login.json()["mfa_token"]
 
     # Case-insensitive email match, as documented.
-    rc = await script["_breakglass"]("BREAKGLASS-APPLY@farm.in", apply=True)
+    with caplog.at_level(logging.INFO, logger="goatfarm.audit"):
+        rc = await script["_breakglass"](
+            "BREAKGLASS-APPLY@farm.in", apply=True, ticket=_BREAKGLASS_TICKET
+        )
 
     assert rc == 0
-    after = await _breakglass_user("breakglass-apply@farm.in")
+    after = await _breakglass_user(email)
     assert after.totp_state is None
     assert after.totp_secret_enc is None
     assert after.totp_last_step is None
@@ -181,21 +281,105 @@ async def test_breakglass_apply_drops_the_factor_and_signs_out_every_session(
             )
         ).scalar_one()
     assert remaining_codes == 0
+    rows_after = await _refresh_rows(after.id)
+    assert [row.id for row in rows_after] == [row.id for row in rows_before]
+    assert all(row.revoked_at is not None for row in rows_after)
+
+    events = await _breakglass_events()
+    assert len(events) == 1
+    assert events[0].targets == {
+        "user_id": after.id,
+        "totp_state_before": "ACTIVE",
+        "revoked_sessions": 2,
+        "revoked_session_rows": 3,
+        "recovery_codes_deleted": 10,
+        "ticket": _BREAKGLASS_TICKET,
+    }
+    projected = [
+        record.getMessage()
+        for record in caplog.records
+        if record.getMessage().startswith(f"security_event event={_BREAKGLASS_EVENT!r}")
+    ]
+    assert len(projected) == 1, projected
+    assert f"ticket={_BREAKGLASS_TICKET!r}" in projected[0]
+    assert f"user_id={after.id!r}" in projected[0]
+
     out = capsys.readouterr()
     assert "recovery codes deleted=10" in out.out
-    # The pre-reset challenge is refused (token_version moved under it)…
+    assert "sessions signed out=2" in out.out
+    assert "refresh-token rows revoked=3" in out.out
+    assert f"ticket={_BREAKGLASS_TICKET}" in out.out
+
+    # Every refresh cookie issued before the reset is dead: the owner's
+    # browser (its consumed predecessor too, even inside the reuse grace)
+    # and the stolen phone.
+    for cookie in cookies:
+        _present_refresh_cookie(client, cookie)
+        refreshed = await client.post("/api/auth/refresh")
+        assert refreshed.status_code == 401, refreshed.text
+    # The phone's bearer is dead too…
+    me = await client.get("/api/auth/me", headers=phone_bearer)
+    assert me.status_code == 401, me.text
+    # …the pre-reset challenge is refused (token_version moved under it)…
     stale = await client.post(
         "/api/auth/totp/challenge", json={"mfa_token": stale_mfa_token, "code": "000000"}
     )
     assert stale.status_code == 401, stale.text
     # …and a fresh password login needs no second factor any more.
-    fresh = await client.post(
-        "/api/auth/login",
-        json={"email": "breakglass-apply@farm.in", "password": OWNER_PW},
-    )
+    client.cookies.clear()
+    fresh = await client.post("/api/auth/login", json={"email": email, "password": OWNER_PW})
     assert fresh.status_code == 200, fresh.text
     assert fresh.json()["mfa_token"] is None
     assert fresh.json()["access_token"]
+
+
+@pytest.mark.parametrize(
+    "ticket",
+    [
+        None,
+        "",
+        "ab",
+        "x" * 65,
+        "INC 42",
+        "owner@example.in",
+        "INC-42\n",
+        "-INC-42",
+        "...",
+        "రైతు-42",
+    ],
+)
+async def test_breakglass_apply_without_ticket_refuses_and_changes_nothing(
+    client: httpx.AsyncClient, capsys: pytest.CaptureFixture[str], ticket: str | None
+) -> None:
+    """--apply needs a short ticket reference (never free text, a name, an
+    email or a phone number: it lands in append-only rows and the SIEM). A
+    missing or malformed one exits 2 before anything changes — the factor,
+    the recovery codes, token_version and every session stay as they were."""
+    script = _load_breakglass()
+    email = "breakglass-noticket@farm.in"
+    headers = await register(client, email)
+    await _enroll_and_activate(client, headers)
+    before = await _breakglass_user(email)
+    capsys.readouterr()
+
+    if ticket is None:
+        rc = await script["_breakglass"](email, apply=True)
+    else:
+        rc = await script["_breakglass"](email, apply=True, ticket=ticket)
+
+    assert rc == 2
+    assert "--ticket" in capsys.readouterr().err
+    after = await _breakglass_user(email)
+    assert after.totp_state == "ACTIVE"
+    assert after.totp_secret_enc == before.totp_secret_enc
+    assert after.totp_last_step == before.totp_last_step
+    assert after.token_version == before.token_version
+    assert await _unused_recovery_codes(after.id) == 10
+    assert all(row.revoked_at is None for row in await _refresh_rows(after.id))
+    assert await _breakglass_events() == []
+    # The owner's live session still refreshes: nothing was signed out.
+    refreshed = await client.post("/api/auth/refresh")
+    assert refreshed.status_code == 200, refreshed.text
 
 
 async def test_breakglass_refuses_unknown_and_tombstoned_accounts(
@@ -206,7 +390,7 @@ async def test_breakglass_refuses_unknown_and_tombstoned_accounts(
     (Tombstones are created directly: the profile-scrubbing CHECK constraint
     means a deleted row can never still carry an ACTIVE second factor.)"""
     script = _load_breakglass()
-    assert await script["_breakglass"]("nobody@farm.in", apply=True) == 2
+    assert await script["_breakglass"]("nobody@farm.in", apply=True, ticket=_BREAKGLASS_TICKET) == 2
     assert "No account matches" in capsys.readouterr().err
 
     async with get_sessionmaker()() as db:
@@ -222,39 +406,111 @@ async def test_breakglass_refuses_unknown_and_tombstoned_accounts(
         )
         await db.commit()
 
-    assert await script["_breakglass"]("deleted-breakglass-0001@deleted.invalid", apply=True) == 2
+    assert (
+        await script["_breakglass"](
+            "deleted-breakglass-0001@deleted.invalid", apply=True, ticket=_BREAKGLASS_TICKET
+        )
+        == 2
+    )
     assert "No account matches" in capsys.readouterr().err
+    assert await _breakglass_events() == []
 
 
 async def test_breakglass_without_a_second_factor_is_a_clean_success(
     client: httpx.AsyncClient, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Nothing to break: exit 0 with an explicit message, not an error."""
+    """Nothing to break: exit 0 with an explicit message, not an error — and
+    no session is revoked and no event written for a reset that never ran."""
     script = _load_breakglass()
     await register(client, "breakglass-nofactor@farm.in")
+    user = await _breakglass_user("breakglass-nofactor@farm.in")
 
-    rc = await script["_breakglass"]("breakglass-nofactor@farm.in", apply=True)
+    rc = await script["_breakglass"](
+        "breakglass-nofactor@farm.in", apply=True, ticket=_BREAKGLASS_TICKET
+    )
 
     assert rc == 0
     assert "No second factor present" in capsys.readouterr().out
+    assert await _breakglass_events() == []
+    assert all(row.revoked_at is None for row in await _refresh_rows(user.id))
+
+
+async def test_breakglass_run_by_path_prints_the_committed_security_event(
+    client: httpx.AsyncClient, tmp_path: Path
+) -> None:
+    """The operator runs the FILE (python scripts/totp_breakglass.py in the
+    migrate container), from any working directory: the shared
+    _breakglass_common helpers must import from the script's own folder, and
+    the committed security_event projection must reach stdout, which is the
+    operator's copy for the ticket (the script has no API logging setup)."""
+    email = "breakglass-cli@farm.in"
+    headers = await register(client, email)
+    await _enroll_and_activate(client, headers)
+
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        _BREAKGLASS_SCRIPT,
+        "--email",
+        email,
+        "--apply",
+        "--ticket",
+        _BREAKGLASS_TICKET,
+        cwd=tmp_path,
+        env=dict(os.environ),
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    raw_out, raw_err = await asyncio.wait_for(process.communicate(), timeout=120)
+    out, err = raw_out.decode(), raw_err.decode()
+
+    assert process.returncode == 0, err
+    assert "Traceback" not in err
+    assert f"security_event event={_BREAKGLASS_EVENT!r}" in out
+    assert f"ticket={_BREAKGLASS_TICKET!r}" in out
+    assert "sessions signed out=1" in out
+    assert len(await _breakglass_events()) == 1
+    assert (await _breakglass_user(email)).totp_state is None
 
 
 def test_breakglass_main_plumbs_arguments_and_exit_codes(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """main() passes the parsed email/--apply through to _breakglass and
-    propagates its exit code (the rekey-style plumbing contract)."""
+    """main() passes the parsed email/--apply/--ticket through to _breakglass
+    and propagates its exit code (the rekey-style plumbing contract). --apply
+    without a well-formed --ticket exits 2 before any database work; a dry
+    run needs no ticket."""
     script = _load_breakglass()
-    seen: dict[str, Any] = {}
+    seen: list[dict[str, Any]] = []
+    logging_setups: list[bool] = []
 
-    async def fake_breakglass(email: str, *, apply: bool) -> int:
-        seen.update(email=email, apply=apply)
+    async def fake_breakglass(email: str, *, apply: bool, ticket: str | None = None) -> int:
+        seen.append({"email": email, "apply": apply, "ticket": ticket})
         return 2
 
-    monkeypatch.setitem(script["main"].__globals__, "_breakglass", fake_breakglass)
+    module_globals = script["main"].__globals__
+    monkeypatch.setitem(module_globals, "_breakglass", fake_breakglass)
+    monkeypatch.setitem(
+        module_globals, "configure_operator_logging", lambda: logging_setups.append(True)
+    )
 
+    argv = ["--email", "owner@example.in", "--apply", "--ticket", _BREAKGLASS_TICKET]
+    assert script["main"](argv) == 2
+    assert seen == [{"email": "owner@example.in", "apply": True, "ticket": _BREAKGLASS_TICKET}]
+    assert logging_setups == [True]
+
+    seen.clear()
+    assert script["main"](["--email", "owner@example.in"]) == 2
+    assert seen == [{"email": "owner@example.in", "apply": False, "ticket": None}]
+
+    seen.clear()
+    capsys.readouterr()
     assert script["main"](["--email", "owner@example.in", "--apply"]) == 2
-    assert seen == {"email": "owner@example.in", "apply": True}
+    assert "--ticket" in capsys.readouterr().err
+    assert (
+        script["main"](["--email", "x@example.in", "--apply", "--ticket", "call 98480 12345"]) == 2
+    )
+    assert "--ticket" in capsys.readouterr().err
+    assert seen == []
 
     with pytest.raises(SystemExit):
         script["_parse_args"]([])
@@ -273,6 +529,22 @@ def _fresh_totp_rate_limits() -> Iterator[None]:
     auth_limiter.clear()
     yield
     auth_limiter.clear()
+
+
+@pytest.fixture(autouse=True)
+def _drop_cached_test_keyring() -> Iterator[None]:
+    """Leave no test keyring in the process-wide caches after a test here.
+
+    Several tests point GOATFARM_TOTP_* at test keys with monkeypatch and then
+    rebuild the cached Settings and TOTP keyring. monkeypatch restores the
+    environment at teardown, but those caches would otherwise keep the test
+    keys, and a later module that snapshots get_settings() (for example
+    test_mutation38_team_quota_preflight_argon.py, compared against a fresh
+    build) would see keys the environment no longer has.
+    """
+    yield
+    security._reset_totp_key_cache_for_tests()
+    get_settings.cache_clear()
 
 
 @pytest.fixture
@@ -718,14 +990,17 @@ async def test_challenge_dies_with_a_password_change(
     client: httpx.AsyncClient,
 ) -> None:
     headers = await register(client, "totp-ver@farm.in")
-    secret, _codes = await _enroll_and_activate(client, headers)
+    secret, codes = await _enroll_and_activate(client, headers)
     login = await client.post(
         "/api/auth/login", json={"email": "totp-ver@farm.in", "password": OWNER_PW}
     )
     mfa_token = login.json()["mfa_token"]
+    # security-04: a two-factor account's password change proves the factor.
+    # A recovery code does, so no authenticator step is spent before the
+    # challenge below.
     changed = await client.post(
         "/api/auth/change-password",
-        json={"current_password": OWNER_PW, "new_password": "New-Pass-12345!"},
+        json={"current_password": OWNER_PW, "new_password": "New-Pass-12345!", "code": codes[0]},
         headers=headers,
     )
     assert changed.status_code == 200
@@ -1834,3 +2109,497 @@ async def test_enroll_over_active_is_a_coded_lifecycle_conflict(
     assert refused.status_code == 409, refused.text
     assert refused.json()["code"] == "LIFECYCLE_CONFLICT"
     assert refused.json()["detail"].startswith("Two-factor is already enabled.")
+
+
+# --- security-05 (be-auth-api-3, x-concurrency-G3): recovery-code minting ---
+#
+# Minting a recovery-code set is ten Argon2 hashes in one native job. It now
+# runs under the account's one password-work reservation, a per-account
+# activation budget bounds how often an account can mint, minting can never
+# take the last native slot, and the codes use their own cheaper profile.
+
+ACTIVATION_LIMITED_DETAIL = (
+    "Two-factor was switched on or given new recovery codes too often. Try again in an hour."
+)
+
+
+async def _user_id(email: str) -> int:
+    async with get_sessionmaker()() as db:
+        return int((await db.execute(select(User.id).where(User.email == email))).scalar_one())
+
+
+async def _pending_secret(client: httpx.AsyncClient, headers: dict[str, str]) -> str:
+    enroll = await client.post(
+        "/api/auth/totp/enroll", json={"current_password": OWNER_PW}, headers=headers
+    )
+    assert enroll.status_code == 200, enroll.text
+    return json_string(enroll.json()["secret"])
+
+
+async def test_concurrent_confirm_same_account_hashes_one_batch(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A double-submitted Confirm: the duplicate is refused with the retryable
+    busy 429 before any hashing, and only one ten-hash batch ever runs. Before
+    security-05 both requests minted, holding two native slots at once."""
+    headers = await register(client, "totp-double-confirm@farm.in")
+    secret = await _pending_secret(client, headers)
+    batches = 0
+    started = asyncio.Event()
+    release = asyncio.Event()
+    real_hash = security.hash_totp_recovery_codes_async
+
+    async def counted_stalled_hash(codes: list[str]) -> list[str]:
+        nonlocal batches
+        batches += 1
+        started.set()
+        await release.wait()
+        return await real_hash(codes)
+
+    monkeypatch.setattr(auth_api, "hash_totp_recovery_codes_async", counted_stalled_hash)
+    code, _step = _current_code(secret)
+    first = asyncio.create_task(
+        client.post("/api/auth/totp/confirm", json={"code": code}, headers=headers)
+    )
+    try:
+        await asyncio.wait_for(started.wait(), timeout=5)
+        duplicate = await asyncio.wait_for(
+            client.post("/api/auth/totp/confirm", json={"code": code}, headers=headers),
+            timeout=5,
+        )
+    finally:
+        release.set()
+    assert duplicate.status_code == 429, duplicate.text
+    assert duplicate.json()["detail"].startswith("Password service is busy")
+    assert duplicate.headers["Retry-After"] == "1"
+    accepted = await asyncio.wait_for(first, timeout=20)
+    assert accepted.status_code == 200, accepted.text
+    assert len(accepted.json()["codes"]) == 10
+    assert batches == 1
+
+
+async def test_regenerate_holds_one_reservation_from_password_to_mint(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regeneration keeps the account's reservation from its password verify
+    through the ten-hash mint: a concurrent change-password for the same
+    account is the busy 429 while the codes are minted. Before security-05 the
+    password helper released the reservation before minting began."""
+    email = "totp-regen-one-reservation@farm.in"
+    headers = await register(client, email)
+    secret, _codes = await _enroll_and_activate(client, headers)
+    user_id = await _user_id(email)
+    reservation_key = (auth_api.ACCOUNT_PASSWORD_RESERVATION_SCOPE, str(user_id))
+    held_while_minting: list[int] = []
+    started = asyncio.Event()
+    release = asyncio.Event()
+    real_hash = security.hash_totp_recovery_codes_async
+
+    async def stalled_hash(codes: list[str]) -> list[str]:
+        held_while_minting.append(auth_limiter._reservations.get(reservation_key, 0))
+        started.set()
+        await release.wait()
+        return await real_hash(codes)
+
+    monkeypatch.setattr(auth_api, "hash_totp_recovery_codes_async", stalled_hash)
+    code, _step = _current_code(secret, drift=1)
+    regenerate = asyncio.create_task(
+        client.post(
+            "/api/auth/totp/recovery/regenerate",
+            json={"current_password": OWNER_PW, "code": code},
+            headers=headers,
+        )
+    )
+    try:
+        await asyncio.wait_for(started.wait(), timeout=5)
+        change = await asyncio.wait_for(
+            client.post(
+                "/api/auth/change-password",
+                json={
+                    "current_password": OWNER_PW,
+                    "new_password": "a-brand-new-pass-123",
+                    "code": code,
+                },
+                headers=headers,
+            ),
+            timeout=10,
+        )
+    finally:
+        release.set()
+    assert change.status_code == 429, change.text
+    assert change.json()["detail"].startswith("Password service is busy")
+    regenerated = await asyncio.wait_for(regenerate, timeout=20)
+    assert regenerated.status_code == 200, regenerated.text
+    assert held_while_minting == [1]
+    # The refused change touched nothing: the old password still signs in.
+    assert (await _mfa_login(client, email)) != ""
+    assert not auth_limiter._reservations
+
+
+async def test_recovery_minting_leaves_an_argon_slot_for_logins(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With the default two native slots, two accounts confirming at once
+    cannot both mint: one is the busy 429, and a third user's login still
+    gets the remaining slot. Before security-05 the two mints filled the
+    whole pool and every other login was 'Password service is busy'."""
+    if security._password_worker_count != 2:
+        raise RuntimeError("This witness needs the default two native Argon2 slots")
+    first_headers = await register(client, "totp-mint-first@farm.in")
+    second_headers = await register(client, "totp-mint-second@farm.in")
+    await register(client, "totp-mint-bystander@farm.in")
+    first_secret = await _pending_secret(client, first_headers)
+    second_secret = await _pending_secret(client, second_headers)
+
+    entered = threading.Event()
+    release = threading.Event()
+    real_hash_code = security.hash_totp_recovery_code
+
+    def stalled_hash_code(code: str) -> str:
+        entered.set()
+        if not release.wait(timeout=30):
+            raise RuntimeError("The stalled mint was never released")
+        return real_hash_code(code)
+
+    monkeypatch.setattr(security, "hash_totp_recovery_code", stalled_hash_code)
+    first_code, _ = _current_code(first_secret)
+    second_code, _ = _current_code(second_secret)
+    first = asyncio.create_task(
+        client.post("/api/auth/totp/confirm", json={"code": first_code}, headers=first_headers)
+    )
+    try:
+        assert await asyncio.to_thread(entered.wait, 10)
+        second = await asyncio.wait_for(
+            client.post(
+                "/api/auth/totp/confirm", json={"code": second_code}, headers=second_headers
+            ),
+            timeout=5,
+        )
+        bystander = await asyncio.wait_for(
+            client.post(
+                "/api/auth/login",
+                json={"email": "totp-mint-bystander@farm.in", "password": OWNER_PW},
+            ),
+            timeout=10,
+        )
+    finally:
+        release.set()
+    assert second.status_code == 429, second.text
+    assert second.json()["detail"].startswith("Password service is busy")
+    assert bystander.status_code == 200, bystander.text
+    assert bystander.json()["access_token"]
+    assert (await asyncio.wait_for(first, timeout=30)).status_code == 200
+    # The refused mint did no work and charged nothing: it simply retries.
+    retried = await client.post(
+        "/api/auth/totp/confirm", json={"code": second_code}, headers=second_headers
+    )
+    assert retried.status_code == 200, retried.text
+
+
+async def test_recovery_mint_cap_is_held_until_native_work_finishes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The mint cap behaves like the native pool's own slots: a cancelled
+    caller does not free it while its hashes still run, and it frees itself
+    when they finish."""
+    monkeypatch.setattr(security, "_recovery_mint_slots", threading.BoundedSemaphore(1))
+    entered = threading.Event()
+    release = threading.Event()
+    real_hash_code = security.hash_totp_recovery_code
+
+    def stalled_hash_code(code: str) -> str:
+        entered.set()
+        if not release.wait(timeout=30):
+            raise RuntimeError("The stalled mint was never released")
+        return real_hash_code(code)
+
+    monkeypatch.setattr(security, "hash_totp_recovery_code", stalled_hash_code)
+    mint = asyncio.create_task(security.hash_totp_recovery_codes_async(["ABCDE-FGHJK"]))
+    try:
+        assert await asyncio.to_thread(entered.wait, 10)
+        with pytest.raises(security.PasswordWorkCapacityError):
+            await security.hash_totp_recovery_codes_async(["ABCDE-FGHJK"])
+        # Ordinary password work still finds a native slot.
+        ok, _needs_rehash = await security.verify_password_async(
+            "dummy-password-for-timing-equalization", security.prime_dummy_password_hash()
+        )
+        assert ok
+        mint.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await mint
+        with pytest.raises(security.PasswordWorkCapacityError):
+            await security.hash_totp_recovery_codes_async(["ABCDE-FGHJK"])
+    finally:
+        release.set()
+    for _ in range(200):
+        try:
+            minted = await security.hash_totp_recovery_codes_async(["ABCDE-FGHJK"])
+        except security.PasswordWorkCapacityError:
+            await asyncio.sleep(0.02)
+            continue
+        break
+    else:
+        raise AssertionError("The mint cap was never returned after the native work finished")
+    assert len(minted) == 1 and minted[0].startswith("$argon2id$")
+
+
+async def test_activation_cycle_budget_bounds_enroll_confirm_disable_loop(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """enroll -> confirm -> disable used to be an unbounded loop of ten-hash
+    mints, because each successful step cleared its own budget. Successful
+    mints now count against a per-account hourly budget that success never
+    clears: the fourth activation in an hour is refused before any hashing."""
+    monkeypatch.setattr(get_settings(), "auth_rate_limit_enabled", True)
+    email = "totp-activation-cycle@farm.in"
+    headers = await register(client, email)
+    for cycle in range(3):
+        secret, _codes = await _enroll_and_activate(client, headers)
+        code, _step = _current_code(secret, drift=1)
+        disabled = await client.post(
+            "/api/auth/totp/disable",
+            json={"current_password": OWNER_PW, "code": code},
+            headers=headers,
+        )
+        assert disabled.status_code == 204, (cycle, disabled.text)
+
+    # Enrolling mints nothing and stays allowed.
+    secret = await _pending_secret(client, headers)
+    batches = 0
+    real_hash = security.hash_totp_recovery_codes_async
+
+    async def counted_hash(codes: list[str]) -> list[str]:
+        nonlocal batches
+        batches += 1
+        return await real_hash(codes)
+
+    monkeypatch.setattr(auth_api, "hash_totp_recovery_codes_async", counted_hash)
+    code, _step = _current_code(secret)
+    refused = await client.post("/api/auth/totp/confirm", json={"code": code}, headers=headers)
+    assert refused.status_code == 429, refused.text
+    assert refused.json()["detail"] == ACTIVATION_LIMITED_DETAIL
+    assert refused.headers["Retry-After"] == "3600"
+    assert batches == 0
+    async with get_sessionmaker()() as db:
+        state = (await db.execute(select(User.totp_state).where(User.email == email))).scalar_one()
+    assert state == "PENDING"
+    # The refusal is not a wrong code: the confirm guess budget is untouched.
+    assert not auth_limiter.has_attempts(
+        auth_api.TOTP_CONFIRM_USER_SCOPE, str(await _user_id(email))
+    )
+
+
+async def test_activation_budget_counts_regenerations_before_the_password_check(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regeneration mints from the same budget as activation, and a refused
+    regeneration spends no Argon2 work at all, not even the password verify."""
+    monkeypatch.setattr(get_settings(), "auth_rate_limit_enabled", True)
+    email = "totp-activation-regen@farm.in"
+    headers = await register(client, email)
+    secret, _codes = await _enroll_and_activate(client, headers)
+
+    async def regenerate() -> httpx.Response:
+        # Each regeneration spends its step; free the step so the next one can
+        # be tried inside the same 30 seconds.
+        async with get_sessionmaker()() as db:
+            await db.execute(update(User).where(User.email == email).values(totp_last_step=None))
+            await db.commit()
+        code, _step = _current_code(secret)
+        return await client.post(
+            "/api/auth/totp/recovery/regenerate",
+            json={"current_password": OWNER_PW, "code": code},
+            headers=headers,
+        )
+
+    for attempt in range(2):
+        allowed = await regenerate()
+        assert allowed.status_code == 200, (attempt, allowed.text)
+
+    verifies = 0
+    real_verify = verify_password_async
+
+    async def counted_verify(password: str, stored: str) -> tuple[bool, bool]:
+        nonlocal verifies
+        verifies += 1
+        return await real_verify(password, stored)
+
+    monkeypatch.setattr(auth_api, "verify_password_async", counted_verify)
+    refused = await regenerate()
+    assert refused.status_code == 429, refused.text
+    assert refused.json()["detail"] == ACTIVATION_LIMITED_DETAIL
+    assert verifies == 0
+
+
+async def test_new_recovery_codes_use_recovery_profile_and_full_cost_codes_still_redeem(
+    client: httpx.AsyncClient,
+) -> None:
+    """New codes are hashed with the dedicated recovery-code profile (OWASP's
+    minimum Argon2id: 19 MiB, 2 passes, 1 lane). Argon2 hashes carry their own
+    parameters, so a code minted under the old full-cost profile still redeems."""
+    settings = get_settings()
+    assert (
+        settings.argon2_recovery_time_cost,
+        settings.argon2_recovery_memory_cost,
+        settings.argon2_recovery_parallelism,
+    ) == (2, 19456, 1)
+    email = "totp-recovery-profile@farm.in"
+    headers = await register(client, email)
+    _secret, codes = await _enroll_and_activate(client, headers)
+    user_id = await _user_id(email)
+    async with get_sessionmaker()() as db:
+        rows = list(
+            (
+                await db.execute(
+                    select(TotpRecoveryCode)
+                    .where(TotpRecoveryCode.user_id == user_id)
+                    .order_by(TotpRecoveryCode.id)
+                )
+            ).scalars()
+        )
+    assert len(rows) == 10
+    for row in rows:
+        params = argon2.extract_parameters(row.code_hash)
+        assert params.type is argon2.Type.ID
+        assert (params.time_cost, params.memory_cost, params.parallelism) == (2, 19456, 1)
+        assert params.hash_len == settings.argon2_hash_len
+
+    # A pre-security-05 code: the same normalized text under the password profile.
+    legacy_code = "ABCDE-FGHJK"
+    legacy_hash = security._password_hasher().hash(legacy_code)
+    legacy_params = argon2.extract_parameters(legacy_hash)
+    assert (legacy_params.time_cost, legacy_params.memory_cost) == (
+        settings.argon2_time_cost,
+        settings.argon2_memory_cost,
+    )
+    async with get_sessionmaker()() as db:
+        await db.execute(
+            update(TotpRecoveryCode)
+            .where(TotpRecoveryCode.id == rows[0].id)
+            .values(code_hash=legacy_hash)
+        )
+        await db.commit()
+    mfa_token = await _mfa_login(client, email)
+    legacy = await _redeem(client, email, mfa_token, legacy_code.lower())
+    assert legacy.status_code == 200, legacy.text
+    mfa_token = await _mfa_login(client, email)
+    fresh = await _redeem(client, email, mfa_token, codes[1])
+    assert fresh.status_code == 200, fresh.text
+
+
+@pytest.mark.parametrize("path", ["challenge", "step-up"])
+async def test_zero_unused_codes_dummy_verify_uses_the_recovery_profile(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    """The no-codes-left dummy verify costs what one real code's verify costs,
+    so the answer time still cannot tell 'none left' from 'one left'."""
+    email = f"totp-recovery-dummy-{path}@farm.in"
+    headers = await register(client, email)
+    _secret, codes = await _enroll_and_activate(client, headers)
+    user_id = await _user_id(email)
+    async with get_sessionmaker()() as db:
+        await db.execute(
+            update(TotpRecoveryCode)
+            .where(TotpRecoveryCode.user_id == user_id)
+            .values(used_at=utcnow())
+        )
+        await db.commit()
+
+    verified_hashes: list[str] = []
+    real_verify = verify_password_async
+
+    async def recording_verify(password: str, stored: str) -> tuple[bool, bool]:
+        verified_hashes.append(stored)
+        return await real_verify(password, stored)
+
+    monkeypatch.setattr(auth_api, "verify_password_async", recording_verify)
+    if path == "challenge":
+        mfa_token = await _mfa_login(client, email)
+        refused = await _redeem(client, email, mfa_token, codes[0])
+        assert refused.status_code == 401, refused.text
+    else:
+        refused = await client.post(
+            "/api/auth/change-password",
+            json={
+                "current_password": OWNER_PW,
+                "new_password": "a-brand-new-pass-123",
+                "code": codes[0],
+            },
+            headers=headers,
+        )
+        assert refused.status_code == 400, refused.text
+    dummy = argon2.extract_parameters(verified_hashes[-1])
+    settings = get_settings()
+    assert (dummy.time_cost, dummy.memory_cost, dummy.parallelism) == (
+        settings.argon2_recovery_time_cost,
+        settings.argon2_recovery_memory_cost,
+        settings.argon2_recovery_parallelism,
+    )
+
+
+@pytest.mark.parametrize("operation", ["confirm", "regenerate"])
+async def test_final_reload_refuses_an_account_removed_during_the_mint(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, operation: str
+) -> None:
+    """No public route can remove the account while its mint holds the
+    password-work reservation any more (security-05), so the removal is written
+    directly: the final lock's recheck must still refuse to activate or store
+    codes for an account that is gone."""
+    email = f"totp-mint-removed-{operation}@farm.in"
+    headers = await register(client, email)
+    if operation == "confirm":
+        secret = await _pending_secret(client, headers)
+        code, _step = _current_code(secret)
+        path, body = "/api/auth/totp/confirm", {"code": code}
+    else:
+        secret, _codes = await _enroll_and_activate(client, headers)
+        code, _step = _current_code(secret, drift=1)
+        path = "/api/auth/totp/recovery/regenerate"
+        body = {"current_password": OWNER_PW, "code": code}
+    user_id = await _user_id(email)
+    async with get_sessionmaker()() as db:
+        stored_before = list(
+            (
+                await db.execute(
+                    select(TotpRecoveryCode.code_hash)
+                    .where(TotpRecoveryCode.user_id == user_id)
+                    .order_by(TotpRecoveryCode.id)
+                )
+            ).scalars()
+        )
+    real_hash = security.hash_totp_recovery_codes_async
+
+    async def remove_then_hash(codes: list[str]) -> list[str]:
+        async with get_sessionmaker()() as concurrent:
+            # The scrubbed tombstone delete_account writes (the profile CHECK
+            # requires it), with the factor dropped and the generation bumped.
+            await concurrent.execute(
+                update(User)
+                .where(User.id == user_id)
+                .values(
+                    deleted_at=utcnow(),
+                    email=f"deleted-{user_id}-mint@deleted.invalid",
+                    name=None,
+                    token_version=User.token_version + 1,
+                    totp_secret_enc=None,
+                    totp_state=None,
+                    totp_last_step=None,
+                )
+            )
+            await concurrent.commit()
+        return await real_hash(codes)
+
+    monkeypatch.setattr(auth_api, "hash_totp_recovery_codes_async", remove_then_hash)
+    response = await client.post(path, json=body, headers=headers)
+    assert response.status_code == 401, response.text
+    async with get_sessionmaker()() as db:
+        stored_after = list(
+            (
+                await db.execute(
+                    select(TotpRecoveryCode.code_hash)
+                    .where(TotpRecoveryCode.user_id == user_id)
+                    .order_by(TotpRecoveryCode.id)
+                )
+            ).scalars()
+        )
+    assert stored_after == stored_before
