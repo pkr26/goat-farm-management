@@ -51,7 +51,10 @@ def test_actual_second_order_after_emptying_the_held_male_pen_has_a_clean_stock_
         "herd": {"does": 0, "bucks": 0, "male_growers": 1, "auto_purchase_bucks": False},
         "growth": {"sale_age_months": 8},
         "mortality": {"kid_pre_weaning": 0.0, "kid_post_weaning": 0.0, "grower": 0.0, "adult": 0.0},
-        "sales": {"festival_sale_months": [4], "festival_hold_months": 3},
+        # The grower finishes at 8 in month 1; a 4-month hold carries him to
+        # 12 by the month-5 festival, old enough for planning-02's Qurbani
+        # age gate, so he is held when the two orders arrive in month 2.
+        "sales": {"festival_sale_months": [5], "festival_hold_months": 4},
         "events": [
             {"month": 2, "kind": "sale", "animal_class": "male_grower", "count": 1.0},
             {"month": 2, "kind": "sale", "animal_class": "male_grower", "count": 1.0},

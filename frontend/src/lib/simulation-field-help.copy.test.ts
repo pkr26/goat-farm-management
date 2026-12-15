@@ -6,8 +6,10 @@ import { SIMULATION_HELP_PATHS, simulationFieldHelp } from "@/lib/simulation-fie
 const goat = farmVocabulary;
 
 describe("simulationFieldHelp — every documented field key resolves", () => {
-  it("covers all 154 assumption fields across all 12 sections", () => {
-    expect(SIMULATION_HELP_PATHS).toHaveLength(154);
+  it("covers all 156 assumption fields across all 12 sections", () => {
+    // 156 since planning-02: sales.festival_min_age_months and
+    // sales.festival_uplift_scope.
+    expect(SIMULATION_HELP_PATHS).toHaveLength(156);
     for (const path of [
       "meta.horizon_months",
       "herd.does",
@@ -23,6 +25,8 @@ describe("simulationFieldHelp — every documented field key resolves", () => {
       "sales.manure_income_per_adult_per_year",
       "sales.milk_sale_litres_per_doe_day",
       "sales.milk_price_per_litre",
+      "sales.festival_min_age_months",
+      "sales.festival_uplift_scope",
       "feed.water_litres_lactating_doe_per_day",
       "feed.fodder_storage_loss_fraction_monthly",
       "costs.capacity_basis",

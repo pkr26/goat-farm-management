@@ -34,7 +34,8 @@ describe("narrative Bakrid calendar labels (planning-01, independent)", () => {
     (name, month) => {
       const paragraph =
         `Bakrid pricing (+35% on the base rate) applies in ${name} 2031 (month 57), ` +
-        "Mar 2032 (month 68); 12 head sell inside them.";
+        // planning-02 names who the price applies to.
+        "Mar 2032 (month 68) to males at least 12 months old; 12 such head sell inside them.";
       const result = narrativeSectionText(section("revenue_mix", paragraph), te, "te");
       expect(result.complete).toBe(true);
       expect(result.paragraphs[0]).toContain(`${teMonth(2031, month)} (57వ నెల)`);
@@ -49,8 +50,8 @@ describe("narrative Bakrid calendar labels (planning-01, independent)", () => {
   it("translates the 2039 double Bakrid and three-digit months when no animal sells then", () => {
     const paragraph =
       "Bakrid pricing (+35% on the base rate) applies in Jan 2039 (month 150), Dec 2039 (month 161), " +
-      "Dec 2040 (month 173), but the plan sells no animals in those months — timing sales into the " +
-      "festival is the single largest pricing lever available.";
+      "Dec 2040 (month 173) to males at least 12 months old, but no such animal sells in those " +
+      "months — timing sales into the festival is the single largest pricing lever available.";
     const result = narrativeSectionText(section("revenue_mix", paragraph), te, "te");
     expect(result.complete).toBe(true);
     expect(result.paragraphs[0]).toContain(
@@ -89,7 +90,7 @@ describe("narrative Bakrid calendar labels past 2200 (planning-01 round 4, indep
   const LATE = "Dec 2200 (month 1), Jan 2201 (month 2), Nov 2220 (month 240)";
 
   it("translates the revenue paragraph of the latest valid run", () => {
-    const paragraph = `Bakrid pricing (+35% on the base rate) applies in ${LATE}; 7 head sell inside them.`;
+    const paragraph = `Bakrid pricing (+35% on the base rate) applies in ${LATE} to males at least 12 months old; 7 such head sell inside them.`;
     const result = narrativeSectionText(section("revenue_mix", paragraph), te, "te");
     expect(result.complete).toBe(true);
     expect(result.paragraphs[0]).toContain(

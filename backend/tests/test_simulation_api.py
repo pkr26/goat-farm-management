@@ -1395,7 +1395,8 @@ async def test_run_can_return_bounded_optimization(client: httpx.AsyncClient) ->
     # 3.5.0: planning-01 (the Bakrid list follows the start month).
     # 3.6.0: planning-04 (held males age with the festival month before sale).
     # 3.7.0: planning-17 (males past 12 months grow to the buck, never past it).
-    assert body["model_version"] == "3.7.0"
+    # 3.8.0: planning-02 (the Bakrid premium only for animals of Qurbani age).
+    assert body["model_version"] == "3.8.0"
     assert len(body["assumptions_fingerprint"]) == 64
     assert body["optimization"]["evaluated_candidates"] <= 3
     assert body["optimization"]["feasible_candidates"] >= 0

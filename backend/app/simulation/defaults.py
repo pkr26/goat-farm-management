@@ -103,11 +103,12 @@ def osmanabadi(system: System = "stall_fed") -> SimulationAssumptions:
     the sourced, stress-conservative REFERENCE unit, and it stays that way.
     Re-baselining toward a bankable-plausible unit was evaluated and rejected
     on modeling-integrity grounds — every input is cited, the unit needs
-    ≈₹457/kg vs the sourced ₹370/kg market to break even, and neither
-    unlevering (≈ −₹8.8 lakh NPV) nor the semi-intensive system (≈ −₹12.3
-    lakh) closes the gap, so only unsourced input tuning would. The run's
-    narrative carries those diagnostics. Full rationale in
-    assumptions.py's decision record.
+    ≈₹462/kg vs the sourced ₹370/kg market to break even (model 3.8.0, with
+    the Bakrid premium paid only at Qurbani age), and neither unlevering
+    (≈ −₹9.4 lakh NPV) nor the semi-intensive system (≈ −₹12.1 lakh) closes
+    the gap, so only unsourced input tuning would. The run's narrative
+    carries those diagnostics. Full rationale in assumptions.py's decision
+    record.
     """
     # The constructor's validator fills the Bakrid list for the preset's own
     # start month and records that month in sales.festival_months_anchor, so

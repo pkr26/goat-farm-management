@@ -7,7 +7,9 @@ only d-1 months of growth; a one-month hold was a month of feed for nothing,
 and a held cohort sold at the same kg as a cohort a month younger finishing
 in the festival month. The fix ages the pen first, then sells it: the same
 "age with the month, then sell" rule the grower chain's graduation uses.
-Step-0 ordered sales keep their documented start-of-month convention.
+Step-0 ordered sales keep their documented start-of-month convention outside
+the festival month; in it (planning-02) they take the pen first, priced like
+the festival sale of the pen.
 
 The oracle here is the weight curve itself, read through
 male_weight_at_age(): every revenue below is derived by hand as heads x kg x
@@ -91,6 +93,11 @@ def _payload(
             "meat_price_per_kg": BASE_PRICE,
             "festival_sale_months": festival,
             "festival_hold_months": hold,
+            # planning-02's Qurbani age gate off (0: every male the window
+            # reaches is held and qualifies, as before): these tests pin how
+            # the hold ages and prices the pen, which the gate does not
+            # change (test_planning_02_qurbani_age.py pins the gate).
+            "festival_min_age_months": 0,
             "eid_price_uplift": uplift,
             "monthly_meat_price_multipliers": [1.0] * 12,
             "annual_livestock_price_growth_rate": 0.0,
@@ -336,9 +343,11 @@ def test_an_ordered_sale_during_the_hold_draws_at_month_start_and_the_rest_age_o
 def test_an_ordered_sale_that_empties_the_pen_in_the_festival_month_books_one_sale() -> None:
     """Ten males finish in month 1 and are held for a month-3 festival (hold
     2), aged 10 when month 3 starts. A Bakrid-month order for twelve takes all
-    ten from the pen at that start-of-month age (two short) at the
-    festival-inclusive price; the liquidation that follows finds an empty pen
-    and must add no heads and no rupees, however it ages it."""
+    ten from the pen (two short) at the 11 months the pen reaches in the
+    festival month and the festival-inclusive price, as the festival sale of
+    the pen would have (planning-02; planning-04 priced them at the
+    start-of-month 10); the liquidation that follows finds an empty pen and
+    must add no heads and no rupees, however it ages it."""
     events = [_finisher(1, 10.0, 9), _sale(3, 12.0)]
     a, result = _run(_payload(events, festival=[3], hold=2, uplift=0.35))
     month3 = result.months[2]
@@ -346,7 +355,7 @@ def test_an_ordered_sale_that_empties_the_pen_in_the_festival_month_books_one_sa
     fill = next(fill for fill in month3.event_fills if fill.kind == "sale")
     assert fill.filled == pytest.approx(10.0)
     assert fill.shortfall == pytest.approx(2.0)
-    assert fill.price_per_head == pytest.approx(_w(a, 10) * month3.meat_price_per_kg, rel=1e-12)
+    assert fill.price_per_head == pytest.approx(_w(a, 11) * month3.meat_price_per_kg, rel=1e-12)
     assert month3.sales_head == pytest.approx(10.0)
     assert month3.sales_revenue == pytest.approx(fill.revenue, rel=1e-12)
     assert month3.total_herd == pytest.approx(0.0)
@@ -530,8 +539,10 @@ async def test_the_run_endpoint_sells_a_one_month_bakrid_hold_a_month_heavier(
     held = await _post_json(client, "/api/simulation/run", {"assumptions": held_doc}, headers)
     again = await _post_json(client, "/api/simulation/run", {"assumptions": held_doc}, headers)
     now = await _post_json(client, "/api/simulation/run", {"assumptions": now_doc}, headers)
-    # 3.7.0 since planning-17 (males past 12 months); this run is unchanged.
-    assert held["model_version"] == "3.7.0"
+    # 3.7.0 since planning-17 (males past 12 months), 3.8.0 since planning-02
+    # (the Bakrid premium only at Qurbani age); with the gate off this run is
+    # unchanged.
+    assert held["model_version"] == "3.8.0"
     assert held["months"] == again["months"]
     assert held["metrics"] == again["metrics"]
     assert held["executed_assumptions"]["sales"]["festival_sale_months"] == [2]
@@ -556,18 +567,21 @@ async def test_the_run_endpoint_sells_a_one_month_bakrid_hold_a_month_heavier(
     assert now["months"][0]["feed_concentrate_kg"] == pytest.approx(0.0)
 
 
-async def test_the_planner_prices_a_bakrid_target_at_month_start_and_the_rest_a_month_on(
+async def test_the_planner_prices_a_bakrid_target_like_the_festival_sale_of_the_pen(
     client: httpx.AsyncClient,
 ) -> None:
     """POST /api/planner/plan with a Bakrid-month target. Ten males finish in
     month 1 (sale age 9) and are held for the month-3 festival (Apr 2051,
     hold 2). The target asks for four male growers in Apr 2051: the planned
-    sale draws them from the pen at the start of the month, aged 10, at the
-    festival price, and that is the revenue the to-do list quotes. The six
-    left behind age to 11 and the festival liquidation sells them a month
-    heavier. The planner's NPV must equal the run endpoint's NPV for the same
-    document with the same ordered sale, whose April revenue is exactly
-    4 x w10 + 6 x w11 at the festival price."""
+    sale takes them from the pen first, at the 11 months the pen reaches in
+    the festival month and the festival price, and that is the revenue the
+    to-do list quotes; the six left behind age to 11 too and the festival
+    sale of the pen sells them at the same weight. The planner's NPV must
+    equal the run endpoint's NPV for the same document with the same ordered
+    sale, whose April revenue is exactly 10 x w11 at the festival price.
+    (Re-baselined in planning-02: planning-04 priced the target at the
+    start-of-month 10 months, a month lighter than the same males sold by the
+    festival sale.)"""
     headers = await owner_with_farm(client)
     doc = _payload([_finisher(1, 10.0, 9)], festival=[3], hold=2, uplift=0.35, conception_rate=0.8)
     a = _assumptions(doc)
@@ -589,8 +603,8 @@ async def test_the_planner_prices_a_bakrid_target_at_month_start_and_the_rest_a_
     fill = json_object(before["targets"][0])
     assert fill["filled"] == pytest.approx(4.0)
     assert fill["met"] is True
-    assert fill["price_per_head"] == pytest.approx(_w(a, 10) * festival_price, rel=1e-12)
-    assert fill["revenue"] == pytest.approx(4.0 * _w(a, 10) * festival_price, rel=1e-12)
+    assert fill["price_per_head"] == pytest.approx(_w(a, 11) * festival_price, rel=1e-12)
+    assert fill["revenue"] == pytest.approx(4.0 * _w(a, 11) * festival_price, rel=1e-12)
     sell = next(action for action in report["actions"] if action["kind"] == "sell")
     assert f"Planned revenue ≈ ₹{fill['revenue']:,.0f}." in sell["detail"]
     april = next(row for row in report["stage_plan"] if row["year_month"] == "2051-04")
@@ -601,7 +615,5 @@ async def test_the_planner_prices_a_bakrid_target_at_month_start_and_the_rest_a_
     run = await _post_json(client, "/api/simulation/run", {"assumptions": ordered}, headers)
     month3 = json_object(run["months"][2])
     assert month3["sales_head"] == pytest.approx(10.0)
-    assert month3["sales_revenue"] == pytest.approx(
-        (4.0 * _w(a, 10) + 6.0 * _w(a, 11)) * festival_price, rel=1e-12
-    )
+    assert month3["sales_revenue"] == pytest.approx(10.0 * _w(a, 11) * festival_price, rel=1e-12)
     assert before["npv"] == pytest.approx(run["metrics"]["npv"], rel=1e-12)

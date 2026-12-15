@@ -413,7 +413,7 @@ async def test_the_run_endpoint_prices_sale_ages_12_to_24_on_a_rising_line_under
             headers,
             _payload([_finishers(1, 5.0, sale_age)], sale_age=sale_age, regime=regime),
         )
-        assert body["model_version"] == "3.7.0"
+        assert body["model_version"] == "3.8.0"  # 3.8.0 since planning-02
         sold = _sold(body)
         assert [month for month, _, _ in sold] == [1], (sale_age, sold)
         assert sold[0][1] == pytest.approx(5.0)

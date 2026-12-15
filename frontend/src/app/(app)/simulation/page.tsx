@@ -216,6 +216,7 @@ const INTEGER_FIELDS = new Set([
   "growth.adult_weight_age_months",
   "sales.eid_month",
   "sales.festival_hold_months",
+  "sales.festival_min_age_months",
   "costs.labour_per_head_threshold",
   "costs.planned_capacity_head",
   "costs.shed_useful_life_years",
@@ -272,6 +273,8 @@ const FIELD_BOUNDS: Record<
   "sales.eid_month": { min: 0, max: 12 },
   "sales.breed_price_premium_pct": { min: 0, max: 0.5 },
   "sales.festival_hold_months": { min: 0, max: 12 },
+  // planning-02: the youngest animal the Bakrid premium is paid for.
+  "sales.festival_min_age_months": { min: 0, max: 24 },
   "sales.eid_price_uplift": { min: 0, max: 2 },
   "sales.annual_livestock_price_growth_rate": { exclusiveMin: -1, max: 1 },
   "sales.selling_cost_fraction": { min: 0, max: 0.5 },
@@ -376,6 +379,7 @@ function fieldUnits(t: TFn): Record<string, string> {
     "reproduction.max_services_before_cull": t("simulation.unit.servicesZeroOff"),
     "growth.young_male_weight_premium": "%",
     "sales.festival_hold_months": t("simulation.unit.monthsZeroSellAtFinish"),
+    "sales.festival_min_age_months": t("simulation.unit.monthsZeroAnyAge"),
     "optimization.maximum_project_cost": "₹",
     "optimization.maximum_funding_gap": "₹",
     // Fractions and multipliers whose names also contain a money or duration
@@ -453,6 +457,11 @@ function stringFieldOptions(t: TFn): Record<string, Record<string, string>> {
       balanced: t("simulation.option.balanced"),
       npv: t("simulation.option.highestNpv"),
       liquidity: t("simulation.option.strongestLiquidity"),
+    },
+    // planning-02: who the Bakrid premium is paid for.
+    "sales.festival_uplift_scope": {
+      males: t("simulation.option.festivalScopeMales"),
+      all: t("simulation.option.festivalScopeAll"),
     },
   };
 }
@@ -960,6 +969,7 @@ const FIELD_TOKEN_KEYS: Record<string, MessageKey> = {
   runs: "simulation.token.runs",
   sale: "simulation.token.sale",
   scale: "simulation.token.scale",
+  scope: "simulation.token.scope",
   seed: "simulation.token.seed",
   sell: "simulation.token.sell",
   service: "simulation.token.service",

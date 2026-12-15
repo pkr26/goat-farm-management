@@ -74,6 +74,10 @@ def test_finishing_hold_uses_the_same_resolved_calendar_as_festival_pricing(
             "eid_month": 1,
             "eid_price_uplift": 1.0,
             "festival_hold_months": 12,
+            # planning-02's Qurbani age gate off (0): the 8-month finisher is
+            # 9-10 at these festivals; this test pins which calendar the hold
+            # follows, not the age.
+            "festival_min_age_months": 0,
             "annual_livestock_price_growth_rate": 0.0,
             "monthly_meat_price_multipliers": [1.0] * 12,
             **authored_sales,

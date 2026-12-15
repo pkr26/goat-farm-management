@@ -1,8 +1,11 @@
 /**
- * Dashboard advisory + localized duty titles: a singular bakrid_hold advisory
- * object renders the localized hold-for-festival banner (unknown keys are
- * ignored), and task previews render generated titles through the taskGen
- * catalog when the payload carries title_key/title_args.
+ * Dashboard advisory + localized duty titles: the Bakrid advice (planning-02:
+ * bakrid_hold counts the males of Qurbani age on the day, with the ones
+ * finishing too young beside them; bakrid_too_young when only those finish)
+ * renders as localized sentences (unknown keys, and an older server's
+ * pre-planning-02 payload, are ignored), and task previews render generated
+ * titles through the taskGen catalog when the payload carries
+ * title_key/title_args.
  */
 
 import { screen, waitFor } from "@testing-library/react";
@@ -100,34 +103,90 @@ describe("DashboardPage — advisories", () => {
     document.documentElement.lang = "en";
   });
 
-  it("renders the Bakrid hold banner from a bakrid_hold advisory", async () => {
+  it("renders the Qurbani-age advice from a bakrid_hold advisory", async () => {
     useDashboard(
       payload({
-        advisory: { key: "bakrid_hold", args: { count: 7, festival_date: "2027-05-27" } },
+        advisory: {
+          key: "bakrid_hold",
+          args: { count: 7, festival_date: "2027-05-17", min_age_months: 12, too_young_count: 0 },
+        },
       }),
     );
     renderWithProviders(<DashboardPage />);
 
-    expect(
-      await screen.findByText(
-        "7 males finish within 2 months of Bakrid (27 May 2027) — hold for the festival price.",
-      ),
-    ).toBeInTheDocument();
+    const advice = await screen.findByTestId("dashboard-bakrid-advice");
+    expect(advice).toHaveTextContent(
+      "7 males will be at least 12 months old on Bakrid (17 May 2027): old enough for Qurbani buyers. Sell them in the 1–3 weeks before the festival.",
+    );
+    // The old 'hold for the festival price' advice for 9-11 month finishers is gone.
+    expect(advice).not.toHaveTextContent(/hold for the festival price/);
+    expect(advice.querySelectorAll("p")).toHaveLength(1);
   });
 
-  it("ignores unknown advisory keys and a missing advisory field", async () => {
-    useDashboard(payload({ advisory: { key: "future_kind", args: {} } }));
+  it("adds the too-young notice beside it, singular forms included", async () => {
+    useDashboard(
+      payload({
+        advisory: {
+          key: "bakrid_hold",
+          args: { count: 1, festival_date: "2027-05-17", min_age_months: 12, too_young_count: 4 },
+        },
+      }),
+    );
     renderWithProviders(<DashboardPage />);
+
+    const advice = await screen.findByTestId("dashboard-bakrid-advice");
+    const lines = [...advice.querySelectorAll("p")].map((line) => line.textContent);
+    expect(lines).toEqual([
+      "1 male will be at least 12 months old on Bakrid (17 May 2027): old enough for Qurbani buyers. Sell him in the 1–3 weeks before the festival.",
+      "4 males reach selling age before Bakrid (17 May 2027) but will be under 12 months old on the day: Qurbani buyers will not take them. Sell them when they are ready; do not hold them for the festival.",
+    ]);
+  });
+
+  it("renders the too-young notice alone from a bakrid_too_young advisory", async () => {
+    useDashboard(
+      payload({
+        advisory: {
+          key: "bakrid_too_young",
+          args: { count: 1, festival_date: "2027-05-17", min_age_months: 12 },
+        },
+      }),
+    );
+    renderWithProviders(<DashboardPage />);
+
+    const advice = await screen.findByTestId("dashboard-bakrid-advice");
+    expect([...advice.querySelectorAll("p")].map((line) => line.textContent)).toEqual([
+      "1 male reaches selling age before Bakrid (17 May 2027) but will be under 12 months old on the day: Qurbani buyers will not take him. Sell him when he is ready; do not hold him for the festival.",
+    ]);
+  });
+
+  it("ignores unknown advisory keys, a missing advisory field and an older server's hold advice", async () => {
+    useDashboard(payload({ advisory: { key: "future_kind", args: {} } }));
+    const first = renderWithProviders(<DashboardPage />);
 
     expect(await screen.findByText(/Dashboard/)).toBeInTheDocument();
     expect(screen.queryByText(/Bakrid/)).not.toBeInTheDocument();
+    first.unmount();
+
+    // A pre-planning-02 server's payload carries no min_age_months: its count
+    // is the 9-11 month finishers it told the owner to hold, exactly the
+    // advice planning-02 withdrew, so nothing renders.
+    useDashboard(
+      payload({ advisory: { key: "bakrid_hold", args: { count: 7, festival_date: "2027-05-17" } } }),
+    );
+    renderWithProviders(<DashboardPage />);
+    expect(await screen.findByText(/Dashboard/)).toBeInTheDocument();
+    expect(screen.queryByTestId("dashboard-bakrid-advice")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Bakrid/)).not.toBeInTheDocument();
   });
 
-  it("renders the banner in Telugu when the worker switched languages", async () => {
+  it("renders the advice in Telugu when the worker switched languages", async () => {
     window.localStorage.setItem(LANGUAGE_STORAGE_KEY, "te");
     useDashboard(
       payload({
-        advisory: { key: "bakrid_hold", args: { count: 3, festival_date: "2027-05-27" } },
+        advisory: {
+          key: "bakrid_hold",
+          args: { count: 3, festival_date: "2027-05-17", min_age_months: 12, too_young_count: 2 },
+        },
       }),
     );
     renderWithProviders(
@@ -138,9 +197,14 @@ describe("DashboardPage — advisories", () => {
 
     await waitFor(() =>
       expect(
-        screen.getByText(/3 మగ మేకలు బక్రీద్ .* పండుగ ధర కోసం ఆపి ఉంచండి\./),
+        screen.getByText(/^3 మగ మేకలు బక్రీద్ .* కనీసం 12 నెలల వయస్సుకు వస్తాయి: ఖుర్బానీకి కొనేవాళ్లు తీసుకునే వయస్సు\. పండుగకు 1–3 వారాల ముందు అమ్మండి\.$/),
       ).toBeInTheDocument(),
     );
+    expect(
+      screen.getByText(/^2 మగ మేకలు బక్రీద్ .* లోపే అమ్మకానికి సిద్ధమవుతాయి, కానీ ఆ రోజుకు 12 నెలల లోపే ఉంటాయి: .* పండుగ కోసం ఆపి ఉంచకుండా, సిద్ధమైనప్పుడే అమ్మండి\.$/),
+    ).toBeInTheDocument();
+    // The old Telugu 'hold for the festival price' line is gone.
+    expect(screen.queryByText(/పండుగ ధర కోసం ఆపి ఉంచండి/)).not.toBeInTheDocument();
   });
 });
 

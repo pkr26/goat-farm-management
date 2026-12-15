@@ -19,6 +19,20 @@ month heavier, and every bound below rises by about ₹3.5k-6.5k (the seed-7 NPV
 p50 interval moved from [-529,283, -456,442] to [-524,445, -451,028]). The draw
 order and seeded replay are unchanged: running the same two payloads with the
 planning-04 reorder reverted reproduces the previous reference values exactly.
+
+Re-recorded for model 3.8.0 (planning-02, an intentional default change): the
+Bakrid premium is paid only for animals of Qurbani age (12 months; males and
+cull bucks by default) and the default festival hold rises from 2 to 5
+months, keeping only males who reach 12 by the festival. In these runs the
+month-5 Bakrid sells nothing and the month-17 one sells about 10 qualifying
+head out of 15; the 9-month finishers and doelings sold in month 17 lose the
+uplift and the longer hold adds feed, so every bound falls by about
+₹6k-30k (the seed-7 NPV p50 interval moved from [-524,445, -451,028] to
+[-550,258, -475,650]). The draw order and seeded replay are unchanged:
+running the same two payloads with the old 2-month hold, the age gate off
+(festival_min_age_months 0) and the pre-planning-02 rule patched in (every
+young animal takes the festival price, no cull does) reproduces the previous
+reference values exactly.
 """
 
 from __future__ import annotations
@@ -35,36 +49,36 @@ _RELEASE_REPORTS: tuple[tuple[int, int, dict[str, list[float]], dict[str, float]
         30,
         7,
         {
-            "npv_p5_ci": [-662050.6770991231, -551832.7686086113],
-            "npv_p50_ci": [-524445.3560377338, -451027.88755845313],
-            "npv_p95_ci": [-375899.6521702269, -229738.81483774103],
-            "minimum_cash_p5_ci": [-469361.0017314046, -394955.84355968697],
+            "npv_p5_ci": [-668229.8579350137, -576485.0865739232],
+            "npv_p50_ci": [-550257.6622257201, -475650.05629875],
+            "npv_p95_ci": [-398895.73661149316, -254491.07352800522],
+            "minimum_cash_p5_ci": [-493544.2693620551, -421957.53667216026],
         },
         {
-            "npv_p5_ci_low": -662050.6770991231,
-            "npv_p5_ci_high": -551832.7686086113,
-            "npv_p50_ci_low": -524445.3560377338,
-            "npv_p50_ci_high": -451027.88755845313,
-            "npv_p95_ci_low": -375899.6521702269,
-            "npv_p95_ci_high": -229738.81483774103,
+            "npv_p5_ci_low": -668229.8579350137,
+            "npv_p5_ci_high": -576485.0865739232,
+            "npv_p50_ci_low": -550257.6622257201,
+            "npv_p50_ci_high": -475650.05629875,
+            "npv_p95_ci_low": -398895.73661149316,
+            "npv_p95_ci_high": -254491.07352800522,
         },
     ),
     (
         10,
         42,
         {
-            "npv_p5_ci": [-564335.9709848119, -483908.5084860645],
-            "npv_p50_ci": [-511165.71135784476, -399246.1922461951],
-            "npv_p95_ci": [-423247.1055655331, -340996.19480638136],
-            "minimum_cash_p5_ci": [-452805.84276173305, -360885.7122947953],
+            "npv_p5_ci": [-591405.7549259478, -509125.5674931581],
+            "npv_p50_ci": [-541061.872156767, -427527.8045221274],
+            "npv_p95_ci": [-450219.88026424777, -361942.6626606364],
+            "minimum_cash_p5_ci": [-481348.94678746694, -380403.5425643037],
         },
         {
-            "npv_p5_ci_low": -564335.9709848119,
-            "npv_p5_ci_high": -483908.5084860645,
-            "npv_p50_ci_low": -511165.71135784476,
-            "npv_p50_ci_high": -399246.1922461951,
-            "npv_p95_ci_low": -423247.1055655331,
-            "npv_p95_ci_high": -340996.19480638136,
+            "npv_p5_ci_low": -591405.7549259478,
+            "npv_p5_ci_high": -509125.5674931581,
+            "npv_p50_ci_low": -541061.872156767,
+            "npv_p50_ci_high": -427527.8045221274,
+            "npv_p95_ci_low": -450219.88026424777,
+            "npv_p95_ci_high": -361942.6626606364,
         },
     ),
 )

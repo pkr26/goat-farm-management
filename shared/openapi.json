@@ -34873,6 +34873,22 @@
             "type": "number",
             "title": "Meat Price Per Kg"
           },
+          "base_meat_price_per_kg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Meat Price Per Kg"
+          },
+          "festival_sales_head": {
+            "type": "number",
+            "title": "Festival Sales Head",
+            "default": 0.0
+          },
           "culls_head": {
             "type": "number",
             "title": "Culls Head"
@@ -35644,7 +35660,7 @@
             "maximum": 6.0,
             "minimum": 0.0,
             "title": "Festival Hold Radius Months",
-            "default": 1
+            "default": 2
           },
           "service_cull_radius_months": {
             "type": "integer",
@@ -38804,6 +38820,22 @@
             "title": "Eid Price Uplift",
             "default": 0.35
           },
+          "festival_min_age_months": {
+            "type": "integer",
+            "maximum": 24.0,
+            "minimum": 0.0,
+            "title": "Festival Min Age Months",
+            "default": 12
+          },
+          "festival_uplift_scope": {
+            "type": "string",
+            "enum": [
+              "males",
+              "all"
+            ],
+            "title": "Festival Uplift Scope",
+            "default": "males"
+          },
           "festival_sale_months": {
             "anyOf": [
               {
@@ -38863,7 +38895,7 @@
             "maximum": 12.0,
             "minimum": 0.0,
             "title": "Festival Hold Months",
-            "default": 2
+            "default": 5
           },
           "selling_cost_fraction": {
             "type": "number",

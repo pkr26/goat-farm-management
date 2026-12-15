@@ -179,6 +179,45 @@ August 2026 (10, 22, 33, ...) or from the scenario's own start month (for exampl
 you typed your own festival months, and if the Simulation editor shows the Bakrid calendar
 instead, press Customize and set your months again.
 
+## Bakrid premium at Qurbani age (`e3a5c7e9b1d4`)
+
+Simulation documents gain `sales.festival_min_age_months` (the youngest animal the Bakrid premium
+is paid for, default 12: under the Hanafi rule most Telangana buyers follow, a Qurbani goat must
+have completed a year) and `sales.festival_uplift_scope` (`males`, the default: young males of that
+age and cull bucks; `all` adds surplus does and cull does). A document stored before them has no
+such keys and reads the defaults on its next load, so revision `e3a5c7e9b1d4` rewrites nothing on
+upgrade. Every document saved with this release carries both keys.
+
+Rolling back below this revision: run `alembic downgrade b8d0f2a4c6e1` **before** starting the
+previous image. The previous release's models forbid unknown keys and would refuse every scenario
+and plan saved since; the downgrade removes the two keys from every row of
+`simulation_scenarios.assumptions` and `planner_plans.assumptions` and touches nothing else (any
+festival hold of 0-12 months is valid for the previous release too).
+
+Release note for the owner (simulation model 3.8.0): the Bakrid premium (+35% by default) is now
+paid only for animals a Qurbani buyer takes, at least 12 months old and males by default (cull
+bucks sold in a Bakrid month now get it too). Before, every young animal sold in a Bakrid month got
+it, including the 9-11-month males the dashboard told you to hold, which buyers turn away. The
+festival hold now keeps a male only if he will be 12 months old by Bakrid, and its default rises from
+2 to 5 months, so a 9-month finisher is held 3-5 months and sold at 12-14 months. Saved scenarios and
+plans re-price on their next run: they all stored the old 2-month hold, which can no longer carry a
+9-month finisher to 12, so they lose their young-stock Bakrid revenue (on the reference unit, NPV
+-₹8.30 → -₹10.42 lakh) until you raise the hold (at the 5-month default, -₹9.16 lakh); the run's
+warnings say so. Planner Bakrid targets now fill from the held males first and price the rest at the
+ordinary price. Download again any DPR already shared with a bank. The dashboard's Bakrid advice
+now appears only in the 5 months before Bakrid (the projection's festival hold; for Bakrid on 17
+May 2027 it opens on 17 December 2026), so it never asks you to wait more than 5 months from
+today, and a male who is ready earlier in the year simply stays on the sale suggestions. It counts
+the males who will be 12-24 months old on Bakrid day (sell them in the 1-3 weeks before it) and,
+separately, the males who finish before Bakrid but will be too young (sell them when ready, do not
+hold them). While it is shown, a market-ready male of Qurbani age is listed both for sale and in
+the Bakrid count, up to 23 months old on the day, though the projection at its default settings
+never keeps a male that long. Before it opens, a market-ready male who will be of Qurbani age shows
+only on the sale suggestions (one who will be 13-14 months old, whom the projection would keep for
+Bakrid, for up to about two months): if he is meant for a Qurbani buyer, keep him. If your buyers
+really pay a festival premium for 10-11-month males, lower the festival minimum age in the
+scenario.
+
 ## Historical finance preflight
 
 The first shipped form of revision `c8f1d3a5e709` (same id, since corrected in-repo)

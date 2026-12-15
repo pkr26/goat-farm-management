@@ -94,11 +94,21 @@ describe("complete simulation narrative translations", () => {
   it("keeps festival no-sale advice and source/calendar caveats", () => {
     // planning-01: the backend names each festival month by its calendar
     // month with the simulation-month number beside it.
-    const noSale = localized("revenue_mix", "Bakrid pricing (+30% on the base rate) applies in May 2026 (month 5), May 2027 (month 17), but the plan sells no animals in those months — timing sales into the festival is the single largest pricing lever available.");
-    for (const fact of ["+30%", "మే 2026 (5వ నెల), మే 2027 (17వ నెల)", "అమ్మకాలు లేవు", "అతిపెద్ద"]) expect(noSale).toContain(fact);
-    expect(noSale).not.toMatch(/May|month/);
-    const sold = localized("revenue_mix", "Bakrid pricing (+35% on the base rate) applies in Apr 2029 (month 30), Mar 2032 (month 65); 108 head sell inside them.");
-    for (const fact of ["+35%", "ఏప్రి 2029 (30వ నెల), మార్చి 2032 (65వ నెల)", "108"]) expect(sold).toContain(fact);
+    // planning-02: the sentence names who the Bakrid price applies to and
+    // counts only the head sold at it.
+    const noSale = localized("revenue_mix", "Bakrid pricing (+30% on the base rate) applies in May 2026 (month 5), May 2027 (month 17) to males at least 12 months old, but no such animal sells in those months — timing sales into the festival is the single largest pricing lever available.");
+    for (const fact of ["+30%", "మే 2026 (5వ నెల), మే 2027 (17వ నెల)", "కనీసం 12 నెలల వయస్సు ఉన్న మగ మేకలు", "అలాంటివి ఏవీ అమ్మడం లేదు", "అతిపెద్ద"]) expect(noSale).toContain(fact);
+    expect(noSale).not.toMatch(/May|month|males/);
+    const sold = localized("revenue_mix", "Bakrid pricing (+35% on the base rate) applies in Apr 2029 (month 30), Mar 2032 (month 65) to animals of any age; 108 such head sell inside them.");
+    for (const fact of ["+35%", "ఏప్రి 2029 (30వ నెల), మార్చి 2032 (65వ నెల)", "ఏ వయస్సు మేకలైనా", "108"]) expect(sold).toContain(fact);
+    // The pre-planning-02 sentence (no one named) is never half-translated.
+    expect(narrativeSectionText(section("revenue_mix", "Bakrid pricing (+35% on the base rate) applies in Apr 2029 (month 30); 108 head sell inside them."), te, "te").complete).toBe(false);
+    // planning-02's two warnings: the premium reaches no animal of Qurbani
+    // age, and a hold too short to carry a finisher to that age.
+    const noEligible = localized("risks", "Bakrid pricing is on, but none of the animals it applies to (animals at least 13 months old) sells in a festival month, so the premium adds nothing to this plan.");
+    for (const fact of ["కనీసం 13 నెలల వయస్సు ఉన్న మేకలు", "అదనపు ధర ఏమీ కలవదు"]) expect(noEligible).toContain(fact);
+    const shortHold = localized("risks", "A festival hold of 2 month(s) holds no male: males finishing at 9 months need a hold of at least 3 months to be 12 months old at the festival.");
+    for (const fact of ["2 నెలల", "9 నెలలకు", "కనీసం 3 నెలలు", "12 నెలల"]) expect(shortHold).toContain(fact);
     // A user's own list gets its own caveat, naming the calendar months.
     const custom = localized("risks", "Custom festival months are tied to May 2027 (month 7), May 2028 (month 19); re-check them after moving the start month.");
     for (const fact of ["మే 2027 (7వ నెల), మే 2028 (19వ నెల)", "ప్రారంభ నెల"]) expect(custom).toContain(fact);

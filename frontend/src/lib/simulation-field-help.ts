@@ -251,13 +251,20 @@ const FIELD_HELP: Partial<Record<string, (v: FarmVocabulary) => FieldHelp>> = {
     body: "Legacy way to schedule the Bakrid price uplift: the calendar MONTH (1–12) it applies in every year. Prefer the explicit festival months list below; 0 disables this field.",
   }),
   "sales.eid_price_uplift": () => ({
-    body: "Bakrid (Eid al-Adha) sacrificial-demand premium on the live price in festival months (0.35 = +35%, the documented 30–60% range's conservative mid). Applies only to young-stock meat sales, not culls.",
+    body: "Bakrid (Eid al-Adha) sacrificial-demand premium on the live price in festival months (0.35 = +35%, the documented 30–60% range's conservative mid). Only the animals Qurbani buyers take get it: at least the festival minimum age below and, by default, males (cull bucks included). Everything else sold in a festival month gets the ordinary price.",
+  }),
+  // planning-02: the Qurbani age and who the premium is paid for.
+  "sales.festival_min_age_months": () => ({
+    body: "The youngest animal the Bakrid premium is paid for. Most Telangana buyers follow the rule that a Qurbani goat must have completed one year (they check for two permanent teeth), so the default is 12 months: younger animals sold in a festival month get the ordinary price, and the festival hold keeps only males who reach this age by the festival. 0 pays the premium at every age (the old behaviour); lower it only if your buyers really pay a festival premium for younger males.",
+  }),
+  "sales.festival_uplift_scope": () => ({
+    body: "Who the Bakrid premium is paid for. Males (the default): young males of at least the festival minimum age, and cull bucks, the Qurbani trade. All animals: surplus females and cull does of that age as well.",
   }),
   "sales.festival_sale_months": () => ({
     body: "Explicit 1-based SIMULATION months in which the festival premium applies — the accurate way to model a lunar festival over a multi-year plan (auto-filled from the Bakrid calendar for meat breeds). An empty list disables festival pricing; months beyond the horizon are pruned, not rejected.",
   }),
   "sales.festival_hold_months": () => ({
-    body: "Males whose sale age falls this many months BEFORE a festival month are held (still growing, eating and mortal) and sold in the festival month at the festival price — Telangana herds finish into Bakrid. 0 = sell every male the month he finishes.",
+    body: "Males who finish up to this many months BEFORE a festival month are held (still growing, eating and at risk) and sold in the festival month at the festival price — Telangana herds finish males into Bakrid — but only if they will be at least the festival minimum age by then: a male too young for Qurbani sells the month he finishes. 5 (the default) carries a 9-month finisher to 12–14 months. 0 = sell every male the month he finishes.",
   }),
   "sales.selling_cost_fraction": () => ({
     body: "Direct selling cost as a fraction of livestock revenue (mandi commission etc., 0.05 = 5%). Reported as a cost line, never netted out of the price you enter.",

@@ -368,6 +368,11 @@ async def test_the_planners_default_flow_plans_like_the_real_bakrid_calendar(
         {"year_month": "2027-05", "animal_class": "male_grower", "count": 10.0},
         {"year_month": "2028-05", "animal_class": "male_grower", "count": 20.0},
     ]
+    # planning-02's Qurbani age gate off (0): the May-2027 target cannot fill
+    # (no grower stands in month 7 yet), and its quote is for a mid-class
+    # 7-month grower, whom the gate prices at the base price in any month;
+    # this test pins the months the calendar prices, not the age.
+    defaults["sales"]["festival_min_age_months"] = 0
     moved = _moved(defaults, "2026-11")
     auto = await _plan(client, headers, moved, targets)
     explicit = await _plan(
@@ -1437,13 +1442,21 @@ async def test_r4_the_planner_from_any_recent_start_sells_and_holds_males_at_the
     - the plan names the real Bakrid months (NEAR_TERM_BAKRID, typed from the
       published dates), and prices, fills, gap-closing purchases, stage plan
       and to-do list equal the plan of those months pinned by hand;
-    - the festival hold (2 months by default) moves males INTO real Bakrid
-      months only, out of the two months before them only: compared with the
-      same plan without the hold, a month that sells more is a Bakrid month
-      and a month that sells less is one or two months before one."""
+    - the festival hold (5 months by default since planning-02, keeping only
+      males who are 12 by the festival) moves males INTO real Bakrid months,
+      out of the three to five months before them only: the 9-month
+      finishers of one or two months before would be only 10-11 at Bakrid,
+      too young for a Qurbani buyer, so they sell at once. Compared with the
+      same plan without the hold, a month that sells less is three to five
+      months before a Bakrid, and a month that sells more is a Bakrid month
+      or one of the three months after a Bakrid target: since planning-02 a
+      Bakrid-month target takes the held males first, so the younger growers
+      it took without the hold stay to finish (at 9 months) in the next one
+      to three months."""
     headers = await owner_with_farm(client)
     defaults = await _defaults(client, headers)
-    assert defaults["sales"]["festival_hold_months"] == 2
+    assert defaults["sales"]["festival_hold_months"] == 5
+    assert defaults["sales"]["festival_min_age_months"] == 12
     for start in _starts("2025-12", 13):
         moved = _moved(defaults, start)
         auto = await _plan_with(client, headers, moved, close_gaps=True)
@@ -1466,9 +1479,15 @@ async def test_r4_the_planner_from_any_recent_start_sells_and_holds_males_at_the
                 more.add(row["year_month"])
             elif row["sales_head"] < base["sales_head"] - 1e-6:
                 fewer.add(row["year_month"])
-        hold_window = {_month_before(ym, back) for ym in NEAR_TERM_BAKRID for back in (1, 2)}
+        hold_window = {_month_before(ym, back) for ym in NEAR_TERM_BAKRID for back in (3, 4, 5)}
+        after_target = {
+            _month_before(str(target["year_month"]), -after)
+            for target in PLANNER_TARGETS
+            for after in (1, 2, 3)
+        }
         assert more, (start, "the festival hold moved no male into a Bakrid month")
-        assert more <= set(NEAR_TERM_BAKRID), (start, sorted(more))
+        assert more & set(NEAR_TERM_BAKRID), (start, sorted(more))
+        assert more <= set(NEAR_TERM_BAKRID) | after_target, (start, sorted(more))
         assert fewer <= hold_window, (start, sorted(fewer))
 
 

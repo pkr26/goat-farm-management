@@ -643,6 +643,36 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "simulation.validation.adultMaleWeight",
   "simulation.evidence.method.adultMaleWeightFloor",
   "simulation.help.field.growth.young_male_weight_premium",
+  // planning-02: the Bakrid premium only for animals of Qurbani age. The
+  // dashboard's Bakrid advice (males of Qurbani age on the day, and the ones
+  // finishing too young), the Simulation editor's two new festival fields with
+  // their options, unit and label word, the rewritten help for the uplift and
+  // the hold, the calibration's evidence lines, and the report's phrases for
+  // who the premium is paid for and its two warnings. The report's festival
+  // sentences themselves (festivalSales, festivalNoSales) stay in
+  // planning-01's rows, flagged again below. Before te-fu-03's block, whose
+  // place at the end of this list its own test pins.
+  "dashboard.advisory.bakridHold",
+  "dashboard.advisory.bakridHold_one",
+  "dashboard.advisory.bakridTooYoung",
+  "dashboard.advisory.bakridTooYoung_one",
+  "simulation.help.field.sales.eid_price_uplift",
+  "simulation.help.field.sales.festival_min_age_months",
+  "simulation.help.field.sales.festival_uplift_scope",
+  // simulation.help.field.sales.festival_hold_months, changed here too, is in
+  // te-fu-02's rows above (flagged again below).
+  "simulation.option.festivalScopeMales",
+  "simulation.option.festivalScopeAll",
+  "simulation.unit.monthsZeroAnyAge",
+  "simulation.token.scope",
+  "simulation.evidence.method.salePrice",
+  "simulation.evidence.method.cullPrice",
+  "simulation.narrative.eligibleMales",
+  "simulation.narrative.eligibleAnimals",
+  "simulation.narrative.eligibleMalesAnyAge",
+  "simulation.narrative.eligibleAnimalsAnyAge",
+  "simulation.narrative.festivalNoEligible",
+  "simulation.narrative.festivalShortHold",
   // te-fu-03: the SMS alert class for the kidding watch (a fourth name for
   // it), the range line under every paged list, the purchase review's finance
   // line, and the duty board's verify tab and button, whose word the cleaning
@@ -948,6 +978,23 @@ const CHANGED_PLANNING_17 = "Changed in planning-17; no native speaker has read 
 const PLANNING_17_PREMIUM =
   "'మగ పిల్లల అదనపు బరువు వాటా' (the young-male weight premium) follows the premium's own help " +
   "(simulation.help.field.growth.young_male_weight_premium): change them together.";
+
+const NEW_PLANNING_02 =
+  "New in planning-02 (the Bakrid premium is paid only for animals a Qurbani buyer takes: at " +
+  "least 12 months old, and males by default; the dashboard's Bakrid advice counts the males of " +
+  "that age on the day and, apart, the ones that finish too young); no native speaker has read it.";
+const CHANGED_PLANNING_02 = "Changed in planning-02; no native speaker has read it.";
+const PLANNING_02_QURBANI =
+  "'ఖుర్బానీ' (Qurbani) is used here for the first time in the app: check it is the word the " +
+  "owner and the buyers at the Nizamabad market use, and that 'ఖుర్బానీకి కొనేవాళ్లు' reads as " +
+  "'buyers for Qurbani'.";
+const PLANNING_02_HOLD =
+  "'ఆపి ఉంచడం' (hold) follows simulation.token.hold and the old Bakrid advice; keep one word " +
+  "for holding males back for the festival.";
+const PLANNING_02_ELIGIBLE =
+  "One of the four phrases for who the Bakrid price applies to, filled into the report's " +
+  "festival sentences and its warning after 'ఈ పెరుగుదల వచ్చేవి:' or in brackets: it must read " +
+  "as a plain noun phrase there. {age} is a number of months ('12').";
 
 const NEW_SECURITY_02 =
   "New in security-02 (a tablet set up by a manager keeps its own sign-in allowance; the tablet " +
@@ -3570,6 +3617,159 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       "and that the adult weight may not be lighter than the yearling weight plus the premium. " +
       "Check that 'ప్రతి నెలా సమానంగా పెరుగుతుంది' reads as 'puts on the same weight every " +
       "month'.",
+  },
+  {
+    key: "dashboard.advisory.bakridHold",
+    watch: "పండుగకు 1–3 వారాల ముందు అమ్మండి",
+    note:
+      `${CHANGED_PLANNING_02} The dashboard's Bakrid advice: {count} males will be at least ` +
+      "{minAge} (12) months old on Bakrid ({date}, a date the phone formats). It used to say " +
+      "'hold for the festival price' for males finishing in the two months before Bakrid, who " +
+      "were only 9-11 months old on the day. The owner must take from it 'these are old enough " +
+      "for Qurbani buyers: sell them in the 1-3 weeks before Bakrid'. " +
+      PLANNING_02_QURBANI,
+  },
+  {
+    key: "dashboard.advisory.bakridHold_one",
+    watch: "1 మగ మేక బక్రీద్",
+    note: `${NEW_PLANNING_02} The same advice for one male (singular verbs).`,
+  },
+  {
+    key: "dashboard.advisory.bakridTooYoung",
+    watch: "పండుగ కోసం ఆపి ఉంచకుండా",
+    note:
+      `${NEW_PLANNING_02} Shown with the advice above, or alone: {count} males reach the ` +
+      "selling age before Bakrid but will be under {minAge} months old on the day. The owner " +
+      "must take from it 'sell these when they are ready; do NOT hold them for Bakrid, the " +
+      `Qurbani buyers will not take them', never 'hold them'. ${PLANNING_02_HOLD}`,
+  },
+  {
+    key: "dashboard.advisory.bakridTooYoung_one",
+    watch: "1 మగ మేక బక్రీద్",
+    note: `${NEW_PLANNING_02} The same notice for one male (singular verbs, 'దాన్ని').`,
+  },
+  {
+    key: "simulation.help.field.sales.eid_price_uplift",
+    watch: "ఖుర్బానీకి కొనేవాళ్లు తీసుకునే జంతువులకే",
+    note:
+      `${CHANGED_PLANNING_02} It used to say the premium applies to young-stock sales and not ` +
+      "culls; it now goes only to the animals Qurbani buyers take (at least the minimum age, " +
+      "males by default, cull bucks included). 'తొలగించే మగ మేకలు' (cull bucks) follows " +
+      "simulation.help.field.sales.cull_buck_price_per_kg's 'తొలగించే'.",
+  },
+  {
+    key: "simulation.help.field.sales.festival_min_age_months",
+    watch: "రెండు శాశ్వత పళ్లు",
+    note:
+      `${NEW_PLANNING_02} The youngest animal the Bakrid premium is paid for (12 months by ` +
+      "default: a Qurbani goat must have completed a year; buyers check for two permanent " +
+      "teeth). Check that 'రెండు శాశ్వత పళ్లు' is how the buyers say 'two permanent teeth'. " +
+      PLANNING_02_QURBANI,
+  },
+  {
+    key: "simulation.help.field.sales.festival_uplift_scope",
+    watch: "ఖుర్బానీ వ్యాపారం ఇదే",
+    note:
+      `${NEW_PLANNING_02} Who the premium is paid for: males (young males of the minimum age, ` +
+      "and cull bucks) or all animals (surplus does and cull does too). The two choices must " +
+      "match simulation.option.festivalScopeMales and festivalScopeAll.",
+  },
+  {
+    key: "simulation.help.field.sales.festival_hold_months",
+    watch: "పండుగ నాటికి పండుగ కనీస వయస్సు నిండేవాటినే",
+    note:
+      `${CHANGED_PLANNING_02} The hold now keeps only males who reach the minimum age by the ` +
+      "festival, and the default is 5 months (a 9-month finisher sells at 12-14 months). " +
+      PLANNING_02_HOLD,
+  },
+  {
+    key: "simulation.option.festivalScopeMales",
+    watch: "తొలగించే మగ మేకలు కూడా",
+    note: `${NEW_PLANNING_02} The select's first choice: males, cull bucks included.`,
+  },
+  {
+    key: "simulation.option.festivalScopeAll",
+    watch: "అన్ని మేకలు",
+    note: `${NEW_PLANNING_02} The select's second choice: every animal of the minimum age.`,
+  },
+  {
+    key: "simulation.unit.monthsZeroAnyAge",
+    watch: "ఏ వయస్సైనా",
+    note:
+      `${NEW_PLANNING_02} The unit line under the minimum-age field: months, and 0 means the ` +
+      "premium at any age. It follows simulation.unit.monthsZeroSellAtFinish's shape.",
+  },
+  {
+    key: "simulation.token.scope",
+    watch: "వర్తించే జంతువులు",
+    note:
+      `${NEW_PLANNING_02} A word in the Telugu field labels: 'festival uplift scope' reads ` +
+      "'పండుగ పెరుగుదల వర్తించే జంతువులు'. Check the whole label reads naturally.",
+  },
+  {
+    key: "simulation.evidence.method.salePrice",
+    watch: "బక్రీద్ ధర వచ్చే జంతువుల",
+    note:
+      `${CHANGED_PLANNING_02} An evidence line after 'Use farm records': the Bakrid premium is ` +
+      "taken off only the Bakrid-month sales of animals it applies to (a 9-month male sold " +
+      "then keeps his price), and the line now mentions the seasonal curve the backend applies.",
+  },
+  {
+    key: "simulation.evidence.method.cullPrice",
+    watch: "బక్రీద్ ధర వచ్చే తొలగింపుల",
+    note:
+      `${CHANGED_PLANNING_02} The cull price's evidence line: a cull buck sold in a Bakrid ` +
+      "month loses the premium the projection now adds back for cull bucks.",
+  },
+  {
+    key: "simulation.narrative.eligibleMales",
+    watch: "కనీసం {age} నెలల వయస్సు ఉన్న మగ మేకలు",
+    note: `${NEW_PLANNING_02} ${PLANNING_02_ELIGIBLE}`,
+  },
+  {
+    key: "simulation.narrative.eligibleAnimals",
+    watch: "కనీసం {age} నెలల వయస్సు ఉన్న మేకలు",
+    note: `${NEW_PLANNING_02} ${PLANNING_02_ELIGIBLE} 'మేకలు' here means all goats, does too.`,
+  },
+  {
+    key: "simulation.narrative.eligibleMalesAnyAge",
+    watch: "ఏ వయస్సు మగ మేకలైనా",
+    note: `${NEW_PLANNING_02} ${PLANNING_02_ELIGIBLE}`,
+  },
+  {
+    key: "simulation.narrative.eligibleAnimalsAnyAge",
+    watch: "ఏ వయస్సు మేకలైనా",
+    note: `${NEW_PLANNING_02} ${PLANNING_02_ELIGIBLE}`,
+  },
+  {
+    key: "simulation.narrative.festivalNoEligible",
+    watch: "పండుగ అదనపు ధర ఏమీ కలవదు",
+    note:
+      `${NEW_PLANNING_02} A report warning: Bakrid pricing is on, but no animal it applies to ` +
+      "({eligible}, one of the four phrases above) sells in a festival month, so the plan " +
+      "books no Bakrid premium.",
+  },
+  {
+    key: "simulation.narrative.festivalShortHold",
+    watch: "కనీసం {needed} నెలలు ఆపి ఉంచాలి",
+    note:
+      `${NEW_PLANNING_02} A report warning when the festival hold is too short to carry a ` +
+      "finisher to the minimum age (every plan saved before this change stored a 2-month " +
+      "hold): {hold}, {saleAge}, {needed} and {minAge} are numbers of months. " +
+      PLANNING_02_HOLD,
+  },
+  {
+    key: "simulation.narrative.festivalSales",
+    watch: "ఈ పెరుగుదల వచ్చేవి",
+    note:
+      `${CHANGED_PLANNING_02} The festival sentence now names who the premium is paid for ` +
+      "({eligible}) and counts only those head ({head}, 'అలాంటివి').",
+  },
+  {
+    key: "simulation.narrative.festivalNoSales",
+    watch: "అలాంటివి ఏవీ అమ్మడం లేదు",
+    note:
+      `${CHANGED_PLANNING_02} The same sentence when no such animal sells in the festival months.`,
   },
   {
     key: "serverErrors.tooManySaves",

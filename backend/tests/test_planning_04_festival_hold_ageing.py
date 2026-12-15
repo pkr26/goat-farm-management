@@ -51,6 +51,13 @@ def _males_only(
         "sales": {
             "festival_sale_months": festival_months,
             "festival_hold_months": hold,
+            # planning-02's Qurbani age gate off (0: every male the window
+            # reaches is held, as before): these tests pin how the hold ages
+            # and prices the pen, which the gate does not change; holds of
+            # 1-2 months would otherwise carry these 9-month finishers only to
+            # 10-11 months and hold nobody (test_planning_02_qurbani_age.py
+            # pins the gate).
+            "festival_min_age_months": 0,
             "eid_month": eid_month,
             "monthly_meat_price_multipliers": [1.0] * 12,
             "annual_livestock_price_growth_rate": 0.0,
@@ -159,17 +166,20 @@ def test_cohorts_of_different_ages_sold_in_one_festival_month_keep_their_own_wei
     )
 
 
-def test_ordered_grower_sale_in_the_festival_month_keeps_the_start_of_month_age() -> None:
-    """Step-0 ordered sales keep their documented start-of-month convention:
-    they run before the month's ageing, so an ordered male-grower sale that
-    draws the holding pen in the festival month prices those heads at the age
-    the pen started the month with. Only the festival liquidation that
-    follows prices the rest at their sale-month age.
+def test_an_ordered_grower_sale_in_the_festival_month_takes_the_pen_at_its_festival_age() -> None:
+    """In the festival month an ordered male-grower sale takes the holding pen
+    first and prices it like the festival sale of the pen: at the age it
+    reaches that month (planning-02). Outside the festival month step-0
+    orders keep the start-of-month convention (planning-04).
 
     Ten males finish in month 1 at age 9 and are held for a month-3 festival
     (hold 2). They age to 10 in month 2. In month 3 an ordered sale of four
-    male growers finds the chain empty and draws four from the pen at age 10;
-    the other six age to 11 and are liquidated at the festival price."""
+    male growers takes four from the pen at the 11 months it reaches in the
+    festival month; the other six age to 11 and the festival sale of the pen
+    sells them, so all ten go at the 11-month weight and the festival price.
+    (Re-baselined in planning-02: planning-04 priced the four at the 10
+    months the pen started the month with, so a Planner Bakrid target booked
+    a month less weight than the festival sale of the same animals.)"""
     sale = {"month": 3, "kind": "sale", "animal_class": "male_grower", "count": 4.0}
     a = _males_only([_buy(1, 10.0, SALE_AGE - 1), sale], festival_months=[3], hold=2)
     result = run_simulation(a, with_break_even=False)
@@ -179,15 +189,11 @@ def test_ordered_grower_sale_in_the_festival_month_keeps_the_start_of_month_age(
     fill = next(f for f in month3.event_fills if f.kind == "sale")
     assert fill.filled == pytest.approx(4.0)
     assert fill.price_per_head == pytest.approx(
-        male_weight_at_age(SALE_AGE + 1, g, buck_w) * month3.meat_price_per_kg, rel=1e-12
+        male_weight_at_age(SALE_AGE + 2, g, buck_w) * month3.meat_price_per_kg, rel=1e-12
     )
     assert month3.sales_head == pytest.approx(10.0)
     assert month3.sales_revenue == pytest.approx(
-        (
-            4.0 * male_weight_at_age(SALE_AGE + 1, g, buck_w)
-            + 6.0 * male_weight_at_age(SALE_AGE + 2, g, buck_w)
-        )
-        * month3.meat_price_per_kg,
+        10.0 * male_weight_at_age(SALE_AGE + 2, g, buck_w) * month3.meat_price_per_kg,
         rel=1e-12,
     )
 

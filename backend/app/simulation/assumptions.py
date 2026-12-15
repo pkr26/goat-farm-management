@@ -8,20 +8,51 @@ Default-preset DECISION RECORD: the defaults remain the sourced stress-conservat
 case; numeric re-baselining toward a "bankable" unit was evaluated and
 REJECTED on modeling-integrity grounds. Every price/cost input is pinned to
 a cited 2025-26 Telangana source, and the engine's own break-even search
-shows what flipping the sign would take (model 3.6.0 figures): the unit
-needs ≈₹454/kg live weight against the sourced ₹370/kg farm-gate default
-(+23%), while its 10-year accounting profit is ≈ −₹58k on a ₹2.0M project —
-the enterprise operates near break-even and cannot pay a 12% capital charge.
-Removing the financing layer does not rescue it (unlevered NPV ≈ −₹8.5 lakh)
-and neither does the semi-intensive system (≈ −₹12.1 lakh unlevered: slower
-field growth outweighs the 30% grazing discount), so only unsourced price hikes
-or cost cuts would manufacture positivity — exactly the input-tuning-to-
-output that model-risk standards prohibit. The reference case therefore
-stays honest and the run's narrative surfaces the decision-relevant
+shows what flipping the sign would take (model 3.8.0 figures): the unit
+needs ≈₹462/kg live weight against the sourced ₹370/kg farm-gate default
+(+25%), while its 10-year accounting profit is ≈ −₹1.5 lakh on a ₹2.0M
+project — the enterprise operates near break-even and cannot pay a 12%
+capital charge. Removing the financing layer does not rescue it (unlevered
+NPV ≈ −₹9.4 lakh) and neither does the semi-intensive system (≈ −₹12.1 lakh
+unlevered: slower field growth outweighs the 30% grazing discount), so only
+unsourced price hikes or cost cuts would manufacture positivity — exactly the
+input-tuning-to-output that model-risk standards prohibit. The reference case
+therefore stays honest and the run's narrative surfaces the decision-relevant
 diagnostics (break-even price vs assumed market, accounting result vs
 capital charge) instead of a bare "NOT VIABLE". Do not call this shape
 "the bankable/NABARD unit"; NABARD's model projects predate the 2025-26
-cost base documented per-field below.
+cost base documented per-field below. (Model 3.6.0/3.7.0 read ≈₹454/kg,
+≈ −₹58k, ≈ −₹8.5 lakh and ≈ −₹12.1 lakh: they booked the Bakrid premium on
+9-11-month males no Qurbani buyer takes; see below.)
+
+Qurbani-age DECISION RECORD (planning-02, model 3.8.0): the Bakrid premium is
+paid only for animals a Qurbani buyer takes (sales.festival_min_age_months =
+12, the Hanafi rule; sales.festival_uplift_scope = 'males': young males of
+that age plus cull bucks), and the festival hold keeps only males who reach
+that age by the festival. Reference-unit probe (these defaults, 120 months
+from 2026-08; planning-04's hold ageing and planning-17's weights past 12
+months are in, planning-11's single ration definition is not yet):
+
+- model 3.7.0 at its 2-month hold put the premium on 9-11-month males: NPV
+  −₹8.30 lakh, 10-year meat revenue ₹68.3 lakh, extra working capital
+  ₹15.5 lakh. Under the age gate that hold carries no male to 12 and is
+  inert: NPV −₹10.42 lakh, meat revenue ₹63.4 lakh, extra working capital
+  ₹17.6 lakh. So 3.7.0 overstated meat revenue by ≈₹4.9 lakh and NPV by
+  ≈₹2.1 lakh and understated the working-capital need by ≈₹2.0 lakh;
+- under the gate, holds of 3, 4, 5, 6, 7 and 8 months give NPVs of −₹9.84,
+  −₹9.49, −₹9.16, −₹8.79, −₹8.41 and −₹8.08 lakh: at this feed costing NPV
+  keeps rising with the hold, with no interior optimum through 8 months.
+
+The 5-month default hold is therefore a husbandry choice, not the NPV
+optimum: a 9-month finisher is held 3-5 months and sold at 12-14 months, the
+researched 12-15-month Qurbani group; longer holds carry yearlings past it on
+a ration this model may under-cost. The optimizer's ±2-month radius searches
+holds of 3-7 months around it. Re-run the probe and re-confirm both values
+once planning-11 re-costs the ration (a dearer grower ration shortens the
+profitable hold); the probe re-run after planning-17 is the one above.
+The dashboard's Bakrid advice opens DEFAULT_FESTIVAL_HOLD_MONTHS before
+Bakrid, so re-confirming the hold also re-confirms how early that advice
+appears.
 """
 
 import math
@@ -80,6 +111,19 @@ MAX_SEASONAL_MULTIPLIER = 10.0
 
 # A live weight in kg, bounded so head × kg × ₹ products stay finite.
 WeightKg = Annotated[FiniteFloat, Field(gt=0.0, le=MAX_WEIGHT_KG)]
+
+# The age (months) a goat must have completed to be valid for Qurbani under
+# the Hanafi rule most Telangana buyers follow (planning-02). The default of
+# sales.festival_min_age_months, and the age the dashboard's Bakrid advice
+# counts from (services/dashboard.py), so the two cannot drift.
+QURBANI_MIN_AGE_MONTHS = 12
+
+# The default festival hold (planning-02): the most months the projection
+# keeps a male past his finish for a festival (sales.festival_hold_months).
+# The dashboard's Bakrid advice opens this many calendar months before Bakrid
+# (services/dashboard.py), so it never asks the owner to wait more than this
+# many months from today for the festival.
+DEFAULT_FESTIVAL_HOLD_MONTHS = 5
 
 
 def _normalized_seasonality(multipliers: list[float]) -> list[float]:
@@ -587,8 +631,26 @@ class SalesAssumptions(_Group):
     # Bakrid (Eid al-Adha) sacrificial demand: documented 30-60% live-price
     # premium in the weeks before the festival (Deonar/Jiyaguda mandi reports;
     # up to 75-100% on premium animals in some years). 0.35 is the
-    # conservative mid for ordinary commercial males.
+    # conservative mid for ordinary commercial males. It is paid for animals
+    # a Qurbani buyer accepts (planning-02): an animal sold in a festival month
+    # takes it only when it is at least festival_min_age_months old and within
+    # festival_uplift_scope, so younger stock sells at the month's base price.
+    # A cull buck sold in a festival month takes it on the cull price (he is
+    # an adult male); a cull doe only under the 'all' scope.
     eid_price_uplift: FiniteFloat = Field(default=0.35, ge=0.0, le=2.0)
+    # The youngest animal the Bakrid premium is paid for (planning-02). Under
+    # the Hanafi rule most Telangana buyers follow, a goat must have completed
+    # one year to be valid for Qurbani, and buyers check for two permanent
+    # incisors (a Darul Uloom Deoband fatwa: a younger goat is not lawful even
+    # if it looks healthy). Teeth are not recorded, so age stands in for them.
+    # 0 pays the premium at every age (the pre-planning-02 young-stock prices
+    # under the 'all' scope); a farm whose non-Qurbani buyers really pay a
+    # festival premium for 10-11-month males can lower it.
+    festival_min_age_months: int = Field(default=QURBANI_MIN_AGE_MONTHS, ge=0, le=24)
+    # Who the premium is paid for (planning-02): 'males' (the default) is young
+    # males at or above festival_min_age_months plus cull bucks, the Qurbani
+    # trade; 'all' adds surplus females and cull does of that age.
+    festival_uplift_scope: Literal["males", "all"] = "males"
     # Explicit 1-based simulation months are the accurate way to model a lunar
     # festival over a multi-year Gregorian forecast. ``None`` (the default) is
     # auto-filled from the embedded Bakrid calendar for meat scenarios —
@@ -633,13 +695,22 @@ class SalesAssumptions(_Group):
             date.fromisoformat(raw)
         return sorted(value)
 
-    # Males whose sale age falls this many months BEFORE a festival month are
-    # held and sold in the festival month at the festival price (Telangana
-    # practice: the herd is managed so bucks finish into Bakrid). 0 sells
-    # every male the month he finishes. Only fires when festival pricing is
-    # active; held males keep growing, eating the grower ration and facing
-    # grower mortality.
-    festival_hold_months: int = Field(default=2, ge=0, le=12)
+    # Males whose sale age falls up to this many months BEFORE a festival month
+    # are held and sold in the festival month (Telangana practice: the herd is
+    # managed so bucks finish into Bakrid), but only those who will be at least
+    # festival_min_age_months old in the festival month (sale age + months to
+    # the festival >= that age, planning-02): a male too young for Qurbani
+    # sells the month he finishes instead of eating 1-2 extra months of feed
+    # for no premium. 0 sells every male the month he finishes. Fires in
+    # every festival month the list or eid_month names, even at a zero
+    # eid_price_uplift (the hold does not read the uplift); held males keep
+    # growing, eating the grower ration and facing grower mortality. 5
+    # (planning-02; it was 2, which can no longer carry a 9-month finisher to
+    # 12): a 9-month finisher is then held 3-5 months and sold at 12-14
+    # months, the researched 12-15-month Qurbani group (see the decision
+    # record above). Its default (DEFAULT_FESTIVAL_HOLD_MONTHS) is also how far
+    # ahead of Bakrid the dashboard's Bakrid advice opens.
+    festival_hold_months: int = Field(default=DEFAULT_FESTIVAL_HOLD_MONTHS, ge=0, le=12)
     # Direct selling/mandi commission on livestock revenue and per-head
     # transport/handling. Both are reported as selling cost, not netted out of
     # the observed market price, so the revenue bridge remains auditable.
@@ -1070,8 +1141,12 @@ class OptimizationAssumptions(_Group):
     # +/- this many festival-hold months and +/- this many services on the
     # repeat-breeder cull cap (clamped to the schema bounds; 0 pins the axis).
     # Both are decisions a Navipet farmer actually makes — holding bucks into
-    # Bakrid and how long to persist with a repeat-breeder doe.
-    festival_hold_radius_months: int = Field(default=1, ge=0, le=6)
+    # Bakrid and how long to persist with a repeat-breeder doe. The hold
+    # radius is 2 (planning-02; it was 1), so around the default 5-month hold
+    # the search tries holds of 3-7 months: the Qurbani age gate makes a hold
+    # shorter than 12 - sale age worthless, and the shape of the gain past it
+    # depends on feed cost and weights past 12 months.
+    festival_hold_radius_months: int = Field(default=2, ge=0, le=6)
     service_cull_radius_months: int = Field(default=1, ge=0, le=6)
 
     @model_validator(mode="after")

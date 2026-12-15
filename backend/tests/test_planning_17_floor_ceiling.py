@@ -874,9 +874,10 @@ def test_every_plausible_male_curve_is_bit_identical_to_before_the_repair() -> N
     """(B12) Every preset, and plausible curves (yearling up to 100 kg,
     premium 0-0.5, adult age 13-36, buck from the floor to the floor + 20 kg):
     each document is admitted, and male weights at 0-60 months are
-    bit-identical to the pre-repair formula. The model version stays 3.7.0:
-    the cap changes nothing a valid plausible document runs."""
-    assert MODEL_VERSION == "3.7.0"
+    bit-identical to the pre-repair formula. The model version stayed 3.7.0:
+    the cap changes nothing a valid plausible document runs (3.8.0 since,
+    for planning-02's Qurbani age, which changes no weight)."""
+    assert MODEL_VERSION == "3.8.0"
     for label, growth in _plausible_growths():
         SimulationAssumptions(growth=growth)
         buck = growth.adult_weight_buck_kg

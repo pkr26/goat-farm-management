@@ -681,11 +681,14 @@ async def test_backward_plan_prices_the_real_bakrid_month_after_the_start_moves(
     male-grower target is priced at the festival price, and the report names
     the Bakrid months it priced. Festival holds are off so both runs sell the
     same animals: the only difference is the month's price, exactly 1 +
-    eid_price_uplift (1.35)."""
+    eid_price_uplift (1.35). planning-02's Qurbani age gate is off too (0):
+    with no hold the target draws 6-8-month growers, whom the gate would
+    price at the base price in either month; this test pins the month."""
     headers = await owner_with_farm(client)
     assumptions = await default_assumptions(client, headers)
     assert assumptions["sales"]["festival_months_anchor"] == "2026-08"
     assumptions["sales"]["festival_hold_months"] = 0
+    assumptions["sales"]["festival_min_age_months"] = 0
     targets = [{"year_month": "2027-05", "animal_class": "male_grower", "count": 5.0}]
 
     resp = await client.post(

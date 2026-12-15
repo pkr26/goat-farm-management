@@ -4,6 +4,7 @@
  * Goat Farm Management API
  * OpenAPI spec version: 2.0.0
  */
+import type { SalesAssumptionsFestivalUpliftScope } from './salesAssumptionsFestivalUpliftScope';
 
 /**
  * Market prices, seasonality and selling costs (₹).
@@ -54,6 +55,12 @@ export interface SalesAssumptions {
      * @maximum 2
      */
   eid_price_uplift?: number;
+  /**
+     * @minimum 0
+     * @maximum 24
+     */
+  festival_min_age_months?: number;
+  festival_uplift_scope?: SalesAssumptionsFestivalUpliftScope;
   festival_sale_months?: number[] | null;
   festival_months_anchor?: string | null;
   festival_date_overrides?: string[] | null;

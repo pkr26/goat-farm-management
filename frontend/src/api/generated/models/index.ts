@@ -358,6 +358,7 @@ export * from './roundAskOutTitleArgs';
 export * from './runIn';
 export * from './runScenarioApiSimulationScenariosScenarioIdRunPostParams';
 export * from './salesAssumptions';
+export * from './salesAssumptionsFestivalUpliftScope';
 export * from './sameDayOtherProductOut';
 export * from './scenarioCompareOut';
 export * from './scenarioCreateIn';

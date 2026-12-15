@@ -36,7 +36,7 @@ from ..simulation.assumptions import (
 from ..simulation.defaults import System, get_preset
 from ..simulation.engine import labour_units_for
 from ..simulation.feed import DAYS_PER_MONTH
-from ..simulation.market import BAKRID_DATES_BY_YEAR
+from ..simulation.market import BAKRID_DATES_BY_YEAR, festival_price_applies
 from ..utils import add_months, today
 
 
@@ -59,6 +59,23 @@ _SALE_WEIGHT_FALLBACK_MAX_DAYS = 30
 _MALE_ADULT_WEIGHT_FLOOR_METHOD = (
     "Raised to the heaviest calibrated yearling weight plus the young-male weight premium, "
     "so an adult male never weighs less than a young male"
+)
+
+
+# The evidence methods for the meat and cull prices. The frontend maps these
+# exact sentences to its Telugu (lib/simulation-evidence-text.ts), so change
+# both together. planning-02: the premium is stripped only from the sales the
+# projection re-applies it to.
+_SALE_PRICE_METHOD = (
+    "Median sale amount divided by latest pre-sale recorded live weight, scaled by the mean "
+    "of the fitted seasonal curve when available (Bakrid-month sales of the animals the "
+    "Bakrid price applies to deflated to the plain market level when festival pricing will "
+    "re-apply the premium)"
+)
+_CULL_PRICE_METHOD = (
+    "Median cull sale amount divided by latest pre-sale live weight (Bakrid-month culls the "
+    "Bakrid price applies to deflated to the plain market level when festival pricing will "
+    "re-apply the premium)"
 )
 
 
@@ -894,6 +911,33 @@ async def calibrate_farm_assumptions(
     cull_buck_prices_per_kg: list[float] = []
     fallback_sale_weights = 0
     excluded_sale_weights = 0
+    # Observed Bakrid-month prices already embed the festival premium the
+    # engine will re-apply through festival_sale_months — deflate those
+    # observations back to the plain market level before deriving the base
+    # prices and the seasonal curve, or the premium counts twice. Only when
+    # the run will actually apply festival pricing (a preset carrying an
+    # explicit empty festival list would never re-add the premium — deflating
+    # it there just biased the base price down ~26% on Bakrid-month
+    # observations for nothing), and only for the sales the engine re-applies
+    # it to (planning-02, market.festival_price_applies): a 9-month male or a
+    # doeling sold in the Bakrid month never earned the premium and the
+    # projection will not add it back, while a cull buck sold then did and
+    # will. A sale with no recorded age keeps the deflation it always had
+    # (the lower, safer base for a lender's projection).
+    festival_active = bool(assumptions.sales.festival_sale_months) or (
+        assumptions.sales.eid_month > 0
+    )
+    festival_deflator = 1.0 / (1.0 + assumptions.sales.eid_price_uplift)
+
+    def _deflated(sold_on: date, price: float, *, male: bool, age_months: int | None) -> float:
+        if (
+            festival_active
+            and _is_bakrid_month(sold_on)
+            and festival_price_applies(assumptions.sales, male=male, age_months=age_months)
+        ):
+            return price * festival_deflator
+        return price
+
     for pricing_row in animal_rows:
         if (
             pricing_row.purchase_price is not None
@@ -943,14 +987,27 @@ async def calibrate_farm_assumptions(
             excluded_sale_weights += 1
             continue
         unit_price = _as_float(pricing_row.sale_price) / measured
+        sold_on = pricing_row.status_date
+        male = pricing_row.sex == "M"
         # cull_candidate is a live worklist flag and is cleared at every
-        # terminal transition. CULLED is the durable disposition fact.
-        if pricing_row.status == AnimalStatus.CULLED.value and pricing_row.sex == "F":
-            cull_doe_prices_per_kg.append(unit_price)
-        elif pricing_row.status == AnimalStatus.CULLED.value and pricing_row.sex == "M":
-            cull_buck_prices_per_kg.append(unit_price)
+        # terminal transition. CULLED is the durable disposition fact. A cull
+        # is an adult (no age: past the minimum), a sale is priced at the
+        # animal's age that day.
+        if pricing_row.status == AnimalStatus.CULLED.value and not male:
+            cull_doe_prices_per_kg.append(
+                _deflated(sold_on, unit_price, male=False, age_months=None)
+            )
+        elif pricing_row.status == AnimalStatus.CULLED.value:
+            cull_buck_prices_per_kg.append(
+                _deflated(sold_on, unit_price, male=True, age_months=None)
+            )
         else:
-            sale_prices_per_kg.append((pricing_row.status_date, unit_price))
+            age_at_sale = _age_months(
+                pricing_row.date_of_birth or pricing_row.estimated_dob, sold_on
+            )
+            sale_prices_per_kg.append(
+                (sold_on, _deflated(sold_on, unit_price, male=male, age_months=age_at_sale))
+            )
 
     if fallback_sale_weights:
         warnings.append(
@@ -981,27 +1038,8 @@ async def calibrate_farm_assumptions(
             )
     if len(sale_prices_per_kg) >= 5:
         sale_previous = assumptions.sales.meat_price_per_kg
-        # Observed Bakrid-month prices already embed the festival premium the
-        # engine will re-apply through festival_sale_months — deflate those
-        # observations back to the plain market level before deriving the
-        # base price and the seasonal curve, or the premium counts twice.
-        # Only when the run will actually apply festival pricing (a preset
-        # carrying an explicit empty festival list would never re-add the
-        # premium — deflating it there just biased the base price down ~26%
-        # on Bakrid-month observations for nothing).
-        festival_active = bool(assumptions.sales.festival_sale_months) or (
-            assumptions.sales.eid_month > 0
-        )
-        festival_deflator = 1.0 / (1.0 + assumptions.sales.eid_price_uplift)
-
-        def _deflated(sold_on: date, price: float) -> float:
-            if festival_active and _is_bakrid_month(sold_on):
-                return price * festival_deflator
-            return price
-
-        deflated_prices = [
-            (sold_on, _deflated(sold_on, price)) for sold_on, price in sale_prices_per_kg
-        ]
+        # Already deflated where the premium will be re-applied (above).
+        deflated_prices = sale_prices_per_kg
         sale_calibrated = min(MAX_MONEY, median([price for _sold_on, price in deflated_prices]))
         by_month: dict[int, list[float]] = defaultdict(list)
         for sold_on, price in deflated_prices:
@@ -1038,10 +1076,7 @@ async def calibrate_farm_assumptions(
             sale_previous,
             sale_calibrated,
             len(sale_prices_per_kg),
-            "Median sale amount divided by latest pre-sale recorded live weight, "
-            "scaled by the mean of the fitted seasonal curve when available "
-            "(Bakrid-month observations deflated to the plain market level when "
-            "festival pricing will re-apply the premium)",
+            _SALE_PRICE_METHOD,
             "animals/weight_records",
         )
     for values, field_name in (
@@ -1057,7 +1092,7 @@ async def calibrate_farm_assumptions(
                 cull_previous,
                 cull_calibrated,
                 len(values),
-                "Median cull sale amount divided by latest pre-sale live weight",
+                _CULL_PRICE_METHOD,
                 "animals/weight_records",
             )
 

@@ -2142,8 +2142,45 @@ FUNCTION_ORACLES = {
         ),
         (
             "tests/test_mutation38_dashboard_single_calendar_native_contr"
-            "act_v1.py::test_native_single_male_finishes_on_the_ninth_mon"
-            "th_hold_window_edge"
+            "act_v1.py::test_native_single_male_born_a_year_before_bakrid"
+            "_is_of_qurbani_age"
+        ),
+        (
+            "tests/test_planning_02_bakrid_advisory.py::test_males_of_qurba"
+            "ni_age_on_bakrid_day_are_counted_and_the_young_apart"
+        ),
+        # planning-02 repair: the advice is given only in the 5 months
+        # before Bakrid.
+        (
+            "tests/test_planning_02_advice_window.py::test_no_bakrid_advice"
+            "_the_day_before_the_window_opens"
+        ),
+        (
+            "tests/test_planning_02_advice_window.py::test_on_and_after_bak"
+            "rid_the_next_one_is_too_far_for_any_advice"
+        ),
+        (
+            "tests/test_planning_02_independent.py::test_a_male_ready_now_i"
+            "s_not_told_to_wait_eleven_months_for_bakrid"
+        ),
+    ),
+    # planning-02 repair: the window the Bakrid advice is given in.
+    ("app/services/dashboard.py", "bakrid_advice_festival"): (
+        (
+            "tests/test_planning_02_advice_window.py::test_every_day_of_the"
+            "_calendar_keeps_the_advice_inside_the_default_hold"
+        ),
+        (
+            "tests/test_planning_02_advice_window.py::test_the_advice_opens"
+            "_exactly_the_default_hold_before_bakrid"
+        ),
+        (
+            "tests/test_planning_02_advice_window.py::test_no_bakrid_advice"
+            "_the_day_before_the_window_opens"
+        ),
+        (
+            "tests/test_planning_02_advice_window.py::test_the_advice_windo"
+            "w_is_the_projections_default_hold"
         ),
     ),
     ("app/services/dashboard.py", "ready_to_move_suggestions"): (
@@ -6653,6 +6690,11 @@ FIELD_ORACLES = {
         ),
     ),
     ("app/simulation/assumptions.py", "SalesAssumptions", "festival_hold_months"): (
+        # planning-02 repair: its default is the dashboard's advice window.
+        (
+            "tests/test_planning_02_advice_window.py::test_the_advice_windo"
+            "w_is_the_projections_default_hold"
+        ),
         (
             "tests/test_mutation38_simulation_market_calendar_admission.p"
             "y::test_calendar_and_hold_controls_admit_both_published_boun"
@@ -6665,8 +6707,8 @@ FIELD_ORACLES = {
         ),
         (
             "tests/test_mutation38_simulation_market_hold_calendar_v2.py:"
-            ":test_omitted_hold_setting_keeps_the_reference_two_month_fin"
-            "ishing_policy"
+            ":test_omitted_hold_setting_keeps_the_reference_qurbani_finis"
+            "hing_policy"
         ),
     ),
     ("app/simulation/assumptions.py", "SalesAssumptions", "festival_sale_months"): (
@@ -7274,11 +7316,12 @@ ASSIGNMENT_ORACLES = {
             "undred_actual_bucks"
         ),
     ),
-    ("app/services/dashboard.py", "BAKRID_HOLD_WINDOW_MONTHS"): (
+    # planning-02: the 24-month cap of the Bakrid advice replaced the old
+    # 2-month hold window (BAKRID_HOLD_WINDOW_MONTHS).
+    ("app/services/dashboard.py", "BAKRID_ADVICE_MAX_AGE_MONTHS"): (
         (
-            "tests/test_mutation38_dashboard_native_contract_v4.py::test_"
-            "native_month_end_births_do_not_break_the_actual_calendar_adv"
-            "isory"
+            "tests/test_planning_02_bakrid_advisory.py::test_males_of_qurba"
+            "ni_age_on_bakrid_day_are_counted_and_the_young_apart"
         ),
     ),
     ("app/services/feed_reorder.py", "_MAX_REORDER_INGREDIENTS"): (
@@ -7457,6 +7500,27 @@ ASSIGNMENT_ORACLES = {
             "tests/test_mutation38_task_provisioning_queue_independence.p"
             "y::test_public_manual_duty_creation_does_not_join_the_team_p"
             "rovisioning_mutex"
+        ),
+    ),
+    # planning-02 repair: the default festival hold, also the dashboard's
+    # Bakrid advice window.
+    ("app/simulation/assumptions.py", "DEFAULT_FESTIVAL_HOLD_MONTHS"): (
+        (
+            "tests/test_planning_02_qurbani_age.py::test_the_new_fields_def"
+            "ault_to_the_hanafi_rule_and_a_five_month_hold"
+        ),
+        (
+            "tests/test_mutation38_simulation_market_hold_calendar_v2.py::t"
+            "est_omitted_hold_setting_keeps_the_reference_qurbani_finishin"
+            "g_policy"
+        ),
+        (
+            "tests/test_planning_02_advice_window.py::test_the_advice_opens"
+            "_exactly_the_default_hold_before_bakrid"
+        ),
+        (
+            "tests/test_planning_02_advice_window.py::test_the_advice_windo"
+            "w_is_the_projections_default_hold"
         ),
     ),
     ("app/simulation/assumptions.py", "FiniteFloat"): (

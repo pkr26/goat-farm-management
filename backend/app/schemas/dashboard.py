@@ -106,11 +106,16 @@ class DashboardOut(BaseModel):
     # the totals above; the finance register holds the full list).
     insurance_expiring: list[InsuranceExpiringOut]
     insurance_expiring_total: int | None
-    # Optional, additive ops advisory (Bakrid hold window): males whose
-    # projected market finish lands in the two months before the next Bakrid
-    # are worth holding for the festival premium. None when no animal
-    # qualifies, when the caller lacks animals.view, or when the calendar
-    # has no next date.
+    # Optional, additive ops advisory for the next Bakrid (planning-02),
+    # given only in the 5 calendar months before it (the projection's default
+    # festival hold; services.dashboard.bakrid_advice_festival): 'bakrid_hold'
+    # counts the meat-pen males who will be of Qurbani age (at least 12
+    # months, under 24) on the day, worth selling in the 1-3 weeks before it,
+    # plus too_young_count, the males who finish by then but will be under
+    # 12; 'bakrid_too_young' when only those finish. None before the window
+    # opens, when no male qualifies, when the caller lacks animals.view, or
+    # when the calendar has no next date. See
+    # services.dashboard.bakrid_hold_advisory.
     advisory: DashboardAdvisoryOut | None = None
     # All operational lists above except recent_weights use this cap.
     preview_limit: int

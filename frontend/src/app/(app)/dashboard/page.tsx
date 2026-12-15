@@ -57,7 +57,7 @@ import { ApiError } from "@/lib/api-client";
 import { mapServerError } from "@/lib/server-error-phrases";
 import { useAuth } from "@/lib/auth-context";
 import { daysBetween, farmToday, formatDate, formatFarmDateTime } from "@/lib/format";
-import { useLanguage, useT } from "@/lib/i18n";
+import { useLanguage, useT, type Language, type TFn } from "@/lib/i18n";
 import { resolveTaskTitle } from "@/lib/task-title";
 import { isFeedReorderDuty, LOW_STOCK_PATH } from "@/lib/feed-reorder";
 import { withReturnTo } from "@/lib/permission-navigation";
@@ -81,6 +81,45 @@ function WithheldStat({ permission }: { permission: string }) {
   );
 }
 
+
+/** The next Bakrid's sale advice (planning-02), one sentence per group:
+ * `bakrid_hold` counts the males who will be of Qurbani age on the day
+ * (sell them in the 1-3 weeks before it) and carries `too_young_count`,
+ * the males who finish by then but will be too young for a Qurbani buyer
+ * (sell them when ready); `bakrid_too_young` when only those finish. A
+ * payload without `min_age_months` is the pre-planning-02 'hold the 9-11
+ * month finishers' advice from an older server, exactly the advice this
+ * replaced, so it is not shown. */
+function bakridAdviceLines(
+  advisory: { key: string; args?: Record<string, unknown> } | null,
+  t: TFn,
+  language: Language,
+): string[] {
+  if (!advisory) return [];
+  const args = advisory.args ?? {};
+  if (typeof args.min_age_months !== "number") return [];
+  const vars = {
+    minAge: args.min_age_months,
+    date: typeof args.festival_date === "string" ? formatDate(args.festival_date, language) : "—",
+  };
+  const qurbaniAge = (count: number) =>
+    t(count === 1 ? "dashboard.advisory.bakridHold_one" : "dashboard.advisory.bakridHold", {
+      ...vars,
+      count,
+    });
+  const tooYoung = (count: number) =>
+    t(count === 1 ? "dashboard.advisory.bakridTooYoung_one" : "dashboard.advisory.bakridTooYoung", {
+      ...vars,
+      count,
+    });
+  const count = Number(args.count ?? 0);
+  if (advisory.key === "bakrid_hold") {
+    const young = Number(args.too_young_count ?? 0);
+    return young > 0 ? [qurbaniAge(count), tooYoung(young)] : [qurbaniAge(count)];
+  }
+  if (advisory.key === "bakrid_too_young") return [tooYoung(count)];
+  return [];
+}
 
 /** The tasks page buckets strictly by due date, so a fallback "View" link has
  * to name the tab that can actually hold the row. */
@@ -258,11 +297,12 @@ function DashboardPageContent({ perms }: { perms: PermissionsState }) {
   const canActOnScans = isOwner || can("breeding.manage") || can("tasks.view_all");
   const bucketCounts = payload.buckets as BucketCountOut[] | null;
   /** The advisory banner is an optional contract addition (generated client
-   * lags it): a single {key, args} object, e.g. bakrid_hold with
-   * {count, festival_date}. Unknown keys are ignored silently. */
+   * lags it): a single {key, args} object. Unknown keys are ignored
+   * silently. */
   const advisory =
     (payload as { advisory?: { key: string; args?: Record<string, unknown> } | null })
       .advisory ?? null;
+  const bakridAdvice = bakridAdviceLines(advisory, t, language);
   const totalActive = payload.total_active as number | null;
   const sexCounts = payload.sex_counts as DashboardOutSexCounts | null;
   const taskTotal =
@@ -313,19 +353,18 @@ function DashboardPageContent({ perms }: { perms: PermissionsState }) {
       {/* Backend advisory (optional until the contract lands): a single
        * {key, args} object; known keys render a localized banner, unknown
        * keys are ignored silently so a newer backend never breaks this page. */}
-      {advisory?.key === "bakrid_hold" && (
-        <p className="order-1 flex items-center gap-2 rounded-lg bg-warning-tint px-3 py-2 text-sm text-warning-tint-foreground md:order-none">
-          <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
-          <span>
-            {t("dashboard.advisory.bakridHold", {
-              count: Number(advisory.args?.count ?? 0),
-              date:
-                typeof advisory.args?.festival_date === "string"
-                  ? formatDate(advisory.args.festival_date, language)
-                  : "—",
-            })}
-          </span>
-        </p>
+      {bakridAdvice.length > 0 && (
+        <div
+          data-testid="dashboard-bakrid-advice"
+          className="order-1 flex items-start gap-2 rounded-lg bg-warning-tint px-3 py-2 text-sm text-warning-tint-foreground md:order-none"
+        >
+          <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <div className="space-y-1">
+            {bakridAdvice.map((line) => (
+              <p key={line}>{line}</p>
+            ))}
+          </div>
+        </div>
       )}
       {hasBoundedPreview && (
         <p className="order-2 text-xs text-muted-foreground md:order-none">

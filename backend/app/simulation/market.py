@@ -63,7 +63,7 @@ def festival_month_labels(start_year_month: str, months: Sequence[int]) -> list[
 
 def active_festival_months(assumptions: SimulationAssumptions) -> list[int]:
     """Simulation months that carry the festival price, exactly as
-    ``meat_price_for_month`` decides: the explicit (lunar) month list, or the
+    ``is_festival_month`` decides: the explicit (lunar) month list, or the
     legacy recurring Gregorian ``eid_month`` while the list is None."""
     sales = assumptions.sales
     if sales.festival_sale_months is not None:
@@ -88,14 +88,11 @@ def calendar_multiplier(values: Sequence[float], calendar_month: int) -> float:
     return values[calendar_month - 1]
 
 
-def meat_price_for_month(
-    sales: SalesAssumptions,
-    *,
-    simulation_month: int,
-    calendar_month: int,
-    shock_multiplier: float = 1.0,
-) -> float:
-    """Gross live-weight market price for one projection month.
+def is_festival_month(
+    sales: SalesAssumptions, *, simulation_month: int, calendar_month: int
+) -> bool:
+    """Whether the Bakrid uplift is active in this projection month: the one
+    festival rule the price, the engine's hold and its records share.
 
     Explicit festival simulation months replace the legacy recurring Gregorian
     ``eid_month``. This prevents an old saved calendar month from creating extra
@@ -103,10 +100,57 @@ def meat_price_for_month(
     """
     # An explicitly EMPTY list means "no festival sales at all" — testing the list's truthiness fell
     # through to the legacy eid_month branch and fired the Gregorian uplift the user just disabled.
-    festival = (
-        simulation_month in sales.festival_sale_months
-        if sales.festival_sale_months is not None
-        else sales.eid_month > 0 and calendar_month == sales.eid_month
+    if sales.festival_sale_months is not None:
+        return simulation_month in sales.festival_sale_months
+    return sales.eid_month > 0 and calendar_month == sales.eid_month
+
+
+def festival_price_applies(sales: SalesAssumptions, *, male: bool, age_months: int | None) -> bool:
+    """Whether an animal sold in a festival month takes the festival price
+    (planning-02): Qurbani buyers pay the Bakrid premium only for an animal of
+    at least ``sales.festival_min_age_months`` (a goat must have completed one
+    year under the Hanafi rule), and by default only for males
+    (``festival_uplift_scope`` 'males'; 'all' adds females).
+
+    ``age_months`` is the animal's age in the month it is sold; ``None`` is an
+    adult cull, taken to be past the minimum age (a spent buck or doe is years
+    old). The engine prices with this rule and 'Use farm records' strips the
+    premium from the same observations, so the two cannot disagree.
+    """
+    if not male and sales.festival_uplift_scope != "all":
+        return False
+    return age_months is None or age_months >= sales.festival_min_age_months
+
+
+def festival_eligibility_phrase(sales: SalesAssumptions) -> str:
+    """Who the Bakrid premium is paid for, in the words the run's narrative
+    and warnings use: "males at least 12 months old", "animals of any age".
+    The frontend translates the sentences around it by these exact phrases
+    (lib/simulation-evidence-text.ts), so change both together."""
+    who = "males" if sales.festival_uplift_scope == "males" else "animals"
+    age = sales.festival_min_age_months
+    if age == 0:
+        return f"{who} of any age"
+    return f"{who} at least {age} month{'' if age == 1 else 's'} old"
+
+
+def meat_price_for_month(
+    sales: SalesAssumptions,
+    *,
+    simulation_month: int,
+    calendar_month: int,
+    shock_multiplier: float = 1.0,
+    apply_festival: bool = True,
+) -> float:
+    """Gross live-weight market price for one projection month.
+
+    In a festival month (``is_festival_month``) the price carries the Bakrid
+    uplift unless ``apply_festival`` is False: the engine asks for both and
+    pays the festival price only for the animals it applies to
+    (``festival_price_applies``), the base price for the rest.
+    """
+    festival = apply_festival and is_festival_month(
+        sales, simulation_month=simulation_month, calendar_month=calendar_month
     )
     uplift = 1.0 + sales.eid_price_uplift if festival else 1.0
     return (

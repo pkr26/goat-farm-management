@@ -507,8 +507,10 @@ async def dashboard(
             for row in held_rows
         ]
 
-    # Bakrid hold advisory: a herd-composition fact (count of marketable
-    # males), so it follows the herd-summary block's animals.view gate.
+    # Bakrid advisory (only in the 5 months before Bakrid): a herd-composition
+    # fact (counts of the males of Qurbani age on Bakrid day, and of those
+    # finishing too young), so it follows the herd-summary block's
+    # animals.view gate.
     advisory = await bakrid_hold_advisory(db, farm) if can_view_animals else None
     # animals-fu-01: a pending day-45 release in these previews names its
     # pens and exceptions, read for all of them at once.

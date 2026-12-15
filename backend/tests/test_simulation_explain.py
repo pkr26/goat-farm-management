@@ -237,22 +237,22 @@ def test_metric_narratives_are_stable_across_core_financial_branches() -> None:
     # surviving terminal book components. The reviewed full narratives are
     # retained in the remediation evidence/explanation-contract.json.
     assert _explanation_digest(default) == (
-        "8a5cad824a6d9996a2371fcebcbdb29fa4f01cf1cc93b9c0ca583c7d12b7e3a3"
+        "ce874e4dd29e99fb51e00aeff33894d57d9a498a7e344be1314d5f152f45ff81"
     )
     assert _explanation_digest(viable) == (
-        "61c1910bdf210d6c09bf2a2a7c827524d2950f6247b3b6995973b35793b068f2"
+        "6641f4312bbae3fe367d34ba696f8df37589135b7bdbee363960b8827321a13f"
     )
     assert _explanation_digest(no_debt) == (
-        "52e855af003f641833570dd2d3cbd95ef239446cacd55a6e82c278b4f96f0ab2"
+        "aea88d24e760fb2018724ddc6fc2491397014a0e0c796411d4a25a1bf80e876c"
     )
     assert _report_digest(default) == (
-        "7c9488ffb7b9f772b45006c17a00bdd160340af782c1ed8a863cdcfce58922bd"
+        "ff9240b60498900f33bdcda89cd8acb8ba4e6f0892263509e62c45b1108120d4"
     )
     assert _report_digest(viable) == (
-        "7ba1d21152798f7bb0624a0f3e83ff1ceb18ef9167a55c0f2bad96cde384bc8e"
+        "2245935366866823507c2bbb576f92877a33c06b338c7176f25450a6e02751be"
     )
     assert _report_digest(no_debt) == (
-        "e38c9b94411ccc516b9b5434cb13e6674a58c99ebd68b4df588f2d9caecdbda6"
+        "c7461cf04cfcfb3c14b1b7b92cfedde9504840e1011f970430950efd34dedddc"
     )
     # Digests regenerated in the audit-remediation contract update: the
     # labour-rule, DSCR-window and growth-curve corrections changed the
@@ -291,8 +291,23 @@ def test_metric_narratives_are_stable_across_core_financial_branches() -> None:
     # these four scenarios with the planning-04 reorder reverted (ageing the
     # holding pen after the festival sale) reproduces all seven previous
     # digests exactly.
+    # Re-hashed in planning-02 (model 3.8.0): the Bakrid premium is paid only
+    # for animals of Qurbani age (12 months; males and cull bucks by default)
+    # and the default festival hold rises from 2 to 5 months, keeping only
+    # males who reach 12 by the festival, so every run re-prices (the default
+    # run's NPV −₹8.30 → −₹9.16 lakh) and every figure that quotes revenue,
+    # cost, profit, NPV, MIRR, BCR, DSCR, cash or the risk band moved. The
+    # Bakrid paragraph now names who the price applies to and counts only the
+    # head sold at it ("... to males at least 12 months old; 89 such head sell
+    # inside them."), and the revenue-mix figures gain
+    # festival_min_age_months, festival_uplift_scope and festival_sales_head.
+    # Running these four scenarios with the 2-month hold, the age gate off
+    # (festival_min_age_months 0), the pre-planning-02 pricing rule patched in
+    # (every young animal takes the festival price, no cull does) and the old
+    # Bakrid paragraph and figures reproduces all seven previous digests
+    # exactly.
     assert _report_digest(risk) == (
-        "8833c0f12c8a24566bc7ef707a07de11c69ac5b49d4f09d4b73435eff916b4a0"
+        "863e90e1fc715cd2f74b360d5139b3a91f9c8ec320a443118a7c96039ef6d394"
     )
 
 

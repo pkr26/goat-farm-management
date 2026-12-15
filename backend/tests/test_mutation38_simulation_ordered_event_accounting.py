@@ -207,6 +207,9 @@ def test_ordered_sale_prices_festival_held_males_at_their_actual_older_age(
         **dict(payload["sales"]),
         "festival_sale_months": [3],
         "festival_hold_months": 2,
+        # planning-02's Qurbani age gate off (0): a 2-month hold carries
+        # these 9-month finishers only to 11; the pen's pricing is under test.
+        "festival_min_age_months": 0,
         "eid_price_uplift": 0.2,
     }
     events: list[dict[str, object]] = [
