@@ -519,11 +519,12 @@ than 72 hours require review and are never silently expired. PIN model:
   holder, signed in with a password; a tablet PIN session is refused). The answer sets a
   device cookie: a random 256-bit token, httpOnly, `SameSite=Strict`, `Path=/`, no
   Domain, `__Host-herdly_tablet` in production; the server stores only its SHA-256 in
-  `tablet_devices`. The token is a roster pass and nothing else: no session, no
-  permission, no PIN bypass. An account that may not enrol (no `team.manage`), or a
-  failed request, still pins the farm, and the tablet says it has no sign-in allowance of
-  its own and asks for the owner or a team manager to set it up again. Re-running setup
-  on a tablet that holds a live device of the same farm replaces that device.
+  `tablet_devices`. The token buys the tablet budgets of its own, for its name list and
+  for PIN sign-in on it (tab-fu-01), and nothing else: no session, no permission, no PIN
+  bypass. An account that may not enrol (no `team.manage`), or a failed request, still
+  pins the farm, and the tablet says it has no sign-in allowance of its own and asks for
+  the owner or a team manager to set it up again. Re-running setup on a tablet that holds
+  a live device of the same farm replaces that device.
 - **After upgrading to this release**, set each shared tablet up once more so it is
   enrolled: on the tablet, tap "Manager: set this tablet up for another farm" below the
   names, sign in as the owner or a team manager, and choose the same farm again. Until
@@ -542,10 +543,11 @@ than 72 hours require review and are never silently expired. PIN model:
 - The Team page lists the farm's enrolled tablets ("Worker tablets": who set each up and
   when, when it last loaded its names, which one is this device) with Revoke.
   `DELETE /api/team/tablets` revokes all of them (an API call for a lost tablet nobody
-  can tell apart). A revoked tablet loses only its own allowance: workers still sign in
-  on it with their PINs, so for a lost or stolen tablet also reset the PINs used on it
-  (or deactivate those workers). A tablet not used for a year
-  (`GOATFARM_TABLET_DEVICE_TTL_SECONDS`) stops being enrolled; every use renews it.
+  can tell apart). A revoked tablet loses only its own allowances and is back on the
+  anonymous budgets: workers still sign in on it with their PINs, so for a lost or stolen
+  tablet also reset the PINs used on it (or deactivate those workers). A tablet not used
+  for a year (`GOATFARM_TABLET_DEVICE_TTL_SECONDS`) stops being enrolled; every use
+  renews it.
 - PINs are per-membership Argon2 credentials, provisioned/reset by the farm owner only
   (`POST /api/team/workers` with `pin`, `POST /api/team/workers/{id}/reset-pin`).
   A reset is refused (400) for an inactive membership ("Reactivate this membership
@@ -573,8 +575,25 @@ than 72 hours require review and are never silently expired. PIN model:
   400 with its English detail unchanged plus `reason: PIN_LENGTH` and
   `params: {min, max}`, which the page shows in the owner's language.
 - A PIN never bypasses the second factor (TOTP-active accounts get 403) and never admits
-  an owner (owners hold no membership). Login-grade throttling: per (IP, farm,
-  membership) plus a farm-wide spray scope at 10×.
+  an owner (owners hold no membership). Failed PIN sign-ins count against three budgets:
+  10 per 5 minutes per (address, farm, worker); 100 per 5 minutes per (address, farm), so
+  trying many workers from one address does not multiply the first; and 30 per 5 minutes
+  per worker whatever the address, which refuses even the right PIN until the window
+  passes. Each is a hard limit: once one is spent the answer is `429` with `Retry-After`
+  before any PIN is checked, and the wrong PIN that spends a worker's 30th is itself
+  answered `429`. `GOATFARM_WORKER_PIN_RATE_LIMIT_MAX_ATTEMPTS` (10) and
+  `GOATFARM_WORKER_PIN_RATE_LIMIT_WINDOW_SECONDS` (300) set the first budget and the
+  window; the other two are 10× and 3× it. A right PIN clears the worker's count at that
+  address and their per-worker count, never the (address, farm) count. Anyone who has
+  read the roster can spend a worker's 30 from anywhere. An enrolled tablet presenting
+  its device cookie for its own farm is charged budgets of its own, of the same sizes
+  (tab-fu-01), so failures from anywhere else never lock its workers out. Its own
+  failures spend none of the anonymous budgets, and a right PIN on it clears only its
+  own counts for that worker. In practice the tablet stops a worker after 10 wrong PINs
+  in 5 minutes and everyone on it after 100 (its per-worker 30 mirrors the anonymous
+  ceiling but cannot fill first, because a tablet serves one farm). A missing, malformed,
+  doubled, unknown, revoked or expired cookie, or another farm's, takes the anonymous
+  budgets.
 - `GET /api/auth/worker-roster?farm_id=…` is deliberately unauthenticated so the
   tablet's first screen works without a session. Tradeoff: the display names of
   PIN-enabled workers are enumerable per farm id — names only, never emails or roles (a
@@ -587,9 +606,10 @@ than 72 hours require review and are never silently expired. PIN model:
   (`GOATFARM_WORKER_ROSTER_DEVICE_MAX_ATTEMPTS`, 120 per window); the roster records its
   use at most hourly (the Team page's "last used") and renews the cookie then. A missing,
   malformed, revoked or expired cookie, or another farm's, takes the anonymous path. The
-  remaining tradeoff: a tablet that is not enrolled can still be starved by someone
-  spending the farm's anonymous budget; an enrolled one cannot, and either way the tablet
-  falls back to its saved names. The roster is off by default:
+  remaining tradeoff: on a tablet that is not enrolled, someone spending the farm's
+  anonymous budgets can still starve the name list and lock its workers out of PIN
+  sign-in; on an enrolled tablet they cannot. Either way the tablet falls back to its
+  saved names. The roster is off by default:
   `GOATFARM_WORKER_ROSTER_ENABLED=false` makes the endpoint answer 404 before any roster
   row is read, with `code: FEATURE_DISABLED` for every farm id (ui-bug-09). A provisioned
   shared tablet deployment must explicitly opt in with `true`. The tablet sign-in flow

@@ -75,7 +75,12 @@ farm owner or a `team.manage` holder; a tablet PIN session gets 403), which sets
 256-bit token in an httpOnly `SameSite=Strict` cookie (`GOATFARM_TABLET_COOKIE_NAME`,
 `__Host-herdly_tablet` in production; it must differ from the refresh cookie's name).
 Only its SHA-256 is stored, in `tablet_devices` (revision `e7b9d1f3a5c8`). The token
-authorizes nothing but the tablet's own budget on the unauthenticated worker roster: a
+authorizes nothing but budgets of the tablet's own: on the unauthenticated worker roster,
+and for PIN sign-in on that tablet (`POST /api/auth/worker-login`, tab-fu-01), which is
+charged device-keyed budgets of the anonymous ones' sizes, so wrong PINs sent from
+elsewhere never lock its workers out; its budget refusals are counted under the
+`worker-pin-device-account` scope (the throttle summary log and
+`goatfarm_auth_rate_limit_rejections_total`). It unlocks nothing without the PIN, and a
 request carrying it without a bearer is anonymous everywhere else. `GET /api/team/tablets`
 lists the farm's live tablets (`this_device` marks the caller's own) and
 `DELETE /api/team/tablets/{id}` or `DELETE /api/team/tablets` revokes one or all, with the

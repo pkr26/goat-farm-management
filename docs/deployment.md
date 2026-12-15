@@ -770,9 +770,11 @@ would reopen the hole, and the previous API simply finds them revoked.
 
 Revision `e7b9d1f3a5c8` adds `tablet_devices`. A tablet set up from now on is enrolled: it
 keeps its own worker-roster budget, so nobody elsewhere can empty its name list by using
-up the farm's anonymous budget. Tablets pinned before the upgrade are not enrolled (nothing
-is backfilled) and keep today's anonymous path, now with the saved name list as a
-fallback. Enrol each one once: on the tablet, tap "Manager: set this tablet up for another
+up the farm's anonymous budget, and PIN sign-in on it has budgets of its own too
+(tab-fu-01), so nobody elsewhere can lock its workers out with wrong PINs either. Tablets
+pinned before the upgrade are not enrolled (nothing is backfilled) and keep today's
+anonymous path, now with the saved name list as a fallback; on them both can still
+happen. Enrol each one once: on the tablet, tap "Manager: set this tablet up for another
 farm" below the names, sign in as the owner or a team manager, and choose the same farm
 again. The Team page's "Worker tablets" card then lists it. The new knobs
 `GOATFARM_WORKER_ROSTER_DEVICE_MAX_ATTEMPTS` (default `120`) and

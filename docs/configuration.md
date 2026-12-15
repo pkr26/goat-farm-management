@@ -82,9 +82,13 @@ An enrolled shared tablet (security-02) holds a device cookie named by
 `GOATFARM_TABLET_COOKIE_NAME`. Its own worker-roster budget is
 `GOATFARM_WORKER_ROSTER_DEVICE_MAX_ATTEMPTS` calls (120 by default) per
 `GOATFARM_AUTH_RATE_LIMIT_WINDOW_SECONDS`, instead of the anonymous 30 per address and 30
-per farm. A tablet not used for `GOATFARM_TABLET_DEVICE_TTL_SECONDS` (one year by default,
-one day to two years) is no longer enrolled; each use renews it. Both compose files
-forward the budget and the lifetime.
+per farm. PIN sign-in on it is charged budgets of its own of the anonymous ones' sizes
+(tab-fu-01): `GOATFARM_WORKER_PIN_RATE_LIMIT_MAX_ATTEMPTS` failures per worker per
+`GOATFARM_WORKER_PIN_RATE_LIMIT_WINDOW_SECONDS`, and 10× that for the whole tablet, so
+wrong PINs sent from elsewhere never lock its workers out. A tablet not used for
+`GOATFARM_TABLET_DEVICE_TTL_SECONDS` (one year by default, one day to two years) is no
+longer enrolled; each use renews it. Both compose files forward the budget and the
+lifetime.
 
 ## API process and proxy limits
 

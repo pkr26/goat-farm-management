@@ -67,7 +67,8 @@ DEVELOPMENT_IDEMPOTENCY_HMAC_SECRET = "development-only-idempotency-hmac-secret-
 HOST_LABEL_PATTERN = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 COOKIE_NAME_PATTERN = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
 DEVELOPMENT_REFRESH_COOKIE_NAME = "goatfarm_refresh"
-# security-02: the enrolled shared tablet's device cookie (a roster pass only).
+# security-02: the enrolled shared tablet's device cookie (its own roster and, since tab-fu-01,
+# PIN sign-in budgets; no session, no permission).
 DEVELOPMENT_TABLET_COOKIE_NAME = "herdly_tablet"
 PRODUCTION_TABLET_COOKIE_NAME = "__Host-herdly_tablet"
 
@@ -1161,6 +1162,8 @@ class Settings(BaseSettings):
     # the refresh cookie). A live device of the farm skips the roster's
     # anonymous per-IP and per-farm budgets and is charged its own budget of
     # worker_roster_device_max_attempts per auth_rate_limit_window_seconds.
+    # PIN sign-in on it is charged device-keyed budgets of the worker_pin_*
+    # sizes instead of the anonymous ones (tab-fu-01).
     # A device unused for tablet_device_ttl_seconds stops being live; every
     # hourly use renews it and the cookie's Max-Age.
     tablet_cookie_name: str = DEVELOPMENT_TABLET_COOKIE_NAME

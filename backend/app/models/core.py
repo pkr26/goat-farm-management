@@ -501,7 +501,9 @@ class TabletDevice(Base):
     enough for a high-entropy random secret. A live device of the farm skips
     the unauthenticated worker roster's anonymous per-IP and per-farm budgets
     and is charged a budget of its own, so traffic from elsewhere cannot empty
-    the name list on the farm's own tablet. The token is a roster pass and
+    the name list on the farm's own tablet. PIN sign-in on it is charged
+    device-keyed budgets of its own too (tab-fu-01), so wrong PINs from
+    elsewhere cannot lock its workers out. The token buys those budgets and
     nothing else: no session, no permission, no PIN bypass.
 
     A device is live while ``revoked_at`` is NULL and it was used (or
