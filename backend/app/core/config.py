@@ -1082,9 +1082,10 @@ class Settings(BaseSettings):
     s3_secret_access_key: SecretStr | None = None
     # Only keys under this prefix are ever listed or downloaded.
     screening_s3_prefix: str = Field(default="raw", min_length=1, max_length=100)
-    # The poll loop's cadence and per-cycle intake bound. One cycle lists the
-    # prefix and screens at most this many new keys; a large backlog drains
-    # over successive cycles instead of one unbounded batch.
+    # The poll loop's cadence and per-cycle intake bound. One cycle claims at
+    # most this many registered photos; a large backlog drains over successive
+    # cycles instead of one unbounded batch, and a cycle that claimed the full
+    # limit starts the next one after a one-second pause, not the interval.
     screening_poll_interval_seconds: int = Field(default=300, ge=30)
     screening_max_images_per_cycle: int = Field(default=50, ge=1, le=1_000)
     # Raw browser uploads get an eager delete after normalization and a
@@ -1095,11 +1096,14 @@ class Settings(BaseSettings):
     screening_raw_cleanup_interval_seconds: int = Field(default=60, ge=10)
     screening_raw_cleanup_batch_size: int = Field(default=25, ge=1, le=500)
     screening_raw_cleanup_max_batches: int = Field(default=4, ge=1, le=100)
-    # Per-farm daily provider-call budget. The claim path measures spend as the farm's ScreeningRun
-    # rows for the current UTC day (every provider call records exactly one run) and leaves
-    # over-budget farms' photos PENDING until the next day — a stuck provider loop or a runaway
-    # backlog can never produce an unbounded bill. Counted per call, not per photo: a multi-crop
-    # cascade costs its real size.
+    # Per-farm daily provider-call budget: a durable reservation committed before every outbound
+    # provider attempt (transport retries included), counted per farm-local day and reset at the
+    # farm's local midnight, so a stuck provider loop or a runaway backlog can never produce an
+    # unbounded bill. Counted per attempt, not per photo: a multi-crop cascade costs its real size
+    # (about 7 calls for a healthy 5-goat photo with crop detection, so ~57 such photos at 400).
+    # Photos are always stored and sanitized first (screening-01); one with no screening result
+    # yet waits PENDING until the farm's next local midnight, one interrupted mid-cascade keeps
+    # its evidence and resumes through the hourly ERROR retry, neither losing an attempt.
     screening_daily_call_budget_per_farm: int = Field(default=400, ge=1, le=100_000)
     # --- Notifications --------------------------
     # Off by default: without provider credentials the feature stays inert
@@ -1993,11 +1997,11 @@ class ScreeningWorkerSettings(BaseSettings):
     screening_s3_prefix: str = Field(default="raw", min_length=1, max_length=100)
     screening_poll_interval_seconds: int = Field(default=300, ge=30)
     screening_max_images_per_cycle: int = Field(default=50, ge=1, le=1_000)
-    # Per-farm daily provider-call budget. The claim path measures spend as the farm's ScreeningRun
-    # rows for the current UTC day (every provider call records exactly one run) and leaves
-    # over-budget farms' photos PENDING until the next day — a stuck provider loop or a runaway
-    # backlog can never produce an unbounded bill. Counted per call, not per photo: a multi-crop
-    # cascade costs its real size.
+    # Per-farm daily provider-call budget: a durable reservation committed before every outbound
+    # provider attempt (transport retries included), counted per farm-local day and reset at the
+    # farm's local midnight. Photos are always stored and sanitized first (screening-01); one with
+    # no screening result yet waits PENDING until the farm's next local midnight. See the API
+    # Settings field above for the sizing note.
     screening_daily_call_budget_per_farm: int = Field(default=400, ge=1, le=100_000)
     screening_image_max_edge_px: int = Field(default=1_568, ge=256, le=4_096)
     screening_crop_detection_enabled: bool = True

@@ -631,9 +631,10 @@ async def test_worker_error_retry_takeover_duplicate_sweep_and_budget_paths_fit_
     """Every cycle below runs as the worker login holding only its allowlist.
     A path that needed another table (or DELETE) would fail with permission
     denied: provider outage (error run, budget reservation), the abandoned
-    upload and zombie sweeps, the error retry after backoff, the takeover of a
-    stalled owner's content claim, a duplicate upload and a farm over its
-    daily call budget."""
+    upload's storage probe and the zombie sweep, the error retry after
+    backoff, the takeover of a stalled owner's content claim, a duplicate
+    upload and a farm over its daily call budget (its photo is ingested and
+    deferred, screening-01)."""
     from app.services.screening.images import normalize_image
 
     owner = await _owner_with_farm(client, email="ops01-worker-paths@farm.in")
@@ -696,7 +697,9 @@ async def test_worker_error_retry_takeover_duplicate_sweep_and_budget_paths_fit_
                 store,
                 ProviderRotation([CountingProvider(name="fake", fail=True)]),
             )
-        assert (first.claimed, first.errors) == (1, 1), first
+        # screening-01: the abandoned form is claimed and probed (no age-only
+        # sweep); its storage miss is what ends it as 'never arrived'.
+        assert (first.claimed, first.errors) == (2, 1), first
         assert (first.expired_uploads, first.terminated_processing) == (1, 1), first
 
         # As the farm's own API would: age the errored photo past the retry
@@ -756,7 +759,8 @@ async def test_worker_error_retry_takeover_duplicate_sweep_and_budget_paths_fit_
         assert second.errors == 0, second
         assert second.retried_errors == 1, second
 
-        # A farm over its daily call budget: a new photo is parked, not claimed.
+        # A farm over its daily call budget: a new photo is ingested (stored and
+        # sanitised, no provider call) and parked Pending (screening-01).
         late_key = f"raw/{farm_id}/{capture}/BREEDING/late.jpg"
         storage.objects[late_key] = _jpeg_bytes(1500, 1000)
         async with db_module.get_sessionmaker()() as db:
@@ -777,7 +781,7 @@ async def test_worker_error_retry_takeover_duplicate_sweep_and_budget_paths_fit_
             third = await run_screening_cycle(
                 db, capped, store, ProviderRotation([CountingProvider(name="fake")])
             )
-        assert (third.claimed, third.errors) == (0, 0), third
+        assert (third.claimed, third.errors, third.budget_deferred) == (1, 0, 1), third
     finally:
         await engine.dispose()
 
@@ -803,6 +807,8 @@ async def test_worker_error_retry_takeover_duplicate_sweep_and_budget_paths_fit_
     assert "duplicate" in (skipped_twin.error or "")
     assert images[late_key].status == "PENDING"
     assert images[late_key].screening_attempts == 0
+    assert images[late_key].error is None
+    assert images[late_key].normalized_key is not None
 
 
 # ---------------------------------------------------------------------------

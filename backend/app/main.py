@@ -466,6 +466,9 @@ async def _screening_raw_cleanup_loop(
                     get_sessionmaker(),
                     storage,
                     batch_size=batch_size,
+                    # screening-01: while a worker can still ingest an upload,
+                    # its purge waits; with screening off it runs as before.
+                    postpone_awaiting_ingest=settings.screening_enabled,
                 )
                 claimed_total += summary.claimed
                 completed_total += summary.completed

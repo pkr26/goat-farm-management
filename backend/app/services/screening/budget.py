@@ -26,7 +26,17 @@ CUTOVER_HOLD_CALLS = 2_147_483_647
 
 
 class ScreeningBudgetExhausted(Exception):
-    """No outbound request is allowed; this is admission, not a provider failure."""
+    """No outbound request is allowed; this is admission, not a provider failure.
+
+    ``reopens_at`` is the farm's next local midnight after the refused local
+    day (naive UTC), when a fresh daily counter admits calls again. The
+    worker defers an image that has no screening evidence yet until then
+    (screening-01), so a refusal at 23:59:59 local never waits a day longer.
+    """
+
+    def __init__(self, message: str, *, reopens_at: dt.datetime) -> None:
+        super().__init__(message)
+        self.reopens_at = reopens_at
 
 
 async def reserve_provider_attempt(
@@ -90,9 +100,13 @@ async def reserve_provider_attempt(
             charge_db.add(budget)
             await charge_db.flush()
         if budget.reserved_calls == CUTOVER_HOLD_CALLS:
-            raise ScreeningBudgetExhausted("Legacy screening work is held until the next local day")
+            raise ScreeningBudgetExhausted(
+                "Legacy screening work is held until the next local day", reopens_at=day_end
+            )
         if cap > 0 and budget.reserved_calls >= cap:
-            raise ScreeningBudgetExhausted("Daily screening call budget is exhausted")
+            raise ScreeningBudgetExhausted(
+                "Daily screening call budget is exhausted", reopens_at=day_end
+            )
         budget.reserved_calls += 1
         charge_db.add(
             ScreeningCallReservation(

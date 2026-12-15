@@ -37,7 +37,10 @@ async def _image(
     token: bool = False,
     attempts: int = 0,
     next_at: dt.datetime | None = None,
+    ingested: bool = False,
 ) -> ScreeningImage:
+    """``ingested``: the photo's sanitised derivative is already stored (a
+    photo waiting for budget), so the claim's budget window applies to it."""
     image = ScreeningImage(
         farm_id=farm_id,
         s3_bucket="native-retained-photos",
@@ -50,6 +53,10 @@ async def _image(
         upload_content_type="image/jpeg" if token else None,
         screening_attempts=attempts,
         next_attempt_at=next_at,
+        normalized_key=(
+            f"screening/{farm_id}/2026-01-13/v2/images/retained/{name}.jpg" if ingested else None
+        ),
+        sha256=uuid4().hex * 2 if ingested else None,
     )
     db.add(image)
     await db.flush()
@@ -134,7 +141,13 @@ async def test_a_missing_live_upload_refunds_the_claim_and_reprobes_in_five_minu
         image = await _image(db, farm_id, "slow-phone", status="PROCESSING", token=True, attempts=1)
         await db.commit()
         summary = pipeline.CycleSummary()
-        pipeline._note_object_absent(image, summary)
+        pipeline._note_object_absent(
+            image,
+            summary,
+            pipeline._ObjectMiss.NOT_FOUND,
+            probed_at=NOW,
+            abandoned_after=HOUR,
+        )
         await db.commit()
         await db.refresh(image)
         assert image.status == "PENDING" and image.screening_attempts == 0
@@ -143,9 +156,106 @@ async def test_a_missing_live_upload_refunds_the_claim_and_reprobes_in_five_minu
 
 
 @pytest.mark.parametrize(
+    ("age", "miss", "purged", "expected"),
+    [
+        (HOUR, "NOT_FOUND", False, ("PENDING", None, 0)),
+        (HOUR, "VANISHED", False, ("PENDING", None, 0)),
+        (HOUR, "CHANGED", False, ("PENDING", None, 0)),
+        (
+            HOUR + dt.timedelta(microseconds=1),
+            "NOT_FOUND",
+            False,
+            ("SKIPPED", "presigned upload never arrived (URL expired)", 1),
+        ),
+        (
+            HOUR + dt.timedelta(microseconds=1),
+            "NOT_FOUND",
+            True,
+            (
+                "SKIPPED",
+                "photo was removed from storage before it could be screened; upload it again",
+                1,
+            ),
+        ),
+        (
+            HOUR + dt.timedelta(microseconds=1),
+            "VANISHED",
+            False,
+            (
+                "SKIPPED",
+                "photo was removed from storage before it could be screened; upload it again",
+                1,
+            ),
+        ),
+        (
+            HOUR + dt.timedelta(microseconds=1),
+            "CHANGED",
+            False,
+            (
+                "ERROR",
+                "object became unavailable from storage (deleted, changed, or lifecycle-expired)",
+                1,
+            ),
+        ),
+    ],
+    ids=[
+        "live-form-miss",
+        "live-form-vanished",
+        "live-form-changed",
+        "expired-form-miss",
+        "expired-form-purged",
+        "expired-form-vanished",
+        "expired-form-changed",
+    ],
+)
+async def test_an_object_miss_is_terminal_only_after_the_form_horizon(
+    client: httpx.AsyncClient,
+    age: dt.timedelta,
+    miss: str,
+    purged: bool,
+    expected: tuple[str, str | None, int],
+) -> None:
+    """screening-01: storage evidence, gathered strictly after the form's
+    horizon, is the only thing that ends an un-ingested direct upload."""
+    owner = await owner_with_farm(client)
+    farm_id = int(owner["X-Farm-Id"])
+    async with get_sessionmaker()() as db:
+        image = await _image(
+            db, farm_id, "probed", status="PROCESSING", token=True, attempts=1, created=NOW - age
+        )
+        if purged:
+            image.raw_cleanup_after = NOW - dt.timedelta(minutes=2)
+            image.raw_cleanup_completed_at = NOW - dt.timedelta(minutes=1)
+            image.raw_cleanup_attempts = 1
+            image.raw_cleanup_next_attempt_at = None
+        await db.commit()
+        summary = pipeline.CycleSummary()
+        pipeline._note_object_absent(
+            image,
+            summary,
+            pipeline._ObjectMiss[miss],
+            probed_at=NOW,
+            abandoned_after=HOUR,
+        )
+        await db.commit()
+        await db.refresh(image)
+        status, error, attempts = expected
+        assert (image.status, image.error, image.screening_attempts) == (status, error, attempts)
+        if status == "PENDING":
+            assert image.next_attempt_at == NOW + dt.timedelta(minutes=5)
+            assert len(summary.notes) == 1
+        else:
+            assert image.next_attempt_at is None
+        assert summary.expired_uploads == int(error is not None and "never arrived" in error)
+        assert summary.skipped == int(status == "SKIPPED" and "removed" in (error or ""))
+        assert summary.errors == int(status == "ERROR")
+
+
+@pytest.mark.parametrize(
     "case, expected",
     [
         ("pending-horizon", True),
+        ("pending-past-horizon", True),
         ("pending-next-at", True),
         ("processing-equality", False),
         ("flagged-equality", False),
@@ -156,6 +266,7 @@ async def test_a_missing_live_upload_refunds_the_claim_and_reprobes_in_five_minu
     ],
     ids=[
         "pending-grace",
+        "expired-form-still-probed",
         "due-reprobe",
         "live-processing",
         "crop-backoff-equality",
@@ -175,6 +286,12 @@ async def test_native_queue_respects_upload_lease_and_crop_retry_boundaries(
     async with get_sessionmaker()() as db:
         if case == "pending-horizon":
             image = await _image(db, farm_id, case, created=NOW - HOUR, token=True)
+        elif case == "pending-past-horizon":
+            # screening-01: past its form horizon a direct upload is still
+            # claimed, so storage, not age, decides whether it arrived.
+            image = await _image(
+                db, farm_id, case, created=NOW - HOUR - dt.timedelta(microseconds=1), token=True
+            )
         elif case == "pending-next-at":
             image = await _image(db, farm_id, case, created=NOW - STALE, token=True, next_at=NOW)
         elif case == "processing-equality":
@@ -216,54 +333,49 @@ async def test_native_queue_respects_upload_lease_and_crop_retry_boundaries(
             assert await db.scalar(select(func.count()).select_from(ScreeningFinding)) == 1
 
 
-@pytest.mark.parametrize("kind", ["upload", "processing"], ids=["upload-grace", "processing-lease"])
 async def test_maintenance_keeps_rows_exactly_at_their_deadline(
     client: httpx.AsyncClient,
-    kind: str,
 ) -> None:
+    """The zombie sweep leaves a final-attempt PROCESSING row whose lease is
+    exactly at the stale horizon. (screening-01 removed the age-only upload
+    sweep this test also covered: an upload's form horizon is now judged by
+    test_an_object_miss_is_terminal_only_after_the_form_horizon.)"""
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     async with get_sessionmaker()() as db:
-        if kind == "upload":
-            image = await _image(db, farm_id, "expiry-equality", created=NOW - HOUR, token=True)
-            await db.commit()
-            count = await pipeline._expire_abandoned_uploads(db, NOW, HOUR)
-            await db.commit()
-            await db.refresh(image)
-            assert image.status == "PENDING" and image.error is None
-        else:
-            image = await _image(
-                db,
-                farm_id,
-                "processing-equality",
-                status="PROCESSING",
-                updated=NOW - STALE,
-                attempts=5,
-            )
-            await db.commit()
-            count = await pipeline._terminate_budget_exhausted_processing(db, NOW, STALE)
-            await db.commit()
-            await db.refresh(image)
-            assert image.status == "PROCESSING" and image.error is None
+        image = await _image(
+            db,
+            farm_id,
+            "processing-equality",
+            status="PROCESSING",
+            updated=NOW - STALE,
+            attempts=5,
+        )
+        await db.commit()
+        count = await pipeline._terminate_budget_exhausted_processing(db, NOW, STALE)
+        await db.commit()
+        await db.refresh(image)
+        assert image.status == "PROCESSING" and image.error is None
         assert count == 0
 
 
-@pytest.mark.parametrize("kind", ["upload", "processing"], ids=["upload-sweep", "processing-sweep"])
 async def test_maintenance_skips_an_owned_row_lease_and_retires_the_free_peer(
     client: httpx.AsyncClient,
-    kind: str,
 ) -> None:
+    """The zombie sweep skips a row another session holds and retires the
+    free one. (The age-only upload sweep it also covered is gone,
+    screening-01; claims keep their own SKIP LOCKED witness in
+    test_native_claim_skips_a_real_owned_row_and_claims_the_free_photo.)"""
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     async with get_sessionmaker()() as db:
-        status = "PENDING" if kind == "upload" else "PROCESSING"
+        status = "PROCESSING"
         first = await _image(
             db,
             farm_id,
             "owned",
             status=status,
-            token=kind == "upload",
-            attempts=0 if kind == "upload" else 5,
+            attempts=5,
             created=NOW - 2 * HOUR,
             updated=NOW - 2 * HOUR,
         )
@@ -272,8 +384,7 @@ async def test_maintenance_skips_an_owned_row_lease_and_retires_the_free_peer(
             farm_id,
             "free",
             status=status,
-            token=kind == "upload",
-            attempts=0 if kind == "upload" else 5,
+            attempts=5,
             created=NOW - HOUR - dt.timedelta(seconds=1),
             updated=NOW - HOUR - dt.timedelta(seconds=1),
         )
@@ -291,11 +402,7 @@ async def test_maintenance_skips_an_owned_row_lease_and_retires_the_free_peer(
 
         async def sweep() -> int:
             async with get_sessionmaker()() as db:
-                count = await (
-                    pipeline._expire_abandoned_uploads(db, NOW, HOUR)
-                    if kind == "upload"
-                    else pipeline._terminate_budget_exhausted_processing(db, NOW, STALE)
-                )
+                count = await pipeline._terminate_budget_exhausted_processing(db, NOW, STALE)
                 await db.commit()
                 return count
 
@@ -334,9 +441,7 @@ async def test_maintenance_skips_an_owned_row_lease_and_retires_the_free_peer(
         protected = await db.get(ScreeningImage, first_id)
         retired = await db.get(ScreeningImage, second_id)
         assert protected is not None and protected.status == status
-        assert retired is not None and retired.status == (
-            "SKIPPED" if kind == "upload" else "ERROR"
-        )
+        assert retired is not None and retired.status == "ERROR"
 
 
 async def test_native_claim_priority_serves_an_unvisited_farm_before_a_recently_served_farm(

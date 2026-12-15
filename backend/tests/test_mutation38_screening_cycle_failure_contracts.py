@@ -1,12 +1,14 @@
 """Real provider failures keep the operator reason and refund only denied work."""
 
+import datetime as dt
 from typing import cast
+from zoneinfo import ZoneInfo
 
 import httpx
 from sqlalchemy import select
 
 from app.db import get_sessionmaker
-from app.models import ScreeningDailyBudget, ScreeningImage
+from app.models import Farm, ScreeningDailyBudget, ScreeningImage
 from app.services.screening.pipeline import run_screening_cycle
 from app.services.screening.providers import OpenAICompatibleProvider
 from app.services.screening.rotation import ProviderRotation
@@ -57,9 +59,16 @@ async def test_real_transport_denial_refunds_only_the_claim_and_keeps_it_retryab
         budget = (await db.execute(select(ScreeningDailyBudget))).scalar_one()
         assert len(calls) == budget.reserved_calls == 1
         assert result.budget_deferred == 1 and image.screening_attempts == 4
-        assert image.status == "ERROR" and image.error == (
-            "Daily screening call budget reached; unfinished screening waits for the next local day"
-        )
+        # screening-01: the denied retry left no screening evidence (the paid
+        # 503 attempt is in the daily counter, not a run), so the photo waits
+        # as PENDING — not ERROR — until the farm's next local midnight.
+        assert image.status == "PENDING" and image.error is None
+        farm = await db.get(Farm, farm_id)
+        assert farm is not None
+        zone = ZoneInfo(farm.timezone)
+        local_day = budget.local_date
+        reopens = dt.datetime.combine(local_day + dt.timedelta(days=1), dt.time.min, tzinfo=zone)
+        assert image.next_attempt_at == reopens.astimezone(dt.UTC).replace(tzinfo=None)
 
 
 async def test_terminal_provider_error_keeps_its_real_safe_failure_reason(

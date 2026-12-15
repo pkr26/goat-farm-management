@@ -560,9 +560,21 @@ async def test_raw_cleanup_driver_reports_committed_real_pages_and_all_outcome_t
     pages: list[RawCleanupSummary] = []
 
     async def batch(
-        factory: async_sessionmaker[AsyncSession], transport: ScreeningStorage, *, batch_size: int
+        factory: async_sessionmaker[AsyncSession],
+        transport: ScreeningStorage,
+        *,
+        batch_size: int,
+        postpone_awaiting_ingest: bool,
     ) -> RawCleanupSummary:
-        summary = await run_raw_cleanup_batch(factory, transport, batch_size=batch_size)
+        # screening-01: the loop passes whether screening is enabled, so
+        # uploads a worker could still ingest are postponed only then.
+        assert postpone_awaiting_ingest is settings.screening_enabled
+        summary = await run_raw_cleanup_batch(
+            factory,
+            transport,
+            batch_size=batch_size,
+            postpone_awaiting_ingest=postpone_awaiting_ingest,
+        )
         pages.append(summary)
         return summary
 

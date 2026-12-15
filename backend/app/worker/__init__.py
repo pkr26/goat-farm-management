@@ -41,6 +41,16 @@ logger = logging.getLogger("goatfarm.screening-worker")
 # short enough that a genuinely wedged event loop still fails the probe soon.
 _WORKING_HEARTBEAT_MAX_INTERVAL_SECONDS = 60
 
+# A cycle that claimed its full per-cycle limit (screening_max_images_per_cycle)
+# almost certainly left more photos waiting — a morning walkthrough, a worker
+# restart. Run the next cycle after this short pause instead of the whole poll
+# interval (screening-01: waiting 300 s after every 50 photos let a busy
+# morning's uploads age past their forms' horizon unprocessed). The loop stays
+# bounded: every claimed photo either reaches a verdict or backs off (a
+# five-minute re-probe, a budget deferral to the next local day, an hourly
+# error retry), so a full cycle cannot repeat on the same photos.
+BACKLOG_CONTINUE_SECONDS = 1
+
 
 def _publish_heartbeat(
     settings: ScreeningWorkerSettings,
@@ -223,6 +233,7 @@ async def _run_cycles(
 ) -> int:
     consecutive_cycle_failures = 0
     while not stop.is_set():
+        wait_seconds = interval
         try:
             # One session (and its connection) for the WHOLE cycle is intentional: the worker's
             # dedicated 2+2 pool is sized for exactly this single-flight loop, the pipeline commits
@@ -238,11 +249,13 @@ async def _run_cycles(
                 break
             consecutive_cycle_failures = 0
             _publish_heartbeat(settings, "ok")
+            if summary.claimed >= settings.screening_max_images_per_cycle:
+                wait_seconds = min(interval, BACKLOG_CONTINUE_SECONDS)
             if summary.claimed or summary.notes:
                 logger.info(
                     "screening cycle: claimed=%d healthy=%d flagged=%d skipped=%d "
                     "errors=%d retried_errors=%d retried_flagged=%d "
-                    "expired_uploads=%d terminated_processing=%d notes=%s",
+                    "expired_uploads=%d budget_deferred=%d terminated_processing=%d notes=%s",
                     summary.claimed,
                     summary.healthy,
                     summary.flagged,
@@ -251,6 +264,7 @@ async def _run_cycles(
                     summary.retried_errors,
                     summary.retried_flagged,
                     summary.expired_uploads,
+                    summary.budget_deferred,
                     summary.terminated_processing,
                     summary.notes,
                 )
@@ -277,7 +291,7 @@ async def _run_cycles(
                 consecutive_cycle_failures,
                 settings.screening_worker_max_consecutive_cycle_failures,
             )
-        await _wait_for_stop(stop, interval)
+        await _wait_for_stop(stop, wait_seconds)
     return 0
 
 

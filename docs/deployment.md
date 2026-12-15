@@ -927,6 +927,43 @@ The purge of expired records now runs every 10 minutes with up to 20 batches (60
 an hour, was 5,000). Watch `goatfarm_idempotency_purge_backlog` (expired records left
 after the latest purge tick) and `goatfarm_idempotency_throttle_rejections_total`.
 
+### Photo screening keeps every uploaded photo (screening-01)
+
+This matters only where photo screening is switched on (`GOATFARM_SCREENING_ENABLED=true`).
+Until this release, a photo the worker had not stored within 75 minutes of its upload
+form being issued (because the farm's daily AI call budget was spent, or the worker was
+behind) was marked Skipped "presigned upload never arrived (URL expired)", and its bytes
+were deleted from storage, so those goats were never screened. The worker now stores and
+sanitizes every uploaded photo first, whatever the budget, and a photo with no screening
+result yet when the budget runs out waits as Pending until the farm's next local
+midnight ([Capture policy and call budget](screening.md#capture-policy-and-call-budget)).
+There is no database migration and the API contract is unchanged.
+
+1. Run the read-only `backend/scripts/report_screening_never_arrived.sql` (its header
+   says how) and go through it with the owner. Every pen it lists for a recent date may
+   hold goats that were never screened: photograph those pens again. The lost photos
+   cannot be recovered from the database; if the bucket keeps a replica, their raw keys
+   may be restorable by hand.
+2. If the bucket has a lifecycle rule on the raw prefix (`GOATFARM_SCREENING_S3_PREFIX`,
+   `raw/` by default), make it longer than the longest worker outage you expect. The
+   post-expiry cleanup now waits for the worker to store each photo, so a lifecycle rule
+   that runs first deletes photos before they are screened.
+3. A farm that reaches its budget most days should raise
+   `GOATFARM_SCREENING_DAILY_CALL_BUDGET_PER_FARM` (sizing in the section linked above)
+   and restart the worker, or its waiting photos build up to the 250 in-flight limit.
+
+After the upgrade a photo held back by the budget shows Pending (it showed Error
+before); one interrupted part-way still shows Error "Daily screening call budget
+reached; unfinished screening waits for the next local day" and resumes as before.
+Uploading the same photo again while it waits does not lose it: the new copy shows
+Skipped "duplicate: identical bytes are waiting to be screened for this farm", and the
+first copy is screened once the farm's budget reopens at its next local midnight. A
+photo whose earlier copy ended Skipped without any result (for example "object bytes
+changed after normalized content was claimed") is now screened when it is uploaded
+again; before, every later upload of it was refused as "already screened". The worker's
+cycle log line now carries `budget_deferred=`, and each photo that ends unscreened logs
+`code=UPLOAD_NEVER_ARRIVED` or `code=PHOTO_REMOVED_BEFORE_SCREENING` with its image id.
+
 ## Proxy trust
 
 Run exactly one API process (see [Configuration](configuration.md)) behind a

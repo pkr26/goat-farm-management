@@ -11,18 +11,29 @@ The API pre-registers every accepted object; raw-prefix listing is never an
 intake authority, so a bucket writer cannot invent a tenant image row. Stale
 PROCESSING rows (a crashed worker), ERROR rows whose last attempt is at least
 an hour old, and FLAGGED rows with an errored crop are (re)claimed so transient
-failures self-heal without hiding a valid flag. PENDING direct-POST rows whose
-presigned form expired long ago are swept to SKIPPED — an abandoned walkthrough
-must not occupy the cycle budget forever. Tokenless historical rows remain
-eligible to drain. Claims are committed durably with
-``FOR UPDATE SKIP LOCKED``, so even two workers sharing the database never
+failures self-heal without hiding a valid flag. Claims are committed durably
+with ``FOR UPDATE SKIP LOCKED``, so even two workers sharing the database never
 process the same photo twice.
+
+Every upload is ingested before anything can cut it off (screening-01,
+be-screening-pipeline-1): a photo with no stored derivative yet is claimed
+whatever its farm's daily AI budget, because ingest (check, normalise, store
+the sanitised derivative, delete the raw upload) calls no provider. The first
+provider call still needs durable admission; when the farm's budget is spent
+before any screening evidence exists, the photo waits as PENDING until the
+farm's next local midnight. A direct upload is never declared 'never arrived'
+by age: it stays claimable at any age, ranked after the farm's fresh work once
+its presigned form has expired, and only a storage miss observed after that
+horizon ends it (``_note_object_absent``). An identical copy of a photo that
+is stored and waiting is skipped as waiting, and the stored copy keeps the
+farm's content claim (``_duplicate_reason``).
 """
 
 from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import enum
 import hashlib
 import hmac
 import logging
@@ -31,7 +42,7 @@ from dataclasses import dataclass, field
 from typing import Any, NamedTuple, cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import Select, exists, func, literal, or_, select, true, union, update
+from sqlalchemy import Select, case, exists, func, literal, or_, select, true, union, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -74,6 +85,8 @@ from .images import (
     crop_image,
     normalize_image,
 )
+from .ingest import MAX_SCREENING_ATTEMPTS as MAX_SCREENING_ATTEMPTS
+from .ingest import awaiting_ingest
 from .providers import BudgetedProvider, ProviderError, VisionProvider
 from .providers import gate as run_gate
 from .raw_cleanup import RAW_UPLOAD_CLEANUP_SLACK
@@ -158,12 +171,9 @@ DEFAULT_STALE_PROCESSING_AFTER_SECONDS = 30 * 60
 # claimable on every cycle, starving the budget of fresh photos.
 ERROR_RETRY_AFTER = dt.timedelta(hours=1)
 
-# Every claim consumes one attempt from this budget.  Rows that exhaust it
-# are never re-claimed, so a deterministic failure (degenerate crop box,
-# unservable provider contract, an object deleted by a bucket lifecycle
-# rule) terminates instead of retrying hourly forever — each retry re-
-# downloads up to the byte cap and re-bills gate/specialist calls.
-MAX_SCREENING_ATTEMPTS = 5
+# MAX_SCREENING_ATTEMPTS (imported above from .ingest, which the raw-cleanup
+# saga shares) bounds the claims: every claim consumes one attempt, and a row
+# that has used them all is never claimed again.
 
 # A per-farm cap on fair-claim candidates. A deep queue in one tenant can
 # contribute no more than this many rows and therefore cannot exclude another
@@ -175,10 +185,11 @@ _CLAIM_CANDIDATE_WINDOW = 2_000
 # replicas make the same decision without stored random state.
 HEALTHY_CONTROL_SAMPLE_DENOMINATOR = 10
 
-# Slack on top of the presign expiry before an un-PUT upload row is
-# terminalized: clock skew between the API host (row created_at) and the
-# database, plus a slow final S3 write, must not expire a live upload.
-PENDING_SWEEP_SLACK = RAW_UPLOAD_CLEANUP_SLACK
+# Slack on top of the presign expiry before a missing upload can be judged
+# 'never arrived': clock skew between the API host (row created_at) and the
+# database, plus a slow final S3 write, must not end a live upload. The raw
+# cleanup saga uses the same margin for its post-expiry purge.
+PENDING_FORM_SLACK = RAW_UPLOAD_CLEANUP_SLACK
 
 # Downloads are sized by HEAD before any byte is transferred: an object
 # larger than this is terminally SKIPPED (a misdirected video, a hostile
@@ -191,19 +202,22 @@ PENDING_SWEEP_SLACK = RAW_UPLOAD_CLEANUP_SLACK
 MAX_DOWNLOAD_BYTES = MAX_SCREENING_UPLOAD_BYTES + POST_MULTIPART_OVERHEAD_BYTES
 
 # A PENDING pre-registration with no object should not be HEADed every
-# polling interval forever.  It becomes eligible again shortly, while the
-# expiry sweep remains the terminal outcome after the form can no longer PUT.
+# polling interval forever.  It becomes eligible again shortly; once its form
+# horizon has passed, the next storage miss is its terminal outcome.
 PENDING_OBJECT_RETRY_AFTER = dt.timedelta(minutes=5)
 
 
 def pending_upload_abandoned_after(settings: ScreeningRuntimeSettings) -> dt.timedelta:
-    """How long a PENDING row may wait for its bytes.
+    """How long after registration a direct upload's form can still write.
 
-    A presigned POST form can only ever write bytes while it is alive; once
-    it has expired (plus slack) the row is permanently unfulfillable and is
-    swept to SKIPPED so it cannot occupy the cycle budget forever.
+    A presigned POST form can only ever write bytes while it is alive. Once
+    it has expired (plus slack), a storage probe that finds no object is
+    evidence that the upload never arrived, and ends the row as SKIPPED
+    (``_note_object_absent``). Age alone ends nothing: a photo that did
+    arrive is screened however late the worker reaches it (screening-01).
+    The claim also ranks such rows after the farm's fresh work.
     """
-    return dt.timedelta(seconds=settings.screening_presign_expiry_seconds) + PENDING_SWEEP_SLACK
+    return dt.timedelta(seconds=settings.screening_presign_expiry_seconds) + PENDING_FORM_SLACK
 
 
 # Historical raw-key parser retained for migration/diagnostic tooling.  The
@@ -290,6 +304,9 @@ class CycleSummary:
     # Re-claimed FLAGGED rows retrying an errored crop (same backoff, but a
     # distinct signal: visible flags exist and must not be lost).
     retried_flagged: int = 0
+    # Direct uploads ended as 'never arrived': a storage probe made after
+    # their form's horizon found no object (``_note_object_absent``). Counted
+    # here, not in ``skipped``.
     expired_uploads: int = 0
     # PROCESSING rows swept to terminal ERROR because their attempt budget
     # was consumed before processing was interrupted (see
@@ -298,60 +315,51 @@ class CycleSummary:
     notes: list[str] = field(default_factory=list)
 
 
-# One bounded expiry batch per *cycle*: a huge abandoned backlog must not
-# delay fresh animal screening while a worker drains it in a single DB
-# transaction.
-_EXPIRED_UPLOAD_BATCH_SIZE = 500
+# One bounded maintenance batch per *cycle*: a huge backlog of interrupted
+# final attempts must not delay fresh animal screening while a worker drains
+# it in a single DB transaction.
+_MAINTENANCE_BATCH_SIZE = 500
+
+# The verdicts an un-ingested direct upload can reach when its object cannot
+# be read. Tenant-facing like every image error, so free of keys and detail.
+UPLOAD_NEVER_ARRIVED = "presigned upload never arrived (URL expired)"
+PHOTO_REMOVED_BEFORE_SCREENING = (
+    "photo was removed from storage before it could be screened; upload it again"
+)
+OBJECT_UNAVAILABLE = (
+    "object became unavailable from storage (deleted, changed, or lifecycle-expired)"
+)
+
+# The statuses that prove a photo's bytes were screened. SKIPPED never does:
+# it ends a photo that was not screened (a duplicate of a copy that was, is
+# being or will be screened; a superseded copy; an upload that never arrived
+# or was removed; rejected bytes).
+SCREENING_RESULT_STATUSES = (
+    ScreeningImageStatus.HEALTHY.value,
+    ScreeningImageStatus.UNASSESSABLE.value,
+    ScreeningImageStatus.FLAGGED.value,
+)
+
+# What a copy of a farm's already-claimed photo bytes is told when it is not
+# screened itself. Each names what the canonical copy (the owner of the farm's
+# content claim, see ``_duplicate_reason``) is doing. Tenant-facing like every
+# image error, so fixed text with no key, id or provider detail.
+DUPLICATE_ALREADY_SCREENED = "duplicate: identical bytes already screened for this farm"
+DUPLICATE_BEING_SCREENED = "duplicate: identical bytes are currently being screened for this farm"
+DUPLICATE_WAITING = "duplicate: identical bytes are waiting to be screened for this farm"
+SUPERSEDED_BY_REUPLOAD = "superseded by a newer upload of identical bytes"
+BYTES_CHANGED_AFTER_CLAIM = "object bytes changed after normalized content was claimed"
 
 
-async def _expire_abandoned_uploads(
-    db: AsyncSession, now: dt.datetime, abandoned_after: dt.timedelta
-) -> int:
-    """Terminalize direct-POST PENDING rows whose presigned URL expired long ago.
+class _ObjectMiss(enum.Enum):
+    """What storage showed when a claimed photo's object could not be read."""
 
-    Without this, every abandoned walkthrough (URL minted, phone never
-    uploaded) permanently occupies a slot in the per-cycle budget — old
-    rows sort first, so once they reach ``max_images_per_cycle`` no new
-    key is ever claimed again. SKIPPED rows are terminal: the bytes can
-    no longer arrive, because the URL that could write them is dead. Tokenless
-    rows were created before that intake flow existed: they may already have
-    objects to drain, so they are deliberately excluded.
-
-    At most one bounded ``FOR UPDATE SKIP LOCKED`` batch is retired per
-    worker cycle.  Candidates are materialized and locked before the UPDATE
-    so PostgreSQL cannot re-evaluate a LIMIT mid-statement, concurrent
-    workers' locked rows are skipped instead of blocked on, and a hostile
-    backlog cannot turn this maintenance step into an unbounded transaction.
-    The caller's claim commit publishes the sweep.
-    """
-    candidates = (
-        select(ScreeningImage.id)
-        .where(
-            ScreeningImage.status == ScreeningImageStatus.PENDING.value,
-            ScreeningImage.upload_token.is_not(None),
-            ScreeningImage.created_at < now - abandoned_after,
-            ScreeningImage.retention_tombstoned_at.is_(None),
-        )
-        .order_by(ScreeningImage.created_at, ScreeningImage.id)
-        .limit(_EXPIRED_UPLOAD_BATCH_SIZE)
-        .with_for_update(skip_locked=True)
-    )
-    candidate_ids = list((await db.execute(candidates)).scalars())
-    if not candidate_ids:
-        return 0
-    result = cast(
-        CursorResult[Any],
-        await db.execute(
-            update(ScreeningImage)
-            .where(ScreeningImage.id.in_(candidate_ids))
-            .values(
-                status=ScreeningImageStatus.SKIPPED.value,
-                error="presigned upload never arrived (URL expired)",
-                next_attempt_at=None,
-            )
-        ),
-    )
-    return int(result.rowcount or 0)
+    # HEAD found no such key.
+    NOT_FOUND = "not_found"
+    # HEAD found it, then the snapshot GET found no such key.
+    VANISHED = "vanished"
+    # HEAD found it, then it changed before the snapshot GET.
+    CHANGED = "changed"
 
 
 async def _terminate_budget_exhausted_processing(
@@ -367,9 +375,14 @@ async def _terminate_budget_exhausted_processing(
     wrapped in that same budget predicate, so without this sweep such a row
     would stay PROCESSING forever: invisible to the retry queue, to the
     review UI, and to operators.  Once it is *also* stale (no lease touch
-    for ``stale_after``), no live worker owns it, so terminalize it here
-    with the same bounded FOR UPDATE SKIP LOCKED batch pattern as the
-    abandoned-upload sweep.
+    for ``stale_after``), no live worker owns it, so terminalize it here.
+
+    At most one bounded ``FOR UPDATE SKIP LOCKED`` batch is retired per
+    worker cycle.  Candidates are materialized and locked before the UPDATE
+    so PostgreSQL cannot re-evaluate a LIMIT mid-statement, concurrent
+    workers' locked rows are skipped instead of blocked on, and a large
+    backlog cannot turn this maintenance step into an unbounded transaction.
+    The caller's claim commit publishes the sweep.
     """
     candidates = (
         select(ScreeningImage.id)
@@ -380,7 +393,7 @@ async def _terminate_budget_exhausted_processing(
             ScreeningImage.retention_tombstoned_at.is_(None),
         )
         .order_by(ScreeningImage.updated_at, ScreeningImage.id)
-        .limit(_EXPIRED_UPLOAD_BATCH_SIZE)
+        .limit(_MAINTENANCE_BATCH_SIZE)
         .with_for_update(skip_locked=True)
     )
     candidate_ids = list((await db.execute(candidates)).scalars())
@@ -438,11 +451,20 @@ async def _claim_retry_rows(
 
     PENDING rows are how the presigned-upload flow pre-registers photos:
     the API inserts the row when it mints the form, the phone POSTs the
-    bytes, and the next cycle claims the row (skipping it quietly if the
-    object has not landed yet). PENDING rows older than the presign
-    expiry are left for ``_expire_abandoned_uploads`` instead. Tokenless
-    historical rows have no expiring form, so they remain eligible to drain
-    even after that horizon.
+    bytes, and the next cycle claims the row (re-probing it in five minutes
+    if the object has not landed yet). A row stays claimable at any age:
+    once its form has expired (``abandoned_after`` past registration) it is
+    either an abandoned walkthrough slot or a real upload the worker had
+    not reached, and only a storage probe can tell them apart
+    (``_note_object_absent``). Such rows rank after the farm's other work,
+    so probing old forms never displaces fresh intake, and each probe ends
+    its row or ingests it, so they drain within bounded cycles.
+
+    ``daily_call_budget_per_farm`` holds back a farm over its daily budget,
+    but only rows whose upload is already stored and sanitised: a row still
+    awaiting ingest (``ingest.awaiting_ingest``) is claimed whatever the
+    spend, since ingest calls no provider. The first provider call still
+    needs its own durable admission (``budget.reserve_provider_attempt``).
 
     The claim is a durable commit (rows go to PROCESSING inside this
     transaction): two workers running side by side cannot claim the same
@@ -520,18 +542,19 @@ async def _claim_retry_rows(
 
     eligible = (
         (ScreeningImage.screening_attempts < MAX_SCREENING_ATTEMPTS)
-        & budget_ok
+        # An over-budget farm's raw uploads are still ingested now: left raw
+        # they used to wait unclaimed until the presign horizon, then were
+        # swept as 'never arrived' while the raw cleanup purged their bytes
+        # (screening-01). The raw cleanup postpones exactly these rows.
+        & (budget_ok | awaiting_ingest())
         # A committed retention manifest is a logical tombstone. Never
         # reclaim that image and create fresh derivatives after its exact-key
         # deletion plan has become durable.
         & ScreeningImage.retention_tombstoned_at.is_(None)
         & (
             (
+                # Any age, tokened or not: storage decides 'never arrived'.
                 (ScreeningImage.status == ScreeningImageStatus.PENDING.value)
-                & or_(
-                    ScreeningImage.upload_token.is_(None),
-                    ScreeningImage.created_at >= pending_horizon,
-                )
                 & or_(
                     ScreeningImage.next_attempt_at.is_(None),
                     ScreeningImage.next_attempt_at <= now,
@@ -602,14 +625,29 @@ async def _claim_retry_rows(
         .limit(min(limit, _CLAIM_CANDIDATE_WINDOW))
         .subquery("screening_candidate_farms")
     )
+    # A direct upload whose presigned form has expired (plus slack) is most
+    # often an abandoned walkthrough slot that one HEAD will end, sometimes a
+    # real upload the worker had not reached. Inside its farm it ranks after
+    # every other eligible row, so those probes never displace fresh intake;
+    # across farms the rank-first merge below keeps each farm's fair share.
+    form_expired = case(
+        (
+            (ScreeningImage.status == ScreeningImageStatus.PENDING.value)
+            & ScreeningImage.upload_token.is_not(None)
+            & (ScreeningImage.created_at < pending_horizon),
+            1,
+        ),
+        else_=0,
+    )
     per_farm_candidates = (
         select(
             ScreeningImage.id.label("image_id"),
             ScreeningImage.farm_id.label("farm_id"),
             ScreeningImage.created_at.label("created_at"),
+            form_expired.label("form_expired"),
         )
         .where(ScreeningImage.farm_id == candidate_farms.c.farm_id, eligible)
-        .order_by(ScreeningImage.created_at, ScreeningImage.id)
+        .order_by(form_expired, ScreeningImage.created_at, ScreeningImage.id)
         .limit(min(limit, _CLAIM_CANDIDATE_WINDOW))
         .correlate(candidate_farms)
         .lateral("screening_per_farm_candidates")
@@ -619,6 +657,7 @@ async def _claim_retry_rows(
             per_farm_candidates.c.image_id,
             per_farm_candidates.c.farm_id,
             per_farm_candidates.c.created_at,
+            per_farm_candidates.c.form_expired,
             candidate_farms.c.farm_oldest,
         )
         .select_from(candidate_farms)
@@ -633,6 +672,7 @@ async def _claim_retry_rows(
         .over(
             partition_by=bounded_candidates.c.farm_id,
             order_by=(
+                bounded_candidates.c.form_expired.asc(),
                 bounded_candidates.c.created_at.asc(),
                 bounded_candidates.c.image_id.asc(),
             ),
@@ -665,6 +705,38 @@ async def _claim_retry_rows(
     return rows, error_retries, flagged_retries
 
 
+async def _has_screening_runs(db: AsyncSession, farm_id: int, image_id: int) -> bool:
+    """Whether any provider run of this image is in the database.
+
+    Index-backed (``ix_screening_runs_image_created``). It does not flush:
+    see ``_screening_evidence_written`` for a check of this attempt's own runs.
+    """
+    return bool(
+        await db.scalar(
+            select(
+                exists().where(
+                    ScreeningRun.farm_id == farm_id,
+                    ScreeningRun.image_id == image_id,
+                )
+            )
+        )
+    )
+
+
+async def _screening_evidence_written(db: AsyncSession, farm_id: int, image_id: int) -> bool:
+    """Whether any provider run of this image is recorded, this attempt's too.
+
+    Runs are the one screening-evidence rule: findings, crops and the coverage
+    pass all hang off them, and every provider call writes one, failures
+    included. The budget deferral asks it about this attempt, so the runs this
+    attempt added are flushed first (worker sessions never autoflush); the
+    duplicate classifier asks it about another copy's committed runs
+    (``_duplicate_reason``).
+    """
+    await db.flush()
+    return await _has_screening_runs(db, farm_id, image_id)
+
+
 async def run_screening_cycle(
     db: AsyncSession,
     settings: ScreeningRuntimeSettings,
@@ -682,15 +754,10 @@ async def run_screening_cycle(
             DEFAULT_STALE_PROCESSING_AFTER_SECONDS,
         )
     )
-    # Expire abandoned uploads BEFORE claiming (same transaction): without
-    # the sweep, stale PENDING rows would monopolize the claim below.
-    expired = await _expire_abandoned_uploads(db, utcnow(), abandoned_after)
-    if expired:
-        summary.expired_uploads = expired
-        summary.notes.append(
-            f"{expired} abandoned PENDING uploads expired to SKIPPED "
-            f"(presigned URL older than {abandoned_after})"
-        )
+    # No age-only sweep of expired upload forms (screening-01): it marked real
+    # uploads the worker had not reached as 'never arrived' while the raw
+    # cleanup deleted their bytes. Expired forms are claimed after fresh work
+    # and their storage probe decides (_note_object_absent).
     # Budget-exhausted PROCESSING rows can never be reclaimed (the claim
     # predicate refuses rows at the budget); sweep them to terminal ERROR
     # before claiming so they cannot linger as invisible zombies.
@@ -808,17 +875,45 @@ async def run_screening_cycle(
                 summary,
                 business_today,
             )
-        except ScreeningBudgetExhausted:
-            # No external request started. Preserve already written evidence,
-            # defer the unfinished image, and do not burn its failure budget.
+        except ScreeningBudgetExhausted as refused:
+            # Admission refused the next provider request, so it never
+            # started. Preserve already written evidence, defer the
+            # unfinished image, and do not burn its failure budget.
             budget_deferred = True
-            image.status = ScreeningImageStatus.ERROR.value
-            image.error = (
-                "Daily screening call budget reached; "
-                "unfinished screening waits for the next local day"
-            )
+            try:
+                evidence_written = await _screening_evidence_written(
+                    db, image_farm_ids[image_id], image_id
+                )
+            except Exception as exc:
+                # Like a failed commit below: the row stays PROCESSING under
+                # this cycle's lease and the stale-claim reclaim retries it.
+                await db.rollback()
+                logger.error(
+                    "screening budget deferral failed image_id=%s "
+                    "code=DATABASE_DEFERRAL_FAILED exception_type=%s",
+                    image_id,
+                    type(exc).__name__,
+                )
+                continue
             image.screening_attempts = max(0, attempts - 1)
             summary.budget_deferred += 1
+            if evidence_written:
+                # Runs (and maybe findings or in-flight crops) already exist:
+                # keep the photo out of the fresh queue and resume it from
+                # that evidence by the hourly ERROR retry once budget allows.
+                image.status = ScreeningImageStatus.ERROR.value
+                image.error = (
+                    "Daily screening call budget reached; "
+                    "unfinished screening waits for the next local day"
+                )
+            else:
+                # screening-01: the photo is stored and sanitised but not yet
+                # screened at all. Nothing failed, so it waits as PENDING —
+                # resuming from its derivative — until the farm's budget
+                # reopens at its next local midnight.
+                image.status = ScreeningImageStatus.PENDING.value
+                image.error = None
+                image.next_attempt_at = refused.reopens_at
         except Exception as exc:
             # Log from the snapshot id: a failed database operation may
             # have expired this instance, so reading image.id here could
@@ -1420,26 +1515,91 @@ async def _content_claim_owner(db: AsyncSession, farm_id: int, sha256: str) -> i
     ).scalar_one_or_none()
 
 
+async def _duplicate_reason(db: AsyncSession, owner: ScreeningImage | None) -> str | None:
+    """What a newer copy of ``owner``'s bytes is told, or ``None`` when that
+    copy takes the farm's content claim over.
+
+    ``owner`` is the claim's current owner, read under the caller's row lock
+    (``None`` once it is gone). The claim, with this owner's own evidence, is
+    the only authority on which copy of the bytes is screened; no row's status
+    alone decides it (screening-01 repair):
+
+    * Gone, or fenced by retention: logically absent. The newer copy takes
+      over, and the fenced row is never rewritten.
+    * HEALTHY, UNASSESSABLE or FLAGGED: the bytes were screened
+      (``DUPLICATE_ALREADY_SCREENED``).
+    * PROCESSING: a worker is screening them now
+      (``DUPLICATE_BEING_SCREENED``).
+    * PENDING or ERROR with attempts left, and either of (``DUPLICATE_WAITING``):
+
+      - PENDING with its derivative stored. Only the budget deferral produces
+        that: the photo is stored and sanitised and waits for its farm's next
+        local midnight.
+      - Any screening run. That is paid provider work, and possibly crops and
+        a finding awaiting the vet (a budget stop part-way, a provider error),
+        which a takeover would orphan and bill again. Every provider call
+        writes a run, failures included.
+
+    * Anything else will never screen these bytes, so the newer copy takes
+      over:
+
+      - failed before any provider call (raw delete, derivative HEAD/GET or
+        integrity check, an unexpected database error): it produced nothing,
+        and a farmer re-photographing stuck bytes is screened (2026-09-18
+        audit L-4);
+      - SKIPPED: it never screened its bytes (only the pipeline writes
+        SKIPPED, and never after a result);
+      - out of attempts: it will never be claimed again.
+
+    The runs read happens under the caller's owner row lock; worker sessions
+    never autoflush, so it does not flush the newer copy's pending state.
+    """
+    if owner is None or owner.retention_tombstoned_at is not None:
+        return None
+    if owner.status in SCREENING_RESULT_STATUSES:
+        return DUPLICATE_ALREADY_SCREENED
+    if owner.status == ScreeningImageStatus.PROCESSING.value:
+        return DUPLICATE_BEING_SCREENED
+    if (
+        owner.status in (ScreeningImageStatus.PENDING.value, ScreeningImageStatus.ERROR.value)
+        and owner.screening_attempts < MAX_SCREENING_ATTEMPTS
+        and (
+            (
+                owner.status == ScreeningImageStatus.PENDING.value
+                and owner.normalized_key is not None
+            )
+            or await _has_screening_runs(db, owner.farm_id, owner.id)
+        )
+    ):
+        return DUPLICATE_WAITING
+    return None
+
+
 async def _resolve_content_claim_conflict(
     db: AsyncSession, image: ScreeningImage, sha256: str, owner_id: int
 ) -> str | None:
     """Decide a duplicate-upload conflict against the claim's current owner.
 
     Returns ``None`` when ``image`` takes over the screening duty, or the
-    operator-visible skip reason when it must not screen these bytes.
+    operator-visible skip reason when it must not screen these bytes. The
+    owner's own evidence decides (``_duplicate_reason``):
 
-    * Owner already produced a result (HEALTHY/FLAGGED/SKIPPED): classic
-      duplicate — the new upload is skipped, exactly as before.
-    * Owner is PROCESSING right now: a worker is mid-cascade on these very
-      bytes; skipping the new upload is truthful ("being screened") and
-      avoids duplicate findings and a double bill.
-    * Owner is PENDING or ERROR: it holds the digest but has produced
-      nothing.  A farmer re-photographing because the first upload is stuck
-      must not be permanently rejected with a claim that screening happened.
-      The bytes are in hand *here*, so the claim moves to this image and the
-      stalled owner is terminally SKIPPED as superseded.  (An ERROR owner
-      cannot have findings: any flagged crop would have kept its aggregate
-      status FLAGGED, which is the first branch.)
+    * Already screened: the owner holds a result. The new upload is skipped,
+      and nothing is billed twice.
+    * Being screened: the owner is PROCESSING, mid-cascade on these very
+      bytes. Skipping avoids duplicate findings and a double bill.
+    * Waiting to be screened: the owner is stored and waiting for its farm's
+      budget, or holds screening runs (part-way through, or retrying after a
+      provider error), with attempts left. It keeps its claim, its place and
+      any finding awaiting the vet, and resumes at its farm's next local
+      midnight (PENDING) or through the hourly ERROR retry (screening-01
+      repair).
+    * Takeover: the owner is gone or fenced, SKIPPED, out of attempts, or
+      failed before any provider call. A farmer re-photographing because the
+      first upload is stuck must not be permanently rejected with a claim that
+      screening happened (2026-09-18 audit L-4). The bytes are in hand *here*,
+      so the claim moves to this image; a live, unfenced owner that was not
+      already SKIPPED is terminally SKIPPED as superseded.
     """
     owner = (
         await db.execute(
@@ -1455,17 +1615,9 @@ async def _resolve_content_claim_conflict(
             .execution_options(populate_existing=True)
         )
     ).scalar_one_or_none()
-    owner_status = owner.status if owner is not None else None
-    owner_is_live = owner is not None and owner.retention_tombstoned_at is None
-    if owner_is_live and owner_status in (
-        ScreeningImageStatus.HEALTHY.value,
-        ScreeningImageStatus.UNASSESSABLE.value,
-        ScreeningImageStatus.FLAGGED.value,
-        ScreeningImageStatus.SKIPPED.value,
-    ):
-        return "duplicate: identical bytes already screened for this farm"
-    if owner_is_live and owner_status == ScreeningImageStatus.PROCESSING.value:
-        return "duplicate: identical bytes are currently being screened for this farm"
+    reason = await _duplicate_reason(db, owner)
+    if reason is not None:
+        return reason
 
     claim = (
         await db.execute(
@@ -1478,9 +1630,9 @@ async def _resolve_content_claim_conflict(
         )
     ).scalar_one_or_none()
     if claim is None or claim.image_id != owner_id:
-        # Raced with another takeover or a cascade delete; the caller's
-        # duplicate pre-check and the unique constraints still bound this —
-        # re-read the winner rather than guessing.
+        # Raced with another takeover or a cascade delete; the unique
+        # constraints still bound this, so re-read the winner rather than
+        # guessing.
         winner = await _content_claim_owner(db, image.farm_id, sha256)
         if winner == image.id:
             return None
@@ -1488,11 +1640,22 @@ async def _resolve_content_claim_conflict(
             winner = await _reserve_normalized_content(db, image, sha256)
             if winner == image.id:
                 return None
-        return "duplicate: identical bytes already screened for this farm"
+            if winner is None:
+                # This image already owns another digest's claim, which never
+                # rebinds (``_reserve_normalized_content``).
+                return BYTES_CHANGED_AFTER_CLAIM
+        # Only the pipeline creates or moves a claim (retention only deletes
+        # them), and only inside the new owner's own screening attempt: the
+        # winner took it while this conflict raced, so it is being screened.
+        return DUPLICATE_BEING_SCREENED
     claim.image_id = image.id
-    if owner_is_live and owner is not None:
+    if (
+        owner is not None
+        and owner.retention_tombstoned_at is None
+        and owner.status != ScreeningImageStatus.SKIPPED.value
+    ):
         owner.status = ScreeningImageStatus.SKIPPED.value
-        owner.error = "superseded by a newer upload of identical bytes"
+        owner.error = SUPERSEDED_BY_REUPLOAD
         owner.next_attempt_at = None
     await db.flush()
     return None
@@ -1593,10 +1756,19 @@ async def _reserve_normalized_content(
     return image.id
 
 
-def _note_object_absent(image: ScreeningImage, summary: CycleSummary) -> None:
+def _note_object_absent(
+    image: ScreeningImage,
+    summary: CycleSummary,
+    miss: _ObjectMiss,
+    *,
+    probed_at: dt.datetime,
+    abandoned_after: dt.timedelta,
+) -> None:
     """Record an absent/changed object without lying about the cause.
 
-    Three cases must not collapse into one:
+    ``probed_at`` is when this attempt started asking storage (just before
+    its HEAD); ``abandoned_after`` is the form horizon
+    (``pending_upload_abandoned_after``). The cases must not collapse:
 
     * The row has already been normalized once (``sha256`` set — including a
       reclaimed FLAGGED photo), or has no presigned form that could still
@@ -1605,24 +1777,55 @@ def _note_object_absent(image: ScreeningImage, summary: CycleSummary) -> None:
       ERROR with a truthful message.  The claim's attempt is kept, so the
       budget eventually terminates a permanently missing object instead of
       polling forever — and a FLAGGED row is never silently demoted back to
-      PENDING (or later swept with a false "upload never arrived").
-    * A tokened row whose form is still alive may simply be waiting for a
-      slow phone: stay PENDING with the bounded re-probe backoff and refund
-      the attempt — waiting for bytes is not a failed screening.  The
-      expiry sweep remains that row's terminal outcome.
+      PENDING (or later ended with a false "upload never arrived").
+    * A tokened row whose form is still alive (registered at or after
+      ``probed_at - abandoned_after``) may simply be waiting for a slow
+      phone: stay PENDING with the bounded re-probe backoff and refund the
+      attempt — waiting for bytes is not a failed screening.
+    * Past that horizon the form can no longer write, so this probe is the
+      evidence (screening-01; there is no age-only sweep any more). No object
+      on a row whose raw cleanup never ran: the upload never arrived. An
+      object that was there and is gone (deleted between HEAD and GET, or
+      already purged by a raw cleanup that ran before this release): the
+      photo was removed before it could be screened, and the farm is told to
+      upload it again. Both are terminal SKIPPED verdicts. An object that
+      changed after the form expired can only be an out-of-band write: a
+      storage error that keeps its attempt, so it ends after the attempt
+      budget instead of being re-probed forever or declared absent.
     """
     if image.sha256 is not None or image.upload_token is None:
         image.status = ScreeningImageStatus.ERROR.value
-        image.error = (
-            "object became unavailable from storage (deleted, changed, or lifecycle-expired)"
-        )
+        image.error = OBJECT_UNAVAILABLE
         summary.errors += 1
         return
-    image.screening_attempts = max(0, image.screening_attempts - 1)
-    image.status = ScreeningImageStatus.PENDING.value
-    image.error = None
-    image.next_attempt_at = utcnow() + PENDING_OBJECT_RETRY_AFTER
-    summary.notes.append(f"image {image.id} object not uploaded yet")
+    if image.created_at >= probed_at - abandoned_after:
+        image.screening_attempts = max(0, image.screening_attempts - 1)
+        image.status = ScreeningImageStatus.PENDING.value
+        image.error = None
+        image.next_attempt_at = probed_at + PENDING_OBJECT_RETRY_AFTER
+        summary.notes.append(f"image {image.id} object not uploaded yet")
+        return
+    if miss is _ObjectMiss.CHANGED:
+        image.status = ScreeningImageStatus.ERROR.value
+        image.error = OBJECT_UNAVAILABLE
+        summary.errors += 1
+        return
+    image.status = ScreeningImageStatus.SKIPPED.value
+    image.next_attempt_at = None
+    if miss is _ObjectMiss.VANISHED or image.raw_cleanup_completed_at is not None:
+        image.error = PHOTO_REMOVED_BEFORE_SCREENING
+        summary.skipped += 1
+        code = "PHOTO_REMOVED_BEFORE_SCREENING"
+    else:
+        image.error = UPLOAD_NEVER_ARRIVED
+        summary.expired_uploads += 1
+        code = "UPLOAD_NEVER_ARRIVED"
+    logger.info(
+        "screening upload ended unscreened image_id=%s farm_id=%s code=%s",
+        image.id,
+        image.farm_id,
+        code,
+    )
 
 
 async def _touch_processing_lease(db: AsyncSession, image: ScreeningImage) -> None:
@@ -1675,6 +1878,10 @@ async def _process_image(
         summary.errors += 1
         return
 
+    # Storage evidence is judged against the form horizon as of this probe:
+    # a miss can only prove 'never arrived' if it was observed after it.
+    probed_at = utcnow()
+    abandoned_after = pending_upload_abandoned_after(settings)
     try:
         object_info = await asyncio.to_thread(storage.object_info, source_key)
     except ScreeningStorageError as exc:
@@ -1691,7 +1898,13 @@ async def _process_image(
         # A presigned-upload row whose bytes have not landed yet (phone still
         # on a slow link, or an abandoned URL), or an object that vanished
         # after a prior attempt — see _note_object_absent for the split.
-        _note_object_absent(image, summary)
+        _note_object_absent(
+            image,
+            summary,
+            _ObjectMiss.NOT_FOUND,
+            probed_at=probed_at,
+            abandoned_after=abandoned_after,
+        )
         return
     if object_info.size > MAX_DOWNLOAD_BYTES:
         # Terminally SKIPPED, never ERROR: the bytes are a fact about the
@@ -1754,13 +1967,25 @@ async def _process_image(
     except ScreeningObjectMissingError:
         # The object disappeared after HEAD.  Same policy split as a HEAD
         # miss: keep waiting only while a live form could still deliver.
-        _note_object_absent(image, summary)
+        _note_object_absent(
+            image,
+            summary,
+            _ObjectMiss.VANISHED,
+            probed_at=probed_at,
+            abandoned_after=abandoned_after,
+        )
         return
     except ScreeningObjectChangedError:
         # ETag/Version conditional GET prevented a malicious or merely slow
         # uploader from swapping bytes after validation.  Re-HEAD a stable
         # snapshot later rather than ever decoding unverified content.
-        _note_object_absent(image, summary)
+        _note_object_absent(
+            image,
+            summary,
+            _ObjectMiss.CHANGED,
+            probed_at=probed_at,
+            abandoned_after=abandoned_after,
+        )
         return
     except ScreeningObjectTooLargeError:
         image.status = ScreeningImageStatus.SKIPPED.value
@@ -1824,11 +2049,16 @@ async def _process_image(
     # closes the retry-to-retry gap as well.
     if image.sha256 is not None and image.sha256 != normalized.sha256:
         image.status = ScreeningImageStatus.SKIPPED.value
-        image.error = "object bytes changed after normalized content was claimed"
+        image.error = BYTES_CHANGED_AFTER_CLAIM
         summary.skipped += 1
         return
 
-    # Identical bytes re-uploaded under a new key are not re-billed.
+    # Identical bytes re-uploaded under a new key are not re-billed. Only a
+    # twin holding a screening result proves these bytes were screened. A
+    # SKIPPED twin never does: it handed its duty to the farm's claim owner,
+    # and counting it made that owner skip itself on retry or resume
+    # (screening-01 repair). The content claim below decides every other
+    # duplicate; this count remains the dedupe for legacy rows with no claim.
     duplicate = (
         await db.execute(
             select(func.count())
@@ -1838,20 +2068,13 @@ async def _process_image(
                 ScreeningImage.sha256 == normalized.sha256,
                 ScreeningImage.id != image.id,
                 ScreeningImage.retention_tombstoned_at.is_(None),
-                ScreeningImage.status.in_(
-                    [
-                        ScreeningImageStatus.HEALTHY.value,
-                        ScreeningImageStatus.UNASSESSABLE.value,
-                        ScreeningImageStatus.FLAGGED.value,
-                        ScreeningImageStatus.SKIPPED.value,
-                    ]
-                ),
+                ScreeningImage.status.in_(SCREENING_RESULT_STATUSES),
             )
         )
     ).scalar_one()
     if duplicate:
         image.status = ScreeningImageStatus.SKIPPED.value
-        image.error = "duplicate: identical bytes already screened for this farm"
+        image.error = DUPLICATE_ALREADY_SCREENED
         image.sha256 = normalized.sha256
         summary.skipped += 1
         return
@@ -1859,7 +2082,7 @@ async def _process_image(
     claim_owner = await _reserve_normalized_content(db, image, normalized.sha256)
     if claim_owner is None:
         image.status = ScreeningImageStatus.SKIPPED.value
-        image.error = "object bytes changed after normalized content was claimed"
+        image.error = BYTES_CHANGED_AFTER_CLAIM
         summary.skipped += 1
         return
     if claim_owner != image.id:
@@ -1869,7 +2092,10 @@ async def _process_image(
         if skip_reason is not None:
             image.status = ScreeningImageStatus.SKIPPED.value
             image.error = skip_reason
-            image.sha256 = normalized.sha256
+            # Like the direct bytes-changed skip above, a copy that already
+            # owns another digest's claim keeps no digest marker for these.
+            if skip_reason != BYTES_CHANGED_AFTER_CLAIM:
+                image.sha256 = normalized.sha256
             summary.skipped += 1
             return
 

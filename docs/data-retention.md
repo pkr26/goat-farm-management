@@ -144,8 +144,13 @@ pass.
 
 The API process uses the verified permanent-delete primitive for retention and
 post-presign-expiry raw cleanup; the screening worker uses it for immediate raw cleanup
-after a derivative is durable. If those processes have separate roles, both roles need
-these permissions:
+after a derivative is durable. While screening is enabled, the post-presign-expiry
+cleanup waits for any upload the worker has not yet stored and sanitized (screening-01),
+so a raw photo can outlive its form's expiry for as long as the worker is behind or
+down; this evidence retention sweep is the ceiling. A bucket lifecycle rule on the raw
+prefix must outlast the longest worker outage you expect, or it deletes photos before
+they are screened (see [Photo screening](screening.md#registration-and-processing)). If
+those processes have separate roles, both roles need these permissions:
 
 - On the bucket ARN: `s3:GetBucketVersioning`; plus `s3:ListBucketVersions` and
   `s3:ListBucket` constrained with `s3:prefix` to both the configured raw namespace

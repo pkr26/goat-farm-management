@@ -9,6 +9,7 @@ the rest of the suite.
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import base64
 import datetime as dt
@@ -19,6 +20,7 @@ import logging
 import struct
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, cast
 from zoneinfo import ZoneInfo
 
@@ -27,7 +29,7 @@ import pytest
 from botocore.exceptions import ClientError
 from PIL import Image
 from pydantic import SecretStr
-from sqlalchemy import select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import (
@@ -43,11 +45,18 @@ from app.models import (
     ScreeningBatch,
     ScreeningContentClaim,
     ScreeningCrop,
+    ScreeningDailyBudget,
     ScreeningFinding,
     ScreeningImage,
+    ScreeningRetentionDeletion,
     ScreeningRun,
 )
 from app.schemas.screening import MAX_SCREENING_UPLOAD_BYTES, ScreeningFindingReviewIn
+from app.services.screening.budget import (
+    CUTOVER_HOLD_CALLS,
+    ScreeningBudgetExhausted,
+    reserve_provider_attempt,
+)
 from app.services.screening.detect import (
     DetectionBox,
     DetectionParseError,
@@ -67,10 +76,13 @@ from app.services.screening.pipeline import (
     ERROR_RETRY_AFTER,
     MAX_DOWNLOAD_BYTES,
     MAX_SCREENING_ATTEMPTS,
+    PENDING_OBJECT_RETRY_AFTER,
+    CycleSummary,
     _add_finding,
     cropped_derivative_key,
     normalized_derivative_key,
     parse_raw_key,
+    pending_upload_abandoned_after,
     run_screening_cycle,
 )
 from app.services.screening.providers import (
@@ -84,6 +96,7 @@ from app.services.screening.providers import (
 from app.services.screening.providers import (
     gate as run_gate,
 )
+from app.services.screening.raw_cleanup import raw_cleanup_deadline, run_raw_cleanup_batch
 from app.services.screening.rotation import GateExhaustedError, ProviderRotation
 from app.services.screening.s3 import (
     _S3_CONNECT_TIMEOUT_SECONDS,
@@ -110,6 +123,7 @@ from app.services.screening.specialists import (
 from app.utils import today, utcnow
 
 from .conftest import owner_with_farm, provisioned_worker_login
+from .test_screening_never_arrived_report import _report
 from .type_helpers import Headers
 
 # Owner-provisioned worker accounts (see _role_worker_headers) share this
@@ -1429,6 +1443,102 @@ async def _register_fake_objects(
             )
         )
     await db.commit()
+
+
+def _next_local_midnight(instant: dt.datetime, timezone_name: str = "Asia/Kolkata") -> dt.datetime:
+    """The farm-local midnight after ``instant`` (naive UTC in and out)."""
+    zone = ZoneInfo(timezone_name)
+    local_day = instant.replace(tzinfo=dt.UTC).astimezone(zone).date()
+    midnight = dt.datetime.combine(local_day + dt.timedelta(days=1), dt.time.min, tzinfo=zone)
+    return midnight.astimezone(dt.UTC).replace(tzinfo=None)
+
+
+def _tokened_upload_row(
+    farm_id: int,
+    storage: FakeStorage,
+    name: str,
+    *,
+    created_at: dt.datetime,
+    raw: bytes | None,
+    token: str,
+    cleanup_due: dt.datetime | None = None,
+) -> ScreeningImage:
+    """A direct-POST registration exactly as request_upload writes it.
+
+    ``raw`` is what the phone delivered under the form's policy (token
+    metadata and declared type); ``None`` means the bytes never arrived. The
+    cleanup obligation falls due at issue + expiry + one hour, as the API
+    sets it, unless the test names another instant.
+    """
+    captured = created_at.date()
+    key = f"raw/{farm_id}/{captured.isoformat()}/BREEDING/{name}.jpg"
+    if raw is not None:
+        storage.objects[key] = raw
+    storage.content_types[key] = "image/jpeg"
+    storage.metadata[key] = {"screening-token": token}
+    due = cleanup_due or raw_cleanup_deadline(
+        created_at, _cycle_settings().screening_presign_expiry_seconds
+    )
+    return ScreeningImage(
+        farm_id=farm_id,
+        bucket="BREEDING",
+        s3_bucket=storage.bucket,
+        s3_key=key,
+        upload_content_type="image/jpeg",
+        upload_token=token,
+        captured_date=captured,
+        status="PENDING",
+        created_at=created_at,
+        updated_at=created_at,
+        raw_cleanup_after=due,
+        raw_cleanup_next_attempt_at=due,
+    )
+
+
+@dataclass
+class ProbeRecordingStorage(FakeStorage):
+    """FakeStorage that records every HEAD probe the worker makes."""
+
+    head_probes: list[str] = field(default_factory=list)
+
+    def object_info(self, key: str) -> ScreeningObjectInfo | None:
+        self.head_probes.append(key)
+        return super().object_info(key)
+
+
+async def _seed_ingested_pending_photo(
+    db: AsyncSession, farm_id: int, storage: FakeStorage, key: str, raw: bytes
+) -> ScreeningImage:
+    """A photo already stored and sanitised that waits for its farm's budget.
+
+    screening-01 ingests every upload whatever the farm's daily AI budget,
+    so the claim's budget window only ever holds back photos like this one:
+    the derivative is durable, the raw upload is gone and the row is Pending.
+    """
+    parsed = parse_raw_key(key, "raw")
+    assert parsed is not None
+    image = ScreeningImage(
+        farm_id=farm_id,
+        bucket=parsed.bucket,
+        s3_bucket=storage.bucket,
+        s3_key=key,
+        captured_date=parsed.captured_date,
+        status="PENDING",
+    )
+    db.add(image)
+    await db.flush()
+    normalized = normalize_image(raw, _cycle_settings().screening_image_max_edge_px)
+    derivative = normalized_derivative_key(
+        farm_id, parsed.captured_date, image.id, normalized.sha256
+    )
+    storage.upload(derivative, normalized.data, "image/jpeg")
+    image.normalized_key = derivative
+    image.sha256 = normalized.sha256
+    image.width = normalized.width
+    image.height = normalized.height
+    image.byte_size = normalized.byte_size
+    await db.commit()
+    return image
 
 
 async def test_full_cycle_screens_flags_and_dedupes(client: httpx.AsyncClient) -> None:
@@ -2888,11 +2998,12 @@ async def test_direct_upload_intake_limits_reclaim_stale_batches_and_preflight_s
 async def test_daily_call_budget_per_farm_parks_over_budget_photos(
     client: httpx.AsyncClient,
 ) -> None:
-    """ITEM 6 (2026-09-21 playbook): once a farm's provider calls for its
-    local day plus the worst-case reservation for one more image reach the
-    configured budget, its photos stay PENDING — never claimed, never billed
-    — and drain again next day. Spend is measured in ScreeningRun rows, so
-    every call (gate, crop cascade, errors) counts."""
+    """ITEM 6 (2026-09-21 playbook), as screening-01 left it: the budget is a
+    durable reservation made before every outbound provider attempt
+    (transport retries included), counted per farm-local day. Once a farm has
+    reserved its cap, a new photo is still claimed, stored and sanitised —
+    ingest calls no provider — but nothing is billed: it waits as PENDING,
+    with no attempt spent and no error, until the farm's next local midnight."""
     headers = await owner_with_farm(client, email="budget-cap@farm.in")
     farm_id = int(headers["X-Farm-Id"])
     storage = FakeStorage()
@@ -2905,9 +3016,9 @@ async def test_daily_call_budget_per_farm_parks_over_budget_photos(
 
     provider = CountingProvider(name="budget")
     settings = _cycle_settings(max_images_per_cycle=10)
-    # Crop detection off → each claimed image reserves gate + one call per
-    # specialist kind + cross-check = 7 calls; the budget must exceed that
-    # reservation for the first cycle to claim at all.
+    # Crop detection off: the flagged landscape photo costs a gate and a skin
+    # specialist call, the healthy portrait one gate call, which is exactly
+    # the cap of three.
     settings.screening_daily_call_budget_per_farm = 3
     async with get_sessionmaker()() as db:
         await _register_fake_objects(db, farm_id, storage)
@@ -2915,13 +3026,11 @@ async def test_daily_call_budget_per_farm_parks_over_budget_photos(
     assert first.claimed == 2  # both claimed while the farm was under budget
     async with get_sessionmaker()() as db:
         runs = list((await db.execute(select(ScreeningRun))).scalars())
-    # Two landscape/portrait photos → at least one run each; spent (>= 2)
-    # plus the 7-call reservation overshoots the budget of 8.
     assert len(runs) == provider.calls == 3
 
-    # Next cycle: the farm is over budget, so a freshly registered photo is
-    # not even claimed — no new runs, no new provider spend — and its row
-    # stays PENDING for the next day's budget to drain.
+    # Next cycle: the farm has reserved its whole budget. A freshly registered
+    # photo is ingested (no provider call) and then parked — no new runs, no
+    # new provider spend — as PENDING for the next local day.
     third_key = f"raw/{farm_id}/{dt.date.today().isoformat()}/three.jpg"
     storage.objects[third_key] = _jpeg_bytes(1500, 1000)
     async with get_sessionmaker()() as db:
@@ -2936,18 +3045,25 @@ async def test_daily_call_budget_per_farm_parks_over_budget_photos(
             )
         )
         await db.commit()
+        before = utcnow()
         second = await run_screening_cycle(db, settings, storage, ProviderRotation([provider]))
+        after = utcnow()
         runs_after = list((await db.execute(select(ScreeningRun))).scalars())
         parked = (
             await db.execute(select(ScreeningImage).where(ScreeningImage.s3_key == third_key))
         ).scalar_one()
-    assert second.claimed == 0
+    assert (second.claimed, second.budget_deferred, second.errors) == (1, 1, 0)
     assert len(runs_after) == len(runs)
-    # The unprocessed row is genuinely untouched: still PENDING, no attempt
-    # spent, nothing recorded as broken.
+    assert provider.calls == 3
+    # Stored and sanitised already, so the next day screens the derivative.
+    assert parked.normalized_key is not None and parked.normalized_key in storage.objects
+    assert third_key not in storage.objects
+    # Waiting, not broken: PENDING, no attempt spent, no error, and due at
+    # the farm's (Asia/Kolkata) next midnight.
     assert parked.status == "PENDING"
     assert parked.screening_attempts == 0
     assert parked.error is None
+    assert parked.next_attempt_at in {_next_local_midnight(before), _next_local_midnight(after)}
 
 
 async def _budget_ledger_runs(
@@ -2989,13 +3105,15 @@ async def test_daily_call_budget_window_is_the_farm_local_day(
 
     For an Asia/Kolkata farm (+05:30), calls made at 00:30 local land on the
     previous UTC date — they must still count against today's budget. Calls
-    from 23:30 local yesterday count against neither day."""
+    from 23:30 local yesterday count against neither day.
+
+    screening-01: the claim's budget window holds back only photos already
+    stored and sanitised (a raw upload is always ingested first, whatever the
+    spend), so the photo here is one waiting with its derivative."""
     headers = await owner_with_farm(client, email="budget-tz@farm.in")
     farm_id = int(headers["X-Farm-Id"])
     storage = FakeStorage()
-    storage.objects[f"raw/{farm_id}/{dt.date.today().isoformat()}/window.jpg"] = _jpeg_bytes(
-        2000, 1000
-    )
+    window_key = f"raw/{farm_id}/{dt.date.today().isoformat()}/window.jpg"
 
     kolkata = ZoneInfo("Asia/Kolkata")
     local_midnight = dt.datetime.combine(
@@ -3008,11 +3126,13 @@ async def test_daily_call_budget_window_is_the_farm_local_day(
         return local_when.astimezone(dt.UTC).replace(tzinfo=None)
 
     settings = _cycle_settings(max_images_per_cycle=10)
-    # Crop detection off → 7-call reservation; farm-local spend of 4 plus
-    # the reservation overshoots 10.
+    # Runs filed before the durable daily counter count as two transport
+    # attempts each: four farm-local runs are eight, which meets a cap of 8.
     settings.screening_daily_call_budget_per_farm = 8
     async with get_sessionmaker()() as db:
-        await _register_fake_objects(db, farm_id, storage)
+        await _seed_ingested_pending_photo(
+            db, farm_id, storage, window_key, _jpeg_bytes(2000, 1000)
+        )
         await _budget_ledger_runs(
             db,
             farm_id,
@@ -3030,7 +3150,7 @@ async def test_daily_call_budget_window_is_the_farm_local_day(
     assert summary.claimed == 0
 
     # Raise the budget so the farm fits iff yesterday's ten runs really are
-    # excluded: local spend 4 + reservation 7 <= 18, but 14 + 7 > 18.
+    # excluded: 2 × 4 = 8 < 18, but 2 × 14 = 28 would not be.
     settings.screening_daily_call_budget_per_farm = 18
     async with get_sessionmaker()() as db:
         reopened = await run_screening_cycle(
@@ -3042,20 +3162,25 @@ async def test_daily_call_budget_window_is_the_farm_local_day(
 async def test_daily_call_budget_reservation_parks_a_farm_near_the_cap(
     client: httpx.AsyncClient,
 ) -> None:
-    """The budget is charged per provider call, not per claimed image: a farm
-    whose settled spend is still UNDER the cap is parked when that spend plus
-    the worst-case reservation for one more claimed image would overshoot."""
+    """The budget is charged per provider attempt, not per claimed image: a
+    farm whose four settled runs are still UNDER the cap of 8 is parked,
+    because each legacy run conservatively counts as two transport attempts.
+
+    screening-01: the claim's budget window holds back only photos already
+    stored and sanitised, so the photo here is one waiting with its
+    derivative."""
     headers = await owner_with_farm(client, email="budget-reserve@farm.in")
     farm_id = int(headers["X-Farm-Id"])
     storage = FakeStorage()
     pending_key = f"raw/{farm_id}/{dt.date.today().isoformat()}/near-cap.jpg"
-    storage.objects[pending_key] = _jpeg_bytes(2000, 1000)
 
     settings = _cycle_settings(max_images_per_cycle=10)
-    # Crop detection off → one image can cost 7 calls; 4 settled + 7 > 10.
+    # Four settled runs count as eight attempts, which meets a cap of 8.
     settings.screening_daily_call_budget_per_farm = 8
     async with get_sessionmaker()() as db:
-        await _register_fake_objects(db, farm_id, storage)
+        await _seed_ingested_pending_photo(
+            db, farm_id, storage, pending_key, _jpeg_bytes(2000, 1000)
+        )
         await _budget_ledger_runs(db, farm_id, storage, [utcnow()] * 4)
         parked = await run_screening_cycle(
             db, settings, storage, ProviderRotation([CountingProvider(name="reserve")])
@@ -3063,7 +3188,7 @@ async def test_daily_call_budget_reservation_parks_a_farm_near_the_cap(
         row = (
             await db.execute(select(ScreeningImage).where(ScreeningImage.s3_key == pending_key))
         ).scalar_one()
-    # Raw spend (4) is under the cap (10), yet the reservation parks the farm.
+    # Raw spend (4) is under the cap (8), yet the conservative count parks the farm.
     assert parked.claimed == 0
     assert row.status == "PENDING"
     assert row.screening_attempts == 0
@@ -3075,6 +3200,176 @@ async def test_daily_call_budget_reservation_parks_a_farm_near_the_cap(
             db, settings, storage, ProviderRotation([CountingProvider(name="reserve-2")])
         )
     assert claimed.claimed == 1
+    assert claimed.healthy + claimed.flagged == 1
+
+
+async def test_over_budget_upload_is_ingested_then_waits_pending_for_next_local_day(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """screening-01 (be-screening-pipeline-1): a photo uploaded after the
+    farm's daily AI budget ran out (an afternoon photo of a sick goat after
+    the morning walkthrough) is stored and sanitised at once — derivative
+    written, EXIF-bearing raw upload deleted, upload token cleared — with no
+    provider call. It then waits as Pending, with no attempt spent, until the
+    farm's next local midnight, when it is screened from that derivative.
+
+    Before the fix it sat unclaimed until the 75-minute sweep labelled it
+    'presigned upload never arrived' and raw cleanup purged its bytes."""
+    import app.services.screening.pipeline as screening_pipeline
+
+    headers = await owner_with_farm(client, email="over-budget-ingest@farm.in")
+    farm_id = int(headers["X-Farm-Id"])
+    start = utcnow()
+    monkeypatch.setattr(screening_pipeline, "utcnow", lambda: start)
+    local_day = start.replace(tzinfo=dt.UTC).astimezone(ZoneInfo("Asia/Kolkata")).date()
+    reopens = _next_local_midnight(start)
+    settings = _cycle_settings()
+    settings.screening_daily_call_budget_per_farm = 5
+    storage = FakeStorage()
+    provider = CountingProvider(name="over-budget")
+    async with get_sessionmaker()() as db:
+        # The morning walkthrough already reserved today's whole budget.
+        db.add(ScreeningDailyBudget(farm_id=farm_id, local_date=local_day, reserved_calls=5))
+        image = _tokened_upload_row(
+            farm_id,
+            storage,
+            "afternoon-sick-goat",
+            created_at=start - dt.timedelta(minutes=10),
+            raw=_jpeg_bytes(1000, 2000),
+            token="o" * 43,
+            cleanup_due=start - dt.timedelta(minutes=1),
+        )
+        db.add(image)
+        await db.commit()
+        image_id, raw_key = image.id, image.s3_key
+        first = await run_screening_cycle(db, settings, storage, ProviderRotation([provider]))
+
+    assert (first.claimed, first.budget_deferred) == (1, 1)
+    assert (first.healthy, first.flagged, first.errors, first.skipped) == (0, 0, 0, 0)
+    assert first.expired_uploads == 0
+    assert provider.calls == 0
+    async with get_sessionmaker()() as db:
+        waiting = await db.get(ScreeningImage, image_id)
+        runs = list((await db.execute(select(ScreeningRun))).scalars())
+    assert waiting is not None and runs == []
+    derivative = waiting.normalized_key
+    assert derivative is not None and derivative in storage.objects
+    assert raw_key not in storage.objects and raw_key in storage.deleted_permanently
+    assert waiting.upload_token is None and waiting.upload_content_type is None
+    assert waiting.status == "PENDING" and waiting.error is None
+    assert waiting.next_attempt_at == reopens
+    assert waiting.screening_attempts == 0
+
+    # Hours later on the same local day it is still waiting, unbilled.
+    later = min(start + dt.timedelta(hours=2), reopens - dt.timedelta(microseconds=1))
+    monkeypatch.setattr(screening_pipeline, "utcnow", lambda: later)
+    async with get_sessionmaker()() as db:
+        idle = await run_screening_cycle(db, settings, storage, ProviderRotation([provider]))
+    assert idle.claimed == 0 and provider.calls == 0
+
+    # The API's raw cleanup completes its purge of the raw key only: the
+    # derivative the photo will be screened from is untouched.
+    cleaned = await run_raw_cleanup_batch(get_sessionmaker(), storage, batch_size=5, now=later)
+    assert (cleaned.claimed, cleaned.completed, cleaned.failed) == (1, 1, 0)
+    assert derivative in storage.objects
+
+    # The farm's next local day: the photo is screened.
+    monkeypatch.setattr(screening_pipeline, "utcnow", lambda: reopens)
+    async with get_sessionmaker()() as db:
+        resumed = await run_screening_cycle(db, settings, storage, ProviderRotation([provider]))
+        screened = await db.get(ScreeningImage, image_id)
+    assert (resumed.claimed, resumed.healthy, resumed.budget_deferred) == (1, 1, 0)
+    assert provider.calls == 1
+    assert screened is not None and screened.status == "HEALTHY" and screened.error is None
+    assert screened.normalized_key == derivative
+    assert screened.screening_attempts == 1
+
+
+@pytest.mark.parametrize(
+    ("reserved", "cap"),
+    [(3, 3), (CUTOVER_HOLD_CALLS, 0)],
+    ids=["cap-reached", "migration-cutover-hold"],
+)
+async def test_budget_refusal_says_when_the_farms_budget_reopens(
+    client: httpx.AsyncClient, reserved: int, cap: int
+) -> None:
+    """The refusal carries the end of the farm-local day it refused, so a
+    deferred photo waits exactly until the budget resets, never a day longer
+    when the refusal and the deferral straddle midnight."""
+    headers = await owner_with_farm(client, email="budget-reopens@farm.in")
+    farm_id = int(headers["X-Farm-Id"])
+    # 23:59:59.999999 IST: the refused day ends one microsecond later.
+    last_instant = dt.datetime(2026, 4, 14, 18, 29, 59, 999_999)
+    async with get_sessionmaker()() as db:
+        db.add(
+            ScreeningDailyBudget(
+                farm_id=farm_id, local_date=dt.date(2026, 4, 14), reserved_calls=reserved
+            )
+        )
+        await db.commit()
+        with pytest.raises(ScreeningBudgetExhausted) as refused:
+            await reserve_provider_attempt(
+                db,
+                farm_id=farm_id,
+                timezone_name="Asia/Kolkata",
+                provider="reopen-check",
+                cap=cap,
+                now=last_instant,
+            )
+    assert refused.value.reopens_at == dt.datetime(2026, 4, 14, 18, 30)
+    assert _next_local_midnight(last_instant) == refused.value.reopens_at
+
+
+async def test_a_failed_budget_deferral_keeps_the_photo_and_the_rest_of_the_cycle(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """If the evidence check behind a budget deferral fails, that photo stays
+    PROCESSING under its lease (the stale-claim reclaim retries it, as after
+    a failed commit) and the cycle goes on to defer the next photo normally.
+    Nothing is written on a guess."""
+    import app.services.screening.pipeline as screening_pipeline
+
+    headers = await owner_with_farm(client, email="deferral-check-fails@farm.in")
+    farm_id = int(headers["X-Farm-Id"])
+    capture_day = today()
+    storage = FakeStorage()
+    keys = [f"raw/{farm_id}/{capture_day.isoformat()}/BREEDING/defer-{i}.jpg" for i in range(2)]
+    storage.objects[keys[0]] = _jpeg_bytes(500, 1000)
+    storage.objects[keys[1]] = _jpeg_bytes(500, 1010)
+    settings = _cycle_settings()
+    settings.screening_daily_call_budget_per_farm = 2
+    real_check = screening_pipeline._screening_evidence_written
+    checked: list[int] = []
+
+    async def failing_first(db: AsyncSession, farm: int, image_id: int) -> bool:
+        checked.append(image_id)
+        if len(checked) == 1:
+            raise RuntimeError("database connection reset during the deferral check")
+        return await real_check(db, farm, image_id)
+
+    monkeypatch.setattr(screening_pipeline, "_screening_evidence_written", failing_first)
+    async with get_sessionmaker()() as db:
+        farm = await db.get(Farm, farm_id)
+        assert farm is not None
+        local_day = today(farm.timezone)
+        db.add(ScreeningDailyBudget(farm_id=farm_id, local_date=local_day, reserved_calls=2))
+        await db.commit()
+        await _register_fake_objects(db, farm_id, storage, keys=keys)
+        summary = await run_screening_cycle(
+            db, settings, storage, ProviderRotation([CountingProvider(name="never-called")])
+        )
+        rows = {
+            image.s3_key: image
+            for image in (await db.execute(select(ScreeningImage))).scalars().all()
+        }
+
+    assert summary.claimed == 2 and summary.budget_deferred == 1 and summary.errors == 0
+    first, second = (rows[keys[0]], rows[keys[1]])
+    assert [first.id, second.id] == checked
+    assert first.status == "PROCESSING" and first.error is None
+    assert first.screening_attempts == 1
+    assert second.status == "PENDING" and second.error is None
+    assert second.next_attempt_at is not None and second.screening_attempts == 0
 
 
 async def test_tenant_facing_errors_carry_reason_codes_not_raw_text(
@@ -3575,18 +3870,23 @@ async def test_changed_object_is_requeued_without_decoding(client: httpx.AsyncCl
 # --------------------------------------------------------------------------
 
 
-async def test_abandoned_pending_uploads_expire_and_free_the_budget(
+async def test_abandoned_uploads_are_probed_after_fresh_intake_then_skipped(
     client: httpx.AsyncClient,
 ) -> None:
     """The starvation bug this pins: PENDING rows whose presigned URL died
     long ago used to be re-claimed every cycle, oldest first — once they
-    reached the per-cycle budget, no new key was ever screened again."""
+    reached the per-cycle budget, no new key was ever screened again.
+
+    screening-01: an expired form is no longer swept by age (that destroyed
+    real backlogged uploads). It is claimed after the farm's fresh intake,
+    its storage is probed once, and a miss ends it as 'never arrived', so the
+    abandoned slots drain within bounded cycles and never come back."""
     headers = await owner_with_farm(client, email="abandoned@farm.in")
     farm_id = int(headers["X-Farm-Id"])
     today = dt.date.today().isoformat()
 
-    # 12 abandoned rows (budget is 10 in _cycle_settings), aged far past
-    # the presign expiry + slack horizon.
+    # 12 abandoned rows (10 photos a cycle in _cycle_settings), aged far
+    # past the presign expiry + slack horizon, with no object in storage.
     aged = utcnow() - dt.timedelta(hours=3)
     async with get_sessionmaker()() as db:
         for i in range(12):
@@ -3605,31 +3905,45 @@ async def test_abandoned_pending_uploads_expire_and_free_the_budget(
             )
         await db.commit()
 
-    storage = FakeStorage()
-    storage.objects[f"raw/{farm_id}/{today}/fresh.jpg"] = _jpeg_bytes(1000, 2000)
+    storage = ProbeRecordingStorage()
+    fresh_key = f"raw/{farm_id}/{today}/fresh.jpg"
+    storage.objects[fresh_key] = _jpeg_bytes(1000, 2000)
     provider = CountingProvider(name="fake")
     async with get_sessionmaker()() as db:
         await _register_fake_objects(db, farm_id, storage)
-        summary = await run_screening_cycle(
+        first = await run_screening_cycle(
             db, _cycle_settings(), storage, ProviderRotation([provider])
         )
         images = list(
             (await db.execute(select(ScreeningImage).order_by(ScreeningImage.id))).scalars()
         )
 
-    assert summary.expired_uploads == 12
-    assert any("expired to SKIPPED" in note for note in summary.notes)
-    # The fresh photo is claimed and screened in the same cycle — the
-    # abandoned rows no longer monopolize the budget.
-    assert summary.claimed == 1
-    assert summary.healthy == 1
-    assert provider.calls == 1
+    # The fresh photo is claimed first and screened in the same cycle; the
+    # rest of the cycle probes the oldest nine abandoned forms.
+    assert first.claimed == 10
+    assert storage.head_probes[0] == fresh_key
+    assert first.healthy == 1 and provider.calls == 1
+    assert first.expired_uploads == 9
     by_key = {image.s3_key: image for image in images}
-    assert by_key[f"raw/{farm_id}/{today}/fresh.jpg"].status == "HEALTHY"
-    for i in range(12):
-        abandoned = by_key[f"raw/{farm_id}/2026-01-01/abandoned{i}.jpg"]
-        assert abandoned.status == "SKIPPED"
-        assert "never arrived" in (abandoned.error or "")
+    assert by_key[fresh_key].status == "HEALTHY"
+    abandoned = [by_key[f"raw/{farm_id}/2026-01-01/abandoned{i}.jpg"] for i in range(12)]
+    assert [row.status for row in abandoned] == ["SKIPPED"] * 9 + ["PENDING"] * 3
+    assert {row.error for row in abandoned[:9]} == {"presigned upload never arrived (URL expired)"}
+
+    async with get_sessionmaker()() as db:
+        second = await run_screening_cycle(
+            db, _cycle_settings(), storage, ProviderRotation([provider])
+        )
+        leftovers = list(
+            (await db.execute(select(ScreeningImage).where(ScreeningImage.status == "PENDING")))
+            .scalars()
+            .all()
+        )
+    assert (second.claimed, second.expired_uploads) == (3, 3)
+    assert leftovers == []
+    assert provider.calls == 1  # probing an abandoned form never calls a model
+    # Each abandoned form was probed exactly once.
+    assert len(storage.head_probes) == 1 + 12
 
 
 async def test_old_tokenless_pending_upload_can_drain_after_direct_post_migration(
@@ -3759,8 +4073,12 @@ async def test_claiming_is_fair_across_farms(
     assert any(row.farm_id == target_farm and row.status != "PENDING" for row in rows)
 
 
-async def test_abandoned_upload_sweep_is_bounded_per_cycle(client: httpx.AsyncClient) -> None:
-    """Maintenance work cannot drain an arbitrary backlog before new photos."""
+async def test_abandoned_upload_probes_are_bounded_per_cycle(client: httpx.AsyncClient) -> None:
+    """An arbitrary abandoned backlog cannot get ahead of new photos.
+
+    screening-01: the probes share the cycle's photo limit, rank after the
+    farm's fresh intake, and each ends its row, so a deep backlog drains a
+    bounded slice per cycle while fresh photos keep moving."""
     headers = await owner_with_farm(client, email="bounded-sweep@farm.in")
     farm_id = int(headers["X-Farm-Id"])
     aged = utcnow() - dt.timedelta(hours=3)
@@ -3803,12 +4121,269 @@ async def test_abandoned_upload_sweep_is_bounded_per_cycle(client: httpx.AsyncCl
             .all()
         )
 
-    assert summary.expired_uploads == 500
+    # Ten photos a cycle: the fresh one first, then the nine oldest probes.
+    assert summary.claimed == 10
+    assert summary.healthy == 1
+    assert summary.expired_uploads == 9
+    # The rest wait for the next cycles; fresh intake made progress in this one.
+    assert len(remaining) == 492
+    assert remaining[0].s3_key.endswith("abandoned-9.jpg")
+
+
+async def test_backlogged_upload_older_than_form_horizon_is_screened_not_skipped(
+    client: httpx.AsyncClient,
+) -> None:
+    """screening-01 (be-screening-pipeline-1, case b): a real upload that the
+    worker reaches only after its form horizon (presign expiry + 1 h, 75 min
+    by default) is screened. The API's raw cleanup, due at that same
+    instant, postpones its purge instead of destroying bytes the worker has
+    not ingested. Before the fix the sweep labelled it 'never arrived' and
+    the cleanup deleted it."""
+    headers = await owner_with_farm(client, email="backlogged-upload@farm.in")
+    farm_id = int(headers["X-Farm-Id"])
+    storage = FakeStorage()
+    provider = CountingProvider(name="backlog")
+    created = utcnow() - dt.timedelta(hours=3)
+    async with get_sessionmaker()() as db:
+        image = _tokened_upload_row(
+            farm_id,
+            storage,
+            "backlogged",
+            created_at=created,
+            raw=_jpeg_bytes(1000, 2000),
+            token="b" * 43,
+        )
+        db.add(image)
+        await db.commit()
+        image_id, raw_key = image.id, image.s3_key
+
+    early = await run_raw_cleanup_batch(get_sessionmaker(), storage, batch_size=5, now=utcnow())
+    assert early.claimed == 0
+    assert raw_key in storage.objects
+
+    async with get_sessionmaker()() as db:
+        summary = await run_screening_cycle(
+            db, _cycle_settings(), storage, ProviderRotation([provider])
+        )
+        screened = await db.get(ScreeningImage, image_id)
+    assert (summary.claimed, summary.healthy) == (1, 1)
+    assert (summary.expired_uploads, summary.skipped, summary.errors) == (0, 0, 0)
+    assert provider.calls == 1
+    assert screened is not None and screened.status == "HEALTHY" and screened.error is None
+    assert screened.normalized_key is not None and screened.normalized_key in storage.objects
+    assert raw_key not in storage.objects
+
+    # Once ingested, the post-expiry purge proceeds as before.
+    late = await run_raw_cleanup_batch(get_sessionmaker(), storage, batch_size=5, now=utcnow())
+    assert (late.claimed, late.completed) == (1, 1)
+
+
+NEVER_ARRIVED = "presigned upload never arrived (URL expired)"
+REMOVED_BEFORE_SCREENING = (
+    "photo was removed from storage before it could be screened; upload it again"
+)
+STORAGE_UNAVAILABLE = (
+    "object became unavailable from storage (deleted, changed, or lifecycle-expired)"
+)
+
+
+@pytest.mark.parametrize(
+    ("evidence", "status", "error", "outcome"),
+    [
+        ("not-found", "SKIPPED", NEVER_ARRIVED, "expired_uploads"),
+        ("purged-before-ingest", "SKIPPED", REMOVED_BEFORE_SCREENING, "skipped"),
+        ("vanished-after-head", "SKIPPED", REMOVED_BEFORE_SCREENING, "skipped"),
+        ("changed-after-head", "ERROR", STORAGE_UNAVAILABLE, "errors"),
+    ],
+    ids=["not-found", "purged-before-ingest", "vanished-after-head", "changed-after-head"],
+)
+async def test_expired_form_without_object_is_skipped_only_after_storage_miss(
+    client: httpx.AsyncClient,
+    caplog: pytest.LogCaptureFixture,
+    evidence: str,
+    status: str,
+    error: str,
+    outcome: str,
+) -> None:
+    """screening-01: 'never arrived' is a storage fact, not an age. A
+    tokened upload past its form horizon is claimed and HEADed; only a miss,
+    on a row whose raw cleanup never ran, ends it as 'never arrived'. A purge
+    that already ran, or an object that vanished between HEAD and GET, says
+    the photo was removed before screening. An object that changed after the
+    form expired is a storage error that keeps its attempt, so it retries a
+    bounded number of times instead of being declared absent. Operators see
+    each unscreened ending in the worker log by code and image id, never by
+    object key."""
+    caplog.set_level(logging.INFO, logger="app.services.screening.pipeline")
+    headers = await owner_with_farm(client, email=f"expired-{evidence}@farm.in")
+    farm_id = int(headers["X-Farm-Id"])
+    storage = ProbeRecordingStorage()
+    provider = CountingProvider(name="probe")
+    image = _tokened_upload_row(
+        farm_id,
+        storage,
+        evidence,
+        created_at=utcnow() - dt.timedelta(hours=3),
+        raw=_jpeg_bytes(1000, 2000) if evidence == "changed-after-head" else None,
+        token="e" * 43,
+    )
+    if evidence == "vanished-after-head":
+        storage.sizes[image.s3_key] = 4_096  # HEAD sees it; the GET finds nothing
+    if evidence == "changed-after-head":
+        storage.changed_before_download.add(image.s3_key)
+    async with get_sessionmaker()() as db:
+        db.add(image)
+        await db.commit()
+        image_id, key = image.id, image.s3_key
+        if evidence == "purged-before-ingest":
+            # A cleanup saga that ran before this release purged the raw key.
+            image.raw_cleanup_completed_at = image.raw_cleanup_after + dt.timedelta(minutes=1)
+            image.raw_cleanup_attempts = 1
+            image.raw_cleanup_next_attempt_at = None
+            await db.commit()
+        summary = await run_screening_cycle(
+            db, _cycle_settings(), storage, ProviderRotation([provider])
+        )
+        decided = await db.get(ScreeningImage, image_id)
+
+    assert storage.head_probes == [key]
     assert summary.claimed == 1
-    # Exactly one old row remains for the next bounded maintenance cycle;
-    # fresh intake still made progress in this one.
-    assert len(remaining) == 1
-    assert remaining[0].s3_key.endswith("abandoned-500.jpg")
+    assert decided is not None
+    assert (decided.status, decided.error) == (status, error)
+    outcomes = {
+        "expired_uploads": summary.expired_uploads,
+        "skipped": summary.skipped,
+        "errors": summary.errors,
+    }
+    assert outcomes == {name: int(name == outcome) for name in outcomes}
+    assert provider.calls == 0
+    assert decided.next_attempt_at is None
+    # A terminal verdict spends its attempt; the storage error keeps it too,
+    # so a changing object exhausts its five attempts instead of looping.
+    assert decided.screening_attempts == 1
+    endings = [
+        record.getMessage()
+        for record in caplog.records
+        if "ended unscreened" in record.getMessage()
+    ]
+    expected_code = {
+        "expired_uploads": "code=UPLOAD_NEVER_ARRIVED",
+        "skipped": "code=PHOTO_REMOVED_BEFORE_SCREENING",
+    }.get(outcome)
+    if expected_code is None:
+        assert endings == []
+    else:
+        assert len(endings) == 1
+        assert expected_code in endings[0] and f"image_id={image_id}" in endings[0]
+    assert key not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "past_horizon",
+    [dt.timedelta(0), dt.timedelta(microseconds=1)],
+    ids=["at-the-form-horizon", "one-microsecond-later"],
+)
+async def test_never_arrived_needs_a_storage_miss_strictly_after_the_form_horizon(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, past_horizon: dt.timedelta
+) -> None:
+    """The exact-horizon boundary of the evidence rule: a miss at the very
+    instant the form's write window (expiry + one hour of slack) closes still
+    counts as a live form — re-probed in five minutes, attempt refunded. One
+    microsecond later the same miss is the terminal 'never arrived'."""
+    import app.services.screening.pipeline as screening_pipeline
+
+    headers = await owner_with_farm(client, email="form-horizon@farm.in")
+    farm_id = int(headers["X-Farm-Id"])
+    probed_at = utcnow()
+    monkeypatch.setattr(screening_pipeline, "utcnow", lambda: probed_at)
+    settings = _cycle_settings()
+    storage = ProbeRecordingStorage()
+    image = _tokened_upload_row(
+        farm_id,
+        storage,
+        "horizon",
+        created_at=probed_at - pending_upload_abandoned_after(settings) - past_horizon,
+        raw=None,
+        token="h" * 43,
+    )
+    async with get_sessionmaker()() as db:
+        db.add(image)
+        await db.commit()
+        image_id, key = image.id, image.s3_key
+        summary = await run_screening_cycle(
+            db, settings, storage, ProviderRotation([CountingProvider(name="horizon")])
+        )
+        decided = await db.get(ScreeningImage, image_id)
+
+    assert storage.head_probes == [key]
+    assert summary.claimed == 1
+    assert decided is not None
+    if past_horizon:
+        assert (decided.status, decided.error) == ("SKIPPED", NEVER_ARRIVED)
+        assert decided.next_attempt_at is None and decided.screening_attempts == 1
+        assert summary.expired_uploads == 1
+    else:
+        assert (decided.status, decided.error) == ("PENDING", None)
+        assert decided.next_attempt_at == probed_at + PENDING_OBJECT_RETRY_AFTER
+        assert decided.screening_attempts == 0
+        assert summary.expired_uploads == 0
+        assert any("not uploaded yet" in note for note in summary.notes)
+
+
+async def test_expired_form_uploads_rank_after_fresh_intake_but_are_screened(
+    client: httpx.AsyncClient,
+) -> None:
+    """screening-01: inside a farm, uploads past their form horizon rank after
+    fresh ones, so probing old forms never displaces fresh intake. Real
+    photos among them are screened on the following cycle, not lost."""
+    headers = await owner_with_farm(client, email="expired-rank@farm.in")
+    farm_id = int(headers["X-Farm-Id"])
+    storage = FakeStorage()
+    provider = CountingProvider(name="rank")
+    old = utcnow() - dt.timedelta(hours=3)
+    fresh = utcnow() - dt.timedelta(minutes=5)
+    async with get_sessionmaker()() as db:
+        rows = [
+            _tokened_upload_row(
+                farm_id,
+                storage,
+                f"{label}-{index}",
+                created_at=created + dt.timedelta(seconds=index),
+                # Distinct portrait photos: identical bytes would be skipped
+                # as duplicates.
+                raw=_jpeg_bytes(500, 1000 + 10 * index + (5 if label == "fresh" else 0)),
+                token=f"{label[0]}{index}" * 20,
+            )
+            for label, created in (("backlogged", old), ("fresh", fresh))
+            for index in range(2)
+        ]
+        db.add_all(rows)
+        await db.commit()
+        ids = {row.s3_key.rsplit("/", 1)[-1].removesuffix(".jpg"): row.id for row in rows}
+
+    settings = _cycle_settings(max_images_per_cycle=2)
+    async with get_sessionmaker()() as db:
+        first = await run_screening_cycle(db, settings, storage, ProviderRotation([provider]))
+        after_first = {
+            name: (await db.get(ScreeningImage, image_id)) for name, image_id in ids.items()
+        }
+    assert (first.claimed, first.healthy, first.expired_uploads) == (2, 2, 0)
+    statuses = {name: row.status for name, row in after_first.items() if row is not None}
+    assert statuses == {
+        "fresh-0": "HEALTHY",
+        "fresh-1": "HEALTHY",
+        "backlogged-0": "PENDING",
+        "backlogged-1": "PENDING",
+    }
+
+    async with get_sessionmaker()() as db:
+        second = await run_screening_cycle(db, settings, storage, ProviderRotation([provider]))
+        backlogged = [
+            await db.get(ScreeningImage, ids[name]) for name in ("backlogged-0", "backlogged-1")
+        ]
+    assert (second.claimed, second.healthy, second.expired_uploads) == (2, 2, 0)
+    assert [row.status for row in backlogged if row is not None] == ["HEALTHY", "HEALTHY"]
+    assert provider.calls == 4
 
 
 async def test_concurrent_reviews_resolve_to_exactly_one_verdict(
@@ -4870,3 +5445,1275 @@ async def test_cycle_falls_over_when_primary_answers_garbage_json(
     assert gate.detail.get("fallbacks_failed") == ["garbage"]
     assert garbage.calls == 1  # it failed the contract, not the transport
     assert healthy.calls == 1  # and the backup carried the photo
+
+
+# --------------------------------------------------------------------------
+# One canonical copy of a farm's photo bytes (screening-01 repair)
+# --------------------------------------------------------------------------
+#
+# The farm's content claim, together with the claim owner's own evidence, is
+# the only authority on which copy of identical photo bytes is screened; every
+# other copy ends Skipped with a reason saying what the canonical copy is
+# doing. screening-01 stores an over-budget farm's uploads at once, so a
+# re-upload (or the walkthrough dialog's retry after a lost POST response)
+# now meets a stored copy that waits for the farm's budget on the same day.
+# Before this repair the newcomer superseded that copy and, when it resumed,
+# skipped itself as a duplicate of it: nothing was screened, the label said it
+# had been, and no report listed it. The verdict texts are literal here, never
+# imported, so a mutated pipeline constant fails these tests.
+
+DUPLICATE_ALREADY_SCREENED = "duplicate: identical bytes already screened for this farm"
+DUPLICATE_BEING_SCREENED = "duplicate: identical bytes are currently being screened for this farm"
+DUPLICATE_WAITING = "duplicate: identical bytes are waiting to be screened for this farm"
+SUPERSEDED_BY_REUPLOAD = "superseded by a newer upload of identical bytes"
+BYTES_CHANGED_AFTER_CLAIM = "object bytes changed after normalized content was claimed"
+BUDGET_REACHED = (
+    "Daily screening call budget reached; unfinished screening waits for the next local day"
+)
+QUALITY_PROBLEM = "photo cannot be assessed; take and upload a clearer photo (QUALITY_PROBLEM)"
+# The statuses that prove a photo's bytes were screened.
+RESULT_STATUSES = ("HEALTHY", "UNASSESSABLE", "FLAGGED")
+# Two wide goat boxes on a 500 x 1350 portrait pen photo: the whole frame
+# screens healthy, the top goat's wide crop is flagged (ORF-like lip lesions,
+# gate plus skin specialist) and the lower goat's tall crop screens healthy.
+TWO_GOATS = [[0, 0, 1000, 300], [0, 600, 1000, 400]]
+_NIZAMABAD = ZoneInfo("Asia/Kolkata")
+# INV-7, a silent loss: a group of live same-farm rows sharing a digest that
+# ended all Skipped although one of them deferred its duty to another.
+_SILENT_LOSS = text(
+    "SELECT sha256 FROM screening_images"
+    " WHERE farm_id = :farm_id AND sha256 IS NOT NULL AND retention_tombstoned_at IS NULL"
+    " GROUP BY sha256"
+    " HAVING bool_and(status = 'SKIPPED')"
+    " AND bool_or(error LIKE 'duplicate:%'"
+    " OR error = 'superseded by a newer upload of identical bytes')"
+)
+
+
+def _april_ist(day: int, hour: int, minute: int = 0, second: int = 0) -> dt.datetime:
+    """Naive UTC for a Nizamabad wall-clock time on <day> April 2027."""
+    local = dt.datetime(2027, 4, day, hour, minute, second, tzinfo=_NIZAMABAD)
+    return local.astimezone(dt.UTC).replace(tzinfo=None)
+
+
+class _PinnedClock:
+    """The pipeline's ``utcnow``, pinned and moved by hand."""
+
+    def __init__(self, instant: dt.datetime) -> None:
+        self.now = instant
+
+    def __call__(self) -> dt.datetime:
+        return self.now
+
+
+@pytest.fixture()
+def pinned_clock(monkeypatch: pytest.MonkeyPatch) -> _PinnedClock:
+    """Pin the clock every pipeline decision reads.
+
+    The ORM still stamps two columns with the wall clock, so the scenarios keep
+    it out of every decision: each pinned local day a farm screens on gets an
+    explicit budget counter (``_open_local_days``; the claim then never counts
+    wall-clock-dated run rows), and an ERROR or FLAGGED row's hourly back-off
+    clock is stamped with its pinned failure time (``_stamp_updated_at``)
+    before a scenario relies on it.
+    """
+    import app.services.screening.pipeline as screening_pipeline
+
+    clock = _PinnedClock(_april_ist(14, 9))
+    monkeypatch.setattr(screening_pipeline, "utcnow", clock)
+    return clock
+
+
+@dataclass
+class _OutageOnCalls(CountingProvider):
+    """CountingProvider whose listed call numbers fail with a provider outage."""
+
+    outage_on: frozenset[int] = field(default_factory=frozenset)
+
+    async def complete(self, image_jpeg: bytes, system_prompt: str) -> ProviderAnswer:
+        if self.calls + 1 in self.outage_on:
+            self.calls += 1
+            raise ProviderError(f"{self.name} outage on call {self.calls}")
+        return await super().complete(image_jpeg, system_prompt)
+
+
+@dataclass
+class _DerivativeFailingStorage(FakeStorage):
+    """FakeStorage whose derivative uploads fail with the declared storage
+    error: the next ``upload_failures_remaining`` ones, and every one whose key
+    contains ``fail_keys_containing``."""
+
+    upload_failures_remaining: int = 0
+    fail_keys_containing: str | None = None
+
+    def upload(self, key: str, data: bytes, content_type: str) -> None:
+        if self.upload_failures_remaining > 0:
+            self.upload_failures_remaining -= 1
+            raise ScreeningStorageError("declared derivative upload failure")
+        if self.fail_keys_containing is not None and self.fail_keys_containing in key:
+            raise ScreeningStorageError("declared derivative upload failure")
+        super().upload(key, data, content_type)
+
+
+def _portrait_photo(index: int) -> bytes:
+    """A portrait photo, healthy on one gate call with crop detection off;
+    distinct sizes keep distinct photos from deduplicating."""
+    return _jpeg_bytes(500, 1000 + 7 * index)
+
+
+def _walkthrough_photo(
+    farm_id: int,
+    storage: FakeStorage,
+    name: str,
+    *,
+    registered_at: dt.datetime,
+    photo: bytes,
+) -> ScreeningImage:
+    """A walkthrough photo registered through its direct-upload form at
+    ``registered_at`` (naive UTC), its bytes delivered under that form."""
+    token = hashlib.sha256(f"{farm_id}-{name}".encode()).hexdigest()[:43]
+    return _tokened_upload_row(
+        farm_id, storage, name, created_at=registered_at, raw=photo, token=token
+    )
+
+
+def _raw_key(farm_id: int, name: str) -> str:
+    return f"raw/{farm_id}/{today().isoformat()}/BREEDING/{name}.jpg"
+
+
+async def _add_rows(*rows: ScreeningImage) -> list[int]:
+    async with get_sessionmaker()() as db:
+        db.add_all(rows)
+        await db.commit()
+        return [row.id for row in rows]
+
+
+async def _register_photo(farm_id: int, storage: FakeStorage, name: str, photo: bytes) -> int:
+    """A registered upload whose bytes are in storage (real clock)."""
+    key = _raw_key(farm_id, name)
+    storage.objects[key] = photo
+    (image_id,) = await _add_rows(
+        ScreeningImage(
+            farm_id=farm_id,
+            bucket="BREEDING",
+            s3_bucket=storage.bucket,
+            s3_key=key,
+            captured_date=today(),
+            status="PENDING",
+        )
+    )
+    return image_id
+
+
+async def _open_local_days(farm_id: int, *local_dates: dt.date) -> None:
+    """Pinned local days the farm screens on, opened with nothing spent yet."""
+    async with get_sessionmaker()() as db:
+        db.add_all(
+            ScreeningDailyBudget(farm_id=farm_id, local_date=local_date, reserved_calls=0)
+            for local_date in local_dates
+        )
+        await db.commit()
+
+
+async def _stamp_updated_at(image_id: int, instant: dt.datetime) -> None:
+    """Stamp a row's hourly back-off clock with its (pinned) failure time."""
+    async with get_sessionmaker()() as db:
+        await db.execute(
+            update(ScreeningImage).where(ScreeningImage.id == image_id).values(updated_at=instant)
+        )
+        await db.commit()
+
+
+async def _screen(
+    settings: Settings, storage: FakeStorage, provider: CountingProvider
+) -> CycleSummary:
+    async with get_sessionmaker()() as db:
+        return await run_screening_cycle(db, settings, storage, ProviderRotation([provider]))
+
+
+async def _photos(farm_id: int) -> dict[int, ScreeningImage]:
+    async with get_sessionmaker()() as db:
+        rows = await db.execute(select(ScreeningImage).where(ScreeningImage.farm_id == farm_id))
+        return {row.id: row for row in rows.scalars()}
+
+
+async def _claim_owner_of(farm_id: int, sha256: str | None) -> int | None:
+    async with get_sessionmaker()() as db:
+        owner = await db.scalar(
+            select(ScreeningContentClaim.image_id).where(
+                ScreeningContentClaim.farm_id == farm_id,
+                ScreeningContentClaim.sha256 == sha256,
+            )
+        )
+    return None if owner is None else int(owner)
+
+
+async def _findings_of(image_id: int) -> list[tuple[int, int | None, str]]:
+    """(finding id, crop index or None for the whole photo, status) of every
+    finding on the photo, oldest first."""
+    async with get_sessionmaker()() as db:
+        rows = (
+            await db.execute(
+                select(ScreeningFinding.id, ScreeningCrop.crop_index, ScreeningFinding.status)
+                .join(ScreeningRun, ScreeningRun.id == ScreeningFinding.run_id)
+                .outerjoin(ScreeningCrop, ScreeningCrop.id == ScreeningFinding.crop_id)
+                .where(ScreeningRun.image_id == image_id)
+                .order_by(ScreeningFinding.id)
+            )
+        ).all()
+    return [(int(finding_id), crop_index, str(status)) for finding_id, crop_index, status in rows]
+
+
+async def _crop_statuses(image_id: int) -> list[str]:
+    async with get_sessionmaker()() as db:
+        statuses = await db.execute(
+            select(ScreeningCrop.status)
+            .where(ScreeningCrop.image_id == image_id)
+            .order_by(ScreeningCrop.crop_index)
+        )
+        return list(statuses.scalars())
+
+
+async def _run_count(image_id: int, stage: str | None = None) -> int:
+    query = select(func.count()).select_from(ScreeningRun).where(ScreeningRun.image_id == image_id)
+    if stage is not None:
+        query = query.where(ScreeningRun.stage == stage)
+    async with get_sessionmaker()() as db:
+        return int(await db.scalar(query) or 0)
+
+
+async def _flagged_listing_total(client: httpx.AsyncClient, headers: Headers) -> int:
+    """How many photos the farm's Flagged view lists."""
+    listed = await client.get(
+        "/api/screening/images", params={"status": "FLAGGED"}, headers=headers
+    )
+    assert listed.status_code == 200, listed.text
+    return int(listed.json()["total"])
+
+
+async def _assert_duplicate_endings_truthful(farm_id: int) -> None:
+    """Duplicate handling lost or mislabelled none of the farm's photos.
+
+    (1) INV-7: no group of live rows sharing a digest ended all Skipped with
+        a duplicate or superseded verdict among them (a silent loss);
+    (2) every 'already screened' skip has a live same-farm twin holding a
+        result;
+    (3) no finding awaiting the vet sits on a Skipped photo.
+    """
+    async with get_sessionmaker()() as db:
+        silent_losses = list((await db.execute(_SILENT_LOSS, {"farm_id": farm_id})).scalars())
+        rows = list(
+            (
+                await db.execute(select(ScreeningImage).where(ScreeningImage.farm_id == farm_id))
+            ).scalars()
+        )
+        stranded = await db.scalar(
+            select(func.count())
+            .select_from(ScreeningFinding)
+            .join(
+                ScreeningRun,
+                (ScreeningRun.farm_id == ScreeningFinding.farm_id)
+                & (ScreeningRun.id == ScreeningFinding.run_id),
+            )
+            .join(
+                ScreeningImage,
+                (ScreeningImage.farm_id == ScreeningRun.farm_id)
+                & (ScreeningImage.id == ScreeningRun.image_id),
+            )
+            .where(
+                ScreeningImage.farm_id == farm_id,
+                ScreeningImage.status == "SKIPPED",
+                ScreeningFinding.status == "PENDING_REVIEW",
+            )
+        )
+    endings = {row.id: (row.status, row.error) for row in rows}
+    assert silent_losses == [], endings
+    live = [row for row in rows if row.retention_tombstoned_at is None]
+    for row in live:
+        if row.status == "SKIPPED" and row.error == DUPLICATE_ALREADY_SCREENED:
+            assert any(
+                twin.id != row.id and twin.sha256 == row.sha256 and twin.status in RESULT_STATUSES
+                for twin in live
+            ), (row.id, endings)
+    assert stranded == 0, endings
+
+
+async def test_reupload_of_a_photo_waiting_for_budget_is_skipped_and_the_original_is_screened(
+    client: httpx.AsyncClient, pinned_clock: _PinnedClock
+) -> None:
+    """A farm on a one-call budget: at 09:00 a pen photo spends the day's
+    budget and a sick goat's photo is stored and waits for the next local
+    day. At 10:00 a farm hand, seeing it still waiting, uploads the very same
+    file again.
+
+    The stored photo keeps its place: the re-upload is skipped as 'waiting to
+    be screened' with no provider call and no derivative of its own, its raw
+    upload is purged at its form deadline, and the original is screened at
+    the farm's next local midnight. Before the repair the re-upload
+    superseded the waiting original and, on resuming, skipped itself as a
+    duplicate of that never-screened copy: the goat was never screened and
+    nothing reported it."""
+    headers = await owner_with_farm(client, email="dup-waiting@farm.in")
+    farm_id = int(headers["X-Farm-Id"])
+    await _open_local_days(farm_id, dt.date(2027, 4, 14), dt.date(2027, 4, 15))
+    settings = _cycle_settings()
+    settings.screening_daily_call_budget_per_farm = 1
+    storage = FakeStorage()
+    provider = CountingProvider(name="dup-waiting")
+    sick_goat = _portrait_photo(30)
+    pen_id, original_id = await _add_rows(
+        _walkthrough_photo(
+            farm_id, storage, "pen", registered_at=_april_ist(14, 9), photo=_portrait_photo(31)
+        ),
+        _walkthrough_photo(
+            farm_id, storage, "sick-goat", registered_at=_april_ist(14, 9, 0, 1), photo=sick_goat
+        ),
+    )
+
+    pinned_clock.now = _april_ist(14, 9, 5)
+    morning = await _screen(settings, storage, provider)
+    assert (morning.claimed, morning.healthy, morning.budget_deferred) == (2, 1, 1)
+    waiting = (await _photos(farm_id))[original_id]
+    assert (waiting.status, waiting.error) == ("PENDING", None)
+    assert waiting.next_attempt_at == _april_ist(15, 0)
+    assert waiting.normalized_key in storage.objects
+
+    again = _walkthrough_photo(
+        farm_id, storage, "sick-goat-again", registered_at=_april_ist(14, 10), photo=sick_goat
+    )
+    (again_id,) = await _add_rows(again)
+    stored_before = set(storage.uploaded)
+    pinned_clock.now = _april_ist(14, 10, 5)
+    await _screen(settings, storage, provider)
+    rows = await _photos(farm_id)
+    assert (rows[again_id].status, rows[again_id].error) == ("SKIPPED", DUPLICATE_WAITING)
+    assert rows[again_id].sha256 == waiting.sha256
+    assert rows[again_id].normalized_key is None
+    assert set(storage.uploaded) == stored_before
+    assert provider.calls == 1
+    kept = rows[original_id]
+    assert (kept.status, kept.error, kept.next_attempt_at, kept.screening_attempts) == (
+        "PENDING",
+        None,
+        _april_ist(15, 0),
+        waiting.screening_attempts,
+    )
+    assert await _claim_owner_of(farm_id, waiting.sha256) == original_id
+
+    # The skipped copy no longer waits for ingest: its raw upload is purged
+    # at its form deadline, and the original's derivative is untouched.
+    assert again.s3_key in storage.objects
+    purge = await run_raw_cleanup_batch(
+        get_sessionmaker(), storage, batch_size=10, now=_april_ist(14, 11, 30)
+    )
+    assert purge.failed == 0
+    assert again.s3_key not in storage.objects
+    assert waiting.normalized_key in storage.objects
+
+    pinned_clock.now = _april_ist(15, 0)
+    await _screen(settings, storage, provider)
+    rows = await _photos(farm_id)
+    assert (rows[original_id].status, rows[original_id].error) == ("HEALTHY", None)
+    assert (rows[again_id].status, rows[again_id].error) == ("SKIPPED", DUPLICATE_WAITING)
+    assert rows[pen_id].status == "HEALTHY"
+    assert provider.calls == 2
+    assert [row for row in await _report() if row["farm_id"] == farm_id] == []
+    await _assert_duplicate_endings_truthful(farm_id)
+
+
+async def test_reupload_of_a_part_screened_photo_keeps_its_findings_crops_and_claim(
+    client: httpx.AsyncClient, pinned_clock: _PinnedClock
+) -> None:
+    """Crop detection on, four calls a day: at 09:00 a pen photo's first goat
+    is flagged (ORF-like lip lesions) and the budget stops the second goat's
+    gate, so the photo waits as Error holding that finding. At 10:00 the same
+    file is uploaded again.
+
+    The re-upload is skipped as waiting, with no run of its own. The original
+    keeps its claim, crops and finding, and the next local day it runs the one
+    gate it still needs and ends Flagged. Before the repair the re-upload
+    superseded it, finding and all, and nothing reached the Flagged view."""
+    headers = await owner_with_farm(client, email="dup-part-screened@farm.in")
+    farm_id = int(headers["X-Farm-Id"])
+    await _open_local_days(farm_id, dt.date(2027, 4, 14), dt.date(2027, 4, 15))
+    settings = _cycle_settings(crop_detection=True)
+    settings.screening_daily_call_budget_per_farm = 4
+    storage = FakeStorage()
+    provider = CountingProvider(name="dup-part-screened", detect_boxes=TWO_GOATS)
+    pen_photo = _jpeg_bytes(500, 1350)
+    (original_id,) = await _add_rows(
+        _walkthrough_photo(
+            farm_id, storage, "pen", registered_at=_april_ist(14, 9), photo=pen_photo
+        )
+    )
+
+    pinned_clock.now = _april_ist(14, 9, 5)
+    morning = await _screen(settings, storage, provider)
+    # Detection, the whole-frame safety gate, goat 1's gate and skin
+    # specialist; goat 2's gate is refused.
+    assert (morning.claimed, morning.budget_deferred, provider.calls) == (1, 1, 4)
+    held = (await _photos(farm_id))[original_id]
+    assert (held.status, held.error) == ("ERROR", BUDGET_REACHED)
+    morning_findings = await _findings_of(original_id)
+    assert [(crop, status) for _id, crop, status in morning_findings] == [(0, "PENDING_REVIEW")]
+    await _stamp_updated_at(original_id, pinned_clock.now)
+
+    (again_id,) = await _add_rows(
+        _walkthrough_photo(
+            farm_id, storage, "pen-again", registered_at=_april_ist(14, 10), photo=pen_photo
+        )
+    )
+    pinned_clock.now = _april_ist(14, 10, 5)
+    await _screen(settings, storage, provider)
+    rows = await _photos(farm_id)
+    assert (rows[again_id].status, rows[again_id].error) == ("SKIPPED", DUPLICATE_WAITING)
+    assert await _run_count(again_id) == 0
+    assert provider.calls == 4
+    still = rows[original_id]
+    assert (still.status, still.error, still.screening_attempts) == (
+        "ERROR",
+        BUDGET_REACHED,
+        held.screening_attempts,
+    )
+    assert await _findings_of(original_id) == morning_findings
+
+    pinned_clock.now = _april_ist(15, 0)
+    await _screen(settings, storage, provider)
+    rows = await _photos(farm_id)
+    assert (rows[original_id].status, rows[original_id].error) == ("FLAGGED", None)
+    assert (rows[again_id].status, rows[again_id].error) == ("SKIPPED", DUPLICATE_WAITING)
+    # The morning finding stays the photo's only one: goat 2 screened healthy
+    # and goat 1 was not screened twice. No re-detection, the same two crops,
+    # and one resumed gate call.
+    assert await _findings_of(original_id) == morning_findings
+    assert await _crop_statuses(original_id) == ["FLAGGED", "HEALTHY"]
+    assert await _run_count(original_id, "DETECT") == 1
+    assert provider.calls == 5
+    assert await _claim_owner_of(farm_id, held.sha256) == original_id
+    assert await _flagged_listing_total(client, headers) == 1
+    await _assert_duplicate_endings_truthful(farm_id)
+
+
+async def test_takeover_winner_interrupted_by_a_provider_error_is_screened_when_it_resumes(
+    client: httpx.AsyncClient,
+) -> None:
+    """A stuck copy that failed before any provider call still hands its claim
+    to a farmer's re-upload (2026-09-18 audit L-4). When the provider then
+    fails on the re-upload, its hourly retry screens it from its derivative;
+    it is not skipped as a duplicate of the stuck copy it superseded, which
+    never screened anything."""
+    headers = await owner_with_farm(client, email="dup-takeover-resume@farm.in")
+    farm_id = int(headers["X-Farm-Id"])
+    photo = _jpeg_bytes(600, 1200)
+    digest = normalize_image(photo, 1_568, "image/jpeg").sha256
+    storage = FakeStorage()
+    stuck = ScreeningImage(
+        farm_id=farm_id,
+        bucket="BREEDING",
+        s3_bucket=storage.bucket,
+        s3_key=_raw_key(farm_id, "stuck"),
+        captured_date=today(),
+        status="ERROR",
+        error="photo storage could not be reached (DOWNLOAD_FAILED)",
+        sha256=digest,
+        screening_attempts=1,
+        created_at=utcnow() - dt.timedelta(hours=2),
+        updated_at=utcnow() - dt.timedelta(minutes=2),
+    )
+    async with get_sessionmaker()() as db:
+        db.add(stuck)
+        await db.flush()
+        db.add(ScreeningContentClaim(farm_id=farm_id, image_id=stuck.id, sha256=digest))
+        await db.commit()
+        stuck_id = stuck.id
+    again_id = await _register_photo(farm_id, storage, "again", photo)
+    provider = CountingProvider(name="dup-takeover-resume", fail=True)
+    await _screen(_cycle_settings(), storage, provider)
+    rows = await _photos(farm_id)
+    assert (rows[stuck_id].status, rows[stuck_id].error) == ("SKIPPED", SUPERSEDED_BY_REUPLOAD)
+    interrupted = rows[again_id]
+    assert interrupted.status == "ERROR" and interrupted.normalized_key is not None
+    assert await _claim_owner_of(farm_id, digest) == again_id
+
+    provider.fail = False
+    calls_before = provider.calls
+    await _stamp_updated_at(again_id, utcnow() - ERROR_RETRY_AFTER - dt.timedelta(minutes=1))
+    await _screen(_cycle_settings(), storage, provider)
+    resumed = (await _photos(farm_id))[again_id]
+    assert (resumed.status, resumed.error) == ("HEALTHY", None)
+    assert provider.calls == calls_before + 1
+    assert await _claim_owner_of(farm_id, digest) == again_id
+    await _assert_duplicate_endings_truthful(farm_id)
+
+
+@pytest.mark.parametrize(
+    "history", ["bytes-changed-takeover-winner", "false-duplicate-pair", "never-arrived-winner"]
+)
+async def test_a_skipped_claim_owner_is_taken_over_and_keeps_its_own_reason(
+    client: httpx.AsyncClient, history: str
+) -> None:
+    """A copy that ended Skipped never screened its bytes, so it cannot stand
+    for them: the next upload of the photo takes its claim over and is
+    screened, and the skipped copy keeps its own reason. Before the repair a
+    Skipped claim owner answered 'already screened' to that upload and every
+    later one, for ever.
+
+    Three ways a farm holds such an owner: the pinned v2 flow, where an L-4
+    takeover winner's raw upload was overwritten out of band and it ended
+    'object bytes changed after normalized content was claimed' still holding
+    the claim; a false-duplicate pair left by the pre-repair code; and a
+    takeover winner whose raw upload later vanished ('never arrived')."""
+    headers = await owner_with_farm(client, email=f"dup-skipped-owner-{history}@farm.in")
+    farm_id = int(headers["X-Farm-Id"])
+    settings = _cycle_settings()
+    photo = _jpeg_bytes(600, 1200)
+    normalized = normalize_image(photo, settings.screening_image_max_edge_px, "image/jpeg")
+    storage = _DerivativeFailingStorage()
+    provider = CountingProvider(name="dup-skipped-owner")
+    if history == "bytes-changed-takeover-winner":
+        storage.upload_failures_remaining = 2
+        first_id = await _register_photo(farm_id, storage, "first", photo)
+        await _screen(settings, storage, provider)  # its derivative upload fails
+        owner_id = await _register_photo(farm_id, storage, "winner", photo)
+        await _screen(settings, storage, provider)  # takes over; its derivative fails too
+        assert (await _photos(farm_id))[first_id].error == SUPERSEDED_BY_REUPLOAD
+        storage.objects[_raw_key(farm_id, "winner")] = _jpeg_bytes(1200, 600)
+        await _stamp_updated_at(owner_id, utcnow() - ERROR_RETRY_AFTER - dt.timedelta(minutes=1))
+        await _screen(settings, storage, provider)
+        expected_owner = ("SKIPPED", BYTES_CHANGED_AFTER_CLAIM)
+    else:
+        async with get_sessionmaker()() as db:
+            if history == "false-duplicate-pair":
+                db.add(
+                    ScreeningImage(
+                        farm_id=farm_id,
+                        bucket="BREEDING",
+                        s3_bucket=storage.bucket,
+                        s3_key=_raw_key(farm_id, "superseded"),
+                        captured_date=today(),
+                        status="SKIPPED",
+                        error=SUPERSEDED_BY_REUPLOAD,
+                        sha256=normalized.sha256,
+                    )
+                )
+                owner = ScreeningImage(
+                    farm_id=farm_id,
+                    bucket="BREEDING",
+                    s3_bucket=storage.bucket,
+                    s3_key=_raw_key(farm_id, "false-duplicate"),
+                    captured_date=today(),
+                    status="SKIPPED",
+                    error=DUPLICATE_ALREADY_SCREENED,
+                    sha256=normalized.sha256,
+                    normalized_key=f"screening/{farm_id}/false-duplicate.jpg",
+                    width=normalized.width,
+                    height=normalized.height,
+                )
+                expected_owner = ("SKIPPED", DUPLICATE_ALREADY_SCREENED)
+            else:
+                owner = ScreeningImage(
+                    farm_id=farm_id,
+                    bucket="BREEDING",
+                    s3_bucket=storage.bucket,
+                    s3_key=_raw_key(farm_id, "vanished-winner"),
+                    upload_content_type="image/jpeg",
+                    upload_token="v" * 43,
+                    captured_date=today(),
+                    status="SKIPPED",
+                    error=NEVER_ARRIVED,
+                )
+                expected_owner = ("SKIPPED", NEVER_ARRIVED)
+            db.add(owner)
+            await db.flush()
+            db.add(
+                ScreeningContentClaim(farm_id=farm_id, image_id=owner.id, sha256=normalized.sha256)
+            )
+            await db.commit()
+            owner_id = owner.id
+    rows = await _photos(farm_id)
+    assert (rows[owner_id].status, rows[owner_id].error) == expected_owner
+    assert await _claim_owner_of(farm_id, normalized.sha256) == owner_id
+    assert provider.calls == 0
+
+    fresh_id = await _register_photo(farm_id, storage, "fresh", photo)
+    await _screen(settings, storage, provider)
+    rows = await _photos(farm_id)
+    assert (rows[fresh_id].status, rows[fresh_id].error) == ("HEALTHY", None)
+    assert provider.calls == 1
+    assert await _claim_owner_of(farm_id, normalized.sha256) == fresh_id
+    assert (rows[owner_id].status, rows[owner_id].error) == expected_owner
+    await _assert_duplicate_endings_truthful(farm_id)
+
+
+@pytest.mark.parametrize("attempts_left", [True, False], ids=["attempts-left", "out-of-attempts"])
+async def test_an_error_owner_holding_screening_runs_keeps_its_claim_while_attempts_remain(
+    client: httpx.AsyncClient, attempts_left: bool
+) -> None:
+    """A copy whose provider failed holds paid evidence (its failed runs) and
+    is retried hourly while attempts remain, so an identical re-upload waits
+    for it instead of taking over and billing the photo again. A copy out of
+    attempts will never be claimed again: a re-upload then takes over and is
+    screened."""
+    headers = await owner_with_farm(client, email="dup-error-evidence@farm.in")
+    farm_id = int(headers["X-Farm-Id"])
+    settings = _cycle_settings()
+    photo = _jpeg_bytes(600, 1200)
+    storage = FakeStorage()
+    first_id = await _register_photo(farm_id, storage, "first", photo)
+    provider = CountingProvider(name="dup-error-evidence", fail=True)
+    await _screen(settings, storage, provider)
+    first = (await _photos(farm_id))[first_id]
+    assert first.status == "ERROR" and first.normalized_key is not None
+    assert first.screening_attempts == 1 and await _run_count(first_id) > 0
+    if not attempts_left:
+        async with get_sessionmaker()() as db:
+            await db.execute(
+                update(ScreeningImage)
+                .where(ScreeningImage.id == first_id)
+                .values(screening_attempts=MAX_SCREENING_ATTEMPTS)
+            )
+            await db.commit()
+
+    again_id = await _register_photo(farm_id, storage, "again", photo)
+    provider.fail = False
+    calls_before = provider.calls
+    await _screen(settings, storage, provider)
+    rows = await _photos(farm_id)
+    if attempts_left:
+        assert (rows[again_id].status, rows[again_id].error) == ("SKIPPED", DUPLICATE_WAITING)
+        assert provider.calls == calls_before and await _run_count(again_id) == 0
+        assert await _claim_owner_of(farm_id, first.sha256) == first_id
+        await _stamp_updated_at(first_id, utcnow() - ERROR_RETRY_AFTER - dt.timedelta(minutes=1))
+        await _screen(settings, storage, provider)
+        rows = await _photos(farm_id)
+        assert (rows[first_id].status, rows[first_id].error) == ("HEALTHY", None)
+        assert (rows[again_id].status, rows[again_id].error) == ("SKIPPED", DUPLICATE_WAITING)
+    else:
+        assert (rows[again_id].status, rows[again_id].error) == ("HEALTHY", None)
+        assert (rows[first_id].status, rows[first_id].error) == ("SKIPPED", SUPERSEDED_BY_REUPLOAD)
+        assert await _claim_owner_of(farm_id, first.sha256) == again_id
+    assert provider.calls == calls_before + 1
+    await _assert_duplicate_endings_truthful(farm_id)
+
+
+async def test_an_error_owner_with_a_stored_derivative_but_no_runs_is_taken_over(
+    client: httpx.AsyncClient,
+) -> None:
+    """A copy that failed before any provider call (here its raw upload could
+    not be deleted after its derivative was stored) produced nothing, so a
+    farmer's re-upload takes its claim over and is screened, and the stuck
+    copy ends superseded (2026-09-18 audit L-4, unchanged)."""
+    headers = await owner_with_farm(client, email="dup-no-runs@farm.in")
+    farm_id = int(headers["X-Farm-Id"])
+    settings = _cycle_settings()
+    photo = _jpeg_bytes(600, 1200)
+    storage = FakeStorage(delete_failures_remaining=1)
+    first_id = await _register_photo(farm_id, storage, "first", photo)
+    provider = CountingProvider(name="dup-no-runs")
+    await _screen(settings, storage, provider)
+    first = (await _photos(farm_id))[first_id]
+    assert first.status == "ERROR" and first.normalized_key is not None
+    assert await _run_count(first_id) == 0 and provider.calls == 0
+
+    again_id = await _register_photo(farm_id, storage, "again", photo)
+    await _screen(settings, storage, provider)
+    rows = await _photos(farm_id)
+    assert (rows[again_id].status, rows[again_id].error) == ("HEALTHY", None)
+    assert (rows[first_id].status, rows[first_id].error) == ("SKIPPED", SUPERSEDED_BY_REUPLOAD)
+    assert await _claim_owner_of(farm_id, first.sha256) == again_id
+    assert provider.calls == 1
+    await _assert_duplicate_endings_truthful(farm_id)
+
+
+@pytest.mark.parametrize(
+    "history", ["superseded-twin-without-claim", "fenced-owner-and-skipped-twin"]
+)
+async def test_a_skipped_twin_without_a_result_does_not_make_a_new_upload_a_duplicate(
+    client: httpx.AsyncClient, history: str
+) -> None:
+    """A Skipped copy never screened its bytes, so its digest alone cannot make
+    a new upload a duplicate: either an old superseded copy with no claim left,
+    or a live copy once skipped as the duplicate of a claim owner that
+    retention has since fenced. The new upload reserves (or takes over) the
+    claim and is screened."""
+    headers = await owner_with_farm(client, email=f"dup-skipped-twin-{history}@farm.in")
+    farm_id = int(headers["X-Farm-Id"])
+    settings = _cycle_settings()
+    photo = _jpeg_bytes(600, 1200)
+    digest = normalize_image(photo, settings.screening_image_max_edge_px, "image/jpeg").sha256
+    storage = FakeStorage()
+    twin = ScreeningImage(
+        farm_id=farm_id,
+        bucket="BREEDING",
+        s3_bucket=storage.bucket,
+        s3_key=_raw_key(farm_id, "old-copy"),
+        captured_date=today(),
+        status="SKIPPED",
+        sha256=digest,
+    )
+    fenced_id: int | None = None
+    async with get_sessionmaker()() as db:
+        if history == "superseded-twin-without-claim":
+            twin.error = SUPERSEDED_BY_REUPLOAD
+            db.add(twin)
+        else:
+            twin.error = DUPLICATE_ALREADY_SCREENED
+            fenced = ScreeningImage(
+                farm_id=farm_id,
+                bucket="BREEDING",
+                s3_bucket=storage.bucket,
+                s3_key=_raw_key(farm_id, "fenced"),
+                captured_date=today(),
+                status="HEALTHY",
+                sha256=digest,
+                retention_tombstoned_at=utcnow(),
+            )
+            db.add_all([twin, fenced])
+            await db.flush()
+            db.add_all(
+                [
+                    ScreeningContentClaim(farm_id=farm_id, image_id=fenced.id, sha256=digest),
+                    ScreeningRetentionDeletion(
+                        farm_id=farm_id,
+                        image_id=fenced.id,
+                        s3_bucket=fenced.s3_bucket,
+                        object_keys=[fenced.s3_key],
+                        preserved_keys=[],
+                    ),
+                ]
+            )
+            fenced_id = fenced.id
+        await db.commit()
+
+    fresh_id = await _register_photo(farm_id, storage, "fresh", photo)
+    provider = CountingProvider(name="dup-skipped-twin")
+    await _screen(settings, storage, provider)
+    rows = await _photos(farm_id)
+    assert (rows[fresh_id].status, rows[fresh_id].error) == ("HEALTHY", None)
+    assert provider.calls == 1
+    assert await _claim_owner_of(farm_id, digest) == fresh_id
+    if fenced_id is not None:
+        fenced_row = rows[fenced_id]
+        assert (fenced_row.status, fenced_row.error) == ("HEALTHY", None)
+        assert fenced_row.retention_tombstoned_at is not None
+    await _assert_duplicate_endings_truthful(farm_id)
+
+
+async def test_a_conflict_skip_for_changed_bytes_leaves_the_digest_marker_alone(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When the claim conflict answers that a copy's bytes changed after it
+    claimed others (it already owns another digest's claim, which never
+    rebinds), the copy is skipped without taking these bytes' digest, exactly
+    as the direct bytes-changed skip pinned by the v2 takeover contract."""
+    import app.services.screening.pipeline as screening_pipeline
+
+    headers = await owner_with_farm(client, email="dup-conflict-bytes-changed@farm.in")
+    farm_id = int(headers["X-Farm-Id"])
+    photo = _jpeg_bytes(600, 1200)
+    storage = FakeStorage()
+    async with get_sessionmaker()() as db:
+        holder = await _seed_ingested_pending_photo(
+            db, farm_id, storage, _raw_key(farm_id, "holder"), photo
+        )
+        assert holder.sha256 is not None
+        # Stored and waiting for its farm's next local midnight.
+        holder.next_attempt_at = utcnow() + dt.timedelta(hours=9)
+        db.add(ScreeningContentClaim(farm_id=farm_id, image_id=holder.id, sha256=holder.sha256))
+        await db.commit()
+        holder_id, digest = holder.id, holder.sha256
+    racer_id = await _register_photo(farm_id, storage, "racer", photo)
+    stored_before = set(storage.uploaded)
+
+    async def bytes_changed(*_args: object, **_kwargs: object) -> str:
+        return BYTES_CHANGED_AFTER_CLAIM
+
+    monkeypatch.setattr(screening_pipeline, "_resolve_content_claim_conflict", bytes_changed)
+    provider = CountingProvider(name="dup-conflict-bytes-changed")
+    summary = await _screen(_cycle_settings(), storage, provider)
+    racer = (await _photos(farm_id))[racer_id]
+    assert (summary.claimed, summary.skipped) == (1, 1)
+    assert (racer.status, racer.error, racer.sha256) == ("SKIPPED", BYTES_CHANGED_AFTER_CLAIM, None)
+    assert racer.normalized_key is None and set(storage.uploaded) == stored_before
+    assert provider.calls == 0
+    assert await _claim_owner_of(farm_id, digest) == holder_id
+
+
+def test_duplicate_verdict_texts_are_defined_once() -> None:
+    """Every verdict a photo can end with when it is not screened itself is
+    written from one pipeline constant, so the duplicate rules, the docs and
+    the read-only report cannot drift apart; and SKIPPED never counts as a
+    screening result. Exact string equality, not a substring search: comments
+    and docstrings may describe the verdicts in prose."""
+    import app.services.screening.pipeline as screening_pipeline
+
+    names = (
+        "DUPLICATE_ALREADY_SCREENED",
+        "DUPLICATE_BEING_SCREENED",
+        "DUPLICATE_WAITING",
+        "SUPERSEDED_BY_REUPLOAD",
+        "BYTES_CHANGED_AFTER_CLAIM",
+        "UPLOAD_NEVER_ARRIVED",
+        "PHOTO_REMOVED_BEFORE_SCREENING",
+    )
+    pipeline_path = Path(screening_pipeline.__file__).resolve()
+    app_root = pipeline_path.parents[2]
+    texts = {getattr(screening_pipeline, name) for name in names}
+    assert len(texts) == len(names)
+    # Each verdict's one definition: a module-level string constant.
+    definitions: dict[str, list[tuple[str, int]]] = {}
+    for node in ast.parse(pipeline_path.read_text(encoding="utf-8")).body:
+        if not (isinstance(node, ast.Assign) and len(node.targets) == 1):
+            continue
+        target = node.targets[0]
+        if (
+            isinstance(target, ast.Name)
+            and target.id in names
+            and isinstance(node.value, ast.Constant)
+            and isinstance(node.value.value, str)
+        ):
+            definitions[node.value.value] = [
+                ("app/services/screening/pipeline.py", node.value.lineno)
+            ]
+    assert set(definitions) == texts
+    occurrences: dict[str, list[tuple[str, int]]] = {verdict: [] for verdict in texts}
+    for path in sorted(app_root.rglob("*.py")):
+        for found in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(found, ast.Constant) and found.value in occurrences:
+                occurrences[found.value].append(
+                    (path.relative_to(app_root.parent).as_posix(), found.lineno)
+                )
+    assert occurrences == definitions
+    assert set(screening_pipeline.SCREENING_RESULT_STATUSES) == set(RESULT_STATUSES)
+    assert "SKIPPED" not in screening_pipeline.SCREENING_RESULT_STATUSES
+
+
+async def test_identical_bytes_in_another_farm_never_wait_on_this_farms_copy(
+    client: httpx.AsyncClient, pinned_clock: _PinnedClock
+) -> None:
+    """Farm A's goat photo waits for A's budget, and A's own re-upload of it is
+    skipped as waiting. Farm B photographs a goat the same morning in a
+    byte-identical file: B's copy reserves B's own claim and is screened at
+    once; it is never told 'waiting' about another farm's photo. Nothing is
+    lost in either farm."""
+    farm_a = int((await owner_with_farm(client, email="dup-tenancy-a@farm.in"))["X-Farm-Id"])
+    farm_b = int(
+        (await owner_with_farm(client, email="dup-tenancy-b@farm.in", farm_name="Beta"))[
+            "X-Farm-Id"
+        ]
+    )
+    for farm_id in (farm_a, farm_b):
+        await _open_local_days(farm_id, dt.date(2027, 4, 14), dt.date(2027, 4, 15))
+    settings = _cycle_settings()
+    settings.screening_daily_call_budget_per_farm = 1
+    storage = FakeStorage()
+    provider = CountingProvider(name="dup-tenancy")
+    goat = _portrait_photo(80)
+    _pen_id, first_id = await _add_rows(
+        _walkthrough_photo(
+            farm_a, storage, "pen", registered_at=_april_ist(14, 9), photo=_portrait_photo(81)
+        ),
+        _walkthrough_photo(
+            farm_a, storage, "goat", registered_at=_april_ist(14, 9, 0, 1), photo=goat
+        ),
+    )
+    pinned_clock.now = _april_ist(14, 9, 5)
+    await _screen(settings, storage, provider)
+
+    again_id, other_id = await _add_rows(
+        _walkthrough_photo(
+            farm_a, storage, "goat-again", registered_at=_april_ist(14, 10), photo=goat
+        ),
+        _walkthrough_photo(farm_b, storage, "goat", registered_at=_april_ist(14, 10), photo=goat),
+    )
+    pinned_clock.now = _april_ist(14, 10, 5)
+    await _screen(settings, storage, provider)
+    other = (await _photos(farm_b))[other_id]
+    assert (other.status, other.error) == ("HEALTHY", None)
+    assert await _claim_owner_of(farm_b, other.sha256) == other_id
+    rows_a = await _photos(farm_a)
+    assert rows_a[first_id].sha256 == other.sha256
+    assert (rows_a[again_id].status, rows_a[again_id].error) == ("SKIPPED", DUPLICATE_WAITING)
+    assert await _claim_owner_of(farm_a, other.sha256) == first_id
+
+    pinned_clock.now = _april_ist(15, 0)
+    await _screen(settings, storage, provider)
+    rows_a = await _photos(farm_a)
+    assert (rows_a[first_id].status, rows_a[first_id].error) == ("HEALTHY", None)
+    assert provider.calls == 3
+    await _assert_duplicate_endings_truthful(farm_a)
+    await _assert_duplicate_endings_truthful(farm_b)
+
+
+async def test_a_flagged_photo_retrying_an_errored_crop_stays_flagged_despite_a_skipped_twin(
+    client: httpx.AsyncClient, pinned_clock: _PinnedClock
+) -> None:
+    """A pen photo is Flagged (goat 1's lip lesions) while goat 2's gate hit a
+    provider outage. An identical copy is then truthfully skipped as 'already
+    screened'. When the photo retries goat 2, it must stay Flagged with its
+    finding: the copy that deferred to it is no reason to skip it."""
+    headers = await owner_with_farm(client, email="dup-flagged-retry@farm.in")
+    farm_id = int(headers["X-Farm-Id"])
+    await _open_local_days(farm_id, dt.date(2027, 4, 14))
+    settings = _cycle_settings(crop_detection=True)
+    storage = FakeStorage()
+    # Detection (1), the whole-frame safety gate (2), goat 1's gate (3) and
+    # skin specialist (4), then goat 2's gate (5) hits the outage.
+    provider = _OutageOnCalls(
+        name="dup-flagged-retry", detect_boxes=TWO_GOATS, outage_on=frozenset({5})
+    )
+    pen_photo = _jpeg_bytes(500, 1350)
+    (original_id,) = await _add_rows(
+        _walkthrough_photo(
+            farm_id, storage, "pen", registered_at=_april_ist(14, 9), photo=pen_photo
+        )
+    )
+    pinned_clock.now = _april_ist(14, 9, 5)
+    await _screen(settings, storage, provider)
+    flagged = (await _photos(farm_id))[original_id]
+    assert (flagged.status, flagged.error) == ("FLAGGED", None)
+    assert await _crop_statuses(original_id) == ["FLAGGED", "ERROR"]
+    findings = await _findings_of(original_id)
+    assert [(crop, status) for _id, crop, status in findings] == [(0, "PENDING_REVIEW")]
+    await _stamp_updated_at(original_id, pinned_clock.now)
+
+    (copy_id,) = await _add_rows(
+        _walkthrough_photo(
+            farm_id, storage, "pen-again", registered_at=_april_ist(14, 10), photo=pen_photo
+        )
+    )
+    pinned_clock.now = _april_ist(14, 10, 5)
+    await _screen(settings, storage, provider)
+    copy = (await _photos(farm_id))[copy_id]
+    assert (copy.status, copy.error) == ("SKIPPED", DUPLICATE_ALREADY_SCREENED)
+
+    await _stamp_updated_at(original_id, _april_ist(14, 9, 5))
+    pinned_clock.now = _april_ist(14, 12)
+    retry = await _screen(settings, storage, provider)
+    assert retry.retried_flagged == 1
+    rows = await _photos(farm_id)
+    assert (rows[original_id].status, rows[original_id].error) == ("FLAGGED", None)
+    assert (rows[copy_id].status, rows[copy_id].error) == ("SKIPPED", DUPLICATE_ALREADY_SCREENED)
+    assert await _crop_statuses(original_id) == ["FLAGGED", "HEALTHY"]
+    assert await _findings_of(original_id) == findings
+    assert await _flagged_listing_total(client, headers) == 1
+    await _assert_duplicate_endings_truthful(farm_id)
+
+
+async def test_an_owner_a_duplicate_deferred_to_is_screened_when_it_retries(
+    client: httpx.AsyncClient,
+) -> None:
+    """A copy uploaded while the farm's claim owner was mid-screening is
+    truthfully skipped as 'currently being screened'. The owner's attempt then
+    fails; its hourly retry screens the photo from its stored derivative
+    instead of skipping itself as a duplicate of the copy that deferred to
+    it."""
+    headers = await owner_with_farm(client, email="dup-deferred-owner@farm.in")
+    farm_id = int(headers["X-Farm-Id"])
+    settings = _cycle_settings()
+    photo = _portrait_photo(61)
+    normalized = normalize_image(photo, settings.screening_image_max_edge_px, "image/jpeg")
+    derivative = f"screening/{farm_id}/{today().isoformat()}/busy.jpg"
+    storage = FakeStorage(objects={derivative: normalized.data})
+    busy = ScreeningImage(
+        farm_id=farm_id,
+        bucket="BREEDING",
+        s3_bucket=storage.bucket,
+        s3_key=_raw_key(farm_id, "busy"),
+        captured_date=today(),
+        status="PROCESSING",
+        sha256=normalized.sha256,
+        normalized_key=derivative,
+        width=normalized.width,
+        height=normalized.height,
+        byte_size=normalized.byte_size,
+        screening_attempts=1,
+        created_at=utcnow() - dt.timedelta(minutes=3),
+        updated_at=utcnow(),
+    )
+    async with get_sessionmaker()() as db:
+        db.add(busy)
+        await db.flush()
+        db.add(ScreeningContentClaim(farm_id=farm_id, image_id=busy.id, sha256=normalized.sha256))
+        await db.commit()
+        busy_id = busy.id
+    again_id = await _register_photo(farm_id, storage, "again", photo)
+    provider = CountingProvider(name="dup-deferred-owner")
+    await _screen(settings, storage, provider)
+    rows = await _photos(farm_id)
+    assert (rows[again_id].status, rows[again_id].error) == ("SKIPPED", DUPLICATE_BEING_SCREENED)
+    assert provider.calls == 0
+
+    # The busy owner's own attempt then failed with a provider error.
+    async with get_sessionmaker()() as db:
+        await db.execute(
+            update(ScreeningImage)
+            .where(ScreeningImage.id == busy_id)
+            .values(
+                status="ERROR",
+                error="screening provider call failed (PROVIDER_ERROR)",
+                updated_at=utcnow() - ERROR_RETRY_AFTER - dt.timedelta(minutes=1),
+            )
+        )
+        await db.commit()
+    await _screen(settings, storage, provider)
+    rows = await _photos(farm_id)
+    assert (rows[busy_id].status, rows[busy_id].error) == ("HEALTHY", None)
+    assert (rows[again_id].status, rows[again_id].error) == ("SKIPPED", DUPLICATE_BEING_SCREENED)
+    assert provider.calls == 1
+    assert await _claim_owner_of(farm_id, normalized.sha256) == busy_id
+    await _assert_duplicate_endings_truthful(farm_id)
+
+
+async def test_a_same_cycle_copy_does_not_supersede_an_owner_holding_findings(
+    client: httpx.AsyncClient, pinned_clock: _PinnedClock
+) -> None:
+    """Two registrations of the same pen photo (the dialog's retry after a lost
+    POST response) are stored in one cycle on a four-call day. The first flags
+    goat 1, then the budget stops goat 2. The second copy waits for it instead
+    of superseding it finding and all; the next local day the first resumes
+    and reaches the Flagged view."""
+    headers = await owner_with_farm(client, email="dup-same-cycle@farm.in")
+    farm_id = int(headers["X-Farm-Id"])
+    await _open_local_days(farm_id, dt.date(2027, 4, 14), dt.date(2027, 4, 15))
+    settings = _cycle_settings(crop_detection=True)
+    settings.screening_daily_call_budget_per_farm = 4
+    storage = FakeStorage()
+    provider = CountingProvider(name="dup-same-cycle", detect_boxes=TWO_GOATS)
+    pen_photo = _jpeg_bytes(500, 1350)
+    first_id, second_id = await _add_rows(
+        _walkthrough_photo(
+            farm_id, storage, "pen", registered_at=_april_ist(14, 9), photo=pen_photo
+        ),
+        _walkthrough_photo(
+            farm_id, storage, "pen-retry", registered_at=_april_ist(14, 9, 0, 1), photo=pen_photo
+        ),
+    )
+    pinned_clock.now = _april_ist(14, 9, 5)
+    both = await _screen(settings, storage, provider)
+    assert (both.claimed, both.budget_deferred, provider.calls) == (2, 1, 4)
+    rows = await _photos(farm_id)
+    assert (rows[first_id].status, rows[first_id].error) == ("ERROR", BUDGET_REACHED)
+    assert (rows[second_id].status, rows[second_id].error) == ("SKIPPED", DUPLICATE_WAITING)
+    await _stamp_updated_at(first_id, pinned_clock.now)
+
+    pinned_clock.now = _april_ist(15, 0)
+    await _screen(settings, storage, provider)
+    rows = await _photos(farm_id)
+    assert (rows[first_id].status, rows[first_id].error) == ("FLAGGED", None)
+    assert (rows[second_id].status, rows[second_id].error) == ("SKIPPED", DUPLICATE_WAITING)
+    assert provider.calls == 5
+    assert await _flagged_listing_total(client, headers) == 1
+    await _assert_duplicate_endings_truthful(farm_id)
+
+
+async def test_a_reupload_after_local_midnight_does_not_supersede_an_owner_holding_evidence(
+    client: httpx.AsyncClient, pinned_clock: _PinnedClock
+) -> None:
+    """At 23:45 a pen photo's goat 1 is flagged and the day's budget stops
+    goat 2: the photo waits as Error and its hourly retry falls due at 00:45.
+    A copy registered at 00:01, in the new local day's fresh budget, still
+    waits for it: the 00:05 cycle skips the copy, and the 01:00 cycle resumes
+    the original, which ends Flagged."""
+    headers = await owner_with_farm(client, email="dup-after-midnight@farm.in")
+    farm_id = int(headers["X-Farm-Id"])
+    await _open_local_days(farm_id, dt.date(2027, 4, 14), dt.date(2027, 4, 15))
+    settings = _cycle_settings(crop_detection=True)
+    settings.screening_daily_call_budget_per_farm = 4
+    storage = FakeStorage()
+    provider = CountingProvider(name="dup-after-midnight", detect_boxes=TWO_GOATS)
+    pen_photo = _jpeg_bytes(500, 1350)
+    (first_id,) = await _add_rows(
+        _walkthrough_photo(
+            farm_id, storage, "pen", registered_at=_april_ist(14, 23, 40), photo=pen_photo
+        )
+    )
+    pinned_clock.now = _april_ist(14, 23, 45)
+    await _screen(settings, storage, provider)
+    held = (await _photos(farm_id))[first_id]
+    assert (held.status, held.error) == ("ERROR", BUDGET_REACHED)
+    await _stamp_updated_at(first_id, pinned_clock.now)
+
+    (again_id,) = await _add_rows(
+        _walkthrough_photo(
+            farm_id, storage, "pen-again", registered_at=_april_ist(15, 0, 1), photo=pen_photo
+        )
+    )
+    pinned_clock.now = _april_ist(15, 0, 5)
+    early = await _screen(settings, storage, provider)
+    assert early.claimed == 1
+    rows = await _photos(farm_id)
+    assert (rows[again_id].status, rows[again_id].error) == ("SKIPPED", DUPLICATE_WAITING)
+    assert (rows[first_id].status, rows[first_id].error) == ("ERROR", BUDGET_REACHED)
+    assert provider.calls == 4
+
+    pinned_clock.now = _april_ist(15, 1)
+    await _screen(settings, storage, provider)
+    rows = await _photos(farm_id)
+    assert (rows[first_id].status, rows[first_id].error) == ("FLAGGED", None)
+    assert (rows[again_id].status, rows[again_id].error) == ("SKIPPED", DUPLICATE_WAITING)
+    assert provider.calls == 5
+    assert await _flagged_listing_total(client, headers) == 1
+    await _assert_duplicate_endings_truthful(farm_id)
+
+
+async def test_three_copies_on_an_over_budget_day_one_is_screened(
+    client: httpx.AsyncClient, pinned_clock: _PinnedClock
+) -> None:
+    """A one-call day: the goat's photo waits from 09:05, and a farm hand
+    uploads the same file again at 10:00 and at 11:00. No copy is ever told
+    'already screened' while nothing holds a result, both later copies are
+    skipped as waiting, and at midnight exactly the first copy is screened."""
+    headers = await owner_with_farm(client, email="dup-three-copies@farm.in")
+    farm_id = int(headers["X-Farm-Id"])
+    await _open_local_days(farm_id, dt.date(2027, 4, 14), dt.date(2027, 4, 15))
+    settings = _cycle_settings()
+    settings.screening_daily_call_budget_per_farm = 1
+    storage = FakeStorage()
+    provider = CountingProvider(name="dup-three-copies")
+    goat = _portrait_photo(65)
+    _pen_id, first_id = await _add_rows(
+        _walkthrough_photo(
+            farm_id, storage, "pen", registered_at=_april_ist(14, 9), photo=_portrait_photo(66)
+        ),
+        _walkthrough_photo(
+            farm_id, storage, "goat", registered_at=_april_ist(14, 9, 0, 1), photo=goat
+        ),
+    )
+    pinned_clock.now = _april_ist(14, 9, 5)
+    await _screen(settings, storage, provider)
+    copies = [first_id]
+    for hour in (10, 11):
+        (copy_id,) = await _add_rows(
+            _walkthrough_photo(
+                farm_id, storage, f"goat-{hour}", registered_at=_april_ist(14, hour), photo=goat
+            )
+        )
+        copies.append(copy_id)
+        pinned_clock.now = _april_ist(14, hour, 5)
+        await _screen(settings, storage, provider)
+        await _assert_duplicate_endings_truthful(farm_id)
+        latest = (await _photos(farm_id))[copy_id]
+        assert (latest.status, latest.error) == ("SKIPPED", DUPLICATE_WAITING)
+
+    pinned_clock.now = _april_ist(15, 0)
+    await _screen(settings, storage, provider)
+    rows = await _photos(farm_id)
+    assert {image_id: (rows[image_id].status, rows[image_id].error) for image_id in copies} == {
+        copies[0]: ("HEALTHY", None),
+        copies[1]: ("SKIPPED", DUPLICATE_WAITING),
+        copies[2]: ("SKIPPED", DUPLICATE_WAITING),
+    }
+    assert provider.calls == 2
+    await _assert_duplicate_endings_truthful(farm_id)
+
+
+async def test_a_stored_waiting_copy_is_not_swapped_for_an_unstored_one(
+    client: httpx.AsyncClient, pinned_clock: _PinnedClock
+) -> None:
+    """The goat's photo is stored and waits for the farm's budget. A re-upload
+    of the same file arrives whose own derivative could not be stored, and
+    whose raw upload then disappears (a lifecycle rule or a manual delete).
+    The stored copy keeps the duty and is screened at midnight: the goat is
+    never lost to an unstored copy that ends 'never arrived'."""
+    headers = await owner_with_farm(client, email="dup-unstored-swap@farm.in")
+    farm_id = int(headers["X-Farm-Id"])
+    await _open_local_days(farm_id, dt.date(2027, 4, 14), dt.date(2027, 4, 15))
+    settings = _cycle_settings()
+    settings.screening_daily_call_budget_per_farm = 1
+    storage = _DerivativeFailingStorage()
+    provider = CountingProvider(name="dup-unstored-swap")
+    goat = _portrait_photo(72)
+    _pen_id, first_id = await _add_rows(
+        _walkthrough_photo(
+            farm_id, storage, "pen", registered_at=_april_ist(14, 9), photo=_portrait_photo(73)
+        ),
+        _walkthrough_photo(
+            farm_id, storage, "goat", registered_at=_april_ist(14, 9, 0, 1), photo=goat
+        ),
+    )
+    pinned_clock.now = _april_ist(14, 9, 5)
+    await _screen(settings, storage, provider)
+
+    again = _walkthrough_photo(
+        farm_id, storage, "goat-again", registered_at=_april_ist(14, 10), photo=goat
+    )
+    (again_id,) = await _add_rows(again)
+    storage.fail_keys_containing = f"/images/{again_id}/"
+    pinned_clock.now = _april_ist(14, 10, 5)
+    await _screen(settings, storage, provider)
+    storage.objects.pop(again.s3_key, None)  # removed out of band
+    for instant in (_april_ist(14, 12), _april_ist(15, 0), _april_ist(15, 2)):
+        await _stamp_updated_at(again_id, instant - ERROR_RETRY_AFTER - dt.timedelta(hours=1))
+        pinned_clock.now = instant
+        await _screen(settings, storage, provider)
+
+    rows = await _photos(farm_id)
+    assert {
+        image_id: (rows[image_id].status, rows[image_id].error) for image_id in (first_id, again_id)
+    } == {
+        first_id: ("HEALTHY", None),
+        again_id: ("SKIPPED", DUPLICATE_WAITING),
+    }
+    assert provider.calls == 2
+    await _assert_duplicate_endings_truthful(farm_id)
+
+
+@pytest.mark.parametrize(
+    ("twin_status", "twin_error", "screened"),
+    [
+        pytest.param("SKIPPED", SUPERSEDED_BY_REUPLOAD, True, id="skipped-superseded"),
+        pytest.param("SKIPPED", DUPLICATE_BEING_SCREENED, True, id="skipped-being-screened"),
+        pytest.param("SKIPPED", DUPLICATE_WAITING, True, id="skipped-waiting"),
+        pytest.param("SKIPPED", DUPLICATE_ALREADY_SCREENED, True, id="skipped-already-screened"),
+        pytest.param("HEALTHY", None, False, id="healthy"),
+        pytest.param("UNASSESSABLE", QUALITY_PROBLEM, False, id="unassessable"),
+        pytest.param("FLAGGED", None, False, id="flagged"),
+    ],
+)
+async def test_a_resuming_claim_owner_counts_only_twins_holding_a_result(
+    client: httpx.AsyncClient, twin_status: str, twin_error: str | None, screened: bool
+) -> None:
+    """The farm's claim owner, stored and waiting, resumes beside one more copy
+    of its bytes. A Skipped copy never screened them (it handed its duty to
+    this owner), so the owner is screened. A copy holding a result really did
+    screen them, so skipping the owner is truthful and saves a bill."""
+    headers = await owner_with_farm(client, email="dup-resume-twin@farm.in")
+    farm_id = int(headers["X-Farm-Id"])
+    storage = FakeStorage()
+    async with get_sessionmaker()() as db:
+        owner = await _seed_ingested_pending_photo(
+            db, farm_id, storage, _raw_key(farm_id, "owner"), _jpeg_bytes(500, 1000)
+        )
+        assert owner.sha256 is not None
+        db.add_all(
+            [
+                ScreeningImage(
+                    farm_id=farm_id,
+                    bucket="BREEDING",
+                    s3_bucket=storage.bucket,
+                    s3_key=_raw_key(farm_id, "twin"),
+                    captured_date=today(),
+                    status=twin_status,
+                    error=twin_error,
+                    sha256=owner.sha256,
+                ),
+                ScreeningContentClaim(farm_id=farm_id, image_id=owner.id, sha256=owner.sha256),
+            ]
+        )
+        await db.commit()
+        owner_id, digest = owner.id, owner.sha256
+    provider = CountingProvider(name="dup-resume-twin")
+    await _screen(_cycle_settings(), storage, provider)
+    resumed = (await _photos(farm_id))[owner_id]
+    if screened:
+        assert (resumed.status, resumed.error, provider.calls) == ("HEALTHY", None, 1)
+    else:
+        assert (resumed.status, resumed.error, provider.calls) == (
+            "SKIPPED",
+            DUPLICATE_ALREADY_SCREENED,
+            0,
+        )
+    assert resumed.sha256 == digest
+    assert await _claim_owner_of(farm_id, digest) == owner_id
+    await _assert_duplicate_endings_truthful(farm_id)
