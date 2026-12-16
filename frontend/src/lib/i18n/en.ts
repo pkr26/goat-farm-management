@@ -82,6 +82,18 @@ const en = {
   "nav.reports": "Reports",
   "nav.team": "Team",
 
+  // ---------- back links (duties-06, UI-030) ----------
+  // The link back to the page a duty link or a herd tag link came from
+  // (?returnTo=, lib/back-link.ts). The dashboard, tasks, health and the
+  // Animals list keep their animalDetail.back.* words. {tag} is an animal's
+  // tag, or '#7' when the page has not loaded that animal.
+  "nav.back.duties": "Back to duties",
+  "nav.back.pens": "Back to pens",
+  "nav.back.batch": "Back to batch #{id}",
+  "nav.back.animal": "Back to {tag}",
+  // A page the links above do not name.
+  "nav.back.previous": "Back",
+
   // ---------- tasks board ----------
   "tasks.title": "Tasks",
   "tasks.description":

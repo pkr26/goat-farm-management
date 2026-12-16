@@ -50,7 +50,7 @@ import { readOfflineShift } from "@/lib/worker-offline-shift";
 import { mapServerError } from "@/lib/server-error-phrases";
 import { rosterReadFailure, sameRosterFailure, type RosterFailure } from "@/lib/roster-failure";
 import { clearSavedRoster, readSavedRosterPage, saveRosterPage } from "@/lib/tablet-roster-cache";
-import { TABLET_FARM_STORAGE_KEY, readTabletFarmId, writeTabletFarmId } from "@/app/worker/layout";
+import { TABLET_FARM_STORAGE_KEY, readTabletFarmId, writeTabletFarmId } from "@/lib/tablet-farm";
 
 type RosterEntry = { membership_id: number; display_name: string };
 

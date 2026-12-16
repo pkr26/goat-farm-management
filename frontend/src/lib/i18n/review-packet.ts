@@ -704,6 +704,15 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "worker.card.saved",
   "worker.card.needsReview",
   "worker.card.sent",
+  // duties-06 (UI-030): the back link to the page a duty link or an
+  // animal's tag link came from: the tablet's duty board, the pens, a
+  // purchase batch, another animal, or a page the others do not name. Before
+  // te-fu-03's block, whose place at the end of this list its own test pins.
+  "nav.back.duties",
+  "nav.back.pens",
+  "nav.back.batch",
+  "nav.back.animal",
+  "nav.back.previous",
   // te-fu-03: the SMS alert class for the kidding watch (a fourth name for
   // it), the range line under every paged list, the purchase review's finance
   // line, and the duty board's verify tab and button, whose word the cleaning
@@ -1055,6 +1064,11 @@ const NEW_GRP_DUTIES_1 =
   "New in duties-07 and duties-09 (grp-duties-1, UI-053: a tablet duty card shows the note of " +
   "a duty the verifier sent back, and whether its Done or Skip is saved on the tablet, needs " +
   "checking or was just sent); no native speaker has read it.";
+
+const NEW_DUTIES_06 =
+  "New in duties-06 (a pregnancy-scan or kidding duty opened from the tablet goes back to the " +
+  "duty board once the form is saved or closed, and a link names the page a duty or an " +
+  "animal's tag came from); no native speaker has read it.";
 
 const FEED_REORDER_FU_01 =
   "Shown under a Buy feed duty the app closed by itself, on the Farm Manager's Completed " +
@@ -3966,6 +3980,49 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       `${NEW_GRP_DUTIES_1} The badge on a duty the tablet has just sent, shown as done until ` +
       "the duty list reloads. It must read as 'sent', so the worker does not do it again. The " +
       "End shift question says 'ఇంకా పంపబడలేదు' (not sent yet) with the same verb.",
+  },
+  {
+    key: "nav.back.duties",
+    watch: "పనులకు తిరిగి",
+    note:
+      `${NEW_DUTIES_06} The link at the top of the scan and kidding pages a tablet duty opens, ` +
+      "back to the duty board; the vet taps it when there is nothing to record. It says what " +
+      "the manager board's link says (animalDetail.back.tasks, 'Back to tasks'). The tablet " +
+      "redesign (design.md 5.6) drafts 'నా పనులకు తిరిగి' (back to my duties) for its record " +
+      "pages: pick one for the tablet.",
+  },
+  {
+    key: "nav.back.pens",
+    watch: "దొడ్లకు",
+    note:
+      `${NEW_DUTIES_06} On an animal's page opened from the pens board (/buckets). దొడ్లకు is ` +
+      "the glossary's 'to the pens' (TE_PEN.toMany); it changes with the pen word if the crew " +
+      "word test changes it.",
+  },
+  {
+    key: "nav.back.batch",
+    watch: "బ్యాచ్",
+    note:
+      `${NEW_DUTIES_06} On an animal's page opened from a purchase batch; the link reopens ` +
+      "the batch. {id} is the batch number, as 'బ్యాచ్ #{id}' in purchases.detail.title: " +
+      "check that 'కు' reads well right after the number ('బ్యాచ్ #12కు తిరిగి').",
+  },
+  {
+    key: "nav.back.animal",
+    watch: "కు తిరిగి",
+    note:
+      `${NEW_DUTIES_06} On a page opened from another animal's page (its kid, its dam or ` +
+      "sire, its breeding records). {tag} is that animal's ear tag, usually Latin letters and " +
+      "digits ('D-101'), or its number ('#7') when its page was not opened on this device: " +
+      "check 'D-101కు తిరిగి' and '#7కు తిరిగి' both read naturally.",
+  },
+  {
+    key: "nav.back.previous",
+    watch: "వెనక్కి",
+    note:
+      `${NEW_DUTIES_06} The back link to a page the four above do not name (a report, for ` +
+      "one): it must read as 'go back to where you were', never 'go backwards in time' or " +
+      "'undo'.",
   },
 ];
 

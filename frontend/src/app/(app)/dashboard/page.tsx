@@ -675,8 +675,9 @@ function DashboardPageContent({ perms }: { perms: PermissionsState }) {
                       {/* Recording needs kidding.manage — without it the link
                           lands on an access-denied page. */}
                       {can("kidding.manage") && (
+                        // duties-06 (UI-030): the kidding form comes back here.
                         <Link
-                          href={`/kidding/new?breeding_id=${r.id}`}
+                          href={withReturnTo(`/kidding/new?breeding_id=${r.id}`, "/dashboard")}
                           className={buttonVariants({ variant: "outline", size: "sm" })}
                         >
                           {t("dashboard.col.record")}

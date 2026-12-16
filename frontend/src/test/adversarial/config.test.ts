@@ -161,11 +161,10 @@ describe("ADV G3: secret & persistence surface scan", () => {
     expect(authContext).toContain('FARM_STORAGE_KEY = "goatfarm.farmId"');
     expect(authContext).toContain('AUTH_EVENT_STORAGE_KEY = "goatfarm.authEvent"');
     expect(authContext).toContain('const probeKey = `${AUTH_EVENT_STORAGE_KEY}.probe`');
-    const workerLayout = readFileSync(
-      join(SRC_ROOT, "app", "worker", "layout.tsx"),
-      "utf8",
-    );
-    expect(workerLayout).toContain('TABLET_FARM_STORAGE_KEY = "herdly.tabletFarm"');
+    // duties-06: the tablet's farm pin moved from the worker layout to
+    // lib/tablet-farm.ts, where the app shell's Logout reads it too.
+    const tabletFarm = readFileSync(join(SRC_ROOT, "lib", "tablet-farm.ts"), "utf8");
+    expect(tabletFarm).toContain('TABLET_FARM_STORAGE_KEY = "herdly.tabletFarm"');
     const offlineQueue = readFileSync(join(SRC_ROOT, "lib", "offline-queue.ts"), "utf8");
     expect(offlineQueue).toContain('OFFLINE_QUEUE_STORAGE_KEY = "goatfarm:offlineQueue:v1"');
     const i18nConfig = readFileSync(join(SRC_ROOT, "lib", "i18n", "config.ts"), "utf8");

@@ -685,6 +685,20 @@ than 72 hours require review and are never silently expired. PIN model:
   such a duty before anything reaches the outbox, so the tablet never says "Saved" for
   a dose nobody recorded. The duty board on the web shows the same sentence for a form
   duty with no usable link, never Complete.
+- The scan and kidding forms a duty opens go back to where the duty was (duties-06).
+  The breeding and kidding pages read the link's `returnTo`, as the health form does
+  (only an app page the worker may open; anything else is ignored), and return to it
+  once the record the duty named is saved or its form is closed: the tablet's board,
+  the duty board's tab, or the dashboard for its kiddings card's "Record". A form opened
+  by hand on those pages (a row, or the kidding page's "Record kidding" picker) never
+  leaves the page. While `returnTo` is present a back link names it at the top of the
+  page ("Back to duties" for the tablet's board). Since closing the kidding form leaves
+  the page, the form a duty opened offers "Record loss" for that pregnancy itself (a doe
+  that aborted unseen, to anyone who may record a loss); saving the loss returns too,
+  and cancelling it comes back to the kidding form. On a tablet a manager pinned to a
+  farm, the manager app's Logout goes to the PIN pad, never the email sign-in page that
+  PIN-only workers cannot use; it signs out the same durable way and the tablet stays
+  pinned.
 - A duty the verifier sent back (duties-07) comes back to the tablet pending, with a
   "Sent back" badge and the verifier's reason in a box above its Done ("Sent back:
   Trough still dirty – scrub and refill"), in the verifier's own words. The saved shift

@@ -4,7 +4,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowLeft, ArrowLeftRight, Baby, GitBranch, HeartPulse, Scale } from "lucide-react";
+import { AlertTriangle, ArrowLeftRight, Baby, GitBranch, HeartPulse, Scale } from "lucide-react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -30,6 +30,7 @@ import {
   type AnimalProfileOut,
   type HealthEventOut,
 } from "@/api/generated/models";
+import { BackLink } from "@/components/back-link";
 import { DataTableCard } from "@/components/data-table-card";
 import { EmptyState } from "@/components/empty-state";
 import { HealthEventVoidDialog } from "@/components/health-event-void-dialog";
@@ -68,6 +69,7 @@ import {
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError } from "@/lib/api-client";
+import { useBackLinkLabel } from "@/lib/back-link";
 import { captureFarmScope } from "@/lib/farm-scope-guard";
 import { bucketAllowsSex } from "@/lib/bucket-sex";
 import { enumLabel } from "@/lib/enum-labels";
@@ -1894,13 +1896,7 @@ function ProfileBody({
   return (
     <div className="space-y-6">
       <div>
-        <Link
-          href={backHref}
-          className="mb-2 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="size-4" />
-          {backLabel}
-        </Link>
+        <BackLink href={backHref} label={backLabel} />
         <PageHeader
           title={
             <span className="inline-flex flex-wrap items-center gap-2">
@@ -2190,8 +2186,9 @@ function ProfileBody({
             )}
             {a.dam_id != null && (
               <Detail label={t("animalDetail.detail.dam")}>
+                {/* duties-06 (UI-030): the parent's back link names this animal. */}
                 <Link
-                  href={`/animals/${a.dam_id}`}
+                  href={withReturnTo(`/animals/${a.dam_id}`, `/animals/${a.id}`)}
                   className="font-medium text-primary hover:underline"
                 >
                   #{a.dam_id}
@@ -2201,7 +2198,7 @@ function ProfileBody({
             {a.sire_id != null && (
               <Detail label={t("animalDetail.detail.sire")}>
                 <Link
-                  href={`/animals/${a.sire_id}`}
+                  href={withReturnTo(`/animals/${a.sire_id}`, `/animals/${a.id}`)}
                   className="font-medium text-primary hover:underline"
                 >
                   #{a.sire_id}
@@ -2436,8 +2433,9 @@ function ProfileBody({
                   {profile.kids.map((k) => (
                     <TableRow key={k.id}>
                       <TableCell>
+                        {/* duties-06 (UI-030): the kid's back link names this parent. */}
                         <Link
-                          href={`/animals/${k.id}`}
+                          href={withReturnTo(`/animals/${k.id}`, `/animals/${a.id}`)}
                           className="font-medium text-foreground hover:text-primary"
                         >
                           {k.tag_number}
@@ -2568,13 +2566,9 @@ function AnimalProfilePageContent({ perms }: { perms: PermissionsState }) {
   const profile = query.data?.status === 200 ? query.data.data : undefined;
   const refresh = useProfileRefresh(animalId);
   const backHref = permittedAppPath(searchParams.get("returnTo"), can) ?? "/animals";
-  const backLabel = backHref.startsWith("/dashboard")
-    ? t("animalDetail.back.dashboard")
-    : backHref.startsWith("/tasks")
-      ? t("animalDetail.back.tasks")
-      : backHref.startsWith("/health")
-        ? t("animalDetail.back.health")
-        : t("animalDetail.back.animals");
+  // duties-06 (UI-030): the shared back-link words (lib/back-link.ts) also
+  // name the pens board, a purchase batch, another animal and the duty board.
+  const backLabel = useBackLinkLabel(backHref) ?? t("animalDetail.back.animals");
 
   if (!validAnimalId) {
     return (

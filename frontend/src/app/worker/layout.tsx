@@ -53,34 +53,6 @@ import {
 import { WorkerOutboxContext } from "@/lib/worker-outbox-context";
 import { usePermissions } from "@/lib/use-permissions";
 
-/** One-time manager setup pins the tablet's farm (worker login page). */
-export const TABLET_FARM_STORAGE_KEY = "herdly.tabletFarm";
-
-function readTabletFarmId(): number | null {
-  try {
-    const raw = safeStorage("local")?.getItem(TABLET_FARM_STORAGE_KEY) ?? null;
-    if (raw === null) return null;
-    const value = Number(raw);
-    return Number.isSafeInteger(value) && value > 0 ? value : null;
-  } catch {
-    return null;
-  }
-}
-
-/** Persist the tablet's farm after a manager picks it in the setup flow. A
- * blocked/corrupted store simply leaves the tablet unpinned: the next load
- * falls back to the setup screen instead of a half-pinned roster. */
-export function writeTabletFarmId(farmId: number): boolean {
-  try {
-    const storage = safeStorage("local");
-    if (storage === null || !Number.isSafeInteger(farmId) || farmId <= 0) return false;
-    storage.setItem(TABLET_FARM_STORAGE_KEY, String(farmId));
-    return storage.getItem(TABLET_FARM_STORAGE_KEY) === String(farmId);
-  } catch {
-    return false;
-  }
-}
-
 /** No saved duties for the live worker and farm (one array, so the board's
  * context value stays the same between renders). */
 const NO_RECORDS: WorkerOperation[] = [];
@@ -756,5 +728,3 @@ export default function WorkerLayout({ children }: { children: ReactNode }) {
   // shell's session chrome hides itself when signed out.
   return <WorkerShell>{children}</WorkerShell>;
 }
-
-export { readTabletFarmId };

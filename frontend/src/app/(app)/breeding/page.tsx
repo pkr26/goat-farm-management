@@ -6,7 +6,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { Baby, CircleCheckBig, Clock, HeartHandshake, Plus } from "lucide-react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Controller, useForm, useWatch, type FieldPath } from "react-hook-form";
 import { toast } from "@/lib/toast";
@@ -24,6 +24,7 @@ import {
   type BreedingRecordOut,
   type UltrasoundIn,
 } from "@/api/generated/models";
+import { BackLink } from "@/components/back-link";
 import { BreedingCandidatePicker, departedOnOf } from "@/components/breeding-candidate-picker";
 import type { RemotePickerOption } from "@/components/remote-picker";
 import { DataTableCard } from "@/components/data-table-card";
@@ -63,6 +64,7 @@ import {
   apiValidationErrors,
   applyApiValidationToForm,
   } from "@/lib/api-client";
+import { useBackLinkLabel } from "@/lib/back-link";
 import { semenSireName, sireDisplay } from "@/lib/breeding-sire";
 import { enumLabel } from "@/lib/enum-labels";
 import { useLanguage, useT, type Language, type MessageKey, type TFn } from "@/lib/i18n";
@@ -87,6 +89,7 @@ import {
 import { captureFarmScope } from "@/lib/farm-scope-guard";
 import { invalidateFarmData } from "@/lib/query-invalidation";
 import { farmVocabulary } from "@/lib/farm-vocabulary";
+import { permittedAppPath } from "@/lib/permission-navigation";
 import { usePermissions, type PermissionsState } from "@/lib/use-permissions";
 import { useSingleFlight } from "@/lib/use-single-flight";
 import { PageSkeleton } from "@/components/skeletons";
@@ -1230,6 +1233,26 @@ function BreedingPageContent({ perms }: { perms: PermissionsState }) {
   // to window.location during the first render.
   const searchParams = useSearchParams();
   const requestedUltrasoundId = parsePositiveId(searchParams.get("ultrasound_id"));
+  const router = useRouter();
+  // duties-06 (fe-livestock-3): a duty link (the tablet board, the duty
+  // board, the dashboard) names the page it came from. As on the health page,
+  // only an app path this operator may open is honoured; anything else is
+  // ignored, never followed.
+  const returnTo = permittedAppPath(searchParams.get("returnTo"), can);
+  const backLabel = useBackLinkLabel(returnTo);
+  const backLink =
+    returnTo !== null && backLabel !== null ? <BackLink href={returnTo} label={backLabel} /> : null;
+  // The record the page last went back for. Its dialog reports a save by
+  // closing and then saving, and one visit must navigate once.
+  const leftForRecord = useRef<number | null>(null);
+  /** The record the duty link opened was saved or dismissed: back to where
+   * the link came from. A dialog opened by hand for another record never
+   * leaves the page. */
+  function leaveDeepLink(recordId: number) {
+    if (returnTo === null || leftForRecord.current === recordId) return;
+    leftForRecord.current = recordId;
+    router.push(returnTo);
+  }
   // breeding-01: the animal profile's "record pregnancy" link names the doe.
   const requestedPregnancyDoeId = parsePositiveId(searchParams.get("record_pregnancy"));
   const requestedPregnancyTag = searchParams.get("tag")?.trim() ?? "";
@@ -1316,6 +1339,8 @@ function BreedingPageContent({ perms }: { perms: PermissionsState }) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- URL intent teardown
       setDismissedPrefillId(null);
     }
+    // A later link to the same record is a new visit, with its own way back.
+    if (requestedUltrasoundId === null) leftForRecord.current = null;
   }, [dismissedPrefillId, requestedUltrasoundId]);
 
   function refresh() {
@@ -1376,24 +1401,30 @@ function BreedingPageContent({ perms }: { perms: PermissionsState }) {
   if (query.isLoading || !payload) {
     if (query.isError) {
       return (
-        <div className="space-y-3" role="alert">
-          <p className="text-sm text-destructive">
-            {query.error instanceof ApiError
-              ? mapServerError(t, query.error.detail, query.error.status, query.error.code)
-              : t("breeding.error.loadFailed")}
-          </p>
-          <Button type="button" variant="outline" onClick={() => void query.refetch()}>
-            {t("breeding.error.retry")}
-          </Button>
+        <div className="space-y-3">
+          {backLink}
+          <div className="space-y-3" role="alert">
+            <p className="text-sm text-destructive">
+              {query.error instanceof ApiError
+                ? mapServerError(t, query.error.detail, query.error.status, query.error.code)
+                : t("breeding.error.loadFailed")}
+            </p>
+            <Button type="button" variant="outline" onClick={() => void query.refetch()}>
+              {t("breeding.error.retry")}
+            </Button>
+          </div>
         </div>
       );
     }
     return (
       <div className="space-y-6">
-        <PageHeader
-          title={t("breeding.title")}
-          description={t("breeding.description")}
-        />
+        <div>
+          {backLink}
+          <PageHeader
+            title={t("breeding.title")}
+            description={t("breeding.description")}
+          />
+        </div>
         <div role="status" aria-live="polite">
           <span className="sr-only">{t("breeding.loading")}</span>
           <PageSkeleton stats={3} cards={1} />
@@ -1405,28 +1436,31 @@ function BreedingPageContent({ perms }: { perms: PermissionsState }) {
   return (
     <div className="space-y-6">
       {query.isError && <StaleDataNotice onRetry={() => void query.refetch()} />}
-      <PageHeader
-        title={t("breeding.title")}
-        description={t("breeding.description")}
-        actions={
-          canManage ? (
-            <div className="flex flex-wrap gap-2">
-              <Button
-                variant="outline"
-                data-testid="record-pregnancy-open"
-                onClick={() => setPregnancyOpen(true)}
-              >
-                <Baby />
-                {t("breeding.pregnancy.open")}
-              </Button>
-              <Button onClick={() => setNewOpen(true)}>
-                <Plus />
-                {t("breeding.add")}
-              </Button>
-            </div>
-          ) : undefined
-        }
-      />
+      <div>
+        {backLink}
+        <PageHeader
+          title={t("breeding.title")}
+          description={t("breeding.description")}
+          actions={
+            canManage ? (
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="outline"
+                  data-testid="record-pregnancy-open"
+                  onClick={() => setPregnancyOpen(true)}
+                >
+                  <Baby />
+                  {t("breeding.pregnancy.open")}
+                </Button>
+                <Button onClick={() => setNewOpen(true)}>
+                  <Plus />
+                  {t("breeding.add")}
+                </Button>
+              </div>
+            ) : undefined
+          }
+        />
+      </div>
 
       {staleDeepLink && requestedRecord && (
         <div role="status" className="flex flex-wrap items-center gap-2 text-sm">
@@ -1694,6 +1728,10 @@ function BreedingPageContent({ perms }: { perms: PermissionsState }) {
             // back short of a reload.
             if (activeUltrasound.id === requestedUltrasoundId) {
               setDismissedPrefillId(requestedUltrasoundId);
+              // duties-06: the dialog closes before it reports a save, so
+              // this one branch takes the operator back after a save as well
+              // as after a dismissal.
+              leaveDeepLink(requestedUltrasoundId);
             }
             setUltrasoundFor(null);
           }}

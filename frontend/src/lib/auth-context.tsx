@@ -65,6 +65,15 @@ export function failedSessionEstablishmentEpoch(error: unknown): number | null {
     ? failedEstablishmentEpochs.get(error) ?? null : null;
 }
 
+export interface SignOutOptions {
+  /** Revoke only this bearer's family (the cookie-free tablet setup). */
+  sessionOnly?: boolean;
+  /** The sign-in page to land on (duties-06): a pinned shed tablet's Logout
+   * goes to the PIN pad, since PIN-only workers cannot use the email form.
+   * Only the two public sign-in pages; the default is /login. */
+  redirectTo?: "/login" | "/worker/login";
+}
+
 export interface AuthState {
   user: SessionUser | null;
   farms: FarmEntry[];
@@ -72,7 +81,7 @@ export interface AuthState {
   loading: boolean;
   selectFarm: (farmId: number, timezone?: string) => void;
   signIn: (accessToken: string, user: SessionUser, options?: { sessionOnly?: boolean }) => Promise<void>;
-  signOut: (options?: { sessionOnly?: boolean }) => Promise<void>;
+  signOut: (options?: SignOutOptions) => Promise<void>;
   refreshFarms: () => Promise<void>;
   /** Replace the in-memory user after a self-service change (e.g. the
    *  must-change-password flag clearing on rotation) without re-running
@@ -402,7 +411,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [queryClient, commitUser],
   );
 
-  const signOut = useCallback((options?: { sessionOnly?: boolean }): Promise<void> => {
+  const signOut = useCallback((options?: SignOutOptions): Promise<void> => {
     if (!mounted.current) return Promise.resolve();
     const existingFlight = signOutFlight.current;
     // Coalesce duplicate requests only while the locally signed-out session
@@ -432,7 +441,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
       : revokeDurably(userRef.current?.id ?? null);
     clearSession();
-    router.replace("/login");
+    // The destination changes nothing above: the revocation is the same
+    // durable one, and the tablet's farm pin is never touched (only a
+    // manager unpins a tablet, security-02).
+    router.replace(options?.redirectTo === "/worker/login" ? "/worker/login" : "/login");
     const task = (async () => {
       await revoked;
     })();

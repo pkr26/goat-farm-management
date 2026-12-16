@@ -197,7 +197,11 @@ describe("BucketsPage", () => {
     await renderBoard();
     const card = cardOf("Breeding Bucket");
     const row = within(card).getByText("G-001").closest("tr") as HTMLElement;
-    expect(within(row).getByRole("link", { name: "G-001" })).toHaveAttribute("href", "/animals/1");
+    // duties-06 (UI-030): the profile's back link says 'Back to pens'.
+    expect(within(row).getByRole("link", { name: "G-001" })).toHaveAttribute(
+      "href",
+      "/animals/1?returnTo=%2Fbuckets",
+    );
     const cells = within(row).getAllByRole("cell");
     expect(cells[1]).toHaveTextContent("Lakshmi");
     expect(cells[2]).toHaveTextContent("F");

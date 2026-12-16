@@ -22,12 +22,10 @@ import {
 } from "@/test/service-worker-host";
 import { settle } from "@/test/settle";
 
-import WorkerLayout, {
-  readTabletFarmId,
-  TABLET_FARM_STORAGE_KEY,
-  WorkerShell,
-  writeTabletFarmId,
-} from "./layout";
+// duties-06: the tablet's farm pin moved from the layout to lib/tablet-farm.ts.
+import { readTabletFarmId, TABLET_FARM_STORAGE_KEY, writeTabletFarmId } from "@/lib/tablet-farm";
+
+import WorkerLayout, { WorkerShell } from "./layout";
 
 const {
   pushMock,

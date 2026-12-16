@@ -205,6 +205,15 @@ const te: Partial<Record<MessageKey, string>> = {
   "nav.reports": "నివేదికలు",
   "nav.team": "బృందం",
 
+  // ---------- back links (duties-06, UI-030) ----------
+  // పనులు (duties, as animalDetail.back.tasks), దొడ్లు (pens, the glossary
+  // word), బ్యాచ్ #{id} (as purchases.detail.title).
+  "nav.back.duties": "పనులకు తిరిగి",
+  "nav.back.pens": "దొడ్లకు తిరిగి",
+  "nav.back.batch": "బ్యాచ్ #{id}కు తిరిగి",
+  "nav.back.animal": "{tag}కు తిరిగి",
+  "nav.back.previous": "వెనక్కి",
+
   // ---------- tasks board ----------
   "tasks.title": "పనులు",
   "tasks.description": "గడువు తేదీల వారీగా పనులు మరియు ఆటోమేటిక్ పనులు చూపబడతాయి.",
