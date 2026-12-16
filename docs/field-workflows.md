@@ -685,6 +685,28 @@ than 72 hours require review and are never silently expired. PIN model:
   such a duty before anything reaches the outbox, so the tablet never says "Saved" for
   a dose nobody recorded. The duty board on the web shows the same sentence for a form
   duty with no usable link, never Complete.
+- A duty the verifier sent back (duties-07) comes back to the tablet pending, with a
+  "Sent back" badge and the verifier's reason in a box above its Done ("Sent back:
+  Trough still dirty – scrub and refill"), in the verifier's own words. The saved shift
+  keeps the reason, so `/worker/offline` shows it too. Before this the duty looked like
+  a fresh one and was done again without the fix.
+- The board and the tablet's saved duties stay in step (duties-09). Each card shows what
+  the tablet holds for it: "Saved on tablet" for a Done or Skip waiting to send, and
+  "Needs checking" for one the server refused, an offline draft waiting for the
+  worker's confirmation, or a save left too long; both keep the card but lock its Done
+  and Skip until that saved action is sent, or dealt with in the saved-duties panel
+  (confirmed, discarded, retried or dismissed). The weighing round refused for missing
+  weights keeps its Done, as above. A duty sent after the board was
+  read shows "Sent", with no actions, until the board reloads. The board no longer
+  reloads itself the moment the signal returns: that read used to land before the saved
+  duties were sent, so duties done offline came back as still to do, and a second tap
+  saved a second action that the server refused ("Task is not pending") into a new
+  review receipt. Instead the shell reloads the board after its outbox run that sent or
+  had refused a saved duty, and after the run the returning signal starts (never on an
+  idle 30-second check). A Done or Skip the server refuses for good also reloads the
+  board after the card is restored. Inside its replay lease the outbox reads each saved
+  duty again just before sending it, so one the board has meanwhile kept for review, or
+  the worker dismissed, is never resent automatically.
 - An online, authorized board may save a minimal, credential-free snapshot for an
   ongoing 12-hour shift. `/worker/offline` can reopen it in the same browser tab after a
   connectivity-loss reload; it grants no API authority. Cached manual-duty actions are

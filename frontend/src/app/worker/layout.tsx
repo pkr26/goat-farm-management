@@ -10,9 +10,10 @@
  * signed-in-without-a-farm gate lives in worker/page.tsx.
  */
 
+import { useQueryClient } from "@tanstack/react-query";
 import { LogOut, WifiOff } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { toast } from "@/lib/toast";
 
 import { AccountDialog } from "@/components/account-dialog";
@@ -43,9 +44,13 @@ import {
   readLegacyQueueQuarantine,
   readWorkerOutbox,
   resolveWorkerReviewReceipt,
+  shouldRefreshBoardAfter,
   startWorkerOutbox,
+  type OutboxRun,
+  type OutboxTrigger,
   type WorkerOperation,
 } from "@/lib/worker-outbox";
+import { WorkerOutboxContext } from "@/lib/worker-outbox-context";
 import { usePermissions } from "@/lib/use-permissions";
 
 /** One-time manager setup pins the tablet's farm (worker login page). */
@@ -76,6 +81,13 @@ export function writeTabletFarmId(farmId: number): boolean {
   }
 }
 
+/** No saved duties for the live worker and farm (one array, so the board's
+ * context value stays the same between renders). */
+const NO_RECORDS: WorkerOperation[] = [];
+
+/** The duty board's queries: every GET /api/tasks list (duties-09). */
+const TASK_BOARD_QUERY_KEY = ["/api/tasks"] as const;
+
 /** How long End shift waits for the count of unsent duties (security-10). A
  * healthy outbox answers in milliseconds; one that never answers (a stalled
  * IndexedDB open) must not keep the worker signed in, so the End shift
@@ -96,10 +108,13 @@ export function WorkerShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const t = useT();
   const { setLanguage } = useLanguage();
+  const queryClient = useQueryClient();
   const [online, setOnline] = useState(true);
   const [outbox, setOutbox] = useState<{ scopeKey: string; records: WorkerOperation[]; error: boolean }>({ scopeKey: "", records: [], error: false });
   const scopeKey = `${user?.id ?? ""}:${farmId ?? ""}`;
-  const receipts = outbox.scopeKey === scopeKey ? outbox.records : [];
+  const receipts = outbox.scopeKey === scopeKey ? outbox.records : NO_RECORDS;
+  // duties-09: the board's cards read this worker's saved duties from here.
+  const outboxView = useMemo(() => ({ records: receipts }), [receipts]);
   const depth = receipts.filter((record) => record.state === "pending").length;
   const reviewCount = receipts.filter((record) => record.state === "review").length;
   const storageError = outbox.scopeKey === scopeKey && outbox.error;
@@ -230,14 +245,27 @@ export function WorkerShell({ children }: { children: ReactNode }) {
       const current = currentRequestScope();
       return current?.actorScope === String(user.id) && current.farmScope === String(farmId) ? current : null;
     };
-    return startWorkerOutbox(scopes, (records) => {
+    // duties-09: the duty board reloads after the outbox, never before it.
+    // The board no longer reloads itself when the signal returns (that read
+    // landed before the queued duties were sent, so duties finished offline
+    // came back as still to do); this reload follows a run that sent or had
+    // refused a saved duty, and the run the returning signal started, even
+    // one that failed. An idle poll reloads nothing.
+    const refreshBoard = () => {
+      void queryClient.invalidateQueries({ queryKey: TASK_BOARD_QUERY_KEY });
+    };
+    return startWorkerOutbox(scopes, (records, run?: OutboxRun) => {
       setOutbox({ scopeKey: `${user.id}:${farmId}`, records, error: false });
-    }, () => setOutbox({ scopeKey: `${user.id}:${farmId}`, records: [], error: true }),
+      if (run !== undefined && shouldRefreshBoardAfter(run)) refreshBoard();
+    }, (trigger?: OutboxTrigger) => {
+      setOutbox({ scopeKey: `${user.id}:${farmId}`, records: [], error: true });
+      if (trigger === "online") refreshBoard();
+    },
     // Rotation is an authentication prerequisite, not a rejection of the
     // saved duty. Keep receipts visible without converting pending work to
     // definitive 403 review receipts before the worker can rotate it.
     () => !user.must_change_password);
-  }, [user, farmId, t]);
+  }, [user, farmId, t, queryClient]);
 
   // Session gates: mirror the app shell's, aimed at the worker surface. PIN-only
   // workers hold no password, so a signed-out session belongs on the PIN pad
@@ -623,7 +651,8 @@ export function WorkerShell({ children }: { children: ReactNode }) {
             </Button>}
           </div>
         </details>}
-        {children}
+        {/* duties-09: each duty card shows its saved state from these. */}
+        <WorkerOutboxContext.Provider value={outboxView}>{children}</WorkerOutboxContext.Provider>
       </main>
       <Dialog
         open={endShiftDialog !== null}

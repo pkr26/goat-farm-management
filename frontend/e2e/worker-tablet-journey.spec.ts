@@ -214,6 +214,13 @@ test.describe("worker tablet", () => {
     const receiptDetails = page.locator("details").filter({ has: confirmDraft });
     await receiptDetails.locator("summary").click();
     await expect(confirmDraft).toBeVisible({ timeout: 20_000 });
+    // duties-09: until the worker confirms the draft, the duty's card says it
+    // needs checking and its Done is locked, so a second tap cannot save a
+    // second action next to the draft.
+    await expect(page.getByTestId(`worker-duty-${dutyId}`)).toHaveAttribute(
+      "data-outbox-state", "review", { timeout: 20_000 },
+    );
+    await expect(page.getByTestId(`complete-${dutyId}`)).toBeDisabled();
 
     // Reauthentication alone is not consent to attribute the physical
     // tablet user's offline action to this worker.
@@ -240,6 +247,9 @@ test.describe("worker tablet", () => {
         { timeout: 30_000 },
       )
       .toBe(`DONE|${me.user_id}`);
+    // duties-09: once the outbox has sent it, the board reloads and the duty
+    // done offline leaves the board instead of coming back with its Done.
+    await expect(page.getByTestId(`worker-duty-${dutyId}`)).toHaveCount(0, { timeout: 30_000 });
 
     // End shift closes the cached shift and returns to the tablet login.
     await page.getByTestId("end-shift").click();

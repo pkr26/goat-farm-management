@@ -402,16 +402,18 @@ describe("durable worker actions", () => {
     const onError = vi.fn();
     const stop = startWorkerOutbox(currentRequestScope, onChange, onError, () => allowed);
     try {
+      // duties-09: each run also reports what started it and its drain
+      // (none while replay is held back for the password change).
       await vi.waitFor(() => expect(onChange).toHaveBeenCalledWith([
         expect.objectContaining({ state: "pending", idempotencyKey: "rotation-original-key" }),
-      ]));
+      ], { trigger: "mount", drain: null }));
       expect(fetch).not.toHaveBeenCalled();
       expect(onError).not.toHaveBeenCalled();
       allowed = true;
       window.dispatchEvent(new Event("online"));
       await vi.waitFor(() => expect(onChange).toHaveBeenCalledWith([
         expect.objectContaining({ state: "sent", idempotencyKey: "rotation-original-key" }),
-      ]));
+      ], { trigger: "online", drain: { replayed: 1, rejected: 0, remaining: 0 } }));
       expect(fetch).toHaveBeenCalledTimes(1);
       expect(new Headers(fetch.mock.calls[0][1]?.headers).get("Idempotency-Key")).toBe("rotation-original-key");
     } finally { stop(); }

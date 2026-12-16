@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, WifiOff, X } from "lucide-react";
 import { toast } from "@/lib/toast";
+import { SentBackBadge, SentBackNote } from "@/components/sent-back-note";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth-context";
@@ -80,6 +81,11 @@ export default function OfflineWorkerPage() {
       <ul className="space-y-3">
         {snapshot.tasks.map((task) => <li key={task.id} data-testid={`offline-duty-${task.id}`} className="rounded-lg border bg-card p-4">
           <h2 className="font-semibold">{task.title}</h2>
+          {/* duties-07: a duty the verifier sent back, with the reason. */}
+          {task.sentBackNote !== undefined && <div className="mt-2 space-y-2">
+            <SentBackBadge testId={`offline-sent-back-badge-${task.id}`} />
+            <SentBackNote note={task.sentBackNote} testId={`offline-sent-back-${task.id}`} />
+          </div>}
           <p className="text-sm text-muted-foreground">{task.dueDate}</p>
           {saved.has(task.id) ? <p role="status" className="mt-2">{t(`worker.receipts.${saved.get(task.id)!}`)}</p> :
             task.canComplete ? <div className="mt-3 flex gap-3">

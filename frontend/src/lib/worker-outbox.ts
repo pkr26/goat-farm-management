@@ -523,6 +523,30 @@ async function lease(scopes: QueueScopes, owner: string, release = false): Promi
   });
 }
 
+/** Renew this drain's lease and read one saved duty again, in one
+ * transaction, just before it is sent (tab-fu-07's rider on duties-09). The
+ * drain sends from the list it read when it started; by the time it reaches
+ * a duty, the board may have settled it (a refusal kept for review), the
+ * worker may have dismissed it, or another tab may have delivered it. Only a
+ * duty that is still pending is sent: a receipt kept for review is never
+ * resent automatically. Null: another drain holds the lease. */
+async function leaseAndReread(
+  scopes: QueueScopes, owner: string, id: string,
+): Promise<{ operation: WorkerOperation | undefined } | null> {
+  return transaction<{ operation: WorkerOperation | undefined } | null>((tx, finish) => {
+    const meta = tx.objectStore("meta");
+    const key = `drain:${scopes.actorScope}:${scopes.farmScope}`;
+    const request = meta.get(key);
+    request.onsuccess = () => {
+      const existing = request.result as { owner: string; expires: number } | undefined;
+      if (existing && existing.owner !== owner && existing.expires > Date.now()) { finish(null); return; }
+      meta.put({ key, owner, expires: Date.now() + LEASE_MS });
+      const current = tx.objectStore("operations").get(id);
+      current.onsuccess = () => finish({ operation: current.result as WorkerOperation | undefined });
+    };
+  });
+}
+
 export type OutboxDrain = { replayed: number; rejected: number; remaining: number };
 const sameScope = (a: QueueScopes | null, b: QueueScopes) => a?.actorScope === b.actorScope && a.farmScope === b.farmScope;
 let nextAttempt = 0;
@@ -569,9 +593,15 @@ export async function drainWorkerOutbox(
     return { replayed, rejected, remaining: initial.filter((item) => item.state !== "sent").length };
   }
   try {
-    for (const operation of initial) {
-      if (operation.state !== "pending") continue;
-      if (!sameScope(getScope(), scopes) || !(await lease(scopes, owner))) break;
+    for (const listed of initial) {
+      if (listed.state !== "pending") continue;
+      if (!sameScope(getScope(), scopes)) break;
+      const reread = await leaseAndReread(scopes, owner, listed.id);
+      if (reread === null) break;
+      // Send only what is still pending now (tab-fu-07): a duty the board
+      // settled as needing review, dismissed or delivered meanwhile is left.
+      const operation = reread.operation;
+      if (operation === undefined || operation.state !== "pending" || !sameScope(operation, scopes)) continue;
       const lastAuthorizedAt = operation.lastRetriedAt ?? operation.confirmedAt ?? operation.queuedAt;
       if (!isOfflineQueueableMutation(operation.path, operation.method) || Date.now() - lastAuthorizedAt >= REVIEW_AFTER_MS) {
         await settleWorkerOperation(operation.id, "review", "stale-or-unsupported"); rejected++; continue;
@@ -610,34 +640,58 @@ export async function drainWorkerOutbox(
   return { replayed, rejected, remaining: records.filter((item) => item.state !== "sent").length };
 }
 
+/** What started a run of the shell's outbox worker (duties-09): the shell's
+ * mount, the signal returning, the tablet coming back to the front, a saved
+ * duty changing on this tablet, or the 30-second poll. */
+export type OutboxTrigger = "mount" | "online" | "focus" | "change" | "poll";
+
+/** One finished run: what started it, and its drain's summary, or null when
+ * it did not drain (no signal, or replay held back until the password is
+ * changed). */
+export type OutboxRun = { trigger: OutboxTrigger; drain: OutboxDrain | null };
+
+/** duties-09: the duty board reloads after the outbox, never before it. A
+ * run whose drain sent a saved duty, or had one refused, changed what the
+ * server holds; the run the returning signal started replaces the board's
+ * own reload on reconnect, which used to land before the queued duties were
+ * sent and showed them as still to do. An idle poll changes nothing. */
+export function shouldRefreshBoardAfter(run: OutboxRun): boolean {
+  if (run.trigger === "online") return true;
+  return run.drain !== null && run.drain.replayed + run.drain.rejected > 0;
+}
+
 export function startWorkerOutbox(
   getScope: () => QueueScopes | null,
-  onChange: (records: WorkerOperation[]) => void,
-  onError: () => void,
+  onChange: (records: WorkerOperation[], run: OutboxRun) => void,
+  onError: (trigger: OutboxTrigger) => void,
   canReplay: () => boolean = () => true,
 ): () => void {
   let active = true;
-  const run = async () => {
+  const run = async (trigger: OutboxTrigger) => {
     const scope = getScope();
     if (scope === null) return;
     try {
-      if (navigator.onLine && canReplay()) await drainWorkerOutbox(scope, getScope);
+      const drain = navigator.onLine && canReplay() ? await drainWorkerOutbox(scope, getScope) : null;
       const records = await readWorkerOutbox(scope);
-      if (active && sameScope(getScope(), scope)) onChange(records);
-    } catch { if (active && sameScope(getScope(), scope)) onError(); }
+      if (active && sameScope(getScope(), scope)) onChange(records, { trigger, drain });
+    } catch { if (active && sameScope(getScope(), scope)) onError(trigger); }
   };
-  const handle = () => { if (active) void run(); };
-  window.addEventListener("online", handle);
-  window.addEventListener("focus", handle);
-  window.addEventListener(CHANGE_EVENT, handle);
+  const handlers = {
+    online: () => { if (active) void run("online"); },
+    focus: () => { if (active) void run("focus"); },
+    change: () => { if (active) void run("change"); },
+  };
+  window.addEventListener("online", handlers.online);
+  window.addEventListener("focus", handlers.focus);
+  window.addEventListener(CHANGE_EVENT, handlers.change);
   // Poll reads committed IDB state from other tabs; local events refresh
   // promptly without storing any identity in a broadcast channel.
-  const timer = window.setInterval(handle, 30_000);
-  handle();
+  const timer = window.setInterval(() => { if (active) void run("poll"); }, 30_000);
+  void run("mount");
   return () => {
     active = false; window.clearInterval(timer);
-    window.removeEventListener("online", handle);
-    window.removeEventListener("focus", handle);
-    window.removeEventListener(CHANGE_EVENT, handle);
+    window.removeEventListener("online", handlers.online);
+    window.removeEventListener("focus", handlers.focus);
+    window.removeEventListener(CHANGE_EVENT, handlers.change);
   };
 }

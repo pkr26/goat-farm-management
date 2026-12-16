@@ -8,20 +8,23 @@
  * same Idempotency-Key across retries until the server acknowledges it. A duty
  * that closes only through its record form (TaskOut.requires_form, duties-05)
  * has no Done or Skip: one large Record button deep-links to its form with
- * ?returnTo=/worker.
+ * ?returnTo=/worker. A duty the verifier sent back shows the verifier's note
+ * (duties-07), and each card shows what the tablet holds for it, from the
+ * worker shell's saved duties (duties-09).
  */
 
 import { AlertTriangle, Check, ClipboardList, ExternalLink, KeyRound, TriangleAlert, WifiOff, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "@/lib/toast";
 
-import { useListTasksApiTasksGet } from "@/api/generated/endpoints";
+import { listTasksApiTasksGet, useListTasksApiTasksGet } from "@/api/generated/endpoints";
 import type { ListTasksApiTasksGetParams, TaskOut } from "@/api/generated/models";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { PageHeader } from "@/components/page-header";
+import { SentBackBadge, SentBackNote } from "@/components/sent-back-note";
 import { StatusBadge } from "@/components/status-badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { apiFetch, ApiError, currentRequestScope } from "@/lib/api-client";
@@ -53,6 +56,11 @@ import { resolveTaskTitle } from "@/lib/task-title";
 import { usePermissions, type PermissionsState } from "@/lib/use-permissions";
 import { cn, safeAppPath } from "@/lib/utils";
 import { saveOfflineShift } from "@/lib/worker-offline-shift";
+import {
+  dutyOutboxStates,
+  useWorkerOutboxRecords,
+  type DutyOutboxState,
+} from "@/lib/worker-outbox-context";
 import { useQueryClient } from "@tanstack/react-query";
 
 /** duties-fu-03: the review receipt a weighing round's "no weights yet" 409
@@ -78,12 +86,41 @@ function recordLabel(category: TaskOut["category"]): MessageKey {
   return RECORD_LABELS[category] ?? "worker.openForm";
 }
 
+/** duties-09: each saved state's badge on the duty card: its words and its
+ * tone (a StatusBadge status). */
+const OUTBOX_BADGES: Record<DutyOutboxState["kind"], { label: MessageKey; status: string }> = {
+  pending: { label: "worker.card.saved", status: "PROCESSING" },
+  review: { label: "worker.card.needsReview", status: "PENDING_REVIEW" },
+  sent: { label: "worker.card.sent", status: "DONE" },
+};
+
+type BoardResponse = Awaited<ReturnType<typeof listTasksApiTasksGet>>;
+
+/** duties-09: the board's answer carries the moment its server read started,
+ * so a card can tell a duty sent after that read (the list may still show
+ * it as to do) from one sent before it (the list already knows). */
+const READ_STARTED_AT = "readStartedAt";
+
+async function readBoard(params: ListTasksApiTasksGetParams, signal: AbortSignal): Promise<BoardResponse> {
+  const startedAt = Date.now();
+  const response = await listTasksApiTasksGet(params, { signal });
+  return Object.assign(response, { [READ_STARTED_AT]: startedAt });
+}
+
+/** When the server read behind this board answer started; an answer the
+ * board did not read itself (none today) counts from when it arrived. */
+function boardReadStartedAt(data: BoardResponse | undefined, arrivedAt: number): number {
+  const startedAt = (data as Record<string, unknown> | undefined)?.[READ_STARTED_AT];
+  return typeof startedAt === "number" && Number.isFinite(startedAt) ? startedAt : arrivedAt;
+}
+
 export function DutyCard({
   task,
   canComplete,
   canOpenAction,
   staleBoard,
   busy,
+  outbox,
   onComplete,
   onSkip,
 }: {
@@ -92,6 +129,8 @@ export function DutyCard({
   canOpenAction: (permission: string) => boolean;
   staleBoard: boolean;
   busy: boolean;
+  /** duties-09: what this tablet holds for the duty (none: undefined). */
+  outbox?: DutyOutboxState;
   onComplete: (task: TaskOut) => void;
   onSkip: (task: TaskOut) => void;
 }) {
@@ -113,11 +152,29 @@ export function DutyCard({
   // The farm's calendar day, not UTC: in the IST 00:00–05:30 window the UTC date is
   // still yesterday and every duty due then lost its overdue badge.
   const overdue = task.due_date < farmToday();
+  // duties-09: a duty sent after the board was read is shown as done until
+  // the board's reload arrives: no actions, and no sent-back note it already
+  // answered. A duty saved on the tablet and waiting to send, or one needing
+  // review, keeps its card but locks Done and Skip: a second tap used to
+  // save a second action with a new key, which the server refused ('Task is
+  // not pending') into a new review receipt, and the work could be done
+  // twice. The weighing round refused for missing weights keeps its Done:
+  // its sentence tells the Mover to tap Done again (duties-fu-03), and that
+  // tap retries the saved Done itself.
+  const shownDone = outbox?.kind === "sent";
+  const locked = outbox?.kind === "pending" || (outbox?.kind === "review" && !outbox.retryable);
+  // duties-07: a duty the verifier sent back is PENDING again with the
+  // verifier's reason (the database clears it once the duty moves on).
+  const sentBackNote = task.status === "PENDING" && task.verification_note && !shownDone
+    ? task.verification_note : null;
+  const outboxBadge = outbox !== undefined ? OUTBOX_BADGES[outbox.kind] : null;
 
   return (
     <li
       className="space-y-3 rounded-xl border bg-card p-4 shadow-xs"
       data-testid={`worker-duty-${task.id}`}
+      data-outbox-state={outbox?.kind}
+      data-sent-back={sentBackNote !== null ? "true" : undefined}
     >
       <div className="flex items-start justify-between gap-2">
         {/* Auto-generated duties carry title_key/title_args — render them in
@@ -130,9 +187,25 @@ export function DutyCard({
           </StatusBadge>
         ) : null}
       </div>
+      {sentBackNote !== null || outboxBadge !== null ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {sentBackNote !== null ? <SentBackBadge testId={`sent-back-badge-${task.id}`} /> : null}
+          {outboxBadge !== null ? (
+            <StatusBadge
+              status={outboxBadge.status}
+              className="h-auto min-h-6 text-sm"
+              data-testid={`worker-duty-outbox-${task.id}`}
+            >
+              {shownDone ? <Check aria-hidden /> : null}
+              {t(outboxBadge.label)}
+            </StatusBadge>
+          ) : null}
+        </div>
+      ) : null}
+      {sentBackNote !== null ? <SentBackNote note={sentBackNote} testId={`sent-back-${task.id}`} /> : null}
       <p className="text-sm text-muted-foreground">{formatDate(task.due_date)}</p>
       <div className="flex flex-wrap gap-2 pt-1">
-        {requiresForm ? (
+        {shownDone ? null : requiresForm ? (
           actionPath !== null ? (
             <Link
               href={withReturnTo(actionPath, "/worker")}
@@ -159,7 +232,7 @@ export function DutyCard({
             <Button
               size="lg"
               className="min-h-11"
-              disabled={busy}
+              disabled={busy || locked}
               onClick={() => onComplete(task)}
               data-testid={`complete-${task.id}`}
             >
@@ -173,7 +246,7 @@ export function DutyCard({
                 size="lg"
                 variant="outline"
                 className="min-h-11"
-                disabled={busy}
+                disabled={busy || locked}
                 onClick={() => onSkip(task)}
                 data-testid={`skip-${task.id}`}
               >
@@ -254,11 +327,29 @@ function WorkerBoardContent({ perms }: { perms: PermissionsState }) {
   };
   const query = useListTasksApiTasksGet(
     taskListParams,
-    { query: { enabled: allowed, refetchOnWindowFocus: true } },
+    {
+      query: {
+        enabled: allowed,
+        refetchOnWindowFocus: true,
+        // duties-09: never reload the board the moment the signal returns.
+        // That read landed before the worker shell's outbox had sent the
+        // duties finished offline, so they came back as still to do. The
+        // shell reloads the board after its outbox run (worker/layout.tsx).
+        refetchOnReconnect: false,
+        queryFn: ({ signal }) => readBoard(taskListParams, signal),
+      },
+    },
   );
   const payload = query.data?.status === 200 ? query.data.data : undefined;
   const staleBoard = query.isError && payload !== undefined;
   const canComplete = perms.can("tasks.complete");
+  // duties-09: what this tablet holds for each duty, from the worker shell.
+  const outboxRecords = useWorkerOutboxRecords();
+  const readStartedAt = boardReadStartedAt(query.data, query.dataUpdatedAt);
+  const outboxStates = useMemo(
+    () => dutyOutboxStates(outboxRecords, readStartedAt, isWeighingRefusalReceipt),
+    [outboxRecords, readStartedAt],
+  );
   useEffect(() => {
     const scope = currentRequestScope();
     const farm = farms.find((item) => item.id === farmId);
@@ -271,6 +362,10 @@ function WorkerBoardContent({ perms }: { perms: PermissionsState }) {
       canComplete: canComplete && task.status === "PENDING" && !taskRequiresForm(task),
       canSkip: canComplete && task.status === "PENDING" && !taskSkipUnavailable(task) &&
         !taskRequiresForm(task),
+      // duties-07: the verifier's reason travels with a sent-back duty, so
+      // the offline page shows it too.
+      ...(task.status === "PENDING" && task.verification_note
+        ? { sentBackNote: task.verification_note } : {}),
     }));
     void saveOfflineShift({ actorScope: scope.actorScope, farmScope: scope.farmScope,
       workerName: user.name ?? t("worker.title"), farmName: farm.name, tasks,
@@ -432,6 +527,11 @@ function WorkerBoardContent({ perms }: { perms: PermissionsState }) {
             : mapWorkerServerError(t, error.detail, error.status, error.code, error),
           { scope },
         );
+        // duties-09: the rollback restores the card the board last read,
+        // which the refusal just proved stale ('Task is not pending': someone
+        // already closed it). Reload the board so the card shows the server's
+        // answer instead of an actionable duty that is already done.
+        void query.refetch();
       } else toast.info(t("worker.queuedToast"), { scope });
     } finally {
       setBusyIds((prev) => {
@@ -511,6 +611,7 @@ function WorkerBoardContent({ perms }: { perms: PermissionsState }) {
                     canOpenAction={perms.can}
                     staleBoard={staleBoard}
                     busy={busyIds.has(task.id)}
+                    outbox={outboxStates.get(task.id)}
                     onComplete={(tk) => void runDutyMutation(tk, "complete")}
                     onSkip={(tk) => void runDutyMutation(tk, "skip")}
                   />
@@ -532,6 +633,7 @@ function WorkerBoardContent({ perms }: { perms: PermissionsState }) {
                     canOpenAction={perms.can}
                     staleBoard={staleBoard}
                     busy={busyIds.has(task.id)}
+                    outbox={outboxStates.get(task.id)}
                     onComplete={(tk) => void runDutyMutation(tk, "complete")}
                     onSkip={(tk) => void runDutyMutation(tk, "skip")}
                   />

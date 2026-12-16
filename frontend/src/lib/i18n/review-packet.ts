@@ -694,6 +694,16 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "worker.endShiftConfirm.title_unknown",
   "worker.endShiftConfirm.description_unknown",
   "worker.outboxUnreadable",
+  // duties-07 and duties-09 (grp-duties-1, UI-053): on the tablet's duty card
+  // and the offline page, the badge and the note of a duty the verifier sent
+  // back; and on the card, whether its Done or Skip is saved on the tablet,
+  // needs checking, or was just sent. Before te-fu-03's block, whose place
+  // at the end of this list its own test pins.
+  "worker.card.sentBack",
+  "worker.card.sentBackNote",
+  "worker.card.saved",
+  "worker.card.needsReview",
+  "worker.card.sent",
   // te-fu-03: the SMS alert class for the kidding watch (a fourth name for
   // it), the range line under every paged list, the purchase review's finance
   // line, and the duty board's verify tab and button, whose word the cleaning
@@ -1040,6 +1050,11 @@ const NEW_SECURITY_10 =
   "New in security-10 (End shift signs the worker out even when the tablet cannot read its " +
   "saved duties: it asks once, and the saved duties stay on the tablet); no native speaker " +
   "has read it.";
+
+const NEW_GRP_DUTIES_1 =
+  "New in duties-07 and duties-09 (grp-duties-1, UI-053: a tablet duty card shows the note of " +
+  "a duty the verifier sent back, and whether its Done or Skip is saved on the tablet, needs " +
+  "checking or was just sent); no native speaker has read it.";
 
 const FEED_REORDER_FU_01 =
   "Shown under a Buy feed duty the app closed by itself, on the Farm Manager's Completed " +
@@ -3904,6 +3919,53 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       "'చదవలేకపోయాం' (could not read): check the crew reads it as a tablet fault, never as " +
       "'too many duties' or 'your duties were deleted'. 'ఇలాగే జరిగితే మేనేజర్‌కు చెప్పండి' " +
       "follows worker.loadFailed.server.",
+  },
+  {
+    key: "worker.card.sentBack",
+    watch: "తిరిగి పంపారు",
+    note:
+      `${NEW_GRP_DUTIES_1} The badge on a duty the verifier (the Cleaner Manager or a ` +
+      "supervisor) sent back to be done again. The crew must read it as 'they sent it back to " +
+      "you to do again', never 'you sent it back'. The duty board says 'తిరిగి పంపబడింది' " +
+      "(tasks.sentBack) for the same thing: pick one form for both.",
+  },
+  {
+    key: "worker.card.sentBackNote",
+    watch: "తిరిగి పంపారు:",
+    note:
+      `${NEW_GRP_DUTIES_1} The box above the duty's Done, with the verifier's reason. {note} ` +
+      "is the verifier's own words as typed, often English: check the line reads well with " +
+      "English or Telugu after the colon, and that the worker takes from it 'fix this, then " +
+      "tap Done'.",
+  },
+  {
+    key: "worker.card.saved",
+    watch: "సేవ్ అయింది",
+    note:
+      `${NEW_GRP_DUTIES_1} The badge on a duty whose Done or Skip is saved on the tablet and ` +
+      "waits for the signal to send it; its buttons are locked meanwhile. It must not read as " +
+      "'done and sent'. 'సేవ్' follows the tablet's other saved-duty lines " +
+      "(worker.queuedToast, worker.offlineDraftSaved).",
+  },
+  {
+    key: "worker.card.needsReview",
+    watch: "తనిఖీ అవసరం",
+    note:
+      `${NEW_GRP_DUTIES_1} The badge on a duty whose saved Done or Skip needs checking (the ` +
+      "server refused it, an offline draft waits for the worker's confirmation, or it waited " +
+      "too long to send); its buttons stay locked until the worker deals with it in the " +
+      "saved-duties panel. The header and that panel call the same receipts 'సమీక్ష అవసరం' " +
+      "(worker.receipts.review, worker.receipts.reviewCount); this badge uses te-fu-03's plain " +
+      "check word తనిఖీ, as the spec drafted it. Pick one word for the badge, the header and " +
+      "the panel.",
+  },
+  {
+    key: "worker.card.sent",
+    watch: "పంపబడింది",
+    note:
+      `${NEW_GRP_DUTIES_1} The badge on a duty the tablet has just sent, shown as done until ` +
+      "the duty list reloads. It must read as 'sent', so the worker does not do it again. The " +
+      "End shift question says 'ఇంకా పంపబడలేదు' (not sent yet) with the same verb.",
   },
 ];
 

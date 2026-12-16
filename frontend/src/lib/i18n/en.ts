@@ -1890,6 +1890,17 @@ const en = {
   "worker.loadFailed.server": "The server answered with an error. Tap Retry; if it keeps happening, tell the manager.",
   "worker.complete": "Done",
   "worker.skip": "Skip",
+  // duties-07 (UI-053): a duty the verifier sent back, on the tablet's card
+  // and the offline page; {note} is the verifier's own words.
+  "worker.card.sentBack": "Sent back",
+  "worker.card.sentBackNote": "Sent back: {note}",
+  // duties-09 (UI-053): what the tablet holds for a duty card: a Done or
+  // Skip saved and waiting to send, one that needs checking (a refusal, an
+  // offline draft, a save left too long), or one sent after the board was
+  // read, shown as done until the board reloads.
+  "worker.card.saved": "Saved on tablet",
+  "worker.card.needsReview": "Needs checking",
+  "worker.card.sent": "Sent",
   // duties-05 (UI-012): a form duty's one button names the job; any other
   // form duty says "Record details" (the key keeps its old name).
   "worker.openForm": "Record details",
