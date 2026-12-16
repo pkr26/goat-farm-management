@@ -182,6 +182,14 @@ function showAcceptedReceipts(): WorkerOperation[] {
   return records;
 }
 
+/** duties-10: the saved-duties panel opens by itself while a saved duty
+ * needs review, so the worker finds it open; a tap on its title would close
+ * it. */
+async function expectReceiptsOpenedByThemselves() {
+  const title = await screen.findByText("Saved duties and delivery receipts");
+  expect(title.closest("details")).toHaveAttribute("open");
+}
+
 describe("WorkerShell accepted receipt cleanup", () => {
   it("confirms the exact accepted count and clears once only after explicit consent", async () => {
     const records = showAcceptedReceipts();
@@ -277,8 +285,9 @@ describe("WorkerShell offline draft confirmation", () => {
       onChange([draft]); return vi.fn();
     });
     const user = userEvent.setup(); renderShell();
-    await user.click(await screen.findByText("Saved duties and delivery receipts"));
+    await expectReceiptsOpenedByThemselves();
     const confirm = screen.getByTestId("worker-confirm-offline-offline-draft-1");
+    expect(confirm).toBeVisible();
     expect(confirmDraftMock).not.toHaveBeenCalled();
     await user.click(confirm);
     await waitFor(() => expect(confirmDraftMock).toHaveBeenCalledWith(
@@ -300,7 +309,7 @@ describe("WorkerShell offline draft confirmation", () => {
       onChange([draft]); return vi.fn();
     });
     const user = userEvent.setup(); renderShell();
-    await user.click(await screen.findByText("Saved duties and delivery receipts"));
+    await expectReceiptsOpenedByThemselves();
     await user.click(screen.getByTestId("worker-discard-offline-offline-draft-2"));
     await waitFor(() => expect(discardDraftMock).toHaveBeenCalledWith(
       currentRequestScope(), "offline-draft-2",
@@ -330,7 +339,7 @@ describe("WorkerShell review receipt resolution", () => {
   it("lets the current worker retry a reviewed action without replacing its receipt", async () => {
     showReviewReceipt();
     const user = userEvent.setup(); renderShell();
-    await user.click(await screen.findByText("Saved duties and delivery receipts"));
+    await expectReceiptsOpenedByThemselves();
     expect(screen.getByText(/Check what happened with your manager/)).toBeVisible();
     await user.click(screen.getByTestId("worker-retry-review-review-receipt-1"));
     await waitFor(() => expect(resolveReviewMock).toHaveBeenCalledWith(
@@ -354,9 +363,10 @@ describe("WorkerShell review receipt resolution", () => {
     startWorkersMock.mockImplementation((_getScope: unknown, onChange: (items: WorkerOperation[]) => void) => {
       onChange([record]); return vi.fn();
     });
-    const user = userEvent.setup(); renderShell();
-    await user.click(await screen.findByText("Saved duties and delivery receipts"));
+    renderShell();
+    await expectReceiptsOpenedByThemselves();
     const detail = screen.getByTestId("worker-receipt-detail-review-receipt-2");
+    expect(detail).toBeVisible();
     expect(detail).toHaveTextContent(
       "E409 · Weaning is blocked by an active movement hold on this kid",
     );
@@ -369,7 +379,7 @@ describe("WorkerShell review receipt resolution", () => {
   it("requires confirmation before dismissing a review receipt", async () => {
     showReviewReceipt();
     const user = userEvent.setup(); renderShell();
-    await user.click(await screen.findByText("Saved duties and delivery receipts"));
+    await expectReceiptsOpenedByThemselves();
     await user.click(screen.getByTestId("worker-dismiss-review-review-receipt-1"));
     const dialog = screen.getByRole("alertdialog", { name: "Dismiss this review receipt?" });
     expect(within(dialog).getByText(/Duty 1 will be removed/)).toBeVisible();
@@ -389,7 +399,7 @@ describe("WorkerShell review receipt resolution", () => {
   it("cannot dismiss through a confirmation opened by a stale session", async () => {
     showReviewReceipt();
     const user = userEvent.setup(); renderShell();
-    await user.click(await screen.findByText("Saved duties and delivery receipts"));
+    await expectReceiptsOpenedByThemselves();
     await user.click(screen.getByTestId("worker-dismiss-review-review-receipt-1"));
     setAccessToken("replacement-worker", 8);
     fireEvent.click(screen.getByTestId("worker-dismiss-review-confirm"));

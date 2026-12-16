@@ -1886,6 +1886,11 @@ const en = {
   "worker.receipts.offlineDiscardFailed": "This offline draft could not be discarded. It remains saved for review.",
   "worker.receipts.sent": "Accepted by the server",
   "worker.receipts.export": "Download my receipts",
+  // duties-10: the saved-duties panel's two lists, and the button under the
+  // newest 20 accepted receipts.
+  "worker.receipts.needsAction": "Waiting to send or needing review",
+  "worker.receipts.acceptedList": "Accepted receipts",
+  "worker.receipts.showAllAccepted": "Show all {count} accepted receipts",
   "worker.overdueSection": "Overdue",
   "worker.todaySection": "Today",
   "worker.moreDutiesAtLeast_one": "At least {count} more duty not shown — ask a manager for the full board.",

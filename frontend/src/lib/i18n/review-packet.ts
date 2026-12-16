@@ -713,6 +713,13 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "nav.back.batch",
   "nav.back.animal",
   "nav.back.previous",
+  // duties-10 (fe-worker-offline-8): the tablet's saved-duties panel lists
+  // every saved duty still waiting to send or needing review, then the
+  // accepted receipts, with a button that shows every accepted one. Before
+  // te-fu-03's block, whose place at the end of this list its own test pins.
+  "worker.receipts.needsAction",
+  "worker.receipts.acceptedList",
+  "worker.receipts.showAllAccepted",
   // te-fu-03: the SMS alert class for the kidding watch (a fourth name for
   // it), the range line under every paged list, the purchase review's finance
   // line, and the duty board's verify tab and button, whose word the cleaning
@@ -1069,6 +1076,12 @@ const NEW_DUTIES_06 =
   "New in duties-06 (a pregnancy-scan or kidding duty opened from the tablet goes back to the " +
   "duty board once the form is saved or closed, and a link names the page a duty or an " +
   "animal's tag came from); no native speaker has read it.";
+
+const NEW_DUTIES_10 =
+  "New in duties-10 (the tablet's saved-duties panel lists every saved Done or Skip that " +
+  "still waits to send or needs review, with its buttons, before the accepted receipts, of " +
+  "which it shows the newest 20; it opens by itself when one comes to need review); no " +
+  "native speaker has read it.";
 
 const FEED_REORDER_FU_01 =
   "Shown under a Buy feed duty the app closed by itself, on the Farm Manager's Completed " +
@@ -4023,6 +4036,35 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       `${NEW_DUTIES_06} The back link to a page the four above do not name (a report, for ` +
       "one): it must read as 'go back to where you were', never 'go backwards in time' or " +
       "'undo'.",
+  },
+  {
+    key: "worker.receipts.needsAction",
+    watch: "సమీక్ష అవసరమైన",
+    note:
+      `${NEW_DUTIES_10} The label over the panel's first list: each Done or Skip saved on the ` +
+      "tablet that still waits to send (it goes by itself), or needs the worker (an offline " +
+      "draft to confirm or discard, a refusal to retry or dismiss). It repeats the words of the " +
+      "Clear accepted question (worker.receipts.clearAcceptedDescription). The duty card calls " +
+      "the same receipts 'తనిఖీ అవసరం' (worker.card.needsReview): pick one word for the card, " +
+      "the header and this panel.",
+  },
+  {
+    key: "worker.receipts.acceptedList",
+    watch: "ఆమోదించిన రసీదులు",
+    note:
+      `${NEW_DUTIES_10} The label over the panel's second list: the receipts of duties the ` +
+      "server took, newest first; each row says 'సర్వర్ ఆమోదించింది' (worker.receipts.sent). It " +
+      "follows 'ఆమోదించిన రసీదులను తొలగించు' (worker.receipts.clearAccepted). It must read as " +
+      "'taken by the app', never as a manager's approval: the verifier's check is ధృవీకరణ " +
+      "(tasks.verify).",
+  },
+  {
+    key: "worker.receipts.showAllAccepted",
+    watch: "చూపించు",
+    note:
+      `${NEW_DUTIES_10} The button under the newest 20 accepted receipts. {count} is how many ` +
+      "the tablet holds, always more than 20. 'మొత్తం ... చూపించు' follows the stock page's " +
+      "'మొత్తం నిల్వ చూపించు' (feedingInventory.lowFilter.showAll).",
   },
 ];
 

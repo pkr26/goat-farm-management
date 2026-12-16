@@ -35,7 +35,9 @@ it.each(["confirm", "discard", "retry", "dismiss"] as const)("settles a native d
   try {
     await view.waitForAuthIdle();
     act(() => { online.mockReturnValue(false); window.dispatchEvent(new Event("offline")); });
-    await userEvent.setup().click(await screen.findByText("Saved duties and delivery receipts"));
+    // duties-10: the panel opens by itself while a saved duty needs review;
+    // a tap on its title would close it.
+    expect((await screen.findByText("Saved duties and delivery receipts")).closest("details")).toHaveAttribute("open");
     let button = await screen.findByTestId(action === "retry" || action === "dismiss"
       ? `worker-${action}-review-${draft.id}` : `worker-${action}-offline-${draft.id}`);
     if (action === "dismiss") {

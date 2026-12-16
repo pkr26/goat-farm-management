@@ -1748,6 +1748,11 @@ const te: Partial<Record<MessageKey, string>> = {
   "worker.receipts.offlineDiscardFailed": "ఈ ఆఫ్‌లైన్ డ్రాఫ్ట్‌ను తొలగించలేకపోయాము. సమీక్ష కోసం సేవ్ అయి ఉంటుంది.",
   "worker.receipts.sent": "సర్వర్ ఆమోదించింది",
   "worker.receipts.export": "నా రసీదులను డౌన్‌లోడ్ చేయి",
+  // duties-10: the saved-duties panel's two lists, and the button under the
+  // newest 20 accepted receipts.
+  "worker.receipts.needsAction": "పంపాల్సిన పనులు, సమీక్ష అవసరమైన పనులు",
+  "worker.receipts.acceptedList": "ఆమోదించిన రసీదులు",
+  "worker.receipts.showAllAccepted": "ఆమోదించిన మొత్తం {count} రసీదులను చూపించు",
   "worker.overdueSection": "ఆలస్యం",
   "worker.todaySection": "ఈ రోజు",
   "worker.moreDutiesAtLeast_one": "కనీసం ఇంకా {count} పని చూపబడలేదు — పూర్తి జాబితా కోసం మేనేజర్‌ను అడగండి.",

@@ -284,9 +284,12 @@ function watchLiveActions(ids: readonly number[]) {
   };
 }
 
-/** Opens the saved-duties panel the shell shows above the board. */
-async function openReceipts(user: ReturnType<typeof userEvent.setup>, language: Language) {
-  await user.click(await screen.findByText(translate(language, "worker.receipts.title")));
+/** The saved-duties panel the shell shows above the board. Every caller has a
+ * saved action needing review, so the panel has opened by itself (duties-10);
+ * a tap on its title would close it. */
+async function openReceipts(_user: ReturnType<typeof userEvent.setup>, language: Language) {
+  const title = await screen.findByText(translate(language, "worker.receipts.title"));
+  await waitFor(() => expect(title.closest("details")).toHaveAttribute("open"));
 }
 
 describe("grp-duties-1 independent: the board after the signal returns", () => {

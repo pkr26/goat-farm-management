@@ -51,6 +51,13 @@ import {
   type WorkerOperation,
 } from "@/lib/worker-outbox";
 import { WorkerOutboxContext } from "@/lib/worker-outbox-context";
+import {
+  allAcceptedWorkerReceiptsPanel,
+  closedWorkerReceiptsPanel,
+  toggledWorkerReceiptsPanel,
+  workerReceiptsList,
+  workerReceiptsPanelFor,
+} from "@/lib/worker-receipts";
 import { usePermissions } from "@/lib/use-permissions";
 
 /** No saved duties for the live worker and farm (one array, so the board's
@@ -89,6 +96,15 @@ export function WorkerShell({ children }: { children: ReactNode }) {
   const outboxView = useMemo(() => ({ records: receipts }), [receipts]);
   const depth = receipts.filter((record) => record.state === "pending").length;
   const reviewCount = receipts.filter((record) => record.state === "review").length;
+  // duties-10: the saved-duties panel lists every saved duty still waiting to
+  // send or needing review, then the newest accepted receipts, and opens by
+  // itself when a saved duty comes to need review (lib/worker-receipts.ts).
+  // Its open state is React's, adjusted while rendering, so the panel is
+  // never painted closed first.
+  const [receiptsPanelState, setReceiptsPanel] = useState(() => closedWorkerReceiptsPanel(scopeKey));
+  const receiptsPanel = workerReceiptsPanelFor(receiptsPanelState, scopeKey, receipts);
+  if (receiptsPanel !== receiptsPanelState) setReceiptsPanel(receiptsPanel);
+  const receiptsList = workerReceiptsList(receipts, receiptsPanel.showAllAccepted);
   const storageError = outbox.scopeKey === scopeKey && outbox.error;
   /** Non-null = the End shift confirm is open. count is the number of saved
    * duties not yet sent (snapshot at open time, so the copy can't shift
@@ -502,6 +518,54 @@ export function WorkerShell({ children }: { children: ReactNode }) {
     }
   }
 
+  /** One saved duty in the panel, with the buttons its state calls for. */
+  function renderReceipt(record: WorkerOperation) {
+    return <li key={record.id} className="rounded border p-3 text-sm" data-testid={`worker-receipt-${record.id}`}>
+      <p>{t("worker.receipts.task", { id: record.path.match(/\/tasks\/(\d+)/)?.[1] ?? record.id })} · {t(`worker.receipts.${record.state}`)}</p>
+      <p className="text-muted-foreground">{formatFarmDateTime(new Date(record.queuedAt).toISOString())}</p>
+      {/* frontend-02: the board's toast said "tell the manager (E409)"; the
+       * receipt keeps that code and the server's own words for the manager. */}
+      {record.state === "review" && typeof record.status === "number" && record.detail &&
+        <p className="break-words text-xs text-muted-foreground"
+          data-testid={`worker-receipt-detail-${record.id}`}>
+          E{record.status} · <span lang="en">{record.detail}</span>
+        </p>}
+      {record.state === "review" && record.reason === "offline-untrusted" &&
+        <div className="mt-2 flex flex-wrap gap-2">
+          <Button variant="outline" className="h-11"
+            data-testid={`worker-confirm-offline-${record.id}`}
+            disabled={draftApprovalBusy.has(record.id)}
+            onClick={() => void approveOfflineDraft(record)}>
+            {t("worker.receipts.confirmOffline")}
+          </Button>
+          <Button variant="ghost" className="h-11"
+            data-testid={`worker-discard-offline-${record.id}`}
+            disabled={draftApprovalBusy.has(record.id)}
+            onClick={() => void discardOfflineDraft(record)}>
+            {t("worker.receipts.discardOffline")}
+          </Button>
+        </div>}
+      {record.state === "review" && record.reason !== "offline-untrusted" &&
+        <div className="mt-2 space-y-2">
+          <p className="text-muted-foreground">{t("worker.receipts.reviewHelp")}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" className="h-11"
+              data-testid={`worker-retry-review-${record.id}`}
+              disabled={draftApprovalBusy.has(record.id)}
+              onClick={() => void retryReviewReceipt(record)}>
+              {t("worker.receipts.retry")}
+            </Button>
+            <Button variant="ghost" className="h-11"
+              data-testid={`worker-dismiss-review-${record.id}`}
+              disabled={draftApprovalBusy.has(record.id)}
+              onClick={() => requestReviewDismissal(record)}>
+              {t("worker.receipts.dismiss")}
+            </Button>
+          </div>
+        </div>}
+    </li>;
+  }
+
   return (
     <div className="min-h-dvh bg-background">
       <header className="sticky top-0 z-10 border-b bg-card px-4 py-3">
@@ -566,55 +630,58 @@ export function WorkerShell({ children }: { children: ReactNode }) {
          * reads of the saved duties or the background send, never by a full
          * queue (security-10): the board says that one when a save fails. */}
         {storageError && <p role="alert" className="text-destructive">{t("worker.outboxUnreadable")}</p>}
-        {receipts.length > 0 && <details className="rounded-lg border bg-card p-4">
-          <summary className="min-h-11 cursor-pointer font-semibold">{t("worker.receipts.title")}</summary>
+        {/* duties-10: every saved duty still waiting to send or needing review
+         * is listed first, oldest first, with its buttons; only the accepted
+         * history is capped (the newest 20, then 'Show all'). The panel opens
+         * by itself when a saved duty comes to need review. */}
+        {receipts.length > 0 && <details
+          className="rounded-lg border bg-card p-4"
+          data-testid="worker-receipts-panel"
+          open={receiptsPanel.open}
+          onToggle={(event) => {
+            // Take back into state only an opening or closing React did not
+            // make, such as the browser's find-in-page opening the panel.
+            const open = event.currentTarget.open;
+            if (open !== receiptsPanel.open) {
+              setReceiptsPanel((previous) => toggledWorkerReceiptsPanel(previous, scopeKey, open));
+            }
+          }}
+        >
+          <summary
+            className="min-h-11 cursor-pointer font-semibold"
+            onClick={(event) => {
+              // The tap opens or closes the panel through its state, so the
+              // element never differs from it.
+              event.preventDefault();
+              setReceiptsPanel((previous) => toggledWorkerReceiptsPanel(previous, scopeKey, !previous.open));
+            }}
+          >{t("worker.receipts.title")}</summary>
           <p className="my-2 text-sm text-muted-foreground">{t("worker.receipts.description")}</p>
-          <ul className="space-y-2" data-testid="worker-receipts">
-            {receipts.slice(-20).reverse().map((record) => <li key={record.id} className="rounded border p-3 text-sm">
-              <p>{t("worker.receipts.task", { id: record.path.match(/\/tasks\/(\d+)/)?.[1] ?? record.id })} · {t(`worker.receipts.${record.state}`)}</p>
-              <p className="text-muted-foreground">{formatFarmDateTime(new Date(record.queuedAt).toISOString())}</p>
-              {/* frontend-02: the board's toast said "tell the manager (E409)"; the
-               * receipt keeps that code and the server's own words for the manager. */}
-              {record.state === "review" && typeof record.status === "number" && record.detail &&
-                <p className="break-words text-xs text-muted-foreground"
-                  data-testid={`worker-receipt-detail-${record.id}`}>
-                  E{record.status} · <span lang="en">{record.detail}</span>
-                </p>}
-              {record.state === "review" && record.reason === "offline-untrusted" &&
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <Button variant="outline" className="h-11"
-                    data-testid={`worker-confirm-offline-${record.id}`}
-                    disabled={draftApprovalBusy.has(record.id)}
-                    onClick={() => void approveOfflineDraft(record)}>
-                    {t("worker.receipts.confirmOffline")}
-                  </Button>
-                  <Button variant="ghost" className="h-11"
-                    data-testid={`worker-discard-offline-${record.id}`}
-                    disabled={draftApprovalBusy.has(record.id)}
-                    onClick={() => void discardOfflineDraft(record)}>
-                    {t("worker.receipts.discardOffline")}
-                  </Button>
-                </div>}
-              {record.state === "review" && record.reason !== "offline-untrusted" &&
-                <div className="mt-2 space-y-2">
-                  <p className="text-muted-foreground">{t("worker.receipts.reviewHelp")}</p>
-                  <div className="flex flex-wrap gap-2">
-                    <Button variant="outline" className="h-11"
-                      data-testid={`worker-retry-review-${record.id}`}
-                      disabled={draftApprovalBusy.has(record.id)}
-                      onClick={() => void retryReviewReceipt(record)}>
-                      {t("worker.receipts.retry")}
-                    </Button>
-                    <Button variant="ghost" className="h-11"
-                      data-testid={`worker-dismiss-review-${record.id}`}
-                      disabled={draftApprovalBusy.has(record.id)}
-                      onClick={() => requestReviewDismissal(record)}>
-                      {t("worker.receipts.dismiss")}
-                    </Button>
-                  </div>
-                </div>}
-            </li>)}
-          </ul>
+          <div className="space-y-4" data-testid="worker-receipts">
+            {receiptsList.needsAction.length > 0 && <div className="space-y-2">
+              <p id="worker-receipts-needs-action-label" className="font-semibold">
+                {t("worker.receipts.needsAction")}
+              </p>
+              <ul className="space-y-2" data-testid="worker-receipts-needs-action"
+                aria-labelledby="worker-receipts-needs-action-label">
+                {receiptsList.needsAction.map(renderReceipt)}
+              </ul>
+            </div>}
+            {receiptsList.accepted.length > 0 && <div className="space-y-2">
+              <p id="worker-receipts-accepted-label" className="font-semibold">
+                {t("worker.receipts.acceptedList")}
+              </p>
+              <ul className="space-y-2" data-testid="worker-receipts-accepted"
+                aria-labelledby="worker-receipts-accepted-label">
+                {receiptsList.accepted.map(renderReceipt)}
+              </ul>
+              {receiptsList.acceptedTotal > receiptsList.accepted.length && <Button variant="outline"
+                className="h-11" data-testid="worker-receipts-show-all-accepted"
+                onClick={() => setReceiptsPanel((previous) => allAcceptedWorkerReceiptsPanel(previous, scopeKey))}>
+                {t("worker.receipts.showAllAccepted", { count: receiptsList.acceptedTotal })}
+              </Button>}
+            </div>}
+          </div>
           <div className="mt-3 flex flex-wrap gap-3">
             <Button variant="outline" className="h-11" onClick={() => void exportReceipts()}>{t("worker.receipts.export")}</Button>
             {receipts.some((record) => record.state === "sent") && <Button variant="outline" className="h-11"

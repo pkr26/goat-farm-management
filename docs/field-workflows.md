@@ -721,6 +721,16 @@ than 72 hours require review and are never silently expired. PIN model:
   board after the card is restored. Inside its replay lease the outbox reads each saved
   duty again just before sending it, so one the board has meanwhile kept for review, or
   the worker dismissed, is never resent automatically.
+- The saved-duties panel above the board lists every saved Done or Skip that still waits
+  to send or needs review first, oldest first, each with its buttons (Confirm or Discard
+  for an offline draft, Retry or Dismiss for a refusal), and then the newest 20 accepted
+  receipts, newest first, with "Show all accepted" for the rest (duties-10). It opens by
+  itself when a saved duty comes to need review; the worker may close it, and it opens
+  again only when another one does (a retried one refused again included). Before this
+  the panel listed only the last 20 records of any kind. Accepted receipts stay until the
+  worker clears them, so after a day of online work an older draft or refusal dropped out
+  of the list while the header still counted it: the draft was never sent, and its duty
+  stayed locked on the board.
 - An online, authorized board may save a minimal, credential-free snapshot for an
   ongoing 12-hour shift. `/worker/offline` can reopen it in the same browser tab after a
   connectivity-loss reload; it grants no API authority. Cached manual-duty actions are

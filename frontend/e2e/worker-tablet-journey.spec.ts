@@ -211,8 +211,10 @@ test.describe("worker tablet", () => {
     } else await context.setOffline(false);
     await page.goto("/worker");
     const confirmDraft = page.locator('[data-testid^="worker-confirm-offline-"]');
-    const receiptDetails = page.locator("details").filter({ has: confirmDraft });
-    await receiptDetails.locator("summary").click();
+    // duties-10: the saved-duties panel opens by itself while a saved duty
+    // needs review (this draft), so the worker finds Confirm without a tap; a
+    // tap on the panel's title would close it.
+    await expect(page.getByTestId("worker-receipts-panel")).toHaveAttribute("open", "", { timeout: 20_000 });
     await expect(confirmDraft).toBeVisible({ timeout: 20_000 });
     // duties-09: until the worker confirms the draft, the duty's card says it
     // needs checking and its Done is locked, so a second tap cannot save a
