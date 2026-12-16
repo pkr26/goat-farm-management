@@ -14,10 +14,80 @@
  * MAX_PENDING).
  */
 
-import type { WorkerOperation } from "@/lib/worker-outbox";
+import {
+  isReceiptDueDate,
+  MAX_RECEIPT_ANIMAL_TAG,
+  MAX_RECEIPT_TITLE,
+  receiptLabelText,
+  type WorkerOperation,
+} from "@/lib/worker-outbox";
 
 /** How many accepted receipts the panel lists until the worker asks for all. */
 export const ACCEPTED_RECEIPTS_SHOWN = 20;
+
+/**
+ * duties-11 (fe-worker-offline-9): what one saved action is, for its row in
+ * the panel and the Dismiss question.
+ *
+ * Each row used to say only 'Duty 4821' and its state, so a worker confirming
+ * an offline draft could not tell which duty it was, whether it was a Done or
+ * a Skip, or that it was recorded on the offline page, maybe by someone else
+ * holding the tablet.
+ */
+export type WorkerReceiptLabel = {
+  /** Done or Skip, read from the saved request itself: the action the server
+   * will receive, whatever the label says. Null for a request the tablet
+   * cannot replay (an unsupported one imported from an old queue). */
+  kind: "complete" | "skip" | null;
+  /** The duty's number from the request, else the record's id: the
+   * 'Duty {id}' fallback for a record without a usable label. */
+  taskId: string;
+  /** The duty's title as the tablet showed it when the action was saved;
+   * null for a record an older build saved, or a label that is unusable. */
+  title: string | null;
+  /** YYYY-MM-DD, only with a title. */
+  dueDate: string | null;
+  /** The animal's ear tag, only with a title. */
+  animalTag: string | null;
+  /** Recorded on the offline page without sign-in: marked by its origin, or,
+   * for a record an older build saved, by its offline-draft reason while it
+   * waits and by the confirmation only such a draft gets once confirmed. */
+  offlineDraft: boolean;
+};
+
+const TASK_ACTION = /^\/api\/tasks\/(\d+)\/(complete|skip)$/;
+const TASK_NUMBER = /\/tasks\/(\d+)/;
+
+/** Whether a duty's title already names this ear tag as a tag of its own
+ * ('K-17' in 'Wean kid K-17' or in 'K-17కి'), so the receipt need not name
+ * the animal again; 'K-1' inside 'K-17' does not count. */
+export function titleNamesTag(title: string, tag: string): boolean {
+  const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?:^|[^A-Za-z0-9])${escaped}(?:$|[^A-Za-z0-9])`).test(title);
+}
+
+/** What one saved action is. The label is checked again here, on every read:
+ * the device store holds whatever an older or newer build wrote. */
+export function workerReceiptLabel(record: WorkerOperation): WorkerReceiptLabel {
+  const action = TASK_ACTION.exec(record.path);
+  const stored: unknown = record.display;
+  const display = stored !== null && typeof stored === "object" && !Array.isArray(stored)
+    ? stored as Record<string, unknown> : null;
+  const title = display !== null ? receiptLabelText(display.title, MAX_RECEIPT_TITLE) : null;
+  // A due date or tag only with a usable title.
+  const labelled = title !== null ? display : null;
+  const dueDate = labelled !== null && isReceiptDueDate(labelled.dueDate) ? labelled.dueDate : null;
+  const animalTag = labelled !== null ? receiptLabelText(labelled.animalTag, MAX_RECEIPT_ANIMAL_TAG) : null;
+  return {
+    kind: action !== null ? action[2] as "complete" | "skip" : null,
+    taskId: action?.[1] ?? TASK_NUMBER.exec(record.path)?.[1] ?? record.id,
+    title,
+    dueDate,
+    animalTag,
+    offlineDraft: record.origin === "offline-draft" || record.reason === "offline-untrusted" ||
+      typeof record.confirmedAt === "number",
+  };
+}
 
 export type WorkerReceiptsList = {
   /** Every saved duty still waiting to send or needing review, oldest first:

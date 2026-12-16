@@ -1876,7 +1876,8 @@ const en = {
   "worker.receipts.retryFailed": "This saved action could not be retried. It remains saved for review.",
   "worker.receipts.dismiss": "Dismiss receipt",
   "worker.receipts.dismissTitle": "Dismiss this review receipt?",
-  "worker.receipts.dismissDescription": "Duty {id} will be removed from this tablet. Download your receipts first if you need to keep a copy.",
+  // duties-11: the duty is shown above this sentence, as the panel shows it.
+  "worker.receipts.dismissDescription": "This receipt will be removed from this tablet. Download your receipts first if you need to keep a copy.",
   "worker.receipts.dismissConfirm": "Dismiss receipt",
   "worker.receipts.dismissSuccess": "Review receipt dismissed.",
   "worker.receipts.dismissFailed": "This review receipt could not be dismissed. It remains saved.",
@@ -1891,6 +1892,18 @@ const en = {
   "worker.receipts.needsAction": "Waiting to send or needing review",
   "worker.receipts.acceptedList": "Accepted receipts",
   "worker.receipts.showAllAccepted": "Show all {count} accepted receipts",
+  // duties-11: what each saved action is. {title} is the duty's title as the
+  // tablet showed it (worker.receipts.task for one saved before this update);
+  // Done or Skip comes from the saved request. Then the animal when the title
+  // does not name it, the due date and when it was recorded, and a mark on
+  // every action recorded on the offline page.
+  "worker.receipts.completedLine": "Completed: {title}",
+  "worker.receipts.skippedLine": "Skipped: {title}",
+  "worker.receipts.animal": "Animal {tag}",
+  "worker.receipts.due": "Due {date}",
+  "worker.receipts.recordedAt": "Recorded {time}",
+  "worker.receipts.recordedOffline": "Recorded without sign-in",
+  "worker.receipts.offlineHelp": "Confirm only if you recorded this yourself. If not, discard it.",
   "worker.overdueSection": "Overdue",
   "worker.todaySection": "Today",
   "worker.moreDutiesAtLeast_one": "At least {count} more duty not shown — ask a manager for the full board.",

@@ -458,9 +458,14 @@ function WorkerBoardContent({ perms }: { perms: PermissionsState }) {
     try {
       // Save before the first network attempt: a response lost during a
       // reload or handover must still have the original replay key.
+      // duties-11: with the duty's label as this card shows it, kept on the
+      // tablet for the saved-duties panel and never sent.
       operation = await persistWorkerOperation(path, body, {
         actorScope: String(user.id), farmScope: String(farmId),
-      }, idempotencyKey).catch(async (error: unknown) => {
+      }, {
+        key: idempotencyKey,
+        display: { title: resolveTaskTitle(task, language), dueDate: task.due_date, animalTag: task.animal_tag },
+      }).catch(async (error: unknown) => {
         // duties-fu-03: a Done the server refused because the weighing round
         // has no weights yet is kept as a review receipt, and a receipt makes
         // the outbox refuse a fresh Done on this duty. The tablet's sentence

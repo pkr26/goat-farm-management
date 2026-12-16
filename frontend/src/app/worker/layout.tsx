@@ -11,7 +11,7 @@
  */
 
 import { useQueryClient } from "@tanstack/react-query";
-import { LogOut, WifiOff } from "lucide-react";
+import { Check, LogOut, WifiOff, X } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { toast } from "@/lib/toast";
@@ -19,6 +19,7 @@ import { toast } from "@/lib/toast";
 import { AccountDialog } from "@/components/account-dialog";
 import { ErrorState } from "@/components/error-state";
 import { LanguageToggle } from "@/components/language-toggle";
+import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -30,9 +31,9 @@ import {
 } from "@/components/ui/dialog";
 import { useAuth } from "@/lib/auth-context";
 import { currentRequestScope, type RequestScope } from "@/lib/api-client";
-import { LANGUAGE_STORAGE_KEY, loadLanguageCatalog, useLanguage, useT } from "@/lib/i18n";
+import { LANGUAGE_STORAGE_KEY, loadLanguageCatalog, useLanguage, useT, type MessageKey } from "@/lib/i18n";
 import { safeStorage } from "@/lib/safe-storage";
-import { formatFarmDateTime } from "@/lib/format";
+import { formatDate, formatFarmDateTime } from "@/lib/format";
 import {
   pendingRevocationNoticeVisible,
   subscribePendingRevocation,
@@ -54,7 +55,9 @@ import { WorkerOutboxContext } from "@/lib/worker-outbox-context";
 import {
   allAcceptedWorkerReceiptsPanel,
   closedWorkerReceiptsPanel,
+  titleNamesTag,
   toggledWorkerReceiptsPanel,
+  workerReceiptLabel,
   workerReceiptsList,
   workerReceiptsPanelFor,
 } from "@/lib/worker-receipts";
@@ -63,6 +66,56 @@ import { usePermissions } from "@/lib/use-permissions";
 /** No saved duties for the live worker and farm (one array, so the board's
  * context value stays the same between renders). */
 const NO_RECORDS: WorkerOperation[] = [];
+
+/** Each saved state's words and tone (a StatusBadge status), as the duty
+ * card shows the same states (duties-09). */
+const RECEIPT_STATES: Record<WorkerOperation["state"], { label: MessageKey; status: string }> = {
+  pending: { label: "worker.receipts.pending", status: "PROCESSING" },
+  review: { label: "worker.receipts.review", status: "PENDING_REVIEW" },
+  sent: { label: "worker.receipts.sent", status: "DONE" },
+};
+
+/** A receipt's badges wrap instead of clipping (Badge is one line by default). */
+const RECEIPT_BADGE = "h-auto min-h-6 max-w-full whitespace-normal text-left text-sm";
+
+/**
+ * duties-11 (fe-worker-offline-9): what one saved action is, as the worker
+ * saw the duty: 'Completed: <title>' with a tick or 'Skipped: <title>' with
+ * a cross (Done or Skip read from the saved request itself), the animal when
+ * the title does not name it, the due date, when it was recorded, and
+ * 'Recorded without sign-in' for an action saved on the offline page, kept
+ * after the worker confirms it. A record an older build saved has no label:
+ * it says 'Duty {id}' and when it was recorded. The panel's rows and the
+ * Dismiss question both use it.
+ */
+function ReceiptSummary({ record, lineTestId, metaTestId }: {
+  record: WorkerOperation;
+  lineTestId: string;
+  metaTestId: string;
+}) {
+  const t = useT();
+  const label = workerReceiptLabel(record);
+  const name = label.title ?? t("worker.receipts.task", { id: label.taskId });
+  const line = label.kind === "complete"
+    ? t("worker.receipts.completedLine", { title: name })
+    : label.kind === "skip" ? t("worker.receipts.skippedLine", { title: name }) : name;
+  const KindIcon = label.kind === "complete" ? Check : label.kind === "skip" ? X : null;
+  const details = [
+    label.animalTag !== null && !titleNamesTag(name, label.animalTag)
+      ? t("worker.receipts.animal", { tag: label.animalTag }) : null,
+    label.dueDate !== null ? t("worker.receipts.due", { date: formatDate(label.dueDate) }) : null,
+    t("worker.receipts.recordedAt", {
+      time: Number.isFinite(record.queuedAt) ? formatFarmDateTime(new Date(record.queuedAt).toISOString()) : "—",
+    }),
+  ].filter((part): part is string => part !== null);
+  return <>
+    <p className="flex items-start gap-2 text-base font-medium" data-testid={lineTestId}>
+      {KindIcon !== null ? <KindIcon aria-hidden className="mt-1 size-4 shrink-0" /> : null}
+      <span className="min-w-0 break-words">{line}</span>
+    </p>
+    <p className="text-muted-foreground" data-testid={metaTestId}>{details.join(" · ")}</p>
+  </>;
+}
 
 /** The duty board's queries: every GET /api/tasks list (duties-09). */
 const TASK_BOARD_QUERY_KEY = ["/api/tasks"] as const;
@@ -520,9 +573,24 @@ export function WorkerShell({ children }: { children: ReactNode }) {
 
   /** One saved duty in the panel, with the buttons its state calls for. */
   function renderReceipt(record: WorkerOperation) {
-    return <li key={record.id} className="rounded border p-3 text-sm" data-testid={`worker-receipt-${record.id}`}>
-      <p>{t("worker.receipts.task", { id: record.path.match(/\/tasks\/(\d+)/)?.[1] ?? record.id })} · {t(`worker.receipts.${record.state}`)}</p>
-      <p className="text-muted-foreground">{formatFarmDateTime(new Date(record.queuedAt).toISOString())}</p>
+    const label = workerReceiptLabel(record);
+    const state = RECEIPT_STATES[record.state] ?? RECEIPT_STATES.review;
+    return <li key={record.id} className="space-y-1 rounded border p-3 text-sm" data-testid={`worker-receipt-${record.id}`}
+      data-kind={label.kind ?? undefined} data-receipt-state={record.state}
+      data-offline-draft={label.offlineDraft ? "true" : undefined}>
+      {/* duties-11: the duty's name, Done or Skip, its due date and when it
+       * was recorded, instead of 'Duty 4821'. */}
+      <ReceiptSummary record={record} lineTestId={`worker-receipt-line-${record.id}`}
+        metaTestId={`worker-receipt-meta-${record.id}`} />
+      <div className="flex flex-wrap items-center gap-2">
+        {/* Wraps instead of clipping: the Telugu state words are long. */}
+        <StatusBadge status={state.status} className={RECEIPT_BADGE}>{t(state.label)}</StatusBadge>
+        {label.offlineDraft &&
+          <StatusBadge status={record.state === "review" ? "PENDING_REVIEW" : "PROCESSING"}
+            className={RECEIPT_BADGE} data-testid={`worker-receipt-offline-${record.id}`}>
+            {t("worker.receipts.recordedOffline")}
+          </StatusBadge>}
+      </div>
       {/* frontend-02: the board's toast said "tell the manager (E409)"; the
        * receipt keeps that code and the server's own words for the manager. */}
       {record.state === "review" && typeof record.status === "number" && record.detail &&
@@ -531,19 +599,24 @@ export function WorkerShell({ children }: { children: ReactNode }) {
           E{record.status} · <span lang="en">{record.detail}</span>
         </p>}
       {record.state === "review" && record.reason === "offline-untrusted" &&
-        <div className="mt-2 flex flex-wrap gap-2">
-          <Button variant="outline" className="h-11"
-            data-testid={`worker-confirm-offline-${record.id}`}
-            disabled={draftApprovalBusy.has(record.id)}
-            onClick={() => void approveOfflineDraft(record)}>
-            {t("worker.receipts.confirmOffline")}
-          </Button>
-          <Button variant="ghost" className="h-11"
-            data-testid={`worker-discard-offline-${record.id}`}
-            disabled={draftApprovalBusy.has(record.id)}
-            onClick={() => void discardOfflineDraft(record)}>
-            {t("worker.receipts.discardOffline")}
-          </Button>
+        <div className="mt-2 space-y-2">
+          {/* duties-11: anyone holding the tablet during the shift could have
+           * recorded it, so the worker confirms only their own. */}
+          <p className="text-muted-foreground">{t("worker.receipts.offlineHelp")}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" className="h-11"
+              data-testid={`worker-confirm-offline-${record.id}`}
+              disabled={draftApprovalBusy.has(record.id)}
+              onClick={() => void approveOfflineDraft(record)}>
+              {t("worker.receipts.confirmOffline")}
+            </Button>
+            <Button variant="ghost" className="h-11"
+              data-testid={`worker-discard-offline-${record.id}`}
+              disabled={draftApprovalBusy.has(record.id)}
+              onClick={() => void discardOfflineDraft(record)}>
+              {t("worker.receipts.discardOffline")}
+            </Button>
+          </div>
         </div>}
       {record.state === "review" && record.reason !== "offline-untrusted" &&
         <div className="mt-2 space-y-2">
@@ -767,10 +840,18 @@ export function WorkerShell({ children }: { children: ReactNode }) {
         <DialogContent role="alertdialog">
           <DialogHeader>
             <DialogTitle>{t("worker.receipts.dismissTitle")}</DialogTitle>
-            <DialogDescription>{t("worker.receipts.dismissDescription", {
-              id: dismissalConfirmation?.record.path.match(/\/tasks\/(\d+)/)?.[1] ??
-                dismissalConfirmation?.record.id ?? "",
-            })}</DialogDescription>
+            {/* duties-11: the question names the duty as the panel does (it
+             * used to say 'Duty 4821'), and a screen reader hears it with the
+             * question. */}
+            <DialogDescription render={<div />} className="space-y-2">
+              {dismissalConfirmation !== null &&
+                <div className="space-y-1 rounded border p-3 text-sm text-foreground"
+                  data-testid="worker-dismiss-review-duty">
+                  <ReceiptSummary record={dismissalConfirmation.record}
+                    lineTestId="worker-dismiss-review-duty-line" metaTestId="worker-dismiss-review-duty-meta" />
+                </div>}
+              <p>{t("worker.receipts.dismissDescription")}</p>
+            </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" className="h-11"

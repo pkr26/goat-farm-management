@@ -97,8 +97,8 @@ describe("a reconnect run reports what its drain did (duties-09)", () => {
       }),
     );
     online = false;
-    await persistWorkerOperation("/api/tasks/61/complete", undefined, own, "first-key");
-    await persistWorkerOperation("/api/tasks/62/complete", undefined, own, "second-key");
+    await persistWorkerOperation("/api/tasks/61/complete", undefined, own, { key: "first-key" });
+    await persistWorkerOperation("/api/tasks/62/complete", undefined, own, { key: "second-key" });
     const onChange = vi.fn();
     const onError = vi.fn();
     const stop = startWorkerOutbox(currentRequestScope, onChange, onError);
@@ -131,7 +131,7 @@ describe("a reconnect run reports what its drain did (duties-09)", () => {
         );
       }),
     );
-    await persistWorkerOperation("/api/tasks/63/complete", undefined, own, "throttled-key");
+    await persistWorkerOperation("/api/tasks/63/complete", undefined, own, { key: "throttled-key" });
 
     const first = await drainWorkerOutbox(own, currentRequestScope);
     expect(first).toEqual({ replayed: 0, rejected: 0, remaining: 1 });
@@ -148,8 +148,8 @@ describe("a reconnect run reports what its drain did (duties-09)", () => {
 
 describe("the drain reads each saved duty again inside its lease (tab-fu-07 rider)", () => {
   it("a Done the board had refused and the worker then retried, before the drain reached it, is sent once with its own key", async () => {
-    const first = await persistWorkerOperation("/api/tasks/71/complete", undefined, own, "first-key");
-    const second = await persistWorkerOperation("/api/tasks/72/complete", undefined, own, "second-key");
+    const first = await persistWorkerOperation("/api/tasks/71/complete", undefined, own, { key: "first-key" });
+    const second = await persistWorkerOperation("/api/tasks/72/complete", undefined, own, { key: "second-key" });
     const sent: string[] = [];
     const send = vi.fn(async (operation: WorkerOperation) => {
       sent.push(operation.idempotencyKey);
@@ -170,8 +170,8 @@ describe("the drain reads each saved duty again inside its lease (tab-fu-07 ride
   });
 
   it("a drain that lost its lease to another tab mid-way stops: the next saved duty stays pending, unsent", async () => {
-    const first = await persistWorkerOperation("/api/tasks/73/complete", undefined, own, "first-key");
-    await persistWorkerOperation("/api/tasks/74/complete", undefined, own, "second-key");
+    const first = await persistWorkerOperation("/api/tasks/73/complete", undefined, own, { key: "first-key" });
+    await persistWorkerOperation("/api/tasks/74/complete", undefined, own, { key: "second-key" });
     const sent: string[] = [];
     const send = vi.fn(async (operation: WorkerOperation) => {
       sent.push(operation.idempotencyKey);
@@ -189,8 +189,8 @@ describe("the drain reads each saved duty again inside its lease (tab-fu-07 ride
   });
 
   it("a saved Done that went past the 72-hour review window while the drain ran is set aside for review, not sent", async () => {
-    const first = await persistWorkerOperation("/api/tasks/75/complete", undefined, own, "first-key");
-    await persistWorkerOperation("/api/tasks/76/complete", undefined, own, "old-key");
+    const first = await persistWorkerOperation("/api/tasks/75/complete", undefined, own, { key: "first-key" });
+    await persistWorkerOperation("/api/tasks/76/complete", undefined, own, { key: "old-key" });
     const sent: string[] = [];
     const send = vi.fn(async (operation: WorkerOperation) => {
       sent.push(operation.idempotencyKey);

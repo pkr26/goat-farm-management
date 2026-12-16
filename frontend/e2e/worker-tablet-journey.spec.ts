@@ -216,6 +216,13 @@ test.describe("worker tablet", () => {
     // tap on the panel's title would close it.
     await expect(page.getByTestId("worker-receipts-panel")).toHaveAttribute("open", "", { timeout: 20_000 });
     await expect(confirmDraft).toBeVisible({ timeout: 20_000 });
+    // duties-11: before the worker confirms it, the draft names its duty (the
+    // title the offline page showed), says it is a Done, and is marked as
+    // recorded without sign-in (language-independent hooks).
+    const draftRow = page.locator("li", { has: confirmDraft });
+    await expect(draftRow).toContainText(`Tablet duty ${suffix}`);
+    await expect(draftRow).toHaveAttribute("data-kind", "complete");
+    await expect(draftRow.locator('[data-testid^="worker-receipt-offline-"]')).toBeVisible();
     // duties-09: until the worker confirms the draft, the duty's card says it
     // needs checking and its Done is locked, so a second tap cannot save a
     // second action next to the draft.

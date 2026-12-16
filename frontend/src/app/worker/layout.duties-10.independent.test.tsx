@@ -323,7 +323,10 @@ describe("duties-10 independent: the finding's day on the real board", () => {
 
     await user.click(dismiss);
     const dialog = screen.getByRole("alertdialog", { name: en["worker.receipts.dismissTitle"] });
-    expect(within(dialog).getByText(/Duty 12 will be removed/)).toBeVisible();
+    // duties-11: the question shows the duty as the panel does (saved here
+    // with no label, so by its number), then the sentence.
+    expect(within(dialog).getByTestId("worker-dismiss-review-duty")).toHaveTextContent("Completed: Duty 12");
+    expect(within(dialog).getByText(en["worker.receipts.dismissDescription"])).toBeVisible();
     await user.click(within(dialog).getByTestId("worker-dismiss-review-confirm"));
 
     await waitFor(async () => {

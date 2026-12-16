@@ -187,7 +187,7 @@ describe("AuthProvider teardown — module-level scopes reset with the session",
     await expectLoaded();
 
     const scopes = { actorScope: "1", farmScope: "1" };
-    await persistWorkerOperation("/api/tasks/9/complete", "{}", scopes, "first-key");
+    await persistWorkerOperation("/api/tasks/9/complete", "{}", scopes, { key: "first-key" });
     const throttled = vi.fn().mockRejectedValue(
       Object.assign(new Error("rate limited"), { status: 429, retryAfterSeconds: 3600 }),
     );
@@ -202,7 +202,7 @@ describe("AuthProvider teardown — module-level scopes reset with the session",
     await waitFor(() => expect(screen.getByTestId("user")).toHaveTextContent("none"));
 
     const nextActor = { actorScope: "8", farmScope: "1" };
-    await persistWorkerOperation("/api/tasks/10/complete", "{}", nextActor, "next-key");
+    await persistWorkerOperation("/api/tasks/10/complete", "{}", nextActor, { key: "next-key" });
     const sent = vi.fn().mockResolvedValue({});
     expect((await drainWorkerOutbox(nextActor, () => nextActor, sent)).replayed).toBe(1);
     expect(sent).toHaveBeenCalledTimes(1);
@@ -283,7 +283,7 @@ describe("AuthProvider teardown — unresolved worker actions retain their owner
   it("keeps the original operation and key through a forced logout and re-login", async () => {
     renderWithProviders(<Probe />);
     await expectLoaded();
-    await persistWorkerOperation("/api/tasks/9/complete", "{}", scopes, "field-key");
+    await persistWorkerOperation("/api/tasks/9/complete", "{}", scopes, { key: "field-key" });
     server.use(
       http.post("/api/tasks/9/complete", () => HttpResponse.json({ detail: "Expired" }, { status: 401 })),
       http.post("/api/auth/refresh", () => new HttpResponse(null, { status: 401 })),
@@ -306,7 +306,7 @@ describe("AuthProvider teardown — unresolved worker actions retain their owner
     const user = userEvent.setup();
     renderWithProviders(<Probe />);
     await expectLoaded();
-    await persistWorkerOperation("/api/tasks/9/complete", "{}", scopes, "field-key");
+    await persistWorkerOperation("/api/tasks/9/complete", "{}", scopes, { key: "field-key" });
     const legacy = "legacy data awaiting import";
     localStorage.setItem(OFFLINE_QUEUE_STORAGE_KEY, legacy);
 
@@ -317,7 +317,7 @@ describe("AuthProvider teardown — unresolved worker actions retain their owner
   });
 
   it("never exposes or replays the previous actor's saved duty under the next actor", async () => {
-    await persistWorkerOperation("/api/tasks/9/complete", "{}", scopes, "previous-key");
+    await persistWorkerOperation("/api/tasks/9/complete", "{}", scopes, { key: "previous-key" });
     const nextActor = { actorScope: "42", farmScope: "1" };
     const send = vi.fn().mockResolvedValue({});
 

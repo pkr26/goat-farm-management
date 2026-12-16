@@ -382,7 +382,10 @@ describe("WorkerShell review receipt resolution", () => {
     await expectReceiptsOpenedByThemselves();
     await user.click(screen.getByTestId("worker-dismiss-review-review-receipt-1"));
     const dialog = screen.getByRole("alertdialog", { name: "Dismiss this review receipt?" });
-    expect(within(dialog).getByText(/Duty 1 will be removed/)).toBeVisible();
+    // duties-11: the question shows the duty as the panel does (a record
+    // saved with no label falls back to its number), then the sentence.
+    expect(within(dialog).getByTestId("worker-dismiss-review-duty")).toHaveTextContent("Completed: Duty 1");
+    expect(within(dialog).getByText(/This receipt will be removed/)).toBeVisible();
     expect(resolveReviewMock).not.toHaveBeenCalled();
     await user.click(within(dialog).getByTestId("worker-dismiss-review-cancel"));
     expect(resolveReviewMock).not.toHaveBeenCalled();

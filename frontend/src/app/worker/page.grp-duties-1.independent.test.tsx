@@ -301,7 +301,7 @@ describe("duties-07 with duties-09: a sent-back duty and what the tablet holds f
   it("the receipt of the Done the verifier rejected is history: the note shows, Done is live, and the redo is a new action with a new key", async () => {
     // This morning's Done, sent and accepted before the verifier's check.
     vi.setSystemTime(new Date(NOW.getTime() - 75 * 60_000));
-    const first = await persistWorkerOperation("/api/tasks/34/complete", undefined, SCOPES, "morning-key");
+    const first = await persistWorkerOperation("/api/tasks/34/complete", undefined, SCOPES, { key: "morning-key" });
     await settleWorkerOperation(first.id, "sent");
     vi.setSystemTime(NOW);
     const [receipt] = await readWorkerOutbox(SCOPES);

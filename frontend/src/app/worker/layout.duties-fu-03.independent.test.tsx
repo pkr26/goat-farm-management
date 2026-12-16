@@ -215,7 +215,7 @@ async function receipts(): Promise<WorkerOperation[]> {
 /** A weighing refusal saved on last week's weigh day. */
 async function seedLastWeeksRefusal(key: string): Promise<void> {
   vi.setSystemTime(LAST_WEEK);
-  const operation = await persistWorkerOperation(ROUND_PATH, undefined, SCOPES, key);
+  const operation = await persistWorkerOperation(ROUND_PATH, undefined, SCOPES, { key });
   await settleWorkerOperation(operation.id, "review", "conflict", 409, DETAIL);
   vi.setSystemTime(NOW);
   round = weighingRound({ due_date: "2026-12-03", title_args: { due_date: "2026-12-03" } });

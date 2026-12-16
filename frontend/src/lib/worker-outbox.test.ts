@@ -73,7 +73,7 @@ describe("durable worker actions", () => {
     await expect(persistWorkerOperation("/api/tasks/1/complete", undefined, scopes)).rejects.toThrow();
     vi.stubGlobal("indexedDB", new IDBFactory());
     expect(await readWorkerOutbox(scopes)).toEqual([]);
-    const operation = await persistWorkerOperation("/api/tasks/1/complete", undefined, scopes, "original-key");
+    const operation = await persistWorkerOperation("/api/tasks/1/complete", undefined, scopes, { key: "original-key" });
     expect((await readWorkerOutbox(scopes))[0]).toMatchObject({ id: operation.id, idempotencyKey: "original-key", state: "pending" });
   });
 
@@ -86,8 +86,8 @@ describe("durable worker actions", () => {
   });
   it("two tabs retrying the same logical duty share its original key", async () => {
     const [first, second] = await Promise.all([
-      persistWorkerOperation("/api/tasks/1/complete", undefined, scopes, "first-tab"),
-      persistWorkerOperation("/api/tasks/1/complete", undefined, scopes, "second-tab"),
+      persistWorkerOperation("/api/tasks/1/complete", undefined, scopes, { key: "first-tab" }),
+      persistWorkerOperation("/api/tasks/1/complete", undefined, scopes, { key: "second-tab" }),
     ]);
     expect(first.id).toBe(second.id);
     expect(first.idempotencyKey).toBe(second.idempotencyKey);
@@ -237,7 +237,7 @@ describe("durable worker actions", () => {
 
   it("retries a review receipt with its original request and idempotency key", async () => {
     const operation = await persistWorkerOperation(
-      "/api/tasks/1/skip", '{"reason":"field note"}', scopes, "original-review-key",
+      "/api/tasks/1/skip", '{"reason":"field note"}', scopes, { key: "original-review-key" },
     );
     await settleWorkerOperation(operation.id, "review", "conflict", 409);
     expect(await resolveWorkerReviewReceipt(currentRequestScope()!, operation.id, "retry")).toBe(true);
@@ -277,8 +277,8 @@ describe("durable worker actions", () => {
   });
 
   it("retains a conflict and validation rejection as review receipts", async () => {
-    await persistWorkerOperation("/api/tasks/1/complete", undefined, scopes, "key-1");
-    await persistWorkerOperation("/api/tasks/2/skip", '{"reason":"note"}', scopes, "key-2");
+    await persistWorkerOperation("/api/tasks/1/complete", undefined, scopes, { key: "key-1" });
+    await persistWorkerOperation("/api/tasks/2/skip", '{"reason":"note"}', scopes, { key: "key-2" });
     const send = vi.fn().mockRejectedValueOnce({ status: 409 }).mockRejectedValueOnce({ status: 422 });
     expect(await drainWorkerOutbox(scopes, () => scopes, send)).toEqual({ replayed: 0, rejected: 2, remaining: 2 });
     expect(await readWorkerOutbox(scopes)).toEqual(expect.arrayContaining([
@@ -290,7 +290,7 @@ describe("durable worker actions", () => {
   });
 
   it("replays an ambiguous network failure with the original key and keeps its acknowledgement", async () => {
-    await persistWorkerOperation("/api/tasks/1/complete", undefined, scopes, "same-key");
+    await persistWorkerOperation("/api/tasks/1/complete", undefined, scopes, { key: "same-key" });
     const send = vi.fn().mockRejectedValueOnce(new TypeError("offline")).mockResolvedValueOnce({ status: "DONE" });
     expect((await drainWorkerOutbox(scopes, () => scopes, send)).remaining).toBe(1);
     expect((await drainWorkerOutbox(scopes, () => scopes, send)).replayed).toBe(1);
@@ -394,7 +394,7 @@ describe("durable worker actions", () => {
   });
 
   it("reads pending receipts during required rotation and replays only after authority is released", async () => {
-    await persistWorkerOperation("/api/tasks/1/complete", undefined, scopes, "rotation-original-key");
+    await persistWorkerOperation("/api/tasks/1/complete", undefined, scopes, { key: "rotation-original-key" });
     let allowed = false;
     const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response("{}", { status: 200 }));
     vi.stubGlobal("fetch", fetch);

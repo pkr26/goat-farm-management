@@ -57,8 +57,13 @@ export default function OfflineWorkerPage() {
       const current = await readOfflineShift();
       if (!current || current.actorScope !== snapshot.actorScope || current.farmScope !== snapshot.farmScope ||
         current.expiresAt !== snapshot.expiresAt) { setSnapshot(null); return; }
+      // duties-11: the draft keeps this duty's title and due date from the
+      // saved shift, so the worker who signs in sees what it is before
+      // confirming it; only the worker and farm are stored with it.
       await persistOfflineWorkerDraft(`/api/tasks/${id}/${kind}`,
-        kind === "skip" ? JSON.stringify({ reason: t("worker.skipReason") }) : undefined, snapshot);
+        kind === "skip" ? JSON.stringify({ reason: t("worker.skipReason") }) : undefined,
+        { actorScope: snapshot.actorScope, farmScope: snapshot.farmScope },
+        { display: { title: duty.title, dueDate: duty.dueDate } });
       setSaved((previous) => new Map(previous).set(id, "review"));
       toast.info(t("worker.offlineDraftSaved"));
     } catch (error) { setStorageError(true); toast.error(t(error instanceof OutboxReviewRequiredError ? "worker.receipts.review" : "worker.queueFull")); }

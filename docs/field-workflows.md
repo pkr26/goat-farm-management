@@ -731,13 +731,28 @@ than 72 hours require review and are never silently expired. PIN model:
   worker clears them, so after a day of online work an older draft or refusal dropped out
   of the list while the header still counted it: the draft was never sent, and its duty
   stayed locked on the board.
+- Each saved Done or Skip in that panel says what it is (duties-11): "Completed" with a
+  tick or "Skipped" with a cross, then the duty's title as the tablet showed it when the
+  action was saved, the animal when the title does not name it, the due date and when it
+  was recorded. A Done or Skip recorded on `/worker/offline` carries "Recorded without
+  sign-in", kept after the worker confirms it and after it is sent, and while it waits a
+  line asks the worker to confirm it only if they recorded it themselves. The Dismiss
+  question shows the duty the same way. Done or Skip is read from the saved request
+  itself, so a receipt can never call a saved Skip "Completed". The label (title, due
+  date, tag) and where the action was saved stay on the tablet: the request the server
+  receives is unchanged, and each saved action stores only its worker and farm, not the
+  saved shift. Before this every row said only "Duty 4821", a number the board never
+  shows, so a worker confirmed offline drafts blind, and a Skip someone else recorded on
+  the open tablet could be confirmed as their own. Actions saved before this update have
+  no label and say "Duty" with the duty's number.
 - An online, authorized board may save a minimal, credential-free snapshot for an
   ongoing 12-hour shift. `/worker/offline` can reopen it in the same browser tab after a
   connectivity-loss reload; it grants no API authority. Cached manual-duty actions are
   saved as untrusted drafts and are never replayed automatically. The original worker
-  must sign in to the same farm, inspect each draft, and explicitly confirm it before
-  delivery. Linked forms need connectivity. End shift or loss of the per-tab marker
-  closes the cached view without deleting already-saved work.
+  must sign in to the same farm, inspect each draft (its duty, Done or Skip, due date and
+  recorded time, duties-11), and explicitly confirm it before delivery. Linked forms need
+  connectivity. End shift or loss of the per-tab marker closes the cached view without
+  deleting already-saved work.
 - Each deployment reinstalls the tablet's offline engine, its service worker (duties-12).
   The worker pages register it as `/sw.js?build=<build id>`, the id each page also
   carries in its `herdly-build` meta tag. The first time a worker page loads with

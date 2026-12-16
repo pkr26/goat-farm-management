@@ -53,7 +53,7 @@ function runs(onChange: ReturnType<typeof vi.fn>): OutboxRun[] {
 
 describe("startWorkerOutbox reports each run's trigger and drain (duties-09)", () => {
   it("hands the shell the records with the drain's summary and what started the run", async () => {
-    await persistWorkerOperation("/api/tasks/1/complete", undefined, scopes, "queued-key");
+    await persistWorkerOperation("/api/tasks/1/complete", undefined, scopes, { key: "queued-key" });
     const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => new Response("{}", { status: 200 }));
     vi.stubGlobal("fetch", fetch);
     const onChange = vi.fn();
@@ -152,8 +152,8 @@ describe("the board refreshes after a drain that changed something on the server
 
 describe("the drain re-reads each saved duty inside its lease (tab-fu-07 rider on duties-09)", () => {
   it("never resends a duty the board settled as needing review while the drain was running", async () => {
-    const first = await persistWorkerOperation("/api/tasks/1/complete", undefined, scopes, "first-key");
-    const second = await persistWorkerOperation("/api/tasks/2/complete", undefined, scopes, "second-key");
+    const first = await persistWorkerOperation("/api/tasks/1/complete", undefined, scopes, { key: "first-key" });
+    const second = await persistWorkerOperation("/api/tasks/2/complete", undefined, scopes, { key: "second-key" });
     const sent: string[] = [];
     const send = vi.fn(async (operation: WorkerOperation) => {
       sent.push(operation.idempotencyKey);
@@ -174,8 +174,8 @@ describe("the drain re-reads each saved duty inside its lease (tab-fu-07 rider o
   });
 
   it("never sends a saved duty the worker dismissed while the drain was running", async () => {
-    const first = await persistWorkerOperation("/api/tasks/1/complete", undefined, scopes, "first-key");
-    const second = await persistWorkerOperation("/api/tasks/2/skip", '{"reason":"x"}', scopes, "second-key");
+    const first = await persistWorkerOperation("/api/tasks/1/complete", undefined, scopes, { key: "first-key" });
+    const second = await persistWorkerOperation("/api/tasks/2/skip", '{"reason":"x"}', scopes, { key: "second-key" });
     await settleWorkerOperation(second.id, "review", "rejected", 422);
     expect(await resolveWorkerReviewReceipt(currentRequestScope()!, second.id, "retry")).toBe(true);
     const send = vi.fn(async (operation: WorkerOperation) => {
@@ -192,8 +192,8 @@ describe("the drain re-reads each saved duty inside its lease (tab-fu-07 rider o
   });
 
   it("does not send a duty another tab already delivered", async () => {
-    const first = await persistWorkerOperation("/api/tasks/1/complete", undefined, scopes, "first-key");
-    const second = await persistWorkerOperation("/api/tasks/2/complete", undefined, scopes, "second-key");
+    const first = await persistWorkerOperation("/api/tasks/1/complete", undefined, scopes, { key: "first-key" });
+    const second = await persistWorkerOperation("/api/tasks/2/complete", undefined, scopes, { key: "second-key" });
     const send = vi.fn(async (operation: WorkerOperation) => {
       if (operation.id === first.id) await settleWorkerOperation(second.id, "sent");
       return {};
@@ -204,8 +204,8 @@ describe("the drain re-reads each saved duty inside its lease (tab-fu-07 rider o
   });
 
   it("still sends every duty that stays pending, with its own key, in order", async () => {
-    await persistWorkerOperation("/api/tasks/1/complete", undefined, scopes, "first-key");
-    await persistWorkerOperation("/api/tasks/2/skip", '{"reason":"x"}', scopes, "second-key");
+    await persistWorkerOperation("/api/tasks/1/complete", undefined, scopes, { key: "first-key" });
+    await persistWorkerOperation("/api/tasks/2/skip", '{"reason":"x"}', scopes, { key: "second-key" });
     const send = vi.fn<(operation: WorkerOperation) => Promise<unknown>>(async () => ({}));
 
     expect(await drainWorkerOutbox(scopes, () => scopes, send)).toEqual({ replayed: 2, rejected: 0, remaining: 0 });

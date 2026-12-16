@@ -14,6 +14,35 @@ const REVIEW_AFTER_MS = 72 * 60 * 60 * 1000;
 const LEASE_MS = 120_000;
 const CHANGE_EVENT = "herdly:worker-outbox";
 
+/** duties-11 (fe-worker-offline-9): what the worker saw when the action was
+ * saved, kept on this tablet so its receipt names the duty. It is never sent:
+ * the request is the path, the body and the key alone. Done or Skip is not
+ * kept here: the receipt reads it from the saved request, the action the
+ * server will receive. */
+export type WorkerOperationDisplay = {
+  /** The duty's title as the tablet showed it, in the language of the save.
+   * At most MAX_RECEIPT_TITLE characters. */
+  title: string;
+  /** The duty's due date, YYYY-MM-DD. */
+  dueDate?: string;
+  /** The animal's ear tag, for a duty about one animal. */
+  animalTag?: string;
+};
+
+/** What a caller passes: the board's and the offline page's own fields. */
+export type WorkerOperationDisplayInput = {
+  title: string;
+  dueDate?: string | null;
+  animalTag?: string | null;
+};
+
+/** Where the action was saved (duties-11): the duty board of a signed-in
+ * worker, or the offline page with no server session, whose drafts wait for
+ * the original worker's confirmation. It stays with the record through
+ * confirmation and delivery, so its receipt can always say it was recorded
+ * without sign-in. Records an older build saved have none. */
+export type WorkerOperationOrigin = "board" | "offline-draft";
+
 export type WorkerOperation = QueueScopes & {
   id: string;
   path: string;
@@ -35,6 +64,10 @@ export type WorkerOperation = QueueScopes & {
   settledAt?: number;
   confirmedAt?: number;
   lastRetriedAt?: number;
+  /** duties-11: the duty's label for the receipts, on this tablet only. */
+  display?: WorkerOperationDisplay;
+  /** duties-11: where it was saved. */
+  origin?: WorkerOperationOrigin;
 };
 export type LegacyQueueQuarantine = {
   raw: string;
@@ -239,16 +272,86 @@ export async function readLegacyQueueQuarantine(): Promise<LegacyQueueQuarantine
   });
 }
 
+/** A receipt's label keeps at most this many characters of the duty's title:
+ * enough to name any duty, bounded for the device store (duties-11). */
+export const MAX_RECEIPT_TITLE = 500;
+/** And of the animal's ear tag. */
+export const MAX_RECEIPT_ANIMAL_TAG = 64;
+/** A label's text: trimmed, at most `limit` characters (code points, so no
+ * character is cut in two), the last an ellipsis when it was longer; null when
+ * it is not text or is empty. The receipts check a stored label with it again
+ * on every read, since the device store holds whatever any build wrote. */
+export function receiptLabelText(value: unknown, limit: number): string | null {
+  if (typeof value !== "string") return null;
+  const text = value.trim();
+  if (text === "") return null;
+  const characters = Array.from(text);
+  return characters.length <= limit ? text : `${characters.slice(0, limit - 1).join("")}…`;
+}
+
+/** A label's due date: YYYY-MM-DD, as TaskOut.due_date carries it. */
+export function isReceiptDueDate(value: unknown): value is string {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
+}
+
+/** The label as stored: a title, or no label at all; a well-formed due date
+ * and a tag, or neither. */
+function receiptDisplay(input: WorkerOperationDisplayInput | undefined): WorkerOperationDisplay | undefined {
+  if (input === undefined) return undefined;
+  const title = receiptLabelText(input.title, MAX_RECEIPT_TITLE);
+  if (title === null) return undefined;
+  const animalTag = receiptLabelText(input.animalTag, MAX_RECEIPT_ANIMAL_TAG);
+  return {
+    title,
+    ...(isReceiptDueDate(input.dueDate) ? { dueDate: input.dueDate } : {}),
+    ...(animalTag !== null ? { animalTag } : {}),
+  };
+}
+
+export type PersistWorkerOperationOptions = {
+  /** The Idempotency-Key of this logical action and all its retries. */
+  key?: string;
+  /** duties-11: the duty's label for the receipts (never sent). */
+  display?: WorkerOperationDisplayInput;
+};
+
+type SaveOptions = {
+  key: string;
+  state: "pending" | "review";
+  reason?: string;
+  display?: WorkerOperationDisplayInput;
+  origin: WorkerOperationOrigin;
+};
+
+/** Save a Done or Skip tapped on the duty board by its signed-in worker,
+ * before the first request (duties-11: with the duty's label). */
 export async function persistWorkerOperation(
-  path: string, body: string | undefined, scopes: QueueScopes, key = randomIdempotencyKey(),
-  initialState: "pending" | "review" = "pending",
-  initialReason?: string,
+  path: string, body: string | undefined, scopes: QueueScopes,
+  options: PersistWorkerOperationOptions = {},
+): Promise<WorkerOperation> {
+  return saveWorkerOperation(path, body, scopes, {
+    key: options.key ?? randomIdempotencyKey(),
+    state: "pending",
+    display: options.display,
+    origin: "board",
+  });
+}
+
+async function saveWorkerOperation(
+  path: string, body: string | undefined, scopes: QueueScopes, options: SaveOptions,
 ): Promise<WorkerOperation> {
   if (!isOfflineQueueableMutation(path, "POST") || !scopes.actorScope || !scopes.farmScope) throw new OutboxStorageError();
   await migrateLegacy();
+  // Built from explicit fields (duties-11): whatever else the caller's scopes
+  // object carries (the offline page passed its whole saved shift) is not
+  // stored with the action.
+  const display = receiptDisplay(options.display);
   const operation: WorkerOperation = {
-    ...scopes, id: randomIdempotencyKey(), path, method: "POST", body: body ?? null,
-    idempotencyKey: key, queuedAt: Date.now(), state: initialState, reason: initialReason,
+    actorScope: scopes.actorScope, farmScope: scopes.farmScope,
+    id: randomIdempotencyKey(), path, method: "POST", body: body ?? null,
+    idempotencyKey: options.key, queuedAt: Date.now(), state: options.state, reason: options.reason,
+    origin: options.origin,
+    ...(display !== undefined ? { display } : {}),
   };
   const accepted = await transaction<WorkerOperation | null>((tx, finish) => {
     const store = tx.objectStore("operations");
@@ -287,18 +390,19 @@ export async function persistWorkerOperation(
 
 /** Save an action entered without a live server session as an untrusted
  * draft. It is never eligible for automatic replay until the original worker
- * signs in to the same farm and explicitly confirms it. */
-export function persistOfflineWorkerDraft(
+ * signs in to the same farm and explicitly confirms it. duties-11: it keeps
+ * the duty's label from the saved shift, so that worker sees what it is. */
+export async function persistOfflineWorkerDraft(
   path: string, body: string | undefined, scopes: QueueScopes,
+  options: { display?: WorkerOperationDisplayInput } = {},
 ): Promise<WorkerOperation> {
-  return persistWorkerOperation(
-    path,
-    body,
-    scopes,
-    randomIdempotencyKey(),
-    "review",
-    "offline-untrusted",
-  );
+  return saveWorkerOperation(path, body, scopes, {
+    key: randomIdempotencyKey(),
+    state: "review",
+    reason: "offline-untrusted",
+    display: options.display,
+    origin: "offline-draft",
+  });
 }
 
 /** Promote only an offline-origin draft for the currently authenticated

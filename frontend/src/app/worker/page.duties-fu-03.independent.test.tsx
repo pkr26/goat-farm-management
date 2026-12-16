@@ -365,7 +365,7 @@ async function seedWeighingReceipt(
   detail = DETAIL,
 ) {
   const { persistWorkerOperation, settleWorkerOperation } = await outbox();
-  const operation = await persistWorkerOperation(ROUND_PATH, undefined, scopes, key);
+  const operation = await persistWorkerOperation(ROUND_PATH, undefined, scopes, { key });
   await settleWorkerOperation(operation.id, "review", "conflict", 409, detail);
   return operation;
 }
@@ -560,7 +560,7 @@ describe("duties-fu-03 independent, round 2: Done again after the weighing refus
       "/api/tasks/61/skip",
       JSON.stringify({ reason: translate("en", "worker.skipReason") }),
       { actorScope: "7", farmScope: "3" },
-      "skip-K",
+      { key: "skip-K" },
     );
     await settleWorkerOperation(skip.id, "review", "conflict", 409, DETAIL);
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });

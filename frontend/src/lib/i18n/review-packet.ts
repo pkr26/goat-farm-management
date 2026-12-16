@@ -720,6 +720,20 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "worker.receipts.needsAction",
   "worker.receipts.acceptedList",
   "worker.receipts.showAllAccepted",
+  // duties-11 (fe-worker-offline-9): each saved Done or Skip in that panel
+  // names its duty (Completed or Skipped with its title, the animal, the due
+  // date, when it was recorded), a mark and a help line for one recorded on
+  // the offline page, and the Dismiss question, which now shows the duty
+  // above it. Before te-fu-03's block, whose place at the end of this list its
+  // own test pins.
+  "worker.receipts.completedLine",
+  "worker.receipts.skippedLine",
+  "worker.receipts.animal",
+  "worker.receipts.due",
+  "worker.receipts.recordedAt",
+  "worker.receipts.recordedOffline",
+  "worker.receipts.offlineHelp",
+  "worker.receipts.dismissDescription",
   // te-fu-03: the SMS alert class for the kidding watch (a fourth name for
   // it), the range line under every paged list, the purchase review's finance
   // line, and the duty board's verify tab and button, whose word the cleaning
@@ -1082,6 +1096,12 @@ const NEW_DUTIES_10 =
   "still waits to send or needs review, with its buttons, before the accepted receipts, of " +
   "which it shows the newest 20; it opens by itself when one comes to need review); no " +
   "native speaker has read it.";
+
+const NEW_DUTIES_11 =
+  "New in duties-11 (each saved Done or Skip in the tablet's saved-duties panel names its " +
+  "duty: Completed or Skipped with the duty's title, the animal, the due date and when it was " +
+  "recorded, and a mark on every action recorded on the offline page without sign-in, so a " +
+  "worker checks an offline draft before confirming it); no native speaker has read it.";
 
 const FEED_REORDER_FU_01 =
   "Shown under a Buy feed duty the app closed by itself, on the Farm Manager's Completed " +
@@ -4065,6 +4085,80 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       `${NEW_DUTIES_10} The button under the newest 20 accepted receipts. {count} is how many ` +
       "the tablet holds, always more than 20. 'మొత్తం ... చూపించు' follows the stock page's " +
       "'మొత్తం నిల్వ చూపించు' (feedingInventory.lowFilter.showAll).",
+  },
+  {
+    key: "worker.receipts.completedLine",
+    watch: "పూర్తయింది",
+    note:
+      `${NEW_DUTIES_11} The first line of a saved Done, in the panel and in the Dismiss ` +
+      "question. 'పూర్తయింది' is the Done button's own word (worker.complete), so the worker " +
+      "matches the line to the button that was tapped. {title} is the duty's title as the card " +
+      "showed it, in the language of that moment (a Telugu title stays Telugu after a switch to " +
+      "English), or 'పని {id}' (worker.receipts.task) for a duty saved before this update. It " +
+      "must read as 'Done: <duty>', never as 'checked and closed by the manager'.",
+  },
+  {
+    key: "worker.receipts.skippedLine",
+    watch: "వదిలేశారు",
+    note:
+      `${NEW_DUTIES_11} The first line of a saved Skip. 'వదిలేశారు' (they left it) is the past ` +
+      "of the Skip button 'వదిలేయి' (worker.skip); the Skip toast says 'వదిలినట్టు గుర్తించాం' " +
+      "(worker.skippedToast) and the reason the tablet sends 'టాబ్లెట్‌లో దాటవేశారు' " +
+      "(worker.skipReason). It must read as 'skipped, not done', so a worker never confirms " +
+      "someone else's Skip as their own Done. Pick one verb for the button, the toast and this " +
+      "line.",
+  },
+  {
+    key: "worker.receipts.animal",
+    watch: "మేక",
+    note:
+      `${NEW_DUTIES_11} Under the title, for a duty about one animal whose title does not name ` +
+      "it. {tag} is the ear tag ('G-12'). 'మేక' follows the duty board's column " +
+      "(tasks.col.animal).",
+  },
+  {
+    key: "worker.receipts.due",
+    watch: "గడువు",
+    note:
+      `${NEW_DUTIES_11} Under the title: the duty's due date ('1, డిసెం 2026'). 'గడువు' follows ` +
+      "the duty board's column (tasks.col.due) and 'గడువు {date}' on the dashboard " +
+      "(dashboard.kiddings.duePrefix); this one has a colon, like the time recorded beside it.",
+  },
+  {
+    key: "worker.receipts.recordedAt",
+    watch: "నమోదు",
+    note:
+      `${NEW_DUTIES_11} Beside the due date: when the Done or Skip was tapped on this tablet ` +
+      "('14, డిసెం 2026 9:00 AM'). 'నమోదు' (entry) must read as 'recorded at', not as a " +
+      "registration; 'నమోదు సమయం' (time recorded) is an alternative.",
+  },
+  {
+    key: "worker.receipts.recordedOffline",
+    watch: "లాగిన్ లేకుండా",
+    note:
+      `${NEW_DUTIES_11} A mark on every Done or Skip recorded on the offline page with no ` +
+      "sign-in: anyone holding the tablet during the shift could have tapped it. It stays after " +
+      "the worker confirms the draft and after it is sent. 'లాగిన్' follows the offline page's " +
+      "link (worker.offlineShift.signIn); other screens say 'సైన్ ఇన్'.",
+  },
+  {
+    key: "worker.receipts.offlineHelp",
+    watch: "మీరే",
+    note:
+      `${NEW_DUTIES_11} Under an offline draft, above its Confirm and Discard buttons ` +
+      "(worker.receipts.confirmOffline, worker.receipts.discardOffline): the worker confirms only " +
+      "a Done or Skip they recorded themselves, and discards any other. 'నిర్ధారించండి' and " +
+      "'తొలగించండి' are the buttons' own verbs. It must not read as 'confirm if the work was " +
+      "done' (someone else may have done it).",
+  },
+  {
+    key: "worker.receipts.dismissDescription",
+    watch: "ఈ రసీదు",
+    note:
+      "Rewritten in duties-11: the Dismiss question used to name 'పని {id}', a number the " +
+      "worker never sees on the board; the duty now shows above this sentence as in the panel, " +
+      "so it says 'this receipt'. Shown under 'ఈ సమీక్ష రసీదును తీసివేయాలా?' " +
+      "(worker.receipts.dismissTitle). No native speaker has read it.",
   },
 ];
 

@@ -37,7 +37,7 @@ beforeEach(() => {
 });
 
 async function refusedDone(detail = DETAIL, status = 409): Promise<WorkerOperation> {
-  const operation = await persistWorkerOperation(PATH, undefined, scopes, "refused-done-key");
+  const operation = await persistWorkerOperation(PATH, undefined, scopes, { key: "refused-done-key" });
   await settleWorkerOperation(operation.id, "review", status === 409 ? "conflict" : "rejected", status, detail);
   return operation;
 }
@@ -46,7 +46,7 @@ describe("retryWorkerReviewReceiptFor (duties-fu-03)", () => {
   it("puts the eligible receipt back to send with its original key, and a fresh Done is refused until then", async () => {
     const operation = await refusedDone();
     // Without the card's retry, the outbox still refuses a fresh Done.
-    await expect(persistWorkerOperation(PATH, undefined, scopes, "fresh-key"))
+    await expect(persistWorkerOperation(PATH, undefined, scopes, { key: "fresh-key" }))
       .rejects.toBeInstanceOf(OutboxReviewRequiredError);
 
     const retried = await retryWorkerReviewReceiptFor(currentRequestScope()!, PATH, undefined, weighingRefusal);
