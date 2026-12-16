@@ -69,7 +69,9 @@ describe("frontend-03 glossary: the spec's words", () => {
     expect(EN["doc.title.buckets"]).toBe("Buckets");
     expect(EN["nav.tasks"]).toBe("Tasks");
     expect(EN["tasks.title"]).toBe("Tasks");
-    expect(EN["worker.openForm"]).toBe("Open form");
+    // duties-05 (UI-012) renamed only the tablet's fallback button, whose
+    // Telugu already said 'Record details'; the board's link keeps its name.
+    expect(EN["worker.openForm"]).toBe("Record details");
     expect(EN["tasks.openForm"]).toBe("Open form");
   });
 });

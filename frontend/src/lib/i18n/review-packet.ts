@@ -673,6 +673,20 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "simulation.narrative.eligibleAnimalsAnyAge",
   "simulation.narrative.festivalNoEligible",
   "simulation.narrative.festivalShortHold",
+  // duties-05 (UI-012): on the tablet a vaccination, deworming, pregnancy-scan
+  // or kidding duty has one large button that names the job (worker.openForm,
+  // whose English changed to 'Record details', is the one for any other form
+  // duty), the board's refusal to save a Done for such a duty, and the
+  // sentence for one with no form link (the tablet and the duty board).
+  // Before te-fu-03's block, whose place at the end of this list its own test
+  // pins.
+  "worker.recordVaccination",
+  "worker.recordDeworming",
+  "worker.recordScan",
+  "worker.recordKidding",
+  "worker.openForm",
+  "worker.formRequired",
+  "tasks.formNoLink",
   // te-fu-03: the SMS alert class for the kidding watch (a fourth name for
   // it), the range line under every paged list, the purchase review's finance
   // line, and the duty board's verify tab and button, whose word the cleaning
@@ -1009,6 +1023,11 @@ const SECURITY_02_ALLOWANCE =
   "allowance on the server: busy traffic from elsewhere cannot use it up. The owner must take " +
   "from it 'this tablet keeps working when the server is busy', never 'this tablet may sign " +
   "workers in without a PIN'. If the owner knows the word 'కోటా', it may read better.";
+
+const NEW_DUTIES_05 =
+  "New in duties-05 (on the tablet a vaccination, deworming, pregnancy-scan or kidding duty " +
+  "has no Done and no Skip, only one large button that names the job and opens its record " +
+  "form); no native speaker has read it.";
 
 const FEED_REORDER_FU_01 =
   "Shown under a Buy feed duty the app closed by itself, on the Farm Manager's Completed " +
@@ -3786,6 +3805,60 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
     key: "serverErrors.tooManySaves_one",
     watch: "1 నిమిషం ఆగి",
     note: `${NEW_PLATFORM_01} The same sentence when the wait is one minute (singular 'నిమిషం').`,
+  },
+  {
+    key: "worker.recordVaccination",
+    watch: "టీకా నమోదు చేయండి",
+    note:
+      `${NEW_DUTIES_05} The button on a vaccination duty's card: one goat's dose, a purchase ` +
+      "batch's quarantine dose or a herd round. It must read as 'record the vaccination you " +
+      "gave', so nobody taps it before vaccinating.",
+  },
+  {
+    key: "worker.recordDeworming",
+    watch: `${deworm.word} నమోదు చేయండి`,
+    note:
+      `${NEW_DUTIES_05} The spec's draft said 'నట్టల మందు నమోదు చేయండి', written before ` +
+      `te-fu-02 chose the glossary's deworming word ${deworm.word}. ${DEWORM_ALTERNATIVE}`,
+  },
+  {
+    key: "worker.recordScan",
+    watch: "స్కాన్ ఫలితం",
+    note:
+      `${NEW_DUTIES_05} The pregnancy check's button. 'స్కాన్ ఫలితం' follows the scan form's ` +
+      "own legend (breeding.scan.result.legend), while the form's title says 'అల్ట్రాసౌండ్ " +
+      "ఫలితం' (breeding.ultrasound.title): check the vet and the crew say 'స్కాన్'.",
+  },
+  {
+    key: "worker.recordKidding",
+    watch: "ఈత నమోదు చేయండి",
+    note:
+      `${NEW_DUTIES_05} The same words as the Kidding page's header button ` +
+      "(kidding.header.record): see that row's note on ఈత and ప్రసవం, and change them together.",
+  },
+  {
+    key: "worker.openForm",
+    watch: TE_CORE_TERMS.recordDetails.word,
+    note:
+      "Changed in duties-05: only the English, from 'Open form' to 'Record details', which is " +
+      "what the Telugu already said (frontend-03's word for opening a form). The tablet now " +
+      "shows it only on a form duty of a kind with no button of its own.",
+  },
+  {
+    key: "worker.formRequired",
+    watch: "నమోదు బటన్",
+    note:
+      `${NEW_DUTIES_05} Shown if the tablet is ever asked to save a Done for such a duty (its ` +
+      "card offers none). 'నమోదు బటన్' (the Record button) names the buttons above by their " +
+      "shared word నమోదు.",
+  },
+  {
+    key: "tasks.formNoLink",
+    watch: "లింక్ లేదు",
+    note:
+      `${NEW_DUTIES_05} On the tablet and the duty board, in place of the button, for a kidding ` +
+      "or scan duty whose link to its breeding record is gone (damaged old data, rare). " +
+      "'లింక్' as in health.form.loadingDuties.",
   },
 ];
 

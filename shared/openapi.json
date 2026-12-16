@@ -42378,6 +42378,11 @@
               }
             ],
             "title": "Action Url"
+          },
+          "requires_form": {
+            "type": "boolean",
+            "title": "Requires Form",
+            "default": false
           }
         },
         "type": "object",

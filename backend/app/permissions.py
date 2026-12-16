@@ -497,10 +497,11 @@ def task_role_codes(category: str) -> tuple[str, ...]:
 #
 # TASK_CATEGORY_ACTION_PERMISSIONS: what an assignee must be able to DO.
 #
-# A form-linked duty (api._shared.task_action_url) refuses the bare complete
-# button: completing it means recording data, so it can only be closed by
-# submitting the form it points at. Its assignee therefore needs the
-# permission guarding that form's endpoint —
+# A form-linked duty (api._shared.task_requires_form, TaskOut.requires_form)
+# refuses the bare complete button: completing it means recording data, so it
+# can only be closed by submitting the form it points at, and the tablet offers
+# it no Done (duties-05). Its assignee therefore needs the permission guarding
+# that form's endpoint —
 #
 #   ULTRASOUND  -> POST /api/breeding/{id}/ultrasound  (breeding.manage)
 #   VACCINE     -> POST /api/health/events             (health.manage)

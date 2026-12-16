@@ -3034,6 +3034,8 @@ async def test_dashboard_task_rows_require_tasks_view_and_skip_task_scope(
         "animal_tag",
         "needs_verification",
         "action_url",
+        # duties-05: whether the duty closes only through its record form.
+        "requires_form",
     }
     assert row["title"] == "Private assigned duty"
     assert row["assigned_role_id"] == task_reader_id

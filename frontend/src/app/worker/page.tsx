@@ -5,8 +5,10 @@
  *
  * Today + overdue duties as large cards with ≥44px targets. Completion is
  * offline-aware: persist each logical action before sending it and keep the
- * same Idempotency-Key across retries until the server acknowledges it. Form-linked
- * duties deep-link to their form with ?returnTo=/worker.
+ * same Idempotency-Key across retries until the server acknowledges it. A duty
+ * that closes only through its record form (TaskOut.requires_form, duties-05)
+ * has no Done or Skip: one large Record button deep-links to its form with
+ * ?returnTo=/worker.
  */
 
 import { AlertTriangle, Check, ClipboardList, ExternalLink, KeyRound, TriangleAlert, WifiOff, X } from "lucide-react";
@@ -21,13 +23,13 @@ import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { apiFetch, ApiError, currentRequestScope } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { captureFarmScope } from "@/lib/farm-scope-guard";
 import { farmToday, formatDate, formatFarmDateTime } from "@/lib/format";
 import { randomIdempotencyKey } from "@/lib/idempotent-request";
-import { useLanguage, useT } from "@/lib/i18n";
+import { useLanguage, useT, type MessageKey } from "@/lib/i18n";
 import {
   OutboxReviewRequiredError,
   persistWorkerOperation,
@@ -41,10 +43,15 @@ import {
   mapServerError,
   mapWorkerServerError,
 } from "@/lib/server-error-phrases";
-import { permittedTaskActionPath, taskSkipUnavailable } from "@/lib/task-action-access";
+import {
+  permittedTaskActionPath,
+  taskRequiresForm,
+  taskSkipUnavailable,
+} from "@/lib/task-action-access";
 import { applyOptimisticTaskPatch } from "@/lib/task-optimistic";
 import { resolveTaskTitle } from "@/lib/task-title";
 import { usePermissions, type PermissionsState } from "@/lib/use-permissions";
+import { cn, safeAppPath } from "@/lib/utils";
 import { saveOfflineShift } from "@/lib/worker-offline-shift";
 import { useQueryClient } from "@tanstack/react-query";
 
@@ -54,6 +61,21 @@ import { useQueryClient } from "@tanstack/react-query";
 function isWeighingRefusalReceipt(receipt: WorkerOperation): boolean {
   return receipt.status === 409 && receipt.reason === "conflict" &&
     typeof receipt.detail === "string" && isWeighingNeedsWeightsRefusal(receipt.detail);
+}
+
+/** duties-05 (UI-012): a form duty's button names the job (WCAG 2.2 SC 2.4.6,
+ * labels describe the purpose). "Open form" said nothing about the job, and
+ * its Telugu also read as "Open farm" (UI-073). A form duty of any other kind
+ * says "Record details" (worker.openForm, the glossary's recordDetails). */
+const RECORD_LABELS: Partial<Record<TaskOut["category"], MessageKey>> = {
+  VACCINE: "worker.recordVaccination",
+  DEWORMING: "worker.recordDeworming",
+  ULTRASOUND: "worker.recordScan",
+  KIDDING_DUE: "worker.recordKidding",
+};
+
+function recordLabel(category: TaskOut["category"]): MessageKey {
+  return RECORD_LABELS[category] ?? "worker.openForm";
 }
 
 export function DutyCard({
@@ -76,6 +98,13 @@ export function DutyCard({
   const t = useT();
   const { language } = useLanguage();
   const actionPath = permittedTaskActionPath(task.action_url, canOpenAction);
+  // duties-05: a vaccination, deworming, pregnancy scan or kidding duty closes
+  // only through its record form. The server refuses a bare Done for it (and
+  // offline the tablet used to say "Saved" while no health record or
+  // withdrawal date was ever written), and its skips go through the manager
+  // board with a typed reason: no Done and no Skip here, only the Record
+  // button, or a sentence saying why there is none.
+  const requiresForm = taskRequiresForm(task);
   // Generated linked duties (purchase pickups, ultrasounds, weaning or moving a
   // specific animal) answer a bare skip with a definitive refusal server-side — the
   // manager board hides Skip for exactly these (taskSkipUnavailable); offering it here
@@ -103,7 +132,29 @@ export function DutyCard({
       </div>
       <p className="text-sm text-muted-foreground">{formatDate(task.due_date)}</p>
       <div className="flex flex-wrap gap-2 pt-1">
-        {canComplete && task.status === "PENDING" ? (
+        {requiresForm ? (
+          actionPath !== null ? (
+            <Link
+              href={withReturnTo(actionPath, "/worker")}
+              className={cn(
+                buttonVariants({ size: "lg" }),
+                // Full card width, and a second line for a long Telugu label
+                // instead of running off the card (cn lets these replace the
+                // lg size's fixed height and no-wrap).
+                "h-auto min-h-11 w-full whitespace-normal py-2 text-center",
+              )}
+              data-testid={`open-form-${task.id}`}
+            >
+              <ExternalLink aria-hidden /> {t(recordLabel(task.category))}
+            </Link>
+          ) : (
+            // Not permitted to record the form (it needs the module's manage
+            // permission), or no usable link at all: say which.
+            <p className="text-sm text-muted-foreground" data-testid={`form-hint-${task.id}`}>
+              {t(safeAppPath(task.action_url) !== null ? "tasks.formUnavailable" : "tasks.formNoLink")}
+            </p>
+          )
+        ) : canComplete && task.status === "PENDING" ? (
           <>
             <Button
               size="lg"
@@ -133,15 +184,6 @@ export function DutyCard({
               </Button>
             ) : null}
           </>
-        ) : null}
-        {actionPath !== null ? (
-          <Link
-            href={withReturnTo(actionPath, "/worker")}
-            className="inline-flex min-h-11 items-center gap-2 rounded-lg border px-4 py-2 text-sm font-medium"
-            data-testid={`open-form-${task.id}`}
-          >
-            <ExternalLink aria-hidden className="size-4" /> {t("worker.openForm")}
-          </Link>
         ) : null}
       </div>
     </li>
@@ -224,8 +266,11 @@ function WorkerBoardContent({ perms }: { perms: PermissionsState }) {
       scope?.actorScope !== String(user.id) || scope.farmScope !== String(farmId)) return;
     const tasks = [...payload.overdue, ...payload.today].map((task) => ({
       id: task.id, title: resolveTaskTitle(task, language), dueDate: task.due_date,
-      canComplete: canComplete && task.status === "PENDING" && !task.action_url,
-      canSkip: canComplete && task.status === "PENDING" && !taskSkipUnavailable(task) && !task.action_url,
+      // duties-05: the same rule as the card; a form duty needs its form and
+      // a signal (worker.offlineShift.formOnline).
+      canComplete: canComplete && task.status === "PENDING" && !taskRequiresForm(task),
+      canSkip: canComplete && task.status === "PENDING" && !taskSkipUnavailable(task) &&
+        !taskRequiresForm(task),
     }));
     void saveOfflineShift({ actorScope: scope.actorScope, farmScope: scope.farmScope,
       workerName: user.name ?? t("worker.title"), farmName: farm.name, tasks,
@@ -277,6 +322,16 @@ function WorkerBoardContent({ perms }: { perms: PermissionsState }) {
 
   /** One keyed duty mutation with offline fallback. */
   async function runDutyMutation(task: TaskOut, kind: "complete" | "skip") {
+    // duties-05: never save a Done for a duty that closes only through its
+    // record form: the server refuses it for certain, and with no signal the
+    // tablet would have said "Saved" for a vaccination nobody recorded. Its
+    // skip needs the duty board's typed reason, so the tablet saves none
+    // either. Refused before the outbox write and the optimistic strike, so
+    // the device acknowledges nothing; the card offers neither action.
+    if (taskRequiresForm(task)) {
+      toast.error(t("worker.formRequired"), { scope: `task:${task.id}` });
+      return;
+    }
     if (user === null || farmId === null) return;
     const requestScope = currentRequestScope();
     if (requestScope === null) return;

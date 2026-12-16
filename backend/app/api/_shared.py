@@ -318,6 +318,38 @@ def animal_out(
     return out
 
 
+# The categories whose completion means recording clinical/reproductive data —
+# the exact mapping ``task_action_url`` below builds form links for. Every
+# auto-generated duty in one of these categories must close through its
+# linked form, whether or not its linkage columns are populated: the generators
+# that create them always populate the linkage, so a linkage-less row is legacy
+# or out-of-process damage, and completing it bare would record zero data.
+FORM_LINKED_TASK_CATEGORIES = frozenset(
+    {
+        TaskCategory.ULTRASOUND.value,
+        TaskCategory.KIDDING_DUE.value,
+        TaskCategory.VACCINE.value,
+        TaskCategory.DEWORMING.value,
+    }
+)
+
+
+def task_requires_form(task: Task) -> bool:
+    """The duty closes only through its record form (duties-05).
+
+    POST /api/tasks/{id}/complete refuses a bare completion of exactly these
+    duties, and ``task_out`` publishes this same answer as
+    ``TaskOut.requires_form``, so a client never offers a Done the server is
+    certain to refuse (the tablet used to, and offline it even said "Saved"
+    while no health record or withdrawal date was written). The
+    linkage-derived half (a form link exists) covers every well-formed row;
+    the category half covers a generated row that lost its link.
+    """
+    return task_action_url(task) is not None or (
+        task.auto_generated and task.category in FORM_LINKED_TASK_CATEGORIES
+    )
+
+
 def task_action_url(task: Task) -> str | None:
     """Frontend path of the form that closes this duty, when completing it
     means recording data (v1's task_action_url, paths unchanged)."""
@@ -399,6 +431,7 @@ def task_out(task: Task, release: QuarantineReleaseDisplay | None = None) -> Tas
     out.animal_tag = task.animal.tag_number if task.animal else None
     out.needs_verification = task.needs_verification
     out.action_url = task_action_url(task)
+    out.requires_form = task_requires_form(task)
     return out
 
 

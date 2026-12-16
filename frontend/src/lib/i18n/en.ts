@@ -147,6 +147,9 @@ const en = {
   "tasks.openStock": "Open stock",
   "tasks.notDueForm": "Not due yet — the linked form opens on the due date.",
   "tasks.formUnavailable": "Linked form unavailable with your permissions.",
+  // duties-05: a duty that closes only through its record form
+  // (requires_form) but whose link is gone or unusable: no Complete for it.
+  "tasks.formNoLink": "No form is linked to this duty.",
   "tasks.notDueActions": "Not due yet — actions open on the due date.",
   "tasks.complete": "Complete",
   "tasks.retryComplete": "Retry complete",
@@ -1882,7 +1885,15 @@ const en = {
   "worker.loadFailed.server": "The server answered with an error. Tap Retry; if it keeps happening, tell the manager.",
   "worker.complete": "Done",
   "worker.skip": "Skip",
-  "worker.openForm": "Open form",
+  // duties-05 (UI-012): a form duty's one button names the job; any other
+  // form duty says "Record details" (the key keeps its old name).
+  "worker.openForm": "Record details",
+  "worker.recordVaccination": "Record vaccination",
+  "worker.recordDeworming": "Record deworming",
+  "worker.recordScan": "Record scan result",
+  "worker.recordKidding": "Record kidding",
+  // The board refuses to save a Done for a form duty.
+  "worker.formRequired": "Use the Record button for this duty.",
   "worker.completedToast": "Marked done.",
   "worker.skippedToast": "Skipped.",
   "worker.queuedToast": "Saved — will send when online.",

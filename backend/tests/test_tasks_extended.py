@@ -573,9 +573,12 @@ async def test_create_response_shape(client: httpx.AsyncClient) -> None:
         "animal_tag",
         "needs_verification",
         "action_url",
+        # duties-05: closes only through its record form (False for OTHER).
+        "requires_form",
     }
     assert duty["needs_verification"] is False  # OTHER never needs verification
     assert duty["action_url"] is None
+    assert duty["requires_form"] is False
 
 
 # ---------------------------------------------------------------------------

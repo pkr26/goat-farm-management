@@ -891,7 +891,9 @@ def _markdown_section(path: Path, heading: str) -> str:
 
 def _step_three(flat: str) -> str:
     start = flat.index("It prints four lists for the farm")
-    end = flat.index("4. **Keep the kids' rounds off the live tablets**")
+    # Up to step 4, whatever its heading: duties-05 retitled it once the
+    # tablet stopped offering "Done" on vaccination duties.
+    end = flat.index("4. **", start)
     return flat[start:end]
 
 

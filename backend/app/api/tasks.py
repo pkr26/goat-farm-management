@@ -11,7 +11,8 @@ except on the tablet board (view=worker), which stays their own. A duty
 created by anyone but the owner names a role or a worker that can complete
 it; an unassigned duty is the owner's own to-do. Duties whose completion
 means recording data (ULTRASOUND, KIDDING_DUE, VACCINE, DEWORMING) must be
-closed through their linked form, not the bare complete endpoint. The
+closed through their linked form, not the bare complete endpoint;
+TaskOut.requires_form says so for each duty (duties-05). The
 generated monthly weighing round closes only once a weight has been recorded
 for it (or is skipped with a reason).
 """
@@ -91,8 +92,8 @@ from ._shared import (
     TASK_LOADS,
     assignee_label,
     release_displays,
-    task_action_url,
     task_out,
+    task_requires_form,
     tasks_out,
     visible_to,
 )
@@ -104,21 +105,6 @@ CREATE = Annotated[set[str], Depends(require_perm("tasks.create"))]
 COMPLETE = Annotated[set[str], Depends(require_perm("tasks.complete"))]
 VERIFY = Annotated[set[str], Depends(require_perm("tasks.verify"))]
 TaskListView = Literal["all", "today", "overdue", "upcoming", "awaiting", "completed", "worker"]
-
-# The categories whose completion means recording clinical/reproductive data —
-# the exact mapping ``task_action_url`` in `._shared` builds form links for.
-# Every auto-generated duty in one of these categories must close through its
-# linked form, whether or not its linkage columns are populated: the generators
-# that create them always populate the linkage, so a linkage-less row is legacy
-# or out-of-process damage, and completing it bare would record zero data.
-FORM_LINKED_TASK_CATEGORIES = frozenset(
-    {
-        TaskCategory.ULTRASOUND.value,
-        TaskCategory.KIDDING_DUE.value,
-        TaskCategory.VACCINE.value,
-        TaskCategory.DEWORMING.value,
-    }
-)
 
 # The monthly herd weighing round (services/cadence.py
 # ``monthly_weighing_round``), and since duties-fu-03 any manual herd-level
@@ -156,8 +142,8 @@ def role_can_complete_duties(role: Role) -> bool:
     return role.permission_set() >= DUTY_ASSIGNEE_PERMISSIONS
 
 
-# Display enrichment loads (TASK_LOADS), task_action_url, task_out and
-# visible_to live in `._shared` — single source of truth shared
+# Display enrichment loads (TASK_LOADS), task_action_url, task_requires_form,
+# task_out and visible_to live in `._shared` — single source of truth shared
 # with the dashboard/breeding/kidding/health routers.
 
 
@@ -1001,15 +987,14 @@ async def complete(
         # recorded as the one who did it, as the owner is.
         if not await visible_to(db, task, user, farm, membership, perms=perms, lock_assignee=True):
             raise HTTPException(status_code=403, detail="This duty is not assigned to you")
-        # Form-linked duties (see task_action_url) must be closed via their
-        # form — a bare call would skip recording the ultrasound/kidding/health
-        # data. The linkage-derived fence (action URL present) covers every
-        # well-formed row; the category fence below is the data-invariant
-        # belt-and-braces for legacy/unlinked generated rows, whose bare
+        # Form-linked duties must be closed via their form — a bare call would
+        # skip recording the ultrasound/kidding/health data. task_requires_form
+        # (api/_shared.py) is the one rule: TaskOut.requires_form publishes the
+        # same answer, so the boards never offer a Done this refuses
+        # (duties-05). It covers every well-formed row through its form link
+        # and, by category, a generated row that lost its link, whose bare
         # completion would silently close a data-capture duty with no data.
-        if task_action_url(task) is not None or (
-            task.auto_generated and task.category in FORM_LINKED_TASK_CATEGORIES
-        ):
+        if task_requires_form(task):
             raise lifecycle_conflict(detail="Use the linked form to complete this duty")
         # Auto-generated duties (quarantine release, weaning, ...) and every
         # recurring occurrence unlock on their due date. A one-off manual duty may

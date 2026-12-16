@@ -41,4 +41,5 @@ export interface TaskOut {
   animal_tag?: string | null;
   needs_verification?: boolean;
   action_url?: string | null;
+  requires_form?: boolean;
 }

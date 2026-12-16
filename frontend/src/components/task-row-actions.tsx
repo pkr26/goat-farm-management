@@ -48,6 +48,7 @@ import { isWeighingNeedsWeightsRefusal } from "@/lib/server-error-phrases";
 import {
   permittedTaskActionPath,
   taskFormNotDueYet,
+  taskRequiresForm,
   taskSkipUnavailable,
   type PermissionCheck,
 } from "@/lib/task-action-access";
@@ -300,6 +301,15 @@ export function RowActions({
           ) : safeAction ? (
             <span className="text-xs text-muted-foreground">
               {t("tasks.formUnavailable")}
+            </span>
+          ) : taskRequiresForm(task) ? (
+            // duties-05: the server closes this duty only through its record
+            // form (requires_form), and its link is gone (a generated kidding
+            // or scan duty that lost its breeding record) or unusable. Complete
+            // could only be refused (409), so say why there is none; Skip with
+            // a typed reason stays below where the server allows one.
+            <span className="text-xs text-muted-foreground">
+              {t("tasks.formNoLink")}
             </span>
           ) : lockedFutureCompletion || lockedFutureRecurrence ? (
             // A future-locked duty with no permitted linked form renders

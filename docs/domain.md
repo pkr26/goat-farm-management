@@ -560,8 +560,14 @@ vaccination or deworming duty chooses it.
   next morning stays daily. A rejected occurrence returns to the worker with the
   verifier's note, next to the series' next occurrence, and creates no extra one:
   redoing or skipping it adds no date (duties-01).
-- Form-linked duties (ultrasound, kidding, vaccines) can only be completed through their
-  record forms, not the task list's complete button.
+- Form-linked duties (ultrasound, kidding, vaccination, deworming) can only be completed
+  through their record forms, not the task list's complete button:
+  `POST /api/tasks/{id}/complete` answers 409 "Use the linked form to complete this
+  duty". Every duty the API returns says so in `requires_form` (duties-05), computed by
+  the same rule the route refuses by (`api/_shared.py::task_requires_form`): a duty with
+  a form link (`action_url`), or a generated duty in one of those categories whose link
+  is gone. The worker tablet shows such a duty no Done and no Skip, only a Record button
+  named for the job; the duty board shows its form link, or a hint, instead of Complete.
 - Key records (bucket moves, health events, feeding, weights, breedings, kiddings,
   transactions) carry `created_by_id` for attribution.
 

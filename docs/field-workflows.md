@@ -472,14 +472,25 @@ its order, is in [Deployment](deployment.md#vaccination-records-at-go-live)):
    recorded now can leave its booster with no round (`round=none`) or past the booster
    rounds. A line dealt with is gone, or now names the round that asks for the dose
    (`round=`).
-4. **Keep the kids' rounds off the live tablets** until the tablet release that replaces
-   "Done" with "Open form" on vaccine duties (duties-05) ships. Until then a kids' or
-   booster round card on the farm tablet still shows "Done", which the server always
-   refuses; offline it even shows "Saved", but nothing is recorded. The kids would then
-   be vaccinated with no record, and the next month's round would ask for the same dose
-   again. A manager or the vet works and records these rounds on the web app's health
-   form, one vaccine at a time, as described above; tell the crew not to tap "Done" on
-   them.
+4. **Record the kids' rounds through their form, never with "Done".** Since the tablet
+   release of duties-05, a vaccination, deworming, pregnancy-scan or kidding duty on the
+   farm tablet has no "Done" and no "Skip": its card has one large button that names the
+   job ("Record vaccination", "Record deworming", "Record scan result", "Record
+   kidding") and opens its health, scan or kidding form; recording there is what closes
+   the duty. A worker who may not record that form sees "Linked form unavailable with
+   your permissions." instead, and the vet or a manager records the round. Before that
+   release the card showed "Done", which the server always refused; offline it even
+   showed "Saved", but nothing was recorded: a kid vaccinated that way has no record,
+   and the next month's round asks for the same dose again. A tablet takes a new release
+   the first time a worker page loads with signal after the upgrade ([Worker tablet
+   app](#worker-tablet-app), duties-12): open its board once, and check that a
+   vaccination card shows "Record vaccination" ("టీకా నమోదు చేయండి" in Telugu) and no
+   "Done". Until it does, keep the kids' rounds off that tablet, and a manager or the
+   vet records them on the web app's health form, one vaccine at a time, as described
+   above. A "Needs review" receipt an earlier "Done" left on a tablet stays there until
+   a worker dismisses it (device writes are never deleted silently): the dose it stood
+   for was never recorded, so record it on the health form with its real date, then
+   dismiss the receipt.
 5. **Void a wrong back-dated dose; do not leave it.** A dose typed with the wrong date or
    on the wrong animal in step 1 keeps the goat counted as dosed (or held from sale) for
    good. Void it on the health log ("Void record", see
@@ -651,6 +662,20 @@ than 72 hours require review and are never silently expired. PIN model:
   12 hours after the last refresh (`GOATFARM_WORKER_PIN_REFRESH_TTL_SECONDS`), so a
   tablet that never comes back online cannot keep it longer, and a worker idle that long
   enters the PIN again.
+- A duty that closes only through its record form (a vaccination, deworming, pregnancy
+  scan or kidding; `requires_form` on every duty the API returns, duties-05) has no
+  "Done" and no "Skip" on the tablet: `POST /api/tasks/{id}/complete` refuses a bare
+  completion of exactly these duties (409, the same `task_requires_form` rule), and
+  their skips need the duty board's typed reason. The card's one action is a large
+  button that names the job ("Record vaccination", "Record deworming", "Record scan
+  result", "Record kidding"; "Record details" for any other form duty) and opens the
+  form with `returnTo=/worker`. A worker without the form's permission (`health.manage`,
+  `breeding.manage` or `kidding.manage`) reads "Linked form unavailable with your
+  permissions." instead, and a generated kidding or scan duty that lost its link reads
+  "No form is linked to this duty." The board also refuses to save a Done or a Skip for
+  such a duty before anything reaches the outbox, so the tablet never says "Saved" for
+  a dose nobody recorded. The duty board on the web shows the same sentence for a form
+  duty with no usable link, never Complete.
 - An online, authorized board may save a minimal, credential-free snapshot for an
   ongoing 12-hour shift. `/worker/offline` can reopen it in the same browser tab after a
   connectivity-loss reload; it grants no API authority. Cached manual-duty actions are

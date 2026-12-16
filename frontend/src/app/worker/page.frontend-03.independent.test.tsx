@@ -189,7 +189,10 @@ describe("worker tablet words (frontend-03, independent round 1)", () => {
     renderBoardIn("te");
 
     const link = await screen.findByTestId("open-form-51");
-    expect(link).toHaveTextContent(TE_CORE_TERMS.recordDetails.word);
+    // duties-05 (UI-012): the button now names the job, a vaccination here,
+    // still with the record word and never ఫారం.
+    expect(link).toHaveTextContent("టీకా నమోదు చేయండి");
+    expect(link.textContent).toContain("నమోదు చేయండి");
     expect(link.textContent).not.toMatch(/ఫార/u);
     expect(link.textContent?.trim()).not.toBe(translate("te", "owner.overview.open"));
     // The action still deep-links to the linked health form and back.
@@ -225,11 +228,11 @@ describe("worker tablet words (frontend-03, independent round 1)", () => {
     expect(document.body.textContent).not.toMatch(/విధులు/u);
   });
 
-  it("keeps the English action 'Open form' and its link", async () => {
+  it("names the English action by the job (duties-05: 'Record vaccination') and keeps its link", async () => {
     useBoard(BOARD, ["tasks.view", "tasks.complete", "health.manage"]);
     renderBoardIn("en");
     const link = await screen.findByTestId("open-form-51");
-    expect(link).toHaveTextContent("Open form");
+    expect(link).toHaveTextContent("Record vaccination");
     expect((link.getAttribute("href") ?? "").startsWith("/health/new?")).toBe(true);
   });
 });

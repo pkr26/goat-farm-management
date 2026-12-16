@@ -109,6 +109,11 @@ class TaskOut(BaseModel):
     animal_tag: str | None = None
     needs_verification: bool = False
     action_url: str | None = None  # frontend path of the linked form, if any
+    # duties-05: the duty closes only through its record form (a vaccination,
+    # deworming, pregnancy scan or kidding), so POST /api/tasks/{id}/complete
+    # refuses a bare Done; api._shared.task_requires_form decides both. True
+    # also for a generated form duty that lost its link (action_url null).
+    requires_form: bool = False
 
 
 class TaskRejectIn(StrictInputModel):
