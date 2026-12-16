@@ -3,14 +3,14 @@
  * and service-worker registration.
  */
 
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LANGUAGE_STORAGE_KEY, LanguageProvider } from "@/lib/i18n";
 import { currentRequestScope, setAccessToken, setCurrentFarmId } from "@/lib/api-client";
-import type { WorkerOperation } from "@/lib/worker-outbox";
+import { OutboxStorageError, type WorkerOperation } from "@/lib/worker-outbox";
 import { server } from "@/test/msw-server";
 import { createTestQueryClient, renderWithProviders } from "@/test/render";
 import {
@@ -688,6 +688,225 @@ describe("WorkerShell end shift", () => {
     await waitFor(() =>
       expect(screen.queryByText("Unsent duties")).not.toBeInTheDocument(),
     );
+    expect(signOutMock).not.toHaveBeenCalled();
+  });
+});
+
+// security-10 (fe-worker-offline-5): End shift reads the tablet's saved duties
+// only to say how many are unsent. A tablet whose outbox cannot be read
+// (blocked site data, a damaged store, an aborted legacy import) used to
+// answer with 'Too many saved duties' and leave the worker signed in for the
+// next person. Signing out deletes nothing, so it must never depend on that
+// read: a failed read, or one that has not answered in five seconds, asks with
+// the 'could not check' question instead.
+describe("WorkerShell end shift when the tablet cannot read its saved duties (security-10)", () => {
+  const UNKNOWN_TITLE = "End shift?";
+  const UNKNOWN =
+    "This tablet could not check its saved duties. Ending the shift will not delete any duties saved on this tablet.";
+  const UNREADABLE =
+    "This tablet could not read its saved duties, so it cannot send them right now. If this keeps happening, tell the manager.";
+  const QUEUE_FULL = "Too many saved duties — reconnect before saving more.";
+
+  beforeEach(() => {
+    readOutboxMock.mockReset().mockRejectedValue(new OutboxStorageError());
+  });
+
+  it("asks with the 'could not check' question instead of refusing, and waits for the worker", async () => {
+    const user = userEvent.setup();
+    renderShell();
+
+    await user.click(await screen.findByTestId("end-shift"));
+
+    const dialog = await screen.findByRole("alertdialog", { name: UNKNOWN_TITLE });
+    expect(dialog).toHaveTextContent(UNKNOWN);
+    // No made-up count, and never the full-queue words.
+    expect(dialog).not.toHaveTextContent(/not been sent yet|Unsent duties/);
+    expect(within(dialog).getByTestId("end-shift-confirm")).toHaveTextContent("Keep duties and end shift");
+    expect(screen.queryByText(QUEUE_FULL)).not.toBeInTheDocument();
+    // The question says it; no toast on top of it.
+    expect(toastErrorMock).not.toHaveBeenCalled();
+    expect(signOutMock).not.toHaveBeenCalled();
+    expect(replaceMock).not.toHaveBeenCalled();
+  });
+
+  it("confirming ends the shift: signs out and returns to the PIN pad, without reading the outbox again", async () => {
+    const user = userEvent.setup();
+    renderShell();
+
+    await user.click(await screen.findByTestId("end-shift"));
+    await user.click(await screen.findByTestId("end-shift-confirm"));
+
+    await waitFor(() => expect(signOutMock).toHaveBeenCalledTimes(1));
+    expect(replaceMock).toHaveBeenCalledWith("/worker/login");
+    expect(readOutboxMock).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("cancelling keeps the worker signed in, and End shift asks again", async () => {
+    const user = userEvent.setup();
+    renderShell();
+
+    await user.click(await screen.findByTestId("end-shift"));
+    await user.click(await screen.findByTestId("end-shift-cancel"));
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(signOutMock).not.toHaveBeenCalled();
+    expect(replaceMock).not.toHaveBeenCalled();
+    expect(screen.getByTestId("worker-identity")).toHaveTextContent("Pin Worker");
+
+    await user.click(screen.getByTestId("end-shift"));
+    expect(await screen.findByRole("alertdialog", { name: UNKNOWN_TITLE })).toHaveTextContent(UNKNOWN);
+    expect(signOutMock).not.toHaveBeenCalled();
+  });
+
+  it("says in the shell's alert that the saved duties could not be read, never that the queue is full", async () => {
+    const user = userEvent.setup();
+    renderShell();
+
+    await user.click(await screen.findByTestId("end-shift"));
+    await user.click(await screen.findByTestId("end-shift-cancel"));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(UNREADABLE);
+    expect(alert).not.toHaveTextContent(QUEUE_FULL);
+  });
+
+  it("says the same when the background read of the saved duties fails", async () => {
+    startWorkersMock.mockImplementation((_getScope: unknown, _onChange: unknown, onError: () => void) => {
+      onError();
+      return vi.fn();
+    });
+    renderShell();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(UNREADABLE);
+    expect(screen.queryByText(QUEUE_FULL)).not.toBeInTheDocument();
+  });
+
+  it("keeps a readable queue's count question: an unknown count is only for a failed read", async () => {
+    readOutboxMock.mockReset().mockImplementation(async () => pendingRecords(2));
+    const user = userEvent.setup();
+    renderShell();
+
+    await user.click(await screen.findByTestId("end-shift"));
+
+    const dialog = await screen.findByRole("alertdialog", { name: "Unsent duties" });
+    expect(dialog).toHaveTextContent("2 saved duties have not been sent yet.");
+    expect(dialog).not.toHaveTextContent(UNKNOWN);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("an old 'could not check' question cannot end a new worker's session", async () => {
+    const user = userEvent.setup();
+    renderShell();
+
+    await user.click(await screen.findByTestId("end-shift"));
+    const confirm = await screen.findByTestId("end-shift-confirm");
+    setAccessToken("new-worker-token", 8);
+    fireEvent.click(confirm);
+
+    expect(signOutMock).not.toHaveBeenCalled();
+    expect(replaceMock).not.toHaveBeenCalled();
+  });
+
+  it("an old 'could not check' question cannot end the shift after the farm changed under it", async () => {
+    const user = userEvent.setup();
+    renderShell();
+
+    await user.click(await screen.findByTestId("end-shift"));
+    const confirm = await screen.findByTestId("end-shift-confirm");
+    // Same worker, the farm left and came back: a new farm epoch.
+    setCurrentFarmId("4"); setCurrentFarmId("3");
+    fireEvent.click(confirm);
+
+    expect(signOutMock).not.toHaveBeenCalled();
+  });
+
+  it("a read that never answers still lets the worker end the shift, after five seconds", async () => {
+    readOutboxMock.mockReset().mockImplementation(() => new Promise<WorkerOperation[]>(() => {}));
+    renderShell();
+    const endShift = await screen.findByTestId("end-shift");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      fireEvent.click(endShift);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(4_000);
+      });
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_000);
+      });
+      const dialog = screen.getByRole("alertdialog", { name: UNKNOWN_TITLE });
+      expect(dialog).toHaveTextContent(UNKNOWN);
+      // A slow read is not a failed one: no alert says the store failed.
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(signOutMock).not.toHaveBeenCalled();
+
+      fireEvent.click(within(dialog).getByTestId("end-shift-confirm"));
+      expect(signOutMock).toHaveBeenCalledTimes(1);
+      expect(replaceMock).toHaveBeenCalledWith("/worker/login");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a read that answers in time keeps its count after the wait has passed", async () => {
+    readOutboxMock.mockReset().mockImplementation(async () => pendingRecords(1));
+    renderShell();
+    const endShift = await screen.findByTestId("end-shift");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      fireEvent.click(endShift);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByRole("alertdialog", { name: "Unsent duties" })).toHaveTextContent(
+        "1 saved duty has not been sent yet.",
+      );
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(6_000);
+      });
+      const dialog = screen.getByRole("alertdialog", { name: "Unsent duties" });
+      expect(dialog).toHaveTextContent("1 saved duty has not been sent yet.");
+      expect(dialog).not.toHaveTextContent(UNKNOWN);
+      expect(signOutMock).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("an empty queue read in time still ends the shift at once, with no question", async () => {
+    readOutboxMock.mockReset().mockImplementation(async () => []);
+    const user = userEvent.setup();
+    renderShell();
+
+    await user.click(await screen.findByTestId("end-shift"));
+
+    await waitFor(() => expect(signOutMock).toHaveBeenCalledTimes(1));
+    expect(replaceMock).toHaveBeenCalledWith("/worker/login");
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("a read that fails after handover asks nothing of the next worker and raises no alert", async () => {
+    let fail!: (error: Error) => void;
+    readOutboxMock.mockReset().mockImplementation(
+      () => new Promise<WorkerOperation[]>((_resolve, reject) => { fail = reject; }),
+    );
+    const user = userEvent.setup();
+    renderShell();
+
+    await user.click(await screen.findByTestId("end-shift"));
+    expect(readOutboxMock).toHaveBeenCalledTimes(1);
+    setAccessToken("replacement-worker", 8);
+    await act(async () => {
+      fail(new OutboxStorageError());
+      await settle();
+    });
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(toastErrorMock).not.toHaveBeenCalled();
     expect(signOutMock).not.toHaveBeenCalled();
   });
 });

@@ -1842,6 +1842,11 @@ const en = {
   "worker.endShiftConfirm.title": "Unsent duties",
   "worker.endShiftConfirm.description_one": "{count} saved duty has not been sent yet. It will stay on this tablet for you to send or review after signing in again.",
   "worker.endShiftConfirm.description_many": "{count} saved duties have not been sent yet. They will stay on this tablet for you to send or review after signing in again.",
+  // security-10: End shift when the tablet could not read its saved duties (or
+  // that read did not answer within five seconds). Signing out deletes
+  // nothing, so the worker can still end the shift.
+  "worker.endShiftConfirm.title_unknown": "End shift?",
+  "worker.endShiftConfirm.description_unknown": "This tablet could not check its saved duties. Ending the shift will not delete any duties saved on this tablet.",
   "worker.endShiftConfirm.confirm": "Keep duties and end shift",
   // security-07: the PIN pad after an End shift the server never heard.
   "worker.endShift.pendingRevocation": "Sign-out will finish when the tablet is back online.",
@@ -1899,6 +1904,9 @@ const en = {
   "worker.queuedToast": "Saved — will send when online.",
   "worker.offlineDraftSaved": "Draft saved — sign in as this worker to review and confirm it before sending.",
   "worker.queueFull": "Too many saved duties — reconnect before saving more.",
+  // security-10: the shell's alert when the tablet could not read its saved
+  // duties (its storage failed), never the full-queue sentence above.
+  "worker.outboxUnreadable": "This tablet could not read its saved duties, so it cannot send them right now. If this keeps happening, tell the manager.",
   "worker.genericError": "Something went wrong.",
   // frontend-02: a refusal the board has no sentence for; {code} is E and
   // the HTTP status (E409). The server's own words stay on the receipt.

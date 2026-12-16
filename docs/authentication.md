@@ -67,7 +67,10 @@ the API client clears it while it still holds the auth-cookie lock, as soon as t
 sign-in's token answer arrives, so a revocation queued behind the sign-in (in any tab) or
 fired by `online` before the form finishes never presents the new session's cookie. The
 cookie-free tablet setup (its password step and its TOTP exchange) and a login answered
-with a TOTP challenge set no cookie and leave the marker in place.
+with a TOTP challenge set no cookie and leave the marker in place. The worker tablet's
+End shift reaches this sign-out even when the tablet cannot read its saved duties, or
+that read has not answered within five seconds (security-10): it asks once, and
+confirming signs the worker out; see [Field workflows](field-workflows.md#worker-tablet-app).
 
 Shared farm tablets carry a device credential of their own (security-02), separate from
 any session. "Set up this tablet" enrols the tablet with `POST /api/team/tablets` (the

@@ -1711,6 +1711,8 @@ const te: Partial<Record<MessageKey, string>> = {
   "worker.endShiftConfirm.title": "పంపని పనులు",
   "worker.endShiftConfirm.description_one": "{count} సేవ్ చేసిన పని ఇంకా పంపబడలేదు. మళ్లీ లాగిన్ అయిన తర్వాత పంపడానికి లేదా సమీక్షించడానికి అది ఈ టాబ్లెట్‌లో ఉంటుంది.",
   "worker.endShiftConfirm.description_many": "{count} సేవ్ చేసిన పనులు ఇంకా పంపబడలేదు. మళ్లీ లాగిన్ అయిన తర్వాత పంపడానికి లేదా సమీక్షించడానికి అవి ఈ టాబ్లెట్‌లో ఉంటాయి.",
+  "worker.endShiftConfirm.title_unknown": "షిఫ్ట్ ముగించాలా?",
+  "worker.endShiftConfirm.description_unknown": "ఈ టాబ్లెట్‌లో సేవ్ చేసిన పనులను తనిఖీ చేయలేకపోయాం. షిఫ్ట్ ముగించినా ఈ టాబ్లెట్‌లో సేవ్ చేసిన పనులు ఏవీ తొలగిపోవు.",
   "worker.endShiftConfirm.confirm": "పనులను ఉంచి షిఫ్ట్ ముగించు",
   "worker.endShift.pendingRevocation": "టాబ్లెట్ మళ్లీ ఆన్‌లైన్ అయినప్పుడు సైన్ అవుట్ పూర్తవుతుంది.",
   "worker.receipts.title": "సేవ్ చేసిన పనులు, పంపిన రసీదులు",
@@ -1762,6 +1764,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "worker.queuedToast": "సేవ్ చేయబడింది — ఆన్‌లైన్ అయినప్పుడు పంపుతాము.",
   "worker.offlineDraftSaved": "డ్రాఫ్ట్ సేవ్ అయింది — పంపే ముందు ఇదే కార్మికుడిగా లాగిన్ అయి సమీక్షించి నిర్ధారించండి.",
   "worker.queueFull": "సేవ్ చేసిన పనులు చాలా ఉన్నాయి — మళ్లీ కనెక్ట్ అయ్యాక ఇంకా సేవ్ చేయండి.",
+  "worker.outboxUnreadable": "ఈ టాబ్లెట్‌లో సేవ్ చేసిన పనులను తెరవలేకపోయాం, కాబట్టి ఇప్పుడు వాటిని పంపలేము. ఇలాగే జరిగితే మేనేజర్‌కు చెప్పండి.",
   "worker.genericError": "ఏదో తప్పు జరిగింది.",
   "worker.unknownError": "నమోదు కాలేదు — మేనేజర్‌కు చెప్పండి ({code})",
   "worker.weighingNeedsWeights":

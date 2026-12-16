@@ -662,6 +662,15 @@ than 72 hours require review and are never silently expired. PIN model:
   12 hours after the last refresh (`GOATFARM_WORKER_PIN_REFRESH_TTL_SECONDS`), so a
   tablet that never comes back online cannot keep it longer, and a worker idle that long
   enters the PIN again.
+- End shift never depends on reading the tablet's saved duties (security-10). It reads
+  them only to say how many are still unsent. If the tablet cannot read them (site data
+  blocked, a damaged store, an older build's queue that cannot be imported), or the read
+  has not answered within five seconds, it asks "End shift?" with "This tablet could not
+  check its saved duties. Ending the shift will not delete any duties saved on this
+  tablet.", and confirming signs the worker out the same durable way. Cancelling keeps
+  the worker signed in. After a failed read (not a slow one) the red line above the
+  board says the tablet could not read its saved duties and cannot send them right now,
+  never "Too many saved duties".
 - A duty that closes only through its record form (a vaccination, deworming, pregnancy
   scan or kidding; `requires_form` on every duty the API returns, duties-05) has no
   "Done" and no "Skip" on the tablet: `POST /api/tasks/{id}/complete` refuses a bare

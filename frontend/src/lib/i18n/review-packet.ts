@@ -687,6 +687,13 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "worker.openForm",
   "worker.formRequired",
   "tasks.formNoLink",
+  // security-10: End shift when the tablet could not read its saved duties
+  // (the question's title and words), and the tablet's alert for that failed
+  // read. Before te-fu-03's block, whose place at the end of this list its
+  // own test pins.
+  "worker.endShiftConfirm.title_unknown",
+  "worker.endShiftConfirm.description_unknown",
+  "worker.outboxUnreadable",
   // te-fu-03: the SMS alert class for the kidding watch (a fourth name for
   // it), the range line under every paged list, the purchase review's finance
   // line, and the duty board's verify tab and button, whose word the cleaning
@@ -1028,6 +1035,11 @@ const NEW_DUTIES_05 =
   "New in duties-05 (on the tablet a vaccination, deworming, pregnancy-scan or kidding duty " +
   "has no Done and no Skip, only one large button that names the job and opens its record " +
   "form); no native speaker has read it.";
+
+const NEW_SECURITY_10 =
+  "New in security-10 (End shift signs the worker out even when the tablet cannot read its " +
+  "saved duties: it asks once, and the saved duties stay on the tablet); no native speaker " +
+  "has read it.";
 
 const FEED_REORDER_FU_01 =
   "Shown under a Buy feed duty the app closed by itself, on the Farm Manager's Completed " +
@@ -3859,6 +3871,39 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       `${NEW_DUTIES_05} On the tablet and the duty board, in place of the button, for a kidding ` +
       "or scan duty whose link to its breeding record is gone (damaged old data, rare). " +
       "'లింక్' as in health.form.loadingDuties.",
+  },
+  {
+    key: "worker.endShiftConfirm.title_unknown",
+    watch: "షిఫ్ట్ ముగించాలా?",
+    note:
+      `${NEW_SECURITY_10} The title of the question after a worker taps End shift ` +
+      "('షిఫ్ట్ ముగించు', worker.endShift) on a tablet that could not read its saved duties. " +
+      "It must read as a plain 'end the shift?', in the button's own words, and must not " +
+      "suggest something went wrong with the shift. Its buttons are 'రద్దు చేయి' and " +
+      "'పనులను ఉంచి షిఫ్ట్ ముగించు' (worker.endShiftConfirm.confirm).",
+  },
+  {
+    key: "worker.endShiftConfirm.description_unknown",
+    watch: "ఏవీ తొలగిపోవు",
+    note:
+      `${NEW_SECURITY_10} Under that title. The worker must take from it 'the tablet could not ` +
+      "check my saved duties, and ending the shift deletes none of them', so he ends the shift " +
+      "and hands the tablet over; never 'my duties were lost' or 'do not end the shift'. " +
+      "'తనిఖీ' (check) is the plain check word (te-fu-03); 'చూడలేకపోయాం' (could not see) is " +
+      "an option if the crew says that. 'తొలగిపోవు' (will not be removed) must not read as " +
+      "'will not be sent'.",
+  },
+  {
+    key: "worker.outboxUnreadable",
+    watch: "తెరవలేకపోయాం",
+    note:
+      `${NEW_SECURITY_10} A red line above the duty board when the tablet's storage fails: it ` +
+      "could not read the duties saved on it, so it cannot send them now. It replaced the " +
+      "full-queue sentence (worker.queueFull, 'సేవ్ చేసిన పనులు చాలా ఉన్నాయి'), which said " +
+      "the wrong thing here. 'తెరవలేకపోయాం' (could not open) was chosen over the literal " +
+      "'చదవలేకపోయాం' (could not read): check the crew reads it as a tablet fault, never as " +
+      "'too many duties' or 'your duties were deleted'. 'ఇలాగే జరిగితే మేనేజర్‌కు చెప్పండి' " +
+      "follows worker.loadFailed.server.",
   },
 ];
 

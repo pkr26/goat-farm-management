@@ -76,6 +76,12 @@ export function writeTabletFarmId(farmId: number): boolean {
   }
 }
 
+/** How long End shift waits for the count of unsent duties (security-10). A
+ * healthy outbox answers in milliseconds; one that never answers (a stalled
+ * IndexedDB open) must not keep the worker signed in, so the End shift
+ * question then opens with the 'could not check' copy. */
+const END_SHIFT_COUNT_WAIT_MS = 5_000;
+
 /** An End shift whose sign-out the server has not answered yet
  * (security-07). The server render never shows it. */
 function usePendingSignOutNotice(): boolean {
@@ -97,10 +103,13 @@ export function WorkerShell({ children }: { children: ReactNode }) {
   const depth = receipts.filter((record) => record.state === "pending").length;
   const reviewCount = receipts.filter((record) => record.state === "review").length;
   const storageError = outbox.scopeKey === scopeKey && outbox.error;
-  /** Non-null = the unsent-duties confirm is open for that many queued
-   * records (snapshot at open time, so the copy can't shift under the
-   * dialog while the 1.5s badge tick continues). */
-  const [endShiftConfirmation, setEndShiftConfirmation] = useState<{ count: number; scope: RequestScope } | null>(null);
+  /** Non-null = the End shift confirm is open. count is the number of saved
+   * duties not yet sent (snapshot at open time, so the copy can't shift
+   * under the dialog while the 1.5s badge tick continues), or null when the
+   * tablet could not read them (security-10): signing out deletes nothing,
+   * so a failed read still offers to end the shift, with copy that says the
+   * saved duties were not checked. */
+  const [endShiftConfirmation, setEndShiftConfirmation] = useState<{ count: number | null; scope: RequestScope } | null>(null);
   const [acceptedCleanupConfirmation, setAcceptedCleanupConfirmation] = useState<{ ids: string[]; scope: RequestScope } | null>(null);
   const [reviewDismissal, setReviewDismissal] = useState<{ record: WorkerOperation; scope: RequestScope } | null>(null);
   const receiptActionFlight = useRef(false);
@@ -119,10 +128,11 @@ export function WorkerShell({ children }: { children: ReactNode }) {
     ? acceptedCleanupConfirmation : null;
   const dismissalConfirmation = reviewDismissal !== null && ownsScope(reviewDismissal.scope)
     ? reviewDismissal : null;
-  const endShiftPendingCount = endShiftConfirmation !== null &&
+  // The dialog shows only while its session and farm are still the live ones.
+  const endShiftDialog = endShiftConfirmation !== null &&
     liveScope?.sessionEpoch === endShiftConfirmation.scope.sessionEpoch &&
     liveScope.farmEpoch === endShiftConfirmation.scope.farmEpoch
-      ? endShiftConfirmation.count : null;
+      ? endShiftConfirmation : null;
 
   // Telugu-first: field workers are the primary audience of this surface; a
   // manager who chose a language keeps their choice. The root provider
@@ -285,17 +295,43 @@ export function WorkerShell({ children }: { children: ReactNode }) {
     await revocation;
   }
 
+  /** The outbox is read only to say how many saved duties are unsent. Ending
+   * the shift never depends on that read (security-10): a tablet that cannot
+   * read it, or whose read has not answered within END_SHIFT_COUNT_WAIT_MS,
+   * asks with the 'could not check' copy, and confirming signs out through
+   * the same durable endShift. */
   async function requestEndShift() {
     const scope = currentRequestScope();
     if (scope === null) return;
-    try {
-      const records = await readWorkerOutbox(scope);
-      const live = currentRequestScope();
-      if (live?.sessionEpoch !== scope.sessionEpoch || live.farmEpoch !== scope.farmEpoch) return;
-      const pending = records.filter((record) => record.state !== "sent").length;
-      if (pending > 0) setEndShiftConfirmation({ count: pending, scope });
+    const counted = (async (): Promise<number | "failed"> => {
+      try {
+        const records = await readWorkerOutbox(scope);
+        return records.filter((record) => record.state !== "sent").length;
+      } catch {
+        return "failed";
+      }
+    })();
+    let wait: ReturnType<typeof setTimeout> | undefined;
+    const unanswered = new Promise<"unanswered">((resolve) => {
+      wait = setTimeout(() => resolve("unanswered"), END_SHIFT_COUNT_WAIT_MS);
+    });
+    const read = await Promise.race([counted, unanswered]);
+    clearTimeout(wait);
+    const live = currentRequestScope();
+    if (live?.sessionEpoch !== scope.sessionEpoch || live.farmEpoch !== scope.farmEpoch) return;
+    if (typeof read === "number") {
+      if (read > 0) setEndShiftConfirmation({ count: read, scope });
       else await endShift();
-    } catch { setOutbox({ scopeKey, records: receipts, error: true }); toast.error(t("worker.queueFull")); }
+      return;
+    }
+    // The shell's alert names a failed read (a slow one is not a failure);
+    // the receipts already shown stay.
+    if (read === "failed") {
+      setOutbox((previous) => previous.scopeKey === scopeKey
+        ? { ...previous, error: true }
+        : { scopeKey, records: [], error: true });
+    }
+    setEndShiftConfirmation({ count: null, scope });
   }
 
   async function exportReceipts() {
@@ -498,8 +534,9 @@ export function WorkerShell({ children }: { children: ReactNode }) {
             {/* h-11: the worker surface's ≥44px touch floor — the default
              * h-9 left End shift at 36px. A non-empty
              * queue routes through the confirm dialog: the badge promised
-             * "will send when online", so silently discarding those writes
-             * on handover must be an explicit choice. */}
+             * "will send when online", so handing over with writes still
+             * unsent must be an explicit choice. So does a queue the tablet
+             * could not read (security-10): it asks, then signs out anyway. */}
             <Button
               variant="destructive"
               className="h-11"
@@ -525,7 +562,10 @@ export function WorkerShell({ children }: { children: ReactNode }) {
         )}
       </header>
       <main id="main-content" className="mx-auto max-w-3xl space-y-6 p-4">
-        {storageError && <p role="alert" className="text-destructive">{t("worker.queueFull")}</p>}
+        {/* Set only when the tablet's storage failed under the shell's own
+         * reads of the saved duties or the background send, never by a full
+         * queue (security-10): the board says that one when a save fails. */}
+        {storageError && <p role="alert" className="text-destructive">{t("worker.outboxUnreadable")}</p>}
         {receipts.length > 0 && <details className="rounded-lg border bg-card p-4">
           <summary className="min-h-11 cursor-pointer font-semibold">{t("worker.receipts.title")}</summary>
           <p className="my-2 text-sm text-muted-foreground">{t("worker.receipts.description")}</p>
@@ -586,21 +626,29 @@ export function WorkerShell({ children }: { children: ReactNode }) {
         {children}
       </main>
       <Dialog
-        open={endShiftPendingCount !== null}
+        open={endShiftDialog !== null}
         onOpenChange={(nextOpen) => {
           if (!nextOpen) setEndShiftConfirmation(null);
         }}
       >
         <DialogContent role="alertdialog">
           <DialogHeader>
-            <DialogTitle>{t("worker.endShiftConfirm.title")}</DialogTitle>
+            {/* security-10: a count the tablet could not read is never shown
+             * as a number, and the title does not claim unsent duties. */}
+            <DialogTitle>
+              {t(endShiftDialog?.count === null
+                ? "worker.endShiftConfirm.title_unknown"
+                : "worker.endShiftConfirm.title")}
+            </DialogTitle>
             <DialogDescription>
-              {t(
-                endShiftPendingCount === 1
-                  ? "worker.endShiftConfirm.description_one"
-                  : "worker.endShiftConfirm.description_many",
-                { count: endShiftPendingCount ?? 0 },
-              )}
+              {endShiftDialog?.count === null
+                ? t("worker.endShiftConfirm.description_unknown")
+                : t(
+                  endShiftDialog?.count === 1
+                    ? "worker.endShiftConfirm.description_one"
+                    : "worker.endShiftConfirm.description_many",
+                  { count: endShiftDialog?.count ?? 0 },
+                )}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
