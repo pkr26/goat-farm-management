@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { useT } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth-context";
 import { endOfflineShift, readOfflineShift, type OfflineShift } from "@/lib/worker-offline-shift";
-import { OutboxReviewRequiredError, persistOfflineWorkerDraft, readWorkerOutbox, type WorkerOperation } from "@/lib/worker-outbox";
+import { OutboxReviewRequiredError, persistOfflineWorkerDraft, readWorkerOutbox, workerActionBody, type WorkerOperation } from "@/lib/worker-outbox";
 import { formatFarmDateTime } from "@/lib/format";
 
 /** A bounded snapshot for the ongoing shift. It grants no API authority:
@@ -60,8 +60,10 @@ export default function OfflineWorkerPage() {
       // duties-11: the draft keeps this duty's title and due date from the
       // saved shift, so the worker who signs in sees what it is before
       // confirming it; only the worker and farm are stored with it.
+      // duties-02: its body carries the moment it was recorded here, so the
+      // work is dated then, not when the worker confirms and sends it.
       await persistOfflineWorkerDraft(`/api/tasks/${id}/${kind}`,
-        kind === "skip" ? JSON.stringify({ reason: t("worker.skipReason") }) : undefined,
+        workerActionBody(kind, new Date(), kind === "skip" ? t("worker.skipReason") : undefined),
         { actorScope: snapshot.actorScope, farmScope: snapshot.farmScope },
         { display: { title: duty.title, dueDate: duty.dueDate } });
       setSaved((previous) => new Map(previous).set(id, "review"));

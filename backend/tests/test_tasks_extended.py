@@ -726,8 +726,12 @@ async def test_legacy_impossible_recurrence_returns_409_without_successor(
     # In normal present-day requests the stricter future-recurring guard rejects
     # this row first, so model the day on which the occurrence is actually due.
     monkeypatch.setattr("app.api.tasks.today", lambda _timezone=None: date.max)
+    # Only the skip takes a reason: since duties-02 the completion's optional
+    # body is strict (its one field is the device's time for the work).
     response = await client.post(
-        f"/api/tasks/{task_id}/{action}", json={"reason": "seasonal standdown"}, headers=owner
+        f"/api/tasks/{task_id}/{action}",
+        json={"reason": "seasonal standdown"} if action == "skip" else None,
+        headers=owner,
     )
     assert response.status_code == 409, response.text
     assert response.json()["detail"] == "Recurring duty cannot schedule a representable next date"
@@ -2092,9 +2096,11 @@ async def test_future_recurring_occurrence_cannot_be_completed_or_skipped(
     )
 
     for action in ("complete", "skip"):
+        # Only the skip takes a reason: since duties-02 the completion's
+        # optional body is strict (its one field is the device's time).
         response = await client.post(
             f"/api/tasks/{successor['id']}/{action}",
-            json={"reason": "seasonal standdown"},
+            json={"reason": "seasonal standdown"} if action == "skip" else None,
             headers=owner,
         )
         assert response.status_code == 409, response.text
@@ -2289,8 +2295,12 @@ async def test_legacy_personal_recurrence_resolves_retained_role_before_spawn(
             headers=owner,
         )
         assert deactivated.status_code == 200, deactivated.text
+        # Only the skip takes a reason: since duties-02 the completion's
+        # optional body is strict (its one field is the device's time).
         response = await client.post(
-            f"/api/tasks/{duty['id']}/{action}", json={"reason": "seasonal standdown"}, headers=peer
+            f"/api/tasks/{duty['id']}/{action}",
+            json={"reason": "seasonal standdown"} if action == "skip" else None,
+            headers=peer,
         )
         assert response.status_code == 200, response.text
         async with get_sessionmaker()() as db:

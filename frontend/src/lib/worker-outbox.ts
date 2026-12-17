@@ -308,6 +308,26 @@ function receiptDisplay(input: WorkerOperationDisplayInput | undefined): WorkerO
   };
 }
 
+/** duties-02 (x-time-money-units-4, fe-worker-offline-10): the request body
+ * of a Done or Skip saved on this tablet. It carries the moment the worker
+ * tapped it, or recorded it as an offline draft (`performed_at`), and a
+ * Skip's reason. A saved action may reach the server the next morning, or
+ * once its worker confirms a draft after signing in again; the server dates
+ * the work by this time (within its own bounds: the last 7 days, never
+ * before a scheduled duty's due date) instead of the day it arrived, so
+ * weaning moves, a doe's re-breed date and a repeating duty's next date are
+ * not shifted by the delay. The body is built once, saved with the action,
+ * and every retry sends those same bytes under the action's one key. A clock
+ * outside the years 1-9999 (which `toISOString` writes as ±YYYYYY, a form
+ * the server refuses) sends no time: the server then dates the action when
+ * it arrives, as it does any time outside its bounds. */
+export function workerActionBody(kind: "complete" | "skip", performedAt: Date, reason = ""): string {
+  const year = performedAt.getUTCFullYear();
+  const time = Number.isFinite(performedAt.getTime()) && year >= 1 && year <= 9999
+    ? { performed_at: performedAt.toISOString() } : {};
+  return JSON.stringify(kind === "skip" ? { reason, ...time } : time);
+}
+
 export type PersistWorkerOperationOptions = {
   /** The Idempotency-Key of this logical action and all its retries. */
   key?: string;
@@ -358,8 +378,13 @@ async function saveWorkerOperation(
     const request = store.getAll();
     request.onsuccess = () => {
       const records = request.result as WorkerOperation[];
+      // One unsent action per duty and action (duties-02): matched by the
+      // path alone, never the body, which carries the moment of each tap. A
+      // second tap, even the next day, gets the saved action back with its
+      // own body and key, which is what must be sent; one kept for review
+      // refuses the new tap.
       const existing = records.find((item) => item.state !== "sent" && item.actorScope === scopes.actorScope &&
-        item.farmScope === scopes.farmScope && item.path === path && item.body === operation.body);
+        item.farmScope === scopes.farmScope && item.path === path);
       if (existing) { finish(existing.state === "review" ? null : existing); return; }
       const active = records.filter((item) => item.state !== "sent" &&
         item.actorScope === scopes.actorScope && item.farmScope === scopes.farmScope);
@@ -503,17 +528,20 @@ export async function resolveWorkerReviewReceipt(
   return resolved;
 }
 
-/** Retry, from the duty card itself, the review receipt that holds this exact
- * action (same live actor/farm, path and body) when `eligible` accepts it,
- * and return it back in "pending" with its original request and idempotency
- * key, or null when there is no such receipt. This is resolveWorkerReviewReceipt's
- * "retry" (the worker's tap is the explicit decision), for a refusal the
- * caller told the worker to answer by tapping the same action again
- * (duties-fu-03: the weighing round refused until its weights are entered).
- * Offline drafts are never matched: they need the original worker's
- * confirmation. Every other receipt keeps refusing a fresh action. */
+/** Retry, from the duty card itself, the review receipt that holds this
+ * action (same live actor/farm and path: the same duty, Done or Skip) when
+ * `eligible` accepts it, and return it back in "pending" with its original
+ * request and idempotency key, or null when there is no such receipt. This
+ * is resolveWorkerReviewReceipt's "retry" (the worker's tap is the explicit
+ * decision), for a refusal the caller told the worker to answer by tapping
+ * the same action again (duties-fu-03: the weighing round refused until its
+ * weights are entered). The receipt's saved body is what is retried, not
+ * the new tap's (duties-02: each tap's body carries its own moment, and the
+ * key was first sent with the saved one). Offline drafts are never matched:
+ * they need the original worker's confirmation. Every other receipt keeps
+ * refusing a fresh action. */
 export async function retryWorkerReviewReceiptFor(
-  scope: RequestScope, path: string, body: string | undefined,
+  scope: RequestScope, path: string,
   eligible: (receipt: WorkerOperation) => boolean,
 ): Promise<WorkerOperation | null> {
   assertCleanupScope(scope);
@@ -525,12 +553,9 @@ export async function retryWorkerReviewReceiptFor(
       try { assertCleanupScope(scope); }
       catch { tx.abort(); return; }
       const receipt = (request.result as WorkerOperation[]).find((item) => item.state === "review" &&
-        item.actorScope === scope.actorScope && item.farmScope === scope.farmScope &&
-        item.path === path && item.body === (body ?? null));
-      if (receipt === undefined || receipt.reason === "offline-untrusted" ||
-        !isOfflineQueueableMutation(receipt.path, receipt.method) || !eligible(receipt)) {
-        finish(null); return;
-      }
+        item.actorScope === scope.actorScope && item.farmScope === scope.farmScope && item.path === path &&
+        item.reason !== "offline-untrusted" && isOfflineQueueableMutation(item.path, item.method) && eligible(item));
+      if (receipt === undefined) { finish(null); return; }
       const pending: WorkerOperation = {
         ...receipt,
         state: "pending",

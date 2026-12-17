@@ -1,9 +1,17 @@
 """Pydantic schemas for the tasks/duties module."""
 
-from datetime import date, datetime, timedelta
-from typing import Any, Literal
+from datetime import UTC, date, datetime, timedelta
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from ..models import MAX_RECUR_DAYS, MAX_TASK_TITLE_LENGTH  # single source of truth
 from .common import BoundedId, PostgresText, StrictInputModel, StrictInt
@@ -128,9 +136,50 @@ class TaskRejectIn(StrictInputModel):
 class TaskCompleteIn(StrictInputModel):
     """Degenerate body for the bodyless transitions (completion and, since
     2026-09-28 audit A1, verification): the idempotency claim's request
-    fingerprint, where the identity is (actor, farm, task, key)."""
+    fingerprint, where the identity is (actor, farm, task, key). A completion
+    without ``performed_at`` (no body, ``{}`` or a null time) keeps this
+    fingerprint (duties-02), so a tablet's outbox replay saved before
+    TaskCompletionIn existed still matches its committed result."""
 
     pass
+
+
+def _in_utc(value: datetime) -> datetime:
+    """A device time as a UTC instant. A time whose UTC equivalent falls
+    outside the calendar (year 1 east of UTC, year 9999 west of it) is no
+    clock reading: refused (422), never a 500 at the conversion."""
+    try:
+        return value.astimezone(UTC)
+    except OverflowError:
+        raise ValueError("performed_at is outside the representable range") from None
+
+
+# duties-02: a time the device recorded, with its timezone offset (a naive
+# time is refused), held in UTC so the idempotency fingerprint of one instant
+# never depends on the offset it was written with.
+DeviceInstant = Annotated[AwareDatetime, AfterValidator(_in_utc)]
+
+
+# The server's bounds on a device's time (services/tasks.py
+# resolve_work_time), for the contract's readers.
+_PERFORMED_AT_BOUNDS = (
+    "as the device recorded it (the worker tablet's tap or offline draft), with a "
+    "timezone offset. Used only within the last 7 days and at most 5 minutes ahead of "
+    "the server's clock (capped at its now), never before a scheduled duty's due date "
+    "(farm day) nor before the duty was created or sent back; otherwise, and when "
+    "absent, the action is dated when the request arrives."
+)
+
+
+class TaskCompletionIn(StrictInputModel):
+    """Optional body of POST /api/tasks/{id}/complete (duties-02)."""
+
+    # The worker tablet's saved Done may reach the server hours or days after
+    # the work. The accepted time is completed_at; its farm day dates the
+    # animal moves, the re-breed prompt and the next occurrence.
+    performed_at: DeviceInstant | None = Field(
+        default=None, description=f"When the work was done, {_PERFORMED_AT_BOUNDS}"
+    )
 
 
 class TaskSkipIn(StrictInputModel):
@@ -140,6 +189,21 @@ class TaskSkipIn(StrictInputModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     reason: PostgresText = Field(min_length=1, max_length=255)
+    # When the duty was skipped on the device (duties-02); bounded and used
+    # exactly as TaskCompletionIn.performed_at: the accepted time is
+    # skipped_at and its farm day dates a repeating duty's next occurrence.
+    performed_at: DeviceInstant | None = Field(
+        default=None, description=f"When the duty was skipped, {_PERFORMED_AT_BOUNDS}"
+    )
+
+
+class TaskSkipReasonIn(BaseModel):
+    """The idempotency fingerprint of a skip without ``performed_at``: the
+    reason alone, byte-identical to the request body TaskSkipIn held before
+    duties-02, so an outbox replay saved by an older tablet build still
+    matches its committed result. Never a route's body."""
+
+    reason: str
 
 
 class TaskTabsOut(BaseModel):

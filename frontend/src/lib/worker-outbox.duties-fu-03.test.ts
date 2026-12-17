@@ -49,7 +49,7 @@ describe("retryWorkerReviewReceiptFor (duties-fu-03)", () => {
     await expect(persistWorkerOperation(PATH, undefined, scopes, { key: "fresh-key" }))
       .rejects.toBeInstanceOf(OutboxReviewRequiredError);
 
-    const retried = await retryWorkerReviewReceiptFor(currentRequestScope()!, PATH, undefined, weighingRefusal);
+    const retried = await retryWorkerReviewReceiptFor(currentRequestScope()!, PATH, weighingRefusal);
 
     expect(retried).toMatchObject({
       id: operation.id,
@@ -72,26 +72,29 @@ describe("retryWorkerReviewReceiptFor (duties-fu-03)", () => {
   ])("leaves %s for review", async (_label, detail, status) => {
     const operation = await refusedDone(detail, status);
 
-    expect(await retryWorkerReviewReceiptFor(currentRequestScope()!, PATH, undefined, weighingRefusal)).toBeNull();
+    expect(await retryWorkerReviewReceiptFor(currentRequestScope()!, PATH, weighingRefusal)).toBeNull();
 
     expect((await readWorkerOutbox(scopes))[0]).toMatchObject({
       id: operation.id, state: "review", status, detail,
     });
   });
 
-  it("matches only the same path and body", async () => {
+  // duties-02: matched by the path alone. Each tap's body carries its own
+  // moment, so the receipt of an earlier Done never has the new tap's body;
+  // the receipt's saved body is the one retried.
+  it("matches only the same path (the same duty's Done)", async () => {
     await refusedDone();
     const scope = currentRequestScope()!;
 
-    expect(await retryWorkerReviewReceiptFor(scope, "/api/tasks/62/complete", undefined, weighingRefusal)).toBeNull();
-    expect(await retryWorkerReviewReceiptFor(scope, PATH, '{"reason":"x"}', weighingRefusal)).toBeNull();
+    expect(await retryWorkerReviewReceiptFor(scope, "/api/tasks/62/complete", weighingRefusal)).toBeNull();
+    expect(await retryWorkerReviewReceiptFor(scope, "/api/tasks/61/skip", weighingRefusal)).toBeNull();
     expect((await readWorkerOutbox(scopes))[0]).toMatchObject({ state: "review" });
   });
 
   it("never matches an offline draft, which needs the original worker's confirmation", async () => {
     const draft = await persistOfflineWorkerDraft(PATH, undefined, scopes);
 
-    expect(await retryWorkerReviewReceiptFor(currentRequestScope()!, PATH, undefined, () => true)).toBeNull();
+    expect(await retryWorkerReviewReceiptFor(currentRequestScope()!, PATH, () => true)).toBeNull();
 
     expect((await readWorkerOutbox(scopes))[0]).toMatchObject({
       id: draft.id, state: "review", reason: "offline-untrusted",
@@ -102,7 +105,7 @@ describe("retryWorkerReviewReceiptFor (duties-fu-03)", () => {
     await refusedDone();
     setAccessToken("other-worker", 8);
 
-    expect(await retryWorkerReviewReceiptFor(currentRequestScope()!, PATH, undefined, weighingRefusal)).toBeNull();
+    expect(await retryWorkerReviewReceiptFor(currentRequestScope()!, PATH, weighingRefusal)).toBeNull();
 
     setAccessToken("worker-token", 7);
     expect((await readWorkerOutbox(scopes))[0]).toMatchObject({ state: "review", detail: DETAIL });
@@ -114,7 +117,7 @@ describe("retryWorkerReviewReceiptFor (duties-fu-03)", () => {
     setCurrentFarmId("43");
     setCurrentFarmId("42");
 
-    await expect(retryWorkerReviewReceiptFor(staleScope, PATH, undefined, weighingRefusal))
+    await expect(retryWorkerReviewReceiptFor(staleScope, PATH, weighingRefusal))
       .rejects.toMatchObject({ name: "AbortError" });
     expect((await readWorkerOutbox(scopes))[0]).toMatchObject({ state: "review", detail: DETAIL });
   });

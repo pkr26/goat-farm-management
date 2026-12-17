@@ -175,7 +175,7 @@ describe("duties-11: the board saves each action with its label", () => {
     }
   });
 
-  it("a Skip keeps the title and the tag of a hand-written duty; its request carries only the skip reason", async () => {
+  it("a Skip keeps the title and the tag of a hand-written duty; its request carries only the skip reason and its tap time", async () => {
     const user = userEvent.setup();
     await renderBoard("en");
     expect(await cardTitle(22)).toBe("Check the limp");
@@ -189,7 +189,8 @@ describe("duties-11: the board saves each action with its label", () => {
     });
     await waitFor(() => expect(posts.map((post) => post.path)).toContain("/api/tasks/22/skip"));
     const skip = posts.find((post) => post.path === "/api/tasks/22/skip")!;
-    expect(JSON.parse(skip.body)).toEqual({ reason: "Skipped on the tablet" });
+    // duties-02: and the moment of the tap.
+    expect(JSON.parse(skip.body)).toEqual({ reason: "Skipped on the tablet", performed_at: expect.any(String) });
     expect(skip.headers).not.toContain("Check the limp");
   });
 });

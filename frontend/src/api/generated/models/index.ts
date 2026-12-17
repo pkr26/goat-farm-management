@@ -438,6 +438,7 @@ export * from './taskAssigneeMemberOut';
 export * from './taskAssigneeRoleOut';
 export * from './taskAssigneesOut';
 export * from './taskAssigneesOutCategoryRoles';
+export * from './taskCompletionIn';
 export * from './taskCreateIn';
 export * from './taskCreateInCategory';
 export * from './taskOut';

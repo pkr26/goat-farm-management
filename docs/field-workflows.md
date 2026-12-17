@@ -745,6 +745,39 @@ than 72 hours require review and are never silently expired. PIN model:
   shows, so a worker confirmed offline drafts blind, and a Skip someone else recorded on
   the open tablet could be confirmed as their own. Actions saved before this update have
   no label and say "Duty" with the duty's number.
+- A Done or Skip is dated when the worker tapped it, not when the tablet sent it
+  (duties-02). The tablet saves the moment of the tap, or of the offline draft, with the
+  action (`performed_at`), and the server dates the work by it: the completion or skip
+  time, the animals' moves (weaning, a pregnancy pen move, a quarantine release), the
+  doe's rest and re-breed reminder, and a repeating duty's next date all run from that
+  moment's farm day. Kids weaned at 6 pm with no signal and sent the next morning move on
+  the evening's date, and a daily duty done yesterday and sent today is due again today,
+  not tomorrow. The server takes the tablet's time only within the last 7 days and at most
+  5 minutes ahead of its own clock, never before a scheduled duty's due date, and never
+  before the duty was created or sent back by the verifier; any other time (a tablet clock
+  far off, a draft confirmed more than a week later) is replaced by the time the action
+  reaches the server, as before. Keep the tablet's date and time on automatic. A move
+  someone recorded on the web while the action waited stays first in the animal's history:
+  the tablet's move is dated no earlier than it. Nor is a move dated inside a movement
+  restriction (disease hold) that was cleared after the work: the server refused the move
+  while the hold stood, and once it is cleared the move is dated the day of the clearance.
+  Nor is a release or a weaning dated before something recorded on the web while it waited
+  that it depends on, when that record is dated after the tap's day. A quarantine release
+  is dated no earlier than: a kidding, a pregnancy confirmation or a pregnancy loss of a
+  doe it releases; the day a goat of the batch, or a kid born in its quarantine, left
+  quarantine (moved out, or died, was culled or sold there); the death, cull or sale of a
+  released kid's dam; or any health record entered for the whole batch (a dose, treatment,
+  foot bath, exam or dung test). A weaning is dated no earlier than the day a kid of the
+  litter left Recovery or died, was culled or sold there, and, when the weaning also sends
+  the dam to rest, the day her last other kid still suckling on the tap's day did the
+  same. The whole release or weaning then moves on that one day, never later than the day
+  it reaches the server; a pregnant doe's pen is chosen by her gestation day on that day,
+  and the completion time keeps the tap. A weight, a treatment of one animal, or any
+  record dated on or before the tap's day does not change the date. A quarantine release
+  dated earlier still joins the herd's vaccination rounds as of the day it reaches the
+  server, so a round held in between catches the batch up. Health, scan and kidding
+  records keep the date typed on their forms. A second tap on a duty whose Done or Skip is
+  already saved sends that saved action with its own time, never a second one.
 - An online, authorized board may save a minimal, credential-free snapshot for an
   ongoing 12-hour shift. `/worker/offline` can reopen it in the same browser tab after a
   connectivity-loss reload; it grants no API authority. Cached manual-duty actions are

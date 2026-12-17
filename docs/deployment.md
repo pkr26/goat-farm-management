@@ -1002,6 +1002,29 @@ with that page's own `herdly-build` id, served with `Cache-Control: no-store`, a
 offline worker page cached from the same build. The phone and tablet device runs check
 the registered worker as well.
 
+### Tablet work is dated when it was done (duties-02)
+
+The worker tablet now sends, with each Done or Skip, the moment the worker tapped it or
+recorded it as an offline draft (`performed_at` on `POST /api/tasks/{id}/complete`, which
+takes an optional body, and on `/skip`). The server dates the work by it within its
+bounds ([Worker tablet app](field-workflows.md#worker-tablet-app)), so `completed_at`
+and `skipped_at` now mean when the work was done (bounded), not when the server heard
+about it. The time a saved action reached the server stays in the idempotency records
+and the request log.
+
+- Nothing to run: there is no migration, and the API change is additive.
+- The API must be up before any tablet loads the new web app. An older API refuses a
+  Skip that carries the time (422, its body is strict) and the tablet keeps that Skip as
+  "Needs checking"; it ignores the time on a Done and dates it on arrival. The rollout
+  above already starts the new backend first (the frontend waits for a healthy
+  backend). On a rollback, roll the frontend back together with or before the backend.
+- Actions a tablet saved before the upgrade carry no time: they are dated when they
+  arrive, as before, and their replays still match the results their first attempts
+  committed (the request fingerprint without a time is unchanged).
+- A tablet clock more than 5 minutes fast, or an action saved more than 7 days earlier,
+  is dated on arrival. A clock running slow can date work early by its error, but never
+  before a scheduled duty's due date. Set each tablet's date and time to automatic.
+
 ## Proxy trust
 
 Run exactly one API process (see [Configuration](configuration.md)) behind a

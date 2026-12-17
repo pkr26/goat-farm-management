@@ -14,13 +14,16 @@ means recording data (ULTRASOUND, KIDDING_DUE, VACCINE, DEWORMING) must be
 closed through their linked form, not the bare complete endpoint;
 TaskOut.requires_form says so for each duty (duties-05). The
 generated monthly weighing round closes only once a weight has been recorded
-for it (or is skipped with a reason).
+for it (or is skipped with a reason). Complete and skip take the device's own
+time for the action (performed_at, duties-02): a tablet's saved action may
+reach the server a day or more after the work, and is dated when it was done
+within the bounds services/tasks.py resolve_work_time sets.
 """
 
 from datetime import timedelta
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -59,10 +62,12 @@ from ..schemas.tasks import (
     TaskAssigneeRoleOut,
     TaskAssigneesOut,
     TaskCompleteIn,
+    TaskCompletionIn,
     TaskCreateIn,
     TaskOut,
     TaskRejectIn,
     TaskSkipIn,
+    TaskSkipReasonIn,
     TaskTabsOut,
 )
 from ..services import (
@@ -960,10 +965,16 @@ async def complete(
     farm: CurrentFarm,
     membership: CurrentMembership,
     perms: COMPLETE,
+    payload: Annotated[TaskCompletionIn | None, Body()] = None,
     idempotency_key: IdempotencyKey = None,
 ) -> TaskOut:
     # The tablet's offline queue retries this mutation; an optional Idempotency-Key turns a retry
     # into the original response instead of a fresh 409 "not pending".
+    # duties-02: the optional body carries when the work was done on the
+    # device (performed_at). The server bounds it (resolve_work_time); the
+    # "not due yet" fence and the weighing round's evidence window below keep
+    # the server's own today.
+    performed_at = payload.performed_at if payload is not None else None
 
     async def mutate() -> TaskOut:
         # A recurrence inserts another Task and therefore starts with FARM. The
@@ -1019,6 +1030,7 @@ async def complete(
                 user,
                 locked_animals=locked_animals,
                 reference_date=today(farm.timezone),
+                performed_at=performed_at,
             )
         except AwaitsQuarantineReleaseError as exc:
             # breeding-fu-02: the dam's weaning waits for her batch's release;
@@ -1040,7 +1052,11 @@ async def complete(
         farm_id=farm.id,
         actor_id=user.id,
         operation="POST /api/tasks/{task_id}/complete",
-        payload=TaskCompleteIn(),
+        # A completion without a device time keeps the empty fingerprint it
+        # had before duties-02, so an outbox replay saved by an older tablet
+        # build still matches its committed result. With one, the time is
+        # part of the request: the same key with another time is refused.
+        payload=payload if payload is not None and performed_at is not None else TaskCompleteIn(),
         path_identity={"task_id": task_id},
         success_status=200,
         response_type=TaskOut,
@@ -1177,8 +1193,9 @@ async def skip(
                     )
         try:
             # A recurring series continues from the skip day: skip_task
-            # anchors on the farm's business date when no date is passed.
-            await skip_task(db, task, user, payload.reason)
+            # anchors on the farm's business date when no date is passed, or
+            # on the day the device skipped it (duties-02, bounded there).
+            await skip_task(db, task, user, payload.reason, performed_at=payload.performed_at)
         except ValueError as exc:
             await db.rollback()
             raise lifecycle_conflict(detail=str(exc)) from None
@@ -1192,7 +1209,11 @@ async def skip(
         farm_id=farm.id,
         actor_id=user.id,
         operation="POST /api/tasks/{task_id}/skip",
-        payload=payload,
+        # The reason alone without a device time: the fingerprint a skip had
+        # before duties-02 (see complete above).
+        payload=(
+            payload if payload.performed_at is not None else TaskSkipReasonIn(reason=payload.reason)
+        ),
         path_identity={"task_id": task_id},
         success_status=200,
         response_type=TaskOut,

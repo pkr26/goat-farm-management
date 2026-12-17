@@ -214,7 +214,7 @@ describe("duties-11: the label saved with a Done or Skip", () => {
     expect(await stored(saved.id)).toMatchObject({ state: "review", origin: "board", display: { title: TITLE } });
 
     const retried = await retryWorkerReviewReceiptFor(
-      currentRequestScope()!, "/api/tasks/31/complete", undefined, () => true,
+      currentRequestScope()!, "/api/tasks/31/complete", () => true,
     );
     expect(retried).toMatchObject({ state: "pending", origin: "board", display: { title: TITLE } });
     await settleWorkerOperation(saved.id, "review", "rejected", 422);

@@ -58,10 +58,17 @@ async def test_skip_queued_behind_a_real_public_completion_preserves_done_attrib
         *,
         locked_animals: list[Animal] | None = None,
         reference_date: date | None = None,
+        performed_at: datetime | None = None,
     ) -> Task:
         nonlocal completion_pid
+        # The route passes the device's time for the work (duties-02).
         result = await original_completion(
-            db, task, user, locked_animals=locked_animals, reference_date=reference_date
+            db,
+            task,
+            user,
+            locked_animals=locked_animals,
+            reference_date=reference_date,
+            performed_at=performed_at,
         )
         if task.id == task_id:
             # The real public transition holds the canonical Task row lock,

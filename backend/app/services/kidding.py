@@ -6,7 +6,7 @@ from typing import TypedDict
 
 from sqlalchemy import and_, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import InstrumentedAttribute
+from sqlalchemy.orm import InstrumentedAttribute, aliased
 from sqlalchemy.sql.elements import ColumnElement
 
 from ..models import (
@@ -87,6 +87,36 @@ def left_dams_care_clause(
         ),
         func.coalesce(BucketMove.reason, "").not_like(f"{HISTORY_OVERRIDE_REASON_PREFIX}%"),
     )
+
+
+def weaned_from_recovery_clause(
+    animal: type[Animal] = Animal,
+    *,
+    on_or_before: date | None = None,
+) -> ColumnElement[bool]:
+    """``animal`` has a genuine recorded move out of RECOVERY, dated on or
+    before ``on_or_before`` when given: the weaning's proof that it no longer
+    depends on its dam.
+
+    The one rule a weaning applies to the dam's other offspring, both when it
+    decides whether she rests (services.tasks.complete_task) and when a
+    tablet-dated weaning is dated (duties-02, services.tasks
+    _dependants_left_after), so the two can never disagree. A farm-born adult
+    keeps her dam_id and returns to RECOVERY for her own kidding; her earlier
+    genuine exit shows she is no dependant of her dam. History overrides are
+    corrections, never proof of weaning. Unlike left_dams_care_clause, a move
+    out of QUARANTINE does not count: a weaning moves kids out of RECOVERY
+    only, and reads no other pen.
+    """
+    move = aliased(BucketMove)
+    genuine = select(move.id).where(
+        move.animal_id == animal.id,
+        move.from_bucket == Bucket.RECOVERY.value,
+        func.coalesce(move.reason, "").not_like(f"{HISTORY_OVERRIDE_REASON_PREFIX}%"),
+    )
+    if on_or_before is not None:
+        genuine = genuine.where(move.effective_date <= on_or_before)
+    return genuine.correlate(animal).exists()
 
 
 def _in_dams_care_clause() -> ColumnElement[bool]:

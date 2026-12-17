@@ -17,7 +17,7 @@ from app.schemas.kidding import KiddingCreateIn, KidIn
 from app.schemas.purchases import PurchaseBatchIn
 from app.schemas.screening import ScreeningBatchCreateIn
 from app.schemas.simulation import RunIn, ScenarioCreateIn, ScenarioUpdateIn
-from app.schemas.tasks import TaskCreateIn, TaskRejectIn, TaskSkipIn
+from app.schemas.tasks import TaskCompletionIn, TaskCreateIn, TaskRejectIn, TaskSkipIn
 from app.schemas.team import (
     NotificationPrefsIn,
     PasswordResetIn,
@@ -57,6 +57,7 @@ REQUEST_MODELS: tuple[type[BaseModel], ...] = (
     TaskCreateIn,
     TaskRejectIn,
     TaskSkipIn,
+    TaskCompletionIn,
     ScenarioCreateIn,
     ScenarioUpdateIn,
     RunIn,
@@ -90,6 +91,18 @@ def test_unknown_health_field_is_rejected() -> None:
                 "withdrawl_until": date.today().isoformat(),
             }
         )
+
+
+def test_task_completion_body_is_optional_and_strict() -> None:
+    """duties-02: POST /api/tasks/{id}/complete takes an optional body whose
+    only field is the device's time for the work; an empty body is a plain
+    completion, and a misspelt time is refused, never silently dropped."""
+    assert TaskCompletionIn.model_validate({}).performed_at is None
+    assert TaskCompletionIn.model_validate({"performed_at": None}).performed_at is None
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        TaskCompletionIn.model_validate({"performedAt": "2026-12-10T06:30:00Z"})
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        TaskSkipIn.model_validate({"reason": "Rain", "performed_on": "2026-12-10"})
 
 
 def test_screening_batch_create_rejects_any_field() -> None:

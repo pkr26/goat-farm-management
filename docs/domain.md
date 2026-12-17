@@ -547,10 +547,22 @@ vaccination or deworming duty chooses it.
   cursor; crashes repeat idempotent work. An hourly scan is marked complete only after
   exhausting its farm rotation.
 - Workers see only duties assigned to their role or to them; completing a duty stamps
-  `completed_by`/`completed_at` — who did what is recorded. The Farm Manager
-  (`tasks.view_all`, duties-03) sees the whole team's open, overdue and finished duties on
-  the duty board and the dashboard, and may complete or skip one for the crew (recorded
-  as theirs); their tablet board still shows only their own.
+  `completed_by`/`completed_at` — who did what is recorded, and when the work was done:
+  the worker tablet sends the moment of the tap or offline draft (`performed_at`,
+  duties-02), which the server takes within the last 7 days and at most 5 minutes ahead,
+  never before a scheduled duty's due date nor before the duty existed or was sent back;
+  otherwise the time the request arrives. A skip's `skipped_at` follows the same rule, and
+  that time's farm day dates the duty's animal moves (never before the animals' last
+  recorded move, nor inside a movement restriction cleared after the work, nor before a
+  record dated after the work that the move depends on: for a quarantine release, a
+  kidding, pregnancy confirmation or loss of a doe it releases, a goat of the batch or a
+  kid born in its quarantine leaving quarantine, a released kid's dam leaving the herd, or
+  any health record for the whole batch; for a weaning, a kid of the litter leaving
+  Recovery or the herd there, and, when the dam rests, any other offspring still suckling
+  on the work day doing so), the re-breed prompt and the series' next occurrence. The Farm
+  Manager (`tasks.view_all`, duties-03) sees the whole team's open, overdue and finished
+  duties on the duty board and the dashboard, and may complete or skip one for the crew
+  (recorded as theirs); their tablet board still shows only their own.
 - **Cleaning verification loop**: CLEANING duties marked done wait in the *Awaiting
   verification* tab until a `tasks.verify` holder **verifies** them (→ VERIFIED,
   attributed) or **rejects** them with a note, which sends them back to the worker's

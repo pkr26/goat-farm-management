@@ -979,7 +979,8 @@ describe("WorkerBoardPage", () => {
 
     await user.click(await screen.findByTestId("skip-1"));
     await waitFor(() => expect(skipBody).not.toBeNull());
-    expect(skipBody).toEqual({ reason: "Skipped on the tablet" });
+    // duties-02: with the moment of the tap.
+    expect(skipBody).toEqual({ reason: "Skipped on the tablet", performed_at: expect.any(String) });
   });
 
   it("completes a duty on an origin without crypto.randomUUID (2026-10-01 audit, 05-1)", async () => {

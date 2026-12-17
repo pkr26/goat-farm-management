@@ -38,6 +38,7 @@ import {
   persistWorkerOperation,
   retryWorkerReviewReceiptFor,
   settleWorkerOperation,
+  workerActionBody,
   type WorkerOperation,
 } from "@/lib/worker-outbox";
 import { withReturnTo } from "@/lib/permission-navigation";
@@ -442,8 +443,12 @@ function WorkerBoardContent({ perms }: { perms: PermissionsState }) {
     // Done on another duty leaves it on screen.
     const scope = `task:${task.id}`;
     // The skip reason is user-authored content (like a typed reason): persist it in the
-    // device's language rather than a fixed English string.
-    const body = kind === "skip" ? JSON.stringify({ reason: t("worker.skipReason") }) : undefined;
+    // device's language rather than a fixed English string. duties-02: the body also
+    // carries the moment of this tap, so a Done or Skip that reaches the server the
+    // next day is dated when the worker did the work.
+    const body = workerActionBody(
+      kind, new Date(), kind === "skip" ? t("worker.skipReason") : undefined,
+    );
     const rollback = applyOptimisticTaskPatch(
       queryClient,
       task.id,
@@ -475,15 +480,18 @@ function WorkerBoardContent({ perms }: { perms: PermissionsState }) {
         // other receipt still needs review first.
         if (kind === "complete" && error instanceof OutboxReviewRequiredError) {
           const retried = await retryWorkerReviewReceiptFor(
-            requestScope, path, body, isWeighingRefusalReceipt,
+            requestScope, path, isWeighingRefusalReceipt,
           );
           if (retried !== null) return retried;
         }
         throw error;
       });
+      // The saved action's own body, not this tap's: a second tap (or the
+      // weighing round's retry) gets back the action saved first, whose key
+      // was sent with that body and its moment (duties-02).
       await apiFetch(path, {
         method: "POST",
-        body,
+        body: operation.body ?? undefined,
         headers: { "Idempotency-Key": operation.idempotencyKey },
       }, requestScope);
       await settleWorkerOperation(operation.id, "sent");

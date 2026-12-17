@@ -482,8 +482,10 @@ async def test_manual_task_garbage_inputs(client: httpx.AsyncClient) -> None:
 # ---------------------------------------------------------------------------
 async def test_next_redirect_stays_local(client: httpx.AsyncClient) -> None:
     """v1: a forged `next=//evil.com` form field had to stay a local redirect.
-    The JSON API never redirects — a smuggled `next` is ignored and no
-    Location header is ever produced."""
+    The JSON API never redirects and no Location header is ever produced. A
+    smuggled `next` query parameter is ignored; since duties-02 the
+    completion takes a strict body (the device's time for the work), so a
+    `next` field in it is refused like any unknown field, never followed."""
     owner = await owner_with_farm(client)
     resp = await client.post(
         "/api/tasks",
@@ -493,6 +495,13 @@ async def test_next_redirect_stays_local(client: httpx.AsyncClient) -> None:
     task_id = resp.json()["id"]
     resp = await client.post(
         f"/api/tasks/{task_id}/complete", json={"next": "//evil.com/phish"}, headers=owner
+    )
+    assert resp.status_code == 422, resp.text
+    assert "location" not in resp.headers
+    resp = await client.post(
+        f"/api/tasks/{task_id}/complete",
+        params={"next": "//evil.com/phish"},
+        headers=owner,
     )
     assert resp.status_code == 200, resp.text
     assert "location" not in resp.headers

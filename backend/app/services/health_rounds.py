@@ -2274,7 +2274,9 @@ async def add_released_animals_to_open_rounds(
     """Give a released purchase batch back to the herd's rounds (hfu-02).
 
     Called by the batch's quarantine release once its moves are flushed,
-    with the animals it released and the farm-local date the moves carry.
+    with the animals it released and the farm day the release reached the
+    server (duties-02: its moves may carry an earlier day, when the crew did
+    the work, never a later one).
 
     * **Open rounds.** Every PENDING whole-herd round with a declared cohort
       (not a young-stock course round) lists each released animal its own

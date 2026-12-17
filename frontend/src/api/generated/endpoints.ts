@@ -182,6 +182,7 @@ import type {
   TabletDeviceOut,
   TabletRevokeAllOut,
   TaskAssigneesOut,
+  TaskCompletionIn,
   TaskCreateIn,
   TaskOut,
   TaskRejectIn,
@@ -10156,14 +10157,15 @@ export const getCompleteApiTasksTaskIdCompletePostUrl = (taskId: number,) => {
 /**
  * @summary Complete
  */
-export const completeApiTasksTaskIdCompletePost = async (taskId: number, options?: Parameters<typeof customInstance>[1]): Promise<completeApiTasksTaskIdCompletePostResponse> => {
+export const completeApiTasksTaskIdCompletePost = async (taskId: number,
+    taskCompletionInNull?: TaskCompletionIn | null, options?: Parameters<typeof customInstance>[1]): Promise<completeApiTasksTaskIdCompletePostResponse> => {
 
   return customInstance<completeApiTasksTaskIdCompletePostResponse>(getCompleteApiTasksTaskIdCompletePostUrl(taskId),
   {
     ...options,
-    method: 'POST'
-
-
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(taskCompletionInNull)
   }
 );}
 
@@ -10172,8 +10174,8 @@ export const completeApiTasksTaskIdCompletePost = async (taskId: number, options
 
 
 export const getCompleteApiTasksTaskIdCompletePostMutationOptions = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof completeApiTasksTaskIdCompletePost>>, TError,{taskId: number}, TContext>, request?: SecondParameter<typeof customInstance>}
-): UseMutationOptions<Awaited<ReturnType<typeof completeApiTasksTaskIdCompletePost>>, TError,{taskId: number}, TContext> => {
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof completeApiTasksTaskIdCompletePost>>, TError,{taskId: number;data?: TaskCompletionIn | null}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof completeApiTasksTaskIdCompletePost>>, TError,{taskId: number;data?: TaskCompletionIn | null}, TContext> => {
 
 const mutationKey = ['completeApiTasksTaskIdCompletePost'];
 const {mutation: mutationOptions, request: requestOptions} = options ?
@@ -10185,10 +10187,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof completeApiTasksTaskIdCompletePost>>, {taskId: number}> = (props) => {
-          const {taskId} = props ?? {};
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof completeApiTasksTaskIdCompletePost>>, {taskId: number;data?: TaskCompletionIn | null}> = (props) => {
+          const {taskId,data} = props ?? {};
 
-          return  completeApiTasksTaskIdCompletePost(taskId,requestOptions)
+          return  completeApiTasksTaskIdCompletePost(taskId,data,requestOptions)
         }
 
 
@@ -10199,18 +10201,18 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type CompleteApiTasksTaskIdCompletePostMutationResult = NonNullable<Awaited<ReturnType<typeof completeApiTasksTaskIdCompletePost>>>
-
+    export type CompleteApiTasksTaskIdCompletePostMutationBody = TaskCompletionIn | null | undefined
     export type CompleteApiTasksTaskIdCompletePostMutationError = ErrorType<ErrorOut | RequestValidationErrorOut>
 
     /**
  * @summary Complete
  */
 export const useCompleteApiTasksTaskIdCompletePost = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof completeApiTasksTaskIdCompletePost>>, TError,{taskId: number}, TContext>, request?: SecondParameter<typeof customInstance>}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof completeApiTasksTaskIdCompletePost>>, TError,{taskId: number;data?: TaskCompletionIn | null}, TContext>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof completeApiTasksTaskIdCompletePost>>,
         TError,
-        {taskId: number},
+        {taskId: number;data?: TaskCompletionIn | null},
         TContext
       > => {
       return useMutation(getCompleteApiTasksTaskIdCompletePostMutationOptions(options), queryClient);

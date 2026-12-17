@@ -5,7 +5,7 @@
 from collections.abc import Collection, Iterable, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
@@ -18,7 +18,6 @@ from sqlalchemy.sql.elements import ColumnElement
 from ..core.config import get_settings
 from ..models import (
     GOAT_PROFILE,
-    HISTORY_OVERRIDE_REASON_PREFIX,
     MAX_RECUR_DAYS,
     Animal,
     AnimalStatus,
@@ -28,6 +27,7 @@ from ..models import (
     BucketMove,
     Farm,
     FarmMembership,
+    HealthEvent,
     KiddingRecord,
     KidEntry,
     PurchaseBatch,
@@ -37,6 +37,7 @@ from ..models import (
     TaskCategory,
     TaskStatus,
     User,
+    live_health_event,
     quarantine_release_args,
     quarantine_release_bucket,
     quarantine_release_display,
@@ -64,6 +65,7 @@ from .breeding import (
     schedule_remaining_pregnancy_moves,
 )
 from .health_rounds import add_released_animals_to_open_rounds
+from .kidding import weaned_from_recovery_clause
 
 # Namespace for the per-farm manual-duty-queue mutex. Advisory lock keys are
 # global to the database, so every acquisition of this counter must pass it.
@@ -305,7 +307,10 @@ async def release_breeding_facts(
     """The one probe the release and its duty's display both use
     (animals-fu-01): for these bought does, an open CONFIRMED_PREGNANT
     record with no kidding (the latest one when there are several), and
-    whether she kidded on or after her own purchase batch's date."""
+    whether she kidded on or after her own purchase batch's date.
+
+    A tablet-dated release is never dated before a record this probe reads
+    (duties-02): a fact it gains must be dated in _release_fact_floor too."""
     if not doe_ids:
         return ReleaseBreedingFacts({}, frozenset())
     open_pregnancy: dict[int, BreedingRecord] = {}
@@ -358,6 +363,145 @@ def _bought_does_awaiting(batch_id: int, releasing: Sequence[ReleaseAnimalRow]) 
     ]
 
 
+async def _release_fact_floor(
+    db: AsyncSession,
+    farm_id: int,
+    batch_id: int,
+    releasing: Sequence[ReleaseAnimalRow],
+    after: date,
+) -> date | None:
+    """The latest farm day after ``after`` of a record the batch's release
+    rests on (duties-02), or None.
+
+    A tablet-dated release (complete_task) plans its pens from the records
+    as they stand when the saved Done arrives, so its moves are never dated
+    before any of these, when one is dated after the tap's farm day
+    (``after``):
+
+    1. a kidding, a pregnancy confirmation or a pregnancy loss of a bought
+       doe it releases (any scan result is read; a doe awaiting release can
+       only be confirmed);
+    2. a move out of QUARANTINE, history overrides included, of an animal of
+       the batch or of a kid born to one of them, whatever its status now:
+       no animal is left behind a release dated before it left;
+    3. the death, cull or sale of an animal of the batch while in
+       QUARANTINE, or of a kid born there that never left it;
+    4. the death, cull or sale of the dam of a kid born in quarantine that
+       the release moves (with her to RECOVERY, or to its kid pen without
+       her), wherever she left from;
+    5. a live health record of any type entered for the whole batch (batch
+       scope), which reaches the batch's animals in quarantine.
+
+    Nothing else moves the day: a weight, one animal's own record, a record
+    dated on or before ``after``, another batch's or another farm's. The
+    caller raises the day with raise_work_day, never past the day the
+    release reached the server; resolve_work_time already holds it at the
+    locked animals' own latest move and at a hold cleared after the tap.
+
+    Lock-free: every writer of these records holds the animal rows first,
+    the completion has locked the batch's ACTIVE animals and the kids born
+    in its quarantine, and a departed animal's row is final. One statement;
+    every read is bounded by ``after``. A placement rule that reads another
+    kind of record must be dated here too: the tripwire in
+    tests/test_duties_02_fact_floor.py fails until it is.
+    """
+    does = _bought_does_awaiting(batch_id, releasing)
+    kid_dams = sorted(
+        {
+            animal.dam_id
+            for animal in releasing
+            if animal.purchase_batch_id is None and animal.dam_id is not None
+        }
+    )
+    batch_animal = aliased(Animal)
+    batch_animals = select(batch_animal.id).where(
+        batch_animal.farm_id == farm_id, batch_animal.purchase_batch_id == batch_id
+    )
+    kidded = (
+        select(func.max(KiddingRecord.date))
+        .where(
+            KiddingRecord.farm_id == farm_id,
+            KiddingRecord.doe_id.in_(does),
+            KiddingRecord.date > after,
+        )
+        .scalar_subquery()
+    )
+    scanned = (
+        select(func.max(BreedingRecord.ultrasound_result_date))
+        .where(
+            BreedingRecord.farm_id == farm_id,
+            BreedingRecord.doe_id.in_(does),
+            BreedingRecord.ultrasound_result_date > after,
+        )
+        .scalar_subquery()
+    )
+    lost = (
+        select(func.max(BreedingRecord.loss_date))
+        .where(
+            BreedingRecord.farm_id == farm_id,
+            BreedingRecord.doe_id.in_(does),
+            BreedingRecord.loss_date > after,
+        )
+        .scalar_subquery()
+    )
+    left_herd = (
+        select(func.max(Animal.status_date))
+        .where(
+            Animal.farm_id == farm_id,
+            Animal.status != AnimalStatus.ACTIVE.value,
+            Animal.status_date > after,
+            or_(
+                and_(
+                    Animal.purchase_batch_id == batch_id,
+                    Animal.current_bucket == Bucket.QUARANTINE.value,
+                ),
+                and_(
+                    Animal.purchase_batch_id.is_(None),
+                    Animal.dam_id.in_(batch_animals),
+                    born_in_quarantine_clause(),
+                ),
+                Animal.id.in_(kid_dams),
+            ),
+        )
+        .scalar_subquery()
+    )
+    member = aliased(Animal)
+    left_quarantine = (
+        select(func.max(BucketMove.effective_date))
+        .join(
+            member,
+            and_(member.id == BucketMove.animal_id, member.farm_id == BucketMove.farm_id),
+        )
+        .where(
+            BucketMove.farm_id == farm_id,
+            BucketMove.from_bucket == Bucket.QUARANTINE.value,
+            BucketMove.effective_date > after,
+            or_(
+                member.purchase_batch_id == batch_id,
+                and_(member.purchase_batch_id.is_(None), member.dam_id.in_(batch_animals)),
+            ),
+        )
+        .scalar_subquery()
+    )
+    recorded_for_batch = (
+        select(func.max(HealthEvent.date))
+        .where(
+            HealthEvent.farm_id == farm_id,
+            HealthEvent.purchase_batch_id == batch_id,
+            HealthEvent.date > after,
+            live_health_event(),
+        )
+        .scalar_subquery()
+    )
+    row = (
+        await db.execute(
+            select(kidded, scanned, lost, left_herd, left_quarantine, recorded_for_batch)
+        )
+    ).one()
+    found: list[date] = [day for day in row if day is not None]
+    return max(found, default=None)
+
+
 def plan_quarantine_release(
     batch_id: int,
     releasing: Sequence[ReleaseAnimalRow],
@@ -382,7 +526,11 @@ def plan_quarantine_release(
       FOUNDATION (quarantine_release_bucket).
 
     Pure: the release moves these targets, and the duty's display names
-    them (animals-fu-01), so the two can never disagree.
+    them (animals-fu-01), so the two can never disagree. ``on_date`` sets
+    only the gestation day. A tablet-dated release is planned on the day
+    its moves carry, never before a record it is planned from
+    (_release_fact_floor, duties-02): an input this plan gains must be dated
+    there too.
     """
     targets: dict[int, PlannedRelease] = {}
     for animal in releasing:
@@ -774,6 +922,198 @@ async def _guard_generated_weaning_task(db: AsyncSession, task: Task) -> set[int
     return {animal_id for animal_id in linked_ids if animal_id is not None}
 
 
+async def _dependants_left_after(
+    db: AsyncSession,
+    farm_id: int,
+    dam_id: int,
+    after: date,
+    *,
+    litter: AbstractSet[int],
+    dam_rests: bool,
+) -> date | None:
+    """The latest farm day after ``after`` on which an offspring a weaning
+    reads left its dam's RECOVERY pen (duties-02), or None.
+
+    A tablet-dated weaning (complete_task) decides what it moves from the
+    records as they stand when the saved Done arrives, so its moves and the
+    dam's re-breed prompt are never dated before this day. It reads exactly
+    the decision's inputs: the ``litter`` the weaning moves and, only when
+    the weaning rests the dam (``dam_rests``), her other offspring that still
+    depended on her on the work day by the decision's own rule
+    (weaned_from_recovery_clause as of ``after``). Each counts from its
+    latest recorded move out of RECOVERY (a history override too: the
+    weaning reads where the record puts it) or from its death, cull or sale
+    while there. An offspring in QUARANTINE is neither moved by a weaning nor
+    one of the dam's dependants, so it never counts; nor does a record dated
+    on or before ``after``.
+
+    Lock-free like _release_fact_floor: every writer of a move or a status
+    holds the animal's row first, and a departed animal's row is final.
+    """
+    read: ColumnElement[bool] = Animal.id.in_(sorted(litter))
+    if dam_rests:
+        read = or_(read, ~weaned_from_recovery_clause(on_or_before=after))
+    offspring = (Animal.farm_id == farm_id, Animal.dam_id == dam_id, read)
+    left_recovery = (
+        select(func.max(BucketMove.effective_date))
+        .join(
+            Animal,
+            and_(Animal.id == BucketMove.animal_id, Animal.farm_id == BucketMove.farm_id),
+        )
+        .where(
+            BucketMove.farm_id == farm_id,
+            BucketMove.from_bucket == Bucket.RECOVERY.value,
+            BucketMove.effective_date > after,
+            *offspring,
+        )
+        .scalar_subquery()
+    )
+    left_herd = (
+        select(func.max(Animal.status_date))
+        .where(
+            *offspring,
+            Animal.status != AnimalStatus.ACTIVE.value,
+            Animal.current_bucket == Bucket.RECOVERY.value,
+            Animal.status_date > after,
+        )
+        .scalar_subquery()
+    )
+    row = (await db.execute(select(left_recovery, left_herd))).one()
+    found: list[date] = [day for day in row if day is not None]
+    return max(found, default=None)
+
+
+# duties-02 (x-time-money-units-4, fe-worker-offline-10): the bounds on the
+# time a device says a duty was done or skipped. The tablet's outbox sends an
+# action for up to 72 hours before it asks for review, and a worker confirms
+# an offline draft after signing in again; a week covers both. A device
+# clock may run a little fast; more than this ahead is no clock to trust.
+WORK_TIME_MAX_AGE = timedelta(days=7)
+WORK_TIME_CLOCK_SKEW = timedelta(minutes=5)
+# Duties whose completion moves animals, dated by the work day.
+MOVEMENT_TASK_CATEGORIES = frozenset({TaskCategory.BUCKET_MOVE.value, TaskCategory.WEANING.value})
+
+
+@dataclass(frozen=True, slots=True)
+class WorkTime:
+    """When a completion or skip happened (resolve_work_time).
+
+    ``instant`` (naive UTC) is what completed_at or skipped_at records.
+    ``work_day`` is the farm day the device's time puts the work on, or None
+    when that time was not used: the caller then keeps its own business date
+    (the request's farm today), exactly as before duties-02. For a duty
+    that moves animals it is already raised to resolve_work_time's floors;
+    complete_task may raise it further for a release or a weaning, but
+    ``instant`` always stays the device's time."""
+
+    instant: datetime
+    work_day: date | None
+
+
+def raise_work_day(day: date, basis: date | None, cap: date) -> date:
+    """``day`` raised to ``basis`` when that is later, never past ``cap``.
+
+    The one rule every floor on a device's work day applies (duties-02): a
+    record dated after the work that the work's moves depend on holds them
+    back to its date, but never later than ``cap``, the farm day the action
+    reached the server, and a floor never lowers the day. A ``basis`` of
+    None, or one on or before ``day``, leaves it as it is.
+    """
+    if basis is None or basis <= day:
+        return day
+    return max(day, min(basis, cap))
+
+
+def _naive_utc(value: datetime) -> datetime:
+    """Stored datetimes are naive UTC; an aware value is converted first."""
+    return value if value.tzinfo is None else value.astimezone(UTC).replace(tzinfo=None)
+
+
+async def resolve_work_time(
+    db: AsyncSession,
+    task: Task,
+    performed_at: datetime | None,
+    *,
+    farm_today: date | None = None,
+    movement_animals: Sequence[Animal] = (),
+) -> WorkTime:
+    """The time a completion or skip of ``task`` is recorded at (duties-02).
+
+    ``performed_at`` is the device's own time for the action (the worker
+    tablet's tap or offline draft). It is used only when it is plausible:
+
+    * within [now - WORK_TIME_MAX_AGE, now + WORK_TIME_CLOCK_SKEW], capped at
+      now (a clock a few minutes fast never dates work in the future);
+    * for a scheduled duty (generated, or one occurrence of a repeating
+      series) on or after its due date, in farm days, so a doe's rest and
+      flush window or a series' next date is never pulled before the day
+      the schedule set;
+    * never before the duty existed, nor before a verifier sent it back for
+      the work this action reports.
+
+    Anything else, and no time at all, is the server's now, with no work
+    day: the request is dated on arrival, as before duties-02.
+
+    A duty that moves animals is dated by the work day, raised by floors
+    (raise_work_day: never lowered, never past ``farm_today``, the day the
+    action reached the server) so that no move is dated before a record it
+    depends on:
+
+    (a) the latest effective date of the bucket moves of the animals the
+        completion locked (``movement_animals``), so a move recorded while
+        the action waited on the device stays before this one in each
+        animal's history;
+    (b) the farm day a movement restriction on one of them was cleared,
+        when that was after the work, so no move is dated inside a hold,
+        which refuses every move until a referenced clearance;
+    (c) the records a quarantine release or a weaning decides from at
+        arrival: complete_task applies those floors (_release_fact_floor,
+        _dependants_left_after) once the work day is known.
+
+    A weight, one animal's own health record, a voided record, a record
+    dated on or before the work day, and another batch's or another farm's
+    records never move the date. Lock-free: the caller already holds the
+    ``movement_animals``.
+    """
+    now = utcnow()
+    if performed_at is None:
+        return WorkTime(now, None)
+    requested = _naive_utc(performed_at)
+    # The window first: only a time near now can be turned into a farm day
+    # (a far-off value may not convert at all).
+    if not now - WORK_TIME_MAX_AGE <= requested <= now + WORK_TIME_CLOCK_SKEW:
+        return WorkTime(now, None)
+    instant = min(requested, now)
+    if instant < task.created_at or (task.rejected_at is not None and instant < task.rejected_at):
+        return WorkTime(now, None)
+    farm = await db.get(Farm, task.farm_id)
+    if farm is None:  # pragma: no cover - FK boundary
+        raise ValueError("The duty's farm no longer exists")
+    work_day = business_date(instant, farm.timezone)
+    scheduled = task.auto_generated or task.recur_days is not None
+    if scheduled and work_day < task.due_date:
+        return WorkTime(now, None)
+    if farm_today is None:
+        farm_today = today(farm.timezone)
+    if movement_animals:
+        latest_move = (
+            await db.execute(
+                select(func.max(BucketMove.effective_date)).where(
+                    BucketMove.farm_id == task.farm_id,
+                    BucketMove.animal_id.in_(sorted({animal.id for animal in movement_animals})),
+                )
+            )
+        ).scalar_one_or_none()
+        cleared_after = [
+            business_date(animal.restriction_cleared_at, farm.timezone)
+            for animal in movement_animals
+            if animal.restriction_cleared_at is not None and animal.restriction_cleared_at > instant
+        ]
+        floor = max([day for day in (latest_move, *cleared_after) if day is not None], default=None)
+        work_day = raise_work_day(work_day, floor, farm_today)
+    return WorkTime(instant, min(work_day, farm_today))
+
+
 async def complete_task(
     db: AsyncSession,
     task: Task,
@@ -781,6 +1121,7 @@ async def complete_task(
     *,
     locked_animals: list[Animal] | None = None,
     reference_date: date | None = None,
+    performed_at: datetime | None = None,
 ) -> Task:
     """Mark done (attributed) and apply side effects:
     - Day-45 quarantine BUCKET_MOVE (batch-linked) → release batch animals by sex
@@ -799,9 +1140,24 @@ async def complete_task(
     - a doe's RESTING exit (weaning, no-survivor postpartum) schedules her
       REBREED prompt (re-dating any pending one instead of duplicating)
     - recurring duty (recur_days) → schedule the next occurrence, recur_days
-      after max(due_date, the completion work day ``reference_date``), when
-      this is the series' latest occurrence (duties-01; see
-      spawn_next_occurrence)
+      after max(due_date, the completion work day), when this is the series'
+      latest occurrence (duties-01; see spawn_next_occurrence)
+
+    The work day is ``reference_date`` (the farm's today when omitted), or,
+    since duties-02, the farm day of ``performed_at`` when the device's time
+    for the work passes resolve_work_time's bounds: completed_at records that
+    time, and the next occurrence is dated from its day. The moves, and the
+    dam's re-breed prompt with them, take that day raised (raise_work_day,
+    never past the farm's today) to the moved animals' latest move and to a
+    hold cleared after the work (resolve_work_time), and to the latest record
+    dated after the work that a release or a weaning decides from when the
+    action arrives (_release_fact_floor, _dependants_left_after): no move is
+    dated before a fact it rests on. A release is planned on that one day
+    (pens by gestation day, the title, the pen moves still ahead). It still
+    joins the herd's rounds as of the farm's today (``reference_date``), as
+    before: until it reached the server the batch was in quarantine here, so
+    a round run meanwhile never listed it, and a dose recorded meanwhile must
+    count before an open round asks again.
 
     For categories needing verification (CLEANING) DONE means "awaiting
     verification" — a tasks.verify holder turns it into VERIFIED. The review
@@ -823,24 +1179,56 @@ async def complete_task(
     weaning_kids: list[Animal] | None = None
     weaning_doe: Animal | None = None
     weaning_doe_can_rest = False
-    movement_date = reference_date
-    if task.category in (TaskCategory.BUCKET_MOVE.value, TaskCategory.WEANING.value):
+    work = await resolve_work_time(
+        db,
+        task,
+        performed_at,
+        farm_today=reference_date,
+        movement_animals=affected_animals if task.category in MOVEMENT_TASK_CATEGORIES else (),
+    )
+    work_day = work.work_day if work.work_day is not None else reference_date
+    movement_date = work_day
+    if task.category in MOVEMENT_TASK_CATEGORIES:
         # Task completion is an event on the farm's business calendar. Never
         # let move_animal's legacy/default timezone decide whether an evening
         # completion belongs to today or tomorrow for this particular farm.
-        if movement_date is None:
+        recorded_day = reference_date
+        if recorded_day is None:
             movement_farm = await db.get(Farm, task.farm_id)
             if movement_farm is None:  # pragma: no cover - FK boundary
                 raise ValueError("The duty's farm no longer exists")
-            movement_date = today(movement_farm.timezone)
+            recorded_day = today(movement_farm.timezone)
+        if movement_date is None:
+            movement_date = recorded_day
         # Every movement gate below is reachable only for these two
-        # categories, so the resolved (never-None) date is the one they use;
-        # move_animal/reference gates now require it outright.
+        # categories, so the resolved (never-None) date is the one they use,
+        # and the one every move, pen plan and re-breed prompt of this
+        # completion carries (a release or a weaning may raise it below,
+        # duties-02); move_animal/reference gates now require it outright.
+        # The farm's today at this request stays the release's day for the
+        # herd rounds (duties-02: the moves alone take the day the work was
+        # done).
         resolved_movement_date = movement_date
+        resolved_recorded_day = recorded_day
     if task.category == TaskCategory.BUCKET_MOVE.value and task.purchase_batch_id is not None:
         if locked_animals is None:
             raise ValueError("Task completion animals were not pre-locked")
         release_animals = await _guard_quarantine_release(db, task, affected_animals)
+        if work.work_day is not None and resolved_movement_date < resolved_recorded_day:
+            # duties-02: the release plans from the records as they stand
+            # now, so a tablet-dated one waits for the latest record it rests
+            # on that is dated after the tap, and is planned on that day.
+            resolved_movement_date = raise_work_day(
+                resolved_movement_date,
+                await _release_fact_floor(
+                    db,
+                    task.farm_id,
+                    task.purchase_batch_id,
+                    [ReleaseAnimalRow.of(animal) for animal in release_animals],
+                    resolved_movement_date,
+                ),
+                resolved_recorded_day,
+            )
         # breeding-01: each animal goes where it belongs (a pregnant doe by
         # gestation day, a dam that kidded here to RECOVERY with her kids, an
         # orphaned kid to its kid pen). Every move is checked before any is
@@ -948,7 +1336,8 @@ async def complete_task(
         # can later return to RECOVERY for her own kidding; a genuine earlier
         # RECOVERY exit proves she is no longer dependent on this doe. History
         # overrides are corrections, not proof of weaning, and are excluded by
-        # the same criterion used by final-kid-death replanning.
+        # the same criterion used by final-kid-death replanning
+        # (weaned_from_recovery_clause, also the duties-02 floor's rule).
         other_recovery_ids = [
             animal.id
             for animal in affected_animals
@@ -962,23 +1351,34 @@ async def complete_task(
             other_dependent_id = (
                 await db.execute(
                     select(Animal.id)
-                    .where(
-                        Animal.id.in_(other_recovery_ids),
-                        ~select(BucketMove.id)
-                        .where(
-                            BucketMove.animal_id == Animal.id,
-                            BucketMove.from_bucket == Bucket.RECOVERY.value,
-                            func.coalesce(BucketMove.reason, "").not_like(
-                                f"{HISTORY_OVERRIDE_REASON_PREFIX}%"
-                            ),
-                        )
-                        .correlate(Animal)
-                        .exists(),
-                    )
+                    .where(Animal.id.in_(other_recovery_ids), ~weaned_from_recovery_clause())
                     .limit(1)
                 )
             ).scalar_one_or_none()
         weaning_doe_can_rest = other_dependent_id is None
+        if work.work_day is not None and resolved_movement_date < resolved_recorded_day:
+            # duties-02: a tablet-dated weaning waits for its litter's kids
+            # to have left RECOVERY (or the herd there) and, only when it
+            # rests the dam, for her other kids still suckling on the tap's
+            # day to have done so: the moves are decided from the records as
+            # they stand now. dam_rests is the condition that puts her among
+            # the candidates below.
+            dam_rests = weaning_doe_can_rest and weaning_doe.current_bucket in (
+                Bucket.DELIVERY.value,
+                Bucket.RECOVERY.value,
+            )
+            resolved_movement_date = raise_work_day(
+                resolved_movement_date,
+                await _dependants_left_after(
+                    db,
+                    task.farm_id,
+                    weaning_doe.id,
+                    resolved_movement_date,
+                    litter=litter_animal_ids,
+                    dam_rests=dam_rests,
+                ),
+                resolved_recorded_day,
+            )
 
         def _weaning_target(animal: Animal) -> str | None:
             """Post-weaning bucket for one young animal (None → no move)."""
@@ -1008,7 +1408,7 @@ async def complete_task(
             raise ValueError("Weaning is blocked by an animal lifecycle or movement-hold state")
     task.status = TaskStatus.DONE.value
     task.completed_by_id = user.id if user else None
-    task.completed_at = utcnow()
+    task.completed_at = work.instant
     _clear_task_rejection(task)
 
     if task.category == TaskCategory.BUCKET_MOVE.value and task.purchase_batch_id is not None:
@@ -1062,7 +1462,13 @@ async def complete_task(
                 task.farm_id,
                 task.purchase_batch_id,
                 [animal.id for animal in release_animals],
-                resolved_movement_date,
+                # duties-02: the rounds judge the release on the farm day it
+                # reaches the server, as before, even when the device dated
+                # its moves earlier. Until now the batch was in quarantine
+                # here: a round run meanwhile never listed it (the catch-up
+                # must see that round), and a dose recorded meanwhile must
+                # count before an open round asks for it again.
+                resolved_recorded_day,
                 user,
             ):
                 await complete_task(db, finished, None)
@@ -1084,14 +1490,14 @@ async def complete_task(
                 context="postpartum",
                 reference_date=resolved_movement_date,
             )
-            # Her rest begins now; the next service prompt follows it.
-            if movement_date is not None:  # always resolved for BUCKET_MOVE above
-                await _schedule_rebreed(
-                    db,
-                    task.farm_id,
-                    postpartum_doe,
-                    movement_date + timedelta(days=REBREED_AFTER_RESTING_DAYS),
-                )
+            # Her rest begins now; the next service prompt follows it, from
+            # the day her move carries.
+            await _schedule_rebreed(
+                db,
+                task.farm_id,
+                postpartum_doe,
+                resolved_movement_date + timedelta(days=REBREED_AFTER_RESTING_DAYS),
+            )
         elif day100_doe is not None:
             # Gestation-day-100 step-up. Any bucket other than PREGNANCY_EARLY
             # (already LATE, DELIVERY, RECOVERY) completes without moving —
@@ -1156,14 +1562,14 @@ async def complete_task(
                     reference_date=resolved_movement_date,
                 )
                 # The dam's rest starts with the weaning; prompt the next
-                # service once the flush window has run.
-                if movement_date is not None:  # always resolved for WEANING above
-                    await _schedule_rebreed(
-                        db,
-                        task.farm_id,
-                        doe,
-                        movement_date + timedelta(days=REBREED_AFTER_RESTING_DAYS),
-                    )
+                # service once the flush window has run, from the day her
+                # move carries (duties-02: one day for the rest and prompt).
+                await _schedule_rebreed(
+                    db,
+                    task.farm_id,
+                    doe,
+                    resolved_movement_date + timedelta(days=REBREED_AFTER_RESTING_DAYS),
+                )
 
     if task.recur_days:
         # Every recurring category, CLEANING included: the work was done
@@ -1172,8 +1578,10 @@ async def complete_task(
         # verification, dated from the verification day, turned a daily scrub
         # verified next morning into an every-other-day one). A reject that
         # reopens this occurrence cannot fork the series: a later occurrence
-        # now exists, so its re-completion or skip adds nothing.
-        await spawn_next_occurrence(db, task, anchor_date=reference_date)
+        # now exists, so its re-completion or skip adds nothing. The work day
+        # is the day the work was done (duties-02), not the day a tablet's
+        # saved Done reached the server.
+        await spawn_next_occurrence(db, task, anchor_date=work_day)
 
     await db.flush()
     return task
@@ -1389,18 +1797,26 @@ async def skip_task(
     reason: str | None = None,
     *,
     reference_date: date | None = None,
+    performed_at: datetime | None = None,
 ) -> Task:
     """User skips a PENDING duty → SKIPPED, attributed; a recurring duty's
     series continues from the skip day (``reference_date``, the farm's
-    business date when omitted)."""
+    business date when omitted). Since duties-02 the device's own time for
+    the skip, ``performed_at``, is skipped_at and its farm day the skip day
+    when it passes resolve_work_time's bounds."""
+    work = await resolve_work_time(db, task, performed_at, farm_today=reference_date)
     task.status = TaskStatus.SKIPPED.value
     task.skipped_by_id = user.id
-    task.skipped_at = utcnow()
+    task.skipped_at = work.instant
     task.skip_reason = (reason or "").strip() or None
     _clear_task_rejection(task)
     if task.recur_days:
         # A skipped occurrence must not kill the series.
-        await spawn_next_occurrence(db, task, anchor_date=reference_date)
+        await spawn_next_occurrence(
+            db,
+            task,
+            anchor_date=work.work_day if work.work_day is not None else reference_date,
+        )
     await db.flush()
     return task
 

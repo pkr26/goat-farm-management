@@ -11087,6 +11087,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/TaskCompletionIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -41964,6 +41981,27 @@
         "title": "TaskAssigneesOut",
         "description": "The New-duty dialog's directory, for every tasks.create holder."
       },
+      "TaskCompletionIn": {
+        "properties": {
+          "performed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Performed At",
+            "description": "When the work was done, as the device recorded it (the worker tablet's tap or offline draft), with a timezone offset. Used only within the last 7 days and at most 5 minutes ahead of the server's clock (capped at its now), never before a scheduled duty's due date (farm day) nor before the duty was created or sent back; otherwise, and when absent, the action is dated when the request arrives."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "TaskCompletionIn",
+        "description": "Optional body of POST /api/tasks/{id}/complete (duties-02)."
+      },
       "TaskCreateIn": {
         "properties": {
           "title": {
@@ -42441,6 +42479,19 @@
             "maxLength": 255,
             "minLength": 1,
             "title": "Reason"
+          },
+          "performed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Performed At",
+            "description": "When the duty was skipped, as the device recorded it (the worker tablet's tap or offline draft), with a timezone offset. Used only within the last 7 days and at most 5 minutes ahead of the server's clock (capped at its now), never before a scheduled duty's due date (farm day) nor before the duty was created or sent back; otherwise, and when absent, the action is dated when the request arrives."
           }
         },
         "additionalProperties": false,

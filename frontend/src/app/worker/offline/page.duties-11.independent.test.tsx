@@ -3,9 +3,9 @@
  * Done or Skip recorded with no server session keeps, on the tablet, the
  * duty's title and due date exactly as this page showed them, so the worker
  * who signs in later can tell what each draft is before confirming it. The
- * request it will send is unchanged, and nothing else from the saved shift
- * (other duties, the verifier's note, the worker's and farm's names) is
- * stored with it.
+ * request it will send is the action alone (since duties-02 with the moment it
+ * was recorded here), and nothing else from the saved shift (other duties,
+ * the verifier's note, the worker's and farm's names) is stored with it.
  */
 
 import { act, render, screen, waitFor, within } from "@testing-library/react";
@@ -84,19 +84,28 @@ async function draftFor(path: string): Promise<WorkerOperation> {
 const shownTitle = (id: number) =>
   within(screen.getByTestId(`offline-duty-${id}`)).getByRole("heading").textContent ?? "";
 
-it("each draft keeps the title and due date its own card showed, and its request is unchanged", async () => {
+it("each draft keeps the title and due date its own card showed, and its request is the action and when it was recorded", async () => {
   await openOfflinePage();
+  const before = Date.now();
   await tap("offline-complete-41");
   await tap("offline-skip-42");
+  const after = Date.now();
 
   const done = await draftFor("/api/tasks/41/complete");
   const skip = await draftFor("/api/tasks/42/skip");
   expect(done.display).toEqual({ title: shownTitle(41), dueDate: "2026-12-16" });
   expect(skip.display).toEqual({ title: shownTitle(42), dueDate: "2026-12-15" });
   expect(skip.display?.title).toBe(TELUGU_SPRAY);
-  // The requests are what the page always saved.
-  expect(done.body).toBeNull();
-  expect(JSON.parse(skip.body!)).toEqual({ reason: en["worker.skipReason"] });
+  // The requests are the action, a Skip's reason and (duties-02) the moment
+  // each was recorded on this page, nothing else.
+  const doneBody = JSON.parse(done.body!) as { performed_at: string };
+  const skipBody = JSON.parse(skip.body!) as { reason: string; performed_at: string };
+  expect(doneBody).toEqual({ performed_at: expect.any(String) });
+  expect(skipBody).toEqual({ reason: en["worker.skipReason"], performed_at: expect.any(String) });
+  for (const recorded of [doneBody.performed_at, skipBody.performed_at]) {
+    expect(Date.parse(recorded)).toBeGreaterThanOrEqual(before);
+    expect(Date.parse(recorded)).toBeLessThanOrEqual(after);
+  }
   for (const record of [done, skip]) {
     expect(record).toMatchObject({ ...SCOPES, state: "review", reason: "offline-untrusted", origin: "offline-draft" });
     expect(workerReceiptLabel(record).offlineDraft).toBe(true);
@@ -136,6 +145,6 @@ it("in Telugu, a Skip keeps the duty's title and the Telugu skip reason, and the
 
   const skip = await draftFor("/api/tasks/42/skip");
   expect(skip.display).toEqual({ title: TELUGU_SPRAY, dueDate: "2026-12-15" });
-  expect(JSON.parse(skip.body!)).toEqual({ reason: te["worker.skipReason"] });
+  expect(JSON.parse(skip.body!)).toEqual({ reason: te["worker.skipReason"], performed_at: expect.any(String) });
   expect(toastInfo).toHaveBeenCalledWith(te["worker.offlineDraftSaved"]);
 });

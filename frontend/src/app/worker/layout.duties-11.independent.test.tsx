@@ -358,11 +358,15 @@ describe("duties-11 independent: Lakshmi reads each offline draft before she con
     expect((await readWorkerOutbox(LAKSHMI_HERE)).map((record) => record.id)).toEqual([done.id]);
 
     // She did record the Done: she confirms it, and only it is sent, with its
-    // own key and the request the server always got (no body for a Done).
+    // own key. duties-02: its body is the moment it was recorded on the
+    // offline page (7:15), not when she confirmed it (9:00); no label.
     await user.click(screen.getByTestId(`worker-confirm-offline-${done.id}`));
     await waitFor(async () => expect(await recordFor(LAKSHMI_HERE, done.path)).toMatchObject({ state: "sent" }));
     expect(posts.map(({ path, key, body }) => ({ path, key, body }))).toEqual([
-      { path: "/api/tasks/31/complete", key: done.idempotencyKey, body: "" },
+      {
+        path: "/api/tasks/31/complete", key: done.idempotencyKey,
+        body: JSON.stringify({ performed_at: new Date(DONE_TAPPED).toISOString() }),
+      },
     ]);
     for (const text of [TROUGHS, "2026-12-14", "offline-draft", "Recorded"]) {
       expect(posts[0]!.headers, text).not.toContain(text);
@@ -427,10 +431,18 @@ describe("duties-11 independent: Lakshmi reads each offline draft before she con
 
     await user.click(screen.getByTestId(`worker-confirm-offline-${skip.id}`));
     await waitFor(() => expect(posts.map((post) => post.path)).toEqual(["/api/tasks/33/skip"]));
-    // The Skip's request is the Telugu skip reason alone.
-    expect(JSON.parse(posts[0]!.body)).toEqual({ reason: teluguOf("worker.skipReason") });
-    for (const text of [TELUGU_TROUGHS, teluguTitle, "2026-12-14"]) {
+    // The Skip's request is the Telugu skip reason and, since duties-02, the
+    // moment it was recorded offline; no label.
+    expect(JSON.parse(posts[0]!.body)).toEqual({
+      reason: teluguOf("worker.skipReason"), performed_at: new Date(SKIP_TAPPED).toISOString(),
+    });
+    // The body is exactly those two fields (above); the recorded moment's ISO
+    // text may hold the same calendar day as the label's due date, so the day
+    // is checked only where no time travels: the headers.
+    for (const text of [TELUGU_TROUGHS, teluguTitle]) {
       expect(posts[0]!.body, text).not.toContain(text);
+    }
+    for (const text of [TELUGU_TROUGHS, teluguTitle, "2026-12-14"]) {
       expect(posts[0]!.headers, text).not.toContain(text);
     }
     await waitFor(() => expect(rowOf(skip)).toHaveTextContent(teluguOf("worker.receipts.sent")));
@@ -511,7 +523,7 @@ describe("duties-11 independent: the board's Done and Skip, and the Dismiss ques
     expect(dialog).not.toHaveTextContent(/Completed|Animal|Due |Recorded|Duty |\{/);
   }, 20_000);
 
-  it("a Skip tapped while the server cannot be reached waits with its label, says Skipped, and is delivered later with only the skip reason", async () => {
+  it("a Skip tapped while the server cannot be reached waits with its label, says Skipped, and is delivered later with only the skip reason and its tap time", async () => {
     board = [duty(51, LIMP, "2026-12-14", { animal_id: 12, animal_tag: "G-12" })];
     reachable = false;
     vi.setSystemTime(SIGNED_IN_AGAIN);
@@ -535,7 +547,10 @@ describe("duties-11 independent: the board's Done and Skip, and the Dismiss ques
     await act(async () => { window.dispatchEvent(new Event("online")); });
     await waitFor(async () => expect(await recordFor(LAKSHMI_HERE, waiting.path)).toMatchObject({ state: "sent" }));
     expect(posts.map((post) => post.key)).toEqual([waiting.idempotencyKey]);
-    expect(JSON.parse(posts[0]!.body)).toEqual({ reason: en["worker.skipReason"] });
+    // duties-02: with the moment of the tap, not of the delivery a minute later.
+    expect(JSON.parse(posts[0]!.body)).toEqual({
+      reason: en["worker.skipReason"], performed_at: new Date(SIGNED_IN_AGAIN).toISOString(),
+    });
     for (const text of [LIMP, "G-12", "board"]) {
       expect(posts[0]!.body, text).not.toContain(text);
       expect(posts[0]!.headers, text).not.toContain(text);
