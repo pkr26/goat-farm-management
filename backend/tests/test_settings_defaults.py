@@ -124,7 +124,8 @@ SETTINGS_DEFAULTS: dict[str, object] = {
     "refresh_cookie_name": "goatfarm_refresh",
     "refresh_max_families_per_user": 10,
     "refresh_max_sessions_per_family": 1024,
-    "refresh_reuse_grace_seconds": 3,
+    # security-12: a refresh answer lost on a slow link is re-presented inside it.
+    "refresh_reuse_grace_seconds": 30,
     "refresh_session_cleanup_batch_size": 500,
     "refresh_session_cleanup_interval_seconds": 3600,
     "refresh_session_cleanup_max_batches": 10,

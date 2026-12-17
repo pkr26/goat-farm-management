@@ -1025,6 +1025,45 @@ and the request log.
   is dated on arrival. A clock running slow can date work early by its error, but never
   before a scheduled duty's due date. Set each tablet's date and time to automatic.
 
+### A slow sign-in renewal no longer signs everyone out (security-12)
+
+Until this release, a refresh of the sign-in that took more than 10 seconds (a weak 4G
+signal at the farm, a cell handover) was abandoned by the web app. When the server had
+already rotated the refresh cookie, the browser dropped the new one, and the next refresh
+presented the used cookie after the server's 3-second grace: the server revoked the whole
+session as stolen (`auth.refresh.family_revoked`, an alertable event), every open tab was
+signed out, and the tablet lost the worker's offline duty list. Now the web app keeps a
+slow refresh running for up to 20 seconds under its auth-cookie lock, sends one that was
+never answered once more at once, and the API hands a just-rotated cookie's unused
+successor back for 30 seconds ([Authentication](authentication.md#access-and-refresh-sessions)).
+
+- Nothing to run: there is no migration and no API contract change. Deploy in either
+  order: the new web app with an older API is no worse than before, and an older web app
+  only gains from the wider grace.
+- `GOATFARM_REFRESH_REUSE_GRACE_SECONDS` now defaults to `30` (was `3`; `30` is its
+  maximum). The production compose files do not forward it, so the API uses the default.
+  A `backend/.env` copied from an older `backend/.env.example` pins it at `3` for an API
+  started from a checkout: delete that line or set it to `30`.
+- The trade-off: a stolen refresh cookie replayed within 30 seconds of a legitimate
+  rotation, before the browser uses the new cookie, now receives the same new cookie
+  instead of revoking the session (the window was 3 seconds). A replay after the browser
+  used the new cookie, or after 30 seconds, still revokes the whole session and raises
+  the alert.
+- A refresh can hold the browser's auth-cookie lock for about 30 seconds on a dead link
+  (it was 10). A sign-in, sign-out (End shift) or refresh asked for meanwhile, in the same
+  tab or another tab of the same browser, waits for it within its 62-second wait, and its
+  own time limit (15 seconds for a sign-out) starts only once it holds the lock. So the
+  server hears an End shift made during a slow renewal up to about 20 seconds late (30 if
+  the renewal was being sent again). On a dead link the next worker's PIN sign-in waits
+  for the renewal, the End shift's sign-out and the PIN pad's own retry of it: up to about
+  35 seconds after the PIN is entered on the tablet (about 20 seconds in the previous
+  release), and up to about 55 seconds when the renewal was running in another tab of the
+  same browser; with still more sign-ins or sign-outs queued from other tabs it can run
+  out of its 62-second wait, and the PIN pad then shows its "Too many attempts" message
+  although the PIN can be entered again once the queue clears. On a slow but working link
+  it waits only for the renewal's answer and a round trip or two. A sign-out also ends a
+  sign-in that another tab of the same browser started before it and finished after it.
+
 ## Proxy trust
 
 Run exactly one API process (see [Configuration](configuration.md)) behind a

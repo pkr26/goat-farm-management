@@ -34,7 +34,10 @@ afterEach(() => {
 it(
   "keeps a completed bootstrap gate ready when Activity resumes into explicit membership discovery",
   async () => {
-    const delay = 5;
+    // The first microtask after the bootstrap releases its gate. security-12's
+    // refresh flight (the hard-cap race, the lock, the delivery to each
+    // waiter) put two more hops between the body and the bootstrap: 5 -> 7.
+    const delay = 7;
     const arrived = signal(), release = signal(), farmsRelease = signal(), resumed = signal();
     const farmAuthorizations: Array<string | null> = [];
     const transportErrors: unknown[] = [];
@@ -113,7 +116,9 @@ it(
 it(
   "keeps an exhausted bootstrap gate ready when Activity resumes into explicit membership discovery",
   async () => {
-    const delay = 6;
+    // The first microtask after the exhausted bootstrap releases its gate
+    // (6 -> 8 with security-12's refresh flight, as above).
+    const delay = 8;
     const arrived = signal(), release = signal(), farmsRelease = signal(), resumed = signal();
     let refreshRequests = 0;
     const farmAuthorizations: Array<string | null> = [];

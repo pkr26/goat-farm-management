@@ -307,6 +307,96 @@ describe("single-flight refresh slot", () => {
     }
   });
 
+  it("holds the cookie lock through a black-holed refresh for at most 30 s, inside a waiter's 62 s (security-12)", async () => {
+    // Every refresh request hangs until aborted: the request runs to its
+    // 20 s hard cap, then its single re-present to 10 s more. A sign-in
+    // queued behind it (another tab's, through the same Web Lock) is sent
+    // only once the flight has let the lock go, never beside a request
+    // whose rotated cookie may still arrive, and well inside its budget.
+    stubFifoLocks();
+    const sent: Array<{ path: string; at: number; signal: AbortSignal | null }> = [];
+    fetchMock.mockImplementation((input, init) => {
+      const path = String(input);
+      sent.push({ path, at: Date.now(), signal: init?.signal ?? null });
+      if (path !== "/api/auth/refresh") return Promise.resolve(jsonResponse(200, {}));
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () =>
+          reject(new DOMException("aborted", "AbortError")),
+        );
+      });
+    });
+    setAccessToken(actorToken(1));
+    vi.useFakeTimers();
+    try {
+      const started = Date.now();
+      const refresh = refreshSessionDetailed();
+      await vi.advanceTimersByTimeAsync(10_000);
+      await expect(refresh).resolves.toEqual({ kind: "unavailable" });
+
+      await vi.advanceTimersByTimeAsync(1_000);
+      const signIn = apiFetch("/api/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ email: "other@example.test", password: "x" }),
+      }).then(
+        () => "sent",
+        (error: unknown) => error,
+      );
+
+      await vi.advanceTimersByTimeAsync(18_999);
+      expect(sent.map((entry) => entry.path)).toEqual([
+        "/api/auth/refresh",
+        "/api/auth/refresh",
+      ]);
+      expect(sent[1].at - started).toBe(20_000);
+      expect(sent[0].signal?.aborted).toBe(true);
+      expect(sent[1].signal?.aborted).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(sent[1].signal?.aborted).toBe(true);
+      expect(sent.map((entry) => entry.path)).toEqual([
+        "/api/auth/refresh",
+        "/api/auth/refresh",
+        "/api/auth/login",
+      ]);
+      expect(sent[2].at - started).toBe(30_000);
+      await expect(signIn).resolves.toBe("sent");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not let a refresh whose fetch ignores its abort wedge the cookie lock (security-12)", async () => {
+    // A fetch that never settles, even when aborted: the caps still end the
+    // flight, and the queued request goes out at 30 s instead of failing at
+    // its 62 s budget behind a lock that is never released.
+    vi.stubGlobal("navigator", undefined);
+    const sent: string[] = [];
+    fetchMock.mockImplementation((input) => {
+      const path = String(input);
+      sent.push(path);
+      return path === "/api/auth/refresh"
+        ? new Promise<Response>(() => {})
+        : Promise.resolve(jsonResponse(200, {}));
+    });
+    setAccessToken(actorToken(1));
+    vi.useFakeTimers();
+    try {
+      void refreshSessionDetailed();
+      await vi.advanceTimersByTimeAsync(0);
+      const logout = apiFetch("/api/auth/logout", { method: "POST" }).then(
+        () => "sent",
+        (error: unknown) => error,
+      );
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(sent).toEqual(["/api/auth/refresh", "/api/auth/refresh"]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(sent).toEqual(["/api/auth/refresh", "/api/auth/refresh", "/api/auth/logout"]);
+      await expect(logout).resolves.toBe("sent");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("propagates a lock failure raised after the grant instead of calling it unavailable", async () => {
     // Once the critical section has been entered, a failure is no longer the
     // bounded "try again shortly" condition. Collapsing it into "unavailable"

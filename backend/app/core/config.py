@@ -971,9 +971,14 @@ class Settings(BaseSettings):
     # after old consumed-token rows are compacted.
     refresh_max_families_per_user: int = Field(default=10, ge=1, le=50)
     refresh_max_sessions_per_family: int = Field(default=1024, ge=2, le=4096)
-    # Only simultaneous browser-tab replays get an idempotent successor.
-    # Anything later remains a refresh-token theft signal.
-    refresh_reuse_grace_seconds: int = Field(default=3, ge=0, le=30)
+    # security-12: a consumed refresh cookie presented again within this many
+    # seconds of its rotation, while its successor is still unused, gets that
+    # same successor back (simultaneous browser tabs, and a browser whose
+    # refresh answer was lost on a slow rural link: the web app re-presents
+    # it at most about 22 s after the rotation, under its cookie lock).
+    # Anything later, or once the successor was used, remains a
+    # refresh-token theft signal that revokes the whole family.
+    refresh_reuse_grace_seconds: int = Field(default=30, ge=0, le=30)
     refresh_cookie_name: str = DEVELOPMENT_REFRESH_COOKIE_NAME
 
     # Argon2id parameters (protected: only changeable via env, never at runtime).

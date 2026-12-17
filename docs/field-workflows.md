@@ -661,7 +661,13 @@ than 72 hours require review and are never silently expired. PIN model:
   until it gets one or someone signs in. A PIN session also idles out after one shift:
   12 hours after the last refresh (`GOATFARM_WORKER_PIN_REFRESH_TTL_SECONDS`), so a
   tablet that never comes back online cannot keep it longer, and a worker idle that long
-  enters the PIN again.
+  enters the PIN again. If End shift is tapped while the tablet is still renewing the
+  sign-in on a weak signal (security-12), the sign-out goes to the server as soon as that
+  renewal ends: about 20 seconds at most, 30 if the renewal had to be sent again. The
+  back-online message appears only if the server cannot be reached then. The next
+  worker's PIN sign-in waits for that sign-out and, on a dead connection, for one more try
+  of it: up to about half a minute after the PIN is entered. Another open tab of the same
+  browser can show the back-online message until the sign-out reaches the server.
 - End shift never depends on reading the tablet's saved duties (security-10). It reads
   them only to say how many are still unsent. If the tablet cannot read them (site data
   blocked, a damaged store, an older build's queue that cannot be imported), or the read

@@ -34,7 +34,7 @@ import app.deps as deps
 from app.core.config import Settings, get_settings
 from app.db import get_engine, get_sessionmaker
 from app.deps import deactivate_deleted_user_memberships, purge_expired_refresh_sessions
-from app.models import FarmMembership, RefreshSession, User
+from app.models import FarmMembership, RefreshSession, SecurityEvent, User
 from app.permissions import ALL_PERMISSIONS, ROLE_PRESETS, preset_codes
 from app.ratelimit import auth_limiter
 from app.security import (
@@ -1708,6 +1708,135 @@ async def test_refresh_grace_tolerates_small_backward_wall_clock_step(
     replay = await client.post("/api/auth/refresh")
     assert replay.status_code == 200, replay.text
     assert replay.cookies.get(COOKIE) == successor
+
+
+def _shipped_refresh_reuse_grace_seconds() -> int:
+    """The shipped default, whatever a developer's backend/.env pins."""
+    default = Settings.model_fields["refresh_reuse_grace_seconds"].default
+    assert isinstance(default, int)
+    return default
+
+
+async def _age_consumption(jti: str, seconds: int) -> None:
+    async with get_sessionmaker()() as db:
+        await db.execute(
+            update(RefreshSession)
+            .where(RefreshSession.jti == jti)
+            .values(consumed_at=datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=seconds))
+        )
+        await db.commit()
+
+
+async def _family_revoked_events() -> int:
+    async with get_sessionmaker()() as db:
+        return int(
+            await db.scalar(
+                select(func.count())
+                .select_from(SecurityEvent)
+                .where(SecurityEvent.event == "auth.refresh.family_revoked")
+            )
+            or 0
+        )
+
+
+async def test_refresh_replay_20_seconds_after_rotation_gets_the_unused_successor(
+    client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """security-12 (fe-session-transport-2): the server rotated the cookie but
+    its answer was lost on a slow link, so the browser still holds the
+    consumed cookie and presents it again about 20 s later. Inside the
+    shipped grace that is answered with the very successor the rotation
+    minted (same signed cookie, same jti): no family revocation and no
+    stolen-session alarm."""
+    grace = _shipped_refresh_reuse_grace_seconds()
+    assert grace == 30
+    monkeypatch.setattr(get_settings(), "refresh_reuse_grace_seconds", grace)
+    registered = await client.post(
+        "/api/auth/register", json={"email": "slow-link@farm.in", "password": OWNER_PW}
+    )
+    assert registered.status_code == 201, registered.text
+    user_id = registered.json()["user"]["id"]
+    predecessor = json_string(client.cookies.get(COOKIE))
+    predecessor_claims = decode_refresh_claims(predecessor)
+    assert predecessor_claims is not None
+
+    assert (await client.post("/api/auth/refresh")).status_code == 200
+    successor = json_string(client.cookies.get(COOKIE))
+    successor_claims = decode_refresh_claims(successor)
+    assert successor_claims is not None and successor != predecessor
+
+    await _age_consumption(predecessor_claims.jti, 20)
+    set_refresh_cookie(client, predecessor)
+    replay = await client.post("/api/auth/refresh")
+    assert replay.status_code == 200, replay.text
+    replayed = json_string(replay.cookies.get(COOKIE))
+    assert replayed == successor
+    replayed_claims = decode_refresh_claims(replayed)
+    assert replayed_claims is not None and replayed_claims.jti == successor_claims.jti
+    assert replay.json()["user"]["id"] == user_id
+
+    assert await _family_revoked_events() == 0
+    async with get_sessionmaker()() as db:
+        rows = list(
+            (
+                await db.execute(select(RefreshSession).where(RefreshSession.user_id == user_id))
+            ).scalars()
+        )
+    assert len(rows) == 2
+    assert all(row.revoked_at is None for row in rows)
+    # The successor goes on rotating normally.
+    assert (await client.post("/api/auth/refresh")).status_code == 200
+
+
+async def test_refresh_replay_inside_the_grace_after_the_successor_was_used_revokes_the_family(
+    client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """security-12 keeps immediate theft detection once the successor has been
+    used: the wider grace only ever hands back an UNUSED successor."""
+    grace = _shipped_refresh_reuse_grace_seconds()
+    monkeypatch.setattr(get_settings(), "refresh_reuse_grace_seconds", grace)
+    await register(client, "successor-used@farm.in")
+    predecessor = json_string(client.cookies.get(COOKIE))
+    predecessor_claims = decode_refresh_claims(predecessor)
+    assert predecessor_claims is not None
+    assert (await client.post("/api/auth/refresh")).status_code == 200
+    # The legitimate browser used the successor (it rotated again).
+    assert (await client.post("/api/auth/refresh")).status_code == 200
+    latest = json_string(client.cookies.get(COOKIE))
+
+    await _age_consumption(predecessor_claims.jti, 20)
+    set_refresh_cookie(client, predecessor)
+    replay = await client.post("/api/auth/refresh")
+    assert replay.status_code == 401, replay.text
+    assert await _family_revoked_events() == 1
+    set_refresh_cookie(client, latest)
+    assert (await client.post("/api/auth/refresh")).status_code == 401
+
+
+async def test_refresh_replay_past_the_shipped_grace_revokes_the_family(
+    client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One second past the shipped grace, the consumed cookie is a theft
+    signal again, even with its successor unused."""
+    grace = _shipped_refresh_reuse_grace_seconds()
+    monkeypatch.setattr(get_settings(), "refresh_reuse_grace_seconds", grace)
+    await register(client, "past-grace@farm.in")
+    predecessor = json_string(client.cookies.get(COOKIE))
+    predecessor_claims = decode_refresh_claims(predecessor)
+    assert predecessor_claims is not None
+    assert (await client.post("/api/auth/refresh")).status_code == 200
+    successor = json_string(client.cookies.get(COOKIE))
+
+    await _age_consumption(predecessor_claims.jti, grace + 1)
+    set_refresh_cookie(client, predecessor)
+    replay = await client.post("/api/auth/refresh")
+    assert replay.status_code == 401, replay.text
+    assert await _family_revoked_events() == 1
+    set_refresh_cookie(client, successor)
+    assert (await client.post("/api/auth/refresh")).status_code == 401
 
 
 async def test_refresh_with_unknown_jti_is_401(client: httpx.AsyncClient) -> None:

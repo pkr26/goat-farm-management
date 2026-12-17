@@ -494,8 +494,12 @@ describe("apiFetch refresh-retry edge cases", () => {
     }
   });
 
-  it("aborts a refresh request that exceeds its network timeout", async () => {
-    fetchMock.mockImplementationOnce(
+  it("answers the caller at 10 s but aborts a silent refresh request only at its 20 s hard cap, then re-presents it once", async () => {
+    // security-12: the request may already have rotated the cookie on the
+    // server, so the caller's 10 s deadline no longer abandons it (its late
+    // Set-Cookie would be dropped). Every refresh request hangs here until
+    // it is aborted.
+    fetchMock.mockImplementation(
       (_input, init) =>
         new Promise<Response>((_resolve, reject) => {
           const signal = init?.signal as AbortSignal;
@@ -516,7 +520,18 @@ describe("apiFetch refresh-retry edge cases", () => {
       await vi.advanceTimersByTimeAsync(10_000);
 
       await expect(pending).resolves.toBeNull();
+      expect(requestSignal.aborted).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(10_000);
       expect(requestSignal.aborted).toBe(true);
+      // Never answered: the same cookie goes out once more, at once.
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      const representSignal = fetchMock.mock.calls[1][1]?.signal as AbortSignal;
+      expect(representSignal.aborted).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(representSignal.aborted).toBe(true);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
       await vi.runOnlyPendingTimersAsync();
     } finally {
       vi.useRealTimers();

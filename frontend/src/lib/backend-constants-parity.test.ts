@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
+import { REFRESH_TIMING_MS } from "./api-client";
 import { MAX_PAGE_OFFSET } from "./use-url-state";
 import { farmVocabulary } from "./farm-vocabulary";
 import {
@@ -92,5 +93,37 @@ describe("frontend mirrors of backend constants", () => {
     expect(RECHECK_LATEST_GESTATION_DAY).toBe(
       backendConstant("services/breeding.py", "RECHECK_LATEST_GESTATION_DAY"),
     );
+  });
+
+  it("a refresh's flight under the cookie lock fits the server's default replay grace (security-12)", () => {
+    const config = readFileSync(
+      join(process.cwd(), "..", "backend", "app", "core", "config.py"),
+      "utf8",
+    );
+    const match = config.match(
+      /^\s*refresh_reuse_grace_seconds:\s*int\s*=\s*Field\(default=(\d+)/m,
+    );
+    if (!match) {
+      throw new Error(
+        "refresh_reuse_grace_seconds not found in backend core/config.py — update this test's anchor",
+      );
+    }
+    const graceMs = Number(match[1]) * 1000;
+    // The re-present goes out by the request's hard cap after the first
+    // request was sent, which is no earlier than the server's rotation, so
+    // it reaches the server inside the grace.
+    expect(REFRESH_TIMING_MS.requestHardCap).toBeLessThan(graceMs);
+    // The whole flight lets the lock go no later than requestHardCap +
+    // representHardCap after its first send, which is within the grace
+    // counted from the server's rotation. This is a ceiling, not a margin:
+    // only the in-lock re-present is sure to reach the server inside the
+    // grace; a cookie presented after the flight (both answers lost) can
+    // arrive past it and end the session, as before security-12 (accepted by
+    // the plan).
+    expect(
+      REFRESH_TIMING_MS.requestHardCap + REFRESH_TIMING_MS.representHardCap,
+    ).toBeLessThanOrEqual(graceMs);
+    // The caller's deadline comes first: it never waits on the network cap.
+    expect(REFRESH_TIMING_MS.callerDeadline).toBeLessThan(REFRESH_TIMING_MS.requestHardCap);
   });
 });
