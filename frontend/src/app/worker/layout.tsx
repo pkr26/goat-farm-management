@@ -30,7 +30,12 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useAuth } from "@/lib/auth-context";
-import { currentRequestScope, type RequestScope } from "@/lib/api-client";
+import {
+  authSessionEpochValue,
+  currentRequestScope,
+  farmScopeEpochValue,
+  type RequestScope,
+} from "@/lib/api-client";
 import { LANGUAGE_STORAGE_KEY, loadLanguageCatalog, useLanguage, useT, type MessageKey } from "@/lib/i18n";
 import { safeStorage } from "@/lib/safe-storage";
 import { formatDate, formatFarmDateTime } from "@/lib/format";
@@ -126,6 +131,20 @@ const TASK_BOARD_QUERY_KEY = ["/api/tasks"] as const;
  * question then opens with the 'could not check' copy. */
 const END_SHIFT_COUNT_WAIT_MS = 5_000;
 
+/** The session and the farm an End shift question belongs to: their epochs
+ * alone, so the question also works with no farm selected (security-11: the
+ * farm list did not load after the sign-in or a reload). It closes as soon
+ * as either changes under it. */
+type ShiftEpochs = Pick<RequestScope, "sessionEpoch" | "farmEpoch">;
+
+function liveShiftEpochs(): ShiftEpochs {
+  return { sessionEpoch: authSessionEpochValue(), farmEpoch: farmScopeEpochValue() };
+}
+
+function sameShift(left: ShiftEpochs, right: ShiftEpochs): boolean {
+  return left.sessionEpoch === right.sessionEpoch && left.farmEpoch === right.farmEpoch;
+}
+
 /** An End shift whose sign-out the server has not answered yet
  * (security-07). The server render never shows it. */
 function usePendingSignOutNotice(): boolean {
@@ -165,7 +184,7 @@ export function WorkerShell({ children }: { children: ReactNode }) {
    * tablet could not read them (security-10): signing out deletes nothing,
    * so a failed read still offers to end the shift, with copy that says the
    * saved duties were not checked. */
-  const [endShiftConfirmation, setEndShiftConfirmation] = useState<{ count: number | null; scope: RequestScope } | null>(null);
+  const [endShiftConfirmation, setEndShiftConfirmation] = useState<{ count: number | null; scope: ShiftEpochs } | null>(null);
   const [acceptedCleanupConfirmation, setAcceptedCleanupConfirmation] = useState<{ ids: string[]; scope: RequestScope } | null>(null);
   const [reviewDismissal, setReviewDismissal] = useState<{ record: WorkerOperation; scope: RequestScope } | null>(null);
   const receiptActionFlight = useRef(false);
@@ -174,7 +193,6 @@ export function WorkerShell({ children }: { children: ReactNode }) {
   // Native activations can share one React commit. Fence durable receipt
   // actions synchronously while state provides the disabled feedback.
   const draftApprovalFlight = useRef(new Set<string>());
-  const liveScope = currentRequestScope();
   const ownsScope = (scope: RequestScope) => {
     const current = currentRequestScope();
     return current?.actorScope === scope.actorScope && current.farmScope === scope.farmScope &&
@@ -186,8 +204,7 @@ export function WorkerShell({ children }: { children: ReactNode }) {
     ? reviewDismissal : null;
   // The dialog shows only while its session and farm are still the live ones.
   const endShiftDialog = endShiftConfirmation !== null &&
-    liveScope?.sessionEpoch === endShiftConfirmation.scope.sessionEpoch &&
-    liveScope.farmEpoch === endShiftConfirmation.scope.farmEpoch
+    sameShift(liveShiftEpochs(), endShiftConfirmation.scope)
       ? endShiftConfirmation : null;
 
   // Telugu-first: field workers are the primary audience of this surface; a
@@ -371,7 +388,14 @@ export function WorkerShell({ children }: { children: ReactNode }) {
    * the same durable endShift. */
   async function requestEndShift() {
     const scope = currentRequestScope();
-    if (scope === null) return;
+    if (scope === null) {
+      // security-11: signed in, but the farm list did not load, so no farm
+      // is selected and the saved duties cannot be counted. Ending the shift
+      // deletes none of them: ask with the 'could not check' words, as for
+      // an outbox the tablet cannot read.
+      setEndShiftConfirmation({ count: null, scope: liveShiftEpochs() });
+      return;
+    }
     const counted = (async (): Promise<number | "failed"> => {
       try {
         const records = await readWorkerOutbox(scope);
@@ -805,9 +829,8 @@ export function WorkerShell({ children }: { children: ReactNode }) {
               variant="destructive"
               className="h-11"
               onClick={() => {
-                const scope = currentRequestScope();
-                if (scope?.sessionEpoch === endShiftConfirmation?.scope.sessionEpoch &&
-                  scope?.farmEpoch === endShiftConfirmation?.scope.farmEpoch) void endShift();
+                if (endShiftConfirmation !== null &&
+                  sameShift(liveShiftEpochs(), endShiftConfirmation.scope)) void endShift();
                 setEndShiftConfirmation(null);
               }}
               data-testid="end-shift-confirm"

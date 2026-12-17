@@ -671,6 +671,17 @@ than 72 hours require review and are never silently expired. PIN model:
   the worker signed in. After a failed read (not a slow one) the red line above the
   board says the tablet could not read its saved duties and cannot send them right now,
   never "Too many saved duties".
+- A farm that does not load right after a PIN sign-in or a reload (no signal, the server
+  restarting) no longer signs the worker out (security-11). The board says "The farm did
+  not load" with Retry: the worker stays signed in, and the offline duty list and the
+  unsent duties stay on the tablet. Retry opens the tablet's farm once the list loads. End
+  shift still signs the worker out; with no farm open the tablet cannot count the saved
+  duties, so it asks "End shift?" with the "could not check" words. A reload of the PIN
+  door under a live session shows the same message with Retry and End shift. A manager
+  setting the tablet up sees "Couldn't load your farms" with Retry at the farm choice
+  (Cancel still ends the setup sign-in). If the farms cannot load when the manager link
+  moves the tablet, it says the tablet could not be taken off its farm (check the signal),
+  never that the manager is not allowed, and the tablet stays on its farm.
 - A duty that closes only through its record form (a vaccination, deworming, pregnancy
   scan or kidding; `requires_form` on every duty the API returns, duties-05) has no
   "Done" and no "Skip" on the tablet: `POST /api/tasks/{id}/complete` refuses a bare

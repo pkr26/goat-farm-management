@@ -72,6 +72,22 @@ End shift reaches this sign-out even when the tablet cannot read its saved dutie
 that read has not answered within five seconds (security-10): it asks once, and
 confirming signs the worker out; see [Field workflows](field-workflows.md#worker-tablet-app).
 
+After a sign-in or a reload the SPA reads the account's farms (`GET /api/auth/farms`, two
+tries 750 ms apart). A read that fails for a reason a retry can fix (no connection, a
+timeout, a 5xx during a restart or a rolling deploy, 408, or a 429 from the edge's shared
+`/api/auth` limit, a captive portal's page where the list was due) keeps the session
+(security-11): the person stays signed in with no farm selected, and the farm picker, the
+tablet's board and its PIN door say the farms could not load, with Retry and Sign out (End
+shift on the tablet). Nothing is revoked, so a recovery code the server spent on that TOTP
+sign-in is not wasted, and nothing shared is touched: the selected farm
+(`goatfarm.farmId`, whose removal every other tab reads as a sign-out), the retry keys of
+ambiguous money and stock saves, the worker's offline shift and the outbox backoff all
+stay, and Retry returns to the farm that was selected. Any other answer is the server's
+refusal: an interactive sign-in revokes the session it just minted and reports the
+failure, as before; a reload, which revoked nothing, forgets the session in that tab
+only; and a session the server rejects (a 401 whose refresh is refused) is still ended in
+every tab.
+
 Shared farm tablets carry a device credential of their own (security-02), separate from
 any session. "Set up this tablet" enrols the tablet with `POST /api/team/tablets` (the
 farm owner or a `team.manage` holder; a tablet PIN session gets 403), which sets a random

@@ -26,6 +26,7 @@ import { ErrorState } from "@/components/error-state";
 import { PageHeader } from "@/components/page-header";
 import { SentBackBadge, SentBackNote } from "@/components/sent-back-note";
 import { StatusBadge } from "@/components/status-badge";
+import { WorkerFarmsUnavailable } from "@/components/worker-farms-unavailable";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { apiFetch, ApiError, currentRequestScope } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
@@ -676,14 +677,26 @@ export default function WorkerBoardPage() {
   const t = useT();
   const perms = usePermissions();
   const router = useRouter();
-  const { user, farmId, loading } = useAuth();
+  const { user, farmId, farmsError, loading } = useAuth();
+  // security-11: signed in, but the farm list did not load (no signal, the
+  // server restarting). The session stays: say so here, with Retry, and let
+  // the shell's End shift hand the tablet over. Not the PIN pad.
+  const farmsUnavailable = user !== null && farmId === null && farmsError === "unavailable";
 
   // Gate: a signed-in session without a farm belongs on the tablet login
   // (effect, never render-phase navigation).
   useEffect(() => {
-    if (loading) return;
+    if (loading || farmsUnavailable) return;
     if (user === null || farmId === null) router.replace("/worker/login");
-  }, [loading, user, farmId, router]);
+  }, [loading, user, farmId, farmsUnavailable, router]);
+  if (!loading && farmsUnavailable) {
+    return (
+      <div className="space-y-6">
+        <PageHeader title={t("worker.title")} />
+        <WorkerFarmsUnavailable />
+      </div>
+    );
+  }
   if (!loading && (user === null || farmId === null)) return null;
   if (user?.must_change_password) {
     // The header exposes password rotation even for task-only workers.

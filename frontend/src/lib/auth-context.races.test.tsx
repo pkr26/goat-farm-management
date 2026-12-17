@@ -609,6 +609,8 @@ describe("AuthProvider stale async completions", () => {
   });
 
   it("tears down the currently owned session when establishment fails", async () => {
+    // security-11: the server's refusal (403). A transport failure keeps the
+    // session with the farms unavailable (auth-context.security-11).
     let actions:
       | {
           signIn: ReturnType<typeof useAuth>["signIn"];
@@ -618,7 +620,9 @@ describe("AuthProvider stale async completions", () => {
       | undefined;
     let logoutCalls = 0;
     server.use(
-      http.get("/api/auth/farms", () => HttpResponse.error()),
+      http.get("/api/auth/farms", () =>
+        HttpResponse.json({ detail: "Forbidden" }, { status: 403 }),
+      ),
       http.post("/api/auth/logout", () => {
         logoutCalls += 1;
         return new HttpResponse(null, { status: 204 });

@@ -171,9 +171,12 @@ describe("manager setup inside the real worker shell", () => {
   });
 
   it.each(["password", "mfa"] as const)("revokes a failed temporary-manager %s establishment without sending the browser's refresh cookie", async (mode) => {
+    // security-11: the server refuses the farm list (403). A list that merely
+    // fails (503) keeps the setup session and offers Retry instead
+    // (farms-unavailable.security-11.test.tsx).
     const cookieLogouts = vi.fn();
     server.use(
-      http.get("/api/auth/farms", () => HttpResponse.json({ detail: "Farm discovery unavailable" }, { status: 503 })),
+      http.get("/api/auth/farms", () => HttpResponse.json({ detail: "Forbidden" }, { status: 403 })),
       http.post("/api/auth/logout", ({ request }) => {
         cookieLogouts(request.credentials);
         return new HttpResponse(null, { status: 204 });
@@ -189,9 +192,11 @@ describe("manager setup inside the real worker shell", () => {
   });
 
   it("releases the PIN pad and shows failure when its own staged farm discovery fails", async () => {
+    // security-11: the server refuses the farm list (403). A list that merely
+    // fails (503) keeps Alice signed in and goes on to the board instead.
     pinRequest.mockResolvedValueOnce(ALICE);
     server.use(
-      http.get("/api/auth/farms", () => HttpResponse.json({ detail: "Farm discovery unavailable" }, { status: 503 })),
+      http.get("/api/auth/farms", () => HttpResponse.json({ detail: "Forbidden" }, { status: 403 })),
       http.post("/api/auth/logout", () => new HttpResponse(null, { status: 204 })),
     );
     const user = userEvent.setup();

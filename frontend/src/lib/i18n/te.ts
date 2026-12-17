@@ -1823,6 +1823,9 @@ const te: Partial<Record<MessageKey, string>> = {
     "ఈ టాబ్లెట్ ఫారం యజమాని లేదా బృందాన్ని చూసుకునే మేనేజర్ మాత్రమే దీన్ని మార్చగలరు. టాబ్లెట్ అదే ఫారంలో ఉంటుంది.",
   "worker.manageTablet.failed":
     "టాబ్లెట్‌ను ఈ ఫారం నుంచి తీయలేకపోయాం — సిగ్నల్ చూసి మళ్లీ ప్రయత్నించండి. టాబ్లెట్ అదే ఫారంలో ఉంటుంది.",
+  "worker.farmUnavailable.title": "ఫారం లోడ్ కాలేదు",
+  "worker.farmUnavailable.description":
+    "మీరు ఇంకా సైన్ ఇన్ అయ్యే ఉన్నారు. సిగ్నల్ చూసి మళ్ళీ ప్రయత్నించు నొక్కండి. టాబ్లెట్ వేరేవాళ్లకు కావాలంటే షిఫ్ట్ ముగించు నొక్కండి.",
   "worker.needFarm.title": "ఈ టాబ్లెట్‌లో ఫారం లేదు",
   "worker.needFarm.description": "ఈ టాబ్లెట్ ఫారంను మేనేజర్ ఒకసారి సెట్ చేయాలి.",
   "worker.setup.title": "ఈ టాబ్లెట్‌ను సెటప్ చేయండి",
@@ -1843,6 +1846,9 @@ const te: Partial<Record<MessageKey, string>> = {
   "farmSelect.title": "మీ ఫారమ్‌లు",
   "farmSelect.subtitle": "కొనసాగించడానికి ఒక ఫారం ఎంచుకోండి, లేదా క్రింద కొత్తది సృష్టించండి.",
   "farmSelect.empty": "ఇంకా ఫారమ్‌లు లేవు — క్రింద మొదటిది సృష్టించండి.",
+  "farmSelect.loadFailed.title": "మీ ఫారమ్‌లు లోడ్ కాలేదు",
+  "farmSelect.loadFailed.description":
+    "మీరు ఇంకా సైన్ ఇన్ అయ్యే ఉన్నారు. మీకు ఫారమ్‌లు లేవని కాదు: కనెక్షన్ సరిచూసి మళ్ళీ ప్రయత్నించు నొక్కండి.",
   "farmSelect.createTitle": "ఫారం సృష్టించండి",
   "farmSelect.createDescription": "కొత్త మేకల ఫారం ఏర్పాటు చేయండి. మీరే యజమాని; కార్మికులను ఆహ్వానించవచ్చు.",
   "farmSelect.nameLabel": "ఫారం పేరు",

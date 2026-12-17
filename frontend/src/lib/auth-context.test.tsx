@@ -46,6 +46,7 @@ function Probe() {
         {auth.farmId === null ? "none" : String(auth.farmId)}
       </span>
       <span data-testid="farms">{auth.farms.map((f) => f.id).join(",")}</span>
+      <span data-testid="farmsError">{auth.farmsError ?? "none"}</span>
       <button onClick={() => auth.selectFarm(2)}>select-2</button>
       <button
         onClick={() =>
@@ -310,7 +311,9 @@ describe("AuthProvider actions", () => {
     expect(farmsAuthorization).toBe("Bearer signin-token");
   });
 
-  it("rolls back the staged token and user when farm discovery fails", async () => {
+  it("rolls back the staged token and user when the server refuses farm discovery", async () => {
+    // security-11: an authoritative refusal (403). A transient failure keeps
+    // the session instead; see the next tests and auth-context.security-11.
     rejectRefresh();
     const logouts = countLogouts();
     let farmCalls = 0;
@@ -318,7 +321,7 @@ describe("AuthProvider actions", () => {
     server.use(
       http.get("/api/auth/farms", () => {
         farmCalls += 1;
-        return HttpResponse.json({ detail: "farms unavailable" }, { status: 503 });
+        return HttpResponse.json({ detail: "Forbidden" }, { status: 403 });
       }),
       http.get("/api/animals", ({ request }) => {
         laterAuthorization = request.headers.get("Authorization");
@@ -339,14 +342,15 @@ describe("AuthProvider actions", () => {
     expect(laterAuthorization).toBeNull();
   });
 
-  it("signIn revokes the session it just minted when farm discovery fails", async () => {
+  it("signIn revokes the session it just minted when the server refuses farm discovery", async () => {
     // The user is watching an error message here, so the half-established
-    // login must not survive as a reloadable server session.
+    // login must not survive as a reloadable server session. security-11:
+    // only an authoritative refusal (403) does this.
     rejectRefresh();
     const logouts = countLogouts();
     server.use(
       http.get("/api/auth/farms", () =>
-        HttpResponse.json({ detail: "farms unavailable" }, { status: 503 }),
+        HttpResponse.json({ detail: "Forbidden" }, { status: 403 }),
       ),
     );
 
@@ -357,6 +361,37 @@ describe("AuthProvider actions", () => {
 
     await waitFor(() => expect(logouts()).toBe(1));
     expect(screen.getByTestId("user")).toHaveTextContent("none");
+    expect(screen.getByTestId("farmsError")).toHaveTextContent("none");
+  });
+
+  it("signIn keeps the session it just minted when farm discovery fails transiently", async () => {
+    // security-11 (fe-auth-pages-shell-1): two 503s from the farm list say
+    // nothing about the session. A TOTP sign-in has already spent its
+    // recovery code on the server, so revoking would waste it: the session
+    // stays, signed in with the farms unavailable, and nothing is revoked.
+    rejectRefresh();
+    const logouts = countLogouts();
+    let farmCalls = 0;
+    server.use(
+      http.get("/api/auth/farms", () => {
+        farmCalls += 1;
+        return HttpResponse.json({ detail: "farms unavailable" }, { status: 503 });
+      }),
+    );
+
+    const user = userEvent.setup();
+    renderWithProviders(<Probe />);
+    await expectLoaded();
+    await user.click(screen.getByRole("button", { name: "sign-in" }));
+
+    await waitFor(
+      () => expect(screen.getByTestId("farmsError")).toHaveTextContent("unavailable"),
+      { timeout: 5000 },
+    );
+    expect(farmCalls).toBe(2);
+    expect(screen.getByTestId("user")).toHaveTextContent("worker@goatfarm.test");
+    expect(screen.getByTestId("farmId")).toHaveTextContent("none");
+    expect(logouts()).toBe(0);
   });
 
   it("signOut posts to /api/auth/logout, clears state and navigates to /login", async () => {
@@ -817,7 +852,9 @@ describe("AuthProvider — silent bootstrap must not destroy a valid session", (
     // /api/auth/refresh succeeded and rotated the cookie; a transient 500 on
     // the following read used to POST /api/auth/logout, which revokes the
     // whole refresh family server-side — forcing a password re-entry where a
-    // plain reload would have recovered.
+    // plain reload would have recovered. security-11: the session now stays
+    // signed in with the farms unavailable (Retry on the pages), instead of
+    // being torn down and sent to /login.
     const logouts = countLogouts();
     server.use(
       http.get("/api/auth/farms", () =>
@@ -827,10 +864,16 @@ describe("AuthProvider — silent bootstrap must not destroy a valid session", (
 
     renderWithProviders(<Probe />);
 
-    await expectLoaded();
-    expect(screen.getByTestId("user")).toHaveTextContent("none");
+    await waitFor(
+      () => expect(screen.getByTestId("loading")).toHaveTextContent("false"),
+      { timeout: 5000 },
+    );
+    expect(screen.getByTestId("user")).toHaveTextContent(TEST_USER.email);
+    expect(screen.getByTestId("farmsError")).toHaveTextContent("unavailable");
+    expect(screen.getByTestId("farmId")).toHaveTextContent("none");
     expect(logouts()).toBe(0);
-    await waitFor(() => expect(replaceMock).toHaveBeenCalledWith("/login"));
+    await settle(50);
+    expect(replaceMock).not.toHaveBeenCalledWith("/login");
   });
 
   it("establishes the session with site storage blocked, without revoking it", async () => {

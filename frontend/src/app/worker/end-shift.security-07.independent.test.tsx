@@ -71,8 +71,10 @@ interface FakeAuthServer {
   workerLoginBody: ((family: string, token: string) => Response) | null;
   /** Round 2: the manager's account has an authenticator (TOTP). */
   managerTotp: boolean;
-  /** Round 2: how GET /api/auth/farms answers, and an optional hold. */
-  farms: "ok" | "503";
+  /** Round 2: how GET /api/auth/farms answers, and an optional hold.
+   * security-11: "403" is the server refusing the list; a "503" keeps the
+   * session (signed in, farms unavailable). */
+  farms: "ok" | "503" | "403";
   farmsGate: Promise<void> | null;
 }
 
@@ -203,6 +205,10 @@ function installFakeAuthServer(): void {
       if (api.farms === "503") {
         api.log.push("farms:503");
         return HttpResponse.json({ detail: "Unavailable" }, { status: 503 });
+      }
+      if (api.farms === "403") {
+        api.log.push("farms:403");
+        return HttpResponse.json({ detail: "Forbidden" }, { status: 403 });
       }
       return HttpResponse.json(FARMS);
     }),
@@ -636,10 +642,12 @@ describe("End shift with no signal: verification round 2 (security-07)", () => {
   it("a PIN sign-in that failed after its cookie landed is never restored silently: the relaunch revokes that cookie instead of refreshing it", async () => {
     localStorage.setItem(TABLET_FARM, "3");
     earlierOfflineEndShift();
-    // A flapping server: revocations and the farm list both fail, while the
-    // PIN sign-in itself goes through and sets Sita's cookie.
+    // A flapping server: revocations fail and the farm list is refused, while
+    // the PIN sign-in itself goes through and sets Sita's cookie. security-11:
+    // a farm list that merely fails (503) keeps the session instead, so the
+    // sign-in only fails, and is revoked, on the server's refusal (403).
     api.logout = "503";
-    api.farms = "503";
+    api.farms = "403";
     const view = launch(<WorkerLoginPage />, "/worker/login");
     await view.waitForAuthIdle();
     await waitFor(() => expect(api.log).toContain("logout:cookie-only:503"));

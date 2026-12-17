@@ -11,6 +11,7 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 
 import type { FarmCreateIn } from "@/api/generated/models";
+import { ErrorState } from "@/components/error-state";
 import { InlineLoading } from "@/components/skeletons";
 import { LanguageToggle } from "@/components/language-toggle";
 import { Logo } from "@/components/logo";
@@ -70,13 +71,18 @@ type FarmValues = z.infer<ReturnType<typeof makeFarmSchema>>;
 function FarmSelectPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { user, farms, farmId, loading, selectFarm, refreshFarms, signOut } = useAuth();
+  const { user, farms, farmId, farmsError, loading, selectFarm, refreshFarms, signOut } = useAuth();
   const t = useT();
   const queryClient = useQueryClient();
   const [serverError, setServerError] = useState<string | null>(null);
   const [selectingFarmId, setSelectingFarmId] = useState<number | null>(null);
   const mounted = useRef(true);
   const farmTransition = useSingleFlight();
+  // security-11: signed in, but the farm list could not be read. An empty
+  // list here is NOT "no farms yet": offering to create one would invite a
+  // second copy of a farm the owner already has.
+  const farmsUnavailable = farmsError === "unavailable" && farms.length === 0;
+  const farmsRetry = useSingleFlight();
   const {
     register,
     handleSubmit,
@@ -135,6 +141,18 @@ function FarmSelectPageContent() {
 
   async function pick(farm: FarmEntry) {
     await farmTransition.run(() => openFarm(farm));
+  }
+
+  /** security-11: read the farm list again. Success clears the error and
+   * restores the farm this browser had chosen; a failure keeps the panel. */
+  async function retryFarms() {
+    await farmsRetry.run(async () => {
+      try {
+        await refreshFarms();
+      } catch {
+        // Still unavailable: the panel stays, with Retry for the next try.
+      }
+    });
   }
 
   async function onSubmit(values: FarmValues) {
@@ -214,13 +232,41 @@ function FarmSelectPageContent() {
             <h1 className="font-heading text-2xl font-semibold tracking-tight">
               {t("farmSelect.title")}
             </h1>
-            <p className="text-sm text-muted-foreground">
-              {t("farmSelect.subtitle")}
-            </p>
+            {!farmsUnavailable && (
+              <p className="text-sm text-muted-foreground">
+                {t("farmSelect.subtitle")}
+              </p>
+            )}
           </div>
         </div>
 
-        {farms.length === 0 && (
+        {farmsUnavailable && (
+          // security-11: no picker and no create-farm form until the list
+          // loads. Sign out sits beside Retry, not only in the corner: a
+          // shared computer must not stay signed in behind this screen.
+          <div data-testid="farms-unavailable">
+            <ErrorState
+              title={t("farmSelect.loadFailed.title")}
+              description={t("farmSelect.loadFailed.description")}
+              onRetry={() => void retryFarms()}
+              retryDisabled={farmsRetry.pending}
+              retryLabel={farmsRetry.pending ? t("common.loading") : undefined}
+            >
+              <Button
+                type="button"
+                variant="outline"
+                size="lg"
+                className="h-11 px-5"
+                data-testid="farms-unavailable-sign-out"
+                onClick={() => void signOut()}
+              >
+                <LogOut aria-hidden="true" />
+                {t("farmSelect.signOut")}
+              </Button>
+            </ErrorState>
+          </div>
+        )}
+        {!farmsUnavailable && farms.length === 0 && (
           <p className="text-center text-sm text-muted-foreground">
             {t("farmSelect.empty")}
           </p>
@@ -264,7 +310,7 @@ function FarmSelectPageContent() {
           </div>
         )}
 
-        <Card>
+        {!farmsUnavailable && <Card>
           <CardHeader>
             <CardTitle>{t("farmSelect.createTitle")}</CardTitle>
             <CardDescription>{t("farmSelect.multiOwner")}</CardDescription>
@@ -356,7 +402,7 @@ function FarmSelectPageContent() {
               </fieldset>
             </form>
           </CardContent>
-        </Card>
+        </Card>}
       </div>
     </main>
   );

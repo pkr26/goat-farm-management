@@ -1991,6 +1991,11 @@ const en = {
     "Only the owner or a team manager of this tablet's farm can move it. The tablet stays on its farm.",
   "worker.manageTablet.failed":
     "The tablet could not be taken off this farm — check the signal and try again. It stays on its farm.",
+  // security-11: someone is still signed in, but the farm list did not load
+  // after the PIN sign-in or a reload (no signal, the server restarting).
+  "worker.farmUnavailable.title": "The farm did not load",
+  "worker.farmUnavailable.description":
+    "You are still signed in. Check the signal and tap Retry. If someone else needs the tablet, tap End shift.",
   "worker.needFarm.title": "No farm on this tablet",
   "worker.needFarm.description": "A manager must set this tablet's farm once from the farm picker.",
   "worker.setup.title": "Set up this tablet",
@@ -2011,6 +2016,11 @@ const en = {
   "farmSelect.title": "Your farms",
   "farmSelect.subtitle": "Choose a farm to continue, or create a new one below.",
   "farmSelect.empty": "No farms yet — create your first one below.",
+  // security-11: signed in, but the farm list could not be read (no
+  // connection, a server restart, a busy server). Never the empty state above.
+  "farmSelect.loadFailed.title": "Couldn't load your farms",
+  "farmSelect.loadFailed.description":
+    "You are still signed in. This does not mean you have no farms: check the connection and tap Retry.",
   "farmSelect.createTitle": "Create a farm",
   "farmSelect.createDescription": "Set up a new goat farm. You will be the owner and can invite workers.",
   "farmSelect.nameLabel": "Farm name",

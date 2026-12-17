@@ -734,6 +734,15 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "worker.receipts.recordedOffline",
   "worker.receipts.offlineHelp",
   "worker.receipts.dismissDescription",
+  // security-11: signed in, but the farm list could not be read after the
+  // sign-in or a reload: the farm picker's (and the tablet setup's) 'could
+  // not load your farms', and the tablet's 'the farm did not load', each with
+  // Retry. Before te-fu-03's block, whose place at the end of this list its
+  // own test pins.
+  "farmSelect.loadFailed.title",
+  "farmSelect.loadFailed.description",
+  "worker.farmUnavailable.title",
+  "worker.farmUnavailable.description",
   // te-fu-03: the SMS alert class for the kidding watch (a fourth name for
   // it), the range line under every paged list, the purchase review's finance
   // line, and the duty board's verify tab and button, whose word the cleaning
@@ -1102,6 +1111,11 @@ const NEW_DUTIES_11 =
   "duty: Completed or Skipped with the duty's title, the animal, the due date and when it was " +
   "recorded, and a mark on every action recorded on the offline page without sign-in, so a " +
   "worker checks an offline draft before confirming it); no native speaker has read it.";
+
+const NEW_SECURITY_11 =
+  "New in security-11 (a sign-in or a reload whose farm list cannot be read, for want of " +
+  "signal or while the server restarts, keeps the person signed in and offers Retry, instead " +
+  "of signing them out); no native speaker has read it.";
 
 const FEED_REORDER_FU_01 =
   "Shown under a Buy feed duty the app closed by itself, on the Farm Manager's Completed " +
@@ -4159,6 +4173,44 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       "worker never sees on the board; the duty now shows above this sentence as in the panel, " +
       "so it says 'this receipt'. Shown under 'ఈ సమీక్ష రసీదును తీసివేయాలా?' " +
       "(worker.receipts.dismissTitle). No native speaker has read it.",
+  },
+  {
+    key: "farmSelect.loadFailed.title",
+    watch: "లోడ్ కాలేదు",
+    note:
+      `${NEW_SECURITY_11} The farm picker's message, and the tablet setup's farm choice, when ` +
+      "the owner or manager is signed in but the farm list did not load. It must read as 'your " +
+      "farms did not load', never 'you have no farms'. 'లోడ్ కాలేదు' follows the tablet's " +
+      "worker.loadFailed.title ('పనులు లోడ్ కాలేదు').",
+  },
+  {
+    key: "farmSelect.loadFailed.description",
+    watch: "ఫారమ్‌లు లేవని కాదు",
+    note:
+      `${NEW_SECURITY_11} Under that title, above Retry ('మళ్ళీ ప్రయత్నించు', common.retry) and ` +
+      "Sign out ('సైన్ అవుట్'). The owner must take from it 'I am still signed in and my farms " +
+      "are not gone: check the connection and press Retry', so he never creates a second copy of " +
+      "his farm. 'సైన్ ఇన్ అయ్యే ఉన్నారు' (still signed in) is new in the app: check it reads " +
+      "naturally.",
+  },
+  {
+    key: "worker.farmUnavailable.title",
+    watch: "ఫారం లోడ్ కాలేదు",
+    note:
+      `${NEW_SECURITY_11} On the tablet's duty board, and on the PIN door after a reload, when ` +
+      "the worker is still signed in but the farm did not load. The crew must read it as a " +
+      "signal problem, never 'this tablet has no farm' (that is worker.needFarm.title, 'ఈ " +
+      "టాబ్లెట్‌లో ఫారం లేదు').",
+  },
+  {
+    key: "worker.farmUnavailable.description",
+    watch: "షిఫ్ట్ ముగించు",
+    note:
+      `${NEW_SECURITY_11} Under that title, above the large Retry ('మళ్ళీ ప్రయత్నించు'). The ` +
+      "worker must take from it 'I am still signed in: check the signal and press Retry; if " +
+      "someone else needs the tablet, press End shift', in the buttons' own words " +
+      "('షిఫ్ట్ ముగించు', worker.endShift). 'వేరేవాళ్లకు' (for someone else) is colloquial: " +
+      "check it.",
   },
 ];
 

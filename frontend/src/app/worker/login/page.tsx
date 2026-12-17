@@ -18,7 +18,7 @@
  * tablet forgets its farm (UI-046).
  */
 
-import { ClipboardList, Clock, Delete, Fingerprint, Lock, WifiOff } from "lucide-react";
+import { ClipboardList, Clock, Delete, Fingerprint, Lock, LogOut, WifiOff } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "@/lib/toast";
@@ -33,6 +33,7 @@ import { useWorkerRosterApiAuthWorkerRosterGet } from "@/api/generated/endpoints
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { Button } from "@/components/ui/button";
+import { useTabletFarmsRetry, WorkerFarmsUnavailable } from "@/components/worker-farms-unavailable";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -76,7 +77,9 @@ function forgetTabletFarm(): void {
 export default function WorkerLoginPage() {
   const t = useT();
   const router = useRouter();
-  const { signIn, signOut, farmId, farms, selectFarm, getFarms } = useAuth();
+  const { signIn, signOut, user, farmId, farms, farmsError, selectFarm, getFarms, getFarmsError } = useAuth();
+  // security-11: the setup's farm choice reads the farm list again with this.
+  const farmsRetry = useTabletFarmsRetry();
   const [tabletFarmId, setTabletFarmId] = useState<number | null>(null);
   const [offlineShiftAvailable, setOfflineShiftAvailable] = useState(false);
   const [selected, setSelected] = useState<RosterEntry | null>(null);
@@ -554,8 +557,12 @@ export default function WorkerLoginPage() {
     const farm =
       pinnedFarmId === null ? undefined : getFarms().find((entry) => entry.id === pinnedFarmId);
     if (pinnedFarmId === null || farm === undefined) {
-      // Not an owner or member of this tablet's farm: nothing to ask the server.
-      refuseRelease(t("worker.manageTablet.refused"));
+      // Not an owner or member of this tablet's farm: nothing to ask the
+      // server. Unless the farm list did not load at all (security-11): then
+      // the move failed for want of a signal, not of authority.
+      refuseRelease(
+        t(getFarmsError() === "unavailable" ? "worker.manageTablet.failed" : "worker.manageTablet.refused"),
+      );
       return;
     }
     try {
@@ -729,6 +736,21 @@ export default function WorkerLoginPage() {
             <p role="status" aria-live="polite" className="text-muted-foreground">
               {t("common.loading")}
             </p>
+          ) : farms.length === 0 && farmsError === "unavailable" ? (
+            // security-11: the manager is signed in but the farm list did
+            // not load. Not "this account has no farms to pin": Retry reads
+            // it again, and Cancel below still ends the setup sign-in.
+            <div data-testid="worker-setup-farms-unavailable">
+              <ErrorState
+                icon={WifiOff}
+                title={t("farmSelect.loadFailed.title")}
+                description={t("farmSelect.loadFailed.description")}
+                onRetry={() => void farmsRetry.retry()}
+                retryDisabled={farmsRetry.retrying}
+                retryLabel={farmsRetry.retrying ? t("common.loading") : undefined}
+                retrySize="large"
+              />
+            </div>
           ) : farms.length === 0 ? (
             <EmptyState
               icon={ClipboardList}
@@ -778,6 +800,33 @@ export default function WorkerLoginPage() {
             <Fingerprint aria-hidden /> {t("worker.setup.title")}
           </Button>
         </EmptyState>
+      </div>
+    );
+  }
+
+  if (setupStep === null && !busy && user !== null && farmId === null && farmsError === "unavailable") {
+    // security-11: someone is still signed in on this tablet (a reload of
+    // the PIN door), but the farm list did not load. Retry opens the board
+    // once it loads; End shift hands the tablet over, deleting nothing saved.
+    return (
+      <div className="mx-auto max-w-xl space-y-4 p-6">
+        <h1 className="text-2xl font-semibold">{user.name ?? user.email}</h1>
+        <WorkerFarmsUnavailable>
+          <Button
+            type="button"
+            variant="destructive"
+            className="h-14 min-w-40 px-8 text-lg"
+            data-testid="worker-farms-end-shift"
+            onClick={() => {
+              setSelected(null);
+              setPin("");
+              setError(null);
+              void signOut({ redirectTo: "/worker/login" });
+            }}
+          >
+            <LogOut aria-hidden /> {t("worker.endShift")}
+          </Button>
+        </WorkerFarmsUnavailable>
       </div>
     );
   }
