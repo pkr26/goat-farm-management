@@ -127,7 +127,14 @@ import { canVoidHealthEvent, useHealthVoidViewer } from "@/lib/health-void";
 import { useSingleFlight } from "@/lib/use-single-flight";
 import { MAX_PAGE_OFFSET, useUrlState } from "@/lib/use-url-state";
 
-import { taskPrefill } from "./task-prefill";
+import {
+  COMBINED_ET_TT_COMPONENTS,
+  TARGET_AS_ENTERED_PREFIX,
+  combinedDutyComponents,
+  componentSlug,
+  isCombinedProductDuty,
+  taskPrefill,
+} from "./task-prefill";
 
 const EVENT_TYPES = Object.values(HealthEventInType);
 const BUCKETS = Object.values(HealthEventInBucket);
@@ -205,6 +212,28 @@ function EventAnimalLabel({
   // Animal-scoped rows keep #id; reaching this branch with every id null
   // means the event targeted a whole bucket.
   return <span className="text-muted-foreground">{t("health.log.bucketWide")}</span>;
+}
+
+/** health-06: a record's notes for the log, with the server's "Target as
+ *  entered: …" line (the disease target it could not read, kept when the
+ *  record took its duty's canonical target) in the reader's language. */
+function eventNotesText(notes: string, t: TFn): string {
+  return notes
+    .split("\n")
+    .map((line) =>
+      line.startsWith(TARGET_AS_ENTERED_PREFIX)
+        ? t("health.log.targetAsEntered", { text: line.slice(TARGET_AS_ENTERED_PREFIX.length) })
+        : line,
+    )
+    .join("\n");
+}
+
+/** health-06: every vaccine of a combined duty is ticked as given. */
+function everyComponentTicked(
+  components: readonly string[],
+  ticked: readonly string[] | undefined,
+): boolean {
+  return components.every((name) => (ticked ?? []).includes(name));
 }
 
 /** The record's target as plain text (the void dialog names it, hfu-09). */
@@ -285,6 +314,9 @@ function buildEventSchema(t: TFn) {
       .max(MAX_HEALTH_EVENT_NOTES, t("health.validation.notesTooLong", { max: MAX_HEALTH_EVENT_NOTES }))
       .optional(),
     task_id: z.string().optional(),
+    // health-06: the vaccines of a combined ET + Tetanus duty the operator
+    // ticked as given (programme names); sent as schedule_components.
+    schedule_components: z.array(z.string()).optional(),
   })
   .superRefine((v, ctx) => {
     // A blank event date has a defined API meaning: the active farm's today.
@@ -491,6 +523,7 @@ function eventDefaults(): EventValues {
     isolation_started_at: "",
     notes: "",
     task_id: NONE,
+    schedule_components: [],
   };
 }
 
@@ -982,6 +1015,16 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     return Boolean(task && !task.animal_id && !task.purchase_batch_id);
   })();
   const roundPanelShown = herdRoundDutyLinked && Boolean(wTaskId) && wTaskId !== NONE;
+  /** health-06: the linked duty is one combined ET + Tetanus dose (the
+   *  quarantine's day-20 duty, the pre-kidding duties): the form ticks both
+   *  of its vaccines, and closes the duty only when both were given. */
+  const linkedIsCombined = (() => {
+    if (!wTaskId || wTaskId === NONE) return false;
+    const task = linkableHealthTasks.find((t) => String(t.id) === wTaskId);
+    return task !== undefined && isCombinedProductDuty(task);
+  })();
+  const linkedCombinedComponents = linkedIsCombined ? COMBINED_ET_TT_COMPONENTS : null;
+  const wScheduleComponents = useWatch({ control, name: "schedule_components" });
   const roundEditBlocking = roundPanelShown && roundEditPending;
   const wType = useWatch({ control, name: "type" });
   const scope = useWatch({ control, name: "scope" });
@@ -1269,12 +1312,17 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
         setValue("disease_target", hints.disease_target);
       }
     }
+    // health-06: both vaccines of a combined ET + Tetanus duty start ticked
+    // (the duty is one dose of both); untick one only if it was not given.
+    setValue("schedule_components", [...(combinedDutyComponents(task) ?? [])]);
     appliedPrefillRef.current = applied;
   }
 
   function clearLinkedTaskPrefill(resetTaskScope = false) {
     penRepeatChanged();
     setValue("task_id", NONE);
+    // health-06: the vaccine ticks belong to the linked combined duty.
+    setValue("schedule_components", []);
     const prev = appliedPrefillRef.current;
     // Clear before changing scope so changeScope cannot process this prefill a
     // second time. User-edited values remain untouched below.
@@ -1512,6 +1560,18 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
       values.task_id && values.task_id !== NONE
         ? linkableHealthTasks.find((task) => String(task.id) === values.task_id)
         : undefined;
+    // health-06: a combined ET + Tetanus duty is one dose of both vaccines.
+    // It closes only with both ticked as given (the button waits too); the
+    // ticks go to the server, so a disease target typed in Telugu still
+    // records the whole dose.
+    const combinedComponents =
+      linkedDuty !== undefined ? combinedDutyComponents(linkedDuty) : null;
+    if (
+      combinedComponents !== null &&
+      !everyComponentTicked(combinedComponents, values.schedule_components)
+    ) {
+      return;
+    }
     if (values.scope !== "animal") {
       const selectedBatchId = values.purchase_batch_id
         ? Number(values.purchase_batch_id)
@@ -1747,6 +1807,8 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
         : null,
       notes: closesAlreadyDosed ? null : values.notes?.trim() || null,
       task_id: values.task_id && values.task_id !== NONE ? Number(values.task_id) : null,
+      // health-06: the combined duty's vaccines, ticked as given.
+      ...(combinedComponents !== null ? { schedule_components: [...combinedComponents] } : {}),
       expected_animal_ids: reviewedAnimalIds,
       // hfu-10: the operator ticked "a second dose the same day" for this
       // review; without it the server refuses an animal recorded already.
@@ -2023,6 +2085,11 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     closingAlreadyDosed &&
     linkedFormTask !== undefined &&
     linkedFormTask.due_date > (wDate || farmToday());
+  /** health-06: a combined ET + Tetanus duty closes only with both of its
+   *  vaccines ticked as given; the button waits too. */
+  const componentsBlocking =
+    linkedCombinedComponents !== null &&
+    !everyComponentTicked(linkedCombinedComponents, wScheduleComponents);
   /** hfu-10: the unlinked pen treatment on screen now (null otherwise). */
   const currentRepeat = penRepeatReview(
     { scope, task_id: wTaskId, type: wType, date: wDate, product_name: wProductName },
@@ -2142,6 +2209,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
       recentDoseBlocking ? "recent-dose-warning" : null,
       etRepeatBlocking ? "et-repeat-ack-label et-repeat-given-label" : null,
       closeNotDue ? "duty-not-due-hint" : null,
+      componentsBlocking ? "schedule-components-required" : null,
     ]
       .filter((id): id is string => id !== null)
       .join(" ") || undefined;
@@ -2399,7 +2467,9 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                   </TableCell>
                   <TableCell className={`max-w-48${voided ? " line-through" : ""}`}>
                     {e.notes ? (
-                      <span title={e.notes} className="block truncate">{e.notes}</span>
+                      <span title={eventNotesText(e.notes, t)} className="block truncate">
+                        {eventNotesText(e.notes, t)}
+                      </span>
                     ) : (
                       "—"
                     )}
@@ -3179,6 +3249,56 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                 />
                 <FieldError id="disease-target-error" message={errors.disease_target?.message} />
               </div>
+              {linkedCombinedComponents !== null ? (
+                <fieldset
+                  className="space-y-1.5 sm:col-span-2"
+                  data-testid="health-schedule-components"
+                  aria-describedby="schedule-components-hint"
+                >
+                  <legend className="text-sm font-medium">{t("health.form.componentsLabel")}</legend>
+                  <p id="schedule-components-hint" className="text-xs text-muted-foreground">
+                    {t("health.form.componentsHint")}
+                  </p>
+                  <div className="flex flex-wrap gap-x-6 gap-y-2">
+                    {linkedCombinedComponents.map((name) => {
+                      const slug = componentSlug(name);
+                      return (
+                        <div key={name} className="flex items-center gap-2">
+                          <Checkbox
+                            id={`schedule-component-${slug}`}
+                            data-testid={`health-component-${slug}`}
+                            checked={(wScheduleComponents ?? []).includes(name)}
+                            aria-invalid={componentsBlocking || undefined}
+                            onCheckedChange={(checked) => {
+                              setRecordError(null);
+                              const ticked = new Set(getValues("schedule_components") ?? []);
+                              if (checked === true) ticked.add(name);
+                              else ticked.delete(name);
+                              setValue(
+                                "schedule_components",
+                                linkedCombinedComponents.filter((item) => ticked.has(item)),
+                              );
+                            }}
+                          />
+                          <Label htmlFor={`schedule-component-${slug}`} className="font-normal">
+                            {programmeLabel(name, language)}
+                          </Label>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {componentsBlocking ? (
+                    <p
+                      id="schedule-components-required"
+                      data-testid="health-components-required"
+                      role="alert"
+                      className="text-sm text-destructive"
+                    >
+                      {t("health.validation.componentsBoth")}
+                    </p>
+                  ) : null}
+                </fieldset>
+              ) : null}
               <div className="space-y-1.5">
                 <Label htmlFor="dose">{t("health.form.doseLabel")}</Label>
                 <Input
@@ -3666,6 +3786,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                   recentDoseBlocking ||
                   etRepeatBlocking ||
                   closeNotDue ||
+                  componentsBlocking ||
                   nothingToRecord
                 }
                 aria-describedby={submitDescribedBy}

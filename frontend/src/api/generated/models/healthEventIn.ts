@@ -45,4 +45,5 @@ export interface HealthEventIn {
   given_before_purchase?: boolean;
   et_repeat_acknowledged?: boolean;
   et_repeat_already_given?: boolean;
+  schedule_components?: string[] | null;
 }

@@ -830,6 +830,10 @@ const en = {
   "health.form.productOrCheck": "Product or check name",
   "health.form.productNamePlaceholder": "e.g. PPR vaccine",
   "health.form.diseaseTargetLabel": "Disease target",
+  // health-06: a combined ET + Tetanus duty's vaccines, ticked as given.
+  "health.form.componentsLabel": "Vaccines given in this dose",
+  "health.form.componentsHint":
+    "This duty's vaccine gives both in one dose. Untick one only if it was not given.",
   "health.form.doseLabel": "Dose",
   "health.form.dosePlaceholder": "e.g. 1 ml",
   "health.form.routeLabel": "Route",
@@ -914,6 +918,8 @@ const en = {
   "health.validation.pickBucket": "Pick a bucket",
   "health.validation.pickBatch": "Pick a batch",
   "health.validation.pickDuty": "Pick a valid duty",
+  "health.validation.componentsBoth":
+    "This duty closes only when both were given. If only one was given, ask the vet first. Then record it without the linked duty, choosing the one given, ‘Enterotoxaemia (ET)’ or ‘Tetanus (TT)’, in ‘Schedule/template name’.",
   "health.validation.dateFuture": "Date cannot be in the future",
   "health.validation.nextDueAfterEvent": "Next due date must be after the event date",
   "health.validation.nameSchedule": "Name the schedule used for a next-due date",
@@ -992,6 +998,8 @@ const en = {
   "health.log.lot": "Lot: {lot}",
   // Target column of the event log for batch-/bucket-scoped events.
   "health.log.batchTarget": "Batch #{id}",
+  // health-06: the disease target the server could not read, kept in the notes.
+  "health.log.targetAsEntered": "Disease target as entered: {text}",
   "health.log.bucketWide": "bucket-wide",
   "health.log.manufactured": "Manufactured: {date}",
   "health.log.expires": "Expires: {date}",
@@ -2061,6 +2069,10 @@ const en = {
   "serverErrors.quarantineRoundAddition": "This animal is in purchase-batch quarantine. Tick the confirmation to add it anyway.",
   "serverErrors.nothingLeftToRecord":
     "Every animal of this batch already had this dose, so nothing new is recorded. Leave the cost and the suspected-disease box empty.",
+  // health-06: a combined ET + Tetanus duty recorded with a disease target the
+  // server cannot read and without both vaccines ticked.
+  "serverErrors.combinedTargetUnreadable":
+    "This duty's vaccine gives ET and Tetanus (TT) in one dose, and the app could not find either name in the disease target. Write both (for example ET + TT), leave it empty, or tick both vaccines.",
   "serverErrors.feedPriceNeedsFinance": "Only someone who records money can enter a feed price.",
   "serverErrors.feedingVoidNotAllowed":
     "Only a manager can cancel another worker's entry or one from an earlier day.",

@@ -66,6 +66,21 @@ GIVEN_BEFORE_PURCHASE_SCOPE_DETAIL = (
 GIVEN_BEFORE_PURCHASE_DATE_DETAIL = (
     "given_before_purchase applies only to a bought animal's dose dated before its purchase date"
 )
+# health-06: HealthEventIn.schedule_components confirms which of a linked
+# duty's vaccines the dose administered (the health form's ticks on a combined
+# ET + Tetanus duty), so a disease target in Telugu still records exactly what
+# was given. What the record then counts for is the evidence rule's
+# (services/health.record_programme_names): a pre-kidding dose counts for its
+# own course only. The route checks the names against the duty
+# (services/health.confirmed_schedule_components); the schema checks the shape.
+SCHEDULE_COMPONENTS_NEED_DUTY_DETAIL = (
+    "schedule_components applies only to a vaccine or deworming record linked to a duty"
+)
+SCHEDULE_COMPONENTS_TWICE_DETAIL = "schedule_components names a vaccine twice"
+# A record confirms one vaccine, or the two of a combined ET + Tetanus
+# product; the bound only keeps a malformed list short.
+MAX_SCHEDULE_COMPONENTS = 4
+ScheduleComponentName = Annotated[PostgresText, Field(min_length=1, max_length=120)]
 
 
 class MovementRestrictionClearIn(StrictInputModel):
@@ -695,6 +710,18 @@ class HealthEventIn(StrictInputModel):
     # (title_key et_repeat_vet_check, routed to the VET role) naming both
     # dates. Not with et_repeat_acknowledged.
     et_repeat_already_given: StrictBool = False
+    # health-06: the vaccines this dose administered, as the operator confirmed
+    # them (exact seeded programme names of the linked duty's vaccines; not
+    # what the record counts for, services/health.record_programme_names). The
+    # health form ticks both vaccines of a combined ET + Tetanus duty, so a
+    # disease target the server cannot read (a dash, the name in Telugu) still
+    # records the whole combined dose; without them such a target is refused
+    # on that duty. A herd round's record confirms one vaccine, or both halves
+    # of a combined ET + Tetanus vial. Only with task_id. Omitted: the
+    # disease target and schedule template decide, as before.
+    schedule_components: list[ScheduleComponentName] | None = Field(
+        default=None, min_length=1, max_length=MAX_SCHEDULE_COMPONENTS
+    )
 
     @model_validator(mode="after")
     def _scope_target_present(self) -> "HealthEventIn":
@@ -706,6 +733,11 @@ class HealthEventIn(StrictInputModel):
             or self.suspected_scheduled_disease
         ):
             raise ValueError(GIVEN_BEFORE_PURCHASE_SCOPE_DETAIL)
+        if self.schedule_components is not None:
+            if self.task_id is None or self.type not in ("VACCINE", "DEWORMING"):
+                raise ValueError(SCHEDULE_COMPONENTS_NEED_DUTY_DETAIL)
+            if len(set(self.schedule_components)) != len(self.schedule_components):
+                raise ValueError(SCHEDULE_COMPONENTS_TWICE_DETAIL)
         if self.et_repeat_acknowledged and self.et_repeat_already_given:
             raise ValueError(ET_REPEAT_BOTH_ANSWERS_DETAIL)
         if self.scope == "animal" and self.animal_id is None:

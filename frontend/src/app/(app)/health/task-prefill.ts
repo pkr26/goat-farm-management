@@ -25,3 +25,75 @@ export function taskPrefill(task: TaskOut): {
   }
   return {};
 }
+
+/** The two vaccines of the combined ET + Tetanus product, as the server's
+ * programme names them (backend services/health.py ET_TEMPLATE and
+ * TETANUS_TEMPLATE). */
+export const COMBINED_ET_TT_COMPONENTS: readonly string[] = [
+  "Enterotoxaemia (ET)",
+  "Tetanus (TT)",
+];
+
+/** The generated pre-kidding duty's fixed title phrase (backend
+ * services/health.py PRE_KIDDING_VACCINE_TITLE): the doe's tag after it is
+ * display text. */
+const PRE_KIDDING_VACCINE_TITLE = "Pre-kidding ET+TT vaccine";
+const ET_WORDS: ReadonlySet<string> = new Set(["et", "enterotoxaemia", "enterotoxemia"]);
+const TT_WORDS: ReadonlySet<string> = new Set(["tt", "tetanus"]);
+
+/** The operator-free part of a generated duty title (backend
+ * services/health.py protocol_phrase_of): a quarantine duty's "[Batch #N] "
+ * prefix ends at the last "]", and a pre-kidding duty is its fixed phrase
+ * whatever tag follows it. */
+function protocolPhrase(title: string): string {
+  let phrase = title;
+  if (phrase.startsWith("[")) {
+    const closing = phrase.lastIndexOf("]");
+    if (closing !== -1) phrase = phrase.slice(closing + 1);
+  }
+  phrase = phrase.trim();
+  return phrase.startsWith(PRE_KIDDING_VACCINE_TITLE) ? PRE_KIDDING_VACCINE_TITLE : phrase;
+}
+
+/** health-06: the vaccines one dose of a combined-product duty administers,
+ * or null. A goat's or a batch's VACCINE duty whose title names both ET and
+ * tetanus (the quarantine's day-20 "ET + Tetanus" duty, the pre-kidding
+ * "ET+TT" duty and its booster) is one combined vial, read as the server reads
+ * it (services/health.py combined_product_components). The form ticks both
+ * vaccines and sends them as schedule_components, so a disease target typed
+ * in Telugu still records the whole combined dose; the duty closes only when
+ * both were given. A herd round is never read this way: it records one
+ * vaccine per entry. This lists the vaccines in the vial, not what the record
+ * counts for on the goat's schedule: that is the server's evidence rule
+ * (services/health.py programmes_given_by_task), ET and TT for the day-20
+ * dose and the pre-kidding course only for a pre-kidding dose (vet sign-off
+ * Q4). With one vaccine given, the duty cannot be recorded: the form says so
+ * (health.validation.componentsBoth) and docs/field-workflows.md says what
+ * follows for each duty. */
+export function combinedDutyComponents(task: TaskOut): readonly string[] | null {
+  return isCombinedProductDuty(task) ? COMBINED_ET_TT_COMPONENTS : null;
+}
+
+/** Whether the duty is one combined ET + Tetanus dose
+ * (combinedDutyComponents). */
+export function isCombinedProductDuty(task: TaskOut): boolean {
+  if (task.category !== "VACCINE") return false;
+  if (task.animal_id == null && task.purchase_batch_id == null) return false;
+  const words = protocolPhrase(task.title).toLowerCase().match(/[a-z0-9]+/g) ?? [];
+  return words.some((word) => ET_WORDS.has(word)) && words.some((word) => TT_WORDS.has(word));
+}
+
+/** A programme name as a test hook and element id: "Tetanus (TT)" →
+ * "tetanus-tt". */
+export function componentSlug(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+/** health-06: how the server keeps a linked record's disease target it could
+ * not read (a dash, or the name typed in Telugu) in the record's notes, one
+ * line of its own (backend api/health.py _record_event_mutation); the record
+ * itself carries the duty's canonical target. */
+export const TARGET_AS_ENTERED_PREFIX = "Target as entered: ";

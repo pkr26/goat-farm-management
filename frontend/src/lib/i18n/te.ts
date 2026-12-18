@@ -832,6 +832,9 @@ const te: Partial<Record<MessageKey, string>> = {
   "health.form.productOrCheck": "మందు లేదా పరీక్ష పేరు",
   "health.form.productNamePlaceholder": "ఉదా: PPR టీకా",
   "health.form.diseaseTargetLabel": "లక్ష్య వ్యాధి",
+  "health.form.componentsLabel": "ఈ మోతాదులో వేసిన టీకాలు",
+  "health.form.componentsHint":
+    "ఈ పని టీకా ఒకే మోతాదులో రెండింటినీ ఇస్తుంది. ఏదైనా ఒకటి వేయకపోతేనే దాని టిక్ తీసేయండి.",
   "health.form.doseLabel": "మోతాదు",
   "health.form.dosePlaceholder": "ఉదా: 1 మి.లీ",
   "health.form.routeLabel": "ఇచ్చిన పద్ధతి",
@@ -904,6 +907,8 @@ const te: Partial<Record<MessageKey, string>> = {
   "health.validation.pickBucket": "దొడ్డి ఎంచుకోండి",
   "health.validation.pickBatch": "బ్యాచ్‌ను ఎంచుకోండి",
   "health.validation.pickDuty": "సరైన పనిని ఎంచుకోండి",
+  "health.validation.componentsBoth":
+    "రెండూ వేస్తేనే ఈ పని ముగుస్తుంది. ఒక్కటే వేసి ఉంటే, ముందు పశువైద్యుడిని అడగండి. తర్వాత సంబంధిత పని లేకుండా, ‘షెడ్యూల్/టెంప్లేట్ పేరు’లో వేసిన టీకాను (‘Enterotoxaemia (ET)’ లేదా ‘Tetanus (TT)’) ఎంచుకుని నమోదు చేయండి.",
   "health.validation.dateFuture": "తేదీ భవిష్యత్తులో ఉండకూడదు",
   "health.validation.nextDueAfterEvent": "తర్వాతి గడువు తేదీ నమోదు తేదీ తర్వాత ఉండాలి",
   "health.validation.nameSchedule": "తర్వాతి గడువు తేదీకి వాడిన షెడ్యూల్ పేరు పెట్టండి",
@@ -969,6 +974,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "health.events.retry": "ఆరోగ్య ఘటనలను మళ్లీ ప్రయత్నించు",
   "health.log.lot": "లాట్: {lot}",
   "health.log.batchTarget": "బ్యాచ్ #{id}",
+  "health.log.targetAsEntered": "నమోదు చేసిన లక్ష్య వ్యాధి: {text}",
   "health.log.bucketWide": "దొడ్డి మొత్తం",
   "health.log.manufactured": "తయారీ: {date}",
   "health.log.expires": "గడువు ముగింపు: {date}",
@@ -1888,6 +1894,8 @@ const te: Partial<Record<MessageKey, string>> = {
   "serverErrors.quarantineRoundAddition": "ఈ మేక కొనుగోలు బ్యాచ్ క్వారంటైన్‌లో ఉంది. అయినా చేర్చాలంటే నిర్ధారణ పెట్టెను టిక్ చేయండి.",
   "serverErrors.nothingLeftToRecord":
     "ఈ బ్యాచ్‌లోని ప్రతి మేకకు ఇప్పటికే ఈ మోతాదు వేశారు, కాబట్టి కొత్తగా ఏమీ నమోదు కాదు. ఖర్చు, అనుమానిత వ్యాధి పెట్టె ఖాళీగా వదలండి.",
+  "serverErrors.combinedTargetUnreadable":
+    "ఈ పని టీకా ఒకే మోతాదులో చిటుకు రోగం (ET), ధనుర్వాతం (TT) రెండింటినీ ఇస్తుంది, కానీ లక్ష్య వ్యాధిలో రాసినదాంట్లో ఈ రెండు పేర్లలో ఏదీ యాప్‌కు అర్థం కాలేదు. రెండు పేర్లూ రాయండి (ఉదా: ET + TT), లేదా ఖాళీగా వదలండి, లేదా రెండు టీకాలకూ టిక్ పెట్టండి.",
   "serverErrors.feedPriceNeedsFinance": "మేత ధరను డబ్బు లెక్కలు నమోదు చేసేవారు మాత్రమే నమోదు చేయగలరు.",
   "serverErrors.feedingVoidNotAllowed":
     "వేరే కార్మికుడి నమోదును గానీ, ముందు రోజుల నమోదును గానీ మేనేజర్ మాత్రమే రద్దు చేయగలరు.",

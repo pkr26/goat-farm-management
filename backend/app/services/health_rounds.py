@@ -153,6 +153,7 @@ from .health import (
     programmes_given_by_task,
     schedule_standing,
     server_owned_components,
+    target_is_blank,
     target_matches_template,
     template_names_for_task,
     title_gives_tetanus,
@@ -1933,8 +1934,14 @@ async def ensure_round_snapshot(
 
 
 def recorded_components(round_: HealthRound, target: str, template_name: str | None) -> list[str]:
-    """An explicit combined target covers both; a blank covers one chosen item."""
-    if target.strip():
+    """An explicit combined target covers both; a blank covers one chosen item.
+
+    Blank is target_is_blank (health-06): a target with no recognised token
+    (a dash, the vaccine's name in Telugu) names no component, so it covers
+    only the chosen one. Before, any non-empty text counted as explicit and,
+    naming nothing, matched (and covered) every component of the round.
+    """
+    if not target_is_blank(target):
         components = [
             name for name in round_.required_components if target_matches_template(target, name)
         ]

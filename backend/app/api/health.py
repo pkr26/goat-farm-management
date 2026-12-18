@@ -48,6 +48,7 @@ from ..schemas.health import (
     GIVEN_BEFORE_PURCHASE_DATE_DETAIL,
     MAX_BULK_BUCKET_TARGETS,
     MAX_BULK_HEALTH_TARGETS,
+    SCHEDULE_COMPONENTS_NEED_DUTY_DETAIL,
     AlreadyDosedOut,
     EtDoseOut,
     EtRepeatCheckOut,
@@ -111,13 +112,22 @@ from ..services.breeding import (
 )
 from ..services.health import (
     COMBINED_ROUND_TARGETS,
+    COMBINED_TARGET_UNREADABLE_DETAIL,
     ET_REPEAT_WINDOW_DAYS,
     ET_TEMPLATE,
     ET_TEMPLATES,
+    ROUND_TARGET_UNREADABLE_DETAIL,
+    SCHEDULE_COMPONENTS_TARGET_DETAIL,
+    SCHEDULE_COMPONENTS_TEMPLATE_DETAIL,
+    combined_product_components,
+    confirmed_schedule_components,
     dose_gives_et,
     is_pre_kidding_booster_duty,
     is_void_catch_up_round,
     round_component_parts,
+    round_components_link,
+    round_components_target,
+    target_is_blank,
 )
 from ..services.health_rounds import (
     PregnancyNote,
@@ -2224,6 +2234,16 @@ async def _record_event_mutation(
         )
 
     disease_target = (payload.disease_target or "").strip()
+    # health-06: the target as entered. One with no recognised token (a dash,
+    # the vaccine's name in Telugu: target_is_blank) names nothing this
+    # server can read; a linked record stores its duty's canonical target in
+    # its place (below) and keeps this text in its notes, and a restriction
+    # it places keeps it as the suspicion's words.
+    entered_target = disease_target
+    notes = (payload.notes or "").strip()
+    # The vaccines the operator confirmed (schedule_components), checked
+    # against the linked duty below.
+    confirmed: tuple[str, ...] | None = None
     requested_template = (payload.schedule_template_name or "").strip() or None
     template_name: str | None
     template = None
@@ -2291,31 +2311,86 @@ async def _record_event_mutation(
         # Task-aware (health-03): a young-stock round's programmes are its
         # server-owned components, every other duty's come from its title.
         expected_templates = programme_components_for_task(task)
+        if payload.schedule_components is not None and not expected_templates:
+            raise HTTPException(status_code=422, detail=SCHEDULE_COMPONENTS_NEED_DUTY_DETAIL)
         if expected_templates:
             if template_name is not None and template_name not in expected_templates:
                 raise HTTPException(
                     status_code=422, detail="Health template does not match the linked task"
                 )
-            if not target_matches_programme(disease_target, task):
-                raise HTTPException(
-                    status_code=422, detail="Disease target does not match the linked task"
+            herd = is_herd_round(task)
+            # health-06: the vaccines the duty asks for. A combined-product
+            # duty (the day-20 ET + Tetanus, the pre-kidding ET + TT) is one
+            # dose of ET and TT, whatever template it is filed under.
+            combined = () if herd else combined_product_components(task.title, task.category)
+            if payload.schedule_components is not None:
+                try:
+                    confirmed = confirmed_schedule_components(
+                        payload.schedule_components,
+                        combined or expected_templates,
+                        combined=bool(combined),
+                        herd_round=herd,
+                    )
+                except ValueError as exc:
+                    raise HTTPException(status_code=422, detail=str(exc)) from None
+            if not target_is_blank(disease_target):
+                if not target_matches_programme(disease_target, task):
+                    raise HTTPException(
+                        status_code=422, detail="Disease target does not match the linked task"
+                    )
+                if (
+                    herd
+                    and confirmed is not None
+                    and {
+                        name
+                        for name in expected_templates
+                        if target_matches_template(disease_target, name)
+                    }
+                    != set(confirmed)
+                ):
+                    raise HTTPException(status_code=422, detail=SCHEDULE_COMPONENTS_TARGET_DETAIL)
+            elif entered_target and confirmed is None:
+                # health-06: a target that names nothing readable cannot say
+                # a combined dose gave both vaccines (it closed the
+                # pre-kidding ET + TT duty after ET alone), nor which vaccine
+                # of a multi-vaccine round was given (it was filed as the
+                # round's first). The form's ticks, or the template, say so.
+                if combined:
+                    raise HTTPException(status_code=422, detail=COMBINED_TARGET_UNREADABLE_DETAIL)
+                if herd and len(expected_templates) > 1 and template_name is None:
+                    raise HTTPException(status_code=422, detail=ROUND_TARGET_UNREADABLE_DETAIL)
+            if herd and confirmed is not None:
+                # A round's record is linked to the vaccine it confirms (a
+                # combined vial to ET, as its pen review names it).
+                chosen_template = round_components_link(confirmed)
+                if template_name is not None and template_name != chosen_template:
+                    raise HTTPException(status_code=422, detail=SCHEDULE_COMPONENTS_TEMPLATE_DETAIL)
+            else:
+                chosen_template = template_name or preferred_template_for_target(
+                    disease_target, expected_templates
                 )
-            chosen_template = template_name or preferred_template_for_target(
-                disease_target, expected_templates
-            )
             try:
                 template = await validated_template(db, chosen_template, payload.type)
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from None
             template_name = chosen_template
-            if not disease_target:
+            if target_is_blank(disease_target):
                 # A blank form records the chosen item; it cannot manufacture
-                # the other half of a multi-component herd round.
-                disease_target = (
-                    chosen_template
-                    if is_herd_round(task)
-                    else canonical_target_for_task(task.title, task.category) or ""
-                )
+                # the other half of a multi-component herd round. health-06: a
+                # target the server cannot read is blank too, so the record
+                # carries the canonical target every evidence reader reads
+                # (the day-20 dose's "Enterotoxaemia (ET) + Tetanus (TT)"
+                # counts for TT on the schedule), and the notes keep the
+                # entered text.
+                if herd:
+                    disease_target = (
+                        round_components_target(confirmed) if confirmed else None
+                    ) or chosen_template
+                else:
+                    disease_target = canonical_target_for_task(task.title, task.category) or ""
+                if entered_target:
+                    entered_line = f"Target as entered: {entered_target}"
+                    notes = f"{notes}\n{entered_line}" if notes else entered_line
         if is_herd_round(task):
             round_ = await db.get(HealthRound, task.id)
             if round_ is None:
@@ -2323,7 +2398,12 @@ async def _record_event_mutation(
                     detail="Start the herd round before recording its components"
                 )
             try:
-                round_components = recorded_components(round_, disease_target, template_name)
+                if confirmed is not None:
+                    if not set(confirmed) <= set(round_.required_components):
+                        raise ValueError("Health evidence must name a required round component")
+                    round_components = list(confirmed)
+                else:
+                    round_components = recorded_components(round_, disease_target, template_name)
                 await require_round_targets(
                     db, round_, [animal.id for animal in animals], round_components
                 )
@@ -2454,9 +2534,12 @@ async def _record_event_mutation(
         payload.suspected_scheduled_disease,
         payload.authority_notified_at,
         payload.isolation_started_at,
-        (payload.notes or "").strip(),
+        notes,
         purchase_batch_id=batch_id,
         created_by_id=user.id,
+        # health-06: a suspicion keeps the words entered, though the record
+        # may store its duty's canonical target in their place.
+        restriction_target=entered_target,
     )
     if round_ is not None and task is not None and is_void_catch_up_round(task):
         # hfu-09: a void catch-up is credited by its own rule (the one the

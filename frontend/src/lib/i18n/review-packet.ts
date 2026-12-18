@@ -52,6 +52,9 @@ export const NATIVE_REVIEW_REFUSAL_KEYS: readonly MessageKey[] = [
   // health-fu-03: a second ET dose within 14 days, saved only on the vet's tick.
   "serverErrors.etRepeat",
   "serverErrors.etRepeatMany",
+  // health-06: a combined ET + Tetanus duty's dose whose disease target names
+  // neither vaccine in a way the server reads, without both vaccines ticked.
+  "serverErrors.combinedTargetUnreadable",
   // Duties.
   "serverErrors.notAssigned",
   "serverErrors.taskNotPending",
@@ -743,6 +746,15 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "farmSelect.loadFailed.description",
   "worker.farmUnavailable.title",
   "worker.farmUnavailable.description",
+  // health-06: a combined ET + Tetanus duty's two vaccines, ticked on the
+  // health form as given (the duty closes only with both), and the health
+  // log's line for a disease target the server could not read (often typed in
+  // Telugu), which the record keeps in its notes. Before te-fu-03's block,
+  // whose place at the end of this list its own test pins.
+  "health.form.componentsLabel",
+  "health.form.componentsHint",
+  "health.validation.componentsBoth",
+  "health.log.targetAsEntered",
   // te-fu-03: the SMS alert class for the kidding watch (a fourth name for
   // it), the range line under every paged list, the purchase review's finance
   // line, and the duty board's verify tab and button, whose word the cleaning
@@ -1039,6 +1051,15 @@ const UI_BUG_11_IMPERATIVE =
   "The informal imperative, as the ui-bug-11 spec wrote it; most buttons in the app use the " +
   "polite '-ండి' form ('తొలగించండి', 'ప్లాన్ సేవ్ చేయండి'). Check it reads as a button, not a " +
   "curt order, and pick one form for both buttons of this confirm.";
+
+const NEW_HEALTH_06 =
+  "New in health-06 (a combined ET + Tetanus duty, the quarantine's day-20 dose or a " +
+  "pre-kidding dose, is one dose of both vaccines: the health form ticks both, and the duty " +
+  "closes only when both were given; a disease target the app cannot read, often typed in " +
+  "Telugu, no longer counts as every vaccine of a duty); no native speaker has read it.";
+const HEALTH_06_PROGRAMMES =
+  "The two ticks show taskGen.programme.et and taskGen.programme.tt ('చిటుకు రోగం (ET)', " +
+  "'ధనుర్వాతం (TT)'), the words the herd rounds use: keep them the same.";
 
 const NEW_PLANNING_17 =
   "New in planning-17 (past 12 months a young male grows evenly from the yearling weight plus " +
@@ -4211,6 +4232,59 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       "someone else needs the tablet, press End shift', in the buttons' own words " +
       "('షిఫ్ట్ ముగించు', worker.endShift). 'వేరేవాళ్లకు' (for someone else) is colloquial: " +
       "check it.",
+  },
+  {
+    key: "health.form.componentsLabel",
+    watch: "వేసిన టీకాలు",
+    note:
+      `${NEW_HEALTH_06} The heading over the two ticks on the health form when the linked duty ` +
+      "is the day-20 ET + Tetanus or a pre-kidding ET + TT duty. It must read as 'the vaccines " +
+      `given in this one dose', not 'the vaccines to give'. ${HEALTH_06_PROGRAMMES}`,
+  },
+  {
+    key: "health.form.componentsHint",
+    watch: "దాని టిక్ తీసేయండి",
+    note:
+      `${NEW_HEALTH_06} Under that heading; both ticks start on. The crew must take from it ` +
+      "'one dose gives both; take a tick off only for a vaccine that was not given', never " +
+      "'tick the ones you want'. 'టిక్ తీసేయండి' follows health.validation.beforePurchaseOnlyDose.",
+  },
+  {
+    key: "health.validation.componentsBoth",
+    watch: "సంబంధిత పని లేకుండా",
+    note:
+      `${NEW_HEALTH_06} Shown, and Save waits, when one tick is off. It must read 'this duty ` +
+      "closes only when both were given; if only one was given, ask the vet first, then record " +
+      "it without the linked duty, choosing the one given, Enterotoxaemia (ET) or Tetanus (TT), " +
+      "in Schedule/template name'. 'సంబంధిత పని' is the form's Linked duty box " +
+      "(health.form.linkedDutyLabel) and 'షెడ్యూల్/టెంప్లేట్ పేరు' its Schedule/template " +
+      "name box (health.form.templateLabel, in the form's collapsed Advanced section). That " +
+      "box lists the programmes by their English names, so the two names stay in English. " +
+      "The health-06 repair added 'ask the vet first' and that choice: one vaccine of a " +
+      "pre-kidding dose, recorded on its own, changes the doe's yearly rows (vet sign-off " +
+      "Q4), and a record typed in Telugu without that choice may count for no vaccine. " +
+      "Check 'ముందు పశువైద్యుడిని అడగండి', the case ending after the quoted label " +
+      "('…పేరు’లో') and the 'choose, then record' order.",
+  },
+  {
+    key: "health.log.targetAsEntered",
+    watch: "నమోదు చేసిన లక్ష్య వ్యాధి",
+    note:
+      `${NEW_HEALTH_06} In the health log's notes, for a record linked to a duty whose disease ` +
+      "target the app could not read (a dash, or the name typed in Telugu): the record carries " +
+      "the duty's own vaccine name, and {text} is what was typed. 'లక్ష్య వ్యాధి' is the " +
+      "form's own field label (health.form.diseaseTargetLabel).",
+  },
+  {
+    key: "serverErrors.combinedTargetUnreadable",
+    watch: "యాప్‌కు అర్థం కాలేదు",
+    note:
+      `${NEW_HEALTH_06} The refusal of a day-20 ET + Tetanus or pre-kidding ET + TT dose whose ` +
+      "disease target names neither vaccine in a way the app reads, without both ticks (the " +
+      "form sends the ticks, so the crew meets it rarely). It must not read as 'you typed the " +
+      "wrong disease': the name may be right but in Telugu. The three ways out are 'write both " +
+      "names', 'leave it empty' and 'tick both vaccines'. " +
+      HEALTH_06_PROGRAMMES,
   },
 ];
 

@@ -86,6 +86,50 @@ Farm-born kids get their own duties; they no longer wait for the next whole-herd
   close themselves if no kid of the litter is left.
 - Vaccine rounds close only through the health form. On the worker tablet, ask a manager
   to record them; do not tap Complete.
+- **The day-20 ET + Tetanus and the pre-kidding ET + TT duties are one dose of both
+  vaccines.** Linking one of these duties to the health form shows "Vaccines given in this
+  dose" with ET and Tetanus (TT) both ticked. Untick one only if that vaccine was not
+  given: Save then waits, because the duty closes only when both were given (see the next
+  point). With both ticked, the disease target may be left empty or written in Telugu
+  letters only: the record carries the duty's own vaccine names, and the log keeps what
+  was typed in its notes ("Disease target as entered: …"). A disease target with an
+  English letter or a 0-9 digit in it is read as written: it must name both ET and TT (for
+  example ET + TT), or the app refuses the record. After the day-20 dose the goat's
+  schedule shows both ET and Tetanus given. A pre-kidding dose (the first dose or the
+  booster) closes its duty and is in the doe's health list and the health log, but her
+  schedule does not show it: it counts only for her pre-kidding course, which has no row
+  there, and her yearly ET and Tetanus rows do not change and may still say "Overdue" (the
+  vet's open question, [Clinical sign-off](clinical-signoff.md) Q4). Do not record it
+  again or give another dose because of those rows; ask the vet. It is still an ET dose
+  for the two-week check ("A second ET dose within two weeks is not saved", under [A
+  pregnant doe in quarantine](#a-pregnant-doe-in-quarantine)). A disease target the app
+  cannot read never counts as a vaccine by itself: in a herd round, pick the vaccine in
+  the round panel.
+- **Only one of the two vaccines was given** (only an ET vial, or only tetanus, at hand).
+  The duty cannot record it: ask the vet first. Then unlink the duty (choose "— none —" in
+  "Linked duty") and record the vaccine given on its own. Unlinking empties the type and
+  the disease target the duty filled in, and the day-20 duty's batch: choose the type
+  "Vaccination" again, and for the day-20 duty "Purchase batch" and the batch again. Under
+  "Advanced traceability & compliance", choose that vaccine in "Schedule/template name":
+  "Enterotoxaemia (ET)" or "Tetanus (TT)", never "ET + TT pre-kidding". That name records
+  both vaccines: a tetanus dose recorded under it counts as an ET dose for the two-week
+  check, and her Tetanus row does not show it. Leave the disease target empty or write
+  only that vaccine: a target naming both counts for both. Without the template, a record
+  whose disease target is empty or typed in Telugu may count for no vaccine on the goat's
+  schedule, and the two-week check cannot see it. What follows depends on the duty. The
+  day-20 duty stays open: a quarantine duty cannot be skipped, and the batch's day-45
+  release waits for it. It closes only with a dose of both vaccines recorded through it,
+  if the vet orders one (within two weeks of the first ET dose, tick "The vet ordered
+  another ET dose"). Never close it by ticking both vaccines for a later dose that gave
+  only one: the record would say both were given that day, and each goat's schedule would
+  show a vaccine that was not (after two weeks the app saves it without asking). On a
+  pre-kidding duty, an ET dose recorded this way counts for the doe's yearly ET row, not
+  for her pre-kidding course: if it is her only recorded ET dose, that row then asks for
+  an ET booster 25 days later, close to kidding, and the monthly ET booster round can list
+  her for it ([Clinical sign-off](clinical-signoff.md) Q4). The two-week check still holds
+  a second ET dose. A tetanus dose counts for her yearly Tetanus row. Her pre-kidding duty
+  stays on the board, as it too closes only with both vaccines: skip it with the vet's
+  reason when the vet says so.
 - **Leaving a goat out of a round** (sick, too young): tick it in the round panel, type
   the reason and tap "Exclude selected targets" (Enter in the reason box does the same
   when only one action fits). The record button waits while a ticked goat, a chosen
@@ -266,6 +310,11 @@ for her ([Clinical sign-off](clinical-signoff.md) Q14):
   record a batch dose without one goat. If the vet keeps her off a batch dose, give the
   others their dose and tell the manager before recording the duty: how such a doe is
   recorded is the vet's open question (Q14).
+- **Recording her day-20 or pre-kidding dose** in Telugu, or when only one of ET and
+  tetanus was given: see "The day-20 ET + Tetanus and the pre-kidding ET + TT duties are
+  one dose of both vaccines" and "Only one of the two vaccines was given" under [Kids'
+  vaccinations and parasite checks](#kids-vaccinations-and-parasite-checks), the guide's
+  section on vaccine duties.
 
 ## Monthly weigh day
 

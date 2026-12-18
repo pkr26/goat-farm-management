@@ -241,6 +241,15 @@ export const QUARANTINE_ROUND_ADDITION_DETAIL =
 const NOTHING_LEFT_TO_RECORD_DETAIL =
   "Every animal of this batch already had this dose: nothing new is recorded, so leave the cost and the suspected-disease box empty";
 
+/** 422 from POST /api/health/events (backend services/health.py
+ *  COMBINED_TARGET_UNREADABLE_DETAIL, health-06): a combined ET + Tetanus duty
+ *  (the day-20 batch dose, the pre-kidding duties) recorded with a disease
+ *  target the server cannot read (a dash, the name typed in Telugu) and
+ *  without both vaccines confirmed. The health form ticks both and sends
+ *  them, so it meets this only when its duty list and the server disagree. */
+export const COMBINED_TARGET_UNREADABLE_DETAIL =
+  "This duty's vaccine gives ET and Tetanus (TT) in one dose, and the disease target names neither: write both (for example 'ET + TT'), leave it blank, or confirm both in schedule_components";
+
 /** 422 from POST /api/feeding/dispense and from a correction's replacement
  *  (backend services/feeding.py ACIDIFIER_FOR_DOES_DETAIL): an
  *  ammonium-chloride ration for a bucket that may hold pregnant or lactating
@@ -537,6 +546,9 @@ const PHRASES: Record<string, Parameters<TFn>[0]> = {
   // hfu-17: the empty record that closes a batch duty every animal already
   // had carries no cost or suspected disease.
   [NOTHING_LEFT_TO_RECORD_DETAIL]: "serverErrors.nothingLeftToRecord",
+  // health-06: a combined ET + Tetanus duty's dose needs both vaccines named
+  // or ticked; the worker reads how, in their language.
+  [COMBINED_TARGET_UNREADABLE_DETAIL]: "serverErrors.combinedTargetUnreadable",
   // ui-bug-03: beats the generic PERMISSION_DENIED sentence, so the worker
   // reads why the priced delivery was refused (nothing was added; it can be
   // sent again without the price).

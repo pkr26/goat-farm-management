@@ -31870,6 +31870,24 @@
             "type": "boolean",
             "title": "Et Repeat Already Given",
             "default": false
+          },
+          "schedule_components": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "maxLength": 120,
+                  "minLength": 1
+                },
+                "type": "array",
+                "maxItems": 4,
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schedule Components"
           }
         },
         "additionalProperties": false,

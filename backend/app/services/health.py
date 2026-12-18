@@ -74,6 +74,24 @@ def _words(text: str) -> tuple[str, ...]:
     return tuple(re.findall(r"[a-z0-9]+", text.lower()))
 
 
+def target_is_blank(target: str | None) -> bool:
+    """health-06: the one definition of a blank disease target.
+
+    A target is blank when it has no recognised token, a word of ASCII
+    letters or digits (_words): empty, a dash, or a disease name written in
+    Telugu. A blank target names no programme, so it never matches or covers
+    one by its text: the linked duty, the chosen schedule template or the
+    confirmed ``schedule_components`` decide what the record names (what it
+    then counts for is record_programme_names: a pre-kidding dose counts for
+    its own course only, whatever its ticks). Every
+    reader of a target's text goes through this rule
+    (target_matches_template, target_matches_task, target_matches_programme,
+    preferred_template_for_target, record_programme_names,
+    health_rounds.recorded_components and the record route).
+    """
+    return not _words(target or "")
+
+
 def _normalize(text: str) -> str:
     return " ".join(text.lower().replace("+", " + ").split())
 
@@ -148,6 +166,38 @@ def template_names_for_task(title: str, category: str) -> tuple[str, ...]:
         return ("CCPP",)
     if et_matches and tt_matches:
         return ("Enterotoxaemia (ET)",)
+    return ()
+
+
+def combined_product_components(title: str, category: str) -> tuple[str, ...]:
+    """The vaccines one dose of a combined-product duty administers
+    (health-06): what its record must name or confirm to close the duty.
+
+    A VACCINE duty whose protocol phrase names both ET and tetanus is one
+    combined vial: the quarantine's day-20 "ET + Tetanus" duty and the
+    pre-kidding "ET+TT" duty and its booster administer (Enterotoxaemia
+    (ET), Tetanus (TT)). Its record must name both (target_matches_task) or
+    confirm both (``schedule_components``): ET alone, or a target the server
+    cannot read, never closes it, and there is no partial close (one vaccine
+    is recorded without the duty). Every other duty: (). Only the protocol
+    phrase is scanned, as by every alias rule; a herd round is never read
+    this way (its components are its round's).
+
+    This is not what the record counts for. That is programmes_given_by_task
+    (record_programme_names), which follows the record's link: the day-20
+    dose, linked to ET, counts for ET and TT; a pre-kidding dose counts for
+    its own course only (hfu-01 Q4), so the doe's ET and TT schedule rows do
+    not move, though dose_gives_et still reads it as an ET dose.
+    docs/field-workflows.md and docs/domain.md say so per duty, held to this
+    by tests/test_health_06_component_evidence.py.
+    """
+    if category != HealthEventType.VACCINE.value:
+        return ()
+    words = _words(protocol_phrase_of(title))
+    if _has_alias(words, "et", "enterotoxaemia", "enterotoxemia") and _has_alias(
+        words, "tt", "tetanus", "tetanus toxoid"
+    ):
+        return (ET_TEMPLATE, TETANUS_TEMPLATE)
     return ()
 
 
@@ -366,7 +416,7 @@ def target_matches_programme(target: str, task: Task) -> bool:
     """
     if not has_server_owned_components(task):
         return target_matches_task(target, task.title, task.category)
-    if not _words(target):
+    if target_is_blank(target):
         return True
     return any(
         target_matches_template(target, component)
@@ -380,11 +430,11 @@ def preferred_template_for_target(target: str, template_names: tuple[str, ...]) 
     For a combined round (ET + HS) the closing event usually records a single
     component: bind the template whose programme the target actually names
     instead of defaulting to the pair's first element. A blank or unmatched
-    target falls back to the primary.
+    target falls back to the primary (health-06: blank by target_is_blank,
+    so a target the server cannot read names nothing).
     """
     if template_names:
-        target_words = _words(target)
-        if target_words:
+        if not target_is_blank(target):
             for name in template_names:
                 if target_matches_template(target, name):
                     return name
@@ -394,10 +444,12 @@ def preferred_template_for_target(target: str, template_names: tuple[str, ...]) 
 
 def target_matches_template(target: str, template_name: str) -> bool:
     """Validate only an explicitly supplied target; a blank target is filled
-    by the linked task's canonical template rather than guessed from a brand."""
-    target_words = _words(target)
-    if not target_words:
+    by the linked task's canonical template rather than guessed from a brand.
+    Blank is target_is_blank (health-06): a target with no recognised token
+    names nothing, so it matches whatever the record is linked to."""
+    if target_is_blank(target):
         return True
+    target_words = _words(target)
 
     et_matches = _has_alias(target_words, "et", "enterotoxaemia", "enterotoxemia")
     tt_matches = _has_alias(target_words, "tt", "tetanus", "tetanus toxoid")
@@ -452,11 +504,19 @@ def target_matches_task(target: str, title: str, category: str) -> bool:
 
     The schedule template alone is insufficient for quarantine's combined
     ET + Tetanus item because that duty deliberately reuses the seeded ET
-    template. A blank remains valid and is canonicalised by the API.
+    template. An empty target remains valid and is canonicalised by the API.
+
+    health-06: a non-empty target with no recognised token (target_is_blank:
+    a dash, or the name written in Telugu) names nothing this server can
+    read. On a combined-product duty (combined_product_components) it cannot
+    say the dose gave both vaccines, so it fails closed; the record route
+    then takes it only with both vaccines confirmed in
+    ``schedule_components``. On any other duty it names no other programme,
+    and the duty's own decides.
     """
+    if target_is_blank(target):
+        return not target.strip() or not combined_product_components(title, category)
     target_words = _words(target)
-    if not target_words:
-        return True
     task_words = _words(protocol_phrase_of(title))
     task_has_et = _has_alias(task_words, "et", "enterotoxaemia", "enterotoxemia")
     task_has_tt = _has_alias(task_words, "tt", "tetanus", "tetanus toxoid")
@@ -577,14 +637,21 @@ async def record_health_event(
     notes: str,
     purchase_batch_id: int | None = None,
     created_by_id: int | None = None,
+    restriction_target: str | None = None,
 ) -> list[HealthEvent]:
     """Create one HealthEvent row per animal; total cost divided in paise.
 
     Shares are exact and non-negative even when the total is smaller than the
     animal count; an explicit ₹0 cost is stored as 0.00, not NULL.
+
+    ``restriction_target`` (health-06): the suspicion's words for a movement
+    restriction this record places, when the record itself stores its
+    linked duty's canonical target in place of a target the server cannot
+    read (the entered text, often Telugu); ``disease_target`` otherwise.
     """
     exact_total_cost = money(total_cost) if total_cost is not None else None
-    if suspected_scheduled_disease and not disease_target.strip():
+    suspicion = restriction_target if restriction_target is not None else disease_target
+    if suspected_scheduled_disease and not suspicion.strip():
         raise ValueError("A suspected scheduled disease requires a disease target")
     costs: list[Decimal | None] = []
     if exact_total_cost is not None and animals:
@@ -647,7 +714,7 @@ async def record_health_event(
         place_movement_restriction(
             db,
             animal,
-            disease_target=disease_target,
+            disease_target=suspicion,
             restriction_reason="Scheduled-disease suspicion recorded in health log",
             action_reference=f"Health event #{event.id}",
             acted_by_id=created_by_id,
@@ -890,7 +957,7 @@ def record_programme_names(
             disease_target=disease_target,
         ):
             return True
-        return bool(_words(target)) and target_matches_template(target, programme.name)
+        return not target_is_blank(target) and target_matches_template(target, programme.name)
 
     if linked is None:
         recorded = (schedule_template_name or "").strip()
@@ -982,6 +1049,106 @@ def round_component_parts(
     if parts is not None and all(part in required_components for part in parts):
         return parts
     return None
+
+
+# health-06: the record route's refusals of a linked record whose disease
+# target names nothing it can read (target_is_blank), and of a
+# schedule_components it cannot take. Byte-pinned by
+# tests/test_health_06_component_evidence.py; the health page maps the first
+# (server-error-phrases.ts), the only one its form can meet.
+COMBINED_TARGET_UNREADABLE_DETAIL = (
+    "This duty's vaccine gives ET and Tetanus (TT) in one dose, and the disease target names "
+    "neither: write both (for example 'ET + TT'), leave it blank, or confirm both in "
+    "schedule_components"
+)
+ROUND_TARGET_UNREADABLE_DETAIL = (
+    "The disease target names none of this round's vaccines: say which vaccine this record "
+    "gives (schedule_template_name or schedule_components)"
+)
+SCHEDULE_COMPONENTS_UNKNOWN_DETAIL = (
+    "schedule_components may name only the vaccines this duty asks for"
+)
+SCHEDULE_COMPONENTS_COMBINED_DETAIL = (
+    "This duty's vaccine gives ET and Tetanus (TT) in one dose: schedule_components must list both"
+)
+SCHEDULE_COMPONENTS_ONE_VACCINE_DETAIL = (
+    "Record each vaccine of this round on its own: only a combined ET + Tetanus vial covers "
+    "two of its vaccines in one record"
+)
+SCHEDULE_COMPONENTS_TARGET_DETAIL = (
+    "The disease target names other vaccines than schedule_components"
+)
+SCHEDULE_COMPONENTS_TEMPLATE_DETAIL = (
+    "The schedule template must be the vaccine schedule_components names (Enterotoxaemia (ET) "
+    "for a combined ET + Tetanus vial)"
+)
+
+
+def round_components_target(components: Sequence[str]) -> str | None:
+    """The disease target a herd-round record covering ``components`` is
+    stored under (health-06): its one vaccine's name, or both halves of a
+    combined vial's target (COMBINED_ROUND_TARGETS, "Enterotoxaemia (ET) +
+    Tetanus (TT)"), which every evidence reader reads as a dose of each;
+    None for any other set."""
+    if len(components) == 1:
+        return components[0]
+    wanted = set(components)
+    return next(
+        (
+            target
+            for target, parts in COMBINED_ROUND_TARGETS.items()
+            if len(parts) == len(components) and set(parts) == wanted
+        ),
+        None,
+    )
+
+
+def round_components_link(components: Sequence[str]) -> str:
+    """The programme a herd-round record covering ``components`` is linked
+    to: its one vaccine, or a combined vial's first part (ET, as the round's
+    pen review names it, HealthRoundCombinedTargetOut.template). The caller
+    passes a set round_components_target accepts."""
+    combined = round_components_target(components)
+    if len(components) > 1 and combined is not None:
+        return COMBINED_ROUND_TARGETS[combined][0]
+    return components[0]
+
+
+def confirmed_schedule_components(
+    requested: Sequence[str],
+    components: Sequence[str],
+    *,
+    combined: bool,
+    herd_round: bool,
+) -> tuple[str, ...]:
+    """The vaccines a linked record's ``schedule_components`` confirms (health-06).
+
+    The health form's ticks say which of a duty's vaccines were given, in
+    any language: a target the server cannot read (target_is_blank) then
+    still records exactly what was given. ``components`` are what the
+    linked duty asks for: a herd round's required components, both vaccines
+    of a combined-product duty (combined_product_components), or the duty's
+    one programme. Returned in the duty's order:
+
+    * every name is one of them;
+    * a combined product (``combined``) is one dose of both: both are listed;
+    * a herd round's record gives one vaccine (ET and HS are two vaccines,
+      recorded one at a time, hfu-09), or both halves of a combined vial
+      the round asks for (round_components_target), as its pen review takes
+      it. A record is linked to one programme, and the herd rounds' credit
+      of an earlier dose reads that link, so two separate vaccines in one
+      record would leave the other unread there.
+
+    Raises ValueError with the refusal's detail.
+    """
+    wanted = set(requested)
+    if not wanted or not wanted <= set(components):
+        raise ValueError(SCHEDULE_COMPONENTS_UNKNOWN_DETAIL)
+    if combined and wanted != set(components):
+        raise ValueError(SCHEDULE_COMPONENTS_COMBINED_DETAIL)
+    if herd_round and len(wanted) > 1 and round_components_target(sorted(wanted)) is None:
+        raise ValueError(SCHEDULE_COMPONENTS_ONE_VACCINE_DETAIL)
+    return tuple(name for name in components if name in wanted)
 
 
 @dataclass(frozen=True)

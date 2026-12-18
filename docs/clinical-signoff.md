@@ -360,6 +360,14 @@ kid on 20 December 2026 whose only ET dose is a camp dose on 1 November gets her
 pre-kidding doses on 10 and 25 November, and the 1 December 2026 ET booster round lists
 her, which makes four ET-containing doses in 30 days, the last 19 days before kidding.
 
+An ET-only dose given in place of her pre-kidding ET + TT cannot be recorded through her
+pre-kidding duty, which closes only with both vaccines (health-06). The [field
+guide](field-workflows.md#kids-vaccinations-and-parasite-checks) has the manager ask the
+vet first, then record it on its own with Enterotoxaemia (ET) chosen. It is then an ET
+dose like the camp dose above: if it is her only recorded ET dose, her ET row asks for a
+booster 25 days later, close to kidding, and the monthly ET booster round can list her for
+it, while her pre-kidding duty stays on the board.
+
 **Options.**
 
 - Count pre-kidding ET + TT as an ET dose in both rules (hfu-08). The research reviewed

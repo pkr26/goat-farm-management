@@ -317,6 +317,43 @@ vaccination or deworming duty chooses it.
   the manager, then tap Done again. That second
   Done retries the refused Done's review receipt with its original `Idempotency-Key`
   (`retryWorkerReviewReceiptFor`); every other review receipt still refuses a fresh action.
+- **Combined vaccines and disease targets the app cannot read** (health-06). A disease
+  target with no recognised word (no run of letters a-z or digits: a dash, or a vaccine's
+  name typed in Telugu) is blank everywhere (`target_is_blank`): it names no programme, so
+  it never matches or covers one by its text. Before, it matched every component of a
+  round: an HS record typed '-' or 'గొంతువాపు' covered ET too and closed the ET + HS
+  round. Now a round record with such a target covers only the vaccine chosen for it (its
+  schedule template, or `schedule_components`); on a round of several vaccines it is
+  refused (422) unless the record says which (an empty target keeps its old meaning there:
+  the round's first vaccine). A combined-product duty, the quarantine's day-20 ET +
+  Tetanus and the pre-kidding ET + TT duties, is one dose of ET and Tetanus (TT): its
+  record names both, leaves the target empty (the whole dose is recorded), or, with a
+  target the app cannot read, confirms both in `schedule_components`; a target the app can
+  read must name both, confirmed or not. ET alone, or a target the app cannot read without
+  that confirmation, is refused (422), so a Telugu 'ET' no longer closes the pre-kidding
+  duty without its tetanus. There is no partial close: a dose of one vaccine is recorded
+  without the duty, with that vaccine as its schedule template, and the duty stays open;
+  the day-20 duty cannot be skipped, so the batch's release then waits for it (a follow-up
+  for the owner and the vet). A linked record whose target the app cannot read stores the
+  duty's canonical target instead ("Enterotoxaemia (ET) + Tetanus (TT)" on the combined
+  duties; on a round, its one vaccine or the one confirmed or chosen for it, or both
+  halves of a confirmed combined ET + Tetanus vial), so every evidence reader counts it as
+  the duty's own dose; its notes keep the text as entered ("Target as entered: …"), and a
+  movement restriction it places keeps those words. Which programmes that dose counts for
+  is `record_programme_names` (`programmes_given_by_task`), not the vaccines the duty asks
+  for (`combined_product_components`): the day-20 dose, linked to ET, shows ET and Tetanus
+  given on the goat's schedule; a pre-kidding dose, linked to the pre-kidding course,
+  counts for that course only, which has no schedule row (`is_schedule_programme`), so it
+  leaves her yearly ET and Tetanus rows as they were (Q4), while the ET repeat guard
+  (`dose_gives_et`) still reads it as an ET dose. `HealthEventIn.schedule_components`
+  (optional; exact programme names; only with a linked duty) carries the health form's
+  ticks: the duty's vaccines only; both for a combined-product duty (on a pre-kidding duty
+  too: Enterotoxaemia (ET) and Tetanus (TT), never the course name 'ET + TT pre-kidding');
+  one vaccine for a herd round, or both halves of a combined ET + Tetanus vial the round
+  asks for (linked to ET). It never confirms ET and HS in one record: a record is linked
+  to one programme, and a round's credit of an earlier dose reads that link. An API record
+  whose target text names both ('ET + HS') still covers both in the round and on the
+  schedule, as before health-06; a later round's credit reads only its ET link.
 - **Feed reorder reminder** (feeding-05): an ingredient is *low* while an alert level is
   set and its stock is strictly below it (`FeedInventory.below_reorder_level`; the stock
   page, the duty and the `FEED_REORDER` SMS share this one rule). New ingredients carry
