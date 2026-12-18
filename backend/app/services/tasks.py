@@ -52,7 +52,7 @@ from ._common import (
     _schedule_rebreed,
 )
 from .animals import (
-    ORPHANED_QUARANTINE_KIDS_SKIP_REASON,
+    RELEASE_ACCEPTED_SKIP_REASONS,
     AwaitsQuarantineReleaseError,
     awaits_batch_release,
     born_in_quarantine_clause,
@@ -196,12 +196,16 @@ async def _guard_quarantine_release(
             )
         ).scalars()
     )
-    # breeding-01: once no bought animal of the batch is left, the sweep
-    # closes its protocol doses (nobody can be dosed) but keeps this release
-    # for the kids born in quarantine; such a prerequisite is accepted.
-    no_bought_animal_left = not any(
+    # breeding-01: once no bought animal of the batch is left in quarantine
+    # (it left the herd, or health-09: the owner's correction took it out),
+    # close_quarantine_protocol_if_unoccupied closes its protocol doses
+    # (nobody can be dosed) but keeps this release for the kids born in
+    # quarantine; such a system-closed prerequisite is accepted. A bought
+    # animal back in quarantine has its own doses to take: nothing is.
+    no_bought_animal_in_quarantine = not any(
         animal.purchase_batch_id == task.purchase_batch_id
         and animal.status == AnimalStatus.ACTIVE.value
+        and animal.current_bucket == Bucket.QUARANTINE.value
         for animal in locked_animals
     )
     incomplete = [
@@ -209,9 +213,10 @@ async def _guard_quarantine_release(
         for item in prerequisites
         if item.status not in (TaskStatus.DONE.value, TaskStatus.VERIFIED.value)
         and not (
-            no_bought_animal_left
+            no_bought_animal_in_quarantine
             and item.status == TaskStatus.SKIPPED.value
-            and item.skip_reason == ORPHANED_QUARANTINE_KIDS_SKIP_REASON
+            and item.skipped_by_id is None
+            and item.skip_reason in RELEASE_ACCEPTED_SKIP_REASONS
         )
     ]
     if incomplete:

@@ -12,8 +12,8 @@ from sqlalchemy import func, insert, select, text
 from app.db import get_sessionmaker
 from app.models import Task, TaskStatus
 from app.services.animals import (
+    close_quarantine_protocol_if_unoccupied,
     skip_pending_tasks_for_animal,
-    skip_pending_tasks_for_empty_batch,
 )
 from app.utils import today
 
@@ -84,7 +84,7 @@ async def test_cleanup_accepts_inclusive_literal_bounds_and_rejects_outside(
     farm_id = int(owner["X-Farm-Id"])
     target = await _batch(client, owner) if batch else await _animal(client, owner)
     ids = await _duties(farm_id, target, batch=batch)
-    cleanup = skip_pending_tasks_for_empty_batch if batch else skip_pending_tasks_for_animal
+    cleanup = close_quarantine_protocol_if_unoccupied if batch else skip_pending_tasks_for_animal
     async with get_sessionmaker()() as db:
         if batch_size in (0, 10001):
             with pytest.raises(ValueError, match="between 1 and 10000"):
@@ -140,7 +140,7 @@ async def test_empty_batch_cleanup_preserves_the_default_500_row_budget(
     # protocol. Keep every schema/FK/status check enabled for all 501 rows.
     ids = await _duties(farm_id, batch_id, batch=True, count=501)
     async with get_sessionmaker()() as db:
-        skipped = await skip_pending_tasks_for_empty_batch(db, farm_id, batch_id)
+        skipped = await close_quarantine_protocol_if_unoccupied(db, farm_id, batch_id)
         await db.commit()
     assert skipped == 500
     async with get_sessionmaker()() as db:
@@ -172,7 +172,7 @@ async def test_nonempty_two_animal_batch_reports_zero_and_keeps_duties_pending(
         )
         assert before
         try:
-            skipped = await skip_pending_tasks_for_empty_batch(db, farm_id, batch_id)
+            skipped = await close_quarantine_protocol_if_unoccupied(db, farm_id, batch_id)
         except Exception as error:
             pytest.fail(f"a nonempty batch is a supported no-op: {error!r}")
         assert skipped == 0
@@ -198,7 +198,10 @@ async def test_foreign_batch_reports_zero_without_touching_its_duties(
     batch_id = await _batch(client, other)
     ids = await _duties(int(other["X-Farm-Id"]), batch_id, batch=True, count=1)
     async with get_sessionmaker()() as db:
-        assert await skip_pending_tasks_for_empty_batch(db, int(owner["X-Farm-Id"]), batch_id) == 0
+        skipped = await close_quarantine_protocol_if_unoccupied(
+            db, int(owner["X-Farm-Id"]), batch_id
+        )
+        assert skipped == 0
         await db.commit()
     async with get_sessionmaker()() as db:
         duty = await db.get(Task, ids[0])

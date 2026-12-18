@@ -74,6 +74,24 @@ excludes `QUARANTINE` and follows the animal's sex (`FOUNDATION` takes females o
 animal left in `QUARANTINE` with no purchase batch (an older import) can be moved by hand to
 the kid pen of its sex (`QUARANTINE → MALE_KIDS` / `FEMALE_KIDS`) or, a female, to
 `FOUNDATION`; a batch animal still leaves only through its batch's day-45 duty.
+
+**An owner's correction out of quarantine** (`history_override`, owner only) can take a
+batch animal out of `QUARANTINE` only while none of its batch's protocol duties has been
+worked; otherwise it is refused, and the day-45 duty stays the only way out. A batch's
+protocol doses reach only its animals in quarantine, so once none of them is left there
+(taken out by such a correction, or dead or sold), its pending duties close at once,
+skipped by the system rather than a user (health-09): "No batch animals remain in
+quarantine (owner history correction)" when nothing had been worked, with "; its protocol
+had started" when something had, and the departure reasons when the batch has no animal
+left in the herd. Kids born in quarantine keep the day-45 release pending: it still moves
+them on. The mirror correction, moving one of the batch's animals back into `QUARANTINE`,
+reopens the duties closed while nothing had been worked, in the same request; a duty
+closed after work had started, or skipped by a user, keeps the animal out. A batch duty
+can be skipped by hand only once nobody of the batch is left in quarantine. Batches
+stranded by a correction before this rule are closed once by
+`backend/scripts/close_stranded_quarantine_protocols.py` (see
+[Deployment](deployment.md#quarantine-duties-left-open-by-an-owners-correction-health-09)).
+
 The app auto-generates dated
 tasks for every transition: ultrasounds, return-to-heat watch, pre-kidding vaccines, the
 day-100 PREGNANCY_LATE move, birthing-kit check, the kidding-watch window, bucket moves,
@@ -190,7 +208,9 @@ Idempotency-Key, so a retry replays the first record instead of a 409.
   to `MALE_KIDS` or `FEMALE_KIDS`. A kid born in quarantine cannot be moved out by hand,
   and the release cannot be skipped while such kids remain; if their dam was the batch's
   last bought animal, its protocol doses close (nobody is left to dose) and the release
-  still runs at day 45. A loss recorded in quarantine leaves her there with her
+  still runs at day 45. The same holds when the owner's correction takes her out of
+  quarantine: the release then moves her kids to her if she is in `RECOVERY`, otherwise to
+  their kid pens. A loss recorded in quarantine leaves her there with her
   re-breeding prompt. An owner's override takes a doe recorded pregnant out of quarantine
   only to the pen of her gestation day (never to BREEDING, which only a PENDING service
   keeps), and schedules the pen moves still ahead, as the release would (breeding-fu-01).

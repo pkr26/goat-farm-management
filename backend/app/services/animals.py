@@ -2,10 +2,11 @@
 
 import re
 import secrets
+from collections.abc import Sequence
 from datetime import date, timedelta
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
-from sqlalchemy import Select, and_, func, select, update
+from sqlalchemy import Select, and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy.sql.elements import ColumnElement
@@ -20,6 +21,8 @@ from ..models import (
     Task,
     TaskCategory,
     TaskStatus,
+    quarantine_release_step,
+    quarantine_schedule,
 )
 from ..models.lifecycle import (
     LEGAL_BUCKET_TRANSITIONS,
@@ -387,12 +390,40 @@ async def skip_pending_tasks_for_animal(
     )
 
 
-# Skip reason of a protocol duty the empty-batch sweep closes while kids born
-# in quarantine to the batch's departed animals still sit out the 45 days
-# (breeding-01). The release (services/tasks._guard_quarantine_release)
-# accepts such a prerequisite: nobody is left to dose.
+# The skip reasons close_quarantine_protocol_if_unoccupied records on a
+# purchase batch's protocol duties (skipped_by_id NULL: the system closed
+# them, no user). The owner reads them on the board's Done tab.
+#
+# Every animal of the batch has left the herd, and no kid born in quarantine
+# waits for the release.
+EMPTY_BATCH_SKIP_REASON = "Purchase batch has no animals left in the herd"
+# A protocol duty closed while kids born in quarantine to the batch's departed
+# animals still sit out the 45 days (breeding-01). The release
+# (services/tasks._guard_quarantine_release) accepts such a prerequisite:
+# nobody is left to dose.
 ORPHANED_QUARANTINE_KIDS_SKIP_REASON = (
     "No bought animal of this batch is left in the herd; only kids born in quarantine remain"
+)
+# health-09 (be-animals-1): the batch's animals still in the herd are all
+# outside quarantine, which only the owner's history correction does before
+# the release, and the protocol was untouched when it closed: no duty done,
+# skipped by a user or carrying a recorded fact. This and only this closure is
+# reopened, in the same transaction, when the owner's correction brings one of
+# them back (reopen_untouched_protocol); it is never a general unskip.
+LEFT_QUARANTINE_SKIP_REASON = "No batch animals remain in quarantine (owner history correction)"
+# The same, once protocol work had started: never reopened.
+LEFT_QUARANTINE_AFTER_WORK_SKIP_REASON = (
+    "No batch animals remain in quarantine (owner history correction); its protocol had started"
+)
+# Prerequisites a day-45 release accepts without their being done, while no
+# bought animal of its batch is in quarantine: the system closed them because
+# nobody is left to dose, and the release only moves the kids born there.
+RELEASE_ACCEPTED_SKIP_REASONS = frozenset(
+    {
+        ORPHANED_QUARANTINE_KIDS_SKIP_REASON,
+        LEFT_QUARANTINE_SKIP_REASON,
+        LEFT_QUARANTINE_AFTER_WORK_SKIP_REASON,
+    }
 )
 
 
@@ -516,56 +547,267 @@ async def awaits_batch_release(db: AsyncSession, animal: Animal) -> bool:
     )
 
 
-async def skip_pending_tasks_for_empty_batch(
+def batch_animals_in_quarantine_clause(purchase_batch_id: int) -> ColumnElement[bool]:
+    """The batch's own ACTIVE animals that are in QUARANTINE (health-09).
+
+    What keeps its protocol open: a linked dose reaches exactly these animals
+    (api/health._lock_event_targets) and the release moves them. A bought
+    animal the owner's history correction took out is not dosed by the
+    protocol any more, however ACTIVE it is.
+    """
+    return and_(
+        Animal.purchase_batch_id == purchase_batch_id,
+        Animal.status == AnimalStatus.ACTIVE.value,
+        Animal.current_bucket == Bucket.QUARANTINE.value,
+    )
+
+
+def quarantine_occupancy_clause(purchase_batch_id: int) -> ColumnElement[bool]:
+    """Who still sits out a batch's quarantine (health-09): its ACTIVE animals
+    in QUARANTINE, and the kids born there to its animals that only the
+    batch's release moves on (breeding-01). While any is left, no protocol
+    duty can be skipped by hand (api/tasks.skip)."""
+    return or_(
+        batch_animals_in_quarantine_clause(purchase_batch_id),
+        quarantine_kids_of_batch_clause(purchase_batch_id),
+    )
+
+
+_QUARANTINE_TITLE_PREFIX = re.compile(r"\A\[[^\]]*\]\s*")
+
+
+def quarantine_title_phrase(title: str) -> str:
+    """Title without its bracketed batch/supplier prefix or release pens.
+
+    The pristine-protocol shape check compares expected schedule titles with
+    stored rows; titles built since RT-HIJ-3 carry ``[Batch #id]`` while
+    legacy rows may still carry ``[<supplier> #id]``. Comparing the phrase
+    (everything after the first bracketed prefix — mirroring the frontend
+    task-prefill parser) keeps the check meaningful for both generations
+    without weakening it: due dates, categories, count and all completion
+    metadata must still match exactly. Likewise the day-45 release is
+    compared up to its step, not the pens it names (animals-01): the pens
+    are display, named at read time from the batch's quarantined animals,
+    so a male batch's pending release written before release by sex that
+    still names FOUNDATION leaves its batch just as pristine.
+    """
+    # ``\A`` holds only at the absolute string start under every flag, and the
+    # pattern is at least two characters wide, so scanning resumes past the
+    # replacement where it can never hold again: at most one match per title.
+    return quarantine_release_step(_QUARANTINE_TITLE_PREFIX.sub("", title))
+
+
+type ProtocolState = Literal["pristine", "closed_untouched", "started"]
+
+
+def _protocol_row_has_no_facts(task: Task) -> bool:
+    """A generated batch row with nothing recorded on it: no completion,
+    verification or rejection, and no animal, service or recurrence link."""
+    return (
+        task.auto_generated
+        and task.animal_id is None
+        and task.breeding_record_id is None
+        and task.recur_days is None
+        and task.recurring_series_id is None
+        and task.completed_by_id is None
+        and task.completed_at is None
+        and task.verified_by_id is None
+        and task.verified_at is None
+        and task.rejected_by_id is None
+        and task.rejected_at is None
+        and task.verification_note is None
+    )
+
+
+def _protocol_row_pristine(task: Task) -> bool:
+    return (
+        _protocol_row_has_no_facts(task)
+        and task.status == TaskStatus.PENDING.value
+        and task.skipped_by_id is None
+        and task.skipped_at is None
+        and task.skip_reason is None
+    )
+
+
+def _protocol_row_closed_untouched(task: Task) -> bool:
+    """Closed by the system with LEFT_QUARANTINE_SKIP_REASON, nothing recorded."""
+    return (
+        _protocol_row_has_no_facts(task)
+        and task.status == TaskStatus.SKIPPED.value
+        and task.skipped_by_id is None
+        and task.skip_reason == LEFT_QUARANTINE_SKIP_REASON
+    )
+
+
+def batch_protocol_state(batch: PurchaseBatch, tasks: Sequence[Task]) -> ProtocolState:
+    """Where a purchase batch's protocol stands (health-09).
+
+    ``tasks`` are its rows, at most ``len(quarantine_schedule(batch)) + 1`` of
+    them (lock_batch_protocol): the extra row proves an overflow.
+
+    * ``pristine``: exactly the generated schedule (due dates, categories and
+      title phrases), every row PENDING with nothing recorded on it.
+    * ``closed_untouched``: the same schedule, every row either pristine or
+      closed by the system with LEFT_QUARANTINE_SKIP_REASON and nothing
+      recorded, at least one of them closed. The closure records that reason
+      only on a protocol in one of these two states, so this is a protocol
+      closed while untouched (a kid waiting for the release keeps that one
+      row PENDING).
+    * ``started``: anything else: work done or recorded, a duty skipped by a
+      user or closed for another reason, or a schedule that is not exactly
+      the generated one (legacy rows missing, extra or out of date).
+    """
+    expected = quarantine_schedule(batch)
+    expected_shape = sorted(
+        (item["due_date"], item["category"], quarantine_title_phrase(item["title"]))
+        for item in expected
+    )
+    actual_shape = sorted(
+        (task.due_date, task.category, quarantine_title_phrase(task.title)) for task in tasks
+    )
+    if actual_shape != expected_shape:
+        return "started"
+    if all(_protocol_row_pristine(task) for task in tasks):
+        return "pristine"
+    if all(_protocol_row_pristine(task) or _protocol_row_closed_untouched(task) for task in tasks):
+        return "closed_untouched"
+    return "started"
+
+
+async def lock_batch_protocol(
+    db: AsyncSession, farm_id: int, purchase_batch_id: int
+) -> tuple[PurchaseBatch | None, list[Task]]:
+    """Lock a purchase batch row, then its protocol rows (health-09).
+
+    The caller holds the Animal rows it acts for: the canonical order is
+    Animal -> Batch -> Task. Both rows are re-read (``populate_existing``)
+    so a session that cached them before a committed correction, completion
+    or closure decides on the committed facts. A valid purchase owns exactly
+    the generated quarantine schedule, so only ``expected + 1`` task rows are
+    fetched: corrupt legacy data cannot turn the check into an unbounded
+    request, and the extra row is enough to prove an overflow.
+    """
+    batch = (
+        await db.execute(
+            select(PurchaseBatch)
+            .where(
+                PurchaseBatch.id == purchase_batch_id,
+                PurchaseBatch.farm_id == farm_id,
+            )
+            .execution_options(populate_existing=True)
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+    if batch is None:
+        return None, []
+    tasks = list(
+        (
+            await db.execute(
+                select(Task)
+                .where(
+                    Task.farm_id == farm_id,
+                    Task.purchase_batch_id == batch.id,
+                )
+                .order_by(Task.id)
+                .limit(len(quarantine_schedule(batch)) + 1)
+                .execution_options(populate_existing=True)
+                .with_for_update()
+            )
+        ).scalars()
+    )
+    return batch, tasks
+
+
+def reopen_untouched_protocol(tasks: Sequence[Task]) -> int:
+    """Reopen the rows of a ``closed_untouched`` protocol (health-09).
+
+    Only rows the system closed with LEFT_QUARANTINE_SKIP_REASON and nothing
+    recorded on them go back to PENDING; the caller has proved the whole
+    protocol ``closed_untouched`` under the batch and task locks, as the
+    owner's correction brings one of the batch's animals back into
+    quarantine. Returns how many rows were reopened.
+    """
+    reopened = 0
+    for task in tasks:
+        if _protocol_row_closed_untouched(task):
+            task.status = TaskStatus.PENDING.value
+            task.skipped_at = None
+            task.skip_reason = None
+            reopened += 1
+    return reopened
+
+
+async def close_quarantine_protocol_if_unoccupied(
     db: AsyncSession,
     farm_id: int,
     purchase_batch_id: int,
-    reason: str = "Purchase batch has no animals left in the herd",
     *,
     batch_size: int = 500,
 ) -> int:
-    """Cancel a purchase batch's protocol duties once its herd is gone.
+    """Close a purchase batch's protocol duties once nobody is left to dose.
 
     The 45-day quarantine series is linked to the batch, not to an animal
     (``Task.animal_id`` is NULL), so neither ``skip_pending_tasks_for_animal``
     nor the background sweeper — both keyed on ``animal_id`` — can ever reach
-    it. When every animal of a batch was sold or died the duties stayed PENDING
-    forever: permanently overdue on the dashboard, uncompletable (the linked
-    health form rejects a batch with no active quarantine animals) and
-    unskippable (a generated batch duty refuses a manual skip).
+    it. A linked dose reaches only the batch's ACTIVE animals in QUARANTINE
+    and the release needs every prerequisite done, so once none of them is
+    left in quarantine the duties are stale work nobody can complete:
+    permanently overdue on the dashboard, uncompletable and (while any batch
+    animal was ACTIVE) unskippable. health-09 (be-animals-1): that happens
+    when the animals leave the herd, and when the owner's history correction
+    takes the last of them out of quarantine (api/animals.move_bucket).
 
-    Locking the batch row serializes the "was that the last animal?" decision,
-    so two simultaneous retirements cannot each observe the other's animal as
-    still active and leave the duties behind. Lock order is animal → batch →
-    task. Unlike the bounded animal-task sweeper, this path deliberately waits
-    for a contended protocol task: linked completion paths acquire the batch's
+    Occupancy is 'ACTIVE and in QUARANTINE' (batch_animals_in_quarantine_clause).
+    While one is left nothing closes. Otherwise every PENDING duty is
+    system-skipped (skipped_by_id NULL) with the reason for the batch's state:
+
+    * some bought animal is still in the herd, so the owner's correction took
+      it out: LEFT_QUARANTINE_SKIP_REASON when the protocol was untouched
+      (``pristine`` or already ``closed_untouched``), which the correction
+      that brings one back reopens, otherwise
+      LEFT_QUARANTINE_AFTER_WORK_SKIP_REASON. The state is read before the
+      rows are closed: a SKIPPED row cannot keep a rejection fact
+      (ck_tasks_rejection_current_state), so it could not be read after.
+    * none is left, and kids born in quarantine to them wait:
+      ORPHANED_QUARANTINE_KIDS_SKIP_REASON.
+    * none is left at all: EMPTY_BATCH_SKIP_REASON.
+
+    While kids born in quarantine wait (breeding-01) the day-45 release stays
+    PENDING: it moves them on, and accepts the closed prerequisites.
+
+    Locking the batch row serializes the "was that the last one?" decision,
+    so two simultaneous departures or corrections cannot each observe the
+    other's animal as still there and leave the duties behind. Lock order is
+    animal → batch → task: the caller holds the animal it acted for. Unlike
+    the bounded animal-task sweeper, this path deliberately waits for a
+    contended protocol task: linked completion paths acquire the batch's
     active animals before the task, so a final-animal holder is already ahead
     of them in that order. The tradeoff is a bounded request delay while a
     direct task lock is held, rather than silently stranding the duty forever.
     """
     if not 1 <= batch_size <= 10_000:
         raise ValueError("batch_size must be between 1 and 10000")
-    batch_id = (
+    # Autoflush is disabled: the caller's move or status change must reach
+    # the database before the occupancy reads below.
+    await db.flush()
+    batch = (
         await db.execute(
-            select(PurchaseBatch.id)
+            select(PurchaseBatch)
             .where(PurchaseBatch.id == purchase_batch_id, PurchaseBatch.farm_id == farm_id)
+            .execution_options(populate_existing=True)
             .with_for_update()
         )
     ).scalar_one_or_none()
-    if batch_id is None:
+    if batch is None:
         return 0
-    still_active = (
+    in_quarantine = (
         await db.execute(
             select(Animal.id)
-            .where(
-                Animal.farm_id == farm_id,
-                Animal.purchase_batch_id == batch_id,
-                Animal.status == AnimalStatus.ACTIVE.value,
-            )
+            .where(Animal.farm_id == farm_id, batch_animals_in_quarantine_clause(batch.id))
             .limit(1)
         )
     ).scalar_one_or_none()
-    if still_active is not None:
+    if in_quarantine is not None:
         return 0
     # breeding-01: kids born in quarantine to the batch's animals still sit
     # out the 45 days and leave only through the release. Nobody is left to
@@ -573,34 +815,46 @@ async def skip_pending_tasks_for_empty_batch(
     kids_waiting = (
         await db.execute(
             select(Animal.id)
-            .where(Animal.farm_id == farm_id, quarantine_kids_of_batch_clause(batch_id))
+            .where(Animal.farm_id == farm_id, quarantine_kids_of_batch_clause(batch.id))
             .limit(1)
         )
-    ).scalar_one_or_none()
-    if kids_waiting is not None:
-        return await _skip_locked_pending_tasks(
-            db,
-            select(Task.id)
+    ).scalar_one_or_none() is not None
+    bought_left = (
+        await db.execute(
+            select(Animal.id)
             .where(
-                Task.farm_id == farm_id,
-                Task.purchase_batch_id == batch_id,
-                Task.status == TaskStatus.PENDING.value,
-                Task.category != TaskCategory.BUCKET_MOVE.value,
+                Animal.farm_id == farm_id,
+                Animal.purchase_batch_id == batch.id,
+                Animal.status == AnimalStatus.ACTIVE.value,
             )
-            .order_by(Task.id)
-            .limit(batch_size)
-            .with_for_update(),
-            ORPHANED_QUARANTINE_KIDS_SKIP_REASON,
+            .limit(1)
         )
+    ).scalar_one_or_none() is not None
+    pending = select(Task.id).where(
+        Task.farm_id == farm_id,
+        Task.purchase_batch_id == batch.id,
+        Task.status == TaskStatus.PENDING.value,
+    )
+    if kids_waiting:
+        pending = pending.where(Task.category != TaskCategory.BUCKET_MOVE.value)
+    if (await db.execute(pending.limit(1))).scalar_one_or_none() is None:
+        # Nothing left to close (a released batch, or one closed already):
+        # no protocol row is locked for nothing.
+        return 0
+    if bought_left:
+        _batch, protocol = await lock_batch_protocol(db, farm_id, batch.id)
+        reason = (
+            LEFT_QUARANTINE_SKIP_REASON
+            if batch_protocol_state(batch, protocol) != "started"
+            else LEFT_QUARANTINE_AFTER_WORK_SKIP_REASON
+        )
+    elif kids_waiting:
+        reason = ORPHANED_QUARANTINE_KIDS_SKIP_REASON
+    else:
+        reason = EMPTY_BATCH_SKIP_REASON
     return await _skip_locked_pending_tasks(
         db,
-        select(Task.id)
-        .where(
-            Task.farm_id == farm_id,
-            Task.purchase_batch_id == batch_id,
-            Task.status == TaskStatus.PENDING.value,
-        )
-        .order_by(Task.id)
+        pending.order_by(Task.id)
         .limit(batch_size)
         # Unlike animal-linked residue, batch duties have no background
         # sweeper that can revisit a row skipped because another transaction

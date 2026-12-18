@@ -1982,14 +1982,14 @@ async def test_quarantine_release_takes_the_batch_lock_before_the_task_lock(
 ) -> None:
     """Both sides of the empty-batch race must order batch before tasks.
 
-    ``skip_pending_tasks_for_empty_batch`` locks animal -> batch -> tasks
+    ``close_quarantine_protocol_if_unoccupied`` locks animal -> batch -> tasks
     (ascending id). Release completion locks the release duty — always the
     HIGHEST id in the protocol series — and only then, via
     ``_guard_quarantine_release``, its siblings ascending: the exact inverse.
-    They normally serialize on active animals first, but the sweep fires when
-    the batch holds no ACTIVE animal in ANY bucket. At zero occupancy the
-    completion also locks no animal, nothing orders the pair, and PostgreSQL
-    can break the cycle with a 500.
+    They normally serialize on active animals first, but the closure fires
+    when no ACTIVE animal of the batch is left in QUARANTINE (health-09), and
+    with none left in ANY bucket the completion also locks no animal: nothing
+    orders the pair, and PostgreSQL can break the cycle with a 500.
 
     Parking the batch row proves the completion now blocks on it *before*
     touching any Task row.

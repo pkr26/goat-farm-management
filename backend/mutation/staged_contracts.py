@@ -1786,7 +1786,7 @@ FUNCTION_ORACLES = {
             "outside"
         ),
     ),
-    ("app/services/animals.py", "skip_pending_tasks_for_empty_batch"): (
+    ("app/services/animals.py", "close_quarantine_protocol_if_unoccupied"): (
         (
             "tests/test_mutation38_livestock_cleanup_service_contracts.py"
             "::test_cleanup_accepts_inclusive_literal_bounds_and_rejects_"
@@ -8530,6 +8530,54 @@ FUNCTION_ORACLES[("app/api/dashboard.py", "dashboard")] = tuple(
         set(FUNCTION_ORACLES.get(("app/api/dashboard.py", "dashboard"), ()))
         | {"tests/test_mutation38_dashboard_concurrent_hold_native_contract_v3.py"}
     )
+)
+
+
+# health-09: the quarantine protocol closes when nobody of the batch is left
+# in quarantine and reopens on the owner's correction back in.
+_HEALTH_09 = "tests/test_health_09_quarantine_protocol_closure.py::"
+FUNCTION_ORACLES[("app/services/animals.py", "close_quarantine_protocol_if_unoccupied")] = tuple(
+    sorted(
+        set(
+            FUNCTION_ORACLES.get(
+                ("app/services/animals.py", "close_quarantine_protocol_if_unoccupied"), ()
+            )
+        )
+        | {
+            _HEALTH_09 + "test_override_out_of_a_one_head_purchase_closes_its_protocol",
+            _HEALTH_09 + "test_work_done_before_the_last_goat_left_is_closed_but_never_reopened",
+            _HEALTH_09
+            + "test_kids_born_in_quarantine_keep_the_release_when_their_dam_is_taken_out",
+            "tests/test_health_safety.py::"
+            "test_two_head_batch_closes_when_last_quarantine_animal_dies_after_override",
+        }
+    )
+)
+FUNCTION_ORACLES[("app/services/animals.py", "batch_protocol_state")] = (
+    _HEALTH_09 + "test_a_legacy_rejection_erased_by_the_closure_never_reopens_the_protocol",
+    _HEALTH_09 + "test_reentry_reopens_a_protocol_the_correction_closed",
+    "tests/test_health_safety.py::"
+    "test_batch_animal_cannot_reopen_a_closed_row_carrying_completion_facts",
+    "tests/test_mutation38_quarantine_overflow.py::"
+    "test_extra_legacy_batch_duty_refuses_quarantine_history_override",
+)
+FUNCTION_ORACLES[("app/services/animals.py", "reopen_untouched_protocol")] = (
+    _HEALTH_09 + "test_putting_the_dam_back_reopens_her_batch_doses_beside_the_release",
+    _HEALTH_09 + "test_reentry_reopens_a_protocol_the_correction_closed",
+)
+FUNCTION_ORACLES[("app/api/animals.py", "_close_protocol_left_without_quarantine")] = (
+    _HEALTH_09 + "test_override_out_of_a_one_head_purchase_closes_its_protocol",
+    _HEALTH_09 + "test_the_last_quarantine_kid_taken_out_closes_the_release_nobody_waits_for",
+)
+FUNCTION_ORACLES[("app/api/tasks.py", "_share_lock_task_batch")] = (
+    _HEALTH_09 + "test_a_skip_waiting_behind_a_dose_never_deadlocks_it",
+    _HEALTH_09 + "test_the_skip_guard_takes_the_batch_row_before_the_duty_row",
+)
+FUNCTION_ORACLES[("app/api/tasks.py", "_batch_quarantine_occupied")] = (
+    _HEALTH_09 + "test_a_goat_still_in_quarantine_keeps_the_protocol_open",
+    _HEALTH_09 + "test_a_stranded_batch_duty_can_be_skipped_once_nobody_is_in_quarantine",
+    "tests/test_tasks_extended.py::"
+    "test_quarantine_protocol_tasks_cannot_be_skipped_into_release_deadlock",
 )
 
 

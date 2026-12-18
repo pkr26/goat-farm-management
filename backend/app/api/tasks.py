@@ -90,6 +90,7 @@ from ..services.animals import (
     AwaitsQuarantineReleaseError,
     awaits_batch_release,
     quarantine_kids_of_batch_clause,
+    quarantine_occupancy_clause,
 )
 from ..services.kidding import DEPENDENT_KID_BUCKETS
 from ..utils import today
@@ -353,14 +354,15 @@ async def _lock_completion_animals(
         by_id.update({kid.id: kid for kid in late_kids})
         locked_animals = [by_id[animal_id] for animal_id in sorted(by_id)]
 
-    # Serialize against skip_pending_tasks_for_empty_batch, which locks
+    # Serialize against close_quarantine_protocol_if_unoccupied, which locks
     # animal -> batch -> tasks (ascending id). This path then locks the
     # release duty — always the HIGHEST id in the protocol series — before
     # _guard_quarantine_release locks its siblings ascending, i.e. the exact
     # inverse. The paths normally serialize on the batch's ACTIVE animals
-    # first, but the empty-batch sweep exists precisely when that set is empty,
-    # so no animal row can order the pair. Taking the batch row here supplies
-    # the stable shared animal -> batch -> task order even at zero occupancy.
+    # first, but the closure runs precisely when nobody is left in quarantine
+    # (or in the herd), so no animal row can order the pair. Taking the batch
+    # row here supplies the stable shared animal -> batch -> task order even
+    # at zero occupancy.
     if batch_lock_id is not None:
         await db.execute(
             select(PurchaseBatch.id)
@@ -371,23 +373,51 @@ async def _lock_completion_animals(
     return locked_animals
 
 
-async def _batch_has_active_animal(db: AsyncSession, farm: Farm, purchase_batch_id: int) -> bool:
-    """Does the purchase batch still hold at least one ACTIVE animal, or a
-    kid born in quarantine to one of its animals that only the batch's
-    release can move on (breeding-01)?"""
+async def _share_lock_task_batch(db: AsyncSession, farm: Farm, task_id: int) -> int | None:
+    """Hold a batch duty's purchase batch row before the duty's own row.
+
+    health-09: whether a batch's protocol can be skipped depends on who is in
+    QUARANTINE, and bucket membership is not monotonic: an owner's
+    correction can bring a batch animal back in. Every write that moves a
+    batch animal across the quarantine fence or closes the protocol (the
+    correction and its re-entry, the release, close_quarantine_protocol_if_
+    unoccupied) holds this row FOR UPDATE, so the skip guard reads occupancy
+    under it, taken before the Task as Animal -> Batch -> Task orders it.
+
+    FOR SHARE, not FOR UPDATE: a linked dose holds its duty, then inserts its
+    record against this row, and the foreign key check takes FOR KEY SHARE on
+    it. A share lock does not block that insert, so a skip waiting for the
+    duty cannot deadlock the dose. The batch link is immutable, so the
+    lock-free discovery read is safe. Returns the locked batch's id.
+    """
+    if not 1 <= task_id <= MAX_INT32_ID:
+        return None
+    batch_id = (
+        await db.execute(
+            select(Task.purchase_batch_id).where(Task.id == task_id, Task.farm_id == farm.id)
+        )
+    ).scalar_one_or_none()
+    if batch_id is None:
+        return None
+    return (
+        await db.execute(
+            select(PurchaseBatch.id)
+            .where(PurchaseBatch.id == batch_id, PurchaseBatch.farm_id == farm.id)
+            .with_for_update(read=True)
+        )
+    ).scalar_one_or_none()
+
+
+async def _batch_quarantine_occupied(db: AsyncSession, farm: Farm, purchase_batch_id: int) -> bool:
+    """Does anyone still sit out the purchase batch's quarantine: one of its
+    ACTIVE animals in QUARANTINE, or a kid born there to one of them that
+    only the batch's release can move on (breeding-01)? health-09: a batch
+    animal the owner's correction took out of quarantine no longer counts.
+    The caller holds the batch row (_share_lock_task_batch)."""
     remaining = (
         await db.execute(
             select(Animal.id)
-            .where(
-                Animal.farm_id == farm.id,
-                or_(
-                    and_(
-                        Animal.purchase_batch_id == purchase_batch_id,
-                        Animal.status == AnimalStatus.ACTIVE.value,
-                    ),
-                    quarantine_kids_of_batch_clause(purchase_batch_id),
-                ),
-            )
+            .where(Animal.farm_id == farm.id, quarantine_occupancy_clause(purchase_batch_id))
             .limit(1)
         )
     ).scalar_one_or_none()
@@ -1085,6 +1115,7 @@ async def skip(
         # this request holds Task while waiting to insert against Animal.
         await _lock_farm_for_recurring_transition(db, farm, task_id)
         locked_animals = await _lock_completion_animals(db, farm, task_id)
+        locked_batch_id = await _share_lock_task_batch(db, farm, task_id)
         task = await _get_task(db, farm, task_id, for_update=True)
         if task.status != TaskStatus.PENDING.value:
             raise lifecycle_conflict(detail="Task is not pending")
@@ -1101,18 +1132,23 @@ async def skip(
         if task.recur_days is not None and task.due_date > today(farm.timezone):
             raise lifecycle_conflict(detail="This duty is not due yet")
         # Every batch-linked generated row is an auditable quarantine gate.
-        # The final release accepts only DONE/VERIFIED prerequisites and there
-        # is intentionally no "reopen skipped health work" shortcut, so
-        # allowing SKIPPED here would permanently deadlock a safe release.
-        # Once the batch has no ACTIVE animal left there is nothing to release
-        # and no health record can be written for it (a linked bulk event needs
-        # a non-empty ACTIVE+QUARANTINE snapshot), so the gate would instead
-        # stay permanently overdue. An animal never returns to ACTIVE, making
-        # this lock-free read safe in the only direction it can move.
+        # The final release accepts only DONE/VERIFIED prerequisites (or the
+        # system's own closures) and the only reopening is the owner's
+        # correction of an untouched protocol, so allowing a skip here would
+        # permanently deadlock a safe release. Once nobody of the batch is
+        # left in quarantine there is nothing to release and no health record
+        # can be written for it (a linked bulk event needs a non-empty
+        # ACTIVE+QUARANTINE snapshot), so the gate would instead stay
+        # permanently overdue. health-09: occupancy is ACTIVE *in QUARANTINE*,
+        # which an owner's correction can raise again, so it is read under the
+        # batch row taken above (never lock-free).
         if (
             task.auto_generated
             and task.purchase_batch_id is not None
-            and await _batch_has_active_animal(db, farm, task.purchase_batch_id)
+            and (
+                locked_batch_id != task.purchase_batch_id
+                or await _batch_quarantine_occupied(db, farm, task.purchase_batch_id)
+            )
         ):
             raise lifecycle_conflict(
                 detail=(

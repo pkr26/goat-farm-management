@@ -1064,6 +1064,55 @@ successor back for 30 seconds ([Authentication](authentication.md#access-and-ref
   it waits only for the renewal's answer and a round trip or two. A sign-out also ends a
   sign-in that another tab of the same browser started before it and finished after it.
 
+### Quarantine duties left open by an owner's correction (health-09)
+
+The owner's history correction (`history_override` on `POST /api/animals/{id}/move`)
+may take a bought goat out of `QUARANTINE` while its batch's protocol is untouched. Until
+this release the batch's duties then stayed pending with no way to close them (a linked
+dose reaches only the batch's goats in quarantine, a batch duty could not be skipped while
+the batch had any goat in the herd, and the release needs every duty done): overdue on the
+board and the dashboard until the goat left the farm. The same happened when the last goat
+still in quarantine died or was sold after another had been taken out. From this release
+the app closes a batch's pending duties as soon as none of its goats is left in quarantine
+(system-skipped, "No batch animals remain in quarantine (owner history correction)"), and
+the owner's correction that puts a goat back reopens them while nothing had been worked
+(see [Domain model](domain.md)). There is no migration and no API contract change.
+
+Batches stranded before the upgrade are closed by a one-off script, once, after the
+rollout. It records exactly what the app now records at a correction or departure, and
+nothing else: no goat moves and no dose is written.
+
+1. Run the dry-run for the farm. It writes nothing (`--verbose` lists, under each batch's
+   line, the duties it would close):
+
+   ```bash
+   docker compose --env-file /secure/goatfarm.production.env \
+     -f docker-compose.production.yml run --rm --no-deps migrate \
+     python scripts/close_stranded_quarantine_protocols.py --farm-id 7 --verbose
+   ```
+
+2. Go through it with the farm owner. Each line is one batch with a pending duty and none
+   of its goats in quarantine: `closed=` (how many duties it closes),
+   `outside_quarantine=` (the batch's goats still in the herd, by ear tag) and `reason=`.
+   "... (owner history correction)" means nothing of the protocol had been worked: the
+   owner can still put a goat back with the same correction into `QUARANTINE`, which
+   reopens the duties. "...; its protocol had started" means some duty had been worked:
+   those goats can no longer be put back. `release_kept=True` means kids born in quarantine
+   still wait there: the day-45 release stays and is completed on its date, as usual, to
+   move them on.
+3. With the owner's agreement, record it (one transaction per batch; re-running it is a
+   no-op, and a run that stops part-way keeps the batches it already closed):
+
+   ```bash
+   docker compose --env-file /secure/goatfarm.production.env \
+     -f docker-compose.production.yml run --rm --no-deps migrate \
+     python scripts/close_stranded_quarantine_protocols.py --farm-id 7 --apply
+   ```
+
+From a checkout the same commands are
+`.venv/bin/python scripts/close_stranded_quarantine_protocols.py --farm-id 7 --verbose`
+and `... --farm-id 7 --apply`, run from `backend/`.
+
 ## Proxy trust
 
 Run exactly one API process (see [Configuration](configuration.md)) behind a

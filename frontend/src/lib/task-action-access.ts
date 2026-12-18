@@ -14,10 +14,11 @@ export interface TaskActionState {
 /** Mirror of the deterministic 409 gates in backend `api/tasks.py::skip`, so
  * the board never offers a Skip that the server is certain to reject:
  * - Batch-linked generated duties are auditable quarantine gates and refuse a
- *   manual skip while the batch still holds an ACTIVE animal. Once the last
- *   batch animal is retired the backend sweeps those duties itself
- *   (`skip_pending_tasks_for_empty_batch`), so a PENDING one on screen
- *   implies a live batch — the skip can only 409.
+ *   manual skip while any goat of the batch is still in quarantine. Once none
+ *   is (the last one retired, or taken out by the owner's history correction)
+ *   the backend closes those duties itself
+ *   (`close_quarantine_protocol_if_unoccupied`, health-09), so a PENDING one
+ *   on screen implies a batch still in quarantine — the skip can only 409.
  * - A generated WEANING duty, and a generated animal-linked BUCKET_MOVE duty,
  *   are each the only way out of the closed RECOVERY bucket for their doe/kids
  *   while pending (or the doe is inactive, which trips the linked-animal-
