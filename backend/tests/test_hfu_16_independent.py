@@ -89,13 +89,13 @@ from .type_helpers import Headers, json_int, json_object, json_objects
 VET = "Farm vet visit note"
 SELLER_DETAIL = "Health event cannot predate {tag}'s recorded purchase date"
 BIRTH_DETAIL = "Health event cannot predate {tag}'s recorded birth date"
+# health-07: the 28-day boosters (FMD, ET and HS); live Goat Pox has none.
 BOOSTER_PROGRAMMES = {
     "FMD",
-    "Goat Pox",
     "Enterotoxaemia (ET)",
     "Haemorrhagic Septicaemia (HS)",
 }
-COURSE_BOOSTER_PROGRAMMES = {"FMD", "Goat Pox", "Enterotoxaemia (ET)"}
+COURSE_BOOSTER_PROGRAMMES = {"FMD", "Enterotoxaemia (ET)"}
 
 
 # ---------------------------------------------------------------------------
@@ -280,10 +280,11 @@ async def test_every_listed_programme_is_refused_under_its_listed_threshold(
 ) -> None:
     """The health form warns by the list's next_due_short_gap_days; the
     record route must refuse exactly there, for every programme it offers
-    (CCPP, Tetanus, Black Quarter, the coccidial drench and the rest, not
-    only the spec's FMD and deworming). One day under the threshold is a
-    409 that writes nothing; the threshold itself records without the
-    flag."""
+    (CCPP, Tetanus, Black Quarter and the rest, not only the spec's FMD and
+    deworming). One day under the threshold is a 409 that writes nothing;
+    the threshold itself records without the flag. The coccidiosis drench
+    is a TREATMENT programme since health-07: the guard reads vaccine and
+    deworming dates only (as the form does), so its short date records."""
     headers, farm_id = await new_farm(client, "hfu16-ind-list@farm.in")
     animal = json_int(
         (await make_kid(client, headers, "LIST-ALL", sex="F", born=date(2024, 1, 1)))["id"]
@@ -296,8 +297,22 @@ async def test_every_listed_programme_is_refused_under_its_listed_threshold(
     for row in templates:
         name = str(row["name"])
         threshold = json_int(row["next_due_short_gap_days"])
-        assert threshold == (18 if name in BOOSTER_PROGRAMMES else 14), name
+        assert threshold == (21 if name in BOOSTER_PROGRAMMES else 14), name
         assert row["booster_round"] is (name in COURSE_BOOSTER_PROGRAMMES), name
+        if row["event_type"] == "TREATMENT":
+            treated = await post(
+                client,
+                headers,
+                dose(
+                    animal,
+                    name,
+                    given,
+                    event_type="TREATMENT",
+                    vet_next_due=given + timedelta(days=threshold - 1),
+                ),
+            )
+            assert treated.status_code == 201, (name, treated.text)
+            continue
         before = await event_ids(farm_id)
         short = await post(
             client,
@@ -353,7 +368,7 @@ async def test_a_record_without_a_date_is_checked_against_the_farms_today(
     assert refused.json()["detail"] == NEXT_DUE_SHORT_GAP_DETAIL
     assert await event_ids(farm_id) == []
 
-    plausible = await post(client, headers, slip | {"next_due_date": "2026-12-16"})
+    plausible = await post(client, headers, slip | {"next_due_date": "2026-12-19"})
     assert plausible.status_code == 201, plausible.text
     (event,) = json_objects(plausible.json())
     assert event["date"] == "2026-11-28"
@@ -693,11 +708,11 @@ async def test_the_schedule_keeps_the_computed_booster_once_the_booster_is_given
     client: httpx.AsyncClient,
 ) -> None:
     """Two FMD doses, the second with the vet's 6-month date: the booster date
-    stays the first dose plus 3.5 weeks (it was given), next due follows the
+    stays the first dose plus 28 days (it was given), next due follows the
     vet."""
     headers, _farm_id = await new_farm(client, "hfu16-ind-two@farm.in")
     kid = json_int(
-        (await make_kid(client, headers, "TWO-FMD", sex="F", born=date(2025, 8, 1)))["id"]
+        (await make_kid(client, headers, "TWO-FMD", sex="F", born=date(2025, 7, 1)))["id"]
     )
     first = await post(client, headers, dose(kid, "FMD", date(2025, 11, 5)))
     assert first.status_code == 201, first.text
@@ -708,7 +723,7 @@ async def test_the_schedule_keeps_the_computed_booster_once_the_booster_is_given
     )
     assert second.status_code == 201, second.text
     row = await schedule_row(client, headers, kid, "FMD")
-    assert row["booster_due"] == "2025-11-30"
+    assert row["booster_due"] == "2025-12-03"
     assert row["next_due"] == "2026-05-30"
 
 
@@ -783,19 +798,20 @@ async def still_asked(task: Task, animal_id: int, components: set[str]) -> set[s
 async def test_the_spec_slip_and_its_correction_reach_the_booster_rounds_they_say(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """End to end through the booster rounds. Three kids born 20 Aug 2026
-    get their first FMD dose on 28 Nov (with PPR and Goat Pox). The slip
-    (the vet's 30 Dec typed as 30 Nov) is refused and writes nothing. Once
-    the operator confirms the vet really set 30 Nov, December's FMD booster
-    round lists that kid, as the vet asked. The corrected date (30 Dec) needs
-    no confirmation and, like the dose with no vet date (booster 23 Dec),
-    waits for January's booster round: neither is boosted days after its
-    first dose. A second sweep the same day changes nothing."""
+    """End to end through the booster rounds. Three kids born 20 Jul 2026
+    get their first FMD dose on 28 Nov (with PPR and Goat Pox, at 4 months).
+    The slip (the vet's 30 Dec typed as 30 Nov) is refused and writes
+    nothing. Once the operator confirms the vet really set 30 Nov,
+    December's FMD booster round lists that kid, as the vet asked. The
+    corrected date (30 Dec) needs no confirmation and, like the dose with
+    no vet date (booster 26 Dec), waits for January's booster round:
+    neither is boosted days after its first dose. A second sweep the same
+    day changes nothing."""
     headers, farm_id = await new_farm(client, "hfu16-r2-e2e@farm.in")
     kids: dict[str, int] = {}
     for tag in ("SLIP", "CORRECTED", "PLAIN"):
         kids[tag] = json_int(
-            (await make_kid(client, headers, f"R2-{tag}", sex="F", born=date(2026, 8, 20)))["id"]
+            (await make_kid(client, headers, f"R2-{tag}", sex="F", born=date(2026, 7, 20)))["id"]
         )
         for name in ("PPR", "Goat Pox"):
             given = await post(client, headers, dose(kids[tag], name, date(2026, 11, 28)))
@@ -881,12 +897,13 @@ async def test_a_go_live_growers_seller_doses_leave_only_his_boosters_asked(
 ) -> None:
     """The D2 grower at go-live (the checklist's order). The first sweep runs
     on 29 Nov; the owner then records the seller's FMD, PPR and Goat Pox
-    doses of 15 Sep with the box, and the sweeps go on every few minutes.
-    No kids' first-dose round, then or on 1 Dec, still asks him for any of
-    the three (no second live PPR or Goat Pox dose), and the 4-month ET
-    round may ask only ET. His lone FMD and Goat Pox doses still need their
-    boosters: the gap report of 29 Nov lists both in its booster lists, as
-    the checklist says, and he is in no section 1 'missed' line for them."""
+    doses of 15 Oct (at 4 months, valid since health-07) with the box, and
+    the sweeps go on every few minutes. No kids' first-dose round, then or
+    on 1 Dec, still asks him for any of the three (no second live PPR or
+    Goat Pox dose), and the 2-month ET round may ask only ET. His lone FMD
+    dose still needs its booster (Goat Pox has none since health-07): the
+    gap report of 29 Nov lists it in its booster lists, as the checklist
+    says, and he is in no section 1 'missed' line for them."""
     script = runpy.run_path(GAP_REPORT_SCRIPT, run_name="report_vaccination_gaps_hfu16_r2")
     headers, farm_id = await new_farm(client, "hfu16-r2-golive@farm.in")
     grower_id = await bought(client, headers, "GR-GOLIVE")
@@ -899,7 +916,7 @@ async def test_a_go_live_growers_seller_doses_leave_only_his_boosters_asked(
             dose(
                 grower_id,
                 name,
-                date(2026, 9, 15),
+                date(2026, 10, 15),
                 given_before_purchase=True,
                 notes="Seller's vaccination card",
             ),
@@ -923,8 +940,7 @@ async def test_a_go_live_growers_seller_doses_leave_only_his_boosters_asked(
         for item in (*gaps.boosters, *gaps.past_boosters)
         if item.animal_id == grower_id
     }
-    assert booster_listed >= {"FMD", "Goat Pox"}, (gaps.boosters, gaps.past_boosters)
-    assert "PPR" not in booster_listed
+    assert booster_listed == {"FMD"}, (gaps.boosters, gaps.past_boosters)
 
     for day in (date(2026, 11, 29), date(2026, 12, 1)):
         freeze_business_date(monkeypatch, day)
@@ -934,7 +950,7 @@ async def test_a_go_live_growers_seller_doses_leave_only_his_boosters_asked(
     # Every booster round that lists him asks only its own booster.
     for task in await young_stock_rounds(farm_id, BOOSTER):
         if grower_id in await round_target_ids(task.id):
-            assert set(components_of(task)) <= {"FMD", "Goat Pox"}, task.title
+            assert set(components_of(task)) <= {"FMD"}, task.title
 
 
 async def test_a_quarantined_arrivals_sellers_dose_leaves_its_protocol_duty_to_the_farm(

@@ -386,10 +386,11 @@ def test_main_reports_rounds_left_for_a_manual_decision(
             ["Enterotoxaemia (ET)", "Haemorrhagic Septicaemia (HS)"],
         ),
         # The protocol gives one priming dose; the round's dose is the booster.
+        # (Live Goat Pox has no booster since health-07: its protocol dose is a
+        # complete course the protocol settles.)
         ("FMD vaccination round (March 2026) — all animals", ["FMD"]),
-        ("Goat Pox round (2026)", ["Goat Pox"]),
     ],
-    ids=["ccpp", "et-hs", "fmd", "goat-pox"],
+    ids=["ccpp", "et-hs", "fmd"],
 )
 async def test_a_round_the_protocol_does_not_settle_is_left_for_a_manual_decision(
     client: httpx.AsyncClient, title: str, unsettled: list[str]
@@ -435,10 +436,13 @@ async def test_a_round_the_protocol_does_not_settle_is_left_for_a_manual_decisio
 async def test_protocol_settles_only_programmes_it_gives_as_a_complete_course(
     client: httpx.AsyncClient,
 ) -> None:
-    """Derived from the protocol and the templates' booster intervals."""
+    """Derived from the protocol and the templates' booster intervals (live
+    Goat Pox has none since health-07)."""
     script = _load()
     async with get_sessionmaker()() as db:
-        assert await script["protocol_settled_components"](db) == frozenset({"PPR", "Deworming"})
+        assert await script["protocol_settled_components"](db) == frozenset(
+            {"PPR", "Goat Pox", "Deworming"}
+        )
 
 
 async def test_an_operators_deliberate_addition_is_never_excluded(

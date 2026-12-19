@@ -40,6 +40,10 @@ These cases aim at what the implementer's tests do not reach:
 Business dates are frozen (``freeze_business_date``). Doses recorded through
 the API are dated in 2025, before the real farm date; other doses are seeded
 as recorded facts.
+
+health-07 re-baseline (register H07-VALUES, Q6): FMD, PPR and Goat Pox are
+first given at 4 months, ET at 2; FMD and ET are boosted 28 days later, Goat
+Pox (a live vaccine) never. The kids' birth dates move to the new ages.
 """
 
 from __future__ import annotations
@@ -172,8 +176,8 @@ async def kid(
     return json_int((await make_kid(client, headers, tag, sex=sex, born=born))["id"])
 
 
-async def primed_3_month_doses(farm_id: int, animal_id: int, on: date) -> None:
-    """The 3-month PPR and Goat Pox doses, so the 3-month kids' round credits
+async def primed_4_month_doses(farm_id: int, animal_id: int, on: date) -> None:
+    """The 4-month PPR and Goat Pox doses, so the 4-month kids' round credits
     them and only FMD is under test."""
     for name in ("PPR", GOAT_POX):
         await seed_dose(farm_id, animal_id, name, on)
@@ -244,13 +248,13 @@ async def test_spec_scenario_through_the_api_from_the_vets_date_to_the_recorded_
     with the vet's next-due date of 3 Dec. The schedule page shows 3 Dec as
     next due. No November booster round asks for it (its window ends 8 Nov);
     December's lists it, asked and not credited, beside a kid dosed the same
-    day without a vet date (computed booster 30 Nov). The booster is
+    day without a vet date (computed booster 3 Dec, 28 days). The booster is
     recorded through December's round on 3 Dec, the round closes, and
     January's sweep asks neither kid again. Before hfu-03 December's round
     listed the plain kid only."""
     headers, farm_id = await new_farm(client)
-    vet = await kid(client, headers, "SPEC-VET-3DEC", born=date(2025, 8, 1))
-    plain = await kid(client, headers, "SPEC-PLAIN", born=date(2025, 8, 1))
+    vet = await kid(client, headers, "SPEC-VET-3DEC", born=date(2025, 7, 1))
+    plain = await kid(client, headers, "SPEC-PLAIN", born=date(2025, 7, 1))
     for animal in (vet, plain):
         for name in ("PPR", GOAT_POX):
             await api_dose(client, headers, animal, name, date(2025, 11, 5))
@@ -303,20 +307,20 @@ async def test_the_vets_date_meets_the_window_edges_and_repeat_sweeps_add_no_rou
     7 days). The vet's 8 Dec is in December's round and 9 Dec in January's.
     The vet's 3 Aug (the catch-up's first day) is in December's round; the
     vet's 2 Aug is in no round, although the computed booster of that dose
-    (9 Aug) would be inside: the vet's date replaces it. Sweeps repeated
+    (12 Aug) would be inside: the vet's date replaces it. Sweeps repeated
     on the 1st and later in the month declare one round per month."""
     headers, farm_id = await new_farm(client)
-    edge_8 = await kid(client, headers, "EDGE-8DEC", born=date(2025, 8, 1))
-    edge_9 = await kid(client, headers, "EDGE-9DEC", born=date(2025, 8, 1))
-    catch_3 = await kid(client, headers, "CATCH-3AUG", born=date(2025, 4, 10))
-    catch_2 = await kid(client, headers, "CATCH-2AUG", born=date(2025, 4, 10))
+    edge_8 = await kid(client, headers, "EDGE-8DEC", born=date(2025, 7, 1))
+    edge_9 = await kid(client, headers, "EDGE-9DEC", born=date(2025, 7, 1))
+    catch_3 = await kid(client, headers, "CATCH-3AUG", born=date(2025, 3, 10))
+    catch_2 = await kid(client, headers, "CATCH-2AUG", born=date(2025, 3, 10))
     for animal, dosed, vet_date in (
         (edge_8, date(2025, 11, 10), date(2025, 12, 8)),
         (edge_9, date(2025, 11, 10), date(2025, 12, 9)),
         (catch_3, date(2025, 7, 15), date(2025, 8, 3)),
         (catch_2, date(2025, 7, 15), date(2025, 8, 2)),
     ):
-        await primed_3_month_doses(farm_id, animal, dosed)
+        await primed_4_month_doses(farm_id, animal, dosed)
         await seed_dose(farm_id, animal, "FMD", dosed, next_due=vet_date)
 
     for day in (date(2025, 12, 1), date(2025, 12, 1), date(2025, 12, 20)):
@@ -347,14 +351,14 @@ async def test_the_vets_date_moves_the_booster_to_an_earlier_or_later_month(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Each vet-dated kid is paired with a kid dosed the same day and no vet
-    date (the computed booster, dose + 25 days):
+    date (the computed booster, dose + 28 days):
 
-    * dosed 20 Oct: computed 14 Nov (December's round); the vet's 5 Nov puts
+    * dosed 20 Oct: computed 17 Nov (December's round); the vet's 5 Nov puts
       it in November's round instead;
-    * dosed 1 Oct: computed 26 Oct (November's round); the vet's 20 Nov
+    * dosed 1 Oct: computed 29 Oct (November's round); the vet's 20 Nov
       keeps it out of November's and puts it in December's."""
     headers, farm_id = await new_farm(client)
-    born = date(2025, 7, 1)
+    born = date(2025, 6, 1)
     early_vet = await kid(client, headers, "EARLY-VET", born=born)
     early_plain = await kid(client, headers, "EARLY-PLAIN", born=born)
     late_vet = await kid(client, headers, "LATE-VET", born=born)
@@ -365,7 +369,7 @@ async def test_the_vets_date_moves_the_booster_to_an_earlier_or_later_month(
         (late_vet, date(2025, 10, 1), date(2025, 11, 20)),
         (late_plain, date(2025, 10, 1), None),
     ):
-        await primed_3_month_doses(farm_id, animal, dosed)
+        await primed_4_month_doses(farm_id, animal, dosed)
         await seed_dose(farm_id, animal, "FMD", dosed, next_due=vet_date)
 
     await sweep(monkeypatch, farm_id, date(2025, 11, 1))
@@ -385,16 +389,16 @@ async def test_the_vets_date_moves_the_booster_to_an_earlier_or_later_month(
 # ---------------------------------------------------------------------------
 # Other programmes
 # ---------------------------------------------------------------------------
-async def test_et_and_goat_pox_follow_their_own_dates_and_ppr_gets_no_booster_round(
+async def test_et_follows_its_own_date_and_ppr_and_goat_pox_get_no_booster_round(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """One kid (born 1 Jun 2025) with one dose of each course programme:
 
     * FMD 5 Nov, vet's date 3 Dec: December's FMD booster round;
-    * Goat Pox 5 Nov, no vet date: December's Goat Pox booster round on its
-      computed 30 Nov (the FMD vet date does not move it);
+    * Goat Pox 5 Nov: live Goat Pox has no booster since health-07 (register
+      Q3), so no Goat Pox booster round is declared;
     * ET 5 Oct, vet's date 20 Dec: not December's ET booster round (its
-      computed 30 Oct would be), January's;
+      computed 2 Nov would be), January's;
     * PPR 5 Nov with the vet's yearly date: PPR has no booster interval, so
       no PPR booster round is ever declared."""
     headers, farm_id = await new_farm(client)
@@ -406,7 +410,7 @@ async def test_et_and_goat_pox_follow_their_own_dates_and_ppr_gets_no_booster_ro
 
     await sweep(monkeypatch, farm_id, date(2025, 12, 1))
     assert await listed_by_booster_round(farm_id, "FMD", "December", 2025) == [animal]
-    assert await listed_by_booster_round(farm_id, GOAT_POX, "December", 2025) == [animal]
+    assert await listed_by_booster_round(farm_id, GOAT_POX, "December", 2025) == []
     assert await listed_by_booster_round(farm_id, ET, "December", 2025) == []
 
     await sweep(monkeypatch, farm_id, date(2026, 1, 1))
@@ -414,9 +418,9 @@ async def test_et_and_goat_pox_follow_their_own_dates_and_ppr_gets_no_booster_ro
     assert january_et is not None
     assert await round_target_ids(january_et.id) == [animal]
     assert await round_coverage(january_et.id) == []
-    # FMD and Goat Pox stay with December's open rounds.
+    # FMD stays with December's open round; Goat Pox has none.
     assert await listed_by_booster_round(farm_id, "FMD", "January", 2026) == []
-    assert await listed_by_booster_round(farm_id, GOAT_POX, "January", 2026) == []
+    assert await booster_rounds_of(farm_id, GOAT_POX) == []
 
     assert await booster_rounds_of(farm_id, "PPR") == []
     assert await asking_rounds(animal, "PPR") == []
@@ -425,20 +429,20 @@ async def test_et_and_goat_pox_follow_their_own_dates_and_ppr_gets_no_booster_ro
 async def test_a_kids_round_and_a_booster_round_each_ask_only_their_own_dose(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A kid born 1 Sep 2025 reaches 3 months on 1 Dec. Its FMD dose of
+    """A kid born 1 Aug 2025 reaches 4 months on 1 Dec. Its FMD dose of
     20 Nov (at a camp, valid from 17 Nov) carries the vet's date of 5 Dec;
-    it has no PPR or Goat Pox. December's 3-month kids' round lists it for
+    it has no PPR or Goat Pox. December's 4-month kids' round lists it for
     PPR and Goat Pox and credits FMD; December's FMD booster round lists it
-    for the booster (the computed 15 Dec would have been January's)."""
+    for the booster (the computed 18 Dec would have been January's)."""
     headers, farm_id = await new_farm(client)
-    animal = await kid(client, headers, "CAMP-FMD", born=date(2025, 9, 1))
+    animal = await kid(client, headers, "CAMP-FMD", born=date(2025, 8, 1))
     await seed_dose(farm_id, animal, "FMD", date(2025, 11, 20), next_due=date(2025, 12, 5))
 
     await sweep(monkeypatch, farm_id, date(2025, 12, 1))
     (kids_round,) = [
         task
         for task in await young_stock_rounds(farm_id, FIRST_DOSE)
-        if task.title_args.get("age_months") == 3
+        if task.title_args.get("age_months") == 4
     ]
     assert animal in await round_target_ids(kids_round.id)
     assert animal in await covered(kids_round.id, "FMD")
@@ -456,32 +460,34 @@ async def test_a_kids_round_and_a_booster_round_each_ask_only_their_own_dose(
 async def test_only_a_valid_lone_dose_carries_the_vets_date_to_the_booster_rounds(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """* EARLY-ONLY: an FMD dose at under 2 months (25 Oct, born 1 Sep; valid
-      from 17 Nov) with the vet's 20 Nov is no primary dose. No booster round
-      lists it; December's 3-month kids' round asks it for FMD.
+    """* EARLY-ONLY: an FMD dose at under 3 months (25 Oct, born 1 Aug; valid
+      from 17 Nov) with the vet's 20 Nov is no primary dose for the kids'
+      rounds (the schedule page's early-course rule, a dated booster 14 to
+      42 days on, reaches the herd and course credit with hfu-08). No
+      booster round lists it; December's 4-month kids' round asks it for FMD.
     * EARLY-THEN-VALID: an early dose without a vet date, then a valid dose
       (25 Aug) with the vet's 20 Dec. The valid dose is the lone one: not
-      December's round (its computed 19 Sep would be), January's. The
+      December's round (its computed 22 Sep would be), January's. The
       schedule page shows the same 20 Dec.
     * BOOSTED: a dose with the vet's 26 Oct and the booster that day: no
       booster round.
     * PRIMED-REPEAT: two doses, the second with the vet's 3 Dec: no booster
       round (hfu-01's known gap, unchanged)."""
     headers, farm_id = await new_farm(client)
-    early_only = await kid(client, headers, "EARLY-ONLY", born=date(2025, 9, 1))
+    early_only = await kid(client, headers, "EARLY-ONLY", born=date(2025, 8, 1))
     await seed_dose(farm_id, early_only, "FMD", date(2025, 10, 25), next_due=date(2025, 11, 20))
-    then_valid = await kid(client, headers, "EARLY-THEN-VALID", born=date(2025, 5, 20))
+    then_valid = await kid(client, headers, "EARLY-THEN-VALID", born=date(2025, 4, 20))
     await seed_dose(farm_id, then_valid, "FMD", date(2025, 7, 20))
     await seed_dose(farm_id, then_valid, "FMD", date(2025, 8, 25), next_due=date(2025, 12, 20))
-    await primed_3_month_doses(farm_id, then_valid, date(2025, 8, 25))
-    boosted = await kid(client, headers, "BOOSTED", born=date(2025, 7, 1))
+    await primed_4_month_doses(farm_id, then_valid, date(2025, 8, 25))
+    boosted = await kid(client, headers, "BOOSTED", born=date(2025, 6, 1))
     await seed_dose(farm_id, boosted, "FMD", date(2025, 10, 1), next_due=date(2025, 10, 26))
     await seed_dose(farm_id, boosted, "FMD", date(2025, 10, 26))
-    await primed_3_month_doses(farm_id, boosted, date(2025, 10, 1))
-    primed = await kid(client, headers, "PRIMED-REPEAT", born=date(2025, 7, 1))
+    await primed_4_month_doses(farm_id, boosted, date(2025, 10, 1))
+    primed = await kid(client, headers, "PRIMED-REPEAT", born=date(2025, 6, 1))
     await seed_dose(farm_id, primed, "FMD", date(2025, 10, 1))
     await seed_dose(farm_id, primed, "FMD", date(2025, 10, 26), next_due=date(2025, 12, 3))
-    await primed_3_month_doses(farm_id, primed, date(2025, 10, 1))
+    await primed_4_month_doses(farm_id, primed, date(2025, 10, 1))
 
     assert (await schedule_row(client, headers, then_valid, "FMD"))["next_due"] == "2025-12-20"
 
@@ -492,7 +498,7 @@ async def test_only_a_valid_lone_dose_carries_the_vets_date_to_the_booster_round
     (kids_round,) = [
         task
         for task in await young_stock_rounds(farm_id, FIRST_DOSE)
-        if task.title_args.get("age_months") == 3 and task.title_args.get("month") == "December"
+        if task.title_args.get("age_months") == 4 and task.title_args.get("month") == "December"
     ]
     assert early_only in await round_target_ids(kids_round.id)
     assert await asking_rounds(early_only, "FMD") == [kids_round.id]
@@ -509,12 +515,12 @@ async def test_only_a_valid_lone_dose_carries_the_vets_date_to_the_booster_round
 async def _march_farm(
     client: httpx.AsyncClient, name: str, vet_date: date
 ) -> tuple[Headers, int, int, int]:
-    """An adult and a kid (born 1 Nov 2025) with its 3-month doses on 5 Feb
+    """An adult and a kid (born 1 Oct 2025) with its 4-month doses on 5 Feb
     2026, the FMD dose carrying ``vet_date``."""
     headers, farm_id = await new_farm(client, f"{name.lower()}@farm.in", f"Farm {name}")
     adult = json_int((await make_animal(client, headers, f"ADULT-{name}"))["id"])
-    animal = await kid(client, headers, f"KID-{name}", born=date(2025, 11, 1))
-    await primed_3_month_doses(farm_id, animal, date(2026, 2, 5))
+    animal = await kid(client, headers, f"KID-{name}", born=date(2025, 10, 1))
+    await primed_4_month_doses(farm_id, animal, date(2026, 2, 5))
     await seed_dose(farm_id, animal, "FMD", date(2026, 2, 5), next_due=vet_date)
     return headers, farm_id, adult, animal
 
@@ -580,8 +586,8 @@ async def test_the_herd_rounds_panel_counts_a_vet_dated_kid_left_to_its_booster_
     (so the crew does not dose it from a shared pen)."""
     headers, farm_id = await new_farm(client)
     adult = json_int((await make_animal(client, headers, "PANEL-ADULT"))["id"])
-    animal = await kid(client, headers, "PANEL-KID", born=date(2025, 8, 1))
-    await primed_3_month_doses(farm_id, animal, date(2025, 11, 5))
+    animal = await kid(client, headers, "PANEL-KID", born=date(2025, 7, 1))
+    await primed_4_month_doses(farm_id, animal, date(2025, 11, 5))
     await seed_dose(farm_id, animal, "FMD", date(2025, 11, 5), next_due=date(2025, 12, 3))
 
     await sweep(monkeypatch, farm_id, date(2025, 12, 1))
@@ -610,10 +616,10 @@ async def test_a_vet_dated_kid_excluded_from_its_booster_round_comes_back_next_m
     December's FMD booster round with a reason; January's round lists it
     again (3 Dec is inside January's catch-up)."""
     headers, farm_id = await new_farm(client)
-    animal = await kid(client, headers, "WEAK-KID", born=date(2025, 8, 1))
-    other = await kid(client, headers, "OTHER-KID", born=date(2025, 8, 1))
+    animal = await kid(client, headers, "WEAK-KID", born=date(2025, 7, 1))
+    other = await kid(client, headers, "OTHER-KID", born=date(2025, 7, 1))
     for member in (animal, other):
-        await primed_3_month_doses(farm_id, member, date(2025, 11, 5))
+        await primed_4_month_doses(farm_id, member, date(2025, 11, 5))
         await seed_dose(farm_id, member, "FMD", date(2025, 11, 5), next_due=date(2025, 12, 3))
 
     await sweep(monkeypatch, farm_id, date(2025, 12, 1))
@@ -646,9 +652,9 @@ async def test_hand_added_vet_dated_doses_at_the_leads_edge_and_their_next_round
     and the cohort read the same date) and leaves the 17-Dec adult with
     December's, which still asks it."""
     headers, farm_id = await new_farm(client)
-    member = await kid(client, headers, "DEC-MEMBER", born=date(2025, 8, 1))
-    await primed_3_month_doses(farm_id, member, date(2025, 11, 5))
-    await seed_dose(farm_id, member, "FMD", date(2025, 11, 5))  # booster 30 Nov
+    member = await kid(client, headers, "DEC-MEMBER", born=date(2025, 7, 1))
+    await primed_4_month_doses(farm_id, member, date(2025, 11, 5))
+    await seed_dose(farm_id, member, "FMD", date(2025, 11, 5))  # booster 3 Dec
     edge = json_int((await make_animal(client, headers, "VET-17DEC"))["id"])
     beyond = json_int((await make_animal(client, headers, "VET-18DEC"))["id"])
     await seed_dose(farm_id, edge, "FMD", date(2025, 11, 20), next_due=date(2025, 12, 17))
@@ -692,7 +698,7 @@ async def test_an_adult_with_one_recorded_dose_follows_the_vets_six_month_date(
 ) -> None:
     """Two bought-in adults (no birth date) each have one FMD dose recorded,
     on 1 Jun 2025. The one with the vet's 1 Dec is in December's FMD
-    booster round; the one without (computed 26 Jun, past the catch-up) is
+    booster round; the one without (computed 29 Jun, past the catch-up) is
     in no booster round."""
     headers, farm_id = await new_farm(client)
     with_vet = json_int((await make_animal(client, headers, "ADULT-VET-1DEC"))["id"])
@@ -713,8 +719,8 @@ async def test_each_farms_booster_round_lists_only_its_own_vet_dated_kid(
     kids: dict[int, int] = {}
     for email in ("one@farm.in", "two@farm.in"):
         headers, farm_id = await new_farm(client, email, f"Farm {email}")
-        animal = await kid(client, headers, "SAME-TAG", born=date(2025, 8, 1))
-        await primed_3_month_doses(farm_id, animal, date(2025, 11, 5))
+        animal = await kid(client, headers, "SAME-TAG", born=date(2025, 7, 1))
+        await primed_4_month_doses(farm_id, animal, date(2025, 11, 5))
         await seed_dose(farm_id, animal, "FMD", date(2025, 11, 5), next_due=date(2025, 12, 3))
         kids[farm_id] = animal
     for farm_id, animal in kids.items():
@@ -770,7 +776,7 @@ async def test_a_released_batchs_vet_dated_fmd_dose_gets_the_booster_round_of_th
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A batch bought on 1 Sep 2025 gets its day-40 FMD dose on 11 Oct with
-    the vet's next-due date of 3 Dec (the computed booster, 5 Nov, would be
+    the vet's next-due date of 3 Dec (the computed booster, 8 Nov, would be
     November's round) and is released on 16 Oct. November's FMD booster
     round does not list the batch; December's lists all three animals. Their
     protocol ET+TT doses (no vet date) keep the computed date, in November's
@@ -790,12 +796,13 @@ async def test_a_released_batchs_vet_dated_fmd_dose_gets_the_booster_round_of_th
 
     await sweep(monkeypatch, farm_id, date(2025, 11, 1))
     assert await listed_by_booster_round(farm_id, "FMD", "November", 2025) == []
-    # The protocol's ET+TT dose (21 Sep, no vet date) keeps its computed
-    # booster (16 Oct) in November's ET booster round. Its Goat Pox dose
-    # (computed 26 Oct) is asked once, by the November Goat Pox herd round.
+    # The protocol's ET+TT dose (20 Sep, no vet date) keeps its computed
+    # booster (18 Oct) in November's ET booster round. Its Goat Pox dose is
+    # the whole course since health-07: the November Goat Pox herd round
+    # credits it, and nothing asks again.
     assert await listed_by_booster_round(farm_id, ET, "November", 2025) == batch_animals
     for animal in batch_animals:
-        assert len(await asking_rounds(animal, GOAT_POX)) == 1
+        assert await asking_rounds(animal, GOAT_POX) == []
 
     await sweep(monkeypatch, farm_id, date(2025, 12, 1))
     december = await booster_round(farm_id, "FMD", "December", 2025)

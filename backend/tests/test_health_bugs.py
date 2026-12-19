@@ -156,9 +156,11 @@ async def test_batch_infinite_price_should_422_not_500(client: httpx.AsyncClient
 async def test_deworming_by_drug_name_marks_template_done(client: httpx.AsyncClient) -> None:
     headers = await owner_with_farm(client)
     animal = await make_animal(client, headers, date_of_birth=iso(today() - timedelta(days=400)))
+    # health-07: deworming is TRIGGERED (by a worm check, never the
+    # calendar), so with no dose recorded it is not needed.
     assert (
         row_by_name(await get_schedule(client, headers, animal["id"]), "Deworming")["status"]
-        == "OVERDUE"
+        == "NOT_APPLICABLE"
     )
     await record_event(
         client, headers, animal_id=animal["id"], type="DEWORMING", product_name="Albendazole"
@@ -294,9 +296,9 @@ async def test_booster_due_keeps_actual_primary_anchor_after_second_dose(
         date=iso(today() - timedelta(days=30)),
     )
     fmd = row_by_name(await get_schedule(client, headers, animal["id"]), "FMD")
-    # FMD's booster_weeks (3.5) rounds half-up to a 25-day interval; date
-    # arithmetic would otherwise truncate timedelta(weeks=3.5) down to 24.
-    assert fmd["booster_due"] == iso(primary_date + timedelta(days=25))
+    # FMD's booster is 4 weeks (28 days) since health-07, anchored on the
+    # actual primary dose.
+    assert fmd["booster_due"] == iso(primary_date + timedelta(days=28))
 
 
 async def test_batch_only_health_event_serializes_null_animal_id(
@@ -341,12 +343,17 @@ async def test_recent_first_dose_booster_not_yet_due_stays_done(
 # FIXED — regression test
 # `date + timedelta(weeks=template.booster_weeks)` silently drops the
 # timedelta's sub-day remainder (date arithmetic only reads whole days), so
-# every seeded fractional booster_weeks (FMD/ET/HS/Goat Pox all use 3.5)
-# always resolved to a flat 24 days instead of the true 24.5-day interval
-# rounded half-up to 25.
+# a fractional booster_weeks (3.5 before health-07) resolved to a flat 24
+# days instead of the true 24.5-day interval rounded half-up to 25. Since
+# health-07 the seeded boosters are whole weeks (FMD, ET and HS 4), so the
+# half-up rule is checked on the interval helper itself.
 async def test_fractional_booster_weeks_rounds_half_up_not_truncated(
     client: httpx.AsyncClient,
 ) -> None:
+    from app.services.health import _booster_interval
+
+    assert _booster_interval(3.5) == timedelta(days=25)
+    assert _booster_interval(4.0) == timedelta(days=28)
     headers = await owner_with_farm(client)
     animal = await make_animal(client, headers, date_of_birth=iso(today() - timedelta(days=400)))
     primary_date = today() - timedelta(days=60)
@@ -359,8 +366,7 @@ async def test_fractional_booster_weeks_rounds_half_up_not_truncated(
         date=iso(primary_date),
     )
     fmd = row_by_name(await get_schedule(client, headers, animal["id"]), "FMD")
-    assert fmd["booster_due"] == iso(primary_date + timedelta(days=25))
-    assert fmd["booster_due"] != iso(primary_date + timedelta(weeks=3.5))
+    assert fmd["booster_due"] == iso(primary_date + timedelta(days=28))
 
 
 # ---------------------------------------------------------------------------

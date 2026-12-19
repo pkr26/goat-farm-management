@@ -148,7 +148,8 @@ async def test_animals_added_to_a_booster_round_are_asked_only_from_a_week_befor
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The December FMD booster round (declared 1 Dec 2025) asks a kid whose
-    booster is due 5 Dec. On 10 Dec the manager adds five adults by hand:
+    booster is due 8 Dec (28 days, health-07). On 10 Dec the manager adds
+    five adults by hand:
 
     * booster 17 Dec (10 Dec + 7, the round's lead): asked now, as the
       round's own cohort would be;
@@ -161,15 +162,15 @@ async def test_animals_added_to_a_booster_round_are_asked_only_from_a_week_befor
     stays with December's round, and 15 Jan is February's."""
     headers, farm_id = await new_farm(client)
     kid = json_int(
-        (await make_kid(client, headers, "KID-DEC", sex="M", born=date(2025, 8, 1)))["id"]
+        (await make_kid(client, headers, "KID-DEC", sex="M", born=date(2025, 7, 1)))["id"]
     )
-    await seed_dose(farm_id, kid, "FMD", date(2025, 11, 10))  # booster 5 Dec
+    await seed_dose(farm_id, kid, "FMD", date(2025, 11, 10))  # booster 8 Dec
     ids: dict[str, int] = {}
     for tag in ("LEAD-EDGE", "BEYOND-LEAD", "VET-LATE", "VET-SOON", "BOOSTED"):
         ids[tag] = json_int((await make_animal(client, headers, tag))["id"])
     events = {
-        "LEAD-EDGE": await seed_dose(farm_id, ids["LEAD-EDGE"], "FMD", date(2025, 11, 22)),
-        "BEYOND-LEAD": await seed_dose(farm_id, ids["BEYOND-LEAD"], "FMD", date(2025, 11, 23)),
+        "LEAD-EDGE": await seed_dose(farm_id, ids["LEAD-EDGE"], "FMD", date(2025, 11, 19)),
+        "BEYOND-LEAD": await seed_dose(farm_id, ids["BEYOND-LEAD"], "FMD", date(2025, 11, 20)),
         "VET-LATE": await seed_dose(
             farm_id, ids["VET-LATE"], "FMD", date(2025, 11, 30), next_due=date(2026, 1, 15)
         ),
@@ -230,9 +231,9 @@ async def test_a_dose_recorded_for_a_booster_round_member_never_credits_its_lone
     the booster stays asked."""
     headers, farm_id = await new_farm(client)
     kid = json_int(
-        (await make_kid(client, headers, "KID-EDGE", sex="F", born=date(2025, 8, 1)))["id"]
+        (await make_kid(client, headers, "KID-EDGE", sex="F", born=date(2025, 7, 1)))["id"]
     )
-    await seed_dose(farm_id, kid, "FMD", date(2025, 11, 13))  # booster 8 Dec
+    await seed_dose(farm_id, kid, "FMD", date(2025, 11, 10))  # booster 8 Dec
 
     freeze_business_date(monkeypatch, date(2025, 12, 1))
     await run_ensure(farm_id)

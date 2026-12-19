@@ -201,8 +201,11 @@ describe("a pregnant doe's marks on her batch duty's review (health-fu-03)", () 
     review = preview(deworm.id, [5, 6], { pregnancy_notes: [note("NO_BENZIMIDAZOLE", 33)] });
     const { dialog } = await reviewDuty("en", deworm);
     const mark = await within(dialog).findByTestId("reviewed-pregnancy-5-NO_BENZIMIDAZOLE");
+    // health-07 (register H07-VALUES): the register's substitute, never a
+    // bare "ask the vet".
     expect(mark).toHaveTextContent(
-      "Pregnant (day 33): no albendazole. Use the closantel option, or ask the vet.",
+      "Pregnant (day 33): no albendazole for this doe. Give fenbendazole in its place, always "
+        + "with the farm's second dewormer (closantel or levamisole); never fenbendazole alone.",
     );
     expect(mark).toHaveAttribute("data-tone", "warning");
     const list = within(dialog).getByRole("list", { name: "Reviewed target animals" });

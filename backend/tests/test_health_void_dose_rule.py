@@ -427,7 +427,8 @@ async def test_u06_schedule_rows_are_the_shared_standing(client: httpx.AsyncClie
 
 def test_u06_a_dose_due_today_is_owed_though_the_page_shows_done() -> None:
     day = date(2026, 12, 10)
-    dose_record = DoseRecord(1, date(2025, 12, 10), None, None)
+    # PPR repeats every 36 months since health-07.
+    dose_record = DoseRecord(1, date(2023, 12, 10), None, None)
     standing = schedule_standing(
         SPEC["PPR"], ProgrammeEvidence((dose_record,), dose_record), date(2023, 1, 1), day
     )
@@ -517,13 +518,14 @@ async def test_u07_herd_window_credit_cites_what_a_fresh_round_credits(
 def test_u07_herd_anchor_credit_is_the_window_or_the_newest_dose_after() -> None:
     day = date(2026, 12, 10)
     pox = SPEC["Goat Pox"]
+    # Goat Pox repeats every 36 months since health-07: an 18-month window.
     doses = (
         DoseRecord(3, day - timedelta(days=10), None, None),
-        DoseRecord(2, day - timedelta(days=300), None, None),
-        DoseRecord(1, day - timedelta(days=325), None, None),
+        DoseRecord(2, day - timedelta(days=700), None, None),
+        DoseRecord(1, day - timedelta(days=725), None, None),
     )
     evidence = ProgrammeEvidence(doses, doses[-1])
-    anchor = day - timedelta(days=200)
+    anchor = day - timedelta(days=300)
     assert herd_window_credit(pox, evidence, anchor) == 2
     assert herd_anchor_credit(pox, evidence, anchor) == 2
     late_anchor = day - timedelta(days=100)
@@ -603,11 +605,12 @@ def test_u08_owed_after_is_order_independent_over_generated_histories() -> None:
     [
         # The counterexamples that sank the counterfactual rule.
         ("FMD", [], 30, "schedule", None, True),
-        ("PPR", [], 400, "schedule", None, True),
+        # PPR repeats every 36 months since health-07.
+        ("PPR", [], 1200, "schedule", None, True),
         # The critique's case: anchor -70, R -220: not owed in both orders.
         ("PPR", [], 220, "herd", 70, False),
     ],
-    ids=["fmd-w60-r30", "ppr-w500-r400", "critique-anchor-70-r-220"],
+    ids=["fmd-w60-r30", "ppr-r1200", "critique-anchor-70-r-220"],
 )
 def test_u08_named_cases(
     programme: str,
@@ -875,7 +878,8 @@ async def test_v13_round_7_go_live_correction_closes_the_catch_up(
     [
         ("PPR", 70, [], 220, 100, False),
         ("FMD", 75, [145], 120, 80, False),
-        ("PPR", 70, [], 300, 100, True),
+        # PPR's herd window is 18 months since health-07 (half its 36).
+        ("PPR", 70, [], 700, 100, True),
     ],
     ids=["ppr", "fmd-primed", "ppr-control-outside-window"],
 )
@@ -947,8 +951,9 @@ async def test_v25_closed_and_open_rounds_ask_the_same_in_both_orders(
 async def test_v26_a_vet_set_next_due_date_is_the_documented_exception(
     client: httpx.AsyncClient,
 ) -> None:
-    """V26 (critique #5): D at -500 carries a vet next-due date 600 days
-    ahead; R is a camp dose at -400; W a mistyped copy of R at -20.
+    """V26 (critique #5): D at -1300 carries a vet next-due date 600 days
+    ahead; R is a camp dose at -1200 (PPR repeats every 36 months since
+    health-07); W a mistyped copy of R at -20.
     Record-first: R is the latest dose, its repeat is overdue, a catch-up
     asks. Void-first: D's vet date keeps PPR DONE, nothing is asked or
     claimed; recording R after shows OVERDUE with no catch-up."""
@@ -956,7 +961,7 @@ async def test_v26_a_vet_set_next_due_date_is_the_documented_exception(
     farm_id = int(owner["X-Farm-Id"])
     results: dict[str, tuple[list[Any], str]] = {}
     for order in ("record-first", "void-first"):
-        goat = await adult(client, owner, f"V26-{order}")
+        goat = await adult(client, owner, f"V26-{order}", age_days=1500)
         async with get_sessionmaker()() as db:
             template = (
                 await db.execute(
@@ -967,7 +972,7 @@ async def test_v26_a_vet_set_next_due_date_is_the_documented_exception(
                 HealthEvent(
                     farm_id=farm_id,
                     animal_id=goat,
-                    date=ago(500),
+                    date=ago(1300),
                     type="VACCINE",
                     disease_target="PPR",
                     schedule_template_name="PPR",
@@ -979,11 +984,11 @@ async def test_v26_a_vet_set_next_due_date_is_the_documented_exception(
             await db.commit()
         wrong = await dose(client, owner, goat, "PPR", ago(20))
         if order == "record-first":
-            await dose(client, owner, goat, "PPR", ago(400))
+            await dose(client, owner, goat, "PPR", ago(1200))
             body = await voided_ok(client, owner, wrong)
         else:
             body = await voided_ok(client, owner, wrong)
-            await dose(client, owner, goat, "PPR", ago(400))
+            await dose(client, owner, goat, "PPR", ago(1200))
         results[order] = (
             [row["components"] for row in body["catch_ups"]],
             (await schedule_row(client, owner, goat, "PPR"))["status"],

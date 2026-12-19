@@ -53,11 +53,14 @@ by programme, so that no animal loses a dose to another round:
 
 * Age gate. A whole-herd round leaves out an animal with a known or
   estimated birth date younger than the largest first-dose age among the
-  round's *course* programmes (FMD, PPR, Goat Pox at 3 months; ET at 4): the
-  course doses it at that age. A programme outside the course (HS, CCPP, deworming) adds no
-  gate, because nothing else would ever give the kid that dose: the ET + HS
-  round is gated at 4 months (ET's age), the June deworming round (and a
-  CCPP round the farm declares itself) keeps every age, as before health-03.
+  round's programmes (health-07, register Q5 and Q8): a *course* programme's
+  (FMD, PPR and Goat Pox at 4 months; ET at 2), which the course doses at
+  that age, and a programme outside the course by its own template age (HS
+  at 4 months, so the ET + HS round is gated at 4; deworming at 2, so the
+  June deworming round, worked as a check, lists goats from 2 months; a CCPP
+  round the farm declares itself at its label's age). Before health-07 a
+  programme outside the course added no gate, and those rounds listed
+  newborns.
 * Leaving an animal out. A round leaves out an animal only when *every*
   programme it would ask the animal for is already taken care of, and only
   while next month's young-stock round could still take the animal for it
@@ -145,6 +148,7 @@ from .health import (
     ProgrammeEvidence,
     ProgrammeSpec,
     _booster_interval,
+    et_dam_protection,
     is_quarantine_catch_up_round,
     is_void_catch_up_round,
     is_young_stock_round,
@@ -159,6 +163,7 @@ from .health import (
     template_names_for_task,
     title_gives_tetanus,
 )
+from .vaccine_course import LIVE_VACCINE_PROGRAMMES as LIVE_VACCINE_PROGRAMMES
 from .young_stock import (
     CourseProgramme,
     YoungStockRound,
@@ -905,24 +910,32 @@ def batch_duty_dose_templates(templates: Sequence[str], combined: bool) -> tuple
 
 
 # health-fu-03: the pregnancy marks on a dosing list (the batch duty review,
-# and a herd round's read and pen review). Nobody is left out: the vet decides
-# per animal (docs/clinical-signoff.md Q14), and a herd round's exclusion with
-# a reason works as before.
+# and a herd round's read and pen review). Nobody is left out: the marks say
+# what to give instead or to watch, and a herd round's exclusion with a
+# reason works as before. NO_BENZIMIDAZOLE is the wire name of the "no
+# albendazole" mark (health-07 renamed its rule, not the API value: the
+# fenbendazole the mark now names is a benzimidazole too).
 PregnancyNoteKind = Literal["NO_BENZIMIDAZOLE", "LIVE_VACCINE", "PRE_KIDDING_ET"]
 PREGNANCY_NOTE_KINDS: tuple[PregnancyNoteKind, ...] = (
     "NO_BENZIMIDAZOLE",
     "LIVE_VACCINE",
     "PRE_KIDDING_ET",
 )
-# Benzimidazoles (albendazole) are labelled against use in early pregnancy:
-# a doe below this gestation day on the dose day is marked on the
-# quarantine's day-4 deworming and every herd deworming round. A label
-# caution pending the vet's word (Q14), not a clinical rule this code
-# derives.
-NO_BENZIMIDAZOLE_BEFORE_GESTATION_DAY = 45
-# The quarantine protocol's live vaccines (day-10 PPR, day-30 Goat Pox): a
-# pregnant doe is marked at any gestation day, so the vet decides.
-LIVE_VACCINE_PROGRAMMES: frozenset[str] = frozenset({"PPR", "Goat Pox"})
+# Albendazole is labelled against use in early pregnancy: a doe below this
+# gestation day on the dose day is marked on the quarantine's day-4
+# deworming and every herd deworming round (register H07-VALUES: the US and
+# Maryland labels give 30 and 45 days). health-07 also marks every female 6
+# months or older in BREEDING, where the bucks run with the does and a
+# pregnancy may be unrecorded; the mark names fenbendazole with the farm's
+# second drench drug in its place. The medicine register (a later cluster)
+# adds the farm rule: no albendazole for any female 6 months or older.
+NO_ALBENDAZOLE_BEFORE_GESTATION_DAY = 45
+# A female this old in BREEDING may be in kid (MSD: puberty in does at 6-8
+# months).
+NO_ALBENDAZOLE_BREEDING_FEMALE_MIN_AGE_MONTHS = 6
+# The quarantine protocol's live vaccines (day-10 PPR, day-30 Goat Pox,
+# LIVE_VACCINE_PROGRAMMES of services/vaccine_course): a pregnant doe is
+# marked at any gestation day.
 _PRE_KIDDING_KEYS = ("pre_kidding_vaccine", "pre_kidding_vaccine_booster")
 
 
@@ -930,13 +943,16 @@ _PRE_KIDDING_KEYS = ("pre_kidding_vaccine", "pre_kidding_vaccine_booster")
 class PregnancyNote:
     """One pregnancy mark on one listed animal (health-fu-03).
 
-    ``due_date`` is the pending pre-kidding ET + TT duty's date on a
-    PRE_KIDDING_ET mark, else None.
+    ``gestation_day`` is the doe's day of an open pregnancy on the dose day,
+    or None on a NO_BENZIMIDAZOLE mark for a female in BREEDING with no
+    pregnancy recorded (health-07: she may be in kid). ``due_date`` is the
+    pending pre-kidding ET + TT duty's date on a PRE_KIDDING_ET mark, else
+    None.
     """
 
     animal_id: int
     animal_tag: str
-    gestation_day: int
+    gestation_day: int | None
     kind: PregnancyNoteKind
     due_date: date | None = None
 
@@ -946,12 +962,12 @@ def pregnancy_note_kinds(
 ) -> frozenset[PregnancyNoteKind]:
     """The marks a dosing list of these programmes carries (health-fu-03).
 
-    NO_BENZIMIDAZOLE on any deworming list (the quarantine's day-4 duty and
-    every herd deworming round); LIVE_VACCINE on a purchase batch's protocol
-    duties only (its day-10 PPR and day-30 Goat Pox); PRE_KIDDING_ET on any
-    list giving ET: the batch's day-20 ET + Tetanus, and a herd round's ET
-    (the May ET + HS round, an ET booster round), which can come days before
-    a doe's pre-kidding ET + TT.
+    NO_BENZIMIDAZOLE (no albendazole) on any deworming list (the
+    quarantine's day-4 duty and every herd deworming round); LIVE_VACCINE on
+    a purchase batch's protocol duties only (its day-10 PPR and day-30 Goat
+    Pox); PRE_KIDDING_ET on any list giving ET: the batch's day-20 ET +
+    Tetanus, and a herd round's ET (the May ET + HS round, an ET booster
+    round), which can come days before a doe's pre-kidding ET + TT.
     """
     kinds: set[PregnancyNoteKind] = set()
     if "Deworming" in programmes:
@@ -961,6 +977,27 @@ def pregnancy_note_kinds(
     if ET_TEMPLATE in programmes:
         kinds.add("PRE_KIDDING_ET")
     return frozenset(kinds)
+
+
+async def _breeding_females(
+    db: AsyncSession, farm_id: int, animal_ids: Sequence[int], on: date
+) -> set[int]:
+    """The listed animals that are females in BREEDING, 6 months or older on
+    ``on`` (or of unknown age): they run with the bucks (health-07)."""
+    if not animal_ids:
+        return set()
+    oldest_dob = add_months(on, -NO_ALBENDAZOLE_BREEDING_FEMALE_MIN_AGE_MONTHS)
+    dob = func.coalesce(Animal.date_of_birth, Animal.estimated_dob)
+    rows = await db.execute(
+        select(Animal.id).where(
+            Animal.farm_id == farm_id,
+            Animal.id.in_(sorted(set(animal_ids))),
+            Animal.sex == "F",
+            Animal.current_bucket == Bucket.BREEDING.value,
+            or_(dob.is_(None), dob <= oldest_dob),
+        )
+    )
+    return {int(animal_id) for animal_id in rows.scalars()}
 
 
 async def pregnancy_notes(
@@ -973,26 +1010,33 @@ async def pregnancy_notes(
 ) -> list[PregnancyNote]:
     """The pregnancy marks of these listed animals (id, tag) on dose day ``on``.
 
-    Only does with an open pregnancy on ``on`` are marked
-    (services/breeding.open_pregnancy_days, estimated service dates
-    included):
+    Does with an open pregnancy on ``on`` (services/breeding.
+    open_pregnancy_days, estimated service dates included), and for the
+    no-albendazole mark the females in BREEDING too:
 
-    - NO_BENZIMIDAZOLE: below NO_BENZIMIDAZOLE_BEFORE_GESTATION_DAY;
+    - NO_BENZIMIDAZOLE: below NO_ALBENDAZOLE_BEFORE_GESTATION_DAY, or a
+      female 6 months or older in BREEDING at any day (gestation day None
+      when she has no open pregnancy);
     - LIVE_VACCINE: at any gestation day;
     - PRE_KIDDING_ET: with a PENDING pre-kidding ET + TT duty (or its
       booster) due within ET_REPEAT_WINDOW_DAYS of ``on``, either side, or
       overdue (an open duty can still be given any day now); the note
       carries the earliest such duty's date.
 
-    In animal order (as given), then kind order. At most two statements.
+    In animal order (as given), then kind order. At most three statements.
     """
     if not kinds or not animals:
         return []
     days = await open_pregnancy_days(db, farm_id, [animal_id for animal_id, _tag in animals], on)
-    if not days:
+    breeding = (
+        await _breeding_females(db, farm_id, [animal_id for animal_id, _tag in animals], on)
+        if "NO_BENZIMIDAZOLE" in kinds
+        else set()
+    )
+    if not days and not breeding:
         return []
     pre_kidding: dict[int, date] = {}
-    if "PRE_KIDDING_ET" in kinds:
+    if "PRE_KIDDING_ET" in kinds and days:
         rows = await db.execute(
             select(Task.animal_id, func.min(Task.due_date))
             .where(
@@ -1015,15 +1059,21 @@ async def pregnancy_notes(
     notes: list[PregnancyNote] = []
     for animal_id, tag in animals:
         gestation_day = days.get(animal_id)
-        if gestation_day is None:
+        if gestation_day is None and animal_id not in breeding:
             continue
         for kind in PREGNANCY_NOTE_KINDS:
             if kind not in kinds:
                 continue
             due: date | None = None
             if kind == "NO_BENZIMIDAZOLE":
-                if gestation_day >= NO_BENZIMIDAZOLE_BEFORE_GESTATION_DAY:
+                early = (
+                    gestation_day is not None
+                    and gestation_day < NO_ALBENDAZOLE_BEFORE_GESTATION_DAY
+                )
+                if not early and animal_id not in breeding:
                     continue
+            elif gestation_day is None:
+                continue
             elif kind == "PRE_KIDDING_ET":
                 due = pre_kidding.get(animal_id)
                 if due is None:
@@ -1151,10 +1201,12 @@ class RoundCohort:
     catch_up: QuarantineCatchUp | None = None
     # A void catch-up round (hfu-09): it asks only the animals it lists.
     void_catch_up: VoidCatchUp | None = None
-    # hfu-04: a whole-herd round's components outside the course while a
-    # course programme gates it by age (HS in the ET + HS round). The kids it
-    # leaves out for their age get the course programmes from the kids'
-    # rounds, and these not before the round's next cycle.
+    # hfu-04: a whole-herd round's components outside the course while the
+    # round is gated by age (HS in the ET + HS round; health-07: deworming in
+    # the deworming round, gated by its own age). The kids it leaves out for
+    # their age get the course programmes from the kids' rounds, and these
+    # not before the round's next cycle (or, for a round with no course
+    # programme, once they are old enough for it).
     young_stock_gap: tuple[str, ...] = ()
 
     def member_clause(self, snapshot_day: date, *, task_id: int | None) -> ColumnElement[bool]:
@@ -1256,9 +1308,11 @@ class RoundCohort:
         Kids below the round's first-dose age and animals the course takes
         care of for every programme of the round, as the round's own rule
         decides them on ``snapshot_day``. ``None`` when the rule never leaves
-        anyone to the course: a young-stock round, or a whole-herd round
-        with no course programme (CCPP, deworming). The round panel reports
-        their number so nobody doses them from a shared pen (health-03).
+        anyone out: a young-stock round, or a whole-herd round with neither
+        an age gate nor a course programme. The round panel reports their
+        number so nobody doses them from a shared pen (health-03); for a
+        round gated only by a programme outside the course (deworming,
+        health-07) they are simply too young for it.
         """
         if (
             self.young_stock is not None
@@ -1341,9 +1395,30 @@ async def round_cohort_for_task(db: AsyncSession, task: Task) -> RoundCohort:
         return RoundCohort(task.farm_id, components, young_stock, None, ())
     by_name = {programme.name: programme for programme in course}
     in_course = tuple(by_name[name] for name in components if name in by_name)
-    # Only a course programme gates: a kid too young for HS or CCPP has no
-    # course round to get it from, so those rounds keep it (as before).
-    min_age = max((programme.first_dose_age_months for programme in in_course), default=None)
+    # health-07 (register Q5, Q8): every programme gates by its first-dose
+    # age, a course programme's and one outside the course alike (HS 4
+    # months, deworming 2): no round lists a kid younger than a dose it asks.
+    outside = sorted({name for name in components if name not in by_name})
+    outside_ages = (
+        [
+            int(age)
+            for age in (
+                await db.execute(
+                    select(VaccineTemplate.first_dose_age_months).where(
+                        VaccineTemplate.name.in_(outside),
+                        VaccineTemplate.first_dose_age_months.is_not(None),
+                    )
+                )
+            ).scalars()
+            if age is not None
+        ]
+        if outside
+        else []
+    )
+    min_age = max(
+        [programme.first_dose_age_months for programme in in_course] + outside_ages,
+        default=None,
+    )
     course_programmes = in_course if len(in_course) == len(components) else ()
     gap = tuple(name for name in components if name not in by_name) if min_age else ()
     return RoundCohort(
@@ -1732,21 +1807,26 @@ async def catch_up_pair_standing(
     ids = sorted(set(animal_ids))
     if not ids:
         return {}
-    dobs = {
-        int(animal_id): dob or estimated
-        for animal_id, dob, estimated in (
-            await db.execute(
-                select(Animal.id, Animal.date_of_birth, Animal.estimated_dob).where(
-                    Animal.farm_id == farm_id, Animal.id.in_(ids)
-                )
-            )
-        ).all()
-    }
+    animals = list(
+        (
+            await db.execute(select(Animal).where(Animal.farm_id == farm_id, Animal.id.in_(ids)))
+        ).scalars()
+    )
+    dobs = {animal.id: animal.effective_dob for animal in animals}
+    # health-07: an ET row reads whether the dam protected the kid, as the
+    # schedule page does (an early course counts only without that cover).
+    dams = (
+        await et_dam_protection(db, farm_id, [animal for animal in animals if animal.dam_id])
+        if template.name == ET_TEMPLATE
+        else {}
+    )
     evidence = await load_dose_evidence(db, farm_id, ids, [template], upto=day)
     standing: dict[int, tuple[bool, int | None]] = {}
     for animal_id in ids:
         found = evidence.get(animal_id, {}).get(template.id)
-        row = schedule_standing(template, found, dobs.get(animal_id), day)
+        row = schedule_standing(
+            template, found, dobs.get(animal_id), day, dam_et_protected=dams.get(animal_id)
+        )
         owed = owes_on_schedule(row, day)
         if not owed and rule == "herd":
             owed = anchor is None or herd_anchor_credit(template, found, anchor) is None
@@ -2549,11 +2629,14 @@ async def _issue_quarantine_catch_up_round(
         gates.append((await round_cohort_for_task(db, task)).min_age_months)
     if not owed:
         return None
-    # One round per release. Sources gated differently (a quarantine long
-    # enough to span the CCPP and the ET + HS rounds) take the most inclusive
-    # gate, so no animal misses a dose its age already qualifies it for.
+    # One round per release, with one age gate. Since health-07 every
+    # programme gates by its own first-dose age (register Q5): sources gated
+    # differently (a quarantine long enough to span a CCPP round, gated at 3
+    # months, and the ET + HS round, at HS's 4) take the oldest gate, as one
+    # whole-herd round of those programmes would, so no animal is asked a
+    # dose it is too young for (before health-07, the most inclusive gate).
     known_gates = [gate for gate in gates if gate is not None]
-    min_age = min(known_gates) if known_gates and len(known_gates) == len(gates) else None
+    min_age = max(known_gates) if known_gates else None
     components = sorted(owed)
     title_args: dict[str, object] = {
         "batch_id": batch_id,

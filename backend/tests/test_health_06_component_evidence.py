@@ -670,13 +670,15 @@ async def test_schedule_components_on_a_round_name_one_vaccine_or_a_combined_via
     assert await _task_status(task_id) == "PENDING"
 
 
-async def test_a_round_asking_et_and_tt_takes_the_combined_vial_confirmed(
+async def test_an_et_tt_records_void_asks_et_alone_since_tetanus_is_triggered(
     client: httpx.AsyncClient,
 ) -> None:
-    """A round asking both ET and TT (in practice a void's catch-up) takes
-    one combined vial confirmed as both: linked to ET (as its pen review
-    says), stored under the combined target, covering both; the catch-up's
-    own rule reads that record as an ET and a TT dose."""
+    """Before health-07 a void of an 'ET + TT' record asked both ET and TT,
+    and its round took one combined vial confirmed as both. Since health-07
+    tetanus is TRIGGERED (register H07-TIERS: after a wound, surgery or a
+    hard kidding): the catch-up asks ET alone, schedule_components naming TT
+    is refused as a vaccine the duty does not ask, and the record confirmed
+    as ET is the round's ET dose. Her tetanus reads "not needed"."""
     owner = await owner_with_farm(client)
     goat = await adult(client, owner, "ETTT-ROUND")
     rows = await record_pen(
@@ -689,30 +691,24 @@ async def test_a_round_asking_et_and_tt_takes_the_combined_vial_confirmed(
         date=ago(30).isoformat(),
     )
     body = await voided_ok(client, owner, json_int(rows[0]["id"]), scope="entry")
-    assert catch_up_sets(body) == [([ET, TT], [], [goat])]
+    assert catch_up_sets(body) == [([ET], [], [goat])]
     task_id = json_int(body["catch_up_task_id"])
-    wrong_link = await _round_record(
-        client,
-        owner,
-        task_id,
-        disease_target="-",
-        schedule_components=[ET, TT],
-        schedule_template_name=TT,
-    )
-    assert wrong_link.status_code == 422, wrong_link.text
-    assert wrong_link.json()["detail"] == COMPONENTS_TEMPLATE
-    recorded = await _round_record(
+    refused = await _round_record(
         client, owner, task_id, disease_target="-", schedule_components=[TT, ET]
+    )
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["detail"] == COMPONENTS_UNKNOWN
+    recorded = await _round_record(
+        client, owner, task_id, disease_target="-", schedule_components=[ET]
     )
     assert recorded.status_code == 201, recorded.text
     event = recorded.json()[0]
-    assert (event["schedule_template_name"], event["disease_target"]) == (ET, ET_TT_TARGET)
-    assert event["notes"] == "Target as entered: -"
-    assert await _coverage(task_id) == {(goat, ET), (goat, TT)}
+    assert (event["schedule_template_name"], event["disease_target"]) == (ET, ET)
+    assert await _coverage(task_id) == {(goat, ET)}
     assert await _task_status(task_id) == "DONE"
     schedule = await get_schedule(client, owner, goat)
-    for name in (ET, TT):
-        assert row_by_name(schedule, name)["last_done"] == iso(today()), name
+    assert row_by_name(schedule, ET)["last_done"] == iso(today())
+    assert row_by_name(schedule, TT)["status"] == "NOT_APPLICABLE"
 
 
 async def test_a_suspicion_keeps_the_entered_text_on_the_restriction(

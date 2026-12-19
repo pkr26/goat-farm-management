@@ -11,17 +11,19 @@ import type { PregnancyNoteOutKind } from './pregnancyNoteOutKind';
  *
  * kind NO_BENZIMIDAZOLE: a deworming list (the quarantine's day-4 duty, a
  * herd deworming round) and the doe is below gestation day 45 on the dose
- * day: no albendazole. LIVE_VACCINE: the quarantine's day-10 PPR or day-30
- * Goat Pox, at any gestation day: ask the vet first. PRE_KIDDING_ET: a list
+ * day, or (health-07) a female 6 months or older in BREEDING, who runs with
+ * the bucks: no albendazole; fenbendazole with the farm's second drench drug
+ * in its place. LIVE_VACCINE: the quarantine's day-10 PPR or day-30 Goat
+ * Pox, at any gestation day: ask the vet first. PRE_KIDDING_ET: a list
  * giving ET (the quarantine's day-20 ET + Tetanus, a herd round's ET), and
  * her pre-kidding ET + TT duty is PENDING and due on due_date, within 14
  * days of the dose day (or overdue): one ET dose, recorded once. Nobody is
- * left off the list; the vet decides.
+ * left off the list.
  */
 export interface PregnancyNoteOut {
   animal_id: number;
   animal_tag: string;
-  gestation_day: number;
+  gestation_day: number | null;
   kind: PregnancyNoteOutKind;
   due_date?: string | null;
 }

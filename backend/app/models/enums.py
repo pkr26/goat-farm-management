@@ -148,6 +148,40 @@ class HealthEventType(str, enum.Enum):
     FECAL_EXAM = "FECAL_EXAM"
 
 
+# health-07 (register H07-TIERS): how a seeded programme is run on this farm.
+# CORE programmes are due by age and interval and show OVERDUE; the cadence
+# runs them. CONDITIONAL ones (HS, CCPP, Anthrax) are off until the farm's
+# own conditions turn them on (herd-vaccines-02 adds the switch). TRIGGERED
+# ones (Tetanus, deworming, the coccidiostat) follow an event or a check,
+# never elapsed time. ADVISORY ones (Black Quarter, Johne's) are information
+# only. Only a CORE row is ever OVERDUE on the schedule page.
+class ProgrammeTier(str, enum.Enum):
+    CORE = "CORE"
+    CONDITIONAL = "CONDITIONAL"
+    TRIGGERED = "TRIGGERED"
+    ADVISORY = "ADVISORY"
+
+
+# health-07 (register Q1): how a whole-herd round credits a programme's
+# earlier dose. 'reach' (hfu-08 builds the rule): a dose whose due date
+# reaches the next whole-herd round less 28 days. 'fraction': the dose falls
+# in the repeat interval times PRECREDIT_REPEAT_FRACTION (every programme's
+# rule until hfu-08). 'none': no credit (deworming, worked as a check). NULL:
+# a programme no herd round asks for.
+class PrecreditRule(str, enum.Enum):
+    REACH = "reach"
+    FRACTION = "fraction"
+    NONE = "none"
+
+
+# The event types a seeded programme is recorded as (vaccine_templates.event_type).
+SCHEDULE_EVENT_TYPES: tuple[str, ...] = (
+    HealthEventType.VACCINE.value,
+    HealthEventType.DEWORMING.value,
+    HealthEventType.TREATMENT.value,
+)
+
+
 # Bounded mortality vocabulary for death recording and reporting. Bound to
 # animals.mortality_cause_code since c9d0e1f2a3b4 (ck_animals_mortality_cause_code),
 # beside the legacy free-text mortality_cause: the coded column keeps

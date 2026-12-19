@@ -49,7 +49,7 @@ from app.services.health import (
     dose_gives_et,
 )
 from app.services.health_rounds import (
-    NO_BENZIMIDAZOLE_BEFORE_GESTATION_DAY,
+    NO_ALBENDAZOLE_BEFORE_GESTATION_DAY,
     ensure_round_snapshot,
     pregnancy_note_kinds,
 )
@@ -262,7 +262,7 @@ async def test_the_marks_read_the_records_date(client: httpx.AsyncClient) -> Non
     assert notes_of(await review(client, owner, batch_id, deworm)) == []
     two_days_ago = today() - timedelta(days=2)
     body = await review(client, owner, batch_id, deworm, event_date=iso(two_days_ago))
-    assert notes_of(body) == [(doe, "NO_BENZIMIDAZOLE", NO_BENZIMIDAZOLE_BEFORE_GESTATION_DAY - 1)]
+    assert notes_of(body) == [(doe, "NO_BENZIMIDAZOLE", NO_ALBENDAZOLE_BEFORE_GESTATION_DAY - 1)]
 
 
 async def test_a_herd_deworming_round_marks_an_early_pregnant_doe(
@@ -365,9 +365,9 @@ def test_the_mark_kinds_follow_the_programmes() -> None:
     # round can come days before it).
     assert pregnancy_note_kinds(["PPR", "Goat Pox"], batch_duty=False) == frozenset()
     assert pregnancy_note_kinds(["PPR", "Goat Pox", ET], batch_duty=False) == {"PRE_KIDDING_ET"}
-    assert NO_BENZIMIDAZOLE_BEFORE_GESTATION_DAY == 45
+    assert NO_ALBENDAZOLE_BEFORE_GESTATION_DAY == 45
     # The earliest a pregnancy can be recorded falls inside that window.
-    assert MIN_CONFIRMATION_GESTATION_DAYS < NO_BENZIMIDAZOLE_BEFORE_GESTATION_DAY
+    assert MIN_CONFIRMATION_GESTATION_DAYS < NO_ALBENDAZOLE_BEFORE_GESTATION_DAY
 
 
 async def test_open_pregnancy_days_reads_open_confirmed_unkidded_pregnancies(
@@ -1179,8 +1179,10 @@ def test_q14_states_each_mark_with_the_codes_numbers() -> None:
 
     current = squash(decision_fields("Q14")["Current behaviour"])
     for phrase in (
-        f"a doe below gestation day {NO_BENZIMIDAZOLE_BEFORE_GESTATION_DAY} on the dose day "
-        'is marked "no albendazole: use the closantel option, or ask the vet"',
+        # health-07 (register H07-VALUES): the farm's drug in the albendazole's place.
+        f"a doe below gestation day {NO_ALBENDAZOLE_BEFORE_GESTATION_DAY} on the dose day "
+        "is marked \"no albendazole for this doe: fenbendazole in its place, with the farm's "
+        'second dewormer"',
         "a pregnant doe is marked at any gestation day: ask the vet before this live vaccine",
         f"pending and due within {ET_REPEAT_WINDOW_DAYS} days of the dose day, or overdue, is "
         "marked with its date: give one ET dose and record it once",
@@ -1232,7 +1234,7 @@ def test_the_field_guide_explains_the_marks() -> None:
     section = guide.split("## A pregnant doe in quarantine", 1)[1].split("\n## ", 1)[0]
     flat = " ".join(section.split())
     for phrase in (
-        f"below day {NO_BENZIMIDAZOLE_BEFORE_GESTATION_DAY} of her pregnancy",
+        f"below day {NO_ALBENDAZOLE_BEFORE_GESTATION_DAY} of her pregnancy",
         '"Pregnant (day 95): ask the vet before this live vaccine."',
         "Give one ET dose, record it once, and ask the vet which",
         f"within {ET_REPEAT_WINDOW_DAYS} days of another",

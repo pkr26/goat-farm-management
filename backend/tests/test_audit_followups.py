@@ -173,7 +173,10 @@ async def _migration_scenario() -> None:
                 "SELECT repeat_months FROM vaccine_templates WHERE name='PPR'"
             )
             assert ppr is not None
-            assert ppr["repeat_months"] == 12
+            # An earlier migration set the yearly 12; health-07's
+            # a7c9e1b3d5f8 carries it to the register's 36 (H07-VALUES), so
+            # an old database reaches today's seeded value.
+            assert ppr["repeat_months"] == 36
             orf = await conn.fetchval("SELECT count(*) FROM vaccine_templates WHERE name='ORF'")
             assert orf == 0
             rate = await conn.fetchval(

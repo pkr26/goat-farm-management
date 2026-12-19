@@ -1031,8 +1031,12 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
   // VACCINE/DEWORMING events accept ONLY an exact seeded programme name
   // (validated_template rejects anything else); the other types take free text.
   const templateIsSeeded = wType === "VACCINE" || wType === "DEWORMING";
+  // health-07: a treatment that names a TREATMENT programme exactly (the
+  // anti-coccidial drench) is linked to it and counts on the schedule; the
+  // free-text box suggests those names.
+  const templateSuggested = wType === "TREATMENT";
   const scheduleTemplates = useScheduleTemplatesApiHealthScheduleTemplatesGet({
-    query: { enabled: templateIsSeeded, staleTime: Infinity },
+    query: { enabled: templateIsSeeded || templateSuggested, staleTime: Infinity },
   });
   const templateOptions =
     scheduleTemplates.data?.status === 200
@@ -3517,13 +3521,30 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                       )}
                     />
                   ) : (
-                    <Input
-                      id="schedule_template_name"
-                      maxLength={120}
-                      aria-invalid={Boolean(errors.schedule_template_name) || undefined}
-                      aria-describedby={errors.schedule_template_name ? "schedule-template-error" : undefined}
-                      {...register("schedule_template_name")}
-                    />
+                    <>
+                      <Input
+                        id="schedule_template_name"
+                        maxLength={120}
+                        list={
+                          templateSuggested && templateOptions.length > 0
+                            ? "treatment-schedule-templates"
+                            : undefined
+                        }
+                        aria-invalid={Boolean(errors.schedule_template_name) || undefined}
+                        aria-describedby={errors.schedule_template_name ? "schedule-template-error" : undefined}
+                        {...register("schedule_template_name")}
+                      />
+                      {templateSuggested && templateOptions.length > 0 && (
+                        <datalist
+                          id="treatment-schedule-templates"
+                          data-testid="treatment-schedule-templates"
+                        >
+                          {templateOptions.map((template) => (
+                            <option key={template.id} value={template.name} />
+                          ))}
+                        </datalist>
+                      )}
+                    </>
                   )}
                   {templateIsSeeded && scheduleTemplates.isLoading && (
                     <InlineLoading>{t("health.form.loadingTemplates")}</InlineLoading>

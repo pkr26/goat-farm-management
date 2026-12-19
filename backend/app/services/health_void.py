@@ -1073,8 +1073,10 @@ async def decide_void_doses(
     ACTIVE animal, exactly one outcome, in this order:
 
     0. a label or a programme that never repeats (the pre-kidding course, the
-       anti-coccidial drench): a live same-day twin covers it; otherwise
-       NOT_ASKED_AGAIN;
+       anti-coccidial drench, deworming since health-07): a live same-day twin
+       covers it, or (a programme) an open round or a pending protocol duty of
+       her batch asks it, as step 2 reads them (a deworming round the voided
+       dose answered asks her again): nothing; otherwise NOT_ASKED_AGAIN;
     1. the rule: the herd rule anchored on the day the latest closed herd
        round that lost it took her in, when a closed herd round lost it and
        no open round did; otherwise her schedule;
@@ -1156,11 +1158,15 @@ async def decide_void_doses(
 
     # Step 0 and the rule, per pair.
     to_rule: dict[tuple[int, str], tuple[CatchUpRule, date | None]] = {}
+    never_repeats: dict[str, list[int]] = defaultdict(list)
     for (animal_id, name), pair in sorted(pairs.items()):
         template = by_name.get(name)
         if pair.is_label or template is None or not template.repeat_months:
             if not await _has_same_day_twin(db, farm.id, pair.voided):
-                report(animal_id, name, "NOT_ASKED_AGAIN")
+                if pair.is_label or template is None:
+                    report(animal_id, name, "NOT_ASKED_AGAIN")
+                else:
+                    never_repeats[name].append(animal_id)
             continue
         rows = [row for row in lost if row.animal_id == animal_id and row.component == name]
         pending = any(
@@ -1186,6 +1192,14 @@ async def decide_void_doses(
         else:
             to_rule[(animal_id, name)] = ("schedule", None)
 
+    # Step 0's programmes that never repeat: nothing asks them again unless
+    # an open round or a pending protocol duty still does.
+    for name, ids in sorted(never_repeats.items()):
+        asked = await _asked_elsewhere(db, farm.id, name, ids, business_day)
+        for animal_id in sorted(ids):
+            if animal_id not in asked:
+                report(animal_id, name, "NOT_ASKED_AGAIN")
+
     by_component: dict[str, list[int]] = defaultdict(list)
     for animal_id, name in to_rule:
         by_component[name].append(animal_id)
@@ -1193,26 +1207,7 @@ async def decide_void_doses(
     for name, ids in sorted(by_component.items()):
         template = by_name[name]
         # 2. Who already asks.
-        asked = set(
-            (
-                await db.execute(
-                    select(Animal.id).where(
-                        Animal.farm_id == farm.id,
-                        Animal.id.in_(sorted(ids)),
-                        owed_by_another_round_clause(
-                            name, exclude_task_id=None, young_stock_only=False, since=None
-                        ),
-                    )
-                )
-            ).scalars()
-        )
-        asked |= await owed_by_batch_protocol_ids(
-            db,
-            farm.id,
-            name,
-            [animal_id for animal_id in ids if animal_id not in asked],
-            business_day,
-        )
+        asked = await _asked_elsewhere(db, farm.id, name, ids, business_day)
         remaining = [animal_id for animal_id in sorted(ids) if animal_id not in asked]
         if not remaining:
             continue
@@ -1349,6 +1344,36 @@ async def decide_void_doses(
         catch_up.animal_ids = [animal_id for animal_id in listed if animal_id in targets]
         outcome.catch_ups.append(catch_up)
     outcome.unasked = sorted(unasked, key=_unasked_order)
+
+
+async def _asked_elsewhere(
+    db: AsyncSession, farm_id: int, name: str, ids: Sequence[int], business_day: date
+) -> set[int]:
+    """Which of ``ids`` an open round (owed_by_another_round_clause) or a
+    pending quarantine-protocol duty of their batch (owed_by_batch_protocol_ids)
+    still asks for programme ``name``: the void's step 2, and step 0's for a
+    programme that never repeats."""
+    asked = set(
+        (
+            await db.execute(
+                select(Animal.id).where(
+                    Animal.farm_id == farm_id,
+                    Animal.id.in_(sorted(ids)),
+                    owed_by_another_round_clause(
+                        name, exclude_task_id=None, young_stock_only=False, since=None
+                    ),
+                )
+            )
+        ).scalars()
+    )
+    asked |= await owed_by_batch_protocol_ids(
+        db,
+        farm_id,
+        name,
+        [animal_id for animal_id in sorted(ids) if animal_id not in asked],
+        business_day,
+    )
+    return asked
 
 
 def _set_key(owed: frozenset[tuple[str, CatchUpRule, date | None]]) -> list[tuple[str, str, str]]:

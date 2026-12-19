@@ -78,9 +78,10 @@ from .test_health_extended import (
 from .test_health_safety import _seed_herd_round_task, preview
 from .test_young_stock_course import (
     BOOSTER,
-    FIRST_DOSE,
+    FOUR_MONTH,
     components_of,
     farm_with_kids,
+    first_dose_rounds,
     young_stock_rounds,
 )
 from .type_helpers import Headers, JsonObject, json_int, json_object, json_objects
@@ -420,14 +421,15 @@ def test_an_empty_target_still_stands_for_the_whole_combined_duty() -> None:
 async def test_kids_first_dose_round_never_closes_from_an_unreadable_target(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """be-health-cadence-2 on a young-stock round (FMD, PPR, Goat Pox at 3
-    months). Before, a PPR record typed '-' covered every first dose of the
-    kid and the round could close with FMD and Goat Pox never given. Now it
-    covers only the chosen vaccine; with no choice it is refused."""
-    headers, farm_id, buckling, _doeling = await farm_with_kids(client, date(2025, 8, 26))
+    """be-health-cadence-2 on a young-stock round (FMD, PPR, Goat Pox at 4
+    months since health-07). Before, a PPR record typed '-' covered every
+    first dose of the kid and the round could close with FMD and Goat Pox
+    never given. Now it covers only the chosen vaccine; with no choice it is
+    refused."""
+    headers, farm_id, buckling, _doeling = await farm_with_kids(client, date(2025, 7, 26))
     freeze_business_date(monkeypatch, date(2025, 12, 1))
     await run_ensure(farm_id)
-    (course,) = await young_stock_rounds(farm_id, FIRST_DOSE)
+    (course,) = await first_dose_rounds(farm_id, FOUR_MONTH)
     on = date(2025, 12, 2)
     kid = json_int(buckling["id"])
 
@@ -899,13 +901,15 @@ async def test_a_pre_kidding_dose_confirmed_by_its_ticks_is_still_an_et_dose(
     assert (await _task(duty)).status == "DONE"
 
 
-async def test_a_voided_day_20_dose_typed_in_telugu_is_owed_back_as_et_and_tt(
+async def test_a_voided_day_20_dose_typed_in_telugu_takes_away_both_vaccines(
     client: httpx.AsyncClient,
 ) -> None:
     """hfu-09's void reads the stored record by the evidence rule. The day-20
     dose typed in Telugu and confirmed by its ticks is stored under the
-    combined target, so voiding it takes away (and settles) both vaccines,
-    not only the ET its template names."""
+    combined target, so voiding it takes away both vaccines, not only the ET
+    its template names: neither shows on her schedule. ET is owed back on a
+    catch-up; tetanus, TRIGGERED since health-07 (register H07-TIERS), is
+    asked by no schedule."""
     owner = await owner_with_farm(client)
     detail = await _backdated_batch_with_tasks(client, owner, days=50, count=1)
     day_20 = _duty(detail, "ET + Tetanus")
@@ -925,16 +929,19 @@ async def test_a_voided_day_20_dose_typed_in_telugu_is_owed_back_as_et_and_tt(
         (sorted(str(component) for component in row["components"]), list(row["animal_ids"]))
         for row in body["catch_ups"]
     ]
-    assert asked == [([ET, TT], [goat])], body
+    assert asked == [([ET], [goat])], body
     assert body["unasked"] == []
     schedule = await get_schedule(client, owner, goat)
     assert row_by_name(schedule, TT)["last_done"] is None
     assert row_by_name(schedule, ET)["last_done"] is None
 
 
-async def test_a_void_catch_up_asking_et_and_tt_takes_one_vaccine_at_a_time(
+async def test_a_void_catch_up_of_an_et_and_tt_entry_asks_et_alone(
     client: httpx.AsyncClient,
 ) -> None:
+    """Since health-07 tetanus is TRIGGERED, so the catch-up of a voided
+    'ET + TT' entry asks ET alone: a record confirmed as tetanus is refused
+    as a vaccine the duty does not ask, and the ET dose closes it."""
     owner = await owner_with_farm(client)
     goat = await adult(client, owner, "ETTT-ONE")
     rows = await record_pen(
@@ -951,16 +958,15 @@ async def test_a_void_catch_up_asking_et_and_tt_takes_one_vaccine_at_a_time(
     tetanus = await _pen_record(
         client, owner, task_id, disease_target="-", schedule_components=[TT]
     )
-    assert tetanus.status_code == 201, tetanus.text
-    (tt_event,) = json_objects(tetanus.json())
-    assert (tt_event["schedule_template_name"], tt_event["disease_target"]) == (TT, TT)
-    assert set(await _coverage(task_id)) == {(goat, TT)}
+    assert tetanus.status_code == 422, tetanus.text
+    assert tetanus.json()["detail"] == COMPONENTS_UNKNOWN
+    assert await _coverage(task_id) == {}
     assert (await _task(task_id)).status == "PENDING"
     et = await _pen_record(
         client, owner, task_id, disease_target=TELUGU_ET, schedule_template_name=ET
     )
     assert et.status_code == 201, et.text
-    assert set(await _coverage(task_id)) == {(goat, TT), (goat, ET)}
+    assert set(await _coverage(task_id)) == {(goat, ET)}
     assert (await _task(task_id)).status == "DONE"
 
 
@@ -1402,8 +1408,8 @@ async def test_r2_the_monthly_et_booster_round_lists_a_doe_whose_lone_et_dose_st
     """The Q4 paragraph and the one-vaccine bullet, through the real cadence
     sweep: a pregnant doe's ET-only dose given in place of her pre-kidding
     ET + TT, recorded as the guide says (unlinked, Enterotoxaemia (ET)
-    chosen, target typed in Telugu), puts a booster on her ET row 25 days
-    later, before kidding, and the young-stock ET booster round whose
+    chosen, target typed in Telugu), puts a booster on her ET row 28 days
+    later (health-07), before kidding, and the young-stock ET booster round whose
     window holds that date lists her, while her pre-kidding duty stays on
     the board. Dates are fixed in the past (served 1 April 2026, kidding
     due 29 August 2026)."""
@@ -1427,8 +1433,8 @@ async def test_r2_the_monthly_et_booster_round_lists_a_doe_whose_lone_et_dose_st
         schedule_template_name=ET,
     )
     assert dose["schedule_template_name"] == ET
-    booster_day = dose_day + timedelta(days=25)
-    assert booster_day == date(2026, 8, 14)
+    booster_day = dose_day + timedelta(days=28)
+    assert booster_day == date(2026, 8, 17)
     assert kidding - timedelta(days=40) <= booster_day < kidding
     schedule = await get_schedule(client, owner, doe)
     assert row_by_name(schedule, ET)["booster_due"] == iso(booster_day)
@@ -1453,10 +1459,10 @@ async def test_r2_the_monthly_et_booster_round_lists_a_doe_whose_lone_et_dose_st
         assert (await _task(duty)).status == "PENDING"
 
     one = _guide_bullet("- **Only one of the two vaccines was given**")
-    assert "that row then asks for an ET booster 25 days later, close to kidding" in one
+    assert "that row then asks for an ET booster 28 days later, close to kidding" in one
     assert "the monthly ET booster round can list her for it" in one
     q4 = " ".join(CLINICAL_SIGNOFF.read_text(encoding="utf-8").split())
-    assert "her ET row asks for a booster 25 days later, close to kidding" in q4
+    assert "her ET row asks for a booster 28 days later, close to kidding" in q4
 
 
 async def test_r2_the_form_message_quotes_the_two_names_the_template_list_offers(

@@ -184,18 +184,22 @@ class PregnancyNoteOut(BaseModel):
 
     kind NO_BENZIMIDAZOLE: a deworming list (the quarantine's day-4 duty, a
     herd deworming round) and the doe is below gestation day 45 on the dose
-    day: no albendazole. LIVE_VACCINE: the quarantine's day-10 PPR or day-30
-    Goat Pox, at any gestation day: ask the vet first. PRE_KIDDING_ET: a list
+    day, or (health-07) a female 6 months or older in BREEDING, who runs with
+    the bucks: no albendazole; fenbendazole with the farm's second drench drug
+    in its place. LIVE_VACCINE: the quarantine's day-10 PPR or day-30 Goat
+    Pox, at any gestation day: ask the vet first. PRE_KIDDING_ET: a list
     giving ET (the quarantine's day-20 ET + Tetanus, a herd round's ET), and
     her pre-kidding ET + TT duty is PENDING and due on due_date, within 14
     days of the dose day (or overdue): one ET dose, recorded once. Nobody is
-    left off the list; the vet decides.
+    left off the list.
     """
 
     animal_id: int
     animal_tag: str
-    # On the dose day (the review's event date, or the farm's today).
-    gestation_day: int
+    # On the dose day (the review's event date, or the farm's today). None
+    # (health-07) on a NO_BENZIMIDAZOLE mark for a female in BREEDING with no
+    # pregnancy recorded: she may be in kid.
+    gestation_day: int | None
     kind: Literal["NO_BENZIMIDAZOLE", "LIVE_VACCINE", "PRE_KIDDING_ET"]
     due_date: dt.date | None = None
 
@@ -599,8 +603,9 @@ class ScheduleTemplateOut(BaseModel):
     id: int
     name: str
     timing_note: str | None
-    # DEWORMING for the deworming programme, VACCINE for every other item — the event type this
-    # template may be attached to.
+    # The event type this template may be attached to (vaccine_templates.event_type,
+    # health-07): DEWORMING for the deworming programme, TREATMENT for the
+    # anti-coccidial drench, VACCINE for every vaccine.
     event_type: HealthEventTypeStr
     # hfu-16: a next_due_date fewer than this many days after the dose needs
     # next_due_short_acknowledged on POST /api/health/events (the server's
@@ -624,7 +629,21 @@ class ScheduleRowOut(BaseModel):
     booster_due: dt.date | None
     last_done: dt.date | None
     next_due: dt.date | None
-    status: Literal["DONE", "OVERDUE", "UPCOMING", "UNKNOWN"]
+    # health-07 (services/health.schedule_standing): NOT_APPLICABLE is a
+    # programme this farm does not run by age for this animal (a
+    # CONDITIONAL, TRIGGERED or ADVISORY programme with no dose recorded, or a
+    # row past its upper age, the anti-coccidial drench after 6 months). Only
+    # a CORE row is ever OVERDUE.
+    status: Literal["DONE", "OVERDUE", "UPCOMING", "UNKNOWN", "NOT_APPLICABLE"]
+    # health-07 (register H07-TIERS): CORE (due by age and interval),
+    # CONDITIONAL (off unless the farm's conditions turn it on), TRIGGERED
+    # (after an event or a check, never by elapsed time) or ADVISORY
+    # (information only).
+    programme_tier: Literal["CORE", "CONDITIONAL", "TRIGGERED", "ADVISORY"] = "CORE"
+    # health-07: a dose recorded for this programme was given below its
+    # valid age window (the first-dose age less 14 days, 7 for a live
+    # vaccine) and does not count; the first dose is still due.
+    below_min_age_dose: bool = False
 
 
 class ScheduleOut(BaseModel):

@@ -12,16 +12,16 @@ fault of the rules themselves:
    past that when records begin, with no recorded dose, is in no kids' round:
    its next ask is the next whole-herd round of the vaccine (ET on 1 May, FMD
    on 1 March or 1 September, Goat Pox on 1 November, PPR on the farm's PPR
-   anniversary). A male born on 10 February 2026 with no ET dose (4-month date
-   10 June) is past November 2026's window (from 4 July) and would get no ET
+   anniversary). A male born on 10 February 2026 with no ET dose (2-month date
+   10 April) is past November 2026's window (from 4 July) and would get no ET
    until the 1 May 2027 ET + HS round, on the finisher ration all the while.
 2. **Repeat a dose given off-app.** The first sweep's kids' rounds list every
-   grower up to about 7 months old (about 8 for ET) with no recorded valid
+   grower up to about 8 months old (about 6 for ET) with no recorded valid
    dose, including those vaccinated before records began.
 3. **Boost adults.** A booster round lists any animal with exactly one valid
-   dose of FMD, Goat Pox or ET, of any age, so the first dose recorded in the
-   app (the September FMD round, say) puts every adult in a booster round
-   (docs/clinical-signoff.md, Q2).
+   dose of FMD or ET (Goat Pox has no booster since health-07), of any age,
+   so the first dose recorded in the app (the September FMD round, say) puts
+   every adult in a booster round (docs/clinical-signoff.md, Q2).
 4. **Miss a booster.** A booster round takes a lone dose only while its
    booster date is in the round's window (from 120 days before the 1st). A
    single dose recorded with an older real date (a grower's ET given in May,
@@ -29,7 +29,12 @@ fault of the rules themselves:
    whole-herd round of the vaccine.
 
 This script lists each case per farm, in four sections, using the course's
-own rule expressions (so it can never disagree with the sweep):
+own rule expressions (so it can never disagree with the sweep). The course is
+the CORE programmes with a first-dose age (young_stock.load_course, health-07),
+so, like an animal's schedule page, the report never lists a CONDITIONAL,
+TRIGGERED or ADVISORY programme (HS, CCPP, anthrax, tetanus, deworming, the
+coccidiosis drench, black quarter, Johne's), and never asks for a dose the page
+shows as not needed:
 
 1. **Missed by the kids' course.** ACTIVE, round-eligible animals
    (round_eligibility_clause: batch quarantine arrivals follow their
@@ -51,7 +56,7 @@ own rule expressions (so it can never disagree with the sweep):
    for that herd round unless the vet says otherwise) and an animal a round
    excluded (``excluded_from``, below) from any vaccine that kids' round
    would ask it for. Added to a kids' round, an animal is asked for every
-   vaccine of the round it has no valid dose of (FMD, PPR and Goat Pox at 3
+   vaccine of the round it has no valid dose of (FMD, PPR and Goat Pox at 4
    months), not only the line's, so an animal excluded from Goat Pox gets
    no ``add_to`` on its FMD line either. The header counts the adults, and
    the growers' lines come first.

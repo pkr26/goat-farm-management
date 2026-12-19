@@ -251,7 +251,7 @@ async def test_q4_a_released_purchase_whose_only_et_is_her_quarantine_day_20_dos
     recorded as ET. Released on day 45 and confirmed pregnant, due 17 Dec,
     she gets her pre-kidding doses on 7 and 22 Nov. The first December
     sweep's ET booster round lists her: her quarantine dose is her only ET
-    dose and its booster date (2 Sep) is in December's window. That is a
+    dose and its booster date (5 Sep, 28 days) is in December's window. That is a
     fourth ET-containing dose, 16 days before kidding."""
     headers, farm_id = await _farm(client, created=date(2026, 6, 1))
     buck = await breeding_animal(client, headers, "H18Q-BUCK", "M")
@@ -278,8 +278,8 @@ async def test_q4_a_released_purchase_whose_only_et_is_her_quarantine_day_20_dos
     december = await december_et_booster_round(farm_id)
     assert doe in await round_target_ids(december.id)
     window_start, window_end = cohort_window(date(2026, 12, 1))
-    booster_date = day_20 + timedelta(days=25)
-    assert booster_date == date(2026, 9, 2)
+    booster_date = day_20 + timedelta(days=28)
+    assert booster_date == date(2026, 9, 5)
     assert window_start <= booster_date <= window_end
     doses = await et_doses(doe)
     assert [name for _day, name in doses] == [ET, PRE_KIDDING, PRE_KIDDING]
@@ -299,8 +299,9 @@ async def test_q4_lists_only_a_lone_recent_et_dose_and_has_no_pregnancy_rule(
     on 3 Aug (1 Dec less 120 days), so:
 
     * camp dose 1 Nov: listed (the page's example);
-    * lone dose 9 Jul (booster date 3 Aug, the window's first day): listed;
-    * lone dose 8 Jul (booster date 2 Aug): not listed, 146 days old;
+    * lone dose 6 Jul (booster date 3 Aug, the window's first day; 28 days
+      since health-07): listed;
+    * lone dose 5 Jul (booster date 2 Aug): not listed, 149 days old;
     * a completed course (1 Oct, 26 Oct): not listed;
     * no ET dose at all: not listed by the booster round;
     * a doe not served, camp dose 1 Nov: listed the same way."""
@@ -321,8 +322,8 @@ async def test_q4_lists_only_a_lone_recent_et_dose_and_has_no_pregnancy_rule(
     )
     open_doe = await breeding_animal(client, headers, "H18N-OPEN", "F")
     await _event(farm_id, camp, ET, date(2026, 11, 1))
-    await _event(farm_id, edge_in, ET, date(2026, 7, 9))
-    await _event(farm_id, edge_out, ET, date(2026, 7, 8))
+    await _event(farm_id, edge_in, ET, date(2026, 7, 6))
+    await _event(farm_id, edge_out, ET, date(2026, 7, 5))
     await _event(farm_id, complete, ET, date(2026, 10, 1))
     await _event(farm_id, complete, ET, date(2026, 10, 26))
     await _event(farm_id, open_doe, ET, date(2026, 11, 1))
@@ -339,11 +340,11 @@ async def test_q4_lists_only_a_lone_recent_et_dose_and_has_no_pregnancy_rule(
     for doe in (camp, edge_in, edge_out, complete, no_et):
         assert await _bucket_of(doe) in ("PREGNANCY_EARLY", "PREGNANCY_LATE"), doe
 
-    # Q2's statement of the same window: a lone dose more than 145 days
-    # before a round's 1st is never listed.
-    assert (date(2026, 12, 1) - date(2026, 7, 8)).days == 146
-    assert (date(2026, 12, 1) - date(2026, 7, 9)).days == 145
-    assert "more than 145 days (120 plus 25)" in section_field("Q2", "Options")
+    # Q2's statement of the same window: a lone dose more than 148 days
+    # (120 plus the 28-day booster) before a round's 1st is never listed.
+    assert (date(2026, 12, 1) - date(2026, 7, 5)).days == 149
+    assert (date(2026, 12, 1) - date(2026, 7, 6)).days == 148
+    assert "more than 148 days (120 plus 28)" in section_field("Q2", "Options")
 
 
 async def test_q4_a_release_on_15_december_lists_her_that_day_and_once(
@@ -874,7 +875,9 @@ def test_r6_r10_and_r7_wording_on_the_intro_carried_over_and_domain_model() -> N
     assert "A later answer does not reopen a round the repair settled." in carried
     domain = _page(DOCS / "domain.md")
     assert "the May ET + HS round lists kids from 4 months" in _squash(domain)
-    goat_pox = [line for line in domain.splitlines() if "clear the Goat Pox template" in line]
+    goat_pox = [
+        line for line in domain.splitlines() if "the Goat Pox template's booster interval" in line
+    ]
     assert goat_pox, "the Goat Pox line is gone"
     assert all(len(line) <= 100 for line in goat_pox), goat_pox
 

@@ -60,6 +60,7 @@ from ..schemas.health import (
     HealthEventListOut,
     HealthEventMutationOut,
     HealthEventOut,
+    HealthEventTypeStr,
     HealthEventUnaskedOut,
     HealthEventVoidIn,
     HealthEventVoidOut,
@@ -128,6 +129,7 @@ from ..services.health import (
     round_components_link,
     round_components_target,
     target_is_blank,
+    treatment_template_named,
 )
 from ..services.health_rounds import (
     PregnancyNote,
@@ -833,13 +835,11 @@ async def schedule_templates(
                 id=row.id,
                 name=row.name,
                 timing_note=row.timing_note,
-                # Mirrors validated_template's rule: the deworming programme
-                # belongs to DEWORMING events, every other item to VACCINE.
-                event_type=(
-                    HealthEventType.DEWORMING.value
-                    if row.name == "Deworming"
-                    else HealthEventType.VACCINE.value
-                ),
+                # validated_template's rule (health-07): the template's own
+                # event type, DEWORMING for deworming, TREATMENT for the
+                # anti-coccidial drench, VACCINE for every vaccine
+                # (ck_vaccine_templates_event_type bounds the column).
+                event_type=cast(HealthEventTypeStr, row.event_type),
                 next_due_short_gap_days=next_due_short_gap_days(row.booster_weeks),
                 booster_round=has_booster_round(
                     row.name, row.first_dose_age_months, row.booster_weeks
@@ -2258,6 +2258,17 @@ async def _record_event_mutation(
                 status_code=422,
                 detail="Disease target does not match the selected schedule template",
             )
+    elif payload.type == HealthEventType.TREATMENT.value and await treatment_template_named(
+        db, requested_template
+    ):
+        # health-07: a treatment that names a TREATMENT programme exactly
+        # (the anti-coccidial drench) is linked to it, so the schedule counts
+        # it; any other schedule name stays free text, as below.
+        try:
+            template = await validated_template(db, requested_template, payload.type)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        template_name = requested_template
     else:
         # A treatment/footbath/vitamin/exam/fecal-exam follow-up has no seeded
         # programme item, but next_due_date still requires a stated schedule
@@ -3015,6 +3026,8 @@ async def vaccination_schedule(
                 last_done=row["last_done"],
                 next_due=row["next_due"],
                 status=row["status"],
+                programme_tier=row["programme_tier"],
+                below_min_age_dose=row["below_min_age_dose"],
             )
             for row in rows
         ],

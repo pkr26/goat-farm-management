@@ -62,6 +62,7 @@ from .core import (
     User,
 )
 from .enums import (
+    SCHEDULE_EVENT_TYPES,
     AdministrationRoute,
     AnimalSource,
     AnimalStatus,
@@ -79,6 +80,8 @@ from .enums import (
     KiddingEase,
     KidStatus,
     MortalityCause,
+    PrecreditRule,
+    ProgrammeTier,
     PurchasePurpose,
     ScreeningFindingStatus,
     ScreeningImageStatus,
@@ -191,6 +194,7 @@ __all__ = [
     "RELEASE_BY_SEX_PENS",
     "ROLE_CHANGE_NOTICE_KINDS",
     "ROLE_CHANGE_NOTICE_STATUSES",
+    "SCHEDULE_EVENT_TYPES",
     "SHIFT_SPLIT",
     "ULTRASOUND_AFTER_BREEDING_DAYS",
     "VERIFICATION_REQUIRED_CATEGORIES",
@@ -245,6 +249,8 @@ __all__ = [
     "NotificationOutbox",
     "NotificationRecipient",
     "PlannerPlan",
+    "PrecreditRule",
+    "ProgrammeTier",
     "PurchaseBatch",
     "PurchasePurpose",
     "QuarantineReleaseDisplay",

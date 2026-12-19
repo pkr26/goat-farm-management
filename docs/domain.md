@@ -461,9 +461,10 @@ vaccination or deworming duty chooses it.
   it), or, if it closes first, the release puts a catch-up round on the board; a DONE or
   VERIFIED one points to the catch-up round, for those old enough, and counts the
   batches bought by the day it closed; a SKIPPED, young-stock or catch-up round leaves them to a later round. Their
-  protocol's single FMD, ET+TT or Goat Pox dose needs a booster on the date the animal's schedule
-  page shows (the dose plus the template's booster interval, 3.5 weeks as seeded: about
-  day 45 of quarantine for ET+TT, day 55 for Goat Pox, day 65 for FMD). Until that date
+  protocol's single FMD or ET+TT dose needs a booster on the date the animal's schedule
+  page shows (the dose plus the template's booster interval, 4 weeks as seeded: about
+  day 48 of quarantine for ET+TT, day 68 for FMD; its Goat Pox dose is the whole course,
+  with no booster since health-07). Until that date
   a whole-herd round counts the quarantine dose and asks nothing for that programme, and
   a young-stock booster round counts it until a week before the date (the lead its own
   cohort takes), so never give the booster before a round asks for it. The young-stock
@@ -489,12 +490,14 @@ vaccination or deworming duty chooses it.
   settled by the repair in "Rounds opened before these rules" below.
 - **Credit for recent doses**: when a round's cohort is declared, each target that already
   has a dose of a required component dated within half that programme's repeat interval
-  is marked covered by that dose: 3 months for FMD and deworming, 6 months for PPR, ET,
-  HS, Goat Pox and CCPP. The dose may be a quarantine protocol dose, a department-camp
-  dose or an earlier off-round dose. The coverage points at the real health event, and
-  the panel marks it "covered by an earlier dose". A programme with a booster interval
-  (FMD, ET, HS and Goat Pox as seeded) needs two doses to be primed, the second on the
-  booster date the animal's schedule page shows (first dose plus the booster interval).
+  is marked covered by that dose: 3 months for FMD, 6 months for ET, HS and CCPP, 18
+  months for PPR and Goat Pox (their repeat is 36 months since health-07); deworming has
+  no repeat since health-07, so a deworming round credits no earlier drench. The dose may
+  be a quarantine protocol dose, a department-camp dose or an earlier off-round dose. The
+  coverage points at the real health event, and the panel marks it "covered by an earlier
+  dose". A programme with a booster interval (FMD, ET and HS as seeded) needs two doses to
+  be primed, the second on the booster date the animal's schedule page shows (first dose
+  plus the booster interval).
   A dose that follows an earlier dose of the same programme completes the course and is
   credited. A lone first dose, such as the quarantine protocol's single ET+TT, Goat Pox
   or FMD dose or a first camp dose, is credited only while its booster date is still
@@ -503,9 +506,9 @@ vaccination or deworming duty chooses it.
   the course complete and never ask for the real one. From the booster date on, the lone
   dose is not credited and the round's dose is the booster, on its date or overdue (the
   schedule page then shows OVERDUE). So a round never asks for a booster programme's
-  dose before the animal's booster date. PPR, CCPP and deworming have no booster, and one
-  recent dose is credited, so a released batch is never asked for a second live PPR
-  dose. Only the animal's latest dose of the programme counts, as on its schedule page.
+  dose before the animal's booster date. PPR, Goat Pox and CCPP have no booster, and one
+  recent dose is credited, so a released batch is never asked for a second live PPR or
+  Goat Pox dose. Only the animal's latest dose of the programme counts, as on its schedule page.
   When the farm vet set a next-due date on that dose (the health form's "Next-due
   authority"), the vet's date decides, as it does on the schedule page: the dose is
   credited only while that date is still ahead, and from that date on the round asks for
@@ -520,9 +523,8 @@ vaccination or deworming duty chooses it.
   it, so it still counts for its month and for the PPR anniversary. Both clinical
   defaults here were decided on 18 December 2026 ([Clinical sign-off](clinical-signoff.md)
   Q1 and Q3): a reach rule replaces the half-interval window (hfu-08), and live Goat Pox
-  needs no booster, so health-07 will
-  clear the Goat Pox template's booster interval;
-  the schedule page and the rounds then both credit a single Goat Pox dose.
+  needs no booster, so health-07 cleared the Goat Pox template's booster interval; the
+  schedule page and the rounds now both credit a single Goat Pox dose.
 - **Deferral while only quarantine stock exists**: if a farm's only animals are a purchase
   batch in quarantine, the sweep creates no vaccination or deworming round, because such
   a round could never be completed. After release, the next sweep creates the deferred
@@ -569,23 +571,24 @@ vaccination or deworming duty chooses it.
      credited, by today's window or since the due date, nor does it prime a later lone
      dose whose booster date has come;
   3. settles batch quarantine arrivals. Exclusions are permanent, so it acts only on a
-     round the protocol fully settles (PPR or deworming): owner-attributed exclusions for
-     the arrivals still in quarantine, or a skip when the round's whole cohort is in
-     quarantine. Every other round (CCPP, ET+HS, FMD, Goat Pox) keeps them and is
+     round the protocol fully settles (PPR, Goat Pox or deworming, none boosted since
+     health-07): owner-attributed exclusions for the arrivals still in quarantine, or a
+     skip when the round's whole cohort is in quarantine. Every other round (CCPP, ET+HS,
+     FMD) keeps them and is
      reported as `manual` for the owner. Do not exclude the arrivals from a round whose
      `not_settled_by_protocol` lists CCPP or HS (the CCPP and ET + HS rounds): an
      exclusion is permanent, because the release never re-adds an excluded animal and no
      catch-up round follows for a round that listed it. Leave them listed and dose them
-     through the round after release. From a round that asks them only for FMD, ET or
-     Goat Pox, excluding the arrivals is safe: their protocol gives the priming dose and
+     through the round after release. From a round that asks them only for FMD or ET,
+     excluding the arrivals is safe: their protocol gives the priming dose and
      the young-stock booster rounds ask for the booster after release. Dosing them
      through the round after release, on or after the booster date on the animal's
      vaccination schedule, is also fine;
   4. excludes kids with a known or estimated birth date below the round's first-dose age
-     (FMD, PPR and Goat Pox 3 months, ET + HS 4 months, as the fixed snapshot leaves them
-     out). The kids' first-dose round of that age lists them. The CCPP and deworming
-     rounds keep every age. A quarantine arrival it excludes no longer counts in the
-     `manual` report;
+     (FMD, PPR and Goat Pox 4 months, ET + HS 4 months, a CCPP round 3 months, as the
+     fixed snapshot leaves them out). The kids' first-dose round of that age lists them.
+     A deworming round keeps its members here. A quarantine arrival it excludes no longer
+     counts in the `manual` report;
   5. completes a round with nothing left to record;
   6. gives a round still open the title the fixed code gives it: a cadence round its
      current title ("FMD vaccination round (September 2026) — listed animals only (young
@@ -605,7 +608,7 @@ vaccination or deworming duty chooses it.
   already applied.
 - **Young-stock course and the herd-round age gate**: see
   [Young-stock course](#young-stock-course). In short, a whole-herd round leaves out kids
-  younger than its course programmes' first-dose age and kids the course takes care of
+  younger than its programmes' first-dose age and kids the course takes care of
   for every programme of the round, an animal is never left out of a round for a
   programme nobody else asks it for, and a dose recorded for an animal counts in every
   open round that lists it. A whole-herd round whose cohort is empty for these reasons
@@ -730,26 +733,29 @@ whole pen entry can be voided at once.
 
 ## Young-stock course
 
-The seeded vaccine templates carry each programme's first-dose age and booster
+The seeded vaccine templates carry each programme's tier, first-dose age and booster
 interval. The cadence sweep turns the core kid programmes into herd-level VACCINE
 rounds on the duty board, once per calendar month (the current month only; a month
-without a sweep is not backfilled). Until programme tiers exist (health-07), the course
-is FMD, PPR, Goat Pox and ET. The ages are the seeded template values. On 18 December
-2026 they were decided as ET at 2 months with a booster 28 days later (for a kid of an
-unprotected dam, at 7 days old and 28 days later instead), and FMD, PPR and Goat Pox
-together at 4 months with an FMD booster 28 days later, plus a second PPR and Goat Pox
-dose at 7 months when the first came under 6 months
-([Clinical sign-off](clinical-signoff.md) Q6); health-07 changes them.
+without a sweep is not backfilled). The course is the CORE programmes with a first-dose
+age (health-07): FMD, PPR, Goat Pox and ET; a CONDITIONAL programme (HS, CCPP) never
+joins it. The ages are the seeded template values. On 18 December 2026 they were decided as
+ET at 2 months with a booster 28 days later (for a kid of an unprotected dam, at 7 days old
+and 28 days later instead), and FMD, PPR and Goat Pox together at 4 months with an FMD
+booster 28 days later, plus a second PPR and Goat Pox dose at 7 months when the first came
+under 6 months ([Clinical sign-off](clinical-signoff.md) Q6). health-07 seeded those ages
+and boosters; the day-7 ET duty (kidding-litter-and-colostrum) and the second dose at 7
+months (dated-repeats-and-young-stock-guards) come with the clusters that build the rest
+of what changes them.
 
 | Round | Programmes (seeded) | Who it targets |
 |---|---|---|
-| First vaccinations at 3 months | FMD, PPR, Goat Pox | Animals whose birth date plus 3 months falls no later than the 1st + 7 days and at most 120 days before the 1st, still missing one of the three |
-| First vaccinations at 4 months | ET | The same window at 4 months, still missing ET |
-| Booster round | FMD, Goat Pox or ET (one round each) | Animals with exactly one valid dose whose booster date falls in the same window: the vet-set next-due date when the dose has one, otherwise dose + 3.5 weeks (the schedule page shows it as next due and booster due either way) |
+| First vaccinations at 2 months | ET | Animals whose birth date plus 2 months falls no later than the 1st + 7 days and at most 120 days before the 1st, still missing ET |
+| First vaccinations at 4 months | FMD, PPR, Goat Pox | The same window at 4 months, still missing one of the three |
+| Booster round | FMD or ET (one round each) | Animals with exactly one valid dose whose booster date falls in the same window: the vet-set next-due date when the dose has one, otherwise dose + 4 weeks (the schedule page shows it as next due and booster due either way). PPR and Goat Pox, live vaccines, have no booster |
 
 - **Timing.** A round declared on the 1st takes animals due up to a week ahead, so a
   first dose can be given up to 7 days before its age and a booster up to 7 days early
-  (18 days after a dose rather than 25, or up to 7 days before the vet's date). An
+  (21 days after a dose rather than 28, or up to 7 days before the vet's date). An
   animal due after the 8th waits for the next month's round, up to about 3 weeks late.
   The 120-day catch-up picks up kids already past their age; older animals without a
   valid dose fall to the next whole-herd round. A round keeps the list it was declared
@@ -763,10 +769,18 @@ dose at 7 months when the first came under 6 months
   deliberate exclusion on any line it bears on (see
   [Field workflows](field-workflows.md#going-live-with-health-records)).
 - **Valid dose.** A dose counts for the course only if it was given no earlier than 14
-  days before the programme's first-dose age; a 2-month FMD dose is not a first dose. An
-  animal with no recorded birth date has no age to check, so any dose counts. The
-  schedule page does not apply this rule yet (health-07), so it may show FMD as given
-  while the course still asks for a proper first dose.
+  days before the programme's first-dose age (7 for the live PPR and Goat Pox vaccines,
+  so a camp's PPR dose at 3.5 months is repeated at the 4-month round); a 2-month FMD dose
+  is not a first dose. An animal with no recorded birth date has no age to check, so any
+  dose counts. The schedule page applies the same window and, since health-07, the rest
+  of the one counting rule (`backend/app/services/vaccine_course.py`): doses less than
+  14 days apart are one dose, a dose 14 or more days after the earliest completes the
+  course, and below the window an early course's dated primary counts (an inactivated
+  vaccine with a booster dated 14 to 42 days later; for ET only for a kid whose dam was
+  not protected); a dose given too young that does not count is flagged on its row. The
+  booster rounds still treat any later valid dose as the booster until hfu-08 brings
+  them the same rule, so the page can show a booster due that no round asks for (a
+  second dose given days after the first).
 - **Credit.** A first-vaccinations round credits each programme the animal already has a
   valid dose of (a department-camp PPR dose, say) and asks only for the rest; the
   booster is the booster round's job. A booster round credits an animal already
@@ -808,8 +822,8 @@ dose at 7 months when the first came under 6 months
   round after the vet's date (the March FMD round for that kid). The other rules apply
   unchanged: the deferral between rounds below, and a booster round asking from a week
   before the date. A vaccine or deworming next-due date closer to its dose than the
-  programme's booster interval less that week (18 days as seeded; 14 days for a
-  programme with no booster interval, and never less) is saved only once the health
+  programme's booster interval less that week (21 days for FMD, ET and HS as seeded; 14
+  days for a programme with no booster interval, and never less) is saved only once the health
   form's "The vet set this date" is ticked (`next_due_short_acknowledged`; otherwise
   409), so a slip such as 30 Nov typed for 30 Dec does not list a kid for its booster
   days after its first dose. A vet's date on an animal that has had two or more doses
@@ -818,12 +832,13 @@ dose at 7 months when the first came under 6 months
   known gap).
 - **Age gate.** A whole-herd round leaves out an animal with a known or estimated birth
   date (the estimated one when no date of birth is recorded) that is younger than the
-  largest first-dose age among the round's *course* programmes: the FMD, PPR and Goat
-  Pox rounds at 3 months, the ET + HS round at 4 months (ET's age).
-  HS and CCPP are not course programmes, so they add no gate: nothing else would give a
-  kid they left out its dose for a year. The June deworming round keeps every age, as
-  before, and so does a CCPP round the farm declares itself (the cadence issues none
-  since cadence-jan27).
+  largest first-dose age among the round's programmes (health-07): the FMD, PPR and Goat
+  Pox rounds at 4 months, the ET + HS round at 4 months (HS's age; ET's is 2), the June
+  deworming round at 2 months (worked as a check), and a CCPP round the farm declares
+  itself at CCPP's placeholder 3 months (the cadence issues none since cadence-jan27).
+  The round panel says how many kids a round leaves out for their age: for the FMD, PPR
+  and Goat Pox rounds the kids' rounds give them the dose; for the deworming round they
+  are simply too young for it.
 - **One ask per dose, never none.** The sweep declares the whole-herd rounds first,
   then the young-stock rounds. A round leaves an animal out only when every dose it
   would ask for is already taken care of elsewhere, and only while next month's
@@ -838,8 +853,8 @@ dose at 7 months when the first came under 6 months
   - an FMD, PPR or Goat Pox round leaves out a kid still missing that first dose when
     its first-dose date falls in next month's young-stock window (this month's round,
     declared after the herd rounds, or an open one asks it first). So a kid gets all
-    three 3-month vaccines in one round, and a kid that reaches 3 months just after a
-    mid-month PPR round waits for next month's 3-month round rather than being split
+    three 4-month vaccines in one round, and a kid that reaches 4 months just after a
+    mid-month PPR round waits for next month's 4-month round rather than being split
     between the two. A kid near the end of its 120-day catch-up (an unvaccinated
     6-7-month grower after deploy, say) is on the herd round's list as well as the
     kids' round's: before verification round 3 the herd round left it out, and a
@@ -848,15 +863,16 @@ dose at 7 months when the first came under 6 months
     round (due on or after the 1st of the month before), and only while next month's
     booster round could still take the animal. An older open round is an overdue duty,
     not the course giving the dose: a May FMD booster round nobody worked does not keep
-    the kid off September's FMD pen list, and a May 3-month round still short of Goat
+    the kid off September's FMD pen list, and a May 4-month round still short of Goat
     Pox does not keep it off November's Goat Pox round;
   - the ET + HS round takes every animal old enough for ET, because only it asks for
     HS;
   - a young-stock round leaves out an animal another open round, of any age, already
     asks for every dose this round would, while next month's round could take it: the
     animal already has that duty on the board, and re-issuing the same course step
-    would only list the same dose again. A 7-month kid due its ET booster in May gets
-    it in the ET + HS round, together with HS, and is left out of the ET booster round.
+    would only list the same dose again. A kid of 4 months or more due its ET booster in
+    May gets it in the ET + HS round, together with HS, and is left out of the ET booster
+    round.
 - **Who the herd round is for.** The FMD, PPR and ET + HS duties read "listed animals
   only (young kids get it in the kids' rounds)", and the round panel says how many
   animals the round leaves to the kids' and booster rounds: dose only the animals on
@@ -877,13 +893,14 @@ dose at 7 months when the first came under 6 months
   `target_animal_also_asked_by` on a herd-round review). So a dose given from one
   round's list in the morning and entered at night is not given again from the other
   round's pen review in the afternoon.
-- **Known gaps.** HS and CCPP are not in the kid course. A kid younger than 4 months
-  at the May round gets its first HS at the next May round (the ET + HS round panel
-  says so: the kids' rounds give the kids it leaves out ET, and HS waits for next
-  year's round unless the vet adds them). No round asks for CCPP: cadence-jan27 removed
-  the January CCPP round, which gave a kid of any age its dose, even one too young for it
-  to work well. The research reviewed for this app advises HS and CCPP only on district
-  advice; the vet can add them to the course when health-07 adds programme tiers.
+- **Known gaps.** HS and CCPP are CONDITIONAL programmes since health-07, off by default
+  (register Q5), so neither is in the kid course. A kid younger than 4 months at the May
+  round gets its first HS at the next May round (the ET + HS round panel says so: the
+  kids' rounds give the kids it leaves out ET, and HS waits for next year's round unless
+  the vet adds them). No round asks for CCPP: cadence-jan27 removed the January CCPP
+  round, which gave a kid of any age its dose, even one too young for it to work well. A
+  farm switch that turns a conditional programme on, and with it its course and its May
+  round, is herd-vaccines-02-conditional's to build.
 - **Volume.** On a farm that kids all year, expect 2 to 5 young-stock rounds a month.
   They are form-linked VACCINE duties: close them through the health form.
 
@@ -1024,14 +1041,20 @@ Both are skipped automatically once no kid of the litter is left in the herd.
   price books a FEED expense, so only the owner or a `finance.manage` holder (the
   Accountant preset) can enter one. The crew's Add stock dialog has no price field and
   tells them to hand the bill to the owner or accountant.
-- Core vaccines: FMD (6-monthly, Sep/Mar), PPR (annual app default; confirm the local
-  veterinary/public-health programme before deployment), ET (annual, pre-monsoon), HS
-  (first dose 6 months) (the May ET + HS round lists kids from 4 months; see
-  [Clinical sign-off](clinical-signoff.md#q5-hs-and-ccpp-for-kids) Q5), Goat Pox, TT, plus
-  pre-kidding ET+TT 4–6 weeks before due date.
-  Deworming: a whole-herd round each June (the Deworming template repeats every 6 months;
-  cadence-jan27 removed the January round). These are the app's defaults today: the
-  decisions of 18 December 2026 replace them as their clusters ship
+- Core vaccines (CORE programmes since health-07, register H07-TIERS): FMD (6-monthly,
+  Sep/Mar), PPR (every 3 years on the template; the PPR herd round still comes yearly until
+  the 15 December round ships), ET (annual, pre-monsoon), Goat Pox (every 3 years, no
+  booster), plus pre-kidding ET+TT 4–6 weeks before due date. Only these are due by age and
+  interval, and only they show OVERDUE on an animal's schedule page. HS, CCPP and anthrax
+  are conditional, off by default: HS (first dose 4 months) (the May ET + HS round lists
+  kids from 4 months; see [Clinical sign-off](clinical-signoff.md#q5-hs-and-ccpp-for-kids)
+  Q5) is still asked by that round until it becomes ET-only. Tetanus, deworming and the
+  coccidiosis drench (a TREATMENT, for kids of 1 to 6 months) are triggered by a wound, a
+  check or a sign, never by the calendar; black quarter and Johne's are advisory.
+  Deworming: a whole-herd round each June, listing goats from 2 months and worked as a
+  check (the Deworming template has no repeat since health-07, so the round credits no
+  earlier drench; cadence-jan27 removed the January round). These are the app's values
+  today: the decisions of 18 December 2026 replace the rest as their clusters ship
   ([Clinical sign-off](clinical-signoff.md)). Finance tracks a per-animal insurance
   register (renewal duties spawn 30 days ahead), a lifetime per-animal P&L, and a
   feed-stock memo value.

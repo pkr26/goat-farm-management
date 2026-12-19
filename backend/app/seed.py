@@ -6,7 +6,7 @@ import json
 import logging
 from collections.abc import Iterable
 from datetime import datetime
-from typing import Any
+from typing import Any, NamedTuple
 
 from sqlalchemy import String, and_, column, func, literal, or_, select, text, true, tuple_, values
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -21,7 +21,10 @@ from .models import (
     FeedInventory,
     FeedRecipe,
     FeedRecipeLine,
+    HealthEventType,
     IngredientCategory,
+    PrecreditRule,
+    ProgrammeTier,
     Role,
     Task,
     TaskStatus,
@@ -251,52 +254,112 @@ FEED_RECIPES: list[tuple[str, str, str, list[tuple[str, float, str]]]] = [
     ),
 ]
 
-# (name, first_dose_age_months, booster_weeks, repeat_months, timing_note)
+# (name, first_dose_age_months, booster_weeks, repeat_months, timing_note).
+# health-07: the values of the owner's research register of 18 December 2026
+# (docs/clinical-decisions-2026-12.md: Q3, Q5, Q6, Q17, CAL-FMD, CAL-GOAT-POX,
+# H07-VALUES). An installed database gets them from migration a7c9e1b3d5f8,
+# which rewrites a row only while it still holds the earlier seeded values.
 VACCINE_TEMPLATES: list[tuple[str, float | None, float | None, float | None, str]] = [
-    # FMD at 3 months follows TNAU's Telangana schedule (Vikaspedia/NADCP
-    # kid materials say 4; the 6-monthly repeat matching NADCP rounds is the
-    # load-bearing half).
-    ("FMD", 3, 3.5, 6, "Every 6 months — September & March"),
-    # PPR immunity lasts ≥3 years in trials, but Telangana department camps
-    # revaccinate yearly and will flag the herd as overdue against an annual
-    # convention — default to the field schedule.
-    ("PPR", 3, None, 12, "Core vaccine; annual revaccination (department camp schedule)"),
+    # FMD at 4 months (IIL's leaflets, IVRI, NADCP; the earlier comment's
+    # "TNAU" schedule is Tamil Nadu's), booster 4 weeks later whatever goat
+    # vaccine is bought (with an oil vaccine that booster is farm protocol),
+    # then 6-monthly like NADCP's rounds (register Q6, CAL-FMD).
+    (
+        "FMD",
+        4,
+        4,
+        6,
+        "Kids at 4 months with PPR and Goat Pox, booster 4 weeks later; then every 6 months "
+        "(1 March, 1 September). 1 ml deep into the neck muscle; goat vaccine kept at 2–8 °C, "
+        "never frozen; a new needle for every goat.",
+    ),
+    # Live vaccine: one dose at 4 months is the course (maternal antibody
+    # falls below protective by the 4th month, IVRI 2012); adults every 3
+    # years (ICAR: immunity for three years; register Q17).
+    (
+        "PPR",
+        4,
+        None,
+        36,
+        "Live vaccine. Kids at 4 months with Goat Pox (other side of the neck); no booster. "
+        "Adults every 3 years. 1 ml under the skin; mix on site, keep on ice, use within 1 "
+        "hour. Record every camp dose.",
+    ),
+    # Kids of protected does at 2 months: the farm creep-feeds concentrate
+    # from day 14 and weans onto 60:40 at day 60 (register Q6); booster 4 weeks.
     (
         "Enterotoxaemia (ET)",
+        2,
         4,
-        3.5,
         12,
-        "Annual, May–June (pre-monsoon); first week if dam unvaccinated",
+        "Kids at 2 months, booster 4 weeks later (kids of a doe with no ET before kidding: "
+        "first week, then 4 weeks later). Herd round in May. 2 ml under the skin, from the "
+        "ET + TT vial.",
     ),
-    # TNAU standard: HS first dose at 6 months, not 3 — maternal antibody
-    # interference makes earlier priming unreliable.
+    # Conditional (register Q5): off unless the farm's own conditions hold.
     (
         "Haemorrhagic Septicaemia (HS)",
-        6,
-        3.5,
+        4,
+        4,
         12,
-        "First dose 6 months; annual, May/June (pre-monsoon)",
+        "Conditional, off unless enabled: cattle, buffalo or sheep-flock contact; the AHD's HS "
+        "village list; HS confirmed by a lab in Nizamabad or a neighbouring district, or by a "
+        "farm post-mortem. Then 4 months, booster 4 weeks, yearly in May.",
     ),
-    ("Goat Pox", 3, 3.5, 12, "First dose 3–5 months; annual, Nov/Dec"),
-    ("Black Quarter", 6, None, 12, "Annual; pre-monsoon"),
+    # Live Uttarkashi-strain vaccine: one valid dose is the course, no
+    # booster (IVRI 2025 "Not required"; register Q3); adults every 3 years,
+    # explicitly off the yearly label (CAL-GOAT-POX).
+    (
+        "Goat Pox",
+        4,
+        None,
+        36,
+        "Live vaccine (Uttarkashi strain). Kids at 4 months with PPR (other side of the neck); "
+        "no booster. Adults every 3 years. 1 ml under the skin; on ice, use within 1 hour. "
+        "Never to a doe that may be in kid.",
+    ),
+    (
+        "Black Quarter",
+        6,
+        None,
+        12,
+        "Advisory only: a cattle and sheep disease, seldom of goats. Not given on this farm.",
+    ),
     (
         "Johne's Disease",
         6,
         None,
         12,
-        "Annual — advisory only; vaccination uncommon in India, herd-history dependent",
+        "Advisory only: screened for and culled, not vaccinated.",
     ),
-    ("Anthrax", 6, None, 12, "Annual; region-specific"),
+    (
+        "Anthrax",
+        6,
+        None,
+        12,
+        "Conditional: only when the AHD vaccinates the village or mandal, or anthrax is "
+        "confirmed within 5 km. AHD or vet only; 0.5 ml under the skin of the tail; never to a "
+        "pregnant doe or within 3 weeks of slaughter; no antibiotics 7–10 days either side.",
+    ),
     # ORF (contagious ecthyma) is deliberately NOT in the default calendar:
     # Indian practice (TNAU) does not vaccinate for sore mouth; control is
-    # outbreak-driven under veterinary direction.
-    ("CCPP", 3, None, 12, "Annual, January"),
+    # outbreak-driven under veterinary direction. CCPP's first-dose age is a
+    # placeholder until a licensed vaccine's label sets it (register Q5).
+    (
+        "CCPP",
+        3,
+        None,
+        12,
+        "Conditional: only once a lab (PCR) confirms the CCPP germ nearby and a licensed "
+        "vaccine matching it is sold. No CCPP vaccine is licensed in India.",
+    ),
     (
         "Tetanus (TT)",
         3,
         None,
         12,
-        "Often given combined with ET; standalone yearly booster for injury-risk herds",
+        "Triggered: after a deep wound, surgery or a hard kidding, when the last tetanus dose "
+        "(ET + TT counts) is over 6 months old.",
     ),
     (
         "ET + TT pre-kidding",
@@ -305,21 +368,70 @@ VACCINE_TEMPLATES: list[tuple[str, float | None, float | None, float | None, str
         None,
         "4–6 weeks before kidding; two doses 15 days apart; each pregnancy",
     ),
+    # Treated by test, not by calendar (register Q8, CAL-DEWORMING): no repeat
+    # interval, and the herd deworming round's age gate is this age.
     (
         "Deworming",
+        2,
         None,
         None,
-        6,
-        "All animals every 6 months — June & January (kids: every 3 months)",
+        "By test, not by calendar: drench only the goats an eyelid (FAMACHA) or dung check "
+        "picks out, from 2 months of age. No albendazole for females 6 months or older: give "
+        "fenbendazole with closantel or levamisole.",
     ),
+    # A TREATMENT, recorded as one, for a kid of 1-6 months (max age below).
     (
         "Anti-coccidial drench",
         1,
         None,
         None,
-        "Treatment round, not a vaccine (Amprolium 5 days, 1–3 months); coccidiosis peaks 1–6 months",
+        "Not a calendar dose: a kid 3 weeks–6 months with watery or bloody scours, or its pen "
+        "once a case is confirmed. Toltrazuril 20 mg/kg once (up to 6 weeks and 20 kg), else "
+        "amprolium 50 mg/kg daily for 5 days.",
     ),
 ]
+
+
+class ProgrammeMetadata(NamedTuple):
+    """health-07: a seeded programme's tier, upper age, event type, herd-round
+    credit rule and juvenile repeat (vaccine_templates columns of the same
+    names; register H07-TIERS, H07-VALUES, Q1, Q17)."""
+
+    programme_tier: str
+    max_age_months: float | None
+    event_type: str
+    precredit_rule: str | None
+    juvenile_revaccination: bool
+
+
+_CORE = ProgrammeTier.CORE.value
+_CONDITIONAL = ProgrammeTier.CONDITIONAL.value
+_TRIGGERED = ProgrammeTier.TRIGGERED.value
+_ADVISORY = ProgrammeTier.ADVISORY.value
+_VACCINE = HealthEventType.VACCINE.value
+_REACH = PrecreditRule.REACH.value
+
+# Keyed by VACCINE_TEMPLATES' names (tests/test_health_07_programme_tiers.py
+# holds the two lists to the same names).
+VACCINE_TEMPLATE_METADATA: dict[str, ProgrammeMetadata] = {
+    "FMD": ProgrammeMetadata(_CORE, None, _VACCINE, _REACH, False),
+    "PPR": ProgrammeMetadata(_CORE, None, _VACCINE, _REACH, True),
+    "Enterotoxaemia (ET)": ProgrammeMetadata(_CORE, None, _VACCINE, _REACH, False),
+    "Haemorrhagic Septicaemia (HS)": ProgrammeMetadata(_CONDITIONAL, None, _VACCINE, _REACH, False),
+    "Goat Pox": ProgrammeMetadata(_CORE, None, _VACCINE, _REACH, True),
+    "Black Quarter": ProgrammeMetadata(_ADVISORY, None, _VACCINE, None, False),
+    "Johne's Disease": ProgrammeMetadata(_ADVISORY, None, _VACCINE, None, False),
+    "Anthrax": ProgrammeMetadata(_CONDITIONAL, None, _VACCINE, _REACH, False),
+    "CCPP": ProgrammeMetadata(_CONDITIONAL, None, _VACCINE, _REACH, False),
+    "Tetanus (TT)": ProgrammeMetadata(_TRIGGERED, None, _VACCINE, None, False),
+    "ET + TT pre-kidding": ProgrammeMetadata(_CORE, None, _VACCINE, None, False),
+    "Deworming": ProgrammeMetadata(
+        _TRIGGERED, None, HealthEventType.DEWORMING.value, PrecreditRule.NONE.value, False
+    ),
+    "Anti-coccidial drench": ProgrammeMetadata(
+        _TRIGGERED, 6, HealthEventType.TREATMENT.value, None, False
+    ),
+}
 
 # (ingredient, category)
 FARM_INGREDIENTS: list[tuple[str, str]] = [
@@ -406,6 +518,7 @@ async def seed_reference_data(db: AsyncSession) -> None:
                     "booster_weeks": booster,
                     "repeat_months": repeat,
                     "timing_note": note,
+                    **VACCINE_TEMPLATE_METADATA[name]._asdict(),
                 }
                 for name, first_age, booster, repeat, note in VACCINE_TEMPLATES
             ]

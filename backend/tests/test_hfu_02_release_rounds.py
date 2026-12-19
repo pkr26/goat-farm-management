@@ -356,11 +356,12 @@ async def counts(task_id: int) -> tuple[int, int, int, int]:
 @pytest.mark.parametrize(
     ("et_days_late", "et_credited"),
     [
-        # ET+TT given on its day-20 due date (8 Jan): its booster (+25 days)
-        # falls on 2 Feb, the release day itself, so the round's ET dose is
-        # that booster and the round asks for it.
+        # health-07: ET's booster is 28 days, so the batch is released 3 days
+        # after its day-45 due date, on 5 Feb. ET+TT given on its day-20 due
+        # date (8 Jan): its booster falls on 5 Feb, the release day itself,
+        # so the round's ET dose is that booster and the round asks for it.
         (0, False),
-        # ET+TT given 3 days late (11 Jan): the booster is 5 Feb, still ahead
+        # ET+TT given 3 days late (11 Jan): the booster is 8 Feb, still ahead
         # on release day, so the lone protocol dose covers ET for now.
         (3, True),
     ],
@@ -392,7 +393,7 @@ async def test_premonsoon_round_open_at_release_credits_et_by_its_booster_and_as
     )
     assert not set(arrivals) & set(await targets(et_hs))
 
-    await release(client, headers, monkeypatch, release_id, RELEASE_DUE)
+    await release(client, headers, monkeypatch, release_id, RELEASE_DUE + timedelta(days=3))
 
     joined = await targets(et_hs)
     assert set(arrivals) <= set(joined)
@@ -501,7 +502,8 @@ async def test_ccpp_round_done_during_quarantine_issues_one_catch_up_round_for_t
     assert catch_up.title_args == {
         "batch_id": batch_id,
         "components": ["CCPP"],
-        "min_age_months": None,
+        # health-07: CCPP's own first-dose age (its placeholder 3 months).
+        "min_age_months": 3,
         "source_task_ids": [ccpp],
         "due_date": released_on.isoformat(),
     }
@@ -539,8 +541,9 @@ async def test_premonsoon_round_done_during_quarantine_catches_up_hs_only_past_i
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The ET + HS round's ET is given by the protocol (day-20 ET+TT); only HS
-    is owed. The round's 4-month gate (ET's first-dose age) still applies:
-    a 3-month-old in the batch waits, like the herd's own kids."""
+    is owed. The round's 4-month gate (HS's first-dose age since health-07;
+    ET's is 2) still applies: a 3-month-old in the batch waits, like the
+    herd's own kids."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     await herd(client, headers)

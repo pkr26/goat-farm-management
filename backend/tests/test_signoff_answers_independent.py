@@ -41,9 +41,8 @@ from app.services.dashboard import BAKRID_ADVICE_MAX_AGE_MONTHS, next_bakrid_dat
 from app.services.health import (
     PRE_KIDDING_ET_TEMPLATE,
     PRE_KIDDING_VACCINE_TITLE,
-    _booster_interval,
 )
-from app.services.health_rounds import NO_BENZIMIDAZOLE_BEFORE_GESTATION_DAY
+from app.services.health_rounds import NO_ALBENDAZOLE_BEFORE_GESTATION_DAY
 from app.services.kidding import KID_COCCIDIOSIS_CHECK_DAY
 from app.services.young_stock import VALID_DOSE_EARLY_DAYS, YOUNG_STOCK_COURSE_PROGRAMMES
 from app.simulation.assumptions import QURBANI_MIN_AGE_MONTHS
@@ -708,18 +707,19 @@ def test_further_decisions_state_the_codes_values_today() -> None:
 
     values = current_behaviour("H07-VALUES")
     assert f"`VALID_DOSE_EARLY_DAYS` ({VALID_DOSE_EARLY_DAYS}) days before" in values
-    assert templates["Deworming"][0] is None and templates["Deworming"][2] == 6
-    assert "The Deworming template has no first-dose age" in values
-    assert "repeats every 6 months" in values
-    assert templates["Haemorrhagic Septicaemia (HS)"][1] == 3.5
-    assert "HS's booster is 3.5 weeks" in values
+    # health-07 built these (register H07-VALUES): the values below are the
+    # register's, and the page states them.
+    assert templates["Deworming"][0] == 2 and templates["Deworming"][2] is None
+    assert "The Deworming template starts at 2 months with no repeat" in values
+    assert templates["Haemorrhagic Septicaemia (HS)"][1] == 4
+    assert "HS's booster is 4 weeks" in values
     assert (
         templates["Anti-coccidial drench"][0] == 1 and templates["Anti-coccidial drench"][2] is None
     )
-    assert "Anti-coccidial drench template starts at 1 month with no upper age" in values
+    assert "the Anti-coccidial drench is a TREATMENT for 1 to 6 months" in values
     assert (
-        "`NO_BENZIMIDAZOLE_BEFORE_GESTATION_DAY` in `backend/app/services/health_rounds.py`, "
-        f"{NO_BENZIMIDAZOLE_BEFORE_GESTATION_DAY})"
+        "`NO_ALBENDAZOLE_BEFORE_GESTATION_DAY` in `backend/app/services/health_rounds.py`, "
+        f"{NO_ALBENDAZOLE_BEFORE_GESTATION_DAY})"
     ) in values
 
     quarantine = current_behaviour("H08-QUARANTINE")
@@ -745,17 +745,21 @@ def test_further_decisions_state_the_codes_values_today() -> None:
     et_hs = current_behaviour("CAL-ET-HS")
     assert calendar_months["et_hs_premonsoon_round"] == {5}
     assert "comes on 1 May" in et_hs
+    # health-07: the round is gated by each programme's first-dose age, HS's
+    # 4 months above ET's 2.
     et_first = templates["Enterotoxaemia (ET)"][0]
-    assert et_first is not None
-    assert f"every animal from {et_first:g} months" in et_hs
+    hs_first = templates["Haemorrhagic Septicaemia (HS)"][0]
+    assert et_first is not None and hs_first is not None
+    assert f"every animal from {max(et_first, hs_first):g} months" in et_hs
 
     pox = current_behaviour("CAL-GOAT-POX")
     assert calendar_months["goat_pox_round"] == {11}
     assert "The Goat Pox round comes on 1 November" in pox
     first, booster, repeat = templates["Goat Pox"]
-    assert first is not None and booster is not None and repeat is not None
-    assert f"the template is {first:g} / {booster:g} / {repeat:g}" in pox
-    assert f"a booster {_booster_interval(booster).days} days later" in pox
+    # health-07 (register Q3): live Goat Pox has no booster.
+    assert first is not None and booster is None and repeat is not None
+    assert f"the template is {first:g} / none / {repeat:g}" in pox
+    assert "no booster" in pox
     assert (
         f"Goat Pox to every bought animal on day {protocol['quarantine_goat_pox_vaccine']}" in pox
     )
@@ -772,9 +776,10 @@ def test_further_decisions_state_the_codes_values_today() -> None:
     assert calendar_months["deworming_round"] == {6}
     assert "A deworming round comes on 1 June" in deworming
     assert "There is no January round" in deworming
-    deworming_repeat = templates["Deworming"][2]
-    assert deworming_repeat is not None
-    assert f"repeats every {deworming_repeat:g} months" in deworming
+    deworming_first, _booster, deworming_repeat = templates["Deworming"]
+    assert deworming_first is not None and deworming_repeat is None
+    assert f"for every animal from {deworming_first:g} months" in deworming
+    assert "The Deworming template has no repeat interval since health-07" in deworming
 
     famacha_days, famacha_title = intervals["famacha_round"]
     famacha = current_behaviour("CAL-FAMACHA")
@@ -1373,7 +1378,8 @@ def signoff_prose() -> dict[str, str]:
         "intro": block("The app turns a set of clinical and ration defaults"),
         "checked tables": block("These are the code's values until"),
         "further decisions": block("The register also settled questions"),
-        "Q5 hand-off": block("A whole-herd round is age-gated only by its"),
+        # health-07 rewrote the note for the gates it built.
+        "Q5 hand-off": block("Since health-07 a whole-herd round is age-gated by"),
         "litter hand-off": litter.group(0),
     }
     for register_id in FURTHER_IDS:

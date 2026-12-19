@@ -347,9 +347,10 @@ one-off steps run in this order; the farm side is the
    starts. Besides the rounds the diagnostic listed, it creates this month's kids'
    first-vaccination and booster rounds with the 120-day catch-up. They list every
    grower that still lacks a recorded valid dose and whose first-dose date falls
-   between 120 days before this month's 1st and the 8th: growers up to about 7 months
-   old (about 8 for ET). They also list every animal, adults included, whose only
-   recorded FMD, ET or Goat Pox dose has its booster date in that window. A grower
+   between 120 days before this month's 1st and the 8th: growers up to about 8 months
+   old (about 6 for ET, first given at 2 months). They also list every animal, adults
+   included, whose only recorded FMD or ET dose has its booster date in that window
+   (Goat Pox and PPR, live vaccines, have no booster). A grower
    further past its first-dose date is in no kids' round, and a lone dose whose booster
    date is older is in no booster round: its first ask is the next whole-herd round of
    the vaccine. Right after the rollout, before the repair and before the crew works any
@@ -437,8 +438,8 @@ SMS digest shows. Before anyone works such a round:
      `not_settled_by_protocol` lists CCPP or HS (the CCPP and ET + HS rounds): an
      exclusion is permanent, because the release never re-adds an excluded animal and
      no catch-up round follows for a round that listed it. Leave them listed and dose
-     them through the round after release. From a round that asks them only for FMD, ET
-     or Goat Pox, excluding the arrivals is safe: their protocol gives the priming dose
+     them through the round after release. From a round that asks them only for FMD or
+     ET, excluding the arrivals is safe: their protocol gives the priming dose
      and the young-stock booster rounds ask for the booster after release. Dosing them
      through the round after release, on or after the booster date on the animal's
      vaccination schedule, is also fine. Arrival kids under 4 months were left out of the

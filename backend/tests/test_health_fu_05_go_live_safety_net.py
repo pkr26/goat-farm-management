@@ -135,7 +135,7 @@ def _step(flat: str, number: int) -> str:
     return flat[start:end]
 
 
-async def _three_month_round(farm_id: int) -> int:
+async def _four_month_round(farm_id: int) -> int:
     (task,) = [
         task
         for task in await herd_rounds(farm_id, FIRST_DOSE)
@@ -163,9 +163,9 @@ async def test_a_vet_hold_on_the_kids_round_shows_on_the_herd_rounds_that_still_
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The reviewer's probe. KID-LAST, born 2026-04-05, is in the last month
-    of its catch-up (3-month date 2026-07-05, in November's window only), so
-    every round that would ask it does: November's 3-month kids' round and
+    """The reviewer's probe. KID-LAST, born 2026-03-05, is in the last month
+    of its catch-up (4-month date 2026-07-05, in November's window only), so
+    every round that would ask it does: November's 4-month kids' round and
     the PPR and Goat Pox herd rounds. Excluded from the kids' round with
     'Weak, vet to see', its PPR and Goat Pox lines still name the herd rounds
     that ask, and now also the hold, so nobody doses it before the vet has
@@ -173,15 +173,15 @@ async def test_a_vet_hold_on_the_kids_round_shows_on_the_herd_rounds_that_still_
     script = _load_gaps()
     headers, farm_id = await _farm(client)
     kid = json_int(
-        (await make_kid(client, headers, "KID-LAST", sex="F", born=date(2026, 4, 5)))["id"]
+        (await make_kid(client, headers, "KID-LAST", sex="F", born=date(2026, 3, 5)))["id"]
     )
     await make_animal(client, headers, "DOE", date_of_birth="2023-01-15")
     freeze_business_date(monkeypatch, FARM_DAY)
     await run_ensure(farm_id)
-    three_month = await _three_month_round(farm_id)
+    four_month = await _four_month_round(farm_id)
     (ppr_round,) = await herd_rounds(farm_id, "ppr_vaccination_round")
     (pox_round,) = await herd_rounds(farm_id, "goat_pox_round")
-    await _exclude(client, headers, three_month, kid, "Weak, vet to see")
+    await _exclude(client, headers, four_month, kid, "Weak, vet to see")
 
     gaps, printed = await _report(script, farm_id)
 
@@ -189,7 +189,7 @@ async def test_a_vet_hold_on_the_kids_round_shows_on_the_herd_rounds_that_still_
     assert (due["Goat Pox"].asked_by, due["PPR"].asked_by) == (pox_round.id, ppr_round.id)
     for programme in ("PPR", "Goat Pox"):
         assert due[programme].excluded == script["ExcludedFrom"](
-            three_month, NOV, FIRST_DOSE, "Weak, vet to see", programme
+            four_month, NOV, FIRST_DOSE, "Weak, vet to see", programme
         )
     rows = _section(printed, script["SECTION_FIRST_DOSES"])
     hold = (
@@ -198,11 +198,11 @@ async def test_a_vet_hold_on_the_kids_round_shows_on_the_herd_rounds_that_still_
     )
     assert (
         'tag="KID-LAST" bucket=FEMALE_KIDS programme="Goat Pox" first_dose=2026-07-05 '
-        f'age_months=7 round="November 2026" series=goat_pox_round {hold}'
+        f'age_months=8 round="November 2026" series=goat_pox_round {hold}'
     ) in rows
     assert (
         'tag="KID-LAST" bucket=FEMALE_KIDS programme="PPR" first_dose=2026-07-05 '
-        f'age_months=7 round="November 2026" series=ppr_vaccination_round {hold}'
+        f'age_months=8 round="November 2026" series=ppr_vaccination_round {hold}'
     ) in rows
 
     # main() counts the section-2 lines and says what to do with them.
@@ -236,23 +236,23 @@ async def test_with_no_exclusion_a_section_two_line_names_no_hold(
     script = _load_gaps()
     headers, farm_id = await _farm(client)
     kid = json_int(
-        (await make_kid(client, headers, "KID-LAST", sex="F", born=date(2026, 4, 5)))["id"]
+        (await make_kid(client, headers, "KID-LAST", sex="F", born=date(2026, 3, 5)))["id"]
     )
     freeze_business_date(monkeypatch, FARM_DAY)
     await run_ensure(farm_id)
-    three_month = await _three_month_round(farm_id)
+    four_month = await _four_month_round(farm_id)
 
     gaps, printed = await _report(script, farm_id)
 
     due = {item.programme: item for item in gaps.first_doses if item.animal_id == kid}
-    assert {due[name].asked_by for name in ("FMD", "PPR", "Goat Pox")} == {three_month}
+    assert {due[name].asked_by for name in ("FMD", "PPR", "Goat Pox")} == {four_month}
     assert all(item.excluded is None for item in gaps.first_doses)
     rows = _section(printed, script["SECTION_FIRST_DOSES"])
     assert rows
     assert not [row for row in rows if "excluded_from=" in row]
     assert (
         'tag="KID-LAST" bucket=FEMALE_KIDS programme="Goat Pox" first_dose=2026-07-05 '
-        'age_months=7 round="November 2026"'
+        'age_months=8 round="November 2026"'
     ) in rows
 
 
@@ -260,9 +260,9 @@ async def test_a_grower_held_back_from_the_kids_round_over_a_sellers_dose_is_fla
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Path 1. A pre-fix November 2026 Goat Pox round (HEAD's shape: every
-    animal listed) lists a grower born 2026-07-25 (3-month date 2026-10-25,
+    animal listed) lists a grower born 2026-06-25 (4-month date 2026-10-25,
     in November's and December's windows), which the repair's age gate does
-    not reach. November's 3-month kids' round lists him for FMD, PPR and Goat
+    not reach. November's 4-month kids' round lists him for FMD, PPR and Goat
     Pox. The seller says he gave PPR and Goat Pox but has no card, so the
     owner excludes him from the kids' round. His Goat Pox line names the
     pre-fix herd round that still asks, his PPR line December's kids' round
@@ -270,16 +270,16 @@ async def test_a_grower_held_back_from_the_kids_round_over_a_sellers_dose_is_fla
     script = _load_gaps()
     headers, farm_id = await _farm(client)
     grower = json_int(
-        (await make_kid(client, headers, "G-17", sex="M", born=date(2026, 7, 25)))["id"]
+        (await make_kid(client, headers, "G-17", sex="M", born=date(2026, 6, 25)))["id"]
     )
     doe = json_int((await make_animal(client, headers, "DOE-17", date_of_birth="2023-02-01"))["id"])
     pre_fix = await _head_keyed_round(farm_id, "Goat Pox", [grower, doe], due=NOV)
     freeze_business_date(monkeypatch, FARM_DAY)
     await run_ensure(farm_id)
     assert [task.id for task in await herd_rounds(farm_id, "goat_pox_round")] == [pre_fix]
-    three_month = await _three_month_round(farm_id)
+    four_month = await _four_month_round(farm_id)
     reason = "Given by the seller on 2026-09-10 (PPR and Goat Pox), no card"
-    await _exclude(client, headers, three_month, grower, reason)
+    await _exclude(client, headers, four_month, grower, reason)
 
     gaps, printed = await _report(script, farm_id)
 
@@ -304,9 +304,9 @@ async def test_the_repairs_own_exclusion_is_no_hold_on_a_first_dose_line(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Deviation guard. The go-live repair's age gate left a kid born
-    2026-08-01 out of a pre-fix September FMD round (still open for an
+    2026-07-01 out of a pre-fix September FMD round (still open for an
     undosed doe): too young then, its first doses are the kids' rounds'.
-    November's 3-month kids' round asks it for FMD, which is right, so its
+    November's 4-month kids' round asks it for FMD, which is right, so its
     FMD line names no hold: the note's 'exclude the animal from that round
     too' must never reach an age-gated kid's kids' round. A vet's hold
     recorded on that herd round is named as usual."""
@@ -315,10 +315,10 @@ async def test_the_repairs_own_exclusion_is_no_hold_on_a_first_dose_line(
     headers, farm_id = await _farm(client)
     owner_id = await _owner_id(farm_id)
     gated = json_int(
-        (await make_kid(client, headers, "KID-GATED", sex="F", born=date(2026, 8, 1)))["id"]
+        (await make_kid(client, headers, "KID-GATED", sex="F", born=date(2026, 7, 1)))["id"]
     )
     held = json_int(
-        (await make_kid(client, headers, "KID-HELD", sex="F", born=date(2026, 8, 1)))["id"]
+        (await make_kid(client, headers, "KID-HELD", sex="F", born=date(2026, 7, 1)))["id"]
     )
     doe = json_int(
         (await make_animal(client, headers, "DOE-SEPT", date_of_birth="2022-05-01"))["id"]
@@ -331,7 +331,7 @@ async def test_the_repairs_own_exclusion_is_no_hold_on_a_first_dose_line(
     await _exclude_by_hand(farm_id, september, held, "Weak, vet to see", owner_id)
     freeze_business_date(monkeypatch, FARM_DAY)
     await run_ensure(farm_id)
-    three_month = await _three_month_round(farm_id)
+    four_month = await _four_month_round(farm_id)
 
     gaps, printed = await _report(script, farm_id)
 
@@ -340,7 +340,7 @@ async def test_the_repairs_own_exclusion_is_no_hold_on_a_first_dose_line(
         for item in gaps.first_doses
         if item.programme == "FMD"
     }
-    assert due[(gated, "FMD")].asked_by == three_month
+    assert due[(gated, "FMD")].asked_by == four_month
     assert due[(gated, "FMD")].excluded is None
     assert due[(held, "FMD")].excluded == script["ExcludedFrom"](
         september, date(2026, 9, 1), "fmd_vaccination_round", "Weak, vet to see", "FMD"
@@ -348,12 +348,12 @@ async def test_the_repairs_own_exclusion_is_no_hold_on_a_first_dose_line(
     rows = _section(printed, script["SECTION_FIRST_DOSES"])
     assert (
         'tag="KID-GATED" bucket=FEMALE_KIDS programme="FMD" first_dose=2026-11-01 '
-        'age_months=3 round="November 2026"'
+        'age_months=4 round="November 2026"'
     ) in rows
     assert not [row for row in rows if "KID-GATED" in row and "excluded_from=" in row]
     assert (
         'tag="KID-HELD" bucket=FEMALE_KIDS programme="FMD" first_dose=2026-11-01 '
-        'age_months=3 round="November 2026" excluded_from="September 2026" '
+        'age_months=4 round="November 2026" excluded_from="September 2026" '
         'excluded_series=fmd_vaccination_round excluded_reason="Weak, vet to see"'
     ) in rows
 
@@ -571,8 +571,8 @@ async def test_an_under_age_dose_in_todays_window_is_not_credited(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """R8: a kid born 2026-03-20 had PPR on 2026-06-01, before the course
-    counts a PPR dose (14 days before its 3-month date: 2026-06-06). On
-    2026-11-28 today's 6-month window (from 2026-05-28) reaches the dose, but
+    counts a PPR dose (7 days before its 4-month date since health-07:
+    2026-07-13). On 2026-11-28 today's 18-month window reaches the dose, but
     it is no valid dose: the pre-fix PPR round keeps asking the kid, now old
     enough, for one. A doe dosed the same day is credited."""
     script = _load_repair()
@@ -602,7 +602,7 @@ async def test_an_under_age_dose_does_not_prime_a_lone_dose_in_todays_window(
 ) -> None:
     """R8, the priming half: a kid born 2026-05-01 had FMD at six weeks
     (2026-06-12, no valid dose) and its first valid FMD on 2026-09-20. For
-    the course that is a lone priming dose whose booster came on 2026-10-15,
+    the course that is a lone priming dose whose booster came on 2026-10-18,
     so the open FMD round's dose is that booster. Today's 3-month window
     reaches the valid dose; the under-age one must not count as its primer."""
     script = _load_repair()

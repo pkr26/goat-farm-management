@@ -8,6 +8,7 @@ import { useParams, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 
 import { useVaccinationScheduleApiHealthScheduleAnimalIdGet } from "@/api/generated/endpoints";
+import type { ScheduleRowOut } from "@/api/generated/models";
 import { DataTableCard } from "@/components/data-table-card";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
@@ -26,16 +27,25 @@ import {
 } from "@/components/ui/table";
 import { ApiError } from "@/lib/api-client";
 import { formatDate } from "@/lib/format";
-import { useT } from "@/lib/i18n";
+import { useT, type MessageKey } from "@/lib/i18n";
 import { mapServerError } from "@/lib/server-error-phrases";
 import { permittedAppPath, withReturnTo } from "@/lib/permission-navigation";
 import { usePermissions, type PermissionsState } from "@/lib/use-permissions";
 
 /** Status chip: the shared StatusBadge resolves DONE/UPCOMING/OVERDUE to
- *  success/warning/destructive tints; labels are humanized here. */
+ *  success/warning/destructive tints; labels are humanized here.
+ *  health-07: NOT_APPLICABLE (a programme this farm does not give by age:
+ *  conditional, triggered or advisory, or past its upper age) is a neutral
+ *  chip, never a warning. */
 function ScheduleStatusBadge({ status }: { status: string }) {
   const t = useT();
   switch (status) {
+    case "NOT_APPLICABLE":
+      return (
+        <StatusBadge status={status} data-testid="schedule-status-not-applicable">
+          {t("health.schedule.statusNotApplicable")}
+        </StatusBadge>
+      );
     case "DONE":
       return (
         <StatusBadge status={status}>
@@ -62,6 +72,44 @@ function ScheduleStatusBadge({ status }: { status: string }) {
 /** Subtle row tint so overdue vaccines stand out at a glance. */
 function rowTint(status: string): string | undefined {
   return status === "OVERDUE" ? "bg-destructive/[0.04]" : undefined;
+}
+
+/** health-07: what a non-CORE programme's tier means on this farm (register
+ *  H07-TIERS). Only a CORE programme is due by age and interval, so only it
+ *  is ever OVERDUE; the others say why they are not. */
+const TIER_KEYS = {
+  CONDITIONAL: "health.schedule.tierConditional",
+  TRIGGERED: "health.schedule.tierTriggered",
+  ADVISORY: "health.schedule.tierAdvisory",
+} as const satisfies Record<string, MessageKey>;
+
+/** The row's tier line and its below-minimum-age note, under the programme
+ *  name (desktop) or the timing note (phone). */
+function ScheduleRowNotes({ row }: { row: ScheduleRowOut }) {
+  const t = useT();
+  const tier = row.programme_tier;
+  const tierKey = tier && tier !== "CORE" ? TIER_KEYS[tier] : undefined;
+  return (
+    <>
+      {tierKey && (
+        <span
+          className="block text-xs text-muted-foreground"
+          data-testid={`schedule-tier-${row.template_id}`}
+          data-tier={tier}
+        >
+          {t(tierKey)}
+        </span>
+      )}
+      {row.below_min_age_dose === true && (
+        <span
+          className="block text-xs text-warning-tint-foreground"
+          data-testid={`schedule-below-min-age-${row.template_id}`}
+        >
+          {t("health.schedule.belowMinAgeDose")}
+        </span>
+      )}
+    </>
+  );
 }
 
 function dateOrDash(value: string | null): string {
@@ -200,6 +248,7 @@ function VaccinationSchedulePageContent({ perms }: { perms: PermissionsState }) 
                 {row.timing_note && (
                   <p className="text-xs text-muted-foreground">{row.timing_note}</p>
                 )}
+                <ScheduleRowNotes row={row} />
                 <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
                   <div className="flex items-baseline justify-between gap-2">
                     <dt className="text-muted-foreground">{t("health.schedule.colFirstDue")}</dt>
@@ -244,6 +293,7 @@ function VaccinationSchedulePageContent({ perms }: { perms: PermissionsState }) 
                         <span className="text-xs text-muted-foreground">{row.timing_note}</span>
                       </>
                     )}
+                    <ScheduleRowNotes row={row} />
                   </TableCell>
                   <TableCell>{dateOrDash(row.first_due)}</TableCell>
                   <TableCell>{dateOrDash(row.booster_due)}</TableCell>

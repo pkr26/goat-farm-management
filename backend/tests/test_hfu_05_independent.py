@@ -425,10 +425,16 @@ async def test_head_cadence_rounds_credit_a_released_batch_by_each_programmes_ru
     day-10 PPR, day-20 ET+TT, day-30 Goat Pox, day-40 FMD) and the batch was
     released on day 45; today is day 50.
 
-    * PPR and deworming complete a course: credited, the rounds close;
-    * Goat Pox (day 30) and FMD (day 40) are lone doses whose booster date
-      (dose + 25 days: day 55 and 65) is still ahead: credited, they close;
-    * the day-20 ET dose's booster fell due on day 45, so the ET + HS round's
+    health-07 (register H07-VALUES):
+
+    * PPR and Goat Pox (day 30; no booster, a live vaccine) complete a
+      course: credited, the rounds close;
+    * FMD (day 40) is a lone dose whose booster date (dose + 28 days: day
+      68) is still ahead: credited, it closes;
+    * deworming has no repeat interval, so a round credits no earlier
+      drench (register CAL-DEWORMING): the day-4 drench is not credited and
+      the round, already titled the current way, is left as it is;
+    * the day-20 ET dose's booster fell due on day 48, so the ET + HS round's
       ET dose is now the booster, and HS was never given: nothing credited;
     * CCPP was never given: nothing credited.
     """
@@ -450,7 +456,7 @@ async def test_head_cadence_rounds_credit_a_released_batch_by_each_programmes_ru
 
     applied, lines = await _run(script, [farm_id], apply=True)
 
-    closing = ("PPR", "Deworming", "Goat Pox", "FMD")
+    closing = ("PPR", "Goat Pox", "FMD")
     assert (
         lines
         == dry_lines
@@ -464,11 +470,10 @@ async def test_head_cadence_rounds_credit_a_released_batch_by_each_programmes_ru
             _line(farm_id, rounds["ET+HS"], suffix=TITLE_UPDATED),
         ]
     ), lines
-    assert (applied.coverage_credited, applied.rounds_completed) == (8, 4)
-    assert (dry.coverage_credited, dry.rounds_completed) == (8, 4)
+    assert (applied.coverage_credited, applied.rounds_completed) == (6, 3)
+    assert (dry.coverage_credited, dry.rounds_completed) == (6, 3)
     protocol_key = {
         "PPR": "quarantine_ppr_vaccine",
-        "Deworming": "quarantine_deworm",
         "Goat Pox": "quarantine_goat_pox_vaccine",
         "FMD": "quarantine_fmd_vaccine",
     }
@@ -481,7 +486,7 @@ async def test_head_cadence_rounds_credit_a_released_batch_by_each_programmes_ru
         assert await _exclusions(task_id) == {}
         task = await _task(task_id)
         assert (task.status, task.completed_by_id) == ("DONE", owner_id)
-    for programme in ("ET+HS", "CCPP"):
+    for programme in ("Deworming", "ET+HS", "CCPP"):
         assert await _coverage(rounds[programme]) == []
         assert await _exclusions(rounds[programme]) == {}
         assert (await _task(rounds[programme])).status == "PENDING"
@@ -648,19 +653,20 @@ async def test_a_quarantine_only_deworming_round_is_skipped_after_a_departure(
 async def test_age_gate_reads_the_estimated_birth_date_and_its_exact_first_dose_day(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """On 2 Nov 2025: a kid born 2 Aug is exactly 3 months old (its first
-    dose is due today: kept); one born 3 Aug is a day short (excluded); an
-    animal known only by an estimated birth date in September is excluded; an
-    animal with no birth date at all has no age to check (kept)."""
+    """On 2 Nov 2025: a kid born 2 Jul is exactly 4 months old (the Goat Pox
+    and PPR first-dose age since health-07; its first dose is due today:
+    kept); one born 3 Jul is a day short (excluded); an animal known only by
+    an estimated birth date in September is excluded; an animal with no
+    birth date at all has no age to check (kept)."""
     script = _load()
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     owner_id = await _owner_id(farm_id)
     due_today = json_int(
-        (await make_kid(client, headers, "AGE-DUE", sex="F", born=date(2025, 8, 2)))["id"]
+        (await make_kid(client, headers, "AGE-DUE", sex="F", born=date(2025, 7, 2)))["id"]
     )
     day_short = json_int(
-        (await make_kid(client, headers, "AGE-SHORT", sex="M", born=date(2025, 8, 3)))["id"]
+        (await make_kid(client, headers, "AGE-SHORT", sex="M", born=date(2025, 7, 3)))["id"]
     )
     estimated = json_int(
         (await make_animal(client, headers, "AGE-EST", estimated_dob="2025-09-01"))["id"]
@@ -689,7 +695,7 @@ async def test_age_gate_reads_the_estimated_birth_date_and_its_exact_first_dose_
 async def test_a_young_stock_course_round_is_never_age_gated(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """January 2026's 3-month kids' round lists kids that reach the age
+    """January 2026's 4-month kids' round lists kids that reach the age
     within its one-week lead, so on 2 Jan they are still below it on
     purpose. The repair must leave that round alone (it only settles a dead
     kid), and the post-fix whole-herd rounds the sweep declared too."""
@@ -699,17 +705,17 @@ async def test_a_young_stock_course_round_is_never_age_gated(
     await age_farm_creation(farm_id, date(2025, 1, 1))
     await make_animal(client, headers, "YS-DOE")
     kid = json_int(
-        (await make_kid(client, headers, "YS-KID", sex="F", born=date(2025, 10, 5)))["id"]
+        (await make_kid(client, headers, "YS-KID", sex="F", born=date(2025, 9, 5)))["id"]
     )
     dying = json_int(
-        (await make_kid(client, headers, "YS-DYING", sex="M", born=date(2025, 10, 4)))["id"]
+        (await make_kid(client, headers, "YS-DYING", sex="M", born=date(2025, 9, 4)))["id"]
     )
     freeze_business_date(monkeypatch, date(2026, 1, 1))
     await run_ensure(farm_id)
     (first,) = [
         task
         for task in await young_stock_rounds(farm_id, FIRST_DOSE)
-        if task.title_args.get("age_months") == 3
+        if task.title_args.get("age_months") == 4
     ]
     assert {kid, dying} <= set(await round_target_ids(first.id))
     _freeze(monkeypatch, script, date(2026, 1, 2))
@@ -735,11 +741,12 @@ async def test_an_under_age_dose_from_before_the_upgrade_is_left_to_the_course_w
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A kid born 1 Oct 2025 had PPR at 19 days (off-round, before the
-    upgrade). The dose is no valid primary dose (the course counts PPR from
-    2025-12-18), so the repair no longer credits it (health-fu-05 R8; before,
-    today's window credited it): the age gate excludes the one-month-old
-    kid instead, the round closes, and the January 3-month kids' round still
-    lists the kid and asks it for PPR."""
+    upgrade). The dose is no valid primary dose (since health-07 the course
+    counts PPR from 2026-01-25, 7 days before its 4 months), so the repair
+    no longer credits it (health-fu-05 R8; before, today's window credited
+    it): the age gate excludes the one-month-old kid instead, the round
+    closes, and the February 4-month kids' round still lists the kid and
+    asks it for PPR."""
     script = _load()
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
@@ -762,12 +769,12 @@ async def test_an_under_age_dose_from_before_the_upgrade_is_left_to_the_course_w
     task = await _task(task_id)
     assert (task.status, task.completed_by_id) == ("DONE", owner_id)
 
-    freeze_business_date(monkeypatch, date(2026, 1, 1))
+    freeze_business_date(monkeypatch, date(2026, 2, 1))
     await run_ensure(farm_id)
     (first,) = [
         task
         for task in await young_stock_rounds(farm_id, FIRST_DOSE)
-        if task.title_args.get("age_months") == 3
+        if task.title_args.get("age_months") == 4
     ]
     assert kid in await round_target_ids(first.id)
     assert [row for row in await _coverage(first.id) if row[0] == kid and row[1] == "PPR"] == []
@@ -912,18 +919,18 @@ async def test_repeat_runs_on_later_days_record_nothing_new(
 async def test_a_lone_fmd_dose_is_credited_up_to_the_day_before_its_booster_date(
     client: httpx.AsyncClient,
 ) -> None:
-    """FMD's booster falls 25 days after a lone first dose. A doe dosed 24
-    days ago owes nothing before tomorrow (credited); one dosed 25 days ago
-    is due her booster today, so the round's FMD dose is that booster (still
-    asked)."""
+    """FMD's booster falls 28 days after a lone first dose (health-07). A
+    doe dosed 27 days ago owes nothing before tomorrow (credited); one dosed
+    28 days ago is due her booster today, so the round's FMD dose is that
+    booster (still asked)."""
     script = _load()
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     ahead, due_today = [
         json_int((await make_animal(client, headers, f"FMD-{index}"))["id"]) for index in range(2)
     ]
-    ahead_dose = await _dose(farm_id, ahead, "FMD", today() - timedelta(days=24))
-    await _dose(farm_id, due_today, "FMD", today() - timedelta(days=25))
+    ahead_dose = await _dose(farm_id, ahead, "FMD", today() - timedelta(days=27))
+    await _dose(farm_id, due_today, "FMD", today() - timedelta(days=28))
     task_id = await _head_round(
         farm_id, "FMD", [ahead, due_today], due=today() - timedelta(days=30)
     )

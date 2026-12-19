@@ -7,15 +7,17 @@ from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Protocol
 
-from sqlalchemy import Integer, column, literal, select, true, union_all, values
+from sqlalchemy import Integer, and_, column, literal, or_, select, true, union_all, values
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import (
+    SCHEDULE_EVENT_TYPES,
     Animal,
     Farm,
     HealthEvent,
     HealthEventType,
     MovementRestrictionAction,
+    ProgrammeTier,
     Task,
     TaskCategory,
     Transaction,
@@ -24,8 +26,15 @@ from ..models import (
     VaccineTemplate,
     live_health_event,
 )
-from ..seed import VACCINE_TEMPLATES
+from ..seed import VACCINE_TEMPLATE_METADATA, VACCINE_TEMPLATES
 from ..utils import add_months, allocate_money, money, today, utcnow
+from .vaccine_course import (
+    counted_course_doses,
+    dam_et_protected,
+    early_course_dose_counts,
+    merge_near_duplicates,
+    valid_dose_from,
+)
 
 # HealthEvent.type → TransactionCategory: what P&L bucket the spend belongs in.
 # TREATMENT/FOOTBATH/VITAMIN/EXAM/FECAL_EXAM → VET (consultation, clinical and
@@ -590,21 +599,47 @@ async def validated_template(
     template_name: str | None,
     event_type: str,
 ) -> VaccineTemplate | None:
-    """Return an exact seeded template or reject a free-form override."""
+    """Return an exact seeded template or reject a free-form override.
+
+    health-07: a template is recorded as its own ``event_type`` (DEWORMING
+    for deworming, TREATMENT for the anti-coccidial drench, VACCINE for every
+    vaccine), so a drench is no longer filed as a vaccine.
+    """
     if not template_name:
         return None
-    if event_type not in {HealthEventType.VACCINE.value, HealthEventType.DEWORMING.value}:
-        raise ValueError("A schedule template is valid only for vaccine or deworming events")
+    if event_type not in SCHEDULE_EVENT_TYPES:
+        raise ValueError(
+            "A schedule template is valid only for vaccine, deworming or treatment events"
+        )
     template = (
         await db.execute(select(VaccineTemplate).where(VaccineTemplate.name == template_name))
     ).scalar_one_or_none()
     if template is None:
         raise ValueError("Unknown schedule template")
-    if template.name == "Deworming" and event_type != HealthEventType.DEWORMING.value:
-        raise ValueError("Deworming template requires a DEWORMING event")
-    if template.name != "Deworming" and event_type != HealthEventType.VACCINE.value:
+    if template.event_type != event_type:
+        if template.event_type == HealthEventType.DEWORMING.value:
+            raise ValueError("Deworming template requires a DEWORMING event")
+        if template.event_type == HealthEventType.TREATMENT.value:
+            raise ValueError("Treatment template requires a TREATMENT event")
         raise ValueError("Vaccine template requires a VACCINE event")
     return template
+
+
+async def treatment_template_named(db: AsyncSession, template_name: str | None) -> bool:
+    """``template_name`` is exactly a TREATMENT programme's name (health-07:
+    the anti-coccidial drench), so a TREATMENT record naming it is linked to
+    it; any other schedule name on a treatment stays free text."""
+    if not template_name:
+        return False
+    found = (
+        await db.execute(
+            select(VaccineTemplate.id).where(
+                VaccineTemplate.name == template_name,
+                VaccineTemplate.event_type == HealthEventType.TREATMENT.value,
+            )
+        )
+    ).scalar_one_or_none()
+    return found is not None
 
 
 async def record_health_event(
@@ -876,6 +911,16 @@ class ProgrammeSpec(Protocol):
     @property
     def repeat_months(self) -> float | None: ...
 
+    # health-07: the programme's tier, upper age and event type.
+    @property
+    def programme_tier(self) -> str: ...
+
+    @property
+    def max_age_months(self) -> float | None: ...
+
+    @property
+    def event_type(self) -> str: ...
+
 
 @dataclass(frozen=True)
 class SeededProgramme:
@@ -885,13 +930,25 @@ class SeededProgramme:
     first_dose_age_months: float | None
     booster_weeks: float | None
     repeat_months: float | None
+    programme_tier: str = ProgrammeTier.CORE.value
+    max_age_months: float | None = None
+    event_type: str = HealthEventType.VACCINE.value
 
 
-# The seeded programmes (app.seed.VACCINE_TEMPLATES, pinned to the
-# vaccine_templates rows by tests/test_health_void_dose_rule.py): what a duty's
-# dose gives is read against these (programmes_given_by_task) without a query.
+# The seeded programmes (app.seed.VACCINE_TEMPLATES and
+# VACCINE_TEMPLATE_METADATA, pinned to the vaccine_templates rows by
+# tests/test_health_void_dose_rule.py): what a duty's dose gives is read
+# against these (programmes_given_by_task) without a query.
 SEEDED_PROGRAMMES: tuple[SeededProgramme, ...] = tuple(
-    SeededProgramme(name, first_age, booster, repeat)
+    SeededProgramme(
+        name,
+        first_age,
+        booster,
+        repeat,
+        programme_tier=VACCINE_TEMPLATE_METADATA[name].programme_tier,
+        max_age_months=VACCINE_TEMPLATE_METADATA[name].max_age_months,
+        event_type=VACCINE_TEMPLATE_METADATA[name].event_type,
+    )
     for name, first_age, booster, repeat, _note in VACCINE_TEMPLATES
 )
 
@@ -903,6 +960,19 @@ def is_schedule_programme(programme: ProgrammeSpec) -> bool:
     return programme.first_dose_age_months is not None or bool(programme.repeat_months)
 
 
+def record_counts_as(programme: ProgrammeSpec, event_type: str) -> bool:
+    """A record of ``event_type`` can be a dose of ``programme``: one of its
+    own event type (health-07: vaccine_templates.event_type), or for a
+    TREATMENT programme (the anti-coccidial drench) a VACCINE record filed
+    before the drench was recorded as a treatment."""
+    if programme.event_type == event_type:
+        return True
+    return (
+        programme.event_type == HealthEventType.TREATMENT.value
+        and event_type == HealthEventType.VACCINE.value
+    )
+
+
 def record_programme_names(
     *,
     linked: str | None,
@@ -912,16 +982,21 @@ def record_programme_names(
     disease_target: str | None,
     programmes: Sequence[ProgrammeSpec],
 ) -> tuple[str, ...]:
-    """The programmes a VACCINE or DEWORMING record is a dose of (hfu-09).
+    """The programmes a VACCINE, DEWORMING or TREATMENT record is a dose of (hfu-09).
 
     The one definition every dose reader that reads a record's text shares:
     the schedule page (load_dose_evidence), a void's evidence and its
     catch-up's credit, what a batch protocol duty gives
     (programmes_given_by_task) and the open-round same-day twin.
 
-    * Not a VACCINE or DEWORMING record: none.
-    * Deworming counts only for a DEWORMING record, every other programme
-      only for a VACCINE record.
+    * Not a VACCINE, DEWORMING or TREATMENT record: none.
+    * A record counts only for a programme of its own event type
+      (record_counts_as): Deworming only for a DEWORMING record, the
+      anti-coccidial drench for a TREATMENT record (or a VACCINE record filed
+      before health-07), every vaccine only for a VACCINE record.
+    * A TREATMENT record counts only for the TREATMENT programme it is
+      linked to or names exactly (``schedule_template_name``): a treatment's
+      product and target never stand for a dose.
     * A record linked to a schedule programme (``linked``) counts for it and
       for every schedule programme its product or target names (text_named):
       the day-20 ET-linked "Enterotoxaemia (ET) + Tetanus (TT)" dose gave
@@ -938,16 +1013,27 @@ def record_programme_names(
     a round records it (target_matches_template), so a record that covers a
     round's component always counts for it here too.
     """
-    if event_type not in (HealthEventType.VACCINE.value, HealthEventType.DEWORMING.value):
+    if event_type not in SCHEDULE_EVENT_TYPES:
         return ()
-
-    def kind_matches(name: str) -> bool:
-        return (name == "Deworming") == (event_type == HealthEventType.DEWORMING.value)
+    if event_type == HealthEventType.TREATMENT.value:
+        if linked is not None:
+            spec = next((programme for programme in programmes if programme.name == linked), None)
+            return (linked,) if spec is not None and record_counts_as(spec, event_type) else ()
+        recorded = _normalize((schedule_template_name or "").strip())
+        if not recorded:
+            return ()
+        return tuple(
+            sorted(
+                programme.name
+                for programme in programmes
+                if programme.event_type == event_type and _normalize(programme.name) == recorded
+            )
+        )
 
     target = disease_target or ""
 
     def text_named(programme: ProgrammeSpec) -> bool:
-        if not is_schedule_programme(programme) or not kind_matches(programme.name):
+        if not is_schedule_programme(programme) or not record_counts_as(programme, event_type):
             return False
         if _legacy_event_matches(
             programme.name,
@@ -967,7 +1053,7 @@ def record_programme_names(
                     {
                         programme.name
                         for programme in programmes
-                        if kind_matches(programme.name)
+                        if record_counts_as(programme, event_type)
                         and _legacy_event_matches(
                             programme.name,
                             event_type=event_type,
@@ -1173,6 +1259,15 @@ class ProgrammeEvidence:
 
 _NO_EVIDENCE = ProgrammeEvidence()
 _DOSE_TYPES = (HealthEventType.VACCINE.value, HealthEventType.DEWORMING.value)
+# health-07: a TREATMENT record is a dose of a programme only when it names
+# one (the anti-coccidial drench), so the scan reads only those treatments.
+_SCHEDULED_TREATMENT = and_(
+    HealthEvent.type == HealthEventType.TREATMENT.value,
+    or_(
+        HealthEvent.schedule_template_id.is_not(None),
+        HealthEvent.schedule_template_name.is_not(None),
+    ),
+)
 
 
 def _dose_key(dose: DoseRecord) -> tuple[date, int]:
@@ -1189,7 +1284,9 @@ async def load_dose_evidence(
 ) -> dict[int, dict[int, ProgrammeEvidence]]:
     """Each animal's live dose evidence per programme, dated ``upto`` or before.
 
-    Two statements over the animals' live VACCINE and DEWORMING records:
+    Two statements over the animals' live VACCINE and DEWORMING records, and
+    the TREATMENT records that cite a programme (health-07: the
+    anti-coccidial drench is recorded as a treatment):
 
     * a bounded probe of the records LINKED to each programme: the newest two
       and the earliest per animal and programme (at most three rows each),
@@ -1231,7 +1328,7 @@ async def load_dose_evidence(
                 HealthEvent.farm_id == farm_id,
                 HealthEvent.animal_id == wanted.c.animal_id,
                 HealthEvent.schedule_template_id == wanted.c.template_id,
-                HealthEvent.type.in_(_DOSE_TYPES),
+                HealthEvent.type.in_(SCHEDULE_EVENT_TYPES),
                 HealthEvent.date <= upto,
                 live_health_event(),
             )
@@ -1280,7 +1377,7 @@ async def load_dose_evidence(
         .where(
             HealthEvent.farm_id == farm_id,
             HealthEvent.animal_id == scan_animals.c.animal_id,
-            HealthEvent.type.in_(_DOSE_TYPES),
+            or_(HealthEvent.type.in_(_DOSE_TYPES), _SCHEDULED_TREATMENT),
             HealthEvent.date <= upto,
             live_health_event(),
         )
@@ -1337,6 +1434,12 @@ async def load_dose_evidence(
     return evidence
 
 
+# health-07: the schedule row's statuses. NOT_APPLICABLE: a programme this
+# farm does not run by age for this animal (a CONDITIONAL, TRIGGERED or
+# ADVISORY programme with no dose recorded, or a row past its upper age).
+SCHEDULE_STATUSES = ("DONE", "OVERDUE", "UPCOMING", "UNKNOWN", "NOT_APPLICABLE")
+
+
 @dataclass(frozen=True)
 class ScheduleStanding:
     """One row of the per-animal schedule (GET /api/health/schedule)."""
@@ -1346,8 +1449,26 @@ class ScheduleStanding:
     last_done: date | None
     next_due: date | None
     status: str
-    # The latest dose the row reads, cited when a round credits it.
+    # The latest counted dose the row reads, cited when a round credits it.
     latest_dose_id: int | None
+    # health-07: a dose was recorded below the programme's valid window and
+    # does not count (services/vaccine_course).
+    below_min_age_dose: bool = False
+    programme_tier: str = ProgrammeTier.CORE.value
+
+
+def _early_primary(template: ProgrammeSpec, dose: DoseRecord, dam_protected: bool | None) -> bool:
+    """``dose``, below ``template``'s valid window, is an early course's
+    primary (services/vaccine_course.early_course_dose_counts)."""
+    return early_course_dose_counts(
+        template.name,
+        booster_weeks=template.booster_weeks,
+        dose_date=dose.event_date,
+        next_due_date=dose.next_due_date,
+        next_due_authority=dose.next_due_authority,
+        et_programme=template.name == ET_TEMPLATE,
+        dam_et_protected=dam_protected,
+    )
 
 
 def schedule_standing(
@@ -1355,116 +1476,209 @@ def schedule_standing(
     evidence: ProgrammeEvidence | None,
     dob: date | None,
     reference_date: date,
+    *,
+    dam_et_protected: bool | None = None,
 ) -> ScheduleStanding:
     """The schedule page's row for ``template`` from an animal's evidence.
 
-    Status: DONE (dose recorded, next due today or later) / OVERDUE (due
-    date passed, or a lone dose's booster missed) / UPCOMING (first dose not
-    yet due) / UNKNOWN (an age-based programme, no birth date, no dose). The
-    newest two doses and the earliest decide it: a lone first dose's
-    booster date anchors on its own date; a vet-set next-due date on the
-    latest dose is authoritative (hfu-16: a lone dose's vet date is its
-    booster date).
+    Counting (health-07, services/vaccine_course, register H07-VALUES): a
+    vaccine's dose counts only from its valid window (the first-dose age
+    less 14 days, or 7 for a live vaccine), or below it as an early course's
+    primary (an inactivated programme with a booster, a dated booster 14-42
+    days later, and for ET a dam not known to have protected the kid:
+    ``dam_et_protected`` True means she did, None that no dam is recorded)
+    and as that course's later doses (counted_course_doses).
+    A dose below the window that does not count sets ``below_min_age_dose``.
+    Deworming and the drench count every recorded dose. Counted doses less
+    than 14 days apart are one dose, the earliest; a counted dose at least 14
+    days after the earliest completes the course (course boosted).
+
+    Status (CORE): DONE (dose counted, next due today or later) / OVERDUE
+    (due date passed, or an unboosted course's booster date passed) /
+    UPCOMING (first dose not yet due) / UNKNOWN (an age-based programme, no
+    birth date, no dose) / NOT_APPLICABLE (no dose and past the programme's
+    upper age). A CONDITIONAL, TRIGGERED or ADVISORY programme is never
+    OVERDUE (register H07-TIERS): NOT_APPLICABLE with no counted dose,
+    otherwise DONE while the dose still covers the animal and UPCOMING once
+    its next date has passed.
+
+    An unboosted course's booster date anchors on its earliest counted dose;
+    a vet-set next-due date on the latest counted dose (or a near-duplicate
+    of it) is authoritative (hfu-16: an unboosted course's vet date is its
+    booster date). Repeats run from the earliest dose of the latest group.
     """
     evidence = evidence or _NO_EVIDENCE
+    tier = template.programme_tier
     first_due = (
         add_months(dob, template.first_dose_age_months)
         if dob and template.first_dose_age_months is not None
         else None
     )
-    done = list(evidence.doses[:2])
-    last_event = done[0] if done else None
-    last_done = last_event.event_date if last_event is not None else None
-    # Before any dose, show the planned DOB-derived booster date. Once the
-    # first real dose exists, its actual administration date becomes the
-    # anchor; otherwise a late primary dose can make its booster appear to
-    # have happened in the past and jump straight to the repeat cadence.
-    primary_event = evidence.primary
-    first_administered = primary_event.event_date if primary_event is not None else None
-    booster_due: date | None
-    if template.booster_weeks and first_administered is not None:
-        booster_due = first_administered + _booster_interval(template.booster_weeks)
-    else:
-        booster_due = (
-            first_due + _booster_interval(template.booster_weeks)
-            if first_due and template.booster_weeks
-            else None
-        )
-    next_due = None
-    authoritative_next_due = (
-        last_event.next_due_date
-        if last_event is not None
-        and last_event.next_due_date is not None
-        and last_event.next_due_authority
+    by_id = {dose.event_id: dose for dose in evidence.doses}
+    if evidence.primary is not None:
+        by_id.setdefault(evidence.primary.event_id, evidence.primary)
+    ordered = sorted(by_id.values(), key=_dose_key)
+    valid_from = (
+        valid_dose_from(template.name, template.first_dose_age_months, dob)
+        if template.event_type == HealthEventType.VACCINE.value
         else None
     )
-    if authoritative_next_due is not None and len(done) == 1 and booster_due is not None:
-        # hfu-16: a lone dose's vet-set date is its booster date, as in
-        # the young-stock booster rounds (young_stock.booster_date); the
-        # computed date beside it contradicted what the rounds ask for.
+    counted = counted_course_doses(
+        ordered,
+        dose_date=lambda dose: dose.event_date,
+        valid_from=valid_from,
+        early_primary=lambda dose: _early_primary(template, dose, dam_et_protected),
+    )
+    below_min_age_dose = len(counted) < len(ordered)
+    last_done = ordered[-1].event_date if ordered else None
+    interval = _booster_interval(float(template.booster_weeks)) if template.booster_weeks else None
+    if not counted:
+        # Before any counted dose, show the planned DOB-derived booster date.
+        booster_due = first_due + interval if first_due and interval else None
+        past_max_age = (
+            dob is not None
+            and template.max_age_months is not None
+            and reference_date > add_months(dob, template.max_age_months)
+        )
+        status: str
+        if tier != ProgrammeTier.CORE.value or past_max_age:
+            status = "NOT_APPLICABLE"
+        elif first_due is None and dob is None and template.first_dose_age_months is not None:
+            # Age-based template but the animal's DOB is unknown → no date can
+            # be computed; not the same as "due now" (that's for a herd-wide
+            # recurring item with no age-based dose).
+            status = "UNKNOWN"
+        elif first_due is None or first_due < reference_date:
+            status = "OVERDUE"
+        else:
+            status = "UPCOMING"
+        return ScheduleStanding(
+            first_due=first_due,
+            booster_due=booster_due,
+            last_done=last_done,
+            next_due=None,
+            status=status,
+            latest_dose_id=None,
+            below_min_age_dose=below_min_age_dose,
+            programme_tier=tier,
+        )
+    groups = merge_near_duplicates(counted, lambda dose: dose.event_date)
+    boosted = len(groups) > 1
+    latest_group = groups[-1]
+    # Once the first counted dose exists, its actual date is the booster's
+    # anchor; otherwise a late primary dose could make its booster appear to
+    # have happened in the past and jump straight to the repeat cadence.
+    booster_due = groups[0][0].event_date + interval if interval else None
+    authoritative_next_due = next(
+        (
+            dose.next_due_date
+            for dose in reversed(latest_group)
+            if dose.next_due_date is not None and dose.next_due_authority
+        ),
+        None,
+    )
+    if authoritative_next_due is not None and not boosted and booster_due is not None:
+        # hfu-16: an unboosted course's vet-set date is its booster date, as
+        # in the young-stock booster rounds (young_stock.booster_date).
         booster_due = authoritative_next_due
+    next_due: date | None
     if authoritative_next_due is not None:
         next_due = authoritative_next_due
-    elif len(done) == 1 and booster_due is not None:
+    elif not boosted and booster_due is not None:
         next_due = booster_due
-    elif last_done and template.repeat_months:
-        next_due = add_months(last_done, int(template.repeat_months))
+    elif template.repeat_months:
+        next_due = add_months(latest_group[0].event_date, int(template.repeat_months))
+    else:
+        next_due = None
     booster_missed = (
         authoritative_next_due is None
-        and len(done) == 1
+        and not boosted
         and booster_due is not None
         and booster_due < reference_date
     )
-    if booster_missed:
-        # First dose recorded but the booster window lapsed with no second
-        # matching event — DONE would hide the missed booster.
-        status = "OVERDUE"
-    elif done and not next_due:
-        status = "DONE"
-    elif done:
-        # `not next_due` was handled above, so next_due is set here.
-        status = "DONE" if (next_due is not None and next_due >= reference_date) else "OVERDUE"
-    elif first_due is None and dob is None and template.first_dose_age_months is not None:
-        # Age-based template but the animal's DOB is unknown → no date can
-        # be computed; not the same as "due now" (that's for herd-wide
-        # recurring items like Deworming, which have no age-based dose).
-        status = "UNKNOWN"
-    elif first_due is None:
-        # Herd-wide recurring item with no age-based first dose (Deworming)
-        # and nothing recorded yet → due now.
-        status = "OVERDUE"
-    elif first_due < reference_date:
-        status = "OVERDUE"
+    covered = not booster_missed and (next_due is None or next_due >= reference_date)
+    if tier == ProgrammeTier.CORE.value:
+        status = "DONE" if covered else "OVERDUE"
     else:
-        status = "UPCOMING"
+        status = "DONE" if covered else "UPCOMING"
     return ScheduleStanding(
         first_due=first_due,
         booster_due=booster_due,
         last_done=last_done,
         next_due=next_due,
         status=status,
-        latest_dose_id=last_event.event_id if last_event is not None else None,
+        latest_dose_id=counted[-1].event_id,
+        below_min_age_dose=below_min_age_dose,
+        programme_tier=tier,
     )
 
 
 def owes_on_schedule(standing: ScheduleStanding, day: date) -> bool:
-    """The schedule row asks for a dose on ``day``: OVERDUE or UNKNOWN, or
-    DONE with its next due date on or before ``day`` (a dose due today is
-    owed, as every round counts it, though the page still shows DONE)."""
+    """The schedule row asks for a dose on ``day``: a CORE row OVERDUE or
+    UNKNOWN, or DONE with its next due date on or before ``day`` (a dose due
+    today is owed, as every round counts it, though the page still shows
+    DONE). A CONDITIONAL, TRIGGERED or ADVISORY row never asks (health-07)."""
+    if standing.programme_tier != ProgrammeTier.CORE.value:
+        return False
     if standing.status in ("OVERDUE", "UNKNOWN"):
         return True
     return standing.status == "DONE" and standing.next_due is not None and standing.next_due <= day
 
 
+async def et_dam_protection(
+    db: AsyncSession, farm_id: int, animals: Sequence[Animal]
+) -> dict[int, bool | None]:
+    """Whether each animal's dam protected it against ET through her
+    colostrum (register Q6's kidding test, services/vaccine_course
+    dam_et_protected): ``{animal_id: True/False}``, or None when no dam or no
+    birth date is recorded. The dam's ET-containing doses are her live ET
+    and pre-kidding ET + TT records (load_dose_evidence, so an "ET + TT"
+    record counts), dated on or before the animal's birth."""
+    births = {
+        animal.id: (animal.dam_id, animal.date_of_birth or animal.estimated_dob)
+        for animal in animals
+    }
+    result: dict[int, bool | None] = dict.fromkeys(births)
+    asked = {
+        animal_id: (dam_id, born)
+        for animal_id, (dam_id, born) in births.items()
+        if dam_id is not None and born is not None
+    }
+    if not asked:
+        return result
+    templates = list(
+        (
+            await db.execute(select(VaccineTemplate).where(VaccineTemplate.name.in_(ET_TEMPLATES)))
+        ).scalars()
+    )
+    upto = max(born for _dam, born in asked.values())
+    evidence = await load_dose_evidence(
+        db, farm_id, sorted({dam_id for dam_id, _born in asked.values()}), templates, upto=upto
+    )
+    for animal_id, (dam_id, born) in asked.items():
+        dates: set[date] = set()
+        for template in templates:
+            found = evidence.get(dam_id, {}).get(template.id, _NO_EVIDENCE)
+            primary = (found.primary,) if found.primary is not None else ()
+            dates.update(
+                dose.event_date for dose in (*found.doses, *primary) if dose.event_date <= born
+            )
+        result[animal_id] = dam_et_protected(sorted(dates), born)
+    return result
+
+
 async def vaccination_schedule_for_animal(db: AsyncSession, animal: Animal) -> list[dict[str, Any]]:
     """Per-animal vaccination schedule from seeded VaccineTemplates.
-    Status: DONE (event recorded) / OVERDUE (due date passed) / UPCOMING.
+    Status: DONE / OVERDUE / UPCOMING / UNKNOWN / NOT_APPLICABLE
+    (schedule_standing).
 
-    Each row is schedule_standing over load_dose_evidence (hfu-09): the
-    newest two counted doses plus the earliest (primary) per programme, from
-    live records only. That bounded set distinguishes a lone first dose from
-    a completed booster, preserves the actual booster anchor, and derives the
-    latest repeat/authority date without lifetime-volume memory growth.
+    Each row is schedule_standing over load_dose_evidence (hfu-09): every
+    counted dose the loader read plus the earliest (primary) per programme,
+    from live records only. That bounded set distinguishes a lone first dose
+    from a completed booster, preserves the actual booster anchor, and
+    derives the latest repeat/authority date without lifetime-volume memory
+    growth. ET reads whether the animal's dam protected it
+    (et_dam_protection, health-07).
     """
     farm = await db.get(Farm, animal.farm_id)
     reference_date = today(farm.timezone) if farm is not None else today()
@@ -1475,10 +1689,19 @@ async def vaccination_schedule_for_animal(db: AsyncSession, animal: Animal) -> l
     evidence = (
         await load_dose_evidence(db, animal.farm_id, [animal.id], templates, upto=reference_date)
     ).get(animal.id, {})
+    dam_protected = (
+        (await et_dam_protection(db, animal.farm_id, [animal]))[animal.id]
+        if animal.dam_id is not None
+        else None
+    )
     rows: list[dict[str, Any]] = []
     for template in templates:
         standing = schedule_standing(
-            template, evidence.get(template.id), animal.effective_dob, reference_date
+            template,
+            evidence.get(template.id),
+            animal.effective_dob,
+            reference_date,
+            dam_et_protected=dam_protected if template.name == ET_TEMPLATE else None,
         )
         rows.append(
             {
@@ -1489,6 +1712,8 @@ async def vaccination_schedule_for_animal(db: AsyncSession, animal: Animal) -> l
                 "next_due": standing.next_due,
                 "status": standing.status,
                 "latest_dose_id": standing.latest_dose_id,
+                "below_min_age_dose": standing.below_min_age_dose,
+                "programme_tier": standing.programme_tier,
             }
         )
     return rows

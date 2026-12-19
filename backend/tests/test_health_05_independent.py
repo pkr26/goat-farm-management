@@ -399,11 +399,16 @@ async def test_young_stock_round_for_a_large_kid_crop_is_recorded_in_sets(
         bucket="MALE_KIDS",
         sex="M",
         source="BORN",
-        born=date(2025, 8, 26),
+        born=date(2025, 7, 26),
     )
     freeze_business_date(monkeypatch, date(2025, 12, 1))
     await run_ensure(farm_id)
-    (first_dose,) = await herd_rounds(farm_id, "young_stock_first_dose_round")
+    # health-07: the 4-month round (the 2-month ET round lists them too).
+    (first_dose,) = [
+        task
+        for task in await herd_rounds(farm_id, "young_stock_first_dose_round")
+        if task.title_args["components"] == ["FMD", "PPR", "Goat Pox"]
+    ]
     components = list(first_dose.title_args["components"])
     assert components == ["FMD", "PPR", "Goat Pox"]
 

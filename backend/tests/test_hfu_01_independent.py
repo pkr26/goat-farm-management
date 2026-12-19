@@ -416,9 +416,10 @@ async def test_q5_q8_january_ccpp_and_deworming_rounds_list_a_four_day_old_kid(
     """Replacement item: "CCPP and deworming rounds keep every age, so they
     still dose newborns". cadence-jan27 re-baseline: there is no January CCPP
     or deworming round now (register CAL-CCPP, Q5 and Q8), so the 1 Jan 2026
-    sweep issues neither; the June deworming round still keeps every age: on
-    1 Jun 2026 a kid born on 28 May and a 2-month kid are on its list with
-    the adult, and it leaves no one to the kids' rounds."""
+    sweep issues neither. health-07 re-baseline (register Q8): the June
+    deworming round is gated at the Deworming template's 2 months, so on
+    1 Jun 2026 a 2-month kid is on its list with the adult and a kid born on
+    28 May is left out (too young; no kids' round gives it a drench)."""
     headers, farm_id = await _farm(client, created=date(2026, 1, 1))
     adult = await _adult(client, headers, "Q5-ADULT")
     await age_animal_introduction(farm_id, date(2026, 1, 1))
@@ -436,10 +437,10 @@ async def test_q5_q8_january_ccpp_and_deworming_rounds_list_a_four_day_old_kid(
     await age_animal_introduction(farm_id, date(2026, 1, 1))
     freeze_business_date(monkeypatch, date(2026, 6, 1))
     await run_ensure(farm_id)
-    everyone = sorted([adult, newborn, two_month])
     deworming = await _round(farm_id, "deworming_round", month="June", year=2026)
     assert deworming.category == "DEWORMING"
-    assert await round_target_ids(deworming.id) == everyone
+    assert await round_target_ids(deworming.id) == sorted([adult, two_month])
+    assert newborn not in await round_target_ids(deworming.id)
     # Q8: the title promises kids every 3 months; no such duty exists.
     assert "kids 1–6 months every 3 months" in deworming.title
     for month in (7, 8, 9):
@@ -458,10 +459,11 @@ async def test_q5_et_hs_round_gates_at_exactly_four_months_and_asks_hs_of_kids_b
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """1 May 2026. A kid 4 months old that day is listed; one a day younger is
-    not (it gets ET from May's 4-month kids' round, and no round asks it for
-    HS). A 5-month kid is listed for HS although HS's seeded first-dose age
-    is 6. A kid an open April kids' ET round still asks is listed as well:
-    the round never leaves anyone out for the course's sake."""
+    not (it gets ET from April's 2-month kids' round, and no round asks it
+    for HS). A 5-month kid is listed for HS (health-07: HS's first-dose age
+    is the register's 4 months, which now gates the round). A kid an open
+    April kids' ET round still asks is listed as well: the round never
+    leaves anyone out for the course's sake."""
     headers, farm_id = await _farm(client, created=date(2026, 4, 1))
     adult = await _adult(client, headers, "Q5-ADULT")
     exactly_four = json_int(
@@ -483,6 +485,9 @@ async def test_q5_et_hs_round_gates_at_exactly_four_months_and_asks_hs_of_kids_b
     april = await _young_stock_round(farm_id, FIRST_DOSE, ET, "April", 2026)
     assert april is not None
     assert april_et in await round_target_ids(april.id)
+    # health-07: ET at 2 months, so April's ET round (catch-up) takes the
+    # under-4-month kid too.
+    assert under_four in await round_target_ids(april.id)
 
     freeze_business_date(monkeypatch, date(2026, 5, 1))
     await run_ensure(farm_id)
@@ -491,12 +496,9 @@ async def test_q5_et_hs_round_gates_at_exactly_four_months_and_asks_hs_of_kids_b
     assert targets == sorted([adult, exactly_four, five_month, april_et])
     assert under_four not in targets
     assert await _covered(et_hs.id, HS) == set()
-    may_et = await _young_stock_round(farm_id, FIRST_DOSE, ET, "May", 2026)
-    assert may_et is not None
-    assert under_four in await round_target_ids(may_et.id)
     assert await _rounds_listing(farm_id, under_four, HS) == []
 
-    # HS's seeded 3.5-week booster never reaches the duty board ...
+    # HS's 4-week booster never reaches the duty board ...
     await _event(farm_id, five_month, HS, date(2026, 5, 1))
     freeze_business_date(monkeypatch, date(2026, 6, 1))
     await run_ensure(farm_id)
@@ -504,13 +506,14 @@ async def test_q5_et_hs_round_gates_at_exactly_four_months_and_asks_hs_of_kids_b
         for task in await herd_rounds(farm_id, key):
             assert HS not in components_of(task), task.title
     assert [task.id for task in await _rounds_listing(farm_id, five_month, HS)] == [et_hs.id]
-    # ... while the schedule page shows it due on 26 May, then OVERDUE.
-    assert await _schedule_status(monkeypatch, five_month, HS, date(2026, 5, 26)) == (
-        date(2026, 5, 26),
+    # ... and the schedule page shows it due on 29 May; HS is CONDITIONAL
+    # (health-07), so a lapsed date reads UPCOMING, never OVERDUE.
+    assert await _schedule_status(monkeypatch, five_month, HS, date(2026, 5, 29)) == (
+        date(2026, 5, 29),
         "DONE",
     )
-    assert (await _schedule_status(monkeypatch, five_month, HS, date(2026, 5, 27)))[1] == (
-        "OVERDUE"
+    assert (await _schedule_status(monkeypatch, five_month, HS, date(2026, 5, 30)))[1] == (
+        "UPCOMING"
     )
 
 
@@ -608,10 +611,11 @@ async def test_q1_ccpp_and_deworming_examples_and_the_vets_date(
 ) -> None:
     """cadence-jan27 re-baseline: no round asks for CCPP (the January round
     is gone, register CAL-CCPP), so Q1's CCPP example went with it, and the
-    deworming example moved to the June round, now the only one. 1 Jun 2027:
-    a drench of 2 Mar 2027 is credited, 1 Mar is not; a drench of 1 Apr with
-    the vet's next-due date of 1 Jun is asked that day, one dated 2 Jun is
-    still credited; the June 2028 round asks the 2 Mar animal again."""
+    deworming example moved to the June round, now the only one. health-07
+    re-baseline (register Q1): Deworming has no repeat interval, so the 1 Jun
+    2027 round, worked as a check, credits no earlier drench (2 Mar, 1 Mar,
+    or 1 Apr with the vet's date of 1 or 2 Jun) and lists every animal; the
+    June 2028 round credits nothing either."""
     headers, farm_id = await _farm(client, created=date(2027, 1, 1))
     drench = await _adult(client, headers, "Q1-DW-2MAR")
     drench_edge = await _adult(client, headers, "Q1-DW-1MAR")
@@ -638,7 +642,8 @@ async def test_q1_ccpp_and_deworming_examples_and_the_vets_date(
     freeze_business_date(monkeypatch, date(2027, 6, 1))
     await run_ensure(farm_id)
     june = await _round(farm_id, "deworming_round", month="June", year=2027)
-    assert await _covered(june.id, "Deworming") == {drench, vet_tomorrow}
+    assert await _covered(june.id, "Deworming") == set()
+    assert await round_target_ids(june.id) == sorted([drench, drench_edge, vet_today, vet_tomorrow])
 
     freeze_business_date(monkeypatch, date(2028, 6, 1))
     await run_ensure(farm_id)
@@ -647,30 +652,33 @@ async def test_q1_ccpp_and_deworming_examples_and_the_vets_date(
     assert await _covered(next_june.id, "Deworming") == set()
     q1 = _squash(_decision_sections(_page())["Q1"])
     assert "CCPP: no round asks for it." in q1
+    assert "so no earlier drench is credited" in q1
 
 
 # ---------------------------------------------------------------------------
 # Q2: booster rounds for animals whose one recorded dose is their first
 # ---------------------------------------------------------------------------
-async def test_q2_first_sweep_lists_adults_with_one_dose_from_9_july_to_13_november(
+async def test_q2_first_sweep_lists_adults_with_one_dose_from_6_july_to_10_november(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """1 Dec 2026, for each of FMD, Goat Pox and ET: an adult with no birth
-    date and one dose on 9 Jul or 13 Nov is listed, 8 Jul or 14 Nov is not;
-    a 7-year-old with one dose is listed (no upper age); a primed adult is
-    not. On 1 Jan 2027 the 14 Nov animal joins January's round; the 8 Jul
-    one (more than 145 days back) never joins a booster round."""
+    """1 Dec 2026, for each of FMD and ET (health-07: 28-day boosters; Goat
+    Pox has none): an adult with no birth date and one dose on 6 Jul or
+    10 Nov is listed, 5 Jul or 11 Nov is not; a 7-year-old with one dose is
+    listed (no upper age); a primed adult is not. On 1 Jan 2027 the 11 Nov
+    animal joins January's round; the 5 Jul one (more than 148 days back)
+    never joins a booster round. A lone Goat Pox dose gets no booster round."""
     headers, farm_id = await _farm(client, created=date(2026, 12, 1))
     doses = {
-        "8JUL": date(2026, 7, 8),
-        "9JUL": date(2026, 7, 9),
-        "13NOV": date(2026, 11, 13),
-        "14NOV": date(2026, 11, 14),
+        "5JUL": date(2026, 7, 5),
+        "6JUL": date(2026, 7, 6),
+        "10NOV": date(2026, 11, 10),
+        "11NOV": date(2026, 11, 11),
     }
     animals = {label: await _adult(client, headers, f"Q2-{label}") for label in doses}
     old = await _adult(client, headers, "Q2-OLD", date_of_birth="2019-01-01")
     primed = await _adult(client, headers, "Q2-PRIMED")
-    programmes = ("FMD", "Goat Pox", ET)
+    programmes = ("FMD", ET)
+    await _event(farm_id, animals["6JUL"], "Goat Pox", date(2026, 11, 1))
     for programme in programmes:
         for label, on in doses.items():
             await _event(farm_id, animals[label], programme, on)
@@ -685,31 +693,32 @@ async def test_q2_first_sweep_lists_adults_with_one_dose_from_9_july_to_13_novem
         december = await _young_stock_round(farm_id, BOOSTER, programme, "December", 2026)
         assert december is not None, programme
         assert await round_target_ids(december.id) == sorted(
-            [animals["9JUL"], animals["13NOV"], old]
+            [animals["6JUL"], animals["10NOV"], old]
         ), programme
+    assert await _young_stock_round(farm_id, BOOSTER, "Goat Pox", "December", 2026) is None
 
     freeze_business_date(monkeypatch, date(2027, 1, 1))
     await run_ensure(farm_id)
     for programme in programmes:
         january = await _young_stock_round(farm_id, BOOSTER, programme, "January", 2027)
         assert january is not None, programme
-        assert await round_target_ids(january.id) == [animals["14NOV"]], programme
+        assert await round_target_ids(january.id) == [animals["11NOV"]], programme
         for task in await herd_rounds(farm_id, BOOSTER):
-            assert animals["8JUL"] not in await round_target_ids(task.id)
+            assert animals["5JUL"] not in await round_target_ids(task.id)
 
 
 async def test_q2_march_fmd_first_doses_split_between_the_april_and_may_booster_rounds(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Doses given 1 to 14 Mar 2027 are boosted in April's round; 15 Mar to
-    13 Apr in May's; 14 Apr waits for June."""
+    """Doses given 1 to 11 Mar 2027 are boosted in April's round; 12 Mar to
+    10 Apr in May's; 11 Apr waits for June (health-07: a 28-day booster)."""
     headers, farm_id = await _farm(client, created=date(2027, 4, 1))
     doses = {
         "1MAR": date(2027, 3, 1),
-        "14MAR": date(2027, 3, 14),
-        "15MAR": date(2027, 3, 15),
-        "13APR": date(2027, 4, 13),
-        "14APR": date(2027, 4, 14),
+        "11MAR": date(2027, 3, 11),
+        "12MAR": date(2027, 3, 12),
+        "10APR": date(2027, 4, 10),
+        "11APR": date(2027, 4, 11),
     }
     animals: dict[str, int] = {}
     for label, on in doses.items():
@@ -721,13 +730,13 @@ async def test_q2_march_fmd_first_doses_split_between_the_april_and_may_booster_
     await run_ensure(farm_id)
     april = await _young_stock_round(farm_id, BOOSTER, "FMD", "April", 2027)
     assert april is not None
-    assert await round_target_ids(april.id) == sorted([animals["1MAR"], animals["14MAR"]])
+    assert await round_target_ids(april.id) == sorted([animals["1MAR"], animals["11MAR"]])
 
     freeze_business_date(monkeypatch, date(2027, 5, 1))
     await run_ensure(farm_id)
     may = await _young_stock_round(farm_id, BOOSTER, "FMD", "May", 2027)
     assert may is not None
-    assert await round_target_ids(may.id) == sorted([animals["15MAR"], animals["13APR"]])
+    assert await round_target_ids(may.id) == sorted([animals["12MAR"], animals["10APR"]])
 
 
 # ---------------------------------------------------------------------------
@@ -736,29 +745,26 @@ async def test_q2_march_fmd_first_doses_split_between_the_april_and_may_booster_
 async def test_q3_q6_course_steps_and_a_lone_goat_pox_dose_on_the_schedule_page(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """FMD, PPR and Goat Pox share the 3-month round, ET has the 4-month
-    round; FMD, Goat Pox and ET get a 25-day booster round each, PPR none.
-    A lone Goat Pox dose shows its booster due 25 days later, then OVERDUE."""
+    """health-07 re-baseline (register Q3, Q6): ET has the 2-month round,
+    FMD, PPR and Goat Pox share the 4-month round; FMD and ET get a 28-day
+    booster round each, PPR and Goat Pox none. A lone Goat Pox dose is the
+    whole course: DONE, no booster, next due 36 months on."""
     async with get_sessionmaker()() as db:
         steps = course_steps(await load_course(db))
     assert [(step.kind, step.age_months, step.components) for step in steps] == [
-        ("first_dose", 3, ("FMD", "PPR", "Goat Pox")),
-        ("first_dose", 4, (ET,)),
-        ("booster", 3, ("FMD",)),
-        ("booster", 3, ("Goat Pox",)),
-        ("booster", 4, (ET,)),
+        ("first_dose", 2, (ET,)),
+        ("first_dose", 4, ("FMD", "PPR", "Goat Pox")),
+        ("booster", 4, ("FMD",)),
+        ("booster", 2, (ET,)),
     ]
-    assert {step.programmes[0].booster_days for step in steps if step.kind == "booster"} == {25}
+    assert {step.programmes[0].booster_days for step in steps if step.kind == "booster"} == {28}
 
     headers, farm_id = await _farm(client, created=date(2026, 1, 1))
     animal = await _adult(client, headers, "Q3-GP")
     await _event(farm_id, animal, "Goat Pox", date(2026, 11, 2))
-    assert await _schedule_status(monkeypatch, animal, "Goat Pox", date(2026, 11, 27)) == (
-        date(2026, 11, 27),
+    assert await _schedule_status(monkeypatch, animal, "Goat Pox", date(2026, 11, 28)) == (
+        date(2029, 11, 2),
         "DONE",
-    )
-    assert (await _schedule_status(monkeypatch, animal, "Goat Pox", date(2026, 11, 28)))[1] == (
-        "OVERDUE"
     )
 
 
@@ -1264,21 +1270,23 @@ async def test_a_release_landing_after_1_december_issues_that_months_booster_rou
     The sweep runs within minutes of a deployment and issues the CURRENT
     month's kids' and booster rounds at once (cadence._ensure_young_stock_rounds:
     the anchor is the month's 1st, due date and snapshot the sweep's day).
-    A release landing on 15 December 2026 puts December's Goat Pox and FMD
-    booster rounds on the board on 15 December, listing the adults of Q2 and
-    Q3 whose only recorded dose came from the November 2026 rounds: not on
-    1 January 2027, the date the page's rule gives the vet. One landing on
-    27 November (before the page's "1 Dec 2026") puts November's booster
-    rounds on the board that day. The Q2, Q3 and Q6 deadline is the day the
-    release is deployed."""
+    A release landing on 15 December 2026 puts December's ET and FMD booster
+    rounds on the board on 15 December, listing the adults of Q2 whose only
+    recorded dose came from a November 2026 dose: not on 1 January 2027, the
+    date the page's rule gives the vet (health-07: Goat Pox, the old Q3
+    example, has no booster round). One landing on 27 November (before the
+    page's "1 Dec 2026") puts November's booster rounds on the board that
+    day. The Q2, Q3 and Q6 deadline is the day the release is deployed."""
     headers, farm_id = await _farm(client, created=date(2026, 12, 1))
     adult = await _adult(client, headers, "DEPLOY-15DEC")
-    await _event(farm_id, adult, "Goat Pox", date(2026, 11, 5))
+    await _event(farm_id, adult, ET, date(2026, 11, 5))
     await _event(farm_id, adult, "FMD", date(2026, 11, 5))
+    await _event(farm_id, adult, "Goat Pox", date(2026, 11, 5))
     await age_animal_introduction(farm_id, date(2026, 12, 1))
     freeze_business_date(monkeypatch, date(2026, 12, 15))
     await run_ensure(farm_id)
-    for programme in ("Goat Pox", "FMD"):
+    assert await _young_stock_round(farm_id, BOOSTER, "Goat Pox", "December", 2026) is None
+    for programme in (ET, "FMD"):
         december = await _young_stock_round(farm_id, BOOSTER, programme, "December", 2026)
         assert december is not None, programme
         assert december.due_date == date(2026, 12, 15), programme
@@ -1321,12 +1329,13 @@ async def _batch_animals(batch_id: int) -> list[int]:
 async def test_q3_a_released_batchs_lone_quarantine_goat_pox_dose_gets_the_booster_round(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Q3: the Goat Pox booster round lists released purchases after their
-    day-30 quarantine dose. A batch bought on 1 Jan 2026 has Goat Pox on
-    31 Jan (day 30), FMD on 10 Feb (day 40) and is released on day 45; its
-    booster date is day 55 (25 Feb), so the March Goat Pox booster round
-    lists it. The lone day-40 FMD dose is credited by the 1 March FMD round
-    until its booster date (7 March)."""
+    """Q3. Before health-07 a Goat Pox booster round listed released
+    purchases after their day-30 quarantine dose. health-07 re-baseline
+    (register Q3): live Goat Pox has no booster, so a batch bought on 1 Jan
+    2026 (Goat Pox on 31 Jan, day 30; FMD on 10 Feb, day 40; released on
+    day 45) is in no Goat Pox booster round: its day-30 dose is the whole
+    course. The lone day-40 FMD dose is credited by the 1 March FMD round
+    until its booster date (10 March, 28 days on)."""
     headers, farm_id = await _farm(client, created=date(2025, 12, 1))
     batch_id = await purchase_batch(client, headers, date(2026, 1, 1), count=2)
     await work_quarantine_protocol(client, headers, farm_id, batch_id)
@@ -1336,9 +1345,7 @@ async def test_q3_a_released_batchs_lone_quarantine_goat_pox_dose_gets_the_boost
 
     freeze_business_date(monkeypatch, date(2026, 3, 1))
     await run_ensure(farm_id)
-    goat_pox = await _young_stock_round(farm_id, BOOSTER, "Goat Pox", "March", 2026)
-    assert goat_pox is not None
-    assert await round_target_ids(goat_pox.id) == animals
+    assert await _young_stock_round(farm_id, BOOSTER, "Goat Pox", "March", 2026) is None
     march_fmd = await _round(farm_id, "fmd_vaccination_round", month="March", year=2026)
     assert await _covered(march_fmd.id, "FMD") == set(animals)
 
@@ -1348,10 +1355,10 @@ async def test_q1_a_quarantine_day_4_drench_is_credited_by_january_and_asked_aga
 ) -> None:
     """Q1's deworming example through a real batch, a year earlier.
     cadence-jan27 re-baseline: the January round is gone, so the example is
-    the June round, now the only herd deworming round. Bought on 1 Apr 2026,
-    drenched on day 4 (4 Apr, after the 1 March window start) and released
-    on day 45: the 1 Jun 2026 deworming round lists the batch and credits
-    that drench; the June 2027 round asks for it again, 14 months after it."""
+    the June round, now the only herd deworming round. health-07 re-baseline
+    (register Q1): Deworming has no repeat interval, so the 1 Jun 2026 round
+    lists a batch bought on 1 Apr 2026, drenched on day 4 and released on
+    day 45, and credits no drench: it is worked as a check."""
     headers, farm_id = await _farm(client, created=date(2026, 4, 1))
     batch_id = await purchase_batch(client, headers, date(2026, 4, 1), count=2)
     await work_quarantine_protocol(client, headers, farm_id, batch_id)
@@ -1362,7 +1369,7 @@ async def test_q1_a_quarantine_day_4_drench_is_credited_by_january_and_asked_aga
     await run_ensure(farm_id)
     june = await _round(farm_id, "deworming_round", month="June", year=2026)
     assert await round_target_ids(june.id) == animals
-    assert await _covered(june.id, "Deworming") == set(animals)
+    assert await _covered(june.id, "Deworming") == set()
 
     freeze_business_date(monkeypatch, date(2027, 6, 1))
     await run_ensure(farm_id)
@@ -1374,29 +1381,30 @@ async def test_q1_a_quarantine_day_4_drench_is_credited_by_january_and_asked_aga
         next_june.id,
     ]
     q1 = _squash(_decision_sections(_page())["Q1"])
-    assert "(a quarantine day-4 drench, say) is credited by the 1 June 2027 round" in q1
+    assert "Since health-07 the Deworming template has no repeat interval" in q1
 
 
 # ---------------------------------------------------------------------------
 # Round 3: the deployment-day windows, HS for young kids, deworming closure
 # ---------------------------------------------------------------------------
-async def test_q2_a_late_november_release_lists_lone_doses_from_9_june_to_14_october(
+async def test_q2_a_late_november_release_lists_lone_doses_from_6_june_to_11_october(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Q2: "A release deployed in late November issues November's booster
-    rounds that day, for lone doses given 9 June to 14 October 2026."
+    rounds that day, for lone doses given 6 June to 11 October 2026"
+    (health-07: the boosters are 28 days on).
 
     Released on 27 Nov 2026: November's FMD and ET booster rounds are due
-    that day and list the lone doses of 9 Jun and 14 Oct, not 8 Jun or
-    15 Oct. A second sweep that day and one the next day add no second
-    round. December's rounds, on 1 Dec, take the 15 Oct dose; the 8 Jun
-    dose (more than 145 days before November's 1st) is never listed."""
+    that day and list the lone doses of 6 Jun and 11 Oct, not 5 Jun or
+    12 Oct. A second sweep that day and one the next day add no second
+    round. December's rounds, on 1 Dec, take the 12 Oct dose; the 5 Jun
+    dose (more than 148 days before November's 1st) is never listed."""
     headers, farm_id = await _farm(client, created=date(2026, 11, 1))
     doses = {
-        "8JUN": date(2026, 6, 8),
-        "9JUN": date(2026, 6, 9),
-        "14OCT": date(2026, 10, 14),
-        "15OCT": date(2026, 10, 15),
+        "5JUN": date(2026, 6, 5),
+        "6JUN": date(2026, 6, 6),
+        "11OCT": date(2026, 10, 11),
+        "12OCT": date(2026, 10, 12),
     }
     animals: dict[tuple[str, str], int] = {}
     for programme in ("FMD", ET):
@@ -1416,8 +1424,8 @@ async def test_q2_a_late_november_release_lists_lone_doses_from_9_june_to_14_oct
         assert november is not None, programme
         assert november.due_date == deployed, programme
         assert set(await round_target_ids(november.id)) == {
-            animals[(programme, "9JUN")],
-            animals[(programme, "14OCT")],
+            animals[(programme, "6JUN")],
+            animals[(programme, "11OCT")],
         }, programme
 
     freeze_business_date(monkeypatch, date(2026, 12, 1))
@@ -1427,9 +1435,9 @@ async def test_q2_a_late_november_release_lists_lone_doses_from_9_june_to_14_oct
         assert december is not None, programme
         assert december.due_date == date(2026, 12, 1), programme
         listed = set(await round_target_ids(december.id))
-        assert animals[(programme, "15OCT")] in listed, programme
-        assert animals[(programme, "8JUN")] not in listed, programme
-        assert await _rounds_listing(farm_id, animals[(programme, "8JUN")], programme) == []
+        assert animals[(programme, "12OCT")] in listed, programme
+        assert animals[(programme, "5JUN")] not in listed, programme
+        assert await _rounds_listing(farm_id, animals[(programme, "5JUN")], programme) == []
 
 
 async def test_q6_a_kids_round_declared_on_15_december_takes_only_kids_due_by_the_8th(
@@ -1440,20 +1448,21 @@ async def test_q6_a_kids_round_declared_on_15_december_takes_only_kids_due_by_th
     day) ... An animal due after the 8th waits for next month's round, up to
     about 3 weeks late."
 
-    Released on 15 Dec 2026: December's 3-month round takes the kid 3 months
-    old on 8 Dec but not the one 3 months old on 9 Dec, already six days past
-    due; the 4-month ET round likewise takes 8 Dec and not 9 Dec. January's
+    Released on 15 Dec 2026 (health-07 ages: FMD, PPR and Goat Pox at 4
+    months, ET at 2): December's 4-month round takes the kid 4 months old on
+    8 Dec but not the one 4 months old on 9 Dec, already six days past due;
+    the 2-month ET round likewise takes 8 Dec and not 9 Dec. January's
     rounds, due 1 Jan 2027, take the 9 Dec kids (23 days late) and a kid
     whose date is 8 Jan (7 days before its age), not one due on 9 Jan."""
     headers, farm_id = await _farm(client, created=date(2026, 12, 1))
     await _adult(client, headers, "Q6-ADULT")
     born = {
-        "3M-8DEC": date(2026, 9, 8),
-        "3M-9DEC": date(2026, 9, 9),
-        "3M-8JAN": date(2026, 10, 8),
-        "3M-9JAN": date(2026, 10, 9),
         "4M-8DEC": date(2026, 8, 8),
         "4M-9DEC": date(2026, 8, 9),
+        "4M-8JAN": date(2026, 9, 8),
+        "4M-9JAN": date(2026, 9, 9),
+        "2M-8DEC": date(2026, 10, 8),
+        "2M-9DEC": date(2026, 10, 9),
     }
     kids = {
         label: json_int((await make_kid(client, headers, f"Q6-{label}", sex="F", born=on))["id"])
@@ -1463,41 +1472,41 @@ async def test_q6_a_kids_round_declared_on_15_december_takes_only_kids_due_by_th
 
     deployed = freeze_business_date(monkeypatch, date(2026, 12, 15))
     await run_ensure(farm_id)
-    three = await _young_stock_round(farm_id, FIRST_DOSE, "FMD", "December", 2026)
-    assert three is not None and three.due_date == deployed
-    assert components_of(three) == ["FMD", "PPR", "Goat Pox"]
-    december_three = set(await round_target_ids(three.id))
-    assert kids["3M-8DEC"] in december_three
-    assert kids["3M-9DEC"] not in december_three
+    four = await _young_stock_round(farm_id, FIRST_DOSE, "FMD", "December", 2026)
+    assert four is not None and four.due_date == deployed
+    assert components_of(four) == ["FMD", "PPR", "Goat Pox"]
+    december_four = set(await round_target_ids(four.id))
+    assert kids["4M-8DEC"] in december_four
+    assert kids["4M-9DEC"] not in december_four
     et = await _young_stock_round(farm_id, FIRST_DOSE, ET, "December", 2026)
     assert et is not None and et.due_date == deployed
     december_et = set(await round_target_ids(et.id))
-    assert kids["4M-8DEC"] in december_et
-    assert kids["4M-9DEC"] not in december_et
+    assert kids["2M-8DEC"] in december_et
+    assert kids["2M-9DEC"] not in december_et
 
     freeze_business_date(monkeypatch, date(2027, 1, 1))
     await run_ensure(farm_id)
     january = await _young_stock_round(farm_id, FIRST_DOSE, "FMD", "January", 2027)
     assert january is not None and january.due_date == date(2027, 1, 1)
-    january_three = set(await round_target_ids(january.id))
-    assert {kids["3M-9DEC"], kids["3M-8JAN"]} <= january_three
-    assert kids["3M-9JAN"] not in january_three
+    january_four = set(await round_target_ids(january.id))
+    assert {kids["4M-9DEC"], kids["4M-8JAN"]} <= january_four
+    assert kids["4M-9JAN"] not in january_four
     january_et = await _young_stock_round(farm_id, FIRST_DOSE, ET, "January", 2027)
     assert january_et is not None
-    assert kids["4M-9DEC"] in await round_target_ids(january_et.id)
+    assert kids["2M-9DEC"] in await round_target_ids(january_et.id)
 
 
 async def test_q5_kids_under_four_months_on_1_may_get_their_first_hs_next_may(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Q5: "They get ET from the 4-month kids' round, but HS only at the next
-    May round, when they are 12 to 16 months old."
+    """Q5: "They get ET from the 2-month kids' round and its booster, but HS
+    only at the next May round, when they are 12 to 16 months old."
 
     On 1 May 2026 a kid born 2 Jan 2026 (a day short of 4 months) and one
     born 30 Apr are left out of the ET + HS round. Each is listed by a
-    4-month kids' ET round (May and September). No round asks either for HS
-    until the 1 May 2027 ET + HS round, which lists both, at 16 and 12
-    months."""
+    kids' ET round (May's and September's catch-ups: health-07 gives ET at 2
+    months). No round asks either for HS until the 1 May 2027 ET + HS round,
+    which lists both, at 16 and 12 months."""
     headers, farm_id = await _farm(client, created=date(2026, 4, 1))
     adult = await _adult(client, headers, "Q5-HS-ADULT")
     older = json_int(
@@ -1564,17 +1573,22 @@ async def _record_round_drench(
     )
 
 
-async def test_q8_a_deworming_round_listing_a_newborn_closes_only_once_it_is_drenched_or_excluded(
+async def test_q8_a_deworming_round_listing_a_kid_closes_only_once_it_is_drenched_or_excluded(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Q8: "A round closes only when each listed animal is drenched or
     excluded with a reason." cadence-jan27 re-baseline: the January round is
-    gone, so the round is June's: the 1 Jun 2026 deworming round lists a kid
-    born on 28 May. Drenching the adults' pen leaves the round pending; an
-    exclusion without a reason is refused; one with a reason closes it."""
+    gone, so the round is June's. health-07 re-baseline: it lists goats from 2
+    months (the Deworming template's age), so the 1 Jun 2026 round lists a
+    kid born on 1 Apr and leaves out one born on 28 May. Drenching the
+    adults' pen leaves the round pending; an exclusion without a reason is
+    refused; one with a reason closes it."""
     headers, farm_id = await _farm(client, created=date(2026, 5, 1))
     adult = await _adult(client, headers, "Q8-ADULT")
     newborn = json_int(
+        (await make_kid(client, headers, "Q8-KID", sex="F", born=date(2026, 4, 1)))["id"]
+    )
+    too_young = json_int(
         (await make_kid(client, headers, "Q8-NEWBORN", sex="F", born=date(2026, 5, 28)))["id"]
     )
     await age_animal_introduction(farm_id, date(2026, 5, 1))
@@ -1582,6 +1596,7 @@ async def test_q8_a_deworming_round_listing_a_newborn_closes_only_once_it_is_dre
     await run_ensure(farm_id)
     june = await _round(farm_id, "deworming_round", month="June", year=2026)
     assert await round_target_ids(june.id) == sorted([adult, newborn])
+    assert too_young not in await round_target_ids(june.id)
 
     drenched = await _record_round_drench(
         client, headers, june.id, bucket="FOUNDATION", on=date(2026, 6, 2)
@@ -1600,7 +1615,7 @@ async def test_q8_a_deworming_round_listing_a_newborn_closes_only_once_it_is_dre
     assert no_reason.status_code == 422, no_reason.text
     excluded = await client.post(
         f"/api/health/rounds/{june.id}/exclusions",
-        json={"animal_ids": [newborn], "reason": "Four days old: too young to drench"},
+        json={"animal_ids": [newborn], "reason": "FAMACHA 2 and a clean dung count: no drench"},
         headers=headers,
     )
     assert excluded.status_code == 200, excluded.text
@@ -1614,22 +1629,24 @@ async def test_a_booster_round_with_nobody_due_on_the_1st_comes_later_that_month
 ) -> None:
     """The intro: "From then on each month's rounds come on its 1st." A
     month's young-stock round is issued by the first sweep that finds
-    somebody to dose (_ensure_young_stock_rounds): with no lone Goat Pox dose
-    on 1 Jan 2027 there is no January Goat Pox booster round; a camp dose of
-    1 Dec 2026 recorded later puts January's round on the board on the next
-    sweep, due that day (10 Jan), and it is not issued again."""
+    somebody to dose (_ensure_young_stock_rounds): with no lone FMD dose on
+    1 Jan 2027 there is no January FMD booster round; a camp dose of 1 Dec
+    2026 recorded later (booster date 29 Dec) puts January's round on the
+    board on the next sweep, due that day (10 Jan), and it is not issued
+    again. health-07: the example was Goat Pox's booster round until Goat
+    Pox lost its booster (register Q3)."""
     headers, farm_id = await _farm(client, created=date(2026, 12, 1))
     adult = await _adult(client, headers, "LATE-CAMP")
     await age_animal_introduction(farm_id, date(2026, 12, 1))
     freeze_business_date(monkeypatch, date(2027, 1, 1))
     await run_ensure(farm_id)
-    assert await _young_stock_round(farm_id, BOOSTER, "Goat Pox", "January", 2027) is None
+    assert await _young_stock_round(farm_id, BOOSTER, "FMD", "January", 2027) is None
 
-    await _event(farm_id, adult, "Goat Pox", date(2026, 12, 1))
+    await _event(farm_id, adult, "FMD", date(2026, 12, 1))
     for day in (date(2027, 1, 10), date(2027, 1, 11)):
         freeze_business_date(monkeypatch, day)
         await run_ensure(farm_id)
-    january = await _young_stock_round(farm_id, BOOSTER, "Goat Pox", "January", 2027)
+    january = await _young_stock_round(farm_id, BOOSTER, "FMD", "January", 2027)
     assert january is not None
     assert january.due_date == date(2027, 1, 10)
     assert await round_target_ids(january.id) == [adult]

@@ -1742,7 +1742,8 @@ async def test_schedule_row_shape(client: httpx.AsyncClient) -> None:
     for row in schedule["rows"]:
         assert isinstance(row["template_id"], int)
         assert row["template_name"]
-        assert row["status"] in {"DONE", "OVERDUE", "UPCOMING", "UNKNOWN"}
+        assert row["status"] in {"DONE", "OVERDUE", "UPCOMING", "UNKNOWN", "NOT_APPLICABLE"}
+        assert row["programme_tier"] in {"CORE", "CONDITIONAL", "TRIGGERED", "ADVISORY"}
         assert set(row) == {
             "template_id",
             "template_name",
@@ -1752,6 +1753,9 @@ async def test_schedule_row_shape(client: httpx.AsyncClient) -> None:
             "last_done",
             "next_due",
             "status",
+            # health-07 (register H07-TIERS, H07-VALUES).
+            "programme_tier",
+            "below_min_age_dose",
         }
 
 
@@ -1761,11 +1765,11 @@ async def test_schedule_young_animal_upcoming(client: httpx.AsyncClient) -> None
     animal = await make_animal(client, headers, date_of_birth=iso(dob))
     schedule = await get_schedule(client, headers, animal["id"])
     fmd = row_by_name(schedule, "FMD")
-    expected_first = add_months(dob, 3)
+    # health-07 (register H07-VALUES): FMD first at 4 months, booster 4 weeks.
+    expected_first = add_months(dob, 4)
     assert fmd["first_due"] == iso(expected_first)
     assert fmd["status"] == "UPCOMING"
-    # FMD booster is 3.5 weeks (24.5 days, rounded half-up to 25) after the first dose
-    assert fmd["booster_due"] == iso(expected_first + timedelta(days=25))
+    assert fmd["booster_due"] == iso(expected_first + timedelta(days=28))
     assert fmd["last_done"] is None
     assert fmd["next_due"] is None
 
@@ -1775,9 +1779,15 @@ async def test_schedule_old_animal_without_events_is_overdue(client: httpx.Async
     dob = today() - timedelta(days=400)
     animal = await make_animal(client, headers, date_of_birth=iso(dob))
     schedule = await get_schedule(client, headers, animal["id"])
-    for name in ["FMD", "PPR", "Goat Pox", "CCPP", "Deworming"]:
+    for name in ["FMD", "PPR", "Goat Pox", "Enterotoxaemia (ET)"]:
         row = row_by_name(schedule, name)
         assert row["status"] == "OVERDUE", name
+        assert row["last_done"] is None
+    # health-07 (register H07-TIERS): only CORE programmes are ever OVERDUE;
+    # a CONDITIONAL or TRIGGERED one with no dose is not needed.
+    for name in ["CCPP", "Deworming"]:
+        row = row_by_name(schedule, name)
+        assert row["status"] == "NOT_APPLICABLE", name
         assert row["last_done"] is None
 
 
@@ -1788,8 +1798,9 @@ async def test_schedule_unknown_dob_gives_unknown_status(client: httpx.AsyncClie
     fmd = row_by_name(schedule, "FMD")
     assert fmd["status"] == "UNKNOWN"
     assert fmd["first_due"] is None
-    # Deworming is herd-wide recurring with no age-based first dose → due now
-    assert row_by_name(schedule, "Deworming")["status"] == "OVERDUE"
+    # Deworming is TRIGGERED since health-07 (by a worm check, never by the
+    # calendar): with no dose recorded it is not needed.
+    assert row_by_name(schedule, "Deworming")["status"] == "NOT_APPLICABLE"
 
 
 async def test_schedule_uses_estimated_dob_for_purchased_stub(
@@ -1803,9 +1814,9 @@ async def test_schedule_uses_estimated_dob_for_purchased_stub(
     assert stub["estimated_dob"] == iso(add_months(batch_date, -7))
     schedule = await get_schedule(client, headers, stub["id"])
     fmd = row_by_name(schedule, "FMD")
-    expected_first = add_months(add_months(batch_date, -7), 3)
+    expected_first = add_months(add_months(batch_date, -7), 4)
     assert fmd["first_due"] == iso(expected_first)
-    assert fmd["status"] == "OVERDUE"  # ~4 months old at arrival, 10 months now
+    assert fmd["status"] == "OVERDUE"  # 7 months old at arrival, 9 months now
 
 
 async def test_schedule_done_after_matching_vaccine_event(client: httpx.AsyncClient) -> None:
@@ -1817,14 +1828,29 @@ async def test_schedule_done_after_matching_vaccine_event(client: httpx.AsyncCli
     schedule = await get_schedule(client, headers, animal["id"])
     ppr = row_by_name(schedule, "PPR")
     assert ppr["last_done"] == iso(today())
-    assert ppr["next_due"] == iso(add_months(today(), 12))  # annual field-convention revaccination
+    # Every 3 years since health-07 (register H07-VALUES).
+    assert ppr["next_due"] == iso(add_months(today(), 36))
     assert ppr["status"] == "DONE"
 
 
 async def test_schedule_overdue_when_repeat_window_lapsed(client: httpx.AsyncClient) -> None:
+    """A boosted FMD course whose last dose is 7 months old is OVERDUE (FMD
+    repeats every 6 months). Deworming has no calendar repeat since health-07
+    (TRIGGERED, register H07-VALUES): a drench 7 months ago reads DONE with
+    no next date, never OVERDUE."""
     headers = await owner_with_farm(client)
     animal = await make_animal(client, headers, date_of_birth=iso(today() - timedelta(days=700)))
     done_date = today() - timedelta(days=210)  # 7 months ago
+    for given in (done_date - timedelta(days=28), done_date):
+        await record_event(
+            client,
+            headers,
+            animal_id=animal["id"],
+            type="VACCINE",
+            date=iso(given),
+            disease_target="FMD",
+            product_name="FMD vaccine",
+        )
     await record_event(
         client,
         headers,
@@ -1835,10 +1861,13 @@ async def test_schedule_overdue_when_repeat_window_lapsed(client: httpx.AsyncCli
         product_name="Albendazole",
     )
     schedule = await get_schedule(client, headers, animal["id"])
+    fmd = row_by_name(schedule, "FMD")
+    assert fmd["last_done"] == iso(done_date)
+    assert fmd["next_due"] == iso(add_months(done_date, 6))
+    assert fmd["status"] == "OVERDUE"  # the 6-month window has lapsed
     deworm = row_by_name(schedule, "Deworming")
     assert deworm["last_done"] == iso(done_date)
-    assert deworm["next_due"] == iso(add_months(done_date, 6))  # SPEC: every 6 months
-    assert deworm["status"] == "OVERDUE"  # the 6-month window has lapsed
+    assert (deworm["next_due"], deworm["status"]) == (None, "DONE")
 
 
 async def test_schedule_et_tt_abbreviation_matches_et_template(client: httpx.AsyncClient) -> None:
@@ -3042,13 +3071,13 @@ async def test_open_tasks_drop_as_protocol_duties_complete(client: httpx.AsyncCl
 
 
 async def test_schedule_ppr_has_no_booster(client: httpx.AsyncClient) -> None:
-    """SPEC: PPR first dose at 3 months, no booster, repeat every 3 years."""
+    """SPEC: PPR first dose at 4 months (health-07), no booster, repeat every 3 years."""
     headers = await owner_with_farm(client)
     dob = today() - timedelta(days=30)
     animal = await make_animal(client, headers, date_of_birth=iso(dob))
     schedule = await get_schedule(client, headers, animal["id"])
     ppr = row_by_name(schedule, "PPR")
-    assert ppr["first_due"] == iso(add_months(dob, 3))
+    assert ppr["first_due"] == iso(add_months(dob, 4))
     assert ppr["booster_due"] is None
     assert ppr["status"] == "UPCOMING"
 
@@ -3058,7 +3087,8 @@ async def test_schedule_timing_notes_seeded(client: httpx.AsyncClient) -> None:
     animal = await make_animal(client, headers)
     schedule = await get_schedule(client, headers, animal["id"])
     assert "September" in row_by_name(schedule, "FMD")["timing_note"]
-    assert "June" in row_by_name(schedule, "Deworming")["timing_note"]
+    # health-07 (register H07-VALUES): deworming is by a worm check.
+    assert "FAMACHA" in row_by_name(schedule, "Deworming")["timing_note"]
 
 
 async def test_schedule_last_done_uses_latest_matching_event(client: httpx.AsyncClient) -> None:
@@ -3678,8 +3708,12 @@ async def test_schedule_templates_lists_the_only_names_events_accept(
     assert "Deworming" in names
     by_name = {item["name"]: item for item in templates}
     assert by_name["Deworming"]["event_type"] == "DEWORMING"
+    # health-07: the coccidiosis drench is a TREATMENT programme.
+    assert by_name["Anti-coccidial drench"]["event_type"] == "TREATMENT"
     assert all(
-        item["event_type"] == "VACCINE" for name, item in by_name.items() if name != "Deworming"
+        item["event_type"] == "VACCINE"
+        for name, item in by_name.items()
+        if name not in ("Deworming", "Anti-coccidial drench")
     )
 
     # Every advertised name must actually be accepted by the write path.

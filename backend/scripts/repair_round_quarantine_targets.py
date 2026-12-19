@@ -68,7 +68,8 @@ transaction, it runs these passes in order:
    so this pass only records one where the protocol really settles the
    round for the arrival: every required component is a programme the
    protocol gives as a complete course. That is a protocol programme whose
-   template has no booster interval (PPR and deworming as seeded). Every
+   template has no booster interval (PPR, Goat Pox and deworming as seeded
+   since health-07). Every
    other round is left untouched and reported as ``manual`` for the owner to
    decide by hand (``KEEP_LISTED_ADVICE`` and ``BOOSTER_ONLY_ADVICE``):
 
@@ -77,13 +78,13 @@ transaction, it runs these passes in order:
      never re-adds an excluded animal, and no catch-up round follows for a
      round that listed it, so an exclusion would cost them this cycle's
      dose;
-   * FMD, ET and Goat Pox: the protocol gives a single priming dose whose
-     booster falls due 3.5 weeks later (the date on the per-animal
-     schedule), and the young-stock booster rounds ask for that booster
-     after release, so excluding the arrivals is safe. Dosing them through
-     the round after release, on or after the booster date, is fine too;
-     while the booster date is still ahead, pass 2 credits the priming dose.
-     Whether Goat Pox needs that booster is the vet's call.
+   * FMD and ET: the protocol gives a single priming dose whose booster
+     falls due 28 days later (the date on the per-animal schedule), and the
+     young-stock booster rounds ask for that booster after release, so
+     excluding the arrivals is safe. Dosing them through the round after
+     release, on or after the booster date, is fine too; while the booster
+     date is still ahead, pass 2 credits the priming dose. (Live Goat Pox
+     has no booster since health-07: its protocol dose is the whole course.)
 
    The quarantine targets are members not yet excluded that are ACTIVE, in
    QUARANTINE with a purchase batch, and still missing a required component.
@@ -217,8 +218,8 @@ from app.services.tasks import (  # noqa: E402
     lock_manual_task_queue,
     skip_task,
 )
+from app.services.vaccine_course import valid_dose_tolerance_days  # noqa: E402
 from app.services.young_stock import (  # noqa: E402
-    VALID_DOSE_EARLY_DAYS,
     CourseProgramme,
     below_first_dose_age,
     load_course,
@@ -256,7 +257,7 @@ KEEP_LISTED_ADVICE = (
     "Leave them listed and dose them through the round after release."
 )
 BOOSTER_ONLY_ADVICE = (
-    "From a round that asks them only for FMD, ET or Goat Pox, excluding the arrivals is "
+    "From a round that asks them only for FMD or ET, excluding the arrivals is "
     "safe: their protocol gives the priming dose and the young-stock booster rounds ask for "
     "the booster after release. Dosing them through the round after release, on or after "
     "the booster date on the animal's vaccination schedule, is also fine."
@@ -649,11 +650,14 @@ async def _birth_dates(
 def _valid_from(dob: date | None, programme: CourseProgramme | None) -> date | None:
     """The first day a dose of a kids' course programme counts for the course
     (young_stock._valid_dose): ``VALID_DOSE_EARLY_DAYS`` before the
-    first-dose age. None when any dose counts (not a course programme, or no
-    birth date to check)."""
+    first-dose age, ``VALID_DOSE_EARLY_DAYS_LIVE`` for a live vaccine
+    (health-07, services/vaccine_course). None when any dose counts (not a
+    course programme, or no birth date to check)."""
     if programme is None or dob is None:
         return None
-    return add_months(dob, programme.first_dose_age_months) - timedelta(days=VALID_DOSE_EARLY_DAYS)
+    return add_months(dob, programme.first_dose_age_months) - timedelta(
+        days=valid_dose_tolerance_days(programme.name)
+    )
 
 
 def _schedule_next_due(
@@ -980,11 +984,14 @@ def _short_programme_name(name: str) -> str:
     return name
 
 
-def _listed_animals_qualifier(cohort: RoundCohort) -> str:
-    """What replaces "— all animals" (pass 6). A round with a programme the
-    kids' rounds do not give (young_stock_gap: HS in the ET + HS round) names
-    the course vaccines that gate it, since young kids get only those in the
-    kids' rounds; any other gated round keeps the general wording."""
+def _listed_animals_qualifier(cohort: RoundCohort) -> str | None:
+    """What replaces "— all animals" (pass 6), or None to keep the words. A
+    round with a programme the kids' rounds do not give (young_stock_gap: HS
+    in the ET + HS round) names the course vaccines that gate it, since young
+    kids get only those in the kids' rounds; any other gated round keeps the
+    general wording. A round whose every programme is outside the kids'
+    course (CCPP, HS, deworming, each gated at its own first-dose age since
+    health-07) names none: no kids' round gives them, so it keeps its words."""
     if not cohort.young_stock_gap:
         return LISTED_ANIMALS_ONLY
     gating = [
@@ -992,6 +999,8 @@ def _listed_animals_qualifier(cohort: RoundCohort) -> str:
         for name in cohort.components
         if name not in cohort.young_stock_gap
     ]
+    if not gating:
+        return None
     vaccines = gating[0] if len(gating) == 1 else f"{', '.join(gating[:-1])} and {gating[-1]}"
     return LISTED_ANIMALS_GATED_BY.format(vaccines=vaccines)
 
@@ -1013,7 +1022,10 @@ def _repaired_title(task: Task, cohort: RoundCohort) -> str | None:
     if task.title_key is not None:
         title = _keyed_title(task)
     elif LEGACY_ALL_ANIMALS in task.title and cohort.min_age_months:
-        title = task.title.replace(LEGACY_ALL_ANIMALS, _listed_animals_qualifier(cohort))
+        qualifier = _listed_animals_qualifier(cohort)
+        if qualifier is None:
+            return None
+        title = task.title.replace(LEGACY_ALL_ANIMALS, qualifier)
         if len(title) > MAX_TASK_TITLE_LENGTH:
             title = task.title.replace(LEGACY_ALL_ANIMALS, _LISTED_ANIMALS_SHORT)
     else:
@@ -1492,7 +1504,7 @@ def main(argv: list[str] | None = None) -> int:
             "purchase-batch arrivals, which were left listed; the other changes on their "
             "lines were recorded (--apply) or would be (dry-run). The arrivals are still in "
             "quarantine, and the quarantine protocol never gives CCPP or HS and gives only a "
-            "priming dose of FMD, ET and Goat Pox.",
+            "priming dose of FMD and ET.",
             file=sys.stderr,
         )
         keep_listed = totals.rounds_manual_keep_listed
@@ -1503,7 +1515,7 @@ def main(argv: list[str] | None = None) -> int:
         booster_only = totals.rounds_manual - keep_listed
         if booster_only > 0:
             print(
-                f"{booster_only} of them ask only for FMD, ET or Goat Pox. {BOOSTER_ONLY_ADVICE}",
+                f"{booster_only} of them ask only for FMD or ET. {BOOSTER_ONLY_ADVICE}",
                 file=sys.stderr,
             )
     if totals.rounds_departed_added_by_hand:

@@ -65,6 +65,12 @@ function youngStockNote(round: HealthRoundOut, t: TFn, language: Language): { ki
   if (gap.length > 0 && age != null) {
     const label = (items: string[]) => items.map((item) => programmeLabel(item, language)).join(", ");
     const course = round.required_components.filter((item) => !gap.includes(item));
+    if (course.length === 0) {
+      // health-07: a round with no course programme gated by its own age
+      // (deworming from 2 months): the kids it leaves out are too young for it.
+      return { kind: "gap", text: t(count === 1 ? "health.round.youngStockNoteTooYoungOne" : "health.round.youngStockNoteTooYoung",
+        { count, age }) };
+    }
     return { kind: "gap", text: t(count === 1 ? "health.round.youngStockNoteGapOne" : "health.round.youngStockNoteGap",
       { count, age, course: label(course), gap: label(gap) }) };
   }
@@ -93,14 +99,21 @@ export function alsoAskedByText(ask: RoundAskOut, t: TFn, language: Language): s
 /** health-fu-03: a pregnant doe's mark on a dosing list (the batch duty
  *  review, this panel and a herd round's pen review): no albendazole below
  *  gestation day 45, ask the vet before a live vaccine, or one ET dose with
- *  her pending pre-kidding ET + TT. An unknown kind (a newer server) renders
- *  nothing rather than a wrong instruction. */
+ *  her pending pre-kidding ET + TT. health-07: the no-albendazole mark names
+ *  fenbendazole with the farm's second dewormer, and also marks a female
+ *  in the breeding pen with no pregnancy recorded (no gestation day: she may
+ *  be in kid). An unknown kind (a newer server) renders nothing rather than
+ *  a wrong instruction. */
 export function pregnancyNoteText(note: PregnancyNoteOut, t: TFn, language: Language): string | null {
   switch (note.kind) {
     case "NO_BENZIMIDAZOLE":
-      return t("health.review.pregnantNoBenzimidazole", { day: note.gestation_day });
+      return note.gestation_day == null
+        ? t("health.review.breedingNoAlbendazole")
+        : t("health.review.pregnantNoBenzimidazole", { day: note.gestation_day });
     case "LIVE_VACCINE":
-      return t("health.review.pregnantLiveVaccine", { day: note.gestation_day });
+      return note.gestation_day == null
+        ? null
+        : t("health.review.pregnantLiveVaccine", { day: note.gestation_day });
     case "PRE_KIDDING_ET":
       return note.due_date
         ? t("health.review.preKiddingEtOverlap", { date: formatDate(note.due_date, language) })

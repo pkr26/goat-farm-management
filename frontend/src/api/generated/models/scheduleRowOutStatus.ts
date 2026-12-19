@@ -13,4 +13,5 @@ export const ScheduleRowOutStatus = {
   OVERDUE: 'OVERDUE',
   UPCOMING: 'UPCOMING',
   UNKNOWN: 'UNKNOWN',
+  NOT_APPLICABLE: 'NOT_APPLICABLE',
 } as const;

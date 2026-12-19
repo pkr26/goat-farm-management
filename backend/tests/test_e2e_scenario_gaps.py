@@ -533,11 +533,30 @@ async def test_next_due_date_marks_schedule_upcoming_then_overdue(
         schedule_template_name="Deworming",
         next_due_authority="Farm veterinarian record",
     )
+    # health-07: deworming is TRIGGERED (register H07-TIERS), never OVERDUE:
+    # once its date has passed the row reads UPCOMING. A CORE programme's
+    # past vet date (FMD) flips its row to OVERDUE.
+    fmd = await health_event(
+        client,
+        headers,
+        scope="animal",
+        animal_id=overdue_doe["id"],
+        type="VACCINE",
+        product_name="FMD vaccine",
+        disease_target="FMD",
+        date=(today() - timedelta(days=100)).isoformat(),
+        next_due_date=(today() - timedelta(days=5)).isoformat(),
+        schedule_template_name="FMD",
+        next_due_authority="Farm veterinarian record",
+    )
+    assert fmd.status_code == 201, fmd.text
     schedule2 = (
         await client.get(f"/api/health/schedule/{overdue_doe['id']}", headers=headers)
     ).json()
     row2 = next(r for r in schedule2["rows"] if r["template_name"] == "Deworming")
-    assert row2["status"] == "OVERDUE", row2
+    assert (row2["status"], row2["programme_tier"]) == ("UPCOMING", "TRIGGERED"), row2
+    fmd_row = next(r for r in schedule2["rows"] if r["template_name"] == "FMD")
+    assert (fmd_row["status"], fmd_row["programme_tier"]) == ("OVERDUE", "CORE"), fmd_row
 
 
 async def test_cull_with_price_books_income_row(client: httpx.AsyncClient) -> None:

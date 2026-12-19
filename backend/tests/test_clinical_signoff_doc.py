@@ -118,7 +118,7 @@ from app.models.feed_rules import (
 from app.models.helpers import _QUARANTINE_PROTOCOL, quarantine_schedule
 from app.models.species import GOAT_PROFILE
 from app.schemas.health import GIVEN_BEFORE_PURCHASE_DATE_DETAIL
-from app.seed import FEED_RECIPES, VACCINE_TEMPLATES
+from app.seed import FEED_RECIPES, VACCINE_TEMPLATE_METADATA, VACCINE_TEMPLATES
 from app.services.cadence import (
     _CALENDAR_ROUNDS,
     _PPR_TITLE_KEY,
@@ -339,9 +339,25 @@ async def test_stated_template_values_equal_the_seeded_templates() -> None:
                 )
             ).all()
         }
-    for name, (age_cell, weeks_cell, days_cell, repeat_cell, window_cell) in stated.items():
+        tiers = {
+            row.name: row.programme_tier
+            for row in (
+                await db.execute(select(VaccineTemplate.name, VaccineTemplate.programme_tier))
+            ).all()
+        }
+    # health-07: the table states every seeded programme, with its tier.
+    assert stated.keys() == seeded.keys(), stated.keys() ^ seeded.keys()
+    for name, (
+        tier_cell,
+        age_cell,
+        weeks_cell,
+        days_cell,
+        repeat_cell,
+        window_cell,
+    ) in stated.items():
         age, weeks, repeat = seeded[name]
         assert stored[name] == (age, weeks, repeat), f"{name}: the database differs from seed.py"
+        assert tier_cell == tiers[name] == VACCINE_TEMPLATE_METADATA[name].programme_tier, name
         assert optional_number(age_cell) == age, f"{name} first-dose age"
         assert optional_number(weeks_cell) == weeks, f"{name} booster weeks"
         booster_days = _booster_interval(float(weeks)).days if weeks else None
@@ -530,7 +546,7 @@ async def test_the_first_sweep_after_a_deployment_issues_the_months_rounds_that_
     rounds at once, due that day, with the cohort window counted from the
     month's 1st (cadence._ensure_young_stock_rounds); on a farm with no PPR
     round yet it issues the annual PPR round too. A release landing on
-    15 December 2026 therefore puts December's Goat Pox booster round, and
+    15 December 2026 therefore puts December's FMD booster round, and
     the PPR round, on the board on 15 December, not on the next 1st: the
     vet answers Q2, Q3, Q4 and Q6 before the release goes out. Before
     verification round 2 the page moved those deadlines to "the 1st of the
@@ -558,16 +574,22 @@ async def test_the_first_sweep_after_a_deployment_issues_the_months_rounds_that_
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     await age_farm_creation(farm_id, date(2026, 12, 1))
-    # Lone Goat Pox doses: booster dates 8 and 9 December, either side of
-    # December's window end (the 1st plus COHORT_LEAD_DAYS).
+    # Lone FMD doses: booster dates 8 and 9 December, either side of
+    # December's window end (the 1st plus COHORT_LEAD_DAYS). health-07: the
+    # example was Goat Pox's booster round until Goat Pox lost its booster
+    # (register Q3); FMD's 4-week booster round works the same way.
+    async with get_sessionmaker()() as db:
+        fmd = (
+            await db.execute(select(VaccineTemplate).where(VaccineTemplate.name == "FMD"))
+        ).scalar_one()
+    assert fmd.booster_weeks is not None
+    window_end = cohort_window(date(2026, 12, 1))[1]
+    first = window_end - _booster_interval(float(fmd.booster_weeks))
     lone = {
         on: json_int((await make_animal(client, headers, f"DEPLOY-{on:%d%b}"))["id"])
-        for on in (date(2026, 11, 13), date(2026, 11, 14))
+        for on in (first, first + timedelta(days=1))
     }
     async with get_sessionmaker()() as db:
-        goat_pox = (
-            await db.execute(select(VaccineTemplate).where(VaccineTemplate.name == "Goat Pox"))
-        ).scalar_one()
         for on, animal_id in lone.items():
             db.add(
                 HealthEvent(
@@ -575,9 +597,9 @@ async def test_the_first_sweep_after_a_deployment_issues_the_months_rounds_that_
                     animal_id=animal_id,
                     date=on,
                     type="VACCINE",
-                    disease_target=goat_pox.name,
-                    schedule_template_name=goat_pox.name,
-                    schedule_template_id=goat_pox.id,
+                    disease_target=fmd.name,
+                    schedule_template_name=fmd.name,
+                    schedule_template_id=fmd.id,
                 )
             )
         await db.commit()
@@ -586,12 +608,12 @@ async def test_the_first_sweep_after_a_deployment_issues_the_months_rounds_that_
     await run_ensure(farm_id)
 
     boosters = [
-        task for task in await herd_rounds(farm_id, BOOSTER) if components_of(task) == ["Goat Pox"]
+        task for task in await herd_rounds(farm_id, BOOSTER) if components_of(task) == ["FMD"]
     ]
     assert [(task.due_date, task.title_args["month"]) for task in boosters] == [
         (deployed, "December")
     ]
-    assert await round_target_ids(boosters[0].id) == [lone[date(2026, 11, 13)]]
+    assert await round_target_ids(boosters[0].id) == [lone[first]]
     ppr_rounds = await herd_rounds(farm_id, _PPR_TITLE_KEY)
     assert [task.due_date for task in ppr_rounds] == [deployed]
     assert await round_target_ids(ppr_rounds[0].id) == sorted(lone.values())
@@ -958,10 +980,10 @@ async def test_q6_worked_dates_are_what_the_sweep_and_the_schedule_page_do(
 HEALTH_PAGE = REPO_ROOT / "frontend" / "src" / "app" / "(app)" / "health" / "page.tsx"
 # How Q6 names the seeded programmes whose next-due threshold is the booster
 # interval less the lead.
+# health-07 (register Q3): Goat Pox has no booster interval.
 PROGRAMME_LABELS = {
     "FMD": "FMD",
     "Enterotoxaemia (ET)": "ET",
-    "Goat Pox": "Goat Pox",
     "Haemorrhagic Septicaemia (HS)": "HS",
 }
 
@@ -985,7 +1007,7 @@ def test_q6_states_the_vet_next_due_confirmation_threshold() -> None:
     (gap,) = {thresholds[name] for name in above_floor}
     booster_days = course_window_case().booster_days
     assert gap == booster_days - COHORT_LEAD_DAYS > NEXT_DUE_SHORT_GAP_FLOOR_DAYS
-    for name in ("PPR", "CCPP", "Deworming", "ET + TT pre-kidding"):
+    for name in ("PPR", "Goat Pox", "CCPP", "Deworming", "ET + TT pre-kidding"):
         assert seeded[name] is None, name
         assert thresholds[name] == NEXT_DUE_SHORT_GAP_FLOOR_DAYS, name
     twin = re.search(
@@ -1004,8 +1026,8 @@ def test_q6_states_the_vet_next_due_confirmation_threshold() -> None:
         f"fewer days after the dose than the programme's booster interval less "
         f"`COHORT_LEAD_DAYS` ({gap} days for {labels} as seeded",
         "`next_due_short_acknowledged`",
-        "A programme with no booster interval (PPR, CCPP, deworming and the pre-kidding "
-        f"ET + TT, as seeded) takes `NEXT_DUE_SHORT_GAP_FLOOR_DAYS` "
+        "A programme with no booster interval (PPR, Goat Pox, CCPP, deworming and the "
+        f"pre-kidding ET + TT, as seeded) takes `NEXT_DUE_SHORT_GAP_FLOOR_DAYS` "
         f"({NEXT_DUE_SHORT_GAP_FLOOR_DAYS}), which is also the least the threshold ever is",
         "`NEXT_DUE_SHORT_GAP_FLOOR_DAYS` in `frontend/src/app/(app)/health/page.tsx`",
         "so it follows the booster lead the vet chooses below",
@@ -1555,7 +1577,9 @@ def test_riders_q5_q9_q10_state_what_the_code_does() -> None:
         "Haemorrhagic Septicaemia (HS)"
     ]
     assert "maternal antibody" not in hs_note.lower()
-    assert "maternal antibody interference makes earlier priming unreliable" in seed
+    # health-07: HS's age is the register's 4 months (Q5), and the seed's
+    # comment says why; Q5 keeps the earlier comment's reason as history.
+    assert "Conditional (register Q5)" in seed
     q5 = decision_fields("Q5")["Current behaviour"]
     assert "the comment on the seeded HS template" in q5, q5
     assert "the seed's note" not in q5
@@ -1606,12 +1630,13 @@ def test_the_go_live_checklist_is_linked_from_q2_and_the_docs_index() -> None:
 def test_the_domain_models_core_vaccines_state_the_et_hs_rounds_age_gate() -> None:
     """hfu-18 R7. domain.md's 'HS (first dose 6 months)' read as if no kid
     under 6 months got HS, while the May ET + HS round lists kids from ET's
-    4 months (the checked gates table)."""
+    4 months (the checked gates table). health-07: HS's first dose is the
+    register's 4 months (Q5), and the round is gated by it."""
     gate = {row[1]: row[3] for row in checked_rows("gates")}["et_hs_premonsoon_round"]
     hs_age = {name: age for name, age, _weeks, _repeat, _note in VACCINE_TEMPLATES}[
         "Haemorrhagic Septicaemia (HS)"
     ]
-    assert hs_age is not None and float(gate) < hs_age
+    assert hs_age is not None and float(gate) == hs_age
     domain = squash((DOCS / "domain.md").read_text(encoding="utf-8"))
     assert (
         f"HS (first dose {hs_age:g} months) (the May ET + HS round lists kids from {gate} months; "
@@ -1755,6 +1780,8 @@ def test_q7_says_an_open_round_and_the_catch_up_both_ask_and_what_closed_means()
 Q17_FIRST_ROUND = date(2026, 12, 15)
 # The research reviewed for this app gives adult PPR every 3 years.
 Q17_THREE_YEARS = 36
+# The months _ensure_ppr_round holds itself between two PPR rounds.
+Q17_ROUND_MONTHS = 12
 
 
 async def test_q17_states_the_ppr_rounds_interval_and_what_the_template_sets(
@@ -1764,16 +1791,19 @@ async def test_q17_states_the_ppr_rounds_interval_and_what_the_template_sets(
     clinical decisions and calls the annual PPR round an app default to
     confirm before deployment, but no decision asked about it. The sweep
     puts each PPR round 12 months after the last one's due date, a figure
-    _ensure_ppr_round holds itself: the template's repeat_months (12 too)
-    sets the schedule page's next date and Q1's credit window, not the
-    round. Measured here on the sweep: no second round the day before the
-    anniversary, one on it, and still one when the template alone says 36
-    months (a template-only migration would leave the round annual)."""
+    _ensure_ppr_round holds itself: the template's repeat_months sets the
+    schedule page's next date and Q1's credit window, not the round.
+    health-07 set the template to the register's 36 months (Q17), and the
+    round is still annual: measured here on the sweep, no second round the
+    day before the anniversary, one on it (herd-vaccines-01-cadence replaces
+    the anniversary round with the 15 December round)."""
     seeded = {name: (weeks, repeat) for name, _age, weeks, repeat, _note in VACCINE_TEMPLATES}
     weeks, repeat = seeded["PPR"]
     assert weeks is None and repeat is not None
-    months = int(repeat)
+    template_months = int(repeat)
+    assert template_months == Q17_THREE_YEARS
     window = int(float(repeat) * PRECREDIT_REPEAT_FRACTION)
+    months = Q17_ROUND_MONTHS
 
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
@@ -1789,12 +1819,6 @@ async def test_q17_states_the_ppr_rounds_interval_and_what_the_template_sets(
     freeze_business_date(monkeypatch, anniversary - timedelta(days=1))
     await run_ensure(farm_id)
     assert await ppr_due_dates() == [Q17_FIRST_ROUND]
-    async with get_sessionmaker()() as db:
-        template = (
-            await db.execute(select(VaccineTemplate).where(VaccineTemplate.name == "PPR"))
-        ).scalar_one()
-        template.repeat_months = Q17_THREE_YEARS
-        await db.commit()
     freeze_business_date(monkeypatch, anniversary)
     await run_ensure(farm_id)
     assert await ppr_due_dates() == [Q17_FIRST_ROUND, anniversary]
@@ -1817,9 +1841,9 @@ async def test_q17_states_the_ppr_rounds_interval_and_what_the_template_sets(
     fields = decision_fields("Q17")
     current = fields["Current behaviour"]
     for phrase in (
-        f"The PPR template's `repeat_months` is {months} (`VACCINE_TEMPLATES` in "
+        f"The PPR template's `repeat_months` is {template_months} (`VACCINE_TEMPLATES` in "
         "`backend/app/seed.py`",
-        f"the schedule page's next PPR date, {months} months after the last dose "
+        f"the schedule page's next PPR date, {template_months} months after the last dose "
         "(`vaccination_schedule_for_animal` in `backend/app/services/health.py`)",
         f"Q1's credit window, {window} months",
         "The annual PPR round does not read the template: `_ensure_ppr_round` in "
@@ -2065,7 +2089,8 @@ def test_q18_states_the_booster_wait_after_a_round_dose_early_in_quarantine() ->
     the day-40 duty would have given the second dose after 35 days."""
     seeded = {name: weeks for name, _age, weeks, _repeat, _note in VACCINE_TEMPLATES}
     fmd_weeks, pox_weeks = seeded["FMD"], seeded["Goat Pox"]
-    assert fmd_weeks is not None and pox_weeks is not None
+    # health-07 (register Q3): Goat Pox has no booster; one dose is the course.
+    assert fmd_weeks is not None and pox_weeks is None
     batch = PurchaseBatch(id=1, farm_id=1, date=Q18_ARRIVAL)
     due = {spec["title_key"]: spec["due_date"] for spec in quarantine_schedule(batch)}
     calendar = {
@@ -2098,9 +2123,9 @@ def test_q18_states_the_booster_wait_after_a_round_dose_early_in_quarantine() ->
     earliest = release_day - dose_day
     latest = earliest + longest_wait
     assert (earliest, round(latest, -1)) == (40, 70)
-    # Goat Pox: the November round on day 5, the day-30 duty.
+    # Goat Pox: the November round on day 5 is the whole course; the day-30
+    # duty leaves the animal out.
     assert 11 in calendar["goat_pox_round"]
-    assert _booster_interval(float(pox_weeks)) == _booster_interval(float(fmd_weeks))
 
     current = decision_fields("Q18")["Current behaviour"]
     for phrase in (
@@ -2120,8 +2145,9 @@ def test_q18_states_the_booster_wait_after_a_round_dose_early_in_quarantine() ->
         f"So a round dose on day {dose_day} is boosted about {earliest} to {round(latest, -1)} "
         f"days later, where the day-{fmd_day} duty would have given the second dose "
         f"{fmd_day - dose_day} days after it",
-        f"Goat Pox works the same way with the November Goat Pox round and the day-{pox_day} "
-        f"duty, which would have given it {pox_day - dose_day} days after a day-{dose_day} dose",
+        f"Goat Pox has no booster since health-07 (Q3): a November Goat Pox round dose on day "
+        f"{dose_day} is the animal's whole course, and the day-{pox_day} duty, which would have "
+        f"given it {pox_day - dose_day} days after that dose, leaves it out",
     ):
         assert phrase in current, f"Q18 Current behaviour lacks {phrase!r}"
 

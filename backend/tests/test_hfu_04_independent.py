@@ -18,7 +18,8 @@ These cases aim at what the implementer's tests do not pin:
 - the start route's due-date fence at its boundary and in the farm's
   timezone;
 - the ET + HS gap: its count really is "kids under 4 months" (a 5-month kid
-  is on the list), and the deworming and Goat Pox rounds carry no gap.
+  is on the list), and the Goat Pox round carries no gap (since health-07 the
+  deworming round is gated at 2 months and names deworming as its gap).
 
 Business dates are frozen in 2025 where doses are recorded through the API.
 """
@@ -192,32 +193,32 @@ async def two_month_farm(
 ) -> tuple[Headers, int, dict[str, int]]:
     """A farm worked through 1 Aug and 1 Sep 2025 with August's rounds left open.
 
-    KID-MAY (3 months on 15 May) is in the last month of its catch-up on
-    1 Sep; KID-AUG (3 months on 20 Aug) is new to the September kids' round;
-    KID-APR (3 months on 10 Apr, PPR from a camp) is in August's round only;
-    KID-JAN (doeling, its 3-month course done) owes only ET.
+    KID-MAY (4 months on 15 May) is in the last month of its catch-up on
+    1 Sep; KID-AUG (4 months on 20 Aug) is new to the September kids' round;
+    KID-APR (4 months on 10 Apr, PPR from a camp) is in August's round only;
+    KID-JAN (doeling, its 4-month course done) owes only ET (2 months on
+    20 May, in the last month of its catch-up on 1 Sep). health-07 ages.
     """
     headers, farm_id = await new_farm(client)
     ids = {
         "ADULT": json_int((await make_animal(client, headers, "ADULT"))["id"]),
         "KID-MAY": json_int(
-            (await make_kid(client, headers, "KID-MAY", sex="M", born=date(2025, 2, 15)))["id"]
+            (await make_kid(client, headers, "KID-MAY", sex="M", born=date(2025, 1, 15)))["id"]
         ),
         "KID-AUG": json_int(
-            (await make_kid(client, headers, "KID-AUG", sex="M", born=date(2025, 5, 20)))["id"]
+            (await make_kid(client, headers, "KID-AUG", sex="M", born=date(2025, 4, 20)))["id"]
         ),
         "KID-APR": json_int(
-            (await make_kid(client, headers, "KID-APR", sex="M", born=date(2025, 1, 10)))["id"]
+            (await make_kid(client, headers, "KID-APR", sex="M", born=date(2024, 12, 10)))["id"]
         ),
         "KID-JAN": json_int(
-            (await make_kid(client, headers, "KID-JAN", sex="F", born=date(2025, 1, 20)))["id"]
+            (await make_kid(client, headers, "KID-JAN", sex="F", born=date(2025, 3, 20)))["id"]
         ),
     }
     await seed_dose(farm_id, ids["KID-APR"], "PPR", date(2025, 4, 20))
     for name in ("FMD", "PPR", "Goat Pox"):
-        await seed_dose(farm_id, ids["KID-JAN"], name, date(2025, 4, 25))
-    for name in ("FMD", "Goat Pox"):
-        await seed_dose(farm_id, ids["KID-JAN"], name, date(2025, 5, 20))
+        await seed_dose(farm_id, ids["KID-JAN"], name, date(2025, 7, 15))
+    await seed_dose(farm_id, ids["KID-JAN"], "FMD", date(2025, 7, 30))
     freeze_all(monkeypatch, AUGUST_1)
     await run_ensure(farm_id)
     freeze_all(monkeypatch, SEPTEMBER_1)
@@ -608,13 +609,15 @@ async def test_start_is_fenced_by_the_farms_business_date_and_not_one_day_early(
         assert again.json()["total_targets"] == 1
 
 
-async def test_the_et_hs_gap_counts_only_kids_below_ets_first_dose_age(
+async def test_the_et_hs_gap_counts_only_kids_below_the_rounds_gate_age(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """On 1 May the ET + HS round lists a 4.7-month kid (it gets ET and HS
-    here) and leaves out the 1.7-month kid: the note's "{count} kids under
-    {age} months" is exact. The rounds whose every programme is in the kids'
-    course, and the deworming round, carry no gap."""
+    """On 1 May the ET + HS round (gated at HS's 4 months since health-07)
+    lists a 4.7-month kid (it gets ET and HS here) and leaves out the
+    1.7-month kid: the note's "{count} kids under {age} months" is exact.
+    The rounds whose every programme is in the kids' course carry no gap;
+    the deworming round, gated at deworming's 2 months since health-07,
+    names deworming (no kids' round gives it)."""
     headers, farm_id = await new_farm(client)
     adult = json_int((await make_animal(client, headers, "ADULT"))["id"])
     young = json_int(
@@ -643,8 +646,8 @@ async def test_the_et_hs_gap_counts_only_kids_below_ets_first_dose_age(
         category="DEWORMING",
     )
     deworming_body = await panel(client, headers, deworming)
-    assert deworming_body["young_stock_gap_components"] == []
-    assert deworming_body["young_stock_min_age_months"] is None
+    assert deworming_body["young_stock_gap_components"] == ["Deworming"]
+    assert deworming_body["young_stock_min_age_months"] == 2
 
     freeze_all(monkeypatch, date(2025, 11, 1))
     await run_ensure(farm_id)
@@ -668,7 +671,7 @@ async def test_doses_given_from_the_kids_rounds_list_settle_both_herd_rounds(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """KID-MAY is asked PPR by the herd PPR round and FMD by the herd FMD
-    round while the 3-month kids' round asks it all three. PPR and FMD given
+    round while the 4-month kids' round asks it all three. PPR and FMD given
     from the kids' round's pen review are the herd rounds' doses too: their
     rows stop naming the kids' round, their pen reviews no longer list the
     kid, and the kids' round names nobody for the vaccines already given."""

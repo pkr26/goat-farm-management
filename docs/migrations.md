@@ -218,6 +218,25 @@ Bakrid, for up to about two months): if he is meant for a Qurbani buyer, keep hi
 really pay a festival premium for 10-11-month males, lower the festival minimum age in the
 scenario.
 
+
+## Programme tiers and the register's template values (`a7c9e1b3d5f8`)
+
+health-07. `vaccine_templates` gains `programme_tier` (CORE, CONDITIONAL, TRIGGERED, ADVISORY),
+`max_age_months`, `event_type` (VACCINE, DEWORMING, TREATMENT), `precredit_rule` and
+`juvenile_revaccination`, each set for the seeded programmes by name. The seeded schedule values
+and timing notes are rewritten only on rows that still hold the earlier seeded values (FMD 3/3.5/6
+to 4/4/6, PPR 3/-/12 to 4/-/36, Goat Pox 3/3.5/12 to 4/-/36, ET 4/3.5/12 to 2/4/12, HS
+6/3.5/12 to 4/4/12, Deworming -/-/6 to 2/-/-); an owner's own values are left alone.
+`ck_health_events_schedule_template_type` widens to TREATMENT so a treatment can cite the
+anti-coccidial drench. The swap runs inside the release's transaction (ops-01: a schema change
+and its runtime grants commit or roll back together, so no autocommit block) and holds ACCESS
+EXCLUSIVE on `health_events` for its validation scan: about 80 ms per million health records,
+measured on PostgreSQL 14.
+
+Rolling back below this revision restores the earlier values on rows still at the new ones, drops
+the five columns and unlinks every TREATMENT record that cites a programme (its
+`schedule_template_name` keeps the name; the count is logged), so the previous release's
+narrower constraint holds again.
 ## Historical finance preflight
 
 The first shipped form of revision `c8f1d3a5e709` (same id, since corrected in-repo)

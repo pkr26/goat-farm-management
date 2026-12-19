@@ -367,6 +367,7 @@ export * from './scenarioOut';
 export * from './scenarioUpdateIn';
 export * from './scheduleOut';
 export * from './scheduleRowOut';
+export * from './scheduleRowOutProgrammeTier';
 export * from './scheduleRowOutStatus';
 export * from './scheduleTemplateListOut';
 export * from './scheduleTemplateOut';

@@ -48,7 +48,8 @@ async def test_legacy_schedule_respects_the_literal_five_hundred_fact_window(
     ppr = row_by_name(response, "PPR")
     assert ppr["last_done"] == (observed.isoformat() if match_rank == 500 else None)
     if match_rank == 500:
-        assert ppr["status"] == "OVERDUE"
+        # PPR repeats every 36 months since health-07: a 500-day-old dose is current.
+        assert ppr["status"] == "DONE"
     else:
         assert ppr["status"] == "UNKNOWN"
 
@@ -83,7 +84,7 @@ async def test_schedule_uses_its_farm_calendar_on_the_first_due_anniversary(
     assert created.status_code == 201, created.text
     owner = {**auth, "X-Farm-Id": str(created.json()["id"])}
     animal_data = await make_animal(
-        client, owner, tag="FIRST-DUE-ANNIVERSARY", date_of_birth="2026-07-04"
+        client, owner, tag="FIRST-DUE-ANNIVERSARY", date_of_birth="2026-06-04"
     )
     fixed = datetime(2026, 10, 5, 6, 30, tzinfo=UTC)
 
@@ -122,7 +123,8 @@ async def test_a_recorded_primary_dose_is_not_overdue_on_its_actual_booster_day(
         tag="BOOSTER-TODAY",
         date_of_birth=(today() - timedelta(days=400)).isoformat(),
     )
-    administered = today() - timedelta(days=25)
+    # FMD's booster is 4 weeks (28 days) since health-07.
+    administered = today() - timedelta(days=28)
     await record_event(
         client,
         owner,

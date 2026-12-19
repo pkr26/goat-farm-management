@@ -27,7 +27,14 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from ..db import Base
 from ..utils import today, utcnow
-from .enums import AdministrationRoute, HealthEventType, sql_in_values
+from .enums import (
+    SCHEDULE_EVENT_TYPES,
+    AdministrationRoute,
+    HealthEventType,
+    PrecreditRule,
+    ProgrammeTier,
+    sql_in_values,
+)
 
 if TYPE_CHECKING:
     from .animals import Animal
@@ -80,8 +87,11 @@ class HealthEvent(Base):
             "AND btrim(next_due_authority) <> '')",
             name="ck_health_events_next_due_provenance",
         ),
+        # health-07: a TREATMENT record may cite a TREATMENT programme (the
+        # anti-coccidial drench, vaccine_templates.event_type);
+        # services/health.validated_template matches the two types.
         CheckConstraint(
-            "schedule_template_id IS NULL OR type IN ('VACCINE', 'DEWORMING')",
+            f"schedule_template_id IS NULL OR type IN ({sql_in_values(SCHEDULE_EVENT_TYPES)})",
             name="ck_health_events_schedule_template_type",
         ),
         CheckConstraint(
@@ -345,6 +355,30 @@ class VaccineTemplate(Base):
             "repeat_months::text NOT IN ('NaN', 'Infinity', '-Infinity'))",
             name="ck_vaccine_templates_repeat",
         ),
+        # health-07 (migration a7c9e1b3d5f8): the programme's tier, the age
+        # past which an unrecorded row no longer applies, the event type its
+        # doses are recorded as, its herd-round credit rule and whether a dose
+        # given young is repeated once older (register H07-TIERS, H07-VALUES,
+        # Q1, Q17).
+        CheckConstraint(
+            f"programme_tier IN ({sql_in_values(ProgrammeTier)})",
+            name="ck_vaccine_templates_programme_tier",
+        ),
+        CheckConstraint(
+            "max_age_months IS NULL OR "
+            "(max_age_months > 0 AND max_age_months <= 240 AND "
+            "max_age_months::text NOT IN ('NaN', 'Infinity', '-Infinity') AND "
+            "(first_dose_age_months IS NULL OR max_age_months > first_dose_age_months))",
+            name="ck_vaccine_templates_max_age",
+        ),
+        CheckConstraint(
+            f"event_type IN ({sql_in_values(SCHEDULE_EVENT_TYPES)})",
+            name="ck_vaccine_templates_event_type",
+        ),
+        CheckConstraint(
+            f"precredit_rule IS NULL OR precredit_rule IN ({sql_in_values(PrecreditRule)})",
+            name="ck_vaccine_templates_precredit_rule",
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -359,6 +393,27 @@ class VaccineTemplate(Base):
     booster_weeks: Mapped[float | None] = mapped_column(Numeric(8, 2, asdecimal=False))
     repeat_months: Mapped[float | None] = mapped_column(Numeric(8, 2, asdecimal=False))
     timing_note: Mapped[str | None] = mapped_column(String(255))
+    # ProgrammeTier. Only a CORE row is due by age and interval (OVERDUE on
+    # the schedule page) and only a CORE programme with a first-dose age is
+    # in the kids' course (services/young_stock.load_course).
+    programme_tier: Mapped[str] = mapped_column(
+        String(12), default=ProgrammeTier.CORE.value, server_default=text("'CORE'")
+    )
+    # Past this age a row with no dose is NOT_APPLICABLE (the anti-coccidial
+    # drench, 1-6 months). Null: no upper age (the vaccines).
+    max_age_months: Mapped[float | None] = mapped_column(Numeric(8, 2, asdecimal=False))
+    # The HealthEventType its doses are recorded as: DEWORMING for deworming,
+    # TREATMENT for the anti-coccidial drench, VACCINE for every vaccine.
+    event_type: Mapped[str] = mapped_column(
+        String(12), default=HealthEventType.VACCINE.value, server_default=text("'VACCINE'")
+    )
+    # PrecreditRule, or null for a programme no herd round asks for.
+    precredit_rule: Mapped[str | None] = mapped_column(String(10))
+    # PPR and Goat Pox: a dose given under 6 months is repeated once the
+    # animal is older (register Q1 juvenile rule, read by hfu-08).
+    juvenile_revaccination: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
 
 
 class HealthRound(Base):

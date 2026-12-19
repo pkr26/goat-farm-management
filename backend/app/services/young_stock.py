@@ -10,35 +10,40 @@ quarantine FMD/ET dose was never boosted.
 The cadence sweep now turns the course into herd-level VACCINE rounds, once
 per calendar month (the current month only, never backfilled):
 
-* a **first-dose round** per first-dose age (seeded: FMD, PPR and Goat Pox at
-  3 months; ET at 4 months). Its cohort is every round-eligible animal whose
-  effective birth date plus that age falls no later than the 1st plus
-  ``COHORT_LEAD_DAYS`` and no more than ``COHORT_CATCH_UP_DAYS`` before the
-  1st, and that still lacks a valid dose of at least one of the age's
-  programmes. Doses it already has are credited at the snapshot.
-* a **booster round** per programme with a booster interval (seeded: FMD,
-  Goat Pox and ET, 3.5 weeks). Its cohort is every round-eligible animal with
-  exactly one valid dose of the programme whose booster date falls in the
-  same window, purchased stock after its lone quarantine dose included. The
-  booster date is the date the schedule page shows as next due: the lone
-  dose's vet-set next-due date when it carries one, otherwise the dose plus
-  ``_booster_interval``. Before hfu-03 a vet-dated lone dose entered no
-  booster round, and nothing else put its booster on the board.
+* a **first-dose round** per first-dose age (health-07, register Q6: ET at 2
+  months; FMD, PPR and Goat Pox together at 4 months). Its cohort is every
+  round-eligible animal whose effective birth date plus that age falls no
+  later than the 1st plus ``COHORT_LEAD_DAYS`` and no more than
+  ``COHORT_CATCH_UP_DAYS`` before the 1st, and that still lacks a valid dose
+  of at least one of the age's programmes. Doses it already has are credited
+  at the snapshot.
+* a **booster round** per programme with a booster interval (FMD and ET, 4
+  weeks; Goat Pox, a live vaccine, has none since health-07, register Q3).
+  Its cohort is every round-eligible animal with exactly one valid dose of
+  the programme whose booster date falls in the same window, purchased stock
+  after its lone quarantine dose included. The booster date is the date the
+  schedule page shows as next due: the lone dose's vet-set next-due date
+  when it carries one, otherwise the dose plus ``_booster_interval``. Before
+  hfu-03 a vet-dated lone dose entered no booster round, and nothing else put
+  its booster on the board.
 
 A dose is *valid* for the course when it was given no earlier than
-``VALID_DOSE_EARLY_DAYS`` before the programme's first-dose age (a dose at two
-months is no primary FMD dose); an animal with no recorded birth date has no
-age to check, so any dose counts.
+``VALID_DOSE_EARLY_DAYS`` (14) before the programme's first-dose age, or
+``VALID_DOSE_EARLY_DAYS_LIVE`` (7) for a live vaccine (PPR, Goat Pox): a dose
+at two months is no primary FMD dose, and a camp's PPR dose at 3.5 months is
+repeated at the 4-month round (services/vaccine_course, register
+H07-VALUES). An animal with no recorded birth date has no age to check, so
+any dose counts. The schedule page reads the same rules
+(services/health.schedule_standing); the course's own counting of a second
+dose (any later valid dose ends the booster) and the early-course exception
+are hfu-08's to align with it.
 
-The programme list is the constant ``YOUNG_STOCK_COURSE_PROGRAMMES`` until
-health-07 adds programme tiers and age windows to the templates (the planned
-phase 2 reads the course from them). The ages themselves are the seeded
-template values and need the farm vet's sign-off (docs/domain.md). HS and
-CCPP are not course programmes, so they never age-gate a whole-herd round: a
-kid still gets HS from the ET + HS round (from 4 months, ET's gate), as
-before health-03 (services/health_rounds.py). The cadence issues no CCPP
-round since cadence-jan27 (register CAL-CCPP); a CCPP round the farm
-declares itself keeps every age.
+The course is the CORE programmes with a first-dose age (health-07,
+register H07-TIERS), in the order of ``YOUNG_STOCK_COURSE_PROGRAMMES``:
+load_course reads the templates' tiers, so a CONDITIONAL programme (HS,
+CCPP) never joins the kids' course or age-gates a herd round through it.
+The ages are the register's values (docs/clinical-signoff.md). The cadence
+issues no CCPP round since cadence-jan27 (register CAL-CCPP).
 
 This module owns the course definition and its set-based SQL; the cadence
 sweep (services/cadence.py) decides when rounds are issued and
@@ -67,6 +72,7 @@ from ..models import (
     HealthRoundCoverage,
     HealthRoundExclusion,
     HealthRoundTarget,
+    ProgrammeTier,
     Task,
     TaskCategory,
     VaccineTemplate,
@@ -79,10 +85,14 @@ from .health import (
     _booster_interval,
     server_owned_components,
 )
+from .vaccine_course import VALID_DOSE_EARLY_DAYS as VALID_DOSE_EARLY_DAYS
+from .vaccine_course import VALID_DOSE_EARLY_DAYS_LIVE as VALID_DOSE_EARLY_DAYS_LIVE
+from .vaccine_course import valid_dose_tolerance_days
 
-# The core kid course, in display order. health-07 replaces this constant
-# with the templates' programme tiers; keep every reader going through
-# load_course() so that swap stays one change.
+# The kid course's programmes, in display order (the order of a round's
+# components). Only those of them whose template is CORE and has a
+# first-dose age are in the course (load_course, health-07): every reader
+# goes through load_course().
 YOUNG_STOCK_COURSE_PROGRAMMES: tuple[str, ...] = (
     "FMD",
     "PPR",
@@ -95,9 +105,6 @@ COHORT_LEAD_DAYS = 7
 # How far back a missed due date is still caught up. Older animals without a
 # valid dose fall to the next whole-herd round, which they are old enough for.
 COHORT_CATCH_UP_DAYS = 120
-# A dose given this many days before the first-dose age still counts as the
-# primary dose (health-07's planned schedule rule uses the same tolerance).
-VALID_DOSE_EARLY_DAYS = 14
 # hfu-16: the shortest vet next-due gap the record route takes without
 # next_due_short_acknowledged, for a programme without a booster interval,
 # and the least it ever is.
@@ -109,8 +116,9 @@ def has_booster_round(
 ) -> bool:
     """A young-stock booster round asks for this programme's booster: a
     course programme with a first-dose age and a booster interval, as
-    load_course and course_steps read the templates (FMD, Goat Pox and ET as
-    seeded; HS has a booster interval but is no course programme)."""
+    load_course and course_steps read the templates (FMD and ET as seeded;
+    Goat Pox, a live vaccine, has no booster since health-07, and HS has a
+    booster interval but is no course programme)."""
     return (
         name in YOUNG_STOCK_COURSE_PROGRAMMES
         and first_dose_age_months is not None
@@ -126,8 +134,8 @@ def next_due_short_gap_days(booster_weeks: float | None) -> int:
     A lone dose's next-due date is its booster date in the booster rounds,
     whose cohort takes booster dates up to ``COHORT_LEAD_DAYS`` after the
     1st. On the computed path a booster is therefore first asked
-    ``_booster_interval`` less that lead after the dose (18 days as seeded:
-    25 less 7); a vet's date closer than that asks for the booster sooner
+    ``_booster_interval`` less that lead after the dose (21 days as seeded:
+    28 less 7, register Q6); a vet's date closer than that asks for the booster sooner
     than any computed one, and a date typed days after the dose (30 Nov for
     30 Dec) would have the dose repeated days later and the course counted
     complete. A programme without a booster interval (PPR, deworming, the
@@ -208,8 +216,10 @@ class YoungStockRound:
 async def load_course(db: AsyncSession) -> tuple[CourseProgramme, ...]:
     """The course programmes, in course order, from the seeded templates.
 
-    A programme whose template is missing or has no first-dose age is not
-    part of the course (it has nothing to schedule from a birth date).
+    A programme whose template is missing, is not CORE (health-07: a
+    CONDITIONAL, TRIGGERED or ADVISORY programme is never given by age), or
+    has no first-dose age is not part of the course (it has nothing to
+    schedule from a birth date).
     """
     rows = (
         await db.execute(
@@ -218,7 +228,11 @@ async def load_course(db: AsyncSession) -> tuple[CourseProgramme, ...]:
                 VaccineTemplate.id,
                 VaccineTemplate.first_dose_age_months,
                 VaccineTemplate.booster_weeks,
-            ).where(VaccineTemplate.name.in_(YOUNG_STOCK_COURSE_PROGRAMMES))
+            ).where(
+                VaccineTemplate.name.in_(YOUNG_STOCK_COURSE_PROGRAMMES),
+                VaccineTemplate.programme_tier == ProgrammeTier.CORE.value,
+                VaccineTemplate.event_type == HealthEventType.VACCINE.value,
+            )
         )
     ).all()
     by_name = {row.name: row for row in rows}
@@ -363,8 +377,13 @@ def _valid_dose(
     ``counted_as_dose`` (course_credited_dose_ids only): records it reads as
     doses of the programme whatever their linkage (hfu-09: a void judges a
     live same-day twin typed another way by the course's own rule).
+
+    The age window is services/vaccine_course's: from the first-dose age
+    less ``VALID_DOSE_EARLY_DAYS`` (14), or ``VALID_DOSE_EARLY_DAYS_LIVE``
+    (7) for a live vaccine (health-07).
     """
     linked = event.schedule_template_id == programme.template_id
+    tolerance = valid_dose_tolerance_days(programme.name)
     return and_(
         event.animal_id == Animal.id,
         event.farm_id == Animal.farm_id,
@@ -374,7 +393,7 @@ def _valid_dose(
         event.date <= snapshot_day,
         or_(
             _dob().is_(None),
-            event.date >= _months_after(programme.first_dose_age_months, -VALID_DOSE_EARLY_DAYS),
+            event.date >= _months_after(programme.first_dose_age_months, -tolerance),
         ),
     )
 

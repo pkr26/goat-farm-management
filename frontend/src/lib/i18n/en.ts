@@ -809,8 +809,12 @@ const en = {
   // review, a herd round's panel and pen review). {day} is her gestation day
   // on the dose day, {date} her pending pre-kidding ET + TT duty's date or
   // the date of the dose she already had.
+  // health-07 (register H07-VALUES): the farm's drug in its place, and the
+  // same mark on a female in the breeding pen with no pregnancy recorded.
   "health.review.pregnantNoBenzimidazole":
-    "Pregnant (day {day}): no albendazole. Use the closantel option, or ask the vet.",
+    "Pregnant (day {day}): no albendazole for this doe. Give fenbendazole in its place, always with the farm's second dewormer (closantel or levamisole); never fenbendazole alone.",
+  "health.review.breedingNoAlbendazole":
+    "In the breeding pen, she may be in kid: no albendazole for this doe. Give fenbendazole in its place, always with the farm's second dewormer (closantel or levamisole); never fenbendazole alone.",
   "health.review.pregnantLiveVaccine": "Pregnant (day {day}): ask the vet before this live vaccine.",
   "health.review.preKiddingEtOverlap":
     "Pregnant: her pre-kidding ET + TT is due on {date}. Give one ET dose, record it once, and ask the vet which.",
@@ -841,9 +845,9 @@ const en = {
   "health.form.costLabel": "Total cost (₹, split evenly)",
   "health.form.nextDueLabel": "Next due date",
   // hfu-16: a vaccine or deworming next-due date closer to the dose than the
-  // programme's earliest booster ask (18 days as seeded; 14 days without a
-  // booster). The booster wording is for FMD, ET and Goat Pox (a young-stock
-  // booster round), the repeat wording for every other programme.
+  // programme's earliest booster ask (21 days as seeded since health-07; 14
+  // days without a booster). The booster wording is for FMD and ET (a
+  // young-stock booster round), the repeat wording for every other programme.
   "health.form.nextDueShortWarning":
     "The vet's next-due date is only {days} days after this dose. The booster round lists the animal from a week before that date. Check the date before saving.",
   "health.form.nextDueShortWarningOne":
@@ -980,6 +984,19 @@ const en = {
   "health.schedule.statusDone": "Done",
   "health.schedule.statusUpcoming": "Upcoming",
   "health.schedule.statusOverdue": "Overdue",
+  // health-07 (register H07-TIERS): a programme this farm does not give by
+  // age for this animal (conditional, triggered or advisory with no dose, or
+  // past its upper age, the coccidiosis drench after 6 months). Never a
+  // warning: only a core vaccine is ever overdue.
+  "health.schedule.statusNotApplicable": "Not needed",
+  "health.schedule.tierConditional":
+    "Conditional: given only when the farm's conditions call for it (see the note).",
+  "health.schedule.tierTriggered":
+    "Given only when a check, a wound or a sign calls for it, never by the calendar.",
+  "health.schedule.tierAdvisory": "For information only: not given on this farm.",
+  // health-07: a dose recorded below the vaccine's valid age (the first-dose
+  // age less 14 days, 7 for a live vaccine) does not count.
+  "health.schedule.belowMinAgeDose": "A dose given too young does not count for this vaccine.",
   "health.schedule.colVaccine": "Vaccine",
   "health.schedule.colFirstDue": "First dose due",
   "health.schedule.colBoosterDue": "Booster due",
@@ -4361,6 +4378,12 @@ const en = {
   "health.round.youngStockNoteOne": "{count} animal is not on this round's list because the kids' and booster rounds vaccinate it: a kid too young for this round, or an animal due this vaccine in a kids' or booster round this month or next. Do not vaccinate it in this round, even if it shares a pen with listed animals; vaccinate it when its own round lists it.",
   "health.round.youngStockNoteGap": "{count} kids under {age} months are not on this list. The kids' rounds give them {course}; {gap} waits for next year's round unless the vet adds it. Do not vaccinate them in this round.",
   "health.round.youngStockNoteGapOne": "{count} kid under {age} months is not on this list. The kids' rounds give it {course}; {gap} waits for next year's round unless the vet adds it. Do not vaccinate it in this round.",
+  // health-07: a round with no course programme, gated by its own first-dose
+  // age (the deworming round from 2 months, worked as a check).
+  "health.round.youngStockNoteTooYoung":
+    "{count} kids under {age} months are not on this list: they are too young for this round. Do not dose them from this round, even if they share a pen with listed animals.",
+  "health.round.youngStockNoteTooYoungOne":
+    "{count} kid under {age} months is not on this list: it is too young for this round. Do not dose it from this round, even if it shares a pen with listed animals.",
   "health.round.nothingToStart": "No animal can join this round yet: animals in purchase-batch quarantine follow their batch's schedule, and young kids follow the kids' vaccination rounds.",
   "health.round.bucket": "Bucket: {bucket}",
   "health.round.coveredEarlier": "Covered by an earlier dose: {components}",

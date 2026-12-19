@@ -81,7 +81,7 @@ KEEP_LISTED = (
     "Leave them listed and dose them through the round after release."
 )
 BOOSTER_ONLY_SAFE = (
-    "From a round that asks them only for FMD, ET or Goat Pox, excluding the arrivals is "
+    "From a round that asks them only for FMD or ET, excluding the arrivals is "
     "safe: their protocol gives the priming dose and the young-stock booster rounds ask for "
     "the booster after release."
 )
@@ -640,8 +640,10 @@ async def test_an_unkeyed_legacy_round_is_retitled_and_cadence_still_finds_it(
         "close via a bucket/batch vaccine health event"
     )
     fmd = await _legacy_round(farm_id, old, [doe], due=occurrence)
-    # An ungated (CCPP) unkeyed round keeps its words: the kids' rounds never
-    # give CCPP, so "young kids get it in the kids' rounds" would be false.
+    # A CCPP unkeyed round keeps its words: the kids' rounds never give CCPP,
+    # so "young kids get it in the kids' rounds" would be false (since
+    # health-07 its round is gated at CCPP's own 3 months, which names no
+    # kids' round either).
     ccpp_title = f"CCPP round ({occurrence.year}) — all animals"
     ccpp = await _legacy_round(farm_id, ccpp_title, [doe], due=occurrence)
 

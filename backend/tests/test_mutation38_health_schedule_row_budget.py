@@ -89,7 +89,8 @@ async def test_four_actual_linked_doses_preserve_anchors_with_at_most_three_prob
         fmd = [row for row in rows if row["template"].name == "FMD"]
         assert len(fmd) == 1
         assert fmd[0]["last_done"] == dates[-1]
-        assert fmd[0]["booster_due"] == dates[0] + timedelta(days=25)
+        # FMD's 4-week booster (28 days since health-07) from the primary dose.
+        assert fmd[0]["booster_due"] == dates[0] + timedelta(days=28)
         assert consumed_probe_rows and all(count >= 0 for count in consumed_probe_rows)
         # Only this one programme has any recorded facts, so the documented
         # newest-two plus primary-one work bound is at most three actual

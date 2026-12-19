@@ -755,6 +755,19 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "health.form.componentsHint",
   "health.validation.componentsBoth",
   "health.log.targetAsEntered",
+  // health-07: the schedule page's 'not needed' status, the tier line of a
+  // conditional, triggered or advisory programme and the note under a dose
+  // given too young; and the no-albendazole mark on a female in the breeding
+  // pen (the pregnant doe's mark, rewritten, is in the health-fu-03 block).
+  // The herd-round panel's too-young note (health.round.youngStockNoteTooYoung)
+  // is in the herd-rounds section. Before te-fu-03's block, whose place at
+  // the end of this list its own test pins.
+  "health.schedule.statusNotApplicable",
+  "health.schedule.tierConditional",
+  "health.schedule.tierTriggered",
+  "health.schedule.tierAdvisory",
+  "health.schedule.belowMinAgeDose",
+  "health.review.breedingNoAlbendazole",
   // te-fu-03: the SMS alert class for the kidding watch (a fourth name for
   // it), the range line under every paged list, the purchase review's finance
   // line, and the duty board's verify tab and button, whose word the cleaning
@@ -1138,6 +1151,13 @@ const NEW_SECURITY_11 =
   "signal or while the server restarts, keeps the person signed in and offers Retry, instead " +
   "of signing them out); no native speaker has read it.";
 
+const NEW_HEALTH_07 =
+  "New in health-07 (programme tiers: only a core vaccine is ever overdue on an animal's " +
+  "schedule page; a dose given too young does not count); no native speaker has read it.";
+const CHANGED_HEALTH_07 =
+  "Rewritten in health-07 (the owner's research register: fenbendazole with the farm's second " +
+  "dewormer in place of albendazole); no native speaker has read it.";
+
 const FEED_REORDER_FU_01 =
   "Shown under a Buy feed duty the app closed by itself, on the Farm Manager's Completed " +
   "tab. No native speaker has read it.";
@@ -1229,13 +1249,25 @@ const BARE_ACRONYMS =
 export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
   {
     key: "health.review.pregnantNoBenzimidazole",
-    watch: "క్లోసాంటెల్ వాడండి",
+    watch: "ఒక్కటే ఎప్పుడూ ఇవ్వవద్దు",
     note:
-      `${NEW_HEALTH_FU_03} The mark beside a doe below gestation day 45 on the day-4 deworming ` +
-      "and on herd deworming rounds. The crew must take from it 'give her the duty's " +
-      "closantel option (with the ivermectin), never the albendazole, or ask the vet': " +
-      "'క్లోసాంటెల్ వాడండి' must not read as 'closantel only, skip the ivermectin'. " +
-      "{day} is her gestation day ('{day}వ రోజు').",
+      `${CHANGED_HEALTH_07} The mark beside a doe below gestation day 45 on the day-4 deworming ` +
+      "and on herd deworming rounds, now in the register's words: no albendazole; " +
+      "fenbendazole in its place, always together with the farm's second dewormer " +
+      "(closantel or levamisole), never fenbendazole alone. 'దానితో పాటు' must read as 'given " +
+      "as well, each by its own dose', never 'mixed in one drench' (the drugs are never mixed), " +
+      "and 'ఒక్కటే' as 'on its own'. The drug names are transliterated: check the crew says " +
+      "ఫెన్‌బెండజోల్ and లెవామిసోల్, or the brand names they buy. {day} is her gestation day " +
+      "('{day}వ రోజు').",
+  },
+  {
+    key: "health.review.breedingNoAlbendazole",
+    watch: "చూడి అయి ఉండొచ్చు",
+    note:
+      `${NEW_HEALTH_07} The same mark beside a female of 6 months or more in the breeding pen ` +
+      "with no pregnancy recorded: the bucks run with the does, so she may be in kid. " +
+      "'సంతానోత్పత్తి దొడ్డి' is the breeding pen's name (status.BREEDING). It must read as " +
+      "'she may be pregnant', not 'she is pregnant'.",
   },
   {
     key: "health.review.pregnantLiveVaccine",
@@ -4286,6 +4318,59 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       "names', 'leave it empty' and 'tick both vaccines'. " +
       HEALTH_06_PROGRAMMES,
   },
+  {
+    key: "health.schedule.statusNotApplicable",
+    watch: "అవసరం లేదు",
+    note:
+      `${NEW_HEALTH_07} The status chip on an animal's schedule page for a programme the farm ` +
+      "does not give by age: a conditional one (HS, CCPP, anthrax), a triggered one (tetanus, " +
+      "deworming, the coccidiosis drench) or an advisory one (black quarter, Johne's), and the " +
+      "drench after 6 months. It sits beside 'పూర్తైంది' (done), 'రాబోయేది' (upcoming) and " +
+      "'ఆలస్యం' (overdue). It must read as 'not needed for this goat now', never as 'never " +
+      "needed': the line under the name says when it is given.",
+  },
+  {
+    key: "health.schedule.tierConditional",
+    watch: "షరతుతో",
+    note:
+      `${NEW_HEALTH_07} Under HS, CCPP and anthrax. 'ఫారం పరిస్థితులు' (the farm's ` +
+      "conditions) points to the English note above it (cattle contact, the AHD's village " +
+      "list, a lab result); check 'షరతుతో' reads naturally to the crew.",
+  },
+  {
+    key: "health.schedule.tierTriggered",
+    watch: "కోరినప్పుడే",
+    note:
+      `${NEW_HEALTH_07} Under tetanus, deworming and the coccidiosis drench: given after an ` +
+      "eyelid or dung check, a wound or a sign, never because a date came round. It must not " +
+      "read as 'never give it'.",
+  },
+  {
+    key: "health.schedule.tierAdvisory",
+    note: `${NEW_HEALTH_07} Under black quarter and Johne's disease.`,
+  },
+  {
+    key: "health.schedule.belowMinAgeDose",
+    watch: "లెక్కలోకి రాదు",
+    note:
+      `${NEW_HEALTH_07} Under a vaccine whose recorded dose was given before the kid was old ` +
+      "enough (more than 14 days before the first-dose age, 7 for PPR and goat pox): the dose " +
+      "does not count and the first dose is still asked for. It must not read as 'the record " +
+      "is wrong, delete it'.",
+  },
+  {
+    key: "health.round.youngStockNoteTooYoung",
+    watch: "ఇంకా చిన్నవి",
+    note:
+      `${NEW_HEALTH_07} The herd-round panel's note on a round with no kids' vaccine, gated ` +
+      "by its own age: the June deworming round lists goats from 2 months. {age} is that age. " +
+      "It follows 'health.round.youngStockNoteGap''s wording ('{age} నెలల లోపు ఉన్న').",
+  },
+  {
+    key: "health.round.youngStockNoteTooYoungOne",
+    watch: "ఇంకా చిన్నది",
+    note: `${NEW_HEALTH_07} The one-kid form of the note above.`,
+  },
 ];
 
 /** One row of the packet. */
@@ -4428,8 +4513,10 @@ function examples(): string[] {
         male_bucket: penLabel("MALE_KIDS"),
       }),
     }),
+    // health-07 (register H07-VALUES): the kids' first FMD, PPR and Goat Pox
+    // doses are one round at 4 months.
     rendered("taskGen.young_stock_first_dose_round", {
-      age_months: 3,
+      age_months: 4,
       month: TE["taskGen.month.12"] ?? EN["taskGen.month.12"],
       year: 2026,
       components: [

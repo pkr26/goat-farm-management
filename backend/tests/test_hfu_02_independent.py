@@ -447,7 +447,8 @@ async def test_spec_scenario_through_the_sweep_catches_up_ccpp_once_and_joins_op
     assert catch_up.title_args["batch_id"] == batch_id
     assert catch_up.title_args["components"] == ["CCPP"]
     assert catch_up.title_args["source_task_ids"] == [ccpp.id]
-    assert catch_up.title_args["min_age_months"] is None
+    # health-07: CCPP's own first-dose age (its placeholder 3 months).
+    assert catch_up.title_args["min_age_months"] == 3
     assert await round_components(catch_up.id) == ["CCPP"]
     assert set(await targets(catch_up.id)) == set(arrivals)
     assert set(await targets(ccpp.id)) == set(adults)

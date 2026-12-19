@@ -1378,9 +1378,10 @@ async def test_first_purchase_batch_defers_herd_rounds_until_animals_leave_quara
     programme the protocol completes (PPR) is credited from those very doses,
     so nobody is asked for a second live PPR dose (cadence-jan27: January has
     no CCPP or deworming round any more, so the 5 January sweep issues
-    neither). FMD, ET and
-    Goat Pox carry a 3.5-week booster interval: the protocol's lone dose is
-    credited only until its booster date. Every round here is declared after
+    neither). FMD and ET carry a 4-week booster interval (28 days since
+    health-07; live Goat Pox has none, so its protocol dose is the whole
+    course and its round closes): the protocol's lone dose is credited only
+    until its booster date. Every round here is declared after
     that date, so it gives the released animals the booster that their
     per-animal schedule already marks OVERDUE (reviewer round 1); a round
     declared before it would credit the dose (verification round 2)."""
@@ -1405,7 +1406,7 @@ async def test_first_purchase_batch_defers_herd_rounds_until_animals_leave_quara
         "ppr_vaccination_round",
         "goat_pox_round",
         # health-03: the day-20 ET+TT dose (29 Nov) is a lone priming dose
-        # whose booster fell due on 24 Dec; the young-stock course's ET
+        # whose booster fell due on 27 Dec; the young-stock course's ET
         # booster round asks the released animals for it.
         "young_stock_booster_round",
     }
@@ -1419,23 +1420,24 @@ async def test_first_purchase_batch_defers_herd_rounds_until_animals_leave_quara
     assert {row.health_event_id for row in await round_coverage(ppr.id)} == set(
         protocol["quarantine_ppr_vaccine"]
     )
-    # The day-30 Goat Pox dose (9 Dec) is a lone priming dose whose booster
-    # fell due on 3 Jan, before this 5 Jan snapshot: the late November round
-    # is the released animals' (overdue) booster.
+    # The day-30 Goat Pox dose (9 Dec) is the whole course since health-07
+    # (live Goat Pox has no booster): the late November round credits it
+    # and closes from that evidence.
     goat_pox_dose = await round_event_dates(protocol["quarantine_goat_pox_vaccine"])
     assert goat_pox_dose == {date(2025, 12, 9)}
-    assert date(2025, 12, 9) + timedelta(days=25) < date(2026, 1, 5)
     goat_pox = rounds["goat_pox_round"]
     assert (goat_pox.title, goat_pox.due_date, goat_pox.status) == (
         "Goat Pox round (2025)",
         date(2025, 11, 30),
-        "PENDING",
+        "DONE",
     )
-    assert await round_coverage(goat_pox.id) == []
-    assert await round_counts_for(goat_pox.id) == (3, 0, 0, 3)
+    assert {row.health_event_id for row in await round_coverage(goat_pox.id)} == set(
+        protocol["quarantine_goat_pox_vaccine"]
+    )
+    assert await round_counts_for(goat_pox.id) == (3, 0, 3, 0)
 
     # The released animals' lone day-40 FMD (19 Dec) only primes FMD, and
-    # its booster fell due on 13 Jan: the March round gives them that overdue
+    # its booster fell due on 16 Jan: the March round gives them that overdue
     # booster instead of closing on the priming dose.
     freeze_business_date(monkeypatch, date(2026, 3, 2))
     await run_ensure(farm_id)
@@ -1495,12 +1497,12 @@ async def test_owner_timeline_deferred_goat_pox_round_closes_from_the_unboosted_
     dose is in the past: the first batch arrives on 24 Nov and is the farm's
     only stock, so November's Goat Pox round and the PPR round are deferred.
     On release day (7 Jan) the sweep issues both. The day-10 PPR completes
-    PPR; the day-30 live Goat Pox dose (23 Dec) has its booster on 17 Jan,
-    still ahead, so it covers the round as well. Both rounds close DONE from
-    the protocol doses, attributed to nobody, instead of asking for a second
-    live Goat Pox dose 15 days after the first (verification round 2). The
-    booster is not hidden: the schedule shows it due on 17 Jan and OVERDUE
-    after it."""
+    PPR; the day-30 live Goat Pox dose (23 Dec) is the whole course since
+    health-07 (no booster, register Q3), so it covers the round as well.
+    Both rounds close DONE from the protocol doses, attributed to nobody,
+    instead of asking for a second live Goat Pox dose 15 days after the
+    first (verification round 2). The schedule shows the dose DONE, with no
+    booster and the next dose 3 years on."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     await age_farm_creation(farm_id, date(2025, 11, 20))
@@ -1528,17 +1530,18 @@ async def test_owner_timeline_deferred_goat_pox_round_closes_from_the_unboosted_
     assert (ppr.status, ppr.completed_by_id) == ("DONE", None)
 
     arrival = (await round_target_ids(goat_pox.id))[0]
-    for schedule_day, status in ((date(2026, 1, 7), "DONE"), (date(2026, 1, 18), "OVERDUE")):
+    for schedule_day in (date(2026, 1, 7), date(2026, 1, 18)):
         monkeypatch.setattr(
             "app.services.health.today", lambda *_args, _day=schedule_day, **_kwargs: _day
         )
         schedule = await client.get(f"/api/health/schedule/{arrival}", headers=headers)
         assert schedule.status_code == 200, schedule.text
         (row,) = [row for row in schedule.json()["rows"] if row["template_name"] == "Goat Pox"]
-        assert (row["last_done"], row["booster_due"], row["status"]) == (
+        assert (row["last_done"], row["booster_due"], row["next_due"], row["status"]) == (
             "2025-12-23",
-            "2026-01-17",
-            status,
+            None,
+            "2028-12-23",
+            "DONE",
         )
 
 

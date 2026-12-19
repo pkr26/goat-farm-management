@@ -37168,7 +37168,14 @@
             "title": "Animal Tag"
           },
           "gestation_day": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Gestation Day"
           },
           "kind": {
@@ -37201,7 +37208,7 @@
           "kind"
         ],
         "title": "PregnancyNoteOut",
-        "description": "health-fu-03: a pregnant doe on a dosing list, and what to watch.\n\nkind NO_BENZIMIDAZOLE: a deworming list (the quarantine's day-4 duty, a\nherd deworming round) and the doe is below gestation day 45 on the dose\nday: no albendazole. LIVE_VACCINE: the quarantine's day-10 PPR or day-30\nGoat Pox, at any gestation day: ask the vet first. PRE_KIDDING_ET: a list\ngiving ET (the quarantine's day-20 ET + Tetanus, a herd round's ET), and\nher pre-kidding ET + TT duty is PENDING and due on due_date, within 14\ndays of the dose day (or overdue): one ET dose, recorded once. Nobody is\nleft off the list; the vet decides."
+        "description": "health-fu-03: a pregnant doe on a dosing list, and what to watch.\n\nkind NO_BENZIMIDAZOLE: a deworming list (the quarantine's day-4 duty, a\nherd deworming round) and the doe is below gestation day 45 on the dose\nday, or (health-07) a female 6 months or older in BREEDING, who runs with\nthe bucks: no albendazole; fenbendazole with the farm's second drench drug\nin its place. LIVE_VACCINE: the quarantine's day-10 PPR or day-30 Goat\nPox, at any gestation day: ask the vet first. PRE_KIDDING_ET: a list\ngiving ET (the quarantine's day-20 ET + Tetanus, a herd round's ET), and\nher pre-kidding ET + TT duty is PENDING and due on due_date, within 14\ndays of the dose day (or overdue): one ET dose, recorded once. Nobody is\nleft off the list."
       },
       "ProjectCostBreakdown": {
         "properties": {
@@ -39291,9 +39298,26 @@
               "DONE",
               "OVERDUE",
               "UPCOMING",
-              "UNKNOWN"
+              "UNKNOWN",
+              "NOT_APPLICABLE"
             ],
             "title": "Status"
+          },
+          "programme_tier": {
+            "type": "string",
+            "enum": [
+              "CORE",
+              "CONDITIONAL",
+              "TRIGGERED",
+              "ADVISORY"
+            ],
+            "title": "Programme Tier",
+            "default": "CORE"
+          },
+          "below_min_age_dose": {
+            "type": "boolean",
+            "title": "Below Min Age Dose",
+            "default": false
           }
         },
         "type": "object",

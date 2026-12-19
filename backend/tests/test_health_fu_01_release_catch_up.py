@@ -159,7 +159,8 @@ async def test_the_release_issues_the_ccpp_catch_up_although_last_years_round_li
     assert catch_up.title_args == {
         "batch_id": seasons.batch_id,
         "components": ["CCPP"],
-        "min_age_months": None,
+        # health-07: CCPP's own first-dose age (its placeholder 3 months).
+        "min_age_months": 3,
         "source_task_ids": [seasons.this_year],
         "due_date": day.isoformat(),
     }
