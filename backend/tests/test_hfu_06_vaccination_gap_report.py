@@ -203,13 +203,13 @@ async def test_next_herd_rounds_follow_the_cadence_calendar(
             await db.rollback()
         return dict(found)
 
+    # cadence-jan27: the calendar no longer gives CCPP (the January round is
+    # gone, register CAL-CCPP), so the report names no next round for it.
     assert await rounds_on(FARM_DAY) == {
         "FMD": next_round(date(2027, 3, 1), "fmd_vaccination_round"),
         "PPR": next_round(FARM_DAY, "ppr_vaccination_round", next_sweep=True),
         "Goat Pox": next_round(FARM_DAY, "goat_pox_round", next_sweep=True),
         ET: next_round(date(2027, 5, 1), "et_hs_premonsoon_round"),
-        # Not a course programme, but the calendar gives it too.
-        "CCPP": next_round(date(2027, 1, 1), "ccpp_round"),
     }
     freeze_business_date(monkeypatch, FARM_DAY)
     await run_ensure(farm_id)

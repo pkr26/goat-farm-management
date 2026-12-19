@@ -292,15 +292,20 @@ vaccination or deworming duty chooses it.
   workflow duties do not count.
 - **Cadence rounds**: the background maintenance worker materializes the farm's
   recurring husbandry calendar; task-board reads do not create duties. The calendar
-  includes vaccination rounds by season (FMD Sep/Mar, ET+HS pre-monsoon, Goat Pox Nov,
-  CCPP Jan), deworming rounds (Jun/Jan), hoof trimming and ectoparasite spraying
-  (6-monthly), shed disinfection (quarterly), the monthly weighing round, the daily
-  morning water/bunk routine, the feed-reorder reminder (below), and buck-rotation
-  reminders at 36 months. Each herd round is identified
-  by its programme, month and year, never by title text, so a per-animal duty naming a
-  doe's tag or a quarantine batch number cannot stand in for the whole herd's round, and
-  a skipped round is not issued again. Herd round history outlives the terminal-task
-  purge (see [Data retention](data-retention.md#terminal-duties-and-the-husbandry-cadence)).
+  includes vaccination rounds by season (FMD Sep/Mar, ET+HS pre-monsoon, Goat Pox Nov),
+  a deworming round (Jun), hoof trimming and ectoparasite spraying (6-monthly), shed
+  disinfection (quarterly), the monthly weighing round, the daily morning water/bunk
+  routine, the feed-reorder reminder (below), and buck-rotation reminders at 36 months.
+  The seasonal calendar has no January round: cadence-jan27 removed the CCPP round that
+  came every January and the January deworming round (Q5, Q8, CAL-CCPP and CAL-DEWORMING
+  in [Clinical sign-off](clinical-signoff.md)), since no CCPP vaccine is licensed in India
+  and no goat is drenched because a date has come. The CCPP round's key stays a herd round
+  series, so the CCPP rounds a farm already holds are kept as history. Each herd round is
+  identified by its programme, month and year, never by title text, so a per-animal duty
+  naming a doe's tag or a quarantine batch number cannot stand in for the whole herd's
+  round, and a skipped round is not issued again. Herd round history outlives the
+  terminal-task purge (see
+  [Data retention](data-retention.md#terminal-duties-and-the-husbandry-cadence)).
   Herd-level VACCINE/DEWORMING rounds declare their target animals and required
   components. Recording a health event starts a round; completion requires coverage for
   every required animal/component or an attributed exclusion. One bucket or one vaccine
@@ -435,13 +440,15 @@ vaccination or deworming duty chooses it.
   release then puts one catch-up round on the duty board, due that day
   (`quarantine_release_catch_up_round`, "Catch-up after quarantine (batch #N)"). It asks
   only for what the protocol does not give (CCPP, HS as seeded), and only the batch's
-  animals that round did not list, past that round's age gate (ET + HS: 4 months).
-  Example: the CCPP round is declared on 1 January, a batch is bought on 5 January, the
-  herd's last dose closes the round on 10 January, and the batch is released on
-  19 February: the release puts a CCPP catch-up round on the board on 19 February. If
-  an open whole-herd round (for example last year's CCPP round, still open for one
-  animal never dosed, which the release joins) also lists the batch, both duties ask,
-  and a dose recorded in either counts for both (`credit_open_rounds`); each round's row
+  animals that round did not list, past that round's age gate (ET + HS: 4 months). The
+  cadence issues no CCPP round (cadence-jan27), so a catch-up asks for HS after the May
+  ET + HS round, or for CCPP only after a CCPP round the farm declared itself.
+  Example: the ET + HS round is declared on 1 May, a batch is bought on 5 May, the herd's
+  last dose closes the round on 10 May, and the batch is released on 19 June: the
+  release puts an HS catch-up round on the board on 19 June. If an open whole-herd round
+  (for example last year's ET + HS round, still open for one animal never dosed, which
+  the release joins) also lists the batch, both duties ask, and a dose recorded in
+  either counts for both (`credit_open_rounds`); each round's row
   names the other (also asked by), so give it once. The catch-up round is issued all the
   same (health-fu-01): skipping that overdue round must not leave the batch unasked until
   the next cycle. A batch gets at most one such round, and a replayed release adds nothing.
@@ -814,8 +821,9 @@ dose at 7 months when the first came under 6 months
   largest first-dose age among the round's *course* programmes: the FMD, PPR and Goat
   Pox rounds at 3 months, the ET + HS round at 4 months (ET's age).
   HS and CCPP are not course programmes, so they add no gate: nothing else would give a
-  kid they left out its dose for a year. The CCPP and deworming rounds keep every age, as
-  before.
+  kid they left out its dose for a year. The June deworming round keeps every age, as
+  before, and so does a CCPP round the farm declares itself (the cadence issues none
+  since cadence-jan27).
 - **One ask per dose, never none.** The sweep declares the whole-herd rounds first,
   then the young-stock rounds. A round leaves an animal out only when every dose it
   would ask for is already taken care of elsewhere, and only while next month's
@@ -872,10 +880,10 @@ dose at 7 months when the first came under 6 months
 - **Known gaps.** HS and CCPP are not in the kid course. A kid younger than 4 months
   at the May round gets its first HS at the next May round (the ET + HS round panel
   says so: the kids' rounds give the kids it leaves out ET, and HS waits for next
-  year's round unless the vet adds them), and the CCPP round gives a
-  kid of any age its dose, even one too young for it to work well, as before health-03.
-  The research reviewed for this app advises HS and CCPP only on district advice; the
-  vet can add them to the course when health-07 adds programme tiers.
+  year's round unless the vet adds them). No round asks for CCPP: cadence-jan27 removed
+  the January CCPP round, which gave a kid of any age its dose, even one too young for it
+  to work well. The research reviewed for this app advises HS and CCPP only on district
+  advice; the vet can add them to the course when health-07 adds programme tiers.
 - **Volume.** On a farm that kids all year, expect 2 to 5 young-stock rounds a month.
   They are form-linked VACCINE duties: close them through the health form.
 
@@ -1021,7 +1029,8 @@ Both are skipped automatically once no kid of the litter is left in the herd.
   (first dose 6 months) (the May ET + HS round lists kids from 4 months; see
   [Clinical sign-off](clinical-signoff.md#q5-hs-and-ccpp-for-kids) Q5), Goat Pox, TT, plus
   pre-kidding ET+TT 4–6 weeks before due date.
-  Deworming every 6 months (June/January). These are the app's defaults today: the
+  Deworming: a whole-herd round each June (the Deworming template repeats every 6 months;
+  cadence-jan27 removed the January round). These are the app's defaults today: the
   decisions of 18 December 2026 replace them as their clusters ship
   ([Clinical sign-off](clinical-signoff.md)). Finance tracks a per-animal insurance
   register (renewal duties spawn 30 days ahead), a lifetime per-animal P&L, and a

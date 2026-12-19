@@ -124,6 +124,7 @@ from app.services.cadence import (
     _PPR_TITLE_KEY,
     _PPR_TITLE_TEMPLATE,
     CADENCE_HERD_ROUND_KEYS,
+    RETIRED_HERD_ROUND_KEYS,
 )
 from app.services.health import (
     QUARANTINE_CATCH_UP_ROUND_KEY,
@@ -381,16 +382,28 @@ async def test_stated_herd_round_gates_equal_round_cohort_for_task() -> None:
     # not age-gated this way). hfu-18: the check used to be
     # set(tasks) <= CADENCE_HERD_ROUND_KEYS - YOUNG_STOCK_ROUND_KEYS, true by
     # construction, so a new whole-herd series could join the cadence
-    # without a row on the page.
+    # without a row on the page. cadence-jan27: a series the cadence no
+    # longer issues (RETIRED_HERD_ROUND_KEYS: the January CCPP round) is
+    # kept for retention only and has no row, as the register says.
     whole_herd_series = (
         CADENCE_HERD_ROUND_KEYS
         - YOUNG_STOCK_ROUND_KEYS
         - {QUARANTINE_CATCH_UP_ROUND_KEY, VOID_CATCH_UP_ROUND_KEY}
+        - RETIRED_HERD_ROUND_KEYS
     )
     assert whole_herd_series <= rows.keys(), whole_herd_series - rows.keys()
     assert rows.keys() == tasks.keys(), rows.keys() ^ tasks.keys()
-    # The two gates the stale hand-off misstated must stay on the page.
-    assert {"et_hs_premonsoon_round", "ccpp_round"} <= rows.keys()
+    assert not RETIRED_HERD_ROUND_KEYS & rows.keys(), RETIRED_HERD_ROUND_KEYS & rows.keys()
+    # The gate the stale hand-off misstated must stay on the page; the CCPP
+    # round's row went with the round (cadence-jan27, register CAL-CCPP), and
+    # the page says so under the table.
+    assert "et_hs_premonsoon_round" in rows
+    after_table = squash(
+        signoff_text().split("<!-- /checked:gates -->", 1)[1].split("\n\n**", 1)[0]
+    )
+    for key in RETIRED_HERD_ROUND_KEYS:
+        assert f"`{key}`" in after_table, key
+    assert "No seasonal round comes in January." in after_table
     async with get_sessionmaker()() as db:
         for title_key, task in tasks.items():
             _round, _key, programmes, gate, leaves_to_course = rows[title_key]

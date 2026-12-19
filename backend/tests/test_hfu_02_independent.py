@@ -379,7 +379,12 @@ async def test_spec_scenario_through_the_sweep_catches_up_ccpp_once_and_joins_op
     10 Jan; the batch is released on 3 Feb. The release puts exactly one
     CCPP catch-up round on the board for the three, lists them in every round
     still open (attributed, protocol doses credited), and the sweeps that run
-    after it never add a second catch-up or a second CCPP round."""
+    after it never add a second catch-up or a second CCPP round.
+
+    cadence-jan27 re-baseline: the sweep issues no CCPP round any more
+    (register CAL-CCPP). The CCPP round here is one the farm declared on
+    1 Jan under the old key (a round from before the removal is the same
+    row), so the release's catch-up path is still run end to end."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     owner_id = await owner_user_id(farm_id)
@@ -398,7 +403,12 @@ async def test_spec_scenario_through_the_sweep_catches_up_ccpp_once_and_joins_op
         and task.animal_id is None
         and task.purchase_batch_id is None
     }
-    ccpp = rounds["ccpp_round"]
+    assert "ccpp_round" not in rounds
+    ccpp = await task_row(
+        await declare_round(
+            farm_id, title_key="ccpp_round", title=CCPP_TITLE, snapshot_day=date(2026, 1, 1)
+        )
+    )
     assert ccpp.status == "PENDING"
     assert set(await targets(ccpp.id)) == set(adults)
 

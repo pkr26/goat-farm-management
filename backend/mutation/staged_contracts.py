@@ -8579,6 +8579,12 @@ FUNCTION_ORACLES[("app/api/tasks.py", "_batch_quarantine_occupied")] = (
     "tests/test_tasks_extended.py::"
     "test_quarantine_protocol_tasks_cannot_be_skipped_into_release_deadlock",
 )
+# cadence-jan27: the January CCPP round's key stays a herd round series, so
+# retention keeps a farm's CCPP rounds as history (register CAL-CCPP).
+ASSIGNMENT_ORACLES[("app/services/cadence.py", "RETIRED_HERD_ROUND_KEYS")] = (
+    "tests/test_cadence_jan27.py::test_retention_keeps_a_ccpp_round_as_history",
+    "tests/test_cadence_jan27.py::test_the_calendar_has_no_january_round_and_keeps_the_ccpp_key",
+)
 
 
 def select_staged_contracts(file: str, tree: ast.Module, line: int) -> list[str]:

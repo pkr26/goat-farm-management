@@ -35,8 +35,10 @@ health-07 adds programme tiers and age windows to the templates (the planned
 phase 2 reads the course from them). The ages themselves are the seeded
 template values and need the farm vet's sign-off (docs/domain.md). HS and
 CCPP are not course programmes, so they never age-gate a whole-herd round: a
-kid still gets them from the ET + HS round (from 4 months, ET's gate) and the
-CCPP round, as before health-03 (services/health_rounds.py).
+kid still gets HS from the ET + HS round (from 4 months, ET's gate), as
+before health-03 (services/health_rounds.py). The cadence issues no CCPP
+round since cadence-jan27 (register CAL-CCPP); a CCPP round the farm
+declares itself keeps every age.
 
 This module owns the course definition and its set-based SQL; the cadence
 sweep (services/cadence.py) decides when rounds are issued and

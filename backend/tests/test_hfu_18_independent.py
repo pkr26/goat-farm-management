@@ -60,7 +60,7 @@ from app.models.feed_rules import (
 )
 from app.models.species import GOAT_PROFILE
 from app.seed import FEED_RECIPES
-from app.services.cadence import CADENCE_HERD_ROUND_KEYS
+from app.services.cadence import CADENCE_HERD_ROUND_KEYS, RETIRED_HERD_ROUND_KEYS
 from app.services.health import (
     QUARANTINE_CATCH_UP_ROUND_KEY,
     VOID_CATCH_UP_ROUND_KEY,
@@ -817,15 +817,20 @@ async def test_r1_q1s_schedule_dates_read_from_the_page_are_the_schedules(
 def test_r9_the_gates_table_is_exactly_the_whole_herd_series() -> None:
     """R9: the whole-herd series (the cadence's herd-round keys, less the
     young-stock and catch-up rounds) are the gates table's rows, no more and
-    no fewer, and there are some."""
+    no fewer, and there are some. cadence-jan27 re-baseline: a series the
+    cadence no longer issues (RETIRED_HERD_ROUND_KEYS: the January CCPP
+    round, kept only for retention) has no row, so the series that do run
+    are five."""
     series = (
         CADENCE_HERD_ROUND_KEYS
         - YOUNG_STOCK_ROUND_KEYS
         - {QUARANTINE_CATCH_UP_ROUND_KEY, VOID_CATCH_UP_ROUND_KEY}
+        - RETIRED_HERD_ROUND_KEYS
     )
     rows = {row[1] for row in checked_table("gates")}
-    assert len(series) >= 6, series
+    assert len(series) >= 5, series
     assert series == rows, series ^ rows
+    assert not RETIRED_HERD_ROUND_KEYS & rows
     assert QUARANTINE_CATCH_UP_ROUND_KEY in CADENCE_HERD_ROUND_KEYS
 
 

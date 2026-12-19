@@ -63,8 +63,8 @@ Farm-born kids get their own duties; they no longer wait for the next whole-herd
   share a pen with others. A kid near the end of its catch-up is on both lists, so
   skipping a kids' round never leaves it unvaccinated; give it once and record it in
   either round. A kids' round left open past last month no longer keeps a kid off the
-  herd round's pen list. The ET + HS round takes kids from 4 months, and the CCPP and
-  deworming rounds take every age, because no kids' round gives HS or CCPP.
+  herd round's pen list. The ET + HS round takes every kid from 4 months, because no
+  kids' round gives HS, and the June deworming round takes every age.
 - **A dose counts in every round.** If one animal is listed in two open rounds for the
   same vaccine (an old booster round still open when the May ET + HS round comes), give
   it once and record it in either round: the other round drops it from its pen list and

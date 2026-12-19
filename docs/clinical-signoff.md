@@ -94,7 +94,8 @@ either round counts in both. Old item 6 therefore no longer applies. The decisio
 is [Q5](#q5-hs-and-ccpp-for-kids), decided on 18 December 2026: HS and CCPP become
 conditional programmes, off by default, the January CCPP round goes, and the May round
 asks for ET only. Where HS is enabled it gets a course at 4 months with a booster 4 weeks
-later.
+later. cadence-jan27 has removed the January CCPP round and the January deworming round;
+the June deworming round still keeps every age.
 
 ## Values the code holds today
 
@@ -156,9 +157,16 @@ listed.
 | PPR annual vaccination round | `ppr_vaccination_round` | PPR | 3 | yes |
 | ET + HS pre-monsoon round (May) | `et_hs_premonsoon_round` | Enterotoxaemia (ET), Haemorrhagic Septicaemia (HS) | 4 | no |
 | Goat Pox round (November) | `goat_pox_round` | Goat Pox | 3 | yes |
-| CCPP round (January) | `ccpp_round` | CCPP | none | no |
-| Deworming round (January, June) | `deworming_round` | Deworming | none | no |
+| Deworming round (June) | `deworming_round` | Deworming | none | no |
 <!-- /checked:gates -->
+
+No seasonal round comes in January. The CCPP round that came every January and the
+January deworming round were removed by cadence-jan27
+([CAL-CCPP](#cal-ccpp-the-january-ccpp-round) and
+[CAL-DEWORMING](#cal-deworming-worm-checks-in-place-of-calendar-drenching)). The key of
+the CCPP round, `ccpp_round`, stays a herd round series (`RETIRED_HERD_ROUND_KEYS` in
+`backend/app/services/cadence.py`), so the rows a farm already holds are kept as history
+([Data retention](data-retention.md#terminal-duties-and-the-husbandry-cadence)).
 
 **Pre-kidding duties** (`record_ultrasound_result` in `backend/app/services/breeding.py`).
 Confirming a pregnancy puts both duties on the board for the doe, every pregnancy,
@@ -236,10 +244,11 @@ next ask is the next round of that programme, a full cycle later:
   September 2027 round, about 8 months after that dose (9 months for a dose given on
   2 December) instead of the 6-month repeat. The schedule page shows FMD due on
   29 June 2027 and OVERDUE from 30 June 2027.
-- CCPP: a dose after 1 July 2026 (a department camp, say) is credited by the
-  1 January 2027 round, so the next CCPP is in January 2028, up to 18 months later.
-- Deworming: a drench after 1 October 2026 (a quarantine day-4 drench, say) is credited by
-  the 1 January 2027 round, so the next herd drench is in June 2027, up to 8 months later.
+- CCPP: no round asks for it. The January CCPP round was removed by cadence-jan27 (see
+  the note under the checked gates table).
+- Deworming: June's is the only herd deworming round (cadence-jan27 removed January's). A
+  drench after 1 March 2027 (a quarantine day-4 drench, say) is credited by the 1 June 2027
+  round, so the next herd drench is in June 2028, up to 15 months later.
 
 This will be routine here: a purchase batch that completes its quarantine ET or FMD course
 (the protocol dose plus its booster) inside the window before the May or March round is
@@ -466,8 +475,9 @@ round is age-gated only by its course programmes (`round_cohort_for_task` in
 - HS's seeded 3.5-week booster never reaches the duty board: no round asks for it on its
   date. After an animal's first HS dose its schedule page shows the booster due, then
   OVERDUE, until the next May round gives a second dose.
-- The CCPP round has no age gate and lists every animal, newborns included, although
-  CCPP's seeded first-dose age is 3 months.
+- No round asks for CCPP: the January CCPP round, which had no age gate and listed every
+  animal, newborns included, was removed by cadence-jan27. A CCPP round the farm declares
+  itself still has no age gate.
 
 **Options.**
 
@@ -493,8 +503,9 @@ DAHD SVTG 3.15
 <https://cdnbbsr.s3waas.gov.in/s369dafe8b58066478aea48f3d0f384820/uploads/2025/10/20251023603218404.pdf>;
 WOAH HS card <https://www.woah.org/app/uploads/2021/09/haemorrhagic-septicemia.pdf>.
 Building clusters: cadence-jan27, health-07, herd-vaccines-01-cadence,
-herd-vaccines-02-conditional. Confidence: low (HS default-off); high (CCPP removal, age
-gates). Full record: [Clinical decisions, Q5](clinical-decisions-2026-12.md#q5).
+herd-vaccines-02-conditional; the January CCPP round's removal built by cadence-jan27.
+Confidence: low (HS default-off); high (CCPP removal, age gates). Full record: [Clinical
+decisions, Q5](clinical-decisions-2026-12.md#q5).
 
 ### Q6. Course ages and windows
 
@@ -621,13 +632,15 @@ recorded after it counts as open on the arrival day: an early ask, never a misse
 round declared and closed before they arrived gives them nothing: they wait for its next
 cycle, like any later purchase. If an open whole-herd round (for example last year's,
 still open) also lists the batch, both duties ask, and a dose recorded in either counts for
-both. Example: a batch bought on 20 December sits out the 1 January CCPP round; if that
-round is still open on 2 February the release lists the batch in it, and if it closed on
-10 January the release puts a CCPP catch-up round on the board on 2 February, 5 days after
-the day-40 FMD dose. Worked example for a batch bought
-while the round is open: the CCPP round is declared on 1 January 2027, a batch is bought on
-5 January, the herd's last dose closes the round on 10 January, and the batch is released
-on 19 February: the release puts a CCPP catch-up round on the board on 19 February.
+both. The cadence issues no CCPP round (cadence-jan27 removed the January one), so no
+release joins one or catches one up: only the 1 May ET + HS round, or a CCPP round the farm
+declares itself, leaves a released batch a catch-up. Example: a batch bought on 20 April
+sits out the 1 May ET + HS round; if that round is still open on 3 June the release lists
+the batch in it, and if it closed on 10 May the release puts an HS catch-up round on the
+board on 3 June, 5 days after the day-40 FMD dose. Worked example for a batch bought while
+the round is open: the ET + HS round is declared on 1 May 2027, a batch is bought on 5 May,
+the herd's last dose closes the round on 10 May, and the batch is released on 19 June: the
+release puts an HS catch-up round on the board on 19 June.
 
 **Options.**
 
@@ -653,13 +666,14 @@ Q7](clinical-decisions-2026-12.md#q7).
 ### Q8. Herd deworming rounds and young kids
 
 **Current behaviour.** The Deworming template has no first-dose age and is not a course
-programme, so the January and June deworming rounds (`_CALENDAR_ROUNDS` in
-`backend/app/services/cadence.py`) have no age gate and list every animal, newborns
-included. A round closes only when each listed animal is drenched or excluded with a
-reason. The round's title says "adults; kids 1–6 months every 3 months", but no 3-monthly
-kid duty exists: the only kid parasite duties are each litter's 4-week coccidiosis check
-and its weaning-day parasite check (FAMACHA and a pooled egg count, deworming only by the
-result).
+programme, so the June deworming round (`_CALENDAR_ROUNDS` in
+`backend/app/services/cadence.py`) has no age gate and lists every animal, newborns
+included. There is no January deworming round: cadence-jan27 removed it, so no goat is
+drenched in January because the date has come. A round closes only when each listed animal
+is drenched or excluded with a reason. The round's title says "adults; kids 1–6 months
+every 3 months", but no 3-monthly kid duty exists: the only kid parasite duties are each
+litter's 4-week coccidiosis check and its weaning-day parasite check (FAMACHA and a pooled
+egg count, deworming only by the result).
 
 **Options.**
 
@@ -678,9 +692,9 @@ result).
 limits) on 1 Jun, 1 Aug, 1 Oct for every pen and 1 Feb for late-pregnant, kidding, nursing
 and kid pens; from 2 months of age; AHD blanket camps declined; drench-vaccine spacing per
 H08-GAP. Sources: Agrawal 2015 <https://pmc.ncbi.nlm.nih.gov/articles/PMC4777808/>.
-Building clusters: cadence-jan27, health-07, health-08-worm-checks, tst-scores.
-Confidence: medium. Full record: [Clinical decisions,
-Q8](clinical-decisions-2026-12.md#q8).
+Building clusters: cadence-jan27, health-07, health-08-worm-checks, tst-scores; the
+January drench round's removal built by cadence-jan27. Confidence: medium. Full record:
+[Clinical decisions, Q8](clinical-decisions-2026-12.md#q8).
 
 ### Q9. FEMALE_KIDS and the urine acidifier
 
@@ -1327,8 +1341,9 @@ H06-PARTIAL](clinical-decisions-2026-12.md#h06-partial).
 
 **Current behaviour.** The code has no programme tiers. The kids' course is
 `YOUNG_STOCK_COURSE_PROGRAMMES` in `backend/app/services/young_stock.py` (FMD, PPR, Goat
-Pox and ET), the CCPP, deworming and ET + HS rounds come on every farm (the checked gates
-table), and no duty asks for tetanus after a wound, surgery or a hard kidding.
+Pox and ET), the deworming and ET + HS rounds come on every farm (the checked gates
+table; no CCPP round comes since cadence-jan27, but every animal's schedule page still
+lists CCPP), and no duty asks for tetanus after a wound, surgery or a hard kidding.
 
 **Answer.** Decided 2026-12-18: CORE: FMD, PPR, ET, Goat Pox, ET + TT pre-kidding.
 CONDITIONAL: HS, CCPP, Anthrax (AHD list or confirmed case within 5 km). TRIGGERED:
@@ -1345,8 +1360,8 @@ record: [Clinical decisions, H07-TIERS](clinical-decisions-2026-12.md#h07-tiers)
 (14) days before the programme's first-dose age, live vaccines included (`_valid_dose` in
 `backend/app/services/young_stock.py`), and any second dose ends a lone first dose's
 booster ask, however soon after it. The Deworming template has no first-dose age, so the
-deworming rounds list newborns, and it repeats every 6 months; HS's booster is 3.5 weeks;
-the Anti-coccidial drench template starts at 1 month with no upper age; and the
+June deworming round lists newborns, and it repeats every 6 months; HS's booster is 3.5
+weeks; the Anti-coccidial drench template starts at 1 month with no upper age; and the
 no-albendazole mark (`NO_BENZIMIDAZOLE_BEFORE_GESTATION_DAY` in
 `backend/app/services/health_rounds.py`, 45) goes only on a doe with an open pregnancy.
 
@@ -1453,21 +1468,27 @@ CAL-GOAT-POX](clinical-decisions-2026-12.md#cal-goat-pox).
 
 ### CAL-CCPP. The January CCPP round
 
-**Current behaviour.** The CCPP round comes every 1 January for every animal, newborns
-included (the checked gates table).
+**Current behaviour.** No CCPP round comes. cadence-jan27 removed the one that came every
+1 January for every animal, newborns included (see the note under the checked gates
+table). Its key,
+`ccpp_round`, stays a herd round series (`RETIRED_HERD_ROUND_KEYS` in
+`backend/app/services/cadence.py`), so the CCPP rounds a farm already holds are kept as
+history. The seeded CCPP template is unchanged, so each animal's schedule page still lists
+CCPP.
 
 **Answer.** Decided 2026-12-18: January CCPP round removed (no licensed vaccine in India;
 it listed newborns); key kept for history; a May round only if CCPP is ever enabled.
 Sources: WOAH CCPP card
 <https://www.woah.org/app/uploads/2021/03/contagious-caprine-pleuro.pdf>. Building
-clusters: cadence-jan27. Confidence: high. Full record: [Clinical decisions,
-CAL-CCPP](clinical-decisions-2026-12.md#cal-ccpp).
+clusters: cadence-jan27; built by cadence-jan27. Confidence: high. Full record: [Clinical
+decisions, CAL-CCPP](clinical-decisions-2026-12.md#cal-ccpp).
 
 ### CAL-DEWORMING. Worm checks in place of calendar drenching
 
-**Current behaviour.** Deworming rounds come on 1 January and 1 June for every animal,
-newborns included, and close only when each listed animal is drenched or excluded with a
-reason (Q8); the Deworming template repeats every 6 months.
+**Current behaviour.** A deworming round comes on 1 June for every animal, newborns
+included, and closes only when each listed animal is drenched or excluded with a reason
+(Q8). There is no January round: cadence-jan27 removed it. The Deworming template repeats
+every 6 months.
 
 **Answer.** Decided 2026-12-18: Worm checks 1 Feb (five pens), 1 Jun, 1 Aug, 1 Oct; pen
 limits 200/400/500 epg with refugia adults spared; DrenchCheck 14 days after a pen drench;
@@ -1476,9 +1497,9 @@ stock) or + closantel (others) at goat doses by weight, never mixed; withdrawals
 medicine table; dung composted or stored 3 months; Napier cut at 10 cm+. Sources: WormBoss
 goat decision guide
 <https://tools.wormboss.com.au/sheep-goats/tests-tools/drench-decision-guide/goats/qldcs-nswnw.php>.
-Building clusters: cadence-jan27, health-08-worm-checks, tst-scores, medicine-register.
-Confidence: medium. Full record: [Clinical decisions,
-CAL-DEWORMING](clinical-decisions-2026-12.md#cal-deworming).
+Building clusters: cadence-jan27, health-08-worm-checks, tst-scores, medicine-register;
+the January round's removal built by cadence-jan27. Confidence: medium. Full record:
+[Clinical decisions, CAL-DEWORMING](clinical-decisions-2026-12.md#cal-deworming).
 
 ### CAL-FAMACHA. FAMACHA scoring
 
@@ -1544,8 +1565,8 @@ The clinical and owner items of the health-02 and health-03 hand-off lists now l
   `KID_COCCIDIOSIS_CHECK_DAY` in `backend/app/services/kidding.py` (28 days: scours, a
   pen dung sample, a coccidiostat only as the vet plan says) and a parasite check on the
   weaning date (FAMACHA and a pooled egg count, deworming only by the result). There is no
-  kid-specific calendar coccidiostat or deworming dose; the herd deworming rounds list
-  kids too (Q8). They were decided on 18 December 2026, with fixed rules for both checks:
+  kid-specific calendar coccidiostat or deworming dose; the June herd deworming round
+  lists kids too (Q8). They were decided on 18 December 2026, with fixed rules for both checks:
   see [LITTER-CHECKS](#litter-checks-kids-litter-checks).
 - Owner, not clinical: a round whose every target is already covered closes as done with
   no one's name on it; and `backend/scripts/repair_round_quarantine_targets.py --apply`

@@ -1,8 +1,9 @@
 """Recurring husbandry cadence (services/cadence.ensure_cadence_tasks).
 
 Domain rules under test:
-- Annual PPR plus seasonal calendar rounds (FMD Sep/Mar, ET+HS May, Goat Pox Nov, CCPP Jan,
-  deworming Jun/Jan) fire once per (category, month, year) and are herd-level.
+- Annual PPR plus seasonal calendar rounds (FMD Sep/Mar, ET+HS May, Goat Pox Nov,
+  deworming Jun) fire once per (category, month, year) and are herd-level. January has
+  no round (cadence-jan27: tests/test_cadence_jan27.py).
 - Interval rounds (hoof trimming, spraying, disinfection, weighing) respect
   their lookback windows; a round due inside the window — including an
   operator-scheduled one due in the coming weeks — suppresses the next.
@@ -208,12 +209,6 @@ async def set_inventory(farm_id: int, ingredient: str, qty: float) -> None:
         ),
         (date(2026, 5, 2), "VACCINE", ET_HS_TITLE_TEMPLATE.format(year=2026)),
         (date(2026, 11, 7), "VACCINE", "Goat Pox round (2026)"),
-        (date(2027, 1, 12), "VACCINE", "CCPP round (2027)"),
-        (
-            date(2027, 1, 12),
-            "DEWORMING",
-            DEWORM_TITLE_TEMPLATE.format(month="January", year=2027),
-        ),
         (
             date(2026, 6, 15),
             "DEWORMING",
@@ -999,18 +994,13 @@ async def test_missed_seasonal_round_is_backfilled_late(
         for t in await farm_tasks(farm_id)
         if t.category in ("VACCINE", "DEWORMING")
     )
+    # cadence-jan27: no January CCPP or deworming round is backfilled.
     assert rounds == [
-        (
-            "DEWORMING",
-            DEWORM_TITLE_TEMPLATE.format(month="January", year=2026),
-            date(2026, 1, 31),
-        ),
         (
             "DEWORMING",
             DEWORM_TITLE_TEMPLATE.format(month="June", year=2026),
             date(2026, 6, 30),
         ),
-        ("VACCINE", "CCPP round (2026)", date(2026, 1, 31)),
         ("VACCINE", ET_HS_TITLE_TEMPLATE.format(year=2026), date(2026, 5, 31)),
         (
             "VACCINE",
@@ -1385,8 +1375,10 @@ async def test_first_purchase_batch_defers_herd_rounds_until_animals_leave_quara
     Goat Pox and day-40 FMD. No herd round may claim the batch while it is in
     quarantine (the old sweep put a PPR and the November Goat Pox round 'due
     today' on arrival day). After release the deferred rounds appear. A
-    programme the protocol completes (PPR, deworming) is credited from those
-    very doses, so nobody is asked for a second live PPR dose. FMD, ET and
+    programme the protocol completes (PPR) is credited from those very doses,
+    so nobody is asked for a second live PPR dose (cadence-jan27: January has
+    no CCPP or deworming round any more, so the 5 January sweep issues
+    neither). FMD, ET and
     Goat Pox carry a 3.5-week booster interval: the protocol's lone dose is
     credited only until its booster date. Every round here is declared after
     that date, so it gives the released animals the booster that their
@@ -1412,8 +1404,6 @@ async def test_first_purchase_batch_defers_herd_rounds_until_animals_leave_quara
     assert set(rounds) == {
         "ppr_vaccination_round",
         "goat_pox_round",
-        "ccpp_round",
-        "deworming_round",
         # health-03: the day-20 ET+TT dose (29 Nov) is a lone priming dose
         # whose booster fell due on 24 Dec; the young-stock course's ET
         # booster round asks the released animals for it.
@@ -1443,17 +1433,6 @@ async def test_first_purchase_batch_defers_herd_rounds_until_animals_leave_quara
     )
     assert await round_coverage(goat_pox.id) == []
     assert await round_counts_for(goat_pox.id) == (3, 0, 0, 3)
-    # Day-4 deworming (13 Nov) is inside half the 6-month deworming interval.
-    deworm = rounds["deworming_round"]
-    assert deworm.status == "DONE"
-    assert {row.health_event_id for row in await round_coverage(deworm.id)} == set(
-        protocol["quarantine_deworm"]
-    )
-    # CCPP is not part of the quarantine protocol: the released animals still need it.
-    ccpp = rounds["ccpp_round"]
-    assert ccpp.status == "PENDING"
-    assert len(await round_target_ids(ccpp.id)) == 3
-    assert await round_counts_for(ccpp.id) == (3, 0, 0, 3)
 
     # The released animals' lone day-40 FMD (19 Dec) only primes FMD, and
     # its booster fell due on 13 Jan: the March round gives them that overdue

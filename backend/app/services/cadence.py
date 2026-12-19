@@ -115,6 +115,13 @@ _MONTH_NAMES = (
 # (and, for the twice-yearly rounds, the month) for readers, but it is
 # display text only — never the dedupe key. The title key + args let clients
 # localize the duty while ``title`` stays the English fallback.
+#
+# The calendar has no January round (cadence-jan27, the owner's research
+# register of 18 December 2026). The 1 January CCPP round is gone (CAL-CCPP,
+# Q5): no CCPP vaccine is licensed in India, and the round listed every
+# animal, newborns included; its key stays a herd series for history
+# (RETIRED_HERD_ROUND_KEYS). The 1 January whole-herd drench is gone too
+# (Q8, CAL-DEWORMING): no goat is drenched because a date has come.
 _CalendarRound = tuple[int, TaskCategory, str, str]
 _CALENDAR_ROUNDS: tuple[_CalendarRound, ...] = (
     (
@@ -141,13 +148,6 @@ _CALENDAR_ROUNDS: tuple[_CalendarRound, ...] = (
         "(kids too young for ET get it in the kids' rounds)",
     ),
     (11, TaskCategory.VACCINE, "goat_pox_round", "Goat Pox round ({year})"),
-    (1, TaskCategory.VACCINE, "ccpp_round", "CCPP round ({year})"),
-    (
-        1,
-        TaskCategory.DEWORMING,
-        "deworming_round",
-        "Deworming round ({month} {year}) — adults; kids 1–6 months every 3 months",
-    ),
     (
         6,
         TaskCategory.DEWORMING,
@@ -209,9 +209,17 @@ _INTERVAL_ROUNDS: tuple[_IntervalRound, ...] = (
 # the record that its catch-up was issued, so it is kept the same way, and
 # so is the catch-up round a voided health record issues (hfu-09,
 # services/health_void.py): it is the evidence of the dose asked again.
+#
+# A series the cadence no longer issues stays registered, by name, in
+# RETIRED_HERD_ROUND_KEYS: its rows on a farm's board are still the record
+# of the rounds that ran and of the animals dosed or excluded in them.
+# ccpp_round is the January CCPP round removed by cadence-jan27 (register
+# CAL-CCPP: "key kept for history").
+RETIRED_HERD_ROUND_KEYS: frozenset[str] = frozenset({"ccpp_round"})
 CADENCE_HERD_ROUND_KEYS: frozenset[str] = frozenset(
     {title_key for _month, _category, title_key, _template in _CALENDAR_ROUNDS}
     | {_PPR_TITLE_KEY}
+    | RETIRED_HERD_ROUND_KEYS
     | YOUNG_STOCK_ROUND_KEYS
     | {QUARANTINE_CATCH_UP_ROUND_KEY, VOID_CATCH_UP_ROUND_KEY}
 )

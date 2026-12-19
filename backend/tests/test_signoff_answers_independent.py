@@ -27,11 +27,16 @@ from pathlib import Path
 import httpx
 import pytest
 
-from app.models import TaskCategory, TaskStatus
+from app.models import TaskStatus
 from app.models.helpers import _QUARANTINE_PROTOCOL
 from app.models.species import GOAT_PROFILE
 from app.seed import VACCINE_TEMPLATES
-from app.services.cadence import _CALENDAR_ROUNDS, _INTERVAL_ROUNDS
+from app.services.cadence import (
+    _CALENDAR_ROUNDS,
+    _INTERVAL_ROUNDS,
+    CADENCE_HERD_ROUND_KEYS,
+    RETIRED_HERD_ROUND_KEYS,
+)
 from app.services.dashboard import BAKRID_ADVICE_MAX_AGE_MONTHS, next_bakrid_date
 from app.services.health import (
     PRE_KIDDING_ET_TEMPLATE,
@@ -755,13 +760,18 @@ def test_further_decisions_state_the_codes_values_today() -> None:
         f"Goat Pox to every bought animal on day {protocol['quarantine_goat_pox_vaccine']}" in pox
     )
 
+    # cadence-jan27 removed the January CCPP and deworming rounds; the key
+    # ccpp_round is kept for history (RETIRED_HERD_ROUND_KEYS).
     ccpp = current_behaviour("CAL-CCPP")
-    assert calendar_months["ccpp_round"] == {1}
-    assert "The CCPP round comes every 1 January" in ccpp
+    assert "ccpp_round" not in calendar_months
+    assert "ccpp_round" in RETIRED_HERD_ROUND_KEYS <= CADENCE_HERD_ROUND_KEYS
+    assert "No CCPP round comes." in ccpp
+    assert "`ccpp_round`, stays a herd round series (`RETIRED_HERD_ROUND_KEYS`" in ccpp
 
     deworming = current_behaviour("CAL-DEWORMING")
-    assert calendar_months["deworming_round"] == {1, 6}
-    assert "Deworming rounds come on 1 January and 1 June" in deworming
+    assert calendar_months["deworming_round"] == {6}
+    assert "A deworming round comes on 1 June" in deworming
+    assert "There is no January round" in deworming
     deworming_repeat = templates["Deworming"][2]
     assert deworming_repeat is not None
     assert f"repeats every {deworming_repeat:g} months" in deworming
@@ -1068,9 +1078,11 @@ async def test_q4_interim_day_100_dose_skip_and_late_move_work_through_the_api(
 async def test_interim_skips_of_the_january_ccpp_round_work(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The interim's 1 January action skips the CCPP round with the register's
-    reason; a herd round is an ordinary generated duty, so the skip is taken
-    and recorded."""
+    """The interim's 1 January action skipped the CCPP round with the
+    register's reason. cadence-jan27 re-baseline: the round is gone (register
+    CAL-CCPP), so there is nothing to skip: on 1 January 2027 the sweep puts
+    no CCPP round on the board. (The skip path itself was the generic
+    POST /api/tasks/{id}/skip, which other suites cover.)"""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     await make_animal(client, headers, "SAI-CCPP", date_of_birth="2025-01-10")
@@ -1078,19 +1090,7 @@ async def test_interim_skips_of_the_january_ccpp_round_work(
     await age_farm_creation(farm_id, date(2025, 1, 1))
     await age_animal_introduction(farm_id, date(2025, 2, 1))
     await run_ensure(farm_id)
-    rounds = await herd_rounds(farm_id, "ccpp_round")
-    if not rounds:
-        pytest.skip("the January CCPP round is gone (cadence-jan27): the interim item is moot")
-    (ccpp,) = rounds
-    assert ccpp.category == TaskCategory.VACCINE.value
-    reason = "no licensed CCPP vaccine in India (register CAL-CCPP)"
-    skipped = await client.post(
-        f"/api/tasks/{ccpp.id}/skip", json={"reason": reason}, headers=headers
-    )
-    assert skipped.status_code == 200, skipped.text
-    assert skipped.json()["status"] == TaskStatus.SKIPPED.value
-    (after,) = await herd_rounds(farm_id, "ccpp_round")
-    assert after.skip_reason == reason
+    assert await herd_rounds(farm_id, "ccpp_round") == []
 
 
 async def test_interim_priming_record_counts_as_et_and_tt_on_the_schedule(

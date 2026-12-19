@@ -414,30 +414,35 @@ async def test_q5_q8_january_ccpp_and_deworming_rounds_list_a_four_day_old_kid(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Replacement item: "CCPP and deworming rounds keep every age, so they
-    still dose newborns". On 1 Jan 2026 a kid born on 28 Dec and a 2-month kid
-    are on both rounds' lists with the adults; neither round leaves anyone to
-    the kids' rounds."""
+    still dose newborns". cadence-jan27 re-baseline: there is no January CCPP
+    or deworming round now (register CAL-CCPP, Q5 and Q8), so the 1 Jan 2026
+    sweep issues neither; the June deworming round still keeps every age: on
+    1 Jun 2026 a kid born on 28 May and a 2-month kid are on its list with
+    the adult, and it leaves no one to the kids' rounds."""
     headers, farm_id = await _farm(client, created=date(2026, 1, 1))
     adult = await _adult(client, headers, "Q5-ADULT")
-    newborn = json_int(
-        (await make_kid(client, headers, "Q5-NEWBORN", sex="F", born=date(2025, 12, 28)))["id"]
-    )
-    two_month = json_int(
-        (await make_kid(client, headers, "Q5-2M", sex="M", born=date(2025, 11, 1)))["id"]
-    )
     await age_animal_introduction(farm_id, date(2026, 1, 1))
-
     freeze_business_date(monkeypatch, date(2026, 1, 1))
     await run_ensure(farm_id)
+    assert await herd_rounds(farm_id, "ccpp_round") == []
+    assert await herd_rounds(farm_id, "deworming_round") == []
+
+    newborn = json_int(
+        (await make_kid(client, headers, "Q5-NEWBORN", sex="F", born=date(2026, 5, 28)))["id"]
+    )
+    two_month = json_int(
+        (await make_kid(client, headers, "Q5-2M", sex="M", born=date(2026, 4, 1)))["id"]
+    )
+    await age_animal_introduction(farm_id, date(2026, 1, 1))
+    freeze_business_date(monkeypatch, date(2026, 6, 1))
+    await run_ensure(farm_id)
     everyone = sorted([adult, newborn, two_month])
-    ccpp = await _round(farm_id, "ccpp_round", year=2026)
-    assert await round_target_ids(ccpp.id) == everyone
-    deworming = await _round(farm_id, "deworming_round", month="January", year=2026)
+    deworming = await _round(farm_id, "deworming_round", month="June", year=2026)
     assert deworming.category == "DEWORMING"
     assert await round_target_ids(deworming.id) == everyone
     # Q8: the title promises kids every 3 months; no such duty exists.
     assert "kids 1–6 months every 3 months" in deworming.title
-    for month in (2, 3, 4):
+    for month in (7, 8, 9):
         freeze_business_date(monkeypatch, date(2026, month, 1))
         await run_ensure(farm_id)
     deworming_rows = [
@@ -446,6 +451,7 @@ async def test_q5_q8_january_ccpp_and_deworming_rounds_list_a_four_day_old_kid(
         if task.category == "DEWORMING"
     ]
     assert [task.id for task in deworming_rows] == [deworming.id]
+    assert await herd_rounds(farm_id, "ccpp_round") == []
 
 
 async def test_q5_et_hs_round_gates_at_exactly_four_months_and_asks_hs_of_kids_below_six(
@@ -600,36 +606,47 @@ async def test_q1_fmd_course_completed_in_december_is_credited_in_march_and_aske
 async def test_q1_ccpp_and_deworming_examples_and_the_vets_date(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """1 Jan 2027. CCPP: a lone camp dose of 2 Jul 2026 is credited (no
-    booster programme), 1 Jul is not; a dose of 1 Sep with the vet's next-due
-    date of 1 Jan is asked that day, one dated 2 Jan is still credited.
-    Deworming: a drench of 2 Oct 2026 is credited, 1 Oct is not, and the
-    June 2027 round asks the 2 Oct animal again."""
+    """cadence-jan27 re-baseline: no round asks for CCPP (the January round
+    is gone, register CAL-CCPP), so Q1's CCPP example went with it, and the
+    deworming example moved to the June round, now the only one. 1 Jun 2027:
+    a drench of 2 Mar 2027 is credited, 1 Mar is not; a drench of 1 Apr with
+    the vet's next-due date of 1 Jun is asked that day, one dated 2 Jun is
+    still credited; the June 2028 round asks the 2 Mar animal again."""
     headers, farm_id = await _farm(client, created=date(2027, 1, 1))
-    camp = await _adult(client, headers, "Q1-CCPP-2JUL")
-    camp_edge = await _adult(client, headers, "Q1-CCPP-1JUL")
-    vet_today = await _adult(client, headers, "Q1-CCPP-VET-1JAN")
-    vet_tomorrow = await _adult(client, headers, "Q1-CCPP-VET-2JAN")
-    await _event(farm_id, camp, "CCPP", date(2026, 7, 2))
-    await _event(farm_id, camp_edge, "CCPP", date(2026, 7, 1))
-    await _event(farm_id, vet_today, "CCPP", date(2026, 9, 1), next_due=date(2027, 1, 1))
-    await _event(farm_id, vet_tomorrow, "CCPP", date(2026, 9, 1), next_due=date(2027, 1, 2))
-    await _event(farm_id, camp, "Deworming", date(2026, 10, 2), event_type="DEWORMING")
-    await _event(farm_id, camp_edge, "Deworming", date(2026, 10, 1), event_type="DEWORMING")
+    drench = await _adult(client, headers, "Q1-DW-2MAR")
+    drench_edge = await _adult(client, headers, "Q1-DW-1MAR")
+    vet_today = await _adult(client, headers, "Q1-DW-VET-1JUN")
+    vet_tomorrow = await _adult(client, headers, "Q1-DW-VET-2JUN")
+    await _event(farm_id, drench, "Deworming", date(2027, 3, 2), event_type="DEWORMING")
+    await _event(farm_id, drench_edge, "Deworming", date(2027, 3, 1), event_type="DEWORMING")
+    for animal, vet_date in ((vet_today, date(2027, 6, 1)), (vet_tomorrow, date(2027, 6, 2))):
+        await _event(
+            farm_id,
+            animal,
+            "Deworming",
+            date(2027, 4, 1),
+            event_type="DEWORMING",
+            next_due=vet_date,
+        )
     await age_animal_introduction(farm_id, date(2027, 1, 1))
 
     freeze_business_date(monkeypatch, date(2027, 1, 1))
     await run_ensure(farm_id)
-    ccpp = await _round(farm_id, "ccpp_round", year=2027)
-    assert await _covered(ccpp.id, "CCPP") == {camp, vet_tomorrow}
-    january = await _round(farm_id, "deworming_round", month="January", year=2027)
-    assert await _covered(january.id, "Deworming") == {camp}
+    assert await herd_rounds(farm_id, "ccpp_round") == []
+    assert await herd_rounds(farm_id, "deworming_round") == []
 
     freeze_business_date(monkeypatch, date(2027, 6, 1))
     await run_ensure(farm_id)
     june = await _round(farm_id, "deworming_round", month="June", year=2027)
-    assert camp in await round_target_ids(june.id)
-    assert await _covered(june.id, "Deworming") == set()
+    assert await _covered(june.id, "Deworming") == {drench, vet_tomorrow}
+
+    freeze_business_date(monkeypatch, date(2028, 6, 1))
+    await run_ensure(farm_id)
+    next_june = await _round(farm_id, "deworming_round", month="June", year=2028)
+    assert drench in await round_target_ids(next_june.id)
+    assert await _covered(next_june.id, "Deworming") == set()
+    q1 = _squash(_decision_sections(_page())["Q1"])
+    assert "CCPP: no round asks for it." in q1
 
 
 # ---------------------------------------------------------------------------
@@ -843,19 +860,24 @@ def test_q7_the_quarantine_protocol_gives_no_ccpp_or_hs() -> None:
 async def test_q7_a_batch_bought_on_20_december_joins_the_open_ccpp_round_on_release(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The established herd's 1 Jan 2026 CCPP round leaves the batch to its
+    """The established herd's whole-herd round leaves the batch to its
     protocol while it is in quarantine. hfu-02 re-baseline (Q7's default
     option, now implemented): the release lists the animals in the
-    still-open round, so that round asks them for CCPP, and no second CCPP
-    round comes that year."""
-    headers, farm_id = await _farm(client, created=date(2025, 12, 1))
-    adult = await _adult(client, headers, "Q7-ADULT")
-    batch_id = await purchase_batch(client, headers, date(2025, 12, 20), count=2)
+    still-open round, so that round asks them for what the protocol does
+    not give, and no second round asks it that year.
 
-    freeze_business_date(monkeypatch, date(2026, 1, 1))
+    cadence-jan27 re-baseline: the cadence issues no CCPP round any more
+    (register CAL-CCPP), so the page's example is the 1 May ET + HS round
+    and a batch bought on 20 April: the release lists the batch in the open
+    round, which asks it for HS, and no round ever asks it for CCPP."""
+    headers, farm_id = await _farm(client, created=date(2026, 4, 1))
+    adult = await _adult(client, headers, "Q7-ADULT")
+    batch_id = await purchase_batch(client, headers, date(2026, 4, 20), count=2)
+
+    freeze_business_date(monkeypatch, date(2026, 5, 1))
     await run_ensure(farm_id)
-    ccpp = await _round(farm_id, "ccpp_round", year=2026)
-    assert await round_target_ids(ccpp.id) == [adult]
+    et_hs = await _round(farm_id, "et_hs_premonsoon_round", year=2026)
+    assert await round_target_ids(et_hs.id) == [adult]
 
     await work_quarantine_protocol(client, headers, farm_id, batch_id)
     async with get_sessionmaker()() as db:
@@ -868,26 +890,20 @@ async def test_q7_a_batch_bought_on_20_december_joins_the_open_ccpp_round_on_rel
                 )
             ).all()
         )
-        status = await db.get(Task, ccpp.id)
+        status = await db.get(Task, et_hs.id)
     assert len(released) == 2 and {bucket for _id, bucket in released} == {"FOUNDATION"}
     assert status is not None and status.status == "PENDING"
-    assert await round_target_ids(ccpp.id) == sorted([adult, *(i for i, _b in released)])
+    assert await round_target_ids(et_hs.id) == sorted([adult, *(i for i, _b in released)])
 
-    for month in (2, 3, 4):
-        freeze_business_date(monkeypatch, date(2026, month, 1))
+    for day in (date(2026, 6, 1), date(2026, 12, 1), date(2027, 1, 1), date(2027, 1, 15)):
+        freeze_business_date(monkeypatch, day)
         await run_ensure(farm_id)
     for animal_id, _bucket in released:
-        assert [task.id for task in await _rounds_listing(farm_id, animal_id, "CCPP")] == [ccpp.id]
-    # They are on the herd's May ET + HS round for HS too (Q7's HS deadline
-    # concerns a batch still in quarantine on 1 May), and on no other CCPP
-    # round before the next January.
-    for month in (5, 6, 12):
-        freeze_business_date(monkeypatch, date(2026, month, 1))
-        await run_ensure(farm_id)
-    et_hs = await _round(farm_id, "et_hs_premonsoon_round", year=2026)
-    for animal_id, _bucket in released:
-        assert [task.id for task in await _rounds_listing(farm_id, animal_id, "CCPP")] == [ccpp.id]
         assert [task.id for task in await _rounds_listing(farm_id, animal_id, HS)] == [et_hs.id]
+        assert await _rounds_listing(farm_id, animal_id, "CCPP") == []
+    assert await herd_rounds(farm_id, "ccpp_round") == []
+    q7 = _squash(_decision_sections(_page())["Q7"])
+    assert "a batch bought on 20 April sits out the 1 May ET + HS round" in q7
 
 
 # ---------------------------------------------------------------------------
@@ -1330,30 +1346,35 @@ async def test_q3_a_released_batchs_lone_quarantine_goat_pox_dose_gets_the_boost
 async def test_q1_a_quarantine_day_4_drench_is_credited_by_january_and_asked_again_in_june(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Q1's deworming example through a real batch, a year earlier: bought on
-    1 Nov 2025, drenched on day 4 (5 Nov, after the 1 October window start)
-    and released on day 45. The 1 Jan 2026 deworming round lists the batch
-    and credits that drench; the June round asks for it again, about seven
-    months after it."""
-    headers, farm_id = await _farm(client, created=date(2025, 11, 1))
-    batch_id = await purchase_batch(client, headers, date(2025, 11, 1), count=2)
+    """Q1's deworming example through a real batch, a year earlier.
+    cadence-jan27 re-baseline: the January round is gone, so the example is
+    the June round, now the only herd deworming round. Bought on 1 Apr 2026,
+    drenched on day 4 (4 Apr, after the 1 March window start) and released
+    on day 45: the 1 Jun 2026 deworming round lists the batch and credits
+    that drench; the June 2027 round asks for it again, 14 months after it."""
+    headers, farm_id = await _farm(client, created=date(2026, 4, 1))
+    batch_id = await purchase_batch(client, headers, date(2026, 4, 1), count=2)
     await work_quarantine_protocol(client, headers, farm_id, batch_id)
     animals = await _batch_animals(batch_id)
-    await age_animal_introduction(farm_id, date(2025, 11, 1))
-
-    freeze_business_date(monkeypatch, date(2026, 1, 1))
-    await run_ensure(farm_id)
-    january = await _round(farm_id, "deworming_round", month="January", year=2026)
-    assert await round_target_ids(january.id) == animals
-    assert await _covered(january.id, "Deworming") == set(animals)
+    await age_animal_introduction(farm_id, date(2026, 4, 1))
 
     freeze_business_date(monkeypatch, date(2026, 6, 1))
     await run_ensure(farm_id)
     june = await _round(farm_id, "deworming_round", month="June", year=2026)
     assert await round_target_ids(june.id) == animals
-    assert await _covered(june.id, "Deworming") == set()
+    assert await _covered(june.id, "Deworming") == set(animals)
+
+    freeze_business_date(monkeypatch, date(2027, 6, 1))
+    await run_ensure(farm_id)
+    next_june = await _round(farm_id, "deworming_round", month="June", year=2027)
+    assert await round_target_ids(next_june.id) == animals
+    assert await _covered(next_june.id, "Deworming") == set()
+    assert [task.id for task in await herd_rounds(farm_id, "deworming_round")] == [
+        june.id,
+        next_june.id,
+    ]
     q1 = _squash(_decision_sections(_page())["Q1"])
-    assert "(a quarantine day-4 drench, say) is credited by the 1 January 2027 round" in q1
+    assert "(a quarantine day-4 drench, say) is credited by the 1 June 2027 round" in q1
 
 
 # ---------------------------------------------------------------------------
@@ -1547,43 +1568,44 @@ async def test_q8_a_deworming_round_listing_a_newborn_closes_only_once_it_is_dre
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Q8: "A round closes only when each listed animal is drenched or
-    excluded with a reason." The 1 Jan 2026 deworming round lists a kid born
-    on 28 Dec. Drenching the adults' pen leaves the round pending; an
+    excluded with a reason." cadence-jan27 re-baseline: the January round is
+    gone, so the round is June's: the 1 Jun 2026 deworming round lists a kid
+    born on 28 May. Drenching the adults' pen leaves the round pending; an
     exclusion without a reason is refused; one with a reason closes it."""
-    headers, farm_id = await _farm(client, created=date(2025, 12, 1))
+    headers, farm_id = await _farm(client, created=date(2026, 5, 1))
     adult = await _adult(client, headers, "Q8-ADULT")
     newborn = json_int(
-        (await make_kid(client, headers, "Q8-NEWBORN", sex="F", born=date(2025, 12, 28)))["id"]
+        (await make_kid(client, headers, "Q8-NEWBORN", sex="F", born=date(2026, 5, 28)))["id"]
     )
-    await age_animal_introduction(farm_id, date(2025, 12, 1))
-    freeze_business_date(monkeypatch, date(2026, 1, 1))
+    await age_animal_introduction(farm_id, date(2026, 5, 1))
+    freeze_business_date(monkeypatch, date(2026, 6, 1))
     await run_ensure(farm_id)
-    january = await _round(farm_id, "deworming_round", month="January", year=2026)
-    assert await round_target_ids(january.id) == sorted([adult, newborn])
+    june = await _round(farm_id, "deworming_round", month="June", year=2026)
+    assert await round_target_ids(june.id) == sorted([adult, newborn])
 
     drenched = await _record_round_drench(
-        client, headers, january.id, bucket="FOUNDATION", on=date(2026, 1, 2)
+        client, headers, june.id, bucket="FOUNDATION", on=date(2026, 6, 2)
     )
     assert drenched.status_code == 201, drenched.text
-    assert await _covered(january.id, "Deworming") == {adult}
+    assert await _covered(june.id, "Deworming") == {adult}
     async with get_sessionmaker()() as db:
-        pending = await db.get(Task, january.id)
+        pending = await db.get(Task, june.id)
         assert pending is not None and pending.status == "PENDING"
 
     no_reason = await client.post(
-        f"/api/health/rounds/{january.id}/exclusions",
+        f"/api/health/rounds/{june.id}/exclusions",
         json={"animal_ids": [newborn], "reason": ""},
         headers=headers,
     )
     assert no_reason.status_code == 422, no_reason.text
     excluded = await client.post(
-        f"/api/health/rounds/{january.id}/exclusions",
+        f"/api/health/rounds/{june.id}/exclusions",
         json={"animal_ids": [newborn], "reason": "Four days old: too young to drench"},
         headers=headers,
     )
     assert excluded.status_code == 200, excluded.text
     async with get_sessionmaker()() as db:
-        closed = await db.get(Task, january.id)
+        closed = await db.get(Task, june.id)
         assert closed is not None and closed.status == "DONE"
 
 

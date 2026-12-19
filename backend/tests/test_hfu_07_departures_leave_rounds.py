@@ -167,7 +167,8 @@ async def test_one_kid_fmd_booster_round_closes_done_when_the_kid_dies(
     kid (lone FMD dose 14 Dec, booster due 8 Jan). The kid dies. The round
     leaves it, attributed to the owner who recorded the death, and closes DONE
     under the owner's name: nothing is left to record. Every other open round
-    that listed the kid (the January CCPP and deworming rounds) leaves it too."""
+    that listed the kid leaves it too (the January CCPP and deworming rounds
+    did until cadence-jan27 removed them)."""
     headers, farm_id = await new_farm(client)
     kid = await make_kid(client, headers, "KID-FMD", sex="F", born=date(2025, 8, 1))
     kid_id = json_int(kid["id"])

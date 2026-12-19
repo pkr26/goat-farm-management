@@ -732,31 +732,41 @@ async def test_progress_reports_only_active_batch_quarantine_of_this_farm(
 async def test_deferred_january_rounds_reach_the_batch_after_release_ccpp_still_due(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A farm stocked only by a January batch: January's CCPP and deworming
-    rounds are deferred through quarantine, then issued after release. The
-    day-4 deworm closes the deworming round, but CCPP (not in the protocol)
-    stays due for every released arrival, so the deferral never costs CCPP."""
+    """A farm stocked only by a batch: the rounds of its quarantine months
+    are deferred through quarantine, then issued after release. The day-4
+    deworm closes the deworming round, but what the protocol does not give
+    stays due for every released arrival, so the deferral never costs it.
+
+    cadence-jan27 re-baseline: January has no CCPP or deworming round any
+    more (register CAL-CCPP and Q8), so the batch is a May one: May's ET + HS
+    round is deferred and issued late after release, asking HS (and the ET
+    booster now due) of every arrival, and June's deworming round closes
+    from the day-4 drench."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
-    await age_farm_creation(farm_id, date(2025, 12, 1))
-    batch_id = await purchase_batch(client, headers, date(2026, 1, 5), count=2)
-    await age_animal_introduction(farm_id, date(2026, 1, 5))
+    await age_farm_creation(farm_id, date(2026, 4, 1))
+    batch_id = await purchase_batch(client, headers, date(2026, 5, 5), count=2)
+    await age_animal_introduction(farm_id, date(2026, 5, 5))
     arrivals = await _batch_animals(batch_id)
-    for sweep_day in (date(2026, 1, 5), date(2026, 1, 20), date(2026, 2, 10)):
+    for sweep_day in (date(2026, 5, 5), date(2026, 5, 20), date(2026, 6, 10)):
         freeze_business_date(monkeypatch, sweep_day)
         await run_ensure(farm_id)
         assert await herd_health_rounds(farm_id) == []
 
     await work_quarantine_protocol(client, headers, farm_id, batch_id)
-    freeze_business_date(monkeypatch, date(2026, 2, 25))
+    freeze_business_date(monkeypatch, date(2026, 6, 25))
     await run_ensure(farm_id)
     await run_ensure(farm_id)
 
-    (ccpp,) = await herd_rounds(farm_id, "ccpp_round")
-    assert (ccpp.status, ccpp.due_date) == ("PENDING", date(2026, 1, 31))
-    assert await _targets(ccpp.id) == arrivals
-    assert await _counts(ccpp.id) == (2, 0, 0, 2)
+    assert await herd_rounds(farm_id, "ccpp_round") == []
+    (et_hs,) = await herd_rounds(farm_id, "et_hs_premonsoon_round")
+    assert (et_hs.status, et_hs.due_date) == ("PENDING", date(2026, 5, 31))
+    assert await _targets(et_hs.id) == arrivals
+    # The lone day-20 ET + TT dose (24 May) had its booster on 18 June, so
+    # the round asks ET as that booster, and HS, of both arrivals.
+    assert await _counts(et_hs.id) == (2, 0, 0, 4)
     (deworm,) = await herd_rounds(farm_id, "deworming_round")
+    assert deworm.title_args["month"] == "June"
     assert deworm.status == "DONE" and deworm.completed_by_id is None
 
 
@@ -1596,8 +1606,10 @@ async def test_r3_owner_timeline_sweeps_through_quarantine_and_release_issue_eac
 
     * November Goat Pox and PPR close DONE from the protocol doses (the day-30
       Goat Pox booster is still ahead on release day);
-    * January deworming closes DONE from the day-4 drench (within 3 months);
-    * January CCPP, never given in quarantine, asks every arrival;
+    * no January deworming or CCPP round (cadence-jan27 re-baseline: the
+      calendar has none since the owner's register of 18 December 2026;
+      January deworming used to close DONE from the day-4 drench and January
+      CCPP to ask every arrival);
     * nothing from before the farm's stock (Sept FMD, May ET+HS) is backfilled;
     * the 1 March FMD round asks the arrivals for FMD: their lone day-40 dose
       (2 Jan) had its booster on 27 Jan, which the schedule now shows OVERDUE,
@@ -1660,27 +1672,18 @@ async def test_r3_owner_timeline_sweeps_through_quarantine_and_release_issue_eac
         assert await _targets(booster.id) == arrivals
         assert await _counts(booster.id) == (3, 0, 0, 3)
     assert sorted(key or "" for key in by_key) == [
-        "ccpp_round",
-        "deworming_round",
         "goat_pox_round",
         "ppr_vaccination_round",
     ]
     assert all(len(tasks) == 1 for tasks in by_key.values())
     (goat_pox,) = by_key["goat_pox_round"]
     (ppr,) = by_key["ppr_vaccination_round"]
-    (deworming,) = by_key["deworming_round"]
-    (ccpp,) = by_key["ccpp_round"]
     for closed, programme in (
         (goat_pox, "quarantine_goat_pox_vaccine"),
         (ppr, "quarantine_ppr_vaccine"),
-        (deworming, "quarantine_deworm"),
     ):
         assert (closed.status, closed.completed_by_id) == ("DONE", None), closed.title
         assert set((await _coverage(closed.id)).values()) == set(protocol[programme])
-    assert deworming.title_args is not None and deworming.title_args["month"] == "January"
-    assert (ccpp.status, ccpp.due_date) == ("PENDING", date(2026, 1, 7))
-    assert await _targets(ccpp.id) == arrivals
-    assert await _counts(ccpp.id) == (3, 0, 0, 3)
 
     for sweep_day in (date(2026, 3, 1), date(2026, 3, 1), date(2026, 3, 2)):
         freeze_business_date(monkeypatch, sweep_day)
@@ -1700,7 +1703,9 @@ async def test_r3_owner_timeline_sweeps_through_quarantine_and_release_issue_eac
         "2026-01-27",
         "OVERDUE",
     )
-    assert len(await herd_health_rounds(farm_id)) == 7
+    # Goat Pox, PPR and the three booster rounds (cadence-jan27: seven before,
+    # with the January CCPP and deworming rounds).
+    assert len(await herd_health_rounds(farm_id)) == 5
 
 
 async def test_r3_eligibility_probe_is_per_farm(
@@ -2020,21 +2025,27 @@ async def test_r4_deferred_deworming_round_follows_a_vet_ordered_quarantine_redr
     positive animal. Here one arrival is re-drenched on 12 Dec with a
     vet-ordered repeat date relative to release day.
 
-    On release the deferred January deworming round is issued. Its batch
+    On release the deferred June deworming round is issued. Its batch
     mates are credited from the day-4 protocol drench; the re-drenched
     arrival's latest dose is the vet's, so the round credits it only while
     the vet's repeat is still ahead, exactly as its schedule shows DONE or
-    OVERDUE. Repeated sweeps never issue a second round."""
+    OVERDUE. Repeated sweeps never issue a second round.
+
+    cadence-jan27 re-baseline: this used the January round (a batch of
+    24 Nov, re-drenched 12 Dec, released 7 Jan); January has no deworming
+    round any more (register Q8), so the batch comes on 24 Apr, is
+    re-drenched on 12 May and released on 7 Jun, into June's round."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
-    await age_farm_creation(farm_id, date(2025, 11, 20))
-    batch_id = await purchase_batch(client, headers, date(2025, 11, 24), count=3)
+    await age_farm_creation(farm_id, date(2026, 4, 20))
+    batch_id = await purchase_batch(client, headers, date(2026, 4, 24), count=3)
     arrivals = await _batch_animals(batch_id)
     release_day = next(
         task.due_date
         for task in await farm_tasks(farm_id)
         if task.purchase_batch_id == batch_id and task.category == "BUCKET_MOVE"
     )
+    assert release_day == date(2026, 6, 7)
     protocol = await work_quarantine_protocol(client, headers, farm_id, batch_id)
     redrenched, *mates = arrivals
     vet_repeat = release_day + timedelta(days=redrench_due_offset_days)
@@ -2043,7 +2054,7 @@ async def test_r4_deferred_deworming_round_follows_a_vet_ordered_quarantine_redr
         headers,
         redrenched,
         "Deworming",
-        date(2025, 12, 12),
+        date(2026, 5, 12),
         next_due=vet_repeat,
         event_type="DEWORMING",
     )
@@ -2051,33 +2062,33 @@ async def test_r4_deferred_deworming_round_follows_a_vet_ordered_quarantine_redr
     for _ in range(3):
         freeze_business_date(monkeypatch, release_day)
         await run_ensure(farm_id)
-    (january,) = await herd_rounds(farm_id, "deworming_round")
-    assert january.title_args is not None and january.title_args["month"] == "January"
-    assert await _targets(january.id) == arrivals
+    (june,) = await herd_rounds(farm_id, "deworming_round")
+    assert june.title_args is not None and june.title_args["month"] == "June"
+    assert await _targets(june.id) == arrivals
 
     _freeze_schedule_day(monkeypatch, release_day)
     row = await _schedule_row(client, headers, redrenched, "Deworming")
-    assert (row["last_done"], row["next_due"]) == ("2025-12-12", vet_repeat.isoformat())
+    assert (row["last_done"], row["next_due"]) == ("2026-05-12", vet_repeat.isoformat())
     assert row["status"] == ("DONE" if vet_repeat >= release_day else "OVERDUE")
 
-    coverage = await _coverage(january.id)
+    coverage = await _coverage(june.id)
     protocol_events = set(protocol["quarantine_deworm"])
     for mate in mates:
         assert coverage[(mate, "Deworming")] in protocol_events
     if credited:
         assert coverage[(redrenched, "Deworming")] == redrench
-        assert ((await _task(january.id)).status, (await _task(january.id)).completed_by_id) == (
+        assert ((await _task(june.id)).status, (await _task(june.id)).completed_by_id) == (
             "DONE",
             None,
         )
     else:
         assert (redrenched, "Deworming") not in coverage, (
-            "the deferred January round counts the re-drenched arrival as dewormed "
+            "the deferred June round counts the re-drenched arrival as dewormed "
             "although the vet's repeat drench is due"
         )
-        body = await _progress(client, headers, january.id)
+        body = await _progress(client, headers, june.id)
         assert _demanded(body, "Deworming") == {redrenched}
-        assert await _counts(january.id) == (3, 0, 2, 1)
+        assert await _counts(june.id) == (3, 0, 2, 1)
 
 
 async def test_r4_started_deworming_round_skips_quarantine_and_asks_the_vet_ordered_repeat(

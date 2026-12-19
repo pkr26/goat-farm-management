@@ -22,7 +22,7 @@ decides whether a round already happened only from task rows, in any status:
 
 | Series | What it reads | Longest lookback |
 | --- | --- | --- |
-| Calendar rounds: FMD (Mar, Sep), ET+HS (May), Goat Pox (Nov), CCPP (Jan), deworming (Jan, Jun) | The herd-level row for the series' latest occurrence | One calendar year: 366 days across 29 February |
+| Calendar rounds: FMD (Mar, Sep), ET+HS (May), Goat Pox (Nov), deworming (Jun) | The herd-level row for the series' latest occurrence | One calendar year: 366 days across 29 February |
 | Annual PPR round | The latest PPR round | 12 calendar months, with no lower bound |
 | Buck rotation | Any rotation duty per buck | 365 days |
 | Hoof trimming, spraying, disinfection, weighing, FAMACHA | Any duty of the category | 182 days |
@@ -50,7 +50,9 @@ Two settings now protect this history. Both are validated at boot:
   the same value, or it **refuses to boot**. Herd-level rows (no animal, no purchase
   batch) whose `title_key` is a herd round series are kept until this horizon. The
   series are `fmd_vaccination_round`, `et_hs_premonsoon_round`, `goat_pox_round`,
-  `ccpp_round`, `deworming_round`, `ppr_vaccination_round`, the young-stock course's
+  `deworming_round`, `ppr_vaccination_round`, `ccpp_round` (the January CCPP round, which
+  the cadence no longer issues since cadence-jan27: its rows are kept as history,
+  `RETIRED_HERD_ROUND_KEYS` in `cadence.py`), the young-stock course's
   `young_stock_first_dose_round` and `young_stock_booster_round`, and the
   `quarantine_release_catch_up_round` a purchase batch's release issues for the CCPP or
   HS the herd had while the batch was in quarantine, and the
@@ -62,11 +64,12 @@ Two settings now protect this history. Both are validated at boot:
   That is long enough for a 3-yearly PPR programme if the farm's veterinarian adopts
   one.
 
-These rounds add 8 duties per farm per year: 7 calendar rounds and 1 PPR round. The
+These rounds add 6 duties per farm per year: 5 calendar rounds and 1 PPR round. The
 young-stock course adds up to 5 a month (two first-vaccination rounds and three booster
 rounds, only in months when some animal is due), so a farm that kids all year keeps
 roughly 30 to 60 more round rows a year. A released purchase batch adds at most one
-catch-up round, and only when a CCPP or ET + HS round closed while it was in quarantine. Each round adds one target row per animal it
+catch-up round, and only when an ET + HS round (or a CCPP round the farm declared itself)
+closed while it was in quarantine. Each round adds one target row per animal it
 covered, plus coverage and exclusion rows. They hold animal ids, vaccine or dewormer
 components, linked health events, free-text exclusion reasons and the user id of
 whoever recorded an exclusion. That attribution is

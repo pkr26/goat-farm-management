@@ -128,11 +128,14 @@ async def test_the_complete_route_refuses_by_the_flags_predicate(
     assert duty["id"] in seen
 
 
-async def _issue_january_herd_rounds(monkeypatch: pytest.MonkeyPatch, farm_id: int) -> None:
-    """The CCPP herd vaccination round and the January herd deworming round
-    both fall due in January (services/cadence.py): run the sweep on a day of
-    the next January, after the farm was created."""
-    frozen = date(today().year + 1, 1, 12)
+async def _issue_herd_rounds(monkeypatch: pytest.MonkeyPatch, farm_id: int) -> None:
+    """Herd rounds of both form categories: run the sweep on 12 June of next
+    year, after the farm was created, for the June herd deworming round and
+    the herd's first PPR vaccination round (with the late March FMD and May
+    ET + HS rounds). cadence-jan27 re-baseline: this used the January CCPP
+    and deworming rounds, which the calendar no longer has (register
+    CAL-CCPP and Q8)."""
+    frozen = date(today().year + 1, 6, 12)
 
     def frozen_today(timezone_name: str) -> date:
         assert timezone_name == "Asia/Kolkata"
@@ -202,7 +205,7 @@ async def test_the_board_flags_every_form_duty_and_its_bare_complete_still_409s(
     batch_id = await make_batch(client, owner, today() - timedelta(days=10))
     # Herd rounds (VACCINE and DEWORMING, no animal or batch) and the monthly
     # WEIGHING round.
-    await _issue_january_herd_rounds(monkeypatch, farm_id)
+    await _issue_herd_rounds(monkeypatch, farm_id)
     # A generated KIDDING_DUE and a generated ULTRASOUND with no link.
     unlinked_kidding = await _insert_unlinked_generated_duty(farm_id, "KIDDING_DUE", "Kidding due")
     unlinked_scan = await _insert_unlinked_generated_duty(farm_id, "ULTRASOUND", "Pregnancy check")
@@ -223,7 +226,10 @@ async def test_the_board_flags_every_form_duty_and_its_bare_complete_still_409s(
         "batch VACCINE": pick(category="VACCINE", purchase_batch_id=batch_id),
         "batch DEWORMING": pick(category="DEWORMING", purchase_batch_id=batch_id),
         "herd VACCINE round": pick(
-            category="VACCINE", animal_id=None, purchase_batch_id=None, title_key="ccpp_round"
+            category="VACCINE",
+            animal_id=None,
+            purchase_batch_id=None,
+            title_key="ppr_vaccination_round",
         ),
         "herd DEWORMING round": pick(
             category="DEWORMING",

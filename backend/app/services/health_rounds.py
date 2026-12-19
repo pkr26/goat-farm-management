@@ -27,8 +27,9 @@ arrival, or open on its arrival and closed before the release, hfu-13) and
 closed DONE has given the herd a dose the batch never had: for what the
 protocol does not give (CCPP, HS as seeded) the release issues one
 herd-level catch-up round (QUARANTINE_CATCH_UP_ROUND_KEY) listing only that
-batch's animals. Without it a batch that sat out the 1 January CCPP or
-1 May ET + HS round waited a year for the dose. An open whole-herd round
+batch's animals. Without it a batch that sat out the 1 May ET + HS round
+(or a CCPP round the farm declared itself: the cadence has had none since
+cadence-jan27) waited a year for the dose. An open whole-herd round
 that also lists the batch (last year's, still PENDING for one straggler)
 does not replace it (health-fu-01): nothing ties that round to the source's
 cycle, and a skip of it would leave the batch unasked until the next one.
@@ -55,8 +56,8 @@ by programme, so that no animal loses a dose to another round:
   round's *course* programmes (FMD, PPR, Goat Pox at 3 months; ET at 4): the
   course doses it at that age. A programme outside the course (HS, CCPP, deworming) adds no
   gate, because nothing else would ever give the kid that dose: the ET + HS
-  round is gated at 4 months (ET's age), the CCPP and deworming rounds keep
-  every age, as before health-03.
+  round is gated at 4 months (ET's age), the June deworming round (and a
+  CCPP round the farm declares itself) keeps every age, as before health-03.
 * Leaving an animal out. A round leaves out an animal only when *every*
   programme it would ask the animal for is already taken care of, and only
   while next month's young-stock round could still take the animal for it
@@ -2303,7 +2304,7 @@ async def add_released_animals_to_open_rounds(
       gives (CCPP, HS) of the batch's animals outside quarantine that such a
       round did not list, gated like its source round. An open whole-herd
       round that also lists them (just listed above, or listed before: last
-      year's CCPP round still PENDING) leaves the component owed all the
+      year's ET + HS round still PENDING) leaves the component owed all the
       same (health-fu-01): that round may be skipped as an overdue duty, and
       a skip asks nothing again. Both duties then ask, each names the other
       on the animal's row (other_rounds_asking), and a dose recorded in
@@ -2311,8 +2312,9 @@ async def add_released_animals_to_open_rounds(
       ``release_day`` and pre-credited; nothing is issued when nothing is
       owed or nobody passes the gate, and never twice for a batch. Before
       hfu-13 only a round declared after the arrival counted: a batch
-      bought while the 1 January CCPP round was still open got its CCPP
-      only if the herd was still being dosed at release.
+      bought while the herd's CCPP round (then issued every 1 January) was
+      still open got its CCPP only if the herd was still being dosed at
+      release.
 
     Lock order: the caller holds the batch's ANIMAL rows and the release
     TASK (and the per-farm manual-duty queue mutex, taken first by the

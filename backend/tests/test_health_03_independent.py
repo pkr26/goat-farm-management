@@ -61,6 +61,7 @@ from .test_cadence import (
     run_ensure,
     work_quarantine_protocol,
 )
+from .test_hfu_02_independent import declare_round
 from .test_kidding_husbandry import breeding_tasks, confirmed_pregnancy, iso, post_kidding
 from .test_young_stock_course import (
     BOOSTER,
@@ -274,12 +275,16 @@ async def test_herd_round_age_gate_is_exact_and_deworming_is_not_gated(
     round 1: a kid gated out for HS or CCPP had no course round to get them
     from, so it lost them for a year).
 
-    * The 1 Jan CCPP round (CCPP is outside the course) and the January
-      deworming round (no first-dose age) keep every animal, as before
-      health-03.
+    * A CCPP round (CCPP is outside the course) and the deworming round (no
+      first-dose age) keep every animal, as before health-03.
     * The 1 May ET+HS round is gated at ET's 4 months exactly: a kid 4 months
       old that day joins (for its first ET and the HS dose), one a day younger
-      is left out."""
+      is left out.
+
+    cadence-jan27 re-baseline: the sweep issues no January CCPP or deworming
+    round any more (register CAL-CCPP and Q8). The CCPP round is one the farm
+    declares on 1 Jan, and the deworming round is June's, which lists a kid
+    born a week before it."""
     headers, farm_id = await new_farm(client)
     adult = await make_animal(client, headers, "ADULT")
     on_age = await make_kid(client, headers, "ON-AGE", sex="M", born=date(2025, 10, 1))
@@ -287,16 +292,12 @@ async def test_herd_round_age_gate_is_exact_and_deworming_is_not_gated(
 
     freeze_business_date(monkeypatch, date(2026, 1, 1))
     await run_ensure(farm_id)
-    (ccpp,) = await herd_rounds(farm_id, "ccpp_round")
-    assert await round_target_ids(ccpp.id) == sorted([adult["id"], on_age["id"], day_short["id"]])
-    (deworming,) = [
-        task
-        for task in await herd_rounds(farm_id, "deworming_round")
-        if task.title_args.get("month") == "January"
-    ]
-    assert await round_target_ids(deworming.id) == sorted(
-        [adult["id"], on_age["id"], day_short["id"]]
+    assert await herd_rounds(farm_id, "ccpp_round") == []
+    assert await herd_rounds(farm_id, "deworming_round") == []
+    ccpp = await declare_round(
+        farm_id, title_key="ccpp_round", title="CCPP round ({year})", snapshot_day=date(2026, 1, 1)
     )
+    assert await round_target_ids(ccpp) == sorted([adult["id"], on_age["id"], day_short["id"]])
 
     four_months = await make_kid(client, headers, "ET-ON-AGE", sex="M", born=date(2026, 1, 1))
     a_day_short = await make_kid(client, headers, "ET-DAY-SHORT", sex="F", born=date(2026, 1, 2))
@@ -306,6 +307,15 @@ async def test_herd_round_age_gate_is_exact_and_deworming_is_not_gated(
     et_hs_targets = await round_target_ids(et_hs.id)
     assert four_months["id"] in et_hs_targets
     assert a_day_short["id"] not in et_hs_targets
+
+    a_week_old = await make_kid(client, headers, "DW-WEEK-OLD", sex="F", born=date(2026, 5, 25))
+    freeze_business_date(monkeypatch, date(2026, 6, 1))
+    await run_ensure(farm_id)
+    (deworming,) = await herd_rounds(farm_id, "deworming_round")
+    assert deworming.title_args.get("month") == "June"
+    assert await round_target_ids(deworming.id) == sorted(
+        animal["id"] for animal in (adult, on_age, day_short, four_months, a_day_short, a_week_old)
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -865,7 +875,9 @@ async def test_r2_july_born_kid_gets_its_course_on_time_and_each_dose_once(
     * November: FMD booster (booster round), Goat Pox booster (the November
       herd round, the booster date having passed) and the first ET (4-month
       round);
-    * December: ET booster; January: CCPP (no age gate);
+    * December: ET booster; January: nothing (cadence-jan27 re-baseline:
+      the January CCPP round, which asked it for CCPP with no age gate, is
+      gone, register CAL-CCPP);
     * March: the 6-monthly herd FMD dose; May: HS only (ET is credited).
 
     So by 8 months, when males start to be sold, it has two ET doses and
@@ -891,7 +903,6 @@ async def test_r2_july_born_kid_gets_its_course_on_time_and_each_dose_once(
         "PPR": [date(2025, 10, 2)],
         "Goat Pox": [date(2025, 10, 2), date(2025, 11, 2)],
         ET: [date(2025, 11, 2), date(2025, 12, 2)],
-        "CCPP": [date(2026, 1, 2)],
         HS: [date(2026, 5, 2)],
     }
 
@@ -1911,7 +1922,9 @@ async def test_r5_each_herd_round_panel_counts_only_the_animals_it_leaves_out(
       rounds (December's can still take it); all three are counted. A kid
       in the last month of its catch-up (3 months on 10 Jul) is a target of
       both the herd round and November's kids' round.
-    * CCPP, 1 Jan 2026: no gate, a 1-month kid is a target, nobody counted.
+    * CCPP, 1 Jan 2026: no gate, a 1-month kid is a target, nobody counted
+      (cadence-jan27 re-baseline: the sweep issues no CCPP round any more, so
+      the round is one the farm declares under the old key).
 
     Every retitled duty ("listed animals only ...") still names exactly
     its programmes."""
@@ -1969,7 +1982,15 @@ async def test_r5_each_herd_round_panel_counts_only_the_animals_it_leaves_out(
     freeze_business_date(monkeypatch, date(2026, 1, 1))
     monkeypatch.setattr("app.api.health.today", lambda _timezone=None: date(2026, 1, 1))
     await run_ensure(farm_id)
-    (ccpp,) = await herd_rounds(farm_id, "ccpp_round")
+    assert await herd_rounds(farm_id, "ccpp_round") == []
+    ccpp = await task_by_id(
+        await declare_round(
+            farm_id,
+            title_key="ccpp_round",
+            title="CCPP round ({year})",
+            snapshot_day=date(2026, 1, 1),
+        )
+    )
     assert programme_components_for_task(ccpp) == ("CCPP",)
     assert await round_target_ids(ccpp.id) == sorted([adult, newborn])
     body = await round_panel(client, headers, ccpp.id)

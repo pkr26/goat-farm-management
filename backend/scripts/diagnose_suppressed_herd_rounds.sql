@@ -17,6 +17,9 @@
 --     -f backend/scripts/diagnose_suppressed_herd_rounds.sql
 --
 -- The rules mirror backend/app/services/cadence.py after health-01:
+-- * the series are cadence's calendar (_CALENDAR_ROUNDS), which has no
+--   January round since cadence-jan27 (tests/test_cadence_jan27.py keeps the
+--   two lists equal);
 -- * only farms with at least one ACTIVE animal are swept;
 -- * each series' latest occurrence (this year's month once it has arrived,
 --   else last year's) is considered when it is the current month or its
@@ -54,8 +57,6 @@ series (round_month, category, title_key) AS (
         (9, 'VACCINE', 'fmd_vaccination_round'),
         (5, 'VACCINE', 'et_hs_premonsoon_round'),
         (11, 'VACCINE', 'goat_pox_round'),
-        (1, 'VACCINE', 'ccpp_round'),
-        (1, 'DEWORMING', 'deworming_round'),
         (6, 'DEWORMING', 'deworming_round')
 ),
 farm_calendar AS (
