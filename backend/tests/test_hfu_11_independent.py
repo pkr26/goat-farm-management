@@ -334,7 +334,8 @@ def test_q6_lists_the_four_options_and_a_deadline_at_the_next_booster_round() ->
     assert deadline is not None
     assert "the first monthly booster round after this page reaches the vet" in deadline.group(1)
     assert "**Who decides.** The farm vet." in q6
-    assert re.search(r"\*\*Answer\.\*\* Open\..*hfu-08", q6)
+    # signoff-answers: decided on 18 December 2026; hfu-08 builds the windows.
+    assert re.search(r"\*\*Answer\.\*\* Decided 2026-12-18: .*hfu-08", q6, re.S)
 
 
 # ---------------------------------------------------------------------------

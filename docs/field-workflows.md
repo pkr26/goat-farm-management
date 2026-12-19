@@ -29,6 +29,10 @@ notifications are never an account-recovery channel.
 
 ## Kids' vaccinations and parasite checks
 
+This section describes the rounds as the app issues them today. The clinical decisions of
+18 December 2026 change several of them as their clusters ship
+([Clinical sign-off](clinical-signoff.md)).
+
 Farm-born kids get their own duties; they no longer wait for the next whole-herd round
 (the rules are in [Domain model](domain.md#young-stock-course)):
 
@@ -98,8 +102,9 @@ Farm-born kids get their own duties; they no longer wait for the next whole-herd
   schedule shows both ET and Tetanus given. A pre-kidding dose (the first dose or the
   booster) closes its duty and is in the doe's health list and the health log, but her
   schedule does not show it: it counts only for her pre-kidding course, which has no row
-  there, and her yearly ET and Tetanus rows do not change and may still say "Overdue" (the
-  vet's open question, [Clinical sign-off](clinical-signoff.md) Q4). Do not record it
+  there, and her yearly ET and Tetanus rows do not change and may still say "Overdue"
+  (decided on 18 December 2026: it will count as ET and TT everywhere once that is built,
+  [Clinical sign-off](clinical-signoff.md) Q4). Do not record it
   again or give another dose because of those rows; ask the vet. It is still an ET dose
   for the two-week check ("A second ET dose within two weeks is not saved", under [A
   pregnant doe in quarantine](#a-pregnant-doe-in-quarantine)). A disease target the app
@@ -248,9 +253,11 @@ same under "After quarantine", one line per goat placed elsewhere. Weigh each ma
 released, so his ration and his fattening record start from a real weight.
 The Male kids plan feeds a male over 3 months the 60:40 mix for his first 14 days there,
 on a line of its own ("Moved in (first 14 days: step-up before the finisher)"), then the
-50:50 finisher: his concentrate rises in two steps instead of doubling overnight. The vet
-and a nutritionist still have to confirm the 14 days ([Clinical sign-off](clinical-signoff.md)
-Q16). Buying bucks to keep? Choose "Breeding bucks to keep" on the batch form, or "Keep for
+50:50 finisher: his concentrate rises in two steps instead of doubling overnight. Q16 of
+[Clinical sign-off](clinical-signoff.md), decided on 18 December 2026, replaces these steps
+once ration-steps-and-et-gates ships: 7 days of Flush 70:30 after the release, males then
+60:40 to day 21, and the finisher only when the male's ET course qualifies. Buying bucks to
+keep? Choose "Breeding bucks to keep" on the batch form, or "Keep for
 breeding" on a male's page: the dashboard then never suggests him for sale, and suggests
 Breeding once he is 12 months and 25 kg. A kept buck stays in Male kids until then, then
 moves to Breeding. A male bought before this release may still be in Foundation: the owner
@@ -261,8 +268,9 @@ lists them).
 
 A doe bought in kid and recorded pregnant on arrival (Breeding › Record a pregnancy from an
 off-farm service) still follows her batch's quarantine duties: no duty leaves her out. The
-review of each batch duty marks her row with what to watch, in yellow, and the vet decides
-for her ([Clinical sign-off](clinical-signoff.md) Q14):
+review of each batch duty marks her row with what to watch, in yellow. What she is given
+was decided on 18 December 2026 ([Clinical sign-off](clinical-signoff.md) Q14, with the
+clusters that build it); the marks below are what the duties show today:
 
 - **Day 4, deworming.** "Pregnant (day 32): no albendazole. Use the closantel option, or
   ask the vet." She is marked while she is below day 45 of her pregnancy on the date of the
@@ -308,8 +316,8 @@ for her ([Clinical sign-off](clinical-signoff.md) Q14):
   doses, the app asks for the vet's word as above.
 - **A batch duty is recorded for every goat it lists**, her included: the app cannot yet
   record a batch dose without one goat. If the vet keeps her off a batch dose, give the
-  others their dose and tell the manager before recording the duty: how such a doe is
-  recorded is the vet's open question (Q14).
+  others their dose and tell the manager before recording the duty. What she is given was
+  decided on 18 December 2026 (Q14), and its clusters change these duties.
 - **Recording her day-20 or pre-kidding dose** in Telugu, or when only one of ET and
   tetanus was given: see "The day-20 ET + Tetanus and the pre-kidding ET + TT duties are
   one dose of both vaccines" and "Only one of the two vaccines was given" under [Kids'

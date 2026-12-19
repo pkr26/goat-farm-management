@@ -1174,7 +1174,7 @@ async def test_the_documented_overlap_range_is_what_the_code_gives(
 
 def test_q14_states_each_mark_with_the_codes_numbers() -> None:
     """docs/clinical-signoff.md Q14 gains one sentence per mark; its options
-    stay open."""
+    stay on the page (signoff-answers: decided on 18 December 2026)."""
     from .test_clinical_signoff_doc import decision_fields, squash
 
     current = squash(decision_fields("Q14")["Current behaviour"])
@@ -1192,7 +1192,7 @@ def test_q14_states_each_mark_with_the_codes_numbers() -> None:
     assert "nothing links it to her pregnancy" not in current
     options = squash(decision_fields("Q14")["Options"])
     assert "Leave a doe recorded pregnant out of the quarantine's albendazole" in options
-    assert decision_fields("Q14")["Answer"].strip().startswith("Open")
+    assert decision_fields("Q14")["Answer"].strip().startswith("Decided 2026-12-18: ")
 
 
 def test_q14_and_the_field_guide_say_the_booster_after_a_late_first_dose_is_saved() -> None:

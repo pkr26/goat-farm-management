@@ -44,8 +44,29 @@ her the day-4 combination drench. Q17 and Q18 state both, computed from the
 sweep, the protocol and the record route; the hfu-11/16/18 riders state the
 next-due confirmation floor, the late-registration wait and the ration
 wording the triage found loose.
+
+signoff-answers: on 17 December 2026 the owner ruled that clinical and
+husbandry questions are decided by research for this farm, not left to a
+vet, and the register of 18 December 2026 decided every question on the
+page. The register is kept in the repo as docs/clinical-decisions-2026-12.md.
+Each Answer line records its decision as the register words it, with the
+register's key sources (URLs), the clusters that build it, its confidence
+and a link to its section there, and the summary table says it is decided;
+the register's other rows (the litter checks, the health-06/07/08 values,
+the farm calendar) get a section each. The checked tables keep the code's
+values until each build ships, so the tests above still compare them with
+the code; the assertions that pinned "Open" now pin the decision.
+
+signoff-answers round 2: the farm had no goats when the decisions were made
+and the app is being built new (owner, 18 December 2026), so no page keeps
+an interim step worked by hand until a cluster ships. Round 1's interim
+owner actions in the field guide were removed rather than corrected, and
+the register's owner actions are the owner's setup and recurring ones only;
+outside that section the register is the research run's copy, byte for
+byte. The tests at the end pin all three.
 """
 
+import hashlib
 import importlib
 import re
 from dataclasses import dataclass
@@ -199,6 +220,8 @@ REQUIRED_CONSTANTS = frozenset(
 # since arrival).
 DECISIONS = (*(f"Q{number}" for number in range(1, 19)), "Known gap")
 DECISION_FIELDS = ("Current behaviour", "Options", "Deadline", "Who decides", "Answer")
+# signoff-answers: how every Answer line, and every summary row's answer, starts.
+DECIDED = "Decided 2026-12-18"
 
 # The sign-off item that replaces items 5 and 6 of the health-03 hand-off.
 REPLACEMENT = (
@@ -764,7 +787,8 @@ def test_q6_states_what_the_course_windows_do_to_dose_timing() -> None:
         "the first monthly booster round after this page reaches the vet" in (fields["Deadline"])
     ), fields["Deadline"]
     assert fields["Who decides"] == "The farm vet.", fields["Who decides"]
-    assert fields["Answer"].startswith("Open."), fields["Answer"]
+    # signoff-answers: decided on 18 December 2026; hfu-08 builds the windows.
+    assert fields["Answer"].startswith(f"{DECIDED}: "), fields["Answer"]
     assert "hfu-08" in fields["Answer"], fields["Answer"]
 
 
@@ -1360,9 +1384,11 @@ def test_q16_states_the_bought_males_step_up_and_its_questions() -> None:
     assert fields["Deadline"].startswith("The next male batch's release")
     assert "the next female batch's release" in fields["Deadline"]
     assert fields["Who decides"].startswith("The farm vet, with a nutritionist")
-    assert fields["Answer"].startswith("Open")
+    # signoff-answers: decided on 18 December 2026.
+    assert fields["Answer"].startswith(f"{DECIDED}: ")
     cells = summary_cells(signoff_text(), "Q16")
-    assert cells[2:] == ["Vet, nutritionist", "Open"], cells
+    assert cells[2] == "Vet, nutritionist", cells
+    assert cells[3].startswith(f"{DECIDED}: "), cells
 
 
 async def test_stated_intake_values_equal_the_code() -> None:
@@ -1413,9 +1439,12 @@ async def test_stated_intake_values_equal_the_code() -> None:
     assert "Every automatic feed amount" not in fields["Current behaviour"]
 
 
-def test_q11_to_q13_are_open_ration_decisions_on_the_summary_table() -> None:
-    """hfu-18 D2: domain.md says the open clinical and ration decisions are
-    all on this page; the three the code marks as awaiting sign-off now are."""
+def test_q11_to_q13_are_ration_decisions_on_the_summary_table() -> None:
+    """hfu-18 D2: domain.md sends the reader to this page for the clinical and
+    ration decisions; the three the code marks as awaiting sign-off are on it.
+    signoff-answers: all three were decided on 18 December 2026, and domain.md
+    says the decisions are settled (was: "The open clinical and ration
+    decisions ... are listed in")."""
     text = signoff_text()
     expected = {
         "Q11": ("No date: the daily ration", "Vet", "The farm vet"),
@@ -1426,11 +1455,12 @@ def test_q11_to_q13_are_open_ration_decisions_on_the_summary_table() -> None:
     for decision, (first_affected, who, decides) in expected.items():
         cells = summary_cells(text, decision)
         assert len(cells) == 4, cells
-        assert cells[1:] == [first_affected, who, "Open"], cells
+        assert cells[1:3] == [first_affected, who], cells
+        assert cells[3].startswith(f"{DECIDED}: "), cells
         fields = decision_fields(decision)
         assert fields["Deadline"].startswith("None on the calendar"), fields["Deadline"]
         assert fields["Who decides"].startswith(decides), fields["Who decides"]
-        assert fields["Answer"].startswith("Open."), fields["Answer"]
+        assert fields["Answer"].startswith(f"{DECIDED}: "), fields["Answer"]
     assert decision_fields("Q13")["Who decides"] == "A nutritionist, with the owner."
     # signoff-fu-01 (hfu-18 rider): the summary cells give each ration's
     # Ca:P as the decision's own prose rounds it.
@@ -1439,10 +1469,8 @@ def test_q11_to_q13_are_open_ration_decisions_on_the_summary_table() -> None:
         assert f"about {ratio}:1" in summary_cells(text, decision)[0], decision
         assert f"about {ratio}:1" in decision_fields(decision)["Current behaviour"], decision
     domain = squash((DOCS / "domain.md").read_text(encoding="utf-8"))
-    assert (
-        "The open clinical and ration decisions, with the current defaults and their deadlines, "
-        "are listed in [Clinical sign-off](clinical-signoff.md)."
-    ) in domain
+    assert DOMAIN_DECISIONS_SENTENCE in domain
+    assert "The open clinical and ration decisions" not in domain
 
 
 def test_q1_states_the_schedule_pages_overdue_day_and_what_keeping_the_window_means() -> None:
@@ -1761,12 +1789,13 @@ async def test_q17_states_the_ppr_rounds_interval_and_what_the_template_sets(
     assert cells[0].endswith(
         f"PPR repeat interval: every {months} months, from the farm's last PPR round"
     ), cells
-    assert cells[1:] == [
+    assert cells[1:3] == [
         "The farm's next annual PPR round; the day the release is deployed on a farm with no "
         "PPR round yet",
         "Vet, with the DVO",
-        "Open",
     ], cells
+    # signoff-answers: decided on 18 December 2026.
+    assert cells[3].startswith(f"{DECIDED}: "), cells
     fields = decision_fields("Q17")
     current = fields["Current behaviour"]
     for phrase in (
@@ -1812,7 +1841,7 @@ async def test_q17_states_the_ppr_rounds_interval_and_what_the_template_sets(
     assert fields["Who decides"].startswith("The farm vet, with the district veterinary officer"), (
         fields["Who decides"]
     )
-    assert fields["Answer"].startswith("Open."), fields["Answer"]
+    assert fields["Answer"].startswith(f"{DECIDED}: "), fields["Answer"]
     assert "hfu-08" in fields["Answer"] and "health-07" in fields["Answer"]
     # The intro's PPR note points to the decision.
     intro = squash(text.split("\n## ", 1)[0])
@@ -1870,7 +1899,9 @@ def test_q18_states_which_protocol_duties_leave_a_dosed_animal_out() -> None:
     text = signoff_text()
     cells = summary_cells(text, "Q18")
     assert cells[0].endswith(Q18_SUMMARY), cells
-    assert cells[1:] == ["Day 4 of the next purchase batch", "Vet", "Open"], cells
+    assert cells[1:3] == ["Day 4 of the next purchase batch", "Vet"], cells
+    # signoff-answers: decided on 18 December 2026.
+    assert cells[3].startswith(f"{DECIDED}: "), cells
     fields = decision_fields("Q18")
     current = fields["Current behaviour"]
     days = {key: offset for key, (offset, _p) in Q18_SINGLE_PROGRAMME_DUTIES.items()}
@@ -1907,7 +1938,7 @@ def test_q18_states_which_protocol_duties_leave_a_dosed_animal_out() -> None:
         assert phrase in options, f"Q18 Options lack {phrase!r}"
     assert fields["Deadline"].startswith("Day 4 of the next purchase batch"), fields["Deadline"]
     assert fields["Who decides"] == "The farm vet.", fields["Who decides"]
-    assert fields["Answer"].startswith("Open."), fields["Answer"]
+    assert fields["Answer"].startswith(f"{DECIDED}: "), fields["Answer"]
 
 
 async def test_q18_any_drench_from_the_purchase_day_leaves_an_animal_out_of_the_day4_duty(
@@ -2075,3 +2106,474 @@ def test_q18_states_the_booster_wait_after_a_round_dose_early_in_quarantine() ->
         f"duty, which would have given it {pox_day - dose_day} days after a day-{dose_day} dose",
     ):
         assert phrase in current, f"Q18 Current behaviour lacks {phrase!r}"
+
+
+# ---------------------------------------------------------------------------
+# signoff-answers: the decisions of 18 December 2026
+# ---------------------------------------------------------------------------
+# On 17 December 2026 the owner ruled that clinical and husbandry questions
+# are decided by research for this farm, not left to a vet. The register of
+# 18 December 2026 (six topic researchers, two skeptics each, a gap-fill and
+# a final integration) is kept in the repo. Every decision on the page
+# records its answer from it; the register's other rows are recorded under
+# their own heading. The farm had no goats when the decisions were made, so
+# no page keeps an interim step worked by hand until a cluster ships, and the
+# register's owner actions are the owner's setup and recurring ones.
+REGISTER = DOCS / "clinical-decisions-2026-12.md"
+REGISTER_TITLE = "Clinical decisions (December 2026)"
+REGISTER_LINK = f"[{REGISTER_TITLE}](clinical-decisions-2026-12.md)"
+FIELD_WORKFLOWS = DOCS / "field-workflows.md"
+FURTHER_HEADING = "## Further decisions of 18 December 2026"
+OWNER_ACTIONS_HEADING = "## Owner actions (setup and recurring)"
+# The register's own sections, in order.
+REGISTER_SECTIONS = (
+    "## Summary",
+    "## Decisions",
+    "## Farm health calendar",
+    "## Quarantine protocol (v2, new batches)",
+    "## Kid programme",
+    "## Pregnancy programme",
+    "## Cross-topic conflicts and how they were resolved",
+    OWNER_ACTIONS_HEADING,
+    "## Build plan",
+)
+# The register outside its owner actions (from the start of the page to the
+# "## Owner actions" heading, then from "## Build plan" to the end) is the
+# research run's copy of 18 December 2026, byte for byte: its sha256.
+REGISTER_OUTSIDE_OWNER_ACTIONS_SHA256 = (
+    "9c9cc3e1cd944d7a44c1b06a4f26fa6c142d6366159471fc4c32718bdd123221"
+)
+# The owner's update of 18 December 2026: the farm has no goats yet, so the
+# register's owner actions are these setup and recurring ones, in order, with
+# no one-off 2026 or 2027 date. Each is (its bold lead, what its action says).
+NO_GOATS_SENTENCE = (
+    "The farm had no goats when these decisions were made (December 2026), so the interim "
+    "steps for a farm already holding goats were dropped"
+)
+OWNER_ACTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (
+        "Each January and June",
+        (
+            "District Veterinary Officer",
+            "PPR, goat pox, deworming and NADCP FMD camp dates and whether goats are included",
+            "the HS and anthrax village lists",
+            "any Bharat Pashudhan dose records",
+        ),
+    ),
+    (
+        "Before the first day-30 quarantine visit",
+        (
+            "RBPT and iELISA, pooled McMaster and sedimentation counts, and capA/capB and "
+            "Mycoplasma PCR (ADDL Nizamabad, VBRI Hyderabad, PVNR TVU), with turnaround and cost",
+        ),
+    ),
+    (
+        "Each joining",
+        ("two transabdominal scan visits at joining start + 69 and + 90 days", "kid counts"),
+    ),
+    (
+        "Before the first monsoon with goats",
+        ("FAMACHA cards and training for one worker given the VET preset",),
+    ),
+    (
+        "At the August worm check of the first year with goats",
+        ("drench test (FECRT), then every 2-3 years",),
+    ),
+    (
+        "With the first batches",
+        (
+            "Feed-lab Ca and P of the five recipes, Napier dry matter and aflatoxin",
+            "each mineral-mix label",
+            "a test of each water source (Mg, hardness, TDS, fluoride)",
+        ),
+    ),
+    (
+        "For each product bought",
+        (
+            "its leaflet (pregnancy wording, withdrawal, opened-vial life; the stricter label "
+            "wins)",
+            "stock ET + TT before January, May and September and goat FMD vaccine before March "
+            "and September",
+        ),
+    ),
+    (
+        "Each year",
+        (
+            "Confirm the local Bakrid date",
+            "check CDSCO for a licensed CCPP vaccine",
+            "choose the toltrazuril-manure plots",
+            "have a Telugu speaker review new strings",
+        ),
+    ),
+)
+# Round 1's interim owner actions (a field-guide section of steps worked by
+# hand until each cluster ships), removed on 18 December 2026: no page keeps
+# them, links them or repeats their one-off steps. The phrases are the ones
+# round 1 and its verifiers pinned or found loose.
+DROPPED_INTERIM_HEADING = "Interim owner actions"
+DROPPED_INTERIM_ANCHOR = "#interim-owner-actions"
+DROPPED_INTERIM_PHRASES = (
+    # The December 2026 goat pox and PPR list, the annual PPR round.
+    "no dose of that vaccine since 17 November 2024",
+    "with a PPR dose since 17 November 2024",
+    # The A does' day-100 ET + TT and the B priming.
+    "EKD-56 to EKD-50",
+    "never later than gestation day 114",
+    "latest ET dose is before 2 May 2026",
+    "ET + TT priming at the B joining",
+    # The 1 January 2027 CCPP skip and the deworming round worked as a check.
+    "no CCPP round, and the deworming round",
+    "Checked — no drench needed (test-and-treat)",
+    # The 1 February 2027 worm check by hand.
+    "the pre-kidding worm check by hand",
+    "whose count is over its limit",
+    "200 eggs per gram",
+    "400 for MALE_KIDS and FEMALE_KIDS",
+    # The kids of an unprotected dam.
+    "at 7 days old and again 28 days later (day 35)",
+    "If a kids' ET round later lists it, exclude it",
+    # The 1 March 2027 FMD exclusion list.
+    "the FMD exclusion list",
+    "served on or after 19 January 2027",
+    "15 March or 1 April 2027 session",
+    "expected kidding date is on or before 15 March 2027",
+    "kidded on or after 15 February 2027",
+    "given ET or ET + TT since 22 February 2027",
+    "to be sold by 30 April 2027",
+    # The 1 May 2027 contingency round.
+    "the May round gives ET only",
+    "Give the rest ET + TT",
+    # The interim medicine rules and the 2027 Qurbani lot by hand.
+    "Until medicine-register ships",
+    "Never give a goat",
+    "until 18 March 2027",
+    "no closantel from 22 March 2027",
+    "no vaccine from 19 April 2027",
+    "catch-up doses from 24 May 2027",
+    # Quarantine protocol v2 by hand.
+    "protocol v2 by hand",
+    # Standing tasks with one-off dates.
+    "about 26 March 2027 and 16 April 2027",
+    "Before 1 June 2027",
+)
+# Four of the register's first-affected dates name a step by hand; the page's
+# summary of the further decisions gives each date without it.
+DROPPED_FIRST_AFFECTED: dict[str, str] = {
+    "H06-PARTIAL": "; A pre-kidding doses Jan-Feb 2027 by hand",
+    "H08-QUARANTINE": "by hand until built, ",
+    "CAL-FMD": " (manual exclusion list if needed)",
+    "CAL-GOAT-POX": "Dec 2026 owner list; ",
+}
+# The page's decisions by register id: the known gap is KNOWN-GAP there.
+REGISTER_IDS: dict[str, str] = {
+    **{f"Q{number}": f"Q{number}" for number in range(1, 19)},
+    "Known gap": "KNOWN-GAP",
+}
+# The register's rows this page never asked, each under FURTHER_HEADING.
+FURTHER_DECISIONS = (
+    "LITTER-CHECKS",
+    "H06-PARTIAL",
+    "H07-TIERS",
+    "H07-VALUES",
+    "H08-QUARANTINE",
+    "H08-GAP",
+    "CAL-FMD",
+    "CAL-ET-HS",
+    "CAL-GOAT-POX",
+    "CAL-CCPP",
+    "CAL-DEWORMING",
+    "CAL-FAMACHA",
+    "CAL-ECTOPARASITE",
+    "CAL-BAKRID",
+)
+# domain.md's sentence on where the decisions are (was: "The open clinical and
+# ration decisions, with the current defaults and their deadlines, are listed
+# in [Clinical sign-off](clinical-signoff.md).").
+DOMAIN_DECISIONS_SENTENCE = (
+    "The clinical and ration decisions behind them were settled on 18 December 2026 by "
+    f"research for this farm ({REGISTER_LINK}), and [Clinical sign-off](clinical-signoff.md) "
+    "lists each one with the default the code still applies, its answer and the clusters that "
+    "build it. Until a cluster ships, the rules below describe the code as it is."
+)
+
+
+@dataclass(frozen=True)
+class RegisterRow:
+    """One decision as docs/clinical-decisions-2026-12.md states it."""
+
+    decision: str  # the decision paragraph, squashed
+    confidence: str
+    first_affected: str
+    sources: tuple[str, ...]  # the key sources' URLs
+    build: tuple[str, ...]  # the clusters that build it
+
+
+def register_rows() -> dict[str, RegisterRow]:
+    """Every ``### <id>`` row under the register's "## Decisions"."""
+    assert REGISTER.is_file(), f"{REGISTER.relative_to(REPO_ROOT)} is missing"
+    text = REGISTER.read_text(encoding="utf-8")
+    decisions = text.split("\n## Decisions\n", 1)[1].split("\n## ", 1)[0]
+    rows: dict[str, RegisterRow] = {}
+    for chunk in re.split(r"^### ", decisions, flags=re.M)[1:]:
+        heading, body = chunk.split("\n", 1)
+        paragraphs = [part.strip() for part in body.split("\n\n") if part.strip()]
+        confidence = re.search(r"^- Confidence: (.+)$", paragraphs[0], re.M)
+        first_affected = re.search(r"^- First affected: (.+)$", paragraphs[0], re.M)
+        assert confidence is not None and first_affected is not None, heading
+        sources, build = body.split("Key sources:", 1)[1].split("Build:", 1)
+        rows[heading.strip()] = RegisterRow(
+            decision=squash(paragraphs[1]),
+            confidence=confidence.group(1).strip(),
+            first_affected=first_affected.group(1).strip(),
+            sources=tuple(re.findall(r"https?://\S+", sources)),
+            build=tuple(re.findall(r"^- (\S+)\s*$", build, re.M)),
+        )
+    return rows
+
+
+def heading_slug(heading: str) -> str:
+    """GitHub's heading anchor: lower case, punctuation other than '-' and
+    '_' dropped, spaces turned into hyphens."""
+    return re.sub(r"[^\w\- ]", "", heading.strip().lower()).replace(" ", "-")
+
+
+def assert_records_the_register(answer: str, register_id: str, row: RegisterRow) -> None:
+    """``answer`` (squashed) records the register's row: decided, the decision
+    as the register words it (no paraphrase can drift from its values), the
+    key sources' URLs, every building cluster, the confidence, and a link to
+    the row's section of the register."""
+    assert answer.startswith(f"{DECIDED}: "), (register_id, answer[:120])
+    assert row.decision in answer, f"{register_id}: the answer does not quote the register"
+    for url in row.sources:
+        assert f"<{url}>" in answer, f"{register_id}: no source {url}"
+    for cluster in row.build:
+        assert re.search(rf"(?<![\w-]){re.escape(cluster)}(?![\w-])", answer), (
+            f"{register_id}: does not name {cluster}"
+        )
+    assert f"Confidence: {row.confidence}." in answer, register_id
+    link = f"](clinical-decisions-2026-12.md#{heading_slug(register_id)})"
+    assert link in answer, f"{register_id}: no link to its register section"
+
+
+def further_sections() -> dict[str, str]:
+    """The ``### <id>. <title>`` sections under FURTHER_HEADING, keyed by id."""
+    text = signoff_text()
+    assert f"\n{FURTHER_HEADING}\n" in text, f"no {FURTHER_HEADING!r}"
+    further = text.split(f"\n{FURTHER_HEADING}\n", 1)[1].split("\n## ", 1)[0]
+    sections: dict[str, str] = {}
+    for chunk in re.split(r"^### ", further, flags=re.M)[1:]:
+        sections[chunk.split("\n", 1)[0].split(".", 1)[0].strip()] = chunk
+    return sections
+
+
+def test_the_register_is_kept_in_the_repo_and_linked() -> None:
+    """The register is in the repo, whole: every decision the page records,
+    the calendar, the three programmes, the owner actions and the build
+    plan. The docs index lists it and the top of the page links it."""
+    rows = register_rows()
+    text = REGISTER.read_text(encoding="utf-8")
+    assert text.startswith(f"# {REGISTER_TITLE}\n\n[Documentation index](README.md)"), text[:120]
+    assert tuple(re.findall(r"^## .+$", text, re.M)) == REGISTER_SECTIONS
+    expected = set(REGISTER_IDS.values()) | set(FURTHER_DECISIONS)
+    assert set(rows) == expected, set(rows) ^ expected
+    for register_id, row in rows.items():
+        assert row.decision and row.sources and row.build, register_id
+    index = (DOCS / "README.md").read_text(encoding="utf-8")
+    assert re.search(rf"^\| {re.escape(REGISTER_LINK)} \| .+ \|$", index, re.M), index
+    title, top, _rest = signoff_text().split("\n\n", 2)
+    assert title == "# Clinical sign-off"
+    assert REGISTER_LINK in top, top
+
+
+def test_every_decision_records_the_registers_answer() -> None:
+    """Q1-Q18 and the known gap were open. Each Answer now records the
+    register's decision with its key sources, the clusters that build it,
+    the confidence and the register section, and the summary row says it is
+    decided. No URL on the page is anything but a register source."""
+    rows = register_rows()
+    text = signoff_text()
+    for decision in DECISIONS:
+        register_id = REGISTER_IDS[decision]
+        answer = decision_fields(decision)["Answer"]
+        assert_records_the_register(answer, register_id, rows[register_id])
+        assert summary_cells(text, decision)[3].startswith(f"{DECIDED}: "), decision
+    assert re.search(r"\*\*Answer\.\*\*\s+Open\b", text) is None
+    sources = {url for row in rows.values() for url in row.sources}
+    stray = set(re.findall(r"https?://[^\s>)]+", text)) - sources
+    assert stray == set(), stray
+
+
+def test_the_further_decisions_record_the_registers_answers() -> None:
+    """The register's rows the page never asked (the litter checks the
+    health-03 hand-off left to the vet, health-06's partial dose, health-07's
+    tiers and counting values, health-08's quarantine and drench gap, the
+    calendar) each get a section with what the code does today and the
+    answer, recorded as for Q1-Q18, and a summary row with the register's
+    first affected date. Round 2: where the register's date names a step by
+    hand (DROPPED_FIRST_AFFECTED), the row gives the date without it."""
+    rows = register_rows()
+    text = signoff_text()
+    sections = further_sections()
+    assert tuple(sections) == FURTHER_DECISIONS, tuple(sections)
+    assert set(DROPPED_FIRST_AFFECTED) <= set(FURTHER_DECISIONS)
+    further = text.split(f"\n{FURTHER_HEADING}\n", 1)[1].split("\n## ", 1)[0]
+    for register_id, section in sections.items():
+        heading = section.split("\n", 1)[0]
+        assert re.search(r"^\*\*Current behaviour\.\*\* \S", section, re.M), register_id
+        assert section.count("**Answer.**") == 1, register_id
+        answer = squash(section.split("**Answer.**", 1)[1])
+        assert_records_the_register(answer, register_id, rows[register_id])
+        (row,) = [line for line in further.splitlines() if line.startswith(f"| [{register_id}](")]
+        cells = [cell.strip() for cell in row.strip().strip("|").split("|")]
+        assert len(cells) == 3, cells
+        assert cells[0] == f"[{register_id}](#{heading_slug(heading)})", cells
+        first_affected = rows[register_id].first_affected.split(" Doc:", 1)[0].rstrip(".")
+        dropped = DROPPED_FIRST_AFFECTED.get(register_id, "")
+        assert first_affected.count(dropped) == 1 if dropped else True, (register_id, dropped)
+        assert cells[1] == first_affected.replace(dropped, "", 1), cells
+        for step in ("by hand", "manual", "owner list", "interim"):
+            assert step not in cells[1], cells
+        assert cells[2].startswith(f"{DECIDED}: "), cells
+
+
+def test_the_intro_says_the_decisions_are_made_and_the_tables_hold_the_code() -> None:
+    """The page no longer says the decisions are open. It says who decided
+    them and how, that the checked tables keep the code's values until each
+    build ships, and how a cluster marks its part built. Round 2: it sends
+    the owner to no interim steps, since the farm had no goats when the
+    decisions were made."""
+    text = signoff_text()
+    intro = squash(text.split("\n## ", 1)[0])
+    assert "The decisions below are still open" not in intro
+    assert "Write the answer and the date on its **Answer** line" not in intro
+    for phrase in (
+        "On 17 December 2026 the owner ruled that these questions are decided by research for "
+        "this farm rather than left to a vet, and every question on this page was decided on "
+        f"18 December 2026: the register, with its evidence, is {REGISTER_LINK}.",
+        "whom it was first put to (**Who decides**)",
+        "Until those clusters ship, the code still does what **Current behaviour** says, and the "
+        "checked tables below keep the code's values, not the decided ones.",
+        'adds "built by" and its name (for example "built by health-07") to the Answer lines it '
+        "completes",
+    ):
+        assert phrase in intro, phrase
+    assert DROPPED_INTERIM_ANCHOR not in intro, intro
+    assert "by hand" not in intro, intro
+
+
+def test_the_domain_model_says_the_decisions_are_settled() -> None:
+    domain = squash((DOCS / "domain.md").read_text(encoding="utf-8"))
+    head = squash((DOCS / "domain.md").read_text(encoding="utf-8").split("\n## ", 1)[0])
+    assert DOMAIN_DECISIONS_SENTENCE in head
+    assert "The open clinical and ration decisions" not in domain
+
+
+def test_the_q6_and_q13_summaries_keep_their_qualifiers() -> None:
+    """The summary cells name who each age or intake is for: the day-7 ET of
+    an unprotected dam's kids and the 7-month second PPR and Goat Pox (Q6),
+    and the mature does of the 2.5% intake (Q13). The domain model's
+    young-stock course says the same of Q6."""
+    text = signoff_text()
+    q6 = summary_cells(text, "Q6")[3]
+    assert "(day 7 for kids of an unprotected dam)" in q6, q6
+    assert "second PPR and Goat Pox at 7 months after a first dose under 6 months" in q6, q6
+    q13 = summary_cells(text, "Q13")[3]
+    assert "below day 100 for mature does (maidens 3.0%)" in q13, q13
+    domain = squash((DOCS / "domain.md").read_text(encoding="utf-8"))
+    assert "(for a kid of an unprotected dam, at 7 days old and 28 days later instead)" in domain
+    assert "plus a second PPR and Goat Pox dose at 7 months when the first came under 6 months" in (
+        domain
+    )
+
+
+def build_plan_clusters() -> tuple[str, ...]:
+    """The clusters of the register's build plan, in order."""
+    text = REGISTER.read_text(encoding="utf-8")
+    plan = text.split("\n## Build plan\n", 1)[1]
+    return tuple(re.findall(r"^### (\S+) — ", plan, re.M))
+
+
+def test_no_page_keeps_an_interim_step_for_a_farm_already_holding_goats() -> None:
+    """The owner, 18 December 2026: the farm has no goats yet and the app is
+    being built new, so no page tells anyone to work a decided rule by hand
+    until its cluster ships. Round 1's interim owner actions (one-off steps
+    for December 2026 and early 2027, the March FMD exclusion list, the May
+    contingency round, the February worm check and quarantine protocol v2 by
+    hand, the interim medicine rules) were removed from the field guide, not
+    corrected: no page keeps, links or repeats them. The decisions they stood
+    in for stay on the Answer lines and in the register, each with the
+    clusters that build it."""
+    clusters = build_plan_clusters()
+    assert {"signoff-answers", "quarantine-v2", "medicine-register", "hfu-08"} <= set(clusters)
+    pages = sorted(path for path in DOCS.glob("*.md") if path != REGISTER)
+    names = {"field-workflows.md", "clinical-signoff.md", "domain.md", "deployment.md"}
+    assert names | {"README.md"} <= {page.name for page in pages}
+    for page in pages:
+        text = page.read_text(encoding="utf-8")
+        flat = squash(text)
+        assert DROPPED_INTERIM_ANCHOR not in text, page.name
+        assert DROPPED_INTERIM_HEADING.casefold() not in flat.casefold(), page.name
+        for phrase in (*DROPPED_INTERIM_PHRASES, "Owner actions until it is built", "if not built"):
+            assert phrase not in flat, (page.name, phrase)
+        for cluster in clusters:
+            for step in (
+                f"until {cluster} ships",
+                f"until {cluster} is live",
+                f"if {cluster} is not live",
+                f"{cluster} is still not live",
+            ):
+                assert step not in flat, (page.name, step)
+    # No section or bold lead of the field guide is a one-off dated step.
+    guide = FIELD_WORKFLOWS.read_text(encoding="utf-8")
+    dated = re.findall(r"^(?:#{1,6} [^\n]*|\s*- \*\*[^*\n]*)\b202[67]\b", guide, re.M)
+    assert dated == [], dated
+
+
+def owner_actions() -> tuple[str, list[tuple[str, str]]]:
+    """The register's owner actions: the paragraph before the list, and each
+    bullet's bold lead and action."""
+    text = REGISTER.read_text(encoding="utf-8")
+    assert f"\n{OWNER_ACTIONS_HEADING}\n" in text, OWNER_ACTIONS_HEADING
+    section = text.split(f"\n{OWNER_ACTIONS_HEADING}\n", 1)[1].split("\n## ", 1)[0]
+    blocks = [block.strip() for block in section.split("\n\n") if block.strip()]
+    assert len(blocks) == 2, blocks
+    intro, bullets = blocks
+    actions: list[tuple[str, str]] = []
+    for line in bullets.splitlines():
+        match = re.fullmatch(r"- \*\*(.+?)\*\* — (.+)", line)
+        assert match is not None, line
+        actions.append((match.group(1), match.group(2)))
+    return intro, actions
+
+
+def test_the_registers_owner_actions_are_the_setup_and_recurring_ones() -> None:
+    """The register's owner actions are what research cannot settle and the
+    app cannot do, for a farm starting with no goats: the owner's eight
+    setup and recurring actions of 18 December 2026, in order, with no
+    one-off date and no step for the time before a cluster ships. One
+    sentence before them says the interim steps were dropped, and why."""
+    intro, actions = owner_actions()
+    assert intro.startswith(NO_GOATS_SENTENCE), intro
+    assert intro.endswith(".") and ". " not in intro, intro
+    assert [lead for lead, _action in actions] == [lead for lead, _phrases in OWNER_ACTIONS]
+    for (lead, action), (_lead, phrases) in zip(actions, OWNER_ACTIONS, strict=True):
+        for phrase in phrases:
+            assert phrase in action, (lead, phrase)
+        line = f"{lead} {action}"
+        for step in ("interim", "until", "ships", "by hand", "if not built"):
+            assert step not in line, (lead, step)
+        assert re.search(r"\b20\d\d\b", line) is None, line
+
+
+def test_the_register_outside_its_owner_actions_is_the_research_runs_copy() -> None:
+    """The register is a dated record. Outside its owner actions it is the
+    research run's copy of 18 December 2026, byte for byte, the notes on
+    interim steps included: the owner actions' first sentence says those
+    steps were dropped. A decision that changes later goes into a new
+    register, not into this one."""
+    text = REGISTER.read_text(encoding="utf-8")
+    head, rest = text.split("\n## Owner actions", 1)
+    tail = rest.split("\n## Build plan", 1)[1]
+    outside = f"{head}\n## Build plan{tail}"
+    digest = hashlib.sha256(outside.encode("utf-8")).hexdigest()
+    assert digest == REGISTER_OUTSIDE_OWNER_ACTIONS_SHA256, digest

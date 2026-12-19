@@ -1,13 +1,27 @@
 # Clinical sign-off
 
-[Documentation index](README.md) · [Domain model](domain.md)
+[Documentation index](README.md) · [Domain model](domain.md) ·
+[Clinical decisions (December 2026)](clinical-decisions-2026-12.md)
 
-The app turns a set of clinical and ration defaults into real duties: who is vaccinated
-or drenched in which round, when kids get their first doses and boosters, and how much
-each pen is fed. The decisions below are still open. Each one states what the code does
-today (the constant, template field or recipe, and its file), the options, the first
-round it affects, and who decides. Write the answer and the date on its **Answer** line.
-The cluster named there then changes the code and updates this page.
+The app turns a set of clinical and ration defaults into real duties: who is vaccinated or
+drenched in which round, when kids get their first doses and boosters, and how much each
+pen is fed. On 17 December 2026 the owner ruled that these questions are decided by
+research for this farm rather than left to a vet, and every question on this page was
+decided on 18 December 2026: the register, with its evidence, is
+[Clinical decisions (December 2026)](clinical-decisions-2026-12.md). It also holds the
+farm health calendar, quarantine protocol v2, the kid and pregnancy programmes, the
+owner's setup and recurring actions and the build plan. Each decision below still states
+what the code does today (the constant, template field or recipe, and its file), the
+options that were open, the first round it affects and whom it was first put to (**Who
+decides**). Its **Answer** line gives the decision as the register words it, the
+register's key sources, the clusters that build it, the register's confidence and a link
+to its section of the register. Until those clusters ship, the code still does what
+**Current behaviour** says, and the checked tables below keep the code's values, not the
+decided ones. Each cluster changes the code, updates the checked tables for the values it
+changes and adds "built by" and its name (for example "built by health-07") to the Answer
+lines it completes. In the answers, EKD is a doe's expected kidding date, and A, B and C
+are the farm's three kidding windows: A from 15 February, B from 15 June and C from 15
+October (their joinings start about 18 September, on 16 January and about 18 May).
 
 The values in the six checked tables are compared with the code by
 `backend/tests/test_clinical_signoff_doc.py`: when a constant, a seeded template value,
@@ -39,25 +53,25 @@ their answers before the release goes out.
 
 | Decision | First affected round | Who decides | Answer |
 | --- | --- | --- | --- |
-| [Q1](#q1-herd-round-pre-credit-window) Herd-round pre-credit window | 1 Jan 2027 (CCPP, deworming), 1 Mar 2027 (FMD), 1 May 2027 (ET + HS); the farm's next annual PPR round | Vet | Open |
-| [Q2](#q2-boosters-for-animals-whose-only-recorded-dose-is-their-first-in-the-app) Boosters after a first recorded dose | The day the release is deployed (its first sweep); 1 Apr 2027 | Vet, owner | Open |
-| [Q3](#q3-does-live-goat-pox-need-a-booster) Goat Pox booster | The day the release is deployed (its first sweep) | Vet | Open |
-| [Q4](#q4-does-et--tt-pre-kidding-count-as-an-et-dose) Pre-kidding ET + TT as an ET dose | The day the release is deployed (its first sweep): the monthly ET booster round lists a doe whose only ET dose is recent (a camp dose, or her quarantine day-20 ET + TT, recorded as ET) even after her pre-kidding doses; 1 May 2027 (ET + HS), then 1 June 2027 | Vet | Open |
-| [Q5](#q5-hs-and-ccpp-for-kids) HS and CCPP for kids | 1 Jan 2027 (CCPP), 1 May 2027 (HS) | Vet, with the DVO | Open |
-| [Q6](#q6-course-ages-and-windows) Kid course ages and windows: a booster as early as 18 days after the first dose, first doses up to 7 days early, doses due after the 8th up to about 3 weeks late | The day the release is deployed (its first sweep) | Vet | Open |
-| [Q7](#q7-ccpp-and-hs-for-released-purchase-batches) CCPP and HS for released batches | 1 Jan 2027 (CCPP), 1 May 2027 (HS) | Vet, owner | Open |
-| [Q8](#q8-herd-deworming-rounds-and-young-kids) Deworming rounds and young kids | 1 Jan 2027 | Vet | Open |
-| [Q9](#q9-female_kids-and-the-urine-acidifier) FEMALE_KIDS and the urine acidifier | No date: the next record | Vet | Open |
-| [Q10](#q10-a-fixed-ration-across-a-buckets-recipes) Fixed ration across recipes | No date: any fixed ration | Owner, nutritionist | Open |
-| [Q11](#q11-limestone-for-the-maintenance-ration-maintenance_75_25) MAINTENANCE_75_25 limestone: the bucks' ration at about 1.2:1 Ca:P, with no floor | No date: the daily ration | Vet | Open |
-| [Q12](#q12-calcium-and-phosphorus-for-male-kids-from-weaning-to-day-90) Male kids from weaning (day 60, or earlier for an early-weaned kid) to day 90, and a moved-in male's first 14 days: their ration's Ca:P, about 1.8:1, against the 2.0:1 male floor | No date: the daily ration | Vet | Open |
-| [Q13](#q13-dry-matter-intake-and-reference-weights) Dry-matter intake and reference weights behind every automatic ration | No date: every automatic ration | Nutritionist, owner | Open |
-| [Q14](#q14-does-bought-in-kid-and-pregnancies-from-unrecorded-services) Does bought in kid: pre-kidding dose dates, the quarantine protocol's doses and ration for a pregnant arrival | The first doe recorded pregnant from an off-farm or unrecorded service | Vet, nutritionist | Open |
-| [Q15](#q15-pregnancy-recheck-after-a-scan-that-could-not-tell) Pregnancy recheck: 14 days after a scan that could not tell, no later than day 60 | The first scan recorded "Not sure — check again" | Vet | Open |
-| [Q16](#q16-bought-males-step-up-into-male-kids) Bought males' step-up into Male kids: 60:40 for their first 14 days, then the finisher | The next male batch's release; for (c), the next female batch's release | Vet, nutritionist | Open |
-| [Q17](#q17-ppr-repeat-interval) PPR repeat interval: every 12 months, from the farm's last PPR round | The farm's next annual PPR round; the day the release is deployed on a farm with no PPR round yet | Vet, with the DVO | Open |
-| [Q18](#q18-quarantine-protocol-duties-and-doses-given-since-arrival-hfu-17) Quarantine protocol duties after a dose given since arrival: no day-4 combination drench after any single drench, a purchase-day dose counts, FMD and Goat Pox boosters after a round dose in quarantine | Day 4 of the next purchase batch | Vet | Open |
-| [Known gap](#known-gap-a-vet-set-next-due-date-on-an-already-primed-animal) Vet date on a primed animal | The first such date | Owner, vet | Open |
+| [Q1](#q1-herd-round-pre-credit-window) Herd-round pre-credit window | 1 Jan 2027 (CCPP, deworming), 1 Mar 2027 (FMD), 1 May 2027 (ET + HS); the farm's next annual PPR round | Vet | Decided 2026-12-18: only a dose whose due date reaches the next whole-herd round less 28 days is credited |
+| [Q2](#q2-boosters-for-animals-whose-only-recorded-dose-is-their-first-in-the-app) Boosters after a first recorded dose | The day the release is deployed (its first sweep); 1 Apr 2027 | Vet, owner | Decided 2026-12-18: boost every unboosted FMD and ET course, at any age and from any source |
+| [Q3](#q3-does-live-goat-pox-need-a-booster) Goat Pox booster | The day the release is deployed (its first sweep) | Vet | Decided 2026-12-18: no Goat Pox booster; one valid dose is the course, first given at 4 months |
+| [Q4](#q4-does-et--tt-pre-kidding-count-as-an-et-dose) Pre-kidding ET + TT as an ET dose | The day the release is deployed (its first sweep): the monthly ET booster round lists a doe whose only ET dose is recent (a camp dose, or her quarantine day-20 ET + TT, recorded as ET) even after her pre-kidding doses; 1 May 2027 (ET + HS), then 1 June 2027 | Vet | Decided 2026-12-18: a planned ET + TT dose from EKD-44 (one for a primed doe), counted as ET and TT |
+| [Q5](#q5-hs-and-ccpp-for-kids) HS and CCPP for kids | 1 Jan 2027 (CCPP), 1 May 2027 (HS) | Vet, with the DVO | Decided 2026-12-18: HS and CCPP off by default; no January CCPP round; the May round ET only |
+| [Q6](#q6-course-ages-and-windows) Kid course ages and windows: a booster as early as 18 days after the first dose, first doses up to 7 days early, doses due after the 8th up to about 3 weeks late | The day the release is deployed (its first sweep) | Vet | Decided 2026-12-18: ET at 2 months + 28 days (day 7 for kids of an unprotected dam); FMD, PPR and Goat Pox at 4 months, FMD booster 28 days later; second PPR and Goat Pox at 7 months after a first dose under 6 months |
+| [Q7](#q7-ccpp-and-hs-for-released-purchase-batches) CCPP and HS for released batches | 1 Jan 2027 (CCPP), 1 May 2027 (HS) | Vet, owner | Decided 2026-12-18: no CCPP or HS for released batches by default; FMD inside quarantine on days 11 and 40 |
+| [Q8](#q8-herd-deworming-rounds-and-young-kids) Deworming rounds and young kids | 1 Jan 2027 | Vet | Decided 2026-12-18: no calendar drench from 1 Jan 2027; worm checks from 2 months |
+| [Q9](#q9-female_kids-and-the-urine-acidifier) FEMALE_KIDS and the urine acidifier | No date: the next record | Vet | Decided 2026-12-18: the caution for every bucket except MALE_KIDS (FEMALE_KIDS added) |
+| [Q10](#q10-a-fixed-ration-across-a-buckets-recipes) Fixed ration across recipes | No date: any fixed ration | Owner, nutritionist | Decided 2026-12-18: kg of the pen's main ration; other lines at equal dry matter |
+| [Q11](#q11-limestone-for-the-maintenance-ration-maintenance_75_25) MAINTENANCE_75_25 limestone: the bucks' ration at about 1.2:1 Ca:P, with no floor | No date: the daily ration | Vet | Decided 2026-12-18: Ca:P 2.15 (mineral mix 0.5, limestone 1.0, maize 8.0) |
+| [Q12](#q12-calcium-and-phosphorus-for-male-kids-from-weaning-to-day-90) Male kids from weaning (day 60, or earlier for an early-weaned kid) to day 90, and a moved-in male's first 14 days: their ration's Ca:P, about 1.8:1, against the 2.0:1 male floor | No date: the daily ration | Vet | Decided 2026-12-18: LACTATING_60_40 at Ca:P 2.11 (mineral mix 0.8, limestone 1.3, maize 14.1) |
+| [Q13](#q13-dry-matter-intake-and-reference-weights) Dry-matter intake and reference weights behind every automatic ration | No date: every automatic ration | Nutritionist, owner | Decided 2026-12-18: PREGNANCY_EARLY 2.5% below day 100 for mature does (maidens 3.0%); growers by metabolic weight |
+| [Q14](#q14-does-bought-in-kid-and-pregnancies-from-unrecorded-services) Does bought in kid: pre-kidding dose dates, the quarantine protocol's doses and ration for a pregnant arrival | The first doe recorded pregnant from an off-farm or unrecorded service | Vet, nutritionist | Decided 2026-12-18: no purchase in the last quarter of pregnancy (warning at day 113); protocol v2 doses and ration |
+| [Q15](#q15-pregnancy-recheck-after-a-scan-that-could-not-tell) Pregnancy recheck: 14 days after a scan that could not tell, no later than day 60 | The first scan recorded "Not sure — check again" | Vet | Decided 2026-12-18: planned check at day 45 (pregnant from day 30); 'not sure' rechecked 21 days later, never after day 85 |
+| [Q16](#q16-bought-males-step-up-into-male-kids) Bought males' step-up into Male kids: 60:40 for their first 14 days, then the finisher | The next male batch's release; for (c), the next female batch's release | Vet, nutritionist | Decided 2026-12-18: Flush 70:30 for 7 days, males 60:40 to day 21, the finisher after the ET gate |
+| [Q17](#q17-ppr-repeat-interval) PPR repeat interval: every 12 months, from the farm's last PPR round | The farm's next annual PPR round; the day the release is deployed on a farm with no PPR round yet | Vet, with the DVO | Decided 2026-12-18: adults every 3 years; a 15 December round with Goat Pox |
+| [Q18](#q18-quarantine-protocol-duties-and-doses-given-since-arrival-hfu-17) Quarantine protocol duties after a dose given since arrival: no day-4 combination drench after any single drench, a purchase-day dose counts, FMD and Goat Pox boosters after a round dose in quarantine | Day 4 of the next purchase batch | Vet | Decided 2026-12-18: the day-4 combination drench always given; purchase-day doses never exempt |
+| [Known gap](#known-gap-a-vet-set-next-due-date-on-an-already-primed-animal) Vet date on a primed animal | The first such date | Owner, vet | Decided 2026-12-18: dated repeats join the booster-and-repeat round |
 
 ## Replaces items 5 and 6 of the health-03 hand-off
 
@@ -77,9 +91,15 @@ their seeded first-dose ages gate nothing. The ET + HS round also never leaves a
 out for the course's sake: an animal 4 months or older is on its list even while an open
 young-stock round also asks it for ET, so it gets its HS there, and an ET dose recorded in
 either round counts in both. Old item 6 therefore no longer applies. The decision itself
-is [Q5](#q5-hs-and-ccpp-for-kids).
+is [Q5](#q5-hs-and-ccpp-for-kids), decided on 18 December 2026: HS and CCPP become
+conditional programmes, off by default, the January CCPP round goes, and the May round
+asks for ET only. Where HS is enabled it gets a course at 4 months with a booster 4 weeks
+later.
 
 ## Values the code holds today
+
+These are the code's values until the clusters that build each decision ship; the
+decided values are on the decisions' **Answer** lines and in the register.
 
 **Constants.**
 
@@ -247,7 +267,19 @@ summary table).
 
 **Who decides.** The farm vet.
 
-**Answer.** Open. hfu-08 implements it as a per-programme template field.
+**Answer.** Decided 2026-12-18: Reach rule for programmes with a whole-herd series (FMD 1
+Mar/1 Sep, ET 1 May, PPR + goat pox 15 Dec; HS/CCPP/Anthrax 1 May if enabled): a round on
+day S credits the latest dose only if its due date (vet/protocol next-due, else dose +
+repeat) reaches the next whole-herd round minus 28 days; lone first doses only until their
+booster date; PPR/pox doses given under 6 months only while the animal is under 7 months;
+dated repeats while over 28 days ahead; outbreak/programme-start rounds use fixed windows;
+deferred animals are owed, never credited; worm checks get no credit. Until the
+anniversary PPR round is deleted it credits against the coming 15 Dec. Sources: DAHD NADCP
+guidelines
+<https://www.dairyknowledge.in/sites/default/files/pdfs/Operational_Guidelines_NADCP.pdf>.
+Building clusters: health-07, hfu-08, health-08-worm-checks, herd-vaccines-01-cadence;
+recorded here by signoff-answers. Confidence: medium (rule); high (build order). Full
+record: [Clinical decisions, Q1](clinical-decisions-2026-12.md#q1).
 
 ### Q2. Boosters for animals whose only recorded dose is their first in the app
 
@@ -291,8 +323,18 @@ rounds. Then 1 April 2027, after the March FMD round.
 
 **Who decides.** The farm vet, with the owner (vaccine cost and handling).
 
-**Answer.** Open. hfu-08 (the cohort rule) or the
-[go-live checklist](field-workflows.md#going-live-with-health-records) (hfu-06).
+**Answer.** Decided 2026-12-18: FMD and ET (HS if enabled) are boosted at every age and
+from any source when the course is unboosted (one dose after merging doses under 14 days
+apart): target 28 days, asked from day 21 (computed) or 14 (dated); unknown history =
+two-dose course; no PPR or goat pox booster. Record documented doses (cards, camp slips,
+Bharat Pashudhan) with real dates; undocumented claims are vaccinated, not excluded.
+Booster rounds skip does EKD-14 to kidding + 14. hfu-08 also rewrites step 1 of the
+[go-live checklist](field-workflows.md#going-live-with-health-records) to match. Sources:
+IIL Raksha Trivalent
+<https://cphi-online.com/46/resourcefile/09/72/85/IIL%20Animal%20Health%20Brochure.pdf>.
+Building clusters: health-07, hfu-08, herd-round-deferrals-and-spacing,
+dated-repeats-and-young-stock-guards. Confidence: high. Full record: [Clinical decisions,
+Q2](clinical-decisions-2026-12.md#q2).
 
 ### Q3. Does live Goat Pox need a booster?
 
@@ -321,7 +363,13 @@ its booster.
 
 **Who decides.** The farm vet (vaccine label, or the district veterinary officer).
 
-**Answer.** Open. hfu-08.
+**Answer.** Decided 2026-12-18: No goat pox booster: only the live Uttarkashi-strain
+vaccine is bought and one valid dose (from 3 months 23 days) is the primary course; first
+dose at 4 months with PPR; the migration closes open Goat Pox booster rounds; never buy an
+inactivated product. Interval and pregnancy: CAL-GOAT-POX. Sources: IVRI Bengaluru 2025
+<https://ivri.nic.in/Extension/Download/Literature_2025_10.pdf>. Building clusters:
+health-07; recorded here by signoff-answers. Confidence: high. Full record: [Clinical
+decisions, Q3](clinical-decisions-2026-12.md#q3).
 
 ### Q4. Does 'ET + TT pre-kidding' count as an ET dose?
 
@@ -387,7 +435,20 @@ ET + TT, recorded as ET) even after her pre-kidding doses; 1 May 2027 (ET + HS),
 
 **Who decides.** The farm vet.
 
-**Answer.** Open. hfu-08.
+**Answer.** Decided 2026-12-18: One planner per pregnancy: ET+TT at the first 1st/15th
+session on or after the later of EKD-44 and last ET + 21 days (lands EKD-44..-28); one
+dose for a primed doe (two doses 14+ days apart, latest within 365 days of EKD-44), which
+is also her yearly ET and TT; unprimed does get dose 1 on finding (BREEDING entry test at
+entry + 106) and owe dose 2 at kidding + 14 if not by EKD-14. The pre-kidding dose counts
+as ET and TT everywhere; the May round skips does whose window opens within 60 days; no
+vaccine EKD-14 to kidding + 14. Day-100 move onto Flush 70:30 until 14 days after the dose
+(min 7 days, cap day 130). Dam BOOSTED if a boosting dose fell in EKD-44..-14 or 14-56
+days before kidding. Sources: Zoetis Glanvac 6 for Goats
+<https://www.zoetis.com.au/product-class/glanvac-6-for-goats.aspx>; NSA/MSD Heptavac guide
+<https://nationalsheep.org.uk/assets/documents/heptavac-p-out-of-stock-guide.pdf>.
+Building clusters: hfu-08, pregnancy-et-planner, ration-steps-and-et-gates,
+kidding-litter-and-colostrum; recorded here by signoff-answers. Confidence: medium. Full
+record: [Clinical decisions, Q4](clinical-decisions-2026-12.md#q4).
 
 ### Q5. HS and CCPP for kids
 
@@ -422,7 +483,18 @@ round is age-gated only by its course programmes (`round_cohort_for_task` in
 **Who decides.** The farm vet, with the district veterinary officer's advice on whether HS
 and CCPP occur locally.
 
-**Answer.** Open. health-07.
+**Answer.** Decided 2026-12-18: HS and CCPP become CONDITIONAL, off by default: January
+CCPP round removed, May round ET-only, every round gated at its course age. HS turns on
+with cattle/buffalo/sheep-flock contact, the AHD's HS village list, a lab-confirmed type
+B/E P. multocida case in Nizamabad or a neighbouring district, or a farm post-mortem; then
+4 months + 4-week booster and a May round. CCPP only with a PCR-confirmed species and a
+matching licensed vaccine. DAHD's yearly-HS advice recorded as contrary evidence. Sources:
+DAHD SVTG 3.15
+<https://cdnbbsr.s3waas.gov.in/s369dafe8b58066478aea48f3d0f384820/uploads/2025/10/20251023603218404.pdf>;
+WOAH HS card <https://www.woah.org/app/uploads/2021/09/haemorrhagic-septicemia.pdf>.
+Building clusters: cadence-jan27, health-07, herd-vaccines-01-cadence,
+herd-vaccines-02-conditional. Confidence: low (HS default-off); high (CCPP removal, age
+gates). Full record: [Clinical decisions, Q5](clinical-decisions-2026-12.md#q5).
 
 ### Q6. Course ages and windows
 
@@ -517,8 +589,17 @@ if the release is already running by then.
 
 **Who decides.** The farm vet.
 
-**Answer.** Open. health-07 (the ages) and hfu-08 (the windows, the booster lead among
-them).
+**Answer.** Decided 2026-12-18: ET at 2 months (protected dams) + booster 28 days; day-7
+ET for kids of unprotected dams. FMD, PPR, goat pox together at 4 months, FMD booster 28
+days later; second PPR + pox at 7 months for a first dose under 6 months, never
+June-September. ET steps on the 1st; FMD/PPR/pox steps from the 10th in Feb, Jun, Aug,
+Oct; A kids keep their July-August PPR/pox dose (explicit override of the label's monsoon
+line). Lead 7, catch-up 240, tolerance 14 (inactivated) / 7 (live); FMD a month after an
+ET step; market-ready males skip FMD steps and the second dose. Sources: IIL Raksha PPR
+<https://cphi-online.com/46/resourcefile/09/72/85/IIL%20Animal%20Health%20Brochure.pdf>.
+Building clusters: health-07, hfu-08, dated-repeats-and-young-stock-guards,
+health-08-worm-checks, kidding-litter-and-colostrum. Confidence: medium. Full record:
+[Clinical decisions, Q6](clinical-decisions-2026-12.md#q6).
 
 ### Q7. CCPP and HS for released purchase batches
 
@@ -561,8 +642,13 @@ on 19 February: the release puts a CCPP catch-up round on the board on 19 Februa
 
 **Who decides.** The farm vet and the owner.
 
-**Answer.** Open. hfu-02 implements the first option by default (the current behaviour
-above); the vet confirms it, or chooses a protocol day for CCPP and HS instead.
+**Answer.** Decided 2026-12-18: Released batches get no CCPP or HS by default (no such
+rounds run; hfu-02 issues nothing). Where HS is enabled the quarantine gives it on days 18
+and 40. FMD is given inside quarantine (days 11 and 40). Sources: WOAH CCPP card
+<https://www.woah.org/app/uploads/2021/03/contagious-caprine-pleuro.pdf>. Building
+clusters: herd-vaccines-02-conditional, quarantine-v2; recorded here by signoff-answers.
+Confidence: medium. Full record: [Clinical decisions,
+Q7](clinical-decisions-2026-12.md#q7).
 
 ### Q8. Herd deworming rounds and young kids
 
@@ -587,7 +673,14 @@ result).
 
 **Who decides.** The farm vet.
 
-**Answer.** Open. health-07 (minimum age) and health-08 (timing).
+**Answer.** Decided 2026-12-18: No calendar drenching from 1 Jan 2027: worm checks
+(FAMACHA + Five Point Check, one pooled count per pen, drench only by score rules and pen
+limits) on 1 Jun, 1 Aug, 1 Oct for every pen and 1 Feb for late-pregnant, kidding, nursing
+and kid pens; from 2 months of age; AHD blanket camps declined; drench-vaccine spacing per
+H08-GAP. Sources: Agrawal 2015 <https://pmc.ncbi.nlm.nih.gov/articles/PMC4777808/>.
+Building clusters: cadence-jan27, health-07, health-08-worm-checks, tst-scores.
+Confidence: medium. Full record: [Clinical decisions,
+Q8](clinical-decisions-2026-12.md#q8).
 
 ### Q9. FEMALE_KIDS and the urine acidifier
 
@@ -613,7 +706,16 @@ as fed to FEMALE_KIDS.
 
 **Who decides.** The farm vet.
 
-**Answer.** Open. A feeding follow-up changes the set and its test.
+**Answer.** Decided 2026-12-18: ACIDIFIER_CAUTION_BUCKETS = every bucket except MALE_KIDS
+(FEMALE_KIDS added, own warning). Ammonium chloride only in the male finisher, continuous,
+per-farm step 0.5 / 0.75 (default) / 0.9 kg per 100 kg; urine pH (target median 6.0-6.5)
+weekly while calibrating, then monthly, on 5 males eating the finisher 7+ days; two
+medians 7.0+ step up, two under 6.0 step down; a bunk-leftover brake steps down after poor
+intake. Sources: Senthilkumar 2001
+<https://epubs.icar.org.in/index.php/IJAnS/article/view/36889>; Mavangira 2010
+<https://pubmed.ncbi.nlm.nih.gov/21118016/>. Building clusters: minerals-recipes,
+minerals-finisher-steps. Confidence: medium (high for FEMALE_KIDS). Full record: [Clinical
+decisions, Q9](clinical-decisions-2026-12.md#q9).
 
 ### Q10. A fixed ration across a bucket's recipes
 
@@ -648,7 +750,12 @@ dialogs list them.
 
 **Who decides.** The owner, with a nutritionist.
 
-**Answer.** Open. A feeding follow-up.
+**Answer.** Decided 2026-12-18: Equal dry matter: a fixed ration is kg of the pen's main
+ration and other lines are converted at equal DM; the quarantine stover line never falls
+below its automatic amount; the sire line keeps its own intake. Sources: MLA Module 7
+<https://www.mla.com.au/globalassets/mla-corporate/generic/extension-training-and-tools/gig-nutrition.pdf>.
+Building clusters: rations-amounts. Confidence: high. Full record: [Clinical decisions,
+Q10](clinical-decisions-2026-12.md#q10).
 
 ### Q11. Limestone for the maintenance ration (MAINTENANCE_75_25)
 
@@ -684,7 +791,14 @@ above eat it every day.
 
 **Who decides.** The farm vet, with a feed-lab Ca + P test of the mix.
 
-**Answer.** Open. A feeding follow-up changes the recipe and its floor.
+**Answer.** Decided 2026-12-18: Every ration an intact male eats after weaning is held to
+Ca:P 2.0-2.5 with less phosphorus: Maintenance 2.15 (mix 0.5, limestone 1.0, maize 8.0),
+Creep 2.09, Flush 2.17 (mix 0.6, limestone 1.1, maize 10.2), finisher 2.09; ceiling 2.5
+tested at a Ca 30/P 11 mix; buy the NDDB AP & Telangana mixture (else BIS Type II), never
+Ca 32/P 6; feed limestone stored apart from shed lime. Sources: MSD urolithiasis
+<https://www.msdvetmanual.com/urinary-system/noninfectious-diseases-of-the-urinary-system-in-large-animals/urolithiasis-in-ruminants>.
+Building clusters: minerals-recipes, minerals-lab-and-water. Confidence: high. Full
+record: [Clinical decisions, Q11](clinical-decisions-2026-12.md#q11).
 
 ### Q12. Calcium and phosphorus for male kids from weaning to day 90
 
@@ -717,7 +831,12 @@ day 90, and to a moved-in male's first 14 days in MALE_KIDS.
 
 **Who decides.** The farm vet, with a feed-lab Ca + P test of the mix.
 
-**Answer.** Open. A feeding follow-up.
+**Answer.** Decided 2026-12-18: Lactating 60:40 to Ca:P 2.11 (mix 0.8, limestone 1.3,
+maize 14.1), floor 2.0; no separate male grower ration; does unaffected. Sources: MSD
+parturient paresis
+<https://www.msdvetmanual.com/metabolic-disorders/disorders-of-calcium-metabolism/parturient-paresis-in-sheep-and-goats>.
+Building clusters: minerals-recipes. Confidence: high. Full record: [Clinical decisions,
+Q12](clinical-decisions-2026-12.md#q12).
 
 ### Q13. Dry-matter intake and reference weights
 
@@ -761,7 +880,17 @@ is often 15–20%, which would make the true as-fed need higher.
 
 **Who decides.** A nutritionist, with the owner.
 
-**Answer.** Open. A feeding follow-up changes the values.
+**Answer.** Decided 2026-12-18: DM intake: PREGNANCY_EARLY 2.5% for mature does below day
+100 (maidens 3.0; does held at day 100+ 3.0); PREGNANCY_LATE 3.5% (scanned mature single
+3.0%); bucks 2.5%; others unchanged; growers by metabolic weight (MALE_KIDS 71,
+FEMALE_KIDS and FOUNDATION 64 g DM/kg BW^0.75); FEMALE_KIDS reference 16 kg; defaults
+FOUNDATION 0.90, PREGNANCY_EARLY 1.35 kg; day-100 Flush step capped at day 130. Sources:
+MLA Module 7 T7.10-2/T7.11-3
+<https://www.mla.com.au/globalassets/mla-corporate/generic/extension-training-and-tools/gig-nutrition.pdf>;
+Rathod & Dixit 2021
+<https://epubs.icar.org.in/index.php/IJAnS/article/download/115455/44979/340009>. Building
+clusters: rations-amounts, ration-steps-and-et-gates. Confidence: medium. Full record:
+[Clinical decisions, Q13](clinical-decisions-2026-12.md#q13).
 
 ### Q14. Does bought in kid and pregnancies from unrecorded services
 
@@ -870,7 +999,17 @@ pregnant while it is still open (`note_late_pregnant_arrival` in
 
 **Who decides.** The farm vet (the doses), with a nutritionist (the quarantine ration).
 
-**Answer.** Open.
+**Answer.** Decided 2026-12-18: No last-quarter purchases (warning at day 113). Rest-day
+concentrate for late-pregnant/nursing arrivals with an eating watch and propylene glycol
+first aid; no albendazole for females, no levamisole from day 100; ET dose 1 on day 4 and
+day 25 as dose 2; PPR to day 89 only for does without an adult dose; goat pox only after
+an open day-30 scan with male separation; day-30 scan + RBPT; late-pregnant 75:25 step to
+day 120; post-partum RBPT before release; dry-off udder check. Sources: ICAR-CIRG Tips
+<https://www.cirg.res.in/assets/downloads/training/Tips%20for%20goat%20farming.pdf>.
+Building clusters: quarantine-v2, pregnancy-et-planner, ration-steps-and-et-gates,
+herd-round-deferrals-and-spacing, kidding-litter-and-colostrum, medicine-register.
+Confidence: medium. Full record: [Clinical decisions,
+Q14](clinical-decisions-2026-12.md#q14).
 
 ### Q15. Pregnancy recheck after a scan that could not tell
 
@@ -904,7 +1043,13 @@ The evidence behind the numbers: transabdominal scanning is about 87.5% accurate
 
 **Who decides.** The farm vet.
 
-**Answer.** Open.
+**Answer.** Decided 2026-12-18: Planned check at day 45 (positive accepted from day 30);
+two scan visits per joining at start + 69 and + 90 days; 'not sure' day 45-59, recheck 21
+days later, cap day 85; counts at day 45-85 feed the single line; hydrometra protocol with
+prostaglandin under the vet and a cull rule. Sources: MSD pregnancy determination
+<https://www.msdvetmanual.com/management-and-nutrition/management-of-reproduction-goats/pregnancy-determination-in-goats>.
+Building clusters: q15-scan-day45. Confidence: medium. Full record: [Clinical decisions,
+Q15](clinical-decisions-2026-12.md#q15).
 
 ### Q16. Bought males' step-up into Male kids
 
@@ -937,7 +1082,15 @@ weight.
 
 **Who decides.** The farm vet, with a nutritionist.
 
-**Answer.** Open.
+**Answer.** Decided 2026-12-18: Quarantine releases into MALE_KIDS, FOUNDATION,
+FEMALE_KIDS eat Flush 70:30 for 7 days; males then 60:40 to day 21; finisher from the
+later of day 91 and move + 21 only when the ET course qualifies (two doses 14+ days apart
+within 365 days, latest 14-120 days old; sticky), else an ET-hold line and an ET duty;
+retained sires on their own finisher line at 64 g DM/kg BW^0.75; steps can be held 5 days.
+Sources: MLA Module 7
+<https://www.mla.com.au/globalassets/mla-corporate/extensions-training-and-tools/documents/module7-nutrition-mar2019-web.pdf>.
+Building clusters: ration-steps-and-et-gates, minerals-recipes. Confidence: medium. Full
+record: [Clinical decisions, Q16](clinical-decisions-2026-12.md#q16).
 
 ### Q17. PPR repeat interval
 
@@ -981,8 +1134,17 @@ the summary table).
 **Who decides.** The farm vet, with the district veterinary officer (the state's PPR camps
 and the national programme's schedule).
 
-**Answer.** Open. hfu-08 or health-07: a template data migration, with `_ensure_ppr_round`
-reading the template's interval.
+**Answer.** Decided 2026-12-18: PPR every 3 years for adults; kids at 4 months, second
+dose at 7 months (never June-September); 15 December round with goat pox replaces the
+anniversary round; camp doses credited. Pregnancy: previously vaccinated does deferred
+while possibly pregnant; never-vaccinated does day 42-89 only; never from day 90 or EKD-14
+to kidding + 14. One fitness rule (FAMACHA 4-5, bottle jaw, BCS under 2, 40.0 °C+, ill) on
+every live-vaccine list; outbreak round for PPR in the mandal; none on the farm; vials
+used within 1 hour. Sources: ICAR <https://icar.org.in/node/3855>; Hester PPR Sungri/96
+<https://www.hester.in/service-product/ppr-vaccine-sungri-96-97>. Building clusters:
+health-07, hfu-08, herd-round-deferrals-and-spacing, dated-repeats-and-young-stock-guards,
+herd-vaccines-01-cadence, herd-vaccines-02-conditional, tst-scores. Confidence: medium.
+Full record: [Clinical decisions, Q17](clinical-decisions-2026-12.md#q17).
 
 ### Q18. Quarantine protocol duties and doses given since arrival (hfu-17)
 
@@ -1057,7 +1219,13 @@ decides.
 
 **Who decides.** The farm vet.
 
-**Answer.** Open. A later quarantine cluster implements the answer.
+**Answer.** Decided 2026-12-18: The quarantine combination drench is always given (earlier
+drenches marked, closantel left out after any salicylanilide within 21 days, levamisole
+out from day 100); purchase-day doses never exempt; seller doses entered as before
+purchase; day-40 FMD kept after a herd-round dose 21+ days earlier. Sources: Hennessy 1993
+<https://pubmed.ncbi.nlm.nih.gov/8230396/>. Building clusters: quarantine-v2,
+medicine-register. Confidence: medium. Full record: [Clinical decisions,
+Q18](clinical-decisions-2026-12.md#q18).
 
 ### Known gap. A vet-set next-due date on an already primed animal
 
@@ -1080,7 +1248,287 @@ lists it (hfu-03).
 
 **Who decides.** The owner, with the vet.
 
-**Answer.** Open.
+**Answer.** Decided 2026-12-18: Dated repeats join the renamed booster-and-repeat round
+(FMD/ET boosted courses, 14+ days after the dose). Protocol dates: meat males 3 months
+after the course then every 4; FEMALE_KIDS and FOUNDATION every 4 months until BREEDING.
+Bakrid guard on kids' rounds (28-day window, ET pulled forward, FMD 60 days); does skipped
+EKD-14 to kidding + 14. Sources: MSD enterotoxemias
+<https://www.msdvetmanual.com/generalized-conditions/clostridial-diseases/enterotoxemias-in-animals>.
+Building clusters: dated-repeats-and-young-stock-guards. Confidence: medium. Full record:
+[Clinical decisions, KNOWN-GAP](clinical-decisions-2026-12.md#known-gap).
+
+## Further decisions of 18 December 2026
+
+The register also settled questions this page never asked: the litter checks the health-03
+hand-off left to the vet (see [Carried over from the earlier
+hand-offs](#carried-over-from-the-earlier-hand-offs)), a dose of only one vaccine on a
+combined ET + TT duty (health-06), the programme tiers and dose-counting values health-07
+planned, the quarantine protocol and the drench-to-vaccine gap health-08 planned, and the
+farm's health calendar. Each is recorded here as the decisions above are: what the code
+does today, and the answer. The calendar month by month, quarantine protocol v2, the kid
+programme and the pregnancy programme are in the register.
+
+| Decision | First affected | Answer |
+| --- | --- | --- |
+| [LITTER-CHECKS](#litter-checks-kids-litter-checks) | A litters from 15 Mar 2027 | Decided 2026-12-18: fixed rules for the day-28 and weaning checks; toltrazuril withdrawal 116 days |
+| [H06-PARTIAL](#h06-partial-one-vaccine-of-a-combined-et-and-tt-dose) | First vaccine shortage | Decided 2026-12-18: give and record the one vaccine in stock; the other becomes a follow-up |
+| [H07-TIERS](#h07-tiers-programme-tiers) | health-07 deployment (before 1 Feb 2027) | Decided 2026-12-18: CORE, CONDITIONAL, TRIGGERED and ADVISORY tiers |
+| [H07-VALUES](#h07-values-dose-counting-values) | health-07 deployment (before 1 Feb 2027) | Decided 2026-12-18: tolerance 14 days (inactivated) or 7 (live); doses under 14 days apart merge |
+| [H08-QUARANTINE](#h08-quarantine-the-quarantine-protocol) | Next purchase batch (target 15 Mar 2027) | Decided 2026-12-18: protocol v2 for new batches, with brucellosis screening and a batch hold |
+| [H08-GAP](#h08-gap-drench-to-vaccine-spacing) | 1 Feb 2027 worm check; kids' steps from 10 Feb | Decided 2026-12-18: a soft warning under 7 days either way; 15 days for planning only |
+| [CAL-FMD](#cal-fmd-fmd-rounds) | 1 Mar 2027 | Decided 2026-12-18: 1 March and 1 September, template 4/4/6, from 4 months, with deferrals |
+| [CAL-ET-HS](#cal-et-hs-the-may-et-round-and-hs) | 1 May 2027; catch-up 24 May 2027 | Decided 2026-12-18: an ET-only round on 1 May from 2 months; HS only where enabled |
+| [CAL-GOAT-POX](#cal-goat-pox-goat-pox) | 1 Jan 2027 boosters gone; 15 Dec 2027 | Decided 2026-12-18: adults every 3 years on 15 December; none in any possible pregnancy |
+| [CAL-CCPP](#cal-ccpp-the-january-ccpp-round) | 1 Jan 2027 | Decided 2026-12-18: the January CCPP round is removed |
+| [CAL-DEWORMING](#cal-deworming-worm-checks-in-place-of-calendar-drenching) | 1 Jan 2027; 1 Feb 2027; drench test 1 Aug 2027 | Decided 2026-12-18: worm checks on 1 February (five pens), 1 June, 1 August and 1 October |
+| [CAL-FAMACHA](#cal-famacha-famacha-scoring) | Feb 2027 (14-day pens); 1 Jun 2027 season | Decided 2026-12-18: FAMACHA and the Five Point Check every 14 days, by season and pen |
+| [CAL-ECTOPARASITE](#cal-ectoparasite-external-parasites) | 1 Feb 2027 if built; else the interval round continues | Decided 2026-12-18: checks on 1 February and 1 October; treat only infested goats and their pen-mates |
+| [CAL-BAKRID](#cal-bakrid-the-bakrid-guard-and-meat-withdrawals) | 1 Mar, 22 Mar, 19 Apr, 24 May 2027 | Decided 2026-12-18: one guard: no vaccine 28 days and no FMD 60 days before Bakrid |
+
+### LITTER-CHECKS. Kids' litter checks
+
+**Current behaviour.** Each kidding puts two litter checks on the board: at 4 weeks a
+coccidiosis check (`KID_COCCIDIOSIS_CHECK_DAY` in `backend/app/services/kidding.py`, 28
+days: scours, a pen dung sample for oocysts, a coccidiostat only as the vet plan says) and
+on weaning day a parasite check (FAMACHA and a pooled egg count, deworming only by the
+result). No rule says at what age scours call for a coccidiostat, what oocyst count calls
+for a recount or what weaning egg count calls for a drench, and nothing sets a
+coccidiostat's withdrawal or keeps its manure apart.
+
+**Answer.** Decided 2026-12-18: Day-28 coccidiosis and day-60 weaning checks kept with
+fixed rules: scours from 3 weeks = coccidiostat at once (toltrazuril to 6 weeks/20 kg,
+else amprolium) + fluids, pen treatment on confirmation or 2+ cases; 5,000 OPG without
+scours = recount; weaning 400 epg = drench the litter. Toltrazuril withdrawal 116 days;
+its manure kept apart 42 days and spread on a plot at most every 3 years. Kid-pen counts
+replace the day-100 litter check. Sources: Toltranil label
+<https://www.vmd.defra.gov.uk/productinformationDatabase/files/QRD_Documents/QRD-Auth_837433.PDF>.
+Building clusters: kidding-litter-and-colostrum, medicine-register, health-08-worm-checks.
+Confidence: medium (low for the 42-day manure horizon). Full record: [Clinical decisions,
+LITTER-CHECKS](clinical-decisions-2026-12.md#litter-checks).
+
+### H06-PARTIAL. One vaccine of a combined ET and TT dose
+
+**Current behaviour.** The day-20 ET + Tetanus duty and the pre-kidding ET + TT duties
+close only with a dose of both vaccines: a record linked to one of them with only one
+vaccine ticked is refused (`confirmed_schedule_components` in
+`backend/app/services/health.py`). A dose of one vaccine is recorded on its own, unlinked,
+and the duty stays open (the field guide's "Only one of the two vaccines was given").
+
+**Answer.** Decided 2026-12-18: With one vaccine of ET+TT in stock, give and record that
+one; the missing one becomes a follow-up (TT open to EKD-14, then kidding + 14). No
+generic ET booster; no vaccine EKD-14 to kidding + 14; quarantine release needs ET only.
+Farm policy: ET+TT vial for every ET dose. Sources: NSA/MSD Heptavac guide
+<https://nationalsheep.org.uk/assets/documents/heptavac-p-out-of-stock-guide.pdf>.
+Building clusters: pregnancy-et-planner, quarantine-v2, herd-round-deferrals-and-spacing,
+kidding-litter-and-colostrum. Confidence: medium. Full record: [Clinical decisions,
+H06-PARTIAL](clinical-decisions-2026-12.md#h06-partial).
+
+### H07-TIERS. Programme tiers
+
+**Current behaviour.** The code has no programme tiers. The kids' course is
+`YOUNG_STOCK_COURSE_PROGRAMMES` in `backend/app/services/young_stock.py` (FMD, PPR, Goat
+Pox and ET), the CCPP, deworming and ET + HS rounds come on every farm (the checked gates
+table), and no duty asks for tetanus after a wound, surgery or a hard kidding.
+
+**Answer.** Decided 2026-12-18: CORE: FMD, PPR, ET, Goat Pox, ET + TT pre-kidding.
+CONDITIONAL: HS, CCPP, Anthrax (AHD list or confirmed case within 5 km). TRIGGERED:
+Tetanus (after wounds, surgery or hard kidding if the last dose is over 6 months old),
+Deworming, coccidiostat. ADVISORY: Black Quarter, Johne's. Sources: DAHD Annual Report
+2025-26 Annex XI
+<https://www.dahd.gov.in/static/uploads/2026/04/29232c53442fadce97015a62fd715e74.pdf>.
+Building clusters: health-07, herd-vaccines-02-conditional. Confidence: medium. Full
+record: [Clinical decisions, H07-TIERS](clinical-decisions-2026-12.md#h07-tiers).
+
+### H07-VALUES. Dose-counting values
+
+**Current behaviour.** A dose counts for the kids' course from `VALID_DOSE_EARLY_DAYS`
+(14) days before the programme's first-dose age, live vaccines included (`_valid_dose` in
+`backend/app/services/young_stock.py`), and any second dose ends a lone first dose's
+booster ask, however soon after it. The Deworming template has no first-dose age, so the
+deworming rounds list newborns, and it repeats every 6 months; HS's booster is 3.5 weeks;
+the Anti-coccidial drench template starts at 1 month with no upper age; and the
+no-albendazole mark (`NO_BENZIMIDAZOLE_BEFORE_GESTATION_DAY` in
+`backend/app/services/health_rounds.py`, 45) goes only on a doe with an open pregnancy.
+
+**Answer.** Decided 2026-12-18: Shared counting helper: tolerance 14 (inactivated) / 7
+(live); doses under 14 days apart merge; a second dose 14+ days later completes the
+course; below-window doses count only for inactivated courses with a 14-42-day dated
+booster (ET only for unprotected-dam kids). Drench TREATMENT 1-6 months; Deworming from 2
+months, no repeat; HS booster 4 weeks; NO_ALBENDAZOLE_BEFORE_GESTATION_DAY 45 also on
+BREEDING females. Sources: IVRI 2025
+<https://ivri.nic.in/Extension/Download/Literature_2025_10.pdf>. Building clusters:
+health-07, hfu-08, medicine-register. Confidence: medium. Full record: [Clinical
+decisions, H07-VALUES](clinical-decisions-2026-12.md#h07-values).
+
+### H08-QUARANTINE. The quarantine protocol
+
+**Current behaviour.** Every purchase batch follows one 45-day protocol
+(`_QUARANTINE_PROTOCOL` in `backend/app/models/helpers.py`): an arrival inspection and
+three rest days on dry roughage, the day-4 drench (albendazole or closantel by mouth with
+ivermectin by injection), liver tonic, PPR on day 10, a dung exam on day 13, ET + Tetanus
+on day 20, Goat Pox and a pre-release review on day 30, FMD on day 40 and the release of
+the whole batch on day 45. A movement restriction or disease hold on an animal still in
+quarantine blocks the release (`_guard_quarantine_release` in
+`backend/app/services/tasks.py`); the batch as a whole has no hold, and no duty tests for
+brucellosis or scans for pregnancy.
+
+**Answer.** Decided 2026-12-18: Protocol v2 for new batches (day list in
+quarantine_protocol): day-30 RBPT for females 6 months+ and breeding males with iELISA
+confirmation, test-and-remove, retest after 30 days; abortion = suspected brucellosis; a
+batch hold (PPR 42, pox 45, CCPP 45, FMD 28, undiagnosed 42, other 14 days after the last
+case) that survives the cases' death and per-goat release, cleared by two people; no
+vaccine during a hold. Sources: DAHD SVTG
+<https://cdnbbsr.s3waas.gov.in/s369dafe8b58066478aea48f3d0f384820/uploads/2025/10/20251023603218404.pdf>;
+WOAH Code PPR
+<https://www.woah.org/fileadmin/Home/eng/Health_standards/tahc/current/en_chapitre_ppr.htm>.
+Building clusters: quarantine-v2, herd-vaccines-02-conditional. Confidence: medium (high
+for screening and the batch hold; medium for hold lengths). Full record: [Clinical
+decisions, H08-QUARANTINE](clinical-decisions-2026-12.md#h08-quarantine).
+
+### H08-GAP. Drench to vaccine spacing
+
+**Current behaviour.** Nothing spaces a drench and a vaccine: a vaccine is recorded the
+day after a drench, or a drench the day after a vaccine, with no warning, and no rule
+plans a gap between them.
+
+**Answer.** Decided 2026-12-18: Plan 15 days from drench to PPR, pox, FMD, HS or CCPP
+where it costs no protection (worm-check drenches by the 5th; kids' live/FMD steps from
+the 10th); quarantine keeps 7 days; soft warning under 7 days in either order (ivermectin
+injections count); no warning for clostridial toxoids; never a block. Sources: ICAR-CIRG
+calendar <https://www.cirg.res.in/assets/downloads/hcalender.pdf>. Building clusters:
+health-08-worm-checks, dated-repeats-and-young-stock-guards. Confidence: medium. Full
+record: [Clinical decisions, H08-GAP](clinical-decisions-2026-12.md#h08-gap).
+
+### CAL-FMD. FMD rounds
+
+**Current behaviour.** FMD rounds come on 1 March and 1 September (`_CALENDAR_ROUNDS` in
+`backend/app/services/cadence.py`) for animals from 3 months, and the FMD template is 3 /
+3.5 / 6 (the checked tables). No animal is left out for early pregnancy, the days around
+kidding, a recent ET dose, illness or an expected sale; a round leaves one out only when
+someone excludes it with a reason.
+
+**Answer.** Decided 2026-12-18: FMD every 6 months on 1 Mar and 1 Sep, 1 ml deep IM,
+goat-labelled oil vaccine, template 4/4/6; left out with owed doses: early pregnancy,
+peri-partum, ET within 7 days, fever/illness, market-ready males, Qurbani lot within 60
+days; 60-day blemish caution at sale. Sources: NADCP guidelines
+<https://www.dairyknowledge.in/sites/default/files/pdfs/Operational_Guidelines_NADCP.pdf>.
+Building clusters: health-07, hfu-08, herd-round-deferrals-and-spacing,
+herd-vaccines-01-cadence, medicine-register. Confidence: medium. Full record: [Clinical
+decisions, CAL-FMD](clinical-decisions-2026-12.md#cal-fmd).
+
+### CAL-ET-HS. The May ET round, and HS
+
+**Current behaviour.** The ET + HS pre-monsoon round comes on 1 May and asks every animal
+from 4 months for both vaccines (the checked gates table); a pregnant doe stays on its
+list whatever her pre-kidding duties (Q4).
+
+**Answer.** Decided 2026-12-18: 1 May ET-only round (ET+TT vial, 2 ml SC, gate 2 months),
+finished by 31 May; skips B does (window within 60 days), the Qurbani lot (catch-up after
+Bakrid) and quiet-period does; growing stock get dated ET repeats (males 3 then 4 months,
+females 4 months); HS round only where enabled. Sources: IVRI 2025
+<https://ivri.nic.in/Extension/Download/Literature_2025_10.pdf>. Building clusters:
+herd-vaccines-01-cadence, dated-repeats-and-young-stock-guards,
+herd-round-deferrals-and-spacing, pregnancy-et-planner. Confidence: medium. Full record:
+[Clinical decisions, CAL-ET-HS](clinical-decisions-2026-12.md#cal-et-hs).
+
+### CAL-GOAT-POX. Goat Pox
+
+**Current behaviour.** The Goat Pox round comes on 1 November for animals from 3 months,
+the template is 3 / 3.5 / 12 (a first dose at 3 months, a booster 25 days later, then
+yearly), and the quarantine protocol gives Goat Pox to every bought animal on day 30. No
+round or duty leaves out a doe that may be pregnant; the quarantine duty marks a doe
+recorded pregnant.
+
+**Answer.** Decided 2026-12-18: Adults every 3 years (explicitly off-label); kids at 4
+months + second dose at 7 months; 15 December round with PPR; no goat pox in any possible
+pregnancy (owed after kidding + 14, an open scan or a move to RESTING/FOUNDATION);
+quarantine split (day 11 males and young females, day 40 open-scanned females); outbreak
+round with a 36-month credit for pregnant does. Sources: Hester goat pox
+<https://www.hester.in/service-product/goat-pox-vaccine-2>; EFSA 2026
+<https://pmc.ncbi.nlm.nih.gov/articles/PMC12936713/>. Building clusters: health-07,
+herd-round-deferrals-and-spacing, dated-repeats-and-young-stock-guards, quarantine-v2,
+herd-vaccines-01-cadence, herd-vaccines-02-conditional. Confidence: medium (low for the
+36-month interval). Full record: [Clinical decisions,
+CAL-GOAT-POX](clinical-decisions-2026-12.md#cal-goat-pox).
+
+### CAL-CCPP. The January CCPP round
+
+**Current behaviour.** The CCPP round comes every 1 January for every animal, newborns
+included (the checked gates table).
+
+**Answer.** Decided 2026-12-18: January CCPP round removed (no licensed vaccine in India;
+it listed newborns); key kept for history; a May round only if CCPP is ever enabled.
+Sources: WOAH CCPP card
+<https://www.woah.org/app/uploads/2021/03/contagious-caprine-pleuro.pdf>. Building
+clusters: cadence-jan27. Confidence: high. Full record: [Clinical decisions,
+CAL-CCPP](clinical-decisions-2026-12.md#cal-ccpp).
+
+### CAL-DEWORMING. Worm checks in place of calendar drenching
+
+**Current behaviour.** Deworming rounds come on 1 January and 1 June for every animal,
+newborns included, and close only when each listed animal is drenched or excluded with a
+reason (Q8); the Deworming template repeats every 6 months.
+
+**Answer.** Decided 2026-12-18: Worm checks 1 Feb (five pens), 1 Jun, 1 Aug, 1 Oct; pen
+limits 200/400/500 epg with refugia adults spared; DrenchCheck 14 days after a pen drench;
+drench test in August 2027 then every 2-3 years; fenbendazole + levamisole (kids, sale
+stock) or + closantel (others) at goat doses by weight, never mixed; withdrawals from the
+medicine table; dung composted or stored 3 months; Napier cut at 10 cm+. Sources: WormBoss
+goat decision guide
+<https://tools.wormboss.com.au/sheep-goats/tests-tools/drench-decision-guide/goats/qldcs-nswnw.php>.
+Building clusters: cadence-jan27, health-08-worm-checks, tst-scores, medicine-register.
+Confidence: medium. Full record: [Clinical decisions,
+CAL-DEWORMING](clinical-decisions-2026-12.md#cal-deworming).
+
+### CAL-FAMACHA. FAMACHA scoring
+
+**Current behaviour.** A FAMACHA scoring round comes whenever the farm has had none for 30
+days (`_INTERVAL_ROUNDS` in `backend/app/services/cadence.py`), for the whole herd, with
+the instruction to treat scores 4-5; the app stores no scores.
+
+**Answer.** Decided 2026-12-18: FAMACHA + Five Point Check every 14 days (every goat
+June-October; late-pregnant, kidding and nursing pens all year; others 28 days Nov-May);
+drench 4-5, bottle jaw or BCS under 2, and 3 only in vulnerable classes; weekly rescore
+over 10% at 4-5; repeat cases to the cull list; scores stored. Sources: WormX
+<https://www.wormx.info/dosdonts>. Building clusters: health-08-worm-checks, tst-scores.
+Confidence: high. Full record: [Clinical decisions,
+CAL-FAMACHA](clinical-decisions-2026-12.md#cal-famacha).
+
+### CAL-ECTOPARASITE. External parasites
+
+**Current behaviour.** An ectoparasite spray or dip round of the whole herd comes whenever
+the farm has had none for 182 days (`_INTERVAL_ROUNDS` in
+`backend/app/services/cadence.py`), naming Butox (deltamethrin) and leaving out heavily
+pregnant does.
+
+**Answer.** Decided 2026-12-18: External-parasite checks on 1 Feb and 1 Oct replace the
+182-day spray: treat only infested goats and pen-mates with a pyrethroid in mild weather;
+spot-treat late-pregnant does; no organophosphates. Sources: ICAR-CIRG calendar
+<https://www.cirg.res.in/assets/downloads/hcalender.pdf>. Building clusters:
+health-08-worm-checks, medicine-register. Confidence: low. Full record: [Clinical
+decisions, CAL-ECTOPARASITE](clinical-decisions-2026-12.md#cal-ectoparasite).
+
+### CAL-BAKRID. The Bakrid guard and meat withdrawals
+
+**Current behaviour.** Nothing guards the Bakrid lot: no rule keeps a vaccine, an FMD dose
+or a long-withdrawal medicine away from the males to be sold for Bakrid, although the
+dashboard's Bakrid advice counts them (`next_bakrid_date` in
+`backend/app/services/dashboard.py`). A meat withdrawal holds a sale only when someone
+types its date on the health record, and no medicine is refused.
+
+**Answer.** Decided 2026-12-18: One guard module: no vaccine 28 days and no FMD 60 days
+before Bakrid, no product whose withdrawal ends after it (closantel 56: none from 22 Mar
+2027), last routine FAMACHA 28 days before, catch-up at Bakrid + 7. Every product-named
+record gets a server-filled withdrawal (label goat value, the goat table, or max(28, 1.5 x
+longest label)); FSSAI-prohibited drugs refused; vaccines zero unless labelled; 60-day FMD
+blemish caution. Sources: Regulation (EU) 2019/6 Art. 115
+<https://www.legislation.gov.uk/eur/2019/6/article/115/adopted>; FSSAI 2024 amendment
+(Down To Earth)
+<https://www.downtoearth.org.in/food/fssai-bans-use-of-antibiotics-in-production-of-food-animals-heres-what-it-means>.
+Building clusters: bakrid-guard-core, medicine-register, herd-round-deferrals-and-spacing,
+dated-repeats-and-young-stock-guards, herd-vaccines-01-cadence. Confidence: medium (high
+for the 28-day default and prohibited list). Full record: [Clinical decisions,
+CAL-BAKRID](clinical-decisions-2026-12.md#cal-bakrid).
 
 ## Carried over from the earlier hand-offs
 
@@ -1092,12 +1540,13 @@ The clinical and owner items of the health-02 and health-03 hand-off lists now l
   booster is Q3.
 - The herd-round age gates (old items 5 and 6) are replaced as stated above, and the
   decision is Q5.
-- The litter checks still need the vet's confirmation: a coccidiosis check at kidding plus
+- The litter checks: a coccidiosis check at kidding plus
   `KID_COCCIDIOSIS_CHECK_DAY` in `backend/app/services/kidding.py` (28 days: scours, a
   pen dung sample, a coccidiostat only as the vet plan says) and a parasite check on the
   weaning date (FAMACHA and a pooled egg count, deworming only by the result). There is no
   kid-specific calendar coccidiostat or deworming dose; the herd deworming rounds list
-  kids too (Q8).
+  kids too (Q8). They were decided on 18 December 2026, with fixed rules for both checks:
+  see [LITTER-CHECKS](#litter-checks-kids-litter-checks).
 - Owner, not clinical: a round whose every target is already covered closes as done with
   no one's name on it; and `backend/scripts/repair_round_quarantine_targets.py --apply`
   needs the owner's consent before it runs on the farm's data, because every exclusion,

@@ -235,7 +235,8 @@ def test_q17_and_q18_cite_the_decisions_that_hold_their_neighbouring_questions()
     for decision in ("Q17", "Q18"):
         _name, _first, who, answer = summary_cells(signoff_text(), decision)
         assert who.startswith("Vet"), who
-        assert answer == "Open"
+        # signoff-answers: both were decided by research on 18 December 2026.
+        assert answer.startswith("Decided 2026-12-18: "), answer
 
 
 def test_q17_quotes_the_seeded_ppr_template_and_the_domain_models_default() -> None:

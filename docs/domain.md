@@ -3,10 +3,13 @@
 [Documentation index](README.md) · [Project overview](../README.md)
 
 Herdly's workflows model commercial Osmanabadi meat-goat herds in Telangana. The rules
-below describe application behavior and seeded defaults. Veterinary teams should confirm
-clinical schedules for the deployment's local program. The open clinical and ration
-decisions, with the current defaults and their deadlines, are listed in
-[Clinical sign-off](clinical-signoff.md).
+below describe application behavior and seeded defaults. The clinical and ration
+decisions behind them were settled on 18 December 2026 by research for this farm
+([Clinical decisions (December 2026)](clinical-decisions-2026-12.md)), and
+[Clinical sign-off](clinical-signoff.md) lists each one with the default the code still
+applies, its answer and the clusters that build it. Until a cluster ships, the rules below
+describe the code as it is. The decisions were made for a farm in Nizamabad district: a
+deployment elsewhere should check them against its local veterinary programme.
 
 ## Buckets and production stages
 
@@ -184,8 +187,9 @@ Idempotency-Key, so a retry replays the first record instead of a 409.
   booster keeps 15 days after the first dose and is dropped inside the last 14 days, only
   the kidding-watch days still ahead are created, and no ultrasound or return-to-heat duty.
   The day-100 and DELIVERY pen moves are created only while still ahead, and in quarantine
-  only at the release. The dates are vet sign-off item Q14 in
-  [Clinical sign-off](clinical-signoff.md).
+  only at the release. The dates were decided on 18 December 2026 (Q14 in
+  [Clinical sign-off](clinical-signoff.md)); quarantine-v2 and pregnancy-et-planner change
+  them.
 - **Kidding.** Her kidding window runs from the confirmation day to 200 days after it, not
   from the estimate, and so does her loss window (`mark_aborted` and
   `ck_breeding_loss_within_max_gestation`, breeding-fu-01): a loss is accepted for as long
@@ -254,8 +258,10 @@ both must make them agree (422 otherwise).
   pregnancy and that check is itself the next look, so an earlier "Not sure" is refused (422)
   and never closes the day-32 check unperformed (a doe back in heat is still recorded as not
   pregnant on the day seen). From day 60 "Not sure" is refused, since a scan can tell by
-  then. A scan dated on or before the last "Not sure" is refused as a replay. The numbers are
-  vet sign-off item Q15 in [Clinical sign-off](clinical-signoff.md).
+  then. A scan dated on or before the last "Not sure" is refused as a replay. The numbers
+  were decided on 18 December 2026 (Q15 in [Clinical sign-off](clinical-signoff.md): a
+  planned check at day 45, a pregnant result from day 30, a recheck 21 days after "Not
+  sure" and never after day 85); q15-scan-day45 changes them.
 - **Audit trail.** Each recheck writes a `RECHECK_SCHEDULED` row to `breeding_record_audit`:
   the scan date, the new check date, the planned date it replaced, the duties it closed, an
   optional reason and who recorded it. The table is append-only (a trigger refuses every
@@ -504,10 +510,10 @@ vaccination or deworming duty chooses it.
   window. An ET+TT dose can only credit ET, so the pre-monsoon ET+HS round always asks
   for HS. A pre-kidding ET+TT course is a separate programme and is not credited. A
   round whose every target is already covered closes at once without anyone's name on
-  it, so it still counts for its month and for the PPR anniversary. Two clinical
-  defaults await the farm
-  vet's confirmation: the half-interval window, and whether live Goat Pox needs a booster
-  at all ([Clinical sign-off](clinical-signoff.md) Q1 and Q3). If the vet says it does not,
+  it, so it still counts for its month and for the PPR anniversary. Both clinical
+  defaults here were decided on 18 December 2026 ([Clinical sign-off](clinical-signoff.md)
+  Q1 and Q3): a reach rule replaces the half-interval window (hfu-08), and live Goat Pox
+  needs no booster, so health-07 will
   clear the Goat Pox template's booster interval;
   the schedule page and the rounds then both credit a single Goat Pox dose.
 - **Deferral while only quarantine stock exists**: if a farm's only animals are a purchase
@@ -721,9 +727,12 @@ The seeded vaccine templates carry each programme's first-dose age and booster
 interval. The cadence sweep turns the core kid programmes into herd-level VACCINE
 rounds on the duty board, once per calendar month (the current month only; a month
 without a sweep is not backfilled). Until programme tiers exist (health-07), the course
-is FMD, PPR, Goat Pox and ET. The ages are the seeded template values and await the
-farm vet's sign-off; the research reviewed for this app recommends ET at 6 and 10 weeks
-and PPR, Goat Pox and FMD at about 4 months, so expect the vet to change them.
+is FMD, PPR, Goat Pox and ET. The ages are the seeded template values. On 18 December
+2026 they were decided as ET at 2 months with a booster 28 days later (for a kid of an
+unprotected dam, at 7 days old and 28 days later instead), and FMD, PPR and Goat Pox
+together at 4 months with an FMD booster 28 days later, plus a second PPR and Goat Pox
+dose at 7 months when the first came under 6 months
+([Clinical sign-off](clinical-signoff.md) Q6); health-07 changes them.
 
 | Round | Programmes (seeded) | Who it targets |
 |---|---|---|
@@ -930,8 +939,8 @@ Both are skipped automatically once no kid of the litter is left in the herd.
   pregnancy 3.5, lactation 4.0) gives kg of dry matter, converted to kg as fed with the
   recipe's DM content (green fodder 25%, dry fodder 88%, concentrate 90%, so the TMRs
   are 60–70% DM).
-  The intake percentages and the reference weights await a nutritionist's sign-off
-  ([Clinical sign-off](clinical-signoff.md) Q13).
+  The intake percentages and the reference weights were decided on 18 December 2026
+  ([Clinical sign-off](clinical-signoff.md) Q13); rations-amounts changes them.
   The result is clamped to 0.5–2× the seeded default only to catch implausible weights.
   Unweighed lines use the seeded default (sized the same way at a reference weight, e.g.
   1.50 kg of 75:25 for a 30 kg breeding doe), carrying equal dry matter on a bucket's
@@ -973,9 +982,10 @@ Both are skipped automatically once no kid of the litter is left in the herd.
   Only MALE_KIDS and FEMALE_KIDS take it without that confirmation. Book-value
   calcium:phosphorus, with a conservative Ca 20 / P 12 mineral mixture: FATTENING about
   2.2:1 (CI floor 2.0), LACTATING 1.8, FLUSH 1.5, CREEP 1.6 (floor 1.5);
-  MAINTENANCE_75_25 is about 1.2 and awaits the vet's call on limestone; the 61–90-day
-  male grower ration (LACTATING, about 1.8:1) awaits the vet's decision too
-  ([Clinical sign-off](clinical-signoff.md) Q11 and Q12). The recipes
+  MAINTENANCE_75_25 is about 1.2, and the 61–90-day male grower ration (LACTATING, about
+  1.8:1) is below the male floor; both were decided on 18 December 2026 (Ca:P 2.15 and
+  2.11 with less phosphorus, [Clinical sign-off](clinical-signoff.md) Q11 and Q12), and
+  minerals-recipes changes them. The recipes
   page shows each recipe's dry matter, Ca:P (to two decimals, never rounded up by the API
   or the page, so 1.95 or 1.999 does not read as 2:1) and salt as book values to confirm
   with a feed test. Farms get the limestone and ammonium chloride inventory rows at
@@ -1011,7 +1021,9 @@ Both are skipped automatically once no kid of the litter is left in the herd.
   (first dose 6 months) (the May ET + HS round lists kids from 4 months; see
   [Clinical sign-off](clinical-signoff.md#q5-hs-and-ccpp-for-kids) Q5), Goat Pox, TT, plus
   pre-kidding ET+TT 4–6 weeks before due date.
-  Deworming every 6 months (June/January). Finance tracks a per-animal insurance
+  Deworming every 6 months (June/January). These are the app's defaults today: the
+  decisions of 18 December 2026 replace them as their clusters ship
+  ([Clinical sign-off](clinical-signoff.md)). Finance tracks a per-animal insurance
   register (renewal duties spawn 30 days ahead), a lifetime per-animal P&L, and a
   feed-stock memo value.
 
