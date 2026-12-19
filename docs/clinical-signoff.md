@@ -122,6 +122,10 @@ decided values are on the decisions' **Answer** lines and in the register.
 | `MALE_KIDS_STEP_UP_DAYS` | `14` | `backend/app/models/feed_rules.py` | Q16 |
 | `ET_REPEAT_WINDOW_DAYS` | `14` | `backend/app/services/health.py` | Q4, Q14 |
 | `ET_COURSE_BOOSTER_MIN_GAP_DAYS` | `10` | `backend/app/services/health.py` | Q14 |
+| `BAKRID_NO_VACCINE_DAYS` | `28` | `backend/app/services/bakrid_guard.py` | CAL-BAKRID |
+| `BAKRID_NO_FMD_DAYS` | `60` | `backend/app/services/bakrid_guard.py` | CAL-BAKRID |
+| `BAKRID_LAST_ROUTINE_SCORING_DAYS` | `28` | `backend/app/services/bakrid_guard.py` | CAL-BAKRID |
+| `BAKRID_CATCH_UP_DAYS` | `7` | `backend/app/services/bakrid_guard.py` | CAL-BAKRID |
 <!-- /checked:constants -->
 
 **Seeded vaccine templates** (`VACCINE_TEMPLATES` in `backend/app/seed.py`: the
@@ -1531,11 +1535,18 @@ decisions, CAL-ECTOPARASITE](clinical-decisions-2026-12.md#cal-ectoparasite).
 
 ### CAL-BAKRID. The Bakrid guard and meat withdrawals
 
-**Current behaviour.** Nothing guards the Bakrid lot: no rule keeps a vaccine, an FMD dose
-or a long-withdrawal medicine away from the males to be sold for Bakrid, although the
-dashboard's Bakrid advice counts them (`next_bakrid_date` in
-`backend/app/services/dashboard.py`). A meat withdrawal holds a sale only when someone
-types its date on the health record, and no medicine is refused.
+**Current behaviour.** Nothing guards the Bakrid lot yet: no round, duty or record keeps a
+vaccine, an FMD dose or a long-withdrawal medicine away from the males to be sold for
+Bakrid, although the dashboard's Bakrid advice counts them. The guard's rules are written
+in one module that nothing reads yet, `backend/app/services/bakrid_guard.py`: its four
+constants (in the checked constants table above); its lot, `qurbani_cohort`, the males the
+advice counts as of Qurbani age, built from the advice's own clauses in
+`backend/app/services/dashboard.py`; and the day each hold opens, a product's withdrawal
+cut-off and the catch-up day, all counted from `next_bakrid_date` in the same file. A hold,
+once open, lasts through Bakrid day and the six days after it, to the catch-up day: the
+register gives the catch-up but not the end of the hold, and the guard takes the cautious
+reading. A meat withdrawal holds a sale only when someone types its date on the health
+record, and no medicine is refused.
 
 **Answer.** Decided 2026-12-18: One guard module: no vaccine 28 days and no FMD 60 days
 before Bakrid, no product whose withdrawal ends after it (closantel 56: none from 22 Mar
@@ -1547,8 +1558,9 @@ blemish caution. Sources: Regulation (EU) 2019/6 Art. 115
 (Down To Earth)
 <https://www.downtoearth.org.in/food/fssai-bans-use-of-antibiotics-in-production-of-food-animals-heres-what-it-means>.
 Building clusters: bakrid-guard-core, medicine-register, herd-round-deferrals-and-spacing,
-dated-repeats-and-young-stock-guards, herd-vaccines-01-cadence. Confidence: medium (high
-for the 28-day default and prohibited list). Full record: [Clinical decisions,
+dated-repeats-and-young-stock-guards, herd-vaccines-01-cadence; the guard module and its
+constants built by bakrid-guard-core. Confidence: medium (high for the 28-day default and
+prohibited list). Full record: [Clinical decisions,
 CAL-BAKRID](clinical-decisions-2026-12.md#cal-bakrid).
 
 ## Carried over from the earlier hand-offs

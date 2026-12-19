@@ -4,6 +4,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from sqlalchemy import (
+    ColumnElement,
     Date,
     ScalarSelect,
     Select,
@@ -78,24 +79,69 @@ def bakrid_advice_festival(reference: date) -> date | None:
     return festival
 
 
+def bakrid_advice_males() -> ColumnElement[bool]:
+    """The males the Bakrid advice looks at, on any farm (callers add theirs).
+
+    ACTIVE, male, with a known (or estimated) date of birth, not in the
+    BREEDING pen and not kept as a sire (``retain_as_sire``,
+    decision-7-extras); no castration is recorded, so every male is taken to
+    be intact. A male in QUARANTINE counts: a batch bought for the festival
+    is out by Bakrid.
+
+    One definition with ``of_qurbani_age``: the advice counts these males,
+    and the Bakrid guard's lot is the same males of Qurbani age
+    (``services/bakrid_guard.qurbani_cohort``, register CAL-BAKRID), so the
+    two cannot drift.
+    """
+    effective_dob = func.coalesce(Animal.date_of_birth, Animal.estimated_dob)
+    return and_(
+        Animal.status == AnimalStatus.ACTIVE.value,
+        Animal.sex == "M",
+        Animal.retain_as_sire.is_(False),
+        Animal.current_bucket != Bucket.BREEDING.value,
+        effective_dob.is_not(None),
+    )
+
+
+def of_qurbani_age(festival: date) -> ColumnElement[bool]:
+    """Born to be of Qurbani age on Bakrid day ``festival``.
+
+    At least ``QURBANI_MIN_AGE_MONTHS`` (12) and under
+    ``BAKRID_ADVICE_MAX_AGE_MONTHS`` (24) months old on the day. The age
+    edges are calendar dates (``utils.add_months``, which clamps to the
+    month's end), compared with the date of birth (or the estimated one) in
+    SQL: a male born exactly 12 months before Bakrid is 12 on the day, one
+    born exactly 24 months before is an adult. Both constants are read when
+    the clause is built, so the advice and the Bakrid guard follow a change
+    together.
+    """
+    effective_dob = func.coalesce(Animal.date_of_birth, Animal.estimated_dob)
+    return and_(
+        effective_dob <= add_months(festival, -QURBANI_MIN_AGE_MONTHS),
+        effective_dob > add_months(festival, -BAKRID_ADVICE_MAX_AGE_MONTHS),
+    )
+
+
 async def bakrid_hold_advisory(db: AsyncSession, farm: Farm) -> dict[str, Any] | None:
     """The next Bakrid's sale advice for the farm's finishing males.
 
     A male counts when he is ACTIVE, has a known (or estimated) date of birth,
     is not in the BREEDING pen and is not kept as a sire (``retain_as_sire``,
     decision-7-extras); no castration is recorded, so every male is taken to
-    be intact. On Bakrid day he is either
+    be intact (``bakrid_advice_males``). On Bakrid day he is either
 
     - of Qurbani age: at least ``QURBANI_MIN_AGE_MONTHS`` (12) and under
-      ``BAKRID_ADVICE_MAX_AGE_MONTHS`` (24) months old. A Qurbani buyer takes
-      him, so he is worth selling in the 1-3 weeks before the festival; or
+      ``BAKRID_ADVICE_MAX_AGE_MONTHS`` (24) months old (``of_qurbani_age``).
+      A Qurbani buyer takes him, so he is worth selling in the 1-3 weeks
+      before the festival; or
     - too young: past the meat-sale window's upper age (9 months) but under
       12. Holding him for the festival earns no premium, so he is sold when
       ready.
 
     The age edges are calendar dates (``utils.add_months``, which clamps to
     the month's end), compared with the date of birth in SQL: a male born
-    exactly 12 months before Bakrid is 12 on the day.
+    exactly 12 months before Bakrid is 12 on the day. The males of Qurbani
+    age are also the Bakrid guard's lot (``services/bakrid_guard``).
 
     The advice, either key, is given only from ``add_months(festival,
     -DEFAULT_FESTIVAL_HOLD_MONTHS)`` to the day before the festival
@@ -118,24 +164,15 @@ async def bakrid_hold_advisory(db: AsyncSession, farm: Farm) -> dict[str, Any] |
     if festival is None:
         return None
     qurbani_born_by = add_months(festival, -QURBANI_MIN_AGE_MONTHS)
-    adult_born_by = add_months(festival, -BAKRID_ADVICE_MAX_AGE_MONTHS)
     finished_born_by = add_months(festival, -MEAT_SALE_AGE_MONTHS[1])
     effective_dob = func.coalesce(Animal.date_of_birth, Animal.estimated_dob)
-    of_qurbani_age = and_(effective_dob <= qurbani_born_by, effective_dob > adult_born_by)
     too_young = and_(effective_dob > qurbani_born_by, effective_dob <= finished_born_by)
     eligible_count, too_young_count = (
         await db.execute(
             select(
-                func.count(Animal.id).filter(of_qurbani_age),
+                func.count(Animal.id).filter(of_qurbani_age(festival)),
                 func.count(Animal.id).filter(too_young),
-            ).where(
-                Animal.farm_id == farm.id,
-                Animal.status == AnimalStatus.ACTIVE.value,
-                Animal.sex == "M",
-                Animal.retain_as_sire.is_(False),
-                Animal.current_bucket != Bucket.BREEDING.value,
-                effective_dob.is_not(None),
-            )
+            ).where(Animal.farm_id == farm.id, bakrid_advice_males())
         )
     ).one()
     if eligible_count:

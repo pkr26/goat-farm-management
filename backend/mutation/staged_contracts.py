@@ -8585,6 +8585,70 @@ ASSIGNMENT_ORACLES[("app/services/cadence.py", "RETIRED_HERD_ROUND_KEYS")] = (
     "tests/test_cadence_jan27.py::test_retention_keeps_a_ccpp_round_as_history",
     "tests/test_cadence_jan27.py::test_the_calendar_has_no_january_round_and_keeps_the_ccpp_key",
 )
+# bakrid-guard-core: the one Bakrid guard (register CAL-BAKRID) and the
+# dashboard's Qurbani-age clauses its lot shares with the Bakrid advice.
+_BAKRID_GUARD = "tests/test_bakrid_guard.py::"
+_BAKRID_GUARD_DATES = (
+    _BAKRID_GUARD + "test_bakrid_2027_gives_the_registers_dates",
+    _BAKRID_GUARD + "test_an_april_bakrid_holds_the_1_march_fmd_round",
+    _BAKRID_GUARD + "test_every_day_of_the_calendar_is_counted_against_one_bakrid",
+)
+_BAKRID_GUARD_LOT = (
+    _BAKRID_GUARD + "test_the_lot_is_the_males_the_dashboard_counts_as_of_qurbani_age",
+    _BAKRID_GUARD + "test_the_lot_and_the_advice_read_one_age_rule",
+    _BAKRID_GUARD + "test_until_the_catch_up_the_lot_is_the_past_bakrids",
+)
+for _name in (
+    "BAKRID_NO_VACCINE_DAYS",
+    "BAKRID_NO_FMD_DAYS",
+    "BAKRID_LAST_ROUTINE_SCORING_DAYS",
+    "BAKRID_CATCH_UP_DAYS",
+):
+    ASSIGNMENT_ORACLES[("app/services/bakrid_guard.py", _name)] = (
+        _BAKRID_GUARD + "test_the_guard_constants_are_the_registers",
+        *_BAKRID_GUARD_DATES,
+        "tests/test_clinical_signoff_doc.py::test_stated_constants_equal_the_code",
+    )
+for _name in (
+    "guarded_bakrid",
+    "bakrid_catch_up_day",
+    "no_vaccine_from",
+    "no_fmd_from",
+    "no_routine_scoring_from",
+):
+    FUNCTION_ORACLES[("app/services/bakrid_guard.py", _name)] = (
+        *_BAKRID_GUARD_DATES,
+        _BAKRID_GUARD
+        + "test_2027_no_vaccine_and_no_routine_famacha_from_19_april_until_the_catch_up",
+        _BAKRID_GUARD + "test_every_date_follows_the_embedded_calendar",
+    )
+for _name in ("_held", "vaccine_hold_bakrid", "routine_scoring_hold_bakrid"):
+    FUNCTION_ORACLES[("app/services/bakrid_guard.py", _name)] = (
+        _BAKRID_GUARD + "test_2027_fmd_only_in_the_1_march_round",
+        _BAKRID_GUARD
+        + "test_2027_no_vaccine_and_no_routine_famacha_from_19_april_until_the_catch_up",
+        _BAKRID_GUARD + "test_an_april_bakrid_holds_the_1_march_fmd_round",
+        _BAKRID_GUARD + "test_an_early_april_bakrid_opens_its_fmd_hold_in_february",
+        _BAKRID_GUARD + "test_every_day_of_the_calendar_is_counted_against_one_bakrid",
+    )
+for _name in ("withdrawal_cutoff", "withdrawal_runs_into_bakrid", "withdrawal_hold_bakrid"):
+    FUNCTION_ORACLES[("app/services/bakrid_guard.py", _name)] = (
+        _BAKRID_GUARD + "test_2027_closantel_is_refused_from_22_march",
+        _BAKRID_GUARD + "test_bakrid_2027_gives_the_registers_dates",
+        _BAKRID_GUARD + "test_an_april_bakrid_holds_the_1_march_fmd_round",
+    )
+FUNCTION_ORACLES[("app/services/bakrid_guard.py", "festival_hold_bakrid")] = (
+    _BAKRID_GUARD + "test_the_festival_hold_is_the_dashboards_advice_window_until_the_catch_up",
+)
+FUNCTION_ORACLES[("app/services/bakrid_guard.py", "qurbani_cohort")] = _BAKRID_GUARD_LOT
+for _name in ("bakrid_advice_males", "of_qurbani_age"):
+    FUNCTION_ORACLES[("app/services/dashboard.py", _name)] = (
+        *_BAKRID_GUARD_LOT,
+        "tests/test_planning_02_bakrid_advisory.py::"
+        "test_males_of_qurbani_age_on_bakrid_day_are_counted_and_the_young_apart",
+        "tests/test_mutation38_dashboard_single_calendar_native_contract_v1.py::"
+        "test_native_single_male_born_a_year_before_bakrid_is_of_qurbani_age",
+    )
 
 
 def select_staged_contracts(file: str, tree: ast.Module, line: int) -> list[str]:

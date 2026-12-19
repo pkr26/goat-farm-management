@@ -209,6 +209,11 @@ REQUIRED_CONSTANTS = frozenset(
         "MALE_KIDS_STEP_UP_DAYS",
         # signoff-fu-01 (hfu-16 rider): Q6's least next-due confirmation gap.
         "NEXT_DUE_SHORT_GAP_FLOOR_DAYS",
+        # bakrid-guard-core: the Bakrid guard's four constants (CAL-BAKRID).
+        "BAKRID_NO_VACCINE_DAYS",
+        "BAKRID_NO_FMD_DAYS",
+        "BAKRID_LAST_ROUTINE_SCORING_DAYS",
+        "BAKRID_CATCH_UP_DAYS",
     }
 )
 # hfu-18 added Q11 (MAINTENANCE_75_25 limestone), Q12 (the 61-90-day male
