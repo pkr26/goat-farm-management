@@ -3,8 +3,9 @@
 The owner's research register of 18 December 2026 (H07-VALUES, Q2, Q3, Q6;
 docs/clinical-decisions-2026-12.md) decides which recorded doses count and
 when a course is complete. This module holds those rules as pure functions,
-so the schedule page (services/health.schedule_standing), the kids' course
-(services/young_stock) and later the herd credit (hfu-08) read one rule:
+so the schedule page (services/health.schedule_standing) and the kids' course
+(services/young_stock) read one rule, and the herd credit
+(services/health_rounds, hfu-08) its near-duplicate and booster parts:
 
 * **Valid dose.** A dose counts when it was given no earlier than the
   tolerance before the programme's first-dose age:

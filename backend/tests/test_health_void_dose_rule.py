@@ -62,6 +62,8 @@ from app.services.health_rounds import (
     void_catch_up_of,
 )
 
+from . import test_health_event_void
+from .business_day import pin_business_day
 from .conftest import owner_with_farm
 from .test_cadence import farm_tasks, purchase_batch
 from .test_health_event_void import (
@@ -126,7 +128,8 @@ def names(
         ({"linked": "PPR", "target": "PPR + Goat Pox"}, ("Goat Pox", "PPR")),
         ({"target": "PPR + Goat Pox"}, ("Goat Pox", "PPR")),
         ({"linked": ET, "target": "ET + HS"}, (ET, HS)),
-        ({"linked": PRE_KIDDING, "target": ET_TT}, (PRE_KIDDING,)),
+        # hfu-08 (register Q4): a pre-kidding dose counts as ET and TT too.
+        ({"linked": PRE_KIDDING, "target": ET_TT}, tuple(sorted((PRE_KIDDING, ET, TT)))),
         ({"recorded": ET, "target": "ET + TT"}, (ET,)),
         ({"target": "Foot and mouth"}, ("FMD",)),
         ({"target": "Enterotoxemia"}, (ET,)),
@@ -144,7 +147,7 @@ def names(
         "ppr-linked-ppr-goat-pox",
         "unlinked-ppr-goat-pox",
         "et-linked-et-hs",
-        "pre-kidding-only-its-course",
+        "pre-kidding-its-course-et-and-tt",
         "unlinked-recorded-name-exact",
         "foot-and-mouth",
         "enterotoxemia",
@@ -220,7 +223,10 @@ def test_u04_quarantine_set_is_what_the_protocol_duties_give() -> None:
         ET,
         TT,
     )
-    assert programmes_given_by_task("Pre-kidding ET+TT vaccine: D-1", "VACCINE") == (PRE_KIDDING,)
+    # hfu-08 (register Q4): the pre-kidding dose is an ET and a TT dose too.
+    assert programmes_given_by_task("Pre-kidding ET+TT vaccine: D-1", "VACCINE") == tuple(
+        sorted((PRE_KIDDING, ET, TT))
+    )
 
 
 async def test_u04_seeded_programmes_match_the_database(client: httpx.AsyncClient) -> None:
@@ -518,17 +524,22 @@ async def test_u07_herd_window_credit_cites_what_a_fresh_round_credits(
 def test_u07_herd_anchor_credit_is_the_window_or_the_newest_dose_after() -> None:
     day = date(2026, 12, 10)
     pox = SPEC["Goat Pox"]
-    # Goat Pox repeats every 36 months since health-07: an 18-month window.
+    # hfu-08 (register Q1): Goat Pox repeats every 36 months and its herd
+    # series is 15 December, so a round credits an adult dose while its
+    # repeat date reaches the next 15 December less 28 days. Dose 2 (17
+    # October 2023) is out of reach of a round on 13 February 2026 (the next
+    # round is 15 December 2026: doses from 17 November 2023), within reach
+    # of one on 6 December 2023 (doses from 17 November 2020).
     doses = (
         DoseRecord(3, day - timedelta(days=10), None, None),
-        DoseRecord(2, day - timedelta(days=700), None, None),
-        DoseRecord(1, day - timedelta(days=725), None, None),
+        DoseRecord(2, date(2023, 10, 17), None, None),
+        DoseRecord(1, date(2023, 9, 20), None, None),
     )
     evidence = ProgrammeEvidence(doses, doses[-1])
-    anchor = day - timedelta(days=300)
+    anchor = date(2023, 12, 6)
     assert herd_window_credit(pox, evidence, anchor) == 2
     assert herd_anchor_credit(pox, evidence, anchor) == 2
-    late_anchor = day - timedelta(days=100)
+    late_anchor = date(2026, 2, 13)
     assert herd_window_credit(pox, evidence, late_anchor) is None
     assert herd_anchor_credit(pox, evidence, late_anchor) == 3
     assert herd_anchor_credit(pox, ProgrammeEvidence(doses[1:], doses[-1]), late_anchor) is None
@@ -873,18 +884,25 @@ async def test_v13_round_7_go_live_correction_closes_the_catch_up(
     assert body["catch_ups"] == [] and body["unasked"] == []
 
 
+V25_BUSINESS_DAY = date(2026, 12, 19)
+
+
 @pytest.mark.parametrize(
     ("programme", "snapshot_ago", "earlier", "right_ago", "wrong_ago", "asked"),
     [
         ("PPR", 70, [], 220, 100, False),
         ("FMD", 75, [145], 120, 80, False),
-        # PPR's herd window is 18 months since health-07 (half its 36).
-        ("PPR", 70, [], 700, 100, True),
+        # hfu-08 (register Q1): a PPR round credits an adult dose while its
+        # 36-month repeat reaches the next 15 December less 28 days, which
+        # from a round 70 days ago is never more than about 1,194 days back:
+        # a dose 1,200 days old is out of reach (and past its repeat).
+        ("PPR", 70, [], 1200, 100, True),
     ],
     ids=["ppr", "fmd-primed", "ppr-control-outside-window"],
 )
 async def test_v25_closed_and_open_rounds_ask_the_same_in_both_orders(
     client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
     programme: str,
     snapshot_ago: int,
     earlier: list[int],
@@ -895,14 +913,22 @@ async def test_v25_closed_and_open_rounds_ask_the_same_in_both_orders(
     """V25 (critique #1): a herd round snapshotted at S credited a wrong copy
     W; the real dose is R. DONE or PENDING, void-first or record-first: the
     same asks, and the DONE void-first catch-up is anchored on S and closed
-    by R exactly when an open round would credit R."""
+    by R exactly when an open round would credit R.
+
+    hfu-08 verification round 1: the reach rule reads the calendar (whether
+    R reaches the next FMD round less 28 days depends on S), so the business
+    day is pinned to the day these rows were written for, 19 December 2026
+    (S in October 2026, as the round's args say)."""
+    pin_business_day(monkeypatch, V25_BUSINESS_DAY, modules=(test_health_event_void,))
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     snapshot = ago(snapshot_ago)
     outcomes: dict[tuple[str, str], tuple[bool, str]] = {}
     for status in ("DONE", "PENDING"):
         goats = {
-            order: await adult(client, owner, f"V25-{status}-{order}")
+            order: await adult(
+                client, owner, f"V25-{status}-{order}", age_days=max(900, right_ago + 300)
+            )
             for order in ("record-first", "void-first")
         }
         await adult(client, owner, f"V25-{status}-OPEN", bucket="BREEDING")

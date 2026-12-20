@@ -183,21 +183,23 @@ def litter_checks(tasks: list[Task]) -> dict[str, Task]:
 # ---------------------------------------------------------------------------
 # cohort window edges
 # ---------------------------------------------------------------------------
-async def test_first_dose_window_takes_kids_due_by_the_8th_and_back_120_days(
+async def test_first_dose_window_takes_kids_due_by_the_8th_and_back_240_days(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Anchor 1 Dec 2025: the window is 3 Aug .. 8 Dec 2025 (inclusive).
+    """Anchor 1 Dec 2025: the window is 5 Apr .. 8 Dec 2025 (inclusive).
 
     A kid reaching 4 months on 8 Dec is in; on 9 Dec it waits for January.
-    A kid that reached 4 months exactly 120 days before (3 Aug) is still
-    caught up; one day older (2 Aug) is not and is left to the herd rounds
-    (it is old enough for the December PPR round instead)."""
+    A kid that reached 4 months exactly 240 days before (5 Apr) is still
+    caught up; one day older (4 Apr) is not and is left to the herd rounds
+    (it is old enough for the December PPR round instead). hfu-08 re-baseline
+    (register Q6): the catch-up is 240 days; with 120 the window opened on
+    3 Aug."""
     headers, farm_id = await new_farm(client)
     await make_animal(client, headers, "ADULT")
     lead_in = await make_kid(client, headers, "LEAD-IN", sex="M", born=date(2025, 8, 8))
     lead_out = await make_kid(client, headers, "LEAD-OUT", sex="F", born=date(2025, 8, 9))
-    catch_in = await make_kid(client, headers, "CATCH-IN", sex="M", born=date(2025, 4, 3))
-    catch_out = await make_kid(client, headers, "CATCH-OUT", sex="F", born=date(2025, 4, 2))
+    catch_in = await make_kid(client, headers, "CATCH-IN", sex="M", born=date(2024, 12, 5))
+    catch_out = await make_kid(client, headers, "CATCH-OUT", sex="F", born=date(2024, 12, 4))
 
     freeze_business_date(monkeypatch, date(2025, 12, 1))
     await run_ensure(farm_id)
@@ -894,10 +896,13 @@ async def test_r2_july_born_kid_gets_its_course_on_time_and_each_dose_once(
     * October: its ET booster (booster round, 28 days later);
     * November: FMD, PPR and Goat Pox (4-month round; the November Goat Pox
       herd round asks no second dose);
-    * December: the FMD booster; January to April: nothing (the March herd
-      FMD round credits the December booster; cadence-jan27 re-baseline: the
-      January CCPP round, which asked it for CCPP with no age gate, is gone,
-      register CAL-CCPP);
+    * December: the FMD booster; January and February: nothing
+      (cadence-jan27 re-baseline: the January CCPP round, which asked it for
+      CCPP with no age gate, is gone, register CAL-CCPP);
+    * March: FMD from the herd round (hfu-08 re-baseline, register Q1: the
+      December booster's 6-month repeat, 2 June, falls short of the
+      September round less 28 days, so the round no longer credits it and
+      gives the dose that puts the kid on the herd's cycle);
     * May: ET and HS (the ET + HS round: the October ET booster is older
       than the round's 6-month window).
 
@@ -921,7 +926,7 @@ async def test_r2_july_born_kid_gets_its_course_on_time_and_each_dose_once(
 
     assert await vaccine_dates(farm_id, kid_id) == {
         ET: [date(2025, 9, 2), date(2025, 10, 2), date(2026, 5, 2)],
-        "FMD": [date(2025, 11, 2), date(2025, 12, 2)],
+        "FMD": [date(2025, 11, 2), date(2025, 12, 2), date(2026, 3, 2)],
         "PPR": [date(2025, 11, 2)],
         "Goat Pox": [date(2025, 11, 2)],
         HS: [date(2026, 5, 2)],
@@ -1392,7 +1397,14 @@ async def _work_a_year_of_kids(
                 gap = (given[index] - given[index - 1]).days
                 if index < primary and not 18 <= gap <= 70:
                     problems.append(f"{tag} {programme}: booster gap {gap} days {given}")
-                floor = 180 if programme == "PPR" else 80
+                # hfu-08 re-baseline (register Q1, the reach rule): a herd
+                # round credits a completed FMD or ET course only while its
+                # repeat date reaches the next round less 28 days, so the
+                # next round may give one more dose, which puts the kid on
+                # the herd's cycle (never sooner than a booster is asked, 21
+                # days); and a PPR or Goat Pox dose given under 6 months is
+                # repeated from 7 months, three months or more later.
+                floor = 80 if programme in ("PPR", "Goat Pox") else 21
                 if index >= primary and gap < floor:
                     problems.append(f"{tag} {programme}: extra dose {gap} days later {given}")
         # The May ET + HS round's gate is HS's 4 months since health-07.
@@ -1411,8 +1423,12 @@ async def test_r3_a_year_of_kids_gets_each_primary_course_on_time_and_no_dose_tw
     first dose (no earlier than 14 days before the first-dose age, no later
     than a month after it); for a boosted programme a booster 18 to 70 days
     later (never a premature second dose days after the first); no further
-    dose of that programme within 80 days of the primary course (PPR within
-    180 days); and by the end of the year the whole primary course. Every
+    dose of that programme sooner than 21 days after the primary course
+    (PPR and Goat Pox: 80 days; hfu-08 re-baseline, register Q1: the herd
+    rounds' reach rule gives a course finished months before a round one
+    more dose there, and a juvenile PPR dose is repeated from 7 months;
+    before, 80 days and 180 days for PPR); and by the end of the year the
+    whole primary course. Every
     kid 4 months old by 1 May (the ET + HS round's gate, HS's first-dose age
     since health-07) also gets HS in May. Whenever a dose is
     recorded in one round, no other open round still asks that kid for it
@@ -1444,9 +1460,10 @@ async def test_r3_kids_left_to_a_skipped_kids_round_still_get_ppr_and_fmd(
     The manager skips that kids' round ("doing all animals in the herd
     rounds this month" — the herd rounds are titled "all animals"). The
     younger kid (4 months on 20 Aug) comes back in October's round. The
-    older one (4 months on 15 May, inside September's 120-day catch-up but
+    older one (4 months on 15 Jan, inside September's 240-day catch-up but
     not October's) must not be left with no open round asking it for PPR or
-    FMD.
+    FMD. (hfu-08 re-baseline, register Q2: the catch-up is 240 days, not
+    120, so the older kid is born on 15 Sep 2024, not 15 Jan 2025.)
 
     (Remediation round 3: the herd rounds originally left out both kids for
     the kids' round's sake, which is the defect; the setup assertion below
@@ -1457,7 +1474,7 @@ async def test_r3_kids_left_to_a_skipped_kids_round_still_get_ppr_and_fmd(
     headers, farm_id = await new_farm(client)
     adult = await make_animal(client, headers, "ADULT")
     older = json_int(
-        (await make_kid(client, headers, "KID-MAY", sex="M", born=date(2025, 1, 15)))["id"]
+        (await make_kid(client, headers, "KID-JAN", sex="M", born=date(2024, 9, 15)))["id"]
     )
     younger = json_int(
         (await make_kid(client, headers, "KID-AUG", sex="M", born=date(2025, 4, 20)))["id"]
@@ -1505,26 +1522,29 @@ async def test_r3_kids_left_to_a_skipped_kids_round_still_get_ppr_and_fmd(
 async def test_r4_herd_round_leaves_a_kid_to_the_course_only_while_next_months_round_can(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """1 Sep 2025. October's kids' round takes 4-month dates from 3 Jun
-    (1 Oct minus 120 days); September's from 4 May.
+    """1 Sep 2025. October's kids' round takes 4-month dates from 3 Feb
+    (1 Oct minus 240 days); September's from 4 Jan.
 
-    * K-JUN03 (4 months on 3 Jun): next month's round can still take it, so
+    * K-FEB03 (4 months on 3 Feb): next month's round can still take it, so
       the PPR and FMD herd rounds leave it to the kids' round;
-    * K-JUN02 (4 months on 2 Jun): September is its last catch-up month, so
+    * K-FEB02 (4 months on 2 Feb): September is its last catch-up month, so
       both herd rounds list it as well as the kids' round;
     * K-YOUNG (3 months): below the age gate.
 
     The round panel counts the two kids left to the course (and nothing of
     another farm). After the manager skips the September kids' round, the
-    October round takes K-JUN03 and the young kid back, and K-JUN02 is
-    still asked for PPR and FMD by the herd rounds."""
+    October round takes K-FEB03 and the young kid back, and K-FEB02 is
+    still asked for PPR and FMD by the herd rounds.
+
+    hfu-08 re-baseline (register Q2: a 240-day catch-up, not 120): the edge
+    kids are born on 3 and 2 Oct 2024, not 3 and 2 Feb 2025."""
     headers, farm_id = await new_farm(client)
     adult = json_int((await make_animal(client, headers, "ADULT"))["id"])
     jun03 = json_int(
-        (await make_kid(client, headers, "K-JUN03", sex="M", born=date(2025, 2, 3)))["id"]
+        (await make_kid(client, headers, "K-FEB03", sex="M", born=date(2024, 10, 3)))["id"]
     )
     jun02 = json_int(
-        (await make_kid(client, headers, "K-JUN02", sex="M", born=date(2025, 2, 2)))["id"]
+        (await make_kid(client, headers, "K-FEB02", sex="M", born=date(2024, 10, 2)))["id"]
     )
     young = json_int(
         (await make_kid(client, headers, "K-YOUNG", sex="M", born=date(2025, 6, 1)))["id"]
@@ -1616,8 +1636,10 @@ async def _work_a_year_with_a_manager(
     * with ``exclude_once`` each kid is excluded, once in its life, from the
       first kids' or booster round that lists it (sick on the round day).
 
-    Returns every course rule the kids' doses break. A withdrawn ask may
-    cost a kid a month, never its course: next month's round asks instead.
+    Returns every course rule the kids' doses break (the floors for a dose
+    after the primary course are _work_a_year_of_kids', re-baselined by
+    hfu-08). A withdrawn ask may cost a kid a month, never its course: next
+    month's round asks instead.
     """
     headers, farm_id = await new_farm(client)
     adults = [json_int((await make_animal(client, headers, f"ADULT-{n}"))["id"]) for n in (1, 2)]
@@ -1715,7 +1737,10 @@ async def _work_a_year_with_a_manager(
                 gap = (given[index] - given[index - 1]).days
                 if index < primary and not 18 <= gap <= 100:
                     problems.append(f"{tag} {programme}: booster gap {gap} days {given}")
-                floor = 180 if programme == "PPR" else 80
+                # hfu-08 re-baseline: the floors of _work_a_year_of_kids (a
+                # herd round's reach-rule dose, a juvenile PPR or Goat Pox
+                # dose repeated from 7 months).
+                floor = 80 if programme in ("PPR", "Goat Pox") else 21
                 if index >= primary and gap < floor:
                     problems.append(f"{tag} {programme}: extra dose {gap} days later {given}")
     return problems
@@ -1954,8 +1979,9 @@ async def test_r5_each_herd_round_panel_counts_only_the_animals_it_leaves_out(
     * Goat Pox, 1 Nov 2025: a 2-month kid and one reaching 4 months on 5 Nov
       are below the gate; a kid 4 months on 15 Oct is left to the kids'
       rounds (December's can still take it); all three are counted. A kid
-      in the last month of its catch-up (4 months on 10 Jul) is a target of
-      both the herd round and November's kids' round.
+      in the last month of its catch-up (4 months on 10 Mar; hfu-08
+      re-baseline, register Q2: the catch-up is 240 days, so not 10 Jul) is
+      a target of both the herd round and November's kids' round.
     * CCPP, 1 Jan 2026: gated at CCPP's placeholder 3 months since health-07,
       so a 1-month kid is left out and counted (cadence-jan27 re-baseline:
       the sweep issues no CCPP round any more, so the round is one the farm
@@ -1989,7 +2015,7 @@ async def test_r5_each_herd_round_panel_counts_only_the_animals_it_leaves_out(
     headers, farm_id = await new_farm(client, "goat-pox@farm.in")
     adult = json_int((await make_animal(client, headers, "ADULT-G"))["id"])
     last_month = json_int(
-        (await make_kid(client, headers, "KID-MAR", sex="M", born=date(2025, 3, 10)))["id"]
+        (await make_kid(client, headers, "KID-NOV", sex="M", born=date(2024, 11, 10)))["id"]
     )
     in_course = json_int(
         (await make_kid(client, headers, "KID-JUN", sex="M", born=date(2025, 6, 15)))["id"]

@@ -834,7 +834,9 @@ async def test_the_gap_report_lists_only_core_course_boosters(
     """An adult with one old dose each of FMD, ET, HS and Goat Pox: only the
     CORE boosters (FMD, ET) are reported past their booster date. HS is
     CONDITIONAL (its row says Not needed / Upcoming, never Overdue) and Goat
-    Pox has no booster (register Q3)."""
+    Pox has no booster (register Q3). (hfu-08 re-baseline, register Q2: the
+    doses are of 2026-01-15, so their booster date is before November's
+    240-day window, which opens on 2026-03-06; 2026-03-01 before.)"""
     import runpy
     from collections.abc import Callable
     from typing import Any
@@ -850,7 +852,7 @@ async def test_the_gap_report_lists_only_core_course_boosters(
         (await make_animal(client, headers, tag="GAP-ADULT", estimated_dob="2023-01-01"))["id"]
     )
     for name in ("FMD", ET, HS, "Goat Pox"):
-        await seed_dose(farm_id, adult, name, date(2026, 3, 1))
+        await seed_dose(farm_id, adult, name, date(2026, 1, 15))
     printed: list[str] = []
     emit: Callable[[str], None] = printed.append
     (gaps,) = await script["report"](

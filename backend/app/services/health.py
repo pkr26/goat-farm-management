@@ -92,7 +92,7 @@ def target_is_blank(target: str | None) -> bool:
     one by its text: the linked duty, the chosen schedule template or the
     confirmed ``schedule_components`` decide what the record names (what it
     then counts for is record_programme_names: a pre-kidding dose counts for
-    its own course only, whatever its ticks). Every
+    its course, ET and Tetanus, whatever its ticks). Every
     reader of a target's text goes through this rule
     (target_matches_template, target_matches_task, target_matches_programme,
     preferred_template_for_target, record_programme_names,
@@ -195,10 +195,10 @@ def combined_product_components(title: str, category: str) -> tuple[str, ...]:
     This is not what the record counts for. That is programmes_given_by_task
     (record_programme_names), which follows the record's link: the day-20
     dose, linked to ET, counts for ET and TT; a pre-kidding dose counts for
-    its own course only (hfu-01 Q4), so the doe's ET and TT schedule rows do
-    not move, though dose_gives_et still reads it as an ET dose.
-    docs/field-workflows.md and docs/domain.md say so per duty, held to this
-    by tests/test_health_06_component_evidence.py.
+    its course and, since hfu-08 (register Q4), for ET and TT as well, so the
+    doe's ET and Tetanus schedule rows show it, and dose_gives_et reads it as
+    an ET dose. docs/field-workflows.md and docs/domain.md say so per duty,
+    held to this by tests/test_health_06_component_evidence.py.
     """
     if category != HealthEventType.VACCINE.value:
         return ()
@@ -229,6 +229,25 @@ ET_TEMPLATE = "Enterotoxaemia (ET)"
 TETANUS_TEMPLATE = "Tetanus (TT)"
 PRE_KIDDING_ET_TEMPLATE = "ET + TT pre-kidding"
 ET_TEMPLATES: frozenset[str] = frozenset({ET_TEMPLATE, PRE_KIDDING_ET_TEMPLATE})
+# hfu-08 (register Q4: "the pre-kidding dose counts as ET and TT
+# everywhere"): a pre-kidding ET + TT dose is one vial of both vaccines, and
+# it is the doe's yearly ET and TT dose. Every dose reader counts it for these
+# programmes as well as for the pre-kidding course: record_programme_names
+# (the schedule page, a void, a catch-up), the herd rounds' credit
+# (services/health_rounds) and the kids' course (services/young_stock).
+PRE_KIDDING_COUNTS_AS: frozenset[str] = frozenset({ET_TEMPLATE, TETANUS_TEMPLATE})
+
+
+def dose_template_names(name: str) -> frozenset[str]:
+    """The programmes whose linked records are doses of ``name`` (hfu-08):
+    ``name`` itself, and for ET and Tetanus also the pre-kidding ET + TT
+    (PRE_KIDDING_COUNTS_AS). The set-based dose rules (a herd round's credit,
+    the kids' course) read the records linked to these templates."""
+    if name in PRE_KIDDING_COUNTS_AS:
+        return frozenset({name, PRE_KIDDING_ET_TEMPLATE})
+    return frozenset({name})
+
+
 # Two ET doses this close together are a double dose, not a course: the kids'
 # ET booster comes 18 or more days after the first dose (young_stock) and the
 # pre-kidding booster is scheduled 15 days after the first (services/breeding
@@ -921,6 +940,15 @@ class ProgrammeSpec(Protocol):
     @property
     def event_type(self) -> str: ...
 
+    # hfu-08: how a whole-herd round credits an earlier dose (PrecreditRule,
+    # or None for a programme no herd round asks for) and whether a dose
+    # given young is repeated once the animal is older (register Q1).
+    @property
+    def precredit_rule(self) -> str | None: ...
+
+    @property
+    def juvenile_revaccination(self) -> bool: ...
+
 
 @dataclass(frozen=True)
 class SeededProgramme:
@@ -933,6 +961,8 @@ class SeededProgramme:
     programme_tier: str = ProgrammeTier.CORE.value
     max_age_months: float | None = None
     event_type: str = HealthEventType.VACCINE.value
+    precredit_rule: str | None = None
+    juvenile_revaccination: bool = False
 
 
 # The seeded programmes (app.seed.VACCINE_TEMPLATES and
@@ -948,6 +978,8 @@ SEEDED_PROGRAMMES: tuple[SeededProgramme, ...] = tuple(
         programme_tier=VACCINE_TEMPLATE_METADATA[name].programme_tier,
         max_age_months=VACCINE_TEMPLATE_METADATA[name].max_age_months,
         event_type=VACCINE_TEMPLATE_METADATA[name].event_type,
+        precredit_rule=VACCINE_TEMPLATE_METADATA[name].precredit_rule,
+        juvenile_revaccination=VACCINE_TEMPLATE_METADATA[name].juvenile_revaccination,
     )
     for name, first_age, booster, repeat, _note in VACCINE_TEMPLATES
 )
@@ -1001,9 +1033,12 @@ def record_programme_names(
       for every schedule programme its product or target names (text_named):
       the day-20 ET-linked "Enterotoxaemia (ET) + Tetanus (TT)" dose gave
       tetanus too, and a TT-linked "ET + TT" gave ET.
-    * A record linked to a programme off the schedule (the pre-kidding
-      ET + TT course) counts for that course only (hfu-01 Q4: it is no ET
-      dose for the May round or the June booster).
+    * A record linked to a programme off the schedule counts for that
+      programme. A pre-kidding ET + TT record (linked to the course or naming
+      it) also counts for ET and Tetanus (hfu-08, register Q4: one vial of
+      both, and the doe's yearly ET and TT dose; PRE_KIDDING_COUNTS_AS).
+      Before hfu-08 it counted for its own course only, so the May round and
+      the June booster round asked her for ET again.
     * An unlinked record with a recorded programme name counts for exactly
       that name (the schedule's compatibility rule), and an unlinked record
       without one for every schedule programme its text names.
@@ -1013,6 +1048,41 @@ def record_programme_names(
     a round records it (target_matches_template), so a record that covers a
     round's component always counts for it here too.
     """
+    return _with_pre_kidding_parts(
+        _record_programme_names(
+            linked=linked,
+            event_type=event_type,
+            schedule_template_name=schedule_template_name,
+            product_name=product_name,
+            disease_target=disease_target,
+            programmes=programmes,
+        ),
+        programmes,
+    )
+
+
+def _with_pre_kidding_parts(
+    names: tuple[str, ...], programmes: Sequence[ProgrammeSpec]
+) -> tuple[str, ...]:
+    """``names``, and when they include the pre-kidding ET + TT course, also
+    the programmes it counts as (PRE_KIDDING_COUNTS_AS) among
+    ``programmes``."""
+    if PRE_KIDDING_ET_TEMPLATE not in names:
+        return names
+    known = {programme.name for programme in programmes}
+    return tuple(sorted(set(names) | (PRE_KIDDING_COUNTS_AS & known)))
+
+
+def _record_programme_names(
+    *,
+    linked: str | None,
+    event_type: str,
+    schedule_template_name: str | None,
+    product_name: str | None,
+    disease_target: str | None,
+    programmes: Sequence[ProgrammeSpec],
+) -> tuple[str, ...]:
+    """record_programme_names before the pre-kidding course's parts are added."""
     if event_type not in SCHEDULE_EVENT_TYPES:
         return ()
     if event_type == HealthEventType.TREATMENT.value:
@@ -1095,7 +1165,7 @@ def programmes_given_by_task(title: str, category: str) -> tuple[str, ...]:
     The duty's dose is recorded against its template (template_name_for_task)
     with its canonical target (canonical_target_for_task), so it gives what
     record_programme_names reads in that record: the day-20 ET + Tetanus
-    duty gives ET and TT, a pre-kidding duty its own course.
+    duty gives ET and TT, a pre-kidding duty its course, ET and TT (hfu-08).
     """
     linked = template_name_for_task(title, category)
     if linked is None:
@@ -1387,8 +1457,9 @@ async def load_dose_evidence(
     )
     by_name = {template.name: template for template in templates}
     # A record's linkage is read against every programme, not only those
-    # asked for: a record linked to the pre-kidding course counts for that
-    # course alone, never as text for ET or TT.
+    # asked for: a record linked to the pre-kidding course counts for its
+    # course, and as an ET and a Tetanus dose (hfu-08, register Q4:
+    # PRE_KIDDING_COUNTS_AS), as record_programme_names reads it.
     every_programme = list((await db.execute(select(VaccineTemplate))).scalars())
     names_by_id = {template.id: template.name for template in every_programme}
     for row in (
@@ -1471,6 +1542,41 @@ def _early_primary(template: ProgrammeSpec, dose: DoseRecord, dam_protected: boo
     )
 
 
+def counted_schedule_doses(
+    template: ProgrammeSpec,
+    evidence: ProgrammeEvidence | None,
+    dob: date | None,
+    *,
+    dam_et_protected: bool | None = None,
+) -> tuple[list[DoseRecord], list[DoseRecord]]:
+    """(every dose of ``template`` the evidence holds, the doses that count),
+    oldest first: the counting of schedule_standing (see its docstring).
+
+    The one counting rule of the schedule page and the kids' course
+    (hfu-08 verification round 1): young_stock.with_early_courses loads the
+    doses this counts for every animal with an early-course-shaped record,
+    so the kids' rounds count a dose below the valid window exactly when
+    the animal's schedule row does.
+    """
+    evidence = evidence or _NO_EVIDENCE
+    by_id = {dose.event_id: dose for dose in evidence.doses}
+    if evidence.primary is not None:
+        by_id.setdefault(evidence.primary.event_id, evidence.primary)
+    ordered = sorted(by_id.values(), key=_dose_key)
+    valid_from = (
+        valid_dose_from(template.name, template.first_dose_age_months, dob)
+        if template.event_type == HealthEventType.VACCINE.value
+        else None
+    )
+    counted = counted_course_doses(
+        ordered,
+        dose_date=lambda dose: dose.event_date,
+        valid_from=valid_from,
+        early_primary=lambda dose: _early_primary(template, dose, dam_et_protected),
+    )
+    return ordered, counted
+
+
 def schedule_standing(
     template: ProgrammeSpec,
     evidence: ProgrammeEvidence | None,
@@ -1506,28 +1612,18 @@ def schedule_standing(
     a vet-set next-due date on the latest counted dose (or a near-duplicate
     of it) is authoritative (hfu-16: an unboosted course's vet date is its
     booster date). Repeats run from the earliest dose of the latest group.
+
+    The counting is counted_schedule_doses, which the kids' course reads
+    too (young_stock.with_early_courses).
     """
-    evidence = evidence or _NO_EVIDENCE
     tier = template.programme_tier
     first_due = (
         add_months(dob, template.first_dose_age_months)
         if dob and template.first_dose_age_months is not None
         else None
     )
-    by_id = {dose.event_id: dose for dose in evidence.doses}
-    if evidence.primary is not None:
-        by_id.setdefault(evidence.primary.event_id, evidence.primary)
-    ordered = sorted(by_id.values(), key=_dose_key)
-    valid_from = (
-        valid_dose_from(template.name, template.first_dose_age_months, dob)
-        if template.event_type == HealthEventType.VACCINE.value
-        else None
-    )
-    counted = counted_course_doses(
-        ordered,
-        dose_date=lambda dose: dose.event_date,
-        valid_from=valid_from,
-        early_primary=lambda dose: _early_primary(template, dose, dam_et_protected),
+    ordered, counted = counted_schedule_doses(
+        template, evidence, dob, dam_et_protected=dam_et_protected
     )
     below_min_age_dose = len(counted) < len(ordered)
     last_done = ordered[-1].event_date if ordered else None
@@ -1579,7 +1675,7 @@ def schedule_standing(
     )
     if authoritative_next_due is not None and not boosted and booster_due is not None:
         # hfu-16: an unboosted course's vet-set date is its booster date, as
-        # in the young-stock booster rounds (young_stock.booster_date).
+        # in the young-stock booster rounds (young_stock.course_booster_date).
         booster_due = authoritative_next_due
     next_due: date | None
     if authoritative_next_due is not None:

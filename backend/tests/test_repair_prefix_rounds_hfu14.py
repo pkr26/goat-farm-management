@@ -310,16 +310,20 @@ async def test_a_dose_shortly_before_the_due_date_is_left_to_the_round(
 ) -> None:
     """The spec credits only doses dated on or after the due date
     (task.due_date <= d <= today). A primed doe's repeat FMD five days before
-    the round fell due, outside today's 3-month window, is not credited: the
-    round keeps asking her, as it did before the repair (an early dose, the
-    spec's P1 class), rather than closing her out of the round."""
+    the round fell due, outside today's window, is not credited: the round
+    keeps asking her, as it did before the repair (an early dose, the spec's
+    P1 class), rather than closing her out of the round. (hfu-08 re-baseline,
+    register Q1: today's window is the reach rule, a dose whose 6-month
+    repeat reaches the next FMD round less 28 days, which reaches back up to
+    about 7 months whatever the day; before, the 3-month half-interval, and
+    the dose was 125 days old, the round due 120 days ago.)"""
     script = _load()
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     doe = await make_animal_id(client, headers, "FMDPRE-DOE")
-    await _dose(farm_id, doe, "FMD", today() - timedelta(days=400))
-    await _dose(farm_id, doe, "FMD", today() - timedelta(days=125))
-    task_id = await _head_round(farm_id, "FMD", [doe], due=today() - timedelta(days=120))
+    await _dose(farm_id, doe, "FMD", today() - timedelta(days=600))
+    await _dose(farm_id, doe, "FMD", today() - timedelta(days=250))
+    task_id = await _head_round(farm_id, "FMD", [doe], due=today() - timedelta(days=245))
 
     _totals, lines = await _run(script, [farm_id], apply=True)
 

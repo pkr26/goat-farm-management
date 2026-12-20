@@ -154,12 +154,15 @@ async def test_animals_added_to_a_booster_round_are_asked_only_from_a_week_befor
     * booster 17 Dec (10 Dec + 7, the round's lead): asked now, as the
       round's own cohort would be;
     * booster 18 Dec: credited by its lone dose, never asked 8 days early;
-    * vet-set next-due 15 Jan: credited; vet-set next-due 15 Dec: asked;
+    * vet-set next-due 15 Jan: credited; vet-set next-due 15 Dec on a dose
+      of 30 Nov: credited too (hfu-08 re-baseline, register Q6: the dose
+      is 10 days old on 10 Dec, and a second dose before day 14 is no
+      booster, BOOSTER_COUNT_MIN_DAYS; before, it was asked);
     * already boosted: credited by its second dose, as before.
 
-    The 1 Jan sweep's booster round then asks the 18-Dec animal for its
-    booster; the vet-dated doses follow the vet's dates (hfu-03): 15 Dec
-    stays with December's round, and 15 Jan is February's."""
+    The 1 Jan sweep's booster round then asks the 18-Dec animal and the
+    15-Dec vet date for their boosters; the vet-dated doses follow the
+    vet's dates (hfu-03): 15 Jan is February's."""
     headers, farm_id = await new_farm(client)
     kid = json_int(
         (await make_kid(client, headers, "KID-DEC", sex="M", born=date(2025, 7, 1)))["id"]
@@ -194,21 +197,21 @@ async def test_animals_added_to_a_booster_round_are_asked_only_from_a_week_befor
         headers=headers,
     )
     assert added.status_code == 200, added.text
-    credited = {tag: (ids[tag], "FMD") for tag in ("BEYOND-LEAD", "VET-LATE", "BOOSTED")}
-    assert await coverage_of(december.id) == {
-        credited[tag]: events[tag] for tag in ("BEYOND-LEAD", "VET-LATE", "BOOSTED")
-    }
-    # The kid, the 17-Dec animal and the 15-Dec vet date are still asked.
-    assert await round_counts_for(december.id) == (6, 0, 3, 3)
+    credited_tags = ("BEYOND-LEAD", "VET-LATE", "VET-SOON", "BOOSTED")
+    credited = {tag: (ids[tag], "FMD") for tag in credited_tags}
+    assert await coverage_of(december.id) == {credited[tag]: events[tag] for tag in credited_tags}
+    # The kid and the 17-Dec animal are still asked.
+    assert await round_counts_for(december.id) == (6, 0, 4, 2)
 
     freeze_business_date(monkeypatch, date(2026, 1, 1))
     await run_ensure(farm_id)
     january = await fmd_booster_round(farm_id, "January", 2026)
     assert january is not None
-    # The kid and the two animals December still asks (the 17-Dec booster
-    # and the vet's 15 Dec) stay with it; the credited 18-Dec booster is
-    # January's; the boosted animal is no booster round's.
-    assert await round_target_ids(january.id) == [ids["BEYOND-LEAD"]]
+    # The kid and the 17-Dec booster December still asks stay with it; the
+    # credited 18-Dec booster and the vet's 15 Dec (credited while its dose
+    # was under 14 days old) are January's; the boosted animal is no
+    # booster round's.
+    assert await round_target_ids(january.id) == sorted([ids["BEYOND-LEAD"], ids["VET-SOON"]])
     assert await coverage_of(january.id) == {}
 
     # hfu-03: the vet's 15 Jan is the credited VET-LATE dose's booster date,

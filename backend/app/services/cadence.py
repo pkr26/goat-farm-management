@@ -394,8 +394,15 @@ async def _materialize_herd_round(
     booster programme (the protocol's FMD, ET+TT or Goat Pox) is credited
     only while its booster date is still ahead; from that date the round's
     dose is that animal's booster. A vet-set next-due date on the animal's
-    latest dose likewise ends its credit on that date, as on the schedule
-    (see precredit_recent_coverage).
+    latest dose likewise ends its credit on that date, as on the schedule,
+    and on a completed course lengthens it only up to the programme's next
+    whole-herd round less 28 days: no duty asks a dated repeat on its date
+    yet, so a date short of that round is asked now (hfu-08 verification
+    round 1; see precredit_recent_coverage). A dose dated on the snapshot
+    day itself is the round's own dose and counts whatever its date, and so
+    does one given while the round is open (credit_open_rounds; round 2);
+    a juvenile PPR or Goat Pox dose's date counts while it is after the
+    snapshot day, until the animal is 7 months old.
     """
     # The cohort rule reads only the duty's server-owned identity, so an
     # unsaved row describes it exactly (the same rule the snapshot applies).

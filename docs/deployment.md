@@ -345,12 +345,13 @@ one-off steps run in this order; the farm side is the
 2. Roll out. The first cadence sweep runs
    `GOATFARM_CADENCE_MATERIALIZATION_INTERVAL_SECONDS` (300 by default) after the API
    starts. Besides the rounds the diagnostic listed, it creates this month's kids'
-   first-vaccination and booster rounds with the 120-day catch-up. They list every
-   grower that still lacks a recorded valid dose and whose first-dose date falls
-   between 120 days before this month's 1st and the 8th: growers up to about 8 months
-   old (about 6 for ET, first given at 2 months). They also list every animal, adults
-   included, whose only recorded FMD or ET dose has its booster date in that window
-   (Goat Pox and PPR, live vaccines, have no booster). A grower
+   first-vaccination and booster rounds with the 240-day catch-up (hfu-08, register Q6).
+   They list every grower that still lacks a recorded valid dose and whose first-dose
+   date falls between 240 days before this month's 1st and the 8th: growers up to about
+   12 months old (about 10 for ET, first given at 2 months). They also list every animal,
+   adults included, whose FMD or ET course is unboosted (one recorded valid dose, or two
+   less than 14 days apart) with its booster date in that window, a doe in her quiet
+   period around kidding excepted (Goat Pox and PPR, live vaccines, have no booster). A grower
    further past its first-dose date is in no kids' round, and a lone dose whose booster
    date is older is in no booster round: its first ask is the next whole-herd round of
    the vaccine. Right after the rollout, before the repair and before the crew works any
@@ -426,8 +427,10 @@ SMS digest shows. Before anyone works such a round:
    the fixed code gives it, "— listed animals only" in place of "— all animals"). A
    credited dose may be one given months ago: a dose given on or after the round's due
    date is counted as the round's dose, as it would be had it been recorded after the
-   upgrade. A dose from before the due date is counted only when it is recent (within
-   half its repeat interval of today); otherwise the round asks for it now. It is not
+   upgrade. A dose from before the due date is counted only while it still covers the
+   animal until the vaccine's next whole-herd round, by the round's credit rule as of
+   today (hfu-08, [Clinical sign-off](clinical-signoff.md) Q1); otherwise the round asks
+   for it now. It is not
    counted when the animal has had a later dose of that vaccine, when the dose's repeat
    date, booster date or vet's next-due date has since come (the round asks for that
    dose now), or when it was a kid's dose given too young for the kids' course to count

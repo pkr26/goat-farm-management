@@ -34,7 +34,9 @@ Riders:
   and leaves out a batch whose goats have all left it.
 
 The report's farm date is pinned to 2026-11-25 (November's catch-up window
-starts 2026-07-04); the repair's to 2026-11-28 or 2026-12-10.
+starts 2026-03-06; 2026-07-04 before hfu-08's 240-day catch-up, register Q2,
+and the kids and rounds on its edge moved back with it); the repair's to
+2026-11-28 or 2026-12-10.
 """
 
 import asyncio
@@ -171,12 +173,13 @@ async def _set_task_status(task_id: int, status: str) -> None:
 async def _kid_last(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, tag: str = "KID-LAST"
 ) -> tuple[Headers, int, int]:
-    """A kid in the last month of its 4-month catch-up (born 2026-03-05, its
-    4-month date 2026-07-05 is in November's window only), so the November
+    """A kid in the last month of its 4-month catch-up (born 2025-11-06, its
+    4-month date 2026-03-06 is in November's window only), so the November
     kids' round and the PPR and Goat Pox herd rounds all list it. Its ET
-    (2-month date 2026-05-05, health-07) is past every kids' round."""
+    (2-month date 2026-01-06, health-07) is past every kids' round.
+    (hfu-08: born 2026-03-05 before the 240-day catch-up.)"""
     headers, farm_id = await _farm(client)
-    kid = json_int((await make_kid(client, headers, tag, sex="F", born=date(2026, 3, 5)))["id"])
+    kid = json_int((await make_kid(client, headers, tag, sex="F", born=date(2025, 11, 6)))["id"])
     await make_animal(client, headers, "DOE-ADULT", date_of_birth="2023-01-15")
     freeze_business_date(monkeypatch, FARM_DAY)
     await run_ensure(farm_id)
@@ -228,7 +231,7 @@ async def test_following_the_advice_takes_the_lines_out_of_section_two(
     them with the same reason. No open round asks any more: its 4-month
     vaccines (in their last catch-up month) move to section 1 with the hold
     and no round to add it to. Its ET line was section 1's from the start
-    (2-month date 2026-05-05, health-07): the next ET + HS round, no hold."""
+    (2-month date 2026-01-06, health-07): the next ET + HS round, no hold."""
     script = _load_gaps()
     headers, farm_id, kid = await _kid_last(client, monkeypatch)
     four_month = await _four_month_round(farm_id)
@@ -262,11 +265,12 @@ async def test_following_the_advice_takes_the_lines_out_of_section_two(
 async def test_a_closed_rounds_hold_counts_from_the_first_day_of_the_catch_up_window(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """November's window starts 2026-07-04. A pre-fix FMD round due on
-    2026-07-03 and closed held KID-A back: too old to count. One due on
-    2026-07-04 and closed held KID-B back: it counts. One due on 2026-06-01
-    and still open held KID-C back: an open round's hold counts however
-    old."""
+    """November's window starts 2026-03-06 (hfu-08's 240-day catch-up;
+    2026-07-04 before, and the rounds below were due a day before it, on
+    it, and on 2026-06-01). A pre-fix FMD round due on 2026-03-05 and
+    closed held KID-A back: too old to count. One due on 2026-03-06 and
+    closed held KID-B back: it counts. One due on 2026-02-01 and still open
+    held KID-C back: an open round's hold counts however old."""
     script = _load_gaps()
     headers, farm_id = await _farm(client)
     owner_id = await _owner_id(farm_id)
@@ -277,10 +281,10 @@ async def test_a_closed_rounds_hold_counts_from_the_first_day_of_the_catch_up_wi
     freeze_business_date(monkeypatch, FARM_DAY)
     await run_ensure(farm_id)
     window_start = script["cohort_window"](NOV)[0]
-    assert window_start == date(2026, 7, 4)
-    old = await _head_keyed_round(farm_id, "FMD", [kids["KID-A"]], due=date(2026, 7, 3))
-    edge = await _head_keyed_round(farm_id, "FMD", [kids["KID-B"]], due=date(2026, 7, 4))
-    still_open = await _head_keyed_round(farm_id, "FMD", [kids["KID-C"]], due=date(2026, 6, 1))
+    assert window_start == date(2026, 3, 6)
+    old = await _head_keyed_round(farm_id, "FMD", [kids["KID-A"]], due=date(2026, 3, 5))
+    edge = await _head_keyed_round(farm_id, "FMD", [kids["KID-B"]], due=date(2026, 3, 6))
+    still_open = await _head_keyed_round(farm_id, "FMD", [kids["KID-C"]], due=date(2026, 2, 1))
     await _exclude_by_hand(farm_id, old, kids["KID-A"], WEAK, owner_id)
     await _exclude_by_hand(farm_id, edge, kids["KID-B"], WEAK, owner_id)
     await _exclude_by_hand(farm_id, still_open, kids["KID-C"], WEAK, owner_id)
@@ -297,15 +301,15 @@ async def test_a_closed_rounds_hold_counts_from_the_first_day_of_the_catch_up_wi
     assert set(due) == set(kids.values())
     assert due[kids["KID-A"]].excluded is None
     assert due[kids["KID-B"]].excluded == script["ExcludedFrom"](
-        edge, date(2026, 7, 1), "fmd_vaccination_round", WEAK, "FMD"
+        edge, date(2026, 3, 1), "fmd_vaccination_round", WEAK, "FMD"
     )
     assert due[kids["KID-C"]].excluded == script["ExcludedFrom"](
-        still_open, date(2026, 6, 1), "fmd_vaccination_round", WEAK, "FMD"
+        still_open, date(2026, 2, 1), "fmd_vaccination_round", WEAK, "FMD"
     )
     rows = _section(printed, script["SECTION_FIRST_DOSES"])
     assert "excluded_from=" not in _rows_of(rows, "KID-A")["FMD"]
-    assert 'excluded_from="July 2026"' in _rows_of(rows, "KID-B")["FMD"]
-    assert 'excluded_from="June 2026"' in _rows_of(rows, "KID-C")["FMD"]
+    assert 'excluded_from="March 2026"' in _rows_of(rows, "KID-B")["FMD"]
+    assert 'excluded_from="February 2026"' in _rows_of(rows, "KID-C")["FMD"]
 
 
 async def test_a_later_repair_exclusion_does_not_hide_an_earlier_vet_hold(
@@ -347,8 +351,10 @@ async def test_a_later_repair_exclusion_does_not_hide_an_earlier_vet_hold(
 async def test_step_one_end_to_end_keeps_the_other_vaccines_and_flags_the_claimed_one(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """D2 as the new step 1 says: the seller claims PPR with no card. FMD
-    and Goat Pox are recorded through the kids' round first; the exclusion
+    """D2 as health-fu-05's step 1 said (hfu-08's step 1, register Q2, now
+    has a seller's claim with no card vaccinated, not excluded; the rounds
+    still allow the exclusion, which this pins): the seller claims PPR with
+    no card. FMD and Goat Pox are recorded through the kids' round first; the exclusion
     is then allowed (partial coverage is no bar), keeps those doses, and the
     kids' round asks the grower nothing more. The report asks only for PPR,
     on the herd round that still lists it, naming the kids' round's hold;
@@ -375,7 +381,7 @@ async def test_step_one_end_to_end_keeps_the_other_vaccines_and_flags_the_claime
     gaps, printed = await _report(script, farm_id)
 
     due = {item.programme: item for item in gaps.first_doses if item.animal_id == kid}
-    # FMD and Goat Pox are recorded; ET's 2-month date (2026-05-05,
+    # FMD and Goat Pox are recorded; ET's 2-month date (2026-01-06,
     # health-07) is past every kids' round, so ET is section 1's.
     assert set(due) == {"PPR"}
     assert (due["PPR"].asked_by, due["PPR"].series) == (ppr_round.id, "ppr_vaccination_round")

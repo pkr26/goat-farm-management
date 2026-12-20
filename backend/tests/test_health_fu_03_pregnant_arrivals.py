@@ -686,17 +686,23 @@ async def test_a_herd_et_round_review_marks_a_doe_after_her_pre_kidding_dose(
     client: httpx.AsyncClient,
 ) -> None:
     """Q4's example: a doe's pre-kidding booster six days before the May
-    ET + HS round. The round's ET review names her before anyone doses (its HS
-    review does not), and the round's ET record for her pen needs the vet's
-    word."""
+    ET + HS round. hfu-08 re-baseline (register Q4: the pre-kidding dose
+    counts as ET everywhere): the round credits her ET from that dose, so it
+    asks her for HS only. The review's mark still guards an ET-containing
+    dose the round's credit cannot read: a pen mate's ET + TT dose recorded
+    six days ago without its template (the credit reads linked doses only).
+    The round's ET review names that goat before anyone doses (its HS review
+    does not), and the round's ET record for her pen needs the vet's word."""
     owner = await owner_with_farm(client)
     farm_id = await farm_id_of(owner)
     doe = json_int((await make_animal(client, owner, tag="Q4-DOE"))["id"])
+    typed = json_int((await make_animal(client, owner, tag="Q4-TYPED"))["id"])
     other = json_int((await make_animal(client, owner, tag="Q4-OTHER"))["id"])
     six_days_ago = today() - timedelta(days=6)
     assert (
         await et_dose(client, owner, doe, six_days_ago, template=PRE_KIDDING_ET)
     ).status_code == 201
+    assert (await unlinked_et_dose(client, owner, typed, six_days_ago)).status_code == 201
     async with get_sessionmaker()() as db:
         round_task = Task(
             farm_id=farm_id,
@@ -728,16 +734,16 @@ async def test_a_herd_et_round_review_marks_a_doe_after_her_pre_kidding_dose(
         return json_object(resp.json())
 
     et_review = await pen_review(ET)
-    assert et_review["target_animal_ids"] == [doe, other]
+    assert et_review["target_animal_ids"] == [typed, other]
     assert et_review["recent_et_doses"] == [
-        {"animal_id": doe, "animal_tag": "Q4-DOE", "date": iso(six_days_ago)}
+        {"animal_id": typed, "animal_tag": "Q4-TYPED", "date": iso(six_days_ago)}
     ]
     assert (await pen_review("Haemorrhagic Septicaemia (HS)"))["recent_et_doses"] == []
     refused = await record_round_component(
         client, owner, round_id, bucket="FOUNDATION", component=ET, on=today()
     )
     assert refused.status_code == 409, refused.text
-    assert refused.json()["params"]["tags"] == ["Q4-DOE"]
+    assert refused.json()["params"]["tags"] == ["Q4-TYPED"]
     hs = await record_round_component(
         client,
         owner,
@@ -749,16 +755,38 @@ async def test_a_herd_et_round_review_marks_a_doe_after_her_pre_kidding_dose(
     assert hs.status_code == 201, hs.text
 
 
+async def unlinked_et_dose(
+    client: httpx.AsyncClient, headers: Headers, animal_id: int, on: date
+) -> httpx.Response:
+    """An ET + TT dose recorded without a schedule template: its text names
+    ET and TT, so the record stays unlinked, and the herd rounds' credit
+    (linked doses only) cannot read it, while the ET repeat guard does."""
+    return await client.post(
+        EVENTS,
+        json={
+            "scope": "animal",
+            "animal_id": animal_id,
+            "type": "VACCINE",
+            "disease_target": "ET + TT",
+            "date": iso(on),
+        },
+        headers=headers,
+    )
+
+
 async def q4_round(client: httpx.AsyncClient) -> tuple[Headers, int, int, int]:
-    """Q4's example on a fresh farm: a doe (FOUNDATION) whose pre-kidding
-    booster was six days ago, a pen mate, and a started ET + HS round due
-    today. Returns (owner, doe, other, round id)."""
+    """Q4's example on a fresh farm: a doe (FOUNDATION) whose ET + TT dose
+    was six days ago, a pen mate, and a started ET + HS round due today.
+    Returns (owner, doe, other, round id). hfu-08 re-baseline: her dose is
+    recorded without its template, so the round still asks her for ET (a
+    linked pre-kidding dose is her ET dose since hfu-08, register Q4, and
+    the round credits it)."""
     owner = await owner_with_farm(client)
     farm_id = await farm_id_of(owner)
     doe = json_int((await make_animal(client, owner, tag="Q4-DOE"))["id"])
     other = json_int((await make_animal(client, owner, tag="Q4-OTHER"))["id"])
     assert (
-        await et_dose(client, owner, doe, today() - timedelta(days=6), template=PRE_KIDDING_ET)
+        await unlinked_et_dose(client, owner, doe, today() - timedelta(days=6))
     ).status_code == 201
     async with get_sessionmaker()() as db:
         round_task = Task(

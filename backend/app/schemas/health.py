@@ -70,8 +70,8 @@ GIVEN_BEFORE_PURCHASE_DATE_DETAIL = (
 # duty's vaccines the dose administered (the health form's ticks on a combined
 # ET + Tetanus duty), so a disease target in Telugu still records exactly what
 # was given. What the record then counts for is the evidence rule's
-# (services/health.record_programme_names): a pre-kidding dose counts for its
-# own course only. The route checks the names against the duty
+# (services/health.record_programme_names): a pre-kidding ET + TT dose counts
+# for its course, ET and Tetanus (hfu-08). The route checks the names against the duty
 # (services/health.confirmed_schedule_components); the schema checks the shape.
 SCHEDULE_COMPONENTS_NEED_DUTY_DETAIL = (
     "schedule_components applies only to a vaccine or deworming record linked to a duty"

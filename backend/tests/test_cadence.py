@@ -1452,8 +1452,12 @@ async def test_first_purchase_batch_defers_herd_rounds_until_animals_leave_quara
 
     # health-03: the ET booster went on the board in January as its own
     # round (before health-03 the May ET+HS round was the overdue booster).
-    # The farm gives it there; the May round then credits that booster and
-    # asks only for HS, which is not in the protocol at all.
+    # The farm gives it there. hfu-08 re-baseline (register Q1, the reach
+    # rule): that booster's repeat (6 Jan 2027) falls short of the next May
+    # round less 28 days (3 Apr 2027), so the May round credits nothing and
+    # asks the batch for ET, which puts it on the herd's cycle, as well as
+    # for HS, which is not in the protocol at all. Before, the round
+    # credited the booster and asked only for HS.
     reviewed = await client.post(
         "/api/health/events/preview",
         json={
@@ -1485,9 +1489,9 @@ async def test_first_purchase_batch_defers_herd_rounds_until_animals_leave_quara
     await run_ensure(farm_id)
     (et_hs,) = await herd_rounds(farm_id, "et_hs_premonsoon_round")
     assert et_hs.status == "PENDING"
-    assert {row.health_event_id for row in await round_coverage(et_hs.id)} == booster_events
-    assert {row.component for row in await round_coverage(et_hs.id)} == {"Enterotoxaemia (ET)"}
-    assert await round_counts_for(et_hs.id) == (3, 0, 0, 3)
+    assert len(booster_events) == 3
+    assert await round_coverage(et_hs.id) == []
+    assert await round_counts_for(et_hs.id) == (3, 0, 0, 6)
 
 
 async def test_owner_timeline_deferred_goat_pox_round_closes_from_the_unboosted_protocol_dose(

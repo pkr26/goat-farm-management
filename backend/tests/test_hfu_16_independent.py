@@ -60,6 +60,7 @@ from app.services.young_stock import (
     lacks_valid_dose,
     load_course,
     next_due_short_gap_days,
+    with_early_courses,
 )
 
 from .conftest import owner_with_farm
@@ -195,7 +196,10 @@ async def task_status(task_id: int) -> str:
 
 async def lacks(animal_id: int, programme_name: str, snapshot_day: date) -> bool:
     async with get_sessionmaker()() as db:
-        (programme,) = [item for item in await load_course(db) if item.name == programme_name]
+        animal = await db.get(Animal, animal_id)
+        assert animal is not None
+        course = await with_early_courses(db, animal.farm_id, await load_course(db))
+        (programme,) = [item for item in course if item.name == programme_name]
         found = (
             await db.execute(
                 select(func.count())
@@ -806,7 +810,13 @@ async def test_the_spec_slip_and_its_correction_reach_the_booster_rounds_they_sa
     corrected date (30 Dec) needs no confirmation and, like the dose with
     no vet date (booster 26 Dec), waits for January's booster round:
     neither is boosted days after its first dose. A second sweep the same
-    day changes nothing."""
+    day changes nothing.
+
+    hfu-08 re-baseline (register Q2 and Q6: a booster on a vet's date is
+    never asked before BOOSTER_COUNT_MIN_DAYS, 14, after the first dose):
+    on 1 Dec the SLIP dose is 3 days old, so the 1 Dec sweep issues no
+    December FMD booster round; the sweep of 12 Dec, day 14, declares it
+    with that kid. Before, the 1 Dec sweep did."""
     headers, farm_id = await new_farm(client, "hfu16-r2-e2e@farm.in")
     kids: dict[str, int] = {}
     for tag in ("SLIP", "CORRECTED", "PLAIN"):
@@ -835,6 +845,10 @@ async def test_the_spec_slip_and_its_correction_reach_the_booster_rounds_they_sa
     assert plain.status_code == 201, plain.text
 
     freeze_business_date(monkeypatch, date(2026, 12, 1))
+    await run_ensure(farm_id)
+    await run_ensure(farm_id)
+    assert await fmd_booster_round(farm_id, "December", 2026) is None
+    freeze_business_date(monkeypatch, date(2026, 12, 12))
     await run_ensure(farm_id)
     await run_ensure(farm_id)
     december = await fmd_booster_round(farm_id, "December", 2026)

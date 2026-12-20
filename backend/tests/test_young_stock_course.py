@@ -685,12 +685,12 @@ async def test_a_herd_fmd_round_leaves_a_vet_dated_booster_only_while_next_month
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """On 1 Dec 2026 December's FMD booster round asks two vet-dated lone
-    doses: the vet's date of 3 Dec, and one of 20 Aug at the end of its
-    120-day catch-up (January's window opens on 3 Sep). An FMD herd round
-    snapshotted that day leaves out the 3-Dec kid, which January's booster
-    round could still take, and lists the other, which nothing else would
-    ask if December's round were skipped. Skipping December's round then
-    puts the 3-Dec kid in January's."""
+    doses: the vet's date of 3 Dec, and one of 20 Apr at the end of its
+    240-day catch-up (hfu-08, register Q6; January's window opens on 6 May).
+    An FMD herd round snapshotted that day leaves out the 3-Dec kid, which
+    January's booster round could still take, and lists the other, which
+    nothing else would ask if December's round were skipped. Skipping
+    December's round then puts the 3-Dec kid in January's."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     await age_farm_creation(farm_id, date(2025, 1, 1))
@@ -706,10 +706,10 @@ async def test_a_herd_fmd_round_leaves_a_vet_dated_booster_only_while_next_month
     catch_up_end = await kid_with_lone_fmd_dose(
         client,
         headers,
-        "KID-VET-20AUG",
-        born=date(2026, 3, 1),
-        dosed=date(2026, 7, 20),
-        vet_next_due=date(2026, 8, 20),
+        "KID-VET-20APR",
+        born=date(2025, 11, 1),
+        dosed=date(2026, 3, 20),
+        vet_next_due=date(2026, 4, 20),
     )
 
     freeze_business_date(monkeypatch, date(2026, 12, 1))
@@ -720,7 +720,7 @@ async def test_a_herd_fmd_round_leaves_a_vet_dated_booster_only_while_next_month
 
     herd = await declare_herd_fmd_round(farm_id, date(2026, 12, 1))
     assert await round_target_ids(herd) == sorted([adult, catch_up_end])
-    # The 20-Aug kid's vet date has passed: the herd round asks it too.
+    # The 20-Apr kid's vet date has passed: the herd round asks it too.
     assert await round_coverage(herd) == []
 
     skipped = await client.post(

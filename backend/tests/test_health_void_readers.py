@@ -56,8 +56,6 @@ HISTORY_READERS: dict[str, str] = {
 # Clause fragments whose caller's statement applies the live filter.
 FRAGMENTS: dict[str, str] = {
     "app.api.health._same_product": "a product comparison joined into a live statement",
-    "app.services.young_stock.booster_date": "a lone dose's booster date over an alias "
-    "the caller's statement filters (_valid_dose)",
 }
 # Functions that name HealthEvent in a statement but read no record.
 NOT_A_READER: dict[str, str] = {}

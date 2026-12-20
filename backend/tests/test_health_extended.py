@@ -3386,12 +3386,14 @@ async def test_tag_number_cannot_hijack_the_pre_kidding_vaccine_template(
         task_id=pre_kidding["id"],
     )
     assert recorded[0]["schedule_template_name"] == "ET + TT pre-kidding"
-    # ...and it is filed under THAT template id: the pre-kidding duty is not the
-    # annual ET programme item, whose schedule row must stay untouched.
+    # ...and it is filed under THAT template id, not the annual ET one. hfu-08
+    # re-baseline (register Q4: the pre-kidding dose counts as ET and TT
+    # everywhere): the annual ET row now shows it as her ET dose (before,
+    # it stayed untouched).
     schedule = await get_schedule(client, headers, doe["id"])
     annual_et = row_by_name(schedule, "Enterotoxaemia (ET)")
-    assert annual_et["last_done"] is None
-    assert annual_et["status"] != "DONE"
+    assert annual_et["last_done"] == recorded[0]["date"]
+    assert annual_et["status"] == "DONE"
 
 
 async def test_event_type_must_match_the_linked_task(client: httpx.AsyncClient) -> None:

@@ -410,7 +410,8 @@ class VaccineTemplate(Base):
     # PrecreditRule, or null for a programme no herd round asks for.
     precredit_rule: Mapped[str | None] = mapped_column(String(10))
     # PPR and Goat Pox: a dose given under 6 months is repeated once the
-    # animal is older (register Q1 juvenile rule, read by hfu-08).
+    # animal is older (register Q1 juvenile rule: services/health_rounds
+    # credits such a dose only while the animal is under 7 months).
     juvenile_revaccination: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=text("false")
     )

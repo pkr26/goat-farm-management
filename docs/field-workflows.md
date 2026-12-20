@@ -80,8 +80,9 @@ Farm-born kids get their own duties; they no longer wait for the next whole-herd
   same vaccine (an old booster round still open when the May ET + HS round comes), give
   it once and record it in either round: the other round drops it from its pen list and
   closes itself if that was its last dose. A camp dose recorded on the animal counts the
-  same way. Never give a second dose because a round still shows the animal; check the
-  pen list first.
+  same way, and so does a dose the vet gives while the round is open, whatever next-due
+  date the vet writes on it. Never give a second dose because a round still shows the
+  animal; check the pen list first.
 - **A quarantine animal the vet orders into a round.** A bought animal still in
   quarantine joins a herd round only when you tick "The vet ordered this dose during
   quarantine"; the warning above the box says which of the round's vaccines its batch
@@ -111,16 +112,13 @@ Farm-born kids get their own duties; they no longer wait for the next whole-herd
   English letter or a 0-9 digit in it is read as written: it must name both ET and TT (for
   example ET + TT), or the app refuses the record. After the day-20 dose the goat's
   schedule shows both ET and Tetanus given. A pre-kidding dose (the first dose or the
-  booster) closes its duty and is in the doe's health list and the health log, but her
-  schedule does not show it: it counts only for her pre-kidding course, which has no row
-  there, and her yearly ET and Tetanus rows do not change and may still say "Overdue"
-  (decided on 18 December 2026: it will count as ET and TT everywhere once that is built,
-  [Clinical sign-off](clinical-signoff.md) Q4). Do not record it
-  again or give another dose because of those rows; ask the vet. It is still an ET dose
-  for the two-week check ("A second ET dose within two weeks is not saved", under [A
-  pregnant doe in quarantine](#a-pregnant-doe-in-quarantine)). A disease target the app
-  cannot read never counts as a vaccine by itself: in a herd round, pick the vaccine in
-  the round panel.
+  booster) closes its duty, is in the doe's health list and the health log, and her
+  schedule shows it as ET and Tetanus given: it is her yearly ET and Tetanus dose
+  ([Clinical sign-off](clinical-signoff.md) Q4), so a herd round or an ET booster round
+  counts it as her ET dose. It is an ET dose for the two-week check too ("A second ET
+  dose within two weeks is not saved", under [A pregnant doe in
+  quarantine](#a-pregnant-doe-in-quarantine)). A disease target the app cannot read never
+  counts as a vaccine by itself: in a herd round, pick the vaccine in the round panel.
 - **Only one of the two vaccines was given** (only an ET vial, or only tetanus, at hand).
   The duty cannot record it: ask the vet first. Then unlink the duty (choose "— none —" in
   "Linked duty") and record the vaccine given on its own. Unlinking empties the type and
@@ -129,7 +127,7 @@ Farm-born kids get their own duties; they no longer wait for the next whole-herd
   "Advanced traceability & compliance", choose that vaccine in "Schedule/template name":
   "Enterotoxaemia (ET)" or "Tetanus (TT)", never "ET + TT pre-kidding". That name records
   both vaccines: a tetanus dose recorded under it counts as an ET dose for the two-week
-  check, and her Tetanus row does not show it. Leave the disease target empty or write
+  check and on her ET row, though she had no ET. Leave the disease target empty or write
   only that vaccine: a target naming both counts for both. Without the template, a record
   whose disease target is empty or typed in Telugu may count for no vaccine on the goat's
   schedule, and the two-week check cannot see it. What follows depends on the duty. The
@@ -141,8 +139,9 @@ Farm-born kids get their own duties; they no longer wait for the next whole-herd
   show a vaccine that was not (after two weeks the app saves it without asking). On a
   pre-kidding duty, an ET dose recorded this way counts for the doe's yearly ET row, not
   for her pre-kidding course: if it is her only recorded ET dose, that row then asks for
-  an ET booster 28 days later, close to kidding, and the monthly ET booster round can list
-  her for it ([Clinical sign-off](clinical-signoff.md) Q4). The two-week check still holds
+  an ET booster 28 days later, close to kidding, and the monthly ET booster round lists
+  her for it once her quiet period (14 days either side of kidding) has passed
+  ([Clinical sign-off](clinical-signoff.md) Q4). The two-week check still holds
   a second ET dose. A tetanus dose counts for her yearly Tetanus row. Her pre-kidding duty
   stays on the board, as it too closes only with both vaccines: skip it with the vet's
   reason when the vet says so.
@@ -368,17 +367,31 @@ therefore miss some growers and ask again for doses others already had. Work thr
 these steps with the farm owner once, when the release goes live (the server side, and
 its order, is in [Deployment](deployment.md#vaccination-records-at-go-live)):
 
-1. **Record the doses already given.** For each animal, record every earlier FMD, PPR,
-   ET, Goat Pox, CCPP, HS and deworming dose you know of, with the date it was really
-   given: on the health form pick the animal, the type (Vaccine or Deworming) and the
-   vaccine in "Schedule/template name". Do it before the upgrade, on the release still
-   serving: the new release's first sweep runs a few minutes after it starts and puts this
-   month's kids' and booster rounds on the board. A dose recorded later still counts, by
-   each round's own rule, in the open rounds that list the animal, but until it is
-   recorded they ask for it. Record the booster as well as the first dose: an animal with
-   only one recorded FMD or ET dose, adults included, is listed by a booster
-   round when that dose is recent (its booster date is less than about four months before
-   this month's 1st).
+1. **Record the doses already given.** For each animal, record every documented earlier
+   FMD, PPR, ET, Goat Pox, CCPP, HS and deworming dose, with the date it was really given:
+   on the health form pick the animal, the type (Vaccine or Deworming) and the vaccine in
+   "Schedule/template name". A dose is documented by a seller's card, a camp slip, a vet's
+   certificate, or the animal's record on the Bharat Pashudhan (NDLM) portal, which the
+   District Veterinary Officer's office can show for its ear tag. Record a camp pox dose as
+   Goat Pox only when the slip names goat pox vaccine. Record a vaccine that contains ET
+   toxoid (an ET + TT vial, a multi-clostridial vaccine) with "ET" in the disease target or
+   under Enterotoxaemia (ET): a record whose text names no vaccine the app knows counts for
+   none, so a doe's dose before kidding would not count as her kids' ET cover. Leave the
+   next-due date empty for a dose copied from a camp slip, a seller's card or a vet's
+   certificate, unless the farm vet sets one for that animal: the rounds treat a next-due
+   date as the dose's due date, so a printed date shorter than the farm's repeat (PPR and
+   Goat Pox 3 years, FMD 6 months, ET 12 months) can make the next round give the dose
+   again (a PPR-EP camp dose recorded with the slip's yearly date is given again on
+   15 December). Do it before the upgrade, on the
+   release still serving: the new release's first sweep runs a few minutes after it starts
+   and puts this month's kids' and booster rounds on the board. A dose recorded later still
+   counts, by each round's own rule, in the open rounds that list the animal, but until it
+   is recorded they ask for it. For FMD and ET record at least the last two documented
+   doses, so the course reads as complete: an animal with only one recorded FMD or ET dose
+   (or two less than 14 days apart), adults included, is treated as unprimed and listed by
+   a booster round when that dose is recent (its booster date is less than about eight
+   months before this month's 1st: the 240-day catch-up), as the register decided for an
+   animal of unknown history ([Clinical sign-off](clinical-signoff.md) Q2).
 
    A dose the seller gave before you bought the animal is the exception: the release
    still serving refuses any health record dated before the animal's purchase date, and
@@ -393,28 +406,27 @@ its order, is in [Deployment](deployment.md#vaccination-records-at-go-live)):
    and a farm-born animal has no seller's dose. A seller's dose carries no cost, and the
    dose then counts like one given on the farm, by each round's own rule. The first sweep
    may already have listed the animal for it: a grower bought at five months, whose seller
-   gave FMD, PPR and Goat Pox at
-   three, is in the 3-month kids' round. As soon as the dose is recorded, each open round
-   that lists the animal credits it by that rule: a kids' round stops asking for it, and
-   a herd round does too when the dose is recent (within half the repeat interval); a
-   round left with nothing to ask closes. Until then, tell the crew not to dose that
-   animal in those rounds. A lone FMD or ET dose recorded this way is not on a booster
+   gave FMD, PPR and Goat Pox at four, is in the 4-month kids' round. As soon as the dose
+   is recorded, each open round that lists the animal credits it by that rule: a kids'
+   round stops asking for it, and a herd round does too while the dose still covers the
+   animal until that vaccine's next whole-herd round (its repeat date reaches that round
+   less 28 days: for FMD and ET a dose from the last few weeks, for PPR and Goat Pox an
+   adult's dose from about the last two years; a vet's next-due date on the record is its
+   due date instead; [Clinical sign-off](clinical-signoff.md) Q1); a round left with
+   nothing to ask closes. Until then, tell the crew not to dose that animal in those
+   rounds. A lone FMD or ET dose recorded this way is not on a booster
    round already on the board: the gap report (step 3) lists it in its booster lists.
    If the seller's card shows a meat withdrawal date, enter the card's withdrawal date on
    the record: one still running after you bought the animal then holds its sale and
    cull until that date, like a withdrawal the farm sets. A seller's dose with no card
-   or no reliable date is not recorded: once the sweep has put the kids' rounds on the
-   board, exclude the animal from each round that lists it for that vaccine: the kids' round
-   and any herd round its row's ‘also asked by’ note names (on the kids' round panel, “Also
-   on “<round>” for <vaccine>” under the animal's tag). An exclusion leaves the animal out
-   of every vaccine that round asks: give and record the round's other vaccines through the
-   round first, then exclude it with a reason naming only the claimed vaccine, or ask the
-   vet about all of them. For example, a grower in the 3-month kids' round (FMD, PPR and
-   Goat Pox) whose seller says he gave PPR but has no card: record his FMD and Goat Pox
-   through the round, then exclude him with the reason "PPR given by the seller on <date>,
-   no card". If you select him for exclusion while he still lacks more than one of the
-   round's vaccines, the round panel warns which vaccines the exclusion also stops. List
-   the animal for the vet, who decides whether to give the dose again.
+   or no reliable date is not recorded, and the animal is vaccinated, not excluded: give
+   it each dose its rounds list it for, as for a goat never vaccinated (for FMD and ET
+   that is the round's dose and its booster 4 weeks later). For example, a grower in the
+   4-month kids' round (FMD, PPR and Goat Pox) whose seller says he gave PPR but has no
+   card gets all three vaccines through the round. Most bought goats have no FMD record:
+   since 2024 the national programme has vaccinated sheep and goats against FMD only in
+   migratory flocks of five northern states, so expect to give nearly every bought adult
+   the two-dose FMD and ET courses.
 2. **Settle the rounds opened before the upgrade.** Run the repair as a dry-run, go
    through its report with the owner (see
    [Deployment](deployment.md#herd-rounds-opened-before-the-upgrade)), and run it with
@@ -466,7 +478,7 @@ its order, is in [Deployment](deployment.md#vaccination-records-at-go-live)):
 
    - **Missed by the kids' course**: animals with no recorded valid dose of the vaccine
      that no open round asks for and no kids' round will list. These are growers past
-     the kids' rounds' 120-day catch-up, and kids due this month whom this month's
+     the kids' rounds' 240-day catch-up, and kids due this month whom this month's
      kids' round, already on the board, does not list: registered after the sweep,
      excluded from it, or left in a round that was skipped or closed. Adults with no
      recorded dose are listed too: the header counts them (`adults:`), and their lines
@@ -494,7 +506,7 @@ its order, is in [Deployment](deployment.md#vaccination-records-at-go-live)):
      A single earlier dose of FMD or ET, once recorded, needs its booster, and
      a booster round already on the board does not list the animal: run the report again
      at once and act on its line in the booster lists below. If its booster date is more
-     than about four months before this month's 1st, no booster round lists it, and the
+     than about eight months before this month's 1st, no booster round lists it, and the
      report puts it in the last list, Single doses past the booster rounds.
    - **First doses due this month or next, and the round that asks**: animals with no
      dose recorded whose first dose is due this or next month, and the round that asks
@@ -513,9 +525,10 @@ its order, is in [Deployment](deployment.md#vaccination-records-at-go-live)):
      reason. As in step 1, an exclusion leaves the animal out of every vaccine that round
      asks: first record through the round any of its other vaccines the vet still wants
      given.
-   - **Booster rounds this month or next**: animals with exactly one recorded valid dose
-     of FMD or ET whose booster date falls in this or next month's booster
-     round, and the round that asks for the booster (`round=`, as above). `round=none`
+   - **Booster rounds this month or next**: animals whose FMD or ET course is unboosted
+     (one recorded valid dose, or two less than 14 days apart) and whose booster date falls
+     in this or next month's booster round, and the round that asks for the booster
+     (`round=`, as above). `round=none`
      means no round will: the booster date falls in this month's booster round only, and
      that round, already on the board, does not ask for it (the dose was recorded after
      the sweep, the animal was excluded, or the booster round was skipped). On a line
@@ -525,18 +538,19 @@ its order, is in [Deployment](deployment.md#vaccination-records-at-go-live)):
      `add_to=`: ask the vet. A line marked `adult` is an animal over 12 months old: its
      one recorded dose is most likely only its first in the app. Record its earlier dose
      with the real date, or the booster round asks for a second dose. The report counts
-     a line marked `age_unknown` with the adults: the animal may be one. Whether adults
-     of unknown history get that booster anyway is the vet's call
+     a line marked `age_unknown` with the adults: the animal may be one. An adult of
+     unknown history gets that booster: one dose alone does not protect
      ([Clinical sign-off](clinical-signoff.md#q2-boosters-for-animals-whose-only-recorded-dose-is-their-first-in-the-app)).
-   - **Single doses past the booster rounds**: animals with exactly one recorded valid
-     dose of FMD or ET whose booster date is before this month's catch-up
-     window (`catch_up_from=` on the farm's first line, 120 days before this month's
-     1st), with no open round asking for the booster. No booster round will ever list
-     them: `next_herd_round=` is their first ask, often months away (for a grower's ET
-     the 1 May ET + HS round). For each line, ask the vet whether to give the booster
-     now, and record it when given. Adults are not listed one by one: the header counts
-     their doses (`adult doses:`), the list ends with their count, by vaccine, and
-     whether they get the booster is the vet's call
+   - **Single doses past the booster rounds**: animals whose FMD or ET course is
+     unboosted (one recorded valid dose, or two less than 14 days apart) with its booster
+     date before this month's catch-up window (`catch_up_from=` on the farm's first line,
+     240 days before this month's 1st), with no open round asking for the booster. No
+     booster round will ever list them: `next_herd_round=` is their first ask, often
+     months away (for a grower's ET the 1 May ET + HS round). For each line, give the
+     booster now (one dose alone does not protect), except to a doe within 14 days of
+     kidding, before or after it, and record it when given. Adults are
+     not listed one by one: the header counts their doses (`adult doses:`), and the list
+     ends with their count, by vaccine; they get the booster too
      ([Clinical sign-off](clinical-signoff.md#q2-boosters-for-animals-whose-only-recorded-dose-is-their-first-in-the-app)).
 
    Run the report again after recording or adding, and act on any new line: a dose

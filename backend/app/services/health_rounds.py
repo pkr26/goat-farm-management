@@ -91,16 +91,20 @@ by programme, so that no animal loses a dose to another round:
   round's list is not given again from the other's.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
+from types import MappingProxyType
 from typing import Any, Literal
 
 from sqlalchemy import (
+    Date,
     Integer,
     Text,
     and_,
+    cast,
     exists,
+    false,
     func,
     insert,
     literal,
@@ -110,7 +114,7 @@ from sqlalchemy import (
     union_all,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased
+from sqlalchemy.orm import InstrumentedAttribute, aliased
 from sqlalchemy.sql.elements import ColumnElement
 
 from ..models import (
@@ -126,6 +130,7 @@ from ..models import (
     HealthRoundCoverage,
     HealthRoundExclusion,
     HealthRoundTarget,
+    PrecreditRule,
     PurchaseBatch,
     Task,
     TaskCategory,
@@ -148,6 +153,7 @@ from .health import (
     ProgrammeEvidence,
     ProgrammeSpec,
     _booster_interval,
+    dose_template_names,
     et_dam_protection,
     is_quarantine_catch_up_round,
     is_void_catch_up_round,
@@ -163,6 +169,8 @@ from .health import (
     template_names_for_task,
     title_gives_tetanus,
 )
+from .herd_series import next_whole_herd_round_date
+from .vaccine_course import BOOSTER_COUNT_MIN_DAYS
 from .vaccine_course import LIVE_VACCINE_PROGRAMMES as LIVE_VACCINE_PROGRAMMES
 from .young_stock import (
     CourseProgramme,
@@ -173,36 +181,286 @@ from .young_stock import (
     next_month_round_takes,
     precredit_course_coverage,
     step_member_clause,
+    with_early_courses,
     young_stock_round_of,
 )
 
-# A dose recorded within this fraction of its programme's repeat interval
-# before a round's snapshot already covers that round (FMD and deworming
-# repeat 6-monthly, so 3 months; PPR, ET, HS, Goat Pox and CCPP yearly, so 6).
-# For a programme with a booster interval (FMD, ET, HS, Goat Pox) a lone
-# first dose counts only until its booster date, and a vet-set next-due date
-# on the animal's latest dose ends the credit on that date: see
-# precredit_recent_coverage. Clinical default pending the farm vet's
-# confirmation (docs/domain.md).
+# hfu-08 (register Q1, decided 18 December 2026): how a whole-herd round
+# credits an earlier dose, per programme (VaccineTemplate.precredit_rule,
+# health-07's column; services/herd_series):
+#
+# * 'reach' (FMD, ET, PPR, Goat Pox; HS, CCPP and Anthrax): a round
+#   snapshotted on day S credits the animal's latest live dose on or before S
+#   only while the dose's repeat date (the dose plus repeat_months) reaches
+#   the programme's next whole-herd round after S
+#   (herd_series.next_whole_herd_round_date) less
+#   PRECREDIT_REACH_TOLERANCE_DAYS. A lone first dose of a booster programme
+#   counts only while its booster date (a vet-set next-due date, else the
+#   dose plus the booster interval) is also after S. A dated repeat (a
+#   completed course's dose, or a dose of a programme with no booster, that
+#   carries a vet-set or farm-protocol next-due date) is asked by no duty on
+#   its date yet (the booster-and-repeat round is
+#   dated-repeats-and-young-stock-guards'), so the round that asks it is the
+#   programme's next whole-herd round: it counts once its date is more than
+#   PRECREDIT_REACH_TOLERANCE_DAYS after S and reaches that round less the
+#   tolerance (dated_repeat_floor), or, for a dose from the tolerance before
+#   S whose own repeat date reaches, while its date is more than the
+#   tolerance after S (dated_repeat_credited; hfu-08 verification round 1).
+#   A PPR or Goat Pox dose given under JUVENILE_DOSE_MAX_AGE_MONTHS counts
+#   only while the animal is under JUVENILE_CREDIT_MAX_AGE_MONTHS, and until
+#   then by that juvenile rule alone: a vet-set date on it (the 7-month
+#   second dose) counts while it is after S, never by dated_repeat_floor, so
+#   no round gives the second live dose before 7 months unless the vet's own
+#   date has passed (verification round 2). So adults go at most one repeat
+#   interval plus the tolerance between doses: FMD 6 months + 28 days, ET 12
+#   months + 28 days, PPR and Goat Pox 36 months + 28 days.
+#
+#   The round's own dose (verification round 2): a latest dose dated on S
+#   itself counts whatever its due date. It is the dose the round gives:
+#   credit_open_rounds judges a dose given while a round is open as of the
+#   dose's own day, the void's re-credit does the same, and a void catch-up's
+#   herd rule counts any dose from the day the closed round took the animal
+#   in (herd_anchor_credit). A round that went on asking would only give a
+#   second dose within days, which counts for nothing (doses less than
+#   BOOSTER_COUNT_MIN_DAYS apart are one dose), while the vet's short
+#   booster or repeat date stays as it was. Such a date then has no duty
+#   (the known gap: dated-repeats-and-young-stock-guards' booster-and-repeat
+#   round asks it); the schedule page shows it.
+# * 'fraction': a dose within PRECREDIT_REPEAT_FRACTION of the repeat
+#   interval before S, every programme's rule before hfu-08. No seeded
+#   programme has it (health-08-worm-checks deletes it).
+# * 'none' (Deworming, worked as a check) or no rule: no credit.
+#
+# Doses of a programme less than BOOSTER_COUNT_MIN_DAYS apart are one dose,
+# the earliest (services/vaccine_course): the round reads the latest dose's
+# group (its doses less than 14 days before it) as one dose dated on the
+# group's first, and a dose at least 14 days after an earlier one completes
+# the course. A pre-kidding ET + TT dose counts as an ET and a Tetanus dose
+# (health.dose_template_names).
+#
+# The herd credit reads records by linkage (_dose_of_template: the
+# programme's dose templates): its latest-dose and vet-date probes miss a
+# later record of the programme typed under another template or none (an
+# 'ET + TT' vial under Tetanus), so the credit can rest on an older linked
+# dose and its date. The schedule page reads such a record by its text
+# (health.record_programme_names); the void path reads it as a same-day twin
+# (counted_as_dose). Storing each record's programmes at write time would
+# close the gap; it has no owner yet.
+#
+# Why 28 days: the goat schedules boost killed vaccines 3-4 weeks after the
+# first dose (ICAR-CIRG, ICAR-IVRI), so a dose from the 4 weeks before a
+# round is never followed by another sooner than a normal booster, and NADCP
+# lets one mass round run 30 days.
+PRECREDIT_REACH_TOLERANCE_DAYS = 28
+# Maternal PPR antibody can be detectable up to 6 months (Balamurugan 2012,
+# ICAR-IVRI): a PPR or Goat Pox dose given younger than this is credited only
+# while the animal is younger than JUVENILE_CREDIT_MAX_AGE_MONTHS, so the
+# animal's first whole-herd round from that age gives it a second dose.
+JUVENILE_DOSE_MAX_AGE_MONTHS = 6
+JUVENILE_CREDIT_MAX_AGE_MONTHS = 7
+# Outbreak and programme-start rounds (herd-vaccines-02-conditional) do not
+# use the reach rule: they list every eligible animal whose latest dose is
+# older than these days (a newly enabled conditional programme: its repeat
+# interval). No such round exists yet.
+OUTBREAK_CREDIT_DAYS: Mapping[str, int] = MappingProxyType(
+    {"PPR": 365, "Goat Pox": 365, "FMD": 28, ET_TEMPLATE: 28}
+)
+# The 'fraction' rule's share of the repeat interval (see above).
 PRECREDIT_REPEAT_FRACTION = 0.5
 
 
 def herd_window_start(day: date, repeat_months: float) -> date:
-    """A herd round's recent-dose window opens after this day (exclusive):
-    ``day`` less PRECREDIT_REPEAT_FRACTION of the repeat interval."""
+    """The 'fraction' rule's recent-dose window opens after this day
+    (exclusive): ``day`` less PRECREDIT_REPEAT_FRACTION of the repeat
+    interval."""
     return add_months(day, -(float(repeat_months) * PRECREDIT_REPEAT_FRACTION))
 
 
+def reach_threshold(programme: str, day: date, repeat_months: float | None) -> date | None:
+    """The day a dose's due date must reach for a round snapshotted on
+    ``day`` to credit it (hfu-08): the programme's next whole-herd round
+    after ``day`` less PRECREDIT_REACH_TOLERANCE_DAYS. None when the
+    programme has neither a series nor a repeat interval: no round credits
+    it."""
+    next_round = next_whole_herd_round_date(programme, day, repeat_months)
+    if next_round is None:
+        return None
+    return next_round - timedelta(days=PRECREDIT_REACH_TOLERANCE_DAYS)
+
+
+def earliest_reaching_dose_day(threshold: date, repeat_months: float) -> date:
+    """The earliest dose date whose repeat date (the dose plus
+    ``repeat_months`` whole months, as add_months and the schedule page count
+    them) is on or after ``threshold``: the set-based credit compares dose
+    dates with it, so the SQL and the pure rule clamp month ends alike."""
+    months = int(repeat_months)
+    day = add_months(threshold, -months)
+    while add_months(day, months) < threshold:
+        day += timedelta(days=1)
+    return day
+
+
+def dated_repeat_floor(day: date, threshold: date) -> date:
+    """The first vet or protocol next-due date on a dated repeat that a round
+    snapshotted on ``day`` credits (hfu-08 verification round 1): the reach
+    threshold (the programme's next whole-herd round less the tolerance),
+    and never a date within PRECREDIT_REACH_TOLERANCE_DAYS of ``day``."""
+    return max(threshold, day + timedelta(days=PRECREDIT_REACH_TOLERANCE_DAYS + 1))
+
+
+def dated_repeat_credited(
+    *, vet: date, first: date, reaches: bool, day: date, threshold: date
+) -> bool:
+    """A dated repeat (a vet-set or farm-protocol next-due date ``vet`` on
+    the latest dose group of a completed course, or of a programme with no
+    booster, first dosed on ``first``) counts for a round snapshotted on
+    ``day`` (register Q1, hfu-08 verification round 1).
+
+    Its due date is the vet's or protocol date, and the register credits a
+    dated repeat "while its date is more than 28 days after S" only once a
+    duty asks for it on that date; until that duty exists "the reach test
+    applies to the date". No duty asks yet (the booster-and-repeat round is
+    dated-repeats-and-young-stock-guards'; the young-stock booster rounds
+    take only unboosted courses), so the round that asks such an animal is
+    the programme's next whole-herd round, and the date must reach it less
+    the tolerance: credited once ``vet`` is on or after
+    dated_repeat_floor(day, threshold).
+
+    One exception keeps the register's reason for the tolerance: a dose
+    from the PRECREDIT_REACH_TOLERANCE_DAYS before ``day`` whose own repeat
+    reaches the threshold (``reaches``) counts while its date is more than
+    the tolerance after ``day``.
+
+    Two doses never reach this rule (herd_window_credit and its set-based
+    twin decide them first; hfu-08 verification round 2):
+
+    * a dose dated on ``day`` itself is the round's own dose and counts
+      whatever date the vet wrote on it, so a dose given while a round is
+      open covers that round (credit_open_rounds judges it as of its own
+      day), as before hfu-08;
+    * a PPR or Goat Pox dose given under JUVENILE_DOSE_MAX_AGE_MONTHS is
+      judged by the juvenile rule: its date counts while it is after
+      ``day``, and only while the animal is under
+      JUVENILE_CREDIT_MAX_AGE_MONTHS.
+
+    The seam: dated-repeats-and-young-stock-guards, with its round that asks
+    on the date, relaxes the floor to ``day`` plus the tolerance and a day
+    for FMD and ET completed courses only; PPR and Goat Pox keep the reach on
+    the date.
+    """
+    tolerance = timedelta(days=PRECREDIT_REACH_TOLERANCE_DAYS)
+    if vet >= dated_repeat_floor(day, threshold):
+        return True
+    return reaches and first >= day - tolerance and vet > day + tolerance
+
+
 def herd_window_credit(
-    template: ProgrammeSpec, evidence: ProgrammeEvidence | None, day: date
+    template: ProgrammeSpec,
+    evidence: ProgrammeEvidence | None,
+    day: date,
+    *,
+    dob: date | None = None,
 ) -> int | None:
     """The dose a herd round snapshotted on ``day`` pre-credits, or None (hfu-09).
 
-    The pure twin of precredit_recent_coverage: the latest dose on or before
-    ``day``, dated after the window start, with no vet-set next-due date on
-    or before ``day``, and for a booster programme a prior dose, a vet date,
-    or its booster date still after ``day``.
+    The pure twin of precredit_recent_coverage (_recent_dose_conditions), by
+    the template's precredit_rule (hfu-08; see PRECREDIT_REACH_TOLERANCE_DAYS).
+    'reach' credits the animal's latest dose on or before ``day``, read with
+    its doses less than 14 days before it as one dose dated on their first:
+
+    * a latest dose dated on ``day`` itself, the round's own dose, whatever
+      its due date (verification round 2: the day credit_open_rounds judges
+      a dose given while a round is open by is that dose's own day);
+    * a lone first dose of a booster programme (no dose 14 or more days
+      before the latest) while its booster date (a vet-set date on the
+      group, else the first dose plus the interval) is after ``day`` and its
+      repeat date reaches the next whole-herd round less the tolerance;
+    * a dated repeat (a vet-set or protocol next-due date on the group of a
+      completed course, or of a programme with no booster) by
+      dated_repeat_credited: once that date reaches the next whole-herd
+      round less the tolerance and is more than the tolerance after
+      ``day`` (dated_repeat_floor), or, for a group from the tolerance
+      before ``day`` whose repeat date reaches, while that date is more than
+      the tolerance after ``day``;
+    * any other dose while its repeat date reaches the next whole-herd round
+      less the tolerance;
+
+    and a PPR or Goat Pox dose given under 6 months (``dob``: the animal's
+    known or estimated birth date; None counts the dose as an adult's) only
+    while the animal is under 7 months, its vet-set date (the 7-month second
+    dose, say) while that date is after ``day``, never by the dated-repeat
+    floor (verification round 2). 'fraction' is the rule before hfu-08. Any
+    other rule credits nothing.
     """
+    if template.precredit_rule == PrecreditRule.FRACTION.value:
+        return _fraction_window_credit(template, evidence, day)
+    if template.precredit_rule != PrecreditRule.REACH.value or evidence is None:
+        return None
+    by_id = {dose.event_id: dose for dose in evidence.doses}
+    if evidence.primary is not None:
+        by_id.setdefault(evidence.primary.event_id, evidence.primary)
+    ordered = sorted(
+        (dose for dose in by_id.values() if dose.event_date <= day),
+        key=lambda dose: (dose.event_date, dose.event_id),
+    )
+    threshold = reach_threshold(template.name, day, template.repeat_months)
+    if not ordered or threshold is None:
+        return None
+    latest = ordered[-1]
+    group_from = latest.event_date - timedelta(days=BOOSTER_COUNT_MIN_DAYS - 1)
+    group = [dose for dose in ordered if dose.event_date >= group_from]
+    first = group[0]
+    vet = next((dose.next_due_date for dose in reversed(group) if dose.next_due_date), None)
+    reaches = bool(template.repeat_months) and first.event_date >= earliest_reaching_dose_day(
+        threshold, float(template.repeat_months or 0)
+    )
+    boosted = any(
+        dose.event_date <= latest.event_date - timedelta(days=BOOSTER_COUNT_MIN_DAYS)
+        for dose in ordered
+    )
+    # A PPR or Goat Pox dose given under 6 months: counted only until the
+    # animal is 7 months old.
+    juvenile_until = (
+        add_months(dob, JUVENILE_CREDIT_MAX_AGE_MONTHS)
+        if template.juvenile_revaccination
+        and dob is not None
+        and first.event_date < add_months(dob, JUVENILE_DOSE_MAX_AGE_MONTHS)
+        else None
+    )
+    if latest.event_date == day:
+        # The round's own dose (see PRECREDIT_REACH_TOLERANCE_DAYS).
+        credited = True
+    elif template.booster_weeks and not boosted:
+        booster_on = (
+            vet
+            if vet is not None
+            else first.event_date + _booster_interval(float(template.booster_weeks))
+        )
+        credited = booster_on > day and reaches
+    elif vet is not None and juvenile_until is not None:
+        # The juvenile rule decides a juvenile dose: its vet date while it
+        # is after the round, never the dated-repeat floor.
+        credited = vet > day and reaches
+    elif vet is not None:
+        credited = dated_repeat_credited(
+            vet=vet, first=first.event_date, reaches=reaches, day=day, threshold=threshold
+        )
+    else:
+        credited = reaches
+    if not credited:
+        return None
+    if juvenile_until is not None and day >= juvenile_until:
+        return None
+    return latest.event_id
+
+
+def _fraction_window_credit(
+    template: ProgrammeSpec, evidence: ProgrammeEvidence | None, day: date
+) -> int | None:
+    """herd_window_credit by the 'fraction' rule (before hfu-08): the latest
+    dose on or before ``day``, dated after the window start, with no vet-set
+    next-due date on or before ``day``, and for a booster programme a prior
+    dose, a vet date, or its booster date still after ``day``."""
     if not template.repeat_months or template.repeat_months <= 0:
         return None
     doses = [dose for dose in (evidence.doses if evidence else ()) if dose.event_date <= day]
@@ -223,17 +481,24 @@ def herd_window_credit(
 
 
 def herd_anchor_credit(
-    template: ProgrammeSpec, evidence: ProgrammeEvidence | None, anchor: date
+    template: ProgrammeSpec,
+    evidence: ProgrammeEvidence | None,
+    anchor: date,
+    *,
+    dob: date | None = None,
 ) -> int | None:
     """The dose a herd round that took the animal in on ``anchor`` counts (hfu-09).
 
     The pure twin of an open round's re-credit of one target
     (services/health_void._recredit_open_rounds): the dose its snapshot rule
-    credits on that day (herd_window_credit), or else the newest dose given
-    after that day, the dose the round asked for (credit_open_rounds counts
-    it as of the later of its date and the round's due date).
+    credits on that day (herd_window_credit, which reads the animal's birth
+    date ``dob`` for a juvenile dose, and counts a dose dated on that day as
+    the round's own), or else the newest dose given after that day, the dose
+    the round asked for (credit_open_rounds counts it as of the later of its
+    date and the round's due date, its own day, whatever date the vet set on
+    it). So any dose from ``anchor`` on counts.
     """
-    credited = herd_window_credit(template, evidence, anchor)
+    credited = herd_window_credit(template, evidence, anchor, dob=dob)
     if credited is not None:
         return credited
     later = [dose for dose in (evidence.doses if evidence else ()) if dose.event_date > anchor]
@@ -414,6 +679,7 @@ def owed_by_another_round_clause(
     exclude_task_id: int | None,
     young_stock_only: bool,
     since: date | None,
+    before: date | None = None,
 ) -> ColumnElement[bool]:
     """Another open round still asks the animal for ``component``.
 
@@ -423,8 +689,8 @@ def owed_by_another_round_clause(
     evidence (credit_open_rounds credits every recorded dose to each open
     round that lists the animal), so "owed" means the dose is really still
     to be given. ``young_stock_only`` limits the other rounds to the
-    young-stock course's, and ``since`` to rounds due on or after that day
-    (owing_round_horizon).
+    young-stock course's, ``since`` to rounds due on or after that day
+    (owing_round_horizon) and ``before`` to rounds due before it.
     """
     target = aliased(HealthRoundTarget)
     other_round = aliased(HealthRound)
@@ -438,6 +704,8 @@ def owed_by_another_round_clause(
         conditions.append(target.task_id != exclude_task_id)
     if since is not None:
         conditions.append(other_task.due_date >= since)
+    if before is not None:
+        conditions.append(other_task.due_date < before)
     if young_stock_only:
         conditions.append(other_task.title_key.in_(sorted(YOUNG_STOCK_ROUND_KEYS)))
     return exists().where(*conditions)
@@ -1277,13 +1545,27 @@ class RoundCohort:
             # last month's open booster round asks for its booster and next
             # month's booster round would too. An animal in the last month
             # of its catch-up stays on the herd's pen list, so a skipped
-            # kids' round never leaves it with no round asking.
+            # kids' round never leaves it with no round asking. Nor does an
+            # older open kids' round still asking for the first dose (an
+            # overdue duty): the kids' rounds of this and next month defer
+            # to it, so the herd round lists the animal too (hfu-08: with
+            # the 240-day catch-up a kid stays inside next month's window
+            # for months after its own round).
             since = owing_round_horizon(snapshot_day)
             conditions.append(
                 or_(
                     *(
                         ~or_(
-                            next_month_round_takes(programme, "first_dose", snapshot_day),
+                            and_(
+                                next_month_round_takes(programme, "first_dose", snapshot_day),
+                                ~owed_by_another_round_clause(
+                                    programme.name,
+                                    exclude_task_id=task_id,
+                                    young_stock_only=True,
+                                    since=None,
+                                    before=since,
+                                ),
+                            ),
                             and_(
                                 owed_by_another_round_clause(
                                     programme.name,
@@ -1387,7 +1669,11 @@ async def round_cohort_for_task(db: AsyncSession, task: Task) -> RoundCohort:
         if listed is None:
             return RoundCohort(task.farm_id, (), None, None, ())
         return RoundCohort(task.farm_id, components, None, None, (), void_catch_up=listed)
-    course = await load_course(db)
+    # The course programmes this cohort reads doses of, with the farm's early
+    # courses loaded (young_stock.with_early_courses, hfu-08 verification
+    # round 1): the course counts a dose below the valid window exactly when
+    # the animal's schedule page does.
+    course = await with_early_courses(db, task.farm_id, await load_course(db), names=components)
     if is_young_stock_round(task):
         young_stock = young_stock_round_of(course, task.title_key, task.title_args)
         if young_stock is None:
@@ -1492,71 +1778,88 @@ async def precredit_recent_coverage(
     """Credit each target's latest dose of each required component if it qualifies.
 
     A qualifying dose is the animal's own HealthEvent of the round's clinical
-    type, linked to the component's schedule template and dated after
-    ``snapshot_day`` minus half that template's repeat interval: a quarantine
-    protocol dose, a department-camp dose or an earlier off-round dose. The
-    coverage row points at that real event, so the evidence stays auditable.
+    type, linked to the component's schedule template (or, for ET and
+    Tetanus, to the pre-kidding ET + TT course: health.dose_template_names),
+    that the template's credit rule admits (hfu-08, register Q1; see
+    PRECREDIT_REACH_TOLERANCE_DAYS): a quarantine protocol dose, a
+    department-camp dose or an earlier off-round dose. The coverage row
+    points at that real event, so the evidence stays auditable.
 
-    Only the animal's latest dose of the template (on or before
-    ``snapshot_day``) can qualify, because the per-animal schedule
-    (vaccination_schedule_for_animal) derives the programme's status from
-    that dose alone. When it carries a vet-set next-due date (the schema
-    requires a next-due authority with every next-due date), that date is
-    authoritative exactly as on the schedule: the dose qualifies only while
-    the date is still after ``snapshot_day``. From that date on the schedule
-    shows the vet-ordered repeat due or OVERDUE, so the round asks for it; an
-    earlier dose without a vet date never stands in for it. The vet's date
-    only ever shortens the credit: a dose older than the window is still
-    asked for, as before health-02, to keep the herd on one cycle.
+    The reach rule ('reach': FMD, ET, PPR, Goat Pox, HS, CCPP, Anthrax). Only
+    the animal's latest dose on or before ``snapshot_day`` can qualify, read
+    with the doses less than 14 days before it as one dose dated on their
+    first (services/vaccine_course), as the per-animal schedule reads it. It
+    qualifies only while its repeat date (that first dose plus the
+    template's repeat_months) reaches the programme's next whole-herd round
+    after ``snapshot_day`` (herd_series) less PRECREDIT_REACH_TOLERANCE_DAYS
+    (28): the dose then still covers the animal until that round would dose
+    it, so the next ask is that round, never a full cycle later. So FMD and
+    ET rounds credit only doses from about the 28 days before them, and PPR
+    and Goat Pox rounds (a 36-month repeat, one round a year) adult doses
+    from about the last two years and 28 days.
 
-    A programme with a booster interval (FMD, ET, HS and Goat Pox as seeded)
-    is primed by two doses, the second on the booster date: the first dose
-    plus ``_booster_interval(booster_weeks)``, exactly the date the per-animal
-    schedule (vaccination_schedule_for_animal) shows. A dose that follows an
-    earlier dose of the same template completes the primary course and
-    qualifies like any other. A lone first dose — the quarantine protocol's
-    single ET+TT, Goat Pox or FMD dose, a first camp dose — qualifies only
-    while its booster date is still after ``snapshot_day``: the animal is
-    then protected and owes nothing before that date, so a round dose now
-    would be a premature second dose that the schedule would then count as
-    the booster, hiding the real one. A vet-set next-due date on the lone
-    dose replaces the computed booster date, as on the schedule (which then
-    never reports the booster missed). That booster is given on its own date
-    (the schedule shows it; health-03's booster rounds put it on the duty
-    board, see services/young_stock.py). From the booster date on, the lone
-    dose is not credited and the round's dose is the booster, due (on that
-    day) or overdue (after it, when the schedule shows OVERDUE). So a round never
-    asks for a booster programme's dose before the animal's own booster
-    date, unless a vet-set date reaches past the window. PPR, CCPP and
-    deworming have no booster and credit a lone dose.
+    A programme with a booster interval (FMD, ET, HS as seeded) is primed by
+    two doses at least 14 days apart, the second on the booster date (the
+    first dose plus ``_booster_interval(booster_weeks)``, as the schedule
+    shows it). A lone first dose (a single quarantine, camp or herd dose, or
+    two doses less than 14 days apart) also qualifies only while its booster
+    date is still after ``snapshot_day``: the animal owes nothing before that
+    date, so a round dose now would be a premature second dose. A vet-set
+    next-due date on it (the schema requires a next-due authority with every
+    next-due date) replaces the computed booster date, as on the schedule.
+    From the booster date on, the lone dose is not credited and the round's
+    dose is the booster.
+
+    A dated repeat (a vet-set or farm-protocol next-due date on the latest
+    dose of a completed course, or of a programme with no booster) is the
+    dose's due date, as on the schedule (register Q1). No duty asks it on
+    that date yet, so it qualifies only while the date also reaches the next
+    whole-herd round less PRECREDIT_REACH_TOLERANCE_DAYS, and is more than
+    the tolerance after ``snapshot_day`` (dated_repeat_floor): a vet date
+    between the two is asked now, a dose given early rather than a dose no
+    round asks until the next whole-herd round. A dose from the tolerance
+    before ``snapshot_day`` whose own repeat date reaches keeps its credit
+    while its date is more than the tolerance after ``snapshot_day``
+    (dated_repeat_credited; hfu-08 verification round 1). Nearer than the
+    tolerance the round gives the vet-ordered dose.
+
+    The round's own dose (hfu-08 verification round 2): a latest dose dated
+    on ``snapshot_day`` itself qualifies whatever its due date. The day the
+    rule judges is the dose's own day whenever the dose was given since the
+    round took the animal in (credit_open_rounds, the void's re-credit), and
+    on the day the round is declared a dose given that morning is the dose
+    the round gives: asking again would only give a second dose within days,
+    which counts for nothing, and the vet's short booster or repeat date
+    stays as it was (it has no duty yet: the known gap).
+
+    A PPR or Goat Pox dose (juvenile revaccination) given before 6 months of
+    age (the animal's known or estimated birth date; none counts it as an
+    adult's dose) qualifies only while the animal is under 7 months: its
+    first round from that age gives the second dose. Until then the juvenile
+    rule alone decides it: a vet-set date on it (the 7-month second dose)
+    keeps it credited while the date is after ``snapshot_day``, never by the
+    dated-repeat floor (verification round 2).
+
+    The 'fraction' rule (no seeded programme) is the rule before hfu-08 (a
+    dose within half the repeat interval); 'none' (Deworming, worked as a
+    check) and no rule credit nothing.
 
     Set based: one INSERT ... SELECT per component over the round's targets,
     never hydrating the herd's clinical history. Targets already covered
     for the component are left alone; ``animal_ids`` limits the credit to
     newly added members (an explicit addition is credited like a snapshot).
     """
-    templates = (
-        await db.execute(
-            select(
-                VaccineTemplate.name,
-                VaccineTemplate.id,
-                VaccineTemplate.repeat_months,
-                VaccineTemplate.booster_weeks,
-            ).where(VaccineTemplate.name.in_(round_.required_components))
-        )
-    ).all()
+    programmes = await herd_credit_programmes(db, round_.required_components)
     member_filter = [HealthEvent.animal_id.in_(list(animal_ids))] if animal_ids is not None else []
-    for name, template_id, repeat_months, booster_weeks in templates:
-        conditions = _recent_dose_conditions(
-            template_id, repeat_months, booster_weeks, category, round_.farm_id, snapshot_day
-        )
+    for programme in programmes:
+        conditions = _recent_dose_conditions(programme, category, round_.farm_id, snapshot_day)
         if conditions is None:
             continue
         latest_dose = (
             select(
                 literal(round_.task_id),
                 HealthEvent.animal_id,
-                literal(name),
+                literal(programme.name),
                 literal(round_.farm_id),
                 HealthEvent.id,
                 literal(credited_at),
@@ -1575,7 +1878,7 @@ async def precredit_recent_coverage(
                 ~exists().where(
                     HealthRoundCoverage.task_id == round_.task_id,
                     HealthRoundCoverage.animal_id == HealthEvent.animal_id,
-                    HealthRoundCoverage.component == name,
+                    HealthRoundCoverage.component == programme.name,
                 ),
                 ~exists().where(
                     HealthRoundExclusion.task_id == round_.task_id,
@@ -1594,25 +1897,95 @@ async def precredit_recent_coverage(
         )
 
 
+@dataclass(frozen=True)
+class HerdCreditProgramme:
+    """What a whole-herd round's credit reads of one programme (hfu-08).
+
+    ``dose_template_ids``: the templates whose linked records are its doses
+    (its own, and for ET and Tetanus the pre-kidding ET + TT course too:
+    health.dose_template_names).
+    """
+
+    name: str
+    template_id: int
+    repeat_months: float | None
+    booster_weeks: float | None
+    precredit_rule: str | None
+    juvenile_revaccination: bool
+    dose_template_ids: tuple[int, ...]
+
+
+async def herd_credit_programmes(
+    db: AsyncSession, names: Sequence[str]
+) -> list[HerdCreditProgramme]:
+    """The seeded programmes ``names`` names, as the herd credit reads them."""
+    wanted = sorted(set(names))
+    if not wanted:
+        return []
+    dose_names = sorted({part for name in wanted for part in dose_template_names(name)})
+    templates = {
+        template.name: template
+        for template in (
+            await db.execute(select(VaccineTemplate).where(VaccineTemplate.name.in_(dose_names)))
+        ).scalars()
+    }
+    return [
+        HerdCreditProgramme(
+            name=template.name,
+            template_id=template.id,
+            repeat_months=template.repeat_months,
+            booster_weeks=template.booster_weeks,
+            precredit_rule=template.precredit_rule,
+            juvenile_revaccination=template.juvenile_revaccination,
+            dose_template_ids=tuple(
+                sorted(
+                    templates[part].id
+                    for part in dose_template_names(template.name)
+                    if part in templates
+                )
+            ),
+        )
+        for name in wanted
+        if (template := templates.get(name)) is not None
+    ]
+
+
 def _dose_of_template(
-    event: type[HealthEvent], template_id: int, counted_as_dose: Sequence[int]
+    event: type[HealthEvent], programme: HerdCreditProgramme, counted_as_dose: Sequence[int]
 ) -> ColumnElement[bool]:
     """``event`` is a live record a round's rule reads as a dose of the
-    template: one linked to it, or one of ``counted_as_dose``, records the
-    caller counts as its dose whatever their linkage (hfu-09: a void judges a
-    live same-day twin of a voided record, typed another way, by the round's
-    own rule, and re-checks a credit that cites such a twin the same way)."""
-    linked = event.schedule_template_id == template_id
+    programme: one linked to its dose templates (its own, or the pre-kidding
+    ET + TT for ET and Tetanus, hfu-08), or one of ``counted_as_dose``,
+    records the caller counts as its dose whatever their linkage (hfu-09: a
+    void judges a live same-day twin of a voided record, typed another way,
+    by the round's own rule, and re-checks a credit that cites such a twin
+    the same way). Linkage only otherwise: a later record typed under
+    another template is missed, so the credit's latest-dose and vet-date
+    probes can rest on an older linked dose (see the note above
+    PRECREDIT_REACH_TOLERANCE_DAYS)."""
+    linked = event.schedule_template_id.in_(programme.dose_template_ids)
     return and_(
         or_(linked, event.id.in_(sorted(set(counted_as_dose)))) if counted_as_dose else linked,
         live_health_event(event),
     )
 
 
+def _days_after(
+    day: ColumnElement[date] | InstrumentedAttribute[date], days: int
+) -> ColumnElement[date]:
+    """``day`` plus ``days`` (negative: before), as a date."""
+    return cast(day + func.make_interval(0, 0, 0, days), Date)
+
+
+def _months_after_day(
+    day: ColumnElement[date] | InstrumentedAttribute[date], months: int
+) -> ColumnElement[date]:
+    """``day`` plus whole ``months``, month-end clamped like add_months."""
+    return cast(day + func.make_interval(0, months), Date)
+
+
 def _recent_dose_conditions(
-    template_id: int,
-    repeat_months: float | None,
-    booster_weeks: float | None,
+    programme: HerdCreditProgramme,
     category: str,
     farm_id: int,
     snapshot_day: date,
@@ -1621,64 +1994,223 @@ def _recent_dose_conditions(
 ) -> list[ColumnElement[bool]] | None:
     """The outer ``HealthEvent`` credits a herd round as of ``snapshot_day``.
 
-    precredit_recent_coverage's whole dose rule (see its docstring): a live
-    record of the round's clinical type, linked to the template, dated in
-    the recent window (herd_window_start), the animal's latest live dose of
-    it, not past a vet-set next-due date, and for a booster programme either
-    a completed primary course or a lone dose whose booster date is still
-    ahead. ``None`` for a programme with no repeat interval, which a round
-    never pre-credits. One definition for the credit and for its read-only
-    twin (credited_dose_ids). hfu-09: a voided record is no dose and never
-    hides or primes one, so every alias reads live records only.
-    ``counted_as_dose`` (credited_dose_ids only) adds records the rule reads
-    as doses of the template whatever their linkage (_dose_of_template).
+    precredit_recent_coverage's whole dose rule (see its docstring), by the
+    programme's precredit_rule: the reach rule (hfu-08), the 'fraction'
+    window before it, or ``None`` for a programme a round never pre-credits
+    ('none', no rule, or neither a series nor a repeat interval). One
+    definition for the credit and for its read-only twin
+    (credited_dose_ids); its pure twin is herd_window_credit. hfu-09: a
+    voided record is no dose and never hides or primes one, so every alias
+    reads live records only. ``counted_as_dose`` (credited_dose_ids only)
+    adds records the rule reads as doses of the template whatever their
+    linkage (_dose_of_template).
     """
-    if not repeat_months or repeat_months <= 0:
+    if programme.precredit_rule == PrecreditRule.FRACTION.value:
+        return _fraction_dose_conditions(
+            programme, category, farm_id, snapshot_day, counted_as_dose=counted_as_dose
+        )
+    if programme.precredit_rule != PrecreditRule.REACH.value:
         return None
-    window_start = herd_window_start(snapshot_day, repeat_months)
+    threshold = reach_threshold(programme.name, snapshot_day, programme.repeat_months)
+    if threshold is None:
+        return None
     # Served by ix_health_events_animal_template_latest. The schedule
     # template's type constraint already confines these probes to
-    # VACCINE / DEWORMING rows, exactly the per-animal schedule's dose set.
+    # VACCINE / DEWORMING / TREATMENT rows, exactly the per-animal
+    # schedule's linked dose set.
     later_dose = aliased(HealthEvent, name="later_dose")
+    group_dose = aliased(HealthEvent, name="group_dose")
+    vet_dose = aliased(HealthEvent, name="vet_dose")
+    prior_dose = aliased(HealthEvent, name="prior_dose")
+    # The latest dose's group: its doses less than BOOSTER_COUNT_MIN_DAYS
+    # before it, one dose dated on the first (services/vaccine_course).
+    group_from = _days_after(HealthEvent.date, -(BOOSTER_COUNT_MIN_DAYS - 1))
+    first_day = (
+        select(func.min(group_dose.date))
+        .where(
+            group_dose.animal_id == HealthEvent.animal_id,
+            group_dose.farm_id == HealthEvent.farm_id,
+            _dose_of_template(group_dose, programme, counted_as_dose),
+            live_health_event(group_dose),
+            group_dose.date >= group_from,
+            tuple_(group_dose.date, group_dose.id) <= tuple_(HealthEvent.date, HealthEvent.id),
+        )
+        .correlate(HealthEvent)
+        .scalar_subquery()
+    )
+    # A vet-set next-due date on the group's newest dose that carries one,
+    # as the schedule reads it: authoritative.
+    vet_date = (
+        select(vet_dose.next_due_date)
+        .where(
+            vet_dose.animal_id == HealthEvent.animal_id,
+            vet_dose.farm_id == HealthEvent.farm_id,
+            _dose_of_template(vet_dose, programme, counted_as_dose),
+            live_health_event(vet_dose),
+            vet_dose.date >= group_from,
+            tuple_(vet_dose.date, vet_dose.id) <= tuple_(HealthEvent.date, HealthEvent.id),
+            vet_dose.next_due_date.is_not(None),
+        )
+        .order_by(vet_dose.date.desc(), vet_dose.id.desc())
+        .limit(1)
+        .correlate(HealthEvent)
+        .scalar_subquery()
+    )
+    # The group's repeat date (its first dose plus repeat_months) reaches
+    # the next whole-herd round less the tolerance.
+    reaches: ColumnElement[bool] = (
+        first_day >= earliest_reaching_dose_day(threshold, programme.repeat_months)
+        if programme.repeat_months and programme.repeat_months > 0
+        else false()
+    )
+    # A PPR or Goat Pox dose given under 6 months (register Q1; no birth
+    # date: an adult's dose) counts only while the animal is under 7 months,
+    # and the juvenile rule alone decides it (herd_window_credit's
+    # juvenile_until): its vet date counts while it is after the round.
+    juvenile_dose: ColumnElement[bool] = false()
+    juvenile_counts: ColumnElement[bool] | None = None
+    if programme.juvenile_revaccination:
+        dob = (
+            select(func.coalesce(Animal.date_of_birth, Animal.estimated_dob))
+            .where(Animal.id == HealthEvent.animal_id, Animal.farm_id == HealthEvent.farm_id)
+            .correlate(HealthEvent)
+            .scalar_subquery()
+        )
+        juvenile_dose = and_(
+            dob.is_not(None), first_day < _months_after_day(dob, JUVENILE_DOSE_MAX_AGE_MONTHS)
+        )
+        juvenile_counts = or_(
+            dob.is_(None),
+            first_day >= _months_after_day(dob, JUVENILE_DOSE_MAX_AGE_MONTHS),
+            _months_after_day(dob, JUVENILE_CREDIT_MAX_AGE_MONTHS) > snapshot_day,
+        )
+    # A dated repeat, the set-based twin of dated_repeat_credited: its date
+    # reaches the floor (the next whole-herd round less the tolerance, and
+    # more than the tolerance after the round), or the group is from the
+    # tolerance before the round, its own repeat reaches and its date is
+    # more than the tolerance after the round. A juvenile dose's date counts
+    # while it is after the round instead.
+    tolerance = timedelta(days=PRECREDIT_REACH_TOLERANCE_DAYS)
+    dated_repeat = and_(
+        vet_date.is_not(None),
+        or_(
+            and_(juvenile_dose, reaches, vet_date > snapshot_day),
+            and_(
+                ~juvenile_dose,
+                or_(
+                    vet_date >= dated_repeat_floor(snapshot_day, threshold),
+                    and_(
+                        reaches,
+                        first_day >= snapshot_day - tolerance,
+                        vet_date > snapshot_day + tolerance,
+                    ),
+                ),
+            ),
+        ),
+    )
+    completed_course_credit = or_(dated_repeat, and_(vet_date.is_(None), reaches))
+    # The round's own dose: the latest dose is dated on the day the round
+    # judges, whatever its due date (see PRECREDIT_REACH_TOLERANCE_DAYS).
+    own_dose = HealthEvent.date == snapshot_day
     conditions: list[ColumnElement[bool]] = [
         HealthEvent.farm_id == farm_id,
-        _dose_of_template(HealthEvent, template_id, counted_as_dose),
+        _dose_of_template(HealthEvent, programme, counted_as_dose),
         HealthEvent.type == category,
         live_health_event(),
-        HealthEvent.date > window_start,
         HealthEvent.date <= snapshot_day,
-        # The schedule reads the programme's status from the latest dose
-        # alone, so only that dose can credit the round.
+        # The schedule reads the programme's status from the latest dose's
+        # group, so only the latest dose can credit the round.
         ~exists().where(
             later_dose.animal_id == HealthEvent.animal_id,
             later_dose.farm_id == HealthEvent.farm_id,
-            _dose_of_template(later_dose, template_id, counted_as_dose),
+            _dose_of_template(later_dose, programme, counted_as_dose),
             live_health_event(later_dose),
             later_dose.date <= snapshot_day,
             tuple_(later_dose.date, later_dose.id) > tuple_(HealthEvent.date, HealthEvent.id),
         ),
-        # A vet-set next-due date is authoritative, as on the schedule:
-        # on that date the vet-ordered dose is due, so the round asks.
+    ]
+    if programme.booster_weeks:
+        # A course is boosted by a dose at least 14 days after an earlier
+        # one. An unboosted course (a lone first dose, or doses less than 14
+        # days apart) is credited only while its booster date (the vet's
+        # date, else its first dose plus the interval) is still after
+        # snapshot_day: the schedule shows it DONE with the booster ahead,
+        # so the round must not ask yet. Its repeat date must reach the next
+        # round as well.
+        boosted = exists().where(
+            prior_dose.animal_id == HealthEvent.animal_id,
+            prior_dose.farm_id == HealthEvent.farm_id,
+            _dose_of_template(prior_dose, programme, counted_as_dose),
+            live_health_event(prior_dose),
+            prior_dose.date <= _days_after(HealthEvent.date, -BOOSTER_COUNT_MIN_DAYS),
+        )
+        booster_not_yet_due_after = snapshot_day - _booster_interval(float(programme.booster_weeks))
+        booster_ahead = or_(
+            and_(vet_date.is_not(None), vet_date > snapshot_day),
+            and_(vet_date.is_(None), first_day > booster_not_yet_due_after),
+        )
+        conditions.append(
+            or_(
+                own_dose,
+                and_(boosted, completed_course_credit),
+                and_(~boosted, booster_ahead, reaches),
+            )
+        )
+    else:
+        conditions.append(or_(own_dose, completed_course_credit))
+    if juvenile_counts is not None:
+        conditions.append(juvenile_counts)
+    return conditions
+
+
+def _fraction_dose_conditions(
+    programme: HerdCreditProgramme,
+    category: str,
+    farm_id: int,
+    snapshot_day: date,
+    *,
+    counted_as_dose: Sequence[int] = (),
+) -> list[ColumnElement[bool]] | None:
+    """The 'fraction' rule (every programme's before hfu-08): a live record
+    of the round's clinical type, a dose of the template, dated in the recent
+    window (herd_window_start), the animal's latest live dose of it, not past
+    a vet-set next-due date, and for a booster programme either an earlier
+    dose or a lone dose whose booster date is still ahead. ``None`` for a
+    programme with no repeat interval."""
+    if not programme.repeat_months or programme.repeat_months <= 0:
+        return None
+    window_start = herd_window_start(snapshot_day, programme.repeat_months)
+    later_dose = aliased(HealthEvent, name="later_dose")
+    conditions: list[ColumnElement[bool]] = [
+        HealthEvent.farm_id == farm_id,
+        _dose_of_template(HealthEvent, programme, counted_as_dose),
+        HealthEvent.type == category,
+        live_health_event(),
+        HealthEvent.date > window_start,
+        HealthEvent.date <= snapshot_day,
+        ~exists().where(
+            later_dose.animal_id == HealthEvent.animal_id,
+            later_dose.farm_id == HealthEvent.farm_id,
+            _dose_of_template(later_dose, programme, counted_as_dose),
+            live_health_event(later_dose),
+            later_dose.date <= snapshot_day,
+            tuple_(later_dose.date, later_dose.id) > tuple_(HealthEvent.date, HealthEvent.id),
+        ),
         or_(HealthEvent.next_due_date.is_(None), HealthEvent.next_due_date > snapshot_day),
     ]
-    if booster_weeks:
+    if programme.booster_weeks:
         prior_dose = aliased(HealthEvent, name="prior_dose")
-        # A lone dose dated after this day has its booster date (dose +
-        # interval) still after snapshot_day: the schedule shows it DONE
-        # with the booster ahead, so the round must not ask for it yet.
-        booster_not_yet_due_after = snapshot_day - _booster_interval(float(booster_weeks))
+        booster_not_yet_due_after = snapshot_day - _booster_interval(float(programme.booster_weeks))
         conditions.append(
             or_(
                 exists().where(
                     prior_dose.animal_id == HealthEvent.animal_id,
                     prior_dose.farm_id == HealthEvent.farm_id,
-                    _dose_of_template(prior_dose, template_id, counted_as_dose),
+                    _dose_of_template(prior_dose, programme, counted_as_dose),
                     live_health_event(prior_dose),
                     tuple_(prior_dose.date, prior_dose.id)
                     < tuple_(HealthEvent.date, HealthEvent.id),
                 ),
-                # A lone dose with a vet-set next-due date: the vet's
-                # date replaces the booster date (checked above).
                 HealthEvent.next_due_date.is_not(None),
                 HealthEvent.date > booster_not_yet_due_after,
             )
@@ -1757,14 +2289,11 @@ async def credited_dose_ids(
             for event_id, animal_id in owners.items()
             if standing.get(animal_id, (True, None)) == (False, event_id)
         }
+    programme = next(iter(await herd_credit_programmes(db, [component])), None)
+    if programme is None:
+        return set()
     conditions = _recent_dose_conditions(
-        template.id,
-        template.repeat_months,
-        template.booster_weeks,
-        category,
-        round_.farm_id,
-        snapshot_day,
-        counted_as_dose=counted_as_dose,
+        programme, category, round_.farm_id, snapshot_day, counted_as_dose=counted_as_dose
     )
     if conditions is None:
         return set()
@@ -1829,7 +2358,10 @@ async def catch_up_pair_standing(
         )
         owed = owes_on_schedule(row, day)
         if not owed and rule == "herd":
-            owed = anchor is None or herd_anchor_credit(template, found, anchor) is None
+            owed = (
+                anchor is None
+                or herd_anchor_credit(template, found, anchor, dob=dobs.get(animal_id)) is None
+            )
         standing[animal_id] = (owed, None if owed else row.latest_dose_id)
     return standing
 
@@ -2146,14 +2678,17 @@ async def credit_open_rounds(
     young-stock round, the recent-dose rule otherwise, exactly as at its
     snapshot. The rule is applied as of the later of the dose's date
     (``dose_day``) and the round's due date: a dose given since the round
-    was declared is the dose it asks for, while one dated before it (entered
-    late) counts only as the snapshot would have counted it, so a dose from
-    last season never closes this season's round. The coverage points at the
-    real event, so the round stops asking for a dose the animal has had, and
-    an animal one round left out because another round asks it really is
-    covered once that dose is given. Returns the rounds that are now
-    complete; the caller closes them, attributed to nobody (the evidence
-    closed them, as a fully pre-credited round is closed at its snapshot).
+    was declared is the dose it asks for (the herd rule counts a latest dose
+    dated on the day it judges as the round's own dose, whatever booster or
+    repeat date the vet wrote on it: hfu-08 verification round 2), while one
+    dated before it (entered late) counts only as the snapshot would have
+    counted it, so a dose from last season never closes this season's round.
+    The coverage points at the real event, so the round stops asking for a
+    dose the animal has had, and an animal one round left out because
+    another round asks it really is covered once that dose is given. Returns
+    the rounds that are now complete; the caller closes them, attributed to
+    nobody (the evidence closed them, as a fully pre-credited round is closed
+    at its snapshot).
 
     The caller holds the rows of every task in ``tasks`` locked.
     """

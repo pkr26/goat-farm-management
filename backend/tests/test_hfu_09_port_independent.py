@@ -27,11 +27,14 @@ from datetime import date, timedelta
 from typing import Any
 
 import httpx
+import pytest
 from sqlalchemy import func, select, text
 
 from app.db import get_sessionmaker
 from app.models import HealthRound, HealthRoundCoverage, Task
 
+from . import test_health_event_void
+from .business_day import pin_business_day
 from .conftest import owner_with_farm
 from .test_cadence import purchase_batch, run_ensure
 from .test_feeding_extended import worker_headers
@@ -867,7 +870,7 @@ async def test_r2_a_two_vaccine_catch_up_asks_the_second_until_it_is_given(
 
 
 async def test_r2_an_unlinked_twin_keeps_the_fmd_credit_until_its_primary_dose_is_voided(
-    client: httpx.AsyncClient,
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Round-1 remediation, end to end over two voids. The goat's FMD course:
     a primary dose D (-200, linked) and a booster entered twice on one day
@@ -880,7 +883,13 @@ async def test_r2_an_unlinked_twin_keeps_the_fmd_credit_until_its_primary_dose_i
     2. Voiding D (typed for the wrong goat) leaves U a lone dose past its
        booster date: the round's rule no longer admits it, so the round asks
        her again (one ask: no catch-up, no line), and her schedule shows FMD
-       overdue."""
+       overdue.
+
+    hfu-08 verification round 1: whether W (40 days before the round)
+    reaches the next FMD round less 28 days depends on the day, so the
+    business day is pinned to 19 December 2026, the day this was written
+    for (next round 1 March 2027)."""
+    pin_business_day(monkeypatch, date(2026, 12, 19), modules=(test_health_event_void,))
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     goat = await adult(client, owner, "PRIME-1")

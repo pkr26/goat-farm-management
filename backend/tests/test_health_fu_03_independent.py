@@ -1343,10 +1343,14 @@ async def test_a_herd_et_round_marks_her_first_dose_14_days_on_but_not_15(
 async def test_a_herd_pen_set_already_given_flags_only_the_doe_that_had_et_and_replays_once(
     client: httpx.AsyncClient,
 ) -> None:
-    """A doe had a pre-kidding ET + TT dose five days ago (it does not stand
-    in for the round's ET, so the round still asks her); her pen mate had
-    none. The herd ET + HS round's ET pen review lists her dose before anyone
-    doses. The
+    """A doe had an ET + TT dose five days ago, recorded without its
+    vaccine's template (it does not stand in for the round's ET, so the
+    round still asks her); her pen mate had none. The herd ET + HS round's
+    ET pen review lists her dose before anyone doses. (hfu-08 re-baseline,
+    register Q1 and Q4: the dose was her pre-kidding ET + TT before; a
+    linked pre-kidding or ET dose now credits the round, which then does
+    not ask her, so the dose here is the unlinked kind the sign-off page
+    names.) The
     set, recorded as already given (the crew dosed the pen before reading
     the review), is saved for both, covers both on the round, and gives the
     vet one check for her only, routed to the farm's VET role and closed
@@ -1359,7 +1363,7 @@ async def test_a_herd_pen_set_already_given_flags_only_the_doe_that_had_et_and_r
     assert await pen_of(doe) == await pen_of(mate)
     five_days_ago = today() - timedelta(days=5)
     assert (
-        await vaccine(client, owner, doe, five_days_ago, template=PRE_KIDDING_ET)
+        await vaccine(client, owner, doe, five_days_ago, template=None, disease_target="ET + TT")
     ).status_code == 201
 
     round_id = await herd_round(farm_id, ET_HS_ROUND, "VACCINE", today())

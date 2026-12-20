@@ -98,14 +98,15 @@ async def pen_review(
 async def september_overlap(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> tuple[Headers, int, int, int, Task, Task, Task]:
-    """The health-03 round-3 farm on 1 Sep 2025: KID-MAY (4 months on 15 May,
+    """The health-03 round-3 farm on 1 Sep 2025: KID-MAY (4 months on 15 Jan,
     in the last month of its catch-up) is on the PPR and FMD herd rounds and
     on the 4-month kids' round; KID-AUG (4 months on 20 Aug) only on the
-    kids' round."""
+    kids' round. (hfu-08 re-baseline, register Q2: the catch-up is 240 days,
+    so KID-MAY, the tag kept, is born 15 Sep 2024, not 15 Jan 2025.)"""
     headers, farm_id = await new_farm(client)
     adult = json_int((await make_animal(client, headers, "ADULT"))["id"])
     older = json_int(
-        (await make_kid(client, headers, "KID-MAY", sex="M", born=date(2025, 1, 15)))["id"]
+        (await make_kid(client, headers, "KID-MAY", sex="M", born=date(2024, 9, 15)))["id"]
     )
     younger = json_int(
         (await make_kid(client, headers, "KID-AUG", sex="M", born=date(2025, 4, 20)))["id"]

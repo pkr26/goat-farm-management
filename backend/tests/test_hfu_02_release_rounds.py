@@ -584,10 +584,16 @@ async def test_premonsoon_round_done_during_quarantine_catches_up_hs_only_past_i
 async def test_catch_up_round_already_covered_by_a_recorded_dose_closes_at_once(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The vet gave the batch CCPP on day 15 of quarantine, recorded on each
+    """The vet gave the batch CCPP on day 30 of quarantine, recorded on each
     animal. The catch-up round the release issues for the herd's January CCPP
     round is pre-credited from those doses and closes at once, unattributed,
-    so the crew is never asked for a second CCPP dose."""
+    so the crew is never asked for a second CCPP dose.
+
+    hfu-08 re-baseline (register Q1): the vet's dose was on day 15, 30 days
+    before the release. CCPP has no whole-herd series on a farm that has not
+    enabled it, so a round credits only its doses from the 28 days before it
+    (the reach rule's tolerance): the day-15 dose would be asked again, as a
+    booster, and the day-30 dose, 15 days before the release, is credited."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     await herd(client, headers)
@@ -595,7 +601,7 @@ async def test_catch_up_round_already_covered_by_a_recorded_dose_closes_at_once(
     arrivals = await batch_animals(batch_id)
     _protocol, release_id = await work_protocol(client, headers, farm_id, batch_id)
     vet_doses = {
-        animal_id: await dose(client, headers, animal_id, "CCPP", ARRIVAL + timedelta(days=14))
+        animal_id: await dose(client, headers, animal_id, "CCPP", ARRIVAL + timedelta(days=29))
         for animal_id in arrivals
     }
     ccpp = await herd_round(

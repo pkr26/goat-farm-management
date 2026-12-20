@@ -136,10 +136,15 @@ from app.services.health import (
 )
 from app.services.health_rounds import (
     _RELEASE_IGNORES_ROUND_KEYS,
+    PRECREDIT_REACH_TOLERANCE_DAYS,
     PRECREDIT_REPEAT_FRACTION,
     batch_duty_programmes,
+    earliest_reaching_dose_day,
+    reach_threshold,
     round_cohort_for_task,
 )
+from app.services.herd_series import WHOLE_HERD_SERIES
+from app.services.vaccine_course import BOOSTER_COUNT_MIN_DAYS
 from app.services.young_stock import (
     COHORT_LEAD_DAYS,
     MONTH_NAMES,
@@ -194,6 +199,13 @@ REQUIRED_TEMPLATES = frozenset(
 REQUIRED_CONSTANTS = frozenset(
     {
         "PRECREDIT_REPEAT_FRACTION",
+        # hfu-08: the reach rule's tolerance and its juvenile ages (Q1), and
+        # the booster rounds' quiet period around kidding (Q2, Q4).
+        "PRECREDIT_REACH_TOLERANCE_DAYS",
+        "JUVENILE_DOSE_MAX_AGE_MONTHS",
+        "JUVENILE_CREDIT_MAX_AGE_MONTHS",
+        "NEAR_TERM_VACCINE_QUIET_DAYS",
+        "POSTPARTUM_VACCINE_DELAY_DAYS",
         "COHORT_LEAD_DAYS",
         "COHORT_CATCH_UP_DAYS",
         "VALID_DOSE_EARLY_DAYS",
@@ -345,6 +357,12 @@ async def test_stated_template_values_equal_the_seeded_templates() -> None:
                 await db.execute(select(VaccineTemplate.name, VaccineTemplate.programme_tier))
             ).all()
         }
+        rules = {
+            row.name: row.precredit_rule
+            for row in (
+                await db.execute(select(VaccineTemplate.name, VaccineTemplate.precredit_rule))
+            ).all()
+        }
     # health-07: the table states every seeded programme, with its tier.
     assert stated.keys() == seeded.keys(), stated.keys() ^ seeded.keys()
     for name, (
@@ -353,7 +371,8 @@ async def test_stated_template_values_equal_the_seeded_templates() -> None:
         weeks_cell,
         days_cell,
         repeat_cell,
-        window_cell,
+        credit_cell,
+        series_cell,
     ) in stated.items():
         age, weeks, repeat = seeded[name]
         assert stored[name] == (age, weeks, repeat), f"{name}: the database differs from seed.py"
@@ -363,10 +382,18 @@ async def test_stated_template_values_equal_the_seeded_templates() -> None:
         booster_days = _booster_interval(float(weeks)).days if weeks else None
         assert optional_number(days_cell) == booster_days, f"{name} booster days"
         assert optional_number(repeat_cell) == repeat, f"{name} repeat months"
-        # precredit_recent_coverage: add_months(day, -(repeat * fraction)),
-        # whose month arithmetic truncates a fraction of a month.
-        window = int(float(repeat) * PRECREDIT_REPEAT_FRACTION) if repeat else None
-        assert optional_number(window_cell) == window, f"{name} credit window"
+        # hfu-08: the herd round's credit rule (precredit_recent_coverage)
+        # and the whole-herd series its reach rule looks to.
+        rule = VACCINE_TEMPLATE_METADATA[name].precredit_rule
+        assert credit_cell == (rule or "no rule") == (rules[name] or "no rule"), name
+        series = WHOLE_HERD_SERIES.get(name)
+        expected_series = (
+            ", ".join(f"{day} {MONTH_NAMES[month - 1]}" for month, day in series.dates)
+            + (", where enabled" if series.conditional else "")
+            if series is not None
+            else "none"
+        )
+        assert series_cell == expected_series, f"{name} whole-herd series"
 
 
 def herd_round_tasks() -> dict[str, Task]:
@@ -481,7 +508,10 @@ async def test_stated_pre_kidding_duties_equal_a_confirmed_pregnancy(
     assert stated == actual
 
     # Q4's prose names each duty's offset, and its worked example counts the
-    # pre-kidding doses, the May round's ET and the June ET booster.
+    # pre-kidding doses. hfu-08 re-baseline (register Q4: they are her ET
+    # doses, so the May round credits her and no June booster follows): the
+    # count is the pre-kidding doses alone; the page keeps the count before
+    # hfu-08, with the May round's ET and the June ET booster (two more).
     q4 = decision_section(signoff_text(), "Q4")
     for _duty, days, _template in actual.values():
         assert re.search(rf"\b{days} days before\b", q4), f"Q4 does not state the {days}-day duty"
@@ -492,7 +522,10 @@ async def test_stated_pre_kidding_duties_equal_a_confirmed_pregnancy(
     counts = re.findall(r"\b(\w+) ET-containing doses\b", q4)
     assert counts, "Q4 does not count the ET-containing doses"
     for word in counts:
-        assert COUNT_WORDS.get(word.lower()) == len(actual) + 2, f"Q4: {word} ET-containing doses"
+        assert COUNT_WORDS.get(word.lower()) in (len(actual), len(actual) + 2), (
+            f"Q4: {word} ET-containing doses"
+        )
+    assert len(actual) in {COUNT_WORDS.get(word.lower()) for word in counts}
 
 
 def test_the_stale_hand_off_items_are_replaced() -> None:
@@ -652,6 +685,9 @@ class CourseWindowCase:
     first_dose: date  # that first dose
     booster_date: date  # its booster date: the window's last day, the schedule's booster due
     vet_dose: date  # a dose listed on the 1st by a vet's date on the window's last day
+    # hfu-08: a dose later than vet_dose with the same vet's date, under 14
+    # days before the 1st, which waits for next month's round.
+    vet_dose_too_recent: date
     first_dose_age_months: int
     born: date  # a kid reaching the first-dose age on the window's last day
     late_due: date  # the day after the window
@@ -689,7 +725,10 @@ def course_window_case() -> CourseWindowCase:
         earliest_booster_days=(Q6_ANCHOR - first_dose).days,
         first_dose=first_dose,
         booster_date=window_end,
-        vet_dose=Q6_ANCHOR - timedelta(days=COHORT_LEAD_DAYS),
+        # hfu-08 (register Q2): a booster on a vet's date is never asked
+        # before BOOSTER_COUNT_MIN_DAYS after the dose.
+        vet_dose=Q6_ANCHOR - timedelta(days=BOOSTER_COUNT_MIN_DAYS),
+        vet_dose_too_recent=Q6_ANCHOR - timedelta(days=COHORT_LEAD_DAYS),
         first_dose_age_months=int(age),
         born=add_months(window_end, -int(age)),
         late_due=late_due,
@@ -779,6 +818,11 @@ def test_q6_states_what_the_course_windows_do_to_dose_timing() -> None:
         f"{day_month(case.booster_date)} is listed on {anchor}, "
         f"{(case.booster_date - Q6_ANCHOR).days} days before the vet's date and "
         f"{(Q6_ANCHOR - case.vet_dose).days} days after the dose",
+        # hfu-08: never before day 14 after the dose.
+        f"never asked before `BOOSTER_COUNT_MIN_DAYS` ({BOOSTER_COUNT_MIN_DAYS}) after the "
+        "first dose",
+        f"one on {day_month(case.vet_dose_too_recent)} with the same date waits for "
+        f"{MONTH_NAMES[case.next_anchor.month - 1]}'s round",
         f"A first dose comes up to {lead} days before the first-dose age",
         f"A kid reaching {case.first_dose_age_months} months on "
         f"{day_month(case.booster_date)} (born {day_month(case.born)} {case.born.year}) "
@@ -838,11 +882,14 @@ async def test_q6_worked_dates_are_what_the_sweep_and_the_schedule_page_do(
     """Q6's worked dates through the real cadence sweep on 1 December 2026
     and 1 January 2027, and the schedule page.
 
-    December's FMD booster round lists the kid first dosed on 13 Nov
-    (booster date 8 Dec) on 1 Dec, 18 days after that dose, while its
+    December's FMD booster round lists the kid first dosed on 10 Nov
+    (booster date 8 Dec) on 1 Dec, 21 days after that dose, while its
     schedule page shows the booster due on 8 Dec; it also lists the dose of
-    24 Nov carrying the vet's date of 8 Dec, 7 days after it. A dose a day
-    later (booster 9 Dec) is first asked by January's round, 23 days late.
+    17 Nov carrying the vet's date of 8 Dec, 14 days after it, but not the
+    dose of 24 Nov with the same date: since hfu-08 a booster on a vet's
+    date is never asked before day 14 (register Q2), so January's round
+    lists that one. A dose a day later than the first (booster 9 Dec) is
+    first asked by January's round, 23 days late.
     December's 3-month round lists the kid reaching 3 months on 8 Dec, 7
     days early, and January's the one reaching it on 9 Dec. A second FMD dose
     given on 1 Dec completes the course: the schedule moves to the 6-month
@@ -872,6 +919,15 @@ async def test_q6_worked_dates_are_what_the_sweep_and_the_schedule_page_do(
         "Q6-VET",
         born=primed_born,
         dosed=case.vet_dose,
+        vet_next_due=case.booster_date,
+    )
+    # hfu-08: the same vet's date on a dose under 14 days before the 1st.
+    vet_recent = await kid_with_lone_fmd_dose(
+        client,
+        headers,
+        "Q6-VET-RECENT",
+        born=primed_born,
+        dosed=case.vet_dose_too_recent,
         vet_next_due=case.booster_date,
     )
     at_age = json_int((await make_kid(client, headers, "Q6-AT-AGE", sex="M", born=case.born))["id"])
@@ -926,7 +982,7 @@ async def test_q6_worked_dates_are_what_the_sweep_and_the_schedule_page_do(
     # with the first dose, so the round really asks for the booster that day.
     assert await fmd_coverage(december.id, [early, vet]) == []
     assert (december.due_date - case.first_dose).days == case.earliest_booster_days
-    assert (december.due_date - case.vet_dose).days == case.lead_days
+    assert (december.due_date - case.vet_dose).days == BOOSTER_COUNT_MIN_DAYS
     assert await fmd_schedule(early) == (case.booster_date, case.booster_date)
     # Given on the round's day, 18 days after the first dose, that dose is the
     # booster: the course is complete and the schedule moves to the repeat.
@@ -967,9 +1023,10 @@ async def test_q6_worked_dates_are_what_the_sweep_and_the_schedule_page_do(
     next_month = MONTH_NAMES[case.next_anchor.month - 1]
     january = await fmd_booster_round(farm_id, next_month, case.next_anchor.year)
     assert january is not None and january.due_date == case.next_anchor
-    # The 13 Nov and 24 Nov kids stay with December's open round.
-    assert await round_target_ids(january.id) == [late]
-    assert await fmd_coverage(january.id, [late]) == []
+    # The first-dose and vet-dated kids stay with December's open round; the
+    # vet-dated dose under 14 days before 1 December is January's (hfu-08).
+    assert await round_target_ids(january.id) == sorted([late, vet_recent])
+    assert await fmd_coverage(january.id, [late, vet_recent]) == []
     assert (january.due_date - case.late_due).days == case.late_days
     january_first = first_dose_round(await herd_rounds(farm_id, FIRST_DOSE), next_month)
     assert await round_target_ids(january_first.id) == sorted([after, entered])
@@ -1119,9 +1176,13 @@ def test_q4_is_due_from_the_deployment_day_and_states_the_booster_rounds_example
         "gets her pre-kidding doses on "
         + " and ".join(str(day.day) for day in pre_kidding[:-1])
         + f" and {day_month(pre_kidding[-1])}",
-        f"the {day_month(Q4_ROUND)} {Q4_ROUND.year} ET booster round lists her",
+        # hfu-08: the pre-kidding doses count as ET, so they complete her
+        # course, and the round leaves out a doe in her quiet period.
+        f"the {day_month(Q4_ROUND)} {Q4_ROUND.year} ET booster round does not list her",
+        "Before hfu-08 that round listed her: "
         f"{NUMBER_WORDS[doses]} ET-containing doses in {(Q4_ROUND - Q4_ET_DOSE).days} days",
         f"the last {(Q4_KIDDING - Q4_ROUND).days} days before kidding",
+        f"her quiet period starts on {day_month(Q4_KIDDING - timedelta(days=13))}",
     ):
         assert phrase in current, f"Q4 Current behaviour lacks {phrase!r}"
 
@@ -1538,6 +1599,26 @@ def test_q1_states_the_schedule_pages_overdue_day_and_what_keeping_the_window_me
         assert phrase in current, f"Q1 lacks {phrase!r}"
         assert f"OVERDUE from {day_month(due)} {due.year}" not in current
     assert "OVERDUE from 3 November 2026" in current
+    # hfu-08: the reach rule's worked dates, from the code's own threshold
+    # (the next whole-herd round less PRECREDIT_REACH_TOLERANCE_DAYS).
+    et_reach = reach_threshold(ET, date(2026, 5, 1), repeats[ET])
+    assert et_reach == date(2027, 5, 1) - timedelta(days=PRECREDIT_REACH_TOLERANCE_DAYS)
+    fmd_reach = reach_threshold("FMD", date(2027, 3, 1), repeats["FMD"])
+    assert fmd_reach is not None and repeats["FMD"] is not None
+    ppr_reach = reach_threshold("PPR", date(2027, 12, 15), repeats["PPR"])
+    assert ppr_reach is not None and repeats["PPR"] is not None
+    for phrase in (
+        "its repeat date, 2 November 2026, falls short of "
+        f"{day_month(et_reach)} {et_reach.year} (the 1 May 2027 round less "
+        f"{PRECREDIT_REACH_TOLERANCE_DAYS} days)",
+        f"its repeat date, 29 June 2027, falls short of {day_month(fmd_reach)} "
+        f"{fmd_reach.year} (1 September less {PRECREDIT_REACH_TOLERANCE_DAYS} days); a dose "
+        f"from {day_month(earliest_reaching_dose_day(fmd_reach, repeats['FMD']))} 2027 is",
+        "a round declared on 15 December 2027 credits adult doses from "
+        f"{day_month(earliest_reaching_dose_day(ppr_reach, repeats['PPR']))} 2025 (their "
+        f"36-month repeat date reaches {day_month(ppr_reach)} {ppr_reach.year}",
+    ):
+        assert phrase in current, f"Q1 lacks {phrase!r}"
     keep = fields["Options"]
     # signoff-fu-01 (hfu-18 rider): "on its date" is the booster round's
     # date less its lead, which Q6 states.
@@ -1802,7 +1883,6 @@ async def test_q17_states_the_ppr_rounds_interval_and_what_the_template_sets(
     assert weeks is None and repeat is not None
     template_months = int(repeat)
     assert template_months == Q17_THREE_YEARS
-    window = int(float(repeat) * PRECREDIT_REPEAT_FRACTION)
     months = Q17_ROUND_MONTHS
 
     headers = await owner_with_farm(client)
@@ -1845,7 +1925,11 @@ async def test_q17_states_the_ppr_rounds_interval_and_what_the_template_sets(
         "`backend/app/seed.py`",
         f"the schedule page's next PPR date, {template_months} months after the last dose "
         "(`vaccination_schedule_for_animal` in `backend/app/services/health.py`)",
-        f"Q1's credit window, {window} months",
+        # hfu-08: Q1's reach rule (the coming 15 December less 28 days).
+        f"through Q1's reach rule (hfu-08), how far back a round credits an adult dose: while "
+        f"its {template_months}-month repeat date reaches the coming 15 December less "
+        f"{PRECREDIT_REACH_TOLERANCE_DAYS} days, about the last two years and "
+        f"{PRECREDIT_REACH_TOLERANCE_DAYS} days",
         "The annual PPR round does not read the template: `_ensure_ppr_round` in "
         f"`backend/app/services/cadence.py` puts each round on the board {months} months after "
         f"the due date of the farm's last PPR round, a {months} written in the code",

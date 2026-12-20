@@ -19,13 +19,24 @@ per calendar month (the current month only, never backfilled):
   at the snapshot.
 * a **booster round** per programme with a booster interval (FMD and ET, 4
   weeks; Goat Pox, a live vaccine, has none since health-07, register Q3).
-  Its cohort is every round-eligible animal with exactly one valid dose of
-  the programme whose booster date falls in the same window, purchased stock
-  after its lone quarantine dose included. The booster date is the date the
-  schedule page shows as next due: the lone dose's vet-set next-due date
-  when it carries one, otherwise the dose plus ``_booster_interval``. Before
-  hfu-03 a vet-dated lone dose entered no booster round, and nothing else put
-  its booster on the board.
+  Its cohort is every round-eligible animal, of any age and from any
+  source, whose course of the programme is *unboosted* (register Q2, hfu-08:
+  its valid doses, once doses less than ``BOOSTER_COUNT_MIN_DAYS`` (14) apart
+  merge into the earliest, are one dose: no valid dose 14 or more days after
+  the first) and whose booster date falls in the same window, purchased
+  stock after its lone quarantine dose included. The booster date is the
+  date the schedule page shows as next due: a vet-set next-due date on the
+  course's doses (its newest) when one carries it, otherwise the first dose
+  plus ``_booster_interval`` (28 days). A computed booster is therefore
+  first asked 21 days after the dose (28 less the 7-day lead); a booster on
+  a vet's or farm-protocol date is never asked before day 14 (the round's day
+  must be at least 14 days after the first dose). A doe in her vaccine quiet
+  period (``NEAR_TERM_VACCINE_QUIET_DAYS`` before her expected kidding date
+  to ``POSTPARTUM_VACCINE_DELAY_DAYS`` after kidding) during the round's
+  first week is left out (register Q2, Q4): a later month's round, inside
+  the catch-up window, asks her. Before hfu-03 a vet-dated lone dose entered
+  no booster round, and before hfu-08 any second valid dose, however soon
+  after the first, ended the booster.
 
 A dose is *valid* for the course when it was given no earlier than
 ``VALID_DOSE_EARLY_DAYS`` (14) before the programme's first-dose age, or
@@ -33,10 +44,35 @@ A dose is *valid* for the course when it was given no earlier than
 at two months is no primary FMD dose, and a camp's PPR dose at 3.5 months is
 repeated at the 4-month round (services/vaccine_course, register
 H07-VALUES). An animal with no recorded birth date has no age to check, so
-any dose counts. The schedule page reads the same rules
-(services/health.schedule_standing); the course's own counting of a second
-dose (any later valid dose ends the booster) and the early-course exception
-are hfu-08's to align with it.
+any dose counts. Below that window the course counts a dose exactly when the
+animal's schedule page counts it (hfu-08 verification round 1, register
+H07-VALUES (2) and the kidding test of register Q6): an early course's
+primary for an inactivated programme with a booster (FMD, ET) when it
+carries a dated booster 14 to 42 days after it, and for ET only when the
+dam, as the schedule reads her (health.et_dam_protection: an 'ET + TT' vial
+under Tetanus, an 'ET + HS' under HS and a pre-kidding dose are ET; an
+unlinked record whose text names no programme is not), did not protect the
+kid; and the later doses of a course so begun. with_early_courses loads
+those records from the schedule's own counting
+(health.counted_schedule_doses) for every animal with an
+early-course-shaped record, of any linkage, so a kid's own 'ET + TT' vial
+under Tetanus is its ET dose; a programme with an early course refuses to
+build its course predicates without them (_valid_dose). A pre-kidding
+ET + TT dose is an ET dose (register Q4).
+
+Readers that still read records by linkage only, and which way they err
+(all pre-existing; storing each record's programmes at write time would
+close them, and has no owner yet):
+
+1. the course for an animal with no early-course-shaped record: a dose in
+   the valid window typed under another template or none (read by its
+   text on the schedule page) is missed, so the first-dose round asks for
+   the dose again, and the booster is anchored on the next linked dose;
+2. the herd credit's latest-dose and vet-date probes
+   (health_rounds._dose_of_template): a later such dose is missed, so the
+   credit can rest on an older linked dose and its date;
+3. health.dose_gives_et (the ET repeat guard, health-fu-03): it misses a
+   TT- or HS-linked 'ET + TT' dose.
 
 The course is the CORE programmes with a first-dose age (health-07,
 register H07-TIERS), in the order of ``YOUNG_STOCK_COURSE_PROGRAMMES``:
@@ -54,25 +90,46 @@ programme, which open round asks an animal for a dose.
 from __future__ import annotations
 
 import calendar
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Collection, Sequence
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from typing import Literal
 
-from sqlalchemy import Date, and_, cast, exists, false, func, insert, literal, or_, select, tuple_
+from sqlalchemy import (
+    Date,
+    Integer,
+    and_,
+    any_,
+    cast,
+    exists,
+    false,
+    func,
+    insert,
+    literal,
+    or_,
+    select,
+    tuple_,
+)
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased
+from sqlalchemy.orm import InstrumentedAttribute, aliased
 from sqlalchemy.sql.elements import ColumnElement
 
 from ..models import (
+    SCHEDULE_EVENT_TYPES,
     Animal,
+    AnimalStatus,
+    BreedingOutcome,
+    BreedingRecord,
     HealthEvent,
     HealthEventType,
     HealthRound,
     HealthRoundCoverage,
     HealthRoundExclusion,
     HealthRoundTarget,
+    KiddingRecord,
     ProgrammeTier,
+    Sex,
     Task,
     TaskCategory,
     VaccineTemplate,
@@ -80,14 +137,24 @@ from ..models import (
 )
 from ..utils import add_months
 from .health import (
+    ET_TEMPLATE,
     YOUNG_STOCK_BOOSTER_ROUND_KEY,
     YOUNG_STOCK_FIRST_DOSE_ROUND_KEY,
     _booster_interval,
+    counted_schedule_doses,
+    dose_template_names,
+    et_dam_protection,
+    load_dose_evidence,
     server_owned_components,
+)
+from .vaccine_course import (
+    BOOSTER_COUNT_MIN_DAYS,
+    BOOSTER_DATE_MAX_DAYS,
+    LIVE_VACCINE_PROGRAMMES,
+    valid_dose_tolerance_days,
 )
 from .vaccine_course import VALID_DOSE_EARLY_DAYS as VALID_DOSE_EARLY_DAYS
 from .vaccine_course import VALID_DOSE_EARLY_DAYS_LIVE as VALID_DOSE_EARLY_DAYS_LIVE
-from .vaccine_course import valid_dose_tolerance_days
 
 # The kid course's programmes, in display order (the order of a round's
 # components). Only those of them whose template is CORE and has a
@@ -104,7 +171,21 @@ YOUNG_STOCK_COURSE_PROGRAMMES: tuple[str, ...] = (
 COHORT_LEAD_DAYS = 7
 # How far back a missed due date is still caught up. Older animals without a
 # valid dose fall to the next whole-herd round, which they are old enough for.
-COHORT_CATCH_UP_DAYS = 120
+# Register Q6 (hfu-08): 240 days, about eight months. The ET, PPR and Goat Pox
+# herd rounds are yearly: with 120 days a finisher male who missed ET at 2
+# months was chased only to 6 months and then waited up to 11 months for the
+# May round; with 240 ET is chased to 10 months, past the 8-9-month sale, and
+# the 4-month vaccines to 12 months.
+COHORT_CATCH_UP_DAYS = 240
+# A booster round leaves out a doe in her vaccine quiet period: from this many
+# days before her expected kidding date to POSTPARTUM_VACCINE_DELAY_DAYS after
+# kidding (register Q2 and Q4: no vaccine from EKD-14 to kidding + 14; the
+# Telangana AHD officer's "2-3 weeks before and after delivery", at its lower
+# end), counted over the round's first COHORT_LEAD_DAYS, the days it is
+# worked for. herd-round-deferrals-and-spacing puts the same window on every
+# other vaccine list.
+NEAR_TERM_VACCINE_QUIET_DAYS = 14
+POSTPARTUM_VACCINE_DELAY_DAYS = 14
 # hfu-16: the shortest vet next-due gap the record route takes without
 # next_due_short_acknowledged, for a programme without a booster interval,
 # and the least it ever is.
@@ -172,12 +253,38 @@ _MONTH_NUMBERS = {name: number for number, name in enumerate(MONTH_NAMES, start=
 
 @dataclass(frozen=True)
 class CourseProgramme:
-    """One seeded programme of the kid course."""
+    """One seeded programme of the kid course.
+
+    ``dose_template_ids``: the templates whose linked records are doses of
+    it (hfu-08: ET's include the pre-kidding ET + TT, register Q4); its own
+    template's alone when empty.
+
+    ``schedule_counted_dose_ids`` (hfu-08 verification round 1): for a
+    programme with an early course (has_early_course), the records the
+    farm's schedule pages count for it, for every animal of the farm with
+    an early-course-shaped record (with_early_courses). A dose below the
+    valid window counts for the course only when it is one of them. None
+    until with_early_courses loaded them: such a programme's course
+    predicates then refuse to build (_valid_dose).
+    """
 
     name: str
     template_id: int
     first_dose_age_months: int
     booster_days: int | None
+    dose_template_ids: tuple[int, ...] = ()
+    schedule_counted_dose_ids: frozenset[int] | None = None
+
+    @property
+    def dose_ids(self) -> tuple[int, ...]:
+        return self.dose_template_ids or (self.template_id,)
+
+    @property
+    def has_early_course(self) -> bool:
+        """An inactivated programme with a booster (FMD, ET): a dose below
+        its valid window can count as an early course's
+        (services/vaccine_course.early_course_dose_counts)."""
+        return self.name not in LIVE_VACCINE_PROGRAMMES and bool(self.booster_days)
 
 
 CourseStepKind = Literal["first_dose", "booster"]
@@ -236,6 +343,26 @@ async def load_course(db: AsyncSession) -> tuple[CourseProgramme, ...]:
         )
     ).all()
     by_name = {row.name: row for row in rows}
+    # hfu-08: the templates whose records are doses of a course programme
+    # (the pre-kidding ET + TT counts as ET, health.dose_template_names).
+    ids_by_name = {
+        str(name): int(template_id)
+        for name, template_id in (
+            await db.execute(
+                select(VaccineTemplate.name, VaccineTemplate.id).where(
+                    VaccineTemplate.name.in_(
+                        sorted(
+                            {
+                                part
+                                for name in YOUNG_STOCK_COURSE_PROGRAMMES
+                                for part in dose_template_names(name)
+                            }
+                        )
+                    )
+                )
+            )
+        ).all()
+    }
     course: list[CourseProgramme] = []
     for name in YOUNG_STOCK_COURSE_PROGRAMMES:
         row = by_name.get(name)
@@ -251,9 +378,117 @@ async def load_course(db: AsyncSession) -> tuple[CourseProgramme, ...]:
                 # add_months truncates fractional months; so does the schedule.
                 first_dose_age_months=int(row.first_dose_age_months),
                 booster_days=booster_days or None,
+                dose_template_ids=tuple(
+                    sorted(
+                        ids_by_name[part]
+                        for part in dose_template_names(name)
+                        if part in ids_by_name
+                    )
+                ),
             )
         )
     return tuple(course)
+
+
+async def with_early_courses(
+    db: AsyncSession,
+    farm_id: int,
+    course: Sequence[CourseProgramme],
+    *,
+    names: Collection[str] | None = None,
+) -> tuple[CourseProgramme, ...]:
+    """``course`` with the farm's early courses loaded (hfu-08 verification
+    round 1): every programme with an early course (has_early_course; only
+    those ``names`` lists, when given) carries schedule_counted_dose_ids.
+
+    Register Q6 and H07-VALUES (2): below its valid window a dose counts as
+    an early course's primary only with a dated booster 14 to 42 days after
+    it, and for ET only when the dam did not protect the kid; the schedule
+    page reads that with health.counted_schedule_doses over the animal's
+    load_dose_evidence and, for ET, health.et_dam_protection (an 'ET + TT'
+    vial under Tetanus, an 'ET + HS' under HS and a pre-kidding dose are ET;
+    an unlinked record whose text names no programme is not). SQL cannot
+    mirror that reading exactly, and the first-dose and booster cohorts
+    need opposite errors, so the course reads the schedule's own result
+    instead: for every ACTIVE animal of the farm with a known or estimated
+    birth date and a live record, of any linkage, dated below the oldest
+    early-course programme's valid window and carrying a next-due date
+    ``BOOSTER_COUNT_MIN_DAYS`` to ``BOOSTER_DATE_MAX_DAYS`` days after it
+    (the only shape that can begin an early course: counted_course_doses),
+    the ids of every record its schedule row counts for each programme. An
+    animal without such a record counts no dose below the window, on its
+    schedule page as in the course. Exact within the schedule's own bound
+    (LEGACY_SCHEDULE_SCAN_LIMIT records per animal).
+    """
+    early = [
+        programme
+        for programme in course
+        if programme.has_early_course and (names is None or programme.name in names)
+    ]
+    if not early:
+        return tuple(course)
+    shaped = aliased(HealthEvent, name="early_course_dose")
+    oldest = max(programme.first_dose_age_months for programme in early)
+    candidates = list(
+        (
+            await db.execute(
+                select(Animal)
+                .where(
+                    Animal.farm_id == farm_id,
+                    Animal.status == AnimalStatus.ACTIVE.value,
+                    _dob().is_not(None),
+                    exists()
+                    .where(
+                        shaped.animal_id == Animal.id,
+                        shaped.farm_id == Animal.farm_id,
+                        shaped.type.in_(SCHEDULE_EVENT_TYPES),
+                        live_health_event(shaped),
+                        shaped.next_due_date >= _days_after(shaped.date, BOOSTER_COUNT_MIN_DAYS),
+                        shaped.next_due_date <= _days_after(shaped.date, BOOSTER_DATE_MAX_DAYS),
+                        shaped.date < _months_after(oldest, -VALID_DOSE_EARLY_DAYS),
+                    )
+                    .correlate_except(shaped),
+                )
+                .order_by(Animal.id)
+            )
+        ).scalars()
+    )
+    counted: dict[str, set[int]] = {programme.name: set() for programme in early}
+    if candidates:
+        templates = list(
+            (
+                await db.execute(
+                    select(VaccineTemplate).where(
+                        VaccineTemplate.id.in_(sorted({p.template_id for p in early}))
+                    )
+                )
+            ).scalars()
+        )
+        evidence = await load_dose_evidence(
+            db, farm_id, [animal.id for animal in candidates], templates, upto=date.max
+        )
+        dams = (
+            await et_dam_protection(
+                db, farm_id, [animal for animal in candidates if animal.dam_id is not None]
+            )
+            if any(template.name == ET_TEMPLATE for template in templates)
+            else {}
+        )
+        for animal in candidates:
+            for template in templates:
+                _ordered, doses = counted_schedule_doses(
+                    template,
+                    evidence.get(animal.id, {}).get(template.id),
+                    animal.effective_dob,
+                    dam_et_protected=dams.get(animal.id) if template.name == ET_TEMPLATE else None,
+                )
+                counted[template.name].update(dose.event_id for dose in doses)
+    return tuple(
+        replace(programme, schedule_counted_dose_ids=frozenset(counted[programme.name]))
+        if programme.name in counted
+        else programme
+        for programme in course
+    )
 
 
 def course_steps(course: Sequence[CourseProgramme]) -> list[CourseStep]:
@@ -359,6 +594,37 @@ def below_first_dose_age(age_months: int, snapshot_day: date) -> ColumnElement[b
     return and_(_dob().is_not(None), _months_after(age_months) > snapshot_day)
 
 
+def _days_after(
+    day: ColumnElement[date] | InstrumentedAttribute[date], days: int
+) -> ColumnElement[date]:
+    """``day`` plus ``days`` (negative: before), as a date."""
+    return cast(day + func.make_interval(0, 0, 0, days), Date)
+
+
+def _counts_as_dose(
+    event: type[HealthEvent], programme: CourseProgramme, counted_as_dose: Sequence[int]
+) -> ColumnElement[bool]:
+    """``event`` is a live record of a dose of ``programme``: linked to one
+    of its dose templates (hfu-08: ET's include the pre-kidding ET + TT), one
+    of ``counted_as_dose`` (course_credited_dose_ids only), or one the
+    schedule page counts for it (schedule_counted_dose_ids, an early-course
+    animal's records of any linkage: a kid's 'ET + TT' vial recorded under
+    Tetanus is its ET dose)."""
+    reads: list[ColumnElement[bool]] = [event.schedule_template_id.in_(programme.dose_ids)]
+    if counted_as_dose:
+        reads.append(event.id.in_(sorted(set(counted_as_dose))))
+    if programme.schedule_counted_dose_ids:
+        reads.append(_id_in(event.id, programme.schedule_counted_dose_ids))
+    return and_(or_(*reads), live_health_event(event))
+
+
+def _id_in(column: InstrumentedAttribute[int], ids: frozenset[int]) -> ColumnElement[bool]:
+    """``column`` is one of ``ids``, bound as one integer array (= ANY): the
+    course predicates repeat this test in nested subqueries, and an
+    early-course farm can count many records."""
+    return column == any_(literal(sorted(ids), ARRAY(Integer)))
+
+
 def _valid_dose(
     event: type[HealthEvent],
     programme: CourseProgramme,
@@ -373,28 +639,46 @@ def _valid_dose(
     go-live gap report), inside exists() subqueries and INSERT ... SELECT
     statements, so it applies the live filter to ``event`` itself.
 
-    The course reads records linked to the programme's template, and
-    ``counted_as_dose`` (course_credited_dose_ids only): records it reads as
-    doses of the programme whatever their linkage (hfu-09: a void judges a
-    live same-day twin typed another way by the course's own rule).
+    The course reads records linked to the programme's dose templates (its
+    own; hfu-08: for ET also the pre-kidding ET + TT, register Q4),
+    ``counted_as_dose`` (course_credited_dose_ids only: records it reads as
+    doses of the programme whatever their linkage, hfu-09: a void judges a
+    live same-day twin typed another way by the course's own rule), and the
+    records the schedule page counts for an early-course animal
+    (schedule_counted_dose_ids).
 
     The age window is services/vaccine_course's: from the first-dose age
     less ``VALID_DOSE_EARLY_DAYS`` (14), or ``VALID_DOSE_EARLY_DAYS_LIVE``
-    (7) for a live vaccine (health-07).
+    (7) for a live vaccine (health-07); an animal with no birth date has no
+    age to check. Below the window a dose counts exactly when the animal's
+    schedule page counts it (hfu-08 verification round 1, register Q6 and
+    H07-VALUES (2)): for an inactivated programme with a booster (FMD, ET),
+    an early course's primary (a dated booster 14 to 42 days later; for ET
+    only when the dam, as the schedule reads her, did not protect the kid)
+    and that course's later doses, which with_early_courses loads from
+    health.counted_schedule_doses. Raises ValueError for such a programme
+    whose early courses were not loaded: a reader that forgot them would
+    otherwise count no early course, silently.
     """
-    linked = event.schedule_template_id == programme.template_id
+    if programme.has_early_course and programme.schedule_counted_dose_ids is None:
+        raise ValueError(
+            f"{programme.name}: load the farm's early courses (with_early_courses) first"
+        )
     tolerance = valid_dose_tolerance_days(programme.name)
+    counts: list[ColumnElement[bool]] = [
+        _dob().is_(None),
+        event.date >= _months_after(programme.first_dose_age_months, -tolerance),
+    ]
+    if programme.schedule_counted_dose_ids:
+        counts.append(_id_in(event.id, programme.schedule_counted_dose_ids))
     return and_(
         event.animal_id == Animal.id,
         event.farm_id == Animal.farm_id,
-        or_(linked, event.id.in_(sorted(set(counted_as_dose)))) if counted_as_dose else linked,
+        _counts_as_dose(event, programme, counted_as_dose),
         event.type == HealthEventType.VACCINE.value,
         live_health_event(event),
         event.date <= snapshot_day,
-        or_(
-            _dob().is_(None),
-            event.date >= _months_after(programme.first_dose_age_months, -tolerance),
-        ),
+        or_(*counts),
     )
 
 
@@ -412,26 +696,174 @@ def _first_dose_due(age_months: int, anchor: date) -> ColumnElement[bool]:
     return and_(_dob().is_not(None), milestone >= window_start, milestone <= window_end)
 
 
-def booster_date(event: type[HealthEvent], programme: CourseProgramme) -> ColumnElement[date]:
-    """The booster date ``event``, a lone dose of ``programme``, gives.
+def course_first_dose(
+    event: type[HealthEvent],
+    programme: CourseProgramme,
+    snapshot_day: date,
+    *,
+    counted_as_dose: Sequence[int] = (),
+) -> ColumnElement[bool]:
+    """``event`` is the animal's first valid dose of ``programme`` on or
+    before ``snapshot_day`` (correlated to ``Animal``): the course's primary,
+    which an unboosted course's booster date counts from."""
+    earlier = aliased(HealthEvent, name="earlier_valid_dose")
+    return and_(
+        _valid_dose(event, programme, snapshot_day, counted_as_dose=counted_as_dose),
+        ~exists()
+        .where(
+            _valid_dose(earlier, programme, snapshot_day, counted_as_dose=counted_as_dose),
+            tuple_(earlier.date, earlier.id) < tuple_(event.date, event.id),
+        )
+        .correlate_except(earlier),
+    )
 
-    The dose's vet-set next-due date when it has one (the schema requires a
-    next-due authority with it), as on the schedule page, which then shows
-    that date as next due and booster due (hfu-16); otherwise the dose plus
-    the programme's booster interval. Only meaningful for a programme with a
-    booster interval.
-    """
+
+def _course_dose_from(
+    event: type[HealthEvent],
+    programme: CourseProgramme,
+    snapshot_day: date,
+    first_day: ColumnElement[date] | InstrumentedAttribute[date],
+    counted_as_dose: Sequence[int],
+) -> ColumnElement[bool]:
+    """``event`` is a live dose of ``programme`` on or before
+    ``snapshot_day`` dated ``first_day`` or later. Once a course's first
+    valid dose is given every later dose of it counts for the course (in
+    the window, or after an early course's primary: _valid_dose), so the
+    course helpers below read its later doses without the window test."""
+    return and_(
+        event.animal_id == Animal.id,
+        event.farm_id == Animal.farm_id,
+        _counts_as_dose(event, programme, counted_as_dose),
+        event.type == HealthEventType.VACCINE.value,
+        live_health_event(event),
+        event.date <= snapshot_day,
+        event.date >= first_day,
+    )
+
+
+def course_unboosted(
+    first: type[HealthEvent],
+    programme: CourseProgramme,
+    snapshot_day: date,
+    *,
+    counted_as_dose: Sequence[int] = (),
+) -> ColumnElement[bool]:
+    """The course whose first valid dose is ``first`` is unboosted on
+    ``snapshot_day``: no dose ``BOOSTER_COUNT_MIN_DAYS`` (14) or more after
+    it (services/vaccine_course.course_boosted, register Q2 and H07-VALUES:
+    doses less than 14 days apart are one dose). Before hfu-08 any second
+    valid dose ended the course's booster, a dose entered twice or given
+    days after the first included."""
+    boosting = aliased(HealthEvent, name="boosting_dose")
+    return and_(
+        live_health_event(first),
+        ~exists()
+        .where(
+            _course_dose_from(
+                boosting,
+                programme,
+                snapshot_day,
+                _days_after(first.date, BOOSTER_COUNT_MIN_DAYS),
+                counted_as_dose,
+            ),
+            live_health_event(boosting),
+        )
+        .correlate_except(boosting),
+    )
+
+
+def course_vet_date(
+    first_day: ColumnElement[date] | InstrumentedAttribute[date],
+    programme: CourseProgramme,
+    snapshot_day: date,
+    *,
+    counted_as_dose: Sequence[int] = (),
+) -> ColumnElement[date | None]:
+    """The vet-set next-due date of the newest dose of ``programme`` from
+    the course's first valid dose (``first_day``) on that carries one, or
+    NULL. For an unboosted course every such dose is within 14 days of the
+    first, one dose, so this is the date the schedule page shows as its
+    booster (hfu-16)."""
+    vet = aliased(HealthEvent, name="course_vet_dose")
+    return (
+        select(vet.next_due_date)
+        .where(
+            _course_dose_from(vet, programme, snapshot_day, first_day, counted_as_dose),
+            live_health_event(vet),
+            vet.next_due_date.is_not(None),
+        )
+        .order_by(vet.date.desc(), vet.id.desc())
+        .limit(1)
+        .correlate_except(vet)
+        .scalar_subquery()
+    )
+
+
+def course_booster_date(
+    first_day: ColumnElement[date] | InstrumentedAttribute[date],
+    programme: CourseProgramme,
+    snapshot_day: date,
+    *,
+    counted_as_dose: Sequence[int] = (),
+) -> ColumnElement[date]:
+    """An unboosted course's booster date, as the schedule page shows it: a
+    vet-set next-due date on its doses (course_vet_date, hfu-16), else its
+    first dose (``first_day``) plus the booster interval."""
     return func.coalesce(
-        event.next_due_date,
-        cast(event.date + func.make_interval(0, 0, 0, programme.booster_days or 0), Date),
+        course_vet_date(first_day, programme, snapshot_day, counted_as_dose=counted_as_dose),
+        cast(first_day + func.make_interval(0, 0, 0, programme.booster_days or 0), Date),
+    )
+
+
+def in_vaccine_quiet_period(round_day: date) -> ColumnElement[bool]:
+    """The animal is a doe in her vaccine quiet period during a round's first
+    ``COHORT_LEAD_DAYS`` from ``round_day`` (correlated to ``Animal``).
+
+    Register Q2 and Q4: no vaccine from EKD-14 to kidding + 14, that is from
+    ``NEAR_TERM_VACCINE_QUIET_DAYS`` - 1 days before her expected kidding date
+    through ``POSTPARTUM_VACCINE_DELAY_DAYS`` - 1 days after she kidded. A
+    doe with an open pregnancy (a CONFIRMED_PREGNANT service on or before
+    ``round_day`` with no kidding recorded, the pregnancies
+    breeding.open_pregnancy_days reads) whose quiet period starts by the end
+    of the round's first week, or one that kidded less than 14 days before
+    ``round_day``.
+    """
+    week_end = round_day + timedelta(days=COHORT_LEAD_DAYS)
+    return and_(
+        Animal.sex == Sex.F.value,
+        or_(
+            exists().where(
+                BreedingRecord.doe_id == Animal.id,
+                BreedingRecord.farm_id == Animal.farm_id,
+                BreedingRecord.outcome == BreedingOutcome.CONFIRMED_PREGNANT.value,
+                BreedingRecord.breeding_date <= round_day,
+                BreedingRecord.expected_kidding_date
+                <= week_end + timedelta(days=NEAR_TERM_VACCINE_QUIET_DAYS - 1),
+                ~exists().where(KiddingRecord.breeding_record_id == BreedingRecord.id),
+            ),
+            exists().where(
+                KiddingRecord.doe_id == Animal.id,
+                KiddingRecord.farm_id == Animal.farm_id,
+                KiddingRecord.date <= round_day,
+                KiddingRecord.date >= round_day - timedelta(days=POSTPARTUM_VACCINE_DELAY_DAYS - 1),
+            ),
+        ),
     )
 
 
 def _booster_due(
     programme: CourseProgramme, anchor: date, snapshot_day: date
 ) -> ColumnElement[bool]:
-    """The animal's only valid dose of ``programme`` has its booster date
-    (booster_date) in ``anchor``'s cohort window.
+    """The animal's course of ``programme`` is unboosted and its booster
+    date (course_booster_date) falls in ``anchor``'s cohort window.
+
+    The round's day (the later of ``anchor`` and ``snapshot_day``) is at
+    least ``BOOSTER_COUNT_MIN_DAYS`` after the course's first dose: a booster
+    on a vet's or farm-protocol date is never asked before day 14 (a computed
+    one, 28 days after the dose, is first asked on day 21: the window ends 7
+    days after the 1st). A doe in her vaccine quiet period over the round's
+    first week (in_vaccine_quiet_period) is left out; a later round, while
+    the booster date is inside its catch-up window, asks her.
 
     A programme without a booster interval (PPR) has no booster round, so no
     booster is ever due.
@@ -439,20 +871,21 @@ def _booster_due(
     if not programme.booster_days:
         return false()
     window_start, window_end = cohort_window(anchor)
-    lone = aliased(HealthEvent)
-    other = aliased(HealthEvent)
-    lone_booster_date = booster_date(lone, programme)
-    return (
+    round_day = max(anchor, snapshot_day)
+    first = aliased(HealthEvent, name="course_first_dose")
+    booster_on = course_booster_date(first.date, programme, snapshot_day)
+    return and_(
         exists()
         .where(
-            _valid_dose(lone, programme, snapshot_day),
-            lone_booster_date >= window_start,
-            lone_booster_date <= window_end,
-            ~exists()
-            .where(_valid_dose(other, programme, snapshot_day), other.id != lone.id)
-            .correlate_except(other),
+            course_first_dose(first, programme, snapshot_day),
+            course_unboosted(first, programme, snapshot_day),
+            live_health_event(first),
+            booster_on >= window_start,
+            booster_on <= window_end,
+            first.date <= round_day - timedelta(days=BOOSTER_COUNT_MIN_DAYS),
         )
-        .correlate_except(lone)
+        .correlate_except(first),
+        ~in_vaccine_quiet_period(round_day),
     )
 
 
@@ -464,8 +897,9 @@ def next_month_round_takes(
     Next month is the month after ``snapshot_day``'s. ``kind`` is the dose
     in question: a first dose (the animal lacks a valid dose and its
     first-dose date falls in next month's cohort window) or a booster (its
-    lone valid dose's booster date, the vet-set next-due date when the dose
-    carries one, falls there, see _booster_due).
+    unboosted course's booster date, the vet-set next-due date when its
+    doses carry one, falls there, on a round day at least 14 days after the
+    course's first dose and outside her quiet period, see _booster_due).
 
     This is what makes leaving an animal out of a round for the course's
     sake safe (services/health_rounds.py, RoundCohort): a round leaves an
@@ -615,36 +1049,53 @@ def _course_credit_conditions(
 ) -> list[ColumnElement[bool]]:
     """precredit_course_coverage's dose rule over the outer ``HealthEvent``
     (joined to its ``Animal``), as of ``snapshot_day``: a valid live dose
-    (_valid_dose), and for a booster round a boosted dose or a lone one whose
-    booster date is beyond the round's lead (see precredit_course_coverage).
-    One definition for the credit and for its read-only twin
-    (course_credited_dose_ids), which alone passes ``counted_as_dose``."""
+    (_valid_dose), and for a booster round a boosting dose (at least
+    ``BOOSTER_COUNT_MIN_DAYS`` after an earlier valid dose, hfu-08) or a dose
+    of an unboosted course whose booster date (course_booster_date) is
+    beyond the round's lead, or whose first dose is less than 14 days before
+    ``snapshot_day`` (the course's booster is never asked before day 14):
+    see precredit_course_coverage. One definition for the credit and for its
+    read-only twin (course_credited_dose_ids), which alone passes
+    ``counted_as_dose``."""
     conditions: list[ColumnElement[bool]] = [
-        _valid_dose(HealthEvent, programme, snapshot_day, counted_as_dose=counted_as_dose)
+        _valid_dose(HealthEvent, programme, snapshot_day, counted_as_dose=counted_as_dose),
+        live_health_event(),
     ]
     if kind == "booster":
         asked_from = snapshot_day + timedelta(days=COHORT_LEAD_DAYS)
-        prior = aliased(HealthEvent)
-        interval = timedelta(days=programme.booster_days or 0)
+        prior = aliased(HealthEvent, name="boosted_prior_dose")
+        first = aliased(HealthEvent, name="course_first_dose")
         conditions.append(
             or_(
-                # Boosted: the dose follows an earlier valid dose.
+                # Boosted: the dose comes at least 14 days after an earlier
+                # valid dose (a dose days after the first is no booster).
                 exists()
                 .where(
                     _valid_dose(prior, programme, snapshot_day, counted_as_dose=counted_as_dose),
-                    tuple_(prior.date, prior.id) < tuple_(HealthEvent.date, HealthEvent.id),
+                    prior.date <= _days_after(HealthEvent.date, -BOOSTER_COUNT_MIN_DAYS),
                 )
                 .correlate_except(prior),
-                # A dose whose booster date (or vet-set next-due date)
-                # is beyond the round's lead. A boosted animal's latest
-                # dose qualifies above, and DISTINCT ON takes the latest
-                # qualifying dose, so a first dose never stands in for
-                # a booster already given.
-                and_(
-                    HealthEvent.next_due_date.is_(None),
-                    HealthEvent.date > asked_from - interval,
-                ),
-                HealthEvent.next_due_date > asked_from,
+                # A dose of a course whose booster date (or vet-set next-due
+                # date) is beyond the round's lead, or whose first dose is
+                # under 14 days old. A boosted animal's latest dose
+                # qualifies above, and DISTINCT ON takes the latest
+                # qualifying dose, so a first dose never stands in for a
+                # booster already given.
+                exists()
+                .where(
+                    course_first_dose(
+                        first, programme, snapshot_day, counted_as_dose=counted_as_dose
+                    ),
+                    live_health_event(first),
+                    or_(
+                        course_booster_date(
+                            first.date, programme, snapshot_day, counted_as_dose=counted_as_dose
+                        )
+                        > asked_from,
+                        first.date > snapshot_day - timedelta(days=BOOSTER_COUNT_MIN_DAYS),
+                    ),
+                )
+                .correlate_except(first),
             )
         )
     return conditions

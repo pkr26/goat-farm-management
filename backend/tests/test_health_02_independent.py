@@ -421,28 +421,34 @@ async def test_batch_released_before_the_round_gets_ppr_credit_and_no_early_fmd_
 @pytest.mark.parametrize(
     ("title", "category", "template", "snapshot_day", "boundary"),
     [
-        # PPR repeats every 3 years since health-07: half is 18 months.
-        (PPR_ROUND, "VACCINE", "PPR", date(2026, 6, 15), date(2024, 12, 15)),
-        # FMD repeats 6-monthly; month-end clamps: 31 May - 3 months = 28 Feb.
+        # hfu-08 (register Q1): the reach rule. A dose is credited while its
+        # repeat date (dose + repeat_months) reaches the programme's next
+        # whole-herd round less 28 days. PPR repeats every 36 months and its
+        # series is 15 December: a round on 15 June 2026 credits doses whose
+        # repeat date is on or after 17 November 2026, from 17 November 2023.
+        (PPR_ROUND, "VACCINE", "PPR", date(2026, 6, 15), date(2023, 11, 16)),
+        # FMD repeats 6-monthly, series 1 March and 1 September: a round on
+        # 31 May looks to 1 September less 28 days, 4 August: doses from
+        # 4 February.
         (
             "FMD vaccination round (May 2026) — all animals",
             "VACCINE",
             "FMD",
             date(2026, 5, 31),
-            date(2026, 2, 28),
+            date(2026, 2, 3),
         ),
-        # Goat Pox repeats every 3 years since health-07 (no booster): 18
-        # months. Deworming has no repeat since health-07 and is never
+        # Goat Pox repeats every 3 years (no booster), with PPR on 15
+        # December. Deworming has no repeat since health-07 and is never
         # pre-credited (test_r3_june_deworming_round_...).
         (
             "Goat Pox round (2026) — all animals",
             "VACCINE",
             "Goat Pox",
             date(2026, 11, 30),
-            date(2025, 5, 30),
+            date(2023, 11, 16),
         ),
     ],
-    ids=["ppr-18-months", "fmd-3-months-month-end", "goat-pox-18-months"],
+    ids=["ppr-reach-15-december", "fmd-reach-1-september", "goat-pox-reach-15-december"],
 )
 async def test_precredit_window_is_exclusive_of_its_start_and_ends_on_the_snapshot_day(
     client: httpx.AsyncClient,
@@ -452,7 +458,8 @@ async def test_precredit_window_is_exclusive_of_its_start_and_ends_on_the_snapsh
     snapshot_day: date,
     boundary: date,
 ) -> None:
-    """A dose ON the half-interval boundary is stale; the next day counts; a
+    """A dose ON the boundary (the last day whose repeat date falls short of
+    the next whole-herd round less 28 days) is stale; the next day counts; a
     dose on the snapshot day counts; a dose dated after the snapshot day
     (recorded later, back-dated) is not evidence the snapshot had; with two
     qualifying doses the coverage points at the latest.
@@ -529,26 +536,31 @@ async def test_precredit_window_is_exclusive_of_its_start_and_ends_on_the_snapsh
 async def test_precredit_matches_only_the_rounds_own_component_templates(
     client: httpx.AsyncClient,
 ) -> None:
-    """ET + HS round: an ET dose covers ET, an HS dose covers HS; a
-    pre-kidding ET+TT course, a standalone tetanus toxoid or another
-    programme (Black Quarter, PPR) covers nothing, and a deworming event never
-    stands in for a vaccine.
+    """ET + HS round: an ET dose covers ET, an HS dose covers HS, and since
+    hfu-08 a pre-kidding ET+TT dose covers ET too (register Q4: it counts as
+    ET and TT everywhere); a standalone tetanus toxoid or another programme
+    (Black Quarter, PPR) covers nothing, and a deworming event never stands
+    in for a vaccine.
 
     ET and HS have a booster interval, so every animal here first gets a
     primary dose of the same programme a year earlier (outside the window):
     a credited dose must complete a primed course (reviewer round 1), and
-    the template match is what this test checks."""
+    the template match is what this test checks. The doses come 24 days
+    before the round, inside the reach rule's 28 days (hfu-08)."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     snapshot_day = date(2026, 5, 4)
-    dose_day = date(2026, 3, 20)
+    dose_day = date(2026, 4, 10)
     primed_day = dose_day - timedelta(days=365)
     tags = ("PREKID", "TT", "HS", "BOTH", "BQ", "PPR-DEWORM")
     prekid, tetanus, hs_only, both, bq, other = [
         json_int((await make_animal(client, headers, f"MATCH-{tag}"))["id"]) for tag in tags
     ]
-    for on in (primed_day, dose_day):
+    prekid_doses = [
         await _dose(client, headers, prekid, "ET + TT pre-kidding", on, target="ET + TT")
+        for on in (primed_day, dose_day)
+    ]
+    for on in (primed_day, dose_day):
         await _dose(client, headers, tetanus, "Tetanus (TT)", on)
         await _dose(client, headers, bq, "Black Quarter", on)
         await _dose(client, headers, other, "PPR", on)
@@ -563,12 +575,13 @@ async def test_precredit_matches_only_the_rounds_own_component_templates(
     task_id = await _snapshot(farm_id, ET_HS_ROUND, snapshot_day)
 
     assert await _coverage(task_id) == {
+        (prekid, ET): prekid_doses[-1],
         (hs_only, HS): hs_event,
         (both, ET): both_et,
         (both, HS): both_hs,
     }
-    # 6 targets x 2 components = 12 units, 3 credited.
-    assert await _counts(task_id) == (6, 0, 1, 9)
+    # 6 targets x 2 components = 12 units, 4 credited.
+    assert await _counts(task_id) == (6, 0, 1, 8)
 
 
 async def test_explicitly_added_quarantine_arrival_is_credited_from_its_protocol_dose(
@@ -623,9 +636,11 @@ async def test_fully_precovered_ppr_round_closes_once_and_anchors_the_anniversar
     evidence (no actor), repeated sweeps never re-issue it or duplicate its
     coverage, the task reads back normally, and the next PPR round comes a
     year later (the round's own 12 months). Since health-07 PPR repeats every
-    3 years, so that round is inside the camp doses' 18-month window and
-    closes from them too; the one after it, 25 months after the camp, is
-    uncredited by the now-stale camp doses."""
+    3 years, and since hfu-08 a round credits a dose while its repeat date
+    reaches the coming 15 December less 28 days (register Q1): the rounds of
+    April 2027 and April 2028 close from the camp doses too (their repeat
+    date, 1 March 2029, reaches 17 November 2028), and the one of April 2029,
+    37 months after the camp, is uncredited by the now-stale camp doses."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     herd = [
@@ -664,6 +679,14 @@ async def test_fully_precovered_ppr_round_closes_once_and_anchors_the_anniversar
     await run_ensure(farm_id)
     rounds = await herd_rounds(farm_id, "ppr_vaccination_round")
     assert len(rounds) == 3
+    third = max(rounds, key=lambda task: task.id)
+    assert (third.status, third.completed_by_id) == ("DONE", None)
+    assert sorted((await _coverage(third.id)).values()) == sorted(camp)
+
+    freeze_business_date(monkeypatch, date(2029, 4, 10))
+    await run_ensure(farm_id)
+    rounds = await herd_rounds(farm_id, "ppr_vaccination_round")
+    assert len(rounds) == 4
     renewed = max(rounds, key=lambda task: task.id)
     assert renewed.status == "PENDING"
     assert await _coverage(renewed.id) == {}
@@ -722,7 +745,13 @@ async def test_progress_reports_only_active_batch_quarantine_of_this_farm(
 ) -> None:
     """quarantine_animals counts ACTIVE non-member batch animals still in
     QUARANTINE: not a dead arrival, not a released one (an ordinary possible
-    addition now), and never another farm's batch."""
+    addition now), and never another farm's batch.
+
+    hfu-08 re-baseline: the batch is bought at 10 months, and a 10-month-old
+    with no PPR dose is the kids' 4-month round's to dose since the 240-day
+    catch-up (register Q6), so the herd round leaves it to the course; the
+    released arrival here is an adult (its estimated birth date two years
+    back), the herd round's possible addition as before."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     herd = json_int((await make_animal(client, headers, "COUNT-HERD"))["id"])
@@ -734,7 +763,9 @@ async def test_progress_reports_only_active_batch_quarantine_of_this_farm(
     task_id = await _snapshot(farm_id, PPR_ROUND, today())
 
     await _set_animals([dead], status="DEAD", status_date=today())
-    await _set_animals([released], current_bucket="FOUNDATION")
+    await _set_animals(
+        [released], current_bucket="FOUNDATION", estimated_dob=today() - timedelta(days=730)
+    )
 
     body = await _progress(client, headers, task_id)
     assert body["quarantine_animals"] == 1
@@ -1551,25 +1582,35 @@ def _freeze_schedule_day(monkeypatch: pytest.MonkeyPatch, day: date) -> None:
 async def test_r3_premonsoon_round_never_counts_an_et_dose_whose_vet_ordered_repeat_is_due(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Bakrid finishing males on concentrate: the farm vet orders ET every 6
-    months (research-validation: males held past 8 months get an ET booster
-    every 6 months), so each male's November booster carries a vet-set next
-    due date of 25 April. The seeded ET template repeats yearly, so the 1 May
-    pre-monsoon round's pre-credit window reaches back to November.
+    """Bakrid finishing males on concentrate: the farm vet orders an early
+    ET repeat (research-validation: males held past 8 months get an ET
+    booster every 6 months), so each male's April booster carries a vet-set
+    next due date of 29 April. The seeded ET template repeats yearly, so the
+    dose itself reaches the 1 May pre-monsoon round's next round (hfu-08's
+    reach rule: dose + 12 months on or after 3 April 2027).
 
     The per-animal schedule honours the vet's date and shows ET OVERDUE on
     1 May. Before health-02 the round asked every animal for ET. The round
-    must not now mark the vet-ordered male as covered for ET by the November
+    must not now mark the vet-ordered male as covered for ET by the April
     dose, or the crew skips the very ET dose the vet ordered for the highest
-    enterotoxaemia-risk animals. The control male (same doses, no vet date)
-    is rightly credited: his schedule is DONE until November."""
+    enterotoxaemia-risk animals: a dated repeat counts only while its date is
+    more than 28 days ahead and, while no duty asks on that date, reaches the
+    next round less 28 days or belongs to a dose from the 28 days before the
+    round whose own repeat reaches (register Q1, hfu-08 verification round
+    1). The control male (same doses, no
+    vet date) is rightly credited: his schedule is DONE until next April.
+
+    hfu-08 re-baseline: the doses were 20 October and 14 November 2025, the
+    vet's date 25 April. Under the reach rule a 14 November dose no longer
+    reaches the next May round (register Q1, the D1 case), so the control
+    would be asked too; the doses move to March and April."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     vet_male = json_int((await make_animal(client, headers, "R3-ET-VET", sex="M"))["id"])
     plain_male = json_int((await make_animal(client, headers, "R3-ET-PLAIN", sex="M"))["id"])
-    for male, vet_due in ((vet_male, date(2026, 4, 25)), (plain_male, None)):
-        await _vet_dose(client, headers, male, ET, date(2025, 10, 20), next_due=None)
-        await _vet_dose(client, headers, male, ET, date(2025, 11, 14), next_due=vet_due)
+    for male, vet_due in ((vet_male, date(2026, 4, 29)), (plain_male, None)):
+        await _vet_dose(client, headers, male, ET, date(2026, 3, 1), next_due=None)
+        await _vet_dose(client, headers, male, ET, date(2026, 4, 5), next_due=vet_due)
 
     freeze_business_date(monkeypatch, date(2026, 5, 1))
     await run_ensure(farm_id)
@@ -1579,8 +1620,8 @@ async def test_r3_premonsoon_round_never_counts_an_et_dose_whose_vet_ordered_rep
     _freeze_schedule_day(monkeypatch, date(2026, 5, 1))
     vet_row = await _schedule_row(client, headers, vet_male, ET)
     plain_row = await _schedule_row(client, headers, plain_male, ET)
-    assert (vet_row["next_due"], vet_row["status"]) == ("2026-04-25", "OVERDUE")
-    assert (plain_row["next_due"], plain_row["status"]) == ("2026-11-14", "DONE")
+    assert (vet_row["next_due"], vet_row["status"]) == ("2026-04-29", "OVERDUE")
+    assert (plain_row["next_due"], plain_row["status"]) == ("2027-04-05", "DONE")
 
     credited = {
         animal_id for animal_id, component in await _coverage(premonsoon.id) if component == ET
@@ -1588,7 +1629,7 @@ async def test_r3_premonsoon_round_never_counts_an_et_dose_whose_vet_ordered_rep
     assert plain_male in credited
     assert vet_male not in credited, (
         "the 1 May ET+HS round marks the vet-ordered male covered for ET by his "
-        "14 Nov dose although his schedule shows the vet's 25 Apr repeat OVERDUE"
+        "5 Apr dose although his schedule shows the vet's 29 Apr repeat OVERDUE"
     )
 
 
@@ -1919,8 +1960,11 @@ async def test_r4_premonsoon_round_asks_each_animal_only_for_what_its_schedule_s
       department-camp HS dose on 21 April (lone, booster due 19 May, 28 days
       since health-07) is still protecting him. The round must ask him for
       ET only.
-    * A doe: ET primed, no vet date (ET DONE until November), no HS at all.
-      The round must ask her for HS only.
+    * A doe: ET primed in March and April 2026, no vet date (ET DONE until
+      next April), no HS at all. The round must ask her for HS only.
+      (hfu-08 re-baseline: her doses were October and November 2025; under
+      the reach rule a November dose no longer reaches the next May round,
+      register Q1, so the round would ask her ET too.)
 
     The round's preview for each component must offer exactly those animals,
     the crew's two doses must close the round, and afterwards each animal's
@@ -1931,9 +1975,10 @@ async def test_r4_premonsoon_round_asks_each_animal_only_for_what_its_schedule_s
     farm_id = int(headers["X-Farm-Id"])
     male = json_int((await make_animal(client, headers, "R4-ETHS-MALE", sex="M"))["id"])
     doe = json_int((await make_animal(client, headers, "R4-ETHS-DOE"))["id"])
-    for animal_id, vet_due in ((male, date(2026, 4, 25)), (doe, None)):
-        await _vet_dose(client, headers, animal_id, ET, date(2025, 10, 20), next_due=None)
-        await _vet_dose(client, headers, animal_id, ET, date(2025, 11, 14), next_due=vet_due)
+    await _vet_dose(client, headers, male, ET, date(2025, 10, 20), next_due=None)
+    await _vet_dose(client, headers, male, ET, date(2025, 11, 14), next_due=date(2026, 4, 25))
+    await _vet_dose(client, headers, doe, ET, date(2026, 3, 1), next_due=None)
+    await _vet_dose(client, headers, doe, ET, date(2026, 4, 5), next_due=None)
     camp_hs = await _dose(client, headers, male, HS, date(2026, 4, 21))
 
     freeze_business_date(monkeypatch, date(2026, 5, 1))
@@ -1958,7 +2003,7 @@ async def test_r4_premonsoon_round_asks_each_animal_only_for_what_its_schedule_s
     doe_et = await _schedule_row(client, headers, doe, ET)
     assert (male_et["next_due"], male_et["status"]) == ("2026-04-25", "OVERDUE")
     assert (male_hs["booster_due"], male_hs["status"]) == ("2026-05-19", "DONE")
-    assert (doe_et["next_due"], doe_et["status"]) == ("2026-11-14", "DONE")
+    assert (doe_et["next_due"], doe_et["status"]) == ("2027-04-05", "DONE")
 
     # The Bakrid male is in MALE_KIDS: FOUNDATION, the doelings' pen, takes
     # no new male (UI decision 7).
@@ -1994,9 +2039,10 @@ async def test_r4_same_day_doses_the_round_reads_its_latest_entry_the_schedule_r
 
     health-07 (register H07-VALUES): the schedule reads entries less than 14
     days apart as one dose and takes the vet's date from either, so it shows
-    the second animal OVERDUE on 15 August too. The round's credit still
-    reads the latest entry alone, as before health-07, until hfu-08 brings
-    the counting rule to the herd credit (the round's outcome is unchanged)."""
+    the second animal OVERDUE on 15 August too. hfu-08 brings the same rule
+    to the round's credit: it reads the two entries as one dose with the
+    vet's passed date and asks both animals (before, it credited the plain
+    second entry, which the schedule did not)."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     vet_last = json_int((await make_animal(client, headers, "R4-FMD-VET-LAST"))["id"])
@@ -2019,30 +2065,45 @@ async def test_r4_same_day_doses_the_round_reads_its_latest_entry_the_schedule_r
     assert (last_row["next_due"], last_row["status"]) == ("2026-08-15", "OVERDUE")
     assert (first_row["next_due"], first_row["status"]) == ("2026-08-15", "OVERDUE")
 
-    assert await _coverage(september.id) == {(vet_first, "FMD"): plain_second}
+    assert plain_second
+    assert await _coverage(september.id) == {}
     assert (await _task(september.id)).status == "PENDING"
-    assert await _counts(september.id) == (2, 0, 1, 1)
+    assert await _counts(september.id) == (2, 0, 0, 2)
 
 
 async def test_r4_a_vet_date_on_another_programme_never_ends_this_programmes_credit(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A pregnant doe primed for ET last October/November (ET DONE until
-    November on her schedule) gets her pre-kidding ET+TT course in April and
-    a tetanus shot, each with a vet-set next-due date that has passed by
-    1 May. Those are other programmes: the ET+HS round's ET credit is
-    decided by her latest dose of the ET programme alone, so ET stays
-    credited from the November dose and the round asks her only for HS."""
+    """A doe primed for ET in March and April (ET DONE until next April on
+    her schedule) gets a tetanus shot with a vet-set next-due date that has
+    passed by 1 May. Tetanus is another programme: the ET+HS round's ET
+    credit is decided by her latest ET-containing dose alone, so ET stays
+    credited from the April dose and the round asks her only for HS.
+
+    hfu-08 re-baseline (register Q4): a pre-kidding ET+TT dose is an ET dose
+    now, so it is no other programme. A second doe's pre-kidding dose with a
+    vet-set next-due date that has passed by 1 May is her latest ET dose:
+    her schedule shows ET OVERDUE, and the round asks her for ET too. (The
+    first doe's ET doses were October and November 2025, which under the
+    reach rule no longer reach the next May round.)"""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
-    doe = json_int((await make_animal(client, headers, "R4-PREKID-DOE"))["id"])
-    await _vet_dose(client, headers, doe, ET, date(2025, 10, 20), next_due=None)
-    november = await _vet_dose(client, headers, doe, ET, date(2025, 11, 14), next_due=None)
-    await _vet_dose(
-        client, headers, doe, "ET + TT pre-kidding", date(2026, 4, 10), next_due=date(2026, 4, 25)
-    )
+    doe = json_int((await make_animal(client, headers, "R4-TT-DOE"))["id"])
+    await _vet_dose(client, headers, doe, ET, date(2026, 3, 1), next_due=None)
+    april = await _vet_dose(client, headers, doe, ET, date(2026, 4, 5), next_due=None)
     await _vet_dose(
         client, headers, doe, "Tetanus (TT)", date(2026, 4, 12), next_due=date(2026, 4, 27)
+    )
+    pregnant = json_int((await make_animal(client, headers, "R4-PREKID-DOE"))["id"])
+    await _vet_dose(client, headers, pregnant, ET, date(2026, 2, 20), next_due=None)
+    await _vet_dose(client, headers, pregnant, ET, date(2026, 3, 20), next_due=None)
+    await _vet_dose(
+        client,
+        headers,
+        pregnant,
+        "ET + TT pre-kidding",
+        date(2026, 4, 10),
+        next_due=date(2026, 4, 25),
     )
 
     freeze_business_date(monkeypatch, date(2026, 5, 1))
@@ -2050,11 +2111,17 @@ async def test_r4_a_vet_date_on_another_programme_never_ends_this_programmes_cre
     (premonsoon,) = await herd_rounds(farm_id, "et_hs_premonsoon_round")
     _freeze_schedule_day(monkeypatch, date(2026, 5, 1))
     et_row = await _schedule_row(client, headers, doe, ET)
-    assert (et_row["last_done"], et_row["status"]) == ("2025-11-14", "DONE")
-    assert await _coverage(premonsoon.id) == {(doe, ET): november}
+    assert (et_row["last_done"], et_row["status"]) == ("2026-04-05", "DONE")
+    pregnant_row = await _schedule_row(client, headers, pregnant, ET)
+    assert (pregnant_row["last_done"], pregnant_row["next_due"], pregnant_row["status"]) == (
+        "2026-04-10",
+        "2026-04-25",
+        "OVERDUE",
+    )
+    assert await _coverage(premonsoon.id) == {(doe, ET): april}
     body = await _progress(client, headers, premonsoon.id)
-    assert _demanded(body, ET) == set()
-    assert _demanded(body, HS) == {doe}
+    assert _demanded(body, ET) == {pregnant}
+    assert _demanded(body, HS) == {doe, pregnant}
 
 
 @pytest.mark.parametrize(

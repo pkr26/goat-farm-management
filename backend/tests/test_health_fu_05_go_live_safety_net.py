@@ -21,7 +21,8 @@ SQLAlchemyError, an under-age dose in today's window, the dose date in
 the docs.
 
 The farm date is pinned to 2026-11-25 (the November catch-up window starts
-on 2026-07-04, December's on 2026-08-03).
+on 2026-03-06, December's on 2026-04-05; on 2026-07-04 and 2026-08-03 before
+hfu-08's 240-day catch-up).
 """
 
 import asyncio
@@ -163,8 +164,9 @@ async def test_a_vet_hold_on_the_kids_round_shows_on_the_herd_rounds_that_still_
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The reviewer's probe. KID-LAST, born 2026-03-05, is in the last month
-    of its catch-up (4-month date 2026-07-05, in November's window only), so
+    """The reviewer's probe. KID-LAST, born 2025-11-06, is in the last month
+    of its catch-up (4-month date 2026-03-06, in November's window only;
+    hfu-08 re-baseline: born 2026-03-05 before the 240-day catch-up), so
     every round that would ask it does: November's 4-month kids' round and
     the PPR and Goat Pox herd rounds. Excluded from the kids' round with
     'Weak, vet to see', its PPR and Goat Pox lines still name the herd rounds
@@ -173,7 +175,7 @@ async def test_a_vet_hold_on_the_kids_round_shows_on_the_herd_rounds_that_still_
     script = _load_gaps()
     headers, farm_id = await _farm(client)
     kid = json_int(
-        (await make_kid(client, headers, "KID-LAST", sex="F", born=date(2026, 3, 5)))["id"]
+        (await make_kid(client, headers, "KID-LAST", sex="F", born=date(2025, 11, 6)))["id"]
     )
     await make_animal(client, headers, "DOE", date_of_birth="2023-01-15")
     freeze_business_date(monkeypatch, FARM_DAY)
@@ -197,12 +199,12 @@ async def test_a_vet_hold_on_the_kids_round_shows_on_the_herd_rounds_that_still_
         'excluded_reason="Weak, vet to see"'
     )
     assert (
-        'tag="KID-LAST" bucket=FEMALE_KIDS programme="Goat Pox" first_dose=2026-07-05 '
-        f'age_months=8 round="November 2026" series=goat_pox_round {hold}'
+        'tag="KID-LAST" bucket=FEMALE_KIDS programme="Goat Pox" first_dose=2026-03-06 '
+        f'age_months=12 round="November 2026" series=goat_pox_round {hold}'
     ) in rows
     assert (
-        'tag="KID-LAST" bucket=FEMALE_KIDS programme="PPR" first_dose=2026-07-05 '
-        f'age_months=8 round="November 2026" series=ppr_vaccination_round {hold}'
+        'tag="KID-LAST" bucket=FEMALE_KIDS programme="PPR" first_dose=2026-03-06 '
+        f'age_months=12 round="November 2026" series=ppr_vaccination_round {hold}'
     ) in rows
 
     # main() counts the section-2 lines and says what to do with them.
@@ -231,8 +233,9 @@ async def test_a_vet_hold_on_the_kids_round_shows_on_the_herd_rounds_that_still_
 async def test_with_no_exclusion_a_section_two_line_names_no_hold(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The same kid, not excluded: the kids' round asks it, and no line of
-    section 2 carries excluded_from=."""
+    """A kid born 2026-03-05 (the probe's kid before hfu-08: in November's
+    window, no longer its last catch-up month), not excluded: the kids'
+    round asks it, and no line of section 2 carries excluded_from=."""
     script = _load_gaps()
     headers, farm_id = await _farm(client)
     kid = json_int(
@@ -362,16 +365,27 @@ async def test_the_repairs_own_exclusion_is_no_hold_on_a_first_dose_line(
 # D2 and the step-3 riders: the go-live checklist.
 # ---------------------------------------------------------------------------
 def test_step_one_excludes_from_every_round_that_asks_and_keeps_the_other_vaccines() -> None:
+    """hfu-08 re-baseline (register Q2: record documented doses with their real
+    dates; undocumented claims are vaccinated, not excluded). Step 1 had the
+    owner exclude an animal from each round that listed it over a seller's
+    claimed dose with no card, after giving the round's other vaccines; it
+    now has the crew give it every dose its rounds list it for, so no step-1
+    exclusion can drop a round's other vaccines."""
     step = _step(_go_live(), 1)
     for sentence in (
-        "exclude the animal from each round that lists it for that vaccine: the kids' round "
-        "and any herd round its row's ‘also asked by’ note names",
-        "An exclusion leaves the animal out of every vaccine that round asks: give and record "
-        "the round's other vaccines through the round first, then exclude it with a reason "
-        "naming only the claimed vaccine, or ask the vet about all of them.",
+        "A seller's dose with no card or no reliable date is not recorded, and the animal is "
+        "vaccinated, not excluded: give it each dose its rounds list it for, as for a goat "
+        "never vaccinated",
+        "a grower in the 4-month kids' round (FMD, PPR and Goat Pox) whose seller says he gave "
+        "PPR but has no card gets all three vaccines through the round.",
     ):
         assert sentence in step, sentence
-    assert "exclude the animal from each kids' round that lists it" not in step
+    for gone in (
+        "exclude the animal from each kids' round that lists it",
+        "exclude the animal from each round that lists it for that vaccine",
+        "then exclude it with a reason naming only the claimed vaccine",
+    ):
+        assert gone not in step, gone
 
 
 def test_step_three_explains_a_hold_on_a_line_with_a_round() -> None:

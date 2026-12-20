@@ -15,8 +15,9 @@ These cases aim at what the implementer's tests do not reach:
   December round's progress read, the booster recorded through the round,
   and no later round asking again;
 * the window's edges on the vet's date: the 8th (this month) and the 9th
-  (next month); the 120-day catch-up's first day and the day before it, which
-  stays out even though the computed date would be inside;
+  (next month); the catch-up's first day and the day before it, which
+  stays out even though the computed date would be inside (240 days since
+  hfu-08, register Q2 and Q6; 120 before);
 * the vet's date moving the booster to an earlier or a later month than
   the computed date, against controls without a vet date;
 * ET and Goat Pox as well as FMD, one programme's vet date never moving
@@ -303,22 +304,24 @@ async def test_spec_scenario_through_the_api_from_the_vets_date_to_the_recorded_
 async def test_the_vets_date_meets_the_window_edges_and_repeat_sweeps_add_no_round(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """December 2025's window is 3 Aug to 8 Dec (the 1st less 120 days, plus
-    7 days). The vet's 8 Dec is in December's round and 9 Dec in January's.
-    The vet's 3 Aug (the catch-up's first day) is in December's round; the
-    vet's 2 Aug is in no round, although the computed booster of that dose
-    (12 Aug) would be inside: the vet's date replaces it. Sweeps repeated
-    on the 1st and later in the month declare one round per month."""
+    """December 2025's window is 5 Apr to 8 Dec (the 1st less 240 days, plus
+    7 days; hfu-08 re-baseline, register Q2 and Q6: 3 Aug, 120 days, before,
+    and the catch-up kids' dates below moved back with it). The vet's 8 Dec
+    is in December's round and 9 Dec in January's. The vet's 5 Apr (the
+    catch-up's first day) is in December's round; the vet's 4 Apr is in no
+    round, although the computed booster of that dose (12 Apr) would be
+    inside: the vet's date replaces it. Sweeps repeated on the 1st and later
+    in the month declare one round per month."""
     headers, farm_id = await new_farm(client)
     edge_8 = await kid(client, headers, "EDGE-8DEC", born=date(2025, 7, 1))
     edge_9 = await kid(client, headers, "EDGE-9DEC", born=date(2025, 7, 1))
-    catch_3 = await kid(client, headers, "CATCH-3AUG", born=date(2025, 3, 10))
-    catch_2 = await kid(client, headers, "CATCH-2AUG", born=date(2025, 3, 10))
+    catch_3 = await kid(client, headers, "CATCH-5APR", born=date(2024, 11, 10))
+    catch_2 = await kid(client, headers, "CATCH-4APR", born=date(2024, 11, 10))
     for animal, dosed, vet_date in (
         (edge_8, date(2025, 11, 10), date(2025, 12, 8)),
         (edge_9, date(2025, 11, 10), date(2025, 12, 9)),
-        (catch_3, date(2025, 7, 15), date(2025, 8, 3)),
-        (catch_2, date(2025, 7, 15), date(2025, 8, 2)),
+        (catch_3, date(2025, 3, 15), date(2025, 4, 5)),
+        (catch_2, date(2025, 3, 15), date(2025, 4, 4)),
     ):
         await primed_4_month_doses(farm_id, animal, dosed)
         await seed_dose(farm_id, animal, "FMD", dosed, next_due=vet_date)
@@ -335,7 +338,7 @@ async def test_the_vets_date_meets_the_window_edges_and_repeat_sweeps_add_no_rou
     january = await booster_round(farm_id, "FMD", "January", 2026)
     assert january is not None
     # 8 Dec stays with December's open round (January's could take it);
-    # 3 Aug is past January's window (from 3 Sep) and stays with December's.
+    # 5 Apr is past January's window (from 6 May) and stays with December's.
     assert await round_target_ids(january.id) == [edge_9]
     assert await round_coverage(january.id) == []
     assert len(await booster_rounds_of(farm_id, "FMD")) == 2
@@ -353,10 +356,15 @@ async def test_the_vets_date_moves_the_booster_to_an_earlier_or_later_month(
     """Each vet-dated kid is paired with a kid dosed the same day and no vet
     date (the computed booster, dose + 28 days):
 
-    * dosed 20 Oct: computed 17 Nov (December's round); the vet's 5 Nov puts
-      it in November's round instead;
+    * dosed 15 Oct: computed 12 Nov (December's round); the vet's 5 Nov puts
+      it in November's round instead (on 1 Nov, 17 days after the dose);
     * dosed 1 Oct: computed 29 Oct (November's round); the vet's 20 Nov
-      keeps it out of November's and puts it in December's."""
+      keeps it out of November's and puts it in December's.
+
+    hfu-08 re-baseline (register Q2 and Q6: a booster on a vet's date is
+    never asked before BOOSTER_COUNT_MIN_DAYS, 14, after the first dose):
+    the early pair was dosed 20 Oct before, and 1 Nov is day 12 of that
+    dose, so November's round would leave it to December's."""
     headers, farm_id = await new_farm(client)
     born = date(2025, 6, 1)
     early_vet = await kid(client, headers, "EARLY-VET", born=born)
@@ -364,8 +372,8 @@ async def test_the_vets_date_moves_the_booster_to_an_earlier_or_later_month(
     late_vet = await kid(client, headers, "LATE-VET", born=born)
     late_plain = await kid(client, headers, "LATE-PLAIN", born=born)
     for animal, dosed, vet_date in (
-        (early_vet, date(2025, 10, 20), date(2025, 11, 5)),
-        (early_plain, date(2025, 10, 20), None),
+        (early_vet, date(2025, 10, 15), date(2025, 11, 5)),
+        (early_plain, date(2025, 10, 15), None),
         (late_vet, date(2025, 10, 1), date(2025, 11, 20)),
         (late_plain, date(2025, 10, 1), None),
     ):
@@ -430,13 +438,16 @@ async def test_a_kids_round_and_a_booster_round_each_ask_only_their_own_dose(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A kid born 1 Aug 2025 reaches 4 months on 1 Dec. Its FMD dose of
-    20 Nov (at a camp, valid from 17 Nov) carries the vet's date of 5 Dec;
+    17 Nov (at a camp, valid from 17 Nov) carries the vet's date of 5 Dec;
     it has no PPR or Goat Pox. December's 4-month kids' round lists it for
     PPR and Goat Pox and credits FMD; December's FMD booster round lists it
-    for the booster (the computed 18 Dec would have been January's)."""
+    for the booster (the computed 15 Dec would have been January's).
+    (hfu-08 re-baseline, register Q6: the dose was of 20 Nov before; a
+    booster on a vet's date is asked from day 14 after the dose, so 1 Dec,
+    day 11 of it, would leave it to January's.)"""
     headers, farm_id = await new_farm(client)
     animal = await kid(client, headers, "CAMP-FMD", born=date(2025, 8, 1))
-    await seed_dose(farm_id, animal, "FMD", date(2025, 11, 20), next_due=date(2025, 12, 5))
+    await seed_dose(farm_id, animal, "FMD", date(2025, 11, 17), next_due=date(2025, 12, 5))
 
     await sweep(monkeypatch, farm_id, date(2025, 12, 1))
     (kids_round,) = [
@@ -461,10 +472,13 @@ async def test_only_a_valid_lone_dose_carries_the_vets_date_to_the_booster_round
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """* EARLY-ONLY: an FMD dose at under 3 months (25 Oct, born 1 Aug; valid
-      from 17 Nov) with the vet's 20 Nov is no primary dose for the kids'
-      rounds (the schedule page's early-course rule, a dated booster 14 to
-      42 days on, reaches the herd and course credit with hfu-08). No
-      booster round lists it; December's 4-month kids' round asks it for FMD.
+      from 17 Nov) with the vet's 20 Nov, a dated booster 26 days on. hfu-08
+      re-baseline (register Q6): the schedule page's early-course rule (a
+      dated booster 14 to 42 days on) reaches the kids' rounds, so it is an
+      early course's primary: December's booster round lists it for the
+      vet's 20 Nov and December's 4-month kids' round credits its FMD.
+      Before, it was no primary dose for the kids' rounds, no booster round
+      listed it, and the 4-month round asked it for FMD.
     * EARLY-THEN-VALID: an early dose without a vet date, then a valid dose
       (25 Aug) with the vet's 20 Dec. The valid dose is the lone one: not
       December's round (its computed 22 Sep would be), January's. The
@@ -494,14 +508,17 @@ async def test_only_a_valid_lone_dose_carries_the_vets_date_to_the_booster_round
     for day in (date(2025, 11, 1), date(2025, 12, 1)):
         await sweep(monkeypatch, farm_id, day)
     assert await listed_by_booster_round(farm_id, "FMD", "November", 2025) == []
-    assert await listed_by_booster_round(farm_id, "FMD", "December", 2025) == []
+    assert await listed_by_booster_round(farm_id, "FMD", "December", 2025) == [early_only]
     (kids_round,) = [
         task
         for task in await young_stock_rounds(farm_id, FIRST_DOSE)
         if task.title_args.get("age_months") == 4 and task.title_args.get("month") == "December"
     ]
     assert early_only in await round_target_ids(kids_round.id)
-    assert await asking_rounds(early_only, "FMD") == [kids_round.id]
+    assert early_only in await covered(kids_round.id, "FMD")
+    december = await booster_round(farm_id, "FMD", "December", 2025)
+    assert december is not None
+    assert await asking_rounds(early_only, "FMD") == [december.id]
 
     await sweep(monkeypatch, farm_id, date(2026, 1, 1))
     assert await listed_by_booster_round(farm_id, "FMD", "January", 2026) == [then_valid]
@@ -696,15 +713,17 @@ async def test_hand_added_vet_dated_doses_at_the_leads_edge_and_their_next_round
 async def test_an_adult_with_one_recorded_dose_follows_the_vets_six_month_date(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Two bought-in adults (no birth date) each have one FMD dose recorded,
-    on 1 Jun 2025. The one with the vet's 1 Dec is in December's FMD
-    booster round; the one without (computed 29 Jun, past the catch-up) is
-    in no booster round."""
+    """Two bought-in adults (no birth date) each have one FMD dose recorded.
+    The one dosed on 1 Jun 2025 with the vet's 1 Dec is in December's FMD
+    booster round; the one dosed on 1 Mar 2025 without (computed 29 Mar,
+    past the 240-day catch-up from 5 Apr) is in no booster round. (hfu-08
+    re-baseline, register Q2: both were dosed on 1 Jun before, whose
+    computed 29 Jun is inside the 240-day window.)"""
     headers, farm_id = await new_farm(client)
     with_vet = json_int((await make_animal(client, headers, "ADULT-VET-1DEC"))["id"])
     without = json_int((await make_animal(client, headers, "ADULT-PLAIN"))["id"])
     await seed_dose(farm_id, with_vet, "FMD", date(2025, 6, 1), next_due=date(2025, 12, 1))
-    await seed_dose(farm_id, without, "FMD", date(2025, 6, 1))
+    await seed_dose(farm_id, without, "FMD", date(2025, 3, 1))
 
     await sweep(monkeypatch, farm_id, date(2025, 12, 1))
     assert await listed_by_booster_round(farm_id, "FMD", "December", 2025) == [with_vet]

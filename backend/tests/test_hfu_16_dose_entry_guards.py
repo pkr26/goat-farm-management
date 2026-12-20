@@ -44,7 +44,7 @@ from app.api.health import NEXT_DUE_SHORT_GAP_DETAIL
 from app.db import get_sessionmaker
 from app.models import Animal, HealthEvent, Transaction
 from app.schemas.health import GIVEN_BEFORE_PURCHASE_SCOPE_DETAIL
-from app.services.young_stock import lacks_valid_dose, load_course
+from app.services.young_stock import lacks_valid_dose, load_course, with_early_courses
 
 from .conftest import owner_with_farm
 from .test_cadence import (
@@ -181,7 +181,10 @@ async def schedule_row(
 
 async def lacks(animal_id: int, programme_name: str, snapshot_day: date) -> bool:
     async with get_sessionmaker()() as db:
-        (programme,) = [item for item in await load_course(db) if item.name == programme_name]
+        animal = await db.get(Animal, animal_id)
+        assert animal is not None
+        course = await with_early_courses(db, animal.farm_id, await load_course(db))
+        (programme,) = [item for item in course if item.name == programme_name]
         found = (
             await db.execute(
                 select(Animal.id).where(
@@ -669,12 +672,19 @@ def test_the_checklist_records_a_sellers_dose_on_the_new_release() -> None:
         "As soon as the dose is recorded, each open round that lists the animal credits it by "
         "that rule: a kids' round stops asking for it",
         "tell the crew not to dose that animal in those rounds",
-        # health-fu-05 D2: the reason names only the claimed vaccine, after the
-        # round's other vaccines are recorded (an exclusion stops them all).
+        # hfu-08 re-baseline (register Q2: undocumented claims are vaccinated,
+        # not excluded): health-fu-05 D2's exclusion over a seller's dose with
+        # no card, naming only the claimed vaccine, is gone from step 1.
+        "A seller's dose with no card or no reliable date is not recorded, and the animal is "
+        "vaccinated, not excluded",
+        "whose seller says he gave PPR but has no card gets all three vaccines through the round",
+    ):
+        assert sentence in seller, sentence
+    for gone in (
         "exclude it with a reason naming only the claimed vaccine",
         'with the reason "PPR given by the seller on <date>, no card"',
     ):
-        assert sentence in seller, sentence
+        assert gone not in seller, gone
     # The on-farm doses still go in before the upgrade, in their own paragraph.
     assert "Do it before the upgrade, on the release still serving" not in seller
     assert "Do it before the upgrade, on the release still serving" in _squash(step_one)

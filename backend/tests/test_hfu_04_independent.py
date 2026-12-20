@@ -193,29 +193,34 @@ async def two_month_farm(
 ) -> tuple[Headers, int, dict[str, int]]:
     """A farm worked through 1 Aug and 1 Sep 2025 with August's rounds left open.
 
-    KID-MAY (4 months on 15 May) is in the last month of its catch-up on
+    KID-MAY (4 months on 15 Jan) is in the last month of its catch-up on
     1 Sep; KID-AUG (4 months on 20 Aug) is new to the September kids' round;
-    KID-APR (4 months on 10 Apr, PPR from a camp) is in August's round only;
-    KID-JAN (doeling, its 4-month course done) owes only ET (2 months on
-    20 May, in the last month of its catch-up on 1 Sep). health-07 ages.
+    KID-APR (4 months on 10 Dec 2024, PPR from a camp) is in August's round
+    only; KID-JAN (doeling, its 4-month course done) owes only ET (2 months
+    on 20 Jan, in the last month of its catch-up on 1 Sep). health-07 ages.
+
+    hfu-08 re-baseline (register Q2: the 240-day catch-up): the tags keep
+    the months of the 120-day dates; KID-MAY, KID-APR and KID-JAN are born
+    15 Sep 2024, 10 Aug 2024 and 20 Nov 2024 (15 Jan 2025, 10 Dec 2024 and
+    20 Mar 2025 before), and KID-APR's camp dose is of 20 Dec 2024.
     """
     headers, farm_id = await new_farm(client)
     ids = {
         "ADULT": json_int((await make_animal(client, headers, "ADULT"))["id"]),
         "KID-MAY": json_int(
-            (await make_kid(client, headers, "KID-MAY", sex="M", born=date(2025, 1, 15)))["id"]
+            (await make_kid(client, headers, "KID-MAY", sex="M", born=date(2024, 9, 15)))["id"]
         ),
         "KID-AUG": json_int(
             (await make_kid(client, headers, "KID-AUG", sex="M", born=date(2025, 4, 20)))["id"]
         ),
         "KID-APR": json_int(
-            (await make_kid(client, headers, "KID-APR", sex="M", born=date(2024, 12, 10)))["id"]
+            (await make_kid(client, headers, "KID-APR", sex="M", born=date(2024, 8, 10)))["id"]
         ),
         "KID-JAN": json_int(
-            (await make_kid(client, headers, "KID-JAN", sex="F", born=date(2025, 3, 20)))["id"]
+            (await make_kid(client, headers, "KID-JAN", sex="F", born=date(2024, 11, 20)))["id"]
         ),
     }
-    await seed_dose(farm_id, ids["KID-APR"], "PPR", date(2025, 4, 20))
+    await seed_dose(farm_id, ids["KID-APR"], "PPR", date(2024, 12, 20))
     for name in ("FMD", "PPR", "Goat Pox"):
         await seed_dose(farm_id, ids["KID-JAN"], name, date(2025, 7, 15))
     await seed_dose(farm_id, ids["KID-JAN"], "FMD", date(2025, 7, 30))

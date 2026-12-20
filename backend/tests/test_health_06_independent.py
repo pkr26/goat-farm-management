@@ -39,6 +39,7 @@ from sqlalchemy import select
 from app.db import get_sessionmaker
 from app.models import (
     Animal,
+    BreedingRecord,
     HealthEvent,
     HealthRound,
     HealthRoundCoverage,
@@ -76,6 +77,7 @@ from .test_health_extended import (
     row_by_name,
 )
 from .test_health_safety import _seed_herd_round_task, preview
+from .test_kidding_husbandry import post_kidding
 from .test_young_stock_course import (
     BOOSTER,
     FOUR_MONTH,
@@ -859,10 +861,12 @@ async def test_the_pre_kidding_booster_duty_fails_closed_too(client: httpx.Async
     )
     assert events[0]["notes"] == f"Target as entered: {TELUGU_ET_TT}"
     assert (await _task(booster)).status == "DONE"
-    # Pre-kidding crediting is unchanged (vet Q4): no annual ET or TT row moves.
+    # hfu-08 re-baseline (register Q4: the pre-kidding dose counts as ET and
+    # TT everywhere): the annual ET and TT rows show it. Before, neither
+    # moved.
     schedule = await get_schedule(client, owner, json_int(doe["id"]))
-    assert row_by_name(schedule, ET)["last_done"] is None
-    assert row_by_name(schedule, TT)["last_done"] is None
+    assert row_by_name(schedule, ET)["last_done"] == events[0]["date"]
+    assert row_by_name(schedule, TT)["last_done"] == events[0]["date"]
 
 
 async def test_a_pre_kidding_dose_confirmed_by_its_ticks_is_still_an_et_dose(
@@ -1217,9 +1221,11 @@ async def test_r2_every_way_a_pre_kidding_dose_is_recorded_leaves_her_schedule_a
     first pre-kidding duty or its booster (target left empty, typed in
     Telugu, the form's prefill; with the ticks, or from an older bundle
     without them), the dose closes the duty, is in her animal page's health
-    list and in the health log, and changes no row of her schedule (Q4:
-    it counts for her pre-kidding course only, which has no schedule row).
-    The field guide says exactly that, for the first dose and the booster."""
+    list and in the health log, and shows on her ET and Tetanus rows,
+    changing no other row of her schedule (hfu-08 re-baseline, register Q4:
+    the pre-kidding dose counts as ET and TT everywhere; before, it counted
+    for her pre-kidding course only and changed no row). The field guide
+    says exactly that, for the first dose and the booster."""
     owner = await owner_with_farm(client)
     # Served 125 days ago: kidding is due in 25 days, so her first dose
     # (kidding - 40) is 15 days overdue and her booster (kidding - 25) is due today.
@@ -1245,8 +1251,15 @@ async def test_r2_every_way_a_pre_kidding_dose_is_recorded_leaves_her_schedule_a
     assert dose["notes"] == (f"Target as entered: {target}" if unreadable and target else None)
     assert (await _task(duty)).status == "DONE"
     after = await get_schedule(client, owner, doe)
-    assert after["rows"] == before["rows"]
-    assert PRE_KIDDING not in {row["template_name"] for row in after["rows"]}
+    rows_before = {row["template_name"]: row for row in before["rows"]}
+    rows_after = {row["template_name"]: row for row in after["rows"]}
+    assert set(rows_after) == set(rows_before)
+    for name, row in rows_after.items():
+        if name in (ET, TT):
+            assert row["last_done"] == dose["date"], name
+        else:
+            assert row == rows_before[name], name
+    assert PRE_KIDDING not in rows_after
     profile = await client.get(f"/api/animals/{doe}", headers=owner)
     assert profile.status_code == 200, profile.text
     assert dose["id"] in {event["id"] for event in profile.json()["health_events"]}
@@ -1259,11 +1272,8 @@ async def test_r2_every_way_a_pre_kidding_dose_is_recorded_leaves_her_schedule_a
     )
     assert "A pre-kidding dose (the first dose or the booster) closes its duty" in combined
     assert "is in the doe's health list and the health log" in combined
-    assert "her schedule does not show it" in combined
-    # No sentence puts a pre-kidding dose on her yearly rows.
-    for sentence in re.split(r"(?<=[.!?])\s+", combined):
-        if "schedule shows" in sentence:
-            assert "day-20" in sentence and "pre-kidding" not in sentence, sentence
+    assert "her schedule shows it as ET and Tetanus given" in combined
+    assert "her schedule does not show it" not in combined
 
 
 @pytest.mark.parametrize("days_before", [ET_REPEAT_WINDOW_DAYS, ET_REPEAT_WINDOW_DAYS + 1])
@@ -1409,10 +1419,16 @@ async def test_r2_the_monthly_et_booster_round_lists_a_doe_whose_lone_et_dose_st
     sweep: a pregnant doe's ET-only dose given in place of her pre-kidding
     ET + TT, recorded as the guide says (unlinked, Enterotoxaemia (ET)
     chosen, target typed in Telugu), puts a booster on her ET row 28 days
-    later (health-07), before kidding, and the young-stock ET booster round whose
+    later (health-07), before kidding, and a young-stock ET booster round whose
     window holds that date lists her, while her pre-kidding duty stays on
-    the board. Dates are fixed in the past (served 1 April 2026, kidding
-    due 29 August 2026)."""
+    the board until she kids. Dates are fixed in the past (served 1 April
+    2026, kidding due 29 August 2026).
+
+    hfu-08 re-baseline (register Q4: no vaccine from EKD-14 to kidding +
+    14): she kids on 29 August, so September's round, three days later,
+    leaves her out (in_vaccine_quiet_period) and October's lists her.
+    Before, September's round listed her (she had not kidded in this
+    test)."""
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     await age_farm_creation(farm_id, date(2025, 1, 1))
@@ -1451,16 +1467,36 @@ async def test_r2_the_monthly_et_booster_round_lists_a_doe_whose_lone_et_dose_st
     freeze_business_date(monkeypatch, date(2026, 8, 1))
     await run_ensure(farm_id)
     assert await et_booster_rounds_listing_her() == []
-    # September's round (window to 8 September, 120 days back) lists her.
+    for duty in (first, booster):
+        assert (await _task(duty)).status == "PENDING"
+    async with get_sessionmaker()() as db:
+        breeding_id = (
+            await db.execute(select(BreedingRecord.id).where(BreedingRecord.doe_id == doe))
+        ).scalar_one()
+    kidded = await post_kidding(client, owner, breeding_id, iso(kidding))
+    assert kidded.status_code == 201, kidded.text
+    # September's round (window to 8 September, 240 days back) holds her
+    # booster date, but she kidded three days before it: her quiet period.
     freeze_business_date(monkeypatch, date(2026, 9, 1))
+    await run_ensure(farm_id)
+    assert await et_booster_rounds_listing_her() == []
+    # October's round, 33 days after kidding, lists her. (Her kidding
+    # skipped the pre-kidding duties she never closed.)
+    freeze_business_date(monkeypatch, date(2026, 10, 1))
     await run_ensure(farm_id)
     assert len(await et_booster_rounds_listing_her()) == 1
     for duty in (first, booster):
-        assert (await _task(duty)).status == "PENDING"
+        assert (await _task(duty)).status == "SKIPPED"
 
     one = _guide_bullet("- **Only one of the two vaccines was given**")
     assert "that row then asks for an ET booster 28 days later, close to kidding" in one
-    assert "the monthly ET booster round can list her for it" in one
+    # hfu-08 re-baseline (register Q4): "can list her for it" became "lists
+    # her for it once her quiet period (14 days either side of kidding) has
+    # passed".
+    assert (
+        "the monthly ET booster round lists her for it once her quiet period (14 days either "
+        "side of kidding) has passed"
+    ) in one
     q4 = " ".join(CLINICAL_SIGNOFF.read_text(encoding="utf-8").split())
     assert "her ET row asks for a booster 28 days later, close to kidding" in q4
 

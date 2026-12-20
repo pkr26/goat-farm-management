@@ -48,9 +48,14 @@ from app.models import (
     Transaction,
 )
 from app.services.cadence import CADENCE_HERD_ROUND_KEYS
-from app.services.health_rounds import _RELEASE_IGNORES_ROUND_KEYS, round_counts
+from app.services.health_rounds import (
+    _RELEASE_IGNORES_ROUND_KEYS,
+    earliest_reaching_dose_day,
+    reach_threshold,
+    round_counts,
+)
 from app.services.tasks import complete_task
-from app.utils import today
+from app.utils import add_months, today
 
 from .conftest import BACKEND_DIR, owner_with_farm
 from .test_cadence import (
@@ -584,17 +589,20 @@ async def test_v02d_an_unlinked_twin_left_as_a_lone_dose_past_its_booster_is_ask
     client: httpx.AsyncClient,
 ) -> None:
     """V02 (d) keeps H0: one FMD dose entered three times on one day, twice
-    linked to FMD and once typed 'FMD + HS' (unlinked). The FMD round
-    pre-credits the newer linked copy. Voiding it re-covers the goat from the
-    unlinked copy, which the older linked copy primes for the round's own
-    rule exactly as two linked copies prime each other (V03; hfu-08 brings the
-    14-day rule to the herd credit). Her schedule counts the three copies as
-    one dose since health-07 (doses less than 14 days apart count once): her
-    booster is overdue, so the void asks it on a catch-up. Voiding the older
-    linked copy then leaves the unlinked copy a lone dose past its booster
-    date: the round's own rule no longer admits it, so the round asks her
-    again (as the catch-up does) and her schedule still shows the booster
-    overdue."""
+    linked to FMD and once typed 'FMD + HS' (unlinked). Her schedule counts
+    the three copies as one dose since health-07 (doses less than 14 days
+    apart count once): her booster is overdue.
+
+    hfu-08 re-baseline (register Q1 and Q2: hfu-08 brings the 14-day rule to
+    the herd credit, as this test foresaw): the round reads the copies as
+    one dose too, a lone FMD dose 40 days old whose booster date has
+    passed, so it asks her from the start, as her schedule does. Voiding
+    the newer linked copy, then the older one, leaves her asked by the open
+    round: no coverage changes and no catch-up is needed. Before, the round
+    pre-credited the newer linked copy (the older one priming it), the
+    first void re-covered her from the unlinked copy and asked the booster
+    on a catch-up, and the second left the unlinked copy a lone dose past
+    its booster date, which the round then asked."""
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     goat = await adult(client, owner, "PEN-3U")
@@ -602,7 +610,7 @@ async def test_v02d_an_unlinked_twin_left_as_a_lone_dose_past_its_booster_is_ask
     given = ago(40)
     older = await dose(client, owner, goat, "FMD", given)
     newer = await dose(client, owner, goat, "FMD", given)
-    unlinked = await vaccine(client, owner, goat, given, target="FMD + HS", product="Other vial")
+    await vaccine(client, owner, goat, given, target="FMD + HS", product="Other vial")
     task_id = await declared_round(
         farm_id,
         title=FMD_ROUND_TITLE,
@@ -610,21 +618,16 @@ async def test_v02d_an_unlinked_twin_left_as_a_lone_dose_past_its_booster_is_ask
         on=farm_today(),
         title_args=FMD_TITLE_ARGS | {"due_date": farm_today().isoformat()},
     )
-    assert await coverage(task_id) == {(goat, "FMD"): newer}
-    assert await remaining_units(task_id) == 1
-
-    body = await voided_ok(client, owner, newer, reason="Pen entered three times")
-    assert await coverage(task_id) == {(goat, "FMD"): unlinked}
-    assert await remaining_units(task_id) == 1
-    assert catch_up_sets(body) == [(["FMD"], [], [goat])]
-    assert body["unasked"] == []
-    assert (await schedule_row(client, owner, goat, "FMD"))["status"] == "OVERDUE"
-
-    body = await voided_ok(client, owner, older, reason="Pen entered three times")
     assert await coverage(task_id) == {}
     assert await remaining_units(task_id) == 2
-    assert body["catch_ups"] == [] and body["unasked"] == []
     assert (await schedule_row(client, owner, goat, "FMD"))["status"] == "OVERDUE"
+
+    for copy in (newer, older):
+        body = await voided_ok(client, owner, copy, reason="Pen entered three times")
+        assert await coverage(task_id) == {}
+        assert await remaining_units(task_id) == 2
+        assert body["catch_ups"] == [] and body["unasked"] == []
+        assert (await schedule_row(client, owner, goat, "FMD"))["status"] == "OVERDUE"
 
 
 async def test_v02d_a_course_rounds_precredit_is_kept_by_its_unlinked_twin(
@@ -686,7 +689,13 @@ async def test_v03_a_pen_entered_twice_loses_the_open_rounds_primed_credit(
     """V03, round 1's exact test: two adults, each with two FMD doses dated
     today-40, an FMD round snapshotted today. Voiding the newer copy of one
     and the older copy of the other leaves both asked, and both schedules
-    show the booster owed."""
+    show the booster owed.
+
+    hfu-08 re-baseline (register Q1 and Q2: copies less than 14 days apart
+    are one dose for the herd credit too): each goat's copies are one lone
+    dose whose booster date has passed, so the round asks both from the
+    start and neither void changes it. Before, the round credited the newer
+    copy of each (two copies primed each other) until the voids."""
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     given = ago(40)
@@ -708,10 +717,8 @@ async def test_v03_a_pen_entered_twice_loses_the_open_rounds_primed_credit(
         on=farm_today(),
         title_args=FMD_TITLE_ARGS | {"due_date": farm_today().isoformat()},
     )
-    assert await coverage(task_id) == {
-        (goats[0], "FMD"): copies[0][1],
-        (goats[1], "FMD"): copies[1][1],
-    }
+    assert await coverage(task_id) == {}
+    assert await remaining_units(task_id) == 2
     body = await voided_ok(client, owner, copies[1][1], reason="Pen entered twice")
     assert body["catch_ups"] == [] and body["unasked"] == []
     body = await voided_ok(client, owner, copies[0][0], reason="Pen entered twice")
@@ -722,13 +729,21 @@ async def test_v03_a_pen_entered_twice_loses_the_open_rounds_primed_credit(
         assert (await schedule_row(client, owner, goat, "FMD"))["status"] == "OVERDUE"
 
 
-async def test_v03_a_pen_entered_three_times_keeps_its_credit_until_one_copy_is_left(
+async def test_v03_a_pen_entered_three_times_keeps_its_credit_while_one_copy_is_left(
     client: httpx.AsyncClient,
 ) -> None:
+    """hfu-08 re-baseline (register Q1 and Q2: copies less than 14 days apart
+    are one dose for the herd credit). Three copies of one FMD booster 20
+    days ago, after a first dose 60 days ago: the round credits the newest
+    copy, keeps that credit while any copy is left, and asks her once the
+    last is voided (her first dose alone is a lone dose past its booster).
+    Before, three copies of a lone dose 40 days old were credited, two
+    copies priming each other, until only one was left."""
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     goat = await adult(client, owner, "PEN-3X")
-    given = ago(40)
+    await dose(client, owner, goat, "FMD", ago(60))
+    given = ago(20)
     first, second, third = [await dose(client, owner, goat, "FMD", given) for _ in range(3)]
     task_id = await declared_round(
         farm_id,
@@ -741,7 +756,12 @@ async def test_v03_a_pen_entered_three_times_keeps_its_credit_until_one_copy_is_
     await voided_ok(client, owner, first)
     assert await coverage(task_id) == {(goat, "FMD"): third}
     await voided_ok(client, owner, second)
+    assert await coverage(task_id) == {(goat, "FMD"): third}
+    body = await voided_ok(client, owner, third)
     assert await coverage(task_id) == {}
+    assert await remaining_units(task_id) == 1
+    assert body["catch_ups"] == [] and body["unasked"] == []
+    assert (await schedule_row(client, owner, goat, "FMD"))["status"] == "OVERDUE"
 
 
 async def test_v04_a_closed_round_keeps_its_coverage_and_the_lone_dose_is_asked(
@@ -749,7 +769,13 @@ async def test_v04_a_closed_round_keeps_its_coverage_and_the_lone_dose_is_asked(
 ) -> None:
     """V04: a DONE FMD round credited the newer copy; voiding the older copy
     leaves the closed round's coverage (it cites a live record), and the goat
-    gets a schedule-rule FMD catch-up (lone dose, booster date passed)."""
+    gets a schedule-rule FMD catch-up (lone dose, booster date passed).
+
+    hfu-08 re-baseline (register Q1 and Q2: copies less than 14 days apart
+    are one dose for the herd credit): the round is snapshotted 30 days
+    ago, while the lone dose's booster date was still ahead, so it credits
+    the newer copy. Before, it was snapshotted 2 days ago, and the two
+    copies primed each other."""
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     goat = await adult(client, owner, "CLOSED-PEN")
@@ -759,9 +785,10 @@ async def test_v04_a_closed_round_keeps_its_coverage_and_the_lone_dose_is_asked(
         farm_id,
         title=FMD_ROUND_TITLE,
         title_key="fmd_vaccination_round",
-        on=ago(2),
-        title_args=FMD_TITLE_ARGS | {"due_date": ago(2).isoformat()},
+        on=ago(30),
+        title_args=FMD_TITLE_ARGS | {"due_date": ago(30).isoformat()},
     )
+    assert await coverage(task_id) == {(goat, "FMD"): newer}
     await close_round(task_id)
     body = await voided_ok(client, owner, older, reason="Pen entered twice")
     assert await coverage(task_id) == {(goat, "FMD"): newer}
@@ -1212,8 +1239,17 @@ async def test_v09_a_voided_pre_kidding_dose_is_reported_never_asked(
 ) -> None:
     """V09 (H8-H10): the booster voided with the first dose live, this
     pregnancy's dose voided with an earlier pregnancy's live, a lone dose:
-    each reports 'ET + TT pre-kidding' NOT_ASKED_AGAIN, never ET or TT, and
-    the preview offers no catch-up."""
+    each reports 'ET + TT pre-kidding' NOT_ASKED_AGAIN, never TT.
+
+    hfu-08 re-baseline (register Q4: the pre-kidding dose counts as ET and
+    TT everywhere): each was also an ET dose, so, as for any ET dose, the
+    preview and the void ask ET again on a catch-up when her ET row then
+    owes it: not for the booster voided with the first dose live (that
+    dose's booster date, 28 days on, is still ahead), but for this
+    pregnancy's dose voided with only the earlier pregnancy's live (a lone
+    ET dose 330 days old, its booster overdue) and for the lone dose (no ET
+    dose left). Tetanus is TRIGGERED since health-07, owed by no schedule.
+    Before hfu-08 no preview or void here offered a catch-up."""
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     first = await adult(client, owner, "PK-1")
@@ -1224,13 +1260,18 @@ async def test_v09_a_voided_pre_kidding_dose_is_reported_never_asked(
     this_one = await pre_kidding(client, owner, earlier, ago(5))
     lone = await adult(client, owner, "PK-3")
     only = await pre_kidding(client, owner, lone, ago(5))
-    for doe, event_id in ((first, booster), (earlier, this_one), (lone, only)):
+    cases: list[tuple[int, int, list[tuple[list[str], list[str], list[int]]]]] = [
+        (first, booster, []),
+        (earlier, this_one, [([ET], [], [earlier])]),
+        (lone, only, [([ET], [], [lone])]),
+    ]
+    for doe, event_id, asked in cases:
         previewed = json_object((await preview(client, owner, event_id)).json())
-        assert previewed["catch_ups"] == []
+        assert catch_up_sets(previewed) == asked, doe
         body = await voided_ok(client, owner, event_id)
-        assert body["catch_ups"] == []
+        assert catch_up_sets(body) == asked, doe
         assert unasked_lines(body) == [(doe, PRE_KIDDING, "NOT_ASKED_AGAIN")]
-    assert await catch_up_rounds(farm_id) == []
+    assert len(await catch_up_rounds(farm_id)) == 2
 
 
 async def test_v09_a_pre_kidding_dose_entered_twice_keeps_its_twin(
@@ -1569,28 +1610,45 @@ async def test_v17_a_right_dose_recorded_through_the_catch_up_with_its_true_date
 async def test_v17_the_herd_rule_credits_by_the_closed_rounds_day(
     client: httpx.AsyncClient,
 ) -> None:
+    """The herd rule credits a dose recorded through a closed round's
+    catch-up by that round's day. hfu-08 re-baseline (register Q1): by the
+    reach rule, a dose whose 36-month repeat date reaches the next 15
+    December round after that day less 28 days (earliest_reaching_dose_day:
+    that day credits, the day before does not). Before, by the
+    half-interval window: half PPR's 36-month repeat, 18 months, which
+    took a dose 220 days old and not one 650 days old. A dose the catch-up
+    takes must also leave her schedule owing nothing (her 36-month repeat
+    still ahead). The goats are 1500 days old, so no dose here is a
+    juvenile one."""
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     snapshot = ago(70)
-    goats = [await adult(client, owner, f"HERD-REC-{index}") for index in range(3)]
+    goats = [await adult(client, owner, f"HERD-REC-{index}", age_days=1500) for index in range(3)]
     wrongs = [await seed_dose(farm_id, goat, "PPR", ago(100)) for goat in goats]
     task_id = await declared_round(
         farm_id, title=PPR_TITLE, title_key="ppr_vaccination_round", on=snapshot
     )
     await close_round(task_id)
-    # The herd rule credits a dose inside the closed round's window on its
-    # day: half PPR's 36-month repeat since health-07, so 18 months.
-    for goat, wrong, offset, status in zip(
-        goats, wrongs, (-220, -650, 0), ("DONE", "PENDING", "DONE"), strict=True
+    threshold = reach_threshold("PPR", snapshot, 36)
+    assert threshold is not None
+    earliest = earliest_reaching_dose_day(threshold, 36)
+    # The oldest dose both rules take: the closed round's reach on its day,
+    # and her schedule today (its 36-month repeat still ahead).
+    oldest = max(earliest, add_months(farm_today(), -36) + timedelta(days=2))
+    assert oldest < snapshot
+    for goat, wrong, day, status in zip(
+        goats,
+        wrongs,
+        (oldest, earliest - timedelta(days=1), farm_today()),
+        ("DONE", "PENDING", "DONE"),
+        strict=True,
     ):
         body = await voided_ok(client, owner, wrong)
         assert catch_up_sets(body) == [(["PPR"], ["PPR"], [goat])]
         catch_up_id = json_int(body["catch_up_task_id"])
-        recorded = await dose_through_round(
-            client, owner, catch_up_id, "PPR", farm_today() + timedelta(days=offset)
-        )
+        recorded = await dose_through_round(client, owner, catch_up_id, "PPR", day)
         assert recorded.status_code == 201, recorded.text
-        assert (await task_row(catch_up_id)).status == status, offset
+        assert (await task_row(catch_up_id)).status == status, day
 
 
 async def test_v18_deworming_is_never_asked_again(client: httpx.AsyncClient) -> None:
@@ -2326,7 +2384,7 @@ async def test_r02_a_kid_left_with_one_fmd_dose_joins_the_next_booster_round(
 
 async def test_r02_lacks_valid_dose_ignores_a_voided_dose(client: httpx.AsyncClient) -> None:
     from app.models import Animal
-    from app.services.young_stock import lacks_valid_dose, load_course
+    from app.services.young_stock import lacks_valid_dose, load_course, with_early_courses
 
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
@@ -2337,7 +2395,8 @@ async def test_r02_lacks_valid_dose_ignores_a_voided_dose(client: httpx.AsyncCli
 
     async def lacks() -> bool:
         async with get_sessionmaker()() as db:
-            programme = next(p for p in await load_course(db) if p.name == "FMD")
+            course = await with_early_courses(db, farm_id, await load_course(db))
+            programme = next(p for p in course if p.name == "FMD")
             return bool(
                 (
                     await db.execute(
@@ -2700,11 +2759,15 @@ async def test_r10_the_gap_report_no_longer_lists_a_voided_lone_dose(
 
     script = _load()
     headers, farm_id = await _farm(client)
+    # hfu-08 re-baseline (register Q2: the 240-day catch-up): born
+    # 2025-09-01 and dosed 2025-12-10, so the booster date (2026-01-07) is
+    # before November's window (from 2026-03-06); before, born 2026-01-01
+    # and dosed 2026-04-10.
     kid = json_int(
-        (await make_kid(client, headers, "GAP-OLD", sex="M", born=date(2026, 1, 1)))["id"]
+        (await make_kid(client, headers, "GAP-OLD", sex="M", born=date(2025, 9, 1)))["id"]
     )
     # A lone ET dose (Goat Pox has no booster since health-07).
-    lone = await seed_dose(farm_id, kid, ET, date(2026, 4, 10))
+    lone = await seed_dose(farm_id, kid, ET, date(2025, 12, 10))
     gaps, _printed = await _report(script, farm_id, as_of=FARM_DAY)
     assert kid in {item.animal_id for item in gaps.past_boosters}
     await voided_ok(client, headers, lone, ask_again=False)

@@ -163,11 +163,12 @@ class ProgrammeTier(str, enum.Enum):
 
 
 # health-07 (register Q1): how a whole-herd round credits a programme's
-# earlier dose. 'reach' (hfu-08 builds the rule): a dose whose due date
-# reaches the next whole-herd round less 28 days. 'fraction': the dose falls
-# in the repeat interval times PRECREDIT_REPEAT_FRACTION (every programme's
-# rule until hfu-08). 'none': no credit (deworming, worked as a check). NULL:
-# a programme no herd round asks for.
+# earlier dose. 'reach' (built by hfu-08, services/health_rounds): a dose
+# whose repeat date reaches the next whole-herd round less 28 days. 'fraction':
+# the dose falls in the repeat interval times PRECREDIT_REPEAT_FRACTION (every
+# programme's rule before hfu-08; no seeded programme has it). 'none': no
+# credit (deworming, worked as a check). NULL: a programme no herd round asks
+# for.
 class PrecreditRule(str, enum.Enum):
     REACH = "reach"
     FRACTION = "fraction"

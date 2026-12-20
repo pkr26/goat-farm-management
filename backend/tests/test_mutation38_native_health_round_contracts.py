@@ -1,5 +1,6 @@
 """Actual stored round cohorts keep native admission and treatment evidence exact."""
 
+import sys
 from datetime import date, timedelta
 
 import httpx
@@ -9,9 +10,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_sessionmaker
 from app.models import HealthRound, HealthRoundCoverage, HealthRoundTarget, Task
+from app.services.health import SEEDED_PROGRAMMES
 from app.services.health_rounds import (
+    dated_repeat_floor,
+    earliest_reaching_dose_day,
     ensure_round_snapshot,
     is_herd_round,
+    reach_threshold,
     recorded_components,
     require_round_targets,
     round_counts,
@@ -19,11 +24,28 @@ from app.services.health_rounds import (
 )
 from app.utils import add_months, today, utcnow
 
+from . import test_health_safety
+from .business_day import pin_business_day
 from .conftest import owner_with_farm
 from .test_cadence import purchase_batch, work_quarantine_protocol
 from .test_health_extended import make_animal
 from .test_health_safety import _seed_herd_round_task
 from .type_helpers import Headers, json_int
+
+# hfu-08 verification round 1: the reach rule reads the calendar (a round on
+# day S looks to the programme's next whole-herd round after S), so a test
+# whose doses are derived from today() pins the business day to a day of the
+# FMD and ET cycles where its premise holds (pin_business_day).
+MID_CYCLE = date(2026, 6, 15)
+SEEDED = {programme.name: programme for programme in SEEDED_PROGRAMMES}
+
+
+def pin_mid_cycle(monkeypatch: pytest.MonkeyPatch) -> date:
+    """Pin the farm's business day to MID_CYCLE, for the app and for this
+    module's and the round seeder's today()."""
+    return pin_business_day(
+        monkeypatch, MID_CYCLE, modules=(sys.modules[__name__], test_health_safety)
+    )
 
 
 async def _snapshot_pending_programme(
@@ -317,24 +339,27 @@ async def _coverage_rows(task_id: int) -> list[tuple[int, str, int]]:
         ]
 
 
-async def test_native_snapshot_credits_only_a_matching_dose_inside_half_the_repeat_interval(
+async def test_native_snapshot_credits_only_a_matching_dose_that_reaches_the_next_round(
     client: httpx.AsyncClient,
 ) -> None:
-    """FMD repeats every 6 months, so a dose dated after (snapshot day - 3
-    months) is credited; one on that boundary, or a dose of another
-    programme, is not. Every FMD animal here completed its primary course a
-    year earlier, so only the window decides."""
+    """FMD repeats every 6 months, so a dose whose repeat date reaches the
+    next whole-herd FMD round (1 March or 1 September) less 28 days is
+    credited (earliest_reaching_dose_day); one the day before, or a dose of
+    another programme, is not. Every FMD animal here completed its primary
+    course a year earlier, so only the window decides. (hfu-08 re-baseline,
+    register Q1, the reach rule: before, a dose dated after the snapshot day
+    less half the repeat interval, 3 months, was credited.)"""
     headers = await owner_with_farm(client)
     stale = await make_animal(client, headers, tag="CREDIT-STALE")
     recent = await make_animal(client, headers, tag="CREDIT-RECENT")
     other = await make_animal(client, headers, tag="CREDIT-OTHER-PROGRAMME")
-    boundary = add_months(today(), -3)
+    threshold = reach_threshold("FMD", today(), 6)
+    assert threshold is not None
+    boundary = earliest_reaching_dose_day(threshold, 6)
     for primed in (stale, recent):
         await _record_dose(client, headers, primed["id"], "FMD", add_months(today(), -12))
-    await _record_dose(client, headers, stale["id"], "FMD", boundary)
-    credited = await _record_dose(
-        client, headers, recent["id"], "FMD", boundary + timedelta(days=1)
-    )
+    await _record_dose(client, headers, stale["id"], "FMD", boundary - timedelta(days=1))
+    credited = await _record_dose(client, headers, recent["id"], "FMD", boundary)
     await _record_dose(client, headers, other["id"], "PPR", today() - timedelta(days=2))
     async with get_sessionmaker()() as db:
         task, round_ = await _snapshot_pending_programme(
@@ -384,7 +409,7 @@ BOOSTER_ROUNDS = pytest.mark.parametrize(
 
 @BOOSTER_ROUNDS
 async def test_native_booster_programme_credits_a_lone_dose_only_until_its_booster_date(
-    client: httpx.AsyncClient, template: str, title: str
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, template: str, title: str
 ) -> None:
     """A booster programme's lone first dose follows the per-animal
     schedule's booster date (dose + 4 weeks = 28 days as seeded). While
@@ -394,7 +419,9 @@ async def test_native_booster_programme_credits_a_lone_dose_only_until_its_boost
     the lone dose is not credited: the round's dose is the booster. A recent
     dose after an earlier one (the primary course) is credited; the earlier
     dose may be older than the window, and the latest dose in the window is
-    the one credited."""
+    the one credited. (Pinned to MID_CYCLE, where each credited dose's
+    repeat reaches the next FMD or ET round less 28 days.)"""
+    pin_mid_cycle(monkeypatch)
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     lone = await make_animal(client, headers, tag="BOOSTER-LONE")
@@ -625,16 +652,29 @@ async def test_native_explicit_addition_is_credited_like_a_snapshot_member(
 
 @BOOSTER_ROUNDS
 async def test_native_booster_programme_follows_a_vet_set_next_due_on_the_latest_dose(
-    client: httpx.AsyncClient, template: str, title: str
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, template: str, title: str
 ) -> None:
     """A vet-set next-due date on the animal's latest dose is authoritative,
     exactly as on the per-animal schedule. On a lone dose it replaces the
     computed booster date (dose + 28 days as seeded) in both directions: a
     later vet date keeps the dose credited past the computed date (no dose
-    before the vet's date), a sooner one ends the credit early. On a
-    completed course it ends the credit on the vet's date, inside the
-    window. From that date on the round asks for the dose, and an earlier
-    dose without a vet date never stands in for the vet-ordered one."""
+    before the vet's date), a sooner one ends the credit early.
+
+    On a completed course it is a dated repeat (hfu-08 verification round
+    1, register Q1): no duty asks for it on its date yet, so the round
+    credits it only once the date reaches the programme's next whole-herd
+    round less 28 days (dated_repeat_floor): COURSE-AHEAD's date is that
+    day, COURSE-BETWEEN's a day short of it, which the round asks now
+    though the schedule still shows it DONE (given early, never late). A
+    dose from the 28 days before the round whose own repeat reaches
+    (COURSE-RECENT, 20 days old) keeps its credit while its date is more than
+    28 days ahead. A date already due is asked, and an earlier dose without
+    a vet date never stands in for the vet-ordered one. Pinned to
+    MID_CYCLE."""
+    day = pin_mid_cycle(monkeypatch)
+    threshold = reach_threshold(template, day, SEEDED[template].repeat_months)
+    assert threshold is not None
+    floor = dated_repeat_floor(day, threshold)
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     lone_later = await make_animal(client, headers, tag="VET-LONE-LATER")
@@ -642,8 +682,9 @@ async def test_native_booster_programme_follows_a_vet_set_next_due_on_the_latest
     lone_today = await make_animal(client, headers, tag="VET-LONE-TODAY")
     course_due = await make_animal(client, headers, tag="VET-COURSE-DUE")
     course_ahead = await make_animal(client, headers, tag="VET-COURSE-AHEAD")
+    course_between = await make_animal(client, headers, tag="VET-COURSE-BETWEEN")
+    course_recent = await make_animal(client, headers, tag="VET-COURSE-RECENT")
     masked = await make_animal(client, headers, tag="VET-MASKS-EARLIER")
-    day = today()
     # Computed booster date 12 days ago; the vet's date is 10 days ahead.
     credited_lone = await _record_dose(
         client,
@@ -674,7 +715,7 @@ async def test_native_booster_programme_follows_a_vet_set_next_due_on_the_latest
         vet_next_due=day,
         vet_confirmed=True,
     )
-    for primed in (course_due, course_ahead, masked):
+    for primed in (course_due, course_ahead, course_between, course_recent, masked):
         await _record_dose(client, headers, primed["id"], template, add_months(day, -14))
     await _record_dose(
         client,
@@ -690,7 +731,23 @@ async def test_native_booster_programme_follows_a_vet_set_next_due_on_the_latest
         course_ahead["id"],
         template,
         day - timedelta(days=40),
-        vet_next_due=day + timedelta(days=30),
+        vet_next_due=floor,
+    )
+    await _record_dose(
+        client,
+        headers,
+        course_between["id"],
+        template,
+        day - timedelta(days=40),
+        vet_next_due=floor - timedelta(days=1),
+    )
+    credited_recent = await _record_dose(
+        client,
+        headers,
+        course_recent["id"],
+        template,
+        day - timedelta(days=20),
+        vet_next_due=day + timedelta(days=40),
     )
     # A completed-course dose inside the window, then the vet-ordered repeat
     # (24 days after it: over the 21-day threshold, no confirmation needed).
@@ -711,16 +768,24 @@ async def test_native_booster_programme_follows_a_vet_set_next_due_on_the_latest
         [
             (lone_later["id"], template, credited_lone),
             (course_ahead["id"], template, credited_course),
+            (course_recent["id"], template, credited_recent),
         ]
     )
-    # Credited exactly while the schedule's (vet-set) next-due date is ahead.
     assert await _schedule_status(client, headers, lone_later["id"], template) == (
         "DONE",
         (day + timedelta(days=10)).isoformat(),
     )
     assert await _schedule_status(client, headers, course_ahead["id"], template) == (
         "DONE",
-        (day + timedelta(days=30)).isoformat(),
+        floor.isoformat(),
+    )
+    assert await _schedule_status(client, headers, course_between["id"], template) == (
+        "DONE",
+        (floor - timedelta(days=1)).isoformat(),
+    )
+    assert await _schedule_status(client, headers, course_recent["id"], template) == (
+        "DONE",
+        (day + timedelta(days=40)).isoformat(),
     )
     assert await _schedule_status(client, headers, lone_sooner["id"], template) == (
         "OVERDUE",
@@ -767,7 +832,13 @@ async def test_native_programme_without_a_booster_follows_a_vet_set_next_due(
     due, then OVERDUE or, for a programme not given by age, UPCOMING), the
     round asks for the dose. An older dose in the window never stands in for
     a later dose whose vet-ordered repeat is due: a heavy-burden drench
-    repeated on the vet's date is not skipped."""
+    repeated on the vet's date is not skipped. (hfu-08 re-baseline, register
+    Q1: AHEAD's dose is 20 days old, from the 28 days before the round, and
+    its own repeat reaches the next round, so its vet-ordered repeat covers
+    the round while it is more than PRECREDIT_REACH_TOLERANCE_DAYS, 28,
+    ahead: 40 days here, 10 before, which the round now asks. An older
+    dose's date must also reach the next round less 28 days, verification
+    round 1.)"""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     ahead = await make_animal(client, headers, tag="VET-REPEAT-AHEAD")
@@ -782,7 +853,7 @@ async def test_native_programme_without_a_booster_follows_a_vet_set_next_due(
         template,
         day - timedelta(days=20),
         event_type=category,
-        vet_next_due=day + timedelta(days=10),
+        vet_next_due=day + timedelta(days=40),
     )
     await _record_dose(
         client,
@@ -833,20 +904,29 @@ async def test_native_programme_without_a_booster_follows_a_vet_set_next_due(
 
 
 async def test_native_explicit_addition_follows_a_vet_set_next_due(
-    client: httpx.AsyncClient,
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A member added by hand is credited by the same rule as a snapshot
-    member: an ET course whose vet-ordered 6-month repeat has passed is
-    asked for ET (and HS); one whose vet date is still ahead is asked only
-    for HS."""
+    member: an ET course whose vet-ordered repeat has passed is asked for ET
+    (and HS); one whose vet date reaches the next May round less 28 days
+    (dated_repeat_floor) is asked only for HS; one a day short of it is
+    asked for both, since no duty asks on that date yet; a dose 20 days old
+    whose own repeat reaches keeps its credit while its date is more than
+    28 days ahead. (hfu-08 re-baseline, register Q1, verification round 1;
+    pinned to MID_CYCLE.)"""
+    day = pin_mid_cycle(monkeypatch)
+    et = "Enterotoxaemia (ET)"
+    threshold = reach_threshold(et, day, SEEDED[et].repeat_months)
+    assert threshold is not None
+    floor = dated_repeat_floor(day, threshold)
     headers = await owner_with_farm(client)
     await make_animal(client, headers, tag="ADD-VET-HERD")
     task_id = await _seed_herd_round_task(headers, "ET + HS pre-monsoon round (2026) — all animals")
     due = await make_animal(client, headers, tag="ADD-VET-DUE", sex="M")
     ahead = await make_animal(client, headers, tag="ADD-VET-AHEAD", sex="M")
-    day = today()
-    et = "Enterotoxaemia (ET)"
-    for male in (due, ahead):
+    between = await make_animal(client, headers, tag="ADD-VET-BETWEEN", sex="M")
+    recent = await make_animal(client, headers, tag="ADD-VET-RECENT", sex="M")
+    for male in (due, ahead, between, recent):
         await _record_dose(client, headers, male["id"], et, add_months(day, -7))
     await _record_dose(
         client,
@@ -862,17 +942,41 @@ async def test_native_explicit_addition_follows_a_vet_set_next_due(
         ahead["id"],
         et,
         day - timedelta(days=40),
-        vet_next_due=day + timedelta(days=20),
+        vet_next_due=floor,
+    )
+    await _record_dose(
+        client,
+        headers,
+        between["id"],
+        et,
+        day - timedelta(days=40),
+        vet_next_due=floor - timedelta(days=1),
+    )
+    credited_recent = await _record_dose(
+        client,
+        headers,
+        recent["id"],
+        et,
+        day - timedelta(days=20),
+        vet_next_due=day + timedelta(days=40),
     )
     added = await client.post(
         f"/api/health/rounds/{task_id}/targets",
         headers=headers,
-        json={"animal_ids": [due["id"], ahead["id"]], "reason": "Bought-in finishing males"},
+        json={
+            "animal_ids": [due["id"], ahead["id"], between["id"], recent["id"]],
+            "reason": "Bought-in finishing males",
+        },
     )
     assert added.status_code == 200, added.text
     body = added.json()
-    assert (body["total_targets"], body["covered_targets"], body["remaining_units"]) == (3, 0, 5)
+    # The herd member and DUE and BETWEEN owe ET and HS, AHEAD and RECENT HS.
+    assert (body["total_targets"], body["covered_targets"], body["remaining_units"]) == (5, 0, 8)
     rows = {target["animal_id"]: target for target in body["targets"]}
     assert rows[due["id"]]["earlier_dose_components"] == []
+    assert rows[between["id"]]["earlier_dose_components"] == []
     assert rows[ahead["id"]]["earlier_dose_components"] == [et]
-    assert await _coverage_rows(task_id) == [(ahead["id"], et, credited)]
+    assert rows[recent["id"]]["earlier_dose_components"] == [et]
+    assert await _coverage_rows(task_id) == sorted(
+        [(ahead["id"], et, credited), (recent["id"], et, credited_recent)]
+    )

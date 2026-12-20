@@ -1051,11 +1051,11 @@ async def test_q4_interim_day_100_dose_skip_and_late_move_work_through_the_api(
     )
     assert recorded.status_code == 201, recorded.text
     assert recorded.json()[0]["schedule_template_name"] == PRE_KIDDING_ET_TEMPLATE
-    # The field guide: a pre-kidding dose counts for her pre-kidding course
-    # only, so her yearly ET row does not move (and may say "Overdue").
+    # hfu-08 (register Q4): a pre-kidding dose counts as ET and TT
+    # everywhere, so her yearly ET row shows it.
     schedule = (await client.get(f"/api/health/schedule/{doe['id']}", headers=headers)).json()
     et_row = next(row for row in schedule["rows"] if row["template_name"] == "Enterotoxaemia (ET)")
-    assert et_row["last_done"] is None, et_row
+    assert et_row["last_done"] == dose_day.isoformat(), et_row
 
     skipped = await client.post(
         f"/api/tasks/{pre_kidding.id}/skip",
@@ -1311,9 +1311,11 @@ RESTATED_DECISIONS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
         ("Q13",),
     ),
     ("domain.md", "both were decided on 18 December 2026 (Ca:P", "changes them.", ("Q11", "Q12")),
+    # hfu-08 built Q4's counting: the field guide's "it will count as ET and
+    # TT everywhere once that is built" now says what the code does.
     (
         "field-workflows.md",
-        "(decided on 18 December 2026: it will count as ET and TT everywhere",
+        "her schedule shows it as ET and Tetanus given: it is her yearly ET and Tetanus dose",
         "Q4)",
         ("Q4",),
     ),

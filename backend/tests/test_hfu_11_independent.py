@@ -35,6 +35,7 @@ import pytest
 
 from app.seed import VACCINE_TEMPLATES
 from app.services.health import _booster_interval
+from app.services.vaccine_course import BOOSTER_COUNT_MIN_DAYS
 from app.services.young_stock import (
     COHORT_CATCH_UP_DAYS,
     COHORT_LEAD_DAYS,
@@ -538,8 +539,15 @@ async def test_et_and_vet_dated_boosters_get_the_same_lead_and_wait(
     or January): lone ET doses of 10 Nov are boosted on 1 Dec, 21 days
     later; those of 11 Nov on 1 Jan, 23 days after their booster date. Goat
     Pox has no booster since health-07: no booster round asks a lone Goat
-    Pox dose. A lone FMD dose of 24 Nov with the vet's date of 8 Dec is in
-    December's round; one with the vet's date of 9 Dec waits for January's."""
+    Pox dose. A lone FMD dose of 17 Nov with the vet's date of 8 Dec is in
+    December's round; one with the vet's date of 9 Dec waits for January's.
+
+    hfu-08 re-baseline (register Q2 and Q6: a dated booster is asked from
+    day 14, BOOSTER_COUNT_MIN_DAYS): before, the vet-dated doses were of
+    24 Nov, and the one dated 8 Dec was in December's round 7 days after
+    the dose, when a second dose would not count as its booster. Now a
+    dose of 24 Nov with the vet's date of 8 Dec waits for January's round
+    too."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     await age_farm_creation(farm_id, DEC)
@@ -557,8 +565,10 @@ async def test_et_and_vet_dated_boosters_get_the_same_lead_and_wait(
             lone[(programme, day)] = animal
     vet_8th = await kid("VET-08")
     vet_9th = await kid("VET-09")
-    await seed_dose(farm_id, vet_8th, "FMD", date(2025, 11, 24), next_due=date(2025, 12, 8))
-    await seed_dose(farm_id, vet_9th, "FMD", date(2025, 11, 24), next_due=date(2025, 12, 9))
+    vet_recent = await kid("VET-24")
+    await seed_dose(farm_id, vet_8th, "FMD", date(2025, 11, 17), next_due=date(2025, 12, 8))
+    await seed_dose(farm_id, vet_9th, "FMD", date(2025, 11, 17), next_due=date(2025, 12, 9))
+    await seed_dose(farm_id, vet_recent, "FMD", date(2025, 11, 24), next_due=date(2025, 12, 8))
     await age_animal_introduction(farm_id, DEC)
 
     freeze_business_date(monkeypatch, DEC)
@@ -570,6 +580,7 @@ async def test_et_and_vet_dated_boosters_get_the_same_lead_and_wait(
     assert await rounds_for(farm_id, BOOSTER, ["Goat Pox"], DEC) == []
     fmd_december = await one_round(farm_id, BOOSTER, ["FMD"], DEC)
     assert await round_target_ids(fmd_december) == [vet_8th]
+    assert (DEC - date(2025, 11, 17)).days == BOOSTER_COUNT_MIN_DAYS
 
     freeze_business_date(monkeypatch, jan)
     await run_ensure(farm_id)
@@ -579,7 +590,7 @@ async def test_et_and_vet_dated_boosters_get_the_same_lead_and_wait(
     assert (jan - booster_date).days == 23
     assert await rounds_for(farm_id, BOOSTER, ["Goat Pox"], jan) == []
     fmd_january = await one_round(farm_id, BOOSTER, ["FMD"], jan)
-    assert await round_target_ids(fmd_january) == [vet_9th]
+    assert await round_target_ids(fmd_january) == sorted([vet_9th, vet_recent])
 
 
 async def test_an_animal_added_to_an_open_booster_round_mid_month_gets_the_same_lead(

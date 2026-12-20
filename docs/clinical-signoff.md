@@ -110,9 +110,14 @@ decided values are on the decisions' **Answer** lines and in the register.
 <!-- checked:constants -->
 | Constant | Value | File | Used in |
 | --- | --- | --- | --- |
+| `PRECREDIT_REACH_TOLERANCE_DAYS` | `28` | `backend/app/services/health_rounds.py` | Q1 |
+| `JUVENILE_DOSE_MAX_AGE_MONTHS` | `6` | `backend/app/services/health_rounds.py` | Q1, Q17 |
+| `JUVENILE_CREDIT_MAX_AGE_MONTHS` | `7` | `backend/app/services/health_rounds.py` | Q1, Q17 |
 | `PRECREDIT_REPEAT_FRACTION` | `0.5` | `backend/app/services/health_rounds.py` | Q1 |
 | `COHORT_LEAD_DAYS` | `7` | `backend/app/services/young_stock.py` | Q6 |
-| `COHORT_CATCH_UP_DAYS` | `120` | `backend/app/services/young_stock.py` | Q2, Q6 |
+| `COHORT_CATCH_UP_DAYS` | `240` | `backend/app/services/young_stock.py` | Q2, Q6 |
+| `NEAR_TERM_VACCINE_QUIET_DAYS` | `14` | `backend/app/services/young_stock.py` | Q2, Q4 |
+| `POSTPARTUM_VACCINE_DELAY_DAYS` | `14` | `backend/app/services/young_stock.py` | Q2, Q4 |
 | `VALID_DOSE_EARLY_DAYS` | `14` | `backend/app/services/vaccine_course.py` | Q2, Q6, H07-VALUES |
 | `VALID_DOSE_EARLY_DAYS_LIVE` | `7` | `backend/app/services/vaccine_course.py` | Q6, H07-VALUES |
 | `BOOSTER_COUNT_MIN_DAYS` | `14` | `backend/app/services/vaccine_course.py` | Q2, H07-VALUES |
@@ -142,26 +147,35 @@ decided values are on the decisions' **Answer** lines and in the register.
 CORE programme is due by age and interval: the schedule page never shows a CONDITIONAL,
 TRIGGERED or ADVISORY one OVERDUE (H07-TIERS), and only CORE programmes form the kids'
 course. The booster is given that many days after the first dose (`_booster_interval` in
-`backend/app/services/health.py` rounds the weeks half up: 4 weeks are 28 days). The credit
-window is the repeat interval times `PRECREDIT_REPEAT_FRACTION` (Q1), until hfu-08 builds
-the reach rule; a programme with no repeat (Deworming) is credited by no round.
+`backend/app/services/health.py` rounds the weeks half up: 4 weeks are 28 days).
+
+"Herd-round credit" is the template's `precredit_rule`, how a whole-herd round credits an
+earlier dose (`precredit_recent_coverage` in `backend/app/services/health_rounds.py`;
+built by hfu-08, Q1). `reach`: a round on day S credits the animal's latest dose only
+while its repeat date (the dose plus the repeat interval) reaches the programme's next
+whole-herd round after S less `PRECREDIT_REACH_TOLERANCE_DAYS` (28 days). The next round
+is read from the last column ("Whole-herd series", `WHOLE_HERD_SERIES` in
+`backend/app/services/herd_series.py`): a programme with no series on the farm (HS, CCPP
+and Anthrax until a farm enables them) looks one repeat interval ahead, so a round
+credits only its doses from the 28 days before it. `none`: no credit (Deworming, worked
+as a check). "no rule": no herd round asks for the programme.
 
 <!-- checked:templates -->
-| Programme | Tier | First-dose age (months) | Booster (weeks) | Booster (days) | Repeat (months) | Credit window (months) |
-| --- | --- | --- | --- | --- | --- | --- |
-| FMD | CORE | 4 | 4 | 28 | 6 | 3 |
-| PPR | CORE | 4 | none | none | 36 | 18 |
-| Goat Pox | CORE | 4 | none | none | 36 | 18 |
-| Enterotoxaemia (ET) | CORE | 2 | 4 | 28 | 12 | 6 |
-| ET + TT pre-kidding | CORE | none | none | none | none | none |
-| Haemorrhagic Septicaemia (HS) | CONDITIONAL | 4 | 4 | 28 | 12 | 6 |
-| CCPP | CONDITIONAL | 3 | none | none | 12 | 6 |
-| Anthrax | CONDITIONAL | 6 | none | none | 12 | 6 |
-| Tetanus (TT) | TRIGGERED | 3 | none | none | 12 | 6 |
-| Deworming | TRIGGERED | 2 | none | none | none | none |
-| Anti-coccidial drench | TRIGGERED | 1 | none | none | none | none |
-| Black Quarter | ADVISORY | 6 | none | none | 12 | 6 |
-| Johne's Disease | ADVISORY | 6 | none | none | 12 | 6 |
+| Programme | Tier | First-dose age (months) | Booster (weeks) | Booster (days) | Repeat (months) | Herd-round credit | Whole-herd series |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| FMD | CORE | 4 | 4 | 28 | 6 | reach | 1 March, 1 September |
+| PPR | CORE | 4 | none | none | 36 | reach | 15 December |
+| Goat Pox | CORE | 4 | none | none | 36 | reach | 15 December |
+| Enterotoxaemia (ET) | CORE | 2 | 4 | 28 | 12 | reach | 1 May |
+| ET + TT pre-kidding | CORE | none | none | none | none | no rule | none |
+| Haemorrhagic Septicaemia (HS) | CONDITIONAL | 4 | 4 | 28 | 12 | reach | 1 May, where enabled |
+| CCPP | CONDITIONAL | 3 | none | none | 12 | reach | 1 May, where enabled |
+| Anthrax | CONDITIONAL | 6 | none | none | 12 | reach | 1 May, where enabled |
+| Tetanus (TT) | TRIGGERED | 3 | none | none | 12 | no rule | none |
+| Deworming | TRIGGERED | 2 | none | none | none | none | none |
+| Anti-coccidial drench | TRIGGERED | 1 | none | none | none | no rule | none |
+| Black Quarter | ADVISORY | 6 | none | none | 12 | no rule | none |
+| Johne's Disease | ADVISORY | 6 | none | none | 12 | no rule | none |
 <!-- /checked:templates -->
 
 The Anti-coccidial drench is recorded as a TREATMENT (its template's `event_type`), and
@@ -250,36 +264,80 @@ same amounts).
 
 ### Q1. Herd-round pre-credit window
 
-**Current behaviour.** When a whole-herd round is declared, a target whose latest dose of
-a programme falls within the credit window before the round counts as covered and is not
-asked again (`precredit_recent_coverage` in `backend/app/services/health_rounds.py`). The
-window is the template's `repeat_months` times `PRECREDIT_REPEAT_FRACTION` in
-`backend/app/services/health_rounds.py` (0.5): 3 months for FMD, 6 months for ET, HS and
-CCPP, and since health-07 18 months for PPR and Goat Pox (their repeat is 36 months). For
-FMD, ET and HS a lone first dose counts only until its booster date (Goat Pox has no
-booster since health-07); a dose that completes the course, or a later repeat, counts for
-the whole window. A vet-set next-due date on the dose ends the credit on that date. The
-next ask is the next round of that programme, a full cycle later:
+**Current behaviour.** Since hfu-08 a whole-herd round credits an earlier dose by the
+template's credit rule (`precredit_rule`, the "Herd-round credit" column of the checked
+templates table; `precredit_recent_coverage` in `backend/app/services/health_rounds.py`).
+For FMD, ET, PPR and Goat Pox (and HS, CCPP and Anthrax) it is the reach rule. When the
+round is declared on day S, a target's latest dose of a programme, read with any dose less
+than 14 days before it as one dose dated on the first (as its schedule page reads them),
+is marked covered only while its repeat date (that dose plus the template's
+`repeat_months`) reaches the programme's next whole-herd round after S less
+`PRECREDIT_REACH_TOLERANCE_DAYS` in `backend/app/services/health_rounds.py` (28). The next
+round comes from `WHOLE_HERD_SERIES` in `backend/app/services/herd_series.py`: FMD on
+1 March and 1 September, ET on 1 May, PPR and Goat Pox on 15 December, and HS, CCPP and
+Anthrax on 1 May only on a farm that enables them (until then they look one repeat
+interval ahead, so a round credits only their doses from the 28 days before it). Three
+refinements: a lone first dose of a booster programme (FMD, ET) counts only until its
+booster date; a dated repeat (a vet-set or farm-protocol next-due date on the dose of a
+completed course, or on a PPR or Goat Pox dose) counts once that date is more than 28 days
+after S and, since no duty asks it on that date yet, reaches the programme's next
+whole-herd round less 28 days (`dated_repeat_floor`), and a dose from the 28 days before
+S whose own repeat date reaches that round counts while its date is more than 28 days
+after S (`dated_repeat_credited`); and a PPR or Goat Pox dose given
+under `JUVENILE_DOSE_MAX_AGE_MONTHS` (6 months of age) counts only while the animal is
+under `JUVENILE_CREDIT_MAX_AGE_MONTHS` (7), and until then by that rule alone: a vet's
+date on it (the 7-month second dose, say) counts while it is after S, never by the
+dated-repeat floor, so no round gives the second live dose before 7 months unless the
+vet's own date has passed. A dose dated on S itself is the round's own dose and counts
+whatever its due date: a dose given while a round is open is judged as of its own day
+(`credit_open_rounds`, and a void's re-credit), so it closes that round's ask whatever
+booster or repeat date the vet wrote on it, and no round asks for a second dose days after
+the first (it would count for nothing: doses less than 14 days apart are one dose). A
+pre-kidding ET + TT dose is an ET dose here (Q4). The annual PPR round, until
+herd-vaccines-01-cadence replaces it with the 15 December round, credits against the
+coming 15 December. Before hfu-08 every programme
+credited a dose dated within half its repeat interval (`PRECREDIT_REPEAT_FRACTION`, kept
+only for a template whose rule is `fraction`, of which none is seeded), and the next ask
+came a full cycle later. So:
 
-- ET: a dose on 2 November 2025 (the second dose of a course, or a yearly repeat) is
-  credited by the round declared on 1 May 2026, whose window opens after 1 November 2025.
-  The 1 May 2027 round no longer credits it, so the next ET dose comes 18 months after the
-  last one. The animal's schedule page shows ET due on 2 November 2026 and OVERDUE from
-  3 November 2026, with no duty asking for it.
-- FMD: a dose on 29 December 2026 that completes an animal's course is credited by the
-  1 March 2027 round, whose window opens after 1 December 2026. The next ask is the
-  September 2027 round, about 8 months after that dose (9 months for a dose given on
-  2 December) instead of the 6-month repeat. The schedule page shows FMD due on
-  29 June 2027 and OVERDUE from 30 June 2027.
+- ET: a dose on 2 November 2025 (the second dose of a course, or a yearly repeat) is not
+  credited by the round declared on 1 May 2026: its repeat date, 2 November 2026, falls
+  short of 3 April 2027 (the 1 May 2027 round less 28 days), so the round gives the dose,
+  and no ET gap runs past 12 months and 28 days. Its schedule page shows ET due on
+  2 November 2026 and OVERDUE from 3 November 2026; before hfu-08 the half-interval
+  window credited the dose, and nothing asked for ET until the 1 May 2027 round, 18
+  months after it.
+- FMD: a dose on 29 December 2026 that completes an animal's course is not credited by
+  the 1 March 2027 round: its repeat date, 29 June 2027, falls short of 4 August 2027
+  (1 September less 28 days); a dose from 4 February 2027 is. The schedule page shows FMD
+  due on 29 June 2027 and OVERDUE from 30 June 2027; before hfu-08 the 1 March round
+  credited the dose and the next ask was the September 2027 round, about 8 months after
+  it.
+- PPR and Goat Pox: a round declared on 15 December 2027 credits adult doses from
+  17 November 2025 (their 36-month repeat date reaches 17 November 2028, the 15 December
+  2028 round less 28 days), about the last two years and 28 days, so a government camp
+  dose is not repeated within the 3-year cycle; a dose given under 6 months only while
+  the animal is under 7 months, so its first round from that age gives the second dose.
+- A dated repeat: a breeding buck whose ET course ended on 1 August 2025 with the vet's
+  next-due date of 1 August 2026 is asked by the round declared on 1 May 2026, because
+  1 August 2026 falls short of 3 April 2027 (the 1 May 2027 round less 28 days); the
+  dose comes three months early instead of nine months late, since nothing else would
+  ask him before the 1 May 2027 round. A dose of 20 April 2026 with the vet's 20 August
+  2026 covers the 1 May 2026 round: it is from the 28 days before the round and its own
+  repeat date reaches the next one. A camp slip's printed date is not a vet's date: a
+  PPR-EP dose recorded with the slip's yearly date is given again on 15 December, so the
+  field guide asks for the next-due date to be left empty.
 - CCPP: no round asks for it. The January CCPP round was removed by cadence-jan27 (see
   the note under the checked gates table).
 - Deworming: June's is the only herd deworming round (cadence-jan27 removed January's).
-  Since health-07 the Deworming template has no repeat interval, so no earlier drench is
-  credited: the round lists every goat 2 months or older, to be worked as a check.
+  Since health-07 the Deworming template has no repeat interval, and since hfu-08 its
+  credit rule is `none`, so no earlier drench is credited: the round lists every goat 2
+  months or older, to be worked as a check.
 
-This will be routine here: a purchase batch that completes its quarantine ET or FMD course
-(the protocol dose plus its booster) inside the window before the May or March round is
-credited there and asked a full cycle later.
+Before hfu-08 this was routine here: a purchase batch that completed its quarantine ET or
+FMD course (the protocol dose plus its booster) inside the window before the May or March
+round was credited there and asked a full cycle later. Under the reach rule it gets one
+extra dose at that round, which puts it on the herd's cycle.
 
 **Options.**
 
@@ -314,28 +372,43 @@ anniversary PPR round is deleted it credits against the coming 15 Dec. Sources: 
 guidelines
 <https://www.dairyknowledge.in/sites/default/files/pdfs/Operational_Guidelines_NADCP.pdf>.
 Building clusters: health-07, hfu-08, health-08-worm-checks, herd-vaccines-01-cadence;
-recorded here by signoff-answers. Confidence: medium (rule); high (build order). Full
-record: [Clinical decisions, Q1](clinical-decisions-2026-12.md#q1).
+recorded here by signoff-answers; built by hfu-08 (the series table, the reach rule with
+its tolerance of 28 days in every credit path, lone first doses until their booster date,
+dated repeats while over 28 days ahead and, while no duty asks on their date, only while
+that date also reaches the programme's next series round less 28 days or the dose is from
+the 28 days before the round, a round's own dose (dated on the day it judges) whatever its
+date, the juvenile rule (a juvenile dose's own date while it is after the round), no credit
+for worm checks, and the anniversary PPR round credited against the coming 15 December; the outbreak windows and the
+deferrals come with their own clusters). Confidence: medium (rule); high (build
+order). Full record: [Clinical decisions, Q1](clinical-decisions-2026-12.md#q1).
 
 ### Q2. Boosters for animals whose only recorded dose is their first in the app
 
 **Current behaviour.** A young-stock booster round (FMD or ET; Goat Pox has no booster
-since health-07) lists every round-eligible animal that has exactly one valid recorded
-dose whose booster date (the dose plus 28 days, or the vet-set next-due date when the dose
-has one) falls in the month's window: the 1st less `COHORT_CATCH_UP_DAYS` (120)
-to the 1st plus `COHORT_LEAD_DAYS` (7) (`_booster_due` in
-`backend/app/services/young_stock.py`). A dose is valid when it is given no earlier than
+since health-07) lists every round-eligible animal, of any age and from any source, whose
+course of the programme is unboosted and whose booster date falls in the month's window:
+the 1st less `COHORT_CATCH_UP_DAYS` (240 since hfu-08; 120 before) to the 1st plus
+`COHORT_LEAD_DAYS` (7) (`_booster_due` in `backend/app/services/young_stock.py`). Since
+hfu-08 a course is unboosted when its valid doses, doses less than 14 days apart merged
+into the earliest, are one dose (`course_unboosted`; before, any second valid dose ended
+the booster, however soon after the first), and its booster date counts from that first
+dose: the dose plus 28 days, or the vet-set next-due date on its doses. A booster on a
+vet's date is never asked before day 14 after the first dose, a computed one never before
+day 21. A doe in her vaccine quiet period over the round's first week, from
+`NEAR_TERM_VACCINE_QUIET_DAYS` (14) before her expected kidding date to
+`POSTPARTUM_VACCINE_DELAY_DAYS` (14) after kidding, is left out; a later month's round
+asks her (`in_vaccine_quiet_period`). A dose is valid when it is given no earlier than
 `VALID_DOSE_EARLY_DAYS` (14) before the first-dose age (`_valid_dose` in
 `backend/app/services/young_stock.py`; 7 for a live vaccine since health-07). There is no
 upper age, and for an animal with no birth date any dose counts. So an adult whose first
 dose recorded in the app comes from a herd round or a camp is treated as unprimed and gets
-a booster round, although it may have been vaccinated for years before records began:
+a booster round, as the register decided (unknown history is a two-dose course):
 
 - December 2026's booster rounds (issued on 1 December, or on the deployment day if the
   release lands later in December) list every animal whose only recorded FMD or ET dose
-  was given between 6 July and 10 November 2026 (later ones are listed in January's
+  was given between 8 March and 10 November 2026 (later ones are listed in January's
   round). A release deployed in late November issues November's booster rounds that day,
-  for lone doses given 6 June to 11 October 2026.
+  for lone doses given 6 February to 11 October 2026.
 - After the 1 March 2027 FMD round, every animal for which that was its first recorded FMD
   dose is listed in the April 2027 FMD booster round (doses given 1 to 11 March) or in
   May's (doses given 12 March to 10 April).
@@ -348,9 +421,9 @@ a booster round, although it may have been vaccinated for years before records b
   months of the first-dose age (kids), or to quarantine-protocol doses (hfu-08).
 - Rely on go-live backdating: before go-live, record each animal's previous dose of each
   programme with its real date. The first dose recorded in the app then follows an earlier
-  one and completes the course. A single backdated dose dated more than 148 days (120 plus
-  28) before a round's 1st is never listed by a booster round; a more recent one is a lone
-  dose and is listed.
+  one and completes the course. A single backdated dose dated more than 268 days (240 plus
+  28; 148 before hfu-08) before a round's 1st is never listed by a booster round; a more
+  recent one is a lone dose and is listed.
 
 **Deadline.** The day the release is deployed: its first sweep issues that month's booster
 rounds. Then 1 April 2027, after the March FMD round.
@@ -367,8 +440,11 @@ Booster rounds skip does EKD-14 to kidding + 14. hfu-08 also rewrites step 1 of 
 IIL Raksha Trivalent
 <https://cphi-online.com/46/resourcefile/09/72/85/IIL%20Animal%20Health%20Brochure.pdf>.
 Building clusters: health-07, hfu-08, herd-round-deferrals-and-spacing,
-dated-repeats-and-young-stock-guards. Confidence: high. Full record: [Clinical decisions,
-Q2](clinical-decisions-2026-12.md#q2).
+dated-repeats-and-young-stock-guards; built by hfu-08 (the cohort of unboosted courses,
+doses under 14 days apart merged, a computed booster asked from day 21 and a dated one
+from day 14, course rounds that look back 240 days, the booster rounds' quiet period
+around kidding, and step 1 of the checklist for going live). Confidence: high. Full
+record: [Clinical decisions, Q2](clinical-decisions-2026-12.md#q2).
 
 ### Q3. Does live Goat Pox need a booster?
 
@@ -420,41 +496,57 @@ booster" 25 days before it, the seeded "two doses 15 days apart". The second fal
 3.5 weeks before kidding, later than the template note's "4–6 weeks before kidding". Both
 doses are recorded against their own template, "ET + TT pre-kidding"
 (`template_names_for_task` in `backend/app/services/health.py`), which has no first-dose
-age, booster or repeat. Herd rounds credit only the Enterotoxaemia (ET) template
-(`precredit_recent_coverage` in `backend/app/services/health_rounds.py`), and the kid
-course counts only that template (`_valid_dose` in `backend/app/services/young_stock.py`).
-The quarantine day-20 ET + TT dose is recorded as ET and does count.
+age, booster or repeat. Since hfu-08 a pre-kidding dose counts as an ET and a Tetanus (TT)
+dose everywhere (`record_programme_names` and `dose_template_names` in
+`backend/app/services/health.py`): on the doe's schedule page, in the herd rounds' credit
+(`precredit_recent_coverage` in `backend/app/services/health_rounds.py`) and in the kid
+course and its booster rounds (`_valid_dose` in `backend/app/services/young_stock.py`), as
+the quarantine day-20 ET + TT dose, recorded as ET, always did. Before hfu-08 the herd
+rounds and the kid course counted only the Enterotoxaemia (ET) template.
 
 Example: a doe expected to kid on 20 May 2027 gets her two pre-kidding doses on 10 and
-25 April. The 1 May 2027 ET + HS round still asks her for ET. If that May dose is her only
-recorded ET dose, its booster is due 28 days later and the 1 June ET booster round asks
-for it. That is four ET-containing doses in about seven weeks: three in the last six
-weeks of pregnancy and one about two weeks after kidding. A doe whose second pre-kidding
-dose falls just after 1 May also gets four, over about six weeks. Since health-fu-03 a
-dose giving ET within 14 days of another ET-giving dose, before or after it, is saved only
-with "The vet ordered another ET dose" or "Already given, not on the vet's order" ticked
-(the second gives the vet a check duty) (`ET_REPEAT_WINDOW_DAYS` in
-`backend/app/services/health.py`), and the round's review names such a doe before anyone
-doses: here the 1 May dose, six days after her second pre-kidding dose. Leaving her out of
-the round instead leaves her out of every vaccine in it (`HealthRoundExclusion` in
-`backend/app/models/health.py` has no component), so where the vet says no second ET the
-round's HS is recorded for her pen first and she is left out before its ET is recorded.
+25 April. The 1 May 2027 ET + HS round credits her ET from the 25 April dose (it completes a
+course, 15 days after the first, and reaches the next May round) and asks her for HS only,
+and no ET booster round lists her afterwards: two ET-containing doses. A doe whose second
+pre-kidding dose falls just after 1 May (doses on 17 April and 2 May, due on 27 May) is
+credited by the round from the first, whose booster date is still ahead, so she too gets
+her two pre-kidding doses only. Before hfu-08 the round still asked her for ET, and if
+that May dose was her only recorded ET dose the 1 June ET booster round asked for its
+booster: four ET-containing doses in about seven weeks, three in the last six weeks of
+pregnancy and one about two weeks after kidding; the doe whose second dose fell just after
+1 May also got four, over about six weeks. Since health-fu-03 a dose
+giving ET within 14 days of another ET-giving dose, before or after it, is saved only with
+"The vet ordered another ET dose" or "Already given, not on the vet's order" ticked (the
+second gives the vet a check duty) (`ET_REPEAT_WINDOW_DAYS` in
+`backend/app/services/health.py`), and a round's review names such a doe before anyone
+doses (since hfu-08 a round credits a linked ET or pre-kidding dose from the 28 days
+before it, so this is a dose recorded after the round was declared, or one recorded
+without its vaccine's template). Leaving her out of the round instead leaves her out of
+every vaccine in it
+(`HealthRoundExclusion` in `backend/app/models/health.py` has no component), so where the
+vet says no second ET the round's HS is recorded for her pen first and she is left out
+before its ET is recorded.
 
 The monthly ET booster round (`_booster_due` in `backend/app/services/young_stock.py`)
-also counts only the ET template, and `round_eligibility_clause` in
-`backend/app/services/health_rounds.py` has no pregnancy rule, so from the deployment day
-it lists a doe whose only ET dose is recent even after her pre-kidding doses: a doe due to
-kid on 20 December 2026 whose only ET dose is a camp dose on 1 November gets her
-pre-kidding doses on 10 and 25 November, and the 1 December 2026 ET booster round lists
-her, which makes four ET-containing doses in 30 days, the last 19 days before kidding.
+counts the pre-kidding doses too since hfu-08, and leaves out a doe in her vaccine quiet
+period over the round's first week (`in_vaccine_quiet_period`: from 14 days before her
+expected kidding date to 14 days after kidding), although `round_eligibility_clause` in
+`backend/app/services/health_rounds.py` has no pregnancy rule: a doe due to kid on
+20 December 2026 whose only ET dose is a camp dose on 1 November gets her pre-kidding doses
+on 10 and 25 November, which complete her course (the 25 November dose comes 24 days after
+the camp dose), and the 1 December 2026 ET booster round does not list her; her quiet
+period starts on 7 December, inside the round's first week, so it would leave her out in
+any case. Before hfu-08 that round listed her: four ET-containing doses in 30 days, the
+last 19 days before kidding.
 
 An ET-only dose given in place of her pre-kidding ET + TT cannot be recorded through her
 pre-kidding duty, which closes only with both vaccines (health-06). The [field
 guide](field-workflows.md#kids-vaccinations-and-parasite-checks) has the manager ask the
 vet first, then record it on its own with Enterotoxaemia (ET) chosen. It is then an ET
 dose like the camp dose above: if it is her only recorded ET dose, her ET row asks for a
-booster 28 days later, close to kidding, and the monthly ET booster round can list her for
-it, while her pre-kidding duty stays on the board.
+booster 28 days later, close to kidding, and the monthly ET booster round lists her for it
+once her quiet period has passed (14 days after kidding), while her pre-kidding duty stays
+on the board.
 
 **Options.**
 
@@ -487,8 +579,10 @@ days before kidding. Sources: Zoetis Glanvac 6 for Goats
 <https://www.zoetis.com.au/product-class/glanvac-6-for-goats.aspx>; NSA/MSD Heptavac guide
 <https://nationalsheep.org.uk/assets/documents/heptavac-p-out-of-stock-guide.pdf>.
 Building clusters: hfu-08, pregnancy-et-planner, ration-steps-and-et-gates,
-kidding-litter-and-colostrum; recorded here by signoff-answers. Confidence: medium. Full
-record: [Clinical decisions, Q4](clinical-decisions-2026-12.md#q4).
+kidding-litter-and-colostrum; recorded here by signoff-answers; built by hfu-08 (the
+dose before kidding counted as ET and TT everywhere, and the booster rounds leaving out a
+doe from EKD-14 to kidding + 14; the planner and the rest come with the other clusters).
+Confidence: medium. Full record: [Clinical decisions, Q4](clinical-decisions-2026-12.md#q4).
 
 ### Q5. HS and CCPP for kids
 
@@ -553,10 +647,10 @@ decisions, Q5](clinical-decisions-2026-12.md#q5).
   the first dose; PPR and Goat Pox have none.
 - `COHORT_LEAD_DAYS` in `backend/app/services/young_stock.py` (7): a month's round takes
   animals due up to the 8th, also when it is declared later in the month (on the
-  deployment day). Its window runs from the 1st less 120 days to the 1st plus 7 days
-  (`cohort_window` in `backend/app/services/young_stock.py`), and the first-dose rounds
-  and the booster rounds (`_booster_due` in `backend/app/services/young_stock.py`) share
-  it. So:
+  deployment day). Its window runs from the 1st less 240 days (hfu-08; 120 before) to the
+  1st plus 7 days (`cohort_window` in `backend/app/services/young_stock.py`), and the
+  first-dose rounds and the booster rounds (`_booster_due` in
+  `backend/app/services/young_stock.py`) share it. So:
   - A booster comes as early as 21 days after the first dose: the 28-day booster
     interval less the 7-day lead. A first FMD dose on 10 November 2026 has its booster
     date on 8 December, the last day of December's window, so the 1 December booster
@@ -564,12 +658,13 @@ decisions, Q5](clinical-decisions-2026-12.md#q5).
     schedule page (`vaccination_schedule_for_animal` in `backend/app/services/health.py`)
     shows the booster due on 8 December. The app then counts that dose as the booster
     and the course as complete. ET boosters work the same way.
-  - A vet-set next-due date gets the same lead: a dose on 24 November with the vet's date
-    of 8 December is listed on 1 December, 7 days before the vet's date and 7 days after
-    the dose. Since health-07 the schedule page counts a dose given that day as no
-    booster (doses less than `BOOSTER_COUNT_MIN_DAYS`, 14, apart are one dose) and keeps
-    the booster due on the vet's date, while the booster rounds still count any later
-    dose (hfu-08 aligns them).
+  - A vet-set next-due date gets the same lead, but since hfu-08 a booster on a vet's
+    date is never asked before `BOOSTER_COUNT_MIN_DAYS` (14) after the first dose: a dose
+    on 17 November with the vet's date of 8 December is listed on 1 December, 7 days
+    before the vet's date and 14 days after the dose, and one on 24 November with the
+    same date waits for January's round. A dose given less than 14 days after the first
+    is no booster (doses less than 14 days apart are one dose), on the schedule page
+    since health-07 and in the booster rounds since hfu-08: the booster stays due.
   - A first dose comes up to 7 days before the first-dose age. A kid reaching 4 months
     on 8 December (born 8 August 2026) is in the 1 December first-dose round, so it
     gets FMD, PPR and Goat Pox 7 days before its first-dose age, and those doses count as
@@ -584,14 +679,24 @@ decisions, Q5](clinical-decisions-2026-12.md#q5).
     (see the domain model's [Young-stock course](domain.md#young-stock-course)). A kid
     reaching 4 months on 2 December and entered on 5 December, after the 1 December
     round, is first asked on 1 January 2027, 30 days late.
-- `COHORT_CATCH_UP_DAYS` in `backend/app/services/young_stock.py` (120): an animal up to
-  120 days past its due date is still taken by the kids' rounds; an older one waits for
-  the next whole-herd round.
+- `COHORT_CATCH_UP_DAYS` in `backend/app/services/young_stock.py` (240): since hfu-08
+  (120 before) an animal up to 240 days past its due date is still taken by the kids'
+  rounds; an older one waits for the next whole-herd round. ET is chased to about 10
+  months of age, past the 8-9-month sale, and the 4-month vaccines to about 12 months.
 - `VALID_DOSE_EARLY_DAYS` in `backend/app/services/vaccine_course.py` (14): a dose counts
   for the course only if it is given no earlier than 14 days before the first-dose age,
   so a 2-month FMD dose is not a first dose; since health-07 a live vaccine (PPR, Goat
   Pox) counts only from 7 days before it (`VALID_DOSE_EARLY_DAYS_LIVE`), in the kids'
-  rounds and on the schedule page alike.
+  rounds and on the schedule page alike. Since hfu-08 the kids' rounds also count an
+  early course as the schedule page does: an FMD or ET dose below the window with a dated
+  booster 14 to 42 days later (for ET only for a kid whose dam did not protect it, or is
+  not recorded), and its later doses. They count it exactly when the kid's schedule page
+  does (`with_early_courses` in `backend/app/services/young_stock.py` loads the
+  schedule's own counting, `counted_schedule_doses` in `backend/app/services/health.py`):
+  the dam's protection is read from every record the schedule reads as ET (an "ET + TT"
+  vial under Tetanus, an "ET + HS" under HS, a pre-kidding dose; not an unlinked record
+  whose text names no programme), and a kid's own "ET + TT" vial under Tetanus is its ET
+  dose.
 - The vet's next-due date on a dose (hfu-16): a vaccine or deworming next-due date fewer
   days after the dose than the programme's booster interval less `COHORT_LEAD_DAYS` (21
   days for FMD, ET and HS as seeded) is saved only with the health form's "The
@@ -632,7 +737,7 @@ For the ages and the other windows:
 - Change the ages through a vet-approved template data migration (health-07). The research
   reviewed for this app recommends ET (+TT) at 6 and 10 weeks, PPR and Goat Pox together
   at 4 to 5 months, and FMD from 4 months with a booster 28 days later.
-- Change the first-dose lead, the 120-day catch-up or the 14-day valid-dose tolerance.
+- Change the first-dose lead, the 240-day catch-up or the 14-day valid-dose tolerance.
 
 **Deadline.** The day the release is deployed: its first sweep issues that month's kids'
 first-dose and booster rounds, with the 7-day lead. The deadline is thus the first monthly
@@ -652,8 +757,10 @@ ET step; market-ready males skip FMD steps and the second dose. Sources: IIL Rak
 Building clusters: health-07, hfu-08, dated-repeats-and-young-stock-guards,
 health-08-worm-checks, kidding-litter-and-colostrum; the template ages and boosters (ET 2
 months, FMD, PPR and Goat Pox 4 months, FMD and ET boosters 28 days, none for PPR and Goat
-Pox) and the tolerance (14 days, 7 for a live vaccine) built by health-07. Confidence:
-medium. Full record:
+Pox) and the tolerance (14 days, 7 for a live vaccine) built by health-07; course rounds
+that look back 240 days, a computed booster from day 21 and a dated one from day 14, and
+the early ET course of a kid of an unprotected dam in the kids' rounds built by hfu-08.
+Confidence: medium. Full record:
 [Clinical decisions, Q6](clinical-decisions-2026-12.md#q6).
 
 ### Q7. CCPP and HS for released purchase batches
@@ -1164,14 +1271,17 @@ site, keep on ice, use within 1 hour. Record every camp dose." Migration `a7c9e1
 rewrote the 12 noted "Core vaccine; annual revaccination (department camp schedule)",
 which followed the department camps' yearly schedule. The template sets two things: the schedule page's
 next PPR date, 36 months after the last dose (`vaccination_schedule_for_animal` in
-`backend/app/services/health.py`), and Q1's credit window, 18 months. The annual PPR round
+`backend/app/services/health.py`), and, through Q1's reach rule (hfu-08), how far back a
+round credits an adult dose: while its 36-month repeat date reaches the coming 15 December
+less 28 days, about the last two years and 28 days. The annual PPR round
 does not read the template: `_ensure_ppr_round` in `backend/app/services/cadence.py` puts
 each round on the board 12 months after the due date of the farm's last PPR round, a 12
 written in the code (herd-vaccines-01-cadence replaces it with the 15 December round). Each
 round leaves out kids under 4 months and kids the kids' rounds will dose (the checked gates
-table), and credits a PPR dose given within Q1's window: the day-10 dose of the quarantine
-protocol, or a camp dose recorded on the animal. PPR is a live vaccine with no booster; the
-kids' course gives the first dose at 4 months (Q6). Before health-07 the domain model's
+table), and credits a PPR dose inside Q1's credit window (the reach rule since hfu-08):
+the day-10 dose of the quarantine protocol, or a camp dose recorded on the animal (a dose
+given under 6 months only while the animal is under 7 months). PPR is a live vaccine with
+no booster; the kids' course gives the first dose at 4 months (Q6). Before health-07 the domain model's
 list of core vaccines called the annual round the app default, to be confirmed with the
 local veterinary and public-health programme before deployment: this is that decision. It
 now gives PPR every 3 years on the template, the herd round still yearly.
@@ -1190,8 +1300,9 @@ now gives PPR every 3 years on the template, the herd round still yearly.
   long enough for the sweep to find the last round of a 3-year cycle.
 - Follow the state's PPR camps and record their doses, with Q1's credit: record each camp
   dose on the animals it reached (per animal, or for the pen), and the app's round credits
-  a dose within Q1's window (18 months as seeded since health-07) and asks only the rest. The round still
-  comes 12 months after the farm's last one, whatever the camp's date.
+  a dose within Q1's window (about two years and 28 days since hfu-08; 18 months as seeded
+  by health-07 before) and asks only the rest. The round still comes 12 months after the
+  farm's last one, whatever the camp's date.
 
 **Deadline.** The farm's next annual PPR round: 12 months after the due date of its last one
 or, on a farm with no PPR round yet, the day the release is deployed (see the note above
@@ -1297,15 +1408,21 @@ Q18](clinical-decisions-2026-12.md#q18).
 
 ### Known gap. A vet-set next-due date on an already primed animal
 
-**Current behaviour.** A booster round takes only a lone dose (`_booster_due` in
+**Current behaviour.** A booster round takes only an unboosted course (`_booster_due` in
 `backend/app/services/young_stock.py`), so nothing turns a vet-set next-due date on a
-primed animal's dose into a duty. Example: a male held for Bakrid gets ET in the May round
-with a vet next-due date 6 months later; no duty appears in November. The schedule page
-shows the dose due, then OVERDUE. Whole-herd rounds stop crediting the dose from the vet's
-date (`precredit_recent_coverage` in `backend/app/services/health_rounds.py`), so the next
-round of the programme asks for it: for ET, the following May. A lone first dose with a
-vet-set date is not in this gap: the booster round of the month the vet's date falls in
-lists it (hfu-03).
+primed animal's dose into a duty. Example: a breeding buck gets ET in the May round with a
+vet next-due date 6 months later; no duty appears in November. The schedule page shows the
+dose due, then OVERDUE. Since hfu-08 a whole-herd round credits such a dated repeat only
+while the vet's date is more than 28 days ahead and also reaches the programme's next
+whole-herd round less 28 days (`dated_repeat_floor` in
+`backend/app/services/health_rounds.py`, Q1), so a round declared before an older dose's
+shorter date gives the dose early rather than leaving it to the round after the date. A
+date set on a round's own dose (one given while the round is open, or on the day it is
+declared, whatever the date: a lapsed course the vet restarts with the booster 21 days on,
+say), or on a dose from the 28 days before a round, has no duty: that round counts the
+dose, and the next round of the programme asks for it (for ET, the following May). A lone
+first dose with a vet-set date is not in this gap: the booster round of the month the
+vet's date falls in lists it (hfu-03).
 
 **Options.**
 
@@ -1425,10 +1542,16 @@ a dated booster 14 to 42 days later, `BOOSTER_DATE_MAX_DAYS`; for ET only for a 
 dam was not protected or is not recorded), with the later doses of that course; doses less
 than `BOOSTER_COUNT_MIN_DAYS` (14) apart are one dose, the earliest, and a dose 14 or more
 days after the earliest completes the course. A dose given too young that does not count
-is flagged on its row. The kids' course reads the same 14 / 7-day window (`_valid_dose` in
-`backend/app/services/young_stock.py`), but its booster rounds and the herd rounds' credit
-still treat any second dose as the booster, however soon after the first (hfu-08 aligns
-them). The Deworming template starts at 2 months with no repeat; HS's booster is 4 weeks;
+is flagged on its row. Since hfu-08 the kids' course and its booster rounds (`_valid_dose`
+and `course_unboosted` in `backend/app/services/young_stock.py`) and the herd rounds'
+credit (`_recent_dose_conditions` in `backend/app/services/health_rounds.py`) read the same
+rule: the 14 / 7-day window, the early course with its dam condition, doses less than 14
+days apart as one dose, and a dose 14 or more days after the first as the booster. The
+kids' course counts a dose below the window exactly when the schedule page counts it
+(`with_early_courses`, over the schedule's own `counted_schedule_doses`), so the rounds and
+the page never disagree about an early course. Before,
+they treated any second dose as the booster, however soon after the first. The Deworming
+template starts at 2 months with no repeat; HS's booster is 4 weeks;
 the Anti-coccidial drench is a TREATMENT for 1 to 6 months (`max_age_months` 6); and the
 no-albendazole mark (`NO_ALBENDAZOLE_BEFORE_GESTATION_DAY` in
 `backend/app/services/health_rounds.py`, 45) goes on a doe below that gestation day and
@@ -1444,7 +1567,8 @@ BREEDING females. Sources: IVRI 2025
 <https://ivri.nic.in/Extension/Download/Literature_2025_10.pdf>. Building clusters:
 health-07, hfu-08, medicine-register; the shared counting rule on the schedule page, the
 live tolerance in the kids' course, the template values and the mark against albendazole
-on BREEDING females built by health-07. Confidence: medium. Full record: [Clinical decisions,
+on BREEDING females built by health-07; the same rule in the kids' and booster rounds and
+the herd rounds' credit built by hfu-08. Confidence: medium. Full record: [Clinical decisions,
 H07-VALUES](clinical-decisions-2026-12.md#h07-values).
 
 ### H08-QUARANTINE. The quarantine protocol

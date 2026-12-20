@@ -12,7 +12,8 @@ same code the duties use to stop asking:
 
 * evidence: services.health.record_programme_names decides which programmes
   a record is a dose of (a combined "ET + TT" counts for both, a pre-kidding
-  dose only for its own course), read through load_dose_evidence;
+  dose for its course, ET and TT since hfu-08), read through
+  load_dose_evidence;
 * standing: services.health_rounds.catch_up_pair_standing decides whether A
   owes P on a day, by her own schedule (the schedule rule) or, for a dose a
   CLOSED herd round lost, also as that round judged her on the day it took
@@ -139,6 +140,7 @@ from .health_rounds import (
     void_catch_up_of,
 )
 from .tasks import complete_task, skip_task
+from .vaccine_course import BOOSTER_COUNT_MIN_DAYS
 
 VOID_CATCH_UP_TITLE = "Catch-up after a voided record: {components} — listed animals only"
 LEDGER_VOID_REASON = "Health record voided: {reason}"
@@ -603,17 +605,22 @@ async def _primed_credits(
     """The PENDING rounds' credits of a live dose that one of ``events`` (about
     to be voided) may have primed.
 
-    Only a booster programme's credit can lean on another dose: the herd rule
+    A booster programme's credit can lean on any earlier dose: the herd rule
     (precredit_recent_coverage), the course's booster rule
     (precredit_course_coverage) and a void catch-up's schedule standing admit
     a dose that follows an earlier dose of the programme as a completed
-    primary course, whatever its booster date. So: coverage of the records'
-    animals, for a booster programme a voided record evidences
-    (record_programme_names, any linkage), citing a live record dated on or
-    after that voided record and before the day the animal joined the round
-    (a dose given after that is the round's own dose, never re-checked). It
-    is re-checked as of the day the animal joined and as of the later of the
-    dose's date and the round's due date, the days the round credits by.
+    primary course, whatever its booster date. Since hfu-08 the herd rule
+    also reads the latest dose with the doses less than
+    ``BOOSTER_COUNT_MIN_DAYS`` before it as one dose (its first date and any
+    vet-set date on it), so any programme's credit can lean on such a
+    near-duplicate. So: coverage of the records' animals, for a programme a
+    voided record evidences (record_programme_names, any linkage), citing a
+    live record dated on or after that voided record (for a programme with
+    no booster, less than 14 days after it) and before the day the animal
+    joined the round (a dose given after that is the round's own dose, never
+    re-checked). It is re-checked as of the day the animal joined and as of
+    the later of the dose's date and the round's due date, the days the
+    round credits by.
     """
     boosters = {template.name for template in templates if template.booster_weeks}
     evidenced: dict[tuple[int, str], date] = {}
@@ -621,9 +628,8 @@ async def _primed_credits(
         if event.animal_id is None or event.type not in _DOSE_TYPES:
             continue
         for name in record_programmes(event, templates):
-            if name in boosters:
-                key = (event.animal_id, name)
-                evidenced[key] = min(evidenced.get(key, event.date), event.date)
+            key = (event.animal_id, name)
+            evidenced[key] = min(evidenced.get(key, event.date), event.date)
     if not evidenced:
         return []
     cited = aliased(HealthEvent, name="cited")
@@ -672,6 +678,8 @@ async def _primed_credits(
         voided_on = evidenced.get((int(animal_id), str(component)))
         if voided_on is None or voided_on > dose_day:
             continue  # no voided record of it dated on or before the credit
+        if str(component) not in boosters and (dose_day - voided_on).days >= BOOSTER_COUNT_MIN_DAYS:
+            continue  # not the cited dose's near-duplicate: it never primed it
         joined = business_date(added_at, farm.timezone)
         if dose_day >= joined:
             continue  # the round's own dose
@@ -745,11 +753,13 @@ async def _recredit_open_rounds(
     """A PENDING round re-credits the animals that lost coverage, by its own rule.
 
     First credit_open_rounds' rule for the animals' live doses since the
-    snapshot (each as of the later of its date and the round's due date),
-    then the snapshot's pre-credit as of the day each animal was declared (a
-    snapshot member's snapshot day, an addition's day). The rule reads the
-    doses it always reads (linked doses for a whole-herd or course round,
-    every linkage for a void catch-up).
+    snapshot (each as of the later of its date and the round's due date, so
+    a dose given while the round was open is its own dose, whatever date the
+    vet set on it: hfu-08 verification round 2), then the snapshot's
+    pre-credit as of the day each animal was declared (a snapshot member's
+    snapshot day, an addition's day). The rule reads the doses it always
+    reads (linked doses for a whole-herd or course round, every linkage for
+    a void catch-up).
     """
     for task in rounds:
         if task.status != TaskStatus.PENDING.value or not is_herd_round(task):

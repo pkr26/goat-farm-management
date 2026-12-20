@@ -8,12 +8,13 @@ constants comparison misses:
 * Q4 from the deployment day, the quarantine variant the deadline names
   ("her quarantine day-20 ET + TT, recorded as ET"): a purchased doe served
   on her purchase date, worked through the real 45-day protocol, released,
-  confirmed pregnant and given both pre-kidding doses, is listed by the
-  first December sweep's ET booster round.
+  confirmed pregnant and given both pre-kidding doses, was listed by the
+  first December sweep's ET booster round; since hfu-08 (register Q4) her
+  pre-kidding doses are ET doses and complete her course, so it does not.
 * Q4's qualifier "whose only ET dose is recent": the neighbours that the
-  round must NOT list (a completed course, a lone dose one day too old) and
-  the one on the window's first day that it must; a doe not pregnant is
-  listed the same way (the round has no pregnancy rule either way).
+  round must NOT list (a completed course, a lone dose one day too old, and
+  since hfu-08 a doe in her quiet period around kidding) and the one on the
+  window's first day that it must.
 * A deployment on 15 December: the first sweep issues December's ET
   booster round that day, and the sweeps after it (every few minutes)
   never issue a second one.
@@ -249,10 +250,15 @@ async def test_q4_a_released_purchase_whose_only_et_is_her_quarantine_day_20_dos
     day, the earliest service the app records for a purchase) is worked
     through the real protocol: her day-20 ET + Tetanus duty on 8 Aug is
     recorded as ET. Released on day 45 and confirmed pregnant, due 17 Dec,
-    she gets her pre-kidding doses on 7 and 22 Nov. The first December
-    sweep's ET booster round lists her: her quarantine dose is her only ET
-    dose and its booster date (5 Sep, 28 days) is in December's window. That is a
-    fourth ET-containing dose, 16 days before kidding."""
+    she gets her pre-kidding doses on 7 and 22 Nov.
+
+    hfu-08 re-baseline (register Q4: the pre-kidding dose counts as ET).
+    Before, the first December sweep's ET booster round listed her: her
+    quarantine dose was her only ET dose and its booster date (5 Sep, 28
+    days) is in December's window, so a fourth ET-containing dose came 16
+    days before kidding. Now her 7 Nov pre-kidding dose is her course's
+    second ET dose, so the round does not list her (her vaccine quiet
+    period, from 4 Dec, would leave her out too)."""
     headers, farm_id = await _farm(client, created=date(2026, 6, 1))
     buck = await breeding_animal(client, headers, "H18Q-BUCK", "M")
     bought = date(2026, 7, 20)
@@ -275,91 +281,107 @@ async def test_q4_a_released_purchase_whose_only_et_is_her_quarantine_day_20_dos
 
     freeze_business_date(monkeypatch, date(2026, 12, 1))
     await run_ensure(farm_id)
-    december = await december_et_booster_round(farm_id)
-    assert doe in await round_target_ids(december.id)
+    december = await _young_stock_round(farm_id, BOOSTER, ET, "December", 2026)
+    assert december is None or doe not in await round_target_ids(december.id)
     window_start, window_end = cohort_window(date(2026, 12, 1))
     booster_date = day_20 + timedelta(days=28)
     assert booster_date == date(2026, 9, 5)
     assert window_start <= booster_date <= window_end
     doses = await et_doses(doe)
     assert [name for _day, name in doses] == [ET, PRE_KIDDING, PRE_KIDDING]
-    assert (kidding - december.due_date).days == 16
+    assert (kidding - date(2026, 12, 1)).days == 16
 
     deadline = section_field("Q4", "Deadline")
     assert "her quarantine day-20 ET + TT, recorded as ET" in deadline
     assert deadline.startswith("The day the release is deployed (its first sweep)")
 
 
-async def test_q4_lists_only_a_lone_recent_et_dose_and_has_no_pregnancy_rule(
+async def test_q4_lists_only_a_lone_recent_et_dose_of_a_doe_out_of_her_quiet_period(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The deadline's qualifier, "a doe whose only ET dose is recent", at its
-    neighbours. Every doe below is due on 20 Dec 2026 with both pre-kidding
-    doses recorded, except the one not served. December 2026's window opens
-    on 3 Aug (1 Dec less 120 days), so:
+    neighbours. hfu-08 re-baseline (register Q2 and Q4): December 2026's
+    window opens on 5 Apr (1 Dec less 240 days; 3 Aug, 120 days, before),
+    the pre-kidding doses count as ET doses, and a doe in her vaccine quiet
+    period over the round's first week is left out. Does not served:
 
-    * camp dose 1 Nov: listed (the page's example);
-    * lone dose 6 Jul (booster date 3 Aug, the window's first day; 28 days
+    * camp dose 1 Nov: listed (the page's example, out of pregnancy);
+    * lone dose 8 Mar (booster date 5 Apr, the window's first day; 28 days
       since health-07): listed;
-    * lone dose 5 Jul (booster date 2 Aug): not listed, 149 days old;
+    * lone dose 7 Mar (booster date 4 Apr): not listed, 269 days old;
     * a completed course (1 Oct, 26 Oct): not listed;
-    * no ET dose at all: not listed by the booster round;
-    * a doe not served, camp dose 1 Nov: listed the same way."""
+    * no ET dose at all: not listed by the booster round.
+
+    Does due on 20 Dec 2026 with both pre-kidding doses recorded (10 and 25
+    Nov) and the camp dose or the window-edge dose: not listed. Before
+    hfu-08 the round listed them as well (it had no pregnancy rule, and it
+    counted only the ET template)."""
     headers, farm_id = await _farm(client, created=date(2026, 6, 1))
     buck = await breeding_animal(client, headers, "H18N-BUCK", "M")
-    camp, _ = await pregnant_doe_with_pre_kidding_doses(client, headers, farm_id, "H18N-CAMP", buck)
-    edge_in, _ = await pregnant_doe_with_pre_kidding_doses(
-        client, headers, farm_id, "H18N-EDGE-IN", buck
-    )
-    edge_out, _ = await pregnant_doe_with_pre_kidding_doses(
-        client, headers, farm_id, "H18N-EDGE-OUT", buck
-    )
-    complete, _ = await pregnant_doe_with_pre_kidding_doses(
-        client, headers, farm_id, "H18N-COURSE", buck
-    )
-    no_et, _ = await pregnant_doe_with_pre_kidding_doses(
-        client, headers, farm_id, "H18N-NONE", buck
-    )
-    open_doe = await breeding_animal(client, headers, "H18N-OPEN", "F")
-    await _event(farm_id, camp, ET, date(2026, 11, 1))
-    await _event(farm_id, edge_in, ET, date(2026, 7, 6))
-    await _event(farm_id, edge_out, ET, date(2026, 7, 5))
-    await _event(farm_id, complete, ET, date(2026, 10, 1))
-    await _event(farm_id, complete, ET, date(2026, 10, 26))
-    await _event(farm_id, open_doe, ET, date(2026, 11, 1))
+    pregnant = {
+        tag: (
+            await pregnant_doe_with_pre_kidding_doses(
+                client, headers, farm_id, f"H18N-PREG-{tag}", buck
+            )
+        )[0]
+        for tag in ("CAMP", "EDGE-IN")
+    }
+    open_does = {
+        tag: await breeding_animal(client, headers, f"H18N-{tag}", "F")
+        for tag in ("CAMP", "EDGE-IN", "EDGE-OUT", "COURSE", "NONE")
+    }
+    lone_doses = {
+        "CAMP": date(2026, 11, 1),
+        "EDGE-IN": date(2026, 3, 8),
+        "EDGE-OUT": date(2026, 3, 7),
+    }
+    for tag, day in lone_doses.items():
+        await _event(farm_id, open_does[tag], ET, day)
+        if tag in pregnant:
+            await _event(farm_id, pregnant[tag], ET, day)
+    await _event(farm_id, open_does["COURSE"], ET, date(2026, 10, 1))
+    await _event(farm_id, open_does["COURSE"], ET, date(2026, 10, 26))
     await age_animal_introduction(farm_id, date(2026, 6, 1))
 
     window_start, _end = cohort_window(date(2026, 12, 1))
-    assert window_start == date(2026, 8, 3)
+    assert window_start == date(2026, 4, 5)
     freeze_business_date(monkeypatch, date(2026, 12, 1))
     await run_ensure(farm_id)
     december = await december_et_booster_round(farm_id)
     listed = set(await round_target_ids(december.id))
-    assert {camp, edge_in, open_doe} <= listed, listed
-    assert not {edge_out, complete, no_et} & listed, listed
-    for doe in (camp, edge_in, edge_out, complete, no_et):
+    assert {open_does["CAMP"], open_does["EDGE-IN"]} <= listed, listed
+    left_out = {open_does[tag] for tag in ("EDGE-OUT", "COURSE", "NONE")}
+    assert not (left_out | set(pregnant.values())) & listed, listed
+    for doe in pregnant.values():
         assert await _bucket_of(doe) in ("PREGNANCY_EARLY", "PREGNANCY_LATE"), doe
 
-    # Q2's statement of the same window: a lone dose more than 148 days
-    # (120 plus the 28-day booster) before a round's 1st is never listed.
-    assert (date(2026, 12, 1) - date(2026, 7, 5)).days == 149
-    assert (date(2026, 12, 1) - date(2026, 7, 6)).days == 148
-    assert "more than 148 days (120 plus 28)" in section_field("Q2", "Options")
+    # Q2's statement of the same window: a lone dose more than 268 days
+    # (240 plus the 28-day booster) before a round's 1st is never listed.
+    assert (date(2026, 12, 1) - date(2026, 3, 7)).days == 269
+    assert (date(2026, 12, 1) - date(2026, 3, 8)).days == 268
+    assert "more than 268 days (240 plus 28" in section_field("Q2", "Options")
 
 
 async def test_q4_a_release_on_15_december_lists_her_that_day_and_once(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """ "From the deployment day": a release landing on 15 Dec 2026 issues
-    December's ET booster round on 15 Dec, five days before her kidding,
-    and it lists the pregnant doe with the 1 Nov camp dose. The sweeps after
-    it (every 300 seconds, and the next days) issue no second round."""
+    December's ET booster round on 15 Dec, and it lists a doe whose only ET
+    dose is a 1 Nov camp dose. The sweeps after it (every 300 seconds, and
+    the next days) issue no second round.
+
+    hfu-08 re-baseline (register Q4): before, the doe listed was a pregnant
+    one, due 20 Dec, five days before her kidding. Her pre-kidding doses
+    now complete her course and she is in her vaccine quiet period, so the
+    round lists only a doe not served with the same camp dose."""
     headers, farm_id = await _farm(client, created=date(2026, 6, 1))
     buck = await breeding_animal(client, headers, "H18D-BUCK", "M")
     doe, kidding = await pregnant_doe_with_pre_kidding_doses(
         client, headers, farm_id, "H18D-DOE", buck
     )
-    await _event(farm_id, doe, ET, date(2026, 11, 1))
+    open_doe = await breeding_animal(client, headers, "H18D-OPEN", "F")
+    for animal in (doe, open_doe):
+        await _event(farm_id, animal, ET, date(2026, 11, 1))
     await age_animal_introduction(farm_id, date(2026, 6, 1))
 
     freeze_business_date(monkeypatch, date(2026, 12, 15))
@@ -367,7 +389,7 @@ async def test_q4_a_release_on_15_december_lists_her_that_day_and_once(
     await run_ensure(farm_id)
     december = await december_et_booster_round(farm_id)
     assert december.due_date == date(2026, 12, 15)
-    assert doe in await round_target_ids(december.id)
+    assert await round_target_ids(december.id) == [open_doe]
     assert (kidding - december.due_date).days == 5
     for later in (date(2026, 12, 16), date(2026, 12, 31)):
         freeze_business_date(monkeypatch, later)

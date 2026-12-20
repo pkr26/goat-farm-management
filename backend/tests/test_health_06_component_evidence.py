@@ -35,6 +35,7 @@ from app.models import (
     HealthEvent,
     HealthRound,
     HealthRoundCoverage,
+    KiddingRecord,
     MovementRestrictionAction,
     Task,
 )
@@ -53,7 +54,14 @@ from app.services.health import (
     target_matches_template,
 )
 from app.services.health_rounds import recorded_components
-from app.services.young_stock import COHORT_LEAD_DAYS, _booster_due, load_course, month_anchor
+from app.services.young_stock import (
+    COHORT_LEAD_DAYS,
+    POSTPARTUM_VACCINE_DELAY_DAYS,
+    _booster_due,
+    load_course,
+    month_anchor,
+    with_early_courses,
+)
 from app.utils import add_months, today
 
 from .conftest import owner_with_farm
@@ -443,10 +451,10 @@ async def test_unreadable_target_on_a_pre_kidding_et_tt_duty_fails_closed(
     assert blank[0]["schedule_template_name"] == PRE_KIDDING
     assert blank[0]["disease_target"] == ET_TT_TARGET
     assert await _task_status(duty) == "DONE"
-    # Pre-kidding crediting is unchanged (vet Q4): the annual rows stay as they were.
+    # hfu-08 (register Q4): the pre-kidding dose is her yearly ET and TT dose.
     schedule = await get_schedule(client, owner, doe)
-    assert row_by_name(schedule, ET)["last_done"] is None
-    assert row_by_name(schedule, TT)["last_done"] is None
+    assert row_by_name(schedule, ET)["last_done"] == iso(today())
+    assert row_by_name(schedule, TT)["last_done"] == iso(today())
 
 
 async def test_unreadable_target_on_the_quarantine_et_tetanus_duty_fails_closed(
@@ -528,9 +536,10 @@ async def test_confirmed_components_on_a_pre_kidding_duty_keep_its_own_course(
     assert events[0]["disease_target"] == "ET + TT pre-kidding"
     assert events[0]["notes"] is None
     assert await _task_status(duty) == "DONE"
+    # hfu-08 (register Q4): the pre-kidding dose counts as ET and TT.
     schedule = await get_schedule(client, owner, doe)
     for name in (ET, TT):
-        assert row_by_name(schedule, name)["last_done"] is None, name
+        assert row_by_name(schedule, name)["last_done"] == iso(today()), name
 
 
 async def test_confirmed_component_names_the_round_vaccine_in_any_language(
@@ -830,11 +839,13 @@ async def test_the_field_guide_says_where_each_combined_dose_shows(
 ) -> None:
     """health-06 round 1 (tester): the field guide said that with both ticks
     'the goat's schedule shows both ET and Tetanus given' after the day-20
-    AND the pre-kidding dose. Only the day-20 dose does; a pre-kidding dose
-    counts for her pre-kidding course only (Q4), which has no row on her
-    schedule, so the schedule does not show it at all, though the two-week
-    ET check still reads it as an ET dose. Both are recorded as the health
-    form sends them: both ticked, the target typed in Telugu."""
+    AND the pre-kidding dose. Before hfu-08 only the day-20 dose did: a
+    pre-kidding dose counted for her pre-kidding course only. hfu-08
+    (register Q4: the pre-kidding dose counts as ET and TT everywhere) makes
+    both true, so the schedule shows ET and Tetanus given after either
+    dose, and the two-week ET check reads it as an ET dose. Both are
+    recorded as the health form sends them: both ticked, the target typed in
+    Telugu."""
     owner = await owner_with_farm(client)
     detail = await _backdated_batch_with_tasks(client, owner, days=50, count=2)
     day_20 = await _batch_duty(detail, "ET + Tetanus")
@@ -869,10 +880,10 @@ async def test_the_field_guide_says_where_each_combined_dose_shows(
     assert await _task_status(duty) == "DONE"
     after = await get_schedule(client, owner, doe)
     for name in (ET, TT):
-        assert row_by_name(after, name) == row_by_name(before, name), name
-        assert row_by_name(after, name)["last_done"] is None, name
-    # Her schedule does not show the dose on any row: the course has none.
-    assert after["rows"] == before["rows"]
+        assert row_by_name(before, name)["last_done"] is None, name
+        # hfu-08: her yearly ET and Tetanus rows show the pre-kidding dose.
+        assert row_by_name(after, name)["last_done"] == iso(today()), name
+    # The course itself still has no row of its own.
     assert PRE_KIDDING not in {row["template_name"] for row in after["rows"]}
     profile = await client.get(f"/api/animals/{doe}", headers=owner)
     assert profile.status_code == 200, profile.text
@@ -885,23 +896,19 @@ async def test_the_field_guide_says_where_each_combined_dose_shows(
     assert again.json()["reason"] == "ET_REPEAT"
 
     item = _field_guide_item()
-    overdue = _english("health.schedule.statusOverdue")
     for phrase in (
         "After the day-20 dose the goat's schedule shows both ET and Tetanus given.",
         "A pre-kidding dose (the first dose or the booster) closes its duty",
-        "but her schedule does not show it: it counts only for her pre-kidding course, which "
-        "has no row there, and her yearly ET and Tetanus rows do not change and may still say "
-        f'"{overdue}"',
-        "[Clinical sign-off](clinical-signoff.md) Q4",
-        "Do not record it again or give another dose because of those rows; ask the vet.",
-        'It is still an ET dose for the two-week check ("A second ET dose within two weeks is '
-        'not saved", under [A pregnant doe in quarantine](#a-pregnant-doe-in-quarantine)).',
+        "and her schedule shows it as ET and Tetanus given: it is her yearly ET and Tetanus "
+        "dose ([Clinical sign-off](clinical-signoff.md) Q4)",
+        "It is an ET dose for the two-week check too",
+        '("A second ET dose within two weeks is not saved", under [A pregnant doe in '
+        "quarantine](#a-pregnant-doe-in-quarantine)).",
     ):
         assert phrase in item, phrase
-    for sentence in _sentences(item):
-        if "schedule shows" in sentence:
-            assert "day-20" in sentence, sentence
-    assert "so the goat's schedule shows both ET and Tetanus given" not in item
+    # hfu-08: the old wording (the course only, her rows unchanged) is gone.
+    assert "it counts only for her pre-kidding course" not in item
+    assert "her yearly ET and Tetanus rows do not change" not in item
     # The point the guide quotes is real, and the pregnant doe's section
     # points back here (both duties are for adults, in the vaccine section).
     assert _doc_item("field-workflows.md", PREGNANT_DOE_SECTION, TWO_WEEK_CHECK_ITEM)
@@ -1081,9 +1088,11 @@ async def test_a_tetanus_dose_recorded_as_the_pre_kidding_course_reads_as_et(
 ) -> None:
     """Critique (must-fix 3): the template list offers 'ET + TT pre-kidding'
     beside ET and TT. A tetanus-only dose recorded under the course's name
-    leaves her Tetanus row as it was, and the two-week check then holds a
-    real ET dose as a second one; recorded as Tetanus (TT) it shows. So the
-    guide names the two choices and never the course."""
+    counts as an ET dose too (since hfu-08 the course is an ET and a TT dose
+    everywhere, register Q4): her ET row shows an ET dose she never had, and
+    the two-week check then holds a real ET dose as a second one; recorded as
+    Tetanus (TT) it counts for Tetanus only. So the guide names the two
+    choices and never the course."""
     owner = await owner_with_farm(client)
     doe, duty = await _pre_kidding_duty(client, owner, "PK-TTC")
     (course,) = await record_event(
@@ -1104,7 +1113,7 @@ async def test_a_tetanus_dose_recorded_as_the_pre_kidding_course_reads_as_et(
     )
     schedule = await get_schedule(client, owner, doe)
     for name in (ET, TT):
-        assert row_by_name(schedule, name)["last_done"] is None, name
+        assert row_by_name(schedule, name)["last_done"] == iso(today()), name
     real_et = await post_event(
         client, owner, scope="animal", animal_id=doe, type="VACCINE", disease_target="ET"
     )
@@ -1126,7 +1135,7 @@ async def test_a_tetanus_dose_recorded_as_the_pre_kidding_course_reads_as_et(
     item = _one_vaccine_item()
     assert (
         "That name records both vaccines: a tetanus dose recorded under it counts as an ET dose "
-        "for the two-week check, and her Tetanus row does not show it."
+        "for the two-week check and on her ET row, though she had no ET."
     ) in item
 
 
@@ -1218,10 +1227,16 @@ async def test_the_field_guide_says_what_a_single_et_dose_does_on_a_pre_kidding_
 ) -> None:
     """Critique (must-fix 2): only ET was given for her pre-kidding duty and
     recorded as the guide says (ET chosen). It counts for her yearly ET row,
-    not her course: as her only recorded ET dose it asks for a booster 25
-    days later, before kidding, and the monthly ET booster round's rule
-    (young_stock._booster_due) takes her; her duty stays on the board. Q4 of
-    the sign-off sheet says so for the vet."""
+    not her course: as her only recorded ET dose it asks for a booster 28
+    days later, before kidding, and her duty stays on the board. Q4 of the
+    sign-off sheet says so for the vet.
+
+    hfu-08 re-baseline (register Q4: no vaccine from EKD-14 to kidding +
+    14): the monthly ET booster round's rule (young_stock._booster_due)
+    leaves her out while she is in her vaccine quiet period, so the round of
+    her booster's month does not list her; before, it took her. The first
+    round from 14 days after her kidding whose window holds her booster
+    date (still inside its catch-up window) lists her."""
     owner = await owner_with_farm(client)
     doe, duty = await _pre_kidding_duty(client, owner, "PK-ONE")
     (dose,) = await record_event(
@@ -1254,7 +1269,8 @@ async def test_the_field_guide_says_what_a_single_et_dose_does_on_a_pre_kidding_
                 select(BreedingRecord.expected_kidding_date).where(BreedingRecord.doe_id == doe)
             )
         ).scalar_one()
-        programme = next(item for item in await load_course(db) if item.name == ET)
+        course = await with_early_courses(db, int(owner["X-Farm-Id"]), await load_course(db))
+        programme = next(item for item in course if item.name == ET)
         listed = (
             (
                 await db.execute(
@@ -1268,7 +1284,41 @@ async def test_the_field_guide_says_what_a_single_et_dose_does_on_a_pre_kidding_
         )
     assert kidding is not None
     assert kidding - timedelta(days=40) <= booster < kidding
-    assert listed == [doe]
+    assert listed == []
+    # Kidded on her expected date (rolled back below): the first booster
+    # round from the 14th day after it whose window holds her booster date
+    # lists her (the round of that day's month, or the next month's when her
+    # booster date is past this month's 1st plus the lead; hfu-08
+    # verification round 1: derived from the booster date, so the test holds
+    # on any business day).
+    after = kidding + timedelta(days=POSTPARTUM_VACCINE_DELAY_DAYS)
+    after_anchor = month_anchor(after)
+    if after_anchor + timedelta(days=COHORT_LEAD_DAYS) < booster:
+        after_anchor = add_months(after_anchor, 1)
+    async with get_sessionmaker()() as db:
+        record = (
+            await db.execute(select(BreedingRecord).where(BreedingRecord.doe_id == doe))
+        ).scalar_one()
+        db.add(
+            KiddingRecord(
+                farm_id=record.farm_id, doe_id=doe, date=kidding, breeding_record_id=record.id
+            )
+        )
+        await db.flush()
+        listed_after = (
+            (
+                await db.execute(
+                    select(Animal.id).where(
+                        Animal.id == doe,
+                        _booster_due(programme, after_anchor, max(after_anchor, after)),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        await db.rollback()
+    assert listed_after == [doe]
     assert await _task_status(duty) == "PENDING"
     second = await post_event(
         client, owner, scope="animal", animal_id=doe, type="VACCINE", disease_target="ET"
@@ -1301,7 +1351,8 @@ async def test_the_field_guide_says_what_a_single_et_dose_does_on_a_pre_kidding_
         "On a pre-kidding duty, an ET dose recorded this way counts for the doe's yearly ET "
         "row, not for her pre-kidding course:",
         f"if it is her only recorded ET dose, that row then asks for an ET booster {days} days "
-        "later, close to kidding, and the monthly ET booster round can list her for it "
+        "later, close to kidding, and the monthly ET booster round lists her for it once her "
+        "quiet period (14 days either side of kidding) has passed "
         "([Clinical sign-off](clinical-signoff.md) Q4).",
         "The two-week check still holds a second ET dose.",
         "A tetanus dose counts for her yearly Tetanus row.",
@@ -1314,8 +1365,9 @@ async def test_the_field_guide_says_what_a_single_et_dose_does_on_a_pre_kidding_
         "An ET-only dose given in place of her pre-kidding ET + TT cannot be recorded through "
         "her pre-kidding duty, which closes only with both vaccines (health-06).",
         f"if it is her only recorded ET dose, her ET row asks for a booster {days} days later, "
-        "close to kidding, and the monthly ET booster round can list her for it, while her "
-        "pre-kidding duty stays on the board.",
+        "close to kidding, and the monthly ET booster round lists her for it once her quiet "
+        "period has passed (14 days after kidding), while her pre-kidding duty stays on the "
+        "board.",
     ):
         assert phrase in q4, phrase
 
@@ -1325,8 +1377,8 @@ async def test_domain_md_says_what_each_combined_duty_counts_for(
 ) -> None:
     """docs/domain.md names the rules and states each as the code runs it:
     both combined duties ask for ET and TT; the day-20 dose counts for ET and
-    TT, a pre-kidding dose (first or booster) for its own course only, which
-    has no schedule row (Q4), though the two-week ET check reads it as ET; an
+    TT, a pre-kidding dose (first or booster) for its course and, since
+    hfu-08, for ET and TT too (Q4), and the two-week ET check reads it as ET; an
     empty target, not an unreadable one, keeps a round's first vaccine, and
     an unreadable one is stored as the vaccine chosen for it;
     schedule_components takes the two vaccines, never the course's name, and
@@ -1335,7 +1387,8 @@ async def test_domain_md_says_what_each_combined_duty_counts_for(
         assert combined_product_components(title, "VACCINE") == (ET, TT), title
     assert set(programmes_given_by_task(DAY_20_TITLE, "VACCINE")) == {ET, TT}
     for title in PRE_KIDDING_TITLES:
-        assert programmes_given_by_task(title, "VACCINE") == (PRE_KIDDING,), title
+        # hfu-08 (register Q4): the course, ET and TT.
+        assert set(programmes_given_by_task(title, "VACCINE")) == {PRE_KIDDING, ET, TT}, title
     # The course the pre-kidding dose counts for has no row on the schedule.
     course_programme = next(item for item in SEEDED_PROGRAMMES if item.name == PRE_KIDDING)
     assert not is_schedule_programme(course_programme)
@@ -1391,10 +1444,10 @@ async def test_domain_md_says_what_each_combined_duty_counts_for(
         "(`programmes_given_by_task`), not the vaccines the duty asks for "
         "(`combined_product_components`)",
         "the day-20 dose, linked to ET, shows ET and Tetanus given on the goat's schedule; a "
-        "pre-kidding dose, linked to the pre-kidding course, counts for that course only, "
-        "which has no schedule row (`is_schedule_programme`), so it leaves her yearly ET and "
-        "Tetanus rows as they were (Q4), while the ET repeat guard (`dose_gives_et`) still "
-        "reads it as an ET dose.",
+        "pre-kidding dose, linked to the pre-kidding course, counts for that course and, "
+        "since hfu-08, for ET and Tetanus too (Q4: one vial of both, and her yearly ET and "
+        "Tetanus dose), so her ET and Tetanus rows show it given, and the ET repeat guard "
+        "(`dose_gives_et`) reads it as an ET dose.",
         "a target the app can read must name both, confirmed or not.",
         "(an empty target keeps its old meaning there: the round's first vaccine)",
         "on a round, its one vaccine or the one confirmed or chosen for it, or both halves of "

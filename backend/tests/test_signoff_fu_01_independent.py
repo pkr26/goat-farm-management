@@ -41,7 +41,12 @@ from app.models import HealthEvent, HealthRoundCoverage, Task, VaccineTemplate
 from app.seed import VACCINE_TEMPLATES
 from app.services.cadence import _PPR_TITLE_KEY
 from app.services.health import _booster_interval
-from app.services.health_rounds import PRECREDIT_REPEAT_FRACTION
+from app.services.health_rounds import (
+    PRECREDIT_REACH_TOLERANCE_DAYS,
+    PRECREDIT_REPEAT_FRACTION,
+    earliest_reaching_dose_day,
+    reach_threshold,
+)
 from app.services.young_stock import (
     COHORT_LEAD_DAYS,
     MONTH_NAMES,
@@ -310,19 +315,24 @@ Q17_ANNIVERSARY = date(2026, 9, 1)
 async def test_q17_the_annual_round_credits_ppr_doses_only_inside_q1s_window(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Q17: each round credits a PPR dose within Q1's window (half the
-    template's 36-month repeat since health-07, so 18 months): the
+    """Q17: each round credits a PPR dose within Q1's window: the
     quarantine protocol's day-10 dose, or a camp dose recorded on the
-    animal. On the anniversary sweep a batch bought on the window's first
-    day (its day-10 dose 9 days inside it) and a camp dose the day after the
-    window opens are credited; a camp dose on the day the window opens, and
-    an animal with no dose, are asked. The window now opens before the
-    farm's last round, so the doses and the batch come before it."""
+    animal. hfu-08 re-baseline (register Q1): the window is the reach rule,
+    a dose whose 36-month repeat date reaches the next 15 December round
+    (WHOLE_HERD_SERIES) less 28 days, so for the anniversary round of
+    1 Sep 2026 doses from 17 Nov 2023; before, half the template's 36-month
+    repeat, 18 months back, from 1 Mar 2025. On the anniversary sweep a
+    batch bought on the window's first day (its day-10 dose 9 days inside
+    it) and a camp dose on the day the window opens are credited; a camp
+    dose the day before it opens, and an animal with no dose, are asked.
+    The window opens before the farm's last round, so the doses and the
+    batch come before it."""
     (repeat,) = [repeat for name, _a, _w, repeat, _n in VACCINE_TEMPLATES if name == "PPR"]
-    assert repeat is not None
-    window_months = float(repeat) * PRECREDIT_REPEAT_FRACTION
-    assert window_months == 18
-    window_start = add_months(Q17_ANNIVERSARY, -window_months)
+    assert repeat == 36
+    threshold = reach_threshold("PPR", Q17_ANNIVERSARY, float(repeat))
+    assert threshold == date(2026, 12, 15) - timedelta(days=PRECREDIT_REACH_TOLERANCE_DAYS)
+    window_start = earliest_reaching_dose_day(threshold, float(repeat))
+    assert window_start == date(2023, 11, 17)
     # The round's own 12 months (_ensure_ppr_round), not the template's.
     assert add_months(Q17_LAST_ROUND, 12) == Q17_ANNIVERSARY
     assert window_start < Q17_LAST_ROUND
@@ -335,8 +345,8 @@ async def test_q17_the_annual_round_credits_ppr_doses_only_inside_q1s_window(
         for name in ("EDGE", "INSIDE", "NONE")
     ]
     await age_animal_introduction(farm_id, window_start - timedelta(days=31))
-    await seed_dose(farm_id, edge, "PPR", window_start)
-    inside_event = await seed_dose(farm_id, inside, "PPR", window_start + timedelta(days=1))
+    await seed_dose(farm_id, edge, "PPR", window_start - timedelta(days=1))
+    inside_event = await seed_dose(farm_id, inside, "PPR", window_start)
     batch_id = await purchase_batch(client, headers, window_start, count=2)
     arrivals = await batch_animal_ids(batch_id)
     release_id = await work_protocol(client, headers, farm_id, batch_id)
