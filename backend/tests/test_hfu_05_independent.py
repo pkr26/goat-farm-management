@@ -432,8 +432,10 @@ async def test_head_cadence_rounds_credit_a_released_batch_by_each_programmes_ru
     * FMD (day 40) is a lone dose whose booster date (dose + 28 days: day
       68) is still ahead: credited, it closes;
     * deworming has no repeat interval, so a round credits no earlier
-      drench (register CAL-DEWORMING): the day-4 drench is not credited and
-      the round, already titled the current way, is left as it is;
+      drench (register CAL-DEWORMING): the day-4 drench is not credited, and
+      the round gets the current code's title, the worm check's
+      (health-08-worm-checks re-baseline: HEAD's deworming title was current
+      before it);
     * the day-20 ET dose's booster fell due on day 48, so the ET + HS round's
       ET dose is now the booster, and HS was never given: nothing credited;
     * CCPP was never given: nothing credited.
@@ -461,10 +463,12 @@ async def test_head_cadence_rounds_credit_a_released_batch_by_each_programmes_ru
         lines
         == dry_lines
         == [
-            *(
-                _line(farm_id, rounds[programme], credited=2, completes=True)
-                for programme in closing
-            ),
+            _line(farm_id, rounds["PPR"], credited=2, completes=True),
+            # Nothing credited (no worm check credits an earlier drench); its
+            # HEAD-era deworming title becomes the worm check's.
+            _line(farm_id, rounds["Deworming"], suffix=TITLE_UPDATED),
+            _line(farm_id, rounds["Goat Pox"], credited=2, completes=True),
+            _line(farm_id, rounds["FMD"], credited=2, completes=True),
             # Nothing credited (the ET booster is due, HS never given); only
             # its "— all animals" title is replaced. CCPP's title is current.
             _line(farm_id, rounds["ET+HS"], suffix=TITLE_UPDATED),

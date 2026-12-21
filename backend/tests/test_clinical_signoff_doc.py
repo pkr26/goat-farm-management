@@ -125,6 +125,7 @@ from app.services.cadence import (
     _PPR_TITLE_TEMPLATE,
     CADENCE_HERD_ROUND_KEYS,
     RETIRED_HERD_ROUND_KEYS,
+    _kid_pen_worm_count_title,
 )
 from app.services.health import (
     QUARANTINE_CATCH_UP_ROUND_KEY,
@@ -136,8 +137,10 @@ from app.services.health import (
 )
 from app.services.health_rounds import (
     _RELEASE_IGNORES_ROUND_KEYS,
+    KID_PEN_WORM_COUNT_KEY,
     PRECREDIT_REACH_TOLERANCE_DAYS,
-    PRECREDIT_REPEAT_FRACTION,
+    WORM_CHECK_PEN_EPG_LIMITS,
+    WORM_CHECK_REFUGIA_PENS,
     batch_duty_programmes,
     earliest_reaching_dose_day,
     reach_threshold,
@@ -198,7 +201,6 @@ REQUIRED_TEMPLATES = frozenset(
 )
 REQUIRED_CONSTANTS = frozenset(
     {
-        "PRECREDIT_REPEAT_FRACTION",
         # hfu-08: the reach rule's tolerance and its juvenile ages (Q1), and
         # the booster rounds' quiet period around kidding (Q2, Q4).
         "PRECREDIT_REACH_TOLERANCE_DAYS",
@@ -226,8 +228,24 @@ REQUIRED_CONSTANTS = frozenset(
         "BAKRID_NO_FMD_DAYS",
         "BAKRID_LAST_ROUTINE_SCORING_DAYS",
         "BAKRID_CATCH_UP_DAYS",
+        # health-08-worm-checks: the drench-vaccine spacing (H08-GAP), the
+        # worm checks' drench-by days (CAL-DEWORMING), the kid-pen count
+        # (LITTER-CHECKS) and the FAMACHA intervals (CAL-FAMACHA). It deleted
+        # PRECREDIT_REPEAT_FRACTION (Q1).
+        "DEWORM_VACCINE_WARN_DAYS",
+        "DEWORM_TO_VACCINE_PLAN_DAYS",
+        "DEWORM_GAP_PROGRAMMES",
+        "WORM_CHECK_DRENCH_BY_DAY",
+        "KID_PEN_DRENCH_BY_DAY",
+        "KID_PEN_COUNT_DAY",
+        "KID_PEN_COUNT_MAX_AGE_DAYS",
+        "FAMACHA_ROUND_DAYS",
+        "FAMACHA_ALL_PENS_DRY_SEASON_DAYS",
     }
 )
+# The half-interval credit Q17's options weighed (PRECREDIT_REPEAT_FRACTION
+# before hfu-08; health-08-worm-checks deleted it, register Q1).
+HALF_INTERVAL_BEFORE_HFU_08 = 0.5
 # hfu-18 added Q11 (MAINTENANCE_75_25 limestone), Q12 (the 61-90-day male
 # ration's Ca:P) and Q13 (intake percentages and reference weights).
 # breeding-01 added Q14 (does bought in kid: pre-kidding dates, the quarantine
@@ -419,6 +437,16 @@ def herd_round_tasks() -> dict[str, Task]:
         title_args={"year": 2027},
         due_date=date(2027, 1, 1),
     )
+    # health-08-worm-checks: the kid-pen count, issued on the 15th by its
+    # own rule (cadence._ensure_kid_pen_worm_count), not by the calendar.
+    tasks[KID_PEN_WORM_COUNT_KEY] = Task(
+        farm_id=1,
+        title=_kid_pen_worm_count_title("January", 2027),
+        category=TaskCategory.DEWORMING.value,
+        title_key=KID_PEN_WORM_COUNT_KEY,
+        title_args={"month": "January", "year": 2027},
+        due_date=date(2027, 1, 15),
+    )
     return tasks
 
 
@@ -454,7 +482,7 @@ async def test_stated_herd_round_gates_equal_round_cohort_for_task() -> None:
     assert "No seasonal round comes in January." in after_table
     async with get_sessionmaker()() as db:
         for title_key, task in tasks.items():
-            _round, _key, programmes, gate, leaves_to_course = rows[title_key]
+            _round, _key, programmes, gate, pens, leaves_to_course = rows[title_key]
             cohort = await round_cohort_for_task(db, task)
             assert cohort.young_stock is None, title_key
             assert tuple(item.strip() for item in programmes.split(",")) == cohort.components, (
@@ -463,11 +491,32 @@ async def test_stated_herd_round_gates_equal_round_cohort_for_task() -> None:
             assert optional_number(gate) == cohort.min_age_months, (
                 f"{title_key}: doc gate {gate}, code {cohort.min_age_months}"
             )
+            # health-08-worm-checks: the pens a worm check lists (every pen
+            # unless WORM_CHECK_PENS names them).
+            expected_pens = ", ".join(cohort.buckets) if cohort.buckets else "every pen"
+            assert pens == expected_pens, f"{title_key}: doc pens {pens}, code {expected_pens}"
             assert leaves_to_course in ("yes", "no"), title_key
             assert (leaves_to_course == "yes") == bool(cohort.course_programmes), title_key
 
 
-COUNT_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
+def test_stated_worm_check_limits_equal_the_code() -> None:
+    """health-08-worm-checks (CAL-DEWORMING): the pen egg limits and the pens
+    where a pen over its limit spares its refugia goats, as the herd-round
+    panel's worm-check guide states them to the crew."""
+    rows = checked_rows("worm-checks")
+    stated = {pen: (int(limit), spared) for pen, limit, spared in rows}
+    assert stated == {
+        pen: (limit, "yes" if pen in WORM_CHECK_REFUGIA_PENS else "no")
+        for pen, limit in WORM_CHECK_PEN_EPG_LIMITS.items()
+    }
+    en = (REPO_ROOT / "frontend" / "src" / "lib" / "i18n" / "en.ts").read_text(encoding="utf-8")
+    guide = re.search(r'"health\.wormCheck\.limits":\s*"((?:[^"\\]|\\.)*)"', en)
+    assert guide is not None, "the worm-check guide's limits line is missing"
+    for limit in {limit for limit, _spared in stated.values()}:
+        assert f"{limit} " in guide.group(1), limit
+
+
+COUNT_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7}
 
 
 def decision_section(text: str, decision: str) -> str:
@@ -1939,7 +1988,8 @@ async def test_q17_states_the_ppr_rounds_interval_and_what_the_template_sets(
         assert phrase in current, f"Q17 Current behaviour lacks {phrase!r}"
     # The round's age gate and its leaving kids to the kids' rounds, as the
     # checked gates table (compared with round_cohort_for_task) states them.
-    _round, _key, _programmes, gate, leaves_to_course = {
+    # health-08-worm-checks added the Pens column.
+    _round, _key, _programmes, gate, _pens, leaves_to_course = {
         row[1]: row for row in checked_rows("gates")
     }[_PPR_TITLE_KEY]
     assert leaves_to_course == "yes"
@@ -1954,8 +2004,8 @@ async def test_q17_states_the_ppr_rounds_interval_and_what_the_template_sets(
         f"a template data migration (`repeat_months` {Q17_THREE_YEARS}) and "
         f"`_ensure_ppr_round` reading the template, which holds its own {months} months today",
         f"a {Q17_THREE_YEARS}-month repeat would credit a dose up to "
-        f"{int(Q17_THREE_YEARS * PRECREDIT_REPEAT_FRACTION)} months back, and a gap could "
-        f"reach {int(Q17_THREE_YEARS * (1 + PRECREDIT_REPEAT_FRACTION))} months",
+        f"{int(Q17_THREE_YEARS * HALF_INTERVAL_BEFORE_HFU_08)} months back, and a gap could "
+        f"reach {int(Q17_THREE_YEARS * (1 + HALF_INTERVAL_BEFORE_HFU_08))} months",
         f"Herd rounds are kept for {retention} days (`retention_cadence_round_days`)",
         "Follow the state's PPR camps and record their doses, with Q1's credit",
     ):

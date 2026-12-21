@@ -125,12 +125,13 @@ async def test_calendar_dedupe_keeps_later_series_and_snapshots_the_actual_herd(
         tasks = list((await db.execute(select(Task).where(Task.farm_id == farm_id))).scalars())
         generated = [task for task in tasks if task.id != retained_id]
         # cadence-jan27: the calendar has no January CCPP or deworming round.
+        # health-08-worm-checks: a worm check is issued in its own month only,
+        # so June's (and August's) is not issued late in September.
         assert {(task.title_key, task.due_date) for task in generated} == {
             ("fmd_vaccination_round", reference),
             ("et_hs_premonsoon_round", date(2026, 5, 31)),
-            ("deworming_round", date(2026, 6, 30)),
         }
-        assert len(tasks) == 4 and all(task.status == "PENDING" for task in tasks)
+        assert len(tasks) == 3 and all(task.status == "PENDING" for task in tasks)
         original = next(task for task in tasks if task.id == retained_id)
         assert original.title == "FMD prior operator round March 2026"
         for task in generated:

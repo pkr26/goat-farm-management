@@ -45,17 +45,17 @@
     },
     {
       "baseline_sha256": "80033e40000211a264a99909f0a9fec1e4401e9367babb5541a16fb3b68716e2",
-      "candidate_sha256": "dbc59ea99ae397a94c800803fb98052aec491cae48bf97d30110cd96fc64dc76",
+      "candidate_sha256": "700b1085d146e004ed1e4b772d5265ccf7ddaad640857c6c546ca4e2223caa55",
       "change_suffix": ": new response enum values: ['NOT_APPLICABLE']",
       "expected_matches": 1,
-      "reason": "health-07 (register H07-TIERS) gives every seeded programme a tier: only a CORE programme is due by age and interval, so GET /api/health/schedule/{animal_id}'s ScheduleRowOut.status gains NOT_APPLICABLE for a CONDITIONAL, TRIGGERED or ADVISORY programme with no counted dose (or a CORE one past its upper age), never OVERDUE. The row also carries the additive programme_tier and below_min_age_dose. The regenerated client renders the value as a neutral 'Not needed' chip (health.schedule.statusNotApplicable, en and te) with the tier's line; an older client that does not know the value shows its generic status fallback. Bound to these exact before/after bytes: any later contract change must re-bind candidate_sha256."
+      "reason": "health-07 (register H07-TIERS) gives every seeded programme a tier: only a CORE programme is due by age and interval, so GET /api/health/schedule/{animal_id}'s ScheduleRowOut.status gains NOT_APPLICABLE for a CONDITIONAL, TRIGGERED or ADVISORY programme with no counted dose (or a CORE one past its upper age), never OVERDUE. The row also carries the additive programme_tier and below_min_age_dose. The regenerated client renders the value as a neutral 'Not needed' chip (health.schedule.statusNotApplicable, en and te) with the tier's line; an older client that does not know the value shows its generic status fallback. Re-bound by health-08-worm-checks, whose contract change is additive (the GET /api/health/events/drench-gap-check read and its DrenchGapCheckOut, and drench_vaccine_gaps with DrenchVaccineGapOut on HealthBulkTargetPreviewOut). Bound to these exact before/after bytes: any later contract change must re-bind candidate_sha256."
     },
     {
       "baseline_sha256": "80033e40000211a264a99909f0a9fec1e4401e9367babb5541a16fb3b68716e2",
-      "candidate_sha256": "dbc59ea99ae397a94c800803fb98052aec491cae48bf97d30110cd96fc64dc76",
+      "candidate_sha256": "700b1085d146e004ed1e4b772d5265ccf7ddaad640857c6c546ca4e2223caa55",
       "change_suffix": ": variant set changed incompatibly (0 -> 2)",
       "expected_matches": 5,
-      "reason": "health-07 (register H07-VALUES) adds the no-albendazole mark for a female in the breeding pen with no pregnancy recorded: PregnancyNoteOut.gestation_day (on the pen review's pregnancy_notes and on every round target's pregnancy_notes, five response paths) becomes int | null, null for that breeding-pen mark only (a pregnant doe's mark keeps her gestation day). The wire kind stays NO_BENZIMIDAZOLE. The regenerated client words a null-day mark with health.review.breedingNoAlbendazole (en and te) and renders a live-vaccine mark only with a day; an older client would show its day-based wording with an empty day for the new mark. Bound to these exact before/after bytes: any later contract change must re-bind candidate_sha256."
+      "reason": "health-07 (register H07-VALUES) adds the no-albendazole mark for a female in the breeding pen with no pregnancy recorded: PregnancyNoteOut.gestation_day (on the pen review's pregnancy_notes and on every round target's pregnancy_notes, five response paths) becomes int | null, null for that breeding-pen mark only (a pregnant doe's mark keeps her gestation day). The wire kind stays NO_BENZIMIDAZOLE. The regenerated client words a null-day mark with health.review.breedingNoAlbendazole (en and te) and renders a live-vaccine mark only with a day; an older client would show its day-based wording with an empty day for the new mark. Re-bound by health-08-worm-checks, whose contract change is additive (the GET /api/health/events/drench-gap-check read and its DrenchGapCheckOut, and drench_vaccine_gaps with DrenchVaccineGapOut on HealthBulkTargetPreviewOut). Bound to these exact before/after bytes: any later contract change must re-bind candidate_sha256."
     }
   ]
 }

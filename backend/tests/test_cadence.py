@@ -2,11 +2,15 @@
 
 Domain rules under test:
 - Annual PPR plus seasonal calendar rounds (FMD Sep/Mar, ET+HS May, Goat Pox Nov,
-  deworming Jun) fire once per (category, month, year) and are herd-level. January has
-  no round (cadence-jan27: tests/test_cadence_jan27.py).
-- Interval rounds (hoof trimming, spraying, disinfection, weighing) respect
-  their lookback windows; a round due inside the window — including an
-  operator-scheduled one due in the coming weeks — suppresses the next.
+  the worm checks of Jun/Aug/Oct and the February pre-kidding check) fire once per
+  (category, month, year) and are herd-level. January has no round (cadence-jan27:
+  tests/test_cadence_jan27.py). A worm check is issued in its own month only
+  (health-08-worm-checks: tests/test_health_08_worm_checks.py).
+- Interval rounds (hoof trimming, disinfection, weighing) respect their
+  lookback windows; a round due inside the window — including an
+  operator-scheduled one due in the coming weeks — suppresses the next. The
+  external-parasite check (February, October) and the seasonal FAMACHA round
+  have their own rules (health-08-worm-checks).
 - The daily feed-room routine and the daily water check dedupe on
   (title_key, due date, any status) — a manually titled lookalike never
   suppresses the auto round (2026-10-01 audit, 03-6).
@@ -59,9 +63,13 @@ FMD_TITLE_TEMPLATE = (
     "(young kids get it in the kids' rounds); "
     "close via a bucket/batch vaccine health event"
 )
-DEWORM_TITLE_TEMPLATE = "Deworming round ({month} {year}) — adults; kids 1–6 months every 3 months"
+# health-08-worm-checks: the deworming round is the worm check (register Q8).
+DEWORM_TITLE_TEMPLATE = (
+    "Worm check ({month} {year}) — FAMACHA and Five Point Check, every goat from 1 month "
+    "(list: 2 months+); one pooled dung sample per pen; deworm only by the rules: "
+    "kid pens by the 3rd, all by the 5th"
+)
 HOOF_TITLE = "Hoof trimming round (6-monthly) — trim all ages, heel to toe"
-SPRAY_TITLE = "Ectoparasite spray/dip round (Butox/deltamethrin) — never heavily pregnant does"
 DISINFECTION_TITLE = "Shed disinfection round — disinfect + lime; extra attention to kidding pens"
 WEIGHING_TITLE = "Monthly weighing round — record weights; grow-out buckets first"
 ROUTINE_TITLE = (
@@ -213,6 +221,16 @@ async def set_inventory(farm_id: int, ingredient: str, qty: float) -> None:
             date(2026, 6, 15),
             "DEWORMING",
             DEWORM_TITLE_TEMPLATE.format(month="June", year=2026),
+        ),
+        (
+            date(2026, 8, 3),
+            "DEWORMING",
+            DEWORM_TITLE_TEMPLATE.format(month="August", year=2026),
+        ),
+        (
+            date(2026, 10, 1),
+            "DEWORMING",
+            DEWORM_TITLE_TEMPLATE.format(month="October", year=2026),
         ),
     ],
 )
@@ -369,7 +387,10 @@ async def test_calendar_round_ignores_year_in_animal_and_batch_titles(
     prefixed '[Batch #<id>]'. The old dedupe matched ANY same-category duty
     due that month whose title contained the year, so 'NZB-2026-014' removed
     the September 2026 FMD round and '[Batch #2026]' the June deworming round,
-    silently and permanently (the late backfill re-ran the same probe)."""
+    silently and permanently (the late backfill re-ran the same probe).
+    health-08-worm-checks re-baseline: a worm check is issued in its own month
+    only, never late, so the batch duty masks October's check here, the month
+    the sweep runs in."""
     headers = await owner_with_farm(client)
     doe = await make_animal(client, headers, "NZB-2026-014")
     farm_id = int(headers["X-Farm-Id"])
@@ -402,10 +423,10 @@ async def test_calendar_round_ignores_year_in_animal_and_batch_titles(
         farm_id,
         category="DEWORMING",
         title="[Batch #2026] Day 4: deworm — Albendazole/Closantel oral + Ivermectin SC",
-        due_date=date(2026, 6, 4),
+        due_date=date(2026, 10, 4),
         purchase_batch_id=batch_id,
         title_key="quarantine_deworm",
-        title_args={"batch_id": 2026, "day": 4, "due_date": "2026-06-04"},
+        title_args={"batch_id": 2026, "day": 4, "due_date": "2026-10-04"},
     )
 
     await run_ensure(farm_id)
@@ -415,12 +436,16 @@ async def test_calendar_round_ignores_year_in_animal_and_batch_titles(
     assert [(t.due_date, t.title) for t in september] == [
         (date(2026, 9, 1), FMD_TITLE_TEMPLATE.format(month="September", year=2026))
     ]
+    # No June check is issued late in September.
+    assert await herd_rounds(farm_id, "deworming_round") == []
+    freeze_business_date(monkeypatch, date(2026, 10, 1))
+    await run_ensure(farm_id)
     deworm = await herd_rounds(farm_id, "deworming_round")
-    june = [t for t in deworm if t.title_args.get("month") == "June"]
-    assert [(t.due_date, t.title) for t in june] == [
-        (date(2026, 6, 30), DEWORM_TITLE_TEMPLATE.format(month="June", year=2026))
+    october = [t for t in deworm if t.title_args.get("month") == "October"]
+    assert [(t.due_date, t.title) for t in october] == [
+        (date(2026, 10, 1), DEWORM_TITLE_TEMPLATE.format(month="October", year=2026))
     ]
-    for task in (*september, *june):
+    for task in (*september, *october):
         async with get_sessionmaker()() as db:
             assert await db.get(HealthRound, task.id) is not None
 
@@ -475,11 +500,13 @@ async def test_skipped_engine_round_still_dedupes_its_occurrence(
     """Identity, not title text, is the dedupe key, and any status counts: a
     round the owner skipped (or one whose English fallback title differs)
     still stands for its (series, month, year) occurrence, while the same
-    series' identity for another year never does."""
+    series' identity for another year never does. health-08-worm-checks
+    re-baseline: a worm check is issued in its own month only, so the sweep
+    runs on 1 October (the September FMD round is then the late one)."""
     headers = await owner_with_farm(client)
     await make_animal(client, headers, "SKIP-1")
     farm_id = int(headers["X-Farm-Id"])
-    freeze_business_date(monkeypatch, date(2026, 9, 14))
+    freeze_business_date(monkeypatch, date(2026, 10, 1))
     await age_farm_creation(farm_id, date(2026, 6, 1))
     await age_animal_introduction(farm_id, date(2026, 6, 1))
     await seed_history_task(
@@ -495,11 +522,11 @@ async def test_skipped_engine_round_still_dedupes_its_occurrence(
     await seed_history_task(
         farm_id,
         category="DEWORMING",
-        title="Deworming round — done",
-        due_date=date(2026, 6, 30),
+        title="Worm check — done",
+        due_date=date(2026, 10, 1),
         title_key="deworming_round",
-        # Last year's June identity cannot stand for this year's June round.
-        title_args={"month": "June", "year": 2025, "due_date": "2026-06-30"},
+        # Last year's October identity cannot stand for this year's check.
+        title_args={"month": "October", "year": 2025, "due_date": "2026-10-01"},
     )
 
     await run_ensure(farm_id)
@@ -508,8 +535,8 @@ async def test_skipped_engine_round_still_dedupes_its_occurrence(
     assert [(t.status, t.due_date) for t in fmd] == [("SKIPPED", date(2026, 9, 2))]
     deworm = await herd_rounds(farm_id, "deworming_round")
     assert sorted((t.title_args["year"], t.due_date) for t in deworm) == [
-        (2025, date(2026, 6, 30)),
-        (2026, date(2026, 6, 30)),
+        (2025, date(2026, 10, 1)),
+        (2026, date(2026, 10, 1)),
     ]
 
 
@@ -527,13 +554,18 @@ async def test_interval_rounds_fire_on_a_fresh_farm(
     await run_ensure(farm_id)
     for category, title in (
         ("HOOF_TRIMMING", HOOF_TITLE),
-        ("SPRAYING", SPRAY_TITLE),
         ("DISINFECTION", DISINFECTION_TITLE),
         ("WEIGHING", WEIGHING_TITLE),
     ):
         rounds = list(await farm_tasks(farm_id, category))
         assert [t.title for t in rounds] == [title]
         assert rounds[0].due_date == frozen
+    # health-08-worm-checks: no 182-day spray round any more (the
+    # external-parasite check comes in February and October), and the
+    # FAMACHA round is the wet season's.
+    assert await farm_tasks(farm_id, "SPRAYING") == []
+    (famacha,) = await farm_tasks(farm_id, "FAMACHA")
+    assert (famacha.title_key, famacha.due_date) == ("famacha_wet_season_round", frozen)
 
 
 async def test_interval_rounds_respect_lookback_history(
@@ -995,12 +1027,10 @@ async def test_missed_seasonal_round_is_backfilled_late(
         if t.category in ("VACCINE", "DEWORMING")
     )
     # cadence-jan27: no January CCPP or deworming round is backfilled.
+    # health-08-worm-checks: no worm check either (June's, August's, last
+    # October's or February's pre-kidding check): a worm check is issued in
+    # its own month only.
     assert rounds == [
-        (
-            "DEWORMING",
-            DEWORM_TITLE_TEMPLATE.format(month="June", year=2026),
-            date(2026, 6, 30),
-        ),
         ("VACCINE", ET_HS_TITLE_TEMPLATE.format(year=2026), date(2026, 5, 31)),
         (
             "VACCINE",
@@ -1037,8 +1067,9 @@ async def test_backfill_never_precedes_farm_creation(
 
     await run_ensure(farm_id)
     titles = [t.title for t in await farm_tasks(farm_id) if t.category in ("VACCINE", "DEWORMING")]
+    # health-08-worm-checks: the June and August worm checks are not issued
+    # late in September.
     assert sorted(titles) == [
-        DEWORM_TITLE_TEMPLATE.format(month="June", year=2026),
         FMD_TITLE_TEMPLATE.format(month="September", year=2026),
         PPR_TITLE_TEMPLATE.format(year=2026),
     ]
@@ -1127,19 +1158,20 @@ async def test_interval_round_forward_window_suppresses_operator_scheduled_round
     assert len(hoof) == 1
     assert hoof[0].title == "Hoof trimming round (operator-scheduled)"
 
-    # Beyond the forward window the auto round fires again.
+    # Beyond the forward window the auto round fires again (health-08-worm-
+    # checks: the spray round left the interval rounds; disinfection stands in).
     await seed_history_task(
         farm_id,
-        category="SPRAYING",
-        title="Spray round scheduled far ahead",
+        category="DISINFECTION",
+        title="Disinfection round scheduled far ahead",
         due_date=day + timedelta(days=31),
         status=TaskStatus.PENDING.value,
     )
     await run_ensure(farm_id)
-    spray_titles = sorted(t.title for t in await farm_tasks(farm_id, "SPRAYING"))
-    assert spray_titles == [
-        SPRAY_TITLE,
-        "Spray round scheduled far ahead",
+    disinfection_titles = sorted(t.title for t in await farm_tasks(farm_id, "DISINFECTION"))
+    assert disinfection_titles == [
+        "Disinfection round scheduled far ahead",
+        DISINFECTION_TITLE,
     ]
 
 

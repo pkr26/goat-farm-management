@@ -509,8 +509,10 @@ async def test_each_keyed_programme_gets_its_current_title_or_keeps_its_own(
     client: httpx.AsyncClient,
 ) -> None:
     """Open HEAD rounds of every keyed programme. ET + HS and PPR said
-    "— all animals" and get the fixed cadence's titles; CCPP, Goat Pox and
-    deworming already carry their current titles and are not reported."""
+    "— all animals" and get the fixed cadence's titles; CCPP and Goat Pox
+    already carry their current titles and are not reported.
+    health-08-worm-checks re-baseline: the deworming round is the worm check
+    now, so HEAD's deworming title gets the worm check's too."""
     script = _load()
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
@@ -528,16 +530,19 @@ async def test_each_keyed_programme_gets_its_current_title_or_keeps_its_own(
     assert lines == [
         _line(farm_id, rounds["ET+HS"], suffix=TITLE),
         _line(farm_id, rounds["PPR"], suffix=TITLE),
+        _line(farm_id, rounds["Deworming"], suffix=TITLE),
     ]
-    assert totals.titles_updated == 2
+    assert totals.titles_updated == 3
     month = _MONTHS[due.month - 1]
     et_hs = await _task(rounds["ET+HS"])
     assert et_hs.title == _current_title("et_hs_premonsoon_round", month=month, year=due.year)
     assert "kids too young for ET" in et_hs.title
     ppr = await _task(rounds["PPR"])
     assert ppr.title == _PPR_TITLE_TEMPLATE.format(year=due.year)
-    for programme in ("CCPP", "Goat Pox", "Deworming"):
+    for programme in ("CCPP", "Goat Pox"):
         assert (await _task(rounds[programme])).title == old[programme], programme
+    worm_check = await _task(rounds["Deworming"])
+    assert worm_check.title == _current_title("deworming_round", month=month, year=due.year)
     for programme, task_id in rounds.items():
         task = await _task(task_id)
         assert "all animals" not in task.title, programme
@@ -1098,9 +1103,13 @@ async def test_r2_a_deworming_round_credits_no_drench_and_keeps_its_title(
 ) -> None:
     """A HEAD June 2026 deworming round is still open on 2026-11-20. Since
     health-07 deworming has no repeat interval (register CAL-DEWORMING), so
-    the repair credits no drench: neither a doe's of 2026-06-20, since the
-    round fell due, nor another's of 2026-05-10, before it. Both stay asked.
-    The deworming title already is the current one, so nothing is reported."""
+    the repair credits no earlier drench: another doe's of 2026-05-10, before
+    the round fell due, stays asked, and so does a doe's of 2026-06-20: the
+    repair reads only templates with a repeat interval for doses given since
+    the round fell due (a repair of pre-fix rows, left as it is by the owner's
+    update of 18 December 2026). health-08-worm-checks re-baseline: the round
+    gets the worm check's title (HEAD's deworming title is no longer
+    current)."""
     script = _load()
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
@@ -1109,16 +1118,18 @@ async def test_r2_a_deworming_round_credits_no_drench_and_keeps_its_title(
     await _dose(farm_id, since_due, "Deworming", date(2026, 6, 20))
     await _dose(farm_id, lapsed, "Deworming", date(2026, 5, 10))
     task_id = await _head_round(farm_id, "Deworming", [since_due, lapsed], due=date(2026, 6, 1))
-    old_title = (await _task(task_id)).title
     _freeze(monkeypatch, script, date(2026, 11, 20))
 
     totals, lines = await _run(script, [farm_id], apply=True)
 
-    assert lines == []
-    assert totals.titles_updated == 0
+    assert lines == [_line(farm_id, task_id, suffix=TITLE)]
+    assert totals.titles_updated == 1
     assert await _coverage(task_id) == []
     task = await _task(task_id)
-    assert (task.status, task.title) == ("PENDING", old_title)
+    assert (task.status, task.title) == (
+        "PENDING",
+        _current_title("deworming_round", month="June", year=2026),
+    )
 
 
 async def test_r2_the_course_age_rule_is_per_programme_on_the_et_hs_round(

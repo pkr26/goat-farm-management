@@ -262,7 +262,9 @@ describe("famacha_round (2026-09-23 fix)", () => {
       title_key: "famacha_round",
       title_args: {},
     } as const;
-    expect(resolveTaskTitle(source, "en")).toContain("conjunctiva");
+    // health-08-worm-checks: the round scores FAMACHA with the Five Point
+    // Check and names the scores that deworm (register CAL-FAMACHA).
+    expect(resolveTaskTitle(source, "en")).toContain("FAMACHA and Five Point Check");
     expect(resolveTaskTitle(source, "te")).toContain("\u0c2b\u0c3e\u0c2e\u0c3e\u0c1a\u0c3e");
     expect(resolveTaskTitle(source, "te")).not.toContain("English fallback");
   });

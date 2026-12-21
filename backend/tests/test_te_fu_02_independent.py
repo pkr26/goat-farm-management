@@ -23,7 +23,7 @@ from pathlib import Path
 
 from app.models.enums import TaskCategory
 from app.seed import VACCINE_TEMPLATES
-from app.services.cadence import _CALENDAR_ROUNDS, _INTERVAL_ROUNDS
+from app.services.cadence import _CALENDAR_CHECKS, _CALENDAR_ROUNDS, _INTERVAL_ROUNDS
 from app.services.health import template_names_for_task
 from app.services.health_rounds import QUARANTINE_PROTOCOL_PROGRAMMES
 from app.services.young_stock import YOUNG_STOCK_COURSE_PROGRAMMES
@@ -60,6 +60,8 @@ def _round_components() -> set[str]:
         names.update(template_names_for_task(title, category.value))
     for category, _days, _key, title in _INTERVAL_ROUNDS:
         names.update(template_names_for_task(title, category.value))
+    for _month, category, _key, title in _CALENDAR_CHECKS:
+        names.update(template_names_for_task(title, category.value))
     return names
 
 
@@ -78,21 +80,26 @@ def test_the_deworming_round_asks_for_the_deworming_template_only() -> None:
     ]
     assert deworming, "the cadence engine no longer generates a deworming round"
     for key, title in deworming:
-        assert key == "deworming_round"
+        # health-08-worm-checks: the worm checks of June, August and October
+        # and the February pre-kidding check.
+        assert key in ("deworming_round", "prekidding_worm_check")
         assert template_names_for_task(title, TaskCategory.DEWORMING.value) == ("Deworming",)
 
 
 def test_no_other_duty_category_is_recorded_as_deworming() -> None:
-    # The spray round (Butox) and the other interval rounds name no template.
+    # The interval rounds name no template.
     for category, _days, key, title in _INTERVAL_ROUNDS:
         names = template_names_for_task(title, category.value)
         assert "Deworming" not in names, key
+    # health-08-worm-checks: the spray round became the external-parasite
+    # check of February and October (a pyrethroid for infested goats only);
+    # it is no deworming either.
     spray = [
         title
-        for category, _days, _key, title in _INTERVAL_ROUNDS
+        for _month, category, _key, title in _CALENDAR_CHECKS
         if category is TaskCategory.SPRAYING
     ]
-    assert spray, "the spray round moved"
+    assert spray, "the external-parasite check moved"
     assert template_names_for_task(spray[0], TaskCategory.SPRAYING.value) == ()
     # A vaccine duty whose text mentions deworming is still not the dewormer.
     assert "Deworming" not in template_names_for_task(

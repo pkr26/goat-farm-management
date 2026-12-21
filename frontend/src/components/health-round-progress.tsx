@@ -15,6 +15,7 @@ import { PaginationControls } from "@/components/pagination-controls";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { WET_SEASON_WORM_CHECK_KEYS, WORM_CHECK_ROUND_KEYS } from "@/components/worm-check-guide";
 import { useLanguage, type TFn, type Language } from "@/lib/i18n";
 import type { MessageKey } from "@/lib/i18n/en";
 import type {
@@ -54,11 +55,33 @@ const QUARANTINE_NOTE_KEYS: Readonly<Record<QuarantineNoteKind, readonly [Messag
   later: ["health.round.quarantineNoteLater", "health.round.quarantineNoteLaterOne"],
 };
 
+/** health-08-worm-checks: an open worm check's own batch note. Its release
+ *  joins the batch, but a worm check credits no earlier deworming; from June
+ *  to October (WET_SEASON_WORM_CHECK_KEYS) the check is also the batch's
+ *  eyelid and Five Point Check, worked in the quarantine pen last, with that
+ *  pen's own boots and tools (the batch's arrival duty), never with the herd.
+ *  Every other round keeps its hfu-02 note. */
+type RoundQuarantineNoteKind = QuarantineNoteKind | "worm-check" | "wet-check";
+
+function quarantineNote(
+  round: HealthRoundOut, roundKey: string | null | undefined,
+): { kind: RoundQuarantineNoteKind; keys: readonly [MessageKey, MessageKey] } {
+  const kind = quarantineNoteKind(round);
+  if (kind === "open" && roundKey && WORM_CHECK_ROUND_KEYS.has(roundKey)) {
+    return WET_SEASON_WORM_CHECK_KEYS.has(roundKey)
+      ? { kind: "wet-check", keys: ["health.round.quarantineNoteWetCheck", "health.round.quarantineNoteWetCheckOne"] }
+      : { kind: "worm-check", keys: ["health.round.quarantineNoteWormCheck", "health.round.quarantineNoteWormCheckOne"] };
+  }
+  return { kind, keys: QUARANTINE_NOTE_KEYS[kind] };
+}
+
 /** The young-stock note (health-03, hfu-04). A round gated by a course
  *  programme's age whose other components the kids' rounds do not give (HS
  *  in the ET + HS round) says what the kids it leaves out miss until next
  *  year; every other round keeps the general note. */
-function youngStockNote(round: HealthRoundOut, t: TFn, language: Language): { kind: "gap" | "course"; text: string } {
+function youngStockNote(
+  round: HealthRoundOut, t: TFn, language: Language, roundKey: string | null | undefined,
+): { kind: "gap" | "course" | "wet-check"; text: string } {
   const count = round.young_stock_animals ?? 0;
   const gap = round.young_stock_gap_components ?? [];
   const age = round.young_stock_min_age_months;
@@ -68,6 +91,14 @@ function youngStockNote(round: HealthRoundOut, t: TFn, language: Language): { ki
     if (course.length === 0) {
       // health-07: a round with no course programme gated by its own age
       // (deworming from 2 months): the kids it leaves out are too young for it.
+      // health-08-worm-checks: from June to October a worm check is also their
+      // eyelid scoring from 1 month, so it never calls them too young. A kid
+      // born in quarantine belongs to no batch and is counted here, so the
+      // note keeps the quarantine pen's rule (last, its own boots and tools).
+      if (roundKey && WET_SEASON_WORM_CHECK_KEYS.has(roundKey)) {
+        return { kind: "wet-check", text: t(count === 1 ? "health.round.youngStockNoteWetCheckOne" : "health.round.youngStockNoteWetCheck",
+          { count, age }) };
+      }
       return { kind: "gap", text: t(count === 1 ? "health.round.youngStockNoteTooYoungOne" : "health.round.youngStockNoteTooYoung",
         { count, age }) };
     }
@@ -190,10 +221,13 @@ function openSelection(selected: readonly number[], round: HealthRoundOut): numb
  *  reviewed snapshot and wait for it. `disabled` freezes the panel while that
  *  write is in flight. */
 export function HealthRoundProgress({
-  taskId, component, onComponentChange, onCohortChange, onPendingChange, disabled = false,
+  taskId, component, roundKey, onComponentChange, onCohortChange, onPendingChange, disabled = false,
 }: {
   taskId: number;
   component: string;
+  /** health-08-worm-checks: the linked duty's title_key, so a worm check's
+   *  notes speak of its own rules (absent: every round's general notes). */
+  roundKey?: string | null;
   /** The component picked (or, hfu-09, a combined vial's target) and the
    *  programme its record is linked to. */
   onComponentChange: (value: string, templateName: string) => void;
@@ -203,6 +237,8 @@ export function HealthRoundProgress({
 }) {
   const { t, language } = useLanguage();
   const enumLabel = useEnumLabel();
+  /** health-08-worm-checks round 3: the linked duty is a worm check. */
+  const wormCheck = Boolean(roundKey && WORM_CHECK_ROUND_KEYS.has(roundKey));
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const queryClient = useQueryClient();
@@ -351,10 +387,18 @@ export function HealthRoundProgress({
   const excludeAllDosesShown = selected.length > 0 && round !== undefined
     && round.required_components.length > 1;
   const excludeAllDosesId = `round-exclude-all-doses-${taskId}`;
+  /** health-08-worm-checks round 4: said before Exclude on a worm check. A
+   *  pen's drench is decided by its egg count, which comes back from the lab
+   *  after the check day (register CAL-DEWORMING), while an exclusion is final
+   *  and the check closes once nothing is left: a goat excluded before its
+   *  pen's count is back could never get the pen's drench. */
+  const excludeWormCheckShown = wormCheck && selected.length > 0 && round !== undefined;
+  const excludeWormCheckId = `round-exclude-worm-check-${taskId}`;
   const alsoStops = round === undefined
     ? [] : excludeAlsoStops(round.required_components, selected, round.targets, selectedSeen);
   const excludeAlsoStopsId = `round-exclude-also-stops-${taskId}`;
   const excludeDescribedBy = [
+    ...(excludeWormCheckShown ? [excludeWormCheckId] : []),
     ...(excludeAllDosesShown ? [excludeAllDosesId] : []),
     ...(alsoStops.length > 0 ? [excludeAlsoStopsId] : []),
   ].join(" ");
@@ -388,21 +432,31 @@ export function HealthRoundProgress({
   return (
     <section aria-label={t("health.round.title")} className="space-y-3 rounded-lg border p-3 text-sm">
       <h3 className="font-medium">{t("health.round.title")}</h3>
-      <p className="text-muted-foreground">{t("health.round.explainer")}</p>
+      {/* health-08-worm-checks round 3: a worm check's own explainer. The
+          general one ("record each required component for every listed
+          animal") is a whole-pen drench, and a pen's record writes a deworming
+          for every goat its review lists, so the goats checked and not
+          dewormed are excluded first (Q8: only the goats the rules pick).
+          Round 4: only once the pen's egg count is back from the lab, and a
+          goat dewormed on the check day is recorded on the goat itself. */}
+      <p data-testid="round-explainer" data-note={wormCheck ? "worm-check" : "general"}
+        className="text-muted-foreground">
+        {t(wormCheck ? "health.round.explainerWormCheck" : "health.round.explainer")}</p>
       {query.isPending ? <p role="status">{t("common.loading")}</p> : query.isError ? (
         <ErrorState variant="inline" title={t("common.somethingWentWrong")}
           onRetry={() => void query.refetch()} retryDisabled={disabled} />
       ) : round ? <>
         <p>{t("health.round.progress", { covered: round.covered_targets, total: round.total_targets,
           excluded: round.excluded_targets, remaining: round.remaining_units })}</p>
-        {(round.quarantine_animals ?? 0) > 0 ? (
-          <p data-testid="round-quarantine-note" data-note={quarantineNoteKind(round)}
+        {(round.quarantine_animals ?? 0) > 0 ? (() => {
+          const note = quarantineNote(round, roundKey);
+          return <p data-testid="round-quarantine-note" data-note={note.kind}
             className="text-muted-foreground">
-            {t(QUARANTINE_NOTE_KEYS[quarantineNoteKind(round)][round.quarantine_animals === 1 ? 1 : 0],
-              { count: round.quarantine_animals ?? 0 })}</p>
-        ) : null}
+            {t(note.keys[round.quarantine_animals === 1 ? 1 : 0],
+              { count: round.quarantine_animals ?? 0 })}</p>;
+        })() : null}
         {(round.young_stock_animals ?? 0) > 0 ? (() => {
-          const note = youngStockNote(round, t, language);
+          const note = youngStockNote(round, t, language, roundKey);
           return <p data-testid="round-young-stock-note" data-note={note.kind}
             className="text-muted-foreground">{note.text}</p>;
         })() : null}
@@ -566,6 +620,11 @@ export function HealthRoundProgress({
             <Input id={`round-reason-${taskId}`} data-testid="round-reason" value={reason} maxLength={2000}
               disabled={disabled} readOnly={busy} onKeyDown={onReasonKeyDown}
               onChange={(event) => { setReason(event.target.value); reportEdit({ reason: event.target.value }); }} />
+            {excludeWormCheckShown ? (
+              <p id={excludeWormCheckId} data-testid="round-exclude-worm-check" data-tone="warning" role="note"
+                className="rounded border border-warning/50 bg-warning-tint px-2 py-1 font-medium text-warning-tint-foreground dark:border-warning/40">
+                {t("health.round.excludeWormCheck")}</p>
+            ) : null}
             {excludeAllDosesShown ? (
               <p id={excludeAllDosesId} data-testid="round-exclude-all-doses" data-tone="warning" role="note"
                 className="rounded border border-warning/50 bg-warning-tint px-2 py-1 font-medium text-warning-tint-foreground dark:border-warning/40">

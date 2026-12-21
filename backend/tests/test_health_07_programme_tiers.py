@@ -418,6 +418,8 @@ async def test_every_herd_round_is_gated_by_each_of_its_programmes_ages() -> Non
         "et_hs_premonsoon_round": 4,
         "goat_pox_round": 4,
         "deworming_round": 2,
+        # health-08-worm-checks: the pre-kidding worm check, of its pens.
+        "prekidding_worm_check": 2,
     }
     # A CCPP round the farm declares itself is gated at the placeholder age.
     assert ccpp_gate == 3

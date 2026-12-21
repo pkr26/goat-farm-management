@@ -276,7 +276,8 @@ class HealthRoundOut(BaseModel):
     # Active, eligible non-members a whole-herd round leaves to the
     # young-stock course today: kids below its first-dose age, and animals
     # due that first dose or booster in a kids' or booster round this month
-    # or next (health-03). Always 0 for a young-stock, CCPP or deworming round.
+    # or next (health-03). Always 0 for a young-stock or CCPP round; a worm
+    # check counts the kids under its 2-month gate (health-07).
     young_stock_animals: int = 0
     # hfu-04: what the kids' rounds do NOT give the kids counted above. A
     # whole-herd round gated by a course programme's first-dose age leaves
@@ -492,6 +493,35 @@ class EtDoseOut(BaseModel):
     date: dt.date
 
 
+class DrenchVaccineGapOut(BaseModel):
+    """health-08-worm-checks (register H08-GAP): a listed animal whose drench
+    and PPR, Goat Pox, FMD, HS or CCPP dose would be less than 7 days apart,
+    in either order: the nearest such record of the other kind, before or
+    after the reviewed record's date. A soft warning, never a block."""
+
+    animal_id: int
+    animal_tag: str
+    date: dt.date
+    # What that record was: a drench (any DEWORMING record, or a record of
+    # any type whose product names ivermectin, doramectin or moxidectin), or
+    # a vaccine dose of one of those five programmes.
+    kind: Literal["DRENCH", "VACCINE"]
+    # The drench's product as recorded (none when it named none), or the
+    # programme the vaccine dose gave.
+    name: str | None = None
+
+
+class DrenchGapCheckOut(BaseModel):
+    """health-08-worm-checks: GET /api/health/events/drench-gap-check, for a
+    one-animal record before it is saved: ``applies`` when the record is a
+    drench or a PPR, Goat Pox, FMD, HS or CCPP dose, and the animal's records
+    of the other kind less than 7 days from its date (DrenchVaccineGapOut).
+    Only a warning: the record route never refuses for it."""
+
+    applies: bool
+    drench_vaccine_gaps: list[DrenchVaccineGapOut] = []
+
+
 class EtRepeatCheckOut(BaseModel):
     """health-fu-03: GET /api/health/events/et-repeat-check, for a one-animal
     vaccine record before it is saved (and before the dose is given): the
@@ -565,6 +595,14 @@ class HealthBulkTargetPreviewOut(BaseModel):
     # et_repeat_acknowledged or et_repeat_already_given; the client asks
     # which before dosing.
     recent_et_doses: list[EtDoseOut] = []
+    # health-08-worm-checks (H08-GAP), set by a review whose record is a
+    # drench (a herd worm check's, the quarantine's day-4 duty, a pen-set
+    # review of a DEWORMING record or a macrocyclic-lactone product) or a PPR,
+    # Goat Pox, FMD, HS or CCPP dose (a herd round's, a batch duty's, a
+    # pen-set review whose product names one): the listed animals with a
+    # record of the other kind less than 7 days from its date, in listed
+    # order. Only a warning: nothing is left out or refused for it.
+    drench_vaccine_gaps: list[DrenchVaccineGapOut] = []
 
 
 class MovementRestrictionActionOut(BaseModel):

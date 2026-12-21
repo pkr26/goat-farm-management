@@ -52,6 +52,8 @@ import type {
   DeletePlanApiPlannerPlansPlanIdDeleteParams,
   DeleteScenarioApiSimulationScenariosScenarioIdDeleteParams,
   DispenseIn,
+  DrenchGapCheckApiHealthEventsDrenchGapCheckGetParams,
+  DrenchGapCheckOut,
   ErrorOut,
   EtRepeatCheckApiHealthEventsEtRepeatCheckGetParams,
   EtRepeatCheckOut,
@@ -8536,6 +8538,198 @@ export const useRecordEventApiHealthEventsPost = <TError = ErrorType<ErrorOut | 
       > => {
       return useMutation(getRecordEventApiHealthEventsPostMutationOptions(options), queryClient);
     }
+
+export type drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse200 = {
+  data: DrenchGapCheckOut
+  status: 200
+}
+
+export type drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type drenchGapCheckApiHealthEventsDrenchGapCheckGetResponseSuccess = (drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse200) & {
+  headers: Headers;
+};
+export type drenchGapCheckApiHealthEventsDrenchGapCheckGetResponseError = (drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse400 | drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse401 | drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse403 | drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse404 | drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse409 | drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse413 | drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse414 | drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse422 | drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse429 | drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse500 | drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse503) & {
+  headers: Headers;
+};
+
+export type drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse = (drenchGapCheckApiHealthEventsDrenchGapCheckGetResponseSuccess | drenchGapCheckApiHealthEventsDrenchGapCheckGetResponseError)
+
+export const getDrenchGapCheckApiHealthEventsDrenchGapCheckGetUrl = (params: DrenchGapCheckApiHealthEventsDrenchGapCheckGetParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/health/events/drench-gap-check?${stringifiedParams}` : `/api/health/events/drench-gap-check`
+}
+
+/**
+ * health-08-worm-checks (register H08-GAP): before a one-animal record
+ * is saved, whether it is half of a drench-vaccine pair and the animal's
+ * records of the other half less than 7 days from its date, either side.
+ *
+ * The record is a drench when it is a DEWORMING record or its product
+ * names a macrocyclic lactone (an ivermectin injection for mange counts,
+ * whatever its type); a PPR, Goat Pox, FMD, HS or CCPP dose when the VACCINE
+ * record gives one, read as every dose reader reads a record
+ * (record_programme_names): by its schedule template, else by its linked
+ * duty's programmes (``task_id``: a pending vaccination or deworming duty
+ * of this animal, or a herd round), else by its product and target text.
+ * ET, TT and the pre-kidding ET + TT are not spaced. ``applies`` false, or
+ * an empty list: nothing to warn. A soft warning only; the record route
+ * never refuses for it. An animal not on this farm or a date in the future
+ * reads as nothing to warn.
+ * @summary Drench Gap Check
+ */
+export const drenchGapCheckApiHealthEventsDrenchGapCheckGet = async (params: DrenchGapCheckApiHealthEventsDrenchGapCheckGetParams, options?: Parameters<typeof customInstance>[1]): Promise<drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse> => {
+
+  return customInstance<drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse>(getDrenchGapCheckApiHealthEventsDrenchGapCheckGetUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getDrenchGapCheckApiHealthEventsDrenchGapCheckGetQueryKey = (params?: DrenchGapCheckApiHealthEventsDrenchGapCheckGetParams,) => {
+    return [
+    `/api/health/events/drench-gap-check`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getDrenchGapCheckApiHealthEventsDrenchGapCheckGetQueryOptions = <TData = Awaited<ReturnType<typeof drenchGapCheckApiHealthEventsDrenchGapCheckGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(params: DrenchGapCheckApiHealthEventsDrenchGapCheckGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof drenchGapCheckApiHealthEventsDrenchGapCheckGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getDrenchGapCheckApiHealthEventsDrenchGapCheckGetQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof drenchGapCheckApiHealthEventsDrenchGapCheckGet>>> = ({ signal }) => drenchGapCheckApiHealthEventsDrenchGapCheckGet(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof drenchGapCheckApiHealthEventsDrenchGapCheckGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type DrenchGapCheckApiHealthEventsDrenchGapCheckGetQueryResult = NonNullable<Awaited<ReturnType<typeof drenchGapCheckApiHealthEventsDrenchGapCheckGet>>>
+export type DrenchGapCheckApiHealthEventsDrenchGapCheckGetQueryError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+
+export function useDrenchGapCheckApiHealthEventsDrenchGapCheckGet<TData = Awaited<ReturnType<typeof drenchGapCheckApiHealthEventsDrenchGapCheckGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params: DrenchGapCheckApiHealthEventsDrenchGapCheckGetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof drenchGapCheckApiHealthEventsDrenchGapCheckGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof drenchGapCheckApiHealthEventsDrenchGapCheckGet>>,
+          TError,
+          Awaited<ReturnType<typeof drenchGapCheckApiHealthEventsDrenchGapCheckGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useDrenchGapCheckApiHealthEventsDrenchGapCheckGet<TData = Awaited<ReturnType<typeof drenchGapCheckApiHealthEventsDrenchGapCheckGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params: DrenchGapCheckApiHealthEventsDrenchGapCheckGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof drenchGapCheckApiHealthEventsDrenchGapCheckGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof drenchGapCheckApiHealthEventsDrenchGapCheckGet>>,
+          TError,
+          Awaited<ReturnType<typeof drenchGapCheckApiHealthEventsDrenchGapCheckGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useDrenchGapCheckApiHealthEventsDrenchGapCheckGet<TData = Awaited<ReturnType<typeof drenchGapCheckApiHealthEventsDrenchGapCheckGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params: DrenchGapCheckApiHealthEventsDrenchGapCheckGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof drenchGapCheckApiHealthEventsDrenchGapCheckGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Drench Gap Check
+ */
+
+export function useDrenchGapCheckApiHealthEventsDrenchGapCheckGet<TData = Awaited<ReturnType<typeof drenchGapCheckApiHealthEventsDrenchGapCheckGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params: DrenchGapCheckApiHealthEventsDrenchGapCheckGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof drenchGapCheckApiHealthEventsDrenchGapCheckGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getDrenchGapCheckApiHealthEventsDrenchGapCheckGetQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export type etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse200 = {
   data: EtRepeatCheckOut

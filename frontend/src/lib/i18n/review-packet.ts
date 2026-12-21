@@ -768,6 +768,36 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "health.schedule.tierAdvisory",
   "health.schedule.belowMinAgeDose",
   "health.review.breedingNoAlbendazole",
+  // health-08-worm-checks: the drench-vaccine spacing warning on a review and
+  // a one-animal record (H08-GAP), and the worm-check guide beside a worm
+  // check's round panel. Before te-fu-03's block.
+  "health.review.drenchGapDrench",
+  "health.review.drenchGapDrenchNoProduct",
+  "health.review.drenchGapVaccine",
+  "health.form.drenchGapVaccineWarning",
+  "health.form.drenchGapVaccineWarningOne",
+  "health.form.drenchGapDrenchWarning",
+  "health.form.drenchGapDrenchWarningOne",
+  "health.form.drenchGapAnimalDrench",
+  "health.form.drenchGapAnimalDrenchNoProduct",
+  "health.form.drenchGapAnimalVaccine",
+  "health.wormCheck.title",
+  "health.wormCheck.sample",
+  "health.wormCheck.limits",
+  "health.wormCheck.scores",
+  "health.wormCheck.drugs",
+  "health.wormCheck.close",
+  "health.wormCheck.wetSeason",
+  "health.wormCheck.youngKid",
+  "health.wormCheck.nose",
+  "health.wormCheck.bakridLot",
+  "health.wormCheck.scours",
+  // health-08-worm-checks round 3: a worm check's pen review and its scope
+  // hint say that a pen's Record writes a deworming for every goat it lists.
+  // The round panel's worm-check explainer (health.round.explainerWormCheck)
+  // is in the herd-rounds section.
+  "health.form.wormCheckReviewNote",
+  "health.form.herdRoundScopeHintWormCheck",
   // te-fu-03: the SMS alert class for the kidding watch (a fourth name for
   // it), the range line under every paged list, the purchase review's finance
   // line, and the duty board's verify tab and button, whose word the cleaning
@@ -865,6 +895,17 @@ const CHANGED_DEWORM =
   `sprays Butox), to the glossary's deworming word ${deworm.word}.`;
 const ALIGNED_DEWORM =
   `Changed in te-fu-02 from 'నులిపురుగు మందులు' to the glossary's one form, ${deworm.word}లు.`;
+const NEW_HEALTH_08_WORM_CHECKS =
+  "New in health-08-worm-checks (worm checks, FAMACHA by season, the external-parasite check " +
+  "and the drench-vaccine spacing warning); no native speaker has read it.";
+/** The quarantine-pen rule on the June-October worm check's strings
+ *  (health-08-worm-checks round 2): after all the other pens, at the end, with
+ *  the boots and tools kept for that pen. */
+const QUARANTINE_PEN_LAST =
+  "మిగతా దొడ్లు అన్నీ అయ్యాక చివర్లో, ఆ దొడ్డి కోసమే ఉంచిన వేరు బూట్లు, పనిముట్లతో";
+const WORM_CHECK_WORD =
+  "'పురుగుల పరీక్ష' for the worm check, as the weaning check says it: a check, never the " +
+  `drench (${deworm.word}). Confirm the crew reads it as a worm test, not an insect check.`;
 const DEWORM_ALTERNATIVE =
   `If the crew word test picks ${deworm.alternative}, change TE_CORE_TERMS.deworm and every ` +
   "deworming row together.";
@@ -1466,7 +1507,58 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       "now may wait several months.",
   },
   { key: "taskGen.quarantine_release_catch_up_round", note: NEW_HFU_02 },
-  { key: "taskGen.deworming_round", watch: `${deworm.word} రౌండ్`, note: CHANGED_DEWORM },
+  {
+    key: "taskGen.deworming_round",
+    watch: deworm.word,
+    note:
+      `${CHANGED_DEWORM} Rewritten in health-08-worm-checks: the June, August and October worm ` +
+      "check (no calendar drench); no native speaker has read it.",
+  },
+  { key: "taskGen.deworming_round", watch: "పురుగుల పరీక్ష", note: WORM_CHECK_WORD },
+  {
+    key: "taskGen.prekidding_worm_check",
+    watch: "నిండు చూడి",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} 'నిండు చూడి' (heavily pregnant) for the late-pregnant pen, ` +
+      "'పాలిచ్చే తల్లుల దొడ్లు' (nursing mothers' pens) for Recovery; an option is the pens' own " +
+      "labels (గర్భం B, ప్రసూతి, కోలుకునే దశ).",
+  },
+  {
+    key: "taskGen.kid_pen_worm_count",
+    watch: "గుడ్ల లెక్క",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} 'నులిపురుగుల గుడ్ల లెక్క' (worm egg count) for the pooled ` +
+      "count of the kid pens; '4 నెలల టీకాలు' is the kids' FMD, PPR and goat pox at 4 months.",
+  },
+  {
+    key: "taskGen.famacha_round",
+    watch: "ఐదు అంశాల పరీక్ష",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} 'ఐదు అంశాల పరీక్ష' for the Five Point Check (eye, jaw, ` +
+      "body score, tail, nose); 'దవడ కింద వాపు' for bottle jaw, 'ఈతకు దగ్గరలో' for near " +
+      "kidding, 'పోతు' for a buck. The 30-day round's text it replaced said 'treat scores 4-5'.",
+  },
+  {
+    key: "taskGen.famacha_wet_season_round",
+    watch: "1 నెల నిండిన",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} June to October: every goat from 1 month; a kid under 2 ` +
+      "months is drenched only at 4-5 or bottle jaw, never for thinness alone.",
+  },
+  {
+    key: "taskGen.famacha_doe_pens_round",
+    watch: "పాలిచ్చే తల్లుల దొడ్లలో",
+    note: `${NEW_HEALTH_08_WORM_CHECKS} November to May, between the all-pen rounds: the does' pens only.`,
+  },
+  {
+    key: "taskGen.ectoparasite_check_round",
+    watch: "గోమార్లు, పేలు, గజ్జి",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} Replaces the 182-day spray round (taskGen.` +
+      "ectoparasite_spray_round, kept for old duties): a check of every goat, treating only the " +
+      "infested ones and their pen-mates. 'పైరిత్రాయిడ్ మందు' names the class (deltamethrin, " +
+      "cypermethrin); 'ఉన్న చోట మాత్రమే రాయండి' is the spot treatment of a late-pregnant doe.",
+  },
   { key: "taskGen.quarantine_deworm", watch: `రోజు 4: ${deworm.word}`, note: CHANGED_DEWORM },
   { key: "taskGen.quarantine_fecal_exam", watch: `రోజు 4 ${deworm.word}`, note: CHANGED_DEWORM },
   {
@@ -4363,13 +4455,286 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
     watch: "ఇంకా చిన్నవి",
     note:
       `${NEW_HEALTH_07} The herd-round panel's note on a round with no kids' vaccine, gated ` +
-      "by its own age: the June deworming round lists goats from 2 months. {age} is that age. " +
+      "by its own age: a worm check lists goats from 2 months. {age} is that age. " +
       "It follows 'health.round.youngStockNoteGap''s wording ('{age} నెలల లోపు ఉన్న').",
   },
   {
     key: "health.round.youngStockNoteTooYoungOne",
     watch: "ఇంకా చిన్నది",
     note: `${NEW_HEALTH_07} The one-kid form of the note above.`,
+  },
+  {
+    key: "health.form.drenchGapVaccineWarning",
+    watch: "వారం లోపే",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} A soft warning on a vaccine review: some listed goats were ` +
+      "drenched less than a week from the date. It must not read as 'do not vaccinate': a camp " +
+      "or outbreak dose is always given.",
+  },
+  {
+    key: "health.form.drenchGapDrenchWarning",
+    watch: "వెంటనే మందు ఇవ్వండి",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} The drench review's form: a goat with eyelid score 4-5 or ` +
+      "bottle jaw is drenched at once whatever the warning.",
+  },
+  {
+    key: "health.review.drenchGapDrench",
+    watch: "వారం కూడా దూరం లేదు",
+    note: `${NEW_HEALTH_08_WORM_CHECKS} The mark on one listed goat; {product} as recorded.`,
+  },
+  {
+    key: "health.form.drenchGapAnimalDrench",
+    watch: "ఈ మేకకు",
+    note: `${NEW_HEALTH_08_WORM_CHECKS} A one-goat record's note, shown before it is saved.`,
+  },
+  {
+    key: "health.wormCheck.limits",
+    watch: "పరిమితి",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} {pens200}, {pens400}, {pens500} and {sparedPens} are the ` +
+      "pens' Telugu labels, joined by commas. 'ఆరోగ్యంగా ఉన్న పెద్ద ఆడ మేకలు' (healthy adult " +
+      "does) are the ones a pen drench spares. 'ఈ రౌండ్ లిస్టులోని మేకలన్నిటికీ' (every goat " +
+      "of that pen on this round's list) keeps a pen drench to the listed goats, 2 months and " +
+      "older: confirm the crew reads it so in the nursing pen, where young kids stand with " +
+      "their dams.",
+  },
+  {
+    key: "health.wormCheck.sample",
+    watch: "ఫ్లూక్",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} 'ఫ్లూక్ (కాలేయపు జలగ)' for liver fluke and 'కాక్సిడియా' ` +
+      "for coccidia: give the crew's words if they differ.",
+  },
+  {
+    key: "health.wormCheck.close",
+    watch: "పరీక్షించాం — మందు అవసరం లేదు",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} The exclusion reason the crew types for a goat checked and ` +
+      "not drenched.",
+  },
+  // health-08-worm-checks round-1 repair: the PPR nose rule, the young kid's
+  // own rule and the June-October scoring from 1 month.
+  ...(["taskGen.famacha_round", "taskGen.famacha_wet_season_round", "taskGen.famacha_doe_pens_round"] as const).map(
+    (key) => ({
+      key,
+      watch: "ముక్కు కారుతూ జ్వరం ఉంటే: ఆ మేకను వెంటనే విడదీసి, యజమానికి చెప్పండి",
+      note:
+        `${NEW_HEALTH_08_WORM_CHECKS} The nose rule (suspected PPR, a scheduled disease): the English ` +
+        "'isolate, report' is 'isolate it at once and tell the owner' for the crew; the owner reports it " +
+        "to the vet the same day.",
+    }),
+  ),
+  {
+    key: "taskGen.deworming_round",
+    watch: "1 నెల నిండిన ప్రతి మేకకు",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} June to October the check scores every goat from 1 month; the ` +
+      "list (and a pen drench) is goats 2 months and older: '(లిస్టులో 2 నెలలు నిండినవే)'.",
+  },
+  {
+    key: "taskGen.ectoparasite_check_round",
+    watch: "చలి ఎక్కువ లేని",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} 'mild' is neither hot nor cold: it replaced 'పొడిగా చల్లగా', ` +
+      "which could read as a cold morning, a day the register forbids.",
+  },
+  {
+    key: "health.wormCheck.drugs",
+    watch: "2 నెలలు నిండిన మేకలు:",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} The drug pairs are for goats 2 months and older only; a younger ` +
+      "kid has its own line. 'మగ పిల్లలు': the owner still decides whether female kids get the " +
+      "levamisole pair too.",
+  },
+  {
+    key: "health.wormCheck.scores",
+    watch: "2 నెలలు నిండిన మేకలకే",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} The eyelid rules below the pen limit are for goats 2 months and ` +
+      "older only ('దొడ్డి పరిమితి' is the pen's egg limit); a kid under 2 months has its own line, " +
+      "never dewormed for thinness or a score of 3.",
+  },
+  {
+    key: "health.wormCheck.youngKid",
+    watch: "ఒక్కదానికే",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} A kid under 2 months: alone, never with its pen, fenbendazole ` +
+      "then levamisole by its own weighed weight, recorded on the kid.",
+  },
+  {
+    key: "health.wormCheck.wetSeason",
+    watch: "రెండు వారాల ఫామాచా",
+    note: `${NEW_HEALTH_08_WORM_CHECKS} June to October only: the check is that fortnight's scoring.`,
+  },
+  {
+    key: "health.wormCheck.nose",
+    watch: "PPR కావచ్చు",
+    note: `${NEW_HEALTH_08_WORM_CHECKS} Suspected PPR: isolate and tell the owner at once.`,
+  },
+  {
+    key: "health.wormCheck.bakridLot",
+    watch: "మామూలు స్కోరింగ్",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} 'మామూలు స్కోరింగ్' (routine scoring) for the Bakrid males' stop ` +
+      "from 4 weeks before Bakrid to a week after it; an ill male is still treated.",
+  },
+  // health-08-worm-checks round-1 repair, continued: the Bakrid hold's end,
+  // the pair an ill lot male gets, the doe pens' levamisole ban, the label
+  // caution on the external-parasite check, the scouring kid, and the round
+  // panel's worm-check notes (young kids and batch-quarantine goats scored
+  // June to October).
+  {
+    key: "health.wormCheck.bakridLot",
+    watch: "తర్వాత ఒక వారం వరకు",
+    note: `${NEW_HEALTH_08_WORM_CHECKS} The hold ends a week after Bakrid, as the Bakrid guard's does.`,
+  },
+  {
+    key: "health.wormCheck.bakridLot",
+    watch: "యజమాని చెబితేనే క్లోసాంటెల్",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} An ill lot male gets fenbendazole then levamisole (the short ` +
+      "withdrawal pair); closantel only on the owner's word, and then he misses Bakrid.",
+  },
+  {
+    key: "taskGen.famacha_doe_pens_round",
+    watch: "ఈతకు దగ్గరలో ఉన్న తల్లులకు లెవామిసోల్ వద్దు",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} 'near kidding' is the late-pregnant and kidding does (day 100 ` +
+      "on): no levamisole for them; a nursing doe may have it.",
+  },
+  {
+    key: "taskGen.ectoparasite_check_round",
+    watch: "దాహంతో ఉన్న",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} The pyrethroid label's caution: never on a sick, weak or thirsty ` +
+      "goat; between 9 and 11 in the morning.",
+  },
+  {
+    key: "health.wormCheck.wetSeason",
+    watch: "క్వారంటైన్‌లో ఉన్న మేకకు",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} Goats in purchase-batch quarantine are scored too, June to ` +
+      "October; one at eyelid score 4-5 or with bottle jaw is reported to the owner at once.",
+  },
+  {
+    key: "health.wormCheck.scours",
+    watch: "కాక్సిడియోసిస్ మందు",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} A scouring kid from 3 weeks: the coccidiosis medicine and oral ` +
+      "fluids (ORS) the same day, a dung sample, and the owner told.",
+  },
+  ...(["health.round.youngStockNoteWetCheck", "health.round.youngStockNoteWetCheckOne"] as const).map(
+    (key) => ({
+      key,
+      watch: key.endsWith("One") ? "ఈ పరీక్షే దానికీ" : "ఈ పరీక్షే వాటికీ",
+      note:
+        `${NEW_HEALTH_08_WORM_CHECKS} June to October a worm check is also the young kids' eyelid ` +
+        "scoring from 1 month; they are still never dewormed from the round or with their pen.",
+    }),
+  ),
+  ...(["health.round.quarantineNoteWormCheck", "health.round.quarantineNoteWormCheckOne"] as const).map(
+    (key) => ({
+      key,
+      watch: "లెక్కలోకి రాదు",
+      note:
+        `${NEW_HEALTH_08_WORM_CHECKS} A worm check credits no earlier deworming: a released goat ` +
+        "joins it and is checked like the rest.",
+    }),
+  ),
+  ...(["health.round.quarantineNoteWetCheck", "health.round.quarantineNoteWetCheckOne"] as const).map(
+    (key) => ({
+      key,
+      watch: "వెంటనే యజమానికి చెప్పండి",
+      note:
+        `${NEW_HEALTH_08_WORM_CHECKS} June to October the batch's goats are scored at the check too; ` +
+        "one at eyelid score 4-5 or with bottle jaw is reported to the owner, never dewormed from the round.",
+    }),
+  ),
+  // health-08-worm-checks round-2 repair: wherever a June-October worm check
+  // sends the crew to the quarantine pen (the batch's goats, a kid born
+  // there), it keeps the batch's arrival-duty rule: that pen last, with its
+  // own boots and tools, never with the herd.
+  ...([
+    "health.wormCheck.wetSeason",
+    "health.round.quarantineNoteWetCheck",
+    "health.round.quarantineNoteWetCheckOne",
+    "health.round.youngStockNoteWetCheck",
+    "health.round.youngStockNoteWetCheckOne",
+  ] as const).map((key) => ({
+    key,
+    watch: QUARANTINE_PEN_LAST,
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} The quarantine pen is scored last, after all the other pens, ` +
+      "with its own boots and tools, then hands washed with soap: the arrival duty's rule ('మిగతా " +
+      "అన్ని మేకల తర్వాత చివర్లో … వేరు బూట్లు/పనిముట్లు'). Check that it never reads as scoring " +
+      "them together with the herd.",
+  })),
+  // health-08-worm-checks round-3 repair: the order of the work. A pen's
+  // record through a worm check writes a deworming for every goat its review
+  // lists, so the goats checked and not dewormed come off the list first.
+  {
+    key: "health.wormCheck.close",
+    watch: "ఆ తర్వాతే ఒక్కో దొడ్డి లిస్టును సమీక్షించి",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} Round 3: the order of the work once a pen's count is back. ` +
+      "First every goat checked and not dewormed is taken off the list ('ముందుగా … " +
+      "తీసివేయండి'), and only then is each pen recorded: a pen's record marks every goat it still " +
+      "lists as dewormed. Check that it never reads as 'record the pen, then take the others " +
+      "off'. 'ఒకే మేక' and 'సంబంధిత పని' are the form's own labels.",
+  },
+  {
+    key: "health.round.explainerWormCheck",
+    watch: "దొడ్డి నమోదు చేసే ముందు",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} Round 3: the round panel's first line on a worm check, in place ` +
+      "of the general 'record every listed goat': deworm only the goats the rules pick, and take " +
+      "the others off the list before the pen is recorded.",
+  },
+  {
+    key: "health.form.wormCheckReviewNote",
+    watch: "ఇంకా నమోదు చేయకండి",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} Round 3: on a worm check's pen review, above the Record ` +
+      "button: recording now marks every listed goat as dewormed, so a goat checked and not " +
+      "dewormed is taken off the list first. It must read as 'wait', not 'never record'.",
+  },
+  {
+    key: "health.form.herdRoundScopeHintWormCheck",
+    watch: "దొడ్డి వారీగా",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} Round 3: under 'Apply to' when a worm check is linked, in place ` +
+      "of the general herd-round hint: the check is recorded pen by pen, after the goats checked " +
+      "and not dewormed are taken off the list.",
+  },
+  // health-08-worm-checks round 4: a pen's goats are taken off the list only
+  // once its egg count is back from the lab (the count decides the pen's
+  // drench; a goat taken off cannot be put back, and the check closes once
+  // nothing is left), and a goat dewormed on the check day is recorded on the
+  // goat itself.
+  ...([
+    ["health.wormCheck.close", "గుడ్ల లెక్క ల్యాబ్ నుంచి వచ్చే వరకు"],
+    ["health.round.explainerWormCheck", "గుడ్ల లెక్క ల్యాబ్ నుంచి వచ్చిన తర్వాతే"],
+    ["health.form.wormCheckReviewNote", "గుడ్ల లెక్క ల్యాబ్ నుంచి వచ్చే వరకు"],
+    ["health.form.herdRoundScopeHintWormCheck", "గుడ్ల లెక్క ల్యాబ్ నుంచి వచ్చిన తర్వాతే"],
+  ] as const).map(([key, watch]) => ({
+    key,
+    watch,
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} Round 4: wait for the pen's egg count from the lab ` +
+      "('పేడ నమూనాలో గుడ్ల లెక్క'), and only then take its goats off the list: a goat taken off " +
+      "cannot be put back. A goat dewormed on the check day is recorded on the goat itself " +
+      "('ఆ మేక మీదే నమోదు'), with Linked duty set to none ('— ఏదీ లేదు —'గా మార్చి). Check " +
+      "that it never reads as 'take them off on the check day'.",
+  })),
+  {
+    key: "health.round.excludeWormCheck",
+    watch: "గుడ్ల లెక్క ల్యాబ్ నుంచి వచ్చిన తర్వాతే",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} Round 4: beside the Exclude button on a worm check: take a goat ` +
+      "checked and not dewormed off the list only once its pen's egg count is back from the lab; " +
+      "a goat taken off cannot be put back, and the check is complete once nothing is left. It " +
+      "must read as 'wait', not 'never take a goat off'.",
   },
 ];
 

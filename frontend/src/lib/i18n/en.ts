@@ -536,15 +536,33 @@ const en = {
   // now owe; lists those animals only.
   "taskGen.health_record_void_catch_up_round":
     "Catch-up after a voided record: {components} — listed animals only",
+  // health-08-worm-checks: worm checks, not calendar drenches (1 June,
+  // 1 August, 1 October every pen; 1 February the pre-kidding pens), and the
+  // kid-pen count on the 15th before the kids' 4-month vaccines.
   "taskGen.deworming_round":
-    "Deworming round ({month} {year}) — adults; kids 1–6 months every 3 months",
+    "Worm check ({month} {year}) — FAMACHA and Five Point Check, every goat from 1 month (list: 2 months+); one pooled dung sample per pen; deworm only by the rules: kid pens by the 3rd, all by the 5th",
+  "taskGen.prekidding_worm_check":
+    "Pre-kidding worm check ({month} {year}) — late-pregnant, kidding, nursing and kid pens: FAMACHA, one pooled dung sample per pen; deworm at 200 eggs/g (kid pens 400): kid pens by the 3rd, all by the 5th",
+  "taskGen.kid_pen_worm_count":
+    "Kid-pen worm count ({month} {year}) — FAMACHA and one pooled dung sample per kid pen; deworm a pen at 400 eggs/g or more, at least 7 days before next month's 4-month vaccines",
   "taskGen.hoof_trimming_round": "Hoof trimming round (6-monthly) — trim all ages, heel to toe",
   "taskGen.ectoparasite_spray_round":
     "Ectoparasite spray/dip round (Butox/deltamethrin) — never heavily pregnant does",
+  // health-08-worm-checks: 1 February and 1 October, in place of the 182-day spray round.
+  "taskGen.ectoparasite_check_round":
+    "External parasite check ({month} {year}) — check every goat for ticks, lice and mange; pyrethroid only on infested goats + pen-mates, dry mild 9-11 am, not sick/thirsty; late-pregnant does: spot only",
   "taskGen.shed_disinfection_round":
     "Shed disinfection round — disinfect + lime; extra attention to kidding pens",
   "taskGen.monthly_weighing_round": "Monthly weighing round — record weights; grow-out buckets first",
-  "taskGen.famacha_round": "FAMACHA scoring round — check eyelid conjunctiva color (anemia); score and treat scores 4-5",
+  // health-08-worm-checks: every 14 days; every goat from 1 month in June to
+  // October, from 2 months in November to May (every 28 days, and the does'
+  // pens every 14).
+  "taskGen.famacha_round":
+    "FAMACHA and Five Point Check, from 2 months: deworm 4-5, bottle jaw or body score under 2; 3 only if under 18 months, a buck, near kidding/nursing, thin, scouring; runny nose + fever: isolate, report",
+  "taskGen.famacha_wet_season_round":
+    "FAMACHA and Five Point Check, from 1 month: deworm 4-5, bottle jaw; 2 months+: body score under 2, 3 if under 18 months, buck, near kidding/nursing, thin, scouring; runny nose + fever: isolate, report",
+  "taskGen.famacha_doe_pens_round":
+    "FAMACHA and Five Point Check, late-pregnant, kidding and nursing pens, 2 months+: deworm 3-5, bottle jaw or body score under 2, no levamisole near kidding; runny nose + fever: isolate, report",
   "taskGen.morning_feed_routine":
     "Morning routine: sweep bunks before the 6:30 AM feeding",
   "taskGen.daily_water_check": "Water check: check and refill all water troughs",
@@ -713,6 +731,12 @@ const en = {
   "health.form.scopeBatch": "Purchase batch",
   "health.form.herdRoundScopeHint":
     "Record each required component for the declared animals in this pen. The herd duty completes when all targets are covered or explicitly excluded.",
+  // health-08-worm-checks round 3: a linked worm check's scope hint, in place
+  // of the general one ("record ... for the declared animals in this pen").
+  // Round 4: each pen only once its egg count is back from the lab; a goat
+  // dewormed before then is recorded on the goat itself.
+  "health.form.herdRoundScopeHintWormCheck":
+    "A worm check is recorded pen by pen, each pen only once its egg count is back from the lab: a pen's record writes a deworming for every goat its review lists, so first exclude, in the Herd round progress panel above, each goat you checked and will not deworm (an exclusion cannot be undone). Before a pen's count is back, record a goat dewormed on the check day on the goat itself: set Linked duty to none, then pick Single animal. The check completes when every listed goat is dewormed or excluded.",
   "health.form.animalLabel": "Animal *",
   "health.form.animalPlaceholder": "Pick an animal",
   "health.form.animalPickerTitle": "Choose an animal for this health event",
@@ -822,6 +846,66 @@ const en = {
   // health-fu-03: a listed animal with an ET-giving dose within 14 days of
   // the record's date, before anyone doses ({date} is that dose's date).
   "health.review.recentEt": "Had an ET dose on {date}: no second ET dose unless the vet orders it.",
+  // health-08-worm-checks (H08-GAP): a drench and a PPR, Goat Pox, FMD, HS or
+  // CCPP dose of the same goat less than a week apart, either way round.
+  // Only a warning: nothing is refused for it.
+  "health.review.drenchGapDrench": "Dewormed on {date} ({product}): less than a week from this vaccine",
+  "health.review.drenchGapDrenchNoProduct": "Dewormed on {date}: less than a week from this vaccine",
+  "health.review.drenchGapVaccine": "{programme} vaccine on {date}: less than a week from this deworming",
+  "health.form.drenchGapVaccineWarning":
+    "{count} listed goats were dewormed less than a week from {date} (marked below). Keep at least a week between a deworming and a PPR, Goat Pox, FMD, HS or CCPP vaccine when you can. Only a warning: always vaccinate at a government camp or in an outbreak.",
+  "health.form.drenchGapVaccineWarningOne":
+    "{count} listed goat was dewormed less than a week from {date} (marked below). Keep at least a week between a deworming and a PPR, Goat Pox, FMD, HS or CCPP vaccine when you can. Only a warning: always vaccinate at a government camp or in an outbreak.",
+  "health.form.drenchGapDrenchWarning":
+    "{count} listed goats had a PPR, Goat Pox, FMD, HS or CCPP vaccine less than a week from {date} (marked below). Keep at least a week between those vaccines and a deworming when you can. Only a warning: a goat with eyelid score 4-5 or bottle jaw is dewormed at once.",
+  "health.form.drenchGapDrenchWarningOne":
+    "{count} listed goat had a PPR, Goat Pox, FMD, HS or CCPP vaccine less than a week from {date} (marked below). Keep at least a week between those vaccines and a deworming when you can. Only a warning: a goat with eyelid score 4-5 or bottle jaw is dewormed at once.",
+  "health.form.drenchGapAnimalDrench":
+    "This goat was dewormed on {date} ({product}). Keep at least a week between a deworming and a PPR, Goat Pox, FMD, HS or CCPP vaccine when you can. Only a warning: always vaccinate at a government camp or in an outbreak.",
+  "health.form.drenchGapAnimalDrenchNoProduct":
+    "This goat was dewormed on {date}. Keep at least a week between a deworming and a PPR, Goat Pox, FMD, HS or CCPP vaccine when you can. Only a warning: always vaccinate at a government camp or in an outbreak.",
+  "health.form.drenchGapAnimalVaccine":
+    "This goat had a {programme} vaccine on {date}. Keep at least a week between that vaccine and a deworming when you can. Only a warning: a goat with eyelid score 4-5 or bottle jaw is dewormed at once.",
+  // health-08-worm-checks: how to work a worm check (the herd round's guide).
+  "health.wormCheck.title": "How to work this worm check",
+  "health.wormCheck.sample":
+    "Dung sample: fresh droppings from 10 goats of each pen (every goat if fewer; only the does in the Recovery pen) in one labelled bag, kept cool and never frozen, at the lab the same day. Kid pens: also tested for coccidia. February and October: also for fluke eggs.",
+  // Round 2: the goats in the quarantine pen are scored there, last, with that
+  // pen's own boots and tools (the batch's arrival duty: handle quarantine
+  // animals LAST), never with the herd.
+  "health.wormCheck.wetSeason":
+    "June to October this check is also the fortnight's FAMACHA scoring: score every goat from 1 month, also those not on the list: kids under 2 months (deworm one only by the young-kid rule below) and goats in purchase-batch quarantine. Score the quarantine pen last, after all the other pens, with that pen's own boots and tools, then wash your hands with soap; tell the owner at once about a goat in quarantine at eyelid score 4-5 or with bottle jaw, and do not deworm it from this round.",
+  "health.wormCheck.limits":
+    "Pen limits, eggs per gram: 200 for {pens200}; 400 for {pens400}; 500 for {pens500}. A pen at or over its limit: deworm every goat of that pen on this round's list (2 months and older; a younger kid only at eyelid score 4-5 or with bottle jaw), except, in {sparedPens}, healthy adult does (18 months or older, eyelid score 1-2, body score 3 or more).",
+  "health.wormCheck.scores":
+    "Under the pen limit, deworm only the goats 2 months and older that the eyelid rules pick: score 4-5, bottle jaw or body score under 2; score 3 only if under 18 months, a buck, a doe near kidding or nursing, thin (body score 2.5 or less) or scouring.",
+  "health.wormCheck.youngKid":
+    "A kid under 2 months: deworm it only at eyelid score 4 or 5 or with bottle jaw, never for thinness or a score of 3. Treat it on its own, never with its pen, and record it on the kid, not on this round: fenbendazole, then levamisole, each by the kid's own weighed weight.",
+  "health.wormCheck.scours":
+    "A kid 3 weeks to 6 months old with watery or bloody scours: give it the coccidiosis medicine and oral fluids today, send its droppings to the lab the same day and tell the owner.",
+  "health.wormCheck.drugs":
+    "Goats 2 months and older: male kids and goats to be sold within 8 weeks, fenbendazole, then levamisole; every other goat, fenbendazole, then closantel. Give each by mouth by the goat's weight, one after the other, never mixed, and never starve goats before drenching. No albendazole for females 6 months or older; no levamisole for late-pregnant or kidding does.",
+  "health.wormCheck.nose":
+    "Runny nose: take the goat's temperature. With fever, mouth sores or scours it may be PPR: isolate it and tell the owner at once; the owner reports it to the vet the same day. Without them, note it and tell the owner.",
+  "health.wormCheck.bakridLot":
+    "Males in the Bakrid lot (the owner names them): from 4 weeks before Bakrid until a week after it, no routine scoring and no deworming with their pen; the owner excludes them from this round with the reason 'Bakrid lot: no routine check'. Still look at one that seems ill: at eyelid score 4-5, with bottle jaw or at body score under 2, deworm it on its own with fenbendazole, then levamisole (closantel only if the owner says so: it then misses Bakrid), record it on the goat and tell the owner; it is sold only after the withdrawal ends.",
+  // Round 3: the exclusions come first. A pen's record through the round
+  // writes a deworming for every goat its review lists (the review cannot
+  // leave a listed goat out), so a goat checked and not dewormed must be off
+  // the list before its pen is recorded (Q8: only the goats the rules pick).
+  // Round 4: and only once the pen's egg count is back from the lab. Whether
+  // a pen is dewormed, all but its spared healthy adult does, is decided by
+  // that count (CAL-DEWORMING), which comes back after the check day; an
+  // exclusion cannot be undone and the check closes once nothing is left, so
+  // a goat excluded on the check day could never get its pen's drench. A goat
+  // dewormed at once on the check day (the eyelid rules, CAL-FAMACHA) is
+  // recorded on the goat itself, which counts for the open check.
+  "health.wormCheck.close":
+    "On the check day, deworm at once each listed goat the eyelid rules pick and record it on the goat itself (set Linked duty to none, then pick Single animal): it counts for this check. Wait for each pen's egg count from the lab before you exclude any of its goats: an exclusion cannot be undone, and the check closes once every listed goat is dewormed or excluded. When a pen's count is back, first exclude each of its listed goats you checked and will not deworm (under the limit, the goats the eyelid rules did not pick; at or over it, the healthy adult does the pen limits spare): in the Herd round progress panel above, tick it, type the reason 'Checked — no drench needed' and press 'Exclude selected targets'. Only then review each pen and record the deworming of the goats it still lists: a pen's record marks every goat its review lists as dewormed. 14 days after deworming a pen, send a second sample from the same 10 goats: it shows whether the dewormer worked. Keep at least a week between a deworming and a PPR, Goat Pox, FMD, HS or CCPP vaccine.",
+  // Round 3: on a worm check's pen review, above the list its Record writes.
+  // Round 4: no exclusion before the pen's egg count is back.
+  "health.form.wormCheckReviewNote":
+    "Worm check: recording this pen marks every goat listed below as dewormed. Wait for this pen's egg count from the lab before you exclude any of its goats: an exclusion cannot be undone, so record a goat dewormed before then on the goat itself (set Linked duty to none, then pick Single animal). If a listed goat was checked and will not be dewormed, do not record yet: first exclude it in the Herd round progress panel above, with the reason 'Checked — no drench needed', then review this pen again.",
   "health.form.includeSameDayRepeats": "Include them: this is a second dose the same day",
   "health.form.dateLabel": "Date (defaults to today)",
   "health.form.typeLabel": "Type",
@@ -4343,6 +4427,12 @@ const en = {
   "screening.review.noHistory": "No review decisions recorded yet.",
   "health.round.title": "Herd round progress",
   "health.round.explainer": "Start to declare which animals this round covers. Record each required component for every listed animal; exclusions need a reason.",
+  // health-08-worm-checks round 3: a worm check's panel in place of the
+  // general explainer, whose "record ... for every listed animal" is a pen
+  // drench (Q8: only the goats the rules pick are dewormed). Round 4: the
+  // exclusions wait for the pen's egg count from the lab, and a goat dewormed
+  // on the check day is recorded on the goat itself.
+  "health.round.explainerWormCheck": "This round is a worm check: deworm only the goats the rules pick (How to work this worm check, below), and record a goat dewormed on the check day on the goat itself (set Linked duty to none, then pick Single animal). Before you record a pen, and only once its egg count is back from the lab, exclude with a reason each of its listed goats you checked and will not deworm: a pen's record marks every goat it still lists as dewormed, and an exclusion cannot be undone.",
   "health.round.start": "Start herd round",
   "health.round.progress": "{covered} of {total} targets covered · {excluded} excluded · {remaining} component doses remaining",
   "health.round.component": "Component being recorded",
@@ -4354,6 +4444,10 @@ const en = {
   "health.round.exclusion": "Exclusion reason",
   "health.round.targetLeft": "Left the herd: {status}",
   "health.round.exclude": "Exclude selected targets",
+  // health-08-worm-checks round 4: said before Exclude on a worm check, where
+  // the exclusion is final and can close the check before a pen's egg count
+  // decides its drench.
+  "health.round.excludeWormCheck": "Worm check: exclude a goat checked and not dewormed only once its pen's egg count is back from the lab. An exclusion cannot be undone: the goat cannot be put back on this check, and the check closes once every listed goat is dewormed or excluded.",
   "health.round.excludeAllDoses": "An exclusion covers every dose of this round ({components}): none can be recorded for the selected animals afterwards. Record the doses the vet still wants them to have first, then exclude them.",
   "health.round.excludeAlsoStops": "Excluding {tag} also stops this round asking for {components}.",
   "health.round.add": "Add an animal to this round",
@@ -4374,6 +4468,16 @@ const en = {
   "health.round.quarantineNoteClosedOne": "{count} animal in purchase-batch quarantine was not on this list: its batch's schedule vaccinates it. If this round gave a vaccine its schedule does not give (CCPP, HS), its release puts a catch-up round on the duty board if it is old enough.",
   "health.round.quarantineNoteLater": "{count} animals in purchase-batch quarantine are not on this list: their batch's 45-day schedule vaccinates them, and after release a later round lists them when a dose is due.",
   "health.round.quarantineNoteLaterOne": "{count} animal in purchase-batch quarantine is not on this list: its batch's 45-day schedule vaccinates it, and after release a later round lists it when a dose is due.",
+  "health.round.quarantineNoteWormCheck":
+    "{count} goats in purchase-batch quarantine are not on this list: their batch's schedule deworms them. If this check is still open when the batch is released, those 2 months and older in its pens join it and are checked like the rest; a deworming given before the release day does not count on this check. Do not add them before release.",
+  "health.round.quarantineNoteWormCheckOne":
+    "{count} goat in purchase-batch quarantine is not on this list: its batch's schedule deworms it. If this check is still open when the batch is released, it joins if it is 2 months or older and in one of its pens, and is checked like the rest; a deworming given before the release day does not count on this check. Do not add it before release.",
+  // Round 2: scored in the quarantine pen, last, with that pen's own boots
+  // and tools (the batch's arrival duty), never with the herd.
+  "health.round.quarantineNoteWetCheck":
+    "{count} goats in purchase-batch quarantine are not on this list: their batch's schedule deworms them. This check is also their eyelid and Five Point Check: score those 1 month and older in the quarantine pen, last, after all the other pens, with that pen's own boots and tools, then wash your hands with soap; tell the owner at once about one at eyelid score 4-5 or with bottle jaw, and do not deworm them from this round. If the check is still open when the batch is released, those 2 months and older join it and are checked like the rest; a deworming given before the release day does not count on this check. Do not add them before release.",
+  "health.round.quarantineNoteWetCheckOne":
+    "{count} goat in purchase-batch quarantine is not on this list: its batch's schedule deworms it. This check is also its eyelid and Five Point Check: if it is 1 month or older, score it in the quarantine pen, last, after all the other pens, with that pen's own boots and tools, then wash your hands with soap; tell the owner at once if it scores 4-5 or has bottle jaw, and do not deworm it from this round. If the check is still open when the batch is released, it joins if it is 2 months or older and is checked like the rest; a deworming given before the release day does not count on this check. Do not add it before release.",
   "health.round.youngStockNote": "{count} animals are not on this round's list because the kids' and booster rounds vaccinate them: kids too young for this round, and animals due this vaccine in a kids' or booster round this month or next. Do not vaccinate them in this round, even if they share a pen with listed animals; vaccinate them when their own round lists them.",
   "health.round.youngStockNoteOne": "{count} animal is not on this round's list because the kids' and booster rounds vaccinate it: a kid too young for this round, or an animal due this vaccine in a kids' or booster round this month or next. Do not vaccinate it in this round, even if it shares a pen with listed animals; vaccinate it when its own round lists it.",
   "health.round.youngStockNoteGap": "{count} kids under {age} months are not on this list. The kids' rounds give them {course}; {gap} waits for next year's round unless the vet adds it. Do not vaccinate them in this round.",
@@ -4384,6 +4488,13 @@ const en = {
     "{count} kids under {age} months are not on this list: they are too young for this round. Do not dose them from this round, even if they share a pen with listed animals.",
   "health.round.youngStockNoteTooYoungOne":
     "{count} kid under {age} months is not on this list: it is too young for this round. Do not dose it from this round, even if it shares a pen with listed animals.",
+  // Round 2: a kid born in quarantine belongs to no batch, so it is counted
+  // here, not in the batch note: one in the quarantine pen is scored there,
+  // last, with that pen's own boots and tools, never with the herd.
+  "health.round.youngStockNoteWetCheck":
+    "{count} kids under {age} months are not on this list, and are never dewormed from this round or with their pen. This check is also their eyelid and Five Point Check: score those 1 month and older with the rest (a kid in the quarantine pen: there, last, after all the other pens, with that pen's own boots and tools, then wash your hands with soap). Deworm one only at eyelid score 4-5 or with bottle jaw, on its own, with fenbendazole then levamisole by its own weighed weight, and record it on the kid.",
+  "health.round.youngStockNoteWetCheckOne":
+    "{count} kid under {age} months is not on this list, and is never dewormed from this round or with its pen. This check is also its eyelid and Five Point Check: score it with the rest if it is 1 month or older (in the quarantine pen: there, last, after all the other pens, with that pen's own boots and tools, then wash your hands with soap). Deworm it only at eyelid score 4-5 or with bottle jaw, on its own, with fenbendazole then levamisole by its own weighed weight, and record it on the kid.",
   "health.round.nothingToStart": "No animal can join this round yet: animals in purchase-batch quarantine follow their batch's schedule, and young kids follow the kids' vaccination rounds.",
   "health.round.bucket": "Bucket: {bucket}",
   "health.round.coveredEarlier": "Covered by an earlier dose: {components}",

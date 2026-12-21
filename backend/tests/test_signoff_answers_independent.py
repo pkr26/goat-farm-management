@@ -32,10 +32,16 @@ from app.models.helpers import _QUARANTINE_PROTOCOL
 from app.models.species import GOAT_PROFILE
 from app.seed import VACCINE_TEMPLATES
 from app.services.cadence import (
+    _CALENDAR_CHECKS,
     _CALENDAR_ROUNDS,
     _INTERVAL_ROUNDS,
     CADENCE_HERD_ROUND_KEYS,
+    FAMACHA_ALL_PENS_DRY_SEASON_DAYS,
+    FAMACHA_ROUND_DAYS,
+    FAMACHA_ROUND_KEY,
+    FAMACHA_WET_SEASON_MONTHS,
     RETIRED_HERD_ROUND_KEYS,
+    _famacha_title,
 )
 from app.services.dashboard import BAKRID_ADVICE_MAX_AGE_MONTHS, next_bakrid_date
 from app.services.health import (
@@ -772,25 +778,40 @@ def test_further_decisions_state_the_codes_values_today() -> None:
     assert "No CCPP round comes." in ccpp
     assert "`ccpp_round`, stays a herd round series (`RETIRED_HERD_ROUND_KEYS`" in ccpp
 
+    # health-08-worm-checks re-baseline: the June round became one of the
+    # worm checks (1 February for the five pre-kidding pens, 1 June, 1 August
+    # and 1 October for every pen), the 30-day FAMACHA round the seasonal
+    # 14-day one, and the 182-day spray round the February and October
+    # external-parasite check. The page states the new values.
     deworming = current_behaviour("CAL-DEWORMING")
-    assert calendar_months["deworming_round"] == {6}
-    assert "A deworming round comes on 1 June" in deworming
+    assert calendar_months["deworming_round"] == {6, 8, 10}
+    assert calendar_months["prekidding_worm_check"] == {2}
+    assert (
+        "Worm checks come on 1 February for the late-pregnant, kidding, nursing and kid pens "
+        "and on 1 June, 1 August and 1 October for every pen"
+    ) in deworming
     assert "There is no January round" in deworming
     deworming_first, _booster, deworming_repeat = templates["Deworming"]
     assert deworming_first is not None and deworming_repeat is None
-    assert f"for every animal from {deworming_first:g} months" in deworming
-    assert "The Deworming template has no repeat interval since health-07" in deworming
+    assert f"goats from {deworming_first:g} months with no earlier drench credited" in deworming
+    assert "each issued in its own month only" in deworming
 
-    famacha_days, famacha_title = intervals["famacha_round"]
+    assert not {"famacha_round", "ectoparasite_spray_round"} & set(intervals)
     famacha = current_behaviour("CAL-FAMACHA")
-    assert f"has had none for {famacha_days} days" in famacha
-    assert "treat scores 4-5" in famacha_title and "treat scores 4-5" in famacha
+    assert f"every `FAMACHA_ROUND_DAYS` ({FAMACHA_ROUND_DAYS}) days" in famacha
+    assert (
+        f"`FAMACHA_ALL_PENS_DRY_SEASON_DAYS` ({FAMACHA_ALL_PENS_DRY_SEASON_DAYS}) days"
+    ) in famacha
+    assert frozenset(range(6, 11)) == FAMACHA_WET_SEASON_MONTHS
+    assert "from 1 June to 31 October for every goat from 1 month" in famacha
+    assert "deworm 4-5" in _famacha_title(FAMACHA_ROUND_KEY)
 
-    spray_days, spray_title = intervals["ectoparasite_spray_round"]
     spray = current_behaviour("CAL-ECTOPARASITE")
-    assert f"has had none for {spray_days} days" in spray
-    assert "Butox/deltamethrin" in spray_title and "Butox (deltamethrin)" in spray
-    assert "never heavily pregnant does" in spray_title and "heavily pregnant does" in spray
+    assert {month for month, *_rest in _CALENDAR_CHECKS} == {2, 10}
+    assert "an external-parasite check comes on 1 February and 1 October" in spray
+    (spray_title,) = {title for *_rest, title in _CALENDAR_CHECKS}
+    assert "pyrethroid" in spray_title and "pyrethroid" in spray
+    assert "late-pregnant does: spot only" in spray_title and "spot-treated only" in spray
 
 
 # ---------------------------------------------------------------------------

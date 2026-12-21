@@ -41,12 +41,14 @@ vi.mock("next/navigation", () => ({
 const DEWORM = TE_CORE_TERMS.deworm.word;
 const TASK_ID = 61;
 
-/** Another open deworming round that still asks the animal (hfu-04). */
+/** Another open deworming round that still asks the animal (hfu-04): the
+ *  June worm check since health-08-worm-checks. */
 const otherRound: RoundAskOut = {
   task_id: 62,
   title_key: "deworming_round",
   title_args: { month: "June", year: 2027 },
-  title: "Deworming round (June 2027) — adults; kids 1–6 months every 3 months",
+  title:
+    "Worm check (June 2027) — FAMACHA and Five Point Check, every goat from 1 month (list: 2 months+); one pooled dung sample per pen; deworm only by the rules: kid pens by the 3rd, all by the 5th",
   component: "Deworming",
   kind: "round",
 };
@@ -170,7 +172,10 @@ describe("the deworming round panel in Telugu (te-fu-02 D2)", () => {
         .replace("{component}", DEWORM)
         .replace("{round}", resolveTaskTitle(otherRound, "te")),
     ));
-    expect(resolveTaskTitle(otherRound, "te").startsWith(`${DEWORM} రౌండ్`)).toBe(true);
+    // health-08-worm-checks: the other round is a worm check; its title names
+    // the drench with the glossary word.
+    expect(resolveTaskTitle(otherRound, "te").startsWith("పురుగుల పరీక్ష (జూన్ 2027)")).toBe(true);
+    expect(resolveTaskTitle(otherRound, "te")).toContain(DEWORM);
     const batch = screen.getByTestId("round-target-also-asked-6");
     expect(batch.textContent ?? "").toContain(`కూడా ${DEWORM} వేస్తుంది`);
     expect(batch.textContent ?? "").toContain(`రోజు 4: ${DEWORM}`);

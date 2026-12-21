@@ -162,6 +162,8 @@ from .health import (
     owes_on_schedule,
     programme_components_for_task,
     programmes_given_by_task,
+    record_programme_names,
+    record_programmes,
     schedule_standing,
     server_owned_components,
     target_is_blank,
@@ -226,10 +228,20 @@ from .young_stock import (
 #   booster or repeat date stays as it was. Such a date then has no duty
 #   (the known gap: dated-repeats-and-young-stock-guards' booster-and-repeat
 #   round asks it); the schedule page shows it.
-# * 'fraction': a dose within PRECREDIT_REPEAT_FRACTION of the repeat
-#   interval before S, every programme's rule before hfu-08. No seeded
-#   programme has it (health-08-worm-checks deletes it).
-# * 'none' (Deworming, worked as a check) or no rule: no credit.
+# * 'none' (Deworming): no earlier dose is credited, only the round's own: a
+#   latest dose dated on the day the rule judges (health-08-worm-checks). A
+#   worm check lists every goat its pens hold from 2 months, however recently
+#   drenched (register Q1: "worm checks get no credit"), and a drench given
+#   while it is open counts for it wherever it is recorded: through another
+#   open worm check that lists the goat, a kid-pen count, or the goat's own
+#   record (credit_open_rounds judges such a dose as of its own day). Before,
+#   a goat two open checks listed stayed owed in the second after its drench
+#   in the first, so the crew drenched it again or excluded it by hand.
+#   Every programme's rule before hfu-08, a dose within half the repeat
+#   interval ('fraction', PRECREDIT_REPEAT_FRACTION), is deleted: no seeded
+#   programme had it since hfu-08, and migration c8e0a2b4d6f9 narrows the
+#   template CHECK (register Q1: "the fraction is deleted").
+# * No rule: no credit.
 #
 # Doses of a programme less than BOOSTER_COUNT_MIN_DAYS apart are one dose,
 # the earliest (services/vaccine_course): the round reads the latest dose's
@@ -265,15 +277,103 @@ JUVENILE_CREDIT_MAX_AGE_MONTHS = 7
 OUTBREAK_CREDIT_DAYS: Mapping[str, int] = MappingProxyType(
     {"PPR": 365, "Goat Pox": 365, "FMD": 28, ET_TEMPLATE: 28}
 )
-# The 'fraction' rule's share of the repeat interval (see above).
-PRECREDIT_REPEAT_FRACTION = 0.5
 
 
-def herd_window_start(day: date, repeat_months: float) -> date:
-    """The 'fraction' rule's recent-dose window opens after this day
-    (exclusive): ``day`` less PRECREDIT_REPEAT_FRACTION of the repeat
-    interval."""
-    return add_months(day, -(float(repeat_months) * PRECREDIT_REPEAT_FRACTION))
+# health-08-worm-checks (register Q8, CAL-DEWORMING, LITTER-CHECKS, decided 18
+# December 2026): no calendar drench. The worm checks are herd-level
+# DEWORMING rounds of the Deworming programme (gated at its 2-month
+# first-dose age, credit rule 'none'), each worked as a check: FAMACHA and the
+# Five Point Check for every listed goat, one pooled dung sample per pen, and
+# a drench only for the goats and pens the rules pick
+# (services/cadence._CALENDAR_ROUNDS for the months).
+#
+# * WORM_CHECK_ROUND_KEY: 1 June, 1 August and 1 October, every pen (the old
+#   deworming round's key, kept for its history and dedupe).
+# * PREKIDDING_WORM_CHECK_KEY: 1 February, the late-pregnant, kidding and
+#   nursing pens and the kid pens only (the A window's pre-kidding check; the
+#   June and October checks are the B and C windows').
+# * KID_PEN_WORM_COUNT_KEY: the kid pens on the 15th before a month whose
+#   kids' round gives a kid in them its 4-month vaccines, when the kid pens
+#   were last counted more than 75 days before (services/cadence).
+WORM_CHECK_ROUND_KEY = "deworming_round"
+PREKIDDING_WORM_CHECK_KEY = "prekidding_worm_check"
+KID_PEN_WORM_COUNT_KEY = "kid_pen_worm_count"
+WORM_CHECK_ROUND_KEYS: frozenset[str] = frozenset(
+    {WORM_CHECK_ROUND_KEY, PREKIDDING_WORM_CHECK_KEY, KID_PEN_WORM_COUNT_KEY}
+)
+# The pens a worm check lists, when not every pen (round_cohort_for_task).
+WORM_CHECK_PENS: Mapping[str, tuple[str, ...]] = MappingProxyType(
+    {
+        PREKIDDING_WORM_CHECK_KEY: (
+            Bucket.PREGNANCY_LATE.value,
+            Bucket.DELIVERY.value,
+            Bucket.RECOVERY.value,
+            Bucket.MALE_KIDS.value,
+            Bucket.FEMALE_KIDS.value,
+        ),
+        KID_PEN_WORM_COUNT_KEY: (Bucket.MALE_KIDS.value, Bucket.FEMALE_KIDS.value),
+    }
+)
+# A pen whose pooled count is at or over its limit (eggs per gram, no larval
+# culture) is drenched (register CAL-DEWORMING; WormBoss's goat guide for the
+# summer-rainfall zone: does pre-kidding 200, goats under 18 months or bucks
+# 400, does dry to mid-pregnancy 500). RECOVERY takes 200 (counts stay high
+# into early lactation), BREEDING 400 (the bucks live there) and FOUNDATION
+# 400 (doelings under 18 months). The worm-check guide on the herd-round
+# panel states them; the stored counts and the pen decision are tst-scores'.
+WORM_CHECK_PEN_EPG_LIMITS: Mapping[str, int] = MappingProxyType(
+    {
+        Bucket.PREGNANCY_LATE.value: 200,
+        Bucket.DELIVERY.value: 200,
+        Bucket.RECOVERY.value: 200,
+        Bucket.MALE_KIDS.value: 400,
+        Bucket.FEMALE_KIDS.value: 400,
+        Bucket.FOUNDATION.value: 400,
+        Bucket.BREEDING.value: 400,
+        Bucket.PREGNANCY_EARLY.value: 500,
+        Bucket.RESTING.value: 500,
+    }
+)
+# In these pens a pen over its limit is drenched except its refugia goats:
+# 18 months or older, not a buck, FAMACHA 1-2 and body score 3 or more.
+WORM_CHECK_REFUGIA_PENS: tuple[str, ...] = (
+    Bucket.FOUNDATION.value,
+    Bucket.BREEDING.value,
+    Bucket.PREGNANCY_EARLY.value,
+    Bucket.RESTING.value,
+)
+# The day of a check month by which the checked pens are drenched: kid pens by
+# the 3rd, every pen by the 5th (register H08-GAP and CAL-DEWORMING), so a
+# drench lands at least DEWORM_TO_VACCINE_PLAN_DAYS before the next
+# whole-herd PPR, Goat Pox, FMD, HS or CCPP round. The titles state them.
+WORM_CHECK_DRENCH_BY_DAY = 5
+KID_PEN_DRENCH_BY_DAY = 3
+
+# H08-GAP (register, decided 18 December 2026): a drench and a PPR, Goat Pox,
+# FMD, HS or CCPP dose of the same goat less than DEWORM_VACCINE_WARN_DAYS
+# apart, in either order, is a soft warning on the review and on a one-animal
+# record (drench_vaccine_gaps), never a block: a government campaign or
+# outbreak dose is always given, and a goat at FAMACHA 4-5 or with bottle jaw
+# is drenched at once. ICAR-IVRI's 7-14 days and ICAR-CIRG's "at least 15"
+# agree that under 7 is too short; ivermectin given the same day as FMD
+# vaccine cut sheep's FMD protection from 37.5% to 6.25%. The clostridial
+# toxoids (ET, TT, the pre-kidding ET + TT) are exempt. The farm's own
+# schedules plan DEWORM_TO_VACCINE_PLAN_DAYS (CIRG's 15) where that costs no
+# protection: the worm checks' drench-by days (never in quarantine, whose
+# protocol keeps its own spacing).
+DEWORM_VACCINE_WARN_DAYS = 7
+DEWORM_TO_VACCINE_PLAN_DAYS = 15
+DEWORM_GAP_PROGRAMMES: tuple[str, ...] = (
+    "PPR",
+    "Goat Pox",
+    "FMD",
+    "Haemorrhagic Septicaemia (HS)",
+    "CCPP",
+)
+# A record of any type whose product names a macrocyclic lactone counts as a
+# drench for the spacing (a mange injection, a pour-on), as every DEWORMING
+# record does.
+MACROCYCLIC_LACTONE_NAMES: tuple[str, ...] = ("ivermectin", "doramectin", "moxidectin")
 
 
 def reach_threshold(programme: str, day: date, repeat_months: float | None) -> date | None:
@@ -389,12 +489,16 @@ def herd_window_credit(
     known or estimated birth date; None counts the dose as an adult's) only
     while the animal is under 7 months, its vet-set date (the 7-month second
     dose, say) while that date is after ``day``, never by the dated-repeat
-    floor (verification round 2). 'fraction' is the rule before hfu-08. Any
-    other rule credits nothing.
+    floor (verification round 2).
+
+    'none' (Deworming, health-08-worm-checks) credits only the round's own
+    dose: the latest dose on or before ``day`` when it is dated on ``day``.
+    No rule credits nothing.
     """
-    if template.precredit_rule == PrecreditRule.FRACTION.value:
-        return _fraction_window_credit(template, evidence, day)
-    if template.precredit_rule != PrecreditRule.REACH.value or evidence is None:
+    if evidence is None or template.precredit_rule not in (
+        PrecreditRule.REACH.value,
+        PrecreditRule.NONE.value,
+    ):
         return None
     by_id = {dose.event_id: dose for dose in evidence.doses}
     if evidence.primary is not None:
@@ -403,6 +507,9 @@ def herd_window_credit(
         (dose for dose in by_id.values() if dose.event_date <= day),
         key=lambda dose: (dose.event_date, dose.event_id),
     )
+    if template.precredit_rule == PrecreditRule.NONE.value:
+        # The round's own dose only: a worm check credits no earlier drench.
+        return ordered[-1].event_id if ordered and ordered[-1].event_date == day else None
     threshold = reach_threshold(template.name, day, template.repeat_months)
     if not ordered or threshold is None:
         return None
@@ -450,32 +557,6 @@ def herd_window_credit(
     if not credited:
         return None
     if juvenile_until is not None and day >= juvenile_until:
-        return None
-    return latest.event_id
-
-
-def _fraction_window_credit(
-    template: ProgrammeSpec, evidence: ProgrammeEvidence | None, day: date
-) -> int | None:
-    """herd_window_credit by the 'fraction' rule (before hfu-08): the latest
-    dose on or before ``day``, dated after the window start, with no vet-set
-    next-due date on or before ``day``, and for a booster programme a prior
-    dose, a vet date, or its booster date still after ``day``."""
-    if not template.repeat_months or template.repeat_months <= 0:
-        return None
-    doses = [dose for dose in (evidence.doses if evidence else ()) if dose.event_date <= day]
-    if not doses:
-        return None
-    latest = doses[0]
-    if latest.event_date <= herd_window_start(day, template.repeat_months):
-        return None
-    if latest.next_due_date is not None and latest.next_due_date <= day:
-        return None
-    if template.booster_weeks and not (
-        len(doses) > 1
-        or latest.next_due_date is not None
-        or latest.event_date > day - _booster_interval(float(template.booster_weeks))
-    ):
         return None
     return latest.event_id
 
@@ -1476,6 +1557,15 @@ class RoundCohort:
     # not before the round's next cycle (or, for a round with no course
     # programme, once they are old enough for it).
     young_stock_gap: tuple[str, ...] = ()
+    # health-08-worm-checks: the pens a worm check lists (WORM_CHECK_PENS:
+    # the pre-kidding check's five, the kid-pen count's two), as they stand on
+    # the day the rule is applied; empty for every other round (every pen).
+    buckets: tuple[str, ...] = ()
+
+    def in_pens_clause(self) -> ColumnElement[bool] | None:
+        """The animal stands in one of the round's pens, or None for a round
+        of every pen."""
+        return Animal.current_bucket.in_(list(self.buckets)) if self.buckets else None
 
     def member_clause(self, snapshot_day: date, *, task_id: int | None) -> ColumnElement[bool]:
         if self.void_catch_up is not None:
@@ -1488,6 +1578,9 @@ class RoundCohort:
                 Animal.id.in_(list(self.void_catch_up.animal_ids)),
             )
         conditions: list[ColumnElement[bool]] = [round_eligibility_clause(self.farm_id)]
+        in_pens = self.in_pens_clause()
+        if in_pens is not None:
+            conditions.append(in_pens)
         if self.catch_up is not None:
             # The batch's ACTIVE animals outside QUARANTINE (the eligibility
             # rule above), past the source rounds' age gate, that some source
@@ -1594,7 +1687,9 @@ class RoundCohort:
         an age gate nor a course programme. The round panel reports their
         number so nobody doses them from a shared pen (health-03); for a
         round gated only by a programme outside the course (deworming,
-        health-07) they are simply too young for it.
+        health-07) they are simply too young for it. A worm check of some
+        pens only (health-08-worm-checks) counts the kids too young for it in
+        those pens, never the goats of the pens it does not check.
         """
         if (
             self.young_stock is not None
@@ -1605,10 +1700,12 @@ class RoundCohort:
             return None
         if not (self.min_age_months or self.course_programmes):
             return None
-        return and_(
-            round_eligibility_clause(self.farm_id),
-            ~self.member_clause(snapshot_day, task_id=task_id),
-        )
+        conditions: list[ColumnElement[bool]] = [round_eligibility_clause(self.farm_id)]
+        in_pens = self.in_pens_clause()
+        if in_pens is not None:
+            conditions.append(in_pens)
+        conditions.append(~self.member_clause(snapshot_day, task_id=task_id))
+        return and_(*conditions)
 
 
 def _whole_id(value: object) -> int | None:
@@ -1707,8 +1804,21 @@ async def round_cohort_for_task(db: AsyncSession, task: Task) -> RoundCohort:
     )
     course_programmes = in_course if len(in_course) == len(components) else ()
     gap = tuple(name for name in components if name not in by_name) if min_age else ()
+    # health-08-worm-checks: the pre-kidding check and the kid-pen count list
+    # their pens only (register CAL-DEWORMING, LITTER-CHECKS).
+    buckets = (
+        WORM_CHECK_PENS.get(task.title_key or "", ())
+        if task.category == TaskCategory.DEWORMING.value
+        else ()
+    )
     return RoundCohort(
-        task.farm_id, components, None, min_age or None, course_programmes, young_stock_gap=gap
+        task.farm_id,
+        components,
+        None,
+        min_age or None,
+        course_programmes,
+        young_stock_gap=gap,
+        buckets=buckets,
     )
 
 
@@ -1840,9 +1950,12 @@ async def precredit_recent_coverage(
     keeps it credited while the date is after ``snapshot_day``, never by the
     dated-repeat floor (verification round 2).
 
-    The 'fraction' rule (no seeded programme) is the rule before hfu-08 (a
-    dose within half the repeat interval); 'none' (Deworming, worked as a
-    check) and no rule credit nothing.
+    'none' (Deworming: worm checks, health-08-worm-checks) credits no
+    earlier dose: only one dated on ``snapshot_day``, the day the rule
+    judges, which for a dose given while the round is open is that dose's own
+    day (credit_open_rounds), so a drench recorded through another open worm
+    check, or on the goat alone, closes this check's ask too. No rule credits
+    nothing.
 
     Set based: one INSERT ... SELECT per component over the round's targets,
     never hydrating the herd's clinical history. Targets already covered
@@ -1995,20 +2108,27 @@ def _recent_dose_conditions(
     """The outer ``HealthEvent`` credits a herd round as of ``snapshot_day``.
 
     precredit_recent_coverage's whole dose rule (see its docstring), by the
-    programme's precredit_rule: the reach rule (hfu-08), the 'fraction'
-    window before it, or ``None`` for a programme a round never pre-credits
-    ('none', no rule, or neither a series nor a repeat interval). One
-    definition for the credit and for its read-only twin
+    programme's precredit_rule: the reach rule (hfu-08), the round's own dose
+    alone for 'none' (Deworming, health-08-worm-checks: a dose dated on
+    ``snapshot_day``, the day the rule judges), or ``None`` for a programme a
+    round never credits (no rule, or neither a series nor a repeat interval).
+    One definition for the credit and for its read-only twin
     (credited_dose_ids); its pure twin is herd_window_credit. hfu-09: a
     voided record is no dose and never hides or primes one, so every alias
     reads live records only. ``counted_as_dose`` (credited_dose_ids only)
     adds records the rule reads as doses of the template whatever their
     linkage (_dose_of_template).
     """
-    if programme.precredit_rule == PrecreditRule.FRACTION.value:
-        return _fraction_dose_conditions(
-            programme, category, farm_id, snapshot_day, counted_as_dose=counted_as_dose
-        )
+    if programme.precredit_rule == PrecreditRule.NONE.value:
+        # A dose dated on the judged day is the latest on or before it (the
+        # credit's DISTINCT ON keeps that day's newest record).
+        return [
+            HealthEvent.farm_id == farm_id,
+            _dose_of_template(HealthEvent, programme, counted_as_dose),
+            HealthEvent.type == category,
+            live_health_event(),
+            HealthEvent.date == snapshot_day,
+        ]
     if programme.precredit_rule != PrecreditRule.REACH.value:
         return None
     threshold = reach_threshold(programme.name, snapshot_day, programme.repeat_months)
@@ -2160,61 +2280,6 @@ def _recent_dose_conditions(
         conditions.append(or_(own_dose, completed_course_credit))
     if juvenile_counts is not None:
         conditions.append(juvenile_counts)
-    return conditions
-
-
-def _fraction_dose_conditions(
-    programme: HerdCreditProgramme,
-    category: str,
-    farm_id: int,
-    snapshot_day: date,
-    *,
-    counted_as_dose: Sequence[int] = (),
-) -> list[ColumnElement[bool]] | None:
-    """The 'fraction' rule (every programme's before hfu-08): a live record
-    of the round's clinical type, a dose of the template, dated in the recent
-    window (herd_window_start), the animal's latest live dose of it, not past
-    a vet-set next-due date, and for a booster programme either an earlier
-    dose or a lone dose whose booster date is still ahead. ``None`` for a
-    programme with no repeat interval."""
-    if not programme.repeat_months or programme.repeat_months <= 0:
-        return None
-    window_start = herd_window_start(snapshot_day, programme.repeat_months)
-    later_dose = aliased(HealthEvent, name="later_dose")
-    conditions: list[ColumnElement[bool]] = [
-        HealthEvent.farm_id == farm_id,
-        _dose_of_template(HealthEvent, programme, counted_as_dose),
-        HealthEvent.type == category,
-        live_health_event(),
-        HealthEvent.date > window_start,
-        HealthEvent.date <= snapshot_day,
-        ~exists().where(
-            later_dose.animal_id == HealthEvent.animal_id,
-            later_dose.farm_id == HealthEvent.farm_id,
-            _dose_of_template(later_dose, programme, counted_as_dose),
-            live_health_event(later_dose),
-            later_dose.date <= snapshot_day,
-            tuple_(later_dose.date, later_dose.id) > tuple_(HealthEvent.date, HealthEvent.id),
-        ),
-        or_(HealthEvent.next_due_date.is_(None), HealthEvent.next_due_date > snapshot_day),
-    ]
-    if programme.booster_weeks:
-        prior_dose = aliased(HealthEvent, name="prior_dose")
-        booster_not_yet_due_after = snapshot_day - _booster_interval(float(programme.booster_weeks))
-        conditions.append(
-            or_(
-                exists().where(
-                    prior_dose.animal_id == HealthEvent.animal_id,
-                    prior_dose.farm_id == HealthEvent.farm_id,
-                    _dose_of_template(prior_dose, programme, counted_as_dose),
-                    live_health_event(prior_dose),
-                    tuple_(prior_dose.date, prior_dose.id)
-                    < tuple_(HealthEvent.date, HealthEvent.id),
-                ),
-                HealthEvent.next_due_date.is_not(None),
-                HealthEvent.date > booster_not_yet_due_after,
-            )
-        )
     return conditions
 
 
@@ -3207,3 +3272,145 @@ async def _issue_quarantine_catch_up_round(
     await db.flush()
     await ensure_round_snapshot(db, task, snapshot_day=release_day)
     return task
+
+
+# ---------------------------------------------------------------------------
+# H08-GAP: the drench-vaccine spacing warning (health-08-worm-checks)
+# ---------------------------------------------------------------------------
+GapKind = Literal["DRENCH", "VACCINE"]
+
+
+@dataclass(frozen=True)
+class DrenchVaccineGap:
+    """A goat's record of the other half of a drench-vaccine pair, less than
+    DEWORM_VACCINE_WARN_DAYS from the reviewed dose's day, before or after it
+    (the nearest such record). ``kind`` is what that record was: a drench or
+    a vaccine dose; ``name`` its product as recorded (a drench) or the gap
+    programme it gave (a vaccine)."""
+
+    animal_id: int
+    date: date
+    kind: GapKind
+    name: str | None
+
+
+def is_drench_product(product_name: str | None) -> bool:
+    """A product that names a macrocyclic lactone (an ivermectin injection, a
+    doramectin pour-on): a drench for the spacing whatever the record's type."""
+    text = (product_name or "").lower()
+    return any(name in text for name in MACROCYCLIC_LACTONE_NAMES)
+
+
+def drench_record_clause() -> ColumnElement[bool]:
+    """SQL twin of what counts as a drench for the spacing: every live
+    DEWORMING record, and a live record of any type whose product names a
+    macrocyclic lactone (is_drench_product). hfu-09: a voided record gave
+    nothing."""
+    product = func.lower(func.coalesce(HealthEvent.product_name, ""))
+    return and_(
+        live_health_event(),
+        or_(
+            HealthEvent.type == HealthEventType.DEWORMING.value,
+            *(product.contains(name, autoescape=True) for name in MACROCYCLIC_LACTONE_NAMES),
+        ),
+    )
+
+
+def gap_programmes_of(names: Sequence[str]) -> tuple[str, ...]:
+    """The DEWORM_GAP_PROGRAMMES among ``names``, in that order."""
+    return tuple(name for name in DEWORM_GAP_PROGRAMMES if name in names)
+
+
+async def vaccine_record_gap_programmes(
+    db: AsyncSession,
+    *,
+    linked: str | None,
+    schedule_template_name: str | None,
+    product_name: str | None,
+    disease_target: str | None,
+) -> tuple[str, ...]:
+    """The gap programmes a VACCINE record so described gives, read as every
+    dose reader reads a record (health.record_programme_names): its linked
+    programme and what its product or target names."""
+    templates = list((await db.execute(select(VaccineTemplate))).scalars())
+    return gap_programmes_of(
+        record_programme_names(
+            linked=linked,
+            event_type=HealthEventType.VACCINE.value,
+            schedule_template_name=schedule_template_name,
+            product_name=product_name,
+            disease_target=disease_target,
+            programmes=templates,
+        )
+    )
+
+
+async def drench_vaccine_gaps(
+    db: AsyncSession,
+    farm_id: int,
+    animal_ids: Sequence[int],
+    on: date,
+    *,
+    gives: GapKind,
+) -> dict[int, DrenchVaccineGap]:
+    """Each of these animals' nearest record of the other half of the pair,
+    less than DEWORM_VACCINE_WARN_DAYS from ``on`` in either order (H08-GAP).
+
+    ``gives`` is what the reviewed record gives on ``on``: a "VACCINE" of a
+    DEWORM_GAP_PROGRAMMES programme (the other half is a drench:
+    drench_record_clause), or a "DRENCH" (the other half is a VACCINE record
+    whose programmes, read by record_programmes, include a gap programme; ET,
+    TT and the pre-kidding ET + TT are not among them). Both sides of ``on``:
+    a dose recorded after the reviewed day (a review dated back) is as close.
+    Live records only (hfu-09: a voided record gave nothing). A soft warning
+    for the review and the one-animal record; nothing is ever refused for it.
+    """
+    ids = sorted(set(animal_ids))
+    if not ids:
+        return {}
+    reach = timedelta(days=DEWORM_VACCINE_WARN_DAYS - 1)
+    window = [
+        HealthEvent.farm_id == farm_id,
+        HealthEvent.animal_id.in_(ids),
+        HealthEvent.date >= on - reach,
+        HealthEvent.date <= on + reach,
+    ]
+    candidates: list[DrenchVaccineGap] = []
+    if gives == "VACCINE":
+        for animal_id, day, product in (
+            await db.execute(
+                select(HealthEvent.animal_id, HealthEvent.date, HealthEvent.product_name)
+                .where(*window, live_health_event(), drench_record_clause())
+                .order_by(HealthEvent.animal_id, HealthEvent.date, HealthEvent.id)
+            )
+        ).all():
+            if animal_id is not None:
+                candidates.append(DrenchVaccineGap(int(animal_id), day, "DRENCH", product))
+    else:
+        templates = list((await db.execute(select(VaccineTemplate))).scalars())
+        for event in (
+            await db.execute(
+                select(HealthEvent)
+                .where(
+                    *window,
+                    live_health_event(),
+                    HealthEvent.type == HealthEventType.VACCINE.value,
+                )
+                .order_by(HealthEvent.animal_id, HealthEvent.date, HealthEvent.id)
+            )
+        ).scalars():
+            given = gap_programmes_of(record_programmes(event, templates))
+            if given and event.animal_id is not None:
+                candidates.append(
+                    DrenchVaccineGap(event.animal_id, event.date, "VACCINE", given[0])
+                )
+    nearest: dict[int, DrenchVaccineGap] = {}
+    for gap in candidates:
+        current = nearest.get(gap.animal_id)
+        # The nearest day; on a tie the earlier one (the record given first).
+        if current is None or (abs((gap.date - on).days), gap.date) < (
+            abs((current.date - on).days),
+            current.date,
+        ):
+            nearest[gap.animal_id] = gap
+    return nearest

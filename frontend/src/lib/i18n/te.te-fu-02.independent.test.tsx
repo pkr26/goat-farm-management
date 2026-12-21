@@ -232,8 +232,11 @@ describe("the strings te-fu-02 changed keep their meaning and their placeholders
   });
 
   it("changed no English text beyond the new programme label", () => {
+    // health-08-worm-checks rewrote the round as the worm check (register Q8,
+    // CAL-DEWORMING): its English deworms only the goats and pens the rules
+    // pick, so the Telugu keeps the deworming word.
     expect(EN["taskGen.deworming_round"]).toBe(
-      "Deworming round ({month} {year}) — adults; kids 1–6 months every 3 months",
+      "Worm check ({month} {year}) — FAMACHA and Five Point Check, every goat from 1 month (list: 2 months+); one pooled dung sample per pen; deworm only by the rules: kid pens by the 3rd, all by the 5th",
     );
     expect(EN["taskGen.quarantine_deworm"]).toBe("Day 4: deworm — Albendazole/Closantel oral + Ivermectin SC");
     expect(EN["kidding.dialog.navelLabel"]).toBe("{young} {index} navel dipped (7% iodine)");

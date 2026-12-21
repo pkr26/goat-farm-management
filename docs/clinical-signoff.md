@@ -23,10 +23,11 @@ lines it completes. In the answers, EKD is a doe's expected kidding date, and A,
 are the farm's three kidding windows: A from 15 February, B from 15 June and C from 15
 October (their joinings start about 18 September, on 16 January and about 18 May).
 
-The values in the six checked tables are compared with the code by
+The values in the seven checked tables are compared with the code by
 `backend/tests/test_clinical_signoff_doc.py`: when a constant, a seeded template value,
-a round's age gate, a pre-kidding duty's date, a seeded ration's calcium:phosphorus or a
-bucket's intake figures change, that test fails until this page says the same.
+a round's age gate or pens, a worm check's pen limits, a pre-kidding duty's date, a seeded
+ration's calcium:phosphorus or a bucket's intake figures change, that test fails until
+this page says the same.
 
 A deadline is the first round the decision changes. The cadence sweep that puts rounds on
 the board (`_cadence_materialization_loop` in `backend/app/main.py`) runs every 300
@@ -98,7 +99,8 @@ conditional programmes, off by default (built by health-07: their tier is CONDIT
 neither joins the kids' course nor shows OVERDUE), the January CCPP round goes, and the May
 round asks for ET only. Where HS is enabled it gets a course at 4 months with a booster 4
 weeks later. cadence-jan27 has removed the January CCPP round and the January deworming
-round; the June deworming round lists goats from 2 months since health-07.
+round; since health-08-worm-checks the worm checks (1 February, 1 June, 1 August and
+1 October) list goats from 2 months, the age health-07 gave the Deworming template.
 
 ## Values the code holds today
 
@@ -113,7 +115,6 @@ decided values are on the decisions' **Answer** lines and in the register.
 | `PRECREDIT_REACH_TOLERANCE_DAYS` | `28` | `backend/app/services/health_rounds.py` | Q1 |
 | `JUVENILE_DOSE_MAX_AGE_MONTHS` | `6` | `backend/app/services/health_rounds.py` | Q1, Q17 |
 | `JUVENILE_CREDIT_MAX_AGE_MONTHS` | `7` | `backend/app/services/health_rounds.py` | Q1, Q17 |
-| `PRECREDIT_REPEAT_FRACTION` | `0.5` | `backend/app/services/health_rounds.py` | Q1 |
 | `COHORT_LEAD_DAYS` | `7` | `backend/app/services/young_stock.py` | Q6 |
 | `COHORT_CATCH_UP_DAYS` | `240` | `backend/app/services/young_stock.py` | Q2, Q6 |
 | `NEAR_TERM_VACCINE_QUIET_DAYS` | `14` | `backend/app/services/young_stock.py` | Q2, Q4 |
@@ -138,6 +139,15 @@ decided values are on the decisions' **Answer** lines and in the register.
 | `BAKRID_NO_FMD_DAYS` | `60` | `backend/app/services/bakrid_guard.py` | CAL-BAKRID |
 | `BAKRID_LAST_ROUTINE_SCORING_DAYS` | `28` | `backend/app/services/bakrid_guard.py` | CAL-BAKRID |
 | `BAKRID_CATCH_UP_DAYS` | `7` | `backend/app/services/bakrid_guard.py` | CAL-BAKRID |
+| `DEWORM_VACCINE_WARN_DAYS` | `7` | `backend/app/services/health_rounds.py` | H08-GAP |
+| `DEWORM_TO_VACCINE_PLAN_DAYS` | `15` | `backend/app/services/health_rounds.py` | H08-GAP |
+| `DEWORM_GAP_PROGRAMMES` | `PPR, Goat Pox, FMD, Haemorrhagic Septicaemia (HS), CCPP` | `backend/app/services/health_rounds.py` | H08-GAP |
+| `WORM_CHECK_DRENCH_BY_DAY` | `5` | `backend/app/services/health_rounds.py` | CAL-DEWORMING, H08-GAP |
+| `KID_PEN_DRENCH_BY_DAY` | `3` | `backend/app/services/health_rounds.py` | CAL-DEWORMING, H08-GAP |
+| `KID_PEN_COUNT_DAY` | `15` | `backend/app/services/cadence.py` | LITTER-CHECKS, Q6 |
+| `KID_PEN_COUNT_MAX_AGE_DAYS` | `75` | `backend/app/services/cadence.py` | LITTER-CHECKS, Q6 |
+| `FAMACHA_ROUND_DAYS` | `14` | `backend/app/services/cadence.py` | CAL-FAMACHA |
+| `FAMACHA_ALL_PENS_DRY_SEASON_DAYS` | `28` | `backend/app/services/cadence.py` | CAL-FAMACHA |
 <!-- /checked:constants -->
 
 **Seeded vaccine templates** (`VACCINE_TEMPLATES` and `VACCINE_TEMPLATE_METADATA` in
@@ -157,8 +167,13 @@ whole-herd round after S less `PRECREDIT_REACH_TOLERANCE_DAYS` (28 days). The ne
 is read from the last column ("Whole-herd series", `WHOLE_HERD_SERIES` in
 `backend/app/services/herd_series.py`): a programme with no series on the farm (HS, CCPP
 and Anthrax until a farm enables them) looks one repeat interval ahead, so a round
-credits only its doses from the 28 days before it. `none`: no credit (Deworming, worked
-as a check). "no rule": no herd round asks for the programme.
+credits only its doses from the 28 days before it. `none`: no earlier dose is credited,
+only the round's own, a drench dated on the day the rule judges (Deworming: every worm
+check lists its goats, and a drench given while it is open counts for it wherever it is
+recorded; health-08-worm-checks). "no rule": no herd round asks for the programme. The
+`fraction` rule (a dose within half the repeat interval) and its
+`PRECREDIT_REPEAT_FRACTION` are deleted (health-08-worm-checks, Q1; migration
+`c8e0a2b4d6f9`).
 
 <!-- checked:templates -->
 | Programme | Tier | First-dose age (months) | Booster (weeks) | Booster (days) | Repeat (months) | Herd-round credit | Whole-herd series |
@@ -184,20 +199,23 @@ as a DEWORMING, every vaccine as a VACCINE (`validated_template` in
 `backend/app/services/health.py`).
 
 **Whole-herd rounds** (`_CALENDAR_ROUNDS` in `backend/app/services/cadence.py`, plus the
-annual PPR round). The age gate leaves out animals with a known or estimated birth date
-younger than that. "Leaves animals to the kids' rounds" means the round also leaves out an
-animal the young-stock rounds will give that dose; see the
-[domain model](domain.md#young-stock-course). "No" means every animal the gate admits is
-listed.
+annual PPR round and the kid-pen count). The age gate leaves out animals with a known or
+estimated birth date younger than that. "Pens" are the pens a round lists (`WORM_CHECK_PENS`
+in `backend/app/services/health_rounds.py`), as they stand on the day it is declared.
+"Leaves animals to the kids' rounds" means the round also leaves out an animal the
+young-stock rounds will give that dose; see the [domain model](domain.md#young-stock-course).
+"No" means every animal the gate admits is listed.
 
 <!-- checked:gates -->
-| Round | Title key | Programmes | Age gate (months) | Leaves animals to the kids' rounds |
-| --- | --- | --- | --- | --- |
-| FMD vaccination round (March, September) | `fmd_vaccination_round` | FMD | 4 | yes |
-| PPR annual vaccination round | `ppr_vaccination_round` | PPR | 4 | yes |
-| ET + HS pre-monsoon round (May) | `et_hs_premonsoon_round` | Enterotoxaemia (ET), Haemorrhagic Septicaemia (HS) | 4 | no |
-| Goat Pox round (November) | `goat_pox_round` | Goat Pox | 4 | yes |
-| Deworming round (June) | `deworming_round` | Deworming | 2 | no |
+| Round | Title key | Programmes | Age gate (months) | Pens | Leaves animals to the kids' rounds |
+| --- | --- | --- | --- | --- | --- |
+| FMD vaccination round (March, September) | `fmd_vaccination_round` | FMD | 4 | every pen | yes |
+| PPR annual vaccination round | `ppr_vaccination_round` | PPR | 4 | every pen | yes |
+| ET + HS pre-monsoon round (May) | `et_hs_premonsoon_round` | Enterotoxaemia (ET), Haemorrhagic Septicaemia (HS) | 4 | every pen | no |
+| Goat Pox round (November) | `goat_pox_round` | Goat Pox | 4 | every pen | yes |
+| Pre-kidding worm check (February) | `prekidding_worm_check` | Deworming | 2 | PREGNANCY_LATE, DELIVERY, RECOVERY, MALE_KIDS, FEMALE_KIDS | no |
+| Worm check (June, August, October) | `deworming_round` | Deworming | 2 | every pen | no |
+| Kid-pen worm count (from the 15th, as needed) | `kid_pen_worm_count` | Deworming | 2 | MALE_KIDS, FEMALE_KIDS | no |
 <!-- /checked:gates -->
 
 No seasonal round comes in January. The CCPP round that came every January and the
@@ -207,6 +225,40 @@ January deworming round were removed by cadence-jan27
 the CCPP round, `ccpp_round`, stays a herd round series (`RETIRED_HERD_ROUND_KEYS` in
 `backend/app/services/cadence.py`), so the rows a farm already holds are kept as history
 ([Data retention](data-retention.md#terminal-duties-and-the-husbandry-cadence)).
+
+The three worm checks are worked as checks (health-08-worm-checks): FAMACHA and the Five
+Point Check for every listed goat, one pooled dung sample per pen, and a drench only for the
+goats and pens the rules pick (the pen limits are in the table below), kid pens by the 3rd
+and every pen by the 5th. From June to October a check is also that fortnight's FAMACHA
+scoring, so it scores every goat from 1 month, the young kids it does not list too (the list
+and a pen drench stay at 2 months). A worm check is issued only in its own month, never late
+for a month already past; a new farm gets the month's check on the day it records its first
+goats. The kid-pen count comes from the 15th of a month whose next month's kids' round gives
+a goat in a kid pen its 4-month vaccines, when the kid pens were last counted (a worm check,
+due by the day of the sweep, that listed a goat now in a kid pen) more than 75 days before
+that 15th. None credits an earlier drench (Q1). The FAMACHA round and the external-parasite
+check are plain duties, not herd rounds: see [CAL-FAMACHA](#cal-famacha-famacha-scoring) and
+[CAL-ECTOPARASITE](#cal-ectoparasite-external-parasites).
+
+**Worm-check pen limits** (`WORM_CHECK_PEN_EPG_LIMITS` and `WORM_CHECK_REFUGIA_PENS` in
+`backend/app/services/health_rounds.py`; the herd-round panel's worm-check guide states them
+to the crew). A pen whose pooled count is at or over its limit is drenched; in the pens
+marked "yes" its healthy adult does (18 months or older, not a buck, FAMACHA 1-2, body score
+3 or more) are spared. The stored counts and the pen decision come with tst-scores.
+
+<!-- checked:worm-checks -->
+| Pen | Limit (eggs per gram) | Healthy adult does spared |
+| --- | --- | --- |
+| PREGNANCY_LATE | 200 | no |
+| DELIVERY | 200 | no |
+| RECOVERY | 200 | no |
+| MALE_KIDS | 400 | no |
+| FEMALE_KIDS | 400 | no |
+| FOUNDATION | 400 | yes |
+| BREEDING | 400 | yes |
+| PREGNANCY_EARLY | 500 | yes |
+| RESTING | 500 | yes |
+<!-- /checked:worm-checks -->
 
 **Pre-kidding duties** (`record_ultrasound_result` in `backend/app/services/breeding.py`).
 Confirming a pregnancy puts both duties on the board for the doe, every pregnancy,
@@ -296,9 +348,9 @@ the first (it would count for nothing: doses less than 14 days apart are one dos
 pre-kidding ET + TT dose is an ET dose here (Q4). The annual PPR round, until
 herd-vaccines-01-cadence replaces it with the 15 December round, credits against the
 coming 15 December. Before hfu-08 every programme
-credited a dose dated within half its repeat interval (`PRECREDIT_REPEAT_FRACTION`, kept
-only for a template whose rule is `fraction`, of which none is seeded), and the next ask
-came a full cycle later. So:
+credited a dose dated within half its repeat interval (the `fraction` rule and its
+`PRECREDIT_REPEAT_FRACTION`, deleted by health-08-worm-checks with migration
+`c8e0a2b4d6f9`), and the next ask came a full cycle later. So:
 
 - ET: a dose on 2 November 2025 (the second dose of a course, or a yearly repeat) is not
   credited by the round declared on 1 May 2026: its repeat date, 2 November 2026, falls
@@ -329,10 +381,14 @@ came a full cycle later. So:
   field guide asks for the next-due date to be left empty.
 - CCPP: no round asks for it. The January CCPP round was removed by cadence-jan27 (see
   the note under the checked gates table).
-- Deworming: June's is the only herd deworming round (cadence-jan27 removed January's).
+- Deworming: the herd rounds are worm checks (health-08-worm-checks): 1 February for the
+  pre-kidding pens, and 1 June, 1 August and 1 October for every pen, with a kid-pen count
+  before the kids' 4-month vaccines when the kid pens have not been counted for 75 days.
   Since health-07 the Deworming template has no repeat interval, and since hfu-08 its
-  credit rule is `none`, so no earlier drench is credited: the round lists every goat 2
-  months or older, to be worked as a check.
+  credit rule is `none`, so no earlier drench is credited: each check lists every goat 2
+  months or older in its pens. A drench given while a check is open counts for it wherever it is recorded
+  (through another open check that lists the goat, or on the goat alone), so a goat two open
+  checks list is not drenched twice.
 
 Before hfu-08 this was routine here: a purchase batch that completed its quarantine ET or
 FMD course (the protocol dose plus its booster) inside the window before the May or March
@@ -379,7 +435,9 @@ that date also reaches the programme's next series round less 28 days or the dos
 the 28 days before the round, a round's own dose (dated on the day it judges) whatever its
 date, the juvenile rule (a juvenile dose's own date while it is after the round), no credit
 for worm checks, and the anniversary PPR round credited against the coming 15 December; the outbreak windows and the
-deferrals come with their own clusters). Confidence: medium (rule); high (build
+deferrals come with their own clusters); `PRECREDIT_REPEAT_FRACTION` and the `fraction`
+rule deleted, and a worm check's own drench (one given while it is open, wherever it is
+recorded) counting for it, built by health-08-worm-checks. Confidence: medium (rule); high (build
 order). Full record: [Clinical decisions, Q1](clinical-decisions-2026-12.md#q1).
 
 ### Q2. Boosters for animals whose only recorded dose is their first in the app
@@ -816,18 +874,24 @@ Q7](clinical-decisions-2026-12.md#q7).
 
 ### Q8. Herd deworming rounds and young kids
 
-**Current behaviour.** Since health-07 the Deworming template's first-dose age is 2
-months and it has no repeat interval: the June deworming round (`_CALENDAR_ROUNDS` in
-`backend/app/services/cadence.py`) is gated at that age (`round_cohort_for_task` in
-`backend/app/services/health_rounds.py`), so it lists goats from 2 months and leaves
-younger kids out, and it credits no earlier drench, so it is worked as a check. Deworming
-is a TRIGGERED programme: an animal's schedule page shows it "not needed" until a drench is
-recorded, then done with no next date, never OVERDUE. There is no January deworming round:
-cadence-jan27 removed it, so no goat is drenched in January because the date has come. A
-round closes only when each listed animal is drenched or excluded with a reason. The
-round's title says "adults; kids 1–6 months every 3 months", but no 3-monthly kid duty
-exists: the only kid parasite duties are each litter's 4-week coccidiosis check and its
-weaning-day parasite check (FAMACHA and a pooled egg count, deworming only by the result).
+**Current behaviour.** Since health-08-worm-checks the herd deworming rounds are worm
+checks (`_CALENDAR_ROUNDS` in `backend/app/services/cadence.py`): on 1 June, 1 August and
+1 October every pen (`deworming_round`), and on 1 February the late-pregnant, kidding,
+nursing and kid pens only (`prekidding_worm_check`), each due in its own month only. Each
+lists goats from 2 months (the Deworming template's first-dose age since health-07, through
+`round_cohort_for_task` in `backend/app/services/health_rounds.py`), leaves younger kids
+out, credits no earlier drench, and asks for FAMACHA and the Five Point Check, one pooled
+dung sample per pen and a drench only for the goats and pens the rules pick, kid pens by
+the 3rd and every pen by the 5th; the herd-round panel shows the worm-check guide (the pen
+limits, the healthy adult does a pen drench spares, the eyelid rules, the drug pairs and how
+the round closes). Deworming is a TRIGGERED programme: an animal's schedule page shows it
+"not needed" until a drench is recorded, then done with no next date, never OVERDUE. There
+is no January deworming round: cadence-jan27 removed it, so no goat is drenched in January
+because the date has come. A round closes only when each listed animal is drenched or
+excluded with a reason. Besides the worm checks, each litter has its 4-week coccidiosis
+check and its weaning-day parasite check, and the kid pens get a kid-pen count before the
+kids' 4-month vaccines when they have not been counted for 75 days (`KID_PEN_COUNT_MAX_AGE_DAYS`
+in `backend/app/services/cadence.py`).
 
 **Options.**
 
@@ -848,7 +912,10 @@ and kid pens; from 2 months of age; AHD blanket camps declined; drench-vaccine s
 H08-GAP. Sources: Agrawal 2015 <https://pmc.ncbi.nlm.nih.gov/articles/PMC4777808/>.
 Building clusters: cadence-jan27, health-07, health-08-worm-checks, tst-scores; the
 January drench round's removal built by cadence-jan27; the age gate at 2 months and no
-calendar repeat built by health-07. Confidence: medium. Full record: [Clinical decisions,
+calendar repeat built by health-07; the worm checks on 1 February (the five pens), 1 June,
+1 August and 1 October, each in its own month, with no credit, and the spacing warning
+built by health-08-worm-checks (the stored scores and counts and the pen decision are
+tst-scores'). Confidence: medium. Full record: [Clinical decisions,
 Q8](clinical-decisions-2026-12.md#q8).
 
 ### Q9. FEMALE_KIDS and the urine acidifier
@@ -1478,7 +1545,12 @@ days: scours, a pen dung sample for oocysts, a coccidiostat only as the vet plan
 on weaning day a parasite check (FAMACHA and a pooled egg count, deworming only by the
 result). No rule says at what age scours call for a coccidiostat, what oocyst count calls
 for a recount or what weaning egg count calls for a drench, and nothing sets a
-coccidiostat's withdrawal or keeps its manure apart.
+coccidiostat's withdrawal or keeps its manure apart. Since health-08-worm-checks the kid
+pens get a kid-pen count (`kid_pen_worm_count`): from the 15th (`KID_PEN_COUNT_DAY` in
+`backend/app/services/cadence.py`) of a month whose next month's kids' round gives a goat
+in a kid pen its 4-month vaccines, when the kid pens were last counted more than 75 days
+before that 15th, one pooled dung sample per kid pen, and a pen at 400 eggs per gram or more
+drenched at least 7 days before the vaccines. There is no per-litter day-100 check.
 
 **Answer.** Decided 2026-12-18: Day-28 coccidiosis and day-60 weaning checks kept with
 fixed rules: scours from 3 weeks = coccidiostat at once (toltrazuril to 6 weeks/20 kg,
@@ -1487,8 +1559,9 @@ scours = recount; weaning 400 epg = drench the litter. Toltrazuril withdrawal 11
 its manure kept apart 42 days and spread on a plot at most every 3 years. Kid-pen counts
 replace the day-100 litter check. Sources: Toltranil label
 <https://www.vmd.defra.gov.uk/productinformationDatabase/files/QRD_Documents/QRD-Auth_837433.PDF>.
-Building clusters: kidding-litter-and-colostrum, medicine-register, health-08-worm-checks.
-Confidence: medium (low for the 42-day manure horizon). Full record: [Clinical decisions,
+Building clusters: kidding-litter-and-colostrum, medicine-register, health-08-worm-checks;
+the counts of the kid pens built by health-08-worm-checks. Confidence: medium (low for the 42-day
+manure horizon). Full record: [Clinical decisions,
 LITTER-CHECKS](clinical-decisions-2026-12.md#litter-checks).
 
 ### H06-PARTIAL. One vaccine of a combined ET and TT dose
@@ -1598,9 +1671,20 @@ decisions, H08-QUARANTINE](clinical-decisions-2026-12.md#h08-quarantine).
 
 ### H08-GAP. Drench to vaccine spacing
 
-**Current behaviour.** Nothing spaces a drench and a vaccine: a vaccine is recorded the
-day after a drench, or a drench the day after a vaccine, with no warning, and no rule
-plans a gap between them.
+**Current behaviour.** Since health-08-worm-checks a review warns, and never refuses, when
+a drench and a PPR, Goat Pox, FMD, HS or CCPP dose of the same goat are less than
+`DEWORM_VACCINE_WARN_DAYS` (7) days apart, in either order (`drench_vaccine_gaps` in
+`backend/app/services/health_rounds.py`): a herd round's, a batch duty's or a pen-set
+review marks each listed goat with the nearest record of the other kind, before or after
+its date, and a one-animal record asks `GET /api/health/events/drench-gap-check` before it
+is saved. A drench is any DEWORMING record and a record of any type whose product names
+ivermectin, doramectin or moxidectin (a mange injection); ET, TT and the pre-kidding
+ET + TT are not spaced. The worm checks are drenched by the 5th (kid pens by the 3rd), at
+least `DEWORM_TO_VACCINE_PLAN_DAYS` (15) before the next whole-herd round of those
+vaccines. The quarantine protocol still gives PPR on day 10, 6 days after its day-4 drench,
+so that duty's review shows the warning until quarantine-v2 moves PPR to day 11; the kids'
+rounds still give FMD, PPR and Goat Pox on the 1st of a worm-check month until
+dated-repeats-and-young-stock-guards moves them to the 10th.
 
 **Answer.** Decided 2026-12-18: Plan 15 days from drench to PPR, pox, FMD, HS or CCPP
 where it costs no protection (worm-check drenches by the 5th; kids' live/FMD steps from
@@ -1608,7 +1692,8 @@ the 10th); quarantine keeps 7 days; soft warning under 7 days in either order (i
 injections count); no warning for clostridial toxoids; never a block. Sources: ICAR-CIRG
 calendar <https://www.cirg.res.in/assets/downloads/hcalender.pdf>. Building clusters:
 health-08-worm-checks, dated-repeats-and-young-stock-guards. Confidence: medium. Full
-record: [Clinical decisions, H08-GAP](clinical-decisions-2026-12.md#h08-gap).
+record: [Clinical decisions, H08-GAP](clinical-decisions-2026-12.md#h08-gap). The soft
+warning in either order and the worm checks' drench-by days built by health-08-worm-checks.
 
 ### CAL-FMD. FMD rounds
 
@@ -1682,11 +1767,33 @@ decisions, CAL-CCPP](clinical-decisions-2026-12.md#cal-ccpp).
 
 ### CAL-DEWORMING. Worm checks in place of calendar drenching
 
-**Current behaviour.** A deworming round comes on 1 June for every animal from 2 months
-(the Deworming template's first-dose age since health-07), and closes only when each listed
-animal is drenched or excluded with a reason (Q8). There is no January round: cadence-jan27
-removed it. The Deworming template has no repeat interval since health-07, so the round
-credits no earlier drench.
+**Current behaviour.** Worm checks come on 1 February for the late-pregnant, kidding,
+nursing and kid pens and on 1 June, 1 August and 1 October for every pen, each listing its
+goats from 2 months with no earlier drench credited, and each issued in its own month only
+(Q8; the checked gates and worm-check tables). From June to October a check is also that
+fortnight's FAMACHA scoring, so it also scores the kids from 1 month it does not list; a kid
+under 2 months is drenched only at FAMACHA 4-5 or with bottle jaw, on its own, with
+fenbendazole then levamisole by its own weight, and the drug pairs are for goats 2 months
+and older. A check closes only when each listed goat is drenched or excluded with a reason
+('Checked — no drench needed'). Its pooled count per pen is read against the pen limits in
+the worm-check table, as the herd-round panel's guide states them with the sample, the
+eyelid rules, the young kid's rule, the scouring kid, the drug pairs, the nose rule and the
+Bakrid lot's hold (from 4 weeks before Bakrid until a week after it, the owner excluding
+those males with the reason 'Bakrid lot: no routine check'). The goats checked and not
+drenched are excluded before their pen is recorded, because a pen's record through the round
+writes a drench for every goat its review still lists, and only once their pen's egg count
+is back from the lab: an exclusion cannot be undone and a check closes once every listed
+goat is drenched or excluded, so a goat excluded on the check day could not be drenched
+when its pen's count came back at or over the limit. A goat drenched at once on the check
+day is recorded on the goat alone, and counts for the check. The guide's closing line, the
+round panel's explainer and its note beside Exclude, the scope hint under 'Apply to' and
+the pen review's note say so. From June to October the round panel also tells the crew to
+score the young kids and the goats in purchase-batch quarantine that the check does not
+list, the quarantine pen last, after all the other pens, with that pen's own boots and tools
+(the batch's arrival duty: quarantine animals are handled last), and never to drench a batch
+goat from the round; the app does not yet store the counts or decide the pen (tst-scores),
+and no DrenchCheck or drench-test duty is issued yet (tst-scores). There is no January
+round: cadence-jan27 removed it.
 
 **Answer.** Decided 2026-12-18: Worm checks 1 Feb (five pens), 1 Jun, 1 Aug, 1 Oct; pen
 limits 200/400/500 epg with refugia adults spared; DrenchCheck 14 days after a pen drench;
@@ -1696,35 +1803,53 @@ medicine table; dung composted or stored 3 months; Napier cut at 10 cm+. Sources
 goat decision guide
 <https://tools.wormboss.com.au/sheep-goats/tests-tools/drench-decision-guide/goats/qldcs-nswnw.php>.
 Building clusters: cadence-jan27, health-08-worm-checks, tst-scores, medicine-register;
-the January round's removal built by cadence-jan27. Confidence: medium. Full record:
+the January round's removal built by cadence-jan27; the calendar of worm checks, the pen
+filters and the limits in the titles and the round's guide built by health-08-worm-checks.
+Confidence: medium. Full record:
 [Clinical decisions, CAL-DEWORMING](clinical-decisions-2026-12.md#cal-deworming).
 
 ### CAL-FAMACHA. FAMACHA scoring
 
-**Current behaviour.** A FAMACHA scoring round comes whenever the farm has had none for 30
-days (`_INTERVAL_ROUNDS` in `backend/app/services/cadence.py`), for the whole herd, with
-the instruction to treat scores 4-5; the app stores no scores.
+**Current behaviour.** Since health-08-worm-checks a FAMACHA and Five Point Check duty comes
+every `FAMACHA_ROUND_DAYS` (14) days (`_ensure_famacha_rounds` in
+`backend/app/services/cadence.py`): from 1 June to 31 October for every goat from 1 month;
+from 1 November to 31 May for every goat from 2 months every
+`FAMACHA_ALL_PENS_DRY_SEASON_DAYS` (28) days, and in between for the late-pregnant, kidding
+and nursing pens while a goat stands in one. A worm check that was not skipped counts as
+that fortnight's scoring; from June to October it scores every goat from 1 month, as its
+title says. Its title gives the drench rule: 4-5, bottle jaw or body score under 2; 3 only
+under 18 months, a buck, a doe near kidding or nursing, thin or scouring; a kid under
+2 months only at 4-5 or bottle jaw; the does' pens' title adds no levamisole near kidding.
+Each FAMACHA title also ends with the nose rule: a runny nose with fever means isolate the
+goat and report it (possible PPR). The app stores no scores yet, and the weekly rescore of a
+pen with more than 10% at 4-5, the cull list and the Bakrid males' last routine scoring
+28 days before Bakrid wait for tst-scores.
 
 **Answer.** Decided 2026-12-18: FAMACHA + Five Point Check every 14 days (every goat
 June-October; late-pregnant, kidding and nursing pens all year; others 28 days Nov-May);
 drench 4-5, bottle jaw or BCS under 2, and 3 only in vulnerable classes; weekly rescore
 over 10% at 4-5; repeat cases to the cull list; scores stored. Sources: WormX
-<https://www.wormx.info/dosdonts>. Building clusters: health-08-worm-checks, tst-scores.
-Confidence: high. Full record: [Clinical decisions,
+<https://www.wormx.info/dosdonts>. Building clusters: health-08-worm-checks, tst-scores;
+the round every 14 days by season and pen, with its scoring ages, drench rule and nose
+rule, built by health-08-worm-checks. Confidence: high. Full record: [Clinical decisions,
 CAL-FAMACHA](clinical-decisions-2026-12.md#cal-famacha).
 
 ### CAL-ECTOPARASITE. External parasites
 
-**Current behaviour.** An ectoparasite spray or dip round of the whole herd comes whenever
-the farm has had none for 182 days (`_INTERVAL_ROUNDS` in
-`backend/app/services/cadence.py`), naming Butox (deltamethrin) and leaving out heavily
-pregnant does.
+**Current behaviour.** Since health-08-worm-checks an external-parasite check comes on
+1 February and 1 October (`_CALENDAR_CHECKS` in `backend/app/services/cadence.py`), in its
+own month only, in place of the 182-day spray round of the whole herd: look every goat over
+for ticks, lice and mange, and treat only the infested goats and their pen-mates with a
+pyrethroid on a dry, mild morning between 9 and 11, never on a sick or thirsty goat; a
+late-pregnant doe is spot-treated only. The acaricide's class and withdrawal come with the
+medicine register.
 
 **Answer.** Decided 2026-12-18: External-parasite checks on 1 Feb and 1 Oct replace the
 182-day spray: treat only infested goats and pen-mates with a pyrethroid in mild weather;
 spot-treat late-pregnant does; no organophosphates. Sources: ICAR-CIRG calendar
 <https://www.cirg.res.in/assets/downloads/hcalender.pdf>. Building clusters:
-health-08-worm-checks, medicine-register. Confidence: low. Full record: [Clinical
+health-08-worm-checks, medicine-register; the February and October checks built by
+health-08-worm-checks. Confidence: low. Full record: [Clinical
 decisions, CAL-ECTOPARASITE](clinical-decisions-2026-12.md#cal-ectoparasite).
 
 ### CAL-BAKRID. The Bakrid guard and meat withdrawals
@@ -1771,8 +1896,8 @@ The clinical and owner items of the health-02 and health-03 hand-off lists now l
   `KID_COCCIDIOSIS_CHECK_DAY` in `backend/app/services/kidding.py` (28 days: scours, a
   pen dung sample, a coccidiostat only as the vet plan says) and a parasite check on the
   weaning date (FAMACHA and a pooled egg count, deworming only by the result). There is no
-  kid-specific calendar coccidiostat or deworming dose; the June herd deworming round
-  lists kids too (Q8). They were decided on 18 December 2026, with fixed rules for both checks:
+  kid-specific calendar coccidiostat or deworming dose; the worm checks list kids from 2
+  months (Q8), and the kid pens get a kid-pen count before the 4-month vaccines. They were decided on 18 December 2026, with fixed rules for both checks:
   see [LITTER-CHECKS](#litter-checks-kids-litter-checks).
 - Owner, not clinical: a round whose every target is already covered closes as done with
   no one's name on it; and `backend/scripts/repair_round_quarantine_targets.py --apply`

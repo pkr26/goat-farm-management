@@ -164,14 +164,15 @@ class ProgrammeTier(str, enum.Enum):
 
 # health-07 (register Q1): how a whole-herd round credits a programme's
 # earlier dose. 'reach' (built by hfu-08, services/health_rounds): a dose
-# whose repeat date reaches the next whole-herd round less 28 days. 'fraction':
-# the dose falls in the repeat interval times PRECREDIT_REPEAT_FRACTION (every
-# programme's rule before hfu-08; no seeded programme has it). 'none': no
-# credit (deworming, worked as a check). NULL: a programme no herd round asks
-# for.
+# whose repeat date reaches the next whole-herd round less 28 days. 'none': no
+# earlier dose is credited, only the round's own (deworming: every worm check
+# lists its goats to be scored). NULL: a programme no herd round asks for.
+# health-08-worm-checks deleted 'fraction' (a dose within half the repeat
+# interval, every programme's rule before hfu-08; no seeded programme had it)
+# with PRECREDIT_REPEAT_FRACTION, as register Q1 decided: migration
+# c8e0a2b4d6f9 maps any such row to 'none'.
 class PrecreditRule(str, enum.Enum):
     REACH = "reach"
-    FRACTION = "fraction"
     NONE = "none"
 
 

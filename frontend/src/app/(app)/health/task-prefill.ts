@@ -1,4 +1,5 @@
 import type { TaskOut } from "@/api/generated/models";
+import { WORM_CHECK_ROUND_KEYS } from "@/components/worm-check-guide";
 
 /** Product/disease hints parsed from a linked duty's title, so recorded
  * events match the vaccination templates instead of leaving both blank. */
@@ -14,6 +15,14 @@ export function taskPrefill(task: TaskOut): {
     title = title.slice(0, -`: ${task.animal_tag}`.length);
   }
   if (task.category === "DEWORMING") {
+    // health-08-worm-checks round 3: a worm check's title gives the check's
+    // own instructions after its dash ("FAMACHA and Five Point Check, …"),
+    // never a drug. The drug is chosen at record time by the guide's pairs,
+    // so no product is prefilled: the instructions are no product, and at
+    // over the product box's 120 characters they refused every pen review.
+    if (task.title_key && WORM_CHECK_ROUND_KEYS.has(task.title_key)) {
+      return { product_name: undefined, disease_target: "Deworming" };
+    }
     const drug = title.split("—")[1]?.trim();
     return { product_name: drug || undefined, disease_target: "Deworming" };
   }

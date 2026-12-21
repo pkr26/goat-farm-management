@@ -36,7 +36,6 @@ from app.services.health import (
     SEEDED_PROGRAMMES,
     DoseRecord,
     ProgrammeEvidence,
-    SeededProgramme,
 )
 from app.services.health_rounds import (
     JUVENILE_CREDIT_MAX_AGE_MONTHS,
@@ -304,18 +303,15 @@ def test_worm_checks_and_unruled_programmes_get_no_credit() -> None:
     assert not credited("Tetanus (TT)", [date(2026, 4, 20)], date(2026, 5, 1))
 
 
-def test_the_fraction_rule_is_kept_for_a_fraction_template() -> None:
-    fraction = SeededProgramme(
-        "Deworming",
-        2,
-        None,
-        6,
-        event_type="DEWORMING",
-        precredit_rule=PrecreditRule.FRACTION.value,
-    )
+def test_the_fraction_rule_is_gone_and_a_worm_check_credits_only_its_own_drench() -> None:
+    """health-08-worm-checks re-baseline (register Q1: "the fraction is
+    deleted"): no template can carry the 'fraction' rule. Deworming's 'none'
+    credits no earlier drench, only one dated on the day the rule judges (a
+    drench given while the worm check is open, judged as of its own day)."""
+    assert {rule.value for rule in PrecreditRule} == {"reach", "none"}
     day = date(2026, 6, 1)
-    assert herd_window_credit(fraction, doses((date(2026, 3, 2), None)), day) is not None
-    assert herd_window_credit(fraction, doses((date(2026, 3, 1), None)), day) is None
+    assert not credited("Deworming", [date(2026, 5, 31)], day)
+    assert credited("Deworming", [date(2026, 5, 31), day], day)
 
 
 # ---------------------------------------------------------------------------

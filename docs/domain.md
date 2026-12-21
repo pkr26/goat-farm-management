@@ -293,9 +293,17 @@ vaccination or deworming duty chooses it.
 - **Cadence rounds**: the background maintenance worker materializes the farm's
   recurring husbandry calendar; task-board reads do not create duties. The calendar
   includes vaccination rounds by season (FMD Sep/Mar, ET+HS pre-monsoon, Goat Pox Nov),
-  a deworming round (Jun), hoof trimming and ectoparasite spraying (6-monthly), shed
-  disinfection (quarterly), the monthly weighing round, the daily morning water/bunk
-  routine, the feed-reorder reminder (below), and buck-rotation reminders at 36 months.
+  worm checks (health-08-worm-checks: a pre-kidding check of the late-pregnant, kidding,
+  nursing and kid pens on 1 February, and every pen on 1 June, 1 August and 1 October,
+  each issued in its own month only; June to October a check also scores every goat from
+  1 month), a kid-pen count from the 15th before the kids'
+  4-month vaccines when the kid pens have not been counted for 75 days, the
+  external-parasite check (1 February and 1 October), FAMACHA and the Five Point Check
+  every 14 days (every goat from 1 month in June to October; from 2 months in November to
+  May, every pen every 28 days and the late-pregnant, kidding and nursing pens every 14),
+  hoof trimming (6-monthly), shed disinfection (quarterly), the monthly weighing round, the
+  daily morning water/bunk routine, the feed-reorder reminder (below), and buck-rotation
+  reminders at 36 months.
   The seasonal calendar has no January round: cadence-jan27 removed the CCPP round that
   came every January and the January deworming round (Q5, Q8, CAL-CCPP and CAL-DEWORMING
   in [Clinical sign-off](clinical-signoff.md)), since no CCPP vaccine is licensed in India
@@ -506,12 +514,13 @@ vaccination or deworming duty chooses it.
   dose from about the last two years and 28 days (the 3-year cycle), so a government camp
   dose is not repeated. The annual PPR round credits against the coming 15 December until
   herd-vaccines-01-cadence moves it there. Deworming has no repeat since health-07 and its
-  rule is `none`: a deworming round, worked as a check, credits no earlier drench. A
-  programme with no rule (the pre-kidding course, Tetanus, the drench, Black Quarter,
-  Johne's) is asked by no herd round. Before hfu-08 every programme credited a dose dated
-  within half its repeat interval (`PRECREDIT_REPEAT_FRACTION`, now only a `fraction`
-  rule no seeded programme has), and the next ask came a full cycle later: 18 months
-  between ET doses, about 9 months between FMD doses.
+  rule is `none`: a worm check credits no earlier drench, only its own (a drench given
+  while it is open, wherever it is recorded, so a goat two open checks list is not
+  drenched twice). A programme with no rule (the pre-kidding course, Tetanus, the drench,
+  Black Quarter, Johne's) is asked by no herd round. Before hfu-08 every programme
+  credited a dose dated within half its repeat interval (the `fraction` rule, deleted by
+  health-08-worm-checks with `PRECREDIT_REPEAT_FRACTION`), and the next ask came a full
+  cycle later: 18 months between ET doses, about 9 months between FMD doses.
   The dose may be a quarantine protocol dose, a department-camp dose or an earlier
   off-round dose. The coverage points at the real health event, and the panel marks it
   "covered by an earlier dose". A programme with a booster interval (FMD, ET and HS as
@@ -895,12 +904,13 @@ of what changes them.
 - **Age gate.** A whole-herd round leaves out an animal with a known or estimated birth
   date (the estimated one when no date of birth is recorded) that is younger than the
   largest first-dose age among the round's programmes (health-07): the FMD, PPR and Goat
-  Pox rounds at 4 months, the ET + HS round at 4 months (HS's age; ET's is 2), the June
-  deworming round at 2 months (worked as a check), and a CCPP round the farm declares
-  itself at CCPP's placeholder 3 months (the cadence issues none since cadence-jan27).
+  Pox rounds at 4 months, the ET + HS round at 4 months (HS's age; ET's is 2), the worm
+  checks at 2 months (the pre-kidding check and the kid-pen count only in their pens),
+  and a CCPP round the farm declares itself at CCPP's placeholder 3 months (the cadence
+  issues none since cadence-jan27).
   The round panel says how many kids a round leaves out for their age: for the FMD, PPR
-  and Goat Pox rounds the kids' rounds give them the dose; for the deworming round they
-  are simply too young for it.
+  and Goat Pox rounds the kids' rounds give them the dose; for a worm check they are
+  simply too young for it.
 - **One ask per dose, never none.** The sweep declares the whole-herd rounds first,
   then the young-stock rounds. A round leaves an animal out only when every dose it
   would ask for is already taken care of elsewhere, and only while next month's
@@ -1113,9 +1123,16 @@ Both are skipped automatically once no kid of the litter is left in the herd.
   Q5) is still asked by that round until it becomes ET-only. Tetanus, deworming and the
   coccidiosis drench (a TREATMENT, for kids of 1 to 6 months) are triggered by a wound, a
   check or a sign, never by the calendar; black quarter and Johne's are advisory.
-  Deworming: a whole-herd round each June, listing goats from 2 months and worked as a
-  check (the Deworming template has no repeat since health-07, so the round credits no
-  earlier drench; cadence-jan27 removed the January round). These are the app's values
+  Deworming: worm checks, never a calendar drench (health-08-worm-checks): on 1 February
+  for the late-pregnant, kidding, nursing and kid pens, and on 1 June, 1 August and
+  1 October for every pen, listing goats from 2 months with no earlier drench credited;
+  FAMACHA and the Five Point Check for every listed goat (June to October every goat from
+  1 month), one pooled dung sample per pen
+  (a pen limit of 200 eggs/g for the late-pregnant, kidding and nursing pens, 400 for the
+  kid, Foundation and Breeding pens, 500 for the early-pregnant and resting pens), and a
+  drench only for the goats and pens the rules pick. A drench and a PPR, Goat Pox, FMD, HS
+  or CCPP dose of the same goat less than 7 days apart, in either order, are flagged on the
+  review and the one-animal record, never refused. These are the app's values
   today: the decisions of 18 December 2026 replace the rest as their clusters ship
   ([Clinical sign-off](clinical-signoff.md)). Finance tracks a per-animal insurance
   register (renewal duties spawn 30 days ahead), a lifetime per-animal P&L, and a

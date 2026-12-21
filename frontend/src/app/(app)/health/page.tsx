@@ -20,6 +20,7 @@ import { z } from "zod";
 
 import {
   healthRoundProgressApiHealthRoundsTaskIdGet,
+  useDrenchGapCheckApiHealthEventsDrenchGapCheckGet,
   useEtRepeatCheckApiHealthEventsEtRepeatCheckGet,
   useGetTaskApiTasksTaskIdGet,
   useHealthAnimalOptionsApiHealthAnimalsGet,
@@ -34,6 +35,7 @@ import {
   HealthEventInRoute,
   HealthEventInType,
   type AlreadyDosedOut,
+  type DrenchGapCheckApiHealthEventsDrenchGapCheckGetParams,
   type EtRepeatCheckApiHealthEventsEtRepeatCheckGetParams,
   type HealthBulkTargetIn,
   type HealthBulkTargetPreviewOut,
@@ -51,6 +53,12 @@ import {
 } from "@/components/health-round-progress";
 import { EmptyState } from "@/components/empty-state";
 import { HealthEventVoidDialog } from "@/components/health-event-void-dialog";
+import {
+  drenchGapAnimalText,
+  drenchGapRowText,
+  WORM_CHECK_ROUND_KEYS,
+  WormCheckGuide,
+} from "@/components/worm-check-guide";
 import {
   HealthAnimalPicker,
   HealthPurchaseBatchPicker,
@@ -1129,6 +1137,48 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     etCheckSettled && etCheckQuery.data?.status === 200
       ? etCheckQuery.data.data.recent_et_doses ?? []
       : [];
+  /** health-08-worm-checks (H08-GAP): a one-animal drench or PPR, Goat Pox,
+   *  FMD, HS or CCPP dose asks, before it is saved, for the goat's record of
+   *  the other half less than a week from its date. Only a note: the record
+   *  is never held for it. The typed fields settle first, like the ET check. */
+  const gapCheckParams: DrenchGapCheckApiHealthEventsDrenchGapCheckGetParams | null =
+    open &&
+    canManage &&
+    scope === "animal" &&
+    etCheckAnimalId !== null &&
+    (wType === "VACCINE" || wType === "DEWORMING" || wType === "TREATMENT") &&
+    (wType === "DEWORMING" ||
+      etCheckTaskId !== null ||
+      Boolean(wTemplateName?.trim()) ||
+      Boolean(wProductName?.trim()) ||
+      Boolean(wDiseaseTarget?.trim()))
+      ? {
+          animal_id: Number(etCheckAnimalId),
+          type: wType,
+          ...(wDate ? { on: wDate } : {}),
+          ...(etCheckTaskId !== null ? { task_id: Number(etCheckTaskId) } : {}),
+          ...(wTemplateName?.trim() ? { schedule_template_name: wTemplateName.trim() } : {}),
+          ...(wProductName?.trim() ? { product_name: wProductName.trim() } : {}),
+          ...(wDiseaseTarget?.trim() ? { disease_target: wDiseaseTarget.trim() } : {}),
+        }
+      : null;
+  const gapCheckParamsKey = gapCheckParams === null ? null : JSON.stringify(gapCheckParams);
+  const [settledGapCheckKey, setSettledGapCheckKey] = useState<string | null>(null);
+  useEffect(() => {
+    const handle = setTimeout(() => setSettledGapCheckKey(gapCheckParamsKey), ET_CHECK_SETTLE_MS);
+    return () => clearTimeout(handle);
+  }, [gapCheckParamsKey]);
+  const gapCheckSettled = gapCheckParams !== null && settledGapCheckKey === gapCheckParamsKey;
+  const gapCheckQuery = useDrenchGapCheckApiHealthEventsDrenchGapCheckGet(
+    gapCheckParams ?? { animal_id: 1, type: "VACCINE" },
+    { query: { enabled: gapCheckSettled, retry: false } },
+  );
+  /** The goat's records of the other half (empty while the check settles,
+   *  loads or fails, or when the record is neither). */
+  const gapCheckGaps =
+    gapCheckSettled && gapCheckQuery.data?.status === 200 && gapCheckQuery.data.data.applies
+      ? gapCheckQuery.data.data.drench_vaccine_gaps ?? []
+      : [];
 
   /** The last URL deep link hydrated into the dialog. Next can reuse this
    *  page for a query-only navigation, so a lifetime boolean would discard a
@@ -2041,6 +2091,11 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
    *  record giving ET; the record waits for the vet's tick. */
   const recentEtDoses = scope !== "animal" && bulkPreview !== null ? bulkPreview.recent_et_doses ?? [] : [];
   const recentEtByAnimal = new Map(recentEtDoses.map((dose) => [dose.animal_id, dose] as const));
+  /** health-08-worm-checks (H08-GAP): the listed animals with a drench and a
+   *  PPR, Goat Pox, FMD, HS or CCPP dose less than a week apart. A note only:
+   *  the record is never held for it. */
+  const drenchGaps = scope !== "animal" && bulkPreview !== null ? bulkPreview.drench_vaccine_gaps ?? [] : [];
+  const drenchGapByAnimal = new Map(drenchGaps.map((gap) => [gap.animal_id, gap] as const));
   const currentEtKey = etRepeatKey({
     scope,
     animal_id: wAnimalId,
@@ -2089,6 +2144,13 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     closingAlreadyDosed &&
     linkedFormTask !== undefined &&
     linkedFormTask.due_date > (wDate || farmToday());
+  /** health-08-worm-checks round 3: the linked duty is a worm check, whose
+   *  pen review warns that its Record writes a deworming for every goat it
+   *  lists (exclude the goats checked and not dewormed first; round 4: only
+   *  once the pen's egg count is back from the lab). */
+  const wormCheckLinked = roundPanelShown && Boolean(
+    linkedFormTask?.title_key && WORM_CHECK_ROUND_KEYS.has(linkedFormTask.title_key),
+  );
   /** health-06: a combined ET + Tetanus duty closes only with both of its
    *  vaccines ticked as given; the button waits too. */
   const componentsBlocking =
@@ -2587,6 +2649,9 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
               of from the fieldset below. */}
           {roundPanelShown ? (
             <HealthRoundProgress key={wTaskId} taskId={Number(wTaskId)} component={wDiseaseTarget || ""}
+              // health-08-worm-checks: the linked duty's key, so a worm check's
+              // notes speak of its own rules (the tablet's Record link too).
+              roundKey={linkedFormTask?.title_key}
               disabled={recordMutation.isPending}
               onComponentChange={(component, templateName) => {
                 setBulkPreview(null);
@@ -2609,6 +2674,10 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                 cohortEpoch.current += 1;
                 setBulkPreview(null);
               }} />
+          ) : null}
+          {roundPanelShown ? (
+            // health-08-worm-checks: a worm check's rules beside its round.
+            <WormCheckGuide roundKey={linkedFormTask?.title_key} />
           ) : null}
           <form
             onSubmit={handleSubmit(onSubmit, revealCollapsedErrors)}
@@ -2658,8 +2727,14 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                 )}
               />
               {herdRoundDutyLinked && (
-                <p className="text-xs text-muted-foreground">
-                  {t("health.form.herdRoundScopeHint")}
+                // health-08-worm-checks round 3: a worm check's own hint (its
+                // pen's record writes a deworming for every goat listed).
+                <p
+                  data-testid="health-herd-round-scope-hint"
+                  data-note={wormCheckLinked ? "worm-check" : "general"}
+                  className="text-xs text-muted-foreground"
+                >
+                  {t(wormCheckLinked ? "health.form.herdRoundScopeHintWormCheck" : "health.form.herdRoundScopeHint")}
                 </p>
               )}
               {scope === "animal" && (
@@ -2865,6 +2940,20 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                       : t("health.form.reviewedSnapshotMany", { count: bulkPreview.target_count })}
                   </p>
                 )}
+                {wormCheckLinked && !closingAlreadyDosed && bulkPreview.target_animals.length > 0 ? (
+                  // health-08-worm-checks round 3: this pen's Record writes a
+                  // deworming for every goat listed below (the review cannot
+                  // leave one out), so a goat checked and not dewormed is
+                  // excluded on the round panel first (Q8, CAL-DEWORMING).
+                  <p
+                    role="note"
+                    data-testid="health-worm-check-review-note"
+                    data-tone="warning"
+                    className="mt-1 font-medium"
+                  >
+                    {t("health.form.wormCheckReviewNote")}
+                  </p>
+                ) : null}
                 {bulkPreview.has_more ? (
                   <p data-testid="health-chunk-progress" className="mt-1 font-medium">
                     {reviewedRepeat
@@ -2960,6 +3049,33 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                     ))}
                   </div>
                 ) : null}
+                {drenchGaps.length > 0 ? (
+                  // health-08-worm-checks (H08-GAP): some listed goats had a
+                  // drench and a PPR, Goat Pox, FMD, HS or CCPP dose less
+                  // than a week from this date. A warning only: the record
+                  // goes through (a camp or outbreak dose is always given).
+                  <p
+                    role="note"
+                    data-testid="health-drench-gap"
+                    data-tone="warning"
+                    data-kind={drenchGaps[0]?.kind}
+                    className="mt-1 font-medium"
+                  >
+                    {t(
+                      drenchGaps[0]?.kind === "VACCINE"
+                        ? drenchGaps.length === 1
+                          ? "health.form.drenchGapDrenchWarningOne"
+                          : "health.form.drenchGapDrenchWarning"
+                        : drenchGaps.length === 1
+                          ? "health.form.drenchGapVaccineWarningOne"
+                          : "health.form.drenchGapVaccineWarning",
+                      {
+                        count: drenchGaps.length,
+                        date: formatDate(wDate || farmToday(), language),
+                      },
+                    )}
+                  </p>
+                ) : null}
                 <p className="mt-1 text-xs">
                   {t("health.form.reviewedExplainer")}
                 </p>
@@ -2999,6 +3115,9 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                       // within 14 days of a record giving ET.
                       const pregnancyNotes = pregnancyNotesByAnimal.get(animal.id) ?? [];
                       const recentEt = recentEtByAnimal.get(animal.id);
+                      // health-08-worm-checks: a drench and a live or FMD
+                      // vaccine less than a week apart (a note only).
+                      const drenchGap = drenchGapByAnimal.get(animal.id);
                       return (
                         <li key={animal.id}>
                           <span className="font-medium">{animal.tag_number}</span>
@@ -3077,6 +3196,17 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                               {t("health.review.recentEt", {
                                 date: formatDate(recentEt.date, language),
                               })}
+                            </span>
+                          ) : null}
+                          {drenchGap ? (
+                            <span
+                              role="note"
+                              data-testid={`reviewed-drench-gap-${animal.id}`}
+                              data-tone="warning"
+                              data-kind={drenchGap.kind}
+                              className="mt-0.5 block rounded border border-warning/50 bg-warning-tint px-1.5 py-0.5 font-medium text-warning-tint-foreground dark:border-warning/40"
+                            >
+                              {drenchGapRowText(drenchGap, t, language)}
                             </span>
                           ) : null}
                         </li>
@@ -3734,6 +3864,27 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                 </p>
               )}
             </div>
+            {scope === "animal" && gapCheckGaps.length > 0 ? (
+              // health-08-worm-checks (H08-GAP): this goat's drench and a
+              // PPR, Goat Pox, FMD, HS or CCPP dose would be less than a week
+              // apart. A note only: the record is never held for it.
+              <div
+                data-testid="health-drench-gap-animal"
+                data-tone="warning"
+                className="space-y-1 rounded-lg border border-warning/40 bg-warning-tint/50 p-3 text-sm text-warning-tint-foreground"
+              >
+                {gapCheckGaps.map((gap) => (
+                  <p
+                    key={`${gap.animal_id}-${gap.date}-${gap.kind}`}
+                    role="note"
+                    data-kind={gap.kind}
+                    className="font-medium"
+                  >
+                    {drenchGapAnimalText(gap, t, language)}
+                  </p>
+                ))}
+              </div>
+            ) : null}
             {etRepeatShown ? (
               // health-fu-03: a second ET dose within 14 days (the rows say
               // which animals, the one-animal check names her dose, or the

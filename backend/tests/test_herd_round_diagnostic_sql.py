@@ -69,7 +69,9 @@ async def test_diagnostic_lists_masked_rounds_and_matches_the_sweep(
         animal_id=json_int(doe["id"]),
         title_key="pre_kidding_vaccine",
     )
-    # Masks the June deworming round (batch id in a quarantine title).
+    # Would mask the June deworming round (batch id in a quarantine title);
+    # health-08-worm-checks: the June worm check is issued in June only, so
+    # neither the diagnostic nor the September sweep has a June round.
     await seed_history_task(
         farm_id,
         category="DEWORMING",
@@ -102,11 +104,10 @@ async def test_diagnostic_lists_masked_rounds_and_matches_the_sweep(
         for row in predicted
     ] == [
         ("et_hs_premonsoon_round", "May 2026", date(2026, 5, 31), "overdue"),
-        ("deworming_round", "June 2026", date(2026, 6, 30), "overdue"),
         ("fmd_vaccination_round", "September 2026", date(2026, 9, 1), "due today"),
     ]
-    assert predicted[2]["masking_titles"] == "Pre-kidding ET+TT vaccine: NZB-2026-014"
-    assert len(predicted[1]["masking_task_ids"]) == 1
+    assert predicted[1]["masking_titles"] == "Pre-kidding ET+TT vaccine: NZB-2026-014"
+    assert len(predicted[0]["masking_task_ids"]) == 1
 
     freeze_business_date(monkeypatch, date(2026, 9, 1))
     await run_ensure(farm_id)
@@ -121,6 +122,7 @@ async def test_diagnostic_lists_masked_rounds_and_matches_the_sweep(
     for row in predicted:
         assert created[(row["series"], row["occurrence"])] == row["due_date_after_deploy"]
     assert ("fmd_vaccination_round", "March 2026") not in created
+    assert ("deworming_round", "June 2026") not in created
 
     # After the sweep nothing is left to report.
     assert await _diagnose(as_of, farm_id) == []

@@ -11,8 +11,9 @@ The owner's research register of 18 December 2026
   ran. A May CCPP round comes only on a farm that enables CCPP
   (herd-vaccines-02-conditional).
 * Q8 and CAL-DEWORMING. No calendar drenching: the 1 January whole-herd
-  deworming round is removed. The June round stays until
-  health-08-worm-checks makes it a worm check.
+  deworming round is removed. health-08-worm-checks made the June round a
+  worm check, with the August, October and February pre-kidding checks
+  (tests/test_health_08_worm_checks.py).
 * Q7. With no CCPP round, a purchase batch in quarantine over January is
   never asked for CCPP at its release: no open round asks it and the
   release issues no catch-up (hfu-02 has no CCPP source round).
@@ -89,15 +90,16 @@ async def herd_round_components(farm_id: int) -> dict[int, list[str]]:
 
 def test_the_calendar_has_no_january_round_and_keeps_the_ccpp_key() -> None:
     """CAL-CCPP: the month-1 CCPP entry is gone and 'ccpp_round' is kept,
-    explicitly, as a series retention protects. CAL-DEWORMING: the deworming
-    series runs in June only (months 8 and 10 and the February pre-kidding
-    check are health-08-worm-checks')."""
+    explicitly, as a series retention protects. CAL-DEWORMING: the worm
+    checks run in June, August and October, the pre-kidding check in
+    February (health-08-worm-checks re-baseline: June only before it)."""
     months: dict[str, set[int]] = {}
     for month, _category, title_key, _title in _CALENDAR_ROUNDS:
         months.setdefault(title_key, set()).add(month)
     assert all(1 not in series for series in months.values()), months
     assert "ccpp_round" not in months
-    assert months["deworming_round"] == {6}
+    assert months["deworming_round"] == {6, 8, 10}
+    assert months["prekidding_worm_check"] == {2}
     assert frozenset({"ccpp_round"}) == RETIRED_HERD_ROUND_KEYS
     assert RETIRED_HERD_ROUND_KEYS <= CADENCE_HERD_ROUND_KEYS
     assert not RETIRED_HERD_ROUND_KEYS & set(months)
@@ -139,7 +141,9 @@ async def test_no_later_sweep_backfills_a_january_round(
     """A month the sweep missed is issued late, due at the month's end, while
     it is still the series' current cycle. January has no series now, so a
     herd standing since 2025 gets no overdue January CCPP or drench round in
-    September; every other series is backfilled as before."""
+    September; every vaccination series is backfilled as before.
+    health-08-worm-checks re-baseline: a worm check is issued in its own month
+    only, so the June check is not issued late either."""
     calendar.day = date(2026, 9, 14)
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
@@ -154,7 +158,6 @@ async def test_no_later_sweep_backfills_a_january_round(
         for task in await herd_health_rounds(farm_id)
     )
     assert issued == [
-        ("deworming_round", "June", date(2026, 6, 30)),
         ("et_hs_premonsoon_round", "May", date(2026, 5, 31)),
         ("fmd_vaccination_round", "March", date(2026, 3, 31)),
         ("fmd_vaccination_round", "September", date(2026, 9, 14)),

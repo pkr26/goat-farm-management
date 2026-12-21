@@ -1543,7 +1543,12 @@ async def test_r2_repair_applied_twice_records_each_change_once(
 # Verification round 3
 # ---------------------------------------------------------------------------
 ET_HS_TITLE_2026 = ET_HS_ROUND
-DEWORMING_JUNE_2026 = "Deworming round (June 2026) — adults; kids 1–6 months every 3 months"
+# health-08-worm-checks: the June round is the worm check (register Q8).
+DEWORMING_JUNE_2026 = (
+    "Worm check (June 2026) — FAMACHA and Five Point Check, every goat from 1 month "
+    "(list: 2 months+); one pooled dung sample per pen; deworm only by the rules: "
+    "kid pens by the 3rd, all by the 5th"
+)
 CCPP_ROUND = "CCPP round (2026)"
 
 

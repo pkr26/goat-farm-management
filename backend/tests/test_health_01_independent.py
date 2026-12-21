@@ -59,7 +59,12 @@ FMD_TITLE = (
     "(young kids get it in the kids' rounds); "
     "close via a bucket/batch vaccine health event"
 )
-DEWORM_TITLE = "Deworming round ({month} {year}) — adults; kids 1–6 months every 3 months"
+# health-08-worm-checks: the deworming round is the worm check (register Q8).
+DEWORM_TITLE = (
+    "Worm check ({month} {year}) — FAMACHA and Five Point Check, every goat from 1 month "
+    "(list: 2 months+); one pooled dung sample per pen; deworm only by the rules: "
+    "kid pens by the 3rd, all by the 5th"
+)
 PPR_TITLE = "PPR annual vaccination round ({year}) — all animals"
 
 # (round month, category, title key) — the five calendar occurrences the
@@ -436,29 +441,34 @@ async def test_late_backfill_recovers_a_round_masked_by_a_batch_duty(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The backfill path used the same substring probe, so a masked round was
-    lost for the whole cycle. A farm visited only after June must still get
-    the June round, overdue, once."""
+    lost for the whole cycle. A farm visited only after March must still get
+    the March FMD round, overdue, once. health-08-worm-checks re-baseline: the
+    June deworming round this used is a worm check now, issued in its own
+    month only, so a vaccination round stands in: a batch's day-40 FMD duty
+    with the year in its batch id masked the March FMD round the same way."""
     _headers, farm_id, _ = await established_farm(client, "h01-backfill-batch@farm.in")
-    batch_id = await seed_batch(farm_id, date(2026, 6, 1))
+    batch_id = await seed_batch(farm_id, date(2026, 2, 1))
     await seed_task(
         farm_id,
-        category="DEWORMING",
-        title="[Batch #12026] Day 4: deworm — Albendazole/Closantel oral + Ivermectin SC",
-        due_date=date(2026, 6, 4),
+        category="VACCINE",
+        title="[Batch #12026] Day 40: vaccinate FMD (killed, SC)",
+        due_date=date(2026, 3, 12),
         status=TaskStatus.DONE.value,
-        title_key="quarantine_deworm",
-        title_args={"batch_id": 12026, "day": 4, "due_date": "2026-06-04"},
+        title_key="quarantine_fmd_vaccine",
+        title_args={"batch_id": 12026, "day": 40, "due_date": "2026-03-12"},
         purchase_batch_id=batch_id,
     )
-    for day in (date(2026, 7, 2), date(2026, 7, 2), date(2026, 8, 10)):
+    for day in (date(2026, 4, 2), date(2026, 4, 2), date(2026, 5, 10)):
         freeze_cadence_date(monkeypatch, day)
         await run_sweep(farm_id)
-    june = [
+    march = [
         task
-        for task in await herd_series(farm_id, "deworming_round")
-        if occurrence_of(task) == ("June", 2026)
+        for task in await herd_series(farm_id, "fmd_vaccination_round")
+        if occurrence_of(task) == ("March", 2026)
     ]
-    assert [(task.due_date, task.status) for task in june] == [(date(2026, 6, 30), "PENDING")]
+    assert [(task.due_date, task.status) for task in march] == [(date(2026, 3, 31), "PENDING")]
+    # The June worm check comes in June, and only then.
+    assert await herd_series(farm_id, "deworming_round") == []
 
 
 @pytest.mark.parametrize(("round_month", "category", "title_key"), CALENDAR_SERIES)
@@ -619,14 +629,17 @@ async def test_identity_is_farm_scoped(
         title_key="fmd_vaccination_round",
         title_args={"month": "September", "year": 2026, "due_date": "2026-09-01"},
     )
+    # health-08-worm-checks re-baseline: a worm check is issued in its own
+    # month only, so the sweep runs on 1 October and the legacy row is
+    # October's (it was June's, met by the late backfill).
     await seed_task(
         farm_b,
         category="DEWORMING",
         title="Legacy deworming round 2026",
-        due_date=date(2026, 6, 10),
+        due_date=date(2026, 10, 10),
         status=TaskStatus.DONE.value,
     )
-    freeze_cadence_date(monkeypatch, date(2026, 9, 1))
+    freeze_cadence_date(monkeypatch, date(2026, 10, 1))
     await run_sweep(farm_a)
     a_fmd = [
         task
@@ -634,12 +647,12 @@ async def test_identity_is_farm_scoped(
         if occurrence_of(task) == ("September", 2026)
     ]
     assert len(a_fmd) == 1
-    a_june = [
+    a_october = [
         task
         for task in await herd_series(farm_a, "deworming_round")
-        if occurrence_of(task) == ("June", 2026)
+        if occurrence_of(task) == ("October", 2026)
     ]
-    assert [task.due_date for task in a_june] == [date(2026, 6, 30)]
+    assert [task.due_date for task in a_october] == [date(2026, 10, 1)]
     b_tasks = await all_farm_tasks(farm_b)
     assert len(b_tasks) == 2
     await run_sweep(farm_b)
@@ -649,11 +662,11 @@ async def test_identity_is_farm_scoped(
         if occurrence_of(task) == ("September", 2026)
     ]
     assert [task.id for task in b_fmd] == [b_round]
-    # Farm B's legacy key-less June row still stands for its own June round.
+    # Farm B's legacy key-less October row still stands for its own October check.
     assert not [
         task
         for task in await herd_series(farm_b, "deworming_round")
-        if occurrence_of(task) == ("June", 2026)
+        if occurrence_of(task) == ("October", 2026)
     ]
 
 
@@ -1060,7 +1073,10 @@ async def test_retention_keeps_each_farms_rounds_and_purges_each_farms_chores(
     evidence; both lose their ordinary aged duties."""
     _ha, farm_a, animals_a = await established_farm(client, "h01-ret-a@farm.in")
     _hb, farm_b, _ = await established_farm(client, "h01-ret-b@farm.in")
-    freeze_cadence_date(monkeypatch, date(2026, 9, 1))
+    # health-08-worm-checks re-baseline: a worm check is issued in its own
+    # month only, so the sweep runs on 1 October (the October check; the
+    # September FMD round is then the late one). It ran on 1 September.
+    freeze_cadence_date(monkeypatch, date(2026, 10, 1))
     await run_sweep(farm_a)
     await run_sweep(farm_b)
     a_round = next(

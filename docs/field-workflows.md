@@ -74,8 +74,8 @@ Farm-born kids get their own duties; they no longer wait for the next whole-herd
   skipping a kids' round never leaves it unvaccinated; give it once and record it in
   either round. A kids' round left open past last month no longer keeps a kid off the
   herd round's pen list. The ET + HS round takes every kid from 4 months (HS's age; no
-  kids' round gives HS), and the June deworming round takes every goat from 2 months:
-  give the younger kids nothing from it.
+  kids' round gives HS), and the worm checks take every goat from 2 months in their pens:
+  give the younger kids nothing from them.
 - **A dose counts in every round.** If one animal is listed in two open rounds for the
   same vaccine (an old booster round still open when the May ET + HS round comes), give
   it once and record it in either round: the other round drops it from its pen list and
@@ -83,6 +83,65 @@ Farm-born kids get their own duties; they no longer wait for the next whole-herd
   same way, and so does a dose the vet gives while the round is open, whatever next-due
   date the vet writes on it. Never give a second dose because a round still shows the
   animal; check the pen list first.
+- **Worm checks, not calendar drenches.** On 1 June, 1 August and 1 October every pen, and
+  on 1 February the late-pregnant, kidding, nursing and kid pens, get a worm check: score
+  every listed goat's eyelid with the FAMACHA card and do the Five Point Check, and put a
+  thumb-sized fresh dropping from 10 goats of each pen into one labelled bag, kept cool,
+  never frozen, at the Nizamabad lab the same day. Drench a pen's listed goats (2 months and
+  older) only when its egg count is at or over its limit (the round's "How to work this worm
+  check" lists them), and even then leave the best adult does (eyelid 1-2, body score 3 or
+  more) undrenched, except in the kid, late-pregnant, kidding and nursing pens; a kid under
+  2 months is drenched only at eyelid score 4-5 or with bottle jaw, on its own, with
+  fenbendazole then levamisole by its own weight, and recorded on the kid alone. From June
+  to October the check is also that fortnight's scoring: also score the kids from 1 month
+  and the goats in purchase-batch quarantine that the list leaves out. Score the quarantine
+  pen last, after all the other pens, with that pen's own boots and tools, then wash your
+  hands with soap (the batch's arrival duty: quarantine animals are handled last); tell the
+  owner at once about a quarantine goat at eyelid score 4-5 or with bottle jaw, and do not
+  drench it from the round. Below the limit drench only the goats the eyelid rules pick. A
+  kid from 3 weeks to 6 months with watery or bloody scours gets the coccidiosis medicine
+  and oral fluids the same day, its droppings go to the lab and the owner is told. Males of
+  the Bakrid lot get no routine scoring and no pen drench from 4 weeks before Bakrid until a
+  week after it: the owner names them and excludes them from the round with the reason
+  "Bakrid lot: no routine check". An ill one is still treated on its own with fenbendazole
+  then levamisole (closantel only on the owner's word, and then it misses Bakrid). Kid pens
+  by the 3rd, every pen by the 5th. Give each drug by mouth, one after the other, never
+  mixed, by the goat's weight, and do not starve goats before drenching. On the check day,
+  record each goat drenched at once on the goat alone, and leave the pen's other goats on
+  the check until its egg count is back from the lab: an exclusion cannot be undone, and the
+  check closes once every listed goat is drenched or excluded, so a goat excluded before the
+  count could not be drenched when the pen's count comes back at or over its limit. When a
+  pen's count is back, work it in this order. First exclude each listed goat you checked
+  and will not drench, with the reason "Checked — no drench needed", and only then record
+  each pen's drench on the round: a pen's record writes a drench for every goat its review
+  still lists. A drench recorded in any open worm check, or on the goat alone, counts in
+  every open check that lists it. When the kid pens have not been counted for 75 days before
+  the kids' 4-month vaccines, a kid-pen worm count comes on the 15th: a sample from each kid
+  pen, and a drench of a pen at 400 eggs per gram at least 7 days before the vaccines.
+- **FAMACHA and the Five Point Check** come every 2 weeks: every goat from 1 month from June
+  to October; from November to May the late-pregnant, kidding and nursing does every 2 weeks
+  and every pen every 4 weeks, from 2 months. Drench any goat scoring 4 or 5, with bottle
+  jaw or very thin (body score under 2; not a kid under 2 months for thinness alone; a kid
+  under 2 months on its own, with fenbendazole then levamisole by its own weight); drench a
+  goat scoring 3 only if it is under 18 months, a buck, a late-pregnant, kidding or nursing
+  doe, thin, or scouring. A goat with a runny nose and fever: isolate it and tell the owner
+  at once (possible PPR). A worm check that was not skipped counts as that fortnight's
+  scoring. A doe near kidding gets no levamisole (the does' pens' duty says so). Score the
+  goats in the quarantine pen last, after all the other pens, with that pen's own boots and
+  tools, then wash your hands with soap.
+- **External parasites.** In early February and early October look over every goat for
+  ticks, lice and itchy crusty skin, and treat only the goats that have them and their
+  pen-mates with a pyrethroid spray or pour-on, on a dry mild morning between 9 and 11,
+  never on a hot day or on a sick or thirsty goat. Never dip or fully spray a late-pregnant
+  doe: spot-treat her instead. Look over the quarantine pen last, after all the other pens,
+  with that pen's own boots and tools, then wash your hands with soap.
+- **Keep a week between a drench and a vaccine.** A drench (an ivermectin injection for
+  mange counts) and a PPR, Goat Pox, FMD, HS or CCPP vaccine are kept at least a week apart,
+  either way round, and never given on the same day. The review and the one-animal form
+  mark the goats with the other one less than a week away; it is only a warning. Always
+  vaccinate at a government camp or in an outbreak, and drench a goat with eyelid score 4-5
+  or bottle jaw at once. ET and tetanus shots, pre-kidding doses included, go ahead on their
+  dates.
 - **A quarantine animal the vet orders into a round.** A bought animal still in
   quarantine joins a herd round only when you tick "The vet ordered this dose during
   quarantine"; the warning above the box says which of the round's vaccines its batch

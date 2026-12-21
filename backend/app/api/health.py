@@ -50,6 +50,8 @@ from ..schemas.health import (
     MAX_BULK_HEALTH_TARGETS,
     SCHEDULE_COMPONENTS_NEED_DUTY_DETAIL,
     AlreadyDosedOut,
+    DrenchGapCheckOut,
+    DrenchVaccineGapOut,
     EtDoseOut,
     EtRepeatCheckOut,
     HealthAnimalOptionListOut,
@@ -132,6 +134,7 @@ from ..services.health import (
     treatment_template_named,
 )
 from ..services.health_rounds import (
+    GapKind,
     PregnancyNote,
     PregnancyNoteKind,
     RoundAsk,
@@ -141,8 +144,11 @@ from ..services.health_rounds import (
     batch_duty_doses,
     batch_duty_programmes,
     credit_open_rounds,
+    drench_vaccine_gaps,
     ensure_round_snapshot,
+    gap_programmes_of,
     in_batch_quarantine_clause,
+    is_drench_product,
     is_herd_round,
     joins_released_batches,
     open_round_task_ids,
@@ -156,6 +162,7 @@ from ..services.health_rounds import (
     round_counts,
     round_eligibility_clause,
     round_is_complete,
+    vaccine_record_gap_programmes,
 )
 from ..services.health_void import CatchUp, HealthVoidOutcome, UnaskedDose, void_health_events
 from ..services.young_stock import has_booster_round, next_due_short_gap_days
@@ -1228,6 +1235,9 @@ class _BulkTargetSnapshot(NamedTuple):
     # health-fu-03: listed animals with an ET dose within 14 days of the
     # record's date, when the record gives ET.
     recent_et_doses: tuple[EtDoseOut, ...] = ()
+    # health-08-worm-checks (H08-GAP): listed animals with a drench and a
+    # PPR, Goat Pox, FMD, HS or CCPP dose less than 7 days apart.
+    drench_vaccine_gaps: tuple[DrenchVaccineGapOut, ...] = ()
 
 
 async def nearest_et_doses(
@@ -1661,6 +1671,48 @@ async def _bulk_target_snapshot(
                 on=dose_day,
             )
         )
+    # health-08-worm-checks (H08-GAP): a review whose record is a drench or a
+    # PPR, Goat Pox, FMD, HS or CCPP dose marks the listed animals with a
+    # record of the other kind less than 7 days from its date, either side.
+    gap_kind: GapKind | None = None
+    gap_day = dose_day
+    if herd_round is not None and round_parts:
+        # A worm check's Deworming is a drench; any other component a vaccine.
+        if "Deworming" in round_parts:
+            gap_kind = "DRENCH"
+        elif gap_programmes_of(round_parts):
+            gap_kind = "VACCINE"
+    elif batch_duty is not None:
+        if batch_duty.category == TaskCategory.DEWORMING.value:
+            gap_kind = "DRENCH"
+        elif gap_programmes_of(batch_duty_programmes(batch_duty.title, batch_duty.category)[0]):
+            gap_kind = "VACCINE"
+    elif repeat is not None:
+        gap_day = repeat.date
+        if repeat.type == HealthEventType.DEWORMING.value or is_drench_product(repeat.product_name):
+            gap_kind = "DRENCH"
+        elif repeat.type == HealthEventType.VACCINE.value and await vaccine_record_gap_programmes(
+            db,
+            linked=None,
+            schedule_template_name=None,
+            product_name=repeat.product_name,
+            disease_target=None,
+        ):
+            gap_kind = "VACCINE"
+    gaps: tuple[DrenchVaccineGapOut, ...] = ()
+    if gap_kind is not None:
+        found = await drench_vaccine_gaps(db, farm_id, ids, gap_day, gives=gap_kind)
+        gaps = tuple(
+            DrenchVaccineGapOut(
+                animal_id=animal.id,
+                animal_tag=animal.tag_number,
+                date=found[animal.id].date,
+                kind=found[animal.id].kind,
+                name=found[animal.id].name,
+            )
+            for animal in rows
+            if animal.id in found
+        )
     return _BulkTargetSnapshot(
         ids=ids,
         identities=[
@@ -1677,6 +1729,105 @@ async def _bulk_target_snapshot(
         same_day_other_products=same_day_other_products,
         pregnancy_notes=notes,
         recent_et_doses=recent_et,
+        drench_vaccine_gaps=gaps,
+    )
+
+
+@router.get("/events/drench-gap-check")
+async def drench_gap_check(
+    db: DbSession,
+    farm: CurrentFarm,
+    _perms: MANAGE,
+    animal_id: Annotated[int, Query(ge=1, le=MAX_INT32_ID)],
+    type: Annotated[HealthEventTypeStr, Query()],
+    on: Annotated[date | None, Query()] = None,
+    task_id: Annotated[int | None, Query(ge=1, le=MAX_INT32_ID)] = None,
+    schedule_template_name: Annotated[PostgresText | None, Query(max_length=120)] = None,
+    product_name: Annotated[PostgresText | None, Query(max_length=120)] = None,
+    disease_target: Annotated[PostgresText | None, Query(max_length=120)] = None,
+) -> DrenchGapCheckOut:
+    """health-08-worm-checks (register H08-GAP): before a one-animal record
+    is saved, whether it is half of a drench-vaccine pair and the animal's
+    records of the other half less than 7 days from its date, either side.
+
+    The record is a drench when it is a DEWORMING record or its product
+    names a macrocyclic lactone (an ivermectin injection for mange counts,
+    whatever its type); a PPR, Goat Pox, FMD, HS or CCPP dose when the VACCINE
+    record gives one, read as every dose reader reads a record
+    (record_programme_names): by its schedule template, else by its linked
+    duty's programmes (``task_id``: a pending vaccination or deworming duty
+    of this animal, or a herd round), else by its product and target text.
+    ET, TT and the pre-kidding ET + TT are not spaced. ``applies`` false, or
+    an empty list: nothing to warn. A soft warning only; the record route
+    never refuses for it. An animal not on this farm or a date in the future
+    reads as nothing to warn.
+    """
+    business_day = today(farm.timezone)
+    event_date = on if on is not None else business_day
+    animal = (
+        await db.execute(select(Animal).where(Animal.id == animal_id, Animal.farm_id == farm.id))
+    ).scalar_one_or_none()
+    if animal is None or event_date > business_day:
+        return DrenchGapCheckOut(applies=False)
+    product = (product_name or "").strip() or None
+    target = (disease_target or "").strip() or None
+    requested = (schedule_template_name or "").strip() or None
+    task: Task | None = None
+    if task_id is not None:
+        task = (
+            await db.execute(
+                select(Task).where(
+                    Task.id == task_id,
+                    Task.farm_id == farm.id,
+                    Task.status == TaskStatus.PENDING.value,
+                    Task.category.in_((TaskCategory.VACCINE.value, TaskCategory.DEWORMING.value)),
+                    or_(
+                        Task.animal_id == animal.id,
+                        and_(Task.animal_id.is_(None), Task.purchase_batch_id.is_(None)),
+                    ),
+                )
+            )
+        ).scalar_one_or_none()
+    gives: GapKind | None = None
+    if type == HealthEventType.DEWORMING.value or is_drench_product(product):
+        gives = "DRENCH"
+    elif type == HealthEventType.VACCINE.value:
+        if requested is not None:
+            programmes = await vaccine_record_gap_programmes(
+                db,
+                linked=requested,
+                schedule_template_name=requested,
+                product_name=product,
+                disease_target=target,
+            )
+        elif task is not None:
+            programmes = gap_programmes_of(programme_components_for_task(task))
+        else:
+            programmes = await vaccine_record_gap_programmes(
+                db,
+                linked=None,
+                schedule_template_name=None,
+                product_name=product,
+                disease_target=target,
+            )
+        if programmes:
+            gives = "VACCINE"
+    if gives is None:
+        return DrenchGapCheckOut(applies=False)
+    found = await drench_vaccine_gaps(db, farm.id, [animal.id], event_date, gives=gives)
+    return DrenchGapCheckOut(
+        applies=True,
+        drench_vaccine_gaps=[
+            DrenchVaccineGapOut(
+                animal_id=animal.id,
+                animal_tag=animal.tag_number,
+                date=gap.date,
+                kind=gap.kind,
+                name=gap.name,
+            )
+            for gap in (found.get(animal.id),)
+            if gap is not None
+        ],
     )
 
 
@@ -1834,6 +1985,7 @@ async def preview_bulk_event_targets(
         same_day_other_products=list(snapshot.same_day_other_products),
         pregnancy_notes=list(snapshot.pregnancy_notes),
         recent_et_doses=list(snapshot.recent_et_doses),
+        drench_vaccine_gaps=list(snapshot.drench_vaccine_gaps),
     )
 
 

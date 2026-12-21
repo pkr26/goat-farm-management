@@ -440,8 +440,11 @@ async def test_q5_q8_january_ccpp_and_deworming_rounds_list_a_four_day_old_kid(
     assert deworming.category == "DEWORMING"
     assert await round_target_ids(deworming.id) == sorted([adult, two_month])
     assert newborn not in await round_target_ids(deworming.id)
-    # Q8: the title promises kids every 3 months; no such duty exists.
-    assert "kids 1–6 months every 3 months" in deworming.title
+    # health-08-worm-checks re-baseline: the round is the worm check, of
+    # goats 2 months and older (its old title promised kids a 3-monthly dose
+    # no duty gave), and August brings the next check, in August only.
+    assert "every goat from 1 month (list: 2 months+)" in deworming.title
+    assert "kids 1–6 months every 3 months" not in deworming.title
     for month in (7, 8, 9):
         freeze_business_date(monkeypatch, date(2026, month, 1))
         await run_ensure(farm_id)
@@ -450,7 +453,11 @@ async def test_q5_q8_january_ccpp_and_deworming_rounds_list_a_four_day_old_kid(
         for task in await herd_rounds(farm_id, "deworming_round")
         if task.category == "DEWORMING"
     ]
-    assert [task.id for task in deworming_rows] == [deworming.id]
+    assert deworming_rows[0].id == deworming.id
+    assert [(task.title_args["month"], task.due_date) for task in deworming_rows] == [
+        ("June", date(2026, 6, 1)),
+        ("August", date(2026, 8, 1)),
+    ]
     assert await herd_rounds(farm_id, "ccpp_round") == []
 
 

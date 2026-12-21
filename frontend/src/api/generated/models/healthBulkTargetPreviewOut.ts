@@ -6,6 +6,7 @@
  */
 import type { AlreadyDosedOut } from './alreadyDosedOut';
 import type { AnimalIdentityOut } from './animalIdentityOut';
+import type { DrenchVaccineGapOut } from './drenchVaccineGapOut';
 import type { EtDoseOut } from './etDoseOut';
 import type { HealthBulkTargetPreviewOutBucket } from './healthBulkTargetPreviewOutBucket';
 import type { HealthBulkTargetPreviewOutScope } from './healthBulkTargetPreviewOutScope';
@@ -34,4 +35,5 @@ export interface HealthBulkTargetPreviewOut {
   same_day_other_products?: SameDayOtherProductOut[];
   pregnancy_notes?: PregnancyNoteOut[];
   recent_et_doses?: EtDoseOut[];
+  drench_vaccine_gaps?: DrenchVaccineGapOut[];
 }

@@ -43,7 +43,6 @@ from app.services.cadence import _PPR_TITLE_KEY
 from app.services.health import _booster_interval
 from app.services.health_rounds import (
     PRECREDIT_REACH_TOLERANCE_DAYS,
-    PRECREDIT_REPEAT_FRACTION,
     earliest_reaching_dose_day,
     reach_threshold,
 )
@@ -87,6 +86,10 @@ from .type_helpers import Headers, json_int
 PREVIEW = "/api/health/events/preview"
 EVENTS = "/api/health/events"
 ET = "Enterotoxaemia (ET)"
+
+# The half-interval credit Q17's options weighed (PRECREDIT_REPEAT_FRACTION
+# before hfu-08; health-08-worm-checks deleted it).
+HALF_INTERVAL_BEFORE_HFU_08 = 0.5
 
 
 # ---------------------------------------------------------------------------
@@ -391,8 +394,10 @@ def test_q17_the_three_year_arithmetic_the_options_state() -> None:
     assert retention == 1200
     fields = decision_fields("Q17")
     assert f"Herd rounds are kept for {retention} days" in fields["Options"]
-    assert int(36 * PRECREDIT_REPEAT_FRACTION) == 18
-    assert int(36 * (1 + PRECREDIT_REPEAT_FRACTION)) == 54
+    # health-08-worm-checks deleted PRECREDIT_REPEAT_FRACTION (register Q1):
+    # the option's arithmetic is the half-interval rule's before hfu-08.
+    assert int(36 * HALF_INTERVAL_BEFORE_HFU_08) == 18
+    assert int(36 * (1 + HALF_INTERVAL_BEFORE_HFU_08)) == 54
     day = date(2026, 1, 1)
     longest = 0
     while day < date(2030, 1, 1):

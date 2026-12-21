@@ -14,14 +14,16 @@ from app.services.tasks import lock_manual_task_queue
 from .conftest import owner_with_farm
 
 
+# health-08-worm-checks: the 182-day spray round became the February and
+# October external-parasite check, and the 30-day FAMACHA round the seasonal
+# 14-day one (tests/test_health_08_worm_checks.py); the interval rounds left
+# are these three.
 @pytest.mark.parametrize(
     ("programme", "lookback"),
     [
         ("HOOF_TRIMMING", 182),
-        ("SPRAYING", 182),
         ("DISINFECTION", 91),
         ("WEIGHING", 30),
-        ("FAMACHA", 30),
     ],
 )
 async def test_interval_round_expires_only_after_its_last_inclusive_day(
@@ -30,7 +32,7 @@ async def test_interval_round_expires_only_after_its_last_inclusive_day(
     headers = await owner_with_farm(client, email=f"cadence-expiry-{programme}@example.test")
     farm_id = int(headers["X-Farm-Id"])
     reference = date(2026, 9, 14)
-    categories = ["HOOF_TRIMMING", "SPRAYING", "DISINFECTION", "WEIGHING", "FAMACHA"]
+    categories = ["HOOF_TRIMMING", "DISINFECTION", "WEIGHING"]
     async with get_sessionmaker()() as db:
         operator_rounds = [
             Task(
@@ -67,4 +69,4 @@ async def test_interval_round_expires_only_after_its_last_inclusive_day(
             else:
                 assert [(task.category, task.due_date, task.status) for task in generated] == [
                     (programme, day, "PENDING")
-                ], "An expired programme must reappear without disturbing the other four rounds"
+                ], "An expired programme must reappear without disturbing the other two rounds"
