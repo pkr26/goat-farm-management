@@ -733,16 +733,24 @@ async def test_kidding_closes_leftover_pregnancy_tasks(client: httpx.AsyncClient
     # lifecycle work for the same breeding/litter: the next-day postpartum
     # care pair (dam check + stall cleanout), the weaning milestone and
     # (health-03) the live litter's coccidiosis and weaning parasite checks.
+    # kidding-litter-and-colostrum re-baseline (register Q4, Q6): the doe has
+    # no ET dose on record, so her kid gets ET at 7 days old and she owes one
+    # ET + TT dose after kidding.
     assert sorted(task["category"] for task in linked_pending) == [
         "CLEANING",
         "HEALTH_CHECK",
         "HEALTH_CHECK",
         "HEALTH_CHECK",
+        "VACCINE",
+        "VACCINE",
         "WEANING",
     ]
     assert sorted(
         task["title_key"] for task in linked_pending if task["category"] == "HEALTH_CHECK"
     ) == ["kid_coccidiosis_check", "kid_weaning_parasite_check", "post_kidding_dam_check"]
+    assert sorted(
+        task["title_key"] for task in linked_pending if task["category"] == "VACCINE"
+    ) == ["kid_early_et", "post_kidding_et_tt"]
 
 
 async def test_deworming_appears_in_vaccination_schedule(client: httpx.AsyncClient) -> None:

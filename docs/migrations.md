@@ -237,6 +237,18 @@ Rolling back below this revision restores the earlier values on rows still at th
 the five columns and unlinks every TREATMENT record that cites a programme (its
 `schedule_template_name` keeps the name; the count is logged), so the previous release's
 narrower constraint holds again.
+## The dam's ET status at kidding and a litter's coccidiosis (`e5a7c9b1d3f6`)
+
+kidding-litter-and-colostrum. `kidding_records` gains `dam_et_status` and `dam_tt_status`
+(BOOSTED or NOT_BOOSTED, checked) and the litter's coccidiosis confirmation
+(`coccidiosis_confirmed_on`, `coccidiosis_recorded_by_id`, `coccidiosis_recorded_at`, with
+checks that it is on or after the kidding and recorded with its time); `kid_entries` gains
+`colostral_et_protected` (NULL on a stillborn kid, checked). No backfill: a kidding recorded
+before this release keeps NULL, and the schedule page and the kids' rounds read such a kid's
+protection from its dam's doses as before. Rolling back drops the columns and constraints
+(the counts of stored statuses, flags and confirmations are logged); the duties they put on
+the board stay as they are.
+
 ## Historical finance preflight
 
 The first shipped form of revision `c8f1d3a5e709` (same id, since corrected in-repo)

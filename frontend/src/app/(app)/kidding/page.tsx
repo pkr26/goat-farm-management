@@ -24,6 +24,7 @@ import { DataTableCard } from "@/components/data-table-card";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { PermissionGate } from "@/components/permission-gate";
+import { CoccidiosisConfirmationDialog } from "@/components/coccidiosis-confirmation-dialog";
 import { PregnancyLossDialog } from "@/components/pregnancy-loss-dialog";
 import {
   RemotePicker,
@@ -1059,6 +1060,11 @@ function RecordKiddingDialog({
                 breeding.kid_count_detected !== fields.length &&
                 t("kidding.dialog.detectedMismatch", { count: breeding.kid_count_detected })}
             </p>
+            {/* kidding-litter-and-colostrum (register Q6): what the colostrum
+                answer decides for each kid's ET. */}
+            <p className="text-xs text-muted-foreground" data-testid="kidding-colostrum-hint">
+              {t("kidding.dialog.colostrumHint")}
+            </p>
           </fieldset>
 
           <p
@@ -1146,6 +1152,13 @@ function KidsCell({
               ? null
               : t(kid.navel_dipped ? "kidding.history.navelYes" : "kidding.history.navelNo"),
             kid.dam_rejected ? t("kidding.history.damRejected") : null,
+            // kidding-litter-and-colostrum: the kid's colostral ET protection
+            // as the kidding stored it (none for a stillborn kid).
+            kid.colostral_et_protected === true
+              ? t("kidding.history.etProtected")
+              : kid.colostral_et_protected === false
+                ? t("kidding.history.etUnprotected")
+                : null,
           ]
             .filter(Boolean)
             .join(", ")}
@@ -1165,6 +1178,23 @@ function kiddingCareFacts(kidding: KiddingRecordOut, t: TFn): string | null {
       ? null
       : t(kidding.placenta_passed ? "kidding.history.placentaYes" : "kidding.history.placentaNo"),
     kidding.mastitis_suspected ? t("kidding.history.mastitisFact") : null,
+    // kidding-litter-and-colostrum (register Q4, H06-PARTIAL): the dam's ET
+    // and tetanus status at this kidding, and a confirmed coccidiosis case.
+    kidding.dam_et_status === "BOOSTED"
+      ? t("kidding.history.damEtBoosted")
+      : kidding.dam_et_status === "NOT_BOOSTED"
+        ? t("kidding.history.damEtNotBoosted")
+        : null,
+    kidding.dam_tt_status === "BOOSTED"
+      ? t("kidding.history.damTtBoosted")
+      : kidding.dam_tt_status === "NOT_BOOSTED"
+        ? t("kidding.history.damTtNotBoosted")
+        : null,
+    kidding.coccidiosis_confirmed_on
+      ? t("kidding.history.coccidiosisConfirmed", {
+          date: formatDate(kidding.coccidiosis_confirmed_on),
+        })
+      : null,
   ].filter(Boolean);
   return facts.length > 0 ? facts.join(" · ") : null;
 }
@@ -1246,6 +1276,10 @@ function KiddingPageContent({ perms }: { perms: PermissionsState }) {
   // POST /api/breeding/{id}/abort is guarded by breeding.manage, not a
   // kidding permission: only offer the loss where it can be saved.
   const canRecordLoss = can("breeding.manage");
+  // kidding-litter-and-colostrum: a litter's confirmed coccidiosis is a
+  // clinical fact, POST /api/kidding/{id}/coccidiosis needs health.manage.
+  const canConfirmCoccidiosis = can("health.manage");
+  const [coccidiosisFor, setCoccidiosisFor] = useState<KiddingRecordOut | null>(null);
   const canViewAnimals = can("animals.view");
   const canViewBreeding = can("breeding.view");
   const [recordFor, setRecordFor] = useState<BreedingRecordOut | null>(null);
@@ -1790,6 +1824,17 @@ function KiddingPageContent({ perms }: { perms: PermissionsState }) {
                   <KidsCell kidding={k} canViewAnimals={canViewAnimals} />
                 </p>
                 {k.notes && <p className="text-xs text-muted-foreground">{k.notes}</p>}
+                {canConfirmCoccidiosis && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    data-testid={`kidding-coccidiosis-card-${k.id}`}
+                    onClick={() => setCoccidiosisFor(k)}
+                  >
+                    {t("kidding.coccidiosis.open")}
+                  </Button>
+                )}
               </div>
             ))}
           </div>
@@ -1802,6 +1847,7 @@ function KiddingPageContent({ perms }: { perms: PermissionsState }) {
                 <TableHead>{t("kidding.form.ease")}</TableHead>
                 <TableHead>{t("kidding.noun.youngPluralCap")}</TableHead>
                 <TableHead>{t("kidding.form.notes")}</TableHead>
+                {canConfirmCoccidiosis && <TableHead className="text-right" />}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1832,6 +1878,19 @@ function KiddingPageContent({ perms }: { perms: PermissionsState }) {
                     <KidsCell kidding={k} canViewAnimals={canViewAnimals} />
                   </TableCell>
                   <TableCell>{k.notes ?? ""}</TableCell>
+                  {canConfirmCoccidiosis && (
+                    <TableCell className="text-right">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        data-testid={`kidding-coccidiosis-${k.id}`}
+                        onClick={() => setCoccidiosisFor(k)}
+                      >
+                        {t("kidding.coccidiosis.open")}
+                      </Button>
+                    </TableCell>
+                  )}
                 </TableRow>
               ))}
             </TableBody>
@@ -1896,6 +1955,14 @@ function KiddingPageContent({ perms }: { perms: PermissionsState }) {
               leaveDeepLink(returnsFromRecord);
             }
           }}
+        />
+      )}
+      {coccidiosisFor && (
+        <CoccidiosisConfirmationDialog
+          key={coccidiosisFor.id}
+          kidding={coccidiosisFor}
+          onClose={() => setCoccidiosisFor(null)}
+          onSaved={refresh}
         />
       )}
     </div>

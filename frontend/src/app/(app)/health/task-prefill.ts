@@ -3,10 +3,36 @@ import { WORM_CHECK_ROUND_KEYS } from "@/components/worm-check-guide";
 
 /** Product/disease hints parsed from a linked duty's title, so recorded
  * events match the vaccination templates instead of leaving both blank. */
+/** kidding-litter-and-colostrum: the vaccine duties a kidding puts on the
+ * board (backend services/health.py KID_EARLY_ET_KEY, KID_EARLY_ET_BOOSTER_KEY,
+ * POST_KIDDING_ET_TT_KEY, POST_KIDDING_TT_KEY) and the vaccine each one's
+ * record names. Their titles carry tags after the fixed phrase, so the title
+ * is never scanned for them. A kid's early ET and its booster are ET doses
+ * (an ET-only vial closes them; with the farm's ET + TT vial, write "ET + TT"
+ * so the kid's tetanus row moves too); the dam's ET + TT after kidding is one
+ * combined vial; her tetanus after kidding a tetanus dose. */
+export const KIDDING_VACCINE_DUTY_TARGETS: Readonly<Record<string, string>> = {
+  kid_early_et: "Enterotoxaemia (ET)",
+  kid_early_et_booster: "Enterotoxaemia (ET)",
+  post_kidding_et_tt: "Enterotoxaemia (ET) + Tetanus (TT)",
+  post_kidding_tt: "Tetanus (TT)",
+};
+
+/** The duty a kid's early ET dose is recorded from: its record's next-due
+ * date is the booster's, set by the server when left empty. */
+export const KID_EARLY_ET_KEY = "kid_early_et";
+
 export function taskPrefill(task: TaskOut): {
   product_name?: string;
   disease_target?: string;
 } {
+  if (
+    task.category === "VACCINE" &&
+    task.title_key &&
+    Object.hasOwn(KIDDING_VACCINE_DUTY_TARGETS, task.title_key)
+  ) {
+    return { disease_target: KIDDING_VACCINE_DUTY_TARGETS[task.title_key] };
+  }
   // Strip auto-task scaffolding: "[Supplier #3] Day 4: …" → "…", and a
   // trailing ": <animal tag>" ("Pre-kidding ET+TT vaccine: G-ABC12").
   let title = task.title.replace(/^\[[^\]]*\]\s*/, "");
@@ -88,6 +114,11 @@ export function combinedDutyComponents(task: TaskOut): readonly string[] | null 
 export function isCombinedProductDuty(task: TaskOut): boolean {
   if (task.category !== "VACCINE") return false;
   if (task.animal_id == null && task.purchase_batch_id == null) return false;
+  // kidding-litter-and-colostrum: a kidding's vaccine duty is read by its key
+  // (a tag after its fixed phrase, such as "TT-2", is no vaccine).
+  if (task.title_key && Object.hasOwn(KIDDING_VACCINE_DUTY_TARGETS, task.title_key)) {
+    return task.title_key === "post_kidding_et_tt";
+  }
   const words = protocolPhrase(task.title).toLowerCase().match(/[a-z0-9]+/g) ?? [];
   return words.some((word) => ET_WORDS.has(word)) && words.some((word) => TT_WORDS.has(word));
 }

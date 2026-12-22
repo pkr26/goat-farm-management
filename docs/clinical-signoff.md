@@ -128,6 +128,20 @@ decided values are on the decisions' **Answer** lines and in the register.
 | `YOUNG_STOCK_COURSE_PROGRAMMES` | `FMD, PPR, Goat Pox, Enterotoxaemia (ET)` | `backend/app/services/young_stock.py` | Q5, Q6 |
 | `PREGNANT_OR_LACTATING_DOE_BUCKETS` | `QUARANTINE, FOUNDATION, BREEDING, PREGNANCY_EARLY, PREGNANCY_LATE, DELIVERY, RECOVERY, RESTING` | `backend/app/models/feed_rules.py` | Q9 |
 | `KID_COCCIDIOSIS_CHECK_DAY` | `28` | `backend/app/services/kidding.py` | Carried over |
+| `KID_SCOURS_COCCIDIOSTAT_MIN_AGE_DAYS` | `21` | `backend/app/services/kidding.py` | LITTER-CHECKS |
+| `KID_SCOURS_COCCIDIOSTAT_MAX_AGE_MONTHS` | `6` | `backend/app/services/kidding.py` | LITTER-CHECKS |
+| `KID_OPG_RECHECK` | `5000` | `backend/app/services/kidding.py` | LITTER-CHECKS |
+| `KID_OPG_RECOUNT_DAYS` | `7` | `backend/app/services/kidding.py` | LITTER-CHECKS |
+| `KID_WEANING_EPG_TREAT_ALL` | `400` | `backend/app/services/kidding.py` | LITTER-CHECKS |
+| `COCCIDIOSIS_PROBLEM_WINDOW_DAYS` | `46` | `backend/app/services/kidding.py` | LITTER-CHECKS |
+| `TOLTRAZURIL_MAX_AGE_DAYS` | `42` | `backend/app/services/kidding.py` | LITTER-CHECKS |
+| `TOLTRAZURIL_MAX_WEIGHT_KG` | `20` | `backend/app/services/kidding.py` | LITTER-CHECKS |
+| `KID_ET_UNPROTECTED_DAM_DAY` | `7` | `backend/app/services/kidding.py` | Q6 |
+| `KID_EARLY_ET_BOOSTER_DAYS` | `28` | `backend/app/services/kidding.py` | Q6 |
+| `DRY_OFF_UDDER_CHECK_DAYS` | `14` | `backend/app/services/kidding.py` | Q14 |
+| `PRE_KIDDING_WINDOW_START_LEAD_DAYS` | `44` | `backend/app/services/vaccine_course.py` | Q4 |
+| `PRE_KIDDING_WINDOW_END_LEAD_DAYS` | `14` | `backend/app/services/vaccine_course.py` | Q4, H06-PARTIAL |
+| `PRIMED_LAST_DOSE_MAX_AGE_DAYS` | `365` | `backend/app/services/vaccine_course.py` | Q4 |
 | `MIN_CA_P_MALE_RATION` | `2.0` | `backend/app/models/feed_rules.py` | Q11, Q12 |
 | `MIN_CA_P_RATION` | `1.5` | `backend/app/models/feed_rules.py` | Q11, Q12 |
 | `RECHECK_DEFAULT_DAYS` | `14` | `backend/app/services/breeding.py` | Q15 |
@@ -606,6 +620,21 @@ booster 28 days later, close to kidding, and the monthly ET booster round lists 
 once her quiet period has passed (14 days after kidding), while her pre-kidding duty stays
 on the board.
 
+Since kidding-litter-and-colostrum a kidding stores the dam's ET status, BOOSTED or
+NOT_BOOSTED (`dam_boosted` in `backend/app/services/vaccine_course.py`): BOOSTED when a dose
+in her pre-kidding window, from 44 to 14 days before her expected kidding date
+(`PRE_KIDDING_WINDOW_START_LEAD_DAYS`, `PRE_KIDDING_WINDOW_END_LEAD_DAYS`) or 14 to 56 days
+before the actual kidding, came at least 14 days after an earlier ET dose given no more than
+365 days before EKD-44 (`PRIMED_LAST_DOSE_MAX_AGE_DAYS`): a primed doe's booster or the dose
+that completed her course. A lone dose, or one after a lapsed record, primes her again and
+leaves her NOT_BOOSTED. Her tetanus status follows the same rule over her tetanus doses. A
+dam whose ET course is not complete at kidding (`course_complete_at_kidding`: not primed on
+EKD-44 and no course of two doses 14 days apart completed since) owes one ET + TT dose ("ET
++ TT after kidding") at the first 1st or 15th of a month on or after kidding + 14
+(`next_vaccination_session`); a dam still in her purchase quarantine whose batch's day-20
+ET + Tetanus is still to come gets it from that duty instead. A primed doe that missed her
+window dose owes nothing: her next ET + TT comes with the herd's rounds.
+
 **Options.**
 
 - Count pre-kidding ET + TT as an ET dose in both rules (hfu-08). The research reviewed
@@ -639,7 +668,9 @@ days before kidding. Sources: Zoetis Glanvac 6 for Goats
 Building clusters: hfu-08, pregnancy-et-planner, ration-steps-and-et-gates,
 kidding-litter-and-colostrum; recorded here by signoff-answers; built by hfu-08 (the
 dose before kidding counted as ET and TT everywhere, and the booster rounds leaving out a
-doe from EKD-14 to kidding + 14; the planner and the rest come with the other clusters).
+doe from EKD-14 to kidding + 14; the planner and the rest come with the other clusters);
+the dam's BOOSTED status stored at kidding, and an unprimed doe's dose owed at the first
+1st/15th session from kidding + 14, built by kidding-litter-and-colostrum.
 Confidence: medium. Full record: [Clinical decisions, Q4](clinical-decisions-2026-12.md#q4).
 
 ### Q5. HS and CCPP for kids
@@ -767,6 +798,26 @@ decisions, Q5](clinical-decisions-2026-12.md#q5).
   `frontend/src/app/(app)/health/page.tsx` is its twin, which the health form uses when
   the programme list carries no threshold. The threshold is the earliest a booster round
   asks for a computed booster, so it follows the booster lead the vet chooses below.
+- Since kidding-litter-and-colostrum each live-born kid's colostral ET protection is stored
+  at kidding (`colostral_et_protected` on its kid entry): protected when its dam was
+  BOOSTED (Q4), it had colostrum within 2 hours (recorded yes, never "not recorded") and she
+  did not reject it. A kid without it gets ET at 7 days old from a duty of its own
+  (`KID_ET_UNPROTECTED_DAM_DAY` in `backend/app/services/kidding.py`), and its first ET
+  dose below ET's valid window, or a copy of it less than 14 days later, is dated a booster
+  28 days later (`KID_EARLY_ET_BOOSTER_DAYS`, with the authority "Farm protocol: dam not
+  protected") on any path: through its duty, from its own page, in a pen record, after a
+  skip or a void, or as an "ET + TT" vial filed under Tetanus (`kid_early_et_first_doses`
+  in `backend/app/services/kidding.py`; `starts_early_course` in
+  `backend/app/services/vaccine_course.py`). Only a single-animal record's own next-due
+  date, or a record's next-due date 14 to 42 days after the dose, is kept instead; the
+  same first dose entered twice or re-entered with a corrected date is dated like the
+  first, so a void of either copy keeps the course. The two doses are its early course:
+  the kid's schedule page and the kids' rounds read its stored flag (`et_dam_protection`
+  in `backend/app/services/health.py`), so the 2-month ET round leaves it out and the
+  monthly booster round asks for the booster on its date, or, while the kid is still in
+  its dam's purchase quarantine on that date, a second duty of its own does (never once
+  its booster is on record). A dose of ET recorded any other way closes the kid's duty.
+  Built by kidding-litter-and-colostrum (verification round 1 repair: every path).
 
 **Options.**
 
@@ -817,7 +868,10 @@ health-08-worm-checks, kidding-litter-and-colostrum; the template ages and boost
 months, FMD, PPR and Goat Pox 4 months, FMD and ET boosters 28 days, none for PPR and Goat
 Pox) and the tolerance (14 days, 7 for a live vaccine) built by health-07; course rounds
 that look back 240 days, a computed booster from day 21 and a dated one from day 14, and
-the early ET course of a kid of an unprotected dam in the kids' rounds built by hfu-08.
+the early ET course of a kid of an unprotected dam in the kids' rounds built by hfu-08; the
+ET at 7 days old of a kid without colostral protection, from a duty of its own with its
+booster dated 28 days later (a second duty while the kid is still in quarantine on that
+date), built by kidding-litter-and-colostrum.
 Confidence: medium. Full record:
 [Clinical decisions, Q6](clinical-decisions-2026-12.md#q6).
 
@@ -1209,6 +1263,12 @@ stover line counts her, and her batch's arrival-rest duty names her when she is 
 pregnant while it is still open (`note_late_pregnant_arrival` in
 `backend/app/services/breeding.py`).
 
+Since kidding-litter-and-colostrum a dam left with no live kid, at her kidding or when her
+last kid dies, gets one udder check a day for 14 days (`DRY_OFF_UDDER_CHECK_DAYS` in
+`backend/app/services/kidding.py`), from the day after her recovery starts: warmth,
+hardness or swelling of either half, or clots, are told to the vet that day. Her ration is
+unchanged: in RECOVERY she stays on LACTATING_60_40 until her move to RESTING.
+
 **Options.**
 
 - Confirm these dates, doses and amounts.
@@ -1244,7 +1304,9 @@ an open day-30 scan with male separation; day-30 scan + RBPT; late-pregnant 75:2
 day 120; post-partum RBPT before release; dry-off udder check. Sources: ICAR-CIRG Tips
 <https://www.cirg.res.in/assets/downloads/training/Tips%20for%20goat%20farming.pdf>.
 Building clusters: quarantine-v2, pregnancy-et-planner, ration-steps-and-et-gates,
-herd-round-deferrals-and-spacing, kidding-litter-and-colostrum, medicine-register.
+herd-round-deferrals-and-spacing, kidding-litter-and-colostrum, medicine-register; the
+daily udder checks for 14 days of a dam left with no live kid built by
+kidding-litter-and-colostrum.
 Confidence: medium. Full record: [Clinical decisions,
 Q14](clinical-decisions-2026-12.md#q14).
 
@@ -1541,11 +1603,29 @@ programme and the pregnancy programme are in the register.
 
 **Current behaviour.** Each kidding puts two litter checks on the board: at 4 weeks a
 coccidiosis check (`KID_COCCIDIOSIS_CHECK_DAY` in `backend/app/services/kidding.py`, 28
-days: scours, a pen dung sample for oocysts, a coccidiostat only as the vet plan says) and
-on weaning day a parasite check (FAMACHA and a pooled egg count, deworming only by the
-result). No rule says at what age scours call for a coccidiostat, what oocyst count calls
-for a recount or what weaning egg count calls for a drench, and nothing sets a
-coccidiostat's withdrawal or keeps its manure apart. Since health-08-worm-checks the kid
+days) and on weaning day a parasite check. Since kidding-litter-and-colostrum their titles
+state the decided rules: at 4 weeks, one pooled sample of the kids' droppings for oocysts, a
+kid with watery or bloody scours gets the coccidiosis drug and fluids the same day, and
+5,000 or more oocysts per gram without scours (`KID_OPG_RECHECK`) means new bedding and a
+recount in 7 days (`KID_OPG_RECOUNT_DAYS`), no drug; at weaning, FAMACHA for every kid and a
+pooled sample for worm eggs and coccidia, every kid dewormed at 400 eggs per gram or more
+(`KID_WEANING_EPG_TREAT_ALL`), otherwise only the kids at FAMACHA 3 or more. A litter's
+confirmed coccidiosis (scours with oocysts in a lab sample, or a post-mortem) is recorded on
+its kidding record by a health.manage user (`POST /api/kidding/{id}/coccidiosis`, the
+Kidding page's "Coccidiosis confirmed…"), and every kid of 3 weeks to 6 months in its pen
+is treated then by the scours rule. Every 4-week check still to come of another litter
+kidded within 46 days of it (`COCCIDIOSIS_PROBLEM_WINDOW_DAYS`, the farm's longest kidding
+window; the app keeps no window calendar), or within 46 days of the same day a year later,
+then gives toltrazuril 20 mg/kg once, without waiting for the sample, to each kid up to 6
+weeks and 20 kg not yet given a coccidiosis drug, and names amprolium for a scouring kid
+given no toltrazuril (`coccidiosis_check_title`). A litter more than 42 days old on the day
+its check is judged (`TOLTRAZURIL_MAX_AGE_DAYS`; `TOLTRAZURIL_MAX_WEIGHT_KG` is the title's
+weight limit) keeps the sample rule. The confirmed litter's own check keeps the sample rule
+too, unless its kids were under 3 weeks old on the date of the finding
+(`KID_SCOURS_COCCIDIOSTAT_MIN_AGE_DAYS`, the pen treatment's floor): then it gives the
+toltrazuril as well (`in_coccidiosis_problem_window`, `refresh_coccidiosis_problem_window`).
+Nothing yet sets a coccidiostat's withdrawal or keeps
+its manure apart (medicine-register). Since health-08-worm-checks the kid
 pens get a kid-pen count (`kid_pen_worm_count`): from the 15th (`KID_PEN_COUNT_DAY` in
 `backend/app/services/cadence.py`) of a month whose next month's kids' round gives a goat
 in a kid pen its 4-month vaccines, when the kid pens were last counted more than 75 days
@@ -1560,8 +1640,12 @@ its manure kept apart 42 days and spread on a plot at most every 3 years. Kid-pe
 replace the day-100 litter check. Sources: Toltranil label
 <https://www.vmd.defra.gov.uk/productinformationDatabase/files/QRD_Documents/QRD-Auth_837433.PDF>.
 Building clusters: kidding-litter-and-colostrum, medicine-register, health-08-worm-checks;
-the counts of the kid pens built by health-08-worm-checks. Confidence: medium (low for the 42-day
-manure horizon). Full record: [Clinical decisions,
+the counts of the kid pens built by health-08-worm-checks; the rules of the checks at 4
+weeks and at weaning and the problem window's toltrazuril at 4 weeks for each kid of the
+window's other litters (the case litter's own check only when its kids were under 3 weeks
+old on the finding; none past 6 weeks old) built by kidding-litter-and-colostrum (the
+withdrawals and the manure note come with medicine-register). Confidence: medium (low
+for the 42-day manure horizon). Full record: [Clinical decisions,
 LITTER-CHECKS](clinical-decisions-2026-12.md#litter-checks).
 
 ### H06-PARTIAL. One vaccine of a combined ET and TT dose
@@ -1571,6 +1655,17 @@ close only with a dose of both vaccines: a record linked to one of them with onl
 vaccine ticked is refused (`confirmed_schedule_components` in
 `backend/app/services/health.py`). A dose of one vaccine is recorded on its own, unlinked,
 and the duty stays open (the field guide's "Only one of the two vaccines was given").
+Since kidding-litter-and-colostrum a kidding stores the dam's ET and tetanus status
+(`dam_vaccine_facts` in `backend/app/services/kidding.py`), and when a pre-kidding ET + TT
+duty was still open at kidding while an ET-only dose boosted her ET in her window but no
+tetanus was given there, she owes a tetanus dose ("Tetanus (TT) after kidding") at the first
+1st/15th session from kidding + 14; a dose of the vaccine recorded any other way closes it.
+An ET dose without tetanus recorded for her any other way (unlinked: the duty's own form
+refuses a dose of one vaccine) that answers her "ET + TT after kidding" closes it and
+leaves her the same tetanus duty at the session on or after the later of the duty's date
+and the dose's (`close_answered_kidding_doses`), unless her tetanus was BOOSTED at the
+kidding (`dam_tt_status`; a lone in-window tetanus dose is a course still owing its second
+dose) or she has had a tetanus-containing dose since the kidding.
 
 **Answer.** Decided 2026-12-18: With one vaccine of ET+TT in stock, give and record that
 one; the missing one becomes a follow-up (TT open to EKD-14, then kidding + 14). No
@@ -1578,7 +1673,11 @@ generic ET booster; no vaccine EKD-14 to kidding + 14; quarantine release needs 
 Farm policy: ET+TT vial for every ET dose. Sources: NSA/MSD Heptavac guide
 <https://nationalsheep.org.uk/assets/documents/heptavac-p-out-of-stock-guide.pdf>.
 Building clusters: pregnancy-et-planner, quarantine-v2, herd-round-deferrals-and-spacing,
-kidding-litter-and-colostrum. Confidence: medium. Full record: [Clinical decisions,
+kidding-litter-and-colostrum; at kidding, the dam's ET and tetanus status and the tetanus
+owed after kidding when her dose before kidding gave ET only built by
+kidding-litter-and-colostrum, and the tetanus she owes after an ET-only answer to her
+"ET + TT after kidding", with its BOOSTED exemption, built by kidding-litter-and-colostrum.
+Confidence: medium. Full record: [Clinical decisions,
 H06-PARTIAL](clinical-decisions-2026-12.md#h06-partial).
 
 ### H07-TIERS. Programme tiers
@@ -1893,12 +1992,18 @@ The clinical and owner items of the health-02 and health-03 hand-off lists now l
 - The herd-round age gates (old items 5 and 6) are replaced as stated above, and the
   decision is Q5.
 - The litter checks: a coccidiosis check at kidding plus
-  `KID_COCCIDIOSIS_CHECK_DAY` in `backend/app/services/kidding.py` (28 days: scours, a
-  pen dung sample, a coccidiostat only as the vet plan says) and a parasite check on the
-  weaning date (FAMACHA and a pooled egg count, deworming only by the result). There is no
-  kid-specific calendar coccidiostat or deworming dose; the worm checks list kids from 2
-  months (Q8), and the kid pens get a kid-pen count before the 4-month vaccines. They were decided on 18 December 2026, with fixed rules for both checks:
-  see [LITTER-CHECKS](#litter-checks-kids-litter-checks).
+  `KID_COCCIDIOSIS_CHECK_DAY` in `backend/app/services/kidding.py` (28 days) and a
+  parasite check on the weaning date. They were decided on 18 December 2026, with fixed
+  rules for both checks, and since kidding-litter-and-colostrum their titles state them
+  (a coccidiosis drug the same day only for a scouring kid, a recount at 5,000 oocysts per
+  gram without scours, every kid dewormed at 400 eggs per gram at weaning, and at 4 weeks
+  in a problem window toltrazuril once for each kid of the window's other litters up to 6
+  weeks and 20 kg not yet treated, amprolium for a scouring kid given none; the case
+  litter's own check only when its kids were under 3 weeks old on the finding; no litter
+  past 6 weeks old): see
+  [LITTER-CHECKS](#litter-checks-kids-litter-checks). There is no kid-specific calendar
+  coccidiostat or deworming dose; the worm checks list kids from 2 months (Q8), and the kid
+  pens get a kid-pen count before the 4-month vaccines.
 - Owner, not clinical: a round whose every target is already covered closes as done with
   no one's name on it; and `backend/scripts/repair_round_quarantine_targets.py --apply`
   needs the owner's consent before it runs on the farm's data, because every exclusion,

@@ -552,16 +552,23 @@ async def test_kidding_schedules_litter_coccidiosis_and_weaning_parasite_checks(
     checks = litter_checks(await breeding_tasks(int(headers["X-Farm-Id"]), br["id"]))
     assert set(checks) == {"kid_coccidiosis_check", "kid_weaning_parasite_check"}
     tag = doe["tag_number"]
+    # kidding-litter-and-colostrum re-baseline (register LITTER-CHECKS): the
+    # checks state the decided rules (scours from 3 weeks: the coccidiosis
+    # drug and fluids the same day; 5,000 oocysts/g without scours: new
+    # bedding and a recount in 7 days; 400 eggs/g at weaning: drench every
+    # kid, else only FAMACHA 3 or more).
     expected = {
         "kid_coccidiosis_check": (
             kidding_date + timedelta(days=28),
-            f"Kid coccidiosis check: {tag}'s litter at 4 weeks — look for scours, "
-            "take a pen dung sample for oocysts; coccidiostat only as the vet plan says",
+            f"Kid coccidiosis check: {tag}'s litter at 4 weeks — pooled kid dung for "
+            "oocysts; watery/bloody scours: coccidiosis drug + fluids today; "
+            "5,000+/g, no scours: new bedding, recount in 7 days",
         ),
         "kid_weaning_parasite_check": (
             kidding_date + timedelta(days=GOAT_PROFILE.weaning_days),
-            f"Weaning parasite check: {tag}'s kids — FAMACHA eyelid score and a pooled "
-            "dung egg count; deworm only the kids the results or the vet call for",
+            f"Weaning parasite check: {tag}'s kids — FAMACHA every kid, pooled dung sample "
+            "for worm eggs and coccidia; 400+ eggs/g: deworm every kid, else only "
+            "FAMACHA 3+; coccidia as at 4 weeks",
         ),
     }
     for key, (due, title) in expected.items():

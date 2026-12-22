@@ -23,6 +23,9 @@ so the schedule page (services/health.schedule_standing) and the kids' course
   (``dam_et_protected``). The later doses of a course so begun count too:
   its dated booster (the kid's day-35 ET) also falls below the window
   (``counted_course_doses``). A live vaccine never counts below its window.
+  The record route stores that dated booster on a colostrally unprotected
+  kid's first ET dose below the window, or a copy of it, on every path
+  (``starts_early_course``; services/kidding.kid_early_et_first_doses).
 * **Near-duplicates.** Doses of one programme less than
   ``BOOSTER_COUNT_MIN_DAYS`` apart are one dose: the earliest
   (``merge_near_duplicates``). A dose entered twice, or a second dose days
@@ -30,11 +33,19 @@ so the schedule page (services/health.schedule_standing) and the kids' course
 * **Boosted.** A later valid dose at least ``BOOSTER_COUNT_MIN_DAYS`` after
   the earliest valid dose completes the primary course (``course_boosted``).
   Rounds still aim at 28 days; 14 is only the least gap that counts.
+
+kidding-litter-and-colostrum (register Q4 and the pregnancy programme) adds
+the kidding's rules: a dam is BOOSTED when a dose in her pre-kidding window
+(``in_pre_kidding_window``: EKD-44 to EKD-14, or 14 to 56 days before the
+actual kidding) boosted or completed her course (``dam_boosted``); her course
+is complete at kidding when she was primed on EKD-44 or completed a course
+since (``course_complete_at_kidding``); and a dose she owes after kidding comes
+at the first 1st/15th vaccination session (``next_vaccination_session``).
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from datetime import date, timedelta
 
 from ..utils import add_months
@@ -61,6 +72,25 @@ LIVE_VACCINE_PROGRAMMES: frozenset[str] = frozenset({"PPR", "Goat Pox"})
 # least BOOSTER_COUNT_MIN_DAYS after an earlier ET-containing dose (register
 # Q6, the kidding test).
 DAM_ET_COLOSTRUM_WINDOW_DAYS: tuple[int, int] = (14, 56)
+# kidding-litter-and-colostrum (register Q4): a pregnancy's pre-kidding window
+# runs from this many days before her expected kidding date (EKD-44, gestation
+# day 106) to PRE_KIDDING_WINDOW_END_LEAD_DAYS before it (EKD-14). A dose in it
+# that boosts or completes her course makes the dam BOOSTED at kidding
+# (dam_boosted), as does one 14 to 56 days before the actual kidding
+# (DAM_ET_COLOSTRUM_WINDOW_DAYS: late kidders). The pregnancy ET planner
+# (pregnancy-et-planner) reads the same window.
+PRE_KIDDING_WINDOW_START_LEAD_DAYS = 44
+PRE_KIDDING_WINDOW_END_LEAD_DAYS = 14
+# Register Q4: a doe is primed (her course is complete and current) with two
+# doses at least BOOSTER_COUNT_MIN_DAYS apart, the latest no more than this many
+# days old. A dose counts as a boosting one only after an earlier dose this
+# recent (measured on EKD-44): more than 12 months between boosters restarts
+# the course (NSA/MSD).
+PRIMED_LAST_DOSE_MAX_AGE_DAYS = 365
+# Register Q4 and the pregnancy programme: the farm's vaccination sessions are
+# on these days of every month. A dose owed after kidding is given at the
+# first session on or after kidding + 14 (next_vaccination_session).
+VACCINATION_SESSION_DAYS: tuple[int, ...] = (1, 15)
 
 
 def valid_dose_tolerance_days(programme: str) -> int:
@@ -116,6 +146,29 @@ def early_course_dose_counts(
     if not dated_booster_in_course_range(dose_date, next_due_date, next_due_authority):
         return False
     return not (et_programme and dam_et_protected is True)
+
+
+def starts_early_course(
+    dose_date: date, *, valid_from: date | None, earlier_dose_dates: Collection[date]
+) -> bool:
+    """A dose on ``dose_date`` is a kid's early-course first dose, or a copy
+    of it (register Q6: a kid without colostral ET protection has ET at 7
+    days, with its booster dated 28 days later).
+
+    It falls below the programme's valid window (``valid_from``; None, an
+    animal with no birth date, never) and no earlier dose of the programme
+    (``earlier_dose_dates``) came ``BOOSTER_COUNT_MIN_DAYS`` or more before
+    it: it is in merge_near_duplicates' first group. So the same first dose
+    entered twice, or re-entered with a corrected date, is a first dose like
+    the first, and the booster or any later dose never is. A dose dated after
+    this one never blocks it: the rule reads dates only, never the order the
+    records were entered in.
+    """
+    if valid_from is None or dose_date >= valid_from:
+        return False
+    return not any(
+        (dose_date - earlier).days >= BOOSTER_COUNT_MIN_DAYS for earlier in earlier_dose_dates
+    )
 
 
 def counted_course_doses[T](
@@ -183,3 +236,89 @@ def dam_et_protected(dose_dates: Sequence[date], kidding_date: date) -> bool:
         if any((dose - earlier).days >= BOOSTER_COUNT_MIN_DAYS for earlier in dose_dates):
             return True
     return False
+
+
+def in_pre_kidding_window(
+    dose: date, *, kidding_date: date, expected_kidding_date: date | None
+) -> bool:
+    """``dose`` falls in the dam's pre-kidding window (register Q4): from
+    ``PRE_KIDDING_WINDOW_START_LEAD_DAYS`` (44) to
+    ``PRE_KIDDING_WINDOW_END_LEAD_DAYS`` (14) days before her expected kidding
+    date, or ``DAM_ET_COLOSTRUM_WINDOW_DAYS`` (14 to 56) days before the
+    actual kidding, both inclusive."""
+    nearest, farthest = DAM_ET_COLOSTRUM_WINDOW_DAYS
+    if nearest <= (kidding_date - dose).days <= farthest:
+        return True
+    if expected_kidding_date is None:
+        return False
+    lead = (expected_kidding_date - dose).days
+    return PRE_KIDDING_WINDOW_END_LEAD_DAYS <= lead <= PRE_KIDDING_WINDOW_START_LEAD_DAYS
+
+
+def dam_boosted(
+    dose_dates: Sequence[date], *, kidding_date: date, expected_kidding_date: date | None
+) -> bool:
+    """The dam is BOOSTED at kidding (register Q4): a dose in her pre-kidding
+    window (in_pre_kidding_window) boosted or completed her course.
+
+    A dose does so when it came at least ``BOOSTER_COUNT_MIN_DAYS`` (14) after
+    an earlier dose given no more than ``PRIMED_LAST_DOSE_MAX_AGE_DAYS`` (365)
+    before EKD-44 (her expected kidding date less
+    ``PRE_KIDDING_WINDOW_START_LEAD_DAYS``; the kidding date when none is
+    recorded): the latest dose of a primed doe's course, or the first dose of
+    a course this dose completes. A lone dose, or one after a history more
+    than 12 months old, primes her again and protects no kid. ``dose_dates``
+    are the dam's ET-containing doses (or, for her tetanus status, her
+    tetanus-containing doses) up to the kidding.
+    """
+    anchor = expected_kidding_date or kidding_date
+    oldest_earlier = anchor - timedelta(
+        days=PRE_KIDDING_WINDOW_START_LEAD_DAYS + PRIMED_LAST_DOSE_MAX_AGE_DAYS
+    )
+    for dose in dose_dates:
+        if dose > kidding_date or not in_pre_kidding_window(
+            dose, kidding_date=kidding_date, expected_kidding_date=expected_kidding_date
+        ):
+            continue
+        if any(
+            oldest_earlier <= earlier and (dose - earlier).days >= BOOSTER_COUNT_MIN_DAYS
+            for earlier in dose_dates
+        ):
+            return True
+    return False
+
+
+def course_complete_at_kidding(
+    dose_dates: Sequence[date], *, kidding_date: date, expected_kidding_date: date | None
+) -> bool:
+    """The dam's course of these doses is complete at her kidding (register
+    Q4), so she owes no dose after it: she was primed on EKD-44 (two doses at
+    least ``BOOSTER_COUNT_MIN_DAYS`` apart, the latest no more than
+    ``PRIMED_LAST_DOSE_MAX_AGE_DAYS`` before EKD-44), or two doses at least
+    14 days apart completed a course since, the first of them no more than
+    365 days before EKD-44 (an unprimed doe's dose 1 and her in-window dose).
+    A lone dose, or one dose after a history older than that (a lapsed
+    record), is a course still owing its second dose. EKD-44 is her expected
+    kidding date less ``PRE_KIDDING_WINDOW_START_LEAD_DAYS`` (the kidding
+    date's when none is recorded); only doses up to the kidding count."""
+    anchor = (expected_kidding_date or kidding_date) - timedelta(
+        days=PRE_KIDDING_WINDOW_START_LEAD_DAYS
+    )
+    horizon = anchor - timedelta(days=PRIMED_LAST_DOSE_MAX_AGE_DAYS)
+    given = sorted({dose for dose in dose_dates if dose <= kidding_date})
+    for index, later in enumerate(given):
+        for earlier in given[:index]:
+            if (later - earlier).days < BOOSTER_COUNT_MIN_DAYS:
+                continue
+            if earlier >= horizon or horizon <= later <= anchor:
+                return True
+    return False
+
+
+def next_vaccination_session(day: date) -> date:
+    """The first vaccination session (a ``VACCINATION_SESSION_DAYS`` day of
+    the month) on or after ``day``."""
+    for session in VACCINATION_SESSION_DAYS:
+        if day.day <= session:
+            return day.replace(day=session)
+    return add_months(day.replace(day=1), 1).replace(day=VACCINATION_SESSION_DAYS[0])

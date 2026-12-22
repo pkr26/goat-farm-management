@@ -167,6 +167,7 @@ from .kidding import (
     LitterSizeError,
     record_kidding,
     replan_dam_after_last_kid_death,
+    set_litter_coccidiosis,
     skip_litter_checks_without_survivors,
 )
 from .purchases import EarTagError, create_purchase_batch, schedule_quarantine_tasks
@@ -318,6 +319,7 @@ __all__ = [
     "schedule_recheck",
     "schedule_remaining_pregnancy_moves",
     "set_daily_kg_per_head",
+    "set_litter_coccidiosis",
     "sire_in_herd_on",
     "skip_inactive_animal_tasks_batch",
     "skip_litter_checks_without_survivors",

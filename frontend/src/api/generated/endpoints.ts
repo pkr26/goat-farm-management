@@ -45,6 +45,7 @@ import type {
   BreedsOut,
   BucketBoardRow,
   ChangePasswordIn,
+  CoccidiosisConfirmationIn,
   CompareScenariosApiSimulationScenariosCompareGetParams,
   DailyOpsRunIn,
   DailyOpsRunOut,
@@ -6731,6 +6732,159 @@ export function useKiddingPregnancyApiKiddingPregnanciesBreedingRecordIdGet<TDat
 
 
 
+export type confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse200 = {
+  data: KiddingRecordOut
+  status: 200
+}
+
+export type confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponseSuccess = (confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse200) & {
+  headers: Headers;
+};
+export type confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponseError = (confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse400 | confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse401 | confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse403 | confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse404 | confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse409 | confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse413 | confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse414 | confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse422 | confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse429 | confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse500 | confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse503) & {
+  headers: Headers;
+};
+
+export type confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse = (confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponseSuccess | confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponseError)
+
+export const getConfirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostUrl = (kiddingId: number,) => {
+
+
+
+
+  return `/api/kidding/${kiddingId}/coccidiosis`
+}
+
+/**
+ * Record that coccidiosis was confirmed in this litter (LITTER-CHECKS:
+ * scours with oocysts in a lab sample, or a post-mortem), or withdraw it
+ * with ``confirmed_on`` null. Every kid of 3 weeks to 6 months in the
+ * litter's pen is treated now by the scours rule. The window's other
+ * litters still to have their day-28 check, this year and the same window
+ * next year, then get toltrazuril 20 mg/kg once at that check for each kid
+ * up to 6 weeks and 20 kg not yet given a coccidiosis drug; a litter past 6
+ * weeks old keeps the sample rule. The litter's own check keeps the sample
+ * rule, unless its kids were under 3 weeks old on ``confirmed_on``: then it
+ * gets the toltrazuril too
+ * (services.kidding.refresh_coccidiosis_problem_window). A clinical fact:
+ * health.manage (the vet and the owner).
+ * @summary Confirm Litter Coccidiosis
+ */
+export const confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPost = async (kiddingId: number,
+    coccidiosisConfirmationIn: CoccidiosisConfirmationIn, options?: Parameters<typeof customInstance>[1]): Promise<confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse> => {
+
+  return customInstance<confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse>(getConfirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostUrl(kiddingId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(coccidiosisConfirmationIn)
+  }
+);}
+
+
+
+
+
+export const getConfirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostMutationOptions = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPost>>, TError,{kiddingId: number;data: CoccidiosisConfirmationIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPost>>, TError,{kiddingId: number;data: CoccidiosisConfirmationIn}, TContext> => {
+
+const mutationKey = ['confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPost'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPost>>, {kiddingId: number;data: CoccidiosisConfirmationIn}> = (props) => {
+          const {kiddingId,data} = props ?? {};
+
+          return  confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPost(kiddingId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ConfirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostMutationResult = NonNullable<Awaited<ReturnType<typeof confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPost>>>
+    export type ConfirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostMutationBody = CoccidiosisConfirmationIn
+    export type ConfirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostMutationError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+    /**
+ * @summary Confirm Litter Coccidiosis
+ */
+export const useConfirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPost = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPost>>, TError,{kiddingId: number;data: CoccidiosisConfirmationIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPost>>,
+        TError,
+        {kiddingId: number;data: CoccidiosisConfirmationIn},
+        TContext
+      > => {
+      return useMutation(getConfirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostMutationOptions(options), queryClient);
+    }
+
 export type healthRoundProgressApiHealthRoundsTaskIdGetResponse200 = {
   data: HealthRoundOut
   status: 200
@@ -8477,6 +8631,18 @@ export const getRecordEventApiHealthEventsPostUrl = () => {
  *
  * A durable idempotency key makes retries return the first committed event
  * set without re-evaluating mutable bucket/batch membership.
+ *
+ * A kid whose kidding found no colostral ET protection has its first ET
+ * dose below ET's valid window, or a copy of it less than 14 days later,
+ * stored with its booster dated 28 days later ("Farm protocol: dam not
+ * protected"), on any scope and whatever duty the record is linked to,
+ * unless a single-animal record gives its own next-due date or the
+ * record's next-due date is 14 to 42 days after the dose. That is the
+ * kid's early ET course (register Q6): it skips the 2-month ET round, and
+ * a kid still in its dam's purchase quarantine on the booster date gets a
+ * booster duty of its own. An ET dose without tetanus that answers a dam's
+ * "ET + TT after kidding" leaves her a "Tetanus (TT) after kidding"
+ * (register H06-PARTIAL) unless her tetanus was boosted at kidding.
  * @summary Record Event
  */
 export const recordEventApiHealthEventsPost = async (healthEventIn: HealthEventIn, options?: Parameters<typeof customInstance>[1]): Promise<recordEventApiHealthEventsPostResponse> => {
@@ -9200,6 +9366,13 @@ export const getVoidEventApiHealthEventsEventIdVoidPostUrl = (eventId: number,) 
  * stays (``restriction_kept_animal_ids``). The entry's expense is voided
  * and re-booked for its live records (``ledger_adjusted``) when they still
  * add up to it. POST /void-preview shows all of this first.
+ *
+ * A kid's early-ET booster duty whose first dose was voided is skipped and
+ * follows a surviving copy of that dose (one under 14 days from it, with
+ * its dated booster). With ``ask_again``, an unprotected kid below ET's
+ * valid window left with no ET dose gets its early-ET duty again; unticked,
+ * its ET is listed in ``unasked`` as ASK_AGAIN_OFF. Neither duty is listed
+ * in the response.
  * @summary Void Event
  */
 export const voidEventApiHealthEventsEventIdVoidPost = async (eventId: number,

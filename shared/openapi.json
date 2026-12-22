@@ -7196,6 +7196,208 @@
         }
       }
     },
+    "/api/kidding/{kidding_id}/coccidiosis": {
+      "post": {
+        "tags": [
+          "kidding"
+        ],
+        "summary": "Confirm Litter Coccidiosis",
+        "description": "Record that coccidiosis was confirmed in this litter (LITTER-CHECKS:\nscours with oocysts in a lab sample, or a post-mortem), or withdraw it\nwith ``confirmed_on`` null. Every kid of 3 weeks to 6 months in the\nlitter's pen is treated now by the scours rule. The window's other\nlitters still to have their day-28 check, this year and the same window\nnext year, then get toltrazuril 20 mg/kg once at that check for each kid\nup to 6 weeks and 20 kg not yet given a coccidiosis drug; a litter past 6\nweeks old keeps the sample rule. The litter's own check keeps the sample\nrule, unless its kids were under 3 weeks old on ``confirmed_on``: then it\ngets the toltrazuril too\n(services.kidding.refresh_coccidiosis_problem_window). A clinical fact:\nhealth.manage (the vet and the owner).",
+        "operationId": "confirm_litter_coccidiosis_api_kidding__kidding_id__coccidiosis_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "kidding_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Kidding Id"
+            }
+          },
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[\\x21-\\x7e]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CoccidiosisConfirmationIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KiddingRecordOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/health/rounds/{task_id}": {
       "get": {
         "tags": [
@@ -9067,7 +9269,7 @@
           "health"
         ],
         "summary": "Record Event",
-        "description": "Record an individual event or an exact reviewed bulk target snapshot.\n\nA durable idempotency key makes retries return the first committed event\nset without re-evaluating mutable bucket/batch membership.",
+        "description": "Record an individual event or an exact reviewed bulk target snapshot.\n\nA durable idempotency key makes retries return the first committed event\nset without re-evaluating mutable bucket/batch membership.\n\nA kid whose kidding found no colostral ET protection has its first ET\ndose below ET's valid window, or a copy of it less than 14 days later,\nstored with its booster dated 28 days later (\"Farm protocol: dam not\nprotected\"), on any scope and whatever duty the record is linked to,\nunless a single-animal record gives its own next-due date or the\nrecord's next-due date is 14 to 42 days after the dose. That is the\nkid's early ET course (register Q6): it skips the 2-month ET round, and\na kid still in its dam's purchase quarantine on the booster date gets a\nbooster duty of its own. An ET dose without tetanus that answers a dam's\n\"ET + TT after kidding\" leaves her a \"Tetanus (TT) after kidding\"\n(register H06-PARTIAL) unless her tetanus was boosted at kidding.",
         "operationId": "record_event_api_health_events_post",
         "security": [
           {
@@ -9974,7 +10176,7 @@
           "health"
         ],
         "summary": "Void Event",
-        "description": "Void a wrong health record, or its whole submission (hfu-09).\n\nAppend-only: the record stays in the log with ``voided_at``,\n``voided_by_id`` and ``void_reason``, and no dose, withdrawal, schedule,\nround or chronology reader counts it any more. To correct a record, void\nit and record the right one (before or after the void).\n\nNeeds ``health.manage``, and then the farm owner (any record, any day) or\nthe record's creator on the farm day it was entered, for a record with no\ncurrent medicine withdrawal or scheduled-disease suspicion (403\notherwise). 404 for another farm's record. 409 ``LIFECYCLE_CONFLICT``\nwhen it is already voided, or when a voided record holds a withdrawal\nthrough today or later and ``lift_withdrawal_acknowledged`` is not set.\n``scope`` 'entry' voids every live record of the submission (422 for a\nrecord without ``entry_id``).\n\nIn one transaction: the coverage the records gave herd rounds is\nremoved; an open round re-credits the animal from its live records (a\nsame-day twin) or asks again; a closed round stays closed. With\n``ask_again``, the vaccines a goat now owes and no duty asks go on a\ncatch-up round due today (``catch_ups``; ``catch_up_task_id`` is the\nfirst), and every gap no duty asks is listed in ``unasked`` with its\nreason. A pending vet check about two close ET doses, one of them voided,\nis closed (``vet_checks_closed``). A suspicion's movement restriction\nstays (``restriction_kept_animal_ids``). The entry's expense is voided\nand re-booked for its live records (``ledger_adjusted``) when they still\nadd up to it. POST /void-preview shows all of this first.",
+        "description": "Void a wrong health record, or its whole submission (hfu-09).\n\nAppend-only: the record stays in the log with ``voided_at``,\n``voided_by_id`` and ``void_reason``, and no dose, withdrawal, schedule,\nround or chronology reader counts it any more. To correct a record, void\nit and record the right one (before or after the void).\n\nNeeds ``health.manage``, and then the farm owner (any record, any day) or\nthe record's creator on the farm day it was entered, for a record with no\ncurrent medicine withdrawal or scheduled-disease suspicion (403\notherwise). 404 for another farm's record. 409 ``LIFECYCLE_CONFLICT``\nwhen it is already voided, or when a voided record holds a withdrawal\nthrough today or later and ``lift_withdrawal_acknowledged`` is not set.\n``scope`` 'entry' voids every live record of the submission (422 for a\nrecord without ``entry_id``).\n\nIn one transaction: the coverage the records gave herd rounds is\nremoved; an open round re-credits the animal from its live records (a\nsame-day twin) or asks again; a closed round stays closed. With\n``ask_again``, the vaccines a goat now owes and no duty asks go on a\ncatch-up round due today (``catch_ups``; ``catch_up_task_id`` is the\nfirst), and every gap no duty asks is listed in ``unasked`` with its\nreason. A pending vet check about two close ET doses, one of them voided,\nis closed (``vet_checks_closed``). A suspicion's movement restriction\nstays (``restriction_kept_animal_ids``). The entry's expense is voided\nand re-booked for its live records (``ledger_adjusted``) when they still\nadd up to it. POST /void-preview shows all of this first.\n\nA kid's early-ET booster duty whose first dose was voided is skipped and\nfollows a surviving copy of that dose (one under 14 days from it, with\nits dated booster). With ``ask_again``, an unprotected kid below ET's\nvalid window left with no ET dose gets its early-ET duty again; unticked,\nits ET is listed in ``unasked`` as ASK_AGAIN_OFF. Neither duty is listed\nin the response.",
         "operationId": "void_event_api_health_events__event_id__void_post",
         "security": [
           {
@@ -28558,6 +28760,29 @@
         ],
         "title": "ChangePasswordIn"
       },
+      "CoccidiosisConfirmationIn": {
+        "properties": {
+          "confirmed_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed On"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "confirmed_on"
+        ],
+        "title": "CoccidiosisConfirmationIn",
+        "description": "POST /api/kidding/{id}/coccidiosis (LITTER-CHECKS): coccidiosis was\nconfirmed in this litter on ``confirmed_on`` (scours with oocysts in a\nlab sample, or a post-mortem). Every kid of 3 weeks to 6 months in its pen\nis treated now by the scours rule. The window's other litters still to\nhave their day-28 check, and the same window next year, then get\ntoltrazuril 20 mg/kg once at that check for each kid up to 6 weeks and 20\nkg not yet given a coccidiosis drug. The litter's own check keeps the\nsample rule unless its kids were under 3 weeks old on ``confirmed_on``.\nNone withdraws a confirmation entered by mistake."
+      },
       "CostsAssumptions": {
         "properties": {
           "vet_per_animal_per_year": {
@@ -34214,6 +34439,17 @@
             "type": "boolean",
             "title": "Dam Rejected"
           },
+          "colostral_et_protected": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colostral Et Protected"
+          },
           "animal_id": {
             "anyOf": [
               {
@@ -34596,6 +34832,48 @@
             "type": "string",
             "format": "date-time",
             "title": "Created At"
+          },
+          "dam_et_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "BOOSTED",
+                  "NOT_BOOSTED"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dam Et Status"
+          },
+          "dam_tt_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "BOOSTED",
+                  "NOT_BOOSTED"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dam Tt Status"
+          },
+          "coccidiosis_confirmed_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coccidiosis Confirmed On"
           },
           "kids": {
             "items": {

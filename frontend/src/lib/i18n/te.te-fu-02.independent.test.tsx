@@ -218,7 +218,10 @@ describe("one Telugu word for deworming (te-fu-02 D1, independent)", () => {
   it("keeps the worm check a check and doses only the kids the results or the vet call for", () => {
     const value = TE["taskGen.kid_weaning_parasite_check"]!;
     expect(value.startsWith("పాలు మాన్పించే రోజు పురుగుల పరీక్ష: {tag} పిల్లలు")).toBe(true);
-    expect(value).toContain(`వెట్ చెప్పిన పిల్లలకే ${DEWORM} వేయండి`);
+    // kidding-litter-and-colostrum re-baseline (register LITTER-CHECKS): the
+    // decided rule (400 eggs per gram: every kid; else FAMACHA 3+) in place
+    // of "the kids the results or the vet call for".
+    expect(value).toContain(`గ్రాముకు 400 లేదా ఎక్కువ గుడ్లు ఉంటే ప్రతి పిల్లకు ${DEWORM}`);
     // Exactly one dewormer mention: the check itself is not a dose.
     expect(value.split(DEWORM).length - 1).toBe(1);
   });

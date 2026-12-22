@@ -241,6 +241,26 @@ REQUIRED_CONSTANTS = frozenset(
         "KID_PEN_COUNT_MAX_AGE_DAYS",
         "FAMACHA_ROUND_DAYS",
         "FAMACHA_ALL_PENS_DRY_SEASON_DAYS",
+        # kidding-litter-and-colostrum: the litter checks' rules and the
+        # coccidiosis problem window (LITTER-CHECKS), a kid's early ET and its
+        # dated booster (Q6), the drying-off udder checks (Q14) and the
+        # pre-kidding window and priming horizon of the dam's status (Q4).
+        "KID_SCOURS_COCCIDIOSTAT_MIN_AGE_DAYS",
+        "KID_SCOURS_COCCIDIOSTAT_MAX_AGE_MONTHS",
+        "KID_OPG_RECHECK",
+        "KID_OPG_RECOUNT_DAYS",
+        "KID_WEANING_EPG_TREAT_ALL",
+        "COCCIDIOSIS_PROBLEM_WINDOW_DAYS",
+        # The verification round 1 repair: toltrazuril only up to 6 weeks and
+        # 20 kg (LITTER-CHECKS), the problem window's age guard.
+        "TOLTRAZURIL_MAX_AGE_DAYS",
+        "TOLTRAZURIL_MAX_WEIGHT_KG",
+        "KID_ET_UNPROTECTED_DAM_DAY",
+        "KID_EARLY_ET_BOOSTER_DAYS",
+        "DRY_OFF_UDDER_CHECK_DAYS",
+        "PRE_KIDDING_WINDOW_START_LEAD_DAYS",
+        "PRE_KIDDING_WINDOW_END_LEAD_DAYS",
+        "PRIMED_LAST_DOSE_MAX_AGE_DAYS",
     }
 )
 # The half-interval credit Q17's options weighed (PRECREDIT_REPEAT_FRACTION

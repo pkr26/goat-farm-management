@@ -798,6 +798,24 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   // is in the herd-rounds section.
   "health.form.wormCheckReviewNote",
   "health.form.herdRoundScopeHintWormCheck",
+  // kidding-litter-and-colostrum: a litter's coccidiosis confirmation, the
+  // kidding dialog's colostrum hint and the health form's hint on a kid's
+  // early ET dose. Its duty titles and kidding-history facts are in those
+  // sections. Before te-fu-03's block.
+  "kidding.coccidiosis.open",
+  "kidding.coccidiosis.title",
+  "kidding.coccidiosis.description",
+  "kidding.coccidiosis.dateLabel",
+  "kidding.coccidiosis.save",
+  "kidding.coccidiosis.withdraw",
+  "kidding.coccidiosis.withdrawHint",
+  "kidding.coccidiosis.saved",
+  "kidding.coccidiosis.withdrawn",
+  "kidding.coccidiosis.validation.required",
+  "kidding.coccidiosis.validation.beforeBirth",
+  "kidding.coccidiosis.validation.future",
+  "kidding.dialog.colostrumHint",
+  "health.form.kidEarlyEtNextDueHint",
   // te-fu-03: the SMS alert class for the kidding watch (a fourth name for
   // it), the range line under every paged list, the purchase review's finance
   // line, and the duty board's verify tab and button, whose word the cleaning
@@ -898,6 +916,13 @@ const ALIGNED_DEWORM =
 const NEW_HEALTH_08_WORM_CHECKS =
   "New in health-08-worm-checks (worm checks, FAMACHA by season, the external-parasite check " +
   "and the drench-vaccine spacing warning); no native speaker has read it.";
+const NEW_KIDDING_LITTER =
+  "New in kidding-litter-and-colostrum (the dam's ET status at kidding, a kid's ET at 7 days, " +
+  "the coccidiosis problem window, the drying-off udder check, the doses a dam owes after " +
+  "kidding); no native speaker has read it.";
+const CHANGED_KIDDING_LITTER =
+  "Changed in kidding-litter-and-colostrum: the research register's fixed rules replace 'as " +
+  "the vet plan says'; no native speaker has read it.";
 /** The quarantine-pen rule on the June-October worm check's strings
  *  (health-08-worm-checks round 2): after all the other pens, at the end, with
  *  the boots and tools kept for that pen. */
@@ -1563,7 +1588,7 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
   { key: "taskGen.quarantine_fecal_exam", watch: `రోజు 4 ${deworm.word}`, note: CHANGED_DEWORM },
   {
     key: "taskGen.kid_weaning_parasite_check",
-    watch: `పిల్లలకే ${deworm.word}`,
+    watch: `ప్రతి పిల్లకు ${deworm.word}`,
     note: `${CHANGED_DEWORM} The worm check itself stays 'పురుగుల పరీక్ష'.`,
   },
   {
@@ -4735,6 +4760,86 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       "checked and not dewormed off the list only once its pen's egg count is back from the lab; " +
       "a goat taken off cannot be put back, and the check is complete once nothing is left. It " +
       "must read as 'wait', not 'never take a goat off'.",
+  },
+  // kidding-litter-and-colostrum.
+  {
+    key: "taskGen.kid_coccidiosis_check",
+    watch: "నీళ్ల విరేచనాలు లేదా రక్త విరేచనాలు ఉన్న పిల్లకు ఈ రోజే కాక్సిడియోసిస్ మందు",
+    note:
+      `${CHANGED_KIDDING_LITTER} The drug goes the same day only to a kid with watery or bloody ` +
+      "scours, with ORS; 'గ్రాముకు 5,000 లేదా ఎక్కువ' oocysts without scours means new bedding and " +
+      "a recount in 7 days, no drug. It must never read as 'dose the whole litter'.",
+  },
+  {
+    key: "taskGen.kid_coccidiosis_check_problem_window",
+    watch: "కాక్సిడియోసిస్ సమస్య ఉన్న ప్రసవాల కాలం",
+    note:
+      `${NEW_KIDDING_LITTER} Shown in place of the 4-week check's usual text in a kidding season ` +
+      "with a coccidiosis case in another litter, this year or last year ('కాక్సిడియోసిస్ సమస్య ఉన్న " +
+      "ప్రసవాల కాలం', never 'confirmed this season'): toltrazuril (టోల్ట్రాజురిల్) 20 mg per kg once " +
+      "('ఒక్కసారి'), only to each kid up to 6 weeks and 20 kg not yet given a coccidiosis drug " +
+      "('ఇంకా కాక్సిడియోసిస్ మందు ఇవ్వని'); a scouring kid given no toltrazuril gets amprolium " +
+      "(ఆంప్రోలియం, a new transliteration). It must never read as 'dose every kid today'.",
+  },
+  {
+    key: "taskGen.kid_weaning_parasite_check",
+    watch: "ఫామాచా స్కోరు 3 లేదా ఎక్కువ ఉన్న పిల్లలకే",
+    note:
+      `${CHANGED_KIDDING_LITTER} 400 eggs per gram or more in the pooled sample: deworm every kid; ` +
+      "below it, only the kids at FAMACHA 3 or more.",
+  },
+  {
+    key: "taskGen.kid_early_et",
+    watch: "జున్ను పాలతో ET రక్షణ రాని పిల్లకు ముందస్తు ET టీకా",
+    note:
+      `${NEW_KIDDING_LITTER} A kid whose dam was not boosted before kidding, or that had no ` +
+      "colostrum within 2 hours, gets ET at 7 days old; 'ముందస్తు' is 'early'. The record dates its " +
+      "booster 28 days later ('బూస్టర్ తేదీ నమోదవుతుంది').",
+  },
+  { key: "taskGen.kid_early_et_booster", watch: "క్వారంటైన్‌లో ఉన్న పిల్లకు", note: NEW_KIDDING_LITTER },
+  {
+    key: "taskGen.post_kidding_et_tt",
+    watch: "దీని ET టీకాల కోర్సు పూర్తి కాలేదు",
+    note:
+      `${NEW_KIDDING_LITTER} A dam whose ET course was not complete at kidding: one ET + TT dose at ` +
+      "the first vaccination day (the 1st or the 15th) from 14 days after kidding.",
+  },
+  {
+    key: "taskGen.post_kidding_tt",
+    watch: "ET మాత్రమే పడింది",
+    note:
+      `${NEW_KIDDING_LITTER} She had ET without tetanus ('ET మాత్రమే పడింది'): her dose before ` +
+      "kidding, or her answer to her ET + TT after kidding, was an ET-only vial. Tetanus toxoid " +
+      "if the farm has it ('ధనుర్వాతం టాక్సాయిడ్ ఉంటే అది వేయండి'), otherwise she waits for her next " +
+      "ET + TT.",
+  },
+  {
+    key: "taskGen.dry_off_udder_check",
+    watch: "పాలు ఆగే వరకు పొదుగు పరీక్ష",
+    note:
+      `${NEW_KIDDING_LITTER} A dam with no live kid, one duty a day for 14 days ('{days} రోజుల్లో ` +
+      "{day}వ రోజు'): feel the udder for warmth, hardness or swelling and look for clots. 'పాలు ఆగే " +
+      "వరకు' is meant as 'while she dries off'.",
+  },
+  { key: "kidding.history.damEtBoosted", watch: "ET బూస్టర్ పడింది", note: NEW_KIDDING_LITTER },
+  { key: "kidding.history.damEtNotBoosted", watch: "ET బూస్టర్ పడలేదు", note: NEW_KIDDING_LITTER },
+  { key: "kidding.history.etUnprotected", watch: "7 రోజులకు ET టీకా", note: NEW_KIDDING_LITTER },
+  {
+    key: "kidding.coccidiosis.description",
+    watch: "మిగతా ఈతల పిల్లలకు",
+    note:
+      `${NEW_KIDDING_LITTER} Recorded only on a lab-confirmed case or a post-mortem. Every kid of ` +
+      "3 weeks to 6 months in the litter's pen is treated now by the scours rule; the window's " +
+      "other litters ('మిగతా ఈతల పిల్లలకు') and the same window next year get toltrazuril once at " +
+      "their 4-week check, only for kids up to 6 weeks and 20 kg not yet given a coccidiosis " +
+      "drug ('మందు ఇవ్వని'). The litter's own check keeps the sample rule unless its kids were " +
+      "under 3 weeks old on the day it was confirmed ('3 వారాల కంటే చిన్నవైతే').",
+  },
+  { key: "kidding.dialog.colostrumHint", watch: "7 రోజుల వయసులో ET టీకా", note: NEW_KIDDING_LITTER },
+  {
+    key: "health.form.kidEarlyEtNextDueHint",
+    watch: "28 రోజుల తర్వాత",
+    note: `${NEW_KIDDING_LITTER} Leave the next-due date empty on a kid's early ET dose.`,
   },
 ];
 

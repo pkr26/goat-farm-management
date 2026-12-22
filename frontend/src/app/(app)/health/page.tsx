@@ -141,6 +141,7 @@ import {
   combinedDutyComponents,
   componentSlug,
   isCombinedProductDuty,
+  KID_EARLY_ET_KEY,
   taskPrefill,
 } from "./task-prefill";
 
@@ -851,6 +852,25 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     },
   });
   const tabs = tasksQuery.data?.status === 200 ? tasksQuery.data.data : undefined;
+  /** kidding-litter-and-colostrum (register Q6): the animals with a pending
+   *  early-ET duty, whatever its due date. The server dates such a kid's
+   *  first ET dose's booster on every path (its duty, its own record, a pen
+   *  record), so the next-due hint follows these animals, not the link. */
+  const kidEarlyEtPendingIds = useMemo(
+    () =>
+      new Set(
+        (tabs ? [...tabs.today, ...tabs.overdue, ...tabs.upcoming] : [])
+          .filter(
+            (t) =>
+              t.status === "PENDING" &&
+              t.category === "VACCINE" &&
+              t.title_key === KID_EARLY_ET_KEY &&
+              t.animal_id != null,
+          )
+          .map((t) => String(t.animal_id)),
+      ),
+    [tabs],
+  );
   const pendingHealthTasks: TaskOut[] = tabs
     ? [...tabs.today, ...tabs.overdue, ...tabs.upcoming].filter(
         (t) =>
@@ -2140,6 +2160,20 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
   const linkedFormTask = wTaskId && wTaskId !== NONE
     ? linkableHealthTasks.find((task) => String(task.id) === wTaskId)
     : undefined;
+  /** kidding-litter-and-colostrum (register Q6): a kid's early ET dose, whose
+   *  booster the server dates 28 days later when the next-due date is left
+   *  empty: the kid's duty linked, one animal with a pending early-ET duty,
+   *  or a pen review that lists such a kid. */
+  const kidEarlyEtLinked = linkedFormTask?.title_key === KID_EARLY_ET_KEY;
+  const kidEarlyEtHint =
+    wType === "VACCINE" &&
+    (kidEarlyEtLinked ||
+      (scope === "animal" &&
+        Boolean(wAnimalId) &&
+        kidEarlyEtPendingIds.has(String(wAnimalId))) ||
+      (scope !== "animal" &&
+        bulkPreview !== null &&
+        bulkPreview.target_animals.some((a) => kidEarlyEtPendingIds.has(String(a.id)))));
   const closeNotDue =
     closingAlreadyDosed &&
     linkedFormTask !== undefined &&
@@ -3495,9 +3529,25 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                   type="date"
                   disabled={closingAlreadyDosed}
                   aria-invalid={Boolean(errors.next_due_date) || undefined}
-                  aria-describedby={errors.next_due_date ? "next-due-date-error" : undefined}
+                  aria-describedby={
+                    [
+                      errors.next_due_date ? "next-due-date-error" : null,
+                      kidEarlyEtHint ? "next-due-kid-early-et-hint" : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" ") || undefined
+                  }
                   {...register("next_due_date")}
                 />
+                {kidEarlyEtHint && (
+                  <p
+                    id="next-due-kid-early-et-hint"
+                    data-testid="health-kid-early-et-next-due-hint"
+                    className="text-xs text-muted-foreground"
+                  >
+                    {t("health.form.kidEarlyEtNextDueHint")}
+                  </p>
+                )}
                 {errors.next_due_date && (
                   <p id="next-due-date-error" role="alert" className="text-sm text-destructive">
                     {errors.next_due_date.message}

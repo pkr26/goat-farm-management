@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -26,6 +27,7 @@ from .enums import (
     BreedingAuditAction,
     BreedingMethod,
     BreedingOutcome,
+    DamVaccineStatus,
     KiddingEase,
     KidStatus,
     ServiceOrigin,
@@ -374,6 +376,26 @@ class KiddingRecord(Base):
             f"ease IN ({sql_in_values(KiddingEase)})",
             name="ck_kidding_records_ease",
         ),
+        # kidding-litter-and-colostrum (register Q4, H06-PARTIAL): NULL on a
+        # record from before the dam's status was stored.
+        CheckConstraint(
+            f"dam_et_status IS NULL OR dam_et_status IN ({sql_in_values(DamVaccineStatus)})",
+            name="ck_kidding_records_dam_et_status",
+        ),
+        CheckConstraint(
+            f"dam_tt_status IS NULL OR dam_tt_status IN ({sql_in_values(DamVaccineStatus)})",
+            name="ck_kidding_records_dam_tt_status",
+        ),
+        # The litter's coccidiosis confirmation (LITTER-CHECKS problem window)
+        # comes on or after its kidding, with who recorded it and when.
+        CheckConstraint(
+            "coccidiosis_confirmed_on IS NULL OR coccidiosis_confirmed_on >= date",
+            name="ck_kidding_records_coccidiosis_after_kidding",
+        ),
+        CheckConstraint(
+            "(coccidiosis_confirmed_on IS NULL) = (coccidiosis_recorded_at IS NULL)",
+            name="ck_kidding_records_coccidiosis_recorded",
+        ),
         ForeignKeyConstraint(
             ["farm_id", "doe_id"],
             ["animals.farm_id", "animals.id"],
@@ -406,6 +428,21 @@ class KiddingRecord(Base):
     mastitis_suspected: Mapped[bool] = mapped_column(default=False, server_default="false")
     notes: Mapped[str | None] = mapped_column(Text)
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    # kidding-litter-and-colostrum: the dam's ET and tetanus status at this
+    # kidding (DamVaccineStatus; services/vaccine_course.dam_boosted), stored
+    # once by record_kidding. Each kid's colostral ET protection follows from
+    # the ET status (KidEntry.colostral_et_protected).
+    dam_et_status: Mapped[str | None] = mapped_column(String(12))
+    dam_tt_status: Mapped[str | None] = mapped_column(String(12))
+    # LITTER-CHECKS: coccidiosis confirmed in this litter (scours with oocysts
+    # or a post-mortem), the date of the finding. Its window's other litters,
+    # this year and next, get toltrazuril 20 mg/kg once at their day-28 check
+    # for each kid up to 6 weeks and 20 kg not yet treated; this litter's own
+    # check only when its kids were under 3 weeks old on that date, below the
+    # pen treatment's floor (services/kidding.in_coccidiosis_problem_window).
+    coccidiosis_confirmed_on: Mapped[dt.date | None]
+    coccidiosis_recorded_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    coccidiosis_recorded_at: Mapped[datetime | None]
 
     doe: Mapped[Animal] = relationship(foreign_keys=[doe_id])
     breeding_record: Mapped[BreedingRecord | None] = relationship(
@@ -431,6 +468,12 @@ class KidEntry(Base):
             name="ck_kid_entries_mortality_matches_status",
         ),
         CheckConstraint(f"sex IN ({sql_in_values(Sex)})", name="ck_kid_entries_sex"),
+        # kidding-litter-and-colostrum: a stillborn kid never nursed, so it
+        # carries no colostral protection, like its other care facts.
+        CheckConstraint(
+            "status <> 'STILLBORN' OR colostral_et_protected IS NULL",
+            name="ck_kid_entries_stillborn_no_colostral_flag",
+        ),
         CheckConstraint(
             "birth_weight IS NULL OR "
             "(birth_weight BETWEEN 0 AND 1000 AND "
@@ -488,6 +531,12 @@ class KidEntry(Base):
     navel_dipped: Mapped[bool | None]
     # Dam refused to nurse this kid — triggers the bottle-feed support duty.
     dam_rejected: Mapped[bool] = mapped_column(default=False, server_default="false")
+    # kidding-litter-and-colostrum (register Q6 kid programme): the kid is
+    # protected against ET through its dam's colostrum: the dam was BOOSTED,
+    # the kid had colostrum within 2 h and the dam did not reject it. False
+    # puts its ET in its first week (the day-7 duty); NULL for a stillborn kid
+    # and on a record from before it was stored.
+    colostral_et_protected: Mapped[bool | None]
     animal_id: Mapped[int | None] = mapped_column(ForeignKey("animals.id"))  # auto-created Animal
 
     kidding_record: Mapped[KiddingRecord] = relationship(

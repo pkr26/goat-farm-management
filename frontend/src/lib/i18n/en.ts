@@ -506,10 +506,38 @@ const en = {
   "taskGen.kidding_stall_cleanout":
     "Clean & disinfect kidding stall: {tag} — remove soiled bedding, disinfect, re-bed dry",
   "taskGen.kid_support": "Kid support: bottle-feed / colostrum replacer for {tag}'s litter",
+  // kidding-litter-and-colostrum (register LITTER-CHECKS): the two litter
+  // checks state the decided rules. A litter in the window of another
+  // litter's confirmed coccidiosis, this year or last, and still young enough
+  // for toltrazuril (title_args.toltrazuril) renders the _problem_window
+  // variant: toltrazuril 20 mg/kg once at day 28 for each kid up to 6 weeks
+  // and 20 kg not yet treated; amprolium for a scouring kid given none.
   "taskGen.kid_coccidiosis_check":
-    "Kid coccidiosis check: {tag}'s litter at 4 weeks — look for scours, take a pen dung sample for oocysts; coccidiostat only as the vet plan says",
+    "Kid coccidiosis check: {tag}'s litter at 4 weeks — pooled kid dung for oocysts; watery/bloody scours: coccidiosis drug + fluids today; 5,000+/g, no scours: new bedding, recount in 7 days",
+  "taskGen.kid_coccidiosis_check_problem_window":
+    "Kid coccidiosis check: {tag}'s litter at 4 weeks — problem window: toltrazuril 20 mg/kg once, kids to 6 weeks/20 kg not yet treated; pooled dung; scours: fluids, amprolium if no toltrazuril",
   "taskGen.kid_weaning_parasite_check":
-    "Weaning parasite check: {tag}'s kids — FAMACHA eyelid score and a pooled dung egg count; deworm only the kids the results or the vet call for",
+    "Weaning parasite check: {tag}'s kids — FAMACHA every kid, pooled dung sample for worm eggs and coccidia; 400+ eggs/g: deworm every kid, else only FAMACHA 3+; coccidia as at 4 weeks",
+  // kidding-litter-and-colostrum (register Q6): a kid without colostral ET
+  // protection gets ET at 7 days old ({tag} is the kid, {dam_tag} its dam),
+  // and, while still in quarantine on the booster's date, its booster as a
+  // duty of its own.
+  "taskGen.kid_early_et":
+    "Early ET for a kid without colostral protection: {tag} ({dam_tag}'s litter), 7 days old — 2 ml under the skin; booster dated 28 days later",
+  "taskGen.kid_early_et_booster":
+    "Early ET booster for a kid in quarantine: {tag} ({dam_tag}'s litter), first dose {dose_date} — 2 ml under the skin",
+  // kidding-litter-and-colostrum (register Q4, H06-PARTIAL): the dose a dam
+  // owes after kidding, at the first 1st/15th session from kidding + 14; her
+  // tetanus when her pre-kidding dose, or her answer to her ET + TT after
+  // kidding, gave ET without it.
+  "taskGen.post_kidding_et_tt":
+    "ET + TT after kidding: {tag} — her ET course is not complete: one ET + TT dose, 2 ml under the skin",
+  "taskGen.post_kidding_tt":
+    "Tetanus (TT) after kidding: {tag} — she had ET without tetanus: tetanus toxoid if in stock, else her next ET + TT",
+  // kidding-litter-and-colostrum (register Q14): a dam left with no live kid,
+  // one duty a day for 14 days.
+  "taskGen.dry_off_udder_check":
+    "Drying-off udder check: {tag}, day {day} of {days} — no kid suckles her: feel both halves for warmth, hardness or swelling, look for clots; any of these: tell the vet today",
   "taskGen.rebreed": "Re-breed {tag} (resting complete — flush window done)",
   // The whole-herd vaccination rounds leave young kids to the kids' rounds
   // (health-03), so their titles say to dose the listed animals only.
@@ -928,6 +956,11 @@ const en = {
   "health.form.vetLabel": "Vet",
   "health.form.costLabel": "Total cost (₹, split evenly)",
   "health.form.nextDueLabel": "Next due date",
+  // kidding-litter-and-colostrum (register Q6): a kid's early ET dose, shown
+  // for the kid's duty, for one animal with a pending early-ET duty and for a
+  // pen review that lists such a kid (the server dates it on every path).
+  "health.form.kidEarlyEtNextDueHint":
+    "Leave the next due date empty: the booster is dated 28 days after this dose (the farm protocol for a kid without colostral protection).",
   // hfu-16: a vaccine or deworming next-due date closer to the dose than the
   // programme's earliest booster ask (21 days as seeded since health-07; 14
   // days without a booster). The booster wording is for FMD and ET (a
@@ -4238,6 +4271,34 @@ const en = {
   "kidding.history.navelYes": "navel dipped yes",
   "kidding.history.navelNo": "navel dipped no",
   "kidding.history.damRejected": "dam rejected",
+  // kidding-litter-and-colostrum: the dam's status at kidding and each kid's
+  // colostral ET protection, as stored by the kidding (register Q4, Q6).
+  "kidding.history.damEtBoosted": "dam's ET boosted before kidding",
+  "kidding.history.damEtNotBoosted": "dam's ET not boosted before kidding",
+  "kidding.history.damTtBoosted": "dam's tetanus boosted",
+  "kidding.history.damTtNotBoosted": "dam's tetanus not boosted",
+  "kidding.history.etProtected": "protected against ET by colostrum",
+  "kidding.history.etUnprotected": "no colostral ET protection: ET at 7 days",
+  "kidding.history.coccidiosisConfirmed": "coccidiosis confirmed {date}",
+  // kidding-litter-and-colostrum (register LITTER-CHECKS): a litter's
+  // confirmed coccidiosis puts toltrazuril at the 4-week check of its kidding
+  // window's other litters, this year and next (each kid up to 6 weeks and
+  // 20 kg not yet treated); the litter's own check only when its kids were
+  // under 3 weeks old on the day it was confirmed.
+  "kidding.coccidiosis.open": "Coccidiosis confirmed…",
+  "kidding.coccidiosis.title": "Coccidiosis confirmed in this litter",
+  "kidding.coccidiosis.description":
+    "{female} {doeTag}'s litter, born {date}. Record it only when the lab found coccidia in a scouring kid's sample, or a post-mortem found coccidiosis. Treat every kid 3 weeks to 6 months old in this litter's pen now, by the scours rule. Every other litter of this kidding window still to have its 4-week check, and the same window next year, then gets toltrazuril 20 mg/kg once at that check: each kid up to 6 weeks and 20 kg not yet given a coccidiosis drug. This litter's own check keeps the sample rule, unless its kids were under 3 weeks old on the day it was confirmed: then it gets the toltrazuril too.",
+  "kidding.coccidiosis.dateLabel": "Confirmed on",
+  "kidding.coccidiosis.save": "Save confirmation",
+  "kidding.coccidiosis.withdraw": "Withdraw confirmation",
+  "kidding.coccidiosis.withdrawHint":
+    "Withdraw it only if it was entered by mistake: the 4-week checks go back to the sample rule.",
+  "kidding.coccidiosis.saved": "Coccidiosis confirmation saved.",
+  "kidding.coccidiosis.withdrawn": "Coccidiosis confirmation withdrawn.",
+  "kidding.coccidiosis.validation.required": "Pick the date it was confirmed.",
+  "kidding.coccidiosis.validation.beforeBirth": "Cannot be before the litter was born ({date}).",
+  "kidding.coccidiosis.validation.future": "Date can't be in the future",
   "kidding.form.ease": "Ease",
   // breeding-04 (UI-024): ease, sex and status start unselected.
   "kidding.form.choose": "Choose",
@@ -4261,6 +4322,10 @@ const en = {
   "kidding.dialog.youngStatusLabel": "{young} {index} status",
   "kidding.dialog.removeYoung": "Remove {young} {index}",
   "kidding.dialog.colostrumLabel": "{young} {index} colostrum within 2 h",
+  // kidding-litter-and-colostrum (register Q6): what the colostrum answer
+  // decides.
+  "kidding.dialog.colostrumHint":
+    "A kid that had colostrum within 2 hours from a dam boosted before kidding is protected against ET. Any other kid, or one whose colostrum is not recorded, gets its ET at 7 days old.",
   "kidding.dialog.navelLabel": "{young} {index} navel dipped (7% iodine)",
   "kidding.dialog.damRejectedLabel": "{young} {index} dam rejected",
   "kidding.dialog.mortalityLabel": "{young} {index} mortality date *",

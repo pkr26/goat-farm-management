@@ -138,6 +138,16 @@ class KidStatus(str, enum.Enum):
     DIED = "DIED"
 
 
+class DamVaccineStatus(str, enum.Enum):
+    """A dam's ET or tetanus status at her kidding (kidding-litter-and-colostrum,
+    register Q4 and H06-PARTIAL): BOOSTED when a dose that boosted or completed
+    her course fell in her pre-kidding window (services/vaccine_course
+    dam_boosted), NOT_BOOSTED otherwise."""
+
+    BOOSTED = "BOOSTED"
+    NOT_BOOSTED = "NOT_BOOSTED"
+
+
 class HealthEventType(str, enum.Enum):
     VACCINE = "VACCINE"
     DEWORMING = "DEWORMING"

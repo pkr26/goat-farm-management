@@ -3032,10 +3032,23 @@ async def test_kidding_closes_pregnancy_tasks(client: httpx.AsyncClient) -> None
         return [t for t in linked if t["category"] == category]
 
     assert [t["status"] for t in linked_of("KIDDING_DUE")] == ["DONE"]
-    # VACCINE carries two duties (primary + booster), both skipped at kidding.
-    vaccine_statuses = [t["status"] for t in linked_of("VACCINE")]
-    assert len(vaccine_statuses) == 2
-    assert all(status == "SKIPPED" for status in vaccine_statuses)
+    # VACCINE carries two pre-kidding duties (primary + booster), both skipped
+    # at kidding. kidding-litter-and-colostrum re-baseline (register Q4, Q6):
+    # the kidding then adds its own vaccine duties, pending: the doe has no ET
+    # dose on record, so each live kid gets its ET at 7 days old and she owes
+    # one ET + TT dose after kidding.
+    pre_kidding = [
+        t
+        for t in linked_of("VACCINE")
+        if t["title_key"] in ("pre_kidding_vaccine", "pre_kidding_vaccine_booster")
+    ]
+    assert len(pre_kidding) == 2
+    assert all(t["status"] == "SKIPPED" for t in pre_kidding)
+    after_kidding = sorted(
+        str(t["title_key"]) for t in linked_of("VACCINE") if t not in pre_kidding
+    )
+    assert after_kidding == ["kid_early_et", "kid_early_et", "post_kidding_et_tt"]
+    assert all(t["status"] == "PENDING" for t in linked_of("VACCINE") if t not in pre_kidding)
     # BUCKET_MOVE carries two duties (day-100 step-up + the DELIVERY pen move).
     move_statuses = [t["status"] for t in linked_of("BUCKET_MOVE")]
     assert len(move_statuses) == 2

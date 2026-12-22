@@ -97,8 +97,10 @@ const BOOSTER_EN =
   "Booster round (March 2026): Goat Pox — listed animals only (their second dose is due; animals first dosed in the last few weeks are not due yet)";
 const FIRST_DOSE_EN =
   "Kids' first vaccinations at 3 months (March 2026): FMD, PPR, Goat Pox — listed kids only (younger kids get theirs in a later month's round)";
+// kidding-litter-and-colostrum re-baseline (register LITTER-CHECKS): the
+// check states the decided rules.
 const COCCIDIOSIS_EN =
-  "Kid coccidiosis check: NZB-014's litter at 4 weeks — look for scours, take a pen dung sample for oocysts; coccidiostat only as the vet plan says";
+  "Kid coccidiosis check: NZB-014's litter at 4 weeks — pooled kid dung for oocysts; watery/bloody scours: coccidiosis drug + fluids today; 5,000+/g, no scours: new bedding, recount in 7 days";
 
 const BOARD = {
   today: [

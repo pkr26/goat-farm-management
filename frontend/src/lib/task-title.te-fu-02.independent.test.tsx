@@ -62,7 +62,10 @@ describe("deworming duty titles in Telugu (te-fu-02, independent)", () => {
     };
     const rendered = resolveTaskTitle(duty, "te");
     expect(rendered.startsWith("పాలు మాన్పించే రోజు పురుగుల పరీక్ష: D-12 పిల్లలు")).toBe(true);
-    expect(rendered.endsWith(`వెట్ చెప్పిన పిల్లలకే ${DEWORM} వేయండి`)).toBe(true);
+    // kidding-litter-and-colostrum re-baseline (register LITTER-CHECKS): the
+    // litter is dewormed at 400 eggs per gram, otherwise only by FAMACHA.
+    expect(rendered).toContain(`గ్రాముకు 400 లేదా ఎక్కువ గుడ్లు ఉంటే ప్రతి పిల్లకు ${DEWORM}`);
+    expect(rendered).toContain("లేకపోతే ఫామాచా స్కోరు 3 లేదా ఎక్కువ ఉన్న పిల్లలకే");
   });
 
   it("names Deworming in Telugu inside a round's {components} list", () => {

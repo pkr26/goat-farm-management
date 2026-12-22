@@ -1,7 +1,7 @@
 """Health / vaccination schedule."""
 
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -16,6 +16,7 @@ from ..models import (
     Farm,
     HealthEvent,
     HealthEventType,
+    KidEntry,
     MovementRestrictionAction,
     ProgrammeTier,
     Task,
@@ -56,6 +57,46 @@ _HEALTH_TYPE_TO_TX_CATEGORY: dict[str, str] = {
 # phrase protocol_phrase_of/template_name_for_task recognise; the doe's tag is
 # appended as ": {tag_number}" display text and carries no programme meaning.
 PRE_KIDDING_VACCINE_TITLE = "Pre-kidding ET+TT vaccine"
+
+# kidding-litter-and-colostrum: the fixed phrases of the vaccine duties a
+# kidding puts on the board (services/kidding). Like the pre-kidding title,
+# each is followed by ": " and display text (tags, dates), which
+# protocol_phrase_of drops, so a tag naming a disease ("PPR-01") never
+# decides the duty's programme.
+#
+# A kid without colostral ET protection gets ET at 7 days old (register Q6),
+# with its booster dated 4 weeks later; the booster is its own duty only
+# while the kid is still in its dam's purchase quarantine. Both phrases name
+# ET alone: the dose is an ET dose, recorded against Enterotoxaemia (ET), and
+# an ET-only vial closes the duty (ET never waits for tetanus, register
+# H06-PARTIAL); a dose of the farm's ET + TT vial is recorded with a disease
+# target naming both, so the kid's tetanus row moves too. A dam whose answer
+# to her ET + TT after kidding gave ET only owes the tetanus after kidding
+# (services/kidding.close_answered_kidding_doses).
+KID_EARLY_ET_TITLE = "Early ET for a kid without colostral protection"
+KID_EARLY_ET_BOOSTER_TITLE = "Early ET booster for a kid in quarantine"
+# A dam whose ET course is not complete at kidding owes one ET + TT dose at
+# the first vaccination session from kidding + 14 (register Q4, the pregnancy
+# programme's "Kidding + 14"); one whose pre-kidding dose gave ET but no
+# tetanus owes the tetanus (H06-PARTIAL).
+POST_KIDDING_ET_TT_TITLE = "ET + TT after kidding"
+POST_KIDDING_TT_TITLE = "Tetanus (TT) after kidding"
+KID_EARLY_ET_KEY = "kid_early_et"
+KID_EARLY_ET_BOOSTER_KEY = "kid_early_et_booster"
+POST_KIDDING_ET_TT_KEY = "post_kidding_et_tt"
+POST_KIDDING_TT_KEY = "post_kidding_tt"
+# The next-due authority a colostrally unprotected kid's first ET dose below
+# the valid window is stored with, however it is recorded, unless the record
+# gives its own date (services/kidding.kid_early_et_first_doses): the booster
+# 4 weeks later is the farm's protocol for a kid without colostral protection.
+KID_EARLY_ET_NEXT_DUE_AUTHORITY = "Farm protocol: dam not protected"
+_FIXED_PHRASE_TITLES = (
+    PRE_KIDDING_VACCINE_TITLE,
+    KID_EARLY_ET_BOOSTER_TITLE,
+    KID_EARLY_ET_TITLE,
+    POST_KIDDING_ET_TT_TITLE,
+    POST_KIDDING_TT_TITLE,
+)
 
 # Herd-level VACCINE rounds whose programme items are server-owned data, not
 # title text (health-03). A young-stock cohort round names its components in
@@ -124,7 +165,9 @@ def protocol_phrase_of(title: str) -> str:
     Generated titles wrap user text around a fixed protocol phrase: the
     quarantine schedule prefixes ``[Batch #{batch id}] `` (legacy rows may
     still carry a supplier-bearing ``[{supplier} #{batch id}] `` prefix) and
-    the pre-kidding duty appends ``: {tag number}``. A supplier or tag naming
+    the pre-kidding duty, and since kidding-litter-and-colostrum the
+    kidding's vaccine duties (_FIXED_PHRASE_TITLES), append ``: {tag}`` and
+    more display text. A supplier or tag naming
     another disease ("PPR Traders", a doe tagged "PPR-01") must never decide
     which programme item the duty belongs to, so both wrappers are removed
     before any alias scan.
@@ -137,8 +180,9 @@ def protocol_phrase_of(title: str) -> str:
         if closing != -1:
             phrase = phrase[closing + 1 :]
     phrase = phrase.strip()
-    if phrase.startswith(PRE_KIDDING_VACCINE_TITLE):
-        return PRE_KIDDING_VACCINE_TITLE
+    for fixed in _FIXED_PHRASE_TITLES:
+        if phrase.startswith(fixed):
+            return fixed
     return phrase
 
 
@@ -174,7 +218,20 @@ def template_names_for_task(title: str, category: str) -> tuple[str, ...]:
     if _has_alias(words, "ccpp", "contagious caprine pleuropneumonia"):
         return ("CCPP",)
     if et_matches and tt_matches:
+        # The combined ET + Tetanus vial is recorded against ET (the day-20
+        # duty; kidding-litter-and-colostrum: the ET + TT a dam owes after
+        # kidding).
         return ("Enterotoxaemia (ET)",)
+    # kidding-litter-and-colostrum: the kidding's single-vaccine duties, by
+    # their fixed phrase only (any other title naming ET or tetanus alone
+    # still names no programme): a kid's early ET and its quarantine booster
+    # are ET doses, and the tetanus a dam owes after kidding when her
+    # pre-kidding dose gave ET only (register H06-PARTIAL) a tetanus dose.
+    phrase = protocol_phrase_of(title)
+    if phrase in (KID_EARLY_ET_TITLE, KID_EARLY_ET_BOOSTER_TITLE):
+        return (ET_TEMPLATE,)
+    if phrase == POST_KIDDING_TT_TITLE:
+        return (TETANUS_TEMPLATE,)
     return ()
 
 
@@ -661,6 +718,22 @@ async def treatment_template_named(db: AsyncSession, template_name: str | None) 
     return found is not None
 
 
+@dataclass(frozen=True)
+class NextDueOverride:
+    """One animal's own next-due provenance in a submission
+    (kidding-litter-and-colostrum, register Q6): a colostrally unprotected
+    kid's first ET dose below the valid window is stored with its booster
+    dated 28 days later on the farm protocol, while the submission's other
+    animals keep the date the form gave. The four values satisfy
+    ck_health_events_next_due_provenance together: a dated next-due always
+    carries its schedule's name and an authority, and the name its id."""
+
+    next_due_date: date
+    next_due_authority: str
+    schedule_template_id: int
+    schedule_template_name: str
+
+
 async def record_health_event(
     db: AsyncSession,
     farm: Farm,
@@ -692,6 +765,7 @@ async def record_health_event(
     purchase_batch_id: int | None = None,
     created_by_id: int | None = None,
     restriction_target: str | None = None,
+    next_due_overrides: Mapping[int, NextDueOverride] | None = None,
 ) -> list[HealthEvent]:
     """Create one HealthEvent row per animal; total cost divided in paise.
 
@@ -702,6 +776,12 @@ async def record_health_event(
     restriction this record places, when the record itself stores its
     linked duty's canonical target in place of a target the server cannot
     read (the entered text, often Telugu); ``disease_target`` otherwise.
+
+    ``next_due_overrides`` (kidding-litter-and-colostrum): an animal in the
+    map is stored with its own next-due date, authority and schedule
+    (NextDueOverride), in the same INSERT; every other animal keeps the
+    shared values. The cost split, the entry, the ledger row and any
+    restriction are the submission's as before.
     """
     exact_total_cost = money(total_cost) if total_cost is not None else None
     suspicion = restriction_target if restriction_target is not None else disease_target
@@ -714,7 +794,9 @@ async def record_health_event(
         costs.extend([None] * len(animals))
     events = []
     placed_restrictions: list[tuple[Animal, HealthEvent]] = []
+    overrides = next_due_overrides or {}
     for animal, per_animal_cost in zip(animals, costs, strict=True):
+        own = overrides.get(animal.id)
         event = HealthEvent(
             farm_id=farm.id,
             animal_id=animal.id,
@@ -727,10 +809,16 @@ async def record_health_event(
             route=route or None,
             vet_name=vet_name or None,
             cost=per_animal_cost,
-            next_due_date=next_due_date,
-            schedule_template_name=schedule_template_name or None,
-            schedule_template_id=schedule_template_id,
-            next_due_authority=next_due_authority or None,
+            next_due_date=own.next_due_date if own is not None else next_due_date,
+            schedule_template_name=(
+                own.schedule_template_name if own is not None else schedule_template_name or None
+            ),
+            schedule_template_id=(
+                own.schedule_template_id if own is not None else schedule_template_id
+            ),
+            next_due_authority=(
+                own.next_due_authority if own is not None else next_due_authority or None
+            ),
             product_lot=product_lot or None,
             product_manufactured_on=product_manufactured_on,
             product_expires_on=product_expires_on,
@@ -1725,20 +1813,47 @@ async def et_dam_protection(
     db: AsyncSession, farm_id: int, animals: Sequence[Animal]
 ) -> dict[int, bool | None]:
     """Whether each animal's dam protected it against ET through her
-    colostrum (register Q6's kidding test, services/vaccine_course
-    dam_et_protected): ``{animal_id: True/False}``, or None when no dam or no
-    birth date is recorded. The dam's ET-containing doses are her live ET
-    and pre-kidding ET + TT records (load_dose_evidence, so an "ET + TT"
-    record counts), dated on or before the animal's birth."""
+    colostrum: ``{animal_id: True/False}``, or None when no dam or no birth
+    date is recorded.
+
+    kidding-litter-and-colostrum: a kid's own record decides first. Its
+    kidding stored the kid's colostral ET protection
+    (KidEntry.colostral_et_protected: the dam BOOSTED, colostrum within 2 h,
+    not rejected; register Q6's kid programme), so a kid of a BOOSTED dam that
+    had no colostrum, or that she rejected, is unprotected like a kid of an
+    unprotected dam: its day-7 ET counts as its early course. An animal with
+    no stored flag (farm-born before the flag, or entered as born on the farm
+    without a kidding record) falls back to register Q6's kidding test on its
+    dam's doses (services/vaccine_course dam_et_protected): her live ET and
+    pre-kidding ET + TT records (load_dose_evidence, so an "ET + TT" record
+    counts), dated on or before the animal's birth."""
     births = {
         animal.id: (animal.dam_id, animal.date_of_birth or animal.estimated_dob)
         for animal in animals
     }
     result: dict[int, bool | None] = dict.fromkeys(births)
+    stored: dict[int, bool] = (
+        {
+            int(animal_id): bool(flag)
+            for animal_id, flag in (
+                await db.execute(
+                    select(KidEntry.animal_id, KidEntry.colostral_et_protected).where(
+                        KidEntry.farm_id == farm_id,
+                        KidEntry.animal_id.in_(sorted(births)),
+                        KidEntry.colostral_et_protected.is_not(None),
+                    )
+                )
+            ).all()
+            if animal_id is not None
+        }
+        if births
+        else {}
+    )
+    result.update(stored)
     asked = {
         animal_id: (dam_id, born)
         for animal_id, (dam_id, born) in births.items()
-        if dam_id is not None and born is not None
+        if dam_id is not None and born is not None and animal_id not in stored
     }
     if not asked:
         return result

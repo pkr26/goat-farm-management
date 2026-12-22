@@ -76,6 +76,16 @@
  * - The vet's check of an ET dose recorded as already given
  *   (`et_repeat_vet_check`, health-fu-03) carries `dose_date` and
  *   `other_date`, rendered as dates like every `*_date`.
+ * - kidding-litter-and-colostrum: a litter's 4-week coccidiosis check
+ *   (`kid_coccidiosis_check`) carries `toltrazuril: true` when another
+ *   litter's coccidiosis was confirmed in its kidding window this year or
+ *   last and it was young enough for toltrazuril when judged; it renders the
+ *   kid_coccidiosis_check_problem_window variant (toltrazuril 20 mg/kg once
+ *   for each kid up to 6 weeks and 20 kg not yet treated; amprolium for a
+ *   scouring kid given none). A kid's early ET (`kid_early_et`, and
+ *   `kid_early_et_booster` with its first dose's `dose_date`) names the kid
+ *   as `tag` and its dam as `dam_tag`; a dam's drying-off udder check
+ *   (`dry_off_udder_check`) its `day` of `days`.
  */
 
 import { enumLabel } from "@/lib/enum-labels";
@@ -194,6 +204,9 @@ const PRE_KIDDING_KEYS: ReadonlySet<string> = new Set([
   "pre_kidding_vaccine",
   "pre_kidding_vaccine_booster",
 ]);
+/** kidding-litter-and-colostrum: the litter's 4-week coccidiosis check
+ * (backend services/kidding.py KID_COCCIDIOSIS_CHECK_KEY). */
+const COCCIDIOSIS_CHECK_KEY = "kid_coccidiosis_check";
 /** health-fu-03: the args that name a pre-kidding duty's ET overlap. */
 const PRE_KIDDING_ET_ARGS: readonly string[] = ["batch_et_due", "recent_et_dose"];
 const RELEASE_MALE_PEN = "MALE_KIDS";
@@ -402,6 +415,10 @@ export function resolveTaskTitle(task: TaskTitleSource, language: Language): str
     if (task.title_key === "feed_reorder_group" && Number(task.title_args?.count) === 1) {
       key = `${TASKGEN_PREFIX}feed_reorder_group_one`;
     }
+    // kidding-litter-and-colostrum: a coccidiosis problem window's check.
+    if (task.title_key === COCCIDIOSIS_CHECK_KEY && task.title_args?.toltrazuril === true) {
+      key = `${TASKGEN_PREFIX}kid_coccidiosis_check_problem_window`;
+    }
     const args: Record<string, string | number> = {};
     for (const [name, value] of Object.entries(task.title_args ?? {})) {
       if (
@@ -410,6 +427,7 @@ export function resolveTaskTitle(task: TaskTitleSource, language: Language): str
         name === "destinations" ||
         name === "exceptions" ||
         name === "late_pregnant_tags" ||
+        name === "toltrazuril" ||
         PRE_KIDDING_ET_ARGS.includes(name)
       ) {
         continue;

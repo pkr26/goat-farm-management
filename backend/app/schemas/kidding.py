@@ -1,5 +1,6 @@
 """Pydantic schemas for the kidding module."""
 
+import datetime as dt
 from datetime import date, datetime
 from typing import Literal
 
@@ -22,6 +23,8 @@ KidStatusStr = Literal["ALIVE", "STILLBORN", "DIED"]
 # SPEC §KiddingRecord + models.KiddingEase: exactly these four since the
 # husbandry-standards release added CAESAREAN.
 KiddingEaseStr = Literal["NORMAL", "ASSISTED", "DIFFICULT", "CAESAREAN"]
+# kidding-litter-and-colostrum: models.DamVaccineStatus.
+DamVaccineStatusStr = Literal["BOOSTED", "NOT_BOOSTED"]
 
 
 class KidIn(StrictInputModel):
@@ -92,6 +95,10 @@ class KidEntryOut(BaseModel):
     colostrum_within_2h: bool | None
     navel_dipped: bool | None
     dam_rejected: bool
+    # kidding-litter-and-colostrum (register Q6): protected against ET by its
+    # dam's colostrum (dam BOOSTED, colostrum within 2 h, not rejected). False:
+    # its ET comes at 7 days old. None: stillborn, or recorded before the flag.
+    colostral_et_protected: bool | None = None
     animal_id: int | None
     created_at: datetime
 
@@ -109,12 +116,34 @@ class KiddingRecordOut(BaseModel):
     mastitis_suspected: bool
     notes: str | None
     created_at: datetime
+    # kidding-litter-and-colostrum (register Q4, H06-PARTIAL): the dam's ET
+    # and tetanus status at this kidding; None on a record from before.
+    dam_et_status: DamVaccineStatusStr | None = None
+    dam_tt_status: DamVaccineStatusStr | None = None
+    # LITTER-CHECKS: coccidiosis confirmed in this litter (its window's other
+    # litters, this year and next, get the per-kid toltrazuril at their day-28
+    # check; its own check only when its kids were under 3 weeks old then).
+    coccidiosis_confirmed_on: dt.date | None = None
     # The literal [] default is deliberate: it is aliasing-safe (Pydantic v2 deep-copies defaults)
     # AND it is what emits the committed spec's `"default": []` — switching to the sibling
     # default_factory idiom would silently drop that key from shared/openapi.json for zero
     # behavioral gain, so the style inconsistency is documented instead of churned.
     kids: list[KidEntryOut] = []
     doe_tag: str | None = None
+
+
+class CoccidiosisConfirmationIn(StrictInputModel):
+    """POST /api/kidding/{id}/coccidiosis (LITTER-CHECKS): coccidiosis was
+    confirmed in this litter on ``confirmed_on`` (scours with oocysts in a
+    lab sample, or a post-mortem). Every kid of 3 weeks to 6 months in its pen
+    is treated now by the scours rule. The window's other litters still to
+    have their day-28 check, and the same window next year, then get
+    toltrazuril 20 mg/kg once at that check for each kid up to 6 weeks and 20
+    kg not yet given a coccidiosis drug. The litter's own check keeps the
+    sample rule unless its kids were under 3 weeks old on ``confirmed_on``.
+    None withdraws a confirmation entered by mistake."""
+
+    confirmed_on: PastOrTodayDate | None
 
 
 class KiddingListOut(BaseModel):

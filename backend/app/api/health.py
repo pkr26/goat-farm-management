@@ -127,6 +127,7 @@ from ..services.health import (
     dose_gives_et,
     is_pre_kidding_booster_duty,
     is_void_catch_up_round,
+    record_programmes,
     round_component_parts,
     round_components_link,
     round_components_target,
@@ -165,6 +166,12 @@ from ..services.health_rounds import (
     vaccine_record_gap_programmes,
 )
 from ..services.health_void import CatchUp, HealthVoidOutcome, UnaskedDose, void_health_events
+from ..services.kidding import (
+    close_answered_kidding_doses,
+    kid_early_et_first_doses,
+    pending_kidding_dose_task_ids,
+    schedule_kid_early_et_booster,
+)
 from ..services.young_stock import has_booster_round, next_due_short_gap_days
 from ..utils import DEFAULT_BUSINESS_TIMEZONE, business_date, today, utcnow
 from ._shared import sms_safe_text, visible_to
@@ -2277,13 +2284,22 @@ async def _record_event_mutation(
     # whose ET clause an ET-giving dose rewrites (refresh_pre_kidding_et_clauses),
     # are locked in the same ascending-id pass.
     pre_kidding_ids: list[int] = []
+    # kidding-litter-and-colostrum: the kidding's vaccine duties of these
+    # animals (a kid's early ET, a dam's dose owed after kidding), which a dose
+    # recorded another way closes (close_answered_kidding_doses), are locked
+    # in the same pass.
+    kidding_dose_ids: list[int] = []
     if payload.type == HealthEventType.VACCINE.value:
         pre_kidding_ids = await pending_pre_kidding_task_ids(
+            db, farm.id, [animal.id for animal in animals]
+        )
+        kidding_dose_ids = await pending_kidding_dose_task_ids(
             db, farm.id, [animal.id for animal in animals]
         )
     lock_ids = sorted(
         set(crediting_ids)
         | set(pre_kidding_ids)
+        | set(kidding_dose_ids)
         | ({linked_task_id} if linked_task_id is not None else set())
     )
     locked_tasks: dict[int, Task] = {}
@@ -2582,11 +2598,13 @@ async def _record_event_mutation(
         )
     template_id = template.id if template is not None else None
 
+    next_due_date = payload.next_due_date
+    next_due_authority = (payload.next_due_authority or "").strip()
     if (
         payload.type in (HealthEventType.VACCINE.value, HealthEventType.DEWORMING.value)
-        and payload.next_due_date is not None
+        and next_due_date is not None
         and not payload.next_due_short_acknowledged
-        and (payload.next_due_date - event_date).days
+        and (next_due_date - event_date).days
         < next_due_short_gap_days(template.booster_weeks if template is not None else None)
     ):
         # hfu-16: before any write, so a refused set records nothing.
@@ -2669,6 +2687,29 @@ async def _record_event_mutation(
         if et_repeats and not payload.et_repeat_already_given:
             raise et_repeat_refusal([(animal.tag_number, day) for animal, day in et_repeats])
 
+    # kidding-litter-and-colostrum (register Q6): the kids whose dose is their
+    # early ET course's first dose (no colostral protection stored at their
+    # kidding, an ET dose by the closer's evidence rule, below ET's valid
+    # window, no live ET dose 14+ days before it), however the record is
+    # linked and whatever its scope. Their record is stored with its booster
+    # dated 28 days later on the farm protocol, unless a single-animal record
+    # gives its own date or the record's date is 14 to 42 days after the dose.
+    # Read under the animal locks, before any write.
+    early_et = await kid_early_et_first_doses(
+        db,
+        farm.id,
+        animals,
+        dose_date=event_date,
+        event_type=payload.type,
+        template=template,
+        template_name=template_name,
+        product_name=product_name,
+        disease_target=disease_target,
+        given_next_due=next_due_date,
+        given_authority=next_due_authority,
+        per_animal=payload.scope == "animal",
+    )
+
     tags = {animal.id: animal.tag_number for animal in animals}
     events = await record_health_event(
         db,
@@ -2682,10 +2723,10 @@ async def _record_event_mutation(
         (payload.route or "").strip(),
         (payload.vet_name or "").strip(),
         payload.cost,
-        payload.next_due_date,
+        next_due_date,
         template_name,
         template_id,
-        (payload.next_due_authority or "").strip(),
+        next_due_authority,
         (payload.product_lot or "").strip(),
         payload.product_manufactured_on,
         payload.product_expires_on,
@@ -2703,6 +2744,11 @@ async def _record_event_mutation(
         # health-06: a suspicion keeps the words entered, though the record
         # may store its duty's canonical target in their place.
         restriction_target=entered_target,
+        next_due_overrides={
+            animal_id: decided.override
+            for animal_id, decided in early_et.items()
+            if decided.override is not None
+        },
     )
     if round_ is not None and task is not None and is_void_catch_up_round(task):
         # hfu-09: a void catch-up is credited by its own rule (the one the
@@ -2722,6 +2768,40 @@ async def _record_event_mutation(
         await add_round_coverage(db, round_, events, round_components)
     if task is not None and (round_ is None or await round_is_complete(db, round_)):
         await complete_task(db, task, user)
+    locked_animals = {animal.id: animal for animal in animals}
+    for event in events:
+        decided = early_et.get(event.animal_id) if event.animal_id is not None else None
+        if decided is None or event.next_due_date is None:
+            continue
+        # kidding-litter-and-colostrum (register Q6): the booster of a kid's
+        # early ET is a duty of its own while the kid is still in its dam's
+        # purchase quarantine on the booster's date, however the dose was
+        # recorded.
+        await schedule_kid_early_et_booster(
+            db,
+            farm.id,
+            locked_animals[decided.animal_id],
+            dose_date=event.date,
+            booster_on=event.next_due_date,
+            breeding_record_id=decided.breeding_record_id,
+            on=today(farm.timezone),
+        )
+    if kidding_dose_ids and events:
+        # A dose recorded another way (a round, a camp, the vet's own entry)
+        # answers a kid's early ET or a dam's dose owed after kidding; an
+        # ET-only answer to her ET + TT leaves her tetanus owed (H06-PARTIAL).
+        templates = list((await db.execute(select(VaccineTemplate))).scalars())
+        await close_answered_kidding_doses(
+            db,
+            farm.id,
+            [
+                (event.animal_id, event.date, frozenset(record_programmes(event, templates)))
+                for event in events
+                if event.animal_id is not None
+            ],
+            on=today(farm.timezone),
+            except_task_id=linked_task_id,
+        )
     other_rounds = [
         locked_tasks[task_id]
         for task_id in crediting_ids
@@ -2791,6 +2871,18 @@ async def record_event(
 
     A durable idempotency key makes retries return the first committed event
     set without re-evaluating mutable bucket/batch membership.
+
+    A kid whose kidding found no colostral ET protection has its first ET
+    dose below ET's valid window, or a copy of it less than 14 days later,
+    stored with its booster dated 28 days later ("Farm protocol: dam not
+    protected"), on any scope and whatever duty the record is linked to,
+    unless a single-animal record gives its own next-due date or the
+    record's next-due date is 14 to 42 days after the dose. That is the
+    kid's early ET course (register Q6): it skips the 2-month ET round, and
+    a kid still in its dam's purchase quarantine on the booster date gets a
+    booster duty of its own. An ET dose without tetanus that answers a dam's
+    "ET + TT after kidding" leaves her a "Tetanus (TT) after kidding"
+    (register H06-PARTIAL) unless her tetanus was boosted at kidding.
     """
 
     async def mutate() -> HealthEventMutationOut:
@@ -3047,6 +3139,13 @@ async def void_event(
     stays (``restriction_kept_animal_ids``). The entry's expense is voided
     and re-booked for its live records (``ledger_adjusted``) when they still
     add up to it. POST /void-preview shows all of this first.
+
+    A kid's early-ET booster duty whose first dose was voided is skipped and
+    follows a surviving copy of that dose (one under 14 days from it, with
+    its dated booster). With ``ask_again``, an unprotected kid below ET's
+    valid window left with no ET dose gets its early-ET duty again; unticked,
+    its ET is listed in ``unasked`` as ASK_AGAIN_OFF. Neither duty is listed
+    in the response.
     """
 
     async def mutate() -> HealthEventVoidOut:

@@ -96,16 +96,18 @@ describe("young-stock round titles (independent)", () => {
 describe("litter parasite-check titles (independent)", () => {
   const args = { tag: "NZB-2026-014", due_date: "2026-09-20" };
 
+  // kidding-litter-and-colostrum re-baseline (register LITTER-CHECKS): the
+  // checks state the decided rules instead of "as the vet plan says".
   it("reproduces the backend English titles exactly", () => {
     expect(
       resolveTaskTitle({ title: "x", title_key: "kid_coccidiosis_check", title_args: args }, "en"),
     ).toBe(
-      "Kid coccidiosis check: NZB-2026-014's litter at 4 weeks — look for scours, take a pen dung sample for oocysts; coccidiostat only as the vet plan says",
+      "Kid coccidiosis check: NZB-2026-014's litter at 4 weeks — pooled kid dung for oocysts; watery/bloody scours: coccidiosis drug + fluids today; 5,000+/g, no scours: new bedding, recount in 7 days",
     );
     expect(
       resolveTaskTitle({ title: "x", title_key: "kid_weaning_parasite_check", title_args: args }, "en"),
     ).toBe(
-      "Weaning parasite check: NZB-2026-014's kids — FAMACHA eyelid score and a pooled dung egg count; deworm only the kids the results or the vet call for",
+      "Weaning parasite check: NZB-2026-014's kids — FAMACHA every kid, pooled dung sample for worm eggs and coccidia; 400+ eggs/g: deworm every kid, else only FAMACHA 3+; coccidia as at 4 weeks",
     );
   });
 
@@ -116,15 +118,21 @@ describe("litter parasite-check titles (independent)", () => {
       expect(te).toMatch(TELUGU);
       expect(te).not.toMatch(/scours|dung|deworm|vet plan|FAMACHA/);
     }
-    // Diagnosis first: the Telugu copy keeps "only as the vet says" for the
-    // drugs, so a worker is not told to dose the whole litter by calendar.
+    // Diagnosis first: outside a problem window the coccidiosis drug goes
+    // only to a scouring kid, so a worker is not told to dose the whole
+    // litter by calendar (kidding-litter-and-colostrum: the register's rule,
+    // in place of "only as the vet says").
     expect(
       resolveTaskTitle({ title: "x", title_key: "kid_coccidiosis_check", title_args: args }, "te"),
-    ).toContain("వెట్ చెప్పినట్లే");
-    // te-fu-02: the glossary's deworming word (పురుగుల మందు is insecticide).
-    expect(
-      resolveTaskTitle({ title: "x", title_key: "kid_weaning_parasite_check", title_args: args }, "te"),
-    ).toContain("పిల్లలకే నులిపురుగుల మందు");
+    ).toContain("నీళ్ల విరేచనాలు లేదా రక్త విరేచనాలు ఉన్న పిల్లకు ఈ రోజే కాక్సిడియోసిస్ మందు");
+    // te-fu-02: the glossary's deworming word (పురుగుల మందు is insecticide),
+    // for every kid only at 400 eggs per gram, else by FAMACHA.
+    const weaning = resolveTaskTitle(
+      { title: "x", title_key: "kid_weaning_parasite_check", title_args: args },
+      "te",
+    );
+    expect(weaning).toContain("గ్రాముకు 400 లేదా ఎక్కువ గుడ్లు ఉంటే ప్రతి పిల్లకు నులిపురుగుల మందు");
+    expect(weaning).toContain("ఫామాచా స్కోరు 3 లేదా ఎక్కువ ఉన్న పిల్లలకే");
   });
 });
 

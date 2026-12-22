@@ -155,10 +155,69 @@ Farm-born kids get their own duties; they no longer wait for the next whole-herd
   so the day-20 ET + Tetanus duty still lists the animal, marked "this duty also gives
   Tetanus". Ask the vet before dosing it: the duty is recorded for every animal it
   lists.
-- **After each kidding** the vet's list gets two litter checks: at 4 weeks a coccidiosis
-  check (scours, pen dung sample; coccidiostat only as the vet plan says) and on weaning
-  day a parasite check (FAMACHA and a pooled egg count; deworm only by the result). Both
-  close themselves if no kid of the litter is left.
+- **After each kidding** the vet's list gets two litter checks. Both close themselves if no
+  kid of the litter is left.
+  - At 4 weeks, the coccidiosis check: look at every kid and send one pooled sample of the
+    kids' droppings to the lab for coccidia. Any kid from 3 weeks to 6 months old with
+    watery or bloody scours (at the check or any other day) gets the coccidiosis medicine
+    and oral fluids (ORS) the same day, and its droppings go to the lab that day:
+    toltrazuril 20 mg/kg once for a kid up to 6 weeks old and 20 kg, otherwise amprolium
+    50 mg/kg by mouth daily for 5 days. Treat every kid of the pen when the lab finds
+    coccidia in a scouring kid, or when 2 or more kids of the pen scour within a week. 5,000
+    or more coccidia per gram without scours: no medicine; change the bedding that day and
+    send a new sample in 7 days. Record the medicine as a Treatment with "Anti-coccidial
+    drench" in Schedule/template name. Sweep the dung and bedding of a pen whose kids had
+    toltrazuril onto the marked toltrazuril heap, not the main pit, for 6 weeks; the owner
+    decides which field gets that heap.
+  - On weaning day, the parasite check: FAMACHA for every kid and one pooled sample for
+    worm eggs and coccidia. At 400 eggs per gram or more, deworm every kid of the litter
+    (fenbendazole, then levamisole, each by the kid's own weight); below that, deworm only
+    the kids at FAMACHA 3 or more. Coccidia as at 4 weeks.
+  - When the lab finds coccidia in a scouring kid, or a post-mortem finds coccidiosis, the
+    vet or the owner opens the litter's row on the Kidding page and taps "Coccidiosis
+    confirmed…" with the date of the finding. Treat every kid 3 weeks to 6 months old in
+    that litter's pen now, by the scours rule above. From then on the 4-week check of every
+    other litter of that kidding window still to come, and of the same window next year,
+    says to give toltrazuril 20 mg/kg once at the check, without waiting for the sample, to
+    each kid up to 6 weeks old and 20 kg not yet given a coccidiosis medicine. The
+    confirmed litter's own check keeps the usual sample rule (its kids were treated with the
+    pen), unless its kids were under 3 weeks old on the day of the finding: then its check
+    gives the toltrazuril too. A litter already past 6 weeks old on the day it is judged
+    keeps the usual check. At such a check, a scouring kid that is given no toltrazuril
+    (older or heavier, or a check done late) gets amprolium 50 mg/kg by mouth daily for 5
+    days plus fluids; a kid that already had toltrazuril and scours gets fluids and a
+    same-day sample. Withdraw the confirmation there only if it was entered by mistake.
+- **Colostrum decides a kid's first ET.** On the kidding form answer "Colostrum within 2 h"
+  for every live kid: a kid that had colostrum within 2 hours from a dam boosted before
+  kidding (her ET dose 6 to 2 weeks before her due date, after an earlier dose) is
+  protected against ET. Any other kid, one whose colostrum is "Not recorded" or one its dam
+  rejected, gets a duty "Early ET for a kid without colostral protection" at 7 days old:
+  ET under the skin, 2 ml (the farm's ET + TT vial when in stock; then write "ET + TT" as
+  the disease target, so the kid's tetanus row shows it). Leave "Next due date" empty
+  however the dose is recorded (through its duty, from the kid's own page, or in a pen
+  record): the booster is dated 28 days after the dose, and the monthly booster round asks
+  for it then. In a pen record, the pen's own next-due date is replaced for such a kid
+  unless it is 14 to 42 days after the dose. The same first dose entered twice, or
+  re-entered with a corrected date, is dated like the first, so voiding either copy keeps
+  the course. A dose given once the kid is in its 2-month ET window (from 14 days before 2
+  months old) is stored as entered, as a first dose. A kid still in its dam's purchase
+  quarantine on the booster date gets its own booster duty instead. These kids are not on
+  the 2-month ET round. The Kidding page's recent kiddings show the dam's status and each
+  kid's protection.
+- **The dam after kidding.** No vaccine is given in the 14 days after kidding. A dam whose
+  ET course is not complete (no ET on record, one dose only, or a record over a year old)
+  gets "ET + TT after kidding" on the first 1st or 15th of a month from 14 days after the
+  kidding: one ET + TT dose, 2 ml under the skin. A dam whose dose before kidding was ET
+  only gets "Tetanus (TT) after kidding" on the same day: tetanus toxoid if the farm has
+  it; otherwise skip it with that reason, and her next ET + TT gives it. Either duty closes
+  itself when the vaccine is recorded for her any other way (a round, a camp). An ET-only
+  dose that answers her "ET + TT after kidding" leaves "Tetanus (TT) after kidding" for the
+  next 1st or 15th, unless her tetanus was boosted before kidding or she has had tetanus
+  since. With only an ET vial in stock, a manager or the vet records the ET dose from her
+  health page without linking the duty: the tablet's duty form needs both vaccines. A dam with
+  no live kid (all stillborn, or her last kid died) gets "Drying-off udder check" every day
+  for 14 days: feel both halves of her udder for warmth, hardness or swelling and look for
+  clots in her milk; tell the vet the same day if you find any.
 - Vaccine rounds close only through the health form. On the worker tablet, ask a manager
   to record them; do not tap Complete.
 - **The day-20 ET + Tetanus and the pre-kidding ET + TT duties are one dose of both
@@ -203,7 +262,9 @@ Farm-born kids get their own duties; they no longer wait for the next whole-herd
   ([Clinical sign-off](clinical-signoff.md) Q4). The two-week check still holds
   a second ET dose. A tetanus dose counts for her yearly Tetanus row. Her pre-kidding duty
   stays on the board, as it too closes only with both vaccines: skip it with the vet's
-  reason when the vet says so.
+  reason when the vet says so. If it is still open at her kidding and her ET dose came in
+  her last 6 to 2 weeks before kidding, the kidding closes it and puts "Tetanus (TT) after
+  kidding" on the board (see "The dam after kidding" above).
 - **Leaving a goat out of a round** (sick, too young): tick it in the round panel, type
   the reason and tap "Exclude selected targets" (Enter in the reason box does the same
   when only one action fits). The record button waits while a ticked goat, a chosen
@@ -231,7 +292,11 @@ Farm-born kids get their own duties; they no longer wait for the next whole-herd
   it again through the round, or with its vaccine chosen in "Schedule/template name": an
   open herd round counts a dose recorded from the goat's page only with its vaccine
   chosen. For an "ET + TT" catch-up, give one combined vial and pick "ET + TT" in the
-  round panel: one record covers both.
+  round panel: one record covers both. A kid without colostral protection whose only
+  early ET dose is voided: its quarantine booster duty is skipped; with "Ask for ... again"
+  ticked the kid gets its 7-day ET duty back (on the duty board, not listed in the dialog);
+  unticked, the dialog lists the kid's ET as not asked. Voiding one copy of a first dose
+  entered twice moves the booster duty to the other copy.
 - **A pen with more than 250 animals still needing the dose** (300 does in Foundation,
   400 male kids) is recorded in sets. The review lists the first 250 of them, in the
   order they were entered, and says how many still need it ("Reviewing 250 of the 310

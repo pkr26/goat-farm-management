@@ -115,8 +115,9 @@ const ROUNDS: TaskOut[] = [
   }),
   makeTask({
     id: 33,
+    // kidding-litter-and-colostrum re-baseline (register LITTER-CHECKS).
     title:
-      "Kid coccidiosis check: NZB-7's litter at 4 weeks — look for scours, take a pen dung sample for oocysts; coccidiostat only as the vet plan says",
+      "Kid coccidiosis check: NZB-7's litter at 4 weeks — pooled kid dung for oocysts; watery/bloody scours: coccidiosis drug + fluids today; 5,000+/g, no scours: new bedding, recount in 7 days",
     category: "HEALTH_CHECK",
     auto_generated: true,
     breeding_record_id: 9,

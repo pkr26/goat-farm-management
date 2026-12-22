@@ -29,6 +29,8 @@ from ..schemas.common import (
     lifecycle_conflict,
 )
 from ..schemas.kidding import (
+    CoccidiosisConfirmationIn,
+    DamVaccineStatusStr,
     KiddingCreateIn,
     KiddingEaseStr,
     KiddingListOut,
@@ -45,6 +47,7 @@ from ..services import (
     is_reserved_batch_tag,
     record_kidding,
     require_farm_not_future,
+    set_litter_coccidiosis,
 )
 from ..utils import today
 from ._shared import breeding_out, unique_constraint_name
@@ -111,6 +114,9 @@ def _kidding_out(record: KiddingRecord) -> KiddingRecordOut:
         mastitis_suspected=record.mastitis_suspected,
         notes=record.notes,
         created_at=record.created_at,
+        dam_et_status=cast(DamVaccineStatusStr | None, record.dam_et_status),
+        dam_tt_status=cast(DamVaccineStatusStr | None, record.dam_tt_status),
+        coccidiosis_confirmed_on=record.coccidiosis_confirmed_on,
         kids=[KidEntryOut.model_validate(kid) for kid in record.kids],
         doe_tag=record.doe.tag_number,
     )
@@ -484,6 +490,83 @@ async def create_kidding(
         payload=payload,
         path_identity={},
         success_status=201,
+        response_type=KiddingRecordOut,
+        mutate=mutate,
+    )
+
+
+COCCIDIOSIS_BEFORE_KIDDING_DETAIL = "Coccidiosis cannot be confirmed before the litter was born"
+
+
+@router.post("/{kidding_id}/coccidiosis")
+async def confirm_litter_coccidiosis(
+    kidding_id: int,
+    payload: CoccidiosisConfirmationIn,
+    response: Response,
+    db: DbSession,
+    user: CurrentUser,
+    farm: CurrentFarm,
+    perms: Annotated[set[str], Depends(require_perm("health.manage"))],
+    idempotency_key: IdempotencyKey = None,
+) -> KiddingRecordOut:
+    """Record that coccidiosis was confirmed in this litter (LITTER-CHECKS:
+    scours with oocysts in a lab sample, or a post-mortem), or withdraw it
+    with ``confirmed_on`` null. Every kid of 3 weeks to 6 months in the
+    litter's pen is treated now by the scours rule. The window's other
+    litters still to have their day-28 check, this year and the same window
+    next year, then get toltrazuril 20 mg/kg once at that check for each kid
+    up to 6 weeks and 20 kg not yet given a coccidiosis drug; a litter past 6
+    weeks old keeps the sample rule. The litter's own check keeps the sample
+    rule, unless its kids were under 3 weeks old on ``confirmed_on``: then it
+    gets the toltrazuril too
+    (services.kidding.refresh_coccidiosis_problem_window). A clinical fact:
+    health.manage (the vet and the owner)."""
+    if kidding_id > MAX_INT32_ID:
+        raise HTTPException(status_code=404, detail="Kidding record not found")
+
+    async def mutate() -> KiddingRecordOut:
+        kidding = (
+            await db.execute(
+                select(KiddingRecord)
+                .where(KiddingRecord.id == kidding_id, KiddingRecord.farm_id == farm.id)
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+        if kidding is None:
+            raise HTTPException(status_code=404, detail="Kidding record not found")
+        if payload.confirmed_on is not None:
+            try:
+                require_farm_not_future(payload.confirmed_on, farm, "confirmed_on")
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from None
+            if payload.confirmed_on < kidding.date:
+                raise HTTPException(status_code=422, detail=COCCIDIOSIS_BEFORE_KIDDING_DETAIL)
+        await set_litter_coccidiosis(
+            db,
+            farm.id,
+            kidding,
+            payload.confirmed_on,
+            recorded_by_id=user.id,
+            on=today(farm.timezone),
+        )
+        refreshed = await db.execute(
+            select(KiddingRecord)
+            .options(selectinload(KiddingRecord.kids), selectinload(KiddingRecord.doe))
+            .where(KiddingRecord.id == kidding_id)
+            .execution_options(populate_existing=True)
+        )
+        return _kidding_out(refreshed.scalar_one())
+
+    return await execute_idempotent(
+        db,
+        http_response=response,
+        key=idempotency_key,
+        farm_id=farm.id,
+        actor_id=user.id,
+        operation="POST /api/kidding/{kidding_id}/coccidiosis",
+        payload=payload,
+        path_identity={"kidding_id": kidding_id},
+        success_status=200,
         response_type=KiddingRecordOut,
         mutate=mutate,
     )

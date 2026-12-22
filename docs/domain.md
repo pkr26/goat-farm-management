@@ -798,9 +798,10 @@ ET at 2 months with a booster 28 days later (for a kid of an unprotected dam, at
 and 28 days later instead), and FMD, PPR and Goat Pox together at 4 months with an FMD
 booster 28 days later, plus a second PPR and Goat Pox dose at 7 months when the first came
 under 6 months ([Clinical sign-off](clinical-signoff.md) Q6). health-07 seeded those ages
-and boosters; the day-7 ET duty (kidding-litter-and-colostrum) and the second dose at 7
-months (dated-repeats-and-young-stock-guards) come with the clusters that build the rest
-of what changes them.
+and boosters, kidding-litter-and-colostrum built the day-7 ET duty of a kid without
+colostral protection (see "Colostral ET protection" below), and the second dose at 7
+months comes with dated-repeats-and-young-stock-guards, the last of the clusters that
+build what changes them.
 
 | Round | Programmes (seeded) | Who it targets |
 |---|---|---|
@@ -978,14 +979,64 @@ of what changes them.
 
 **Litter parasite checks.** Every kidding with a live kid also adds two plain
 HEALTH_CHECK duties for the litter, linked to the pregnancy rather than the dam, so an
-orphaned litter keeps them when its dam dies or is sold:
+orphaned litter keeps them when its dam dies or is sold. Their titles state the register's
+rules (kidding-litter-and-colostrum, [Clinical sign-off](clinical-signoff.md)
+LITTER-CHECKS):
 
-- a coccidiosis check at 4 weeks (kidding + 28 days): look for scours, take a pen dung
-  sample for oocysts, give the coccidiostat only as the vet plan says;
-- a weaning parasite check on the weaning date (day 60): FAMACHA eyelid score and a
-  pooled dung egg count, deworming only the kids the results or the vet call for.
+- a coccidiosis check at 4 weeks (kidding + 28 days): one pooled sample of the kids'
+  droppings for oocysts; a kid from 3 weeks to 6 months old with watery or bloody scours
+  gets the coccidiosis drug (toltrazuril 20 mg/kg once up to 6 weeks and 20 kg, otherwise
+  amprolium 50 mg/kg daily for 5 days) and fluids the same day; 5,000 or more oocysts per
+  gram without scours means new bedding and a recount in 7 days, no drug;
+- a weaning parasite check on the weaning date (day 60): FAMACHA for every kid and a pooled
+  sample for worm eggs and coccidia; at 400 eggs per gram or more every kid is dewormed,
+  otherwise only the kids at FAMACHA 3 or more.
 
-Both are skipped automatically once no kid of the litter is left in the herd.
+Both are skipped automatically once no kid of the litter is left in the herd. A litter's
+confirmed coccidiosis (scours with oocysts in a lab sample, or a post-mortem) is recorded
+on its kidding record (`POST /api/kidding/{id}/coccidiosis`, health.manage) with the date of
+the finding, and every kid of 3 weeks to 6 months in its pen is treated then by the scours
+rule. The 4-week check of every other litter of that kidding window still to come, and of
+the same window a year later, then gives toltrazuril 20 mg/kg once, without waiting for the
+sample, to each kid up to 6 weeks and 20 kg not yet given a coccidiosis drug; at that check
+a scouring kid given no toltrazuril gets amprolium 50 mg/kg daily for 5 days plus fluids,
+and one that already had toltrazuril gets fluids and a same-day sample. The confirmed
+litter's own check keeps the sample rule, unless its kids were under 3 weeks old on the
+date of the finding (below the pen treatment's floor): then it gives the toltrazuril too. A
+litter more than 6 weeks old on the day its check is judged (its kidding is recorded, or a
+confirmation is recorded or withdrawn) keeps the sample rule. The app keeps no
+kidding-window calendar, so a window is the litters kidded within 46 days of the confirmed
+one (the farm's longest window), this year or a year later. Withdrawing the confirmation
+(entered by mistake) re-judges those checks the same way.
+
+**Colostral ET protection and the kid's day-7 ET.** A kidding stores the dam's ET and
+tetanus status (BOOSTED when a dose in her pre-kidding window, 44 to 14 days before her
+expected kidding date or 14 to 56 days before the actual kidding, boosted or completed her
+course; NOT_BOOSTED otherwise) and each live-born kid's colostral ET protection: its dam was
+BOOSTED, it had colostrum within 2 hours (a colostrum answer not recorded counts as no) and
+she did not reject it. A kid without that protection gets ET at 7 days old from a duty of
+its own. Its first ET dose below ET's valid window (2 months less 14 days), or a copy of it
+less than 14 days later, is stored with a booster dated 28 days later (the farm protocol)
+however it is recorded: through its duty, from the kid's own page, or in a pen record.
+Only a single-animal record's own next-due date, or a record's next-due date 14 to 42 days
+after the dose, is kept instead. So the two doses are its early course: the kid skips the
+2-month ET round and the monthly booster round asks for the booster on its date, or, while
+the kid is still in its dam's purchase quarantine on that date, a second duty does (never
+once its booster is on record). An ET dose of the kid recorded any other way closes the
+duty. A void of the kid's only early dose skips its quarantine booster duty and, with "ask
+again", gives the kid its 7-day ET duty back; a void of one copy of the first dose moves
+the booster duty to the surviving copy.
+
+**After the kidding: the dam.** A dam whose ET course is not complete at kidding (not
+primed 44 days before her expected kidding date, and no course of two doses 14 days apart
+completed since) owes one ET + TT dose at the first 1st or 15th of a month on or after
+kidding + 14 (no vaccine before then); a dam still in her purchase quarantine whose batch's
+ET + Tetanus is still to come gets it from that duty. One whose dose before kidding was ET
+only (her pre-kidding ET + TT duty still open) owes a tetanus dose on the same day. An ET
+dose without tetanus that answers her ET + TT after kidding leaves her that tetanus dose at
+the next 1st or 15th (register H06-PARTIAL), unless her tetanus was BOOSTED at kidding or
+she has had a tetanus-containing dose since. A dam left with no live kid, at the kidding or
+when her last kid dies, gets an udder check every day for 14 days while she dries off.
 
 ## Application husbandry defaults
 
@@ -1011,7 +1062,11 @@ Both are skipped automatically once no kid of the litter is left in the herd.
   dam-rejection per kid, plus placenta passage, mastitis suspicion and derived parity;
   kidding spawns next-day post-kidding dam-check and stall-disinfection duties (and a
   bottle/colostrum-support duty when a kid missed colostrum or was rejected), plus the
-  litter's 4-week coccidiosis check and weaning-day parasite check.
+  litter's 4-week coccidiosis check and weaning-day parasite check. It stores the dam's ET
+  and tetanus status and each kid's colostral ET protection, puts a day-7 ET duty on the
+  board for each kid without it, a dose owed after kidding for a dam whose ET course is not
+  complete, and 14 daily udder checks for a dam with no live kid (see
+  [Young-stock course](#young-stock-course)).
 - Arrivals: purchase batches capture origin market, transport hours and the seller's
   health history, and accept per-head arrival weights and the goats' ear tags (`ear_tags`,
   one per goat in the weights' order: exactly `count` of them, trimmed, none blank, none

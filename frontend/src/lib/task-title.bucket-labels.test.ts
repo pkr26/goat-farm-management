@@ -155,6 +155,10 @@ describe("bucket args in generated duty titles", () => {
       // (taskGen.quarantine_release_exceptions) is filled with the rendered
       // list of tags and pen labels.
       list: "G-7 → Delivery",
+      // kidding-litter-and-colostrum: a kid's early ET names its dam, and a
+      // dam's drying-off udder check its number of days.
+      dam_tag: "G-1",
+      days: 14,
     };
     const problems: string[] = [];
     for (const key of keys) {
