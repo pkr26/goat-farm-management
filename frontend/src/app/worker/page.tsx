@@ -139,6 +139,11 @@ export function DutyCard({
   const t = useT();
   const { language } = useLanguage();
   const actionPath = permittedTaskActionPath(task.action_url, canOpenAction);
+  // medicine-register: a duty that treats with no record form of its own
+  // (FAMACHA, external parasites, the litter checks, the liver tonic) links
+  // the health record with its type preset; Done still closes the duty.
+  const treatmentPath =
+    task.status === "PENDING" ? permittedTaskActionPath(task.treatment_record_url, canOpenAction) : null;
   // duties-05: a vaccination, deworming, pregnancy scan or kidding duty closes
   // only through its record form. The server refuses a bare Done for it (and
   // offline the tablet used to say "Saved" while no health record or
@@ -258,9 +263,26 @@ export function DutyCard({
                 ) : null}
               </Button>
             ) : null}
+            {treatmentPath !== null ? (
+              <Link
+                href={withReturnTo(treatmentPath, "/worker")}
+                className={cn(
+                  buttonVariants({ size: "lg", variant: "outline" }),
+                  "h-auto min-h-11 whitespace-normal py-2 text-center",
+                )}
+                data-testid={`treat-${task.id}`}
+              >
+                <ExternalLink aria-hidden /> {t("worker.recordTreatment")}
+              </Link>
+            ) : null}
           </>
         ) : null}
       </div>
+      {treatmentPath !== null && !shownDone && !requiresForm ? (
+        <p className="text-sm text-muted-foreground" data-testid={`treat-hint-${task.id}`}>
+          {t("tasks.recordTreatmentHint")}
+        </p>
+      ) : null}
     </li>
   );
 }

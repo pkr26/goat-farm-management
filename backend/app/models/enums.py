@@ -186,6 +186,15 @@ class PrecreditRule(str, enum.Enum):
     NONE = "none"
 
 
+# medicine-register: what a farm-registered product is (medicine_products.kind).
+# A MEDICINE carries ticked active ingredients and holds by the goat table; a
+# VACCINE names the programmes it protects against and holds only by its
+# label (register CAL-BAKRID D: vaccines zero unless labelled).
+class MedicineKind(str, enum.Enum):
+    MEDICINE = "MEDICINE"
+    VACCINE = "VACCINE"
+
+
 # The event types a seeded programme is recorded as (vaccine_templates.event_type).
 SCHEDULE_EVENT_TYPES: tuple[str, ...] = (
     HealthEventType.VACCINE.value,

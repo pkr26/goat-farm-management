@@ -45,10 +45,16 @@ the catch-up day, and until then the lot is that Bakrid's (``guarded_bakrid``).
 The sacrifice is offered over the festival's days, not on Bakrid day alone,
 and the register puts the catch-up, not the end of the hold, a week after it.
 
-Nothing reads this module yet: it is built alone (bakrid-guard-core) for the
-herd and booster rounds, the kids' rounds, the quarantine dose days, the
-medicine register and the FAMACHA rounds that later clusters put on it. All
-dates are the farm's business dates, which callers supply.
+The medicine register (services/medicines, medicine-register) is its first
+reader: a record whose withdrawal still runs on the guarded Bakrid day is
+cautioned for a male of the lot (BAKRID_WITHDRAWAL), whatever names that
+row's hold, judged from its first dose day (the lot clause's own day) against
+every Bakrid the hold reaches, and once he is dosed he leaves the lot:
+``qurbani_cohort`` and the dashboard's Qurbani count share one withdrawal
+clause (``withdrawal_clear_on``). Treatment is never withheld. The herd and
+booster rounds, the kids' rounds, the quarantine dose days and the FAMACHA
+rounds are put on it by later clusters. All dates are the farm's business
+dates, which callers supply.
 """
 
 from collections.abc import Callable
@@ -61,6 +67,7 @@ from .dashboard import (
     bakrid_advice_males,
     next_bakrid_date,
     of_qurbani_age,
+    withdrawal_clear_on,
 )
 
 # Register CAL-BAKRID: BAKRID_NO_VACCINE_DAYS / _NO_FMD_DAYS /
@@ -193,7 +200,14 @@ def qurbani_cohort(festival: date) -> ColumnElement[bool]:
 
     The dashboard's Qurbani-age males (register CAL-BAKRID A): ACTIVE, male,
     date of birth known (or estimated), not in BREEDING, not kept as a sire,
-    12 to under 24 months old on Bakrid day. Pass the Bakrid a hold helper
-    returned, so the lot is that Bakrid's until its catch-up.
+    12 to under 24 months old on Bakrid day, and (medicine-register) with no
+    live record dosed before the catch-up day whose withdrawal still holds
+    him on Bakrid day: a male treated with a long-withdrawal drug leaves the
+    lot. Pass the Bakrid a hold helper returned, so the lot is that Bakrid's
+    until its catch-up.
     """
-    return and_(bakrid_advice_males(), of_qurbani_age(festival))
+    return and_(
+        bakrid_advice_males(),
+        of_qurbani_age(festival),
+        withdrawal_clear_on(festival, dosed_before=bakrid_catch_up_day(festival)),
+    )

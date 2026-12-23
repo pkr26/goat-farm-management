@@ -710,6 +710,37 @@ vaccination or deworming duty chooses it.
 - Key records (bucket moves, health events, feeding, weights, breedings, kiddings,
   transactions) carry `created_by_id` for attribution.
 
+### Medicines and withdrawals
+
+A farm registers each medicine and vaccine it buys from the label (the Medicines page,
+`/api/health/medicines`: route, composition, ticked active ingredients and their
+strengths, the label's meat withdrawals, a vaccine's programmes); a strength in mg per ml
+that matches none of the figures the product's composition states for that drug (its name's,
+when the composition states none) is refused, so a label's percentage typed as it stands
+never scales a dose, and a bolus, tablet, capsule, powder, granules or paste takes no
+strength in mg per ml at all; a product is never edited, only archived. A health record links the products of one handling
+(`health_event_products`, with `given` false for a goat left out of one) and stores the
+substances that goat was given. A goat may be left out of one product of a pen record
+(never on a vaccination; each goat keeps the record's dewormer, or on the anti-coccidial
+drench its coccidiosis medicine; a vaccination counts only for the diseases its registered
+vaccines protect against and is never a coccidiosis treatment). The server fills every dosing record's sale hold from the
+medicine register's rule (`backend/app/models/medicine_reference.py`): the label's goat
+value, the goat table or the off-label term, counted from the last dose day, raised freely
+and lowered only on a vet's authority (a medicine recorded as given by another route than its
+registered one holds for the longer of the two routes); a record naming no medicine holds by
+default unless a treatment says none was given. A drug banned for food animals is refused, or held long when
+it was already given. Each goat's cautions (salicylanilide spacing, the closantel limit,
+albendazole for females, levamisole late in pregnancy or with an organophosphate,
+non-pyrethroid acaricides, one drug given twice, the Bakrid lot) are answered before the
+write by leaving the drug out for that goat, leaving her out, or 'Given anyway'; a course
+recorded once is a dose of each of its medicines on each of its days, and the cautions about
+a drug judge every one of those days. A goat's doses are counted per source: two of a
+record's medicines that give one drug are that drug twice, so the doses show it once, and
+levamisole on a day the goat already had it is a second dose that day. The record form's medicine check shows the hold, the doses by weight, the
+drench pairs and the procedures before anyone doses; a sale shows an FMD dose's
+carcass-blemish caution. The values are the checked tables of
+[Clinical sign-off](clinical-signoff.md).
+
 ### Voiding a wrong health record
 
 A health record is append-only: a wrong one is voided
@@ -870,9 +901,10 @@ build what changes them.
   The record route refuses the flag for an animal with no purchase date (born on the
   farm) and for a dose dated on or after the purchase date, which is the farm's own (a
   dose on the purchase day needs no flag), and the form offers the box only where it
-  applies. The record carries the withdrawal date on the seller's card: one that runs
-  past the purchase holds the sale and cull like any other withdrawal, and one that
-  ended before the purchase matches no sale date. It counts as any other dose, in the
+  applies. The record's meat withdrawal is set from the seller's dose date by the farm's rule; a
+  later date on the seller's card raises it, and an earlier one needs the vet's authority.
+  One that runs past the purchase holds the sale and cull like any other withdrawal, and
+  one that ended before the purchase matches no sale date. It counts as any other dose, in the
   course, the herd rounds' credit and the schedule page, and it does not hold back a
   later purchase-date correction, which
   only on-farm facts do. The quarantine protocol gives one ET+TT, Goat Pox and FMD dose

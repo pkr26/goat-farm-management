@@ -168,6 +168,9 @@ async def suspicion(
             "date": iso(on),
             "disease_target": disease,
             "suspected_scheduled_disease": True,
+            # medicine-register: a suspicion recorded with no medicine given
+            # (a treatment naming none would hold the buck 28 days).
+            "no_medicine_given": True,
         },
         headers=headers,
     )

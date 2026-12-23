@@ -242,13 +242,15 @@ async def test_record_event_full_fields_roundtrip(client: httpx.AsyncClient) -> 
     animal = await make_animal(client, headers)
     past = today() - timedelta(days=10)
     future = today() + timedelta(days=180)
+    # medicine-register (CAL-DEWORMING): albendazole is cautioned for a doe
+    # from 6 months, or one of unknown age, so this drench is fenbendazole.
     events = await record_event(
         client,
         headers,
         animal_id=animal["id"],
         type="DEWORMING",
         date=iso(past),
-        product_name="Albendazole",
+        product_name="Fenbendazole",
         disease_target="Deworming",
         dose="5 ml",
         route="ORAL",
@@ -261,7 +263,7 @@ async def test_record_event_full_fields_roundtrip(client: httpx.AsyncClient) -> 
     )
     event = events[0]
     assert event["date"] == iso(past)
-    assert event["product_name"] == "Albendazole"
+    assert event["product_name"] == "Fenbendazole"
     assert event["disease_target"] == "Deworming"
     assert event["dose"] == "5 ml"
     assert event["route"] == "ORAL"
@@ -271,7 +273,7 @@ async def test_record_event_full_fields_roundtrip(client: httpx.AsyncClient) -> 
     assert event["notes"] == "first round"
     # round-trips through the list endpoint unchanged
     listed = await list_events(client, headers)
-    assert listed[0]["product_name"] == "Albendazole"
+    assert listed[0]["product_name"] == "Fenbendazole"
     assert listed[0]["animal_tag"] == animal["tag_number"]
 
 
@@ -635,13 +637,15 @@ async def test_batch_scope_targets_batch_animals_and_links_batch(
     batch = await make_batch(client, headers, count=3)
     detail = await get_batch(client, headers, batch["id"])
     batch_animal_ids = {a["id"] for a in detail["animals"]}
+    # medicine-register (CAL-DEWORMING): albendazole is cautioned for a doe
+    # from 6 months, or one of unknown age, so this drench is fenbendazole.
     events = await record_event(
         client,
         headers,
         scope="batch",
         purchase_batch_id=batch["id"],
         type="DEWORMING",
-        product_name="Albendazole + Ivermectin",
+        product_name="Fenbendazole + Ivermectin",
     )
     assert len(events) == 3
     assert {e["animal_id"] for e in events} == batch_animal_ids
@@ -1089,6 +1093,9 @@ async def test_withdrawal_until_on_the_event_date_is_accepted(client: httpx.Asyn
         animal_id=animal["id"],
         type="TREATMENT",
         withdrawal_until=iso(today()),
+        # medicine-register (CAL-BAKRID): a treatment naming no medicine holds
+        # 28 days, so a shorter typed date needs the vet's authority.
+        withdrawal_authority="Dr. Rao, Rx 12",
     )
     assert events[0]["withdrawal_until"] == iso(today())
 
@@ -1161,13 +1168,15 @@ async def test_event_completes_linked_deworming_task(client: httpx.AsyncClient) 
     headers = await owner_with_farm(client)
     detail = await _backdated_batch_with_tasks(client, headers)
     deworm_task = next(t for t in detail["tasks"] if t["category"] == "DEWORMING")
+    # medicine-register (CAL-DEWORMING): albendazole is cautioned for a doe
+    # from 6 months, or one of unknown age, so this drench is fenbendazole.
     await record_event(
         client,
         headers,
         scope="batch",
         purchase_batch_id=detail["batch"]["id"],
         type="DEWORMING",
-        product_name="Albendazole",
+        product_name="Fenbendazole",
         task_id=deworm_task["id"],
     )
     batch = await list_batches(client, headers)
@@ -1198,13 +1207,15 @@ async def test_linked_deworming_duty_validates_target_and_files_the_deworming_te
     assert wrong.status_code == 422, wrong.text
     assert wrong.json()["detail"] == "Disease target does not match the linked task"
 
+    # medicine-register (CAL-DEWORMING): albendazole is cautioned for a doe
+    # from 6 months, or one of unknown age, so this drench is fenbendazole.
     events = await record_event(
         client,
         headers,
         scope="batch",
         purchase_batch_id=detail["batch"]["id"],
         type="DEWORMING",
-        product_name="Albendazole",
+        product_name="Fenbendazole",
         task_id=deworm["id"],
     )
     assert events[0]["schedule_template_name"] == "Deworming"
@@ -1224,13 +1235,15 @@ async def test_deworming_duty_canonicalises_a_blank_disease_target(
     headers = await owner_with_farm(client)
     detail = await _backdated_batch_with_tasks(client, headers)
     deworm_task = next(t for t in detail["tasks"] if t["category"] == "DEWORMING")
+    # medicine-register (CAL-DEWORMING): albendazole is cautioned for a doe
+    # from 6 months, or one of unknown age, so this drench is fenbendazole.
     events = await record_event(
         client,
         headers,
         scope="batch",
         purchase_batch_id=detail["batch"]["id"],
         type="DEWORMING",
-        product_name="Albendazole",
+        product_name="Fenbendazole",
         task_id=deworm_task["id"],
     )
     assert [event["disease_target"] for event in events] == ["Deworming", "Deworming"]
@@ -1504,6 +1517,9 @@ async def test_sale_and_cull_blocked_during_medicine_withdrawal(
         type="TREATMENT",
         product_name="Antibiotic",
         withdrawal_until=iso(today() + timedelta(days=7)),
+        # medicine-register (CAL-BAKRID): a product the register cannot read
+        # holds at least 28 days, so the typed 7-day hold needs the vet's word.
+        withdrawal_authority="Dr. Rao, Rx 12",
     )
     for status in ("SOLD", "CULLED"):
         response = await client.post(
@@ -1858,7 +1874,9 @@ async def test_schedule_overdue_when_repeat_window_lapsed(client: httpx.AsyncCli
         type="DEWORMING",
         date=iso(done_date),
         disease_target="Deworming",
-        product_name="Albendazole",
+        # medicine-register (CAL-DEWORMING): albendazole is cautioned for a doe
+        # from 6 months, so this drench is fenbendazole.
+        product_name="Fenbendazole",
     )
     schedule = await get_schedule(client, headers, animal["id"])
     fmd = row_by_name(schedule, "FMD")
@@ -1936,11 +1954,14 @@ async def test_schedule_tetanus_product_files_under_standalone_tt_template(
 async def test_schedule_done_without_repeat_has_no_next_due(client: httpx.AsyncClient) -> None:
     headers = await owner_with_farm(client)
     animal = await make_animal(client, headers, date_of_birth=iso(today() - timedelta(days=200)))
+    # medicine-register (I28): a vaccination is never the drench; the drench
+    # is a treatment filed under its programme.
     await record_event(
         client,
         headers,
         animal_id=animal["id"],
-        type="VACCINE",
+        type="TREATMENT",
+        schedule_template_name="Anti-coccidial drench",
         product_name="Anti-coccidial drench",
     )
     schedule = await get_schedule(client, headers, animal["id"])
@@ -2327,6 +2348,10 @@ async def test_movement_hold_blocks_sale_until_referenced_clearance(
         type="TREATMENT",
         disease_target="Reportable-condition concern",
         suspected_scheduled_disease=True,
+        # medicine-register (CAL-BAKRID): a treatment naming no medicine holds
+        # 28 days unless it says no medicine was given; this report gave none,
+        # so only the movement hold stands between her and the sale.
+        no_medicine_given=True,
     )
     assert held.status_code == 201, held.text
 
@@ -2944,6 +2969,10 @@ async def test_quarantine_deworming_via_linked_batch_scope(client: httpx.AsyncCl
         purchase_batch_id=detail["batch"]["id"],
         type="DEWORMING",
         product_name="Albendazole/Closantel oral + Ivermectin SC",
+        # medicine-register (Q18): the v1 day-4 text names albendazole or
+        # closantel, so the record says which was given (closantel: albendazole
+        # is cautioned for these does, CAL-DEWORMING).
+        alternatives_given=["closantel"],
         task_id=deworm_task["id"],
         cost=300,
     )

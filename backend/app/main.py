@@ -41,6 +41,7 @@ from .api import (
     finance,
     health,
     kidding,
+    medicines,
     operational_metrics,
     ops_simulation,
     owner,
@@ -1460,6 +1461,7 @@ def create_app() -> FastAPI:
     app.include_router(breeding.router)
     app.include_router(kidding.router)
     app.include_router(health.router)
+    app.include_router(medicines.router)
     app.include_router(tasks.router)
     app.include_router(feeding.router)
     app.include_router(finance.router)

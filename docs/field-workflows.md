@@ -105,8 +105,8 @@ Farm-born kids get their own duties; they no longer wait for the next whole-herd
   week after it: the owner names them and excludes them from the round with the reason
   "Bakrid lot: no routine check". An ill one is still treated on its own with fenbendazole
   then levamisole (closantel only on the owner's word, and then it misses Bakrid). Kid pens
-  by the 3rd, every pen by the 5th. Give each drug by mouth, one after the other, never
-  mixed, by the goat's weight, and do not starve goats before drenching. On the check day,
+  by the 3rd, every pen by the 5th. Give each by mouth by the goat's weight, one after the
+  other, never mixed, and never starve goats before drenching. On the check day,
   record each goat drenched at once on the goat alone, and leave the pen's other goats on
   the check until its egg count is back from the lab: an exclusion cannot be undone, and the
   check closes once every listed goat is drenched or excluded, so a goat excluded before the
@@ -129,12 +129,16 @@ Farm-born kids get their own duties; they no longer wait for the next whole-herd
   scoring. A doe near kidding gets no levamisole (the does' pens' duty says so). Score the
   goats in the quarantine pen last, after all the other pens, with that pen's own boots and
   tools, then wash your hands with soap.
-- **External parasites.** In early February and early October look over every goat for
-  ticks, lice and itchy crusty skin, and treat only the goats that have them and their
-  pen-mates with a pyrethroid spray or pour-on, on a dry mild morning between 9 and 11,
-  never on a hot day or on a sick or thirsty goat. Never dip or fully spray a late-pregnant
+- **External parasites.** In early February and early October, and whenever a goat has them:
+  Look over every goat for ticks, lice and mange (itching, crusts, hair loss). Treat only
+  the goats that have them and their pen-mates. Use a pyrethroid from the farm's list
+  (deltamethrin, cypermethrin or flumethrin), never an organophosphate. Before you dip or
+  spray a whole pen, dip 5 to 10 of its goats the day before and watch them. Treat on a dry,
+  mild morning between 9 and 11, never on a cold, cloudy, rainy or hot day, and never a
+  sick, weak, exhausted or thirsty goat. Never dip or fully spray a late-pregnant or kidding
   doe: spot-treat her instead. Look over the quarantine pen last, after all the other pens,
-  with that pen's own boots and tools, then wash your hands with soap.
+  with that pen's own boots and tools, then wash your hands with soap. Record each treated
+  goat, or the pen, as a Treatment with the product.
 - **Keep a week between a drench and a vaccine.** A drench (an ivermectin injection for
   mange counts) and a PPR, Goat Pox, FMD, HS or CCPP vaccine are kept at least a week apart,
   either way round, and never given on the same day. The review and the one-animal form
@@ -326,8 +330,8 @@ Farm-born kids get their own duties; they no longer wait for the next whole-herd
   disabled. When the marked dates differ, the warning names the latest one. To finish
   that treatment, press "Use 29 Nov 2026": the date box takes that date, and the next
   review leaves out the animals already recorded for it and warns about any animal
-  dosed in the days after it (a sick kid treated on its own). The set is then saved
-  under that date, so count its withdrawal date from the day you actually dose it. Tick
+  dosed in the days after it (a sick kid treated on its own). The set is then saved under that date, and the form then asks when the
+  doses were given, so its withdrawal counts from the day you actually dosed it. Tick
   "The vet ordered this repeat (or the next dose of a course)" only when the vet
   ordered those animals dosed again; a save without it is refused ("Not saved: some of
   these animals already have this medicine recorded in the last 7 days"). If the listed
@@ -342,6 +346,103 @@ Farm-born kids get their own duties; they no longer wait for the next whole-herd
   of the listed animals after the review, the save is refused and nothing is written
   ("Some of these animals already have this product recorded for this date"): review
   the pen again.
+
+## Medicines and meat withdrawals
+
+Every medicine record keeps the goats from sale for as long as the farm's rule says, and
+the record form shows it, with each goat's dose and any mark, before you dose. The rules and
+their values are on [Clinical sign-off](clinical-signoff.md) (CAL-BAKRID, CAL-DEWORMING and
+the checked medicines table).
+
+**Adding a medicine to the farm's list** (the owner, the Farm Manager or the vet, when a
+product is bought):
+
+1. When you buy a medicine or vaccine, open Medicines and tap Add medicine.
+2. Type its name as on the pack, choose medicine or vaccine, and choose how it is given (by
+   mouth, injection, pour-on or spray). For a vaccine, choose the disease it protects
+   against.
+3. Copy the composition line from the label. For a medicine, tick each active ingredient and
+   enter its strength in mg per ml, so the app can show each goat's dose: a label's % w/v
+   times 10 (3% w/v is 30 mg per ml). The app refuses a strength that is not the composition
+   line's figure for the ingredient, or the name's when the composition gives none. For a
+   bolus, tablet, capsule, powder, granules or paste, leave the strength empty: the app then
+   shows each goat's dose in mg.
+4. Enter the label's meat withdrawal for goats in days. Enter 0 only when the label says nil
+   for goats, and tick 'The label says nil for goats'; leave it empty when the label gives
+   none for goats. Also enter the longest meat withdrawal the label gives for any animal.
+5. Save. The app refuses an ingredient banned for food animals and shows the sale hold it
+   will use. If the label holds other animals longer, ask the vet whether goats need
+   longer.
+6. A wrong entry is never edited: archive it and add it again. Records already saved keep
+   their dates.
+
+**Giving and recording a medicine** (a drench, an injection, a spray or dip, a vitamin, a
+coccidiosis medicine):
+
+1. Before you dose, open the record form: from the duty's Record button, from 'Record a
+   treatment' on a FAMACHA, external-parasite or litter check, or from Record health
+   event. Choose the type and pick each medicine you will give from the farm's list. If it
+   is not on the list, type its name: the app then keeps the goats from sale for at least
+   28 days and cannot check its marks or doses. Ask the owner or the vet to add it on the
+   Medicines page.
+2. A treatment that gave no medicine (a wound cleaned, a hoof trimmed): tick 'No medicine was
+   given'. Any other record that names no medicine keeps the goats from sale.
+3. A course given on several days: record it once, on its first day, with the number of days
+   in 'Days given'. If you record each day on its own, enter 1 each time.
+4. Review the pen, or open the goat, and read each goat's mark before you dose (see 'A goat
+   with a mark').
+5. Weigh each goat that gets levamisole or closantel on the day you dose it (a bought goat in
+   quarantine: its arrival weight). Give each goat the dose the app shows: levamisole and
+   closantel by its own weight, never more than shown; fenbendazole and ivermectin by the
+   5-kg band shown; a kid under 2 months, every drug by its own weight. Dilute levamisole
+   for kids so you can measure the dose.
+6. Give each by mouth by the goat's weight, one after the other, never mixed, and never
+   starve goats before drenching.
+7. On a pen or batch record, mark what each goat got: leave a medicine out on the row of a
+   goat that did not get it.
+8. Read 'Not for sale until'. Leave it, or enter a later date if the label or the vet says
+   longer. An earlier date needs the vet's name and prescription in 'Vet's authority'.
+9. If the record's date is before today, say when the doses were given: on that date, or
+   today. Then save.
+10. A male marked 'Bakrid lot': treat him if he needs it. With this medicine he cannot be sold
+   for Bakrid and leaves the Bakrid lot; where a drench with a shorter hold will do, use
+   it, and tell the owner.
+
+**A goat with a mark:**
+
+1. Do not give the goat the drug its mark names. If the mark says two of her medicines give
+   the same drug, give it once, from one of them.
+2. On a pen, round or batch record: if she got the record's other medicines, choose 'Gave the
+   rest, left the drug out' on her row; if two of her medicines give the same drug and she
+   got one of them, choose 'Gave only' that one; if she got none of them, choose 'Not given:
+   leave her out' (on a quarantine batch duty, record her on her own first, then review the
+   batch again).
+3. Give what the mark says instead, on its own, and record it on that goat.
+4. Choose 'Given anyway' only when the vet ordered it or it was already given.
+
+**A banned medicine:**
+
+1. Do not give it.
+2. Ask the vet for another medicine.
+3. If it was already given, tick 'It was already given': the goat is kept from any sale for 2
+   years.
+4. Tell the owner the same day.
+
+**After a coccidiosis medicine: the T heap:**
+
+1. From the treatment day until the date shown, sweep the treated kids' pen dung and bedding
+   onto the marked T heap, not the main pit.
+2. The owner decides which field gets the T heap.
+3. No field gets that heap more than once in 3 years.
+
+**Selling or culling an animal** (the owner or the Farm Manager):
+
+1. Open 'Change status' and choose Sold (or Culled) and the date.
+2. Read the dialog. 'Medicine withdrawal: not for sale until [date]' means the sale is
+   refused until then.
+3. 'FMD vaccine on [date]: the carcass may show an injection blemish until [date]' means:
+   tell the buyer, or sell after that date. The sale goes ahead.
+4. Sell. The sale's notes start with the FMD caution.
 
 ## Adding the goats you already own
 
@@ -540,9 +641,12 @@ its order, is in [Deployment](deployment.md#vaccination-records-at-go-live)):
    nothing to ask closes. Until then, tell the crew not to dose that animal in those
    rounds. A lone FMD or ET dose recorded this way is not on a booster
    round already on the board: the gap report (step 3) lists it in its booster lists.
-   If the seller's card shows a meat withdrawal date, enter the card's withdrawal date on
-   the record: one still running after you bought the animal then holds its sale and
-   cull until that date, like a withdrawal the farm sets. A seller's dose with no card
+   The app sets the dose's meat withdrawal from the seller's dose date by the
+   farm's rule; if the seller's card shows a later withdrawal date, enter it on the record
+   (an earlier one needs the vet's authority): one still running after you bought the
+   animal then holds its sale and cull until that date, like a withdrawal the farm sets. A
+   card naming a medicine that is not a dewormer or a vaccine: record it as a Treatment on
+   the purchase day, with the card's date in the notes. A seller's dose with no card
    or no reliable date is not recorded, and the animal is vaccinated, not excluded: give
    it each dose its rounds list it for, as for a goat never vaccinated (for FMD and ET
    that is the round's dose and its booster 4 weeks later). For example, a grower in the

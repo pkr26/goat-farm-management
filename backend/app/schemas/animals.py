@@ -384,6 +384,19 @@ class StatusChangeIn(StrictInputModel):
         return self
 
 
+class AnimalSaleCheckOut(BaseModel):
+    """medicine-register: GET /api/animals/{id}/sale-check?on=, the sale
+    facts for a chosen sale or cull date (animals.status). ``withdrawal_until``
+    is the fence's date (a sale or cull on or before it is refused);
+    ``fmd_dose_date`` the latest live FMD vaccine dose in the 60 days up to
+    the date and ``fmd_caution_until`` 60 days after it: the carcass may show
+    an injection blemish (CAL-BAKRID D, a warning, never a fence)."""
+
+    withdrawal_until: date | None = None
+    fmd_dose_date: date | None = None
+    fmd_caution_until: date | None = None
+
+
 class AnimalProfileOut(BaseModel):
     animal: AnimalOut
     kids: list[AnimalOffspringOut]

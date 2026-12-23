@@ -1146,6 +1146,10 @@ async def test_sale_correction_respects_medicine_withdrawal(client: httpx.AsyncC
             "type": "TREATMENT",
             "date": (today() - timedelta(days=10)).isoformat(),
             "withdrawal_until": (today() - timedelta(days=5)).isoformat(),
+            # medicine-register: a treatment naming no medicine holds 28
+            # days (CAL-BAKRID B); this ended hold is typed shorter on the
+            # vet's authority, the subject being the sale-correction fence.
+            "withdrawal_authority": "Test vet, Rx 2",
         },
         headers=owner,
     )
@@ -1182,7 +1186,13 @@ async def _treat(
     event_date: date,
     withdrawal_until: date,
 ) -> None:
-    """Record a treatment whose medicine withdrawal ends on ``withdrawal_until``."""
+    """Record a treatment whose medicine withdrawal ends on ``withdrawal_until``.
+
+    medicine-register: a treatment naming no medicine now holds 28 days by
+    the register's rule (CAL-BAKRID B), so a shorter typed date carries a
+    vet's authority, and the Bakrid lot's caution is acknowledged: these
+    tests are about the fences reading the date, not about the rule.
+    """
     resp = await client.post(
         "/api/health/events",
         json={
@@ -1191,6 +1201,10 @@ async def _treat(
             "type": "TREATMENT",
             "date": event_date.isoformat(),
             "withdrawal_until": withdrawal_until.isoformat(),
+            "withdrawal_authority": "Test vet, Rx 1",
+            "medicine_cautions_acknowledged": [
+                {"kind": "BAKRID_WITHDRAWAL", "animal_id": animal_id}
+            ],
         },
         headers=headers,
     )

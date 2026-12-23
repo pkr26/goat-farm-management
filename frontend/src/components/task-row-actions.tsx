@@ -106,6 +106,12 @@ export function RowActions({
   const dialogAttempt = useRef(0);
   const safeAction = safeAppPath(task.action_url);
   const permittedAction = permittedTaskActionPath(task.action_url, can);
+  // medicine-register: a FAMACHA, external-parasite, litter-check or
+  // liver-tonic duty treats goats with no record form of its own; its
+  // 'Record a treatment' link opens the health record with the type preset
+  // (only for a health.manage holder, as the record needs it).
+  const permittedTreatment =
+    task.status === "PENDING" ? permittedTaskActionPath(task.treatment_record_url, can) : null;
   const actionButtonClass = touch ? "h-11 px-4" : undefined;
   /** Completing a recurring duty immediately schedules its successor, for
    * every category (duties-01) — a one-tap destructive-ish action requires a
@@ -276,6 +282,24 @@ export function RowActions({
               {t("tasks.openStock")}
             </Link>
           )}
+          {permittedTreatment ? (
+            <>
+              <Link
+                href={withReturnTo(permittedTreatment, returnTo)}
+                data-testid={`treat-${task.id}`}
+                className={buttonVariants({
+                  variant: "outline",
+                  size: "sm",
+                  className: touch ? "h-11 px-4" : undefined,
+                })}
+              >
+                {t("tasks.recordTreatment")}
+              </Link>
+              <span className="text-xs text-muted-foreground" data-testid={`treat-hint-${task.id}`}>
+                {t("tasks.recordTreatmentHint")}
+              </span>
+            </>
+          ) : null}
           {permittedAction ? (
             // The linked health form rejects an event before the duty's due
             // date, so offering the link early only walks the user into a

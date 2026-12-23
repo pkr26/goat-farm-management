@@ -10,7 +10,7 @@ import re
 import subprocess
 import sys
 from collections.abc import AsyncGenerator, Callable, Iterator
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
@@ -59,8 +59,15 @@ os.environ["GOATFARM_WORKER_ROSTER_ENABLED"] = "true"
 from app.db import Base, get_engine, get_sessionmaker, reset_engine  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.seed import seed_reference_data  # noqa: E402
+from app.services import bakrid_guard as _bakrid_guard  # noqa: E402
+from app.services import medicines as _medicines  # noqa: E402
+from app.simulation import market as _market  # noqa: E402
 
 OWNER_PW = "ownerpass123"
+# medicine-register (repair I26): the embedded Bakrid calendar as imported. A
+# test that places Bakrid replaces the object (monkeypatch.setattr), never
+# edits it in place (tests/test_medicine_register_repair.py checks that).
+_REAL_BAKRID_CALENDAR = _market.BAKRID_DATES_BY_YEAR
 
 
 def _admin_sql(sql: str) -> None:
@@ -101,6 +108,22 @@ def _database(request: pytest.FixtureRequest) -> Iterator[None]:
     reset_engine()  # seed_once bound the engine to a throwaway loop; tests rebind
     yield
     _admin_sql(f'DROP DATABASE IF EXISTS "{TEST_DB}" WITH (FORCE)')
+
+
+@pytest.fixture(autouse=True)
+def _medicine_bakrid_reads_only_a_patched_calendar(monkeypatch: pytest.MonkeyPatch) -> None:
+    """medicine-register (repair I26): the medicine path's Bakrid reads
+    (the lot's withdrawal caution and the drench pairs' Bakrid lot, both
+    through services.medicines.guarded_bakrid) see no Bakrid unless the test
+    placed one, so a medicine test passes on any real date. A test that
+    patches the calendar gets the guard's own answer, read at call time."""
+
+    def guarded(day: date) -> date | None:
+        if _market.BAKRID_DATES_BY_YEAR is _REAL_BAKRID_CALENDAR:
+            return None
+        return _bakrid_guard.guarded_bakrid(day)
+
+    monkeypatch.setattr(_medicines, "guarded_bakrid", guarded)
 
 
 @pytest.fixture(autouse=True)

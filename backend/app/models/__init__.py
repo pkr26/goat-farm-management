@@ -80,6 +80,7 @@ from .enums import (
     IngredientCategory,
     KiddingEase,
     KidStatus,
+    MedicineKind,
     MortalityCause,
     PrecreditRule,
     ProgrammeTier,
@@ -129,6 +130,7 @@ from .helpers import (
 )
 from .idempotency import IdempotencyRecord
 from .maintenance import MaintenanceProgress
+from .medicines import HealthEventProduct, MedicineProduct, MedicineProductSubstance
 from .notifications import NotificationLog, NotificationOutbox, NotificationRecipient
 from .planner import PlannerPlan
 from .purchases import PurchaseBatch
@@ -231,6 +233,7 @@ __all__ = [
     "FeedingRecord",
     "FeedingShift",
     "HealthEvent",
+    "HealthEventProduct",
     "HealthEventType",
     "HealthRound",
     "HealthRoundCoverage",
@@ -245,6 +248,9 @@ __all__ = [
     "KiddingEase",
     "KiddingRecord",
     "MaintenanceProgress",
+    "MedicineKind",
+    "MedicineProduct",
+    "MedicineProductSubstance",
     "MortalityCause",
     "MovementRestrictionAction",
     "NotificationLog",

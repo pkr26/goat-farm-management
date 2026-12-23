@@ -614,7 +614,7 @@ async def test_deworming_round_and_batch_duty_store_their_programme_for_a_telugu
         owner,
         round_id,
         record_type="DEWORMING",
-        product_name="Albendazole",
+        product_name="Fenbendazole",
         disease_target=TELUGU_DEWORMING,
     )
     assert recorded.status_code == 201, recorded.text
@@ -638,7 +638,7 @@ async def test_deworming_round_and_batch_duty_store_their_programme_for_a_telugu
         scope="batch",
         purchase_batch_id=detail["batch"]["id"],
         type="DEWORMING",
-        product_name="Albendazole",
+        product_name="Fenbendazole",
         disease_target=TELUGU_DEWORMING,
         task_id=deworm["id"],
     )

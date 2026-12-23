@@ -76,6 +76,7 @@ const FARM_AGNOSTIC_SUBROUTES: readonly string[] = [
   "/feeding/inventory",
   "/feeding/recipes",
   "/finance/insurance",
+  "/health/medicines",
   "/health/new",
   "/kidding/new",
 ];

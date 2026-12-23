@@ -37,6 +37,7 @@ from ..schemas.animals import (
     AnimalOffspringOut,
     AnimalOut,
     AnimalProfileOut,
+    AnimalSaleCheckOut,
     AnimalStatusStr,
     AnimalUpdateIn,
     BucketMoveOut,
@@ -104,6 +105,12 @@ from ..services.animals import (
 )
 from ..services.breeding import mark_unassessed
 from ..services.health_rounds import departure_may_close_recurring_round, leave_open_rounds
+from ..services.medicines import (
+    FMD_SALE_ADVISORY,
+    fmd_blemish_dose,
+    fmd_caution_until,
+    sale_withdrawal_until,
+)
 from ..utils import MONEY_QUANTUM, money, today
 from ._shared import (
     AnimalComputedFacts,
@@ -111,6 +118,7 @@ from ._shared import (
     animal_out,
     sms_safe_text,
     unique_constraint_name,
+    with_event_products,
 )
 
 router = APIRouter(prefix="/api/animals", tags=["animals"], responses=COMMON_ERROR_RESPONSES)
@@ -789,7 +797,9 @@ async def animal_profile(
             .offset(health_events_offset)
             .limit(history_limit)
         )
-        health_events = [HealthEventOut.model_validate(event) for event in health_result.scalars()]
+        health_events = await with_event_products(
+            db, farm.id, [HealthEventOut.model_validate(event) for event in health_result.scalars()]
+        )
     breeding_ids: list[int] = []
     if "breeding.view" in perms:
         breeding_ids = list(
@@ -1492,6 +1502,17 @@ async def _change_status_mutation(
                     "sold below the "
                     f"{MEAT_SALE_WEIGHT_KG[0]:.0f}–{MEAT_SALE_WEIGHT_KG[1]:.0f} kg market window"
                 )
+    # medicine-register (register CAL-BAKRID D, CAL-FMD): a meat sale or cull
+    # within 60 days of a live FMD vaccine dose notes the carcass-blemish
+    # caution, written first so the 255-character cut never drops it. A
+    # warning, never a fence; without an FMD dose the notes are as before.
+    fmd_advisory = ""
+    if payload.new_status in SALE_CAPABLE_STATUSES:
+        fmd_dose = await fmd_blemish_dose(db, farm.id, animal.id, status_date)
+        if fmd_dose is not None:
+            fmd_advisory = FMD_SALE_ADVISORY.format(
+                dose=fmd_dose.isoformat(), until=fmd_caution_until(fmd_dose).isoformat()
+            )
     animal.status = payload.new_status
     animal.status_date = status_date
     # Advisories join the operator's own narrative with the local "—" note
@@ -1499,7 +1520,9 @@ async def _change_status_mutation(
     # like the other bounded note writers.
     animal.status_notes = (
         " — ".join(
-            part for part in ((payload.notes or "").strip(), *status_note_advisories) if part
+            part
+            for part in (fmd_advisory, (payload.notes or "").strip(), *status_note_advisories)
+            if part
         )[:255]
         or None
     )
@@ -1786,6 +1809,33 @@ async def _change_status_mutation(
     await db.flush()
     out = await _animal_out(db, animal, today(farm.timezone), farm.timezone, perms)
     return out, restriction_alert
+
+
+@router.get("/{animal_id}/sale-check")
+async def sale_check(
+    animal_id: int,
+    db: DbSession,
+    farm: CurrentFarm,
+    _perms: Annotated[set[str], Depends(require_perm("animals.status"))],
+    on: Annotated[date | None, Query()] = None,
+) -> AnimalSaleCheckOut:
+    """medicine-register: the sale facts for a sale or cull on ``on`` (the
+    farm's today when omitted), for the Change status dialog. The medicine
+    withdrawal the fence refuses a sale through, and the latest live FMD
+    vaccine dose in the 60 days before with the day its carcass-blemish
+    caution ends (a warning only). These are sale-decision facts, as the
+    sale's own refusal states them: an animals.status holder reads them
+    without health.view, and no health record is listed."""
+    if not 1 <= animal_id <= MAX_INT32_ID:
+        raise HTTPException(status_code=404, detail="Animal not found")
+    animal = await _get_animal(db, farm.id, animal_id)
+    day = on or today(farm.timezone)
+    fmd_dose = await fmd_blemish_dose(db, farm.id, animal.id, day)
+    return AnimalSaleCheckOut(
+        withdrawal_until=await sale_withdrawal_until(db, farm.id, animal.id, day),
+        fmd_dose_date=fmd_dose,
+        fmd_caution_until=fmd_caution_until(fmd_dose) if fmd_dose is not None else None,
+    )
 
 
 @router.post("/{animal_id}/status")

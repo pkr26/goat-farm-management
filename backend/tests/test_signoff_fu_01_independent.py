@@ -17,7 +17,9 @@ neighbouring cases the doc test reaches only by date arithmetic.
 - Q18 (1)/(2): every single-programme protocol duty leaves out an animal
   dosed since arrival and the ET + Tetanus duty keeps and marks her; a pen
   drench leaves the whole batch out of the day-4 combination drench; a drench
-  dated after the record's date and an albendazole TREATMENT do not count.
+  dated after the record's date and a fenbendazole TREATMENT do not count
+  (medicine-register: the drenches are fenbendazole, since albendazole is
+  cautioned for a doe from 6 months, CAL-DEWORMING).
 - Q18 (3): end to end, a herd-round FMD dose on quarantine day 5
   is boosted on release day (40 days after it) when the month's booster round
   is not yet on the board, and on the next month's 1st (61 days) when it is.
@@ -456,7 +458,7 @@ async def test_q18_a_pen_drench_leaves_the_whole_batch_without_the_combination(
     client: httpx.AsyncClient,
 ) -> None:
     """Q18 (1): "Any dose counts ... one recorded for her alone or for her
-    pen". A single albendazole drench recorded for the QUARANTINE pen on day
+    pen". A single fenbendazole drench recorded for the QUARANTINE pen on day
     2 leaves every batch animal out of the day-4 combination drench: its
     review lists nobody, the duty closes with an empty set, and no batch
     animal ever gets a second drench recorded."""
@@ -474,7 +476,9 @@ async def test_q18_a_pen_drench_leaves_the_whole_batch_without_the_combination(
             "bucket": "QUARANTINE",
             "expected_animal_ids": animals,
             "type": "DEWORMING",
-            "product_name": "Albendazole",
+            # medicine-register (CAL-DEWORMING): albendazole is cautioned for
+            # these does, so the single drench is fenbendazole.
+            "product_name": "Fenbendazole",
             "date": day_2.isoformat(),
         },
         headers=headers,
@@ -520,18 +524,19 @@ async def test_q18_only_a_deworming_record_up_to_the_records_date_counts(
     """Q18: a dose counts "from the purchase day, that day included, to the
     day the duty is recorded", and "every deworming record" counts. A drench
     dated day 6 does not keep an animal out of the day-4 duty recorded on day
-    4 (it does once the record's date reaches it); albendazole recorded as a
+    4 (it does once the record's date reaches it); fenbendazole recorded as a
     TREATMENT for a sick arrival on day 2 is no deworming record and never
-    counts. The day-4 record then doses all three."""
+    counts. The day-4 record then doses all three (medicine-register: the
+    drugs are fenbendazole, as albendazole is cautioned for these does)."""
     headers, farm_id, batch_id, animals, arrived = await quarantine_batch(client, 3)
     later, treated, _plain = animals
     day_2, day_4, day_6 = (arrived + timedelta(days=offset) for offset in (1, 3, 5))
     drench = await record_one(
-        client, headers, later, event_type="DEWORMING", on=day_6, product="Albendazole"
+        client, headers, later, event_type="DEWORMING", on=day_6, product="Fenbendazole"
     )
     assert drench.status_code == 201, drench.text
     treatment = await record_one(
-        client, headers, treated, event_type="TREATMENT", on=day_2, product="Albendazole"
+        client, headers, treated, event_type="TREATMENT", on=day_2, product="Fenbendazole"
     )
     assert treatment.status_code == 201, treatment.text
     deworm = (await batch_duties(farm_id, batch_id))["quarantine_deworm"]
@@ -551,7 +556,7 @@ async def test_q18_only_a_deworming_record_up_to_the_records_date_counts(
             "purchase_batch_id": batch_id,
             "expected_animal_ids": animals,
             "type": "DEWORMING",
-            "product_name": "Albendazole + Closantel + Ivermectin",
+            "product_name": "Fenbendazole + Closantel + Ivermectin",
             "task_id": deworm.id,
             "date": day_4.isoformat(),
         },

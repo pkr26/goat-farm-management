@@ -224,6 +224,8 @@ describe("the vet's ET tick belongs to one review (health-fu-03)", () => {
     expect(previewBodies.map((body) => body.event_date)).toEqual([TODAY, YESTERDAY]);
 
     await user.click(again);
+    // medicine-register repair (I24): a backdated record waits for the medicine check to settle.
+    await waitFor(() => expect(confirm).toBeEnabled());
     await user.click(confirm);
     await waitFor(() => expect(posted).toHaveLength(1));
     expect(posted[0]).toMatchObject({

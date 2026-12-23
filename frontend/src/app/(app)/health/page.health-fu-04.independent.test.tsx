@@ -218,6 +218,8 @@ describe("HealthPage: a seller's dose (health-fu-04, independent)", () => {
 
     // The form's own resend (the button reads "Retry save" after a refusal)
     // re-reads the form: no box, no flag.
+    // medicine-register repair (I24): a backdated record waits for the medicine check to settle.
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Retry save" })).toBeEnabled());
     await user.click(within(dialog).getByRole("button", { name: "Retry save" }));
     await waitFor(() => expect(recordBodies).toHaveLength(2));
     expect(recordBodies[1]).toMatchObject({ animal_id: 3, date: "2026-09-15" });
@@ -258,6 +260,8 @@ describe("HealthPage: a seller's dose (health-fu-04, independent)", () => {
     await user.click(box);
     await pickOption(user, within(dialog).getByRole("button", { name: "Animal *" }), /G-003/);
     await waitFor(() => expect(sellerBox(dialog)).not.toBeInTheDocument());
+    // medicine-register repair (I24): a backdated record waits for the medicine check to settle.
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Save event" })).toBeEnabled());
     await user.click(within(dialog).getByRole("button", { name: "Save event" }));
     await waitFor(() => expect(recordBodies).toHaveLength(1));
     expect(recordBodies[0]).toMatchObject({ animal_id: 3, date: "2026-11-15" });
@@ -307,6 +311,8 @@ describe("HealthPage: a seller's dose (health-fu-04, independent)", () => {
 
     // Confirmed for G-004, the record goes with the vet's confirmation.
     await user.click(again);
+    // medicine-register repair (I24): a backdated record waits for the medicine check to settle.
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Save event" })).toBeEnabled());
     await user.click(within(dialog).getByRole("button", { name: "Save event" }));
     await waitFor(() => expect(recordBodies).toHaveLength(1));
     expect(recordBodies[0]).toMatchObject({ animal_id: 4, next_due_short_acknowledged: true });
@@ -344,7 +350,10 @@ describe("HealthPage: a seller's dose (health-fu-04, independent)", () => {
     setDate(dialog, "2026-11-01");
     expect(sellerBox(dialog)).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Review target animals" }));
-    await user.click(await within(dialog).findByRole("button", { name: "Confirm for 2 animals" }));
+    const confirmPen = await within(dialog).findByRole("button", { name: "Confirm for 2 animals" });
+    // medicine-register repair (I24): a backdated record waits for the medicine check to settle.
+    await waitFor(() => expect(confirmPen).toBeEnabled());
+    await user.click(confirmPen);
     await waitFor(() => expect(recordBodies).toHaveLength(1));
     expect(recordBodies[0]).not.toHaveProperty("given_before_purchase");
     const message = EN("serverErrors.healthBeforePurchaseOther", { tag: "MK-12" });

@@ -753,6 +753,8 @@ describe("HealthPage", () => {
     const save = within(dialog).getByRole("button", { name: "Save event" });
     const submitInvalid = async (label: string | RegExp, value: string, message: string) => {
       fireEvent.change(within(dialog).getByLabelText(label), { target: { value } });
+      // medicine-register repair (I24): a backdated record waits for the medicine check to settle.
+      await waitFor(() => expect(save).toBeEnabled());
       await user.click(save);
       expect(await within(dialog).findByText(message)).toBeInTheDocument();
       expect(postBody).toBeNull();
@@ -841,6 +843,8 @@ describe("HealthPage", () => {
       target: { value: "n".repeat(4_000) },
     });
 
+    // medicine-register repair (I24): a backdated record waits for the medicine check to settle.
+    await waitFor(() => expect(save).toBeEnabled());
     await user.click(save);
     await waitFor(() => expect(postBody).not.toBeNull());
     expect(postBody).toMatchObject({

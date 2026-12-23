@@ -42,4 +42,5 @@ export interface TaskOut {
   needs_verification?: boolean;
   action_url?: string | null;
   requires_form?: boolean;
+  treatment_record_url?: string | null;
 }

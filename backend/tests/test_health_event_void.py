@@ -1662,12 +1662,16 @@ async def test_v18_deworming_is_never_asked_again(client: httpx.AsyncClient) -> 
             "scope": "animal",
             "animal_id": goat,
             "type": "DEWORMING",
-            "product_name": "Albendazole",
+            # medicine-register: the farm's white drench (no albendazole for
+            # a female 6 months or older, H07-VALUES).
+            "product_name": "Fenbendazole",
             "schedule_template_name": "Deworming",
             "date": ago(10).isoformat(),
         },
     )
-    body = await voided_ok(client, owner, json_int(event["id"]))
+    # medicine-register: the drench holds the goat from sale (CAL-BAKRID B),
+    # so the owner's void lifts it on purpose.
+    body = await voided_ok(client, owner, json_int(event["id"]), lift=True)
     assert body["catch_ups"] == []
     assert unasked_lines(body) == [(goat, "Deworming", "NOT_ASKED_AGAIN")]
     assert await catch_up_rounds(farm_id) == []
@@ -1714,25 +1718,32 @@ async def test_v18_a_voided_deworming_dose_reopens_its_open_round(
             "bucket": "FOUNDATION",
             "expected_animal_ids": previewed.json()["target_animal_ids"],
             "type": "DEWORMING",
-            "product_name": "Albendazole",
+            # medicine-register: the farm's white drench (no albendazole for
+            # a female 6 months or older, H07-VALUES).
+            "product_name": "Fenbendazole",
             "task_id": task_id,
             "date": ago(1).isoformat(),
         },
     )
-    body = await voided_ok(client, owner, json_int(event["id"]))
+    # medicine-register: the drench holds the goat from sale (CAL-BAKRID B),
+    # so the owner's void lifts it on purpose.
+    body = await voided_ok(client, owner, json_int(event["id"]), lift=True)
     assert body["catch_ups"] == [] and body["unasked"] == []
     assert await coverage(task_id) == {}
     assert goat in await round_targets(task_id)
 
 
 # ---------------------------------------------------------------------------
-# The expense booked with the entry (V20)
+# The expense booked with the entry (V20). medicine-register: a vitamin record
+# naming a product now holds the goats from sale (CAL-BAKRID B, 28 days for a
+# product not on the farm's list), so these ledger entries are exams, the same
+# VET spend with no hold, and the ledger stays the subject.
 # ---------------------------------------------------------------------------
 async def four_goat_entry(client: httpx.AsyncClient, headers: Headers) -> list[JsonObject]:
     for index in range(4):
         await adult(client, headers, f"LEDGER-{index}")
     return await record_pen(
-        client, headers, "FOUNDATION", type="VITAMIN", product_name="B-complex", cost=400
+        client, headers, "FOUNDATION", type="EXAM", product_name="B-complex", cost=400
     )
 
 
@@ -1775,7 +1786,7 @@ async def test_v20_uneven_paise_and_the_last_animal_carry_the_exact_rest(
     farm_id = int(owner["X-Farm-Id"])
     goats = [await adult(client, owner, f"PAISE-{index}") for index in range(3)]
     events = await record_pen(
-        client, owner, "FOUNDATION", type="VITAMIN", product_name="Liver tonic", cost=100
+        client, owner, "FOUNDATION", type="EXAM", product_name="Liver tonic", cost=100
     )
     costs = {json_int(event["animal_id"]): float(event["cost"]) for event in events}
     assert sorted(costs.values()) == [33.33, 33.33, 33.34]
@@ -1802,7 +1813,7 @@ async def legacy_entry(
                 farm_id=farm_id,
                 animal_id=animal_id,
                 date=ago(3),
-                type="VITAMIN",
+                type="EXAM",
                 product_name="Old tonic",
                 cost=cost,
             )
@@ -1914,6 +1925,10 @@ async def withdrawal_on(
             "product_name": "Oxytetracycline LA",
             "date": ago(on).isoformat(),
             "withdrawal_until": (farm_today() + timedelta(days=until)).isoformat(),
+            # medicine-register: the hold is typed shorter than the goat
+            # table's 28 days on purpose (these tests are about a hold that
+            # runs through today or ended), so it carries the vet's authority.
+            "withdrawal_authority": "Dr Rao, test prescription",
         },
     )
     return json_int(event["id"])
@@ -1987,7 +2002,7 @@ async def test_v21_the_creator_may_void_a_whole_same_day_pen_entry(
     vet = await worker_headers(client, owner, "VET", "void-vet@farm.in")
     for index in range(2):
         await adult(client, owner, f"PEN-VET-{index}")
-    rows = await record_pen(client, vet, "FOUNDATION", type="VITAMIN", product_name="Tonic")
+    rows = await record_pen(client, vet, "FOUNDATION", type="EXAM", product_name="Tonic")
     body = await voided_ok(client, vet, json_int(rows[1]["id"]), scope="entry")
     assert len(body["voided"]) == 2
 
@@ -2423,6 +2438,9 @@ async def test_r03_voiding_a_withdrawal_needs_the_acknowledgement_then_frees_the
         type="TREATMENT",
         product_name="Oxytetracycline LA",
         withdrawal_until=(farm_today() + timedelta(days=10)).isoformat(),
+        # medicine-register: shorter than the goat table's 28 days, on the
+        # vet's authority (the subject is the void's acknowledgement).
+        withdrawal_authority="Dr Rao, test prescription",
     )
     event_id = next(json_int(row["id"]) for row in rows if json_int(row["animal_id"]) == goat)
     blocked = await client.post(
@@ -2576,7 +2594,9 @@ async def test_r05_r06_pen_set_reviews_and_writers_ignore_voided_doses(
     listed = await client.post("/api/health/events/preview", json=review, headers=owner)
     assert listed.json()["target_animal_ids"] == []
     for row in (today_row, earlier, other):
-        await voided_ok(client, owner, json_int(row["id"]))
+        # medicine-register: each treatment names a medicine and holds the
+        # goat from sale, so the owner's void lifts it on purpose.
+        await voided_ok(client, owner, json_int(row["id"]), lift=True)
     listed = await client.post("/api/health/events/preview", json=review, headers=owner)
     assert listed.status_code == 200, listed.text
     assert listed.json()["target_animal_ids"] == [goat]
@@ -3013,7 +3033,7 @@ async def test_m01_the_migration_backfills_entries_it_can_prove_and_round_trips(
     farm_id = int(owner["X-Farm-Id"])
     for index in range(3):
         await adult(client, owner, f"MIG-{index}")
-    vitamin = {"type": "VITAMIN", "product_name": "B-complex", "cost": 300}
+    vitamin = {"type": "EXAM", "product_name": "B-complex", "cost": 300}
     grouped = [
         json_int(row["id"]) for row in await record_pen(client, owner, "FOUNDATION", **vitamin)
     ]
@@ -3026,7 +3046,7 @@ async def test_m01_the_migration_backfills_entries_it_can_prove_and_round_trips(
     mismatched = [
         json_int(row["id"])
         for row in await record_pen(
-            client, owner, "FOUNDATION", type="VITAMIN", product_name="Tonic", cost=90
+            client, owner, "FOUNDATION", type="EXAM", product_name="Tonic", cost=90
         )
     ]
     lone = await adult(client, owner, "MIG-LONE", bucket="BREEDING")

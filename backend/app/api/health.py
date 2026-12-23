@@ -3,6 +3,7 @@ batch), per-animal vaccination schedule from seeded templates.
 
 Port of v1 app/routers/health.py."""
 
+from dataclasses import replace
 from datetime import date, timedelta
 from typing import Annotated, NamedTuple, cast
 
@@ -33,6 +34,19 @@ from ..models import (
     VaccineTemplate,
     live_health_event,
 )
+from ..models.medicine_reference import (
+    ACARICIDES,
+    DOSED_ON_MAX_LAG_DAYS,
+    DOSING_EVENT_TYPES,
+    FMD_BLEMISH_SALE_CAUTION_DAYS,
+    FMD_PROGRAMME,
+    NO_DOSE_EVENT_TYPES,
+    ROUTINE_DRENCH_PAIRS,
+    SUBSTANCE_EVENT_TYPES,
+    RoutinePair,
+    gives_drench,
+    recognized_substances,
+)
 from ..schemas.animals import BucketStr
 from ..schemas.common import (
     COMMON_ERROR_RESPONSES,
@@ -45,10 +59,12 @@ from ..schemas.common import (
     standing_quota,
 )
 from ..schemas.health import (
+    DOSED_ON_RANGE_DETAIL,
     GIVEN_BEFORE_PURCHASE_DATE_DETAIL,
     MAX_BULK_BUCKET_TARGETS,
     MAX_BULK_HEALTH_TARGETS,
     SCHEDULE_COMPONENTS_NEED_DUTY_DETAIL,
+    AdministrationRouteStr,
     AlreadyDosedOut,
     DrenchGapCheckOut,
     DrenchVaccineGapOut,
@@ -62,6 +78,7 @@ from ..schemas.health import (
     HealthEventListOut,
     HealthEventMutationOut,
     HealthEventOut,
+    HealthEventProductOut,
     HealthEventTypeStr,
     HealthEventUnaskedOut,
     HealthEventVoidIn,
@@ -70,6 +87,7 @@ from ..schemas.health import (
     HealthEventVoidPreviewOut,
     HealthPurchaseBatchOptionListOut,
     HealthPurchaseBatchOptionOut,
+    HealthRepeatCheckIn,
     HealthRoundCombinedTargetOut,
     HealthRoundOut,
     HealthRoundTargetChangeIn,
@@ -87,6 +105,18 @@ from ..schemas.health import (
     ScheduleRowOut,
     ScheduleTemplateListOut,
     ScheduleTemplateOut,
+)
+from ..schemas.medicines import (
+    MedicineCautionOut,
+    MedicineCheckIn,
+    MedicineCheckOut,
+    MedicineDoseOut,
+    MedicineKindStr,
+    MedicineNoteOut,
+    MedicinePairOut,
+    MedicineProductRefOut,
+    MedicineRowHoldOut,
+    MedicineWithdrawalOut,
 )
 from ..schemas.summaries import AnimalIdentityOut
 from ..services import (
@@ -122,17 +152,20 @@ from ..services.health import (
     ROUND_TARGET_UNREADABLE_DETAIL,
     SCHEDULE_COMPONENTS_TARGET_DETAIL,
     SCHEDULE_COMPONENTS_TEMPLATE_DETAIL,
+    SEEDED_PROGRAMMES,
+    RowMedicine,
+    canonical_treatment_programme,
     combined_product_components,
     confirmed_schedule_components,
     dose_gives_et,
     is_pre_kidding_booster_duty,
     is_void_catch_up_round,
+    record_programme_names,
     record_programmes,
     round_component_parts,
     round_components_link,
     round_components_target,
     target_is_blank,
-    treatment_template_named,
 )
 from ..services.health_rounds import (
     GapKind,
@@ -149,7 +182,6 @@ from ..services.health_rounds import (
     ensure_round_snapshot,
     gap_programmes_of,
     in_batch_quarantine_clause,
-    is_drench_product,
     is_herd_round,
     joins_released_batches,
     open_round_task_ids,
@@ -172,9 +204,28 @@ from ..services.kidding import (
     pending_kidding_dose_task_ids,
     schedule_kid_early_et_booster,
 )
+from ..services.medicines import (
+    ANTI_COCCIDIAL_TEMPLATE,
+    MedicineInputs,
+    RowFacts,
+    active_animals,
+    apply_typed_withdrawal,
+    caution_refusal,
+    dose_lines,
+    given_earlier,
+    information_notes,
+    latest_weights,
+    medicine_cautions,
+    resolve_record_medicines,
+    routine_pairs,
+    row_facts,
+    stored_cautions,
+    unacknowledged,
+    vaccine_credit_refusal,
+)
 from ..services.young_stock import has_booster_round, next_due_short_gap_days
 from ..utils import DEFAULT_BUSINESS_TIMEZONE, business_date, today, utcnow
-from ._shared import sms_safe_text, visible_to
+from ._shared import sms_safe_text, visible_to, with_event_products
 
 router = APIRouter(prefix="/api/health", tags=["health"], responses=COMMON_ERROR_RESPONSES)
 
@@ -1210,7 +1261,7 @@ async def list_events(
         .limit(limit)
     )
     return HealthEventListOut(
-        events=[_event_out(e) for e in result.scalars()],
+        events=await with_event_products(db, farm.id, [_event_out(e) for e in result.scalars()]),
         total=total,
         limit=limit,
         offset=offset,
@@ -1346,6 +1397,29 @@ async def _pen_set_dose_report(
                 SameDayOtherProductOut(animal_id=animal_id, product_name=dose_product),
             )
     return tuple(recent.values()), tuple(others.values())
+
+
+async def _repeat_product(
+    db: DbSession, farm_id: int, repeat: HealthRepeatCheckIn
+) -> tuple[str, tuple[str, ...], str]:
+    """The product name a pen set is tracked by, the substances it gives and
+    the target its vaccines fill: the registered products' canonical name,
+    ingredients and (a vaccination's) programmes, read through the
+    resolver, whose refusals (a product of another kind, a deworming that
+    gives no dewormer) answer the review as they would the write
+    (medicine-register); or the typed name, what it names and no target."""
+    if repeat.product_ids is None:
+        name = repeat.product_name or ""
+        return name, recognized_substances(name), ""
+    resolved = await resolve_record_medicines(
+        db,
+        farm_id,
+        MedicineInputs(
+            event_type=repeat.type, scope="bucket", product_ids=tuple(repeat.product_ids)
+        ),
+        [],
+    )
+    return resolved.product_name, resolved.row_substances(None), resolved.disease_target
 
 
 async def _bulk_target_snapshot(
@@ -1497,6 +1571,16 @@ async def _bulk_target_snapshot(
     # hfu-10: the animals left out as already recorded (repeat_check only).
     already_recorded_count: int | None = 0
     repeat = target.repeat_check
+    # medicine-register: a review of a set given registered products tracks
+    # it by their canonical name, whatever order they were picked in; the
+    # drench test reads its substances (a typed name's recognised ones), and
+    # the ET and drench-gap readers a picked vaccine's programmes (the
+    # target they fill, as the write fills it).
+    repeat_name = ""
+    repeat_substances: tuple[str, ...] = ()
+    repeat_target = ""
+    if repeat is not None:
+        repeat_name, repeat_substances, repeat_target = await _repeat_product(db, farm_id, repeat)
     if repeat is not None:
         # An unlinked bucket review (the schema refuses any other). Its sets
         # are tracked by the event they record, as a round's are by its
@@ -1507,7 +1591,7 @@ async def _bulk_target_snapshot(
             HealthEvent.animal_id == Animal.id,
             HealthEvent.type == repeat.type,
             HealthEvent.date == repeat.date,
-            _same_product(repeat.product_name),
+            _same_product(repeat_name),
             # hfu-09: a voided record does not keep the animal off the set.
             live_health_event(),
         )
@@ -1620,7 +1704,7 @@ async def _bulk_target_snapshot(
             ids,
             event_type=repeat.type,
             on=repeat.date,
-            product_name=repeat.product_name,
+            product_name=repeat_name,
         )
     also_asked_by: list[list[RoundAskOut]] = []
     if herd_round is not None and round_parts:
@@ -1655,8 +1739,8 @@ async def _bulk_target_snapshot(
         and dose_gives_et(
             template_name=None,
             schedule_template_name=None,
-            product_name=repeat.product_name,
-            disease_target=None,
+            product_name=repeat_name,
+            disease_target=repeat_target or None,
         )
     ):
         et_day = repeat.date
@@ -1696,14 +1780,14 @@ async def _bulk_target_snapshot(
             gap_kind = "VACCINE"
     elif repeat is not None:
         gap_day = repeat.date
-        if repeat.type == HealthEventType.DEWORMING.value or is_drench_product(repeat.product_name):
+        if gives_drench(repeat.type, repeat_substances):
             gap_kind = "DRENCH"
         elif repeat.type == HealthEventType.VACCINE.value and await vaccine_record_gap_programmes(
             db,
             linked=None,
             schedule_template_name=None,
-            product_name=repeat.product_name,
-            disease_target=None,
+            product_name=repeat_name,
+            disease_target=repeat_target or None,
         ):
             gap_kind = "VACCINE"
     gaps: tuple[DrenchVaccineGapOut, ...] = ()
@@ -1752,6 +1836,9 @@ async def drench_gap_check(
     schedule_template_name: Annotated[PostgresText | None, Query(max_length=120)] = None,
     product_name: Annotated[PostgresText | None, Query(max_length=120)] = None,
     disease_target: Annotated[PostgresText | None, Query(max_length=120)] = None,
+    product_ids: Annotated[
+        str | None, Query(pattern=r"^[1-9][0-9]{0,9}(,[1-9][0-9]{0,9}){0,3}$")
+    ] = None,
 ) -> DrenchGapCheckOut:
     """health-08-worm-checks (register H08-GAP): before a one-animal record
     is saved, whether it is half of a drench-vaccine pair and the animal's
@@ -1795,8 +1882,27 @@ async def drench_gap_check(
                 )
             )
         ).scalar_one_or_none()
+    # medicine-register: a registered product's ticked ingredients decide
+    # (product_ids, comma-separated), else what the typed name names; a
+    # picked vaccine's programmes fill a blank target, as the write fills it.
+    substances = recognized_substances(product)
+    if product_ids is not None:
+        ids = tuple(int(item) for item in product_ids.split(","))
+        if any(item > MAX_INT32_ID for item in ids) or len(set(ids)) != len(ids):
+            return DrenchGapCheckOut(applies=False)
+        resolved = await resolve_record_medicines(
+            db,
+            farm.id,
+            MedicineInputs(
+                event_type=type, scope="animal", product_ids=ids, disease_target=target or ""
+            ),
+            [],
+        )
+        substances = resolved.row_substances(None)
+        product = resolved.product_name or None
+        target = resolved.disease_target or None
     gives: GapKind | None = None
-    if type == HealthEventType.DEWORMING.value or is_drench_product(product):
+    if gives_drench(type, substances):
         gives = "DRENCH"
     elif type == HealthEventType.VACCINE.value:
         if requested is not None:
@@ -1849,6 +1955,9 @@ async def et_repeat_check(
     schedule_template_name: Annotated[PostgresText | None, Query(max_length=120)] = None,
     product_name: Annotated[PostgresText | None, Query(max_length=120)] = None,
     disease_target: Annotated[PostgresText | None, Query(max_length=120)] = None,
+    product_ids: Annotated[
+        str | None, Query(pattern=r"^[1-9][0-9]{0,9}(,[1-9][0-9]{0,9}){0,3}$")
+    ] = None,
 ) -> EtRepeatCheckOut:
     """health-fu-03: before a one-animal vaccine record is saved (and before
     the dose is given), the ET dose the record route would refuse it for.
@@ -1861,7 +1970,11 @@ async def et_repeat_check(
     duty's course rule (services/breeding.et_doses_near). ``gives_et`` false,
     or an empty list: nothing to ask. An animal not on this farm, a date in
     the future, or a template the record would refuse reads as nothing to
-    ask; the record route still decides.
+    ask; the record route still decides. medicine-register: the vaccines
+    picked from the farm's list (``product_ids``, comma-separated) stand for
+    the typed name, read through the resolver (their canonical name, and
+    their programmes filling a blank target, as the write fills it); an id
+    not on this farm's active vaccine list answers its 422.
     """
     business_day = today(farm.timezone)
     event_date = on if on is not None else business_day
@@ -1886,6 +1999,23 @@ async def et_repeat_check(
     requested = (schedule_template_name or "").strip() or None
     target = (disease_target or "").strip()
     product = (product_name or "").strip()
+    if product_ids is not None:
+        ids = tuple(int(item) for item in product_ids.split(","))
+        if any(item > MAX_INT32_ID for item in ids) or len(set(ids)) != len(ids):
+            return EtRepeatCheckOut(gives_et=False)
+        resolved = await resolve_record_medicines(
+            db,
+            farm.id,
+            MedicineInputs(
+                event_type=HealthEventType.VACCINE.value,
+                scope="animal",
+                product_ids=ids,
+                disease_target=target,
+            ),
+            [],
+        )
+        product = resolved.product_name
+        target = resolved.disease_target
     template: VaccineTemplate | None = None
     try:
         expected = programme_components_for_task(task) if task is not None else ()
@@ -1922,6 +2052,295 @@ async def et_repeat_check(
             )
         ],
     )
+
+
+@router.post("/events/medicine-check")
+async def medicine_check(
+    payload: MedicineCheckIn,
+    db: DbSession,
+    farm: CurrentFarm,
+    _perms: MANAGE,
+) -> MedicineCheckOut:
+    """medicine-register (R22): what the record route would apply to these
+    animals, before anyone doses: the products and substances, a banned drug
+    or unanswered alternatives (returned, not refused), the hold (days,
+    basis, until) and the goats whose hold differs, the cautions the write
+    would refuse unless answered, the information notes, each goat's dose
+    with its weighing and dilution notes, the routine pairs by goat (a pen's
+    drench), the toltrazuril manure heap, the acaricide procedure and test
+    dip, and an FMD vaccine's carcass-blemish caution. The same inputs as the
+    write; ``animal_ids`` are filtered to this farm's ACTIVE animals. A
+    future date answers applies=false; product errors answer their 422s."""
+    business_day = today(farm.timezone)
+    record_date = payload.date or business_day
+    if record_date > business_day or payload.type in NO_DOSE_EVENT_TYPES:
+        return MedicineCheckOut(applies=False)
+    if payload.dosed_on is not None and not (
+        record_date < payload.dosed_on <= record_date + timedelta(days=DOSED_ON_MAX_LAG_DAYS)
+        and payload.dosed_on <= business_day
+    ):
+        raise HTTPException(status_code=422, detail=DOSED_ON_RANGE_DETAIL)
+    animals = await active_animals(db, farm.id, payload.animal_ids)
+    requested = (payload.schedule_template_name or "").strip() or None
+    # I28: a treatment's schedule name names its programme as the write
+    # reads it (the exact name in its place); I30: a vaccination's or a
+    # deworming's schedule template is checked before its medicines, as the
+    # write checks it.
+    treatment_link = False
+    if payload.type == HealthEventType.TREATMENT.value and requested is not None:
+        canonical = await canonical_treatment_programme(db, requested)
+        if canonical is not None:
+            requested = canonical
+            treatment_link = True
+    if (
+        payload.type in (HealthEventType.VACCINE.value, HealthEventType.DEWORMING.value)
+        or treatment_link
+    ):
+        try:
+            await validated_template(db, requested, payload.type)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+    task: Task | None = None
+    if payload.task_id is not None and payload.task_id <= MAX_INT32_ID:
+        task = (
+            await db.execute(
+                select(Task).where(
+                    Task.id == payload.task_id,
+                    Task.farm_id == farm.id,
+                    Task.status == TaskStatus.PENDING.value,
+                )
+            )
+        ).scalar_one_or_none()
+    inputs = MedicineInputs(
+        event_type=payload.type,
+        scope=payload.scope,
+        product_ids=tuple(payload.product_ids or ()),
+        product_name=(payload.product_name or "").strip(),
+        disease_target=(payload.disease_target or "").strip(),
+        route=payload.route,
+        course_days=payload.course_days,
+        withdrawal_until=payload.withdrawal_until,
+        prohibited_already_given=payload.prohibited_already_given,
+        no_medicine_given=payload.no_medicine_given,
+        omitted_products=tuple(
+            (item.animal_id, item.product_id) for item in payload.omitted_products or ()
+        ),
+        alternatives_given=(
+            tuple(payload.alternatives_given) if payload.alternatives_given is not None else None
+        ),
+        given_before_purchase=payload.given_before_purchase,
+        dosed_on=payload.dosed_on,
+        anti_coccidial_link=treatment_link and requested == ANTI_COCCIDIAL_TEMPLATE,
+        treatment_programme_link=treatment_link,
+        schedule_template_name=requested or "",
+    )
+    resolved = await resolve_record_medicines(
+        db, farm.id, inputs, [animal.id for animal in animals], check=True
+    )
+    product_refs = [
+        MedicineProductRefOut(
+            id=product.id,
+            name=product.name,
+            kind=cast(MedicineKindStr, product.kind),
+            route=cast(AdministrationRouteStr | None, product.route),
+        )
+        for product in resolved.products
+    ]
+    archived_refs = [
+        MedicineProductRefOut(
+            id=product.id,
+            name=product.name,
+            kind=cast(MedicineKindStr, product.kind),
+            route=cast(AdministrationRouteStr | None, product.route),
+        )
+        for product in resolved.archived_matches
+    ]
+    base = MedicineCheckOut(
+        applies=True,
+        registered=bool(resolved.products),
+        product_name=resolved.product_name or None,
+        products=product_refs,
+        archived_matches=archived_refs,
+        prohibited=list(resolved.prohibited),
+        alternatives=[list(group) for group in resolved.alternatives],
+    )
+    if resolved.prohibited and not payload.prohibited_already_given:
+        base.substances = list(resolved.row_substances(None))
+        return base
+    if payload.type == HealthEventType.VACCINE.value:
+        # I28, I29: what the vaccination would be credited for, as the
+        # write reads it (its template, or a linked duty's programme for its
+        # target, and the target its vaccines fill), against what its
+        # registered vaccines protect against.
+        linked = requested
+        if linked is None and task is not None and task.category == payload.type:
+            components = programme_components_for_task(task)
+            if components:
+                linked = preferred_template_for_target(resolved.disease_target, components)
+        credited = record_programme_names(
+            linked=linked,
+            event_type=payload.type,
+            schedule_template_name=linked,
+            product_name=resolved.product_name,
+            disease_target=resolved.disease_target,
+            programmes=SEEDED_PROGRAMMES,
+        )
+        refusal = vaccine_credit_refusal(resolved.products, credited, SEEDED_PROGRAMMES)
+        if refusal is not None:
+            raise refusal
+    row_ids: list[int | None] = [animal.id for animal in animals] or [None]
+    rows = row_facts(resolved, row_ids, record_date)
+    rules = [row.rule_until for row in rows.values() if row.rule_until is not None]
+    below_rule = (
+        payload.withdrawal_until is not None
+        and bool(rules)
+        and payload.withdrawal_until < max(rules)
+        and not payload.prohibited_already_given
+    )
+    if payload.withdrawal_until is not None and not payload.prohibited_already_given:
+        rows = {
+            animal_id: replace(row, until=payload.withdrawal_until)
+            for animal_id, row in rows.items()
+        }
+    lead = next(
+        (row for row in rows.values() if not resolved.omitted.get(row.animal_id or 0)),
+        next(iter(rows.values())),
+    )
+    base.substances = list(lead.substances)
+    if lead.withdrawal is not None:
+        base.withdrawal = MedicineWithdrawalOut(
+            days=lead.withdrawal.days,
+            rule=lead.withdrawal.rule,
+            until=lead.rule_until,
+            course_days=lead.course_days,
+            source_substance=lead.withdrawal.source_substance,
+            source_product_id=lead.withdrawal.source_product_id,
+        )
+    base.effective_until = lead.until
+    base.below_rule = below_rule
+    base.rows = [
+        MedicineRowHoldOut(
+            animal_id=row.animal_id,
+            until=row.until,
+            rule=row.withdrawal.rule if row.withdrawal is not None else None,
+            substances=list(row.substances),
+        )
+        for row in rows.values()
+        if row.animal_id is not None
+        and (row.until, row.substances) != (lead.until, lead.substances)
+    ]
+    base.manure_heap_until = lead.manure_heap_until
+    base.anti_coccidial_unknown = lead.anti_coccidial_unknown
+    every = {code for row in rows.values() for code in row.substances} | set(
+        recognized_substances(inputs.product_name)
+        if not resolved.products and payload.type in SUBSTANCE_EVENT_TYPES
+        else ()
+    )
+    base.acaricide = bool(every & set(ACARICIDES))
+    base.test_dip = base.acaricide and payload.scope in ("bucket", "batch")
+    dose_day = payload.dosed_on or record_date
+    tags = {animal.id: animal.tag_number for animal in animals}
+    if animals:
+        cautions = await medicine_cautions(
+            db,
+            farm.id,
+            animals,
+            rows,
+            event_type=payload.type,
+            exempt=payload.given_before_purchase or payload.prohibited_already_given,
+        )
+        base.cautions = [
+            MedicineCautionOut(
+                kind=caution.kind,
+                animal_id=caution.animal_id,
+                animal_tag=tags.get(caution.animal_id) if caution.animal_id is not None else None,
+                requires_ack=True,
+                params=dict(caution.params),
+            )
+            for caution in cautions
+        ]
+        pairs: dict[int, RoutinePair | None] = {}
+        if payload.type == HealthEventType.DEWORMING.value and payload.scope != "batch":
+            pairs = await routine_pairs(db, farm.id, animals, dose_day)
+            grouped: dict[RoutinePair, list[int]] = {}
+            for animal_id, pair in pairs.items():
+                if pair is not None:
+                    grouped.setdefault(pair, []).append(animal_id)
+            base.pairs = [
+                MedicinePairOut(
+                    pair=pair, substances=list(ROUTINE_DRENCH_PAIRS[pair]), animal_ids=ids
+                )
+                for pair, ids in grouped.items()
+            ]
+        base.notes = [
+            MedicineNoteOut(kind=note.kind, animal_id=note.animal_id, params=dict(note.params))
+            for note in information_notes(rows, pairs, event_type=payload.type)
+        ]
+        if payload.type in DOSING_EVENT_TYPES and (resolved.products or resolved.text_substances):
+            weights = await latest_weights(db, farm.id, [animal.id for animal in animals], dose_day)
+            base.doses = [
+                MedicineDoseOut(
+                    animal_id=line.animal_id,
+                    product_id=line.product_id,
+                    substance=line.substance,
+                    weight_kg=float(line.weight_kg) if line.weight_kg is not None else None,
+                    weight_date=line.weight_date,
+                    band_kg=float(line.band_kg) if line.band_kg is not None else None,
+                    mg=float(line.mg) if line.mg is not None else None,
+                    ml=float(line.ml) if line.ml is not None else None,
+                    own_weight=line.own_weight,
+                    dilute=line.dilute,
+                    note=line.note,
+                )
+                for line in dose_lines(
+                    resolved,
+                    animals,
+                    weights,
+                    dose_day,
+                    {
+                        row.animal_id: row.last_dose
+                        for row in rows.values()
+                        if row.animal_id is not None
+                    },
+                    # Levamisole another record already gave her on this
+                    # dose day: no second dose shown (round-5 repair).
+                    given_earlier(cautions),
+                )
+            ]
+    if payload.type == HealthEventType.VACCINE.value:
+        templates = list((await db.execute(select(VaccineTemplate))).scalars())
+        programmes = set(
+            record_programme_names(
+                linked=requested,
+                event_type=payload.type,
+                schedule_template_name=requested,
+                product_name=resolved.product_name,
+                disease_target=resolved.disease_target,
+                programmes=templates,
+            )
+        )
+        if task is not None:
+            programmes |= set(programme_components_for_task(task))
+        if FMD_PROGRAMME in programmes:
+            base.fmd_blemish_caution_until = dose_day + timedelta(
+                days=FMD_BLEMISH_SALE_CAUTION_DAYS
+            )
+    # A seller's dose and a banned drug already given take no dose day (the
+    # write refuses dosed_on on them, I24).
+    base.dose_day_matters = (
+        record_date < business_day
+        and not payload.given_before_purchase
+        and not payload.prohibited_already_given
+        and (
+            any(
+                row.rule_until is not None or row.manure_heap_until is not None
+                for row in rows.values()
+            )
+            or base.fmd_blemish_caution_until is not None
+            or bool(base.cautions)
+        )
+    )
+    return base
 
 
 @router.post("/events/preview")
@@ -2362,6 +2781,15 @@ async def _record_event_mutation(
             raise ValueError("product manufacture date cannot follow the health event")
         if payload.vaccine_valid_until is not None and payload.vaccine_valid_until < event_date:
             raise ValueError("vaccine validity cannot predate the health event")
+        if payload.dosed_on is not None:
+            # medicine-register (R31): the day the doses were given, after
+            # the record's date (an hfu-10 set saved under an earlier
+            # treatment's date), within 30 days of it, never in the future.
+            require_farm_not_future(payload.dosed_on, farm, "dosed_on")
+            if not (
+                event_date < payload.dosed_on <= event_date + timedelta(days=DOSED_ON_MAX_LAG_DAYS)
+            ):
+                raise ValueError(DOSED_ON_RANGE_DETAIL)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     if payload.next_due_date is not None and payload.next_due_date <= event_date:
@@ -2413,38 +2841,86 @@ async def _record_event_mutation(
     # against the linked duty below.
     confirmed: tuple[str, ...] | None = None
     requested_template = (payload.schedule_template_name or "").strip() or None
+    # medicine-register (I28): a treatment's schedule name that names a
+    # TREATMENT programme as the dose readers read it (case and spacing:
+    # "anti-coccidial drench") is that programme: its exact name is stored
+    # and linked, and the medicine rules read the same programme. Any other
+    # schedule name on a treatment stays free text, unlinked.
+    treatment_link = False
+    if payload.type == HealthEventType.TREATMENT.value and requested_template is not None:
+        canonical = await canonical_treatment_programme(db, requested_template)
+        if canonical is not None:
+            requested_template = canonical
+            treatment_link = True
     template_name: str | None
     template = None
-    if payload.type in (HealthEventType.VACCINE.value, HealthEventType.DEWORMING.value):
+    # I30: the template-type refusal (a vaccination or deworming naming the
+    # drench, an unknown name) comes before the medicines are read.
+    if (
+        payload.type in (HealthEventType.VACCINE.value, HealthEventType.DEWORMING.value)
+        or treatment_link
+    ):
         try:
             template = await validated_template(db, requested_template, payload.type)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from None
+    # medicine-register (design D, route order L2): the record's medicines are
+    # resolved under the animal locks before the duty checks, so every
+    # refusal (a banned drug, unanswered alternatives, a programme its
+    # medicines cannot give, a bad omission) comes before any write and a
+    # registered vaccine's programmes fill a blank target first. The empty
+    # batch-duty close writes no event and resolves nothing.
+    medicine_inputs = MedicineInputs(
+        event_type=payload.type,
+        scope=payload.scope,
+        product_ids=tuple(payload.product_ids or ()),
+        product_name=(payload.product_name or "").strip(),
+        disease_target=disease_target,
+        route=payload.route,
+        course_days=payload.course_days,
+        withdrawal_until=payload.withdrawal_until,
+        withdrawal_authority=(payload.withdrawal_authority or "").strip(),
+        prohibited_already_given=payload.prohibited_already_given,
+        no_medicine_given=payload.no_medicine_given,
+        omitted_products=tuple(
+            (item.animal_id, item.product_id) for item in payload.omitted_products or ()
+        ),
+        alternatives_given=(
+            tuple(payload.alternatives_given) if payload.alternatives_given is not None else None
+        ),
+        given_before_purchase=payload.given_before_purchase,
+        dosed_on=payload.dosed_on,
+        anti_coccidial_link=treatment_link and requested_template == ANTI_COCCIDIAL_TEMPLATE,
+        treatment_programme_link=treatment_link,
+        schedule_template_name=requested_template or "",
+    )
+    resolved = (
+        await resolve_record_medicines(
+            db, farm.id, medicine_inputs, [animal.id for animal in animals]
+        )
+        if animals
+        else None
+    )
+    if resolved is not None:
+        disease_target = resolved.disease_target
+    if payload.type in (HealthEventType.VACCINE.value, HealthEventType.DEWORMING.value):
         template_name = str(template.name) if template is not None else None
         if template_name is not None and not target_matches_template(disease_target, template_name):
             raise HTTPException(
                 status_code=422,
                 detail="Disease target does not match the selected schedule template",
             )
-    elif payload.type == HealthEventType.TREATMENT.value and await treatment_template_named(
-        db, requested_template
-    ):
-        # health-07: a treatment that names a TREATMENT programme exactly
-        # (the anti-coccidial drench) is linked to it, so the schedule counts
-        # it; any other schedule name stays free text, as below.
-        try:
-            template = await validated_template(db, requested_template, payload.type)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from None
-        template_name = requested_template
     else:
-        # A treatment/footbath/vitamin/exam/fecal-exam follow-up has no seeded
-        # programme item, but next_due_date still requires a stated schedule
-        # and authority (ck_health_events_next_due_provenance). Keep that
-        # provenance as free text: binding it to a VaccineTemplate is what the
-        # DB forbids (ck_health_events_schedule_template_type — a template id
-        # exists only for VACCINE/DEWORMING, so validated_template rejects
-        # EXAM/FECAL_EXAM exactly like TREATMENT), not naming the schedule.
+        # health-07: a treatment linked to its TREATMENT programme (above)
+        # stores the programme's name. A treatment/footbath/vitamin/exam/
+        # fecal-exam follow-up has no seeded programme item, but
+        # next_due_date still requires a stated schedule and authority
+        # (ck_health_events_next_due_provenance). Keep that provenance as
+        # free text: binding it to a VaccineTemplate is what the DB forbids
+        # (ck_health_events_schedule_template_type — a template id exists
+        # only for a record of its programme's own type, so validated_template
+        # rejects EXAM/FECAL_EXAM exactly like an unlinked TREATMENT), not
+        # naming the schedule.
         template_name = requested_template
 
     if payload.task_id is not None:
@@ -2589,14 +3065,49 @@ async def _record_event_mutation(
             except ValueError as exc:
                 raise stale_state_conflict(detail=str(exc)) from None
 
+    # medicine-register: the canonical name of the registered products (or
+    # the typed text) replaces the payload's from here on: the template
+    # inference, the hfu-10 and health-fu-02 set checks, the ET test, the
+    # kid's early ET, the ledger note and the stored record.
+    product_name = (
+        resolved.product_name if resolved is not None else (payload.product_name or "").strip()
+    )
     if template is None:
         template = await inferred_schedule_template(
             db,
             payload.type,
-            (payload.product_name or "").strip(),
+            product_name,
             disease_target,
         )
     template_id = template.id if template is not None else None
+    if payload.type == HealthEventType.VACCINE.value and resolved is not None:
+        # I28, I29: a vaccination is credited (record_programme_names over
+        # its final link, schedule name, product name and target, and the
+        # vaccines it confirms) only for what its registered vaccines protect
+        # against, and never for a TREATMENT programme. Before any write.
+        credited = set(
+            record_programme_names(
+                linked=template.name if template is not None else None,
+                event_type=payload.type,
+                schedule_template_name=template_name,
+                product_name=product_name,
+                disease_target=disease_target,
+                programmes=SEEDED_PROGRAMMES,
+            )
+        ) | set(confirmed or ())
+        refusal = vaccine_credit_refusal(resolved.products, credited, SEEDED_PROGRAMMES)
+        if refusal is not None:
+            raise refusal
+    # Each row's hold (design B): from what that goat got, counted from the
+    # last dose day; a typed date raises it, an earlier one needs the vet's
+    # authority (422 WITHDRAWAL_BELOW_RULE), before any write.
+    rows: dict[int | None, RowFacts] = {}
+    if resolved is not None:
+        rows = apply_typed_withdrawal(
+            row_facts(resolved, [animal.id for animal in animals], event_date),
+            medicine_inputs,
+            event_date,
+        )
 
     next_due_date = payload.next_due_date
     next_due_authority = (payload.next_due_authority or "").strip()
@@ -2610,7 +3121,6 @@ async def _record_event_mutation(
         # hfu-16: before any write, so a refused set records nothing.
         raise lifecycle_conflict(detail=NEXT_DUE_SHORT_GAP_DETAIL)
 
-    product_name = (payload.product_name or "").strip()
     if (
         payload.scope == "bucket"
         and payload.task_id is None
@@ -2687,6 +3197,32 @@ async def _record_event_mutation(
         if et_repeats and not payload.et_repeat_already_given:
             raise et_repeat_refusal([(animal.tag_number, day) for animal, day in et_repeats])
 
+    # medicine-register (design E, I8): every caution each row's given
+    # substances raise for its goat, under the same animal locks, after the
+    # ET-repeat check and before any write. Each is answered by the drug left
+    # out for that goat (omitted_products), the goat left out of the record,
+    # or an exact {kind, animal_id} acknowledgement; otherwise 409
+    # MEDICINE_CAUTION. A seller's dose and a banned drug already given raise
+    # none (the seller's still counts for later spacing and limits).
+    cautions = (
+        await medicine_cautions(
+            db,
+            farm.id,
+            animals,
+            rows,
+            event_type=payload.type,
+            exempt=payload.given_before_purchase or payload.prohibited_already_given,
+        )
+        if rows
+        else []
+    )
+    unanswered = unacknowledged(
+        cautions,
+        ((ack.kind, ack.animal_id) for ack in payload.medicine_cautions_acknowledged or ()),
+    )
+    if unanswered:
+        raise caution_refusal(unanswered, {animal.id: animal.tag_number for animal in animals})
+
     # kidding-litter-and-colostrum (register Q6): the kids whose dose is their
     # early ET course's first dose (no colostral protection stored at their
     # kidding, an ET dose by the closer's evidence rule, below ET's valid
@@ -2711,13 +3247,33 @@ async def _record_event_mutation(
     )
 
     tags = {animal.id: animal.tag_number for animal in animals}
+    medicines: dict[int, RowMedicine] = {}
+    if resolved is not None:
+        for animal in animals:
+            row = rows[animal.id]
+            left_out = resolved.omitted.get(animal.id, frozenset())
+            medicines[animal.id] = RowMedicine(
+                substances=row.substances,
+                withdrawal_until=row.until,
+                withdrawal_rule_until=row.rule_until,
+                withdrawal_rule=row.withdrawal.rule if row.withdrawal is not None else None,
+                course_days=row.course_days if row.course_days > 1 else None,
+                manure_heap_until=row.manure_heap_until,
+                medicine_cautions=stored_cautions(
+                    cautions, row, prohibited=payload.prohibited_already_given
+                ),
+                product_links=tuple(
+                    (product.id, position, product.id not in left_out)
+                    for position, product in enumerate(resolved.products, start=1)
+                ),
+            )
     events = await record_health_event(
         db,
         farm,
         animals,
         event_date,
         payload.type,
-        (payload.product_name or "").strip(),
+        product_name,
         disease_target,
         (payload.dose or "").strip(),
         (payload.route or "").strip(),
@@ -2749,6 +3305,10 @@ async def _record_event_mutation(
             for animal_id, decided in early_et.items()
             if decided.override is not None
         },
+        medicines=medicines,
+        withdrawal_authority=(payload.withdrawal_authority or "").strip() or None,
+        dosed_on=payload.dosed_on,
+        no_medicine_given=payload.no_medicine_given,
     )
     if round_ is not None and task is not None and is_void_catch_up_round(task):
         # hfu-09: a void catch-up is credited by its own rule (the one the
@@ -2837,9 +3397,17 @@ async def _record_event_mutation(
                     due=today(farm.timezone),
                 )
     outs = []
+    names = {product.id: product.name for product in resolved.products} if resolved else {}
     for event in events:
         out = HealthEventOut.model_validate(event)
         out.animal_tag = tags.get(event.animal_id) if event.animal_id is not None else None
+        medicine = medicines.get(event.animal_id) if event.animal_id is not None else None
+        out.products = [
+            HealthEventProductOut(
+                product_id=product_id, name=names[product_id], position=position, given=given
+            )
+            for product_id, position, given in (medicine.product_links if medicine else ())
+        ]
         outs.append(out)
     if payload.suspected_scheduled_disease and events:
         from ..services.notifications.outbox import enqueue_alert
@@ -3165,6 +3733,7 @@ async def void_event(
             animal = run.animals.get(event.animal_id) if event.animal_id is not None else None
             out.animal_tag = animal.tag_number if animal is not None else None
             voided_out.append(out)
+        voided_out = await with_event_products(db, farm.id, voided_out)
         catch_ups = [
             _catch_up_out(catch_up, run.animals, with_task=True)
             for catch_up in run.outcome.catch_ups

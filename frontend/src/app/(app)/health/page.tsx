@@ -3,8 +3,8 @@
 /** Health event log + record-event dialog — parity with v1's health/list.html + health/new.html. */
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useQueryClient } from "@tanstack/react-query";
-import { CalendarClock, Plus, SearchX, Syringe } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { CalendarClock, Pill, Plus, SearchX, Syringe } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
@@ -20,6 +20,8 @@ import { z } from "zod";
 
 import {
   healthRoundProgressApiHealthRoundsTaskIdGet,
+  medicineCheckApiHealthEventsMedicineCheckPost,
+  useMedicineRegisterApiHealthMedicinesGet,
   useDrenchGapCheckApiHealthEventsDrenchGapCheckGet,
   useEtRepeatCheckApiHealthEventsEtRepeatCheckGet,
   useGetTaskApiTasksTaskIdGet,
@@ -42,6 +44,7 @@ import {
   type HealthEventIn,
   type HealthEventOut,
   type ListTasksApiTasksGetParams,
+  type MedicineCheckIn,
   type ScheduleTemplateOut,
   type TaskOut,
 } from "@/api/generated/models";
@@ -53,6 +56,8 @@ import {
 } from "@/components/health-round-progress";
 import { EmptyState } from "@/components/empty-state";
 import { HealthEventVoidDialog } from "@/components/health-event-void-dialog";
+import { MedicinePanel, medicineBlocking } from "@/components/medicine-panel";
+import { MedicineProductPicker } from "@/components/medicine-product-picker";
 import {
   drenchGapAnimalText,
   drenchGapRowText,
@@ -134,6 +139,32 @@ import { usePermissions, type PermissionsState } from "@/lib/use-permissions";
 import { canVoidHealthEvent, useHealthVoidViewer } from "@/lib/health-void";
 import { useSingleFlight } from "@/lib/use-single-flight";
 import { MAX_PAGE_OFFSET, useUrlState } from "@/lib/use-url-state";
+import {
+  ANTI_COCCIDIAL_PROGRAMME,
+  MEDICINE_CHECK_TYPES,
+  NO_MEDICINE_CHOICES,
+  NO_REMEMBERED_CHECK,
+  committedMedicineChoices,
+  currentMedicineChoices,
+  doseDayState,
+  fromView,
+  isLinkedBatchDuty,
+  medicineRequestFields,
+  medicineRuleKey,
+  noMedicineOffered,
+  omissionsAllowed,
+  productKindFor,
+  programmeClassesFor,
+  programmeGiverIds,
+  rememberCheck,
+  rememberedFor,
+  stampMedicineChoices,
+  substanceList,
+  writtenAnimalIds,
+  type MedicineChoices,
+  type MedicineQuestion,
+  type RememberedCheck,
+} from "@/lib/medicines";
 
 import {
   COMBINED_ET_TT_COMPONENTS,
@@ -551,8 +582,12 @@ interface PenRepeatReview {
   type: Exclude<EventValues["type"], "">;
   /** The event date the review checked (the form's, or the farm's today). */
   date: string;
-  /** The product name, trimmed. */
+  /** The product name, trimmed (medicine-register: the picked products'
+   *  names, for the note). */
   product: string;
+  /** medicine-register: the registered products picked, sorted; the review
+   *  then tracks the set by their canonical name. */
+  productIds?: readonly number[];
   /** Also list the animals already recorded with it that day. */
   include: boolean;
 }
@@ -565,11 +600,20 @@ interface PenRepeatReview {
 function penRepeatReview(
   values: Pick<EventValues, "scope" | "task_id" | "type" | "date" | "product_name">,
   include: boolean,
+  picked: readonly { id: number; name: string }[] = [],
 ): PenRepeatReview | null {
   if (values.scope !== "bucket") return null;
   if (values.task_id && values.task_id !== NONE) return null;
   // No type chosen yet (breeding-04): nothing to review against.
   if (values.type === "") return null;
+  if (picked.length > 0) {
+    const ids = picked.map((product) => product.id).sort((a, b) => a - b);
+    const product = [...picked]
+      .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()) || a.id - b.id)
+      .map((item) => item.name)
+      .join(" + ");
+    return { type: values.type, date: values.date || farmToday(), product, productIds: ids, include };
+  }
   const product = (values.product_name ?? "").trim();
   if (!product) return null;
   return { type: values.type, date: values.date || farmToday(), product, include };
@@ -578,7 +622,8 @@ function penRepeatReview(
 function samePenRepeatReview(a: PenRepeatReview | null, b: PenRepeatReview | null): boolean {
   if (a === null || b === null) return a === b;
   return (
-    a.type === b.type && a.date === b.date && a.product === b.product && a.include === b.include
+    a.type === b.type && a.date === b.date && a.product === b.product && a.include === b.include &&
+    (a.productIds ?? []).join(",") === (b.productIds ?? []).join(",")
   );
 }
 
@@ -627,6 +672,8 @@ function etRepeatKey(
     | "disease_target"
     | "product_name"
   >,
+  /** medicine-register: the vaccines picked from the farm's list. */
+  picks: readonly number[] = [],
 ): string | null {
   if (values.type !== "VACCINE") return null;
   const target =
@@ -643,6 +690,7 @@ function etRepeatKey(
     (values.schedule_template_name ?? "").trim(),
     (values.disease_target ?? "").trim(),
     (values.product_name ?? "").trim(),
+    [...picks].sort((a, b) => a - b).join(","),
   ].join("|");
 }
 
@@ -1026,6 +1074,21 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
   const wProductName = useWatch({ control, name: "product_name" });
   const wNextDueDate = useWatch({ control, name: "next_due_date" });
   const wTemplateName = useWatch({ control, name: "schedule_template_name" });
+  const wWithdrawalUntil = useWatch({ control, name: "withdrawal_until" });
+  const wGivenBeforePurchase = useWatch({ control, name: "given_before_purchase" });
+  /** medicine-register: the medicine answers of this dialog session (the
+   *  products picked from the farm's list, the course, the vet's authority,
+   *  the dose day, the cautions answered and the goats left out), each
+   *  stamped with the question it answered (repair I23). */
+  const [medicineChoices, setMedicineChoices] = useState<MedicineChoices>(NO_MEDICINE_CHOICES);
+  /** The last answered check's alternatives and banned names, shown while an
+   *  answer to them stands and a later check fails (repair I25). */
+  const [rememberedCheck, setRememberedCheck] = useState<RememberedCheck>(NO_REMEMBERED_CHECK);
+  const medicinesQuery = useMedicineRegisterApiHealthMedicinesGet(undefined, {
+    query: { enabled: open && canManage, retry: false },
+  });
+  const registeredProducts =
+    medicinesQuery.data?.status === 200 ? medicinesQuery.data.data.products : [];
   /** hfu-10: list the animals already recorded with this product that day as
    *  well, for a real second dose the same day. Cleared whenever the pen,
    *  type, date or product changes (penRepeatChanged), so it never carries
@@ -1120,6 +1183,38 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
    *  form opens from the duty, before anyone doses. The typed fields settle
    *  for a moment first; a failed check leaves the record route to decide. */
   const etCheckAnimalId = positiveIdString(wAnimalId);
+  /** medicine-register (repair I23): what the medicine answers answer. The
+   *  goat of a one-goat record, or a pen or batch's reviewed goats. */
+  const medicineQuestion: MedicineQuestion = {
+    type: wType,
+    scope,
+    recordDate: wDate || "",
+    today: farmToday(),
+    productName: (wProductName ?? "").trim(),
+    diseaseTarget: (wDiseaseTarget ?? "").trim(),
+    withdrawalUntil: wWithdrawalUntil || "",
+    sellerDose: scope === "animal" && beforePurchaseShown && wGivenBeforePurchase === true,
+    templateName: (wTemplateName ?? "").trim(),
+    treatmentProgrammeNames: allTemplates
+      .filter((template) => template.event_type === "TREATMENT")
+      .map((template) => template.name),
+    animalIds:
+      scope === "animal"
+        ? etCheckAnimalId !== null
+          ? [Number(etCheckAnimalId)]
+          : []
+        : bulkPreview !== null
+          ? bulkPreview.target_animal_ids
+          : [],
+  };
+  /** The answers that apply, before the vet's authority is matched to the
+   *  check body it answered (the body never carries it). */
+  const medicinePreView = currentMedicineChoices(medicineChoices, medicineQuestion, undefined);
+  const pickedProducts = registeredProducts.filter((product) =>
+    medicinePreView.productIds.includes(product.id),
+  );
+  /** health-fu-03 / medicine-register: the vaccines picked for a vaccination. */
+  const pickedVaccineIds = wType === "VACCINE" ? medicinePreView.productIds : [];
   const etCheckTaskId = wTaskId && wTaskId !== NONE ? positiveIdString(wTaskId) : null;
   const etCheckParams: EtRepeatCheckApiHealthEventsEtRepeatCheckGetParams | null =
     open &&
@@ -1130,13 +1225,19 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     (etCheckTaskId !== null ||
       Boolean(wTemplateName?.trim()) ||
       Boolean(wProductName?.trim()) ||
+      pickedVaccineIds.length > 0 ||
       Boolean(wDiseaseTarget?.trim()))
       ? {
           animal_id: Number(etCheckAnimalId),
           ...(wDate ? { on: wDate } : {}),
           ...(etCheckTaskId !== null ? { task_id: Number(etCheckTaskId) } : {}),
           ...(wTemplateName?.trim() ? { schedule_template_name: wTemplateName.trim() } : {}),
-          ...(wProductName?.trim() ? { product_name: wProductName.trim() } : {}),
+          // medicine-register: picked vaccines are read by their programmes.
+          ...(pickedVaccineIds.length > 0
+            ? { product_ids: pickedVaccineIds.join(",") }
+            : wProductName?.trim()
+              ? { product_name: wProductName.trim() }
+              : {}),
           ...(wDiseaseTarget?.trim() ? { disease_target: wDiseaseTarget.trim() } : {}),
         }
       : null;
@@ -1149,12 +1250,15 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
   const etCheckSettled = etCheckParams !== null && settledEtCheckKey === etCheckParamsKey;
   const etCheckQuery = useEtRepeatCheckApiHealthEventsEtRepeatCheckGet(
     etCheckParams ?? { animal_id: 1 },
-    { query: { enabled: etCheckSettled, retry: false } },
+    // medicine-register (round-6 repair): no cached answer (gcTime 0): the
+    // goat's doses are read afresh for the record on screen.
+    { query: { enabled: etCheckSettled, retry: false, gcTime: 0 } },
   );
   /** The ET doses this one-animal record would be refused for (empty while
-   *  the check settles, loads or fails). */
+   *  the check settles, loads, is read again or fails: never an earlier
+   *  answer). */
   const etCheckDoses =
-    etCheckSettled && etCheckQuery.data?.status === 200
+    etCheckSettled && !etCheckQuery.isFetching && etCheckQuery.data?.status === 200
       ? etCheckQuery.data.data.recent_et_doses ?? []
       : [];
   /** health-08-worm-checks (H08-GAP): a one-animal drench or PPR, Goat Pox,
@@ -1171,6 +1275,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
       etCheckTaskId !== null ||
       Boolean(wTemplateName?.trim()) ||
       Boolean(wProductName?.trim()) ||
+      medicinePreView.productIds.length > 0 ||
       Boolean(wDiseaseTarget?.trim()))
       ? {
           animal_id: Number(etCheckAnimalId),
@@ -1178,7 +1283,12 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
           ...(wDate ? { on: wDate } : {}),
           ...(etCheckTaskId !== null ? { task_id: Number(etCheckTaskId) } : {}),
           ...(wTemplateName?.trim() ? { schedule_template_name: wTemplateName.trim() } : {}),
-          ...(wProductName?.trim() ? { product_name: wProductName.trim() } : {}),
+          // medicine-register: picked products are read by their ingredients.
+          ...(medicinePreView.productIds.length > 0 && productKindFor(wType) !== null
+            ? { product_ids: medicinePreView.productIds.join(",") }
+            : wProductName?.trim()
+              ? { product_name: wProductName.trim() }
+              : {}),
           ...(wDiseaseTarget?.trim() ? { disease_target: wDiseaseTarget.trim() } : {}),
         }
       : null;
@@ -1191,14 +1301,167 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
   const gapCheckSettled = gapCheckParams !== null && settledGapCheckKey === gapCheckParamsKey;
   const gapCheckQuery = useDrenchGapCheckApiHealthEventsDrenchGapCheckGet(
     gapCheckParams ?? { animal_id: 1, type: "VACCINE" },
-    { query: { enabled: gapCheckSettled, retry: false } },
+    // medicine-register (round-6 repair): no cached answer, as above.
+    { query: { enabled: gapCheckSettled, retry: false, gcTime: 0 } },
   );
   /** The goat's records of the other half (empty while the check settles,
-   *  loads or fails, or when the record is neither). */
+   *  loads, is read again or fails, or when the record is neither). */
   const gapCheckGaps =
-    gapCheckSettled && gapCheckQuery.data?.status === 200 && gapCheckQuery.data.data.applies
+    gapCheckSettled &&
+    !gapCheckQuery.isFetching &&
+    gapCheckQuery.data?.status === 200 &&
+    gapCheckQuery.data.data.applies
       ? gapCheckQuery.data.data.drench_vaccine_gaps ?? []
       : [];
+
+  /** medicine-register (R22): what the record would apply, before anyone
+   *  doses: one goat, or the reviewed set of a pen or batch. The same inputs
+   *  as the write (its medicine fields from one builder,
+   *  medicineRequestFields); new fields only when used. The save waits only
+   *  for the answers the check asks for, and for the dose day of a backdated
+   *  record until the check says it does not matter (doseDayState). */
+  const medicineAnimalIds: number[] = writtenAnimalIds(medicinePreView, medicineQuestion);
+  const medicineRecordDate = wDate || "";
+  const medicineCheckBody: MedicineCheckIn | null =
+    open &&
+    canManage &&
+    wType !== "" &&
+    (MEDICINE_CHECK_TYPES as readonly string[]).includes(wType) &&
+    medicineAnimalIds.length > 0
+      ? ({
+          type: wType as MedicineCheckIn["type"],
+          scope,
+          animal_ids: medicineAnimalIds,
+          ...(wDate ? { date: wDate } : {}),
+          ...(medicinePreView.productIds.length > 0 && productKindFor(wType) !== null
+            ? {}
+            : wProductName?.trim()
+              ? { product_name: wProductName.trim() }
+              : {}),
+          ...(wDiseaseTarget?.trim() ? { disease_target: wDiseaseTarget.trim() } : {}),
+          ...(wRoute && wRoute !== NONE ? { route: wRoute as MedicineCheckIn["route"] } : {}),
+          ...(wWithdrawalUntil ? { withdrawal_until: wWithdrawalUntil } : {}),
+          ...(wTemplateName?.trim() ? { schedule_template_name: wTemplateName.trim() } : {}),
+          ...(etCheckTaskId !== null ? { task_id: Number(etCheckTaskId) } : {}),
+          ...(medicineQuestion.sellerDose ? { given_before_purchase: true } : {}),
+          ...medicineRequestFields(medicineQuestion, medicinePreView, "check"),
+        } as MedicineCheckIn)
+      : null;
+  const medicineCheckKey = medicineRuleKey(medicineCheckBody);
+  /** The answers that apply to the form as it stands (repair I23): what the
+   *  panel shows and both request bodies send. */
+  const medicineCurrent = currentMedicineChoices(medicineChoices, medicineQuestion, medicineCheckKey);
+  /** An answer whose question changed is cleared once, so it stays cleared
+   *  when the input changes back (the same object when nothing lapses). */
+  const committedMedicine = committedMedicineChoices(
+    medicineChoices,
+    medicineQuestion,
+    medicineCheckKey,
+  );
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- an answer whose question changed lapses: committed once (the helper returns the same object when nothing lapses, so this cannot loop)
+    if (committedMedicine !== medicineChoices) setMedicineChoices(committedMedicine);
+  }, [committedMedicine, medicineChoices]);
+  /** Every medicine answer the crew gives goes through here: the omissions
+   *  the panel showed are replaced, the rest kept, and each changed answer
+   *  is stamped with the question it answers. */
+  function changeMedicine(next: MedicineChoices) {
+    setMedicineChoices(
+      stampMedicineChoices(
+        fromView(medicineChoices, medicineCurrent, next, medicineQuestion),
+        medicineCurrent,
+        medicineQuestion,
+        medicineCheckKey,
+      ),
+    );
+  }
+  const [settledMedicineKey, setSettledMedicineKey] = useState<string | null>(null);
+  useEffect(() => {
+    const handle = setTimeout(() => setSettledMedicineKey(medicineCheckKey), ET_CHECK_SETTLE_MS);
+    return () => clearTimeout(handle);
+  }, [medicineCheckKey]);
+  const medicineCheckSettled = medicineCheckBody !== null && settledMedicineKey === medicineCheckKey;
+  const medicineCheckQuery = useQuery({
+    queryKey: ["medicine-check", medicineCheckKey],
+    queryFn: async () => {
+      const response = await medicineCheckApiHealthEventsMedicineCheckPost(medicineCheckBody!);
+      return response.status === 200 ? response.data : undefined;
+    },
+    enabled: medicineCheckSettled,
+    retry: false,
+    // Round-6 repair: an answer is only ever shown for the inputs it
+    // answered. No placeholder: while a changed record is checked (another
+    // medicine or strength, the route, the date, the dose day, the course, a
+    // drug or a goat left out) the panel says it is checking instead of
+    // showing the last answer's ml, hold or marks. No cache (gcTime 0): an
+    // answer leaves with its question, so going back to earlier inputs, or
+    // the same record after a save, is checked afresh, never read from an
+    // older answer.
+    gcTime: 0,
+  });
+  /** The check's state for the record as it stands: "ready" only once the
+   *  answer for these exact inputs has arrived and nothing is being fetched
+   *  for them (a re-read after a refused save shows the checking line, never
+   *  the answer it replaces); "error" when the check for them failed. */
+  const medicineStatus: "loading" | "error" | "ready" =
+    !medicineCheckSettled || medicineCheckQuery.isFetching || medicineCheckQuery.isPending
+      ? "loading"
+      : medicineCheckQuery.isError
+        ? "error"
+        : "ready";
+  /** The answer for these exact inputs: the only one the panel shows and the
+   *  save waits on (none while it is checked or after it failed). */
+  const medicineCheck = medicineStatus === "ready" ? medicineCheckQuery.data : undefined;
+  /** A refused check (a 422) in words, for the panel's failed line. */
+  const medicineFailureReason =
+    medicineStatus === "error" &&
+    medicineCheckQuery.error instanceof ApiError &&
+    medicineCheckQuery.error.status === 422
+      ? mapServerError(
+          t,
+          medicineCheckQuery.error.detail,
+          medicineCheckQuery.error.status,
+          medicineCheckQuery.error.code,
+          medicineCheckQuery.error,
+        )
+      : null;
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the last answered check's groups and names are remembered for a later failed check (rememberCheck returns the previous object when nothing changed)
+    setRememberedCheck((previous) =>
+      rememberCheck(previous, medicineCheck, medicineQuestion, medicineCurrent),
+    );
+    // Remembered once per answer: the question and the answers it was for
+    // are read as they were when that answer arrived.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [medicineCheck]);
+  const medicineRemembered = rememberedFor(rememberedCheck, medicineQuestion, medicineCurrent);
+  /** The dose-day question's one owner (repair I24). */
+  const medicineDoseDay = doseDayState({
+    type: wType,
+    recordDate: medicineRecordDate,
+    today: farmToday(),
+    exempt: medicineQuestion.sellerDose || medicineCurrent.prohibitedGiven,
+    choices: medicineCurrent,
+    typedName: medicineQuestion.productName,
+    typedDate: medicineQuestion.withdrawalUntil,
+    status: medicineStatus,
+    check: medicineCheck,
+  });
+  const medicineSaveBlocked =
+    medicineCheckBody !== null &&
+    (medicineDoseDay.blocks ||
+      medicineBlocking(medicineCheck, medicineCurrent, {
+        checkFailed: medicineStatus === "error",
+        backdatedDosing: false,
+        doseDay: false,
+      }));
+
+  /** medicine-register: the medicine fields of the write, from the answers
+   *  that apply (the check's builder), sent only when used (an older record
+   *  body is unchanged). */
+  function medicinePayload(): Partial<HealthEventIn> {
+    return medicineRequestFields(medicineQuestion, medicineCurrent, "write") as Partial<HealthEventIn>;
+  }
 
   /** The last URL deep link hydrated into the dialog. Next can reuse this
    *  page for a query-only navigation, so a lifetime boolean would discard a
@@ -1284,6 +1547,9 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     // hfu-16: so does a next-due confirmation and its refusal.
     setNextDueRefusedKey(null);
     setNextDueAckKey(null);
+    // medicine-register: and the medicine answers of the session.
+    setMedicineChoices(NO_MEDICINE_CHOICES);
+    setRememberedCheck(NO_REMEMBERED_CHECK);
     reset(eventDefaults());
   }
 
@@ -1474,7 +1740,17 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
       deepLinkHydratedRef.current = null;
       return;
     }
-    const signature = `${create ? "create" : ""}|${taskId ?? ""}|${animalId ?? ""}|${batchId ?? ""}`;
+    // medicine-register: a duty's 'Record a treatment' link presets the type
+    // (and, for the day-28 litter check, the anti-coccidial programme).
+    const typeParam = params.get("type");
+    const presetType =
+      taskId === null && typeParam !== null && ["DEWORMING", "TREATMENT", "VITAMIN"].includes(typeParam)
+        ? (typeParam as EventValues["type"])
+        : null;
+    const programmeParam = params.get("programme");
+    const presetProgramme =
+      presetType === "TREATMENT" && programmeParam === ANTI_COCCIDIAL_PROGRAMME ? programmeParam : null;
+    const signature = `${create ? "create" : ""}|${taskId ?? ""}|${animalId ?? ""}|${batchId ?? ""}|${presetType ?? ""}|${presetProgramme ?? ""}`;
     // Latch on the URL identity, not on `prefillTaskId`: that flag is cleared
     // both when resolution is consumed and when the dialog is reset. A
     // permission-query rerender must not reopen the same dismissed link, but
@@ -1497,6 +1773,10 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     if (taskId) {
       setPrefillTaskId(taskId);
       setValue("task_id", taskId);
+    }
+    if (presetType !== null) {
+      setValue("type", presetType, { shouldValidate: true });
+      if (presetProgramme !== null) setValue("schedule_template_name", presetProgramme);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canManage, searchParamsKey]);
@@ -1622,7 +1902,11 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
      *  already had the duty's vaccine: the record closes the duty. */
     let closesAlreadyDosed = false;
     /** hfu-10: the unlinked pen treatment this event is (null otherwise). */
-    const repeat = penRepeatReview(values, values.include_same_day_repeats === true);
+    const repeat = penRepeatReview(
+      values,
+      values.include_same_day_repeats === true,
+      productKindFor(values.type) !== null ? pickedProducts : [],
+    );
     /** health-fu-02: the operator confirmed the vet ordered the repeat for
      *  the reviewed animals given this product in the days around. */
     let recentDoseAcknowledged = false;
@@ -1689,7 +1973,11 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                       repeat_check: {
                         type: repeat.type,
                         date: repeat.date,
-                        product_name: repeat.product,
+                        // medicine-register: picked products stand for
+                        // their canonical name.
+                        ...(repeat.productIds
+                          ? { product_ids: [...repeat.productIds] }
+                          : { product_name: repeat.product }),
                       },
                       include_same_day_repeats: repeat.include,
                       allow_partial: !repeat.include,
@@ -1746,7 +2034,11 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
             // hfu-10: the type, date, product and second-dose choice the
             // review checked are still the ones on screen.
             samePenRepeatReview(
-              penRepeatReview(getValues(), getValues("include_same_day_repeats") === true),
+              penRepeatReview(
+                getValues(),
+                getValues("include_same_day_repeats") === true,
+                productKindFor(getValues("type")) !== null ? pickedProducts : [],
+              ),
               repeat,
             ) &&
             (target.scope === "bucket"
@@ -1829,7 +2121,10 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     // the vet's tick on that very record (the button waits too).
     // health-fu-03: so does a one-animal record the check found a recent ET
     // dose for (etCheckDoses), before it was ever sent.
-    const etKey = etRepeatKey(values);
+    const etKey = etRepeatKey(values, pickedVaccineIds);
+    // medicine-register: the answers the medicine check (and the dose day)
+    // wait for hold the write, as the button does (a programmatic submit too).
+    if (medicineSaveBlocked) return;
     if (
       !etRepeatAcknowledged &&
       etKey !== null &&
@@ -1883,7 +2178,10 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
       task_id: values.task_id && values.task_id !== NONE ? Number(values.task_id) : null,
       // health-06: the combined duty's vaccines, ticked as given.
       ...(combinedComponents !== null ? { schedule_components: [...combinedComponents] } : {}),
-      expected_animal_ids: reviewedAnimalIds,
+      // medicine-register: a goat answered 'Not given: leave out' is not on
+      // the record.
+      expected_animal_ids: reviewedAnimalIds?.filter((id) => !medicineCurrent.leftOut.includes(id)),
+      ...medicinePayload(),
       // hfu-10: the operator ticked "a second dose the same day" for this
       // review; without it the server refuses an animal recorded already.
       ...(repeat?.include ? { same_day_repeat_acknowledged: true } : {}),
@@ -1934,6 +2232,28 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
               : t("health.toast.recordedForMany", { count: recordedCount }),
       );
       invalidateFarmData(queryClient);
+      // medicine-register: name the goats left out for their marks, with the
+      // drug each mark names, so each is given its substitute and recorded
+      // on her own; and the goats left out in the products-given editor, to
+      // be recorded on their own records.
+      const leftOutAnimals = (bulkPreview?.target_animals ?? []).filter((animal) =>
+        medicineCurrent.leftOut.includes(animal.id),
+      );
+      const markedTags = leftOutAnimals
+        .filter((animal) => (medicineCurrent.leftOutMarks[animal.id] ?? []).length > 0)
+        .map(
+          (animal) =>
+            `${animal.tag_number} (${substanceList(t, medicineCurrent.leftOutMarks[animal.id] ?? [])})`,
+        );
+      const plainTags = leftOutAnimals
+        .filter((animal) => (medicineCurrent.leftOutMarks[animal.id] ?? []).length === 0)
+        .map((animal) => animal.tag_number);
+      if (values.scope !== "animal" && markedTags.length > 0) {
+        toast.message(t("health.medicine.leftOutNote", { tags: markedTags.join(", ") }));
+      }
+      if (values.scope !== "animal" && plainTags.length > 0) {
+        toast.message(t("health.medicine.leftOutPlainNote", { tags: plainTags.join(", ") }));
+      }
       // Beyond this point everything mutates dialog state. If the operator
       // dismissed this dialog and opened a new one, closing and resetting now
       // would wipe what they have since typed, and the navigation below would
@@ -1994,6 +2314,16 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
       // the vet's box for this record.
       if (err instanceof ApiError && isEtRepeatRefusal(err.detail, err.status, err)) {
         setEtRepeatRefusedKey(etKey);
+      }
+      // medicine-register: a caution, a banned drug or alternatives the
+      // server found under its locks: read the check again for the answers.
+      if (
+        err instanceof ApiError &&
+        ["MEDICINE_CAUTION", "PROHIBITED_MEDICINE", "MEDICINE_ALTERNATIVES", "WITHDRAWAL_BELOW_RULE"].includes(
+          err.reason ?? "",
+        )
+      ) {
+        void queryClient.invalidateQueries({ queryKey: ["medicine-check"] });
       }
       // A 422's per-field issues land inline on their inputs (the aria
       // wiring already renders those); only issues that match no form field
@@ -2089,7 +2419,13 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
   // The confirm label only reads this when scope is non-animal AND a preview
   // is live; the hoist keeps that reachability explicit (an eager read with
   // optional chaining would mask a null dereference instead of pinning it).
-  const previewCount = scope !== "animal" && bulkPreview !== null ? bulkPreview.target_count : 0;
+  // medicine-register: the Confirm count leaves out the goats answered 'Not
+  // given: leave out' (they are not written).
+  const previewCount =
+    scope !== "animal" && bulkPreview !== null
+      ? bulkPreview.target_count -
+        bulkPreview.target_animal_ids.filter((id) => medicineCurrent.leftOut.includes(id)).length
+      : 0;
   /** hfu-17: a batch duty's review of the animals that already had its
    *  vaccine: left out of the record, or (ET + Tetanus) kept and marked. */
   const alreadyDosed = scope !== "animal" && bulkPreview !== null ? bulkPreview.already_dosed ?? [] : [];
@@ -2127,7 +2463,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     schedule_template_name: wTemplateName,
     disease_target: wDiseaseTarget,
     product_name: wProductName,
-  });
+  }, pickedVaccineIds);
   const etRepeatReviewed = recentEtDoses.length > 0;
   /** health-fu-03: a one-animal record the check found a recent ET dose for. */
   const etRepeatChecked = scope === "animal" && currentEtKey !== null && etCheckDoses.length > 0;
@@ -2194,6 +2530,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
   const currentRepeat = penRepeatReview(
     { scope, task_id: wTaskId, type: wType, date: wDate, product_name: wProductName },
     includeSameDayRepeats,
+    productKindFor(wType) !== null ? pickedProducts : [],
   );
   const savedChunkShown =
     savedChunk !== null &&
@@ -2255,8 +2592,10 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
   })();
   /** health-fu-02: a bulk review listing nobody records nothing (a batch duty
    *  every animal of which already had its vaccine closes, the exception). */
+  // medicine-register: every reviewed goat left out for her mark also leaves
+  // nothing to record.
   const nothingToRecord =
-    scope !== "animal" && bulkPreview !== null && bulkPreview.target_count === 0
+    scope !== "animal" && bulkPreview !== null && (bulkPreview.target_count === 0 || previewCount === 0)
     && !closingAlreadyDosed;
   /** health-fu-02: an exam or a dung check has no medicine: its pen sets are
    *  tracked by the check's name. */
@@ -2324,17 +2663,26 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
         title={t("health.page.title")}
         description={t("health.page.description")}
         actions={
-          canManage && (
-            <Button
-              onClick={() => {
-                resetEventForm();
-                setRecordError(null);
-                setOpen(true);
-              }}
+          <div className="flex flex-wrap gap-2">
+            <Link
+              href="/health/medicines"
+              className={buttonVariants({ variant: "outline" })}
+              data-testid="health-medicines-link"
             >
-              <Plus aria-hidden="true" /> {t("health.addEvent")}
-            </Button>
-          )
+              <Pill aria-hidden="true" /> {t("health.medicine.headerLink")}
+            </Link>
+            {canManage && (
+              <Button
+                onClick={() => {
+                  resetEventForm();
+                  setRecordError(null);
+                  setOpen(true);
+                }}
+              >
+                <Plus aria-hidden="true" /> {t("health.addEvent")}
+              </Button>
+            )}
+          </div>
         }
       />
 
@@ -2443,6 +2791,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                         {t("health.notForSaleUntil", { date: formatDate(e.withdrawal_until) })}
                       </Badge>
                     ))}
+                  <MedicineLogLines event={e} className={`mt-0.5 text-xs text-muted-foreground${struck}`} />
                   {(e.product_lot || e.product_expires_on) && (
                     <p className={`mt-0.5 text-xs text-muted-foreground${struck}`}>
                       {e.product_lot && <>{t("health.log.lot", { lot: e.product_lot })}</>}
@@ -2603,6 +2952,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                       {e.withdrawal_until && (
                         <p>{t("health.notForSaleUntil", { date: formatDate(e.withdrawal_until) })}</p>
                       )}
+                      <MedicineLogLines event={e} />
                       {e.authority_notified_at && (
                         <p>{t("health.log.authorityNotified", { date: formatDate(e.authority_notified_at) })}</p>
                       )}
@@ -3394,6 +3744,39 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                   />
                 </div>
               ) : null}
+              {wType !== "" && productKindFor(wType) !== null ? (
+                <div className="sm:col-span-2">
+                  {/* medicine-register: the farm's registered products; a
+                      record that links them takes its hold from their labels. */}
+                  <MedicineProductPicker
+                    products={registeredProducts}
+                    status={
+                      medicinesQuery.data?.status === 200
+                        ? "ready"
+                        : medicinesQuery.isError
+                          ? "error"
+                          : "loading"
+                    }
+                    kind={productKindFor(wType) ?? "MEDICINE"}
+                    selected={medicineCurrent.productIds}
+                    typedName={wProductName ?? ""}
+                    onChange={(next) => {
+                      // Only the picks change: a goat's omissions are kept
+                      // (read again when their product is picked again), and
+                      // the answers stamped on the old picks lapse.
+                      changeMedicine({ ...medicineCurrent, productIds: next });
+                      if (next.length > 0) setValue("product_name", "");
+                      if (scope !== "animal") penRepeatChanged();
+                    }}
+                    onChooseTyped={(productId) => {
+                      changeMedicine({ ...medicineCurrent, productIds: [productId] });
+                      setValue("product_name", "");
+                      if (scope !== "animal") penRepeatChanged();
+                    }}
+                  />
+                </div>
+              ) : null}
+              {medicineCurrent.productIds.length === 0 || wType === "" || productKindFor(wType) === null ? (
               <div className="space-y-1.5">
                 <Label htmlFor="product_name">{productFieldLabel}</Label>
                 <Input
@@ -3406,6 +3789,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                 />
                 <FieldError id="product-name-error" message={errors.product_name?.message} />
               </div>
+              ) : null}
               <div className="space-y-1.5">
                 <Label htmlFor="disease_target">{t("health.form.diseaseTargetLabel")}</Label>
                 <Input
@@ -3982,6 +4366,90 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                 </div>
               </div>
             ) : null}
+            {scope !== "animal" && bulkPreview !== null && medicineCurrent.leftOut.length > 0 ? (
+              // medicine-register: the goats answered 'Not given: leave out'
+              // stay named, each with a way back onto the record.
+              <div className="space-y-1 text-sm" data-testid="medicine-left-out">
+                <p>
+                  {t("health.medicine.leftOutList", {
+                    tags: bulkPreview.target_animals
+                      .filter((animal) => medicineCurrent.leftOut.includes(animal.id))
+                      .map((animal) => animal.tag_number)
+                      .join(", "),
+                  })}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {bulkPreview.target_animals
+                    .filter((animal) => medicineCurrent.leftOut.includes(animal.id))
+                    .map((animal) => (
+                      <Button
+                        key={animal.id}
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        data-testid={`medicine-put-back-${animal.id}`}
+                        onClick={() => {
+                          const leftOutMarks = { ...medicineCurrent.leftOutMarks };
+                          delete leftOutMarks[animal.id];
+                          changeMedicine({
+                            ...medicineCurrent,
+                            leftOut: medicineCurrent.leftOut.filter((id) => id !== animal.id),
+                            leftOutMarks,
+                          });
+                        }}
+                      >
+                        {t("health.medicine.putBack", { tag: animal.tag_number })}
+                      </Button>
+                    ))}
+                </div>
+              </div>
+            ) : null}
+            {medicineCheckBody !== null ? (
+              <MedicinePanel
+                check={medicineCheck}
+                status={medicineStatus}
+                scope={scope}
+                eventType={wType}
+                recordDate={medicineRecordDate}
+                today={farmToday()}
+                animals={
+                  scope === "animal"
+                    ? []
+                    : (bulkPreview?.target_animals ?? []).map((animal) => ({
+                        id: animal.id,
+                        tag: animal.tag_number,
+                      }))
+                }
+                products={pickedProducts.map((product) => ({
+                  id: product.id,
+                  name: product.name,
+                  substances: product.substances ?? [],
+                  strengths: Object.fromEntries(
+                    (product.ingredients ?? []).map((item) => [item.substance, item.mg_per_ml ?? null]),
+                  ),
+                }))}
+                linkedBatchDuty={
+                  scope === "batch" &&
+                  isLinkedBatchDuty(
+                    wTaskId && wTaskId !== NONE
+                      ? linkableHealthTasks.find((task) => String(task.id) === wTaskId)
+                      : undefined,
+                  )
+                }
+                offerNoMedicine={noMedicineOffered(medicineQuestion, medicineCurrent)}
+                choices={medicineCurrent}
+                onChange={changeMedicine}
+                sellerDose={medicineQuestion.sellerDose}
+                omissionsAllowed={omissionsAllowed(medicineQuestion, medicineCurrent.productIds.length)}
+                giverIds={programmeGiverIds(pickedProducts, programmeClassesFor(wType, wTemplateName))}
+                typedName={medicineQuestion.productName}
+                typedDate={medicineQuestion.withdrawalUntil}
+                targetTyped={medicineQuestion.diseaseTarget !== ""}
+                failureReason={medicineFailureReason}
+                rememberedAlternatives={medicineRemembered.alternatives}
+                rememberedProhibited={medicineRemembered.prohibited}
+              />
+            ) : null}
             {recordError && (
               <p role="alert" className="text-sm text-destructive">
                 {recordError} {t("health.form.errorSuffix")}
@@ -4009,7 +4477,8 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                   etRepeatBlocking ||
                   closeNotDue ||
                   componentsBlocking ||
-                  nothingToRecord
+                  nothingToRecord ||
+                  medicineSaveBlocked
                 }
                 aria-describedby={submitDescribedBy}
               >
@@ -4038,6 +4507,38 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
           </form>
         </DialogContent>
       </Dialog>
+    </div>
+  );
+}
+
+/** medicine-register: a record's medicine facts in the log (the vet's
+ *  authority for a shorter hold, a course, the day the doses were given, the
+ *  toltrazuril heap, the products given and left out, a treatment that gave
+ *  no medicine, and the cautions answered 'Given anyway'). An older record
+ *  carries none and shows none. */
+function MedicineLogLines({ event, className }: { event: HealthEventOut; className?: string }) {
+  const t = useT();
+  const given = (event.products ?? []).filter((product) => product.given);
+  const leftOut = (event.products ?? []).filter((product) => !product.given);
+  const marks = (event.medicine_cautions ?? []).map((kind) =>
+    t(`health.log.markKind.${kind}` as Parameters<typeof t>[0]),
+  );
+  const lines = [
+    event.withdrawal_authority ? t("health.log.authority", { authority: event.withdrawal_authority }) : null,
+    event.course_days ? t("health.log.course", { days: event.course_days }) : null,
+    event.dosed_on ? t("health.log.dosedOn", { date: formatDate(event.dosed_on) }) : null,
+    event.manure_heap_until ? t("health.log.manure", { date: formatDate(event.manure_heap_until) }) : null,
+    leftOut.length > 0 ? t("health.log.productsGiven", { products: given.map((p) => p.name).join(", ") }) : null,
+    leftOut.length > 0 ? t("health.log.productsLeftOut", { products: leftOut.map((p) => p.name).join(", ") }) : null,
+    event.no_medicine_given ? t("health.log.noMedicine") : null,
+    marks.length > 0 ? t("health.log.marks", { marks: marks.join(", ") }) : null,
+  ].filter((line): line is string => line !== null);
+  if (lines.length === 0) return null;
+  return (
+    <div className={className} data-testid={`health-event-medicine-${event.id}`}>
+      {lines.map((line) => (
+        <p key={line}>{line}</p>
+      ))}
     </div>
   );
 }

@@ -122,6 +122,14 @@ class TaskOut(BaseModel):
     # refuses a bare Done; api._shared.task_requires_form decides both. True
     # also for a generated form duty that lost its link (action_url null).
     requires_form: bool = False
+    # medicine-register (register CAL-BAKRID B: every injection or drench is
+    # recorded with its product so the server fills the do-not-sell date):
+    # a PENDING duty whose work may treat a goat without its own record form
+    # (the FAMACHA rounds, the external-parasite checks, the litter checks,
+    # the quarantine liver-tonic and AD3E day) links the record form with its
+    # type preset ("Record a treatment"). The duty still closes with Done;
+    # api._shared.task_treatment_record_url decides it.
+    treatment_record_url: str | None = None
 
 
 class TaskRejectIn(StrictInputModel):

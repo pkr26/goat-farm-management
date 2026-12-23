@@ -209,10 +209,14 @@ _CALENDAR_ROUNDS: tuple[_CalendarRound, ...] = (
 # The title is the sprayer's only text on this plain duty, so it keeps the
 # label cautions: ICAR-CIRG's 9-11 am, and IIL Tikkil's 'Do not treat ill,
 # weak, exhausted or thirsty animals' (at most 199 characters for any
-# month). The test dip, the ban on organophosphates and the acaricide's
-# withdrawal stay with medicine-register. A plain duty, not a herd round: no
-# programme, no list. Issued in its own month only, like the worm checks it
-# shares a handling with.
+# month). The test dip, the organophosphate caution and the acaricide's
+# withdrawal live in the medicine register (models/medicine_reference.py,
+# services/medicines.py: a treatment record naming an acaricide shows the
+# procedure and, for a pen, the test dip; an organophosphate or amitraz is
+# cautioned; cypermethrin holds 3 days, others by the label rule). The duty
+# carries a 'Record a treatment' link (api/_shared.task_treatment_record_url).
+# A plain duty, not a herd round: no programme, no list. Issued in its own
+# month only, like the worm checks it shares a handling with.
 ECTOPARASITE_CHECK_ROUND_KEY = "ectoparasite_check_round"
 _ECTOPARASITE_CHECK_TITLE = (
     "External parasite check ({month} {year}) — check every goat for ticks, lice and mange; "

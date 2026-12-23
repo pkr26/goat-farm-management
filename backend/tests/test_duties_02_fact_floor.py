@@ -508,7 +508,13 @@ async def test_r7_a_release_waits_for_a_record_entered_for_the_whole_batch(
     if voided:
         void = await client.post(
             f"/api/health/events/{event_id}/void",
-            json={"reason": "Entered against the wrong batch", "scope": "entry"},
+            # medicine-register (CAL-BAKRID): oxytetracycline holds 28 days, so
+            # the void confirms lifting the hold.
+            json={
+                "reason": "Entered against the wrong batch",
+                "scope": "entry",
+                "lift_withdrawal_acknowledged": True,
+            },
             headers=owner,
         )
         assert void.status_code == 200, void.text

@@ -6,6 +6,11 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, RootModel, model_validator
 
 from ..models import MAX_BATCH_COUNT, MAX_WITHDRAWAL_DAYS
+from ..models.medicine_reference import (
+    DOSED_ON_MAX_LAG_DAYS,
+    MAX_COURSE_DAYS,
+    MAX_PRODUCTS_PER_RECORD,
+)
 from .animals import BucketStr
 from .common import (
     MAX_FREE_TEXT_LENGTH,
@@ -91,6 +96,15 @@ class MovementRestrictionClearIn(StrictInputModel):
     expected_restriction_version: Annotated[StrictInt, Field(ge=1, le=MAX_INT32_ID)]
 
 
+class HealthEventProductOut(BaseModel):
+    """A registered product linked to a record (medicine-register)."""
+
+    product_id: int
+    name: str
+    position: int
+    given: bool
+
+
 class HealthEventOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -136,6 +150,25 @@ class HealthEventOut(BaseModel):
     voided_by_id: int | None = None
     void_reason: str | None = None
     entry_id: int | None = None
+    # medicine-register. The substances given (reference codes), the hold the
+    # register's rule gave (withdrawal_rule_until, on withdrawal_rule's basis:
+    # LABEL, TABLE, OFF_LABEL, DEFAULT, UNREGISTERED, UNNAMED or
+    # PROHIBITED_GIVEN), the vet's authority for a shorter one, a course's
+    # days, the toltrazuril manure heap's date, the cautions acknowledged
+    # ('Given anyway'), the day the doses were given when later than the
+    # record's date, whether a treatment gave no medicine, and the registered
+    # products of the handling (given false for one this goat was left out
+    # of). Older records carry the defaults.
+    substances: list[str] = []
+    withdrawal_rule_until: dt.date | None = None
+    withdrawal_rule: str | None = None
+    withdrawal_authority: str | None = None
+    course_days: int | None = None
+    manure_heap_until: dt.date | None = None
+    medicine_cautions: list[str] = []
+    dosed_on: dt.date | None = None
+    no_medicine_given: bool = False
+    products: list[HealthEventProductOut] = []
 
 
 class HealthEventMutationOut(RootModel[list[HealthEventOut]]):
@@ -364,13 +397,26 @@ class HealthRepeatCheckIn(StrictInputModel):
     with this product on this date (same type) drop out of the review.
 
     The product is how the sets of an unlinked pen treatment are tracked; it
-    is matched without case or surrounding spaces."""
+    is matched without case or surrounding spaces. medicine-register: the
+    registered products picked (product_ids) stand for their canonical name,
+    whatever order they were picked in; exactly one of the two is sent."""
 
     model_config = ConfigDict(str_strip_whitespace=True)
 
     type: HealthEventTypeStr
     date: PastOrTodayDate
-    product_name: PostgresText = Field(min_length=1, max_length=120)
+    product_name: PostgresText | None = Field(default=None, min_length=1, max_length=120)
+    product_ids: list[BoundedId] | None = Field(
+        default=None, min_length=1, max_length=MAX_PRODUCTS_PER_RECORD
+    )
+
+    @model_validator(mode="after")
+    def _one_product(self) -> "HealthRepeatCheckIn":
+        if (self.product_name is None) == (self.product_ids is None):
+            raise ValueError("repeat_check needs product_name or product_ids, not both")
+        if self.product_ids is not None and len(set(self.product_ids)) != len(self.product_ids):
+            raise ValueError("product_ids names a medicine twice")
+        return self
 
 
 class HealthBulkTargetIn(StrictInputModel):
@@ -693,6 +739,82 @@ class ScheduleOut(BaseModel):
 # HealthEventOut from this module for AnimalProfileOut (see its bottom).
 from .animals import BucketStr  # noqa: E402
 
+# medicine-register: the reference's substance codes (models/
+# medicine_reference.RECORDABLE_SUBSTANCES) as an input Literal; outputs are
+# plain strings, so a later code never breaks an older client.
+SubstanceCode = Literal[
+    "fenbendazole",
+    "albendazole",
+    "triclabendazole",
+    "levamisole",
+    "tetramisole",
+    "ivermectin",
+    "moxidectin",
+    "doramectin",
+    "eprinomectin",
+    "abamectin",
+    "closantel",
+    "rafoxanide",
+    "oxyclozanide",
+    "niclosamide",
+    "toltrazuril",
+    "amprolium",
+    "cypermethrin",
+    "deltamethrin",
+    "flumethrin",
+    "amitraz",
+    "chlorpyrifos",
+    "coumaphos",
+    "diazinon",
+    "dichlorvos",
+    "malathion",
+    "phoxim",
+    "trichlorfon",
+    "fenthion",
+    "propetamphos",
+    "ethion",
+    "oxytetracycline",
+    "tylosin",
+    "enrofloxacin",
+    "ceftiofur",
+    "penicillin",
+    "meloxicam",
+    "flunixin",
+]
+MedicineCautionKind = Literal[
+    "SALICYLANILIDE_REPEAT",
+    "CLOSANTEL_YEARLY_LIMIT",
+    "ALBENDAZOLE_FEMALE",
+    "LEVAMISOLE_LATE_PREGNANCY",
+    "LEVAMISOLE_WITH_ORGANOPHOSPHATE",
+    "ORGANOPHOSPHATE",
+    "NON_PYRETHROID_ACARICIDE",
+    "BAKRID_WITHDRAWAL",
+    "DOUBLE_DOSE",
+]
+# Every caution kind for every animal of the largest batch, plus the record's
+# product cautions.
+MAX_MEDICINE_ACKNOWLEDGEMENTS = 8 * MAX_BULK_HEALTH_TARGETS + 8
+# Every product of the record left out for every animal but one.
+MAX_OMITTED_PRODUCTS = 4 * MAX_BULK_HEALTH_TARGETS
+DOSED_ON_RANGE_DETAIL = (
+    f"dosed_on must be after the record's date and at most {DOSED_ON_MAX_LAG_DAYS} days after it"
+)
+
+
+class MedicineCautionAckIn(StrictInputModel):
+    """One medicine caution answered 'Given anyway' (medicine-register)."""
+
+    kind: MedicineCautionKind
+    animal_id: BoundedId | None = None
+
+
+class OmittedProductIn(StrictInputModel):
+    """One goat left out of one registered product of a pen or batch record."""
+
+    animal_id: BoundedId
+    product_id: BoundedId
+
 
 class HealthEventIn(StrictInputModel):
     model_config = ConfigDict(str_strip_whitespace=True)
@@ -779,6 +901,99 @@ class HealthEventIn(StrictInputModel):
     schedule_components: list[ScheduleComponentName] | None = Field(
         default=None, min_length=1, max_length=MAX_SCHEDULE_COMPONENTS
     )
+    # medicine-register (register CAL-BAKRID B-D, Q18, Q14). The 1-4 farm-
+    # registered products given in this handling (medicines on TREATMENT,
+    # DEWORMING and VITAMIN, vaccines on VACCINE): the record stores their
+    # canonical name, links them and its hold comes from their labels and the
+    # goat table. Not with product_name.
+    product_ids: list[BoundedId] | None = Field(
+        default=None, min_length=1, max_length=MAX_PRODUCTS_PER_RECORD
+    )
+    # A course recorded once, on its first day (amprolium defaults to 5).
+    course_days: Annotated[StrictInt, Field(ge=1, le=MAX_COURSE_DAYS)] | None = None
+    # The vet's name and prescription for a withdrawal_until earlier than the
+    # medicine rule's date (else 422 WITHDRAWAL_BELOW_RULE).
+    withdrawal_authority: PostgresText | None = Field(default=None, min_length=1, max_length=120)
+    # Each medicine caution the request answers 'Given anyway' (the vet
+    # ordered it, or it was already given): {kind, animal_id}, animal_id null
+    # for a product caution. Else 409 MEDICINE_CAUTION.
+    medicine_cautions_acknowledged: list["MedicineCautionAckIn"] | None = Field(
+        default=None, max_length=MAX_MEDICINE_ACKNOWLEDGEMENTS
+    )
+    # A banned drug (FSSAI) that was already given: saved, and the animal is
+    # held from any sale or cull for 730 days. Else 422 PROHIBITED_MEDICINE.
+    prohibited_already_given: StrictBool = False
+    # The day the doses were actually given, when later than ``date`` (a pen
+    # set saved under an earlier treatment's date): after ``date``, within 30
+    # days of it, not after today. Every medicine fact counts from it.
+    dosed_on: PastOrTodayDate | None = None
+    # A treatment that gave no medicine (a wound cleaned, a hoof trimmed): no
+    # hold. Any other record naming no medicine holds the animal 28 days.
+    # Never on a treatment filed under a programme or for coccidiosis (422).
+    no_medicine_given: StrictBool = False
+    # A bucket or batch record with registered medicines (never a
+    # vaccination: 422): the animals that did not get one of them (that
+    # animal's row links it with given false, and her substances and hold
+    # come from what she got). On a deworming record, or the anti-coccidial
+    # drench, each keeps a medicine that gives the programme.
+    omitted_products: list["OmittedProductIn"] | None = Field(
+        default=None, min_length=1, max_length=MAX_OMITTED_PRODUCTS
+    )
+    # A typed product naming alternatives ("Albendazole/Closantel"): the
+    # substance or substances given (every member of a group: not known).
+    alternatives_given: list["SubstanceCode"] | None = Field(
+        default=None, min_length=1, max_length=8
+    )
+
+    @model_validator(mode="after")
+    def _medicine_fields(self) -> "HealthEventIn":
+        if self.product_ids is not None:
+            if len(set(self.product_ids)) != len(self.product_ids):
+                raise ValueError("product_ids names a medicine twice")
+            if self.product_name:
+                raise ValueError("Send product_ids or product_name, not both")
+            if self.alternatives_given is not None:
+                raise ValueError("alternatives_given applies only to a typed product name")
+        if self.course_days is not None and self.type not in ("TREATMENT", "DEWORMING", "VITAMIN"):
+            raise ValueError("course_days applies only to treatment, deworming and vitamin records")
+        if self.no_medicine_given and (
+            self.type != "TREATMENT"
+            or self.product_ids is not None
+            or self.product_name
+            or self.withdrawal_until is not None
+            or self.withdrawal_authority is not None
+            or (self.course_days or 1) > 1
+        ):
+            raise ValueError(
+                "no_medicine_given applies only to a treatment that names no medicine and no "
+                "withdrawal"
+            )
+        if self.dosed_on is not None:
+            if self.type in ("EXAM", "FECAL_EXAM"):
+                raise ValueError("dosed_on does not apply to an exam")
+            if self.given_before_purchase or self.prohibited_already_given:
+                raise ValueError(
+                    "dosed_on does not apply to a seller's dose or a banned drug already given"
+                )
+            if self.date is not None and not (
+                self.date < self.dosed_on <= self.date + dt.timedelta(days=DOSED_ON_MAX_LAG_DAYS)
+            ):
+                raise ValueError(DOSED_ON_RANGE_DETAIL)
+        if self.omitted_products is not None:
+            if self.product_ids is None or self.scope == "animal":
+                raise ValueError(
+                    "omitted_products applies only to a bucket or batch record with product_ids"
+                )
+            pairs = [(item.animal_id, item.product_id) for item in self.omitted_products]
+            if len(set(pairs)) != len(pairs):
+                raise ValueError("omitted_products names a pair twice")
+        if self.alternatives_given is not None and len(set(self.alternatives_given)) != len(
+            self.alternatives_given
+        ):
+            raise ValueError("alternatives_given names a medicine twice")
+        if self.prohibited_already_given and self.product_ids is not None:
+            raise ValueError("prohibited_already_given applies only to a typed product name")
+        return self
 
     @model_validator(mode="after")
     def _scope_target_present(self) -> "HealthEventIn":

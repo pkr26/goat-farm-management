@@ -122,6 +122,31 @@ def of_qurbani_age(festival: date) -> ColumnElement[bool]:
     )
 
 
+def withdrawal_clear_on(festival: date, *, dosed_before: date | None = None) -> ColumnElement[bool]:
+    """No live record holds the animal from sale on Bakrid day ``festival``.
+
+    medicine-register (register CAL-BAKRID A): a male whose medicine
+    withdrawal still runs on Bakrid day leaves that Bakrid's lot, so the
+    dashboard's Qurbani count and the Bakrid guard's lot
+    (services/bakrid_guard.qurbani_cohort) both read this clause: a
+    correlated NOT EXISTS over the animal's live records with
+    ``withdrawal_until`` on or after the festival. ``dosed_before`` keeps
+    only records whose dose day, coalesce(dosed_on, date), is before it (the
+    guard passes the festival's catch-up day). hfu-09: a voided record holds
+    nothing.
+    """
+    conditions: list[ColumnElement[bool]] = [
+        HealthEvent.farm_id == Animal.farm_id,
+        HealthEvent.animal_id == Animal.id,
+        HealthEvent.withdrawal_until >= festival,
+    ]
+    if dosed_before is not None:
+        conditions.append(func.coalesce(HealthEvent.dosed_on, HealthEvent.date) < dosed_before)
+    held = select(HealthEvent.id).where(*conditions, live_health_event()).correlate(Animal).exists()
+    clause: ColumnElement[bool] = ~held
+    return clause
+
+
 async def bakrid_hold_advisory(db: AsyncSession, farm: Farm) -> dict[str, Any] | None:
     """The next Bakrid's sale advice for the farm's finishing males.
 
@@ -170,7 +195,12 @@ async def bakrid_hold_advisory(db: AsyncSession, farm: Farm) -> dict[str, Any] |
     eligible_count, too_young_count = (
         await db.execute(
             select(
-                func.count(Animal.id).filter(of_qurbani_age(festival)),
+                # medicine-register: a male still withdrawing on Bakrid day
+                # is not of the lot (the guard's qurbani_cohort reads the
+                # same clause).
+                func.count(Animal.id).filter(
+                    and_(of_qurbani_age(festival), withdrawal_clear_on(festival))
+                ),
                 func.count(Animal.id).filter(too_young),
             ).where(Animal.farm_id == farm.id, bakrid_advice_males())
         )

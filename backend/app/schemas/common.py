@@ -244,6 +244,32 @@ PIN_LENGTH_REASON = "PIN_LENGTH"
 # the Retry-After rounded up}.
 TOO_MANY_SAVES_REASON = "TOO_MANY_SAVES"
 
+# medicine-register (register CAL-BAKRID B-D, Q18, Q14, H07-VALUES,
+# CAL-DEWORMING, CAL-ECTOPARASITE). PROHIBITED_MEDICINE (422): the product,
+# its text or the target names a drug banned for food animals; {substances:
+# the refused reference codes}. WITHDRAWAL_BELOW_RULE (422): a typed
+# withdrawal_until before the medicine rule's date without a vet's authority;
+# {until: ISO date of the latest row's rule}. MEDICINE_CAUTION (409): a
+# medicine caution for a goat that the request neither left out nor
+# acknowledged; {tags: the animals' tags ('' for a product caution), kinds:
+# each one's caution kind (aligned with tags), more: how many more were not
+# listed}. MEDICINE_CONTENTS_MISMATCH (422): a product's name or composition
+# names an active ingredient that is not ticked; {substances}.
+# MEDICINE_ALTERNATIVES (422): a typed product names alternatives ("A/B");
+# {groups: each group's reference codes joined with ","}.
+PROHIBITED_MEDICINE_REASON = "PROHIBITED_MEDICINE"
+WITHDRAWAL_BELOW_RULE_REASON = "WITHDRAWAL_BELOW_RULE"
+MEDICINE_CAUTION_REASON = "MEDICINE_CAUTION"
+MEDICINE_CONTENTS_MISMATCH_REASON = "MEDICINE_CONTENTS_MISMATCH"
+MEDICINE_ALTERNATIVES_REASON = "MEDICINE_ALTERNATIVES"
+# medicine-register (round-4 repair). STRENGTH_MISMATCH (422): a ticked
+# ingredient's strength (mg per ml) agrees with none of the figures the
+# product's composition (or, stating none, its name) states for it ("3% w/v"
+# is 30 mg per ml, never 3); {substance: the reference code, typed: the strength sent, stated:
+# each figure as written, mg_per_ml: each one in mg per ml, aligned with
+# stated}.
+STRENGTH_MISMATCH_REASON = "STRENGTH_MISMATCH"
+
 ErrorParamValue = str | int | float | list[str]
 ErrorParams = dict[str, ErrorParamValue]
 

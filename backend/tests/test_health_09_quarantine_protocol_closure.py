@@ -619,7 +619,9 @@ async def test_a_skip_waiting_behind_a_dose_never_deadlocks_it(
                 "purchase_batch_id": batch_id,
                 "expected_animal_ids": preview.json()["target_animal_ids"],
                 "type": "DEWORMING",
-                "product_name": "Albendazole",
+                # medicine-register (CAL-DEWORMING): albendazole is cautioned
+                # for a doe from 6 months, so the day-4 drench is fenbendazole.
+                "product_name": "Fenbendazole",
                 "task_id": deworm.id,
                 "date": iso(deworm.due_date),
             },

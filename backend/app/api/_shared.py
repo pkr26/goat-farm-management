@@ -11,6 +11,7 @@ from collections.abc import Iterable, Sequence, Set
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import cast
+from urllib.parse import quote
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -45,7 +46,9 @@ from ..schemas.breeding import (
     PregnancyLossCauseWithSystem,
     ServiceOriginStr,
 )
+from ..schemas.health import HealthEventOut, HealthEventProductOut
 from ..schemas.tasks import TaskOut
+from ..services.medicines import event_products
 from ..services.tasks import pending_release_displays, release_duty_display
 from ..utils import DEFAULT_BUSINESS_TIMEZONE, business_date, today
 
@@ -372,6 +375,43 @@ def task_action_url(task: Task) -> str | None:
     return None
 
 
+# medicine-register (register CAL-BAKRID B: "Every injection or drench is
+# recorded with its product name so the tablet can set the 'do not sell
+# before' date"): the duties whose work may treat a goat with no record form
+# of their own. Each links the health record form with its type preset; the
+# duty still closes with Done (requires_form is unchanged).
+ANTI_COCCIDIAL_PROGRAMME = "Anti-coccidial drench"
+_TREATMENT_DUTY_TYPES: dict[tuple[str, str | None], str] = {
+    (TaskCategory.FAMACHA.value, None): "DEWORMING",
+    (TaskCategory.SPRAYING.value, None): "TREATMENT",
+    (TaskCategory.HEALTH_CHECK.value, "kid_coccidiosis_check"): "TREATMENT",
+    (TaskCategory.HEALTH_CHECK.value, "kid_weaning_parasite_check"): "DEWORMING",
+    (TaskCategory.QUARANTINE.value, "quarantine_liver_tonic"): "VITAMIN",
+}
+
+
+def task_treatment_record_url(task: Task) -> str | None:
+    """The 'Record a treatment' link of a PENDING duty that treats without a
+    record form: the FAMACHA rounds (a drench), the external-parasite checks
+    (a treatment), the day-28 coccidiosis litter check (a treatment linked to
+    the anti-coccidial programme), the weaning parasite check (a drench) and
+    the quarantine liver-tonic and AD3E duty (a vitamin, for its batch).
+    None for any other duty. quarantine-v2 adds its own keys here."""
+    if task.status != TaskStatus.PENDING.value:
+        return None
+    record_type = _TREATMENT_DUTY_TYPES.get((task.category, None)) or _TREATMENT_DUTY_TYPES.get(
+        (task.category, task.title_key)
+    )
+    if record_type is None:
+        return None
+    params = f"create=1&type={record_type}"
+    if task.title_key == "kid_coccidiosis_check":
+        params += f"&programme={quote(ANTI_COCCIDIAL_PROGRAMME)}"
+    if task.category == TaskCategory.QUARANTINE.value and task.purchase_batch_id:
+        params += f"&purchase_batch_id={task.purchase_batch_id}"
+    return f"/health/new?{params}"
+
+
 def unique_constraint_name(exc: IntegrityError) -> str | None:
     """Recover a PostgreSQL unique-constraint name through asyncpg's wrapper."""
     current: BaseException | None = exc
@@ -432,6 +472,7 @@ def task_out(task: Task, release: QuarantineReleaseDisplay | None = None) -> Tas
     out.needs_verification = task.needs_verification
     out.action_url = task_action_url(task)
     out.requires_form = task_requires_form(task)
+    out.treatment_record_url = task_treatment_record_url(task)
     return out
 
 
@@ -564,3 +605,19 @@ async def visible_to(
         assignee_membership.role_id if assignee_membership is not None else None
     )
     return fallback_role_id == membership.role_id
+
+
+async def with_event_products(
+    db: AsyncSession, farm_id: int, outs: list[HealthEventOut]
+) -> list[HealthEventOut]:
+    """medicine-register: each record's linked products (given, or left out
+    for that goat), in one extra IN statement for the whole list."""
+    links = await event_products(db, farm_id, [out.id for out in outs])
+    for out in outs:
+        out.products = [
+            HealthEventProductOut(
+                product_id=link.product_id, name=link.name, position=link.position, given=link.given
+            )
+            for link in links.get(out.id, ())
+        ]
+    return outs

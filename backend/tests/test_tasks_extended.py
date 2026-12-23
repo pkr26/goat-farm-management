@@ -575,10 +575,14 @@ async def test_create_response_shape(client: httpx.AsyncClient) -> None:
         "action_url",
         # duties-05: closes only through its record form (False for OTHER).
         "requires_form",
+        # medicine-register: the health form a treatment duty opens ("Record
+        # a treatment"); None for OTHER.
+        "treatment_record_url",
     }
     assert duty["needs_verification"] is False  # OTHER never needs verification
     assert duty["action_url"] is None
     assert duty["requires_form"] is False
+    assert duty["treatment_record_url"] is None
 
 
 # ---------------------------------------------------------------------------

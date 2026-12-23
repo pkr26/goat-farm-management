@@ -15,6 +15,7 @@ from ..models import (
     Animal,
     Farm,
     HealthEvent,
+    HealthEventProduct,
     HealthEventType,
     KidEntry,
     MovementRestrictionAction,
@@ -701,21 +702,44 @@ async def validated_template(
     return template
 
 
-async def treatment_template_named(db: AsyncSession, template_name: str | None) -> bool:
-    """``template_name`` is exactly a TREATMENT programme's name (health-07:
-    the anti-coccidial drench), so a TREATMENT record naming it is linked to
-    it; any other schedule name on a treatment stays free text."""
-    if not template_name:
-        return False
-    found = (
+async def canonical_treatment_programme(db: AsyncSession, name: str | None) -> str | None:
+    """The TREATMENT programme (health-07: the anti-coccidial drench) a
+    treatment's schedule name names, as record_programme_names reads it
+    (``_normalize``: case and spacing), or None (one statement).
+
+    medicine-register (I28): the record route and the medicine check store
+    and link that programme's exact name in its place, so the medicine rules,
+    the link and every dose reader name the same programme ("anti-coccidial
+    drench" is the drench, its 116-day floor and its heap included); any
+    other schedule name on a treatment stays free text."""
+    wanted = _normalize(name or "")
+    if not wanted:
+        return None
+    names = (
         await db.execute(
-            select(VaccineTemplate.id).where(
-                VaccineTemplate.name == template_name,
-                VaccineTemplate.event_type == HealthEventType.TREATMENT.value,
-            )
+            select(VaccineTemplate.name)
+            .where(VaccineTemplate.event_type == HealthEventType.TREATMENT.value)
+            .order_by(VaccineTemplate.id)
         )
-    ).scalar_one_or_none()
-    return found is not None
+    ).scalars()
+    return next((str(found) for found in names if _normalize(str(found)) == wanted), None)
+
+
+@dataclass(frozen=True)
+class RowMedicine:
+    """One goat's medicine facts in a submission (medicine-register): what
+    she was given and her hold, computed by services/medicines from her own
+    given products, stored on her row in the same INSERT. ``product_links``
+    are (product_id, position, given) in canonical position order."""
+
+    substances: tuple[str, ...]
+    withdrawal_until: date | None
+    withdrawal_rule_until: date | None
+    withdrawal_rule: str | None
+    course_days: int | None
+    manure_heap_until: date | None
+    medicine_cautions: tuple[str, ...]
+    product_links: tuple[tuple[int, int, bool], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -766,6 +790,10 @@ async def record_health_event(
     created_by_id: int | None = None,
     restriction_target: str | None = None,
     next_due_overrides: Mapping[int, NextDueOverride] | None = None,
+    medicines: Mapping[int, RowMedicine] | None = None,
+    withdrawal_authority: str | None = None,
+    dosed_on: date | None = None,
+    no_medicine_given: bool = False,
 ) -> list[HealthEvent]:
     """Create one HealthEvent row per animal; total cost divided in paise.
 
@@ -782,6 +810,14 @@ async def record_health_event(
     (NextDueOverride), in the same INSERT; every other animal keeps the
     shared values. The cost split, the entry, the ledger row and any
     restriction are the submission's as before.
+
+    ``medicines`` (medicine-register): an animal in the map is stored with
+    its own substances, withdrawal (the rule's date, its basis and the
+    effective date), course, manure-heap date and acknowledged cautions, and
+    its product links are inserted after the first flush. An animal not in
+    the map keeps the shared ``withdrawal_until`` and the substances the
+    column's default recognises. ``withdrawal_authority``, ``dosed_on`` and
+    ``no_medicine_given`` are the submission's.
     """
     exact_total_cost = money(total_cost) if total_cost is not None else None
     suspicion = restriction_target if restriction_target is not None else disease_target
@@ -795,8 +831,10 @@ async def record_health_event(
     events = []
     placed_restrictions: list[tuple[Animal, HealthEvent]] = []
     overrides = next_due_overrides or {}
+    row_medicines = medicines or {}
     for animal, per_animal_cost in zip(animals, costs, strict=True):
         own = overrides.get(animal.id)
+        medicine = row_medicines.get(animal.id)
         event = HealthEvent(
             farm_id=farm.id,
             animal_id=animal.id,
@@ -826,13 +864,25 @@ async def record_health_event(
             certificate_number=certificate_number or None,
             official_tag_number=official_tag_number or None,
             administered_by=administered_by or None,
-            withdrawal_until=withdrawal_until,
+            withdrawal_until=(
+                medicine.withdrawal_until if medicine is not None else withdrawal_until
+            ),
             suspected_scheduled_disease=suspected_scheduled_disease,
             authority_notified_at=authority_notified_at,
             isolation_started_at=isolation_started_at,
             notes=notes or None,
             created_by_id=created_by_id,
+            withdrawal_authority=withdrawal_authority or None,
+            dosed_on=dosed_on,
+            no_medicine_given=no_medicine_given,
         )
+        if medicine is not None:
+            event.substances = list(medicine.substances)
+            event.withdrawal_rule_until = medicine.withdrawal_rule_until
+            event.withdrawal_rule = medicine.withdrawal_rule
+            event.course_days = medicine.course_days
+            event.manure_heap_until = medicine.manure_heap_until
+            event.medicine_cautions = list(medicine.medicine_cautions)
         db.add(event)
         events.append(event)
         if suspected_scheduled_disease:
@@ -851,6 +901,18 @@ async def record_health_event(
     # (trg_health_events_void_once refuses moving a set entry).
     for event in events:
         event.entry_id = events[0].id
+    for animal, event in zip(animals, events, strict=True):
+        medicine = row_medicines.get(animal.id)
+        for product_id, position, given in medicine.product_links if medicine else ():
+            db.add(
+                HealthEventProduct(
+                    health_event_id=event.id,
+                    product_id=product_id,
+                    farm_id=farm.id,
+                    position=position,
+                    given=given,
+                )
+            )
     placed_at = utcnow()
     for animal, event in placed_restrictions:
         place_movement_restriction(

@@ -195,7 +195,8 @@ describe("HealthPage recording doses (hfu-16)", () => {
     expect(recordBodies).toEqual([]);
 
     await user.click(within(dialog).getByRole("checkbox", { name: "The vet set this date" }));
-    expect(save).toBeEnabled();
+    // medicine-register repair (I24): a backdated record waits for the medicine check to settle.
+    await waitFor(() => expect(save).toBeEnabled());
     await user.click(save);
     await waitFor(() => expect(recordBodies).toHaveLength(1));
     expect(recordBodies[0]).toMatchObject({
@@ -232,6 +233,8 @@ describe("HealthPage recording doses (hfu-16)", () => {
     await waitFor(() =>
       expect(within(dialog).queryByTestId("health-next-due-short")).not.toBeInTheDocument(),
     );
+    // medicine-register repair (I24): a backdated record waits for the medicine check to settle.
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Save event" })).toBeEnabled());
     await user.click(within(dialog).getByRole("button", { name: "Save event" }));
     await waitFor(() => expect(recordBodies).toHaveLength(1));
     expect(recordBodies[0]).toMatchObject({ next_due_date: "2026-12-30" });
@@ -268,6 +271,8 @@ describe("HealthPage recording doses (hfu-16)", () => {
     await enterVetDate(user, dialog, { programme: /^FMD/, date: "2026-11-28", nextDue: "2026-11-30" });
     expect(within(dialog).queryByTestId("health-next-due-short")).not.toBeInTheDocument();
 
+    // medicine-register repair (I24): a backdated record waits for the medicine check to settle.
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Save event" })).toBeEnabled());
     await user.click(within(dialog).getByRole("button", { name: "Save event" }));
     await waitFor(() => expect(recordBodies).toHaveLength(1));
     expect(await within(dialog).findByText(new RegExp(EN("serverErrors.nextDueShortGap").replace(/[.]/g, "\\."))))
@@ -361,6 +366,8 @@ describe("HealthPage recording doses (hfu-16)", () => {
       HttpResponse.json({ detail: CHRONOLOGY_DETAIL, code: "VALIDATION_ERROR" }, { status: 422 });
     const { user, dialog } = await openDialog();
     fireEvent.change(within(dialog).getByLabelText("Date (defaults to today)"), { target: { value: "2026-09-15" } });
+    // medicine-register repair (I24): a backdated record waits for the medicine check to settle.
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Save event" })).toBeEnabled());
     await user.click(within(dialog).getByRole("button", { name: "Save event" }));
     await waitFor(() => expect(recordBodies).toHaveLength(1));
     expect(recordBodies[0]).not.toHaveProperty("given_before_purchase");
@@ -385,6 +392,8 @@ describe("HealthPage recording doses (hfu-16)", () => {
     fireEvent.change(within(dialog).getByLabelText("Date (defaults to today)"), {
       target: { value: "2026-09-15" },
     });
+    // medicine-register repair (I24): a backdated record waits for the medicine check to settle.
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Save event" })).toBeEnabled());
     await user.click(within(dialog).getByRole("button", { name: "Save event" }));
     await waitFor(() => expect(recordBodies).toHaveLength(1));
     // health-fu-04: the refusal names the animal the server named.

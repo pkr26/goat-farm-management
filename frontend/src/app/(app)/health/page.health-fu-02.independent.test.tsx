@@ -361,6 +361,8 @@ describe("HealthPage pen set recent doses, independent cases (health-fu-02)", ()
       allow_partial: true,
     });
     expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    // medicine-register repair (I24): a backdated record waits for the medicine check to settle.
+    await waitFor(() => expect(confirm).toBeEnabled());
     await user.click(confirm);
     await waitFor(() => expect(recordBodies).toHaveLength(1));
     expect(recordBodies[0]).toMatchObject({ date: YESTERDAY, expected_animal_ids: pen.slice(250) });

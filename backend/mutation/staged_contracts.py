@@ -8651,6 +8651,448 @@ for _name in ("bakrid_advice_males", "of_qurbani_age"):
     )
 
 
+# medicine-register: the pure medicine reference (register CAL-BAKRID B-D,
+# CAL-DEWORMING, LITTER-CHECKS, Q18, H07-VALUES, CAL-ECTOPARASITE, Q14), the
+# record route's medicine facts, the cautions, the products and the readers
+# that share the server-filled withdrawal.
+_MR_REF = "tests/test_medicine_register_reference.py::"
+_MR_REC = "tests/test_medicine_register_records.py::"
+_MR_CAU = "tests/test_medicine_register_cautions.py::"
+_MR_PRO = "tests/test_medicine_register_products.py::"
+_MR_BAK = "tests/test_medicine_register_bakrid_and_sale.py::"
+_MR_MIG = "tests/test_medicine_register_migration.py::"
+_MR_DUT = "tests/test_medicine_register_duties.py::"
+# The repair after verification round 1 (rule D, the programme rule, the
+# Bakrid lot's caution on every hold, archived vaccines' holds).
+_MR_REP = "tests/test_medicine_register_repair.py::"
+_MR_RBK = "tests/test_medicine_register_repair_bakrid.py::"
+_MR_IND = "tests/test_medicine_register_independent.py::"
+# The repair after verification round 2 (every member of a refused class).
+_MR_RP2 = "tests/test_medicine_register_repair2.py::"
+# The repair after verification round 3 (a course judged on every dose day).
+_MR_RP3 = "tests/test_medicine_register_repair3.py::"
+# The repair after verification round 4 (a strength is the label's own figure).
+_MR_RP4 = "tests/test_medicine_register_repair4.py::"
+# The repair after verification round 5 (a goat's doses counted per source;
+# a solid dose form's strength; the route recorded).
+_MR_RP5 = "tests/test_medicine_register_repair5.py::"
+_MR_STRENGTH_TESTS = (
+    _MR_RP4 + "test_r4_the_figures_a_label_line_states_in_mg_per_ml",
+    _MR_RP4 + "test_r4_a_combination_reads_each_ingredients_own_figure",
+    _MR_RP4 + "test_r4_an_excipients_figure_is_never_the_drugs",
+    _MR_RP4 + "test_r4_a_lines_opening_figure_and_an_unknown_brand_belong_to_a_sole_ingredient",
+    _MR_RP4 + "test_r4_the_composition_states_the_strength_and_the_name_only_when_it_states_none",
+    _MR_RP4 + "test_r4_a_strength_agrees_with_a_figure_to_its_stored_precision",
+    _MR_RP4 + "test_r4_a_percentage_typed_as_mg_per_ml_is_refused",
+    _MR_RP4 + "test_r4_the_names_figure_salt_and_base_and_per_volume_lines",
+    _MR_RP4 + "test_r4_a_combinations_strengths_are_each_checked",
+    _MR_RP4 + "test_r4_a_line_stating_no_figure_is_unaffected",
+)
+_MEDICINE_REFERENCE = "app/models/medicine_reference.py"
+_MEDICINE_SERVICE = "app/services/medicines.py"
+_SIGNOFF_CONSTANTS = "tests/test_clinical_signoff_doc.py::test_stated_constants_equal_the_code"
+_SIGNOFF_MEDICINES = (
+    "tests/test_clinical_signoff_doc.py::test_stated_medicine_values_equal_the_reference"
+)
+_MR_REFERENCE_FUNCTIONS: dict[tuple[str, ...], tuple[str, ...]] = {
+    (
+        "text_runs",
+        "_run_of",
+        "alias_in_runs",
+        "word_in_runs",
+        "suffix_stem_in_runs",
+        "text_words",
+        "recognized_substances",
+        "classes_of",
+        "prohibited_in",
+        "ordered",
+    ): (
+        _MR_REF + "test_t07_recognition",
+        _MR_REF + "test_t02_the_refused_list_is_fssais_and_never_dosed_or_held",
+        _MR_REC + "test_t13_refused_drugs_are_refused_before_any_write",
+        _MR_REP + "test_m_b01_the_words_of_a_text_never_run_together_into_a_drug",
+        _MR_REP + "test_m_b02_every_banned_spelling_is_refused_as_before",
+        _MR_REP + "test_m_b02_the_pinned_readings_of_rule_d",
+        _MR_REP + "test_m_b03_split_aliases_read_only_where_a_word_can_name_them",
+        _MR_REP + "test_m_b03_rule_d_reads_no_more_than_before_unless_explained",
+        _MR_IND + "test_a_disease_target_never_reads_as_a_banned_drug_across_its_words",
+        # The round-2 repair: the refused classes read whole by their stems.
+        _MR_RP2 + "test_r2_every_class_member_is_read_as_its_banned_class",
+        _MR_RP2 + "test_r2_the_class_stems",
+        _MR_RP2 + "test_r2_a_stem_reads_inside_one_word_and_a_glycopeptide_stem_at_its_end",
+        _MR_RP2 + "test_r2_suffix_stem_in_runs_reads_a_stem_only_where_it_ends_a_word",
+        _MR_RP2 + "test_r2_no_legal_drug_reads_as_a_banned_class",
+        _MR_IND + "test_r2_every_member_of_a_banned_class_is_refused",
+    ),
+    ("coccidiosis_target",): (
+        _MR_REP + "test_m_b35_the_coccidiosis_words",
+        _MR_REP + "test_m_b20_coccidiosis_in_any_spelling_is_held_and_never_no_medicine",
+    ),
+    (
+        "programme_classes",
+        "programme_givers",
+        "_names_something",
+        "text_part_substances",
+        "no_source_gives",
+    ): (
+        _MR_REP + "test_m_b35_the_pure_programme_rules",
+        _MR_REP + "test_m_b15_every_kid_on_the_drench_keeps_a_coccidiosis_medicine",
+        _MR_REP + "test_m_b16_every_goat_of_a_deworming_keeps_a_dewormer",
+        _MR_REP + "test_m_b34_the_programme_rule_on_free_text_the_target_and_archived_names",
+    ),
+    ("read_alternatives", "alternative_groups"): (
+        _MR_REF + "test_t67_alternatives",
+        _MR_CAU + "test_t32_the_v1_day_4_text_and_registered_omissions_on_a_batch",
+    ),
+    ("resolve_alternatives",): (_MR_REF + "test_t67_resolving_alternatives",),
+    (
+        "route_class",
+        "table_days",
+        "longest_table_days",
+        "off_label_days",
+        "_best",
+        "product_withdrawal",
+    ): (
+        _MR_REF + "test_t01_the_withdrawal_table_is_the_registers_transcription",
+        _MR_REF + "test_t04_product_withdrawals",
+        _MR_REF + "test_t05_vaccine_products_hold_only_by_their_label",
+        _MR_REC + "test_t10_a_registered_label_fills_the_hold_and_links_the_product",
+    ),
+    (
+        "unregistered_withdrawal",
+        "unnamed_withdrawal",
+        "anti_coccidial_floor",
+        "combined_withdrawal",
+        "record_withdrawal",
+    ): (
+        _MR_REF + "test_t06_typed_and_unnamed_withdrawals",
+        _MR_REC + "test_t11_free_text_holds_by_the_table_with_the_28_day_floor",
+        _MR_REC + "test_t16_records_naming_no_product",
+        _MR_REC + "test_t18_toltrazuril_and_the_manure_heap",
+    ),
+    ("default_course_days", "last_dose_day", "manure_heap_until", "needs_manure_heap"): (
+        _MR_REF + "test_t09_courses_manure_and_the_last_dose_day",
+        _MR_REC + "test_t17_courses_count_from_the_last_dose",
+        _MR_REC + "test_t18_toltrazuril_and_the_manure_heap",
+        _MR_REC + "test_t70_amprolium_given_daily",
+    ),
+    ("dose_rate", "goat_dose", "dose_weight_ok", "needs_dilution", "dose_span_gap"): (
+        _MR_REF + "test_t08_goat_doses_and_weights",
+        _MR_PRO + "test_t42_the_one_goat_check",
+    ),
+    (
+        "format_strength",
+        "_number",
+        "_per_ml",
+        "_per_volume_written",
+        "strength_figures",
+        "_names_excipient",
+        "_part_owners",
+        "stated_strengths",
+        "strength_agrees",
+        "strength_contradiction",
+        "_names_unknown_ingredient",
+        "_figure_of_the_next_excipient",
+    ): (
+        *_MR_STRENGTH_TESTS,
+        _MR_RP4 + "test_r4_a_dose_line_never_works_an_ml_out_from_a_contradicted_strength",
+        _MR_RP5 + "test_r5_the_strength_a_label_line_states_for_its_drug",
+        _MR_RP5 + "test_r5_a_strength_another_unit_gives_is_refused_and_the_labels_registers",
+        _MR_RP5 + "test_r5_a_never_above_drugs_strength_is_its_labels_highest_figure",
+    ),
+    ("gives_drench",): (
+        _MR_REF + "test_gives_drench_is_the_spacing_rule",
+        _MR_PRO + "test_t44_drench_spacing_reads_stored_substances",
+    ),
+    ("salicylanilide_conflicts", "closantel_window_exceeded"): (
+        _MR_REF + "test_spacing_and_the_closantel_window",
+        _MR_CAU + "test_t24_salicylanilides_less_than_21_days_apart",
+        _MR_CAU + "test_t25_closantel_at_most_three_times_a_year",
+    ),
+    ("course_dose_days", "closantel_course_exceeded", "salicylanilide_course_repeats"): (
+        _MR_RP3 + "test_r3_a_course_is_a_dose_on_each_of_its_days",
+        _MR_RP3 + "test_r3_each_day_of_a_closantel_course_counts_toward_the_yearly_limit",
+        _MR_RP3 + "test_r3_a_salicylanilide_on_more_than_one_day_repeats_itself",
+        _MR_RP3 + "test_r3_a_closantel_course_repeats_itself_and_counts_each_day",
+        _MR_RP3 + "test_r3_an_earlier_course_counts_each_of_its_days_toward_the_limit",
+    ),
+    ("routine_pair_for",): (_MR_REF + "test_t68_routine_pairs",),
+    ("single_drench_group",): (_MR_REF + "test_t72_single_drench_group_notes",),
+    ("json_array_literal",): (_MR_MIG + "test_t02_the_frozen_literals_are_the_references",),
+    ("drug_of", "drug_doses", "doubled_drugs", "salicylanilide_doses"): (
+        _MR_RP5 + "test_r5_a_rows_doses_are_counted_per_source",
+        _MR_RP5 + "test_r5_tetramisole_is_levamisole_and_nothing_else_is_grouped",
+        _MR_RP5 + "test_r5_two_closantel_products_are_a_repeat_and_dosed_once",
+        _MR_RP5 + "test_r5_levamisole_twice_in_one_record_is_a_double_dose_never_shown_twice",
+        _MR_RP5 + "test_r5_two_products_of_any_one_drug_are_a_double_dose",
+        _MR_RP5 + "test_r5_a_pen_cautions_only_the_goat_given_both_products_of_one_drug",
+        _MR_RP5 + "test_r5_two_parts_of_typed_text_naming_one_drug_are_two_doses",
+        _MR_IND
+        + "test_r5_two_products_giving_closantel_on_one_record_are_two_salicylanilide_doses",
+        _MR_IND + "test_r5_two_levamisole_products_on_one_record_never_show_a_double_dose_unmarked",
+        _MR_IND + "test_r5_a_pen_giving_each_goat_one_of_two_levamisole_products_is_one_dose_each",
+    ),
+    ("solid_dose_form",): (
+        _MR_RP5 + "test_r5_a_solid_dose_form_is_read_from_its_name_or_composition",
+        _MR_RP5 + "test_r5_a_liquid_is_no_solid_dose_form",
+        _MR_RP5 + "test_r5_a_solid_dose_forms_strength_is_refused_and_its_doses_show_in_mg",
+    ),
+}
+for _names, _oracles in _MR_REFERENCE_FUNCTIONS.items():
+    for _name in _names:
+        FUNCTION_ORACLES[(_MEDICINE_REFERENCE, _name)] = _oracles
+for _name in (
+    "DEFAULT_MEAT_WITHDRAWAL_DAYS",
+    "OFF_LABEL_WITHDRAWAL_FACTOR",
+    "UNREGISTERED_MIN_WITHDRAWAL_DAYS",
+    "ANTI_COCCIDIAL_UNKNOWN_HOLD_DAYS",
+    "PROHIBITED_GIVEN_HOLD_DAYS",
+    "FMD_BLEMISH_SALE_CAUTION_DAYS",
+    "SALICYLANILIDES",
+    "SALICYLANILIDE_REPEAT_MIN_DAYS",
+    "CLOSANTEL_MAX_DOSES_PER_GOAT_PER_YEAR",
+    "CLOSANTEL_DOSE_WINDOW_DAYS",
+    "NO_ALBENDAZOLE_FEMALES_FROM_MONTHS",
+    "NO_LEVAMISOLE_FROM_GESTATION_DAY",
+    "TOLTRAZURIL_MANURE_SEPARATE_DAYS",
+    "TOLTRAZURIL_MANURE_SAME_PLOT_YEARS",
+    "YOUNG_KID_OWN_WEIGHT_MAX_AGE_MONTHS",
+    "KID_MAX_AGE_MONTHS",
+    "ROUTINE_PAIR_SALE_WITHIN_DAYS",
+    "TEST_DIP_MIN_GOATS",
+    "TEST_DIP_MAX_GOATS",
+):
+    ASSIGNMENT_ORACLES[(_MEDICINE_REFERENCE, _name)] = (
+        _MR_REF + "test_t03_the_register_literals",
+        _SIGNOFF_CONSTANTS,
+    )
+for _name in (
+    "PROHIBITED_FOOD_ANIMAL_SUBSTANCES",
+    "NO_LEVAMISOLE_BUCKETS",
+    "DRENCH_WEIGHT_BAND_KG",
+    "MAX_COURSE_DAYS",
+    "DOSED_ON_MAX_LAG_DAYS",
+    "MAX_PRODUCTS_PER_RECORD",
+):
+    ASSIGNMENT_ORACLES[(_MEDICINE_REFERENCE, _name)] = (_SIGNOFF_CONSTANTS,)
+ASSIGNMENT_ORACLES[(_MEDICINE_REFERENCE, "MEDICINE_MEAT_WITHDRAWAL_DAYS")] = (
+    _MR_REF + "test_t01_the_withdrawal_table_is_the_registers_transcription",
+    _MR_REF + "test_t34_bakrid_cut_offs_from_the_goat_table",
+    _SIGNOFF_MEDICINES,
+)
+for _name in ("GOAT_DRENCH_DOSE_MG_PER_KG", "COCCIDIOSTAT_DOSE_MG_PER_KG"):
+    ASSIGNMENT_ORACLES[(_MEDICINE_REFERENCE, _name)] = (
+        _MR_REF + "test_t03_the_register_literals",
+        _MR_REF + "test_t08_goat_doses_and_weights",
+        _SIGNOFF_MEDICINES,
+    )
+ASSIGNMENT_ORACLES[(_MEDICINE_REFERENCE, "SUBSTANCES")] = (
+    _MR_REF + "test_t02_the_refused_list_is_fssais_and_never_dosed_or_held",
+    _MR_REF + "test_t07_recognition",
+    _SIGNOFF_MEDICINES,
+)
+ASSIGNMENT_ORACLES[(_MEDICINE_REFERENCE, "PERCENT_W_V_MG_PER_ML")] = (
+    _MR_RP4 + "test_r4_the_strength_rule_is_unit_arithmetic_only",
+    _MR_RP4 + "test_r4_the_figures_a_label_line_states_in_mg_per_ml",
+    _MR_RP4 + "test_r4_the_reviewers_probe_now_doses_by_the_labels_strength",
+)
+for _name in (
+    "_MASS_MG",
+    "_VOLUME_ML",
+    "_STRENGTH_FIGURE",
+    "EXCIPIENT_STEMS",
+    "_STRENGTH_PARTS",
+):
+    ASSIGNMENT_ORACLES[(_MEDICINE_REFERENCE, _name)] = (
+        _MR_RP4 + "test_r4_the_figures_a_label_line_states_in_mg_per_ml",
+        _MR_RP4 + "test_r4_a_combination_reads_each_ingredients_own_figure",
+        _MR_RP4 + "test_r4_an_excipients_figure_is_never_the_drugs",
+    )
+ASSIGNMENT_ORACLES[(_MEDICINE_REFERENCE, "ROUTINE_DRENCH_PAIRS")] = (
+    _MR_REF + "test_t03_the_register_literals",
+    _MR_REF + "test_t68_routine_pairs",
+)
+ASSIGNMENT_ORACLES[(_MEDICINE_REFERENCE, "STANDARD_COURSE_DAYS")] = (
+    _MR_REF + "test_t09_courses_manure_and_the_last_dose_day",
+    _MR_REC + "test_t17_courses_count_from_the_last_dose",
+)
+_MR_CAUTION_TESTS = (
+    _MR_CAU + "test_t24_salicylanilides_less_than_21_days_apart",
+    _MR_CAU + "test_t24_an_earlier_row_that_left_closantel_out",
+    _MR_CAU + "test_t25_closantel_at_most_three_times_a_year",
+    _MR_CAU + "test_t26_no_albendazole_for_females",
+    _MR_CAU + "test_t26_a_young_female_in_quarantine",
+    _MR_CAU + "test_t27_no_levamisole_from_gestation_day_100",
+    _MR_CAU + "test_t28_acaricides_and_organophosphates",
+    _MR_CAU + "test_t29_acknowledgements_are_exact",
+    _MR_CAU + "test_t31_a_pen_record_leaves_a_late_pregnant_doe_out",
+    _MR_RP3 + "test_r3_a_levamisole_course_is_judged_on_its_last_dose_day",
+    _MR_RP3 + "test_r3_a_pen_course_leaves_levamisole_out_for_the_doe_it_would_reach",
+    _MR_RP3 + "test_r3_an_albendazole_course_is_judged_on_her_age_on_its_last_dose_day",
+    _MR_RP3 + "test_r3_a_closantel_course_repeats_itself_and_counts_each_day",
+    _MR_RP3 + "test_r3_an_earlier_course_counts_each_of_its_days_toward_the_limit",
+    _MR_RP3 + "test_r3_a_record_held_to_amproliums_course_counts_its_closantel_each_day",
+)
+_MR_SERVICE_FUNCTIONS: dict[tuple[str, ...], tuple[str, ...]] = {
+    (
+        "resolve_record_medicines",
+        "_product_facts",
+        "canonical_product_name",
+        "canonical_order",
+    ): (
+        _MR_REC + "test_t10_a_registered_label_fills_the_hold_and_links_the_product",
+        _MR_REC + "test_t13_refused_drugs_are_refused_before_any_write",
+        _MR_REC + "test_t19_a_pen_record_with_registered_products",
+        _MR_REC + "test_t20_typed_names_of_active_and_archived_products",
+        _MR_REC + "test_t65_exams_and_vaccine_text_never_dose",
+        _MR_REC + "test_t66_omissions_are_validated_and_stored",
+        _MR_BAK + "test_t64_a_registered_vaccines_programmes_fill_the_target",
+        _MR_REP + "test_m_b14_a_vaccination_never_leaves_a_vaccine_out_for_one_goat",
+        _MR_REP + "test_m_b15_every_kid_on_the_drench_keeps_a_coccidiosis_medicine",
+        _MR_REP + "test_m_b16_every_goat_of_a_deworming_keeps_a_dewormer",
+        _MR_REP + "test_m_b19_no_medicine_on_the_drench_is_refused_and_nothing_counts",
+        _MR_REP + "test_m_b21_the_check_refuses_no_medicine_as_the_write_does",
+        _MR_REP + "test_m_b34_the_programme_rule_on_free_text_the_target_and_archived_names",
+        _MR_REP + "test_m_b37_a_sellers_card_naming_a_non_dewormer",
+    ),
+    ("programme_refusal",): (
+        _MR_REP + "test_m_b34_the_programme_rule_on_free_text_the_target_and_archived_names",
+        _MR_REP + "test_m_b37_a_sellers_card_naming_a_non_dewormer",
+    ),
+    ("vaccine_credit_refusal",): (
+        _MR_REP + "test_m_b39_a_vaccination_counts_only_for_what_its_vaccines_protect_against",
+        _MR_REP + "test_m_b39_a_linked_duty_counts_for_its_programme",
+        _MR_REP + "test_m_b40_a_vaccination_is_never_the_drench",
+    ),
+    ("row_facts", "_row_withdrawal", "_archived_hold"): (
+        _MR_REC + "test_t10_a_registered_label_fills_the_hold_and_links_the_product",
+        _MR_REC + "test_t11_free_text_holds_by_the_table_with_the_28_day_floor",
+        _MR_REC + "test_t14_a_banned_drug_already_given_is_held_730_days",
+        _MR_REC + "test_t15_vaccines_hold_only_by_a_registered_label",
+        _MR_REC + "test_t16_records_naming_no_product",
+        _MR_REC + "test_t17_courses_count_from_the_last_dose",
+        _MR_REC + "test_t18_toltrazuril_and_the_manure_heap",
+        _MR_REC + "test_t21_a_sellers_dose_holds_from_its_own_date",
+        _MR_REC + "test_t63_the_dose_day_counts_every_medicine_fact",
+        _MR_REP + "test_m_b17_omissions_outside_a_programme_and_the_coccidiosis_floor",
+        _MR_REP + "test_m_b20_coccidiosis_in_any_spelling_is_held_and_never_no_medicine",
+        _MR_REP + "test_m_b22_an_archived_vaccines_name_holds_in_the_write_and_the_check",
+        _MR_REP + "test_m_b23_archived_vaccines_by_name",
+        _MR_IND + "test_an_archived_vaccines_name_keeps_its_label_hold",
+        _MR_RP5 + "test_r5_a_medicine_given_by_another_route_holds_for_the_longer_route",
+    ),
+    ("apply_typed_withdrawal", "withdrawal_below_rule"): (
+        _MR_REC + "test_t12_a_hold_is_raised_freely_and_lowered_only_on_authority",
+        _MR_REC + "test_t14_a_banned_drug_already_given_is_held_730_days",
+    ),
+    (
+        "medicine_cautions",
+        "_substance_cautions",
+        "_past_doses",
+        "unacknowledged",
+        "caution_refusal",
+        "stored_cautions",
+        "product_cautions_apply",
+    ): (
+        *_MR_CAUTION_TESTS,
+        _MR_REP + "test_m_b27_a_goat_left_out_of_the_organophosphate_carries_no_mark",
+    ),
+    ("_double_dose",): (
+        _MR_RP5 + "test_r5_levamisole_twice_in_one_record_is_a_double_dose_never_shown_twice",
+        _MR_RP5 + "test_r5_two_products_of_any_one_drug_are_a_double_dose",
+        _MR_RP5 + "test_r5_a_pen_cautions_only_the_goat_given_both_products_of_one_drug",
+        _MR_RP5 + "test_r5_levamisole_on_a_day_she_already_had_it_is_a_double_dose",
+        _MR_RP5 + "test_r5_a_levamisole_course_meeting_today_is_a_double_dose_and_yesterday_is_not",
+        _MR_RP5 + "test_r5_a_wide_margin_drench_repeated_on_another_record_is_not_a_double_dose",
+    ),
+    ("_bakrid_cautions", "festivals_reached"): (
+        _MR_BAK + "test_t35_the_bakrid_lot_withdrawal_caution",
+        _MR_BAK + "test_t35_a_voided_record_returns_the_male_to_the_lot",
+        _MR_BAK + "test_t35_on_and_after_bakrid_to_the_catch_up",
+        _MR_RBK + "test_m_b07_b08_every_hold_that_reaches_bakrid_is_cautioned",
+        _MR_RBK + "test_m_b11_pen_records_name_each_male_of_the_lot",
+        _MR_RBK + "test_m_b12_festivals_reached_is_the_lot_clauses_own_test",
+        _MR_RBK + "test_m_b12_dose_days_around_the_cut_off_and_the_catch_up",
+        _MR_RBK + "test_m_b12_a_course_across_the_catch_up_is_judged_from_its_first_dose",
+        _MR_RBK + "test_m_b12_a_long_hold_is_cautioned_for_the_next_years_lot",
+        _MR_RBK + "test_m_b12_typed_dates_above_and_below_the_rule",
+    ),
+    ("information_notes", "routine_pairs", "latest_weights", "dose_lines"): (
+        _MR_PRO + "test_t42_the_one_goat_check",
+        _MR_RP3 + "test_r3_an_albendazole_course_is_judged_on_her_age_on_its_last_dose_day",
+        _MR_RP4 + "test_r4_the_reviewers_probe_now_doses_by_the_labels_strength",
+        _MR_RP4 + "test_r4_a_dose_line_never_works_an_ml_out_from_a_contradicted_strength",
+        _MR_RP4 + "test_r4_a_line_stating_no_figure_is_unaffected",
+        _MR_RP5 + "test_r5_two_closantel_products_are_a_repeat_and_dosed_once",
+        _MR_RP5 + "test_r5_closantel_and_its_combination_dose_the_combination_by_label_only",
+        _MR_RP5 + "test_r5_two_products_of_any_one_drug_are_a_double_dose",
+        _MR_RP5 + "test_r5_a_solid_dose_forms_strength_is_refused_and_its_doses_show_in_mg",
+        _MR_RP5 + "test_r5_no_dose_by_mouth_is_shown_for_a_record_given_by_injection",
+    ),
+    ("fmd_blemish_dose", "fmd_caution_until", "sale_withdrawal_until"): (
+        _MR_BAK + "test_t37_the_fmd_blemish_caution_at_a_sale",
+        _MR_BAK + "test_t37_sale_check_permission",
+        _MR_REC + "test_t38_the_sale_fence_reads_the_server_filled_date",
+    ),
+    ("closantel_dose_dates",): (
+        _MR_CAU + "test_t25_closantel_at_most_three_times_a_year",
+        _MR_RP3 + "test_r3_a_closantel_course_repeats_itself_and_counts_each_day",
+    ),
+    (
+        "create_medicine_product",
+        "archive_medicine_product",
+        "list_medicine_products",
+        "label_longest_exceeds_hold",
+    ): (
+        _MR_PRO + "test_t40_the_register",
+        _MR_PRO + "test_t40_the_list_is_capped",
+        _MR_PRO + "test_t41_product_validation",
+        *_MR_STRENGTH_TESTS,
+        _MR_RP5 + "test_r5_a_solid_dose_forms_strength_is_refused_and_its_doses_show_in_mg",
+    ),
+    ("strength_refusal",): _MR_STRENGTH_TESTS,
+    ("event_products",): (
+        _MR_REC + "test_t66_omissions_are_validated_and_stored",
+        "tests/test_animal_profile_pagination.py::"
+        "test_profile_histories_have_exact_totals_independent_pages_and_constant_queries",
+    ),
+}
+for _names, _oracles in _MR_SERVICE_FUNCTIONS.items():
+    for _name in _names:
+        FUNCTION_ORACLES[(_MEDICINE_SERVICE, _name)] = _oracles
+FUNCTION_ORACLES[("app/services/dashboard.py", "withdrawal_clear_on")] = (
+    _MR_BAK + "test_t35_the_bakrid_lot_withdrawal_caution",
+    _MR_BAK + "test_t35_a_voided_record_returns_the_male_to_the_lot",
+    _MR_BAK + "test_t36_the_lot_and_the_dashboard_agree",
+)
+FUNCTION_ORACLES[("app/services/bakrid_guard.py", "qurbani_cohort")] = (
+    *_BAKRID_GUARD_LOT,
+    _MR_BAK + "test_t35_a_voided_record_returns_the_male_to_the_lot",
+    _MR_BAK + "test_t36_the_lot_and_the_dashboard_agree",
+)
+FUNCTION_ORACLES[("app/api/_shared.py", "task_treatment_record_url")] = (
+    _MR_DUT + "test_t69_the_treatment_links",
+    _MR_DUT + "test_t69_task_out_carries_the_link",
+)
+FUNCTION_ORACLES[("app/services/health_rounds.py", "drench_record_clause")] = (
+    _MR_PRO + "test_t44_drench_spacing_reads_stored_substances",
+)
+FUNCTION_ORACLES[("app/api/health.py", "_record_event_mutation")] = tuple(
+    sorted(
+        set(FUNCTION_ORACLES.get(("app/api/health.py", "_record_event_mutation"), ()))
+        | {
+            _MR_REC + "test_t10_a_registered_label_fills_the_hold_and_links_the_product",
+            _MR_REC + "test_t12_a_hold_is_raised_freely_and_lowered_only_on_authority",
+            _MR_REC + "test_t13_refused_drugs_are_refused_before_any_write",
+            _MR_REC + "test_t19_a_pen_record_with_registered_products",
+            _MR_REC + "test_t63_the_dose_day_counts_every_medicine_fact",
+            _MR_CAU + "test_t29_acknowledgements_are_exact",
+            _MR_CAU + "test_t33_an_idempotent_replay_returns_the_first_result",
+        }
+    )
+)
+
+
 def select_staged_contracts(file: str, tree: ast.Module, line: int) -> list[str]:
     selected: set[str] = set()
     for node in ast.walk(tree):

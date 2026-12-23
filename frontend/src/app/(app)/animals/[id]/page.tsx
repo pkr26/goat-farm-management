@@ -21,6 +21,7 @@ import {
   useMovementRestrictionHistoryApiHealthRestrictionsAnimalIdGet,
   useMoveBucketApiAnimalsAnimalIdMovePost,
   useRecordWeightApiAnimalsAnimalIdWeightPost,
+  useSaleCheckApiAnimalsAnimalIdSaleCheckGet,
 } from "@/api/generated/endpoints";
 import {
   MoveInToBucket,
@@ -1003,6 +1004,30 @@ function StatusDialog({
   });
   const necropsyDone = useWatch({ control, name: "necropsy_done" });
   const saleWeight = useWatch({ control, name: "sale_weight_kg" });
+  const statusDate = useWatch({ control, name: "date" });
+  // medicine-register: the sale facts for the chosen date (the withdrawal
+  // the sale is refused through, an FMD dose's 60-day carcass-blemish
+  // caution). Shown only; Sell is never disabled for them.
+  const saleCheckQuery = useSaleCheckApiAnimalsAnimalIdSaleCheckGet(
+    animalId,
+    statusDate ? { on: statusDate } : undefined,
+    // Round-6 repair: no cached answer. Each date is read afresh (gcTime 0),
+    // and so is each opening of the dialog, whose query stays mounted with
+    // the same date between openings (staleTime 0: enabling it reads again).
+    { query: { enabled: open && statusCanRecordSale(newStatus), retry: false, gcTime: 0, staleTime: 0 } },
+  );
+  /** The sale facts' state for the date chosen now: "loading" while they are
+   *  read (none of an earlier date's or opening's answer is shown), "error"
+   *  when they could not be read (the server still refuses a held sale). */
+  const saleCheckState: "none" | "loading" | "error" | "ready" = !statusCanRecordSale(newStatus)
+    ? "none"
+    : saleCheckQuery.isFetching || saleCheckQuery.isPending
+      ? "loading"
+      : saleCheckQuery.isError || saleCheckQuery.data?.status !== 200
+        ? "error"
+        : "ready";
+  const saleCheck =
+    saleCheckState === "ready" && saleCheckQuery.data?.status === 200 ? saleCheckQuery.data.data : undefined;
   /** value → label map for the root `items` prop, in the active language:
    * without it, Base UI's Select.Value renders the raw status code in the
    * closed trigger. */
@@ -1208,6 +1233,49 @@ function StatusDialog({
             />
             {errors.date && <p id="status-date-error" role="alert" className="text-sm text-destructive">{errors.date.message}</p>}
           </div>
+          {saleCheckState === "loading" ? (
+            <div data-testid="sale-check-loading">
+              <InlineLoading>{t("animalDetail.statusDialog.saleCheckLoading")}</InlineLoading>
+            </div>
+          ) : saleCheckState === "error" ? (
+            <p className="text-sm text-muted-foreground" data-tone="warning" data-testid="sale-check-failed">
+              {t("animalDetail.statusDialog.saleCheckFailed")}
+            </p>
+          ) : null}
+          {saleCheck?.withdrawal_until ? (
+            <p className="text-sm text-destructive" data-tone="destructive" data-testid="sale-check-withdrawal">
+              {t("animalDetail.statusDialog.withdrawalHold", { date: formatDate(saleCheck.withdrawal_until) })}
+            </p>
+          ) : null}
+          {saleCheck?.fmd_dose_date && saleCheck.fmd_caution_until ? (
+            <p
+              className="rounded-md bg-amber-50 p-2 text-sm text-amber-800 dark:bg-amber-950 dark:text-amber-200"
+              data-tone="warning"
+              data-testid="sale-check-fmd"
+            >
+              {t("animalDetail.statusDialog.fmdBlemish", {
+                dose: formatDate(saleCheck.fmd_dose_date),
+                until: formatDate(saleCheck.fmd_caution_until),
+              })}
+            </p>
+          ) : null}
+          {statusCanRecordSale(newStatus) ? (
+            <details className="text-xs" data-testid="sale-holds-procedure">
+              <summary className="cursor-pointer">{t("animalDetail.statusDialog.saleHoldsTitle")}</summary>
+              <ol className="list-decimal space-y-1 pl-5">
+                {(
+                  [
+                    "animalDetail.statusDialog.saleHolds.step1",
+                    "animalDetail.statusDialog.saleHolds.step2",
+                    "animalDetail.statusDialog.saleHolds.step3",
+                    "animalDetail.statusDialog.saleHolds.step4",
+                  ] as const
+                ).map((key) => (
+                  <li key={key}>{t(key)}</li>
+                ))}
+              </ol>
+            </details>
+          ) : null}
           {statusCanRecordSale(newStatus) && (
             <>
               {newStatus === StatusChangeInNewStatus.SOLD && (

@@ -8,6 +8,8 @@ import type { HealthEventInBucket } from './healthEventInBucket';
 import type { HealthEventInRoute } from './healthEventInRoute';
 import type { HealthEventInScope } from './healthEventInScope';
 import type { HealthEventInType } from './healthEventInType';
+import type { MedicineCautionAckIn } from './medicineCautionAckIn';
+import type { OmittedProductIn } from './omittedProductIn';
 
 export interface HealthEventIn {
   scope?: HealthEventInScope;
@@ -46,4 +48,13 @@ export interface HealthEventIn {
   et_repeat_acknowledged?: boolean;
   et_repeat_already_given?: boolean;
   schedule_components?: string[] | null;
+  product_ids?: number[] | null;
+  course_days?: number | null;
+  withdrawal_authority?: string | null;
+  medicine_cautions_acknowledged?: MedicineCautionAckIn[] | null;
+  prohibited_already_given?: boolean;
+  dosed_on?: string | null;
+  no_medicine_given?: boolean;
+  omitted_products?: OmittedProductIn[] | null;
+  alternatives_given?: ('fenbendazole' | 'albendazole' | 'triclabendazole' | 'levamisole' | 'tetramisole' | 'ivermectin' | 'moxidectin' | 'doramectin' | 'eprinomectin' | 'abamectin' | 'closantel' | 'rafoxanide' | 'oxyclozanide' | 'niclosamide' | 'toltrazuril' | 'amprolium' | 'cypermethrin' | 'deltamethrin' | 'flumethrin' | 'amitraz' | 'chlorpyrifos' | 'coumaphos' | 'diazinon' | 'dichlorvos' | 'malathion' | 'phoxim' | 'trichlorfon' | 'fenthion' | 'propetamphos' | 'ethion' | 'oxytetracycline' | 'tylosin' | 'enrofloxacin' | 'ceftiofur' | 'penicillin' | 'meloxicam' | 'flunixin')[] | null;
 }

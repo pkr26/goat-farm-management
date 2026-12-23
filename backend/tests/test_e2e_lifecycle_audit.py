@@ -591,6 +591,9 @@ async def test_withdrawal_window_blocks_sale_until_expired(client: httpx.AsyncCl
         type="TREATMENT",
         product_name="Oxytetracycline",
         withdrawal_until=iso(today() + timedelta(days=5)),
+        # medicine-register (CAL-BAKRID): oxytetracycline holds 28 days in the
+        # goat table; these shorter typed windows carry the vet's authority.
+        withdrawal_authority="Dr. Rao, Rx 12",
     )
     assert active.status_code == 201, active.text
     expired = await health_event(
@@ -602,6 +605,7 @@ async def test_withdrawal_window_blocks_sale_until_expired(client: httpx.AsyncCl
         product_name="Oxytetracycline",
         date=iso(today() - timedelta(days=10)),
         withdrawal_until=iso(today() - timedelta(days=5)),
+        withdrawal_authority="Dr. Rao, Rx 13",
     )
     assert expired.status_code == 201, expired.text
 

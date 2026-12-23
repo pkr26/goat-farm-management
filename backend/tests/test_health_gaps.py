@@ -42,6 +42,9 @@ async def _treat(
         product_name="Enrofloxacin 10%",
         date=iso(on),
         withdrawal_until=iso(withdrawal_until),
+        # medicine-register (CAL-BAKRID): with no route the goat table holds
+        # enrofloxacin 28 days; the typed windows here carry the vet's word.
+        withdrawal_authority="Dr. Rao, Rx 12",
     )
 
 

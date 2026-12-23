@@ -33,6 +33,7 @@ import { enumLabel } from "@/lib/enum-labels";
 import { formatDate } from "@/lib/format";
 import type { TFn } from "@/lib/i18n";
 import { WORKER_PIN_MAX_LENGTH } from "@/lib/capabilities";
+import { substanceLabel, substanceList } from "@/lib/medicines";
 import { formatPersistedKg } from "@/lib/persisted-numbers";
 import { pinLengthMessage } from "@/lib/worker-pin";
 
@@ -173,6 +174,71 @@ function reasonSentence(t: TFn, context: ServerErrorContext): string | null {
       return minutes === 1
         ? t("serverErrors.tooManySaves_one")
         : t("serverErrors.tooManySaves", { minutes });
+    }
+    // medicine-register: a banned drug (FSSAI), named by its reference code.
+    case "PROHIBITED_MEDICINE": {
+      const substances = listParam(params, "substances");
+      if (substances === null || substances.length === 0) return null;
+      return t("serverErrors.prohibitedMedicine", { names: substanceList(t, substances) });
+    }
+    // medicine-register: a typed withdrawal date before the medicine's rule,
+    // without the vet's authority.
+    case "WITHDRAWAL_BELOW_RULE": {
+      const until = dateParam(params, "until");
+      return until === null ? null : t("serverErrors.withdrawalBelowRule", { until });
+    }
+    // medicine-register: a goat's medicine mark the request did not answer.
+    case "MEDICINE_CAUTION": {
+      const tags = listParam(params, "tags");
+      if (tags === null) return null;
+      const named = tags.filter((tag) => tag.length > 0);
+      const more = typeof params?.more === "number" && params.more > 0 ? ` +${params.more}` : "";
+      return t("serverErrors.medicineCaution", {
+        animals: (named.length > 0 ? named.join(", ") : "—") + more,
+      });
+    }
+    case "MEDICINE_CONTENTS_MISMATCH": {
+      const substances = listParam(params, "substances");
+      if (substances === null || substances.length === 0) return null;
+      return t("serverErrors.medicineContentsMismatch", { names: substanceList(t, substances) });
+    }
+    // medicine-register (round-4 repair): a strength the label's own figure
+    // contradicts; params.stated and params.mg_per_ml are aligned.
+    case "STRENGTH_MISMATCH": {
+      const substance = textParam(params, "substance");
+      const typed = textParam(params, "typed");
+      const stated = listParam(params, "stated");
+      const mgPerMl = listParam(params, "mg_per_ml");
+      if (
+        substance === null ||
+        typed === null ||
+        stated === null ||
+        mgPerMl === null ||
+        stated.length === 0 ||
+        stated.length !== mgPerMl.length
+      ) {
+        return null;
+      }
+      return t("serverErrors.strengthMismatch", {
+        substance: substanceLabel(t, substance),
+        typed,
+        stated: stated.map((written, index) => `${written} (${mgPerMl[index]} mg/ml)`).join("; "),
+      });
+    }
+    // medicine-register: each group's codes joined with ",".
+    case "MEDICINE_ALTERNATIVES": {
+      const groups = listParam(params, "groups");
+      if (groups === null || groups.length === 0) return null;
+      return t("serverErrors.medicineAlternatives", {
+        groups: groups
+          .map((group) =>
+            group
+              .split(",")
+              .map((code) => substanceLabel(t, code))
+              .join(" / "),
+          )
+          .join("; "),
+      });
     }
     default:
       return null;
@@ -514,6 +580,39 @@ const CODES: Record<string, Parameters<TFn>[0]> = {
 // English detail (byte-exact) → catalog key.
 const PHRASES: Record<string, Parameters<TFn>[0]> = {
   "Invalid PIN.": "serverErrors.invalidPin",
+  // medicine-register: the product list and the record route's details.
+  "An active medicine with this name is already on the farm's list": "serverErrors.medicineDuplicate",
+  "dosed_on must be after the record's date and at most 30 days after it":
+    "serverErrors.dosedOnRange",
+  "omitted_products must name animals and medicines of this record, and leave each animal at least one medicine (leave an animal that got none out of the record)":
+    "serverErrors.omission",
+  "prohibited_already_given applies only to a record naming a drug banned for food animals":
+    "serverErrors.prohibitedFlag",
+  // medicine-register repair (round 1): what a programme record must give,
+  // the omissions it allows and what a vaccination counts for.
+  "omitted_products does not apply to a vaccine record: record each vaccine on its own record, leaving out the animals that did not get it":
+    "serverErrors.omissionVaccine",
+  "omitted_products must leave each animal a medicine that gives the record's programme (a dewormer on a deworming record, a coccidiostat on the anti-coccidial drench)":
+    "serverErrors.omissionProgramme",
+  "A deworming record must give a dewormer, and none of the medicines it names is one: record any other medicine as a treatment or a vitamin":
+    "serverErrors.programmeDewormer",
+  "A seller's dose recorded as deworming must be a dewormer: record any other medicine on the seller's card as a treatment dated the purchase day":
+    "serverErrors.programmeSellerDose",
+  "The anti-coccidial drench must give a coccidiostat, and none of the medicines it names is one: record any other medicine as a treatment with no programme":
+    "serverErrors.programmeCoccidiostat",
+  "no_medicine_given does not apply to a treatment filed under a programme or to a coccidiosis treatment: name the medicine, or leave it unnamed":
+    "serverErrors.noMedicineProgramme",
+  "no_medicine_given applies only to a treatment that names no medicine and no withdrawal":
+    "serverErrors.noMedicine",
+  "A vaccine record cannot be a dose of a treatment programme (the anti-coccidial drench): record the medicine as a treatment":
+    "serverErrors.vaccineTreatmentProgramme",
+  "The vaccines chosen are not registered for every programme this record counts for: choose the vaccine for that disease, or correct the disease target":
+    "serverErrors.vaccineProgrammeMismatch",
+  // medicine-register repair (round 5): a bolus's, tablet's or powder's
+  // label states no strength in mg per ml (services/medicines
+  // SOLID_STRENGTH_DETAIL).
+  "A bolus, tablet, capsule, powder, granules or paste has no strength in mg per ml: leave the strength empty (each goat's dose then shows in mg)":
+    "serverErrors.solidStrength",
   "This duty is not assigned to you": "serverErrors.notAssigned",
   "Task is not pending": "serverErrors.taskNotPending",
   "Use the linked form to complete this duty": "serverErrors.useLinkedForm",

@@ -97,6 +97,9 @@ async def treatment(
             "product_name": product,
             "date": (on or farm_today()).isoformat(),
             "withdrawal_until": until.isoformat(),
+            # medicine-register (CAL-BAKRID): these holds are typed shorter
+            # than the goat table's 28 days, so they carry the vet's authority.
+            "withdrawal_authority": "Dr. Rao, Rx 12",
         },
     )
     return json_int(event["id"])
@@ -303,8 +306,11 @@ async def test_an_uneven_split_is_rebooked_to_the_paise_and_pnl_follows_the_book
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     goats = [await adult(client, owner, f"PAISE-{index}") for index in range(3)]
+    # medicine-register (CAL-BAKRID B): a vitamin naming a product not on the
+    # farm's list holds 28 days, so this costed entry is an exam (the same VET
+    # spend, no hold) and the ledger stays the subject.
     rows = await record_pen(
-        client, owner, "FOUNDATION", type="VITAMIN", product_name="Tonic", cost=100
+        client, owner, "FOUNDATION", type="EXAM", product_name="Tonic", cost=100
     )
     by_animal = {json_int(row["animal_id"]): json_int(row["id"]) for row in rows}
     costs = {json_int(row["animal_id"]): float(row["cost"]) for row in rows}
@@ -469,7 +475,9 @@ async def test_schedule_counts_each_brand_named_linked_dose_for_its_own_programm
             "scope": "animal",
             "animal_id": goat,
             "type": "DEWORMING",
-            "product_name": "Albendazole",
+            # medicine-register (CAL-DEWORMING): albendazole is cautioned for a
+            # doe from 6 months, so the drench is fenbendazole.
+            "product_name": "Fenbendazole",
             "date": ago(10).isoformat(),
         },
     )

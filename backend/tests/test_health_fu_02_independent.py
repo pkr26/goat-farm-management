@@ -305,8 +305,10 @@ async def test_the_writer_matches_the_product_like_the_review(client: httpx.Asyn
     padded = await _post(client, owner, _pen_write(pen, today(), product="OXYTETRACYCLINE LA  "))
     assert padded.status_code == 409, padded.text
     assert padded.json()["detail"] == RECENT_DOSE_DETAIL
-    # The same product under another type is another treatment.
-    dewormed = await _post(client, owner, _pen_write(pen, today(), kind="DEWORMING"))
+    # The same product under another type is another treatment. (A vitamin:
+    # medicine-register's repair (I18) refuses a deworming record that names
+    # only an antibiotic, since it gives no dewormer.)
+    dewormed = await _post(client, owner, _pen_write(pen, today(), kind="VITAMIN"))
     assert dewormed.status_code == 201, dewormed.text
     # Another product of the same type is not refused.
     other = await _post(client, owner, _pen_write(pen, today(), product="Meloxicam"))

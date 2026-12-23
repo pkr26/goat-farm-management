@@ -100,6 +100,7 @@ from typing import Any, Literal
 from sqlalchemy import (
     Date,
     Integer,
+    String,
     Text,
     and_,
     cast,
@@ -113,6 +114,7 @@ from sqlalchemy import (
     tuple_,
     union_all,
 )
+from sqlalchemy.dialects.postgresql import array as postgresql_array
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute, aliased
 from sqlalchemy.sql.elements import ColumnElement
@@ -139,6 +141,7 @@ from ..models import (
     VaccineTemplate,
     live_health_event,
 )
+from ..models.medicine_reference import MACROCYCLIC_LACTONES
 from ..utils import add_months, business_date, today, utcnow
 from ._common import _add_task
 from .breeding import open_pregnancy_days
@@ -370,10 +373,6 @@ DEWORM_GAP_PROGRAMMES: tuple[str, ...] = (
     "Haemorrhagic Septicaemia (HS)",
     "CCPP",
 )
-# A record of any type whose product names a macrocyclic lactone counts as a
-# drench for the spacing (a mange injection, a pour-on), as every DEWORMING
-# record does.
-MACROCYCLIC_LACTONE_NAMES: tuple[str, ...] = ("ivermectin", "doramectin", "moxidectin")
 
 
 def reach_threshold(programme: str, day: date, repeat_months: float | None) -> date | None:
@@ -1276,8 +1275,11 @@ PREGNANCY_NOTE_KINDS: tuple[PregnancyNoteKind, ...] = (
 # Maryland labels give 30 and 45 days). health-07 also marks every female 6
 # months or older in BREEDING, where the bucks run with the does and a
 # pregnancy may be unrecorded; the mark names fenbendazole with the farm's
-# second drench drug in its place. The medicine register (a later cluster)
-# adds the farm rule: no albendazole for any female 6 months or older.
+# second drench drug in its place. The medicine register (medicine-register)
+# built the farm rule as its ALBENDAZOLE_FEMALE caution: no albendazole for a
+# female 6 months or older, of unknown age, in an open pregnancy or in
+# quarantine (services/medicines.medicine_cautions). This mark stays as its
+# backstop on the pen and batch reviews.
 NO_ALBENDAZOLE_BEFORE_GESTATION_DAY = 45
 # A female this old in BREEDING may be in kid (MSD: puberty in does at 6-8
 # months).
@@ -3294,24 +3296,21 @@ class DrenchVaccineGap:
     name: str | None
 
 
-def is_drench_product(product_name: str | None) -> bool:
-    """A product that names a macrocyclic lactone (an ivermectin injection, a
-    doramectin pour-on): a drench for the spacing whatever the record's type."""
-    text = (product_name or "").lower()
-    return any(name in text for name in MACROCYCLIC_LACTONE_NAMES)
-
-
 def drench_record_clause() -> ColumnElement[bool]:
-    """SQL twin of what counts as a drench for the spacing: every live
-    DEWORMING record, and a live record of any type whose product names a
-    macrocyclic lactone (is_drench_product). hfu-09: a voided record gave
-    nothing."""
-    product = func.lower(func.coalesce(HealthEvent.product_name, ""))
+    """SQL twin of what counts as a drench for the spacing
+    (medicine_reference.gives_drench): every live DEWORMING record, and a live
+    record whose stored substances give a macrocyclic lactone (an ivermectin
+    injection for mange, a doramectin pour-on; a registered brand counts by
+    its ticked ingredient). The column is filled at write time
+    (medicine-register), so a vaccine or exam whose text names ivermectin
+    never counts. hfu-09: a voided record gave nothing."""
     return and_(
         live_health_event(),
         or_(
             HealthEvent.type == HealthEventType.DEWORMING.value,
-            *(product.contains(name, autoescape=True) for name in MACROCYCLIC_LACTONE_NAMES),
+            HealthEvent.substances.has_any(
+                postgresql_array(list(MACROCYCLIC_LACTONES), type_=String)
+            ),
         ),
     )
 

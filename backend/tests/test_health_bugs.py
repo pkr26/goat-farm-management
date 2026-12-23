@@ -163,7 +163,7 @@ async def test_deworming_by_drug_name_marks_template_done(client: httpx.AsyncCli
         == "NOT_APPLICABLE"
     )
     await record_event(
-        client, headers, animal_id=animal["id"], type="DEWORMING", product_name="Albendazole"
+        client, headers, animal_id=animal["id"], type="DEWORMING", product_name="Fenbendazole"
     )
     row = row_by_name(await get_schedule(client, headers, animal["id"]), "Deworming")
     assert row["last_done"] == iso(today())

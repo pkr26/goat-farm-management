@@ -278,6 +278,8 @@ describe("HealthPage recording doses, independent cases (hfu-16)", () => {
     });
     await waitFor(() =>
       expect(within(dialog).queryByTestId("health-next-due-short")).not.toBeInTheDocument());
+    // medicine-register repair (I24): a backdated record waits for the medicine check to settle.
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Save event" })).toBeEnabled());
     await user.click(within(dialog).getByRole("button", { name: "Save event" }));
     await waitFor(() => expect(recordBodies).toHaveLength(1));
     expect(recordBodies[0]).toMatchObject({
@@ -290,13 +292,16 @@ describe("HealthPage recording doses, independent cases (hfu-16)", () => {
     const { user, dialog } = await openDialog();
     await enterVetDate(user, dialog, { programme: /^FMD/, date: "2026-11-28", nextDue: "2026-11-30" });
     await user.click(await within(dialog).findByRole("checkbox", { name: CONFIRM_BOX }));
-    expect(within(dialog).getByRole("button", { name: "Save event" })).toBeEnabled();
+    // medicine-register repair (I24): a backdated record waits for the medicine check to settle.
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Save event" })).toBeEnabled());
 
     await pickOption(user, within(dialog).getByLabelText("Schedule/template name"), /^Goat Pox/);
     const again = await within(dialog).findByRole("checkbox", { name: CONFIRM_BOX });
     expect(again).not.toBeChecked();
     expect(within(dialog).getByRole("button", { name: "Save event" })).toBeDisabled();
     await user.click(again);
+    // medicine-register repair (I24): a backdated record waits for the medicine check to settle.
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Save event" })).toBeEnabled());
     await user.click(within(dialog).getByRole("button", { name: "Save event" }));
     await waitFor(() => expect(recordBodies).toHaveLength(1));
     expect(recordBodies[0]).toMatchObject({
@@ -338,6 +343,8 @@ describe("HealthPage recording doses, independent cases (hfu-16)", () => {
         : undefined;
     const { user, dialog } = await openDialog();
     await enterVetDate(user, dialog, { programme: /^FMD/, date: "2026-11-28", nextDue: "2026-11-30" });
+    // medicine-register repair (I24): a backdated record waits for the medicine check to settle.
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Save event" })).toBeEnabled());
     await user.click(within(dialog).getByRole("button", { name: "Save event" }));
     await within(dialog).findByTestId("health-next-due-short");
 
@@ -372,7 +379,10 @@ describe("HealthPage recording doses, independent cases (hfu-16)", () => {
     await enterVetDate(user, dialog, { programme: /^FMD/, date: "2026-11-28", nextDue: "2026-11-30" });
 
     await user.click(within(dialog).getByRole("button", { name: "Review target animals" }));
-    await user.click(await within(dialog).findByRole("button", { name: "Confirm for 2 animals" }));
+    const confirmPen = await within(dialog).findByRole("button", { name: "Confirm for 2 animals" });
+    // medicine-register repair (I24): a backdated record waits for the medicine check to settle.
+    await waitFor(() => expect(confirmPen).toBeEnabled());
+    await user.click(confirmPen);
     await waitFor(() => expect(recordBodies).toHaveLength(1));
     expect(recordBodies[0]).toMatchObject({ scope: "bucket", expected_animal_ids: [11, 12] });
     expect(recordBodies[0]).not.toHaveProperty("next_due_short_acknowledged");
@@ -414,6 +424,8 @@ describe("HealthPage recording doses, independent cases (hfu-16)", () => {
     expect(within(dialog).getByRole("checkbox", { name: SELLER_BOX })).toBeChecked();
     await pickOption(user, within(dialog).getByRole("button", { name: "Animal *" }), /G-004/);
     expect(within(dialog).getByRole("checkbox", { name: SELLER_BOX })).not.toBeChecked();
+    // medicine-register repair (I24): a backdated record waits for the medicine check to settle.
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Save event" })).toBeEnabled());
     await user.click(within(dialog).getByRole("button", { name: "Save event" }));
     await waitFor(() => expect(recordBodies).toHaveLength(1));
     expect(recordBodies[0]).toMatchObject({ animal_id: 4 });
@@ -487,10 +499,15 @@ describe("HealthPage recording doses, independent cases (hfu-16)", () => {
     fireEvent.change(within(dialog).getByLabelText(TE("health.form.dateLabel")), {
       target: { value: "2026-09-15" },
     });
-    const submit = () =>
-      user.click(within(dialog).getByRole("button", {
+    const submitButton = () =>
+      within(dialog).getByRole("button", {
         name: new RegExp(`${TE("health.form.save")}|${TE("health.form.retrySave")}`),
-      }));
+      });
+    // medicine-register repair (I24): a backdated record waits for the medicine check to settle.
+    const submit = async () => {
+      await waitFor(() => expect(submitButton()).toBeEnabled());
+      await user.click(submitButton());
+    };
     await submit();
     expect(
       await within(dialog).findByText(escapeRegExp(TE("serverErrors.healthBeforePurchase"))),
@@ -523,6 +540,8 @@ describe("HealthPage recording doses, independent cases (hfu-16)", () => {
     const { user, dialog } = await openDialog();
     await enterVetDate(user, dialog, { programme: /^FMD/, date: "2026-11-28", nextDue: "2026-11-30" });
     await user.click(await within(dialog).findByRole("checkbox", { name: CONFIRM_BOX }));
+    // medicine-register repair (I24): a backdated record waits for the medicine check to settle.
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Save event" })).toBeEnabled());
     await user.click(within(dialog).getByRole("button", { name: "Save event" }));
     await waitFor(() => expect(recordBodies).toHaveLength(1));
     expect(recordBodies[0]).toMatchObject({

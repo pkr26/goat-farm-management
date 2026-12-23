@@ -256,9 +256,12 @@ describe("HealthPage pen sets continued another day or retyped (health-fu-02)", 
         `had ${PRODUCT} on ${formatDate(D1)}`,
       );
     }
+    // medicine-register: the form now asks when a backdated set's doses were
+    // given (dosed_on), so the hint no longer asks the crew to count the
+    // withdrawal by hand.
     expect(within(dialog).getByTestId("health-use-recent-date-hint")).toHaveTextContent(
-      `This set is then saved under ${formatDate(D1)}. If you dose it today, count its `
-        + `withdrawal date from today, not from ${formatDate(D1)}.`,
+      `This set is then saved under ${formatDate(D1)}. The form then asks when the doses `
+        + "were given, so the withdrawal counts from that day.",
     );
 
     expect(confirm).toBeDisabled();
@@ -304,7 +307,8 @@ describe("HealthPage pen sets continued another day or retyped (health-fu-02)", 
     );
     expect(within(dialog).queryByTestId("health-recent-dose-warning")).not.toBeInTheDocument();
     expect(within(dialog).queryByRole("checkbox", { name: ACK })).not.toBeInTheDocument();
-    expect(confirm).toBeEnabled();
+    // medicine-register repair (I24): a backdated record waits for the medicine check to settle.
+    await waitFor(() => expect(confirm).toBeEnabled());
     await user.click(confirm);
     await waitFor(() => expect(recordBodies).toHaveLength(1));
     expect(recordBodies[0]).toMatchObject({ date: D1, expected_animal_ids: pen.slice(250) });

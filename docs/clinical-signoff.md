@@ -23,11 +23,11 @@ lines it completes. In the answers, EKD is a doe's expected kidding date, and A,
 are the farm's three kidding windows: A from 15 February, B from 15 June and C from 15
 October (their joinings start about 18 September, on 16 January and about 18 May).
 
-The values in the seven checked tables are compared with the code by
+The values in the eight checked tables are compared with the code by
 `backend/tests/test_clinical_signoff_doc.py`: when a constant, a seeded template value,
 a round's age gate or pens, a worm check's pen limits, a pre-kidding duty's date, a seeded
-ration's calcium:phosphorus or a bucket's intake figures change, that test fails until
-this page says the same.
+ration's calcium:phosphorus, a bucket's intake figures or a medicine's goat withdrawal, dose
+or weighing change, that test fails until this page says the same.
 
 A deadline is the first round the decision changes. The cadence sweep that puts rounds on
 the board (`_cadence_materialization_loop` in `backend/app/main.py`) runs every 300
@@ -162,6 +162,31 @@ decided values are on the decisions' **Answer** lines and in the register.
 | `KID_PEN_COUNT_MAX_AGE_DAYS` | `75` | `backend/app/services/cadence.py` | LITTER-CHECKS, Q6 |
 | `FAMACHA_ROUND_DAYS` | `14` | `backend/app/services/cadence.py` | CAL-FAMACHA |
 | `FAMACHA_ALL_PENS_DRY_SEASON_DAYS` | `28` | `backend/app/services/cadence.py` | CAL-FAMACHA |
+| `DEFAULT_MEAT_WITHDRAWAL_DAYS` | `28` | `backend/app/models/medicine_reference.py` | CAL-BAKRID, CAL-DEWORMING |
+| `OFF_LABEL_WITHDRAWAL_FACTOR` | `1.5` | `backend/app/models/medicine_reference.py` | CAL-BAKRID |
+| `UNREGISTERED_MIN_WITHDRAWAL_DAYS` | `28` | `backend/app/models/medicine_reference.py` | CAL-BAKRID |
+| `ANTI_COCCIDIAL_UNKNOWN_HOLD_DAYS` | `116` | `backend/app/models/medicine_reference.py` | LITTER-CHECKS |
+| `PROHIBITED_GIVEN_HOLD_DAYS` | `730` | `backend/app/models/medicine_reference.py` | CAL-BAKRID |
+| `PROHIBITED_FOOD_ANIMAL_SUBSTANCES` | `nitrofuran, nitroimidazole, glycopeptide, chloramphenicol, colistin, streptomycin, dihydrostreptomycin, sulphamethoxazole, carbadox` | `backend/app/models/medicine_reference.py` | CAL-BAKRID |
+| `FMD_BLEMISH_SALE_CAUTION_DAYS` | `60` | `backend/app/models/medicine_reference.py` | CAL-BAKRID, CAL-FMD |
+| `SALICYLANILIDES` | `closantel, rafoxanide, oxyclozanide, niclosamide` | `backend/app/models/medicine_reference.py` | Q18, CAL-DEWORMING |
+| `SALICYLANILIDE_REPEAT_MIN_DAYS` | `21` | `backend/app/models/medicine_reference.py` | Q18, CAL-DEWORMING |
+| `CLOSANTEL_MAX_DOSES_PER_GOAT_PER_YEAR` | `3` | `backend/app/models/medicine_reference.py` | CAL-DEWORMING |
+| `CLOSANTEL_DOSE_WINDOW_DAYS` | `365` | `backend/app/models/medicine_reference.py` | CAL-DEWORMING |
+| `NO_ALBENDAZOLE_FEMALES_FROM_MONTHS` | `6` | `backend/app/models/medicine_reference.py` | H07-VALUES, Q14 |
+| `NO_LEVAMISOLE_FROM_GESTATION_DAY` | `100` | `backend/app/models/medicine_reference.py` | Q14, Q18 |
+| `NO_LEVAMISOLE_BUCKETS` | `PREGNANCY_LATE, DELIVERY` | `backend/app/models/medicine_reference.py` | Q14, CAL-DEWORMING |
+| `TOLTRAZURIL_MANURE_SEPARATE_DAYS` | `42` | `backend/app/models/medicine_reference.py` | LITTER-CHECKS |
+| `TOLTRAZURIL_MANURE_SAME_PLOT_YEARS` | `3` | `backend/app/models/medicine_reference.py` | LITTER-CHECKS |
+| `DRENCH_WEIGHT_BAND_KG` | `5` | `backend/app/models/medicine_reference.py` | CAL-DEWORMING |
+| `YOUNG_KID_OWN_WEIGHT_MAX_AGE_MONTHS` | `2` | `backend/app/models/medicine_reference.py` | CAL-DEWORMING |
+| `KID_MAX_AGE_MONTHS` | `6` | `backend/app/models/medicine_reference.py` | CAL-DEWORMING |
+| `ROUTINE_PAIR_SALE_WITHIN_DAYS` | `56` | `backend/app/models/medicine_reference.py` | CAL-DEWORMING |
+| `TEST_DIP_MIN_GOATS` | `5` | `backend/app/models/medicine_reference.py` | CAL-ECTOPARASITE |
+| `TEST_DIP_MAX_GOATS` | `10` | `backend/app/models/medicine_reference.py` | CAL-ECTOPARASITE |
+| `MAX_COURSE_DAYS` | `30` | `backend/app/models/medicine_reference.py` | CAL-BAKRID, LITTER-CHECKS |
+| `DOSED_ON_MAX_LAG_DAYS` | `30` | `backend/app/models/medicine_reference.py` | CAL-BAKRID |
+| `MAX_PRODUCTS_PER_RECORD` | `4` | `backend/app/models/medicine_reference.py` | CAL-BAKRID |
 <!-- /checked:constants -->
 
 **Seeded vaccine templates** (`VACCINE_TEMPLATES` and `VACCINE_TEMPLATE_METADATA` in
@@ -325,6 +350,40 @@ same amounts).
 | MALE_KIDS | 3.5 | 17 | FATTENING_50_50 | 0.595 | 0.85 |
 | FEMALE_KIDS | 3.5 | 14 | LACTATING_60_40 | 0.49 | 0.75 |
 <!-- /checked:intake -->
+
+**Medicines** (`MEDICINE_MEAT_WITHDRAWAL_DAYS`, `GOAT_DRENCH_DOSE_MG_PER_KG`,
+`COCCIDIOSTAT_DOSE_MG_PER_KG`, `DRENCH_BAND_SUBSTANCES` and `NEVER_ABOVE_SUBSTANCES` in
+`backend/app/models/medicine_reference.py`; built by medicine-register). The goat table a
+record's sale hold is read from: by the route class the record gives it (any form, by mouth,
+by injection, on the skin), and the goat dose by mouth with how each goat is weighed for it.
+A registered product holds for the longest of its label's goat value and its ingredients'
+values here; with no goat value and an ingredient with no value for its route, the
+off-label term (the constants above) is added. A substance listed only for another route
+sets a floor of its longest value.
+
+<!-- checked:medicines -->
+| Substance | Classes | Route | Goat meat withdrawal (days) | Goat dose by mouth (mg/kg) | Weighed by |
+| --- | --- | --- | --- | --- | --- |
+| oxytetracycline | ANTIBIOTIC | any | 28 | none | none |
+| meloxicam | NSAID | any | 28 | none | none |
+| flunixin | NSAID | any | 28 | none | none |
+| ceftiofur | ANTIBIOTIC | any | 28 | none | none |
+| penicillin | ANTIBIOTIC | any | 28 | none | none |
+| closantel | SALICYLANILIDE | any | 56 | 10 | own weight, never above |
+| triclabendazole | BENZIMIDAZOLE | any | 84 | 12 | own weight |
+| oxyclozanide | SALICYLANILIDE | any | 28 | 15 | own weight, never above |
+| toltrazuril | COCCIDIOSTAT | any | 116 | 20 | own weight |
+| amprolium | COCCIDIOSTAT | any | 28 | 50 | own weight |
+| fenbendazole | BENZIMIDAZOLE | ORAL | 16 | 10 | 5-kg band, top weight |
+| albendazole | BENZIMIDAZOLE | ORAL | 14 | 20 | own weight |
+| levamisole | IMIDAZOTHIAZOLE | ORAL | 4 | 12 | own weight, never above |
+| ivermectin | MACROCYCLIC_LACTONE | ORAL | 14 | 0.4 | 5-kg band, top weight |
+| moxidectin | MACROCYCLIC_LACTONE | ORAL | 17 | 0.4 | own weight |
+| ivermectin | MACROCYCLIC_LACTONE | INJECTION | 28 | none | none |
+| tylosin | ANTIBIOTIC | INJECTION | 42 | none | none |
+| enrofloxacin | ANTIBIOTIC | INJECTION | 14 | none | none |
+| cypermethrin | PYRETHROID | TOPICAL | 3 | none | none |
+<!-- /checked:medicines -->
 
 ## Decisions
 
@@ -1266,8 +1325,16 @@ pregnant while it is still open (`note_late_pregnant_arrival` in
 Since kidding-litter-and-colostrum a dam left with no live kid, at her kidding or when her
 last kid dies, gets one udder check a day for 14 days (`DRY_OFF_UDDER_CHECK_DAYS` in
 `backend/app/services/kidding.py`), from the day after her recovery starts: warmth,
-hardness or swelling of either half, or clots, are told to the vet that day. Her ration is
-unchanged: in RECOVERY she stays on LACTATING_60_40 until her move to RESTING.
+hardness or swelling of either half, or clots, are told to the vet that day. Her ration is unchanged: in RECOVERY she stays on LACTATING_60_40 until her move to RESTING.
+
+Since medicine-register a pregnant arrival's drench is cautioned on her row: albendazole for
+any female in quarantine (`ALBENDAZOLE_FEMALE`), and levamisole on any dose day from gestation
+day `NO_LEVAMISOLE_FROM_GESTATION_DAY` of an open pregnancy, an estimated service included, or
+in the pens of `NO_LEVAMISOLE_BUCKETS` (`LEVAMISOLE_LATE_PREGNANCY`): a course recorded once
+with 'Days given' is judged on its last dose day. The batch record leaves
+that drug out for her (her row then holds only by what she got), or records her on her own
+first. Levamisole and closantel doses are shown only on a weight from the dose day; a
+quarantined goat's weight from its purchase date counts.
 
 **Options.**
 
@@ -1304,10 +1371,9 @@ an open day-30 scan with male separation; day-30 scan + RBPT; late-pregnant 75:2
 day 120; post-partum RBPT before release; dry-off udder check. Sources: ICAR-CIRG Tips
 <https://www.cirg.res.in/assets/downloads/training/Tips%20for%20goat%20farming.pdf>.
 Building clusters: quarantine-v2, pregnancy-et-planner, ration-steps-and-et-gates,
-herd-round-deferrals-and-spacing, kidding-litter-and-colostrum, medicine-register; the
-daily udder checks for 14 days of a dam left with no live kid built by
-kidding-litter-and-colostrum.
-Confidence: medium. Full record: [Clinical decisions,
+herd-round-deferrals-and-spacing, kidding-litter-and-colostrum, medicine-register; the daily udder checks for 14 days of a dam left with no live kid built by
+kidding-litter-and-colostrum; the cautions against albendazole for females and levamisole
+from day 100 built by medicine-register. Confidence: medium. Full record: [Clinical decisions,
 Q14](clinical-decisions-2026-12.md#q14).
 
 ### Q15. Pregnancy recheck after a scan that could not tell
@@ -1503,6 +1569,17 @@ the vet's word:
   course, and the day-30 duty, which would have given it 25 days after that dose, leaves it
   out.
 
+Since medicine-register a salicylanilide (`SALICYLANILIDES`) less than
+`SALICYLANILIDE_REPEAT_MIN_DAYS` from another on the same goat, a seller's dose included,
+is cautioned on her row of the day-4 batch record (`SALICYLANILIDE_REPEAT`), and so is one
+given on more than one day of a course recorded once with 'Days given': the record
+leaves closantel out for her (`omitted_products`: her row links it with given false and
+holds only by what she got), or she is recorded on her own first, or the caution is
+answered 'Given anyway'. A goat left out of one medicine keeps the record's dewormer (on the
+anti-coccidial drench, its coccidiosis medicine), and a vaccination never leaves a vaccine
+out for one goat. The v1 day-4 duty's text names albendazole or closantel as
+alternatives, so a record typed from it is saved only once it says which was given.
+
 **Options.**
 
 For (1), one of:
@@ -1531,8 +1608,9 @@ decides.
 drenches marked, closantel left out after any salicylanilide within 21 days, levamisole
 out from day 100); purchase-day doses never exempt; seller doses entered as before
 purchase; day-40 FMD kept after a herd-round dose 21+ days earlier. Sources: Hennessy 1993
-<https://pubmed.ncbi.nlm.nih.gov/8230396/>. Building clusters: quarantine-v2,
-medicine-register. Confidence: medium. Full record: [Clinical decisions,
+<https://pubmed.ncbi.nlm.nih.gov/8230396/>. Building clusters: quarantine-v2, medicine-register; the salicylanilide spacing
+caution and leaving one drug out for one goat built by medicine-register. Confidence:
+medium. Full record: [Clinical decisions,
 Q18](clinical-decisions-2026-12.md#q18).
 
 ### Known gap. A vet-set next-due date on an already primed animal
@@ -1624,8 +1702,17 @@ weight limit) keeps the sample rule. The confirmed litter's own check keeps the 
 too, unless its kids were under 3 weeks old on the date of the finding
 (`KID_SCOURS_COCCIDIOSTAT_MIN_AGE_DAYS`, the pen treatment's floor): then it gives the
 toltrazuril as well (`in_coccidiosis_problem_window`, `refresh_coccidiosis_problem_window`).
-Nothing yet sets a coccidiostat's withdrawal or keeps
-its manure apart (medicine-register). Since health-08-worm-checks the kid
+Since medicine-register a coccidiosis treatment holds the kids by the checked medicines
+table (toltrazuril 116 days, amprolium 28 after its 5-day course, recorded once on its
+first day), and a record giving toltrazuril, or a coccidiosis treatment naming no
+coccidiosis medicine (held `ANTI_COCCIDIAL_UNKNOWN_HOLD_DAYS`, as it may have been
+toltrazuril), keeps the kids' dung on a marked heap until `TOLTRAZURIL_MANURE_SEPARATE_DAYS`
+after the last dose (`manure_heap_until`). A coccidiosis treatment (any spelling holding
+coccid, Eimeria or the Telugu word, in the target or the schedule name), or one filed under
+any treatment programme, is never saved as 'No medicine was given'. On the anti-coccidial
+drench every kid keeps a coccidiosis medicine: a pen record of toltrazuril and amprolium
+leaves each kid out of the one she did not get. Both litter checks carry a 'Record a
+treatment' link to the health record. Since health-08-worm-checks the kid
 pens get a kid-pen count (`kid_pen_worm_count`): from the 15th (`KID_PEN_COUNT_DAY` in
 `backend/app/services/cadence.py`) of a month whose next month's kids' round gives a goat
 in a kid pen its 4-month vaccines, when the kid pens were last counted more than 75 days
@@ -1643,9 +1730,8 @@ Building clusters: kidding-litter-and-colostrum, medicine-register, health-08-wo
 the counts of the kid pens built by health-08-worm-checks; the rules of the checks at 4
 weeks and at weaning and the problem window's toltrazuril at 4 weeks for each kid of the
 window's other litters (the case litter's own check only when its kids were under 3 weeks
-old on the finding; none past 6 weeks old) built by kidding-litter-and-colostrum (the
-withdrawals and the manure note come with medicine-register). Confidence: medium (low
-for the 42-day manure horizon). Full record: [Clinical decisions,
+old on the finding; none past 6 weeks old) built by kidding-litter-and-colostrum ; the toltrazuril and amprolium withdrawals and the manure note built by
+medicine-register. Confidence: medium (low for the 42-day manure horizon). Full record: [Clinical decisions,
 LITTER-CHECKS](clinical-decisions-2026-12.md#litter-checks).
 
 ### H06-PARTIAL. One vaccine of a combined ET and TT dose
@@ -1728,7 +1814,10 @@ the Anti-coccidial drench is a TREATMENT for 1 to 6 months (`max_age_months` 6);
 no-albendazole mark (`NO_ALBENDAZOLE_BEFORE_GESTATION_DAY` in
 `backend/app/services/health_rounds.py`, 45) goes on a doe below that gestation day and
 on every female of 6 months or older in BREEDING, naming fenbendazole with the farm's
-second dewormer in its place.
+second dewormer in its place. Since medicine-register the farm rule itself is enforced: an
+albendazole dose for a female of `NO_ALBENDAZOLE_FEMALES_FROM_MONTHS` or older, of unknown
+age, pregnant or in quarantine is cautioned (`ALBENDAZOLE_FEMALE`) until it is left out for
+her or answered 'Given anyway'; the mark stays as its backstop.
 
 **Answer.** Decided 2026-12-18: Shared counting helper: tolerance 14 (inactivated) / 7
 (live); doses under 14 days apart merge; a second dose 14+ days later completes the
@@ -1739,8 +1828,8 @@ BREEDING females. Sources: IVRI 2025
 <https://ivri.nic.in/Extension/Download/Literature_2025_10.pdf>. Building clusters:
 health-07, hfu-08, medicine-register; the shared counting rule on the schedule page, the
 live tolerance in the kids' course, the template values and the mark against albendazole
-on BREEDING females built by health-07; the same rule in the kids' and booster rounds and
-the herd rounds' credit built by hfu-08. Confidence: medium. Full record: [Clinical decisions,
+on BREEDING females built by health-07; the same rule in the kids' and booster rounds and the herd rounds' credit built by hfu-08;
+the farm rule of no albendazole for females built by medicine-register. Confidence: medium. Full record: [Clinical decisions,
 H07-VALUES](clinical-decisions-2026-12.md#h07-values).
 
 ### H08-QUARANTINE. The quarantine protocol
@@ -1800,7 +1889,12 @@ warning in either order and the worm checks' drench-by days built by health-08-w
 `backend/app/services/cadence.py`) for animals from 4 months, and the FMD template is 4 /
 4 / 6 since health-07 (the checked tables). No animal is left out for early pregnancy, the days around
 kidding, a recent ET dose, illness or an expected sale; a round leaves one out only when
-someone excludes it with a reason.
+someone excludes it with a reason. Since medicine-register a meat sale or cull within
+`FMD_BLEMISH_SALE_CAUTION_DAYS` of a live FMD dose (a seller's dose and a registered FMD
+vaccine included) shows a carcass-blemish caution in the status dialog and starts the
+sale's notes with it; the sale goes ahead. On a vaccination the dose day moves only the sale
+hold, the Bakrid caution and the carcass-blemish caution: its dose counts, its round credit
+and its next due date read the record's date.
 
 **Answer.** Decided 2026-12-18: FMD every 6 months on 1 Mar and 1 Sep, 1 ml deep IM,
 goat-labelled oil vaccine, template 4/4/6; left out with owed doses: early pregnancy,
@@ -1809,7 +1903,8 @@ days; 60-day blemish caution at sale. Sources: NADCP guidelines
 <https://www.dairyknowledge.in/sites/default/files/pdfs/Operational_Guidelines_NADCP.pdf>.
 Building clusters: health-07, hfu-08, herd-round-deferrals-and-spacing,
 herd-vaccines-01-cadence, medicine-register; the 4 / 4 / 6 template and the round gate at
-4 months built by health-07. Confidence: medium. Full record: [Clinical decisions,
+4 months built by health-07; the blemish caution at sale built by medicine-register.
+Confidence: medium. Full record: [Clinical decisions,
 CAL-FMD](clinical-decisions-2026-12.md#cal-fmd).
 
 ### CAL-ET-HS. The May ET round, and HS
@@ -1892,7 +1987,43 @@ list, the quarantine pen last, after all the other pens, with that pen's own boo
 (the batch's arrival duty: quarantine animals are handled last), and never to drench a batch
 goat from the round; the app does not yet store the counts or decide the pen (tst-scores),
 and no DrenchCheck or drench-test duty is issued yet (tst-scores). There is no January
-round: cadence-jan27 removed it.
+round: cadence-jan27 removed it. Since medicine-register a drench record holds the goats by
+the checked medicines table, and the record form's medicine check shows each goat's dose
+before anyone doses (`GOAT_DRENCH_DOSE_MG_PER_KG`): fenbendazole and ivermectin by the
+`DRENCH_WEIGHT_BAND_KG` band at its top weight, levamisole and closantel by the goat's own
+weight from the dose day (a goat in quarantine: its weighed arrival weight), never above,
+and the one exception to the band rule, a kid under `YOUNG_KID_OWN_WEIGHT_MAX_AGE_MONTHS`
+months gets every drug by its own weight; levamisole is diluted for a kid. Each dose in ml
+is worked out from the product's strength in mg per ml (`strength_contradiction` in
+`backend/app/models/medicine_reference.py`): the farm's list refuses a strength that matches
+none of the figures the product's composition states for that drug, or its name when the
+composition states none (a label's % w/v times `PERCENT_W_V_MG_PER_ML`, never the percentage
+itself, or written as a word; salt and base figures both, but for levamisole and the
+closantel-type drugs only the higher, so the ml shown is never above either reading; an
+excipient's or an unknown co-ingredient's figure never), a dose line never uses a
+strength they contradict, and the record form names the strength each ml comes from, for the
+crew to check against the bottle. It names each
+goat's routine pair: fenbendazole then levamisole for a kid under 2 months, a kid whose
+weaning check is pending, a goat in MALE_KIDS, a male in RECOVERY or a male of the Bakrid
+lot within `ROUTINE_PAIR_SALE_WITHIN_DAYS` of Bakrid; fenbendazole then closantel for every
+other goat, none for a goat in quarantine. Closantel within `SALICYLANILIDE_REPEAT_MIN_DAYS`
+of another salicylanilide, a fourth closantel in `CLOSANTEL_DOSE_WINDOW_DAYS`, albendazole
+for a female and levamisole late in pregnancy are cautioned on each goat's row, answered by
+leaving that drug out for her, leaving her out of the record, or 'Given anyway'. A course
+recorded once with 'Days given' is a dose of each of its medicines on each of its days, and
+each day is judged: a closantel-type drug given on more than one day is itself a repeat, each
+day of a closantel course counts toward the limit, and albendazole's age and levamisole's
+gestation are read on the course's last dose day. A goat's doses are counted per source: two
+of a record's medicines, or two parts of its typed text, that give one drug are that drug
+twice, never one dose (`doubled_drugs`). The record form doses it once and marks the other
+medicine 'no dose'; the same closantel-type drug from two medicines is cautioned as a repeat;
+any other drug given twice (levamisole with tetramisole is levamisole twice,
+`SAME_DRUG_GROUPS`) is cautioned as a double dose (`DOUBLE_DOSE`), and so is levamisole on a
+day the goat already had it on another record. A bolus, tablet, capsule, powder, granules or
+paste takes no strength in mg per ml (`solid_dose_form`): the farm's list refuses one, and its
+doses show in mg. Doses are shown only for a record given by mouth. A typed
+product naming alternatives ('albendazole or closantel') is saved only once the record says
+which was given.
 
 **Answer.** Decided 2026-12-18: Worm checks 1 Feb (five pens), 1 Jun, 1 Aug, 1 Oct; pen
 limits 200/400/500 epg with refugia adults spared; DrenchCheck 14 days after a pen drench;
@@ -1902,9 +2033,10 @@ medicine table; dung composted or stored 3 months; Napier cut at 10 cm+. Sources
 goat decision guide
 <https://tools.wormboss.com.au/sheep-goats/tests-tools/drench-decision-guide/goats/qldcs-nswnw.php>.
 Building clusters: cadence-jan27, health-08-worm-checks, tst-scores, medicine-register;
-the January round's removal built by cadence-jan27; the calendar of worm checks, the pen
-filters and the limits in the titles and the round's guide built by health-08-worm-checks.
-Confidence: medium. Full record:
+the January round's removal built by cadence-jan27; the calendar of worm checks, the pen filters and the limits in the titles and the round's
+guide built by health-08-worm-checks; the withdrawals from the medicine table, the goat
+doses by weight and the drench pairs by goat built by medicine-register. Confidence:
+medium. Full record:
 [Clinical decisions, CAL-DEWORMING](clinical-decisions-2026-12.md#cal-deworming).
 
 ### CAL-FAMACHA. FAMACHA scoring
@@ -1940,31 +2072,61 @@ CAL-FAMACHA](clinical-decisions-2026-12.md#cal-famacha).
 own month only, in place of the 182-day spray round of the whole herd: look every goat over
 for ticks, lice and mange, and treat only the infested goats and their pen-mates with a
 pyrethroid on a dry, mild morning between 9 and 11, never on a sick or thirsty goat; a
-late-pregnant doe is spot-treated only. The acaricide's class and withdrawal come with the
-medicine register.
+late-pregnant doe is spot-treated only. Since medicine-register a treatment naming or
+picking an acaricide shows the acaricide steps (a pen's record also the test dip of 5 to 10
+goats the day before), an organophosphate or amitraz is cautioned (`ORGANOPHOSPHATE`,
+`NON_PYRETHROID_ACARICIDE`), and its withdrawal comes from the medicine register
+(cypermethrin on the skin from the checked medicines table, the others by their label). The
+check's duty carries a 'Record a treatment' link to the health record.
 
 **Answer.** Decided 2026-12-18: External-parasite checks on 1 Feb and 1 Oct replace the
 182-day spray: treat only infested goats and pen-mates with a pyrethroid in mild weather;
 spot-treat late-pregnant does; no organophosphates. Sources: ICAR-CIRG calendar
 <https://www.cirg.res.in/assets/downloads/hcalender.pdf>. Building clusters:
 health-08-worm-checks, medicine-register; the February and October checks built by
-health-08-worm-checks. Confidence: low. Full record: [Clinical
+health-08-worm-checks; the acaricide's class, caution and withdrawal built by
+medicine-register. Confidence: low. Full record: [Clinical
 decisions, CAL-ECTOPARASITE](clinical-decisions-2026-12.md#cal-ectoparasite).
 
 ### CAL-BAKRID. The Bakrid guard and meat withdrawals
 
-**Current behaviour.** Nothing guards the Bakrid lot yet: no round, duty or record keeps a
-vaccine, an FMD dose or a long-withdrawal medicine away from the males to be sold for
-Bakrid, although the dashboard's Bakrid advice counts them. The guard's rules are written
-in one module that nothing reads yet, `backend/app/services/bakrid_guard.py`: its four
-constants (in the checked constants table above); its lot, `qurbani_cohort`, the males the
-advice counts as of Qurbani age, built from the advice's own clauses in
-`backend/app/services/dashboard.py`; and the day each hold opens, a product's withdrawal
-cut-off and the catch-up day, all counted from `next_bakrid_date` in the same file. A hold,
-once open, lasts through Bakrid day and the six days after it, to the catch-up day: the
-register gives the catch-up but not the end of the hold, and the guard takes the cautious
-reading. A meat withdrawal holds a sale only when someone types its date on the health
-record, and no medicine is refused.
+**Current behaviour.** The guard's rules are one module,
+`backend/app/services/bakrid_guard.py`: its four constants (in the checked constants table
+above); its lot, `qurbani_cohort`, the males the advice counts as of Qurbani age, built from
+the advice's own clauses in `backend/app/services/dashboard.py`; and the day each hold
+opens, a product's withdrawal cut-off and the catch-up day, all counted from
+`next_bakrid_date` in the same file. A hold, once open, lasts through Bakrid day and the six
+days after it, to the catch-up day: the register gives the catch-up but not the end of the
+hold, and the guard takes the cautious reading. Since medicine-register the medicine
+register reads it (`backend/app/services/medicines.py`): a record whose withdrawal still
+runs on Bakrid day is cautioned for a male of the lot (`BAKRID_WITHDRAWAL`), and once he is
+dosed he leaves the lot: the lot and the dashboard's Qurbani count share one clause,
+`withdrawal_clear_on`. The caution judges every record that gives something, whatever names
+its hold, from the first dose day against each Bakrid the hold reaches; a seller's dose, a
+banned drug already given and an exam are not cautioned. Treatment is never
+withheld. Every treatment, deworming or vitamin record, and a footbath naming a recognised
+drug, gets a server-filled `withdrawal_until`: the last dose day (the record's dose day, or
+the later day the doses were given, plus a course's days) plus the longest of the label's
+goat value and the goat table (the checked medicines table above); only when the label
+gives no goat value and an ingredient has no value for the route, the off-label term
+(`OFF_LABEL_WITHDRAWAL_FACTOR` times the label's longest value for any species, rounded up,
+at least `DEFAULT_MEAT_WITHDRAWAL_DAYS`); closantel is never multiplied. A medicine recorded
+as given by another route than the one it is registered with holds for the longer of its own
+hold and that route's: the goat table's value for the route given, or the off-label term where
+the table has none (its label's goat value is the registered route's). A typed name not on
+the farm's list holds at least `UNREGISTERED_MIN_WITHDRAWAL_DAYS`, and a dosing record
+naming no medicine holds `DEFAULT_MEAT_WITHDRAWAL_DAYS` unless a treatment says no medicine
+was given. A typed date may raise the hold; an earlier one needs the vet's authority
+(`withdrawal_authority`), and a database check refuses a shorter hold without it on every
+write. A drug banned for food animals (`PROHIBITED_FOOD_ANIMAL_SUBSTANCES`) is refused on
+every record but an exam; one already given is saved only with a
+`PROHIBITED_GIVEN_HOLD_DAYS` hold. Each banned class is refused whole: a nitrofuran,
+nitroimidazole or glycopeptide the reference does not list by name is read by its class's
+name stem (nidazol, nifur or nitrofur anywhere in a written word, or a word ending vancin or
+planin). A vaccine holds only by a registered vaccine's label, or
+an archived one's when its exact name is typed. For
+`FMD_BLEMISH_SALE_CAUTION_DAYS` after a live FMD dose a meat sale shows a carcass-blemish
+caution, written first in the sale's notes; it never blocks the sale.
 
 **Answer.** Decided 2026-12-18: One guard module: no vaccine 28 days and no FMD 60 days
 before Bakrid, no product whose withdrawal ends after it (closantel 56: none from 22 Mar
@@ -1976,7 +2138,8 @@ blemish caution. Sources: Regulation (EU) 2019/6 Art. 115
 (Down To Earth)
 <https://www.downtoearth.org.in/food/fssai-bans-use-of-antibiotics-in-production-of-food-animals-heres-what-it-means>.
 Building clusters: bakrid-guard-core, medicine-register, herd-round-deferrals-and-spacing,
-dated-repeats-and-young-stock-guards, herd-vaccines-01-cadence; the guard module and its
+dated-repeats-and-young-stock-guards, herd-vaccines-01-cadence; the withdrawal the server fills, the refused drugs, the vaccine labels, the FMD
+blemish caution and the Bakrid lot's withdrawal caution built by medicine-register; the guard module and its
 constants built by bakrid-guard-core. Confidence: medium (high for the 28-day default and
 prohibited list). Full record: [Clinical decisions,
 CAL-BAKRID](clinical-decisions-2026-12.md#cal-bakrid).

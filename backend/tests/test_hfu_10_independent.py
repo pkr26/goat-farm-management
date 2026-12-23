@@ -214,16 +214,19 @@ async def test_the_left_out_count_reads_only_active_animals_still_in_this_pen(
     bred = await _seed(farm_id, 1, prefix="BR", bucket="BREEDING", sex="F")
     product = "Meloxicam"
 
-    # Treated today (no withdrawal, so a cull stays possible): six of the
-    # Foundation does and the Breeding doe; does[6] is not treated.
+    # Treated today (no typed withdrawal): six of the Foundation does and the
+    # Breeding doe; does[6] is not treated.
     for bucket, ids in (("FOUNDATION", does[:6]), ("BREEDING", bred)):
         listed = await _preview(client, owner, _review(bucket, product=product))
         assert set(ids) <= set(listed["target_animal_ids"])
         written = await _post(client, owner, _write(ids, bucket, product=product, withdrawal=False))
         assert written.status_code == 201, written.text
 
+    # medicine-register (CAL-BAKRID): meloxicam now holds 28 days (the goat
+    # table), so no treated doe can be culled today; does[0] leaves the herd by
+    # dying instead (a death is never held), still an animal no longer active.
     culled = await client.post(
-        f"/api/animals/{does[0]}/status", headers=owner, json={"new_status": "CULLED"}
+        f"/api/animals/{does[0]}/status", headers=owner, json={"new_status": "DEAD"}
     )
     assert culled.status_code == 200, culled.text
     # The pens swap one doe each (only current_bucket matters to a review).
@@ -235,7 +238,7 @@ async def test_the_left_out_count_reads_only_active_animals_still_in_this_pen(
         await db.commit()
 
     # Foundation now: does[2..5] and the moved-in Breeding doe have it
-    # recorded; the culled doe and the one moved out are not counted.
+    # recorded; the dead doe and the one moved out are not counted.
     foundation = await _preview(client, owner, _review("FOUNDATION", product=product))
     assert foundation["target_animal_ids"] == [does[6]]
     assert foundation["already_recorded_count"] == 5

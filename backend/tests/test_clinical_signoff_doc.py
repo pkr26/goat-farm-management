@@ -261,6 +261,33 @@ REQUIRED_CONSTANTS = frozenset(
         "PRE_KIDDING_WINDOW_START_LEAD_DAYS",
         "PRE_KIDDING_WINDOW_END_LEAD_DAYS",
         "PRIMED_LAST_DOSE_MAX_AGE_DAYS",
+        # medicine-register: the medicine reference's rules (CAL-BAKRID B-D,
+        # CAL-DEWORMING, LITTER-CHECKS, Q14, Q18, CAL-ECTOPARASITE, CAL-FMD).
+        "DEFAULT_MEAT_WITHDRAWAL_DAYS",
+        "OFF_LABEL_WITHDRAWAL_FACTOR",
+        "UNREGISTERED_MIN_WITHDRAWAL_DAYS",
+        "ANTI_COCCIDIAL_UNKNOWN_HOLD_DAYS",
+        "PROHIBITED_GIVEN_HOLD_DAYS",
+        "PROHIBITED_FOOD_ANIMAL_SUBSTANCES",
+        "FMD_BLEMISH_SALE_CAUTION_DAYS",
+        "SALICYLANILIDES",
+        "SALICYLANILIDE_REPEAT_MIN_DAYS",
+        "CLOSANTEL_MAX_DOSES_PER_GOAT_PER_YEAR",
+        "CLOSANTEL_DOSE_WINDOW_DAYS",
+        "NO_ALBENDAZOLE_FEMALES_FROM_MONTHS",
+        "NO_LEVAMISOLE_FROM_GESTATION_DAY",
+        "NO_LEVAMISOLE_BUCKETS",
+        "TOLTRAZURIL_MANURE_SEPARATE_DAYS",
+        "TOLTRAZURIL_MANURE_SAME_PLOT_YEARS",
+        "DRENCH_WEIGHT_BAND_KG",
+        "YOUNG_KID_OWN_WEIGHT_MAX_AGE_MONTHS",
+        "KID_MAX_AGE_MONTHS",
+        "ROUTINE_PAIR_SALE_WITHIN_DAYS",
+        "TEST_DIP_MIN_GOATS",
+        "TEST_DIP_MAX_GOATS",
+        "MAX_COURSE_DAYS",
+        "DOSED_ON_MAX_LAG_DAYS",
+        "MAX_PRODUCTS_PER_RECORD",
     }
 )
 # The half-interval credit Q17's options weighed (PRECREDIT_REPEAT_FRACTION
@@ -339,6 +366,42 @@ def module_for(path: str) -> str:
     """``backend/app/services/x.py`` -> ``app.services.x``."""
     assert path.startswith("backend/app/") and path.endswith(".py"), path
     return path.removeprefix("backend/").removesuffix(".py").replace("/", ".")
+
+
+def test_stated_medicine_values_equal_the_reference() -> None:
+    """medicine-register: the checked medicines table is the goat table
+    (MEDICINE_MEAT_WITHDRAWAL_DAYS, by route class), each substance's classes,
+    its goat dose by mouth and how a goat is weighed for it, row for row."""
+    from app.models import medicine_reference as ref
+
+    weighed = {
+        "BAND": "5-kg band, top weight",
+        "NEVER_ABOVE": "own weight, never above",
+        "OWN": "own weight",
+    }
+
+    def weighing(code: str) -> str:
+        if code in ref.DRENCH_BAND_SUBSTANCES:
+            return weighed["BAND"]
+        if code in ref.NEVER_ABOVE_SUBSTANCES:
+            return weighed["NEVER_ABOVE"]
+        return weighed["OWN"]
+
+    expected: list[list[str]] = []
+    for (code, route), days in ref.MEDICINE_MEAT_WITHDRAWAL_DAYS.items():
+        rate = ref.dose_rate(code)
+        by_mouth = route in (None, "ORAL") and rate is not None
+        expected.append(
+            [
+                code,
+                ", ".join(ref.SUBSTANCE_BY_CODE[code].classes),
+                route or "any",
+                str(days),
+                f"{rate.normalize():f}" if by_mouth and rate is not None else "none",
+                weighing(code) if by_mouth else "none",
+            ]
+        )
+    assert checked_rows("medicines") == expected
 
 
 def test_signoff_is_linked_from_the_docs_index_and_the_domain_model() -> None:
@@ -536,7 +599,16 @@ def test_stated_worm_check_limits_equal_the_code() -> None:
         assert f"{limit} " in guide.group(1), limit
 
 
-COUNT_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7}
+COUNT_WORDS = {
+    "one": 1,
+    "two": 2,
+    "three": 3,
+    "four": 4,
+    "five": 5,
+    "six": 6,
+    "seven": 7,
+    "eight": 8,
+}
 
 
 def decision_section(text: str, decision: str) -> str:
@@ -2177,7 +2249,10 @@ async def test_q18_any_drench_from_the_purchase_day_leaves_an_animal_out_of_the_
                 "scope": "animal",
                 "animal_id": animal_id,
                 "type": "DEWORMING",
-                "product_name": "Albendazole",
+                # medicine-register (H07-VALUES, Q14): albendazole for a
+                # female in quarantine is cautioned; the farm's white drench
+                # is fenbendazole. The subject here is the purchase-day rule.
+                "product_name": "Fenbendazole",
                 "date": on.isoformat(),
                 **extra,
             },

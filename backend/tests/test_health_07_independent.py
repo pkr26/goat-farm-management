@@ -598,7 +598,9 @@ async def test_voiding_the_drench_treatment_returns_the_row_to_not_needed(
     assert (await _rows(client, headers, goat))[DRENCH]["status"] == "DONE"
     voided = await client.post(
         f"/api/health/events/{event['id']}/void",
-        json={"reason": "Recorded on the wrong kid"},
+        # Amprolium holds 28 days (CAL-BAKRID goat table, medicine-register):
+        # the void confirms lifting the hold.
+        json={"reason": "Recorded on the wrong kid", "lift_withdrawal_acknowledged": True},
         headers=headers,
     )
     assert voided.status_code == 200, voided.text
@@ -1146,10 +1148,14 @@ async def _adult(client: httpx.AsyncClient, headers: Headers, tag: str) -> int:
     return json_int(animal["id"])
 
 
-async def _void(client: httpx.AsyncClient, headers: Headers, event_id: int) -> JsonObject:
+async def _void(
+    client: httpx.AsyncClient, headers: Headers, event_id: int, *, lift: bool = False
+) -> JsonObject:
+    # lift: the record holds a current meat withdrawal (medicine-register fills
+    # one for every medicine), so the void confirms lifting it.
     response = await client.post(
         f"/api/health/events/{event_id}/void",
-        json={"reason": "Entered on the wrong goat"},
+        json={"reason": "Entered on the wrong goat", "lift_withdrawal_acknowledged": lift},
         headers=headers,
     )
     assert response.status_code == 200, response.text
@@ -1202,7 +1208,9 @@ async def test_voiding_a_deworming_dose_never_asks_for_another_drench(
         schedule_template_name="Deworming",
         date=(today() - timedelta(days=5)).isoformat(),
     )
-    body = await _void(client, headers, json_int(drench["id"]))
+    # Fenbendazole by mouth holds 16 days (CAL-BAKRID goat table): the void
+    # confirms lifting the hold.
+    body = await _void(client, headers, json_int(drench["id"]), lift=True)
     assert body["catch_ups"] == []
     assert body["catch_up_task_id"] is None
     assert [

@@ -3036,6 +3036,9 @@ async def test_dashboard_task_rows_require_tasks_view_and_skip_task_scope(
         "action_url",
         # duties-05: whether the duty closes only through its record form.
         "requires_form",
+        # medicine-register: the 'Record a treatment' link of a duty that
+        # treats without a record form (additive, None for this duty).
+        "treatment_record_url",
     }
     assert row["title"] == "Private assigned duty"
     assert row["assigned_role_id"] == task_reader_id

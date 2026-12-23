@@ -249,6 +249,37 @@ protection from its dam's doses as before. Rolling back drops the columns and co
 (the counts of stored statuses, flags and confirmations are logged); the duties they put on
 the board stay as they are.
 
+## The medicine register (`d2f4a6c8e0b3`)
+
+medicine-register. Three new tables: `medicine_products` (a farm's registered medicines and
+vaccines, from their labels: route, composition, the label's goat and longest meat withdrawals,
+a vaccine's programmes; one active product per name per farm, archived and never edited),
+`medicine_product_substances` (each product's ticked active ingredients and their strength;
+a refused drug cannot be stored) and `health_event_products` (the 1-4 products of one
+handling linked to each goat's record, with `given` false for a goat left out of one).
+`health_events` gains `substances`, `withdrawal_rule_until`, `withdrawal_rule`,
+`withdrawal_authority`, `course_days`, `manure_heap_until`, `medicine_cautions`, `dosed_on` and
+`no_medicine_given`, with checks: substances are the reference's codes; a refused substance is
+stored only with the 730-day hold; a hold shorter than the rule's needs a vet's authority; a
+dose day falls after the record's date and within 30 days of it; a no-medicine treatment stores
+no rule and no substances. No backfill: the farm holds no records from before this release,
+and an older row keeps `'[]'`, NULL and false. The runtime grants of the new tables come from
+`app.db_privileges` in the same transaction. Rolling back logs the counts it loses (products,
+links, rule dates, acknowledged cautions, dose days, banned drugs recorded as given) and drops
+the tables and columns; `withdrawal_until` stays, so every hold the release set still blocks a
+sale or cull.
+
+## The double-dose medicine caution (`c7e9a1b3d5f0`)
+
+medicine-register, round-5 repair. A goat's doses are counted per source: two of a record's
+products, or two parts of its typed text, that give one drug are that drug twice, and
+levamisole on a day the goat already had it is a second dose that day. Such a record raises
+the DOUBLE_DOSE caution, and one saved with 'Given anyway' stores it in `medicine_cautions`,
+so `ck_health_events_medicine_cautions` widens to it. The swap runs inside the release's
+transaction (NOT VALID, then validated; it cannot fail, since the narrower constraint held
+every row). Rolling back logs how many records carry the mark, removes it from them (each
+record keeps its hold and its other marks) and restores the narrower list.
+
 ## Historical finance preflight
 
 The first shipped form of revision `c8f1d3a5e709` (same id, since corrected in-repo)

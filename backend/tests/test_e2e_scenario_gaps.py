@@ -503,13 +503,15 @@ async def test_next_due_date_marks_schedule_upcoming_then_overdue(
 ) -> None:
     headers = await owner_with_farm(client)
     doe = await make_animal(client, headers, "ND2-F-1")
+    # medicine-register (CAL-DEWORMING): albendazole is cautioned for a doe
+    # from 6 months (or of unknown age), so these drenches are fenbendazole.
     recorded = await health_event(
         client,
         headers,
         scope="animal",
         animal_id=doe["id"],
         type="DEWORMING",
-        product_name="Albendazole",
+        product_name="Fenbendazole",
         date=(today() - timedelta(days=40)).isoformat(),
         next_due_date=(today() + timedelta(days=5)).isoformat(),
         schedule_template_name="Deworming",
@@ -527,7 +529,7 @@ async def test_next_due_date_marks_schedule_upcoming_then_overdue(
         scope="animal",
         animal_id=overdue_doe["id"],
         type="DEWORMING",
-        product_name="Albendazole",
+        product_name="Fenbendazole",
         date=(today() - timedelta(days=100)).isoformat(),
         next_due_date=(today() - timedelta(days=5)).isoformat(),
         schedule_template_name="Deworming",

@@ -525,11 +525,21 @@ def task_role_codes(category: str) -> tuple[str, ...]:
 # husbandry-standards category grows its action permission when the domain
 # form that records it lands (the invariant tests then hold the map and the
 # form in lockstep).
+#
+# medicine-register: the duties whose work may treat a goat link the health
+# record form ("Record a treatment", TaskOut.treatment_record_url), so the
+# treatment is recorded with its product and the server fills the goat's
+# do-not-sell date:
+#
+#   FAMACHA      -> POST /api/health/events (a drench)  (health.manage)
+#   SPRAYING     -> POST /api/health/events (a treatment) (health.manage)
+#   HEALTH_CHECK -> POST /api/health/events (the litter checks) (health.manage)
+#   QUARANTINE   -> POST /api/health/events (the liver tonic and AD3E) (health.manage)
 TASK_CATEGORY_ACTION_PERMISSIONS: dict[str, frozenset[str]] = {
     "ULTRASOUND": frozenset({"breeding.manage"}),
     "VACCINE": frozenset({"health.manage"}),
     "DEWORMING": frozenset({"health.manage"}),
-    "QUARANTINE": frozenset(),
+    "QUARANTINE": frozenset({"health.manage"}),
     "KIDDING_DUE": frozenset({"kidding.manage"}),
     "BUCKET_MOVE": frozenset(),
     "WEANING": frozenset(),
@@ -538,17 +548,17 @@ TASK_CATEGORY_ACTION_PERMISSIONS: dict[str, frozenset[str]] = {
     "OTHER": frozenset(),
     "KIDDING_WATCH": frozenset(),
     "BIRTHING_KIT": frozenset(),
-    "HEALTH_CHECK": frozenset(),
+    "HEALTH_CHECK": frozenset({"health.manage"}),
     "HEAT_WATCH": frozenset(),
     "HOOF_TRIMMING": frozenset(),
-    "SPRAYING": frozenset(),
+    "SPRAYING": frozenset({"health.manage"}),
     "DISINFECTION": frozenset(),
     "WEIGHING": frozenset({"animals.weight"}),
     "REBREED": frozenset(),
     "BUCK_ROTATION": frozenset(),
     "INSURANCE": frozenset(),
     "WATER": frozenset(),
-    "FAMACHA": frozenset(),
+    "FAMACHA": frozenset({"health.manage"}),
     # Closing the reminder truthfully means receiving stock
     # (POST /api/feeding/inventory/{item_id}/add, feeding.manage).
     "FEED_REORDER": frozenset({"feeding.manage"}),

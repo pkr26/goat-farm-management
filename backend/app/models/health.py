@@ -16,6 +16,7 @@ from sqlalchemy import (
     Index,
     Integer,
     Numeric,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -27,6 +28,7 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from ..db import Base
 from ..utils import today, utcnow
+from .constants import MAX_WITHDRAWAL_DAYS
 from .enums import (
     SCHEDULE_EVENT_TYPES,
     AdministrationRoute,
@@ -35,9 +37,39 @@ from .enums import (
     ProgrammeTier,
     sql_in_values,
 )
+from .medicine_reference import (
+    ALL_SUBSTANCES,
+    DOSED_ON_MAX_LAG_DAYS,
+    DOSING_EVENT_TYPES,
+    MAX_COURSE_DAYS,
+    PROHIBITED_FOOD_ANIMAL_SUBSTANCES,
+    RECOGNISED_ONLY_EVENT_TYPES,
+    STORED_CAUTION_KINDS,
+    WITHDRAWAL_RULES,
+    json_array_literal,
+    recognized_substances,
+)
 
 if TYPE_CHECKING:
     from .animals import Animal
+
+
+def default_record_substances(context: Any) -> list[str]:
+    """``health_events.substances`` for a row written without them (an ORM
+    insert outside the record route, a test fixture): what its product text
+    names (and its disease target when it names no product) for the dosing
+    types, what a footbath's product text names, nothing for an exam or a
+    vaccine (medicine-register, register CAL-BAKRID B). The record route
+    always passes the substances it resolved."""
+    params = context.get_current_parameters() if context is not None else {}
+    event_type = params.get("type")
+    product = params.get("product_name")
+    if event_type in DOSING_EVENT_TYPES:
+        texts = [product] if (product or "").strip() else [params.get("disease_target")]
+        return list(recognized_substances(*texts))
+    if event_type in RECOGNISED_ONLY_EVENT_TYPES:
+        return list(recognized_substances(product))
+    return []
 
 
 class HealthEvent(Base):
@@ -165,6 +197,66 @@ class HealthEvent(Base):
             "entry_id IS NULL OR entry_id <= id",
             name="ck_health_events_entry_order",
         ),
+        # medicine-register (migration d2f4a6c8e0b3; register CAL-BAKRID B-D).
+        # The substances a row gave are the reference's codes.
+        CheckConstraint(
+            "jsonb_typeof(substances) = 'array' AND "
+            f"substances <@ '{json_array_literal(ALL_SUBSTANCES)}'::jsonb",
+            name="ck_health_events_substances",
+        ),
+        # A banned drug is stored only as already given, holding the goat
+        # from any sale or cull for the longest withdrawal the app stores.
+        CheckConstraint(
+            f"NOT (substances ?| ARRAY[{sql_in_values(PROHIBITED_FOOD_ANIMAL_SUBSTANCES)}]) "
+            f"OR withdrawal_until = date + {MAX_WITHDRAWAL_DAYS}",
+            name="ck_health_events_prohibited_hold",
+        ),
+        CheckConstraint(
+            f"withdrawal_rule IS NULL OR withdrawal_rule IN ({sql_in_values(WITHDRAWAL_RULES)})",
+            name="ck_health_events_withdrawal_rule",
+        ),
+        CheckConstraint(
+            "(withdrawal_rule IS NULL) = (withdrawal_rule_until IS NULL)",
+            name="ck_health_events_withdrawal_rule_pair",
+        ),
+        CheckConstraint(
+            "withdrawal_rule_until IS NULL OR (withdrawal_rule_until >= date AND "
+            f"withdrawal_rule_until <= date + {MAX_WITHDRAWAL_DAYS})",
+            name="ck_health_events_withdrawal_rule_until",
+        ),
+        CheckConstraint(
+            "withdrawal_authority IS NULL OR btrim(withdrawal_authority) <> ''",
+            name="ck_health_events_withdrawal_authority",
+        ),
+        # The register's hold may be raised freely; a shorter one needs a
+        # vet's authority, on every write path.
+        CheckConstraint(
+            "withdrawal_rule_until IS NULL OR (withdrawal_until IS NOT NULL AND "
+            "(withdrawal_until >= withdrawal_rule_until OR withdrawal_authority IS NOT NULL))",
+            name="ck_health_events_withdrawal_lowered",
+        ),
+        CheckConstraint(
+            f"course_days IS NULL OR course_days BETWEEN 2 AND {MAX_COURSE_DAYS}",
+            name="ck_health_events_course_days",
+        ),
+        CheckConstraint(
+            "manure_heap_until IS NULL OR manure_heap_until > date",
+            name="ck_health_events_manure_heap",
+        ),
+        CheckConstraint(
+            "jsonb_typeof(medicine_cautions) = 'array' AND "
+            f"medicine_cautions <@ '{json_array_literal(STORED_CAUTION_KINDS)}'::jsonb",
+            name="ck_health_events_medicine_cautions",
+        ),
+        CheckConstraint(
+            f"dosed_on IS NULL OR (dosed_on > date AND dosed_on <= date + {DOSED_ON_MAX_LAG_DAYS})",
+            name="ck_health_events_dosed_on",
+        ),
+        CheckConstraint(
+            "NOT no_medicine_given OR (type = 'TREATMENT' AND withdrawal_rule IS NULL "
+            "AND substances = '[]'::jsonb)",
+            name="ck_health_events_no_medicine_given",
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -224,6 +316,35 @@ class HealthEvent(Base):
     # The submission's expense is one ledger row (source_id = entry_id), so a
     # void can re-book exactly what the entry's live records still carry.
     entry_id: Mapped[int | None] = mapped_column(Integer)
+    # medicine-register. The substances the goat was given (the reference's
+    # codes, fixed at write time from the given registered products or the
+    # recognised product text): every class reader reads this column, never
+    # product_name. The hold the register's rule gave (withdrawal_rule_until,
+    # on withdrawal_rule's basis) and withdrawal_until, which may be later, or
+    # earlier only on withdrawal_authority (a vet's name and prescription).
+    substances: Mapped[list[str]] = mapped_column(
+        JSONB, default=default_record_substances, server_default=text("'[]'::jsonb")
+    )
+    withdrawal_rule_until: Mapped[dt.date | None] = mapped_column(Date)
+    withdrawal_rule: Mapped[str | None] = mapped_column(String(16))
+    withdrawal_authority: Mapped[str | None] = mapped_column(String(120))
+    # A course recorded once, on its first day (2-30 days; NULL is one day).
+    course_days: Mapped[int | None] = mapped_column(SmallInteger)
+    # Toltrazuril's marked heap: the treated kids' dung kept apart to this day.
+    manure_heap_until: Mapped[dt.date | None] = mapped_column(Date)
+    # The medicine cautions acknowledged for this goat ('Given anyway'), and
+    # PROHIBITED_GIVEN on a banned drug recorded as already given.
+    medicine_cautions: Mapped[list[str]] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb")
+    )
+    # The day the doses were given when later than the record's date (a pen
+    # set saved under an earlier treatment's date); every medicine fact counts
+    # from coalesce(dosed_on, date) + course_days - 1.
+    dosed_on: Mapped[dt.date | None] = mapped_column(Date)
+    # A treatment that gave no medicine (a wound cleaned): no hold.
+    no_medicine_given: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
 
     animal: Mapped[Animal | None] = relationship(foreign_keys=[animal_id])
 

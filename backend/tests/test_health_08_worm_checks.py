@@ -1296,7 +1296,9 @@ async def test_the_quarantine_day_10_ppr_review_marks_the_day_4_drench(
             "purchase_batch_id": batch_id,
             "expected_animal_ids": reviewed.json()["target_animal_ids"],
             "type": "DEWORMING",
-            "product_name": "Albendazole + Ivermectin",
+            # medicine-register (CAL-DEWORMING): albendazole is cautioned for
+            # these 10-month does, so the day-4 drench is fenbendazole.
+            "product_name": "Fenbendazole + Ivermectin",
             "task_id": deworm.id,
             "date": deworm.due_date.isoformat(),
         },
@@ -1314,7 +1316,7 @@ async def test_the_quarantine_day_10_ppr_review_marks_the_day_4_drench(
     gaps = gaps_of(body)
     assert set(gaps) == {json_int(animal_id) for animal_id in json_objects_or_ids(body)}
     assert set(gaps.values()) == {
-        (deworm.due_date.isoformat(), "DRENCH", "Albendazole + Ivermectin")
+        (deworm.due_date.isoformat(), "DRENCH", "Fenbendazole + Ivermectin")
     }
     assert (ppr.due_date - deworm.due_date).days == DEWORM_VACCINE_WARN_DAYS - 1
 

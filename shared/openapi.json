@@ -4497,6 +4497,196 @@
         }
       }
     },
+    "/api/animals/{animal_id}/sale-check": {
+      "get": {
+        "tags": [
+          "animals"
+        ],
+        "summary": "Sale Check",
+        "description": "medicine-register: the sale facts for a sale or cull on ``on`` (the\nfarm's today when omitted), for the Change status dialog. The medicine\nwithdrawal the fence refuses a sale through, and the latest live FMD\nvaccine dose in the 60 days before with the day its carcass-blemish\ncaution ends (a warning only). These are sale-decision facts, as the\nsale's own refusal states them: an animals.status holder reads them\nwithout health.view, and no health record is listed.",
+        "operationId": "sale_check_api_animals__animal_id__sale_check_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "animal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Animal Id"
+            }
+          },
+          {
+            "name": "on",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "On"
+            }
+          },
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnimalSaleCheckOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/animals/{animal_id}/status": {
       "post": {
         "tags": [
@@ -9586,6 +9776,23 @@
             }
           },
           {
+            "name": "product_ids",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[1-9][0-9]{0,9}(,[1-9][0-9]{0,9}){0,3}$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Product Ids"
+            }
+          },
+          {
             "name": "x-farm-id",
             "in": "header",
             "required": true,
@@ -9741,7 +9948,7 @@
           "health"
         ],
         "summary": "Et Repeat Check",
-        "description": "health-fu-03: before a one-animal vaccine record is saved (and before\nthe dose is given), the ET dose the record route would refuse it for.\n\nRead as the record route reads it: the record gives ET by its linked duty\n(``task_id``, that animal's own PENDING vaccine duty), its schedule\ntemplate, or with neither by its product or target text; the dose is any\nET-giving dose of the animal within ET_REPEAT_WINDOW_DAYS of ``on`` (the\nrecord's date; default the farm's today), with the pre-kidding booster\nduty's course rule (services/breeding.et_doses_near). ``gives_et`` false,\nor an empty list: nothing to ask. An animal not on this farm, a date in\nthe future, or a template the record would refuse reads as nothing to\nask; the record route still decides.",
+        "description": "health-fu-03: before a one-animal vaccine record is saved (and before\nthe dose is given), the ET dose the record route would refuse it for.\n\nRead as the record route reads it: the record gives ET by its linked duty\n(``task_id``, that animal's own PENDING vaccine duty), its schedule\ntemplate, or with neither by its product or target text; the dose is any\nET-giving dose of the animal within ET_REPEAT_WINDOW_DAYS of ``on`` (the\nrecord's date; default the farm's today), with the pre-kidding booster\nduty's course rule (services/breeding.et_doses_near). ``gives_et`` false,\nor an empty list: nothing to ask. An animal not on this farm, a date in\nthe future, or a template the record would refuse reads as nothing to\nask; the record route still decides. medicine-register: the vaccines\npicked from the farm's list (``product_ids``, comma-separated) stand for\nthe typed name, read through the resolver (their canonical name, and\ntheir programmes filling a blank target, as the write fills it); an id\nnot on this farm's active vaccine list answers its 422.",
         "operationId": "et_repeat_check_api_health_events_et_repeat_check_get",
         "security": [
           {
@@ -9847,6 +10054,23 @@
             }
           },
           {
+            "name": "product_ids",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[1-9][0-9]{0,9}(,[1-9][0-9]{0,9}){0,3}$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Product Ids"
+            }
+          },
+          {
             "name": "x-farm-id",
             "in": "header",
             "required": true,
@@ -9863,6 +10087,180 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/EtRepeatCheckOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/health/events/medicine-check": {
+      "post": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Medicine Check",
+        "description": "medicine-register (R22): what the record route would apply to these\nanimals, before anyone doses: the products and substances, a banned drug\nor unanswered alternatives (returned, not refused), the hold (days,\nbasis, until) and the goats whose hold differs, the cautions the write\nwould refuse unless answered, the information notes, each goat's dose\nwith its weighing and dilution notes, the routine pairs by goat (a pen's\ndrench), the toltrazuril manure heap, the acaricide procedure and test\ndip, and an FMD vaccine's carcass-blemish caution. The same inputs as the\nwrite; ``animal_ids`` are filtered to this farm's ACTIVE animals. A\nfuture date answers applies=false; product errors answer their 422s.",
+        "operationId": "medicine_check_api_health_events_medicine_check_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MedicineCheckIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MedicineCheckOut"
                 }
               }
             }
@@ -10587,6 +10985,563 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ScheduleOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/health/medicines": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Medicine Register",
+        "description": "The farm's products (active first, then archived when asked) with the\nhold each gives, and the register's reference: substances with their\nclasses, goat-table withdrawals and doses, the rule constants and the\nroutine drench pairs.",
+        "operationId": "medicine_register_api_health_medicines_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "include_archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Archived"
+            }
+          },
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MedicineRegisterOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Register Medicine",
+        "description": "Register one product from its label. Refused: a banned ingredient in\nthe ticked ingredients, the name or the composition (422\nPROHIBITED_MEDICINE), a recognised ingredient of a medicine left unticked\n(422 MEDICINE_CONTENTS_MISMATCH), a strength (mg per ml) that agrees with\nnone of the figures the composition (or, stating none, the name) states\nfor its ingredient (422 STRENGTH_MISMATCH: 3% w/v is 30 mg per ml), a\ngoat label of 0 without label_goat_nil_confirmed, a vaccine programme\nthat is not one of the farm's vaccine programmes, an active product of\nthe same name (409) and a full list (409).",
+        "operationId": "register_medicine_api_health_medicines_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[\\x21-\\x7e]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MedicineProductIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MedicineProductOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/health/medicines/{product_id}/archive": {
+      "post": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Archive Medicine",
+        "description": "Archive one active product (409 when already archived; 404 when it is\nnot this farm's). It can no longer be picked; records keep their links.",
+        "operationId": "archive_medicine_api_health_medicines__product_id__archive_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Product Id"
+            }
+          },
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[\\x21-\\x7e]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MedicineProductOut"
                 }
               }
             }
@@ -27149,6 +28104,49 @@
         ],
         "title": "AnimalProfileOut"
       },
+      "AnimalSaleCheckOut": {
+        "properties": {
+          "withdrawal_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Withdrawal Until"
+          },
+          "fmd_dose_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fmd Dose Date"
+          },
+          "fmd_caution_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fmd Caution Until"
+          }
+        },
+        "type": "object",
+        "title": "AnimalSaleCheckOut",
+        "description": "medicine-register: GET /api/animals/{id}/sale-check?on=, the sale\nfacts for a chosen sale or cull date (animals.status). ``withdrawal_until``\nis the fence's date (a sale or cull on or before it is refused);\n``fmd_dose_date`` the latest live FMD vaccine dose in the 60 days up to\nthe date and ``fmd_caution_until`` 60 days after it: the carcass may show\nan injection blemish (CAL-BAKRID D, a warning, never a fence)."
+      },
       "AnimalStartSpec": {
         "properties": {
           "tag": {
@@ -32467,6 +33465,158 @@
               }
             ],
             "title": "Schedule Components"
+          },
+          "product_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer",
+                  "maximum": 4.611686018427388e+18,
+                  "minimum": 1.0
+                },
+                "type": "array",
+                "maxItems": 4,
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Ids"
+          },
+          "course_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 30.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Course Days"
+          },
+          "withdrawal_authority": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Withdrawal Authority"
+          },
+          "medicine_cautions_acknowledged": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/MedicineCautionAckIn"
+                },
+                "type": "array",
+                "maxItems": 8008
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Medicine Cautions Acknowledged"
+          },
+          "prohibited_already_given": {
+            "type": "boolean",
+            "title": "Prohibited Already Given",
+            "default": false
+          },
+          "dosed_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dosed On"
+          },
+          "no_medicine_given": {
+            "type": "boolean",
+            "title": "No Medicine Given",
+            "default": false
+          },
+          "omitted_products": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/OmittedProductIn"
+                },
+                "type": "array",
+                "maxItems": 4000,
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Omitted Products"
+          },
+          "alternatives_given": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "fenbendazole",
+                    "albendazole",
+                    "triclabendazole",
+                    "levamisole",
+                    "tetramisole",
+                    "ivermectin",
+                    "moxidectin",
+                    "doramectin",
+                    "eprinomectin",
+                    "abamectin",
+                    "closantel",
+                    "rafoxanide",
+                    "oxyclozanide",
+                    "niclosamide",
+                    "toltrazuril",
+                    "amprolium",
+                    "cypermethrin",
+                    "deltamethrin",
+                    "flumethrin",
+                    "amitraz",
+                    "chlorpyrifos",
+                    "coumaphos",
+                    "diazinon",
+                    "dichlorvos",
+                    "malathion",
+                    "phoxim",
+                    "trichlorfon",
+                    "fenthion",
+                    "propetamphos",
+                    "ethion",
+                    "oxytetracycline",
+                    "tylosin",
+                    "enrofloxacin",
+                    "ceftiofur",
+                    "penicillin",
+                    "meloxicam",
+                    "flunixin"
+                  ]
+                },
+                "type": "array",
+                "maxItems": 8,
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alternatives Given"
           }
         },
         "additionalProperties": false,
@@ -32872,6 +34022,104 @@
               }
             ],
             "title": "Entry Id"
+          },
+          "substances": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Substances",
+            "default": []
+          },
+          "withdrawal_rule_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Withdrawal Rule Until"
+          },
+          "withdrawal_rule": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Withdrawal Rule"
+          },
+          "withdrawal_authority": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Withdrawal Authority"
+          },
+          "course_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Course Days"
+          },
+          "manure_heap_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manure Heap Until"
+          },
+          "medicine_cautions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Medicine Cautions",
+            "default": []
+          },
+          "dosed_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dosed On"
+          },
+          "no_medicine_given": {
+            "type": "boolean",
+            "title": "No Medicine Given",
+            "default": false
+          },
+          "products": {
+            "items": {
+              "$ref": "#/components/schemas/HealthEventProductOut"
+            },
+            "type": "array",
+            "title": "Products",
+            "default": []
           }
         },
         "type": "object",
@@ -32905,6 +34153,35 @@
           "created_at"
         ],
         "title": "HealthEventOut"
+      },
+      "HealthEventProductOut": {
+        "properties": {
+          "product_id": {
+            "type": "integer",
+            "title": "Product Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "position": {
+            "type": "integer",
+            "title": "Position"
+          },
+          "given": {
+            "type": "boolean",
+            "title": "Given"
+          }
+        },
+        "type": "object",
+        "required": [
+          "product_id",
+          "name",
+          "position",
+          "given"
+        ],
+        "title": "HealthEventProductOut",
+        "description": "A registered product linked to a record (medicine-register)."
       },
       "HealthEventUnaskedOut": {
         "properties": {
@@ -33224,21 +34501,45 @@
             "title": "Date"
           },
           "product_name": {
-            "type": "string",
-            "maxLength": 120,
-            "minLength": 1,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Product Name"
+          },
+          "product_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer",
+                  "maximum": 4.611686018427388e+18,
+                  "minimum": 1.0
+                },
+                "type": "array",
+                "maxItems": 4,
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Ids"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
           "type",
-          "date",
-          "product_name"
+          "date"
         ],
         "title": "HealthRepeatCheckIn",
-        "description": "hfu-10: the event a pen review is for, so the animals already recorded\nwith this product on this date (same type) drop out of the review.\n\nThe product is how the sets of an unlinked pen treatment are tracked; it\nis matched without case or surrounding spaces."
+        "description": "hfu-10: the event a pen review is for, so the animals already recorded\nwith this product on this date (same type) drop out of the review.\n\nThe product is how the sets of an unlinked pen treatment are tracked; it\nis matched without case or surrounding spaces. medicine-register: the\nregistered products picked (product_ids) stand for their canonical name,\nwhatever order they were picked in; exactly one of the two is sent."
       },
       "HealthRoundCombinedTargetOut": {
         "properties": {
@@ -35029,6 +36330,1523 @@
         "title": "LoginOut",
         "description": "Login answers either a full session or, when TOTP is active, a\nshort-lived single-use challenge token the client exchanges at\n/totp/challenge after prompting for the 6-digit code."
       },
+      "MedicineCautionAckIn": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "SALICYLANILIDE_REPEAT",
+              "CLOSANTEL_YEARLY_LIMIT",
+              "ALBENDAZOLE_FEMALE",
+              "LEVAMISOLE_LATE_PREGNANCY",
+              "LEVAMISOLE_WITH_ORGANOPHOSPHATE",
+              "ORGANOPHOSPHATE",
+              "NON_PYRETHROID_ACARICIDE",
+              "BAKRID_WITHDRAWAL",
+              "DOUBLE_DOSE"
+            ],
+            "title": "Kind"
+          },
+          "animal_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 4.611686018427388e+18,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Animal Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "MedicineCautionAckIn",
+        "description": "One medicine caution answered 'Given anyway' (medicine-register)."
+      },
+      "MedicineCautionOut": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "animal_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Animal Id"
+          },
+          "animal_tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Animal Tag"
+          },
+          "requires_ack": {
+            "type": "boolean",
+            "title": "Requires Ack",
+            "default": true
+          },
+          "params": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Params",
+            "default": {}
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "MedicineCautionOut",
+        "description": "A caution the write refuses (409 MEDICINE_CAUTION) unless the drug is\nleft out for the goat, the goat is left out, or it is acknowledged\n({kind, animal_id}). ``animal_id`` None: a product caution."
+      },
+      "MedicineCheckIn": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "VACCINE",
+              "DEWORMING",
+              "TREATMENT",
+              "FOOTBATH",
+              "VITAMIN",
+              "EXAM",
+              "FECAL_EXAM"
+            ],
+            "title": "Type"
+          },
+          "date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "dosed_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dosed On"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "animal",
+              "bucket",
+              "batch"
+            ],
+            "title": "Scope",
+            "default": "animal"
+          },
+          "animal_ids": {
+            "items": {
+              "type": "integer",
+              "maximum": 4.611686018427388e+18,
+              "minimum": 1.0
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "title": "Animal Ids"
+          },
+          "product_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer",
+                  "maximum": 4.611686018427388e+18,
+                  "minimum": 1.0
+                },
+                "type": "array",
+                "maxItems": 4,
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Ids"
+          },
+          "product_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Name"
+          },
+          "disease_target": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disease Target"
+          },
+          "route": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "SC",
+                  "IM",
+                  "IV",
+                  "ORAL",
+                  "TOPICAL",
+                  "INTRANASAL"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route"
+          },
+          "course_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 30.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Course Days"
+          },
+          "withdrawal_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Withdrawal Until"
+          },
+          "schedule_template_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schedule Template Name"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 4.611686018427388e+18,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "given_before_purchase": {
+            "type": "boolean",
+            "title": "Given Before Purchase",
+            "default": false
+          },
+          "prohibited_already_given": {
+            "type": "boolean",
+            "title": "Prohibited Already Given",
+            "default": false
+          },
+          "no_medicine_given": {
+            "type": "boolean",
+            "title": "No Medicine Given",
+            "default": false
+          },
+          "omitted_products": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/OmittedProductIn"
+                },
+                "type": "array",
+                "maxItems": 4000,
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Omitted Products"
+          },
+          "alternatives_given": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "fenbendazole",
+                    "albendazole",
+                    "triclabendazole",
+                    "levamisole",
+                    "tetramisole",
+                    "ivermectin",
+                    "moxidectin",
+                    "doramectin",
+                    "eprinomectin",
+                    "abamectin",
+                    "closantel",
+                    "rafoxanide",
+                    "oxyclozanide",
+                    "niclosamide",
+                    "toltrazuril",
+                    "amprolium",
+                    "cypermethrin",
+                    "deltamethrin",
+                    "flumethrin",
+                    "amitraz",
+                    "chlorpyrifos",
+                    "coumaphos",
+                    "diazinon",
+                    "dichlorvos",
+                    "malathion",
+                    "phoxim",
+                    "trichlorfon",
+                    "fenthion",
+                    "propetamphos",
+                    "ethion",
+                    "oxytetracycline",
+                    "tylosin",
+                    "enrofloxacin",
+                    "ceftiofur",
+                    "penicillin",
+                    "meloxicam",
+                    "flunixin"
+                  ]
+                },
+                "type": "array",
+                "maxItems": 8,
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alternatives Given"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type"
+        ],
+        "title": "MedicineCheckIn",
+        "description": "POST /api/health/events/medicine-check (health.manage): what the\nrecord route would apply to these animals, before anyone doses. The same\ninputs as the write; ``animal_ids`` are the goat (one) or the reviewed\nset (a pen or batch), filtered to this farm's ACTIVE animals. A future\ndate answers applies=false."
+      },
+      "MedicineCheckOut": {
+        "properties": {
+          "applies": {
+            "type": "boolean",
+            "title": "Applies"
+          },
+          "dose_day_matters": {
+            "type": "boolean",
+            "title": "Dose Day Matters",
+            "default": false
+          },
+          "registered": {
+            "type": "boolean",
+            "title": "Registered",
+            "default": false
+          },
+          "product_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Name"
+          },
+          "products": {
+            "items": {
+              "$ref": "#/components/schemas/MedicineProductRefOut"
+            },
+            "type": "array",
+            "title": "Products",
+            "default": []
+          },
+          "archived_matches": {
+            "items": {
+              "$ref": "#/components/schemas/MedicineProductRefOut"
+            },
+            "type": "array",
+            "title": "Archived Matches",
+            "default": []
+          },
+          "substances": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Substances",
+            "default": []
+          },
+          "prohibited": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Prohibited",
+            "default": []
+          },
+          "alternatives": {
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Alternatives",
+            "default": []
+          },
+          "withdrawal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MedicineWithdrawalOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "effective_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective Until"
+          },
+          "below_rule": {
+            "type": "boolean",
+            "title": "Below Rule",
+            "default": false
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/MedicineRowHoldOut"
+            },
+            "type": "array",
+            "title": "Rows",
+            "default": []
+          },
+          "manure_heap_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manure Heap Until"
+          },
+          "anti_coccidial_unknown": {
+            "type": "boolean",
+            "title": "Anti Coccidial Unknown",
+            "default": false
+          },
+          "acaricide": {
+            "type": "boolean",
+            "title": "Acaricide",
+            "default": false
+          },
+          "test_dip": {
+            "type": "boolean",
+            "title": "Test Dip",
+            "default": false
+          },
+          "fmd_blemish_caution_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fmd Blemish Caution Until"
+          },
+          "pairs": {
+            "items": {
+              "$ref": "#/components/schemas/MedicinePairOut"
+            },
+            "type": "array",
+            "title": "Pairs",
+            "default": []
+          },
+          "notes": {
+            "items": {
+              "$ref": "#/components/schemas/MedicineNoteOut"
+            },
+            "type": "array",
+            "title": "Notes",
+            "default": []
+          },
+          "cautions": {
+            "items": {
+              "$ref": "#/components/schemas/MedicineCautionOut"
+            },
+            "type": "array",
+            "title": "Cautions",
+            "default": []
+          },
+          "doses": {
+            "items": {
+              "$ref": "#/components/schemas/MedicineDoseOut"
+            },
+            "type": "array",
+            "title": "Doses",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "applies"
+        ],
+        "title": "MedicineCheckOut",
+        "description": "What the record would apply (POST /api/health/events/medicine-check).\n\n``applies`` false: nothing to check (no animals, a future date). The hold\n(``withdrawal``: the rule for the first goat's row, ``effective_until``\nthe date the write stores, ``below_rule`` when a typed date is earlier\nthan the rule), the goats whose hold differs (``rows``), the cautions,\ninformation notes, doses, routine pairs by goat, the toltrazuril manure\nheap, whether an acaricide is named (``acaricide``; ``test_dip`` for a\npen or batch) and, for an FMD vaccine, the 60-day carcass-blemish\ncaution's last day. ``dose_day_matters``: the record is dated before\ntoday and a medicine fact counts from its dose day."
+      },
+      "MedicineDoseOut": {
+        "properties": {
+          "animal_id": {
+            "type": "integer",
+            "title": "Animal Id"
+          },
+          "product_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Id"
+          },
+          "substance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Substance"
+          },
+          "weight_kg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weight Kg"
+          },
+          "weight_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weight Date"
+          },
+          "band_kg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Band Kg"
+          },
+          "mg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mg"
+          },
+          "ml": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ml"
+          },
+          "own_weight": {
+            "type": "boolean",
+            "title": "Own Weight",
+            "default": false
+          },
+          "dilute": {
+            "type": "boolean",
+            "title": "Dilute",
+            "default": false
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "animal_id"
+        ],
+        "title": "MedicineDoseOut",
+        "description": "One goat's dose of one product. ``note``: WEIGH_FIRST, BY_LABEL,\nNO_STRENGTH (mg only), NO_ALBENDAZOLE, FROM_LIST, DOUBLE_DOSE (no dose:\nanother product picked for the goat already gives this drug),\nGIVEN_EARLIER (no dose: another record already gave her this drug on\nthis dose day)."
+      },
+      "MedicineHoldOut": {
+        "properties": {
+          "days": {
+            "type": "integer",
+            "title": "Days"
+          },
+          "rule": {
+            "type": "string",
+            "enum": [
+              "LABEL",
+              "TABLE",
+              "OFF_LABEL",
+              "DEFAULT",
+              "UNREGISTERED",
+              "UNNAMED",
+              "PROHIBITED_GIVEN"
+            ],
+            "title": "Rule"
+          },
+          "source_substance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Substance"
+          }
+        },
+        "type": "object",
+        "required": [
+          "days",
+          "rule"
+        ],
+        "title": "MedicineHoldOut",
+        "description": "The hold a record linking the product gets, per course day 1: W days\non ``rule``'s basis (None: no hold, a vaccine with a nil label)."
+      },
+      "MedicineIngredientIn": {
+        "properties": {
+          "substance": {
+            "type": "string",
+            "enum": [
+              "fenbendazole",
+              "albendazole",
+              "triclabendazole",
+              "levamisole",
+              "tetramisole",
+              "ivermectin",
+              "moxidectin",
+              "doramectin",
+              "eprinomectin",
+              "abamectin",
+              "closantel",
+              "rafoxanide",
+              "oxyclozanide",
+              "niclosamide",
+              "toltrazuril",
+              "amprolium",
+              "cypermethrin",
+              "deltamethrin",
+              "flumethrin",
+              "amitraz",
+              "chlorpyrifos",
+              "coumaphos",
+              "diazinon",
+              "dichlorvos",
+              "malathion",
+              "phoxim",
+              "trichlorfon",
+              "fenthion",
+              "propetamphos",
+              "ethion",
+              "oxytetracycline",
+              "tylosin",
+              "enrofloxacin",
+              "ceftiofur",
+              "penicillin",
+              "meloxicam",
+              "flunixin"
+            ],
+            "title": "Substance"
+          },
+          "mg_per_ml": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mg Per Ml"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "substance"
+        ],
+        "title": "MedicineIngredientIn",
+        "description": "One ticked active ingredient and its strength in mg per ml: a label's\n% w/v times 10 (\"Levamisole HCl 3% w/v\" is 30). A strength that agrees\nwith none of the figures the composition (or, stating none, the name)\nstates for the ingredient is refused (422 STRENGTH_MISMATCH)."
+      },
+      "MedicineIngredientOut": {
+        "properties": {
+          "substance": {
+            "type": "string",
+            "title": "Substance"
+          },
+          "mg_per_ml": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mg Per Ml"
+          }
+        },
+        "type": "object",
+        "required": [
+          "substance"
+        ],
+        "title": "MedicineIngredientOut"
+      },
+      "MedicineNoteOut": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "animal_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Animal Id"
+          },
+          "params": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Params",
+            "default": {}
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "MedicineNoteOut",
+        "description": "Information only (SALE_STOCK_PAIR, SINGLE_DRENCH_GROUP): never stored,\nnever a refusal."
+      },
+      "MedicinePairOut": {
+        "properties": {
+          "pair": {
+            "type": "string",
+            "enum": [
+              "SALE_STOCK_OR_KID",
+              "OTHER"
+            ],
+            "title": "Pair"
+          },
+          "substances": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Substances"
+          },
+          "animal_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Animal Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pair",
+          "substances",
+          "animal_ids"
+        ],
+        "title": "MedicinePairOut"
+      },
+      "MedicinePairRefOut": {
+        "properties": {
+          "pair": {
+            "type": "string",
+            "enum": [
+              "SALE_STOCK_OR_KID",
+              "OTHER"
+            ],
+            "title": "Pair"
+          },
+          "substances": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Substances"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pair",
+          "substances"
+        ],
+        "title": "MedicinePairRefOut"
+      },
+      "MedicineProductIn": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "MEDICINE",
+              "VACCINE"
+            ],
+            "title": "Kind"
+          },
+          "route": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "SC",
+                  "IM",
+                  "IV",
+                  "ORAL",
+                  "TOPICAL",
+                  "INTRANASAL"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route"
+          },
+          "composition": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Composition"
+          },
+          "ingredients": {
+            "items": {
+              "$ref": "#/components/schemas/MedicineIngredientIn"
+            },
+            "type": "array",
+            "maxItems": 8,
+            "title": "Ingredients"
+          },
+          "label_goat_meat_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 365.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label Goat Meat Days"
+          },
+          "label_goat_nil_confirmed": {
+            "type": "boolean",
+            "title": "Label Goat Nil Confirmed",
+            "default": false
+          },
+          "label_longest_meat_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 365.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label Longest Meat Days"
+          },
+          "programmes": {
+            "items": {
+              "type": "string",
+              "maxLength": 120,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 3,
+            "title": "Programmes"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "kind"
+        ],
+        "title": "MedicineProductIn",
+        "description": "POST /api/health/medicines: one product, from its pack's label.\n\nA MEDICINE needs how it is given (route) and the label's composition\nline, and ticks each active ingredient the reference knows (the name and\ncomposition are read: a recognised ingredient left unticked is refused,\nand a banned one is refused for every kind). A VACCINE names the\nprogrammes it protects against (0-3 seeded vaccine programmes) and ticks\nno ingredient. ``label_goat_meat_days`` 0 means the label says nil for\ngoats and needs ``label_goat_nil_confirmed``; empty, the label states\nnone for goats. ``label_longest_meat_days`` is the label's longest meat\nwithdrawal for any species (the off-label term when goats have none)."
+      },
+      "MedicineProductOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "MEDICINE",
+              "VACCINE"
+            ],
+            "title": "Kind"
+          },
+          "route": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "SC",
+                  "IM",
+                  "IV",
+                  "ORAL",
+                  "TOPICAL",
+                  "INTRANASAL"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route"
+          },
+          "composition": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Composition"
+          },
+          "ingredients": {
+            "items": {
+              "$ref": "#/components/schemas/MedicineIngredientOut"
+            },
+            "type": "array",
+            "title": "Ingredients",
+            "default": []
+          },
+          "label_goat_meat_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label Goat Meat Days"
+          },
+          "label_longest_meat_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label Longest Meat Days"
+          },
+          "programmes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Programmes",
+            "default": []
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "archived": {
+            "type": "boolean",
+            "title": "Archived",
+            "default": false
+          },
+          "substances": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Substances",
+            "default": []
+          },
+          "classes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Classes",
+            "default": []
+          },
+          "hold": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MedicineHoldOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "label_longest_exceeds_hold": {
+            "type": "boolean",
+            "title": "Label Longest Exceeds Hold",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind"
+        ],
+        "title": "MedicineProductOut"
+      },
+      "MedicineProductRefOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "MEDICINE",
+              "VACCINE"
+            ],
+            "title": "Kind"
+          },
+          "route": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "SC",
+                  "IM",
+                  "IV",
+                  "ORAL",
+                  "TOPICAL",
+                  "INTRANASAL"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind"
+        ],
+        "title": "MedicineProductRefOut"
+      },
+      "MedicineRegisterOut": {
+        "properties": {
+          "products": {
+            "items": {
+              "$ref": "#/components/schemas/MedicineProductOut"
+            },
+            "type": "array",
+            "title": "Products"
+          },
+          "substances": {
+            "items": {
+              "$ref": "#/components/schemas/MedicineSubstanceOut"
+            },
+            "type": "array",
+            "title": "Substances"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/MedicineRulesOut"
+          },
+          "pairs": {
+            "items": {
+              "$ref": "#/components/schemas/MedicinePairRefOut"
+            },
+            "type": "array",
+            "title": "Pairs"
+          },
+          "scours_pair_alternatives": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Scours Pair Alternatives"
+          }
+        },
+        "type": "object",
+        "required": [
+          "products",
+          "substances",
+          "rules",
+          "pairs",
+          "scours_pair_alternatives"
+        ],
+        "title": "MedicineRegisterOut",
+        "description": "GET /api/health/medicines: the farm's products and the reference."
+      },
+      "MedicineRowHoldOut": {
+        "properties": {
+          "animal_id": {
+            "type": "integer",
+            "title": "Animal Id"
+          },
+          "until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Until"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "LABEL",
+                  "TABLE",
+                  "OFF_LABEL",
+                  "DEFAULT",
+                  "UNREGISTERED",
+                  "UNNAMED",
+                  "PROHIBITED_GIVEN"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule"
+          },
+          "substances": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Substances",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "animal_id"
+        ],
+        "title": "MedicineRowHoldOut",
+        "description": "A goat whose hold differs from the record's (she was left out of a\nproduct)."
+      },
+      "MedicineRulesOut": {
+        "properties": {
+          "default_withdrawal_days": {
+            "type": "integer",
+            "title": "Default Withdrawal Days"
+          },
+          "off_label_factor": {
+            "type": "number",
+            "title": "Off Label Factor"
+          },
+          "unregistered_min_withdrawal_days": {
+            "type": "integer",
+            "title": "Unregistered Min Withdrawal Days"
+          },
+          "anti_coccidial_unknown_hold_days": {
+            "type": "integer",
+            "title": "Anti Coccidial Unknown Hold Days"
+          },
+          "prohibited_given_hold_days": {
+            "type": "integer",
+            "title": "Prohibited Given Hold Days"
+          },
+          "fmd_blemish_caution_days": {
+            "type": "integer",
+            "title": "Fmd Blemish Caution Days"
+          },
+          "salicylanilide_repeat_min_days": {
+            "type": "integer",
+            "title": "Salicylanilide Repeat Min Days"
+          },
+          "closantel_max_doses_per_year": {
+            "type": "integer",
+            "title": "Closantel Max Doses Per Year"
+          },
+          "no_albendazole_females_from_months": {
+            "type": "integer",
+            "title": "No Albendazole Females From Months"
+          },
+          "no_levamisole_from_gestation_day": {
+            "type": "integer",
+            "title": "No Levamisole From Gestation Day"
+          },
+          "toltrazuril_manure_separate_days": {
+            "type": "integer",
+            "title": "Toltrazuril Manure Separate Days"
+          },
+          "toltrazuril_manure_same_plot_years": {
+            "type": "integer",
+            "title": "Toltrazuril Manure Same Plot Years"
+          },
+          "drench_weight_band_kg": {
+            "type": "integer",
+            "title": "Drench Weight Band Kg"
+          },
+          "test_dip_min_goats": {
+            "type": "integer",
+            "title": "Test Dip Min Goats"
+          },
+          "test_dip_max_goats": {
+            "type": "integer",
+            "title": "Test Dip Max Goats"
+          },
+          "young_kid_own_weight_max_age_months": {
+            "type": "integer",
+            "title": "Young Kid Own Weight Max Age Months"
+          },
+          "max_course_days": {
+            "type": "integer",
+            "title": "Max Course Days"
+          },
+          "max_products_per_record": {
+            "type": "integer",
+            "title": "Max Products Per Record"
+          }
+        },
+        "type": "object",
+        "required": [
+          "default_withdrawal_days",
+          "off_label_factor",
+          "unregistered_min_withdrawal_days",
+          "anti_coccidial_unknown_hold_days",
+          "prohibited_given_hold_days",
+          "fmd_blemish_caution_days",
+          "salicylanilide_repeat_min_days",
+          "closantel_max_doses_per_year",
+          "no_albendazole_females_from_months",
+          "no_levamisole_from_gestation_day",
+          "toltrazuril_manure_separate_days",
+          "toltrazuril_manure_same_plot_years",
+          "drench_weight_band_kg",
+          "test_dip_min_goats",
+          "test_dip_max_goats",
+          "young_kid_own_weight_max_age_months",
+          "max_course_days",
+          "max_products_per_record"
+        ],
+        "title": "MedicineRulesOut",
+        "description": "The rule constants the Medicines page states."
+      },
+      "MedicineSubstanceOut": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "classes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Classes"
+          },
+          "prohibited": {
+            "type": "boolean",
+            "title": "Prohibited"
+          },
+          "withdrawal_days": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Withdrawal Days",
+            "default": {}
+          },
+          "dose_mg_per_kg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dose Mg Per Kg"
+          },
+          "weighed_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "BAND",
+                  "OWN_NEVER_ABOVE",
+                  "OWN"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weighed By"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "classes",
+          "prohibited"
+        ],
+        "title": "MedicineSubstanceOut",
+        "description": "One substance of the reference: its classes, goat-table withdrawals\n(by route class, None for any form), goat dose by mouth and how it is\nweighed (BAND, OWN_NEVER_ABOVE, OWN)."
+      },
+      "MedicineWithdrawalOut": {
+        "properties": {
+          "days": {
+            "type": "integer",
+            "title": "Days"
+          },
+          "rule": {
+            "type": "string",
+            "enum": [
+              "LABEL",
+              "TABLE",
+              "OFF_LABEL",
+              "DEFAULT",
+              "UNREGISTERED",
+              "UNNAMED",
+              "PROHIBITED_GIVEN"
+            ],
+            "title": "Rule"
+          },
+          "until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Until"
+          },
+          "course_days": {
+            "type": "integer",
+            "title": "Course Days"
+          },
+          "source_substance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Substance"
+          },
+          "source_product_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Product Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "days",
+          "rule",
+          "course_days"
+        ],
+        "title": "MedicineWithdrawalOut"
+      },
       "MembershipExport": {
         "properties": {
           "farm_id": {
@@ -36229,6 +39047,30 @@
           "heads"
         ],
         "title": "OccupancyRow"
+      },
+      "OmittedProductIn": {
+        "properties": {
+          "animal_id": {
+            "type": "integer",
+            "maximum": 4.611686018427388e+18,
+            "minimum": 1.0,
+            "title": "Animal Id"
+          },
+          "product_id": {
+            "type": "integer",
+            "maximum": 4.611686018427388e+18,
+            "minimum": 1.0,
+            "title": "Product Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "animal_id",
+          "product_id"
+        ],
+        "title": "OmittedProductIn",
+        "description": "One goat left out of one registered product of a pen or batch record."
       },
       "OptimizationAssumptions": {
         "properties": {
@@ -43095,6 +45937,17 @@
             "type": "boolean",
             "title": "Requires Form",
             "default": false
+          },
+          "treatment_record_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Treatment Record Url"
           }
         },
         "type": "object",

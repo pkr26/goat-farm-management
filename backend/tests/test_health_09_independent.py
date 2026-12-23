@@ -546,7 +546,9 @@ async def test_a_corrected_goat_dying_leaves_her_quarantined_sisters_protocol_ru
             "purchase_batch_id": batch_id,
             "expected_animal_ids": [second],
             "type": "DEWORMING",
-            "product_name": "Albendazole",
+            # medicine-register (CAL-DEWORMING): albendazole is cautioned for a
+            # doe from 6 months, so the day-4 drench is fenbendazole.
+            "product_name": "Fenbendazole",
             "task_id": deworm.id,
             "date": iso(deworm.due_date),
         },
@@ -1038,7 +1040,9 @@ async def test_a_kid_release_after_work_started_still_moves_the_kid_and_keeps_th
             "purchase_batch_id": batch_id,
             "expected_animal_ids": [second],
             "type": "DEWORMING",
-            "product_name": "Albendazole",
+            # medicine-register (CAL-DEWORMING): albendazole is cautioned for a
+            # doe from 6 months, so the day-4 drench is fenbendazole.
+            "product_name": "Fenbendazole",
             "task_id": deworm.id,
             "date": iso(deworm.due_date),
         },
@@ -1396,7 +1400,10 @@ async def test_a_dose_queued_behind_the_correction_is_refused_and_records_nothin
                         "purchase_batch_id": batch_id,
                         "expected_animal_ids": [goat],
                         "type": "DEWORMING",
-                        "product_name": "Albendazole",
+                        # medicine-register (CAL-DEWORMING): fenbendazole, so
+                        # the only refusal is the correction's, never an
+                        # albendazole caution for this doe.
+                        "product_name": "Fenbendazole",
                         "task_id": deworm.id,
                         "date": iso(deworm.due_date),
                     },

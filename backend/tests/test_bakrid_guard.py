@@ -506,8 +506,11 @@ def test_the_signoff_page_states_the_module_and_marks_it_built() -> None:
     says_unread = "one module that nothing reads yet" in current
     assert says_unread == (_modules_reading_the_guard() == []), _modules_reading_the_guard()
     assert "the guard module and its constants built by bakrid-guard-core." in answer, answer
+    # medicine-register is the guard's first reader and marks its part built
+    # (deliberate: the server-filled withdrawal, the refused drugs and the
+    # Bakrid lot's withdrawal caution), placed before bakrid-guard-core's.
+    assert "built by medicine-register; the guard module" in answer, answer
     for cluster in (
-        "medicine-register",
         "herd-round-deferrals-and-spacing",
         "dated-repeats-and-young-stock-guards",
         "herd-vaccines-01-cadence",

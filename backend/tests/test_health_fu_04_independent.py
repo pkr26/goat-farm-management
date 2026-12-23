@@ -70,6 +70,11 @@ def sellers_dewormer(
     )
     if withdrawal is not None:
         payload["withdrawal_until"] = iso(withdrawal)
+        # medicine-register: the server fills the dose's hold from the
+        # seller's dose date by the farm's rule (CAL-BAKRID B); a card's
+        # shorter date is entered on authority. These tests are about the
+        # card's date and the fences that read it.
+        payload["withdrawal_authority"] = "Seller's card, vet confirmed"
     return payload | extra
 
 

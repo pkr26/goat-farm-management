@@ -157,6 +157,54 @@ export const server = setupServer(
   http.get("/api/health/events/et-repeat-check", () =>
     HttpResponse.json({ gives_et: false, recent_et_doses: [] }),
   ),
+  // medicine-register: no products registered, a medicine check that applies
+  // to nothing (never gates a save once it has answered: a backdated record
+  // waits for it to settle, medicine-register repair I24), and a sale with no
+  // hold or FMD caution,
+  // unless a test says otherwise.
+  http.get("/api/health/medicines", () =>
+    HttpResponse.json({
+      products: [],
+      substances: [],
+      rules: {
+        default_withdrawal_days: 28,
+        off_label_factor: 1.5,
+        unregistered_min_withdrawal_days: 28,
+        anti_coccidial_unknown_hold_days: 116,
+        prohibited_given_hold_days: 730,
+        fmd_blemish_caution_days: 60,
+        salicylanilide_repeat_min_days: 21,
+        closantel_max_doses_per_year: 3,
+        no_albendazole_females_from_months: 6,
+        no_levamisole_from_gestation_day: 100,
+        toltrazuril_manure_separate_days: 42,
+        toltrazuril_manure_same_plot_years: 3,
+        drench_weight_band_kg: 5,
+        test_dip_min_goats: 5,
+        test_dip_max_goats: 10,
+        young_kid_own_weight_max_age_months: 2,
+        max_course_days: 30,
+        max_products_per_record: 4,
+      },
+      pairs: [],
+      scours_pair_alternatives: ["levamisole", "ivermectin"],
+    }),
+  ),
+  http.post("/api/health/events/medicine-check", () =>
+    HttpResponse.json({
+      applies: false,
+      dose_day_matters: false,
+      alternatives: [],
+      cautions: [],
+      doses: [],
+      notes: [],
+      pairs: [],
+      rows: [],
+    }),
+  ),
+  http.get("/api/animals/:animalId/sale-check", () =>
+    HttpResponse.json({ withdrawal_until: null, fmd_dose_date: null, fmd_caution_until: null }),
+  ),
   // A freshly linked herd duty has no round snapshot until explicit start.
   // Tests exercising coverage override this with their declared cohort.
   http.get("/api/health/rounds/:taskId", ({ params }) => HttpResponse.json({
