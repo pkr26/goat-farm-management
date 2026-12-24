@@ -134,6 +134,102 @@ explicitly sets the API and migration URLs to its own test target, and disables 
 throttling except in tests that exercise it. Configuration is in
 [backend/tests/conftest.py](../backend/tests/conftest.py).
 
+**Database reset.** After every test, `reset_database()` in
+[backend/tests/harness_speed.py](../backend/tests/harness_speed.py) runs `SET
+lock_timeout = '5s'`, a `TRUNCATE` of every metadata table with `RESTART IDENTITY
+CASCADE`, and `seed_reference_data`, in one transaction. Every test therefore starts with
+empty tenant tables, restarted sequences and freshly seeded reference rows in their
+original physical order. The same reset also runs once when the session database is
+built, so the first test of a process starts from that state too, not from rows a
+migration inserted. A lock left by a crashed test makes the reset fail within about five
+seconds with SQLSTATE 55P03 instead of hanging; the next reset recovers once the lock is
+released. The canaries in `tests/test_harness_isolation_canaries.py` prove this after
+failing, setup-erroring, cross-event-loop and lock-leaking tests, in two nested pytest
+runs (each nested run creates and drops a database, which forces cluster-wide
+checkpoints, so the suite keeps exactly two).
+
+Two alternatives are deliberately not used. A template database would save little:
+building the session database takes about a second and a half, and on PostgreSQL 14
+`CREATE DATABASE ... TEMPLATE` forces the same cluster-wide checkpoints. Per-test
+transaction or SAVEPOINT rollback cannot give each test a clean start here: requests open
+their own sessions, and many tests use raw connections, concurrent requests,
+subprocesses and advisory locks whose commits must be visible across connections.
+
+**Test-only speed levers.** They live in `tests/harness_speed.py`, which the image never
+ships and which refuses to load outside a pytest run on a throwaway database
+(`tests/harness_guard.py`). Each lever returns exactly what the slow path would:
+
+- the JWT key memo caches PyJWT's parsed RSA key per PEM text, so issuing a token no
+  longer re-parses the signing key. RS256 signatures are deterministic, so tokens stay
+  byte-identical, and failures are never cached. It caches only PEM text passed as an
+  exact `str` or `bytes` to PyJWT's own RSA algorithm classes; key objects, subclasses
+  and OpenSSH keys and certificates always get the original code. Before every call its
+  guard re-checks, by identity, everything the parse can read: every name it looks up in
+  PyJWT and in the helpers it calls (`jwt.utils.force_bytes`, `typing.cast`, the
+  `isinstance` hooks of `abc.ABCMeta`), the code, defaults and closures of each of those
+  functions, the tables they read, the metaclass of each key ABC whose `isinstance` hooks
+  it calls, and the class attributes read through `self`. A test that changes any of
+  these, however it spells the change, gets the original code, and a first parse made
+  while the change is in place is never stored. Registering a class with any ABC empties
+  the memo. Tests in `tests/test_harness_jwt_memo.py` trace the parse to prove that every
+  function it runs is covered. The guard cannot see state that only compiled code reads:
+  OpenSSL and the Rust bindings, and the C internals of `abc`, including the attributes
+  they look up on a key ABC itself (its `_abc_impl`, `__subclasscheck__`,
+  `__subclasshook__` or `__subclasses__`) and `_abc_registry_clear`. A test that changes
+  such state must be listed in `COLD_MODULES` in `tests/harness_speed.py` with an owner
+  report, and must make and undo the change inside its test functions. Being cold covers
+  only the test functions and function-scoped fixtures of that module, not its
+  module-level code, wider-scoped fixtures, or helpers that other modules' tests call;
+- the checkpoint pacer issues `CHECKPOINT` every few seconds from a background thread in
+  one test process at a time (a session advisory lock in the maintenance database decides
+  which). Each reset leaves its old relation files for the next checkpoint to unlink, and
+  on PostgreSQL 14 that unlink work grows faster than linearly with the backlog while
+  `CREATE DATABASE` waits for it, so without pacing a test that creates a scratch database
+  could wait minutes. The pacer changes no setting and never connects to a test database;
+  a role that may not run `CHECKPOINT` simply stops it
+  (`tests/test_harness_checkpoint_pacing.py`).
+
+Two further levers are deferred to a follow-up, not rejected: handing each test client a
+warm app object that is proven equal to a new one, and skipping the reset after a test
+that could not have touched the database. Today every test client gets a new app and
+every test gets the full reset above.
+
+Two environment switches can only turn levers off: `HERDLY_TEST_HARNESS_OFF=all` (or a
+comma list of `jwt_memo` and `checkpoint_pacing`), and
+`HERDLY_TEST_COLD_MODULES=tests.test_x,...`, which runs those modules on today's exact
+code path (the checkpoint pacer is process-wide and changes nothing a test can see, so it
+keeps running; switch it off with `HERDLY_TEST_HARNESS_OFF=checkpoint_pacing`). Pytest's
+terminal summary carries one `harness:` line of lever counters (memo hits, paced
+checkpoints, and any `unaudited=` lever); it never appears in `--collect-only` output.
+
+**Library version gate.** A lever that wraps a library's internals installs only on the
+exact versions it was audited against (`AUDITED_VERSIONS` and `AUDITED_PYTHON` in
+`tests/harness_speed.py`: PyJWT 2.15.1 and cryptography 50.0.0 for the JWT key memo, and
+CPython 3.13 for every lever). On any other version, or if installing raises, the lever
+stays off, the `harness:` line lists it under `unaudited=`, and
+`tests/test_harness_versions.py::test_levers_run_only_on_audited_library_versions` fails.
+Every other test still runs on today's path, so a dependency bump's other results stay
+valid. To re-audit after a bump: re-read the wrapped internals named in the failure
+message. For the JWT key memo, that means every function its trace tests list as run on a
+cached input; the read set is derived from them, so check that the derivation still
+follows each one and that nothing new reads state the guard cannot see. Update the
+lever's skip lists if they changed, run its tests (for the JWT key memo,
+`tests/test_harness_jwt_memo.py`) and one full suite with the lever on, then update
+`AUDITED_VERSIONS`.
+
+**Parallel runs.** Split the files across processes by hand, each with its own database
+and a disjoint file list; balance the lists with the per-file times from an earlier
+run's JUnit report:
+
+```sh
+GOATFARM_TEST_DB=goatfarm_p0_test ./.venv/bin/python -m pytest -q --junitxml=p0.xml $(cat files0.txt) &
+GOATFARM_TEST_DB=goatfarm_p1_test ./.venv/bin/python -m pytest -q --junitxml=p1.xml $(cat files1.txt) &
+wait
+```
+
+A failure in a split run can depend on the files that ran before it in the same process.
+Rerun it with its process's whole file list before calling it a flake.
+
 `tests/test_edge_proxy_nginx.py` renders both edge templates through
 `docker/edge-entrypoint.sh`, runs a real `nginx -t` on them and starts the production edge
 on loopback to check its `/api/auth` flood limit. It needs an installed nginx 1.19.5 or
@@ -152,6 +248,10 @@ pnpm test:coverage
 Coverage thresholds are configured in [vitest.config.ts](../frontend/vitest.config.ts)
 and evaluated by the coverage command. Plain `pnpm test` does not enforce those
 thresholds.
+
+Vitest runs each test file in a fresh worker (two at a time, forked processes). Command
+line flags override the config, for example `pnpm exec vitest run --maxWorkers=3
+--pool=forks`.
 
 ### Browser tests
 
